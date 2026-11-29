@@ -38,7 +38,6 @@ export {
 
 const AGENT_OUTCOMES = new Set(['pass', 'fail', 'blocked']);
 
-const TURN_REPORTED = Symbol('turn-reported');
 const TURN_TIMEOUT = Symbol('turn-timeout');
 const ASK_TIMEOUT = Symbol('ask-timeout');
 
@@ -181,9 +180,9 @@ function defaultReportTool(name) {
         properties: {
           outcome: { type: 'string', enum: ['pass', 'fail', 'blocked'] },
           summary: { type: 'string' },
-          evidence: { type: 'array', items: { type: 'string' } },
-          blockers: { type: 'array', items: { type: 'string' } },
-          needs: { type: 'array', items: { type: 'string' } },
+          evidence: { type: 'array', items: { type: 'string' }, description: 'Required for pass. List the checks or observations supporting the result.' },
+          blockers: { type: 'array', items: { type: 'string' }, description: 'Required for fail. List the defects or checks that failed.' },
+          needs: { type: 'array', items: { type: 'string' }, description: 'Required for blocked. List the missing prerequisites.' },
         },
         required: ['outcome', 'summary'],
       },
@@ -770,9 +769,13 @@ export async function runTurn(options) {
     }
 
     if (captured) {
-      const err = new Error('turn reported');
-      err[TURN_REPORTED] = captured;
-      throw err;
+      for (const toolCall of otherCalls) {
+        const { name, id } = inspectToolCall(toolCall);
+        const content = 'Skipped because this batch included a final report.';
+        publish({ type: 'tool_result', name, id, content });
+        outcomes.push({ toolCall, result: { content } });
+      }
+      return outcomes;
     }
 
     if (otherCalls.length === 0) return outcomes;
@@ -957,6 +960,7 @@ export async function runTurn(options) {
       nudgeToolUse: options.nudgeToolUse,
       finalizeStructuredOutcome: options.finalizeStructuredOutcome,
       reportToolName: injection.inject ? reportToolName : null,
+      getReportedSummary: () => captured ? ('summary' in captured ? captured.summary : '') : undefined,
       summarySchema: options.summarySchema,
       executeTool: async (name, args, ctx) => {
         if (transcriptFailure) throw transcriptFailure;
@@ -1021,7 +1025,6 @@ export async function runTurn(options) {
         if (event.type === 'response_restart') { lastDelta = ''; lastThinking = ''; lastStreamingTool = ''; }
         publish(event);
       },
-      shouldFinishAfterTools: options.shouldFinishAfterTools,
       onRoundBoundary:
         typeof options.onRoundBoundary === 'function'
           ? () => {
@@ -1082,8 +1085,6 @@ export async function runTurn(options) {
       outcome: 'crashed', error: errorMessage(transcriptFailure),
       failure: { code: 'transcript_persistence_failed' },
     });
-    if (captured) return withUsage(captured);
-    if (err?.[TURN_REPORTED]) return withUsage(err[TURN_REPORTED]);
     if (err?.[TURN_TIMEOUT] || timeoutCtrl.signal.aborted) {
       return withUsage({ outcome: 'timeout' });
     }

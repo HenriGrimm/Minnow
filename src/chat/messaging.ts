@@ -33,7 +33,6 @@ import {
   getActiveChat,
   getActiveGoal,
   getDurablySavedChatRevision,
-  ensureChatHistoryLoaded,
   canArmSkillGoal,
   isGoalLoopActive,
   markChatDirty,
@@ -173,15 +172,6 @@ export interface SendProgrammaticChatTextOptions {
 
 // â”€â”€ Programmatic â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-async function routeChatInput(chat: Chat, factory: boolean): Promise<void> {
-  const startingFactory = factory && canArmSkillGoal(chat) && chat.chatCommandVersion !== 1;
-  if (startingFactory && chat.historyLoaded === false) await ensureChatHistoryLoaded(chat.id);
-  const route = await ensureOrdinaryChatRoute(chat);
-  if (startingFactory && route !== 'server') {
-    throw new Error('Automatic factory recovery requires a Code chat connected to the local Minnow server. Open a new Code chat in this project and send the plan there.');
-  }
-}
-
 /** The renderer selects identities; only the server resolves their instruction bodies. */
 function managedSendContext(chat: Chat, text: string, options: SendProgrammaticChatTextOptions) {
   const slash = options.requiredSkillId || options.parseSlash === false
@@ -221,15 +211,14 @@ export async function sendProgrammaticChatText(
     ? resolveComposerSurface(options.composerSurface).inputEl : null;
   const inputBeforeAdmission = composerInput?.value;
   if (text.trim() || options.validAttachments?.length || options.slashInput?.trim()) {
-    const factory = options.requiredSkillId === 'factory' || (options.parseSlash !== false && /^\/factory(?:\s|$)/i.test((options.slashInput ?? text).trim()));
-    await routeChatInput(chat, factory);
+    await ensureOrdinaryChatRoute(chat);
   }
   if (chat.chatCommandVersion === 1) {
     options.signal?.throwIfAborted();
     const previousPin = chat.pinnedSkill;
     const context = managedSendContext(chat, text, options);
     const { sendManagedChatAction, waitForManagedCommand } = await import('./managed-chat-client');
-    const attachments = await resolveWorkspaceReferences(options.validAttachments ?? []);
+    const attachments = await resolveWorkspaceReferences(options.validAttachments ?? [], chat);
     if (attachments.some(attachment => attachment.pendingRead || attachment.kind === 'error')) throw new Error('Could not read attached files. Fix or remove them before sending.');
     if (!context.text.trim() && !attachments.length) {
       if (options.requireCompletedTurn) throw new Error('Follow-up message is empty');
@@ -349,7 +338,7 @@ export async function sendProgrammaticChatText(
     if (skillId === PARTYMODE_SKILL_ID) {
       skillBody = augmentPartyModeSkillBody(skillBody);
     }
-    // A skill with `goal:` front matter (`/factory`) keeps working until its condition holds.
+    // A skill with `goal:` front matter keeps working until its condition holds.
     // Only an explicit composer invocation arms it, never a pinned repeat or a running goal/loop/chain.
     if (skill.goal && slashSkillId === skillId && canArmSkillGoal(chat)) {
       setActiveGoal(chat, skill.goal, skillId);
@@ -493,7 +482,7 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
   if ((rawTextEarly || attachmentsAtSend.length) && !isPluginSlashCommand(rawTextEarly) &&
       !/^\/(?:goal|loop|followup|compact|clear)(?:\s|$)/i.test(rawTextEarly)) {
     if (chat.chatCommandVersion !== 1) flushComposerDraftSessionSave();
-    try { await routeChatInput(chat, /^\/factory(?:\s|$)/i.test(rawTextEarly)); }
+    try { await ensureOrdinaryChatRoute(chat); }
     catch (error) { setStatus('err', error instanceof Error ? error.message : String(error)); return; }
     // Server admission belongs to the captured conversation, not its mounted
     // composer. Navigating during promotion must not silently abandon Send.
@@ -523,7 +512,7 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
   }
   if (shouldRelayChat(chat.id)) {
     const remoteAttachmentEpoch = attachmentEpochAtSend;
-    const attachments = await resolveWorkspaceReferences(attachmentsAtSend);
+    const attachments = await resolveWorkspaceReferences(attachmentsAtSend, chat);
     if (!rawTextEarly && !attachments.length) return;
     let pendingDraft = draftSubmission;
     try {
@@ -606,7 +595,7 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
       setStatus('err', 'Still reading attached files. Wait for them to finish or remove them.');
       return;
     }
-    const attachments = await resolveWorkspaceReferences(pending);
+    const attachments = await resolveWorkspaceReferences(pending, chat);
     if (getAttachmentEpoch() !== epoch || getActiveChat().id !== chat.id || input.value.trim() !== rawTextEarly) return;
     if (attachments.some(a => a.kind === 'error')) {
       setStatus('err', 'Could not read attached files. Fix or remove them before sending.');
@@ -637,7 +626,7 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
   if (pendingEdit) {
     const editChat =
       sessionState?.chats.find((c) => c.id === pendingEdit.chatId) ?? getActiveChat();
-    const attachments = await resolveWorkspaceReferences(getPendingAttachments());
+    const attachments = await resolveWorkspaceReferences(getPendingAttachments(), editChat);
     clearComposerAfterSend(editChat, input);
     await completePendingMessageEdit(
       pendingEdit.chatId,
@@ -718,7 +707,7 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
   if (!effectiveRawText && pendingWithoutErrors.length === 0 && !slashInput.trim()) return;
   if (!peekSkillId && !hasUserText && pendingWithoutErrors.length === 0) return;
 
-  const resolvedAttachments = await resolveWorkspaceReferences(pending);
+  const resolvedAttachments = await resolveWorkspaceReferences(pending, chat);
   if (getAttachmentEpoch() !== attachmentEpoch || sessionState?.activeId !== chat.id) return;
   const validAttachments = resolvedAttachments.filter((a) => a.kind !== 'error');
   if (validAttachments.length === 0 && !hasUserText && pendingWithoutErrors.length > 0) {

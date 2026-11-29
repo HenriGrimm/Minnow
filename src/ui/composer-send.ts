@@ -280,7 +280,7 @@ export async function submitComposerFollowup(delivery: 'steer' | 'queue' = 'stee
     showToast('Still reading attached files. Wait for them to finish or remove them.');
     return;
   }
-  if (attachments.some(a => a.kind === 'workspace')) attachments = await resolveWorkspaceReferences(attachments);
+  if (attachments.some(a => a.kind === 'workspace')) attachments = await resolveWorkspaceReferences(attachments, chat);
   if (getAttachmentEpoch() !== epoch || getActiveChat().id !== chat.id || (input?.value ?? '') !== draft) return;
   if (attachments.some(a => a.kind === 'error')) {
     showToast('Could not read attached files. Fix or remove them before sending.');

@@ -1001,10 +1001,6 @@ describe('P5-D the turn reports what it cost (MIN-722)', () => {
   });
 
   test('usage reaches the caller on the path a successful attempt actually takes', async () => {
-    // That path is a throw: `report_outcome` unwinds the loop, so the inner
-    // runner's return — and the usage it would have carried — never arrives.
-    // Collecting segments as they land is the only accounting that survives it,
-    // and this is the test that would fail if that were quietly reverted.
     await withFake(
       [
         {

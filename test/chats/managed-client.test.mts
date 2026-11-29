@@ -8,8 +8,7 @@ import { encodeModelSelectKey } from '../../src/lib/model-select-key.ts';
 import { sendProgrammaticChatText } from '../../src/chat/messaging.ts';
 import { forkManagedChat, rewriteManagedChatHistory, sendManagedChatAction } from '../../src/chat/managed-chat-client.ts';
 import { createTurnChanges } from '../../src/ui/chat-turn-changes.ts';
-import { ensureActiveGoal } from '../../src/state/session-schema.mjs';
-import { maybeContinueGoalAfterTurn, setGoalEvalImplForTests } from '../../src/chat/goal/evaluate.ts';
+import { maybeContinueGoalAfterTurn } from '../../src/chat/goal/evaluate.ts';
 import { registerPluginSlashCommand } from '../../src/chat/slash-commands/registry.ts';
 import { sendMessageWithTools } from '../../src/chat/messaging.ts';
 import { attachMessageActions, closeMessageActionsMenu } from '../../src/ui/message-actions.ts';
@@ -237,8 +236,7 @@ test('managed programmatic options reach canonical admission as bounded intent r
   assert.equal(calls.length, 1);
 });
 
-test('a factory goal reloads its skill on continuation until the evaluator verifies completion', async t => {
-  t.after(() => setGoalEvalImplForTests(null));
+test('Factory sends one ordinary skill turn and preserves the current goal', async () => {
   const chat = setup();
   const intents: any[] = [];
   globalThis.fetch = async (_url, options) => {
@@ -246,53 +244,64 @@ test('a factory goal reloads its skill on continuation until the evaluator verif
     return Response.json({ receipt: { commandId: 'factory', chatId, revision: 2, state: 'accepted' } });
   };
   await sendProgrammaticChatText(chat, '/factory documentation/plans/example.md');
-  assert.equal(intents[0].skill.id, 'factory');
-  assert.equal(intents[0].goalDriven, true);
-  assert.match(chat.activeGoal!.conditionText, /factory\/REPORT\.md/);
-  chat.activeGoal = ensureActiveGoal(JSON.parse(JSON.stringify(chat.activeGoal)));
-  assert.equal(chat.activeGoal?.skillId, 'factory');
-  const originalGoal = chat.activeGoal;
-  chat.pinnedSkill = { id: 'plan' };
-  chat.historyLoaded = true;
-  setGoalEvalImplForTests(async () => ({ met: false, reason: 'A feature check is still failing.' }));
+  assert.deepEqual(intents[0].skill, { id: 'factory', source: 'slash', input: 'documentation/plans/example.md' });
+  assert.equal(intents[0].goalDriven, undefined);
+  assert.equal(chat.activeGoal, undefined);
   await maybeContinueGoalAfterTurn(chat);
-  assert.equal(intents[1].skill.id, 'factory');
-  assert.equal(intents[1].goalDriven, true);
-  assert.match(intents[1].skill.input, /A feature check is still failing/);
-  assert.equal(chat.pinnedSkill.id, 'plan');
-  setGoalEvalImplForTests(async () => ({ met: true, reason: 'All checks pass and the report is committed.' }));
-  await maybeContinueGoalAfterTurn(chat);
-  assert.equal(chat.activeGoal?.achieved, true);
-  assert.equal(intents.length, 2);
+  assert.equal(intents.length, 1);
+  const goal = chat.activeGoal = { conditionText: 'Existing goal', startedAt: 1, tokenBaseline: 0, turnCount: 0 };
   await sendRemoteChatCommand(chatId, 'send', { text: '/factory again' });
-  assert.equal(chat.activeGoal, originalGoal);
+  assert.equal(chat.activeGoal, goal);
 });
 
-test('a server-owned factory goal never schedules renderer evaluation or a duplicate continuation', async () => {
+test('reattaching a workspace plan reads the current checkout after an external edit', async t => {
   const chat = setup();
-  const goal = { factoryRunId: 'start-factory', skillId: 'factory', conditionText: 'All checks pass',
-    startedAt: 1000, turnCount: 0, tokenBaseline: 0 };
-  let sends = 0;
-  globalThis.fetch = async () => {
-    sends++;
-    return Response.json({ receipt: { chatId, commandId: 'start-factory', state: 'accepted', revision: 1 }, frame: { fields: { factoryGoal: goal } } });
+  chat.workspacePath = '/project';
+  const { setLocalServerAvailable, isLocalServerAvailable } = await import('../../src/tools/config');
+  const available = isLocalServerAvailable();
+  setLocalServerAvailable(true);
+  t.after(() => setLocalServerAvailable(available));
+  const ref = { id: 'plan', name: 'build.md', kind: 'workspace' as const,
+    mimeType: 'application/x-minnow-workspace-file', size: 0, workspacePath: 'frontend/docs/plans/build.md' };
+  let version = 'Original plan';
+  const reads: string[] = [], messages: string[] = [];
+  globalThis.fetch = async (url, options) => {
+    if (String(url).endsWith('/api/tools')) {
+      const { name, args, workspaceRoot } = JSON.parse(String(options?.body));
+      assert.equal(name, 'read_file');
+      assert.equal(args.path, ref.workspacePath);
+      reads.push(workspaceRoot);
+      return Response.json({ result: version });
+    }
+    if (String(url).includes('/commands')) {
+      const body = JSON.parse(String(options?.body));
+      messages.push(body.text);
+      return Response.json({ receipt: { chatId, commandId: 'send-' + messages.length, revision: 1, state: 'accepted' } });
+    }
+    return Response.json({});
   };
-  await sendManagedChatAction(chatId, 'send', { text: '/factory Build F1' });
-  const restored = ensureActiveGoal(JSON.parse(JSON.stringify(chat.activeGoal)));
-  assert.deepEqual(restored, goal);
-  chat.activeGoal = restored;
-  await maybeContinueGoalAfterTurn(chat);
-  assert.equal(chat.activeGoal?.turnCount, 0);
-  assert.equal(sends, 1);
+  const send = () => sendProgrammaticChatText(chat, 'Read this plan', { validAttachments: [ref] });
+  await send();
+  version = 'Updated plan on disk';
+  await send();
+  chat.worktreeRoot = '/isolated/project';
+  version = 'Plan in isolated checkout';
+  await send();
+  assert.deepEqual(reads, ['/project', '/project', '/isolated/project']);
+  assert.match(messages[0], /Original plan/);
+  assert.match(messages[1], /Updated plan on disk/);
+  assert.match(messages[2], /Plan in isolated checkout/);
 });
 
 test('Run factory on a saved plan starts the skill in that chat while preserving its pin', { timeout: 5000 }, async t => {
   const chat = setup();
-  const planPath = 'documentation/plans/example.md';
+  const planPath = 'frontend/docs/plans/example.md';
+  chat.worktreeEnabled = true;
   chat.pinnedSkill = { id: 'plan' };
   chat.history.push({ role: 'tool', content: 'Saved', codeChange: { path: planPath, additions: 1, deletions: 0 } });
   let command;
-  globalThis.fetch = async (_url, options) => {
+  globalThis.fetch = async (url, options) => {
+    if (String(url).includes('/api/preview/file/')) return new Response('An uncommitted plan.');
     command = JSON.parse(String(options?.body));
     return Response.json({ receipt: { commandId: 'plan-factory', chatId, revision: 1, state: 'accepted' } });
   };
@@ -308,7 +317,8 @@ test('Run factory on a saved plan starts the skill in that chat while preserving
   await admitted;
   assert.equal(command.intent.skill.id, 'factory');
   assert.equal(command.intent.skill.input, planPath);
-  assert.equal(chat.activeGoal?.skillId, 'factory');
+  assert.match(command.intent.context, /An uncommitted plan/);
+  assert.equal(chat.activeGoal, undefined);
   assert.equal(chat.pinnedSkill.id, 'plan');
 });
 

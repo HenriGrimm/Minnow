@@ -92,7 +92,10 @@ export function createChatWorkspaceResolver({ workspaceRepository = createChatWo
     if (caller.actor === 'agent') assertExecutionCaller(caller);
     const sourceTarget = refresh ? await refreshSourceTarget(caller, input.sourceTarget.chat.id) : input.sourceTarget;
     if (!sourceTarget?.scope || sourceTarget.scope.workspaceId !== caller.scope.workspaceId || sourceTarget.scope.projectId !== caller.scope.projectId) fail('The spawning execution must use its own bound checkout');
-    const project = await adapters.loadProject(sourceTarget.scope.canonicalKey);
+    // A folder mirror belongs to its source project. The target resolver has
+    // already verified each Git registration and included that exact folder.
+    const project = sourceTarget.chat.workspacePreparation?.binding?.repos
+      ? sourceTarget.project : await adapters.loadProject(sourceTarget.scope.canonicalKey);
     const scope = resolveProjectScope(project.registry, { projectId: caller.scope.projectId, workspaceKey: sourceTarget.scope.canonicalKey });
     if (scope.workspaceId !== caller.scope.workspaceId || project.projectId !== caller.scope.projectId) fail('The source checkout identity changed');
     const policy = intersectChatPolicies(caller.policy, sourceTarget.policy, sourceTarget.currentPolicy);

@@ -31,6 +31,32 @@ function fixture(t, disk = false) {
     } };
 }
 
+test('upgrade retires scheduled Factory work and preserves ordinary goals, pending input and history', t => {
+  const f = fixture(t, true);
+  f.repository.ensureManagedChat('child', { projectId: 'project' });
+  f.command('original', { state: 'settled' });
+  f.command('scheduled');
+  f.command('ordinary');
+  f.db.prepare("UPDATE chat_commands SET payload_json=json_set(payload_json,'$.provenance.source','factory') WHERE command_id='scheduled'").run();
+  const goal = f.db.prepare("UPDATE chats SET meta_json=json_set(meta_json,'$.activeGoal',json(?)) WHERE id=?");
+  goal.run(JSON.stringify({ skillId: 'factory', factoryRunId: 'original' }), 'child');
+  goal.run(JSON.stringify({ conditionText: 'My goal' }), 'parent');
+  f.db.prepare("UPDATE chat_conversation_state SET meta_json=json_set(meta_json,'$.factoryRun',json(?)) WHERE chat_id='child'")
+    .run(JSON.stringify({ id: 'original' }));
+  f.db.prepare("INSERT INTO messages (chat_id,seq,role,payload_json) VALUES ('child',0,'assistant',?)")
+    .run(JSON.stringify({ role: 'assistant', content: 'Saved work' }));
+  f.db.prepare("DELETE FROM session_meta WHERE key='managedFactoryRetired'").run();
+
+  f.reopen();
+  assert.equal(f.repository.getCommand('scheduled').state, 'cancelled');
+  assert.equal(f.repository.getCommand('original').state, 'settled');
+  assert.equal(f.repository.getCommand('ordinary').state, 'queued');
+  assert.equal(f.repository.getChat('child').factoryRun, undefined);
+  assert.equal(f.repository.getChat('child').activeGoal, undefined);
+  assert.equal(f.repository.getChat('parent').activeGoal.conditionText, 'My goal');
+  assert.equal(f.repository.readTranscript('child').messages[0].content, 'Saved work');
+});
+
 test('automatic title candidates identify only completed root placeholders without exposing prompt bodies', t => {
   const f = fixture(t);
   f.repository.ensureManagedChat('child', { projectId: 'project' });

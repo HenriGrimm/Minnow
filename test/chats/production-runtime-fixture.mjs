@@ -60,7 +60,7 @@ export async function createProductionRuntimeTestEnvironment() {
       const repository = modules.createChatRepository({ db });
       for (const [id, config] of Object.entries(chats ?? { coordinator: {}, peer: {}, legacy: {}, foreign: { foreign: true } })) {
         repository.createChat({ id, name: id, workspacePath: config.foreign ? foreign : workspace, providerId,
-          modelId: 'model', modeId: config.modeId ?? 'build' });
+          modelId: 'model', worktreeEnabled: config.worktreeEnabled, modeId: config.modeId ?? 'build' });
         if (id === 'legacy') db.prepare('DELETE FROM chat_conversation_state WHERE chat_id=?').run(id);
       }
       const names = toolNames ?? ['agent_capabilities', 'chat_list', 'chat_read', 'chat_send', 'chat_wait', 'chat_stop', 'read_file'];

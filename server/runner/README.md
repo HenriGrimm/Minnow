@@ -237,8 +237,8 @@ round_start → (phase / thinking / delta / stream_meta)* → reasoning_end
   `handleChunk` (`usage`, `stats`, llama.cpp `runtime`, `model`, `finishReason`).
 - `round_start` / `round_end` — `round_end` carries `text`, `reasoning`,
   `toolCallCount`, `usage`, `stats`, `finishReason`, `t0` / `tFirst` / `tEnd`.
-  It fires **after** the last `tool_result` of that round (including a
-  report-tool throw that unwinds the loop). The stream-error partial path is
+  It fires **after** the last `tool_result` of that round, including the
+  receipt for an accepted final report. The stream-error partial path is
   not a round boundary.
 
 `tool_result` now carries `attachments` / `codeChange` / `isError`, and always

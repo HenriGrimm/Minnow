@@ -95,10 +95,9 @@
     {
       "id": "factory",
       "label": "Factory",
-      "description": "Builds working software from a plan or goal without the user: hardens the spec, writes failing acceptance checks first, then builds one feature at a time on its own branch until every check and gate passes. Never asks the user; logs every decision instead. Use when the user asks to run a plan, build an app or feature end to end, run the factory, or orchestrate a plan.",
+      "description": "Implement a plan or software goal end to end, working through acceptance checks, repairing blockers, and verifying the finished result. Use when the user asks to run Factory or carry a build plan through completion.",
       "source": "builtin",
-      "disableModelInvocation": true,
-      "goal": "The factory run is finished: factory/progress.json exists, every feature in it has \"passes\": true, every gate command in factory/factory.json exits 0 on the current tree, all feature checks and the full check command pass, frozen checks match their last authorized contract or amendment, and factory/REPORT.md exists and is committed. Verify by reading the files and running the gates; do not accept the agent's claim."
+      "disableModelInvocation": false
     },
     {
       "id": "fix-ci",
@@ -124,7 +123,7 @@
     {
       "id": "git-setup",
       "label": "Git & GitHub Setup",
-      "description": "Initialize git in the workspace and connect a GitHub remote. Use for /git-setup before a /factory run or when the user asks to set up version control.",
+      "description": "Initialize git in the workspace and connect a GitHub remote. Use for /git-setup or when the user asks to set up version control.",
       "source": "builtin",
       "disableModelInvocation": true
     },

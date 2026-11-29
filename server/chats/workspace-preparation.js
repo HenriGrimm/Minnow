@@ -65,7 +65,7 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
     if (!same(current, expected)) fail('workspace_denied', 'The selected checkout or branch changed. Restore the original checkout before retrying, or explicitly choose Local.');
     return current;
   }
-  async function capture(target, choice, { newChat = false, factory = false } = {}) {
+  async function capture(target, choice, { newChat = false } = {}) {
     const chat = target.chat, previous = newChat ? null : read(chat.id);
     if (choice?.kind === 'local') return null;
     if (choice && choice.kind !== 'automatic') fail('invalid_request', 'Server deferred setup supports automatic worktrees or explicit Local only');
@@ -75,7 +75,7 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
     if (chat.worktreeRoot && previous?.status === 'ready') return null;
     if (chat.worktreeRoot) fail('workspace_denied', 'Detach the existing checkout explicitly before requesting automatic setup');
     if (previous?.intent && previous.status !== 'local') return previous.intent;
-    const source = await readWorktreeSource(chat.workspacePath, { allowInitialization: factory });
+    const source = await readWorktreeSource(chat.workspacePath);
     if (source.checkoutIdentity !== target.checkoutIdentity || key(source.path) !== target.scope.canonicalKey) {
       fail('workspace_denied', 'The source checkout changed before worktree admission');
     }
@@ -121,7 +121,7 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
     if (scope.projectId !== intent.projectId) fail('workspace_denied', 'The prepared checkout is no longer in the original project');
     return { binding: current, scope };
   }
-  // Two factory threads may be admitted against the same folder before either owns a worktree.
+  // Finish legacy Factory worktree intents already admitted with an unborn source.
   async function initializeSource(input, intent) {
     const expected = intent.source;
     return withFileWriteLocks([expected.path], async () => {
@@ -213,9 +213,8 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
           { worktreeEnabled: false, worktreeSetupRequired: false, chatWorktreeManaged: true });
         // Queued sends admitted during this setup must bind this SAME allocation,
         // not become stranded on the captured source scope after the first send.
-        // A continuation may finish the setup after the original factory command was interrupted.
-        const rows = db.prepare("SELECT command_id,captured_json FROM chat_commands WHERE chat_id=? AND (state IN ('accepted','queued','waiting_for_host','running') OR command_id=?)")
-          .all(command.chatId, chat.factoryRun?.id ?? null);
+        const rows = db.prepare("SELECT command_id,captured_json FROM chat_commands WHERE chat_id=? AND state IN ('accepted','queued','waiting_for_host','running')")
+          .all(command.chatId);
         for (const row of rows) {
           const captured = JSON.parse(row.captured_json);
           if (captured.workspacePreparation?.id !== intent.id) continue;

@@ -246,16 +246,7 @@ export async function getSkillById(projectRoot, id) {
   try {
     const parsed = parseSkillFrontmatter(raw);
     const { meta } = parsed;
-    let instructions = parsed.body;
     if (meta.name.trim() !== id) return null;
-    // Explicit-only skills cannot fetch references through load_skill during their turn.
-    // Keep raw editable and expand the shipped factory template only where requested.
-    const marker = '<!-- factory-templates -->';
-    if (id === 'factory' && instructions.includes(marker)) {
-      const templates = await fs.readFile(path.join(builtinRoot, id, 'templates.md'), 'utf8');
-      instructions = instructions.replace(marker, () => templates);
-    }
-
     return {
       id,
       label: meta.label?.trim() || defaultSkillLabel(id),
@@ -263,7 +254,7 @@ export async function getSkillById(projectRoot, id) {
       source,
       path: skillPath,
       version: meta.version?.trim() || undefined,
-      body: instructions,
+      body: parsed.body,
       raw,
       disableModelInvocation: meta['disable-model-invocation'] === 'true', ...skillAccess(meta), ...skillGoal(meta),
     };

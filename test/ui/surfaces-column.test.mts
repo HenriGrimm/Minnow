@@ -193,26 +193,6 @@ test('Graphite panels open before the first message and restore each thread', as
   assert.equal(mainColumn.classList.contains('graphite-new-thread'), false);
   assert.equal(side.querySelector('[data-resource="pty-instance"]'), terminal);
 
-  first.activeGoal = { factoryRunId: 'factory-run', skillId: 'factory', conditionText: 'Ship the app',
-    startedAt: 1, tokenBaseline: 0, turnCount: 3, lastReason: 'Checking the build',
-    factoryProgress: { phase: 'Verifying', completed: 2, total: 2 } };
-  win.dispatchEvent(new win.Event('hashchange'));
-  const factoryButton = [...document.querySelectorAll<HTMLButtonElement>('.graphite-thread-header__actions button')].find(b => b.textContent === 'Factory')!;
-  assert.ok(factoryButton);
-  Object.defineProperty(factoryButton, 'getClientRects', { value: () => [{}] });
-  factoryButton.click();
-  const factoryCard = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Factory"]')!;
-  assert.match(factoryCard.textContent!, /Verifying/);
-  assert.match(factoryCard.textContent!, /2 of 2 features passed/);
-  assert.match(factoryCard.textContent!, /Pause factory/);
-  first.activeGoal.paused = true;
-  const { notifyManagedChatMetadata } = await import('../../src/chat/managed-chat-view');
-  notifyManagedChatMetadata(first.id);
-  assert.match(factoryCard.textContent!, /Resume factory/);
-  factoryCard.querySelector<HTMLButtonElement>('[aria-label="Close factory details"]')!.click();
-  delete first.activeGoal;
-  win.dispatchEvent(new win.Event('hashchange'));
-
   // Canonical tool results arrive without the renderer-owned totals. The
   // thread's Diff entry must survive that, and change counts on navigation.
   first.chatCommandVersion = 1;

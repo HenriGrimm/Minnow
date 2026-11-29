@@ -123,14 +123,11 @@
     },
     {
       "path": "documentation/manual/chat/factory.md",
-      "title": "Build a plan unattended with /factory",
-      "summary": "Open a Code chat in your workspace. You can start with an empty folder. If you already have a saved Build plan, choose Run factory on the plan card. You can also enter a plan path or describe what to build directly. Factory initializes Git when needed. In a project with no commit",
-      "headings": [
-        "Follow the run",
-        "Resume or stop"
-      ],
+      "title": "Build a plan with /factory",
+      "summary": "In a Code chat, choose Run factory on a saved plan or give the skill a plan path or goal. Factory works in the checkout selected for the chat. Choose Local to work on the current branch or enable Worktree in the composer to start in an isolated checkout. For a workspace containin",
+      "headings": [],
       "section": "Chat",
-      "hash": "065d35fb56404088dd05df1c4902a80885b9c7bed03a12f7972de6eda98da223"
+      "hash": "5e9b9c2a4286351e38e3529b6c164936998e47580a2012a17befb79fa0912750"
     },
     {
       "path": "documentation/manual/apps/overview.md",
@@ -344,7 +341,7 @@
       "summary": "Term Meaning in the UI Workspace The project folder used for files, Git, and workspace context. Thread A saved conversation inside a workspace. Open the thread card to check which checkout and model it uses. Surface A tab you can open beside or below a thread, such as Files, Term",
       "headings": [],
       "section": "Reference",
-      "hash": "76e09a0b9dac10b3fc38bee25241440bba858a4b2a1ceba6e9cc5d563aefd35d"
+      "hash": "10122e50d3c6a41a22ac228d5645596de8eee55dd768da1db013d7182637252d"
     },
     {
       "path": "documentation/manual/reference/wiki-and-brain.md",

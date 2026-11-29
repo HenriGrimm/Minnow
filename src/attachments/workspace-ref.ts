@@ -4,6 +4,7 @@
  * stay as attachment chips and resolve via the preview file API on send.
  */
 
+import type { Chat } from '../types';
 import { executeTool } from '../tools/client';
 import { estimateTextByteSize } from './file-card';
 import { isImageFilePath } from './image-path';
@@ -30,10 +31,10 @@ export const WORKSPACE_FILE_MIME = 'application/x-minnow-workspace-file';
 export const WORKSPACE_FILES_MIME = 'application/x-minnow-workspace-files';
 
 /** Loads file text for a workspace path (overridable in tests). */
-export type WorkspaceFileReader = (path: string) => Promise<string>;
+export type WorkspaceFileReader = (path: string, workspaceRoot?: string) => Promise<string>;
 
 /** Loads image bytes as a data URL (overridable in tests). */
-export type WorkspaceImageReader = (path: string) => Promise<WorkspaceImagePayload>;
+export type WorkspaceImageReader = (path: string, workspaceRoot?: string) => Promise<WorkspaceImagePayload>;
 
 function basename(path: string): string {
   const normalized = path.replace(/\\/g, '/');
@@ -108,22 +109,10 @@ export function removeWorkspaceReference(id: string): void {
   removeAttachment(id);
 }
 
-async function defaultWorkspaceFileReader(path: string): Promise<string> {
-  const result = await executeTool('read_file', { path });
-  return result.content ?? '';
-}
-
-async function defaultWorkspaceDocumentReader(path: string): Promise<string> {
-  const result = await executeTool('read_document', { path });
-  const content = result.content ?? '';
-  if (content.startsWith('Error:')) {
-    throw new Error(content.slice('Error:'.length).trim() || content);
-  }
+async function readAttachmentText(tool: 'read_file' | 'read_document', path: string, workspaceRoot?: string): Promise<string> {
+  const { content } = await executeTool(tool, { path }, { workspaceRoot, skipResultCache: true });
+  if (content.startsWith('Error:')) throw new Error(content.slice('Error:'.length).trim() || content);
   return content;
-}
-
-async function defaultWorkspaceImageReader(path: string): Promise<WorkspaceImagePayload> {
-  return readWorkspaceImage(path);
 }
 
 /**
@@ -132,10 +121,12 @@ async function defaultWorkspaceImageReader(path: string): Promise<WorkspaceImage
  */
 export async function resolveWorkspaceReferences(
   attachments: Attachment[],
-  readText: WorkspaceFileReader = defaultWorkspaceFileReader,
-  readImage: WorkspaceImageReader = defaultWorkspaceImageReader,
-  readDocument: WorkspaceFileReader = defaultWorkspaceDocumentReader,
+  chat: Pick<Chat, 'workspacePath' | 'worktreeRoot'>,
+  readText: WorkspaceFileReader = (path, root) => readAttachmentText('read_file', path, root),
+  readImage: WorkspaceImageReader = readWorkspaceImage,
+  readDocument: WorkspaceFileReader = (path, root) => readAttachmentText('read_document', path, root),
 ): Promise<Attachment[]> {
+  const workspaceRoot = chat.worktreeRoot || chat.workspacePath;
   const resolved: Attachment[] = [];
 
   for (const attachment of attachments) {
@@ -148,7 +139,7 @@ export async function resolveWorkspaceReferences(
     const name = basename(path);
     try {
       if (isImageFilePath(path)) {
-        const { dataUrl, mimeType, size } = await readImage(path);
+        const { dataUrl, mimeType, size } = await readImage(path, workspaceRoot);
         resolved.push({
           ...attachment,
           kind: 'image',
@@ -161,8 +152,8 @@ export async function resolveWorkspaceReferences(
       }
 
       const text = isDocumentFilePath(path)
-        ? await readDocument(path)
-        : await readText(path);
+        ? await readDocument(path, workspaceRoot)
+        : await readText(path, workspaceRoot);
       resolved.push({
         ...attachment,
         kind: 'text',

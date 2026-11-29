@@ -200,7 +200,7 @@ function settleGoalUi(): void {
 }
 
 export async function maybeContinueGoalAfterTurn(chat: Chat): Promise<void> {
-  if (chat.activeGoal?.factoryRunId || !isGoalLoopActive(chat)) return;
+  if (!isGoalLoopActive(chat)) return;
   // One evaluation at a time, and never while the agent is still working.
   if (isGoalEvaluating(chat.id) || isGoalTurnBusy(chat)) return;
 
@@ -289,7 +289,7 @@ export function noteManagedGoalExecution(
   continueGoal: (chat: Chat) => Promise<void> = maybeContinueGoalAfterTurn,
 ): void {
   if (chat.chatCommandVersion !== 1 || !execution?.executionId) return;
-  if (chat.activeGoal?.factoryRunId || !isGoalLoopActive(chat) || MANAGED_STOPPED_STATUSES.has(execution.status)) {
+  if (!isGoalLoopActive(chat) || MANAGED_STOPPED_STATUSES.has(execution.status)) {
     managedGoalExecutions.delete(chat.id);
     return;
   }

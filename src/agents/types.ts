@@ -236,6 +236,8 @@ export interface SubAgentRunner {
     nudgeToolUse?: boolean;
     finalizeStructuredOutcome?: boolean;
     reportToolName?: string | null;
+    /** A validated terminal report ends the loop after its tool receipts are recorded. */
+    getReportedSummary?: () => string | undefined;
     modelContextLimit?: number | null;
     signal: AbortSignal;
     toolExecuteContext?: {

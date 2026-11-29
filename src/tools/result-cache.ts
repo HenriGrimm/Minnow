@@ -7,6 +7,7 @@ import { getCachePolicyForTool, type ToolCachePolicy } from './tool-cache-policy
 
 /** Minimal executeTool context for cache scoping (avoids circular import with client.ts). */
 export interface ToolCacheContext {
+  skipResultCache?: boolean;
   chatId?: string;
   /** Override workspace root (desktop drawer, chats sandbox, worktree listing). */
   workspaceRoot?: string;
@@ -599,7 +600,7 @@ export async function executeWithResultCache(
 ): Promise<ToolExecutionResult> {
   const policy = getCachePolicyForTool(name);
   const scopeId = getCacheScope(context);
-  const bypassCache = shouldBypassToolCache(name, args);
+  const bypassCache = context.skipResultCache || shouldBypassToolCache(name, args);
 
   if (!isToolCacheEnabled()) {
     const result = await inner();

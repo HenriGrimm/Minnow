@@ -73,18 +73,13 @@ test('discovers only enabled, model-invocable skills; filters and paginates', as
   assert.equal(catalog.find(skill => skill.id === 'manual').disableModelInvocation, true);
 });
 
-test('explicit factory invocation delivers the shipped checks and sub-agent templates with its goal', async () => {
-  const projectRoot = fileURLToPath(new URL('../../', import.meta.url));
-  const skill = await getSkillById(projectRoot, 'factory');
-  const templates = await fs.readFile(path.join(projectRoot, 'src/skills/factory/templates.md'), 'utf8');
-  const catalogEntry = (await listMergedSkills(projectRoot)).find(row => row.id === 'factory');
+test('Factory loads directly from its portable skill file', async () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const raw = await fs.readFile(path.join(root, 'src/skills/factory/SKILL.md'), 'utf8');
+  const skill = await getSkillById(root, 'factory');
   assert.equal(skill.source, 'builtin');
-  assert.equal(skill.disableModelInvocation, true);
-  assert.match(skill.goal, /factory\/REPORT\.md/);
-  assert.equal(catalogEntry.goal, skill.goal);
-  assert.ok(skill.body.includes(templates));
-  assert.doesNotMatch(skill.body, /<!-- factory-templates -->/);
-  assert.match(skill.raw, /<!-- factory-templates -->/);
+  assert.equal(skill.goal, undefined);
+  assert.equal(skill.body.trim(), raw.split(/^---\s*$/m).at(-1).trim());
 });
 
 test('loads the user override and provides continuation windows and reference origin', async () => {

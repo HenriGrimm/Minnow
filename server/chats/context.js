@@ -205,12 +205,17 @@ export function createChatContext({ repository, resolvePolicyInput, validateRoot
   async function resolveTarget(chatId, options = {}) {
     const chat = repository.getChat(chatId);
     const checkout = options.workspaceRecovery ? chat.workspacePath : chat.worktreeRoot || chat.workspacePath;
-    const prepared = chat.workspacePreparation;
+    // A shared child inherits this verified mirror even if the parent later returns to Local.
+    const relation = chat.agentConversation;
+    const initial = relation?.origin === 'delegated' && relation.profileReference;
+    const sharedMirror = initial && repository.getProfile(initial.profileId, initial.profileVersion)?.snapshot.sharedMirror;
+    const prepared = sharedMirror ? { ...sharedMirror, status: 'ready' } : chat.workspacePreparation;
     const mirrored = Boolean(!options.workspaceRecovery && chat.worktreeRoot && prepared?.intent?.source?.repos);
     const canonical = await directory(checkout);
     let root;
     if (mirrored) {
-      if (prepared.status !== 'ready' || !prepared.binding || key(prepared.binding.path) !== key(canonical) ||
+      if ((sharedMirror && (prepared.intent.chatId !== relation.parentChatId || prepared.intent.projectId !== repository.getChatProjectId(chatId))) ||
+          prepared.status !== 'ready' || !prepared.binding || key(prepared.binding.path) !== key(canonical) ||
           key(prepared.intent.source.path) !== key(await directory(chat.workspacePath))) {
         throw new ChatContractError('workspace_denied', 'The chat no longer has a verified workspace worktree.');
       }
@@ -256,7 +261,7 @@ export function createChatContext({ repository, resolvePolicyInput, validateRoot
         filesystemAccess: currentPolicy.filesystemAccess,
         fileWriteScope: ['workspace', 'full'].includes(captured.fileWriteScope) ? currentPolicy.fileWriteScope : captured.fileWriteScope };
     }
-    if (captured && prepared?.status === 'ready' && prepared.binding?.checkoutIdentity === checkoutIdentity &&
+    if (captured && !sharedMirror && prepared?.status === 'ready' && prepared.binding?.checkoutIdentity === checkoutIdentity &&
         prepared.intent?.projectId === scope.projectId && key(prepared.binding.path) === key(canonical) &&
         captured.workspaceIds?.includes(prepared.intent.sourceWorkspaceId)) {
       // Trusted durable allocation maps the original source ceiling to its

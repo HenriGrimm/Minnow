@@ -229,7 +229,6 @@ test('Factory cards stay visible with their scheduled checks in a stopped lead c
   const parent = shell('factory'), children = ['F1', 'F2', 'F3'].map(id => shell(id, parent.id));
   const area = setup([parent, ...children]);
   parent.chatCommandVersion = 1;
-  parent.activeGoal = { factoryRunId: 'factory-run', startedAt: 1, turnCount: 1, tokenBaseline: 0, conditionText: 'Build the app.' };
   parent.history = [{ role: 'user', content: '/factory Build the app.' }];
   for (const [i, child] of children.entries()) {
     const runId = child.agentConversation!.initialRunId!;
@@ -248,9 +247,7 @@ test('Factory cards stay visible with their scheduled checks in a stopped lead c
       renderChatFromHistory(parent);
       const row = upsertPersistentAgentActivity({ ...task, status: 'running' }, parent.id, area)!;
       assert.equal(row.previousElementSibling?.getAttribute('data-tool-call-id'), spawn.id);
-      assert.match(row.textContent!, /Factory is waiting for the result/);
       assert.equal(row.dataset.status, 'running');
-      parent.activeGoal.paused = true;
       spawn.result = 'Error: Conversation stopped';
       spawn.failed = true;
     }

@@ -342,15 +342,12 @@
   }
 }
 
-.goal-eval-status {
-  margin: 8px 0 12px;
-}
-
 .goal-eval-status--clickable {
-  align-self: flex-start;
+  align-self: center;
+  box-sizing: border-box;
   width: 100%;
-  max-width: min(var(--chat-msg-max), 100%);
-  margin: 8px 0 12px;
+  max-width: var(--chat-reading-width, min(var(--chat-msg-max), 100%));
+  margin: 0;
   padding: 10px 12px;
   border: 1px solid var(--mn-border);
   border-radius: var(--radius-md, 8px);

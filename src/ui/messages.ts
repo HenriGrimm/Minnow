@@ -1472,11 +1472,7 @@ export function clearChat(): void {
       return;
     }
     const chat = getActiveChat();
-    if (chat.activeGoal?.factoryRunId) {
-      const { controlFactoryGoal } = await import('../chat/goal/factory-control');
-      try { await controlFactoryGoal(chat, 'clear'); }
-      catch (error) { showToast(error instanceof Error ? error.message : String(error), 'error'); return; }
-    } else clearActiveGoal(chat);
+    clearActiveGoal(chat);
     clearActiveLoops(chat);
     clearFollowupChain(chat);
     clearChatTodos(chat);

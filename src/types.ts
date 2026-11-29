@@ -201,9 +201,6 @@ export interface ActiveGoalState {
   /** Completion condition text (max 4000 chars). */
   conditionText: string;
   startedAt: number;
-  /** Originating managed factory command. The server owns this goal. */
-  factoryRunId?: string;
-  factoryProgress?: { phase: string; completed: number; total: number };
   /** Explicitly invoked skill to load again on automatic continuation turns. */
   skillId?: string;
   /** Evaluator passes after each goal-driven turn (display only). */

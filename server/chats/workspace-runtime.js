@@ -2,6 +2,13 @@ import { ChatContractError } from './contracts.js';
 import { createChatWorkspaceResolver } from './workspace.js';
 import { createChatWorkspaceRepository } from './workspace-repository.js';
 
+export async function resolveDelegationWorkspace(runtime, input) {
+  const result = await runtime.workspaceResolver.resolve({ ...input, sourceTarget: input.target });
+  // Refresh after allocation so a newly created checkout is visible too.
+  const target = await runtime.context.resolveTarget(input.target.chat.id);
+  return { ...result.chatPatch, scope: result.scope, registry: target.registry, binding: result.binding };
+}
+
 /** Bind protected allocations to the same project context used for all admissions. */
 export function installChatWorkspaces(runtime, options = {}) {
   const assertActive = caller => {

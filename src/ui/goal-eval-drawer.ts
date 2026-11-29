@@ -7,7 +7,8 @@ import { findChatById } from '../state/sessions';
 import { resolveSubAgentOverlayMount } from './chat-mount';
 import { humanizeToolName } from './tool-messages';
 import { renderTranscriptView } from './transcript-view.ts';
-import { iconHtml } from './icon';
+import { createIcon } from './icon';
+import { markPreviewOccluder } from './preview-occlusion';
 
 type StatusTone = 'working' | 'done' | 'failed';
 
@@ -17,13 +18,10 @@ interface OverlayState {
   chatId: string;
   returnFocus: HTMLElement | null;
   onKey: (e: KeyboardEvent) => void;
-  headingType: HTMLElement;
-  statusDot: HTMLElement;
-  statusText: HTMLElement;
+  status: HTMLElement;
   startedEl: HTMLElement;
   endedEl: HTMLElement;
   promptText: HTMLElement;
-  promptToggle: HTMLButtonElement;
   summaryRoot: HTMLElement;
   scroll: HTMLElement;
   transcriptDetails: HTMLDetailsElement;
@@ -56,27 +54,16 @@ function liveStatusLine(session: GoalEvalSession): string {
 
 function renderSummary(root: HTMLElement, session: GoalEvalSession): void {
   root.replaceChildren();
-  if (session.status === 'running') {
-    const line = liveStatusLine(session);
-    if (line) {
-      const p = document.createElement('p');
-      p.className = 'sub-agent-overlay__summary';
-      p.textContent = line;
-      root.appendChild(p);
-    }
-    return;
-  }
+  if (session.status === 'running') return;
 
   if (session.reason?.trim()) {
     const p = document.createElement('p');
-    p.className = 'sub-agent-overlay__summary';
     p.textContent = session.reason.trim();
     root.appendChild(p);
   }
 
   if (session.rawVerdict?.trim()) {
     const pre = document.createElement('pre');
-    pre.className = 'sub-agent-overlay__summary sub-agent-overlay__summary--raw';
     pre.textContent = session.rawVerdict.trim();
     root.appendChild(pre);
   }
@@ -94,9 +81,8 @@ function renderSession(state: OverlayState, opts: { scroll: 'end' | 'sticky' }):
     state.scroll.scrollHeight - state.scroll.scrollTop - state.scroll.clientHeight < 48;
 
   state.sheet.setAttribute('aria-label', `Goal evaluator, ${label}`);
-  state.headingType.textContent = 'Goal evaluator';
-  state.statusText.textContent = label;
-  state.statusDot.className = `sub-agent-overlay__dot sub-agent-overlay__dot--${tone}`;
+  state.status.textContent = label;
+  state.status.className = `sub-agent-overlay__status sub-agent-overlay__status--${tone}`;
 
   const started = formatTimestamp(session.startedAt);
   state.startedEl.textContent = started ? `Started ${started}` : '';
@@ -110,18 +96,11 @@ function renderSession(state: OverlayState, opts: { scroll: 'end' | 'sticky' }):
     findChatById(state.chatId)?.activeGoal?.conditionText?.trim() ||
     '(no condition)';
   state.promptText.textContent = condition;
-  state.promptText.classList.add('is-clamped');
-  state.promptToggle.hidden = true;
-  state.promptToggle.textContent = 'Show more';
-  state.promptToggle.setAttribute('aria-expanded', 'false');
-  requestAnimationFrame(() => {
-    if (!overlay || overlay !== state) return;
-    const overflowing = state.promptText.scrollHeight - state.promptText.clientHeight > 2;
-    state.promptToggle.hidden = !overflowing;
-  });
 
   renderSummary(state.summaryRoot, session);
-  state.transcriptDetails.open = session.status === 'running' || !session.reason?.trim();
+  if (opts.scroll === 'end') {
+    state.transcriptDetails.open = session.status === 'running' || !session.reason?.trim();
+  }
   renderTranscriptView(state.transcriptBody, session.messages as unknown[]);
 
   state.footer.replaceChildren();
@@ -220,6 +199,7 @@ export function openGoalEvalDrawer(chatId: string): void {
 
   const root = document.createElement('div');
   root.className = 'sub-agent-overlay sub-agent-overlay--goal-eval';
+  markPreviewOccluder(root, 'dialog');
 
   const scrim = document.createElement('div');
   scrim.className = 'sub-agent-overlay__scrim';
@@ -234,38 +214,18 @@ export function openGoalEvalDrawer(chatId: string): void {
   const header = document.createElement('header');
   header.className = 'sub-agent-overlay__header';
 
-  const heading = document.createElement('div');
+  const heading = document.createElement('h2');
   heading.className = 'sub-agent-overlay__heading';
-  const kicker = document.createElement('span');
-  kicker.className = 'sub-agent-overlay__kicker';
-  kicker.textContent = 'Goal';
-  const headingType = document.createElement('h2');
-  headingType.className = 'sub-agent-overlay__title';
+  heading.textContent = 'Goal evaluator';
   const status = document.createElement('span');
-  status.className = 'sub-agent-overlay__status';
-  const statusDot = document.createElement('span');
-  statusDot.className = 'sub-agent-overlay__dot';
-  statusDot.setAttribute('aria-hidden', 'true');
-  const statusText = document.createElement('span');
-  statusText.className = 'sub-agent-overlay__status-text';
-  status.appendChild(statusDot);
-  status.appendChild(statusText);
-  heading.appendChild(kicker);
-  heading.appendChild(headingType);
-  heading.appendChild(status);
-
-  const tools = document.createElement('div');
-  tools.className = 'sub-agent-overlay__tools';
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'sub-agent-overlay__icon-btn';
   closeBtn.setAttribute('aria-label', 'Close');
   closeBtn.title = 'Close';
-  closeBtn.innerHTML = closeIconSvg();
+  closeBtn.append(createIcon('close', { size: 16 }));
   closeBtn.addEventListener('click', () => closeGoalEvalDrawer());
-  tools.appendChild(closeBtn);
-  header.appendChild(heading);
-  header.appendChild(tools);
+  header.append(heading, status, closeBtn);
 
   const meta = document.createElement('div');
   meta.className = 'sub-agent-overlay__meta';
@@ -277,51 +237,34 @@ export function openGoalEvalDrawer(chatId: string): void {
   meta.appendChild(startedEl);
   meta.appendChild(endedEl);
 
-  const promptWrap = document.createElement('section');
+  const promptWrap = document.createElement('details');
   promptWrap.className = 'sub-agent-overlay__prompt';
-  const promptLabel = document.createElement('span');
-  promptLabel.className = 'sub-agent-overlay__prompt-label';
+  promptWrap.open = true;
+  const promptLabel = document.createElement('summary');
   promptLabel.textContent = 'Completion condition';
   const promptText = document.createElement('p');
-  promptText.className = 'sub-agent-overlay__prompt-text is-clamped';
-  const promptToggle = document.createElement('button');
-  promptToggle.type = 'button';
-  promptToggle.className = 'sub-agent-overlay__prompt-toggle';
-  promptToggle.hidden = true;
-  promptToggle.textContent = 'Show more';
-  promptToggle.setAttribute('aria-expanded', 'false');
-  promptToggle.addEventListener('click', () => {
-    const clamped = promptText.classList.toggle('is-clamped');
-    promptToggle.textContent = clamped ? 'Show more' : 'Show less';
-    promptToggle.setAttribute('aria-expanded', String(!clamped));
-  });
-  promptWrap.appendChild(promptLabel);
-  promptWrap.appendChild(promptText);
-  promptWrap.appendChild(promptToggle);
+  promptText.className = 'sub-agent-overlay__prompt-text';
+  promptWrap.append(promptLabel, promptText);
 
   const scroll = document.createElement('div');
   scroll.className = 'sub-agent-overlay__scroll';
   const summaryRoot = document.createElement('div');
-  summaryRoot.className = 'sub-agent-overlay__structured';
+  summaryRoot.className = 'sub-agent-overlay__structured sub-agent-overlay__answer';
   const transcriptDetails = document.createElement('details');
   transcriptDetails.className = 'sub-agent-overlay__activity';
-  transcriptDetails.open = true;
   const transcriptSummary = document.createElement('summary');
   transcriptSummary.textContent = 'Activity';
   const transcriptBody = document.createElement('div');
   transcriptBody.className = 'sub-agent-overlay__body';
   transcriptDetails.appendChild(transcriptSummary);
   transcriptDetails.appendChild(transcriptBody);
-  scroll.appendChild(summaryRoot);
-  scroll.appendChild(transcriptDetails);
+  scroll.append(meta, promptWrap, summaryRoot, transcriptDetails);
 
   const footer = document.createElement('footer');
   footer.className = 'sub-agent-overlay__footer';
   footer.hidden = true;
 
   sheet.appendChild(header);
-  sheet.appendChild(meta);
-  sheet.appendChild(promptWrap);
   sheet.appendChild(scroll);
   sheet.appendChild(footer);
   root.appendChild(scrim);
@@ -337,13 +280,10 @@ export function openGoalEvalDrawer(chatId: string): void {
     chatId: id,
     returnFocus,
     onKey,
-    headingType,
-    statusDot,
-    statusText,
+    status,
     startedEl,
     endedEl,
     promptText,
-    promptToggle,
     summaryRoot,
     scroll,
     transcriptDetails,
@@ -356,8 +296,4 @@ export function openGoalEvalDrawer(chatId: string): void {
     if (overlay?.root === root) root.classList.add('is-open');
   });
   closeBtn.focus();
-}
-
-function closeIconSvg(): string {
-  return iconHtml('close', { size: 16 });
 }

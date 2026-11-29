@@ -154,6 +154,8 @@ export function getLocalServerAvailable(): boolean {
 
 /** Optional context for streaming terminal runs and approval UI. */
 export interface ExecuteToolContext {
+  /** Read current file contents when the user attaches a workspace file. */
+  skipResultCache?: boolean;
   /** Private proof from the authenticated server host channel; never model JSON. */
   serverAdmission?: import('./server-admission').ServerToolAdmission;
   executionId?: string;

@@ -323,9 +323,7 @@ export async function sendManagedChatAction(chatId: string, action: RemoteChatAc
   }
   clearReceipt();
   // A rejected send must not leave a goal that can start unrelated work.
-  if (body.frame?.fields?.factoryGoal?.factoryRunId) {
-    chat.activeGoal = body.frame.fields.factoryGoal;
-  } else if (skillGoal && (skillGoal.id !== 'factory' || !Object.hasOwn(body.frame?.fields ?? {}, 'factoryGoal')) && canArmSkillGoal(chat) && !['failed', 'cancelled'].includes(body.receipt.state)) {
+  if (skillGoal && canArmSkillGoal(chat) && !['failed', 'cancelled'].includes(body.receipt.state)) {
     setActiveGoal(chat, skillGoal.condition, skillGoal.id);
     const execution = chat.agentExecution;
     if (execution && execution.commandId === body.receipt.commandId) {

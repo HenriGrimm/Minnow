@@ -463,9 +463,3 @@ html.is-electron-shell .graphite-thread-header__actions {
   background: var(--mn-graphite-button, var(--mn-accent));
   color: var(--mn-graphite-button-text, var(--mn-fg-on-accent));
 }
-
-.factory-feature-progress {
-  width: 100%;
-  height: 6px;
-  accent-color: var(--mn-accent);
-}

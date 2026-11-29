@@ -9,7 +9,7 @@ import { useJsonSessionsStore } from '../config/sessions-repo.js';
 import { createProductionChatRuntime, getProductionChatRuntime, peekProductionChatRuntime, publishProductionChatRuntime, setProductionChatRuntimeFactory } from '../chats/runtime.js';
 import { installChatDelegation } from '../chats/delegation.js';
 import { installLegacyChatImporter } from '../chats/legacy-import.js';
-import { installChatWorkspaces } from '../chats/workspace-runtime.js';
+import { installChatWorkspaces, resolveDelegationWorkspace } from '../chats/workspace-runtime.js';
 import { installChatTools } from '../chats/tools.js';
 import { createAgentChatToolsMiddleware } from '../chats/agent-tools-middleware.js';
 import { createLazyPersistentSubAgentEffector } from '../chats/task-bridge.js';
@@ -139,7 +139,7 @@ export function applyMinnowMiddlewares(connectApp, { resolveSafePath, runWithPat
       },
     });
     publishProductionChatRuntime(runtime);
-    const workspaceResolver = installChatWorkspaces(runtime);
+    installChatWorkspaces(runtime);
     installLegacyChatImporter(runtime);
     installChatTools(runtime);
     installChatDelegation(runtime, { getEngine: parentChatId => getAgentsEngine(parentChatId, { skipRecoveryGate: true }),
@@ -148,11 +148,7 @@ export function applyMinnowMiddlewares(connectApp, { resolveSafePath, runWithPat
         if (!runtime.taskDelivery) throw new ChatContractError('capability_unavailable', 'Task cancellation recovery is not available');
         return runtime.taskDelivery.cancelTree(input);
       },
-      resolveWorkspace: async input => {
-        const result = await workspaceResolver.resolve({ ...input, sourceTarget: input.target });
-        const project = await runtime.context.project(input.target.scope.canonicalKey);
-        return { ...result.chatPatch, scope: result.scope, registry: project.registry, binding: result.binding };
-      },
+      resolveWorkspace: input => resolveDelegationWorkspace(runtime, input),
     });
     await runtime.start();
     void bootAgentsRuntime().catch(error => console.error('[agents] boot recovery failed:', error.message));

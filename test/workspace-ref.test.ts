@@ -6,6 +6,8 @@ import { describe, it } from 'node:test';
 import { resolveWorkspaceReferences } from '../src/attachments/workspace-ref.ts';
 import type { Attachment } from '../src/attachments/types.ts';
 
+const chat = { workspacePath: '/project' };
+
 describe('resolveWorkspaceReferences', () => {
   it('reads workspace paths into text attachments', async () => {
     const input: Attachment[] = [
@@ -19,7 +21,7 @@ describe('resolveWorkspaceReferences', () => {
       },
     ];
 
-    const out = await resolveWorkspaceReferences(input, async (path) => `mock:${path}`);
+    const out = await resolveWorkspaceReferences(input, chat, async (path) => `mock:${path}`);
     assert.equal(out.length, 1);
     assert.equal(out[0].kind, 'text');
     assert.equal(out[0].name, 'foo.ts');
@@ -40,7 +42,7 @@ describe('resolveWorkspaceReferences', () => {
 
     // Non-ASCII on purpose: the chip advertises bytes, not characters.
     const body = 'héllo wörld';
-    const out = await resolveWorkspaceReferences(input, async () => body);
+    const out = await resolveWorkspaceReferences(input, chat, async () => body);
     assert.equal(out[0].size, new TextEncoder().encode(body).length);
     assert.ok(out[0].size > body.length, 'expected byte length, not character length');
   });
@@ -55,7 +57,7 @@ describe('resolveWorkspaceReferences', () => {
       text: 'hi',
     };
 
-    const out = await resolveWorkspaceReferences([textAttachment], async () => {
+    const out = await resolveWorkspaceReferences([textAttachment], chat, async () => {
       throw new Error('should not read');
     });
     assert.deepEqual(out, [textAttachment]);
@@ -73,7 +75,7 @@ describe('resolveWorkspaceReferences', () => {
       },
     ];
 
-    const out = await resolveWorkspaceReferences(input, async () => {
+    const out = await resolveWorkspaceReferences(input, chat, async () => {
       throw new Error('ENOENT');
     });
     assert.equal(out.length, 1);
@@ -94,7 +96,7 @@ describe('resolveWorkspaceReferences', () => {
     ];
 
     const out = await resolveWorkspaceReferences(
-      input,
+      input, chat,
       async () => {
         throw new Error('read_file should not run for images');
       },
@@ -125,7 +127,7 @@ describe('resolveWorkspaceReferences', () => {
     ];
 
     const out = await resolveWorkspaceReferences(
-      input,
+      input, chat,
       async () => 'unused',
       async () => {
         throw new Error('HTTP 404');
@@ -149,7 +151,7 @@ describe('resolveWorkspaceReferences', () => {
     ];
 
     const out = await resolveWorkspaceReferences(
-      input,
+      input, chat,
       async () => {
         throw new Error('read_file should not run for office documents');
       },
@@ -177,7 +179,7 @@ describe('resolveWorkspaceReferences', () => {
     ];
 
     const out = await resolveWorkspaceReferences(
-      input,
+      input, chat,
       async () => {
         throw new Error('read_file should not run for PDFs');
       },

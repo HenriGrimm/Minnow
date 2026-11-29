@@ -9,17 +9,17 @@ import { mergeSkillLists } from './loader';
 import type { SkillDetail, SkillListItem } from './types';
 
 /** Vite expands these literal globs at build time. Node tests read the files directly. */
-async function loadBuiltinSkillRaw(id: string, name: 'SKILL.md' | 'templates.md' = 'SKILL.md'): Promise<string | null> {
+async function loadBuiltinSkillRaw(id: string): Promise<string | null> {
   if (import.meta.env?.MODE) {
-    const modules = import.meta.glob<string>(['./*/SKILL.md', './factory/templates.md'], { query: '?raw', import: 'default' });
-    return modules[`./${id}/${name}`]?.() ?? null;
+    const modules = import.meta.glob<string>('./*/SKILL.md', { query: '?raw', import: 'default' });
+    return modules[`./${id}/SKILL.md`]?.() ?? null;
   }
 
   if (typeof process !== 'undefined' && process.env.MINNOW_TEST === '1') {
     const { readFile } = await import('node:fs/promises');
     const { dirname, join } = await import('node:path');
     const { fileURLToPath } = await import('node:url');
-    const skillPath = join(dirname(fileURLToPath(import.meta.url)), id, name);
+    const skillPath = join(dirname(fileURLToPath(import.meta.url)), id, 'SKILL.md');
     try {
       return await readFile(skillPath, 'utf8');
     } catch {
@@ -110,8 +110,6 @@ export async function fetchSkillById(id: string): Promise<SkillDetail | null> {
     try {
       const { parseSkillFrontmatter, defaultSkillLabel } = await import('./parse-frontmatter');
       const { meta, body } = parseSkillFrontmatter(raw);
-      const templates = id === 'factory' && body.includes('<!-- factory-templates -->')
-        ? await loadBuiltinSkillRaw(id, 'templates.md') : null;
       const detail: SkillDetail = {
         id,
         label: meta.label?.trim() || defaultSkillLabel(id),
@@ -120,7 +118,7 @@ export async function fetchSkillById(id: string): Promise<SkillDetail | null> {
         disableModelInvocation: meta['disable-model-invocation'] === 'true',
         ...(meta.access === 'read-only' || meta.access === 'plans' ? { access: meta.access } : {}),
         ...(meta.goal?.trim() ? { goal: meta.goal.trim().slice(0, 4000) } : {}),
-        body: templates ? body.replace('<!-- factory-templates -->', () => templates) : body,
+        body,
         raw,
       };
       detailCache.set(id, detail);

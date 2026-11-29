@@ -85,6 +85,34 @@ function migrateAddedColumns(database) {
   })();
 }
 
+/** Retire inferred work from the old controller before startup recovery pumps queued sends. */
+function retireManagedFactoryRuns(db) {
+  if (readSessionMeta(db, 'managedFactoryRetired')) return;
+  db.transaction(() => {
+    const commands = db.prepare(`
+      UPDATE chat_commands SET state='cancelled', held=0, revision=revision+1, updated_at=?,
+        error_json=NULL, result_json='{"disposition":"factory_retired"}'
+      WHERE state IN ('accepted','queued','waiting_for_host') AND (
+        json_extract(payload_json,'$.provenance.source')='factory' OR command_id IN
+        (SELECT json_extract(meta_json,'$.factoryRun.id') FROM chat_conversation_state))
+      RETURNING chat_id`).all(Date.now());
+    const goals = db.prepare(`
+      UPDATE chats SET meta_json=json_remove(meta_json,'$.activeGoal')
+      WHERE json_extract(meta_json,'$.activeGoal.factoryRunId') IS NOT NULL OR
+        json_extract(meta_json,'$.activeGoal.skillId')='factory'
+      RETURNING id`).all();
+    db.exec("UPDATE chat_conversation_state SET meta_json=json_remove(meta_json,'$.factoryRun') WHERE json_type(meta_json,'$.factoryRun') IS NOT NULL");
+    const ids = new Set([...commands.map(row => row.chat_id), ...goals.map(row => row.id)]);
+    if (ids.size) {
+      const revision = readSessionMeta(db, 'revision', 0) + 1;
+      writeSessionMeta(db, 'revision', revision);
+      const stamp = db.prepare('INSERT OR REPLACE INTO chat_revisions (chat_id, revision, write_revision) VALUES (?, ?, ?)');
+      for (const id of ids) stamp.run(id, revision, revision);
+    }
+    writeSessionMeta(db, 'managedFactoryRetired', true);
+  })();
+}
+
 /** Older delegated chats stored the spawning checkout as their window's workspace. */
 function repairDelegatedChatWorkspaces(db) {
   db.transaction(() => {
@@ -285,6 +313,7 @@ export function initSessionsSchema(database) {
   migrateAddedColumns(database);
   initChatConversationSchema(database);
   repairDelegatedChatWorkspaces(database);
+  retireManagedFactoryRuns(database);
 
   const version = database.pragma('user_version', { simple: true });
   if (version < SESSIONS_DB_SCHEMA_VERSION) {

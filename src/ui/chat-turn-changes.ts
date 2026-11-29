@@ -200,8 +200,10 @@ export function createTurnChanges(
 /** A saved plan remains actionable after its skill has been unpinned. */
 export function findTurnPlanPath(paths: string[]): string | undefined {
   for (const path of paths) {
-    const plan = normalizeOrchestratePlanPath(path);
-    if (plan) return plan;
+    const relative = path.replace(/\\/g, '/');
+    if (relative.startsWith('/') || relative.includes(':') || relative.split('/').some(part => !part || part === '.' || part === '..')) continue;
+    const match = /^(?:.+\/)?(?:documentation|docs)\/plans\/(.+)$/i.exec(relative);
+    if (match && normalizeOrchestratePlanPath('documentation/plans/' + match[1])) return relative;
   }
   return undefined;
 }
@@ -250,7 +252,14 @@ function createPlanActions(chat: Chat, planPath: string): HTMLElement {
       scheduleSaveSessions();
     }
     try {
-      await sendProgrammaticChatText(chat, text, { clearComposerOnSend: false, requiredSkillId });
+      // A new checkout may exclude a plan the user just saved. Carry its text with either action.
+      let ephemeralContext: string | undefined;
+      if ((chat.worktreeEnabled || chat.worktreeSetupRequired) && !chat.worktreeRoot) {
+        const { readWorkspaceTextFile } = await import('../attachments/workspace-text-read');
+        const plan = await readWorkspaceTextFile(planPath, chat.workspacePath, Date.now());
+        ephemeralContext = 'Saved plan at ' + planPath + '\n\n' + plan;
+      }
+      await sendProgrammaticChatText(chat, text, { clearComposerOnSend: false, requiredSkillId, ephemeralContext });
     } catch (error) {
       setStatus('err', error instanceof Error ? error.message : failure);
     }
@@ -259,7 +268,7 @@ function createPlanActions(chat: Chat, planPath: string): HTMLElement {
     void sendPlanText(`Implement the plan in \`${planPath}\`.`, 'Could not start building the plan');
   });
   build.classList.add('chat-turn-changes__action--primary');
-  button('Run factory', 'boardView', 'Build the plan unattended with /factory: contract-first checks, one feature at a time, in this thread’s worktree', () => {
+  button('Run factory', 'boardView', 'Run the Factory skill on this plan in the current checkout', () => {
     void sendPlanText(planPath, 'Could not start the factory', 'factory');
   });
   return bar;

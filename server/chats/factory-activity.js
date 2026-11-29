@@ -1,4 +1,6 @@
-import { factoryCheckPassed } from './factory-checkpoint.js';
+function factoryCheckPassed(result, command) {
+  return !result?.isError && typeof result?.content === 'string' && result.content.split(/\r?\n/, 1)[0] === command + ' (exit 0)';
+}
 
 /** Project scheduled tools onto their lead input for display. The runner reads the original transcript. */
 export function withFactoryActivity(db, chatId, messages) {

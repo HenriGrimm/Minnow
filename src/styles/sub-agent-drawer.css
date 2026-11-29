@@ -838,6 +838,21 @@
   color: var(--mn-fg-muted);
   overflow-wrap: anywhere;
 }
+.sub-agent-overlay--goal-eval .sub-agent-overlay__icon-btn {
+  margin-inline-start: auto;
+}
+.sub-agent-overlay--goal-eval .sub-agent-overlay__meta,
+.sub-agent-overlay--goal-eval .sub-agent-overlay__answer:not(:empty) {
+  margin-block-end: var(--mn-space-4);
+}
+.sub-agent-overlay__activity > summary {
+  padding-block: var(--mn-space-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.sub-agent-overlay__activity > .sub-agent-overlay__body {
+  margin-block-start: var(--mn-space-2);
+}
 .sub-agent-overlay__action {
   display: inline-flex;
   align-items: center;

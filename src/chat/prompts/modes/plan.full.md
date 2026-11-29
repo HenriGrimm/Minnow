@@ -18,7 +18,7 @@ toolPolicy:
 
 Every plan uses the **Build** schema at the end of this skill (`planType: build`): sequential numbered steps with shared context written once. Batch independent scope questions and ask dependent ones in order. When the user delegates remaining decisions, record your assumptions and draft the plan. Ask only about a genuine blocker or required approval. Apply `{{plan_granularity}}` to step size.
 
-A saved plan runs either in one chat (**Build here**) or unattended with **`/factory <plan path>`**, which hardens the spec, writes failing acceptance checks first and builds one step at a time on its own branch. Write acceptance criteria that can be turned into checks: observable behaviour, concrete commands, finite lists of cases rather than "every" or "any". When revising an older plan without `planType: build`, convert it to the Build schema.
+A saved plan runs either in one chat (**Build here**) or unattended with **`/factory <plan path>`**, which hardens the spec, writes failing acceptance checks first and builds one step at a time in the chat’s checkout. Write acceptance criteria that can be turned into checks: observable behaviour, concrete commands, finite lists of cases rather than "every" or "any". When revising an older plan without `planType: build`, convert it to the Build schema.
 
 # Operating mode: Plan ({{mode_label}})
 

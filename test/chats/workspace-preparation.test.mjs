@@ -11,6 +11,8 @@ import { createChatRepository } from '../../server/chats/repository.js';
 import { createChatContext } from '../../server/chats/context.js';
 import { createChatWorkspacePreparation } from '../../server/chats/workspace-preparation.js';
 import { rebindChatWorkspacePolicy } from '../../server/chats/workspace-preparation.js';
+import { getChatWorktreePath } from '../../server/worktree/paths.js';
+import { readWorktreeSource } from '../../server/chats/worktree-binding.js';
 import { enableChatWorktree } from '../../server/worktree/worktree-ops.js';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
 import { executeServerTool } from '../../server/runtime/tools-middleware.js';
@@ -53,9 +55,13 @@ async function fixture(t, options = {}) {
   const makeAdapter = extra => createChatWorkspacePreparation({ repository, context,
     enableWorktree: args => { setupCalls++; return (options.enableWorktree ?? enableChatWorktree)(args); }, ...extra });
   let adapter = makeAdapter();
-  async function admit(options) {
+  async function admit({ legacyFactory = false } = {}) {
     const target = await context.resolveTarget('ordinary');
-    const intent = await adapter.capture(target, undefined, options);
+    // Older installations persisted the unborn source before their first setup.
+    const intent = legacyFactory ? { version: 1, kind: 'automatic', id: 'old-setup', chatId: 'ordinary',
+      projectId: target.scope.projectId, sourceWorkspaceId: target.scope.workspaceId, title: 'Worktree',
+      source: await readWorktreeSource(repo, { allowInitialization: true }), slotPath: getChatWorktreePath('ordinary', repo) }
+      : await adapter.capture(target);
     const commandId = 'command-' + (++sequence);
     const command = { version: 1, commandId, chatId: 'ordinary', kind: 'send', message: 'Test setup', mode: 'auto',
       requestedAt: Date.now(), clientRequestId: commandId, modelSelection: { providerId: 'fixture', modelId: 'fixture' },
@@ -103,7 +109,7 @@ test('an unborn branch keeps one initial commit when factory setup resumes after
   await fs.writeFile(path.join(f.repo, '.gitignore'), 'private.txt\n');
   await fs.writeFile(path.join(f.repo, 'private.txt'), 'ignored');
   await fs.writeFile(path.join(f.repo, 'file.txt'), 'project');
-  const first = f.reserve(await f.admit({ factory: true }));
+  const first = f.reserve(await f.admit({ legacyFactory: true }));
   const queued = await f.admit();
   await assert.rejects(f.git(['rev-parse', '--verify', 'HEAD']));
   await assert.rejects(f.adapter.prepare(first), /interrupted before allocating/);
@@ -124,7 +130,7 @@ test('an unborn branch keeps one initial commit when factory setup resumes after
 
 test('factory admission leaves a fresh directory alone and cannot initialize its replacement', async t => {
   const f = await fixture(t, { fresh: true });
-  const input = f.reserve(await f.admit({ factory: true }));
+  const input = f.reserve(await f.admit({ legacyFactory: true }));
   await assert.rejects(fs.access(path.join(f.repo, '.git')), { code: 'ENOENT' });
   await fs.rename(f.repo, path.join(f.root, 'original'));
   await fs.mkdir(f.repo);

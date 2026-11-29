@@ -1888,18 +1888,6 @@ export function applySharedChatFrame(
   }
   for (const [name, value] of Object.entries(fields ?? {})) {
     if (['id', 'history', 'historyLoaded', 'composerDraft', 'agentPresentationRevision', '__proto__', 'constructor'].includes(name)) continue;
-    if (name === 'factoryGoal') {
-      if (value && typeof value === 'object') {
-        const incoming = value as ActiveGoalState;
-        if (chat.activeGoal && chat.activeGoal.factoryRunId === incoming.factoryRunId) {
-          delete chat.activeGoal.paused;
-          delete chat.activeGoal.achieved;
-          Object.assign(chat.activeGoal, incoming);
-        } else chat.activeGoal = incoming;
-      }
-      else if (chat.activeGoal?.factoryRunId) delete chat.activeGoal;
-      continue;
-    }
     if (localShellEdit && ['name', 'groupId', 'pinned', 'pinnedAt'].includes(name)) continue;
     if (value === null) delete (chat as unknown as Record<string, unknown>)[name];
     else (chat as unknown as Record<string, unknown>)[name] = value;
