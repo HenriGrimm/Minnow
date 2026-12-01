@@ -580,7 +580,9 @@ function renderPanelChrome(panel: SurfacePanel, view: PanelElements, chat: Chat)
       }
       close.classList.add('graphite-surface-close-tab');
       tabWrap.append(tab, close);
-      view.strip.append(tabWrap);
+      const tabSlot = element('span', 'graphite-surface-tab-slot');
+      tabSlot.append(tabWrap);
+      view.strip.append(tabSlot);
       if (id === active) activeWrap = tabWrap;
     }
     view.add.setAttribute('aria-pressed', String(launcher));

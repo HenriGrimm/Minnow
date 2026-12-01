@@ -185,11 +185,19 @@ html:not(.mn-narrow) .mn-os-code-layer:has(.graphite-surfaces) > #codeStatusBar 
   display: none;
 }
 
-.graphite-surface-tab-wrap {
-  display: inline-flex;
-  align-items: center;
+/* Apply the strip-relative limit separately so long labels cannot inflate
+   the strip's intrinsic width before the percentage can resolve. */
+.graphite-surface-tab-slot {
+  display: flex;
   flex: none;
-  max-width: min(100%, 208px);
+  max-width: 100%;
+}
+
+.graphite-surface-tab-wrap {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 208px;
   border-radius: 6px;
 }
 

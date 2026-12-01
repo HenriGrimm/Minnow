@@ -157,6 +157,47 @@ test('Graphite titlebar layout and hit targets across sidebar states and platfor
     features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
   });
 
+  const surfaceTabLayout = await session.evaluate(`(() => {
+    const header = document.createElement('header');
+    header.className = 'graphite-surface-header';
+    header.innerHTML = '<div class="graphite-surface-tabs" role="tablist"></div>' +
+      '<button class="graphite-surface-icon" aria-label="Open a surface here">+</button>' +
+      '<div class="graphite-surface-controls"><button class="graphite-surface-icon">×</button></div>';
+    const strip = header.firstElementChild;
+    const add = strip.nextElementSibling;
+    const appendTab = label => {
+      const slot = document.createElement('span');
+      slot.className = 'graphite-surface-tab-slot';
+      slot.innerHTML = '<span class="graphite-surface-tab-wrap">' +
+        '<button class="graphite-surface-tab" role="tab"><span>F</span><span class="graphite-surface-tab-label"></span></button>' +
+        '<button class="graphite-surface-icon graphite-surface-close-tab">×</button></span>';
+      slot.querySelector('.graphite-surface-tab-label').textContent = label;
+      strip.append(slot);
+      return slot.firstElementChild;
+    };
+    document.body.append(header);
+    header.style.width = '640px';
+    const tab = appendTab('pasted-2026-12-01-05-17-06-extra-long-filename.png');
+    const gap = add.getBoundingClientRect().left - tab.getBoundingClientRect().right;
+    const longWidth = tab.getBoundingClientRect().width;
+    const shortWidth = appendTab('Files').getBoundingClientRect().width;
+    header.style.width = '220px';
+    const fitsStrip = tab.getBoundingClientRect().width <= strip.getBoundingClientRect().width;
+    const scrolls = strip.scrollWidth > strip.clientWidth;
+    const addX = add.getBoundingClientRect().left;
+    strip.scrollLeft = strip.scrollWidth;
+    const lastTabVisible = strip.lastElementChild.getBoundingClientRect().right <= strip.getBoundingClientRect().right + 1;
+    const addStaysVisible = add.getBoundingClientRect().left === addX &&
+      add.getBoundingClientRect().right < header.getBoundingClientRect().right;
+    header.remove();
+    return { gap, longWidth, shortWidth, fitsStrip, scrolls, lastTabVisible, addStaysVisible };
+  })()`);
+  assert.ok(surfaceTabLayout.gap >= 0 && surfaceTabLayout.gap <= 3, JSON.stringify(surfaceTabLayout));
+  assert.equal(surfaceTabLayout.longWidth, 208);
+  assert.ok(surfaceTabLayout.shortWidth < surfaceTabLayout.longWidth);
+  assert.ok(surfaceTabLayout.fitsStrip && surfaceTabLayout.scrolls &&
+    surfaceTabLayout.lastTabVisible && surfaceTabLayout.addStaysVisible, JSON.stringify(surfaceTabLayout));
+
   const measureArchiveAction = () => session.evaluate(`(() => {
     const list = document.querySelector('.chat-list');
     const action = list.querySelector('.chat-list-section-action');
