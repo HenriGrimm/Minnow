@@ -1165,14 +1165,51 @@
   justify-content: end;
 }
 
+/*
+ * Very collapsed list (MIN-1059): a single-line row cannot fit identity, labels,
+ * agent and age, and the title column collapsed to nothing. Stack instead:
+ * line 1 is priority, id, status, agent outcome and age; line 2 is the title at
+ * full width (up to two lines); the workspace, when shown, drops to line 3.
+ * Labels stay editable in the detail pane.
+ */
 @container issues-list (max-width: 650px) {
   .mn-graphite-apps .issues-page:not(.issues-page--embedded) .issues-shell:not(.is-filter-open) .issues-row {
-    grid-template-columns: 19px 65px 19px minmax(0, 1fr) minmax(0, max-content) minmax(0, max-content) 55px;
+    grid-template-columns: 19px 65px 19px minmax(0, 1fr) max-content;
+    row-gap: 2px;
+    padding-block: calc(6px + var(--mn-density-step));
+  }
+
+  .mn-graphite-apps .issues-page:not(.issues-page--embedded) .issues-shell:not(.is-filter-open) .issues-row__labels {
+    display: none;
+  }
+
+  .mn-graphite-apps .issues-page:not(.issues-page--embedded) .issues-shell:not(.is-filter-open) .issues-row__agent {
+    grid-column: 4;
+    grid-row: 1;
+    justify-self: end;
+    max-width: 100%;
+  }
+
+  .mn-graphite-apps .issues-page:not(.issues-page--embedded) .issues-shell:not(.is-filter-open) .issues-row__created {
+    grid-column: 5;
+    grid-row: 1;
+  }
+
+  .mn-graphite-apps .issues-page:not(.issues-page--embedded) .issues-shell:not(.is-filter-open) .issues-row__title {
+    grid-column: 2 / -1;
+    grid-row: 2;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
   }
 
   .mn-graphite-apps .issues-page:not(.issues-page--embedded) .issues-shell:not(.is-filter-open) .issues-row__workspace {
-    grid-column: 4 / -1;
-    grid-row: 2;
+    grid-column: 2 / -1;
+    grid-row: 3;
   }
 }
 

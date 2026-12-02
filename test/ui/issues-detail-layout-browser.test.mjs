@@ -134,6 +134,27 @@ test('Graphite issue details stay full height while the bulk toolbar is visible'
   const withoutWorkspace = await measure(false);
   assert.equal(withoutWorkspace.workspace.width, 0);
   assert.ok(withoutWorkspace.title.width > withWorkspace.title.width, 'Single-repo layout reclaims the Workspace track');
+  await session.evaluate("document.querySelector('.issues-shell').classList.remove('is-workspace-column-hidden')");
+
+  // MIN-1059: a very collapsed list stacks the title under the identity line.
+  for (const width of [280, 420, 640]) {
+    const row = await session.evaluate(`(() => {
+      document.querySelector('.issues-list-pane').style.maxWidth = '${width}px';
+      const el = document.querySelector('.issues-list-pane .issues-row');
+      const rect = selector => el.querySelector(selector).getBoundingClientRect().toJSON();
+      return { row: el.getBoundingClientRect().toJSON(), id: rect('.issues-row__id'), title: rect('.issues-row__title'),
+        created: rect('.issues-row__created'), workspace: rect('.issues-row__workspace'),
+        labels: rect('.issues-row__labels'), overflows: el.scrollWidth > el.clientWidth };
+    })()`);
+    const detail = `${width}px: ${JSON.stringify(row)}`;
+    assert.ok(row.title.top >= row.id.bottom, `Title sits below the identity line at ${detail}`);
+    assert.ok(row.title.width >= row.row.width * 0.6, `Title spans the row at ${detail}`);
+    assert.ok(row.created.width > 0 && row.created.right <= row.row.right, `Age stays visible at ${detail}`);
+    assert.ok(row.workspace.top >= row.title.bottom, `Workspace drops below the title at ${detail}`);
+    assert.equal(row.labels.width, 0, `Labels move to the detail pane at ${detail}`);
+    assert.equal(row.overflows, false, `Row does not overflow at ${detail}`);
+  }
+  await session.evaluate("document.querySelector('.issues-list-pane').style.maxWidth = ''");
 
   for (const width of [320, 380, 520, 800]) {
     const layout = await session.evaluate(`(() => {
