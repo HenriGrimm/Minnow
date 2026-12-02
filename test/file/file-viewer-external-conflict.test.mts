@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { mergeExternalEditDraft } from '../../src/ui/file-viewer-external-conflict.ts';
 import { viewerDocumentRevision } from '../../src/ui/file-viewer-revision.ts';
@@ -17,4 +18,10 @@ test('loaded revision ignores only editor line-ending normalization', async () =
     await viewerDocumentRevision('one\ntwo\n'));
   assert.notEqual(await viewerDocumentRevision('one\ntwo\n'),
     await viewerDocumentRevision('one\nother\n'));
+});
+
+test('editor can compute the server revision on an HTTP origin without SubtleCrypto', async (t) => {
+  t.mock.getter(globalThis, 'crypto', () => ({ subtle: undefined }) as unknown as Crypto);
+  const expected = createHash('sha256').update('café\n🐟\n').digest('hex');
+  assert.equal(await viewerDocumentRevision('café\r\n🐟\r\n'), expected);
 });

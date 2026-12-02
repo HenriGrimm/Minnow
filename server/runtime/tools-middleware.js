@@ -539,16 +539,20 @@ async function toolSaveFile(args, filePath) {
   const nextContent = String(args.content);
   const createOnly = args?.create_only === true;
   const before = createOnly ? '' : await readUtf8OrEmpty(filePath);
+  let preserveBom = false;
   if (args?.expected_revision !== undefined) {
     const expected = String(args.expected_revision);
-    const current = createHash('sha256')
-      .update(before.replace(/\r\n?/g, '\n'))
-      .digest('hex');
     if (!/^[0-9a-f]{64}$/.test(expected)) return 'Error: invalid expected_revision';
-    if (current !== expected) return 'Error: FILE_VERSION_CONFLICT: file changed on disk';
+    const normalized = before.replace(/\r\n?/g, '\n');
+    const revision = (text) => createHash('sha256').update(text).digest('hex');
+    if (revision(normalized) !== expected) {
+      // Response.text() hides a leading UTF-8 BOM from the editor; keep it on disk.
+      preserveBom = normalized.startsWith('\ufeff') && revision(normalized.slice(1)) === expected;
+      if (!preserveBom) return 'Error: FILE_VERSION_CONFLICT: file changed on disk';
+    }
   }
   const { content: normalizedContent, converted, eol } = coerceContentToFileEol(
-    nextContent,
+    preserveBom ? `\ufeff${nextContent}` : nextContent,
     before,
   );
   await fs.mkdir(path.dirname(filePath), { recursive: true });
