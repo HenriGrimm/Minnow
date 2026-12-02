@@ -5,7 +5,7 @@ import DOMPurify from 'dompurify';
 import { installHappyDomGlobals } from '../os/dom-helpers.mts';
 import { createEmptyChatObject, setSessionStateForTests } from '../../src/state/sessions.ts';
 import { setStorageModeForTests } from '../../src/config/storage-mode.ts';
-import { renderChatFromHistory, cancelChatHistoryBackfill } from '../../src/ui/messages.ts';
+import { renderChatFromHistory, cancelChatHistoryBackfill, createChatStreamingRow } from '../../src/ui/messages.ts';
 import { disposeChatWorkView, installChatWorkView } from '../../src/ui/chat-work.ts';
 import { setChatView } from '../../src/appearance/chat-view.ts';
 import { getTurnPresentedFiles, parsePresentedFiles } from '../../src/chat/presented-files.ts';
@@ -14,7 +14,10 @@ import { getMode } from '../../src/chat/modes/registry.ts';
 import { defaultToolConfig } from '../../src/config/defaults.ts';
 import { saveToolConfig, setLocalServerAvailableForTests } from '../../src/tools/config.ts';
 import { setWorkspaceFromServer, resetWorkspaceStateForTests } from '../../src/state/workspace.ts';
-import { resetViewerTabStoreForTests, getViewerTab } from '../../src/ui/file-viewer-tab-store.ts';
+import { resetViewerTabStoreForTests, getViewerTab, onViewerTabStoreChange } from '../../src/ui/file-viewer-tab-store.ts';
+import { setFileTreeListingWorkspaceRoot } from '../../src/ui/file-tree-listing-root.ts';
+import { setAssistantBubbleContent } from '../../src/markdown/renderer.ts';
+import { resetMarkdownLinkRoutingForTests, takePendingMarkdownHeading } from '../../src/markdown/links.ts';
 import { resetFilePanelStateForTests } from '../../src/state/file-panel.ts';
 import { listPreviewTabs, resetPreviewTabStoreForTests } from '../../src/ui/preview-tab-store.ts';
 import { resolveIsolatedPreviewLoadUrl, resolvePreviewLoadUrl } from '../../src/ui/preview-load-url.ts';
@@ -31,6 +34,7 @@ const content = JSON.stringify({ kind: 'presented-files', version: 1, workspaceR
 beforeEach(() => {
   win = new Window({ url: 'http://localhost:9473' });
   installHappyDomGlobals(win);
+  resetMarkdownLinkRoutingForTests();
   DOMPurify.sanitize = DOMPurify(win as any).sanitize;
   setStorageModeForTests('localStorage');
   resetWorkspaceStateForTests();
@@ -58,6 +62,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
   resetViewerTabStoreForTests();
   resetFilePanelStateForTests();
+  setFileTreeListingWorkspaceRoot(undefined);
   setLocalServerAvailableForTests(false);
   win.close();
 });
@@ -190,7 +195,7 @@ test('Download saves a binary blob with the real filename rather than a custom d
   }
 });
 
-test('browser Open reads from the original file scope after changing workspaces', async () => {
+test('browser Open reads a file in a managed worktree after changing workspaces', async () => {
   setWorkspaceFromServer({ path: 'C:/current-project', label: 'Current project', isDefault: false });
   const config = defaultToolConfig();
   config.toolCache = { enabled: false };
@@ -213,13 +218,50 @@ test('browser Open reads from the original file scope after changing workspaces'
     }
     return new Response('{}', { headers: { 'Content-Type': 'application/json' } });
   };
-  const file = parsePresentedFiles(content)[0];
+  const workspaceRoot = 'C:/Users/test/.minnow/worktrees/source/chat/one';
+  const file = { ...parsePresentedFiles(content)[0], workspaceRoot };
   await openPresentedFile(file);
-  const absolute = 'C:/source-worktree/plan.md';
+  const absolute = workspaceRoot + '/plan.md';
   const { ensureViewerTabLoaded } = await import('../../src/ui/file-viewer.ts');
   await ensureViewerTabLoaded(absolute);
-  assert.equal(getViewerTab(absolute)?.workspaceRoot, 'C:/source-worktree');
+  assert.equal(getViewerTab(absolute)?.workspaceRoot, workspaceRoot);
   assert.equal(getViewerTab(absolute)?.originalContent, '# Original workspace plan');
-  assert.equal(calls.find(call => call.name === 'get_file_metadata')?.workspaceRoot, 'C:/source-worktree');
-  assert.equal(reads[0].searchParams.get('workspaceRoot'), 'C:/source-worktree');
+  assert.equal(calls.find(call => call.name === 'get_file_metadata')?.workspaceRoot, workspaceRoot);
+  assert.equal(reads[0].searchParams.get('workspaceRoot'), workspaceRoot);
+  assert.equal(reads[0].pathname, '/api/preview/file/plan.md');
 });
+
+for (const live of [false, true]) {
+  test(`chat Markdown links open the chat worktree, not the file tree (${live ? 'live' : 'restored'})`, async () => {
+    chat.workspacePath = 'C:/project';
+    chat.worktreeRoot = 'C:/project/.worktrees/estate';
+    setWorkspaceFromServer({ path: chat.workspacePath, label: 'Project', isDefault: false });
+    setFileTreeListingWorkspaceRoot('C:/project/.worktrees/another-chat');
+    const answer = '[Release report](docs/release.md#readiness)';
+    if (live) {
+      const { bubble } = createChatStreamingRow(mount, chat);
+      setAssistantBubbleContent(bubble, answer);
+    } else {
+      chat.history = [{ role: 'user', content: 'Show the report.' }, { role: 'assistant', content: answer }];
+      renderChatFromHistory(chat);
+    }
+    let unsubscribe = () => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const opened = new Promise<void>((resolve, reject) => {
+      unsubscribe = onViewerTabStoreChange(resolve);
+      timer = setTimeout(() => reject(new Error('Link did not open a viewer tab')), 3000);
+    });
+    try {
+      mount.querySelector<HTMLAnchorElement>('a[href="docs/release.md#readiness"]')!.click();
+      await opened;
+      const openedPath = chat.worktreeRoot + '/docs/release.md';
+      assert.equal(getViewerTab(openedPath)?.workspaceRoot, chat.worktreeRoot);
+      assert.equal(getViewerTab(openedPath)?.viewMode, 'markdown-preview');
+      await new Promise<void>(resolve => setImmediate(resolve));
+      assert.equal(takePendingMarkdownHeading(openedPath), 'readiness');
+    } finally {
+      clearTimeout(timer);
+      unsubscribe();
+    }
+  });
+}

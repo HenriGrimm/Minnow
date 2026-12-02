@@ -1,20 +1,11 @@
 import { chatIdFromLink, chatLink } from '../state/chat-relationships';
 import { chatReferenceTitle } from '../state/chat-reference-titles';
+import { minnowRouteHash } from '../lib/minnow-route-hash';
 
 /** Only this Minnow instance (including old loopback ports) owns absolute chat links. */
 export function chatIdFromHref(href: string): string | null {
-  const raw = href.trim();
-  if (raw.startsWith('#')) return chatIdFromLink(raw);
-  try {
-    const url = new URL(raw);
-    const current = new URL(window.location.href);
-    const loopback = (host: string): boolean => ['localhost', '127.0.0.1', '[::1]'].includes(host);
-    if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search) return null;
-    if (url.origin !== current.origin && !(loopback(url.hostname) && loopback(current.hostname))) return null;
-    return chatIdFromLink(url.hash);
-  } catch {
-    return null;
-  }
+  const hash = minnowRouteHash(href);
+  return hash ? chatIdFromLink(hash) : null;
 }
 
 /** Keep the chat id in the anchor while displaying a human-readable conversation title. */

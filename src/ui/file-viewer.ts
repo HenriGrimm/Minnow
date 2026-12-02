@@ -15,7 +15,7 @@ import {
 } from '../attachments/document-path';
 import { setAssistantBubbleContent } from '../markdown/renderer';
 import { mountEditableMarkdownPreview } from './markdown-preview-edit';
-import { scrollMarkdownHeading, takePendingMarkdownHeading } from '../markdown/links';
+import { bindMarkdownWorkspace, scrollMarkdownHeading, takePendingMarkdownHeading } from '../markdown/links';
 import { executeWorkspaceFileAction, getLocalServerAvailable } from '../tools/client';
 import { resolveDocumentHtmlLoadUrl, resolvePreviewLoadUrl } from './preview-load-url';
 import { fileTreeListingRootsEqual, getFileTreeListingWorkspaceRoot } from './file-tree-listing-root';
@@ -583,6 +583,7 @@ export function mountMarkdownPreviewContent(
   tab: ViewerTabState,
   content: string,
 ): void {
+  bindMarkdownWorkspace(preview, tab.workspaceRoot ?? getFileTreeListingWorkspaceRoot() ?? getCurrentWorkspaceInfo().path);
   if (tab.readOnlyExcerpt) {
     setAssistantBubbleContent(preview, content, { streaming: false });
     return;
@@ -1686,7 +1687,7 @@ export interface OpenFileInViewerOptions {
 }
 
 /** Give files from a second checkout distinct tab keys even when their relative paths match. */
-function checkoutFileTabPath(path: string, checkout?: string): string {
+export function checkoutFileTabPath(path: string, checkout = getFileTreeListingWorkspaceRoot() || getCurrentWorkspaceInfo().path): string {
   if (!checkout || /^(?:[A-Za-z]:[\\/]|[\\/])/.test(path)) return path;
   const absolute = checkout.replace(/\\/g, '/').replace(/\/+$/, '') + '/' + path;
   const existingRoot = getViewerTab(path)?.workspaceRoot;

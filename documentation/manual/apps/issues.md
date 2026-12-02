@@ -2,6 +2,8 @@
 
 Open **Issues** from the command palette. Select the workspace you want to work in. To keep issues beside a Code thread, open the surface launcher and use **Open issues** beside **Issue**.
 
+Minnow issue links in chat open the issue directly in **Issues**, not in a browser.
+
 ## Capture a bug in context
 
 1. Use **New issue** in Issues, or **Capture issue** in a Code thread. The thread capture can link the current conversation.

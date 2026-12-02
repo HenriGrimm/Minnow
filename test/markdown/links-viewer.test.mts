@@ -10,7 +10,7 @@ import {
   resetViewerTabStoreForTests,
   snapshotViewerTabEditorContent,
 } from '../../src/ui/file-viewer-tab-store.ts';
-import { decorateRenderedMarkdown, resetMarkdownLinkRoutingForTests } from '../../src/markdown/links.ts';
+import { bindMarkdownWorkspace, decorateRenderedMarkdown, resetMarkdownLinkRoutingForTests } from '../../src/markdown/links.ts';
 
 mock.module('../../src/ui/file-layout.ts', { namedExports: {
   showViewerSplit() {}, hideViewerSplit() {}, hideViewerPaneDom() {}, isMobileLayout: () => false,
@@ -32,9 +32,13 @@ afterEach(async () => {
   resetFilePanelStateForTests();
 });
 
-async function activateReference(markup: string): Promise<void> {
+async function activateReference(markup: string, source?: { path: string; workspaceRoot: string }): Promise<void> {
   const bubble = document.createElement('div');
   bubble.className = 'msg-bubble msg-bubble--md';
+  if (source) {
+    bubble.dataset.mdSourcePath = source.path;
+    bindMarkdownWorkspace(bubble, source.workspaceRoot);
+  }
   bubble.innerHTML = markup;
   document.body.appendChild(bubble);
   decorateRenderedMarkdown(bubble);
@@ -91,4 +95,15 @@ test('source file references still open the editor at the requested lines', asyn
   assert.equal(tab?.path, 'src/main.ts');
   assert.equal(tab?.viewMode, 'editor');
   assert.deepEqual(tab?.pendingInitialLineRange, { startLine: 10, endLine: 12 });
+});
+
+test('a relative link inside a worktree Markdown preview stays in that worktree', async () => {
+  const workspaceRoot = 'C:/project/.worktrees/task';
+  await activateReference('<a href="../overview.md">Overview</a>', {
+    path: workspaceRoot + '/docs/guides/guide.md',
+    workspaceRoot,
+  });
+  const tab = getActiveViewerTab();
+  assert.equal(tab?.workspaceRoot, workspaceRoot);
+  assert.equal(tab?.path, workspaceRoot + '/docs/overview.md');
 });

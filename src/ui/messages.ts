@@ -42,6 +42,8 @@ import { getModelRowForSelectOrCanonicalId, resolveModelInfo, showCachedModelInf
 import { getPermissionLevelCached } from '../config/tool-security-meta';
 import { PERMISSION_LEVEL_META } from '../lib/permissions.mjs';
 import { resolveChatWorktreeRoot } from '../state/chat-worktree';
+import { getCurrentWorkspaceInfo } from '../state/workspace';
+import { bindMarkdownWorkspace } from '../markdown/links';
 import { isActiveChatStreaming, isChatStreaming, isStreamDomVisible } from '../chat/streaming-state';
 import { STREAMING_CARET_CLASS, STREAMING_CARET_SELECTOR, setAssistantBubbleContent } from '../markdown/renderer';
 import { syncComposerMessageQueue } from './composer-message-queue';
@@ -278,10 +280,10 @@ export interface ChatTranscriptPresentation {
 export function renderChatTranscriptHistory(
   area: HTMLElement,
   history: Message[],
-  identity: { id: string; modeId?: Chat['modeId'] },
+  identity: Pick<Chat, 'id' | 'modeId' | 'workspacePath' | 'worktreeRoot'>,
   presentation: ChatTranscriptPresentation,
 ): void {
-  const chat: Chat = { ...identity, name: '', workspacePath: '', modelId: '', history,
+  const chat: Chat = { ...identity, name: '', modelId: '', history,
     updatedAt: 0, lastStats: null, modelInfo: {} };
   const ctx = { ...historyRenderContext(chat), presentation };
   const wasEmbedded = embeddedHistoryPaint;
@@ -900,6 +902,11 @@ function resolveBubbleTargetChat(meta?: BubbleRenderMeta): Chat {
   return sessionState?.chats.find((c) => c.id === targetId) ?? active;
 }
 
+function bindChatMarkdownWorkspace(row: HTMLElement, chat: Pick<Chat, 'worktreeRoot' | 'workspacePath'>): void {
+  const workspace = chat.workspacePath?.trim() || getCurrentWorkspaceInfo().path;
+  bindMarkdownWorkspace(row, resolveChatWorktreeRoot(chat) ?? workspace);
+}
+
 function bubbleDomStub(): { wrap: HTMLDivElement; bubble: HTMLDivElement } {
   const stub = document.createElement('div');
   return { wrap: stub, bubble: stub };
@@ -1130,6 +1137,7 @@ export function appendBubble(
 
   const wrap = document.createElement('div');
   wrap.className = `msg ${role}`;
+  bindChatMarkdownWorkspace(wrap, chat);
   if (meta) {
     wrap.dataset.historyIndex = String(meta.historyIndex);
     wrap.dataset.turnKind = meta.turnKind;
@@ -1327,7 +1335,7 @@ export function appendStreamingAssistantRow(forChatId?: string): StreamingAssist
 
   removeStaleLiveStreamingRows(mount);
 
-  const row = createChatStreamingRow(mount);
+  const row = createChatStreamingRow(mount, targetChat);
   beginStreamAnnouncer(row.wrap);
   installChatWorkView(mount, targetChat, () => isChatStreaming(targetChat.id));
   scrollChatIfPinned();
@@ -1335,10 +1343,14 @@ export function appendStreamingAssistantRow(forChatId?: string): StreamingAssist
 }
 
 /** Shared streaming shell; the caller owns its mount and lifecycle. */
-export function createChatStreamingRow(mount: HTMLElement): StreamingAssistantRow {
+export function createChatStreamingRow(
+  mount: HTMLElement,
+  chat?: Pick<Chat, 'worktreeRoot' | 'workspacePath'>,
+): StreamingAssistantRow {
   const sending = mount.querySelector<HTMLDivElement>(':scope > .msg--sending-status');
   const wrap = sending ?? document.createElement('div');
   wrap.className = 'msg assistant msg--awaiting-prose';
+  if (chat) bindChatMarkdownWorkspace(wrap, chat);
   delete wrap.dataset.pendingCommandId;
   if (!sending) {
     const label = document.createElement('div');

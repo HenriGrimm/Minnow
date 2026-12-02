@@ -54,7 +54,7 @@ export function createEmbeddedChatTranscript(mount: HTMLElement, scroller: HTMLE
   }
 
   function mountLiveRow(chat: Chat, presentation: ChatTranscriptPresentation) {
-    const row = createChatStreamingRow(mount);
+    const row = createChatStreamingRow(mount, chat);
     const key = String(chat.history.length);
     row.wrap.dataset.historyIndex = key;
     const options = {

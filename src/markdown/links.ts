@@ -10,6 +10,8 @@
 import { isMarkdownFilePath } from '../ui/file-markdown-path';
 import { chatIdFromLink } from '../state/chat-relationships';
 import { chatIdFromHref, decorateChatReference } from '../ui/chat-reference-chip';
+import { issueIdFromHref, issueLink } from '../ui/issue-mention-link';
+import { relativeWorkspacePath } from '../lib/normalize-workspace-path';
 
 const HTTP_URL_RE = /^https?:\/\//i;
 
@@ -50,6 +52,22 @@ export type MarkdownLineRange = { startLine: number; endLine: number };
 
 let routingBound = false;
 
+const markdownWorkspaces = new WeakMap<Element, string>();
+
+/** Bind a rendered surface to its checkout, independently of the file tree. */
+export function bindMarkdownWorkspace(surface: Element, workspaceRoot?: string): void {
+  if (workspaceRoot) markdownWorkspaces.set(surface, workspaceRoot);
+  else markdownWorkspaces.delete(surface);
+}
+
+function markdownWorkspaceFor(root: Element): string | undefined {
+  for (let node: Element | null = root; node; node = node.parentElement) {
+    const workspace = markdownWorkspaces.get(node);
+    if (workspace) return workspace;
+  }
+  return undefined;
+}
+
 /** Heading fragment to scroll after the target markdown file mounts. */
 let pendingHeadingScroll: { path: string; headingId: string } | null = null;
 
@@ -68,6 +86,7 @@ export type MarkdownLinkAction =
   | { type: 'http'; url: string }
   | { type: 'heading'; id: string }
   | { type: 'chat'; chatId: string }
+  | { type: 'issue'; issueId: string }
   | {
       type: 'workspace';
       path: string;
@@ -120,6 +139,13 @@ export function hardenMarkdownAnchors(root: ParentNode): void {
   });
   root.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((anchor) => {
     const href = anchor.getAttribute('href')?.trim() ?? '';
+    const issueId = issueIdFromHref(href);
+    if (issueId) {
+      anchor.setAttribute('href', issueLink(issueId));
+      anchor.removeAttribute('target');
+      anchor.removeAttribute('rel');
+      return;
+    }
     const chatId = chatIdFromHref(href);
     if (chatId && !anchor.closest('pre, code')) {
       decorateChatReference(anchor, chatId);
@@ -225,6 +251,8 @@ export function classifyMarkdownHref(
   if (MAIL_OR_TEL_RE.test(trimmed)) return { type: 'pass' };
   const linkedChatId = chatIdFromHref(trimmed);
   if (linkedChatId) return { type: 'chat', chatId: linkedChatId };
+  const issueId = issueIdFromHref(trimmed);
+  if (issueId) return { type: 'issue', issueId };
 
   if (trimmed.startsWith('//')) {
     try {
@@ -349,23 +377,22 @@ function openWorkspaceFromMarkdown(
   path: string,
   headingId?: string,
   lineRange?: MarkdownLineRange,
+  workspaceRoot?: string,
 ): void {
   if (workspaceOpenerForTests) {
     if (headingId) queueHeadingScroll(path, headingId);
     workspaceOpenerForTests(path, headingId, lineRange);
     return;
   }
-  if (headingId) queueHeadingScroll(path, headingId);
   void import('../ui/file-viewer').then(async (mod) => {
-    await mod.openFileInViewer(
-      path,
-      isMarkdownFilePath(path)
-        ? { asCode: false }
-        : lineRange
-        ? { asCode: true, initialLineRange: lineRange }
-        : undefined,
-    );
-    if (headingId) scrollMountedMarkdownHeading(path);
+    const tabPath = mod.checkoutFileTabPath(path, workspaceRoot);
+    if (headingId) queueHeadingScroll(tabPath, headingId);
+    await mod.openFileInViewer(path, {
+      workspaceRoot,
+      ...(isMarkdownFilePath(path) ? { asCode: false }
+        : lineRange ? { asCode: true, initialLineRange: lineRange } : {}),
+    });
+    if (headingId) scrollMountedMarkdownHeading(tabPath);
   });
 }
 
@@ -386,7 +413,12 @@ export function handleMarkdownLinkClick(event: MouseEvent): void {
 
   // Use the raw attribute. `anchor.href` is already resolved against the SPA origin.
   const href = anchor.getAttribute('href') ?? '';
-  const action = classifyMarkdownHref(href, sourcePathForAnchor(anchor));
+  const workspaceRoot = markdownWorkspaceFor(root);
+  const sourcePath = sourcePathForAnchor(anchor);
+  const relativeSource = sourcePath && workspaceRoot
+    ? relativeWorkspacePath(workspaceRoot, sourcePath) ?? sourcePath
+    : sourcePath;
+  const action = classifyMarkdownHref(href, relativeSource);
 
   if (action.type === 'pass') return;
 
@@ -397,6 +429,10 @@ export function handleMarkdownLinkClick(event: MouseEvent): void {
 
   if (action.type === 'chat') {
     void import('../os/chat-launch').then(module => module.launchCodeWithChat(action.chatId));
+    return;
+  }
+  if (action.type === 'issue') {
+    window.location.hash = issueLink(action.issueId);
     return;
   }
 
@@ -412,7 +448,7 @@ export function handleMarkdownLinkClick(event: MouseEvent): void {
     return;
   }
 
-  openWorkspaceFromMarkdown(action.path, action.headingId, action.lineRange);
+  openWorkspaceFromMarkdown(action.path, action.headingId, action.lineRange, workspaceRoot);
 }
 
 /** Install capture-phase listeners once at boot. */

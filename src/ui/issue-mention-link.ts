@@ -1,4 +1,14 @@
 import { splitIssueIdTokens } from '../chat/issue-mentions';
+import { minnowRouteHash } from '../lib/minnow-route-hash';
+
+export function issueLink(issueId: string): string {
+  return `#/app/issues/${encodeURIComponent(issueId)}`;
+}
+
+export function issueIdFromHref(href: string): string | null {
+  const hash = minnowRouteHash(href);
+  return /^#\/app\/issues\/([A-Za-z0-9]+-\d+)$/.exec(hash ?? '')?.[1] ?? null;
+}
 
 /** Clickable issue id in a chat bubble; opens the issue in the Issues app. */
 export function createIssueMentionLink(issueId: string): HTMLButtonElement {
@@ -9,7 +19,7 @@ export function createIssueMentionLink(issueId: string): HTMLButtonElement {
   btn.title = `Open ${issueId}`;
   btn.addEventListener('click', (ev) => {
     ev.stopPropagation();
-    window.location.hash = `#/app/issues/${encodeURIComponent(issueId)}`;
+    window.location.hash = issueLink(issueId);
   });
   return btn;
 }

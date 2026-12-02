@@ -15,6 +15,10 @@ import {
   setMarkdownWorkspaceOpenerForTests,
 } from '../../src/markdown/links.ts';
 import { installHappyDomGlobals, teardownHappyDomAsync } from '../os/dom-helpers.mts';
+import {
+  initMinnowBrowserLinkRouting,
+  resetMinnowBrowserLinkRoutingForTests,
+} from '../../src/ui/minnow-browser-links.ts';
 
 describe('markdown links', () => {
   /** @type {Window | undefined} */
@@ -32,6 +36,7 @@ describe('markdown links', () => {
       win = undefined;
     }
     resetMarkdownLinkRoutingForTests();
+    resetMinnowBrowserLinkRoutingForTests();
   });
 
   test('githubHeadingSlug matches GitHub-style fragments', () => {
@@ -72,6 +77,49 @@ describe('markdown links', () => {
     for (const text of ['const x = 1', 'https://example.com/a.ts', 'hi@example.com', 'npm run build', 'foo()', 'src/a.ts:0', 'src/a.ts:9-2']) {
       assert.equal(inlineFileReferenceHref(text), null, text);
     }
+  });
+
+  test('recognizes local issue URLs without treating unrelated web links as issues', () => {
+    const hash = '#/app/issues/COL-136';
+    for (const href of [hash, `/${hash}`, `http://localhost:9473/${hash}`, `//127.0.0.1:9474/${hash}`]) {
+      assert.deepEqual(classifyMarkdownHref(href, null), { type: 'issue', issueId: 'COL-136' });
+    }
+    for (const href of [
+      `https://example.com/${hash}`,
+      `http://localhost:9473/other${hash}`,
+      `http://localhost:9473/?other=1${hash}`,
+      `http://localhost:9473/${hash}/other`,
+      'https://github.com/acme/app/issues/136',
+    ]) {
+      assert.equal(classifyMarkdownHref(href, null).type, 'http', href);
+    }
+  });
+
+  test('assistant issue link keeps its label and opens Issues with browser routing installed first', () => {
+    initMinnowBrowserLinkRouting();
+    const area = document.createElement('div');
+    area.id = 'chatArea';
+    const bubble = document.createElement('div');
+    bubble.className = 'msg-bubble msg-bubble--md';
+    area.append(bubble);
+    document.body.append(area);
+    const hash = '#/app/issues/COL-136';
+    const copiedUrl = `http://localhost:9473/${hash}`;
+    bubble.innerHTML = `<p>Created backlog issue <a href="${copiedUrl}" target="_blank" rel="noopener">COL-136</a>.</p>`;
+    decorateRenderedMarkdown(bubble);
+    const anchor = bubble.querySelector('a')!;
+    assert.equal(anchor.textContent, 'COL-136');
+    assert.equal(anchor.getAttribute('href'), hash);
+    assert.equal(anchor.hasAttribute('target'), false);
+    anchor.click();
+    assert.equal(window.location.hash, hash);
+
+    // A raw anchor still takes the in-app route even if it missed decoration.
+    window.location.hash = '#/app/code/chat';
+    anchor.setAttribute('href', copiedUrl);
+    const event = new window.MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true });
+    assert.equal(anchor.dispatchEvent(event), false);
+    assert.equal(window.location.hash, hash);
   });
 
   test('inline references are accessible links, avoid fences and existing anchors, and route lines', () => {

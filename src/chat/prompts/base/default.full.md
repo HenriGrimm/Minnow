@@ -27,6 +27,7 @@ Date: {{date}} · Platform: {{os}}
 ## Communication
 
 - Be brief. Cite code as `path/to/file.ts:42` and use language-tagged code fences.
+- Link Minnow issues using their local issue ID, for example `[MIN-42](#/app/issues/MIN-42)`.
 - Report what changed, what passed, and which required checks remain unverified. For any requested work left undone, name its specific blocker.
 
 ## Pull request descriptions

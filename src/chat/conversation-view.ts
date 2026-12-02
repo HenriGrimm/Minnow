@@ -25,7 +25,7 @@ export interface ConversationView {
 /** Main-chat history and event painting inside an independently owned transcript. */
 export function createConversationView(
   mount: HTMLElement,
-  identity: Pick<Chat, 'id' | 'modeId'>,
+  identity: Pick<Chat, 'id' | 'modeId' | 'workspacePath' | 'worktreeRoot'>,
   presentation: ChatTranscriptPresentation,
   scroll: () => void = () => {},
 ): ConversationView {
@@ -65,7 +65,7 @@ export function createConversationView(
 
   const ensurePainter = () => {
     if (painter) return painter;
-    row = createChatStreamingRow(mount);
+    row = createChatStreamingRow(mount, identity);
     row.wrap.dataset.historyIndex = String(messageIndex);
     const key = String(messageIndex);
     const options = { expanded: presentation.isThoughtExpanded(key),

@@ -1,4 +1,5 @@
 import { HTTP_URL_RE } from './preview-url';
+import { issueIdFromHref } from './issue-mention-link';
 
 /** Chat transcript roots that receive delegated link routing. */
 const CHAT_LINK_ROOT_IDS = [
@@ -73,7 +74,8 @@ export function handleMinnowBrowserLinkClick(event: MouseEvent): void {
   if (!isChatMessageLink(anchor) || !isInsideChatLinkRoot(anchor)) return;
 
   const href = resolveMinnowBrowserHref(anchor);
-  if (!href) return;
+  // The Markdown router owns local issue links even before decoration.
+  if (!href || issueIdFromHref(href)) return;
 
   event.preventDefault();
   event.stopPropagation();

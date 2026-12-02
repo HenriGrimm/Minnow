@@ -1,6 +1,7 @@
 import type { PreviewSource } from '../state/file-panel';
 import { getSessionToken, withSessionToken } from '../api/session-token.ts';
 import { getViewWorkspacePath } from '../state/view-workspace.ts';
+import { relativeWorkspacePath } from '../lib/normalize-workspace-path';
 
 const PREVIEW_FILE_API = '/api/preview/file/';
 const PREVIEW_DOCUMENT_HTML_API = '/api/preview/document-html/';
@@ -26,8 +27,15 @@ async function isolatedUrl(path: string, workspaceRoot?: string): Promise<string
   return new URL(`/p/${access.token}${path}`, access.origin).href;
 }
 
-function encodeWorkspaceFilePath(input: string): string {
-  const normalized = input.trim().replace(/\\/g, '/');
+function encodeWorkspaceFilePath(input: string, workspaceRoot?: string): string {
+  let normalized = input.trim().replace(/\\/g, '/');
+  // Viewer tab keys can be absolute. Keep the checkout prefix out of preview
+  // paths: it can contain blocked segments such as ~/.minnow/worktrees.
+  const relative = workspaceRoot && /^(?:[A-Za-z]:\/|\/)/.test(normalized)
+    ? relativeWorkspacePath(workspaceRoot, normalized) : null;
+  if (relative && relative !== '.' && !relative.split('/').some(part => part === '..' || part === '.')) {
+    normalized = relative;
+  }
   // Preserve absolute POSIX paths through URL parsing rather than making them workspace-relative.
   return normalized.startsWith('/') ? encodeURIComponent(normalized)
     : normalized.split('/').map(segment => encodeURIComponent(segment)).join('/');
@@ -68,7 +76,7 @@ export function workspacePreviewUrl(
             typeof cacheBustOrOptions === 'number' ? cacheBustOrOptions : undefined,
           workspaceRoot,
         };
-  const encoded = encodeWorkspaceFilePath(relativePath);
+  const encoded = encodeWorkspaceFilePath(relativePath, options.workspaceRoot);
   let url = `${PREVIEW_FILE_API}${encoded}`;
   if (options.cacheBust !== undefined) {
     url = appendQueryParam(url, 'v', String(options.cacheBust));
@@ -89,7 +97,7 @@ export function workspaceDocumentHtmlUrl(
   cacheBust?: number,
   workspaceRoot?: string,
 ): string {
-  const encoded = encodeWorkspaceFilePath(relativePath);
+  const encoded = encodeWorkspaceFilePath(relativePath, workspaceRoot);
   let url = `${PREVIEW_DOCUMENT_HTML_API}${encoded}`;
   if (cacheBust !== undefined) {
     url = appendQueryParam(url, 'v', String(cacheBust));
