@@ -1,9 +1,9 @@
 import { escapeHtml } from '../issues/markdown-inline';
 import { iconHtml } from './icon';
 import { markPreviewOccluder, unmarkPreviewOccluder } from './preview-occlusion';
-import { showToast } from './toast';
 import type { ContextBudget, ContextUsageSection } from '../chat/context-usage';
 import { formatStatCount } from '../usage/format-stat-count';
+import { getActiveChat } from '../state/sessions';
 
 import {
   getActiveContextUsageSurface,
@@ -60,35 +60,11 @@ function renderSummary(budget: ContextBudget): string {
 
 /** Compact now: the same manual checkpoint `/compact` writes (no completion call). */
 async function handleCompactNow(button: HTMLButtonElement): Promise<void> {
-  // Loaded on click: the panel renders in places that never load the transcript.
-  const [{ isChatStreaming }, { getActiveChat, scheduleSaveSessions }, { renderChatFromHistory }, { setStatus }] =
-    await Promise.all([
-      import('../chat/streaming-state'),
-      import('../state/sessions'),
-      import('./messages'),
-      import('./status'),
-    ]);
-  const chat = getActiveChat();
-  if (isChatStreaming(chat.id)) {
-    setStatus('err', 'Wait for the current reply to finish');
-    return;
-  }
   button.disabled = true;
   try {
-    const { compactChatHistory } = await import('../chat/context/compact-command');
-    const modelId =
-      chat.modelId?.trim() ||
-      '';
-    const result = compactChatHistory(chat, { modelId });
-    if (!result.ok) {
-      setStatus('err', result.reason);
-      return;
-    }
-    scheduleSaveSessions();
-    renderChatFromHistory(chat);
-    showToast(result.status);
-    const { refreshContextUsageRing } = await import('./context-usage-ring');
-    refreshContextUsageRing();
+    const chat = getActiveChat();
+    const { runManualCompaction } = await import('../chat/context/compact-command');
+    if (getActiveChat().id === chat.id) await runManualCompaction(chat);
   } finally {
     button.disabled = false;
   }

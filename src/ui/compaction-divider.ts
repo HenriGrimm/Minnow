@@ -1,6 +1,7 @@
 import type { ContextNoticeMessage } from '../types';
 import { createIcon } from './icon';
 import { createCompactionSummary } from './compaction-summary';
+import { formatStatCount } from '../usage/format-stat-count';
 
 /** Compact token count: 142000 → "142k", 1450 → "1.5k". */
 function formatK(tokens: number): string {
@@ -28,7 +29,10 @@ export function compactionDividerLabel(notice: ContextNoticeMessage): string {
   }
   const rounds = notice.droppedRounds ?? 0;
   if (rounds > 0) parts.push(`${rounds} tool round${rounds === 1 ? '' : 's'} folded`);
-  if (compaction && compaction.tokensBefore > 0 && compaction.tokensAfter > 0) {
+  const context = notice.compactionContextUsage;
+  if (context && Number.isFinite(context.before) && Number.isFinite(context.after)) {
+    parts.push(`${context.beforeEstimated ? '~' : ''}${formatStatCount(context.before).full} → ~${formatStatCount(context.after).full} tokens`);
+  } else if (compaction && compaction.tokensBefore > 0 && compaction.tokensAfter > 0) {
     parts.push(`${formatK(compaction.tokensBefore)} → ${formatK(compaction.tokensAfter)} tokens`);
   }
   return parts.join(' · ');

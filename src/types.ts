@@ -398,6 +398,8 @@ export interface ContextNoticeMessage {
    * history but reach the model only through `summary`.
    */
   compaction?: import('../server/runner/compaction/index').PersistedCompaction;
+  /** Whole-prompt counts shown when a manual checkpoint was created, excluding pending input. */
+  compactionContextUsage?: { before: number; after: number; beforeEstimated: boolean };
 }
 
 export type PromptInjectionKind = 'brain-notes' | 'code-map' | 'context-documents';

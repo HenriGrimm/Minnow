@@ -656,11 +656,12 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
     chat.modelId?.trim() ||
     '';
 
-  const compactDispatch = await handleCompactCommand(chat, rawText, sendModelId);
-  if (compactDispatch === 'handled') {
-    clearComposerAfterSend(chat, input);
-    return;
-  }
+  const compactDispatch = await handleCompactCommand(chat, rawText, () => {
+    if (getActiveChat().id === chat.id && input.value.trim() === rawText) {
+      clearComposerAfterSend(chat, input);
+    }
+  });
+  if (compactDispatch === 'handled') return;
 
   let goalDriven = isGoalLoopActive(chat);
   let effectiveRawText = rawText;

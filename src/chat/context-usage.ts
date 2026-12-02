@@ -70,10 +70,8 @@ export interface ContextBudget {
   /** Model max context length when known. */
   limit: number | null;
   /**
-   * Tokens counted toward the window: native context occupancy when supplied,
-   * otherwise last-turn API total when known,
-   * otherwise the character estimate. Pending composer/attachments/in-flight
-   * tool JSON are added on top.
+   * Tokens counted toward the window: current native occupancy or last-request
+   * usage, otherwise the prompt estimate. Pending input is added on top.
    */
   used: number;
   /** limit - used when limit is known. */
@@ -381,15 +379,15 @@ export function assembleContextBudget(params: {
   lastTurnCompletionTokens?: number | null;
   lastTurnTotalTokens?: number | null;
   nativeContext?: { used: number; limit?: number };
+  /** A manual checkpoint changed the prompt after the last reported usage. */
+  requestPredatesCompaction?: boolean;
   sessionUsage?: ContextBudget['sessionUsage'];
 }): ContextBudget {
   const lastTurnPromptTokens = params.lastTurnPromptTokens ?? null;
   const lastTurnCompletionTokens = params.lastTurnCompletionTokens ?? null;
   const lastTurnTotalTokens = params.lastTurnTotalTokens ?? null;
-  const apiCore = params.nativeContext?.used ?? (
-    lastTurnTotalTokens != null
-      ? lastTurnTotalTokens
-      : lastTurnPromptTokens);
+  const apiCore = params.nativeContext?.used ??
+    (params.requestPredatesCompaction ? null : lastTurnTotalTokens ?? lastTurnPromptTokens);
 
   let breakdown = buildContextUsageBreakdown(
     params.estimate,
@@ -438,6 +436,20 @@ export function assembleContextBudget(params: {
   };
 }
 
+/** Walk only the tail newer than the measurement. For API usage the assistant
+ * row is the boundary; for native usage it is the recorded history length. */
+function hasNewerManualCheckpoint(chat: Chat, nativeHistoryLength?: number): boolean {
+  for (let i = chat.history.length - 1; i >= (nativeHistoryLength ?? 0); i--) {
+    const row = chat.history[i];
+    if (row?.role === 'context' && row.compaction?.version === 1 && row.compaction.trigger === 'manual') return true;
+    if (nativeHistoryLength == null && row?.role === 'assistant' && row.usage) {
+      const usage = row.usage.last_request_usage === undefined ? row.usage : row.usage.last_request_usage;
+      if (usage && [usage.total_tokens, usage.prompt_tokens].some(Number.isFinite)) return false;
+    }
+  }
+  return false;
+}
+
 export async function getContextBudget(
   options?: GetContextBudgetOptions,
 ): Promise<ContextBudget> {
@@ -449,7 +461,9 @@ export async function getContextBudget(
     chat.modelId?.trim() ||
     '';
 
-  const nativeContext = resolveNativeContext(chat, modelId);
+  const lastNative = resolveNativeContext(chat, modelId);
+  const nativeContext = lastNative && !hasNewerManualCheckpoint(chat, lastNative.historyLength)
+    ? lastNative : undefined;
   let estimate: OutboundPromptEstimate;
   if (nativeContext && options?.includeBreakdown === false) {
     // Native CLI context is authoritative. Predicting a compaction over the entire
@@ -474,7 +488,7 @@ export async function getContextBudget(
   return assembleContextBudget({
     modelId,
     modelDisplayName: modelId ? resolveModelDisplayName(modelId) : 'No model',
-    limit: modelId ? resolveContextLimit(budgetModelId(chat, modelId), chat) : null,
+    limit: lastNative?.limit ?? (modelId ? resolveContextLimit(budgetModelId(chat, modelId), chat) : null),
     estimate,
     composerTokens,
     attachmentTokens,
@@ -483,6 +497,7 @@ export async function getContextBudget(
     lastTurnCompletionTokens: lastTurn?.completion_tokens ?? null,
     lastTurnTotalTokens: lastTurn?.total_tokens ?? null,
     nativeContext,
+    requestPredatesCompaction: !nativeContext && hasNewerManualCheckpoint(chat),
     sessionUsage: chat.tokenLedger?.totals ?? chat.tokenLedgerTotals,
   });
 }

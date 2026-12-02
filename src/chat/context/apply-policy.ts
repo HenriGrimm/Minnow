@@ -88,15 +88,23 @@ export function estimateContextPolicyTrim(
 ): EstimateContextPolicyTrimResult {
   const limit = resolved.effectiveLimit;
   if (resolved.policy !== 'compact') {
-    const tokensBefore = estimateApiMessagesTokens(messages);
+    const checkpoint = options.checkpoint;
+    const projected = checkpoint
+      ? projectMessages(messages, options.ids ?? messages.map((_, i) => i), checkpoint).messages
+      : messages;
+    const tokensBefore = estimateApiMessagesTokens(projected);
+    const compressedEstimateTokens = summaryRowTokens(checkpoint?.summary);
     if (limit == null || tokensBefore <= limit) {
-      return { historyTokens: tokensBefore, compressedEstimateTokens: 0, wouldCompress: false, trimsOnSend: false, trimAtShare: 1 };
+      return { historyTokens: tokensBefore, compressedEstimateTokens, wouldCompress: Boolean(checkpoint), trimsOnSend: false, trimAtShare: 1 };
     }
-    const applied = applyContextBudget(messages, resolved, agentConfig);
+    const applied = applyContextBudget(projected, resolved, agentConfig);
+    const summary = checkpoint?.summary;
+    const summaryStillPresent = summary && applied.messages.some(msg =>
+      typeof msg.content === 'string' && msg.content.includes(summary));
     return {
       historyTokens: applied.tokensAfter,
-      compressedEstimateTokens: 0,
-      wouldCompress: applied.applied,
+      compressedEstimateTokens: summaryStillPresent ? compressedEstimateTokens : 0,
+      wouldCompress: applied.applied || Boolean(checkpoint),
       trimsOnSend: applied.applied,
       trimAtShare: 1,
     };

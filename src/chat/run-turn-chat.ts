@@ -2231,7 +2231,7 @@ export async function resumeParentChatWithMessage(
   if (isChatTurnSetupPending(chat.id)) return false;
   if (parseCompactSlashInput(message)) {
     const { handleCompactCommand } = await import('./context/compact-command');
-    const compactDispatch = await handleCompactCommand(chat, message, chat.modelId);
+    const compactDispatch = await handleCompactCommand(chat, message);
     if (compactDispatch === 'handled') {
       // A local command does not start a turn, so it has no teardown pass to
       // advance any remaining queued follow-ups.

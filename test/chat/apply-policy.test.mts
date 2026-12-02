@@ -101,6 +101,19 @@ describe('estimateContextPolicyTrim', () => {
     assert.equal(out.compressedEstimateTokens, 0);
   });
 
+  test('an existing manual checkpoint still projects under slide with no window', () => {
+    const rows = conversation(8);
+    const limit = Number.MAX_SAFE_INTEGER;
+    const compacted = compactMessages({ messages: rows, limit, trigger: 'manual' });
+    assert.ok(compacted.checkpoint);
+    const config = { enforcementPolicy: 'slide' } as const;
+    const resolved = resolveContextBudget({ agentConfig: config, modelLimit: null });
+    const estimated = estimateContextPolicyTrim(rows, resolved, config, { checkpoint: compacted.checkpoint });
+    assert.equal(estimated.historyTokens, compacted.tokensAfter);
+    assert.equal(estimated.trimsOnSend, false);
+    assert.ok(estimated.compressedEstimateTokens > 0);
+  });
+
   test('a larger model window reopens an automatic checkpoint in the context estimate', () => {
     const rows = conversation(8);
     const small = resolveContextBudget({ agentConfig: { enforcementPolicy: 'compact' }, modelLimit: 3000 });

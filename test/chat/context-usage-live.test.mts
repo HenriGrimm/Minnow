@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 import type { Chat } from '../../src/types.ts';
+import { recordNativeContext } from '../../src/chat/native-context.ts';
 
 let estimates = 0;
 mock.module('../../src/chat/prompts/token-estimate.ts', { namedExports: {
@@ -22,6 +23,7 @@ test('closed native meter updates measured usage and pending input without estim
   const chat = nativeChat();
   // Latest request metadata remains cheap; older transcript bodies must stay unread.
   const history = new Array(2000);
+  chat.lastNativeContext!.historyLength = history.length;
   history[1999] = { role: 'assistant', content: '', usage: { last_request_usage: null } };
   chat.history = new Proxy(history, { get(target, key, receiver) {
     if (key !== 'length' && key !== '1999') throw new Error(`Live meter read history.${String(key)}`);
@@ -57,4 +59,21 @@ test('missing, mismatched or rewound native usage retains the estimate fallback'
   delete chat.lastNativeContext;
   await getContextBudget({ chat, includeBreakdown: false });
   assert.equal(estimates, before + 3);
+});
+
+test('manual compaction invalidates old native occupancy until a new reading arrives', async () => {
+  const chat = nativeChat();
+  chat.history.push({
+    role: 'context', policy: 'compact', droppedTurns: 1, createdAt: 1,
+    compaction: { version: 1, trigger: 'manual', foldThroughIndex: 0, summary: 'Older context',
+      tokensBefore: 40_000, tokensAfter: 700 },
+  });
+  const budget = await getContextBudget({ chat, includeBreakdown: false, pendingAttachmentTokens: 50 });
+  assert.equal(budget.used, 1050);
+  assert.equal(budget.limit, 200_000);
+  assert.equal(budget.isEstimate, true);
+  recordNativeContext(chat, { used: 1200, limit: 200_000 }, 'codex-cli', 'fixture');
+  const refreshed = await getContextBudget({ chat, includeBreakdown: false });
+  assert.equal(refreshed.used, 1200);
+  assert.equal(refreshed.isEstimate, false);
 });

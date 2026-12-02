@@ -1,14 +1,16 @@
 import { showToast } from '../../ui/toast';
 import { resolveChatContextBudget } from './chat-context-budget';
-import { resolveContextLimit } from '../context-usage';
+import { getContextBudget } from '../context-usage';
+import { compactionDividerLabel } from '../../ui/compaction-divider';
+import { refreshContextUsageRing } from '../../ui/context-usage-ring';
+import { resolveEffectiveChatModelBinding } from '../../ui/default-model';
 import { renderChatFromHistory } from '../../ui/messages';
 import { setStatus } from '../../ui/status';
-import { getActiveChat, scheduleSaveSessions, touchChat } from '../../state/sessions';
-import { isChatStreaming } from '../streaming-state';
+import { ensureChatHistoryLoaded, getActiveChat, scheduleSaveSessions, sessionState, touchChat } from '../../state/sessions';
+import { isChatTurnInProgress } from '../chat-turn-guard';
 import type { ApiMessage, Chat, ContextNoticeMessage } from '../../types';
 import {
   compactMessages,
-  formatCompactionStatus,
   latestCompactionCheckpoint,
   projectMessages,
   resolveCompactionConfig,
@@ -28,15 +30,27 @@ export type CompactChatResult =
  * deterministic summary. History is never rewritten — the rows stay, and the
  * next send projects through the new `context` row. No completion call.
  */
-export function compactChatHistory(
+export async function compactChatHistory(
   chat: Chat,
-  options: { notes?: string | null; modelId?: string | null } = {},
-): CompactChatResult {
-  const { rows, ids } = transcriptRowsWithIds<ApiMessage>(chat.history);
+  notes?: string | null,
+): Promise<CompactChatResult> {
+  if (chat.chatCommandVersion === 1 || chat.agentConversation) {
+    return { ok: false, reason: 'Manual compaction is not available for this server-managed chat' };
+  }
+  if (isChatTurnInProgress(chat.id)) {
+    return { ok: false, reason: 'Wait for the current reply to finish' };
+  }
+  await ensureChatHistoryLoaded(chat.id);
+  const history = chat.history;
+  const length = history.length;
+  const tail = history.at(-1);
+  const { rows, ids } = transcriptRowsWithIds<ApiMessage>(history);
   if (rows.length === 0) return { ok: false, reason: 'Nothing to compact yet' };
-  const latest = latestCompactionCheckpoint(chat.history);
+  const latest = latestCompactionCheckpoint(history);
   const agentConfig = resolveChatContextBudget(chat);
-  const windowTokens = options.modelId ? resolveContextLimit(options.modelId, chat) : null;
+  const modelId = resolveEffectiveChatModelBinding(chat).selectValue || chat.modelId || '';
+  const before = await getContextBudget({ chat, modelId, includeBreakdown: false });
+  const windowTokens = before.limit;
   const config = resolveCompactionConfig(agentConfig, windowTokens);
 
   const originals = new Map<number, ApiMessage>();
@@ -52,7 +66,7 @@ export function compactChatHistory(
     config,
     prev: latest?.checkpoint ?? null,
     trigger: 'manual',
-    notes: options.notes ?? null,
+    notes: notes ?? null,
     idOf: (row) => byRow.get(row),
     originalOf: (id) => originals.get(id),
   });
@@ -62,7 +76,10 @@ export function compactChatHistory(
       reason: `Nothing to compact: the last ${config.recentTurns} turn${config.recentTurns === 1 ? '' : 's'} always stay in context`,
     };
   }
-  const notice = recordCompactionCheckpoint(chat, {
+  // Estimate the proposed prompt without changing live history while async
+  // prompt composition runs. A send or another compaction may win that race.
+  const preview: Chat = { ...chat, history: history.slice(0, length) };
+  const notice = recordCompactionCheckpoint(preview, {
     checkpoint: out.checkpoint,
     droppedTurns: out.droppedTurns,
     droppedRounds: out.droppedRounds,
@@ -71,8 +88,40 @@ export function compactChatHistory(
     tokensBefore: out.tokensBefore,
     tokensAfter: out.tokensAfter,
   });
+  const after = await getContextBudget({ chat: preview, modelId, includeBreakdown: false });
+  if (chat.history !== history || history.length !== length || history.at(-1) !== tail ||
+      chat.chatCommandVersion === 1 || isChatTurnInProgress(chat.id) ||
+      (sessionState && !sessionState.chats.includes(chat))) {
+    return { ok: false, reason: 'Chat changed while preparing compaction. Try again.' };
+  }
+  notice.compactionContextUsage = { before: before.used, after: after.used, beforeEstimated: before.isEstimate };
+  history.push(notice);
+  chat.lastContextTrim = preview.lastContextTrim;
   touchChat(chat);
-  return { ok: true, notice, status: formatCompactionStatus(out) };
+  return { ok: true, notice, status: compactionDividerLabel(notice) };
+}
+
+export async function runManualCompaction(
+  chat: Chat, notes?: string | null, onCompacted?: () => void,
+): Promise<void> {
+  let result: CompactChatResult;
+  try {
+    result = await compactChatHistory(chat, notes);
+  } catch {
+    setStatus('err', 'Could not compact context. Try again.');
+    return;
+  }
+  if (!result.ok) {
+    setStatus('err', result.reason);
+    return;
+  }
+  scheduleSaveSessions({ chatId: chat.id });
+  onCompacted?.();
+  if (sessionState?.activeId === chat.id) {
+    renderChatFromHistory(getActiveChat());
+    refreshContextUsageRing();
+  }
+  showToast(result.status);
 }
 
 /**
@@ -81,23 +130,11 @@ export function compactChatHistory(
 export async function handleCompactCommand(
   chat: Chat,
   rawText: string,
-  modelId?: string | null,
+  onCompacted?: () => void,
 ): Promise<CompactCommandDispatch> {
   const parsed = parseCompactSlashInput(rawText);
   if (!parsed) return null;
 
-  if (isChatStreaming(chat.id)) {
-    setStatus('err', 'Wait for the current reply to finish');
-    return 'handled';
-  }
-
-  const result = compactChatHistory(chat, { notes: parsed.notes, modelId });
-  if (!result.ok) {
-    setStatus('err', result.reason);
-    return 'handled';
-  }
-  scheduleSaveSessions();
-  if (getActiveChat()?.id === chat.id) renderChatFromHistory(getActiveChat());
-  showToast(result.status);
+  await runManualCompaction(chat, parsed.notes, onCompacted);
   return 'handled';
 }

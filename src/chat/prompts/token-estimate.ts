@@ -182,10 +182,11 @@ function applyBudgetTrimToHistoryTokens(
     wouldCompress: false,
     trimsOnSend: false,
   };
-  if (budgetResolved.effectiveLimit == null) {
+  if (budgetResolved.effectiveLimit == null && !checkpoint) {
     return untrimmed;
   }
-  if (budgetResolved.policy !== 'compact' && estimateApiMessagesTokens(apiMessages) <= budgetResolved.effectiveLimit) {
+  if (!checkpoint && budgetResolved.policy !== 'compact' && budgetResolved.effectiveLimit != null &&
+      estimateApiMessagesTokens(apiMessages) <= budgetResolved.effectiveLimit) {
     return { ...untrimmed, trimAtShare: 1 };
   }
   // Same projection + checkpoint prediction the turn loop runs on send.
