@@ -16,7 +16,6 @@ import {
   issueActivityChip,
   issueActivityTarget,
   issueCodeRefsToLaunch,
-  ISSUE_FOREGROUND_CHAT_MODES,
   issuePlanPathForId,
   resolveIssuePlanPath,
 } from '../../src/chat/issues/workflow-seeds.ts';
@@ -91,10 +90,9 @@ describe('issues workflow seeds', () => {
     assert.ok(seed.includes(buildIssueContextBlock(makeIssue()).slice(0, 40)));
   });
 
-  test('foreground mode lists and seeds', () => {
-    assert.deepEqual(ISSUE_FOREGROUND_CHAT_MODES, ['general', 'build', 'plan', 'debug']);
-    assert.match(buildIssueForegroundSeed(makeIssue(), 'build'), /Build mode/);
-    assert.match(buildIssueForegroundModeSeed(makeIssue(), 'general'), /General mode/);
+  test('issue chat seeds describe the task without naming retired modes', () => {
+    assert.match(buildIssueForegroundSeed(makeIssue(), 'build'), /^Work on this issue\.\n/);
+    assert.match(buildIssueForegroundModeSeed(makeIssue(), 'general'), /^Discuss and triage this issue\.\n/);
     assert.match(buildIssueForegroundModeSeed(makeIssue(), 'plan'), /\/plan/);
   });
 

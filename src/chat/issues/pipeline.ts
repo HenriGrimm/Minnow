@@ -35,7 +35,6 @@ export {
   buildIssueDebugSeed,
   buildIssueForegroundModeSeed,
   buildIssuePlanSeed,
-  ISSUE_FOREGROUND_CHAT_MODES,
   canRunIssueWorkflow,
   issueActivityChip,
   issueActivityTarget,

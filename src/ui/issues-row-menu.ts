@@ -1,9 +1,7 @@
 import type { IssueCard } from '../types';
 import { runIssueWorkspaceChat } from '../chat/issues/workspace-chat';
-import { canRunIssueWorkflow, ISSUE_FOREGROUND_CHAT_MODES } from '../chat/issues/pipeline';
-import { getMode } from '../chat/modes/registry';
 import type { ChatRunTargetChoice } from '../state/chat-worktree';
-import type { IssueForegroundChatMode } from '../chat/issues/workflow-seeds';
+import { canRunIssueWorkflow, ISSUE_CHAT_ACTIONS, type IssueForegroundChatMode } from '../chat/issues/workflow-seeds';
 import { lastIssueMenuOrigin, promptIssueChatRunTarget, pickIssueLaunchModel, issueLaunchModelLabel, issueUsesWorktree, toggleIssueWorktree } from './issues-chat-run-target';
 import { canExpandIssueDraft } from '../chat/issues/expand-issue-guards';
 import { canExpandIssueWithAgent } from '../chat/issues/expand-task';
@@ -191,13 +189,6 @@ export function buildIssueRowMenuItems(
   return items;
 }
 
-const FOREGROUND_CHAT_HINTS: Record<IssueForegroundChatMode, string> = {
-  general: 'Triage and discuss with full tool access',
-  build: 'Implement or iterate on a fix',
-  plan: 'Interactive planning chat in Code',
-  debug: 'Reproduce and narrow root cause',
-};
-
 /** Issue ids with a workflow action in flight from the list context menu. */
 const workflowBusyIds = new Set<string>();
 
@@ -222,7 +213,7 @@ async function runIssueWorkflowFromMenu(
         'success',
       );
     } else {
-      showToast(`${getMode(modeId).label} chat started`, 'success');
+      showToast('Chat started', 'success');
     }
   } finally {
     workflowBusyIds.delete(issueId);
@@ -234,10 +225,10 @@ async function runIssueWorkflowFromMenu(
 function buildForegroundChatSubmenuItems(issue: IssueCard, render: () => void): IssuesContextMenuItem[] {
   const workflowOk = canRunIssueWorkflow(issue);
   const busy = workflowBusyIds.has(issue.id);
-  return [{ id: 'launch-model', label: `Model: ${issueLaunchModelLabel(issue.id)}`, disabled: busy, onSelect: () => { const origin = lastIssueMenuOrigin(); pickIssueLaunchModel(issue.id, origin.anchor || document.body, render); } }, ...ISSUE_FOREGROUND_CHAT_MODES.map((modeId) => ({
+  return [{ id: 'launch-model', label: `Model: ${issueLaunchModelLabel(issue.id)}`, disabled: busy, onSelect: () => { const origin = lastIssueMenuOrigin(); pickIssueLaunchModel(issue.id, origin.anchor || document.body, render); } }, ...ISSUE_CHAT_ACTIONS.map(({ modeId, label, hint }) => ({
     id: modeId,
-    label: getMode(modeId).label,
-    hint: FOREGROUND_CHAT_HINTS[modeId],
+    label,
+    hint,
     disabled: !workflowOk || busy,
     onSelect: () => {
       const origin = lastIssueMenuOrigin();

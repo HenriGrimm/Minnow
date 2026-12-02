@@ -81,7 +81,7 @@ export function buildIssueContextBlock(issue: IssueCard): string {
 
 // ── Seeds ────────────────────────────────────────────────────────────────────
 
-/** Seed for interactive Plan-mode Code chat. */
+/** Seed for an interactive planning chat. */
 export function buildIssuePlanSeed(issue: IssueCard, planPath?: string): string {
   const path = planPath?.trim() || issuePlanPathForId(issue.id);
   return buildIssuesPlanSeed([issue], path);
@@ -100,7 +100,7 @@ export function buildIssuesPlanSeed(issues: IssueCard[], path: string): string {
   ].join('\n');
 }
 
-/** Seed for Debug-mode Code chat. */
+/** Seed for an investigation chat. */
 export function buildIssueDebugSeed(issue: IssueCard): string {
   return [
     'Debug this issue. Reproduce, gather evidence, and narrow the root cause.',
@@ -111,20 +111,25 @@ export function buildIssueDebugSeed(issue: IssueCard): string {
   ].join('\n');
 }
 
-/** Composer modes offered in Send to chat. */
-export const ISSUE_FOREGROUND_CHAT_MODES = ['general', 'build', 'plan', 'debug'] as const;
+/** Send to chat actions. Keep the launch IDs for the existing issue workflow. */
+export const ISSUE_CHAT_ACTIONS = [
+  { modeId: 'build', label: 'Work on issue', hint: 'Implement or iterate on a fix' },
+  { modeId: 'general', label: 'Discuss issue', hint: 'Talk through the issue and next steps' },
+  { modeId: 'plan', label: 'Plan work', hint: 'Use /plan to write a plan without implementing it' },
+  { modeId: 'debug', label: 'Investigate issue', hint: 'Use /debug to reproduce and find the cause' },
+] as const;
 
-export type IssueForegroundChatMode = (typeof ISSUE_FOREGROUND_CHAT_MODES)[number];
+export type IssueForegroundChatMode = (typeof ISSUE_CHAT_ACTIONS)[number]['modeId'];
 
-/** Seed for General / Build foreground chats seeded from an issue. */
+/** Seed for ordinary chats starting with issue context. */
 export function buildIssueForegroundSeed(
   issue: IssueCard,
   modeId: 'general' | 'build',
 ): string {
   const lead =
     modeId === 'build'
-      ? 'Work on this issue in Build mode.'
-      : 'Discuss and triage this issue in General mode.';
+      ? 'Work on this issue.'
+      : 'Discuss and triage this issue.';
   return [lead, '', buildIssueContextBlock(issue)].join('\n');
 }
 

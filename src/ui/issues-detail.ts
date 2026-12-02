@@ -19,7 +19,6 @@ import {
 } from '../state/issues-store';
 import { parseIssueCodeRefPaste } from '../state/issue-code-ref-parse';
 import { getWorkspacePath } from '../state/workspace';
-import { getMode } from '../chat/modes/registry';
 import {
   canExpandIssueWithAgent,
 } from '../chat/issues/expand-task';
@@ -34,9 +33,8 @@ import {
   openIssueActivity,
   runIssueExpandWithAgent,
   openIssuePlanInEditor,
-  ISSUE_FOREGROUND_CHAT_MODES,
 } from '../chat/issues/pipeline';
-import type { IssueForegroundChatMode } from '../chat/issues/workflow-seeds';
+import { ISSUE_CHAT_ACTIONS, type IssueForegroundChatMode } from '../chat/issues/workflow-seeds';
 import { createIssuesWorkflowDropdown, closeIssuesWorkflowMenu } from './issues-workflow-menu';
 import { promptIssueChatRunTarget, pickIssueLaunchModel, issueLaunchModelLabel, issueUsesWorktree, toggleIssueWorktree } from './issues-chat-run-target';
 import { getChatMirrorBinding, type ChatRunTargetChoice } from '../state/chat-worktree';
@@ -2098,16 +2096,10 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
     if (options) secondary.append(modelButton, useWorktree);
 
     if (options) {
-      const foregroundHints: Record<IssueForegroundChatMode, string> = {
-        general: 'Triage and discuss with full tool access',
-        build: 'Implement or iterate on a fix',
-        plan: 'Interactive planning chat in Code',
-        debug: 'Reproduce and narrow root cause',
-      };
-      const foregroundItems = ISSUE_FOREGROUND_CHAT_MODES.map((modeId) => ({
+      const foregroundItems = ISSUE_CHAT_ACTIONS.map(({ modeId, label, hint }) => ({
         id: modeId,
-        label: getMode(modeId).label,
-        hint: foregroundHints[modeId],
+        label,
+        hint,
         disabled: !workflowOk || busy,
         onSelect: (ctx?: { trigger: HTMLButtonElement; clientX: number; clientY: number }) => {
           promptIssueChatRunTarget({
@@ -2122,7 +2114,7 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
       }));
       secondary.appendChild(createIssuesWorkflowDropdown({
         label: 'Send to chat',
-        ariaLabel: 'Send issue to chat — choose mode',
+        ariaLabel: 'Send issue to chat',
         icon: 'appChat',
         disabled: !workflowOk || busy,
         primary: !issue.chatIds?.length,
@@ -2164,7 +2156,7 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
       const shortcut = isMacComposerPlatform() ? '⌘↵' : 'Ctrl+↵';
       const start = createDetailTextButton({
         label: starting ? 'Starting…' : 'Start chat', icon: 'arrowUp', primary: true, disabled: !workflowOk || busy,
-        title: `Start a Build chat for this issue (${shortcut}). You stay on this issue.`,
+        title: `Start a chat to work on this issue (${shortcut}). You stay on this issue.`,
         onClick: () => {
           const instruction = prompt.value.trim();
           void runWorkflowAction(issue.id, 'foreground', 'build',
@@ -2250,7 +2242,7 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
             'success',
           );
         } else {
-          showIssuesToast(`${getMode(modeId as IssueForegroundChatMode).label} chat started`, 'success');
+          showIssuesToast('Chat started', 'success');
         }
         return;
       }

@@ -47,7 +47,16 @@ test('Issues preserves copy shortcuts and open menus during background refreshes
     for (let attempt = 0; attempt < 100 && !document.querySelector('.mn-menu__item[data-id="send-to-chat"]'); attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
-    assert.ok(document.querySelector('.mn-menu__item[data-id="send-to-chat"]'));
+    const sendToChat = document.querySelector<HTMLButtonElement>('.mn-menu__item[data-id="send-to-chat"]');
+    assert.ok(sendToChat);
+    sendToChat.click();
+    const chatActions = document.querySelector('.mn-menu[aria-label="Send to chat"]');
+    assert.ok(chatActions);
+    const actionLabels = Array.from(chatActions.querySelectorAll('.mn-menu__label'), (label) => label.textContent);
+    assert.match(actionLabels[0] ?? '', /^Model:/);
+    assert.deepEqual(actionLabels.slice(1), ['Work on issue', 'Discuss issue', 'Plan work', 'Investigate issue']);
+    assert.match(chatActions.querySelector('[data-id="plan"]')?.textContent ?? '', /\/plan/);
+    assert.match(chatActions.querySelector('[data-id="debug"]')?.textContent ?? '', /\/debug/);
     assert.equal(document.querySelector('.mn-menu__item[data-id="send-to-background"]'), null);
     const issueMenu = document.querySelector('.mn-menu');
     const chatArea = document.getElementById('backgroundChatArea')!;
