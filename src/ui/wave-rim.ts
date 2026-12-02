@@ -22,6 +22,8 @@ const FRAME_MS = 1000 / 30;
 const MORPH_MS = 520;
 /** Silence this long while live means the model is still reading its prompt, so the rim shows it is waiting. */
 const QUIET_MS = 700;
+/** Composer activity saturates within one frame; excess text is not queued for playback. */
+const BORDER_CHARS_PER_FRAME = 20;
 const TAU = Math.PI * 2;
 
 type Rgb = [number, number, number];
@@ -101,8 +103,8 @@ function borderRim(left: number, top: number, w: number, h: number, corner: numb
 }
 
 /**
- * A glowing rim that behaves like liquid. Streamed text is written into the rim at a
- * rotating head and spreads around it as ripples; tool calls land as larger splashes.
+ * A glowing rim that behaves like liquid. Stream activity excites the rim at a
+ * rotating head; small borders respond to the amount of activity, not each character.
  * Animates only while the tone is `live`; every other tone renders one still frame.
  */
 export function mountWaveRim(canvas: HTMLCanvasElement, shape: WaveRimShape) {
@@ -114,6 +116,7 @@ export function mountWaveRim(canvas: HTMLCanvasElement, shape: WaveRimShape) {
   let restX = new Float32Array(bins), restY = new Float32Array(bins), normalX = new Float32Array(bins), normalY = new Float32Array(bins);
   const queue: number[] = [];
   const voice = { sign: 1, level: 0 };
+  let borderActivity = 0;
   const reducedMotion = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   let tone: WaveRimTone = 'idle', progress = 0, energy = 0, head = ring ? -Math.PI / 2 : 0, clock = 0;
   /** 0 → 1 as a border's solid shape drains into its rim when a run starts; a ring has no fill to drain. */
@@ -162,22 +165,32 @@ export function mountWaveRim(canvas: HTMLCanvasElement, shape: WaveRimShape) {
   }
 
   function step(dt: number) {
-    // Drain queued samples so each snapshot's text plays out before the next one lands.
-    const drain = queue.length ? Math.max(1, Math.ceil(queue.length * Math.min(1, dt / 260))) : 0;
-    for (let index = 0; index < drain; index++) {
-      const sample = queue.shift()!;
+    function excite(sample: number) {
       const bin = ((Math.round(head / TAU * bins) % bins) + bins) % bins;
       for (let offset = -5; offset <= 5; offset++) velocity[(bin + offset + bins) % bins] += sample * 0.16 * Math.exp(-offset * offset / 8);
-      head += TAU / bins * 0.4;
     }
-    const target = Math.min(1, drain / Math.max(dt, 1) * 1000 / 70);
-    energy += (target - energy) * Math.min(1, dt / (target > energy ? 180 : 900));
-    silentFor = drain ? 0 : silentFor + dt;
+    let target: number;
+    if (ring) {
+      // The larger ring plays text samples in order.
+      const drain = queue.length ? Math.max(1, Math.ceil(queue.length * Math.min(1, dt / 260))) : 0;
+      for (let index = 0; index < drain; index++) {
+        excite(queue.shift()!);
+        head += TAU / bins * 0.4;
+      }
+      target = Math.min(1, drain / Math.max(dt, 1) * 1000 / 70);
+    } else {
+      target = borderActivity;
+      borderActivity = 0;
+    }
+    const responseMs = target > energy ? (ring ? 180 : 260) : (ring ? 900 : 500);
+    energy += (target - energy) * Math.min(1, dt / responseMs);
+    if (!ring && energy > 0.001) excite(0.6 * energy * Math.sin((clock + dt / 1000) * 8));
+    silentFor = target > 0 ? 0 : silentFor + dt;
     // Text arriving snaps the rim out of waiting; silence eases it in.
     const wanted = silentFor >= QUIET_MS ? 1 : 0;
     waiting += (wanted - waiting) * Math.min(1, dt / (wanted > waiting ? 500 : 140));
     // The head drifts at the same pixel pace whatever the rim's length; a waiting head laps the rim.
-    head += dt / 1000 * (0.32 + energy * 0.9 + waiting * (ring ? 1.5 : 0.8)) * RING_BINS / bins;
+    head += dt / 1000 * (0.32 + energy * (ring ? 0.9 : 0.28) + waiting * (ring ? 1.5 : 0.8)) * RING_BINS / bins;
     clock += dt / 1000;
     morph = Math.min(1, morph + dt / MORPH_MS);
     // A damped wave equation on a closed string, a few small substeps per frame for stability.
@@ -236,13 +249,13 @@ export function mountWaveRim(canvas: HTMLCanvasElement, shape: WaveRimShape) {
     const live = tone === 'live';
     const settle = 1 - (1 - morph) ** 3;
     // A border shivers rather than sloshes: lower swells and almost no slow breathing.
-    const amplitude = reach * (ring ? 1 : 0.5) * (live ? 0.05 + energy * 0.07 : 0.04) * settle;
-    const ambient = reach * (ring ? 1 : 0.3) * (live ? 0.008 + energy * 0.006 : tone === 'failed' ? 0.004 : 0.006) * settle;
+    const amplitude = reach * (live ? (ring ? 0.05 + energy * 0.07 : 0.025 + energy * 0.02) : ring ? 0.04 : 0.02) * settle;
+    const ambient = reach * (ring ? 1 : 0.3) * (live ? 0.008 + energy * (ring ? 0.006 : 0.002) : tone === 'failed' ? 0.004 : 0.006) * settle;
     // Waiting on the model: the glow breathes and a droplet circles the rim, so a quiet prefill never looks stalled.
     // Beside the composer's controls the waiting motion stays quiet: a faint swell, a gentle breath.
     const hold = live ? waiting * settle * (ring ? 1 : 0.4) : 0;
     const droplet = reach * (ring ? 0.09 : 0.1) * hold * (0.8 + 0.2 * Math.sin(clock * 5));
-    const glow = (tone === 'idle' ? 0.35 : tone === 'failed' ? 0.55 : live ? 0.7 + energy * 0.3 : 0.8) * (0.4 + 0.6 * settle) * (1 + hold * 0.18 * Math.sin(clock * 2.6));
+    const glow = (tone === 'idle' ? 0.35 : tone === 'failed' ? 0.55 : live ? 0.7 + energy * (ring ? 0.3 : 0.08) : 0.8) * (0.4 + 0.6 * settle) * (1 + hold * 0.18 * Math.sin(clock * 2.6));
     // A border sits among other controls, so its rim is a hairline with a tight halo.
     const bloom = ring ? 1 : 0.4;
     context.setTransform(scale, 0, 0, scale, 0, 0);
@@ -325,20 +338,26 @@ export function mountWaveRim(canvas: HTMLCanvasElement, shape: WaveRimShape) {
       if (disposed || !context) return;
       try { palette(); draw(); } catch { context = null; halt(); }
     },
-    /** Newly streamed text: each character becomes a sample written at the head. */
+    /** Newly streamed text stirs the rim. */
     feed(text: string, gain = 1) {
-      if (!text || tone !== 'live') return;
-      const stride = Math.max(1, Math.ceil(text.length / 220));
-      for (const sample of samplesFor(text, stride, voice)) queue.push(sample * gain);
-      if (queue.length > 900) queue.splice(0, queue.length - 900);
-      schedule();
+      if (!text || tone !== 'live' || reducedMotion || !context) return;
+      if (ring) {
+        const stride = Math.max(1, Math.ceil(text.length / 220));
+        for (const sample of samplesFor(text, stride, voice)) queue.push(sample * gain);
+        if (queue.length > 900) queue.splice(0, queue.length - 900);
+      } else {
+        borderActivity = Math.min(1, borderActivity + text.length * gain / BORDER_CHARS_PER_FRAME);
+      }
     },
-    /** A splash at the head, for tool calls and stage changes. */
+    /** A nudge for tool calls and stage changes. */
     pulse(strength = 1) {
-      if (tone !== 'live') return;
-      queue.push(strength * 0.6, strength * 1.4, strength * 1.8, strength * 1.2, strength * 0.4);
-      energy = Math.min(1, energy + strength * 0.25);
-      schedule();
+      if (tone !== 'live' || reducedMotion || !context) return;
+      if (ring) {
+        queue.push(strength * 0.6, strength * 1.4, strength * 1.8, strength * 1.2, strength * 0.4);
+        energy = Math.min(1, energy + strength * 0.25);
+      } else {
+        borderActivity = Math.min(1, borderActivity + strength * 0.4);
+      }
     },
     set(nextTone: WaveRimTone, nextProgress = 0) {
       const changed = nextTone !== tone;
@@ -348,7 +367,7 @@ export function mountWaveRim(canvas: HTMLCanvasElement, shape: WaveRimShape) {
         if (tone === 'live' && !ring && !reducedMotion) morph = 0;
         // A run starts with the model reading its prompt, so it waits until text says otherwise.
         if (tone === 'live') silentFor = QUIET_MS;
-        else { morph = 1; waiting = 0; field.fill(0); velocity.fill(0); queue.length = 0; energy = 0; halt(); }
+        else { morph = 1; waiting = 0; field.fill(0); velocity.fill(0); queue.length = 0; borderActivity = 0; energy = 0; halt(); }
       }
       if (tone === 'live' && !reducedMotion) schedule(); else draw();
     },

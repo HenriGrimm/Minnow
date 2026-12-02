@@ -123,8 +123,10 @@ test('managed live frames feed the composer wave activity until the turn settles
   }
 });
 
-test('the stop rim ripples for phase-only starts, coalesced rounds and streamed text', t => {
+test('the stop rim reacts to activity without amplifying or replaying fast bursts', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
   const paths = new Map<HTMLCanvasElement, number[][]>();
   const prototype = Object.getPrototypeOf(document.createElement('canvas'));
   t.mock.method(prototype, 'getBoundingClientRect', () => new window.DOMRect(0, 0, 70, 70));
@@ -138,20 +140,51 @@ test('the stop rim ripples for phase-only starts, coalesced rounds and streamed 
     };
   });
   const empty = { lastDelta: '', lastThinking: '', toolCallCount: 0 };
-  const samples = [empty, { ...empty, phase: 'thinking' }, { ...empty, phase: 'generating' },
-    { ...empty, completedModelRounds: 1 }, { ...empty, lastDelta: 'Streamed reply' }];
-  const waves = samples.map(sample => {
+  function mount() {
     const button = document.body.appendChild(document.createElement('button'));
     button.style.borderRadius = '23px';
     const wave = createComposerWave(button);
     wave.setLive(true);
-    wave.feed(sample, empty);
     t.after(() => { wave.dispose(); button.remove(); });
-    return paths.get(button.querySelector('canvas')!);
+    return { wave, path: paths.get(button.querySelector('canvas')!)! };
+  }
+  function tick() {
+    now += 34;
+    t.mock.timers.tick(34);
+  }
+  const quiet = mount();
+  const samples = [{ ...empty, phase: 'thinking' }, { ...empty, phase: 'generating' },
+    { ...empty, completedModelRounds: 1 }, { ...empty, toolCallCount: 1 }, { ...empty, lastDelta: 'Streamed reply' }];
+  const active = samples.map(sample => {
+    const rim = mount();
+    rim.wave.feed(sample, empty);
+    return rim;
   });
-  t.mock.timers.tick(34);
-  assert.ok(waves[0]?.length);
-  for (const path of waves.slice(1)) assert.notDeepEqual(path, waves[0]);
+  const capped = mount(), burst = mount(), fragmented = mount();
+  capped.wave.feed({ ...empty, lastDelta: 'word '.repeat(6) }, empty);
+  burst.wave.feed({ ...empty, lastDelta: 'word '.repeat(2_000) }, empty);
+  let before = empty;
+  for (let index = 0; index < 100; index++) {
+    const next = { ...before, lastDelta: before.lastDelta + 'word ' };
+    fragmented.wave.feed(next, before);
+    before = next;
+  }
+  tick();
+  assert.ok(quiet.path.length);
+  for (const rim of active) assert.notDeepEqual(rim.path, quiet.path);
+  for (let frame = 0; frame < 25; frame++) {
+    assert.deepEqual(burst.path, capped.path);
+    assert.deepEqual(fragmented.path, capped.path);
+    tick();
+  }
+
+  // A turn that starts and finishes before the next paint leaves no pending activity.
+  const short = mount(), fresh = mount();
+  short.wave.feed({ ...empty, lastDelta: 'word '.repeat(2_000) }, empty);
+  short.wave.setLive(false);
+  short.wave.setLive(true);
+  tick();
+  assert.deepEqual(short.path, fresh.path);
 });
 
 test('Graphite New thread keeps the wired composer outside the hidden transcript', () => {
