@@ -121,6 +121,26 @@ export async function listAgentCliStatuses() {
   );
 }
 
+/** Background status checks do not change configuration or invalidate model catalogs. */
+async function checkEnabledAgentCliAuth() {
+  const checks = await Promise.allSettled(Object.values(AGENT_CLI_DEFINITIONS).map(async ({ kind, label }) => {
+    const { profile, secrets } = await getAgentCliProviderConfig(kind);
+    if (!profile?.enabled) return null;
+    const detection = await verifyAgentCliAuth(kind, {
+      binPath: profile.agentCli?.binPath,
+      cliToken: secrets.cliToken,
+    });
+    if (!detection.installed) return null;
+    // A settings change during verification can invalidate the result.
+    const current = await getAgentCliProviderConfig(kind);
+    if (!current.profile?.enabled || current.profile.updatedAt !== profile.updatedAt) return null;
+    return { kind, label, authStatus: detection.authStatus };
+  }));
+  return checks.flatMap(check => check.status === 'fulfilled' && check.value ? [check.value] : []);
+}
+
+let authCheck;
+
 async function usageWithCliFallback(kind, refresh) {
   const usage = await getAgentCliAccountUsage(kind, { refresh });
   if (!['error', 'unavailable', 'stale'].includes(usage.status)) return usage;
@@ -151,6 +171,16 @@ export async function handleAgentCliModelsRequest(req, res, pathname) {
   function publicStatus(status) {
     if (!local) delete status.accountEmail;
     return status;
+  }
+  if (pathname === '/api/models/agent-clis/auth-status') {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!local) sendJson(res, 403, { error: 'Subscription sign-in checks run on the computer running Minnow.' });
+    else if (req.method !== 'GET') sendJson(res, 405, { error: 'Method not allowed' });
+    else {
+      authCheck ??= checkEnabledAgentCliAuth().finally(() => { authCheck = undefined; });
+      sendJson(res, 200, { subscriptions: await authCheck });
+    }
+    return true;
   }
   if (pathname === '/api/models/agent-clis/updates') {
     res.setHeader('Cache-Control', 'no-store');

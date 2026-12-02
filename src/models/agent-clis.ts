@@ -2,6 +2,20 @@ export type AgentCliKind = 'claude' | 'codex' | 'cursor';
 
 export type AgentCliAuthStatus = 'signed-in' | 'token' | 'unknown' | 'signed-out';
 
+// Keep only the fact that sign-in was verified, never account or credential data.
+const knownSignIns = new Set<AgentCliKind>();
+const signInKey = (kind: AgentCliKind) => `minnow.subscription.signedIn.v1:${kind}`;
+
+export function rememberAgentCliSignIn(kind: AgentCliKind): void {
+  knownSignIns.add(kind);
+  try { window.localStorage.setItem(signInKey(kind), '1'); } catch {}
+}
+
+export function hasAgentCliSignedIn(kind: AgentCliKind): boolean {
+  if (knownSignIns.has(kind)) return true;
+  try { return window.localStorage.getItem(signInKey(kind)) === '1'; } catch { return false; }
+}
+
 export interface AgentCliLogin {
   id: string;
   state: 'starting' | 'waiting' | 'verifying' | 'signed-in' | 'failed' | 'cancelled';
@@ -127,7 +141,21 @@ export async function listAgentClis(signal?: AbortSignal): Promise<AgentCliStatu
     cache: 'no-store',
     signal,
   });
-  return body.agentClis ?? [];
+  const statuses = body.agentClis ?? [];
+  for (const status of statuses) {
+    if (status.authStatus === 'signed-in') rememberAgentCliSignIn(status.kind);
+  }
+  return statuses;
+}
+
+export type EnabledSubscriptionAuth = Pick<AgentCliStatus, 'kind' | 'label' | 'authStatus'>;
+
+export async function checkEnabledSubscriptionAuth(signal?: AbortSignal): Promise<EnabledSubscriptionAuth[]> {
+  const body = await requestJson<{ subscriptions: EnabledSubscriptionAuth[] }>('/api/models/agent-clis/auth-status', {
+    cache: 'no-store',
+    signal,
+  });
+  return body.subscriptions ?? [];
 }
 
 export interface AgentCliUpdateItem {
@@ -161,6 +189,7 @@ export async function verifyAgentCli(
     method: 'POST',
     signal,
   });
+  if (body.agentCli?.authStatus === 'signed-in') rememberAgentCliSignIn(kind);
   return body.agentCli;
 }
 

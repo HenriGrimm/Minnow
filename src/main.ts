@@ -452,6 +452,9 @@ export async function initApp(): Promise<void> {
     mountMobileShell();
   }
   markChromeReady();
+  if (hasChatSurface && !isPairedDevice()) {
+    void import('./notifications/subscription-sign-out').then(({ startSubscriptionSignOutPoll }) => startSubscriptionSignOutPoll());
+  }
   if (hasComposerSurface) void refreshSkillCatalog();
   window.addEventListener('minnow-host-reconnected', () => { void fetchModels(); });
   const renderSharedSessionChanges = (activeChanged: boolean) => {

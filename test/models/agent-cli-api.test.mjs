@@ -373,4 +373,46 @@ describe('agent CLI model routes', () => {
     assert.deepEqual(second.windows, []);
     assert.equal(second.quotaLimits, undefined);
   });
+
+  test('background auth checks verify enabled subscriptions only and return no account details', async t => {
+    const keys = ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
+    const original = keys.map(key => [key, process.env[key]]);
+    t.after(() => {
+      for (const [key, value] of original) {
+        if (value === undefined) delete process.env[key]; else process.env[key] = value;
+      }
+    });
+    keys.forEach(key => delete process.env[key]);
+    const script = path.join(homeDir, 'auth-fixture.mjs');
+    const binPath = path.join(homeDir, process.platform === 'win32' ? 'auth-probe.cmd' : 'auth-probe');
+    const statusFile = path.join(homeDir, 'auth-status');
+    const traceFile = path.join(homeDir, 'auth-trace');
+    await fs.writeFile(script, `import fs from 'node:fs';
+if (process.argv.slice(2).join(' ') === 'auth status') {
+  fs.appendFileSync(${JSON.stringify(traceFile)}, 'checked\\n');
+  console.log(fs.readFileSync(${JSON.stringify(statusFile)}, 'utf8'));
+} else console.log('fixture 1.0');
+`);
+    await fs.writeFile(binPath, process.platform === 'win32'
+      ? '@node "%~dp0\\auth-fixture.mjs" %*\r\n'
+      : `#!/bin/sh\nexec '${process.execPath.replaceAll("'", "'\\''")}' '${script.replaceAll("'", "'\\''")}' "$@"\n`);
+    await fs.chmod(binPath, 0o700);
+    assert.equal((await httpRequest(baseUrl, 'PUT', '/api/models/agent-clis/claude/settings', { binPath, clearCliToken: true })).status, 200);
+    const url = '/api/models/agent-clis/auth-status';
+    const enable = (enabled) => httpRequest(baseUrl, 'POST', '/api/models/agent-clis/claude/enable', { enabled });
+    const check = async () => {
+      const response = await httpRequest(baseUrl, 'GET', url);
+      assert.equal(response.status, 200);
+      return response.json.subscriptions.find(row => row.kind === 'claude');
+    };
+
+    assert.equal((await enable(true)).status, 200);
+    await fs.writeFile(statusFile, '{"loggedIn":true,"authMethod":"claude.ai","email":"fixture@example.com"}');
+    assert.deepEqual(await check(), { kind: 'claude', label: 'Claude Code', authStatus: 'signed-in' });
+    await fs.writeFile(statusFile, '{"loggedIn":false}');
+    assert.deepEqual(await check(), { kind: 'claude', label: 'Claude Code', authStatus: 'signed-out' });
+    assert.equal((await enable(false)).status, 200);
+    assert.equal(await check(), undefined);
+    assert.equal(await fs.readFile(traceFile, 'utf8'), 'checked\nchecked\n');
+  });
 });
