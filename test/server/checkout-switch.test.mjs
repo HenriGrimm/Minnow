@@ -166,7 +166,7 @@ test('remote checkout creates a local branch with its upstream after a dirty-fil
   await git('remote', 'add', 'upstream', cwd);
   await git('update-ref', 'refs/remotes/upstream/fix/search', 'HEAD');
   await dirty();
-  const input = { cwd, branch: 'fix/search', create: true, startPoint: 'upstream/fix/search', expectedBranch: 'main' };
+  const input = { cwd, branch: 'fix/search', create: true, startPoint: 'refs/remotes/upstream/fix/search', expectedBranch: 'main' };
   assert.equal((await checkoutSwitch(input)).needsChoice, true);
   assert.equal(await git('branch', '--show-current'), 'main');
   assert.equal((await checkoutSwitch({ ...input, dirtyHandling: 'leave' })).ok, true);

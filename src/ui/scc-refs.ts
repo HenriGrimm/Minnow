@@ -31,7 +31,7 @@ import { expandGitmojiShortcodes } from '../lib/gitmoji-shortcodes.mjs';
 import { describeWorktreeIssue, worktreeKey, worktreeOrigin, type WorktreeIssue } from '../lib/worktree-issues';
 import type { Chat } from '../types';
 import { isProtectedBranchName } from '../lib/git-trunk-branch';
-import { displayRemoteRef, isSkippedRemoteRef } from '../lib/git-ref-start.mjs';
+import { displayRemoteRef, isSkippedRemoteRef, shortLocalNameFromRemote } from '../lib/git-ref-start.mjs';
 import { panelPathsEqual } from './panel-worktree-cwd';
 import { checkoutBranchWithChoice, checkoutRecoveryActions } from './git-checkout-confirm';
 import { chatsBoundToWorktree, detachChatsFromRemovedWorktree } from './chat-checkout-guard';
@@ -39,6 +39,7 @@ import { displayWorktreeTitle } from './worktree-display';
 import { openGitPanelNamePopover, openGitRefNamePopover } from './git-panel-name-popover';
 import { gitUiCtx, inferGitUiLabel, runGitUiOp, type GitUiOpResult } from './git-ui-op';
 import { createIcon } from './icon';
+import { openContextMenu } from './context-menu';
 import { showToast, type NotifyAction } from './toast';
 import {
   button,
@@ -195,7 +196,12 @@ function refSelection(
     busy = true;
     update();
     try {
-      if (!await appConfirm(`Delete these ${kind}? ${kind === 'branches' ? 'Remote branches are deleted on the remote server.' : 'Worktree folders are removed; branches are kept.'}\n\n${batch.map((entry) => entry.label).join('\n')}`, {
+      const detail = kind !== 'branches'
+        ? 'Worktree folders are removed; branches are kept.'
+        : batch.some((entry) => entry.key.startsWith('remote:'))
+          ? 'Only branches labeled Remote are deleted on the remote server.'
+          : 'Only local branches are deleted. Remote copies are kept.';
+      if (!await appConfirm(`Delete these ${kind}? ${detail}\n\n${batch.map((entry) => entry.label).join('\n')}`, {
         title: `Delete ${batch.length} ${kind}`, confirmLabel: 'Delete', danger: true,
       })) return;
       failureStrip?.remove();
@@ -426,10 +432,7 @@ export function createBranchesView(ctx: SccContext): SccView {
       gitBranches(cwd),
     ]);
     if (destroyed || version !== refreshVersion) return;
-    const source = JSON.stringify([
-      cwd, tree, refs.ok ? [refs.current, refs.local, refs.remote, refs.lockedLocal] : refs.error,
-      filter, [...collapsedSet()],
-    ]);
+    const source = JSON.stringify([cwd, tree, refs.ok ? [refs.remote, refs.lockedLocal] : null, filter, [...collapsedSet()]]);
     if (source === renderedFrom && body.querySelector('.scc-refrow, .scc-empty')) return;
     renderedFrom = source;
     selection.begin();
@@ -446,18 +449,42 @@ export function createBranchesView(ctx: SccContext): SccView {
     const remotes = [...new Set((refs.ok ? refs.remote ?? [] : [])
       .filter((name) => !isSkippedRemoteRef(name))
       .map(displayRemoteRef))];
-    const tracked = new Map(entries.filter((entry) => entry.upstream).map((entry) => [entry.upstream!, entry.name]));
+    const remotesByLocal = new Map<string, string[]>();
+    const locals = new Set(entries.map((entry) => entry.name));
+    const hiddenLocals = new Set(refs.ok ? refs.lockedLocal : []);
+    const tracked = new Map<string, string[]>();
+    for (const entry of entries) {
+      if (!entry.upstream || entry.upstreamGone) continue;
+      const ref = displayRemoteRef(entry.upstream);
+      const names = tracked.get(ref) ?? [];
+      names.push(entry.name);
+      tracked.set(ref, names);
+    }
+    const remoteOnly = remotes.filter((ref) => {
+      const shortName = shortLocalNameFromRemote(ref);
+      const names = new Set(tracked.get(ref));
+      if (locals.has(shortName)) names.add(shortName);
+      for (const name of names) {
+        const matchedRefs = remotesByLocal.get(name) ?? [];
+        matchedRefs.push(ref);
+        remotesByLocal.set(name, matchedRefs);
+      }
+      // The tree can omit transient, locked local branches. Don't present their
+      // remote counterparts as if they could be checked out as new branches.
+      return !names.size && !hiddenLocals.has(shortName);
+    });
 
-    const count = entries.length + remotes.length;
+    const count = entries.length + remoteOnly.length;
     ctx.setBadge('branches', count ? { kind: 'count', value: count } : null);
-    bar.count.textContent = `${entries.length} local · ${remotes.length} remote`;
+    bar.count.textContent = plural(count, 'branch');
 
     const matches = (name: string) => !filter || name.toLowerCase().includes(filter);
+    const matchesLocal = (name: string) => matches(name) || (remotesByLocal.get(name)?.some(matches) ?? false);
     const forest = buildBranchForest(entries, trunk);
-    const visibleRemotes = remotes.filter(matches);
+    const visibleRemotes = remoteOnly.filter(matches);
     const shown = new Set<string>();
     const markShown = (node: BranchTreeNode): boolean => {
-      let any = matches(node.entry.name);
+      let any = matchesLocal(node.entry.name);
       for (const child of node.children) any = markShown(child) || any;
       if (any) shown.add(node.entry.name);
       return any;
@@ -486,47 +513,38 @@ export function createBranchesView(ctx: SccContext): SccView {
     const frag = document.createDocumentFragment();
     const collapsed = collapsedSet();
 
-    if (shown.size) {
-      frag.appendChild(groupHead('Local', entries.filter((entry) => shown.has(entry.name)).length));
-      const walk = (nodes: BranchTreeNode[], guides: boolean[], isRoot: boolean) => {
-        const visible = nodes.filter((node) => shown.has(node.entry.name));
-        visible.forEach((node, i) => {
-          const last = i === visible.length - 1;
-          const { entry } = node;
-          const hasChildren = node.children.some((child) => shown.has(child.entry.name));
-          // A filter always opens the path to its matches.
-          const open = Boolean(filter) || !collapsed.has(entry.name);
-          const row = buildTreeRow({
-            node, current, trunk, guides, last, hasChildren, open, isRoot,
-            context: !matches(entry.name),
-          });
-          if (entry.name !== current && !entry.worktree && !isProtectedBranchName(entry.name)) {
-            selection.add(row, `local:${entry.name}`, `Local: ${entry.name}`,
-              () => gitDeleteBranch({ branch: entry.name, cwd }),
-              () => gitDeleteBranch({ branch: entry.name, force: true, cwd }));
-          } else {
-            selection.add(row, `local:${entry.name}`, `Local: ${entry.name}`);
-          }
-          frag.appendChild(row);
-          // Roots draw no connector, so their children start at guide column zero.
-          if (hasChildren && open) walk(node.children, isRoot ? [] : [...guides, !last], false);
+    const walk = (nodes: BranchTreeNode[], guides: boolean[], isRoot: boolean) => {
+      const visible = nodes.filter((node) => shown.has(node.entry.name));
+      visible.forEach((node, i) => {
+        const last = i === visible.length - 1;
+        const { entry } = node;
+        const hasChildren = node.children.some((child) => shown.has(child.entry.name));
+        // A filter always opens the path to its matches.
+        const open = Boolean(filter) || !collapsed.has(entry.name);
+        const row = buildTreeRow({
+          node, current, trunk, guides, last, hasChildren, open, isRoot, cwd,
+          remotes: remotesByLocal.get(entry.name) ?? [],
+          context: !matchesLocal(entry.name),
         });
-      };
-      for (const rootNode of forest.filter((node) => shown.has(node.entry.name))) {
-        walk([rootNode], [], true);
-      }
-    }
-    if (visibleRemotes.length) {
-      frag.appendChild(groupHead('Remote', visibleRemotes.length));
-      for (const name of visibleRemotes) {
-        const row = buildRemoteRow(name, tracked.get(name));
-        if (!isProtectedBranchName(name.replace(/^[^/]+\//, '')) && !name.endsWith('/HEAD')) {
-          selection.add(row, `remote:${name}`, `Remote: ${name}`, () => gitDeleteRemoteBranch({ branch: name, cwd }));
+        if (entry.name !== current && !entry.worktree && !isProtectedBranchName(entry.name)) {
+          selection.add(row, `local:${entry.name}`, `Local: ${entry.name}`,
+            () => gitDeleteBranch({ branch: entry.name, cwd }),
+            () => gitDeleteBranch({ branch: entry.name, force: true, cwd }));
         } else {
-          selection.add(row, `remote:${name}`, `Remote: ${name}`);
+          selection.add(row, `local:${entry.name}`, `Local: ${entry.name}`);
         }
         frag.appendChild(row);
-      }
+        // Roots draw no connector, so their children start at guide column zero.
+        if (hasChildren && open) walk(node.children, isRoot ? [] : [...guides, !last], false);
+      });
+    };
+    walk(forest, [], true);
+    // The local graph has no ancestry data for remote-only refs, so they are roots.
+    for (const name of visibleRemotes) {
+      const row = buildRemoteOnlyRow(name, cwd);
+      selection.add(row, `remote:${name}`, `Remote: ${name}`,
+        canDeleteRemote(name) ? () => gitDeleteRemoteBranch({ branch: name, cwd }) : undefined);
+      frag.appendChild(row);
     }
     body.replaceChildren(frag);
     selection.end();
@@ -541,9 +559,11 @@ export function createBranchesView(ctx: SccContext): SccView {
     hasChildren: boolean;
     open: boolean;
     isRoot: boolean;
+    cwd?: string;
+    remotes: readonly string[];
     context: boolean;
   }): HTMLElement {
-    const { node, current, trunk, guides, last, hasChildren, open, isRoot } = options;
+    const { node, current, trunk, guides, last, hasChildren, open, isRoot, cwd, remotes } = options;
     const { entry } = node;
     const isCurrent = entry.name === current;
 
@@ -589,6 +609,11 @@ export function createBranchesView(ctx: SccContext): SccView {
     main.appendChild(name);
     if (isCurrent) main.appendChild(chip('checked out', 'current'));
     if (entry.name === trunk && isRoot) main.appendChild(chip('trunk', 'trunk'));
+    if (remotes.length) {
+      const badge = chip('remote', 'remote');
+      badge.title = remotes.join(', ');
+      main.appendChild(badge);
+    }
     const worktreeLeaf = entry.worktreePath?.split(/[\\/]/).filter(Boolean).pop();
     if (entry.worktree) {
       const tag = chip(worktreeLeaf ? `in ${worktreeLeaf}` : 'in worktree', 'branch');
@@ -609,8 +634,8 @@ export function createBranchesView(ctx: SccContext): SccView {
 
     const remote = el('span', 'scc-btree__remote');
     if (!entry.upstream) {
-      remote.textContent = 'local only';
-      remote.title = 'No upstream branch — push to publish it';
+      remote.textContent = remotes.length ? 'no upstream' : 'local only';
+      remote.title = remotes.length ? 'No tracking branch is configured' : 'No upstream branch — push to publish it';
     } else if (entry.upstreamGone) {
       remote.textContent = 'upstream gone';
       remote.classList.add('is-warn');
@@ -674,6 +699,21 @@ export function createBranchesView(ctx: SccContext): SccView {
     });
     deleteBtn.disabled = protectedBranch || entry.worktree;
     actions.appendChild(deleteBtn);
+    const deletableRemotes = remotes.filter(canDeleteRemote);
+    if (deletableRemotes.length) {
+      const title = `Remote actions for ${entry.name}`;
+      const more = button({
+        icon: 'more', title, variant: 'ghost',
+        onClick: () => openContextMenu({
+          anchor: more, label: title, restoreFocus: more,
+          items: deletableRemotes.map((ref) => ({
+            id: ref, label: `Delete remote branch ${ref}`, danger: true, onSelect: () => deleteRemote(ref, cwd),
+          })),
+        }),
+      });
+      more.setAttribute('aria-haspopup', 'menu');
+      actions.appendChild(more);
+    }
 
     row.append(indent, twisty, main, commit, sync, when, actions);
 
@@ -715,32 +755,49 @@ export function createBranchesView(ctx: SccContext): SccView {
     row?.scrollIntoView({ block: 'nearest' });
   }
 
-  function buildRemoteRow(name: string, trackedBy?: string): HTMLElement {
-    const local = name.replace(/^[^/]+\//, '');
-    const meta: (HTMLElement | string)[] = [chip('remote', 'remote')];
-    if (trackedBy) meta.push(`tracked by ${trackedBy}`);
-    const actions: HTMLElement[] = [];
-    if (!trackedBy) {
-      actions.push(button({
-        label: 'Check out locally',
-        variant: 'ghost',
-        onClick: () => void checkout(local, `Checked out ${local}`, { create: true, startPoint: name }),
-      }));
-    }
+  function canDeleteRemote(name: string): boolean {
+    return !isProtectedBranchName(shortLocalNameFromRemote(name));
+  }
+
+  async function deleteRemote(name: string, cwd = getWorkspacePath()): Promise<void> {
+    const isCurrent = () => !destroyed && worktreePathsEqual(cwd, ctx.getCwd() ?? getWorkspacePath());
+    if (!isCurrent()) return;
+    if (!await appConfirm(`Delete ${name} on the remote server?`, {
+      title: 'Delete remote branch', confirmLabel: 'Delete', danger: true,
+    })) return;
+    if (!isCurrent()) return;
+    await run(() => gitDeleteRemoteBranch({ branch: name, cwd }), ctx, `Deleted ${name}`);
+  }
+
+  function buildRemoteOnlyRow(name: string, cwd?: string): HTMLElement {
+    const local = shortLocalNameFromRemote(name);
+    const activate = () => void checkout(local, `Checked out ${local}`, {
+      cwd, create: true, startPoint: `refs/remotes/${name}`,
+    });
     const deleteBtn = button({
       icon: 'trash', title: `Delete remote branch ${name}`, variant: 'ghost',
       className: 'scc-btn--danger-hover',
-      onClick: async () => {
-        const cwd = ctx.getCwd();
-        if (!await appConfirm(`Delete ${name} on the remote server?`, {
-          title: 'Delete remote branch', confirmLabel: 'Delete', danger: true,
-        })) return;
-        await run(() => gitDeleteRemoteBranch({ branch: name, cwd }), ctx, `Deleted ${name}`);
-      },
+      onClick: () => void deleteRemote(name, cwd),
     });
-    deleteBtn.disabled = isProtectedBranchName(local) || local === 'HEAD';
-    actions.push(deleteBtn);
-    return refRow({ name, meta, actions });
+    deleteBtn.disabled = !canDeleteRemote(name);
+    const row = refRow({
+      name, onActivate: activate,
+      actions: [button({
+        label: 'Check out locally',
+        variant: 'ghost',
+        onClick: activate,
+      }), deleteBtn],
+    });
+    row.classList.add('scc-btree__row', 'scc-btree__row--remote-only');
+    row.setAttribute('aria-level', '1');
+    const leaf = el('span', 'scc-btree__twisty is-leaf');
+    leaf.setAttribute('aria-hidden', 'true');
+    row.prepend(leaf);
+    const main = row.querySelector('.scc-refrow__main')!;
+    main.classList.add('scc-btree__main');
+    main.querySelector<HTMLElement>('.scc-refrow__name')!.title = name;
+    main.append(chip('remote', 'remote'), el('span', 'scc-btree__remote', 'No local copy'));
+    return row;
   }
 
   async function checkout(
@@ -1512,12 +1569,6 @@ export function createWorktreesView(
       root.remove();
     },
   };
-}
-
-function groupHead(title: string, count: number): HTMLElement {
-  const head = el('div', 'scc-list-view__group');
-  head.append(el('span', 'scc-list-view__group-title', title), el('span', 'scc-list-view__group-count', String(count)));
-  return head;
 }
 
 function countDescendants(node: { children: { children: unknown[] }[] }): number {

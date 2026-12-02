@@ -164,37 +164,125 @@ test('branches render as a collapsible tree with ancestors kept for filter match
   }
 });
 
-test('remote-only branches appear by default, support search, and omit symbolic HEAD refs', async () => {
+test('one tree combines tracked and same-name refs, keeps remote-only roots, and searches qualified refs', async () => {
   const win = new Window();
   installHappyDomGlobals(win);
   setLocalServerAvailable(true);
+  const tree = [
+    treeEntry('main', null, { upstream: 'origin/main' }),
+    treeEntry('feature/a', 'main'),
+    treeEntry('alias', 'feature/a', { upstream: 'origin/feature/alias', upstreamBehind: 2 }),
+    treeEntry('local-only', 'main'),
+  ];
+  const calls: Record<string, unknown>[] = [];
   globalThis.fetch = (async (_url, init) => {
     const args = JSON.parse(String(init?.body));
-    return new Response(JSON.stringify(args.op === 'branchTree'
-      ? { ok: true, branches: [] }
-      : { ok: true, remote: ['remotes/origin/feature/a', 'upstream/feature/b', 'upstream/HEAD', 'remotes/origin/HEAD -> origin/main'] }));
+    calls.push(args);
+    if (args.op === 'branchTree') return Response.json({ ok: true, current: 'main', trunk: 'main', branches: tree });
+    if (args.op === 'branches') return Response.json({
+      ok: true,
+      lockedLocal: ['minnow/board/hidden'],
+      remote: ['remotes/origin/main', 'remotes/origin/feature/a', 'origin/feature/a', 'upstream/feature/a',
+        'origin/feature/alias', 'upstream/feature/b', 'origin/minnow/board/hidden', 'upstream/HEAD',
+        'remotes/origin/HEAD -> origin/main'],
+    });
+    if (args.op === 'checkoutSwitch') tree.push(treeEntry(args.branch, 'main', { upstream: 'upstream/feature/b' }));
+    return Response.json({ ok: true });
   }) as typeof fetch;
   let badge: unknown;
   let view: SccView;
   const ctx: SccContext = {
-    getCwd: () => '/remote-repo', getBranch: () => '', refreshAll: async () => view.refresh(),
+    getCwd: () => '/remote-repo', getBranch: () => 'main', refreshAll: async () => view.refresh(),
     refreshSection: async () => view.refresh(), goTo() {}, setBadge: (_section, value) => { badge = value; },
   };
   try {
     view = createBranchesView(ctx);
     document.body.append(view.root);
     await view.refresh();
-    assert.deepEqual(badge, { kind: 'count', value: 2 });
-    assert.equal(view.root.querySelectorAll('.scc-chip--remote').length, 2);
-    assert.doesNotMatch(view.root.textContent ?? '', /HEAD|No branches yet/);
+    const rows = () => [...view.root.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+    const names = () => rows().map((row) => row.querySelector('.scc-refrow__name')?.textContent);
+    const remoteBadge = (name: string) => view.root.querySelector<HTMLElement>(`[data-branch="${name}"] .scc-chip--remote`);
+    assert.deepEqual(badge, { kind: 'count', value: 5 });
+    assert.deepEqual(names(), ['main', 'feature/a', 'alias', 'local-only', 'upstream/feature/b']);
+    assert.ok(rows().every((row) => row.matches('[role="tree"] > .scc-btree__row')));
+    assert.equal(remoteBadge('feature/a')?.title, 'origin/feature/a, upstream/feature/a');
+    assert.equal(remoteBadge('alias')?.title, 'origin/feature/alias');
+    assert.equal(remoteBadge('local-only'), null);
+    assert.equal(view.root.querySelector('[data-branch="feature/a"] .scc-btree__remote')?.textContent, 'no upstream');
+    assert.equal(view.root.querySelector('[data-branch="alias"] .scc-btree__remote')?.textContent, '2 to pull');
+    const remoteOnly = rows().at(-1)!;
+    assert.equal(remoteOnly.getAttribute('aria-level'), '1');
+    assert.equal(remoteOnly.querySelector('.scc-chip--remote')?.textContent, 'remote');
+    assert.match(remoteOnly.textContent ?? '', /No local copy/);
+
     const search = view.root.querySelector<HTMLInputElement>('.scc-search')!;
-    search.value = 'upstream';
+    search.value = 'origin/feature/alias';
     search.dispatchEvent(new win.Event('input') as unknown as Event);
     await view.refresh();
-    assert.equal(view.root.querySelectorAll('.scc-refrow').length, 1);
-    assert.equal(view.root.querySelector('.scc-refrow__name')?.textContent, 'upstream/feature/b');
+    assert.deepEqual(names(), ['main', 'feature/a', 'alias']);
+    assert.ok(rows()[1]!.classList.contains('is-context'));
+    assert.ok(!rows()[2]!.classList.contains('is-context'));
+
+    search.value = 'upstream/feature/b';
+    search.dispatchEvent(new win.Event('input') as unknown as Event);
+    await view.refresh();
+    assert.deepEqual(names(), ['upstream/feature/b']);
+    rows()[0]!.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }) as unknown as KeyboardEvent);
+    for (let i = 0; i < 20 && !remoteBadge('feature/b'); i++) await new Promise((resolve) => setTimeout(resolve, 1));
+    assert.deepEqual(calls.find((call) => call.op === 'checkoutSwitch'), {
+      op: 'checkoutSwitch', branch: 'feature/b', cwd: '/remote-repo', expectedBranch: 'main',
+      create: true, startPoint: 'refs/remotes/upstream/feature/b',
+    });
+    assert.deepEqual(names(), ['main', 'feature/b']);
+    assert.equal(remoteBadge('feature/b')?.title, 'upstream/feature/b');
+    assert.deepEqual(badge, { kind: 'count', value: 5 });
     view.destroy();
   } finally {
+    await win.happyDOM.close();
+  }
+});
+
+test('a combined branch can delete an explicitly chosen remote copy without deleting the local branch', async () => {
+  const win = new Window();
+  installHappyDomGlobals(win);
+  setLocalServerAvailable(true);
+  const calls: Record<string, unknown>[] = [];
+  let remote = ['origin/feature', 'upstream/feature'];
+  globalThis.fetch = (async (_url, init) => {
+    const args = JSON.parse(String(init?.body));
+    calls.push(args);
+    if (args.op === 'branchTree') return Response.json({ ok: true, branches: [treeEntry('feature', null)] });
+    if (args.op === 'branches') return Response.json({ ok: true, remote });
+    if (args.op === 'deleteRemoteBranch') remote = remote.filter((ref) => ref !== args.branch);
+    return Response.json({ ok: true });
+  }) as typeof fetch;
+  const view = createBranchesView({
+    getCwd: () => '/repo', getBranch: () => 'main', refreshAll: async () => view.refresh(),
+    refreshSection: async () => view.refresh(), goTo() {}, setBadge() {},
+  });
+  try {
+    document.body.append(view.root);
+    await view.refresh();
+    view.root.querySelector<HTMLButtonElement>('[title="Remote actions for feature"]')!.click();
+    const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    assert.deepEqual(items.map((item) => item.textContent), [
+      'Delete remote branch origin/feature', 'Delete remote branch upstream/feature',
+    ]);
+    items[1]!.click();
+    for (let i = 0; i < 20 && !document.querySelector('#appDialogPanel'); i++) await new Promise((resolve) => setTimeout(resolve, 1));
+    const panel = document.querySelector('#appDialogPanel')!;
+    assert.match(panel.textContent ?? '', /Delete upstream\/feature on the remote server\?/);
+    assert.equal(calls.some((call) => call.op === 'deleteRemoteBranch'), false);
+    [...panel.querySelectorAll('button')].find((btn) => btn.textContent === 'Delete')!.click();
+    const badge = () => view.root.querySelector<HTMLElement>('[data-branch="feature"] .scc-chip--remote');
+    for (let i = 0; i < 20 && badge()?.title !== 'origin/feature'; i++) await new Promise((resolve) => setTimeout(resolve, 1));
+    assert.deepEqual(calls.filter((call) => String(call.op).startsWith('delete')), [
+      { op: 'deleteRemoteBranch', branch: 'upstream/feature', cwd: '/repo' },
+    ]);
+    assert.equal(badge()?.title, 'origin/feature');
+  } finally {
+    view.destroy();
+    resetAppDialogForTests();
     await win.happyDOM.close();
   }
 });
@@ -213,7 +301,7 @@ test('branch and worktree selection confirms batches and retains failures', asyn
     calls.push(args);
     let result: object = { ok: true };
     if (args.op === 'branches') result = { ok: true, current: 'main', local: locals,
-      remote: ['remotes/origin/feature/a', 'remotes/origin/main', 'remotes/origin/HEAD -> origin/main'] };
+      remote: ['remotes/origin/feature/a', 'remotes/origin/remote-only', 'remotes/origin/main', 'remotes/origin/HEAD -> origin/main'] };
     if (args.op === 'branchTree') result = { ok: true, current: 'main', trunk: 'main', branches: locals.map((name) => treeEntry(name, name === 'main' ? null : 'main')) };
     if (args.op === 'deleteBranch') {
       if (args.branch === 'feature/b') result = { ok: false, error: 'not fully merged' };
@@ -258,20 +346,21 @@ test('branch and worktree selection confirms batches and retains failures', asyn
     branchRow('main').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }) as unknown as KeyboardEvent);
     assert.deepEqual(selectedNames(), []);
     branchRow('main').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'a', ctrlKey: true, bubbles: true }) as unknown as KeyboardEvent);
-    assert.deepEqual(selectedNames(), ['main', 'feature/a', 'feature/b', 'origin/feature/a', 'origin/main']);
+    assert.deepEqual(selectedNames(), ['main', 'feature/a', 'feature/b', 'origin/remote-only']);
     assert.equal(view.root.querySelector<HTMLButtonElement>('.scc-list-view__bulk-delete')!.textContent, 'Delete selected (3)');
-    assert.equal(branchRow('origin/feature/a').querySelector('.scc-chip--remote')?.textContent, 'remote');
+    assert.equal(branchRow('feature/a').querySelector('.scc-chip--remote')?.textContent, 'remote');
     clickRow(branchRow('feature/a'));
-    clickRow(branchRow('origin/feature/a'), { shiftKey: true });
-    assert.deepEqual(selectedNames(), ['feature/a', 'feature/b', 'origin/feature/a']);
+    clickRow(branchRow('origin/remote-only'), { shiftKey: true });
+    assert.deepEqual(selectedNames(), ['feature/a', 'feature/b', 'origin/remote-only']);
     await view.refresh();
     clickButton('Delete selected (3)');
     await settle();
     assert.equal(calls.filter((call) => call.op.startsWith('delete')).length, 0);
+    assert.match(document.querySelector('#appDialogPanel')!.textContent ?? '', /Only branches labeled Remote/);
     clickButton('Delete', document.querySelector('#appDialogPanel')!);
     await settle();
     assert.deepEqual(calls.filter((call) => call.op.startsWith('delete')).map((call) => [call.op, call.branch]), [
-      ['deleteBranch', 'feature/a'], ['deleteBranch', 'feature/b'], ['deleteRemoteBranch', 'origin/feature/a'],
+      ['deleteBranch', 'feature/a'], ['deleteBranch', 'feature/b'], ['deleteRemoteBranch', 'origin/remote-only'],
     ]);
     assert.match(document.querySelector('#appDialogPanel')!.textContent ?? '', /not fully merged/);
     clickButton('Cancel', document.querySelector('#appDialogPanel')!);

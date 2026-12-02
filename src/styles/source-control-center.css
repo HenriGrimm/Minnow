@@ -637,27 +637,6 @@
   padding: var(--mn-space-1-5) var(--mn-space-2) var(--mn-space-5);
 }
 
-.scc-list-view__group {
-  display: flex;
-  align-items: baseline;
-  gap: var(--mn-space-2);
-  margin: var(--mn-space-4) var(--mn-space-2-5) var(--mn-space-1);
-  font-size: var(--mn-type-xs);
-  font-weight: var(--mn-weight-semibold);
-  letter-spacing: var(--mn-tracking-label);
-  text-transform: uppercase;
-  color: var(--scc-subtle);
-}
-
-.scc-list-view__group:first-child {
-  margin-top: var(--mn-space-1-5);
-}
-
-.scc-list-view__group-count {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0;
-}
-
 .scc-refrow {
   display: flex;
   align-items: center;
@@ -1004,6 +983,11 @@
   flex-wrap: nowrap;
   max-width: 52%;
   gap: 6px;
+}
+
+.scc-btree__row--remote-only .scc-btree__main {
+  flex: 1 1 0;
+  max-width: none;
 }
 
 .scc-btree__row:not(.is-merged) .scc-refrow__name {
