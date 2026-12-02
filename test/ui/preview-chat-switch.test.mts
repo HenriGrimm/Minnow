@@ -51,26 +51,56 @@ test('chat switching restores a live browser page without reloading it', async (
     getInfo: async () => ({}),
   } };
   const { createEmptyChatObject, setSessionStateForTests } = await import('../../src/state/sessions');
-  const { openPreviewTab } = await import('../../src/ui/preview-tab-store');
-  const { mountSurfacePanels, refreshSurfacePanels } = await import('../../src/ui/surfaces/surfaces-column');
+  const { isSidebarListedChat, pruneEphemeralEmptyChats } = await import('../../src/state/session-workspace-scope');
+  const { listPreviewTabs } = await import('../../src/ui/preview-tab-store');
+  const { dismissSurface, mountSurfacePanels, openSurface, refreshSurfacePanels, registerSurface } =
+    await import('../../src/ui/surfaces/surfaces-column');
   const { createWorkbenchContent } = await import('../../src/ui/surfaces/workbench-content');
   const { resetPreviewGuestVisibilityForTests } = await import('../../src/ui/preview-electron-visibility');
   const a = createEmptyChatObject('a', '/workspace');
   const b = createEmptyChatObject('b', '/workspace');
-  const state = { version: 6 as const, activeId: a.id, sidebarCollapsed: false, chats: [a, b] };
+  const unused = createEmptyChatObject('', '/workspace');
+  const state = { version: 6 as const, activeId: a.id, sidebarCollapsed: false, chats: [a, b, unused] };
   setSessionStateForTests(state);
-  const tab = openPreviewTab({ kind: 'url', url: 'http://localhost:1234/page' })!;
-  for (const chat of [a, b]) {
-    localStorage.setItem(`minnow.graphite.surfaces.v1.thread.${JSON.stringify(['/workspace', chat.id])}`, JSON.stringify({
-      open: [`preview:${tab.id}`], side: { shown: true, active: `preview:${tab.id}` },
-    }));
-  }
   const settle = () => new Promise(resolve => setTimeout(resolve, 120));
   try {
-    mountSurfacePanels(stage, { content: createWorkbenchContent(stage) });
+    const terminal = document.createElement('div');
+    registerSurface('terminal', { render: () => terminal });
+    let listingRefreshes = 0;
+    mountSurfacePanels(stage, { content: createWorkbenchContent(stage), onOpenTabsChange: () => listingRefreshes++ });
+    assert.equal(isSidebarListedChat(a), false);
+    assert.equal(openSurface('terminal'), true);
+    assert.equal(isSidebarListedChat(a), true, 'a lone non-Browser surface also keeps an unsent chat in the sidebar');
+    assert.equal(openSurface('preview', { panel: 'side', target: { url: 'http://localhost:1234/page' } }), true);
     await settle();
+    const [tab] = listPreviewTabs();
+    assert.ok(tab);
     assert.equal(painted, tab.id, calls.join('\n'));
     assert.equal(guests.get(tab.id)?.url, tab.source?.kind === 'url' ? tab.source.url : '');
+    assert.equal(listingRefreshes, 1, 'refresh the sidebar when the first tab opens, not on every layout write');
+    assert.equal(a.history.length, 0);
+    assert.equal(a.composerDraft, undefined);
+
+    state.activeId = b.id;
+    pruneEphemeralEmptyChats(state, b.id);
+    refreshSurfacePanels();
+    await settle();
+    assert.deepEqual(state.chats.map(chat => chat.id), [a.id, b.id], 'only the unused chat should be pruned');
+    assert.equal(isSidebarListedChat(b), false);
+    assert.equal(painted, undefined, 'the open browser belongs to the chat we left');
+    assert.equal(stage.querySelector<HTMLElement>('#surfaceBottom')?.hidden, true);
+
+    state.activeId = a.id;
+    refreshSurfacePanels();
+    await settle();
+    assert.equal(painted, tab.id, calls.join('\n'));
+    assert.equal(stage.querySelector('#surfaceBottom')?.contains(terminal), true);
+    assert.deepEqual(navigations, [tab.id], 'returning to the unsent chat must not reload its page');
+
+    // Also exercise switching directly between two layouts showing the same tab.
+    localStorage.setItem(`minnow.graphite.surfaces.v1.thread.${JSON.stringify(['/workspace', b.id])}`, JSON.stringify({
+      open: [`preview:${tab.id}`], side: { shown: true, active: `preview:${tab.id}` },
+    }));
     for (const chat of [b, a, b, a]) {
       state.activeId = chat.id;
       refreshSurfacePanels();
@@ -104,6 +134,16 @@ test('chat switching restores a live browser page without reloading it', async (
     refreshSurfacePanels();
     await settle();
     assert.equal(navigations.length, 3, 'in-flight navigation must not be restarted');
+
+    state.activeId = a.id;
+    refreshSurfacePanels();
+    await settle();
+    dismissSurface('terminal');
+    assert.equal(isSidebarListedChat(a), true);
+    stage.querySelector<HTMLElement>('[data-surface-tab^="preview:"] button[aria-label^="Close"]')!.click();
+    await settle();
+    assert.equal(isSidebarListedChat(a), false, 'closing the last tab makes the untouched chat ephemeral again');
+    assert.equal(listingRefreshes, 2);
   } finally {
     resetPreviewGuestVisibilityForTests();
     setSessionStateForTests(null);

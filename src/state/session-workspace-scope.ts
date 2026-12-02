@@ -1,5 +1,5 @@
 /**
- * Pure workspace-scoped session helpers (no sessions.ts / UI imports).
+ * Workspace-scoped session helpers (no sessions.ts / UI imports).
  * Used by sessions.ts and unit tests.
  */
 
@@ -11,6 +11,7 @@ import { copyChatModelBinding, type ModelSelectChatBinding } from '../lib/model-
 import { isGraphiteSideChat } from '../lib/graphite-side-chat.mjs';
 import { getFirstMessageSubmission } from '../chat/first-message-submission';
 import { hasUnsettledAgentWork } from './chat-relationships';
+import { hasOpenChatSurfaces } from './chat-surface-preferences';
 import type { Chat, SessionState } from '../types';
 
 // ── Visibility ───────────────────────────────────────────────────────────────
@@ -59,20 +60,20 @@ export function chatHasListableContent(chat: Chat): boolean {
   if (chat.superPlanView || chat.superPlanRunId?.trim()) return true;
   if (chat.historyLoaded === false) {
     if (chat.messageCount === undefined) return true;
-    return chat.messageCount > 0;
+    if (chat.messageCount > 0) return true;
+  } else if (Array.isArray(chat.history) && chat.history.length > 0) {
+    return true;
   }
-  if (Array.isArray(chat.history) && chat.history.length > 0) return true;
-  return false;
+  return hasOpenChatSurfaces(chat);
 }
 
-/** Empty chat with no history, draft or pending work (hidden from sidebar lists). */
+/** Empty chat with no history, draft, open surface or pending work (hidden from sidebar lists). */
 export function isEphemeralEmptyChat(chat: Chat): boolean {
   return !chatHasListableContent(chat);
 }
 
 /**
- * Chats that belong in sidebar session rails: committed turns, drafts or pending work.
- * Ephemeral empty chats stay out until the user types or sends.
+ * Chats that belong in sidebar session rails: committed turns, drafts, open surfaces or pending work.
  */
 export function isSidebarListedChat(chat: Chat): boolean {
   return isSidebarVisibleChat(chat) && chatHasListableContent(chat);

@@ -35,6 +35,7 @@ test('files and browser pages retain their content across panel changes on New t
   const { listPreviewTabs, openPreviewTab } = await import('../../src/ui/preview-tab-store');
   const { resetFilePanelStateForTests } = await import('../../src/state/file-panel');
   const { openDevServerScreen, closeDevServerScreen } = await import('../../src/ui/dev-server-screen');
+  const { navigateToCodeDevServers } = await import('../../src/os/router');
   const turn = () => new Promise(resolve => setTimeout(resolve, 0));
 
   try {
@@ -147,7 +148,7 @@ test('files and browser pages retain their content across panel changes on New t
     const bottomPreview = bottom.querySelector('.graphite-browser-host')!;
     bottom.querySelector<HTMLElement>('[aria-label="Maximize"]')!.click();
     assert.equal(stage.dataset.surfaceMax, 'bottom');
-    bottomPreview.querySelector<HTMLElement>('[aria-label="Manage dev servers"]')!.click();
+    navigateToCodeDevServers();
     assert.equal(win.location.hash, '#/app/code/dev-server');
     await openDevServerScreen();
     const devServers = stage.querySelector('#devServerScreenRoot')!;
@@ -157,7 +158,7 @@ test('files and browser pages retain their content across panel changes on New t
     assert.equal(bottom.querySelector('.graphite-browser-host'), bottomPreview);
     assert.equal(JSON.parse(localStorage.getItem(savedKey)!).maximized, null);
 
-    // Manage dev servers can be invoked again from the preview on the same route.
+    // Reopening Dev Servers on the same route also restores the dock.
     bottom.querySelector<HTMLElement>('[aria-label="Maximize"]')!.click();
     assert.equal(stage.dataset.surfaceMax, 'bottom');
     await openDevServerScreen();

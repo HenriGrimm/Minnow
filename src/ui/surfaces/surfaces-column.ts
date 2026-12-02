@@ -1,6 +1,10 @@
 import '../../styles/surface-icon.css';
 import '../../styles/surfaces.css';
 import { findChatById, getActiveChat, getChatMessageCount, sessionState } from '../../state/sessions';
+import {
+  chatSurfacePreferenceKey, readSurfacePreference as read, SURFACE_PREFERENCES_PREFIX as PREFIX,
+  writeSurfacePreference as write,
+} from '../../state/chat-surface-preferences';
 import { getWorkspacePath } from '../../state/workspace';
 import type { Chat } from '../../types';
 import { endTabDrag } from '../../attachments/tab-drag';
@@ -29,7 +33,6 @@ import {
 export type { SurfaceId, SurfacePanel } from './surface-state';
 export type { SurfaceContext, SurfaceRegistration } from './surface-registry';
 
-const PREFIX = 'minnow.graphite.surfaces.v1';
 const SIZE_KEY = `${PREFIX}.sizes`;
 const CONTENT_TAB_MIME = 'application/x-minnow-surface-tab';
 const SIDE_CHAT_MIN_WIDTH = 360;
@@ -58,7 +61,9 @@ let stage: HTMLElement | null = null;
 let stageSize: { width: number; height: number } | undefined;
 let content: SurfaceContent | undefined;
 let setFileBrowseChat: ((chat?: Chat) => void) | undefined;
+let onOpenTabsChange: (() => void) | undefined;
 let activeKey = '';
+let hadOpenTabs = false;
 let state = normalizeSurfaceState();
 let desktopState: ThreadSurfaceState | undefined;
 let renderInProgress = false;
@@ -79,22 +84,6 @@ const wrappers = new Map<SurfaceId, HTMLElement>();
 const targets = new Map<SurfaceId, unknown>();
 const panelToggles = new Map<SurfaceDock, HTMLButtonElement>();
 
-function read(key: string): unknown {
-  try {
-    const value = localStorage.getItem(key);
-    return value === null ? undefined : JSON.parse(value);
-  } catch { return undefined; }
-}
-
-function write(key: string, value: unknown): void {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Keep this view usable when storage is unavailable. */ }
-}
-
-function preferenceKey(chat: Chat): string {
-  const workspace = chat.workspacePath || getWorkspacePath();
-  return `${PREFIX}.thread.${JSON.stringify([workspace, chat.id])}`;
-}
-
 function getContextChat(): Chat | undefined {
   if (mobilePortal?.chatId) return findChatById(mobilePortal.chatId);
   return sessionState ? getActiveChat() : undefined;
@@ -113,11 +102,12 @@ function isBoardsStageOpen(): boolean {
 }
 
 function syncChat(chat: Chat): void {
-  const next = preferenceKey(chat);
+  const next = chatSurfacePreferenceKey(chat);
   if (activeKey === next) return;
   activeKey = next;
   const saved = read(next);
   state = normalizeSurfaceState(saved);
+  hadOpenTabs = state.open.length > 0;
   desktopState = undefined;
   if (!legacyMigrated) {
     legacyMigrated = true;
@@ -148,7 +138,16 @@ function getAvailability(id: SurfaceId, ctx: SurfaceContext): SurfaceAvailabilit
 }
 
 function persist(): void {
-  if (activeKey && !desktopState) write(activeKey, state);
+  if (!activeKey || desktopState) return;
+  write(activeKey, state);
+  syncOpenTabsPresence(state);
+}
+
+function syncOpenTabsPresence(layout: ThreadSurfaceState): void {
+  const hasOpenTabs = layout.open.length > 0;
+  if (hasOpenTabs === hadOpenTabs) return;
+  hadOpenTabs = hasOpenTabs;
+  onOpenTabsChange?.();
 }
 
 function otherDock(panel: SurfacePanel): SurfaceDock {
@@ -1238,6 +1237,7 @@ export function mountSurfacePanels(host: HTMLElement, options: {
   legacyOpen?: readonly SurfaceId[];
   content?: SurfaceContent;
   setFileBrowseChat?: (chat?: Chat) => void;
+  onOpenTabsChange?: () => void;
 } = {}): void {
   if (stage === host) return;
   if (stage) return;
@@ -1245,6 +1245,7 @@ export function mountSurfacePanels(host: HTMLElement, options: {
   stageSize = undefined;
   content = options.content;
   setFileBrowseChat = options.setFileBrowseChat;
+  onOpenTabsChange = options.onOpenTabsChange;
   legacySurfaces = options.legacyOpen ?? [];
   stage.classList.add('graphite-surfaces');
   mobileBackdrop = element('button', 'graphite-surface-backdrop');
@@ -1305,6 +1306,7 @@ export function mountSurfacePanels(host: HTMLElement, options: {
     if (event.key !== activeKey) return;
     if (desktopState) desktopState = normalizeSurfaceState(read(activeKey));
     else state = normalizeSurfaceState(read(activeKey));
+    syncOpenTabsPresence(desktopState ?? state);
     refreshSurfacePanels();
   });
   if (typeof ResizeObserver !== 'undefined') {

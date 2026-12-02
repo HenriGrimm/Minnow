@@ -10,7 +10,7 @@ import { closeGitCommitDiffPanel, getGraphiteReviewPane } from '../git-commit-di
 import { browseThreadFiles, getGitPanelFileBrowseCwd, openGitSurfaceTarget, setGitSurfaceVisible } from '../git-panel';
 import { createIcon } from '../icon';
 import { openTerminalSurfaceRun, setTerminalSurfaceVisible } from '../terminal-panel';
-import { subscribeSidebarRender } from '../sidebar';
+import { scheduleRenderSidebar, subscribeSidebarRender } from '../sidebar';
 import { chatGitState, getWorkspaceGitSummary, subscribeSidebarGitState } from '../sidebar-git-state';
 import { mountSurfacePanels, moveSurfaceNode, refreshSurfacePanels, registerSurface } from './surfaces-column';
 import type { SurfaceId } from './surface-state';
@@ -174,6 +174,7 @@ export function initCodeGraphiteSurfaces(): void {
   if (!terminal.classList.contains('hidden')) open.push('terminal');
   mountSurfacePanels(stage, {
     legacyOpen: open, content,
+    onOpenTabsChange: scheduleRenderSidebar,
     setFileBrowseChat(chat) {
       const inCode = isCodeAppForeground() || document.documentElement.classList.contains('mn-mobile-app');
       void browseThreadFiles(inCode ? chat : undefined);
