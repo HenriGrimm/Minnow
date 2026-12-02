@@ -5,6 +5,7 @@ import { chatLink } from '../state/chat-relationships';
 import {
   attachmentImageDataUrl,
   attachmentsHaveImages,
+  MAX_PERSISTED_IMAGE_BYTES,
 } from '../attachments/attachment-image';
 import { codeRefHistoryBlock, isCodeRefAttachment } from '../attachments/code-ref';
 import { elementRefHistoryBlock, isElementRefAttachment } from '../attachments/element-ref';
@@ -261,8 +262,6 @@ export function buildVlmUserApiContent(
 
   return parts;
 }
-
-const MAX_PERSISTED_IMAGE_BYTES = 6 * 1024 * 1024;
 
 /** Composer attachments → the image records stored on the pushed user row. */
 export function persistableUserImages(

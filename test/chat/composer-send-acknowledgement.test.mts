@@ -1,6 +1,7 @@
 import '../tools/install-dom-before-imports.mts';
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { setPairedDevice } from '../../src/api/session-token.ts';
 import { clearAttachments, getPendingAttachments, pushAttachment } from '../../src/attachments/store.ts';
 import { sendMessageWithTools, sendProgrammaticChatText } from '../../src/chat/messaging.ts';
@@ -10,6 +11,8 @@ import { initComposerSkillHighlight } from '../../src/ui/composer-skill-highligh
 import { syncComposerFromStreamingState } from '../../src/ui/composer-send.ts';
 import { inlineComposerForInput, syncInlineComposerReferences } from '../../src/ui/composer-inline-references.ts';
 import { applyComposerDraftForChat, handleComposerDraftInput } from '../../src/ui/composer-draft.ts';
+import { initComposerPaste } from '../../src/ui/composer-paste.ts';
+import { IMAGE_BUDGET_ERROR, MAX_PERSISTED_IMAGE_BYTES } from '../../src/attachments/attachment-image.ts';
 
 const originalFetch = globalThis.fetch;
 Object.assign(globalThis, { sessionStorage: window.sessionStorage });
@@ -57,6 +60,84 @@ test('an accepted composer send clears visible text and restores Stop during an 
   assert.equal(button.getAttribute('aria-label'), 'Stop generating');
   assert.ok(button.classList.contains('send-btn--stop'));
   assert.ok(document.getElementById('sendIcon')?.classList.contains('hidden'));
+});
+
+test('pasting and sending one oversized screenshot includes the fitted image', async (t) => {
+  const { chat, input } = setup();
+  input.value = '';
+  document.body.insertAdjacentHTML('beforeend', '<div id="attachPreview"></div>');
+  const oversizedBytes = new Uint8Array(5 * 1024 * 1024);
+  assert.ok(4 * Math.ceil(oversizedBytes.length / 3) > MAX_PERSISTED_IMAGE_BYTES);
+  const fittedPng = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2kAAAAASUVORK5CYII=';
+  let closed = false;
+  // happy-dom supplies clipboard/file handling, but not raster decoding and encoding.
+  const globals = {
+    File: window.File,
+    FileReader: window.FileReader,
+    HTMLTextAreaElement: window.HTMLTextAreaElement,
+    createImageBitmap: async () => ({ width: 3840, height: 2160, close: () => { closed = true; } }),
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+    t.after(() => { if (previous) Object.defineProperty(globalThis, name, previous); else Reflect.deleteProperty(globalThis, name); });
+  }
+  t.mock.method(window.HTMLCanvasElement.prototype, 'getContext', () => ({ drawImage() {} }));
+  const encodes: number[][] = [];
+  t.mock.method(window.HTMLCanvasElement.prototype, 'toBlob', function (this: HTMLCanvasElement, callback: BlobCallback, type: string) {
+    assert.equal(type, 'image/png');
+    encodes.push([this.width, this.height]);
+    callback(new window.Blob([encodes.length === 1 ? oversizedBytes : Buffer.from(fittedPng, 'base64')], { type }));
+  });
+
+  initComposerPaste();
+  const file = new window.File([oversizedBytes], 'image.png', { type: 'image/png' });
+  const event = new window.Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', { value: { files: [file], getData: () => '' } });
+  input.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
+  assert.equal(getPendingAttachments()[0]?.pendingRead, true);
+  for (let i = 0; getPendingAttachments()[0]?.pendingRead && i < 200; i++) await delay(5);
+
+  const [attachment] = getPendingAttachments();
+  assert.equal(attachment?.kind, 'image', attachment?.error);
+  assert.equal(attachment.dataUrl, `data:image/png;base64,${fittedPng}`);
+  assert.equal(document.querySelector('#attachPreview img')?.getAttribute('src'), attachment.dataUrl);
+  assert.deepEqual(encodes[0], [3840, 2160]);
+  assert.equal(encodes.length, 2);
+  assert.ok(encodes[1][0] < 3840 && encodes[1][1] < 2160);
+  assert.equal(closed, true);
+
+  let sentImages: unknown;
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).endsWith('/commands')) return Response.json({});
+    sentImages = JSON.parse(String(init?.body)).images;
+    return Response.json({ receipt: { chatId: chat.id, commandId: 'accepted-screenshot', revision: 1, state: 'accepted' } });
+  };
+  await sendMessageWithTools();
+  assert.deepEqual(sentImages, [{ name: attachment.name, dataUrl: attachment.dataUrl }]);
+  assert.deepEqual(getPendingAttachments(), []);
+});
+
+test('the combined image budget is shown before send and clears after removing an image', async () => {
+  const { input } = setup();
+  document.body.insertAdjacentHTML('beforeend', '<div id="attachPreview"></div>');
+  const dataUrl = 'data:image/png;base64,' + 'A'.repeat(MAX_PERSISTED_IMAGE_BYTES / 2);
+  const image = { id: 'first', name: 'screenshot.png', kind: 'image' as const, dataUrl, size: 1, mimeType: 'image/png' };
+  pushAttachment(image);
+  pushAttachment({ ...image, id: 'second' });
+  assert.equal(document.querySelector('#attachPreview [role=status]')?.textContent, IMAGE_BUDGET_ERROR);
+  let sent = false;
+  globalThis.fetch = async url => {
+    if (String(url).endsWith('/commands')) sent = true;
+    return Response.json({});
+  };
+  await sendMessageWithTools();
+  assert.equal(sent, false);
+  assert.equal(input.value, 'How is our DB setup?');
+  assert.equal(getPendingAttachments().length, 2);
+  document.querySelector<HTMLButtonElement>('[data-attachment-id="second"] .attach-chip-remove')?.click();
+  assert.equal(document.querySelector('#attachPreview [role=status]'), null);
 });
 
 test('a managed programmatic send clears its composer surface on acknowledgement', async () => {

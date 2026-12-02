@@ -9,7 +9,7 @@ import {
   getPendingAttachments,
   replacePendingAttachments,
 } from '../attachments/store';
-import { attachmentsHaveImages } from '../attachments/attachment-image';
+import { attachmentsExceedImageBudget, attachmentsHaveImages, IMAGE_BUDGET_ERROR } from '../attachments/attachment-image';
 import { resolveWorkspaceReferences } from '../attachments/workspace-ref';
 import { handleFollowupCommand } from './followup/command';
 import { handleGoalCommand } from './goal/command';
@@ -430,6 +430,16 @@ export async function sendMessageWithTools(
   if (isFirstMessageSubmissionPending(chat)) return;
   const text = input?.value.trim() ?? '';
   const attachments = getPendingAttachments();
+  if (attachmentsExceedImageBudget(attachments)) {
+    showToast(IMAGE_BUDGET_ERROR);
+    return;
+  }
+  const failedImage = attachments.find(attachment =>
+    attachment.kind === 'error' && !attachment.pendingRead && attachment.mimeType.startsWith('image/'));
+  if (failedImage) {
+    showToast(failedImage.error ?? 'Remove or replace the image before sending.');
+    return;
+  }
   const firstSend = Boolean((text || attachments.length) && !chat.history.length && chat.historyLoaded !== false &&
     !getFirstMessageSubmission(chat) && !chat.agentPendingCommand &&
     !chatReadOnlyReason(chat) && !isChatTurnInProgress(chat.id) && !isChatWorktreeSetupPending(chat.id) &&

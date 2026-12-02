@@ -9,6 +9,15 @@
 
 import type { Attachment } from './types';
 
+/** Encoded image budget per message; also enforced by the chat server. */
+export const MAX_PERSISTED_IMAGE_BYTES = 6 * 1024 * 1024;
+export const IMAGE_BUDGET_ERROR = 'Images are too large for one message. Remove an image or send them separately.';
+
+export function attachmentsExceedImageBudget(attachments: Attachment[]): boolean {
+  return attachments.reduce((sum, attachment) => sum + (attachmentImageDataUrl(attachment)?.length ?? 0), 0)
+    > MAX_PERSISTED_IMAGE_BYTES;
+}
+
 /** Image data URL for this attachment, or undefined when it carries no pixels. */
 export function attachmentImageDataUrl(att: Attachment): string | undefined {
   if (att.kind === 'image') return att.dataUrl;

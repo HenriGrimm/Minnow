@@ -7,6 +7,7 @@ import { createFileCardBody, inferFileKindFromName } from './file-card';
 import { isImageFilePath } from './image-path';
 import { formatCodeRefLabel } from './code-ref-format';
 import { processFile } from './reader';
+import { attachmentsExceedImageBudget, IMAGE_BUDGET_ERROR } from './attachment-image';
 import { randomUUID } from '../lib/random-id.ts';
 import { scheduleContextUsageRefresh } from '../ui/context-usage-ring';
 import type { Attachment } from './types';
@@ -385,6 +386,7 @@ export function renderAttachPreview(): void {
   if (!containers.length) return;
 
   const hasAttachments = pendingAttachments.length > 0;
+  const exceedsImageBudget = attachmentsExceedImageBudget(pendingAttachments);
   for (const container of containers) {
     container.replaceChildren();
     if (!hasAttachments) {
@@ -394,6 +396,13 @@ export function renderAttachPreview(): void {
     container.classList.remove('hidden');
     for (const attachment of pendingAttachments) {
       container.appendChild(createAttachChip(attachment));
+    }
+    if (exceedsImageBudget) {
+      const warning = document.createElement('span');
+      warning.className = 'attach-chip attach-chip--error';
+      warning.setAttribute('role', 'status');
+      warning.textContent = IMAGE_BUDGET_ERROR;
+      container.appendChild(warning);
     }
   }
   if (hasAttachments) {

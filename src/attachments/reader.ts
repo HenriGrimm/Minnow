@@ -6,6 +6,8 @@ import { getLocalServerAvailable } from '../tools/client';
 import { randomUUID } from '../lib/random-id.ts';
 import { wrapUntrusted } from '../lib/untrusted.mjs';
 import { isOfficeExtension, OFFICE_EXTENSIONS } from './document-extensions.mjs';
+import { MAX_PERSISTED_IMAGE_BYTES } from './attachment-image';
+import { fitScreenshot } from './fit-screenshot';
 import type { Attachment } from './types';
 
 export { OFFICE_EXTENSIONS };
@@ -136,7 +138,7 @@ function isTextFile(file: File): boolean {
 }
 
 /** Reads a File as a data URL (used for images). */
-function readFileAsDataUrl(file: File, signal?: AbortSignal): Promise<string> {
+function readFileAsDataUrl(file: Blob, signal?: AbortSignal): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     const onAbort = () => reader.abort();
@@ -249,6 +251,20 @@ export async function processFile(file: File, options: { signal?: AbortSignal; i
     if (options.signal?.aborted) throw new DOMException('File read canceled', 'AbortError');
     if (isImageFile(file)) {
       const dataUrl = await readFileAsDataUrl(file, options.signal);
+      if (dataUrl.length > MAX_PERSISTED_IMAGE_BYTES) {
+        if (/^data:image\/(?:png|jpe?g);base64,/.test(dataUrl)) {
+          try {
+            const fitted = await fitScreenshot(file, options.signal);
+            const fittedUrl = await readFileAsDataUrl(fitted, options.signal);
+            if (fittedUrl.length <= MAX_PERSISTED_IMAGE_BYTES) {
+              return { ...base, kind: 'image', mimeType: fitted.type, dataUrl: fittedUrl };
+            }
+          } catch (error) {
+            if (options.signal?.aborted) throw error;
+          }
+        }
+        return errorAttachment(file, `Image is too large to attach: ${file.name}. Crop or resize it and try again.`);
+      }
       return { ...base, kind: 'image', dataUrl };
     }
 
