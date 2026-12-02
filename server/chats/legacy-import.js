@@ -9,8 +9,8 @@ import { captureChatProfile } from './preparation.js';
 import { loadSubAgentFile } from '../sub-agents/config.js';
 import { agentsDir, loadState } from '../sub-agents/journal.js';
 import { isTerminal, lastEndedAttempt } from '../sub-agents/derive.js';
-import { flushTranscripts, readTranscript } from '../orchestrator/transcripts.js';
-import { applyTurnEventToMessages } from '../orchestrator/transcript-messages.js';
+import { flushTranscripts, readTranscript } from '../sub-agents/transcripts.js';
+import { applyTurnEventToMessages } from '../sub-agents/transcript-messages.js';
 import { wrapUntrusted } from '../../src/lib/untrusted.mjs';
 import { normalizeThinkingMarkup } from '../runner/inline-thinking.js';
 

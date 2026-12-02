@@ -175,6 +175,18 @@ test('refuses to move a project with unfinished conversation work', async () => 
   assert.equal(readSessionMeta(db, 'pendingProjectMove'), null);
 });
 
+test('retired board ownership still prevents relocating its project', async () => {
+  const source = await project('retired-board-project');
+  const boardId = 'legacy-board';
+  const journal = path.join(home, 'boards', boardId, 'journal.jsonl');
+  await fs.mkdir(path.dirname(journal), { recursive: true });
+  const original = '\n' + JSON.stringify({ type: 'board.created', boardId, workspacePath: source }) + '\n{broken tail\n';
+  await fs.writeFile(journal, original);
+  await assert.rejects(moveRecentProject(source, projects), /saved boards/);
+  assert.equal(await fs.readFile(journal, 'utf8'), original);
+  assert.equal(await fs.readFile(path.join(source, '.local-test'), 'utf8'), 'local work\n');
+});
+
 test('restart completes a recorded rename, without repeating the rename or losing chats', async () => {
   const source = await project('resume-this');
   const destination = path.join(projects, path.basename(source));

@@ -1,9 +1,9 @@
-import { ORCHESTRATE_PLANS_PREFIX } from '../plans/plan-path';
+import { PLANS_PREFIX } from '../plans/plan-path';
 import { extractPathLikeArgs } from '../../tools/path-args';
 import { normalizeModeId, type ModeId } from './types';
 
-const PLANS_ROOT = ORCHESTRATE_PLANS_PREFIX.replace(/\/$/, '');
-const PLANS_PREFIX_LOWER = ORCHESTRATE_PLANS_PREFIX.toLowerCase();
+const PLANS_ROOT = PLANS_PREFIX.replace(/\/$/, '');
+const PLANS_PREFIX_LOWER = PLANS_PREFIX.toLowerCase();
 /** Tools Plan mode may use to edit an existing plan file in place. */
 const PLAN_EDIT_TOOLS = new Set([
   'append_file',
@@ -68,7 +68,7 @@ export function blockPlanModeWrite(
   }
 
   if (PLAN_BLOCKED_WRITE_TOOLS.has(toolName)) {
-    return `Error: Plan mode only allows writing markdown plans under ${ORCHESTRATE_PLANS_PREFIX}`;
+    return `Error: Plan mode only allows writing markdown plans under ${PLANS_PREFIX}`;
   }
 
   if (!PLAN_SCOPED_WRITE_TOOLS.has(toolName)) return null;
@@ -81,7 +81,7 @@ export function blockPlanModeWrite(
   for (const p of paths) {
     if (toolName === 'save_file' || PLAN_EDIT_TOOLS.has(toolName)) {
       if (!isPlanMarkdownPath(p)) {
-        return `Error: Plan mode may only ${toolName} to ${ORCHESTRATE_PLANS_PREFIX}*.md (got "${p}")`;
+        return `Error: Plan mode may only ${toolName} to ${PLANS_PREFIX}*.md (got "${p}")`;
       }
       continue;
     }

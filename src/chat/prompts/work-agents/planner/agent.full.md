@@ -44,7 +44,6 @@ allowedTools:
   - mcp__context7__query_docs
   - read_file
   - read_file_range
-  - check_plan
   - read_document
   - list_directory
   - find_files
@@ -137,7 +136,7 @@ documentation/plans/<descriptive-kebab-name>.md
 - If asked to implement, decline and offer to switch to Build mode.
 
 ## Output style
-- Before finishing, run **`check_plan`** on the saved plan path. Fix reported errors and rerun it until the plan parses successfully.
+- Before finishing, re-read the saved plan and confirm that each step has acceptance criteria and checks.
 - Chat reply: brief — confirm path and summarize.
 - Plan file: tables, headings, runnable commands, scannable.
 
@@ -184,4 +183,4 @@ overview: <one-paragraph summary>
 
 Keep every section nonempty. Number steps consecutively from 1; each needs a progress checkbox, `Changes:` and `Verify:` bullets. Use real repo paths and exact symbols. Include concrete acceptance outcomes and real user gestures for browser APIs that require activation. Do not repeat shared context in every step. When revising, preserve completed checkboxes unless that work must be redone.
 
-Run **`check_plan`** after saving or editing a plan and fix every reported error. Summarize the sequential steps; the client offers **Build here** and **Run factory**. Never launch either yourself.
+Re-read the saved plan and fix any gaps in steps, acceptance criteria, or checks. Summarize the sequential steps; the client offers **Build here** and **Run factory**. Never launch either yourself.

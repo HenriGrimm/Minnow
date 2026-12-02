@@ -26,7 +26,7 @@ import { deleteGenerationsForProviderShutdown } from '../../server/generations/s
 import { postChatCompletionsHttp } from '../../server/runner/index.js';
 import { MAX_TRANSIENT_FETCH_ATTEMPTS as TRANSIENT_ATTEMPTS } from '../../server/runner/transient-fetch-retry.js';
 import { postChatCompletionsInProcess } from '../../server/runner/node.js';
-import { disposeEngines } from '../../server/orchestrator/engine.js';
+import { disposeEngines } from '../../server/sub-agents/engine.js';
 import { initWorkspaceRoot, setWorkspaceRoot } from '../../server/workspace/root.js';
 import { derive, serializeState, stateToJSON } from '../../server/sub-agents/derive.js';
 import {

@@ -20,7 +20,7 @@ export const CORE_TOOL_NAMES = Object.freeze([
   'read_file', 'list_directory', 'grep', 'find_files',
   'apply_patch', 'save_file', 'replace_text_in_file',
   'execute_command', 'read_command_log', 'stop_command',
-  'todo_write', 'check_plan', 'ask_question', 'spawn_sub_agent',
+  'todo_write', 'ask_question', 'spawn_sub_agent',
   'web_search', 'fetch_web_content',
 ]);
 

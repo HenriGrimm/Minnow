@@ -1,6 +1,6 @@
 import { foldInto, emptyState } from '../../server/sub-agents/derive.js';
 import type { RunState } from '../../server/sub-agents/types';
-import { applyTurnEventToMessages, mergeTranscriptMessages } from '../../server/orchestrator/transcript-messages.js';
+import { applyTurnEventToMessages, mergeTranscriptMessages } from '../../server/sub-agents/transcript-messages.js';
 import { openSubAgentStream } from './sub-agent-stream';
 
 // ── Types ────────────────────────────────────────────────────────────────────

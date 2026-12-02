@@ -439,19 +439,6 @@ export const BUILT_IN_TOOLS = [
       } } }, ['files']),
   },
   {
-    id: 'check_plan',
-    label: 'Check plan',
-    description: 'Checks a saved Build markdown plan.',
-    category: 'files',
-    serverRequired: true,
-    definition: toolSchema(
-      'check_plan',
-      'Check a saved Build plan (planType: build, sequential steps). Returns a success summary or line-numbered errors with repair hints. Run after saving or editing a plan and before marking planning done.',
-      { path: { type: 'string', description: 'Workspace-relative path to the saved markdown plan' } },
-      ['path'],
-    ),
-  },
-  {
     id: 'apply_patch',
     label: 'Apply patch',
     description: 'Apply a coherent multi-file patch.',

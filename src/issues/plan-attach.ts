@@ -6,12 +6,12 @@
  * in the code-links list beside source files.
  */
 
-import { normalizeOrchestratePlanPath } from '../chat/plans/plan-path';
+import { normalizePlanPath } from '../chat/plans/plan-path';
 import type { IssueCard, IssueCodeRef } from '../types';
 
 /** Normalize a workspace-relative path to a canonical issue plan path, if any. */
 export function normalizeIssuePlanPath(path: string): string | undefined {
-  return normalizeOrchestratePlanPath(path);
+  return normalizePlanPath(path);
 }
 
 /** Resolved plan path from explicit planPath or a linked plan markdown file. */

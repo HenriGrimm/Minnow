@@ -25,7 +25,7 @@ describe('planner work-agent prompts', () => {
       const body = await fs.readFile(path.join(REPO_ROOT, 'src/chat/prompts', relative), 'utf8');
       assert.match(body, /planType: build/);
       assert.match(body, /## Implementation steps/);
-      assert.match(body, /check_plan/);
+      assert.match(body, /re-read the saved plan/i);
       assert.match(body, /\/factory/);
     }
   });

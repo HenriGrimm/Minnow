@@ -56,7 +56,7 @@ const FALLBACK_MAX_TEST_ATTEMPTS = 3;
 const FALLBACK_MAX_BUILD_ATTEMPTS = 2;
 const FALLBACK_MAX_FINAL_TEST_ATTEMPTS = 3;
 
-/** Mirrors `server/orchestrator/attempt-limits.js`. */
+/** Mirrors `server/sub-agents/attempt-limits.js`. */
 const DEFAULT_ATTEMPT_WALL_CLOCK_MS = 240 * 60 * 1000;
 const MIN_ATTEMPT_WALL_CLOCK_MS = 5 * 60 * 1000;
 const MAX_ATTEMPT_WALL_CLOCK_MS = 24 * 60 * 60 * 1000;

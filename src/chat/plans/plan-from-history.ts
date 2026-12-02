@@ -1,4 +1,4 @@
-import { normalizeOrchestratePlanPath } from './plan-path.ts';
+import { normalizePlanPath } from './plan-path.ts';
 import type {
   AssistantToolCallMessage,
   Message,
@@ -115,7 +115,7 @@ export function findLastPlanSavePath(
 ): string | undefined {
   const start = Math.max(0, options.startIndex ?? 0);
   const end = Math.min(history.length - 1, options.endIndex ?? history.length - 1);
-  const normalizePath = options.normalizePath ?? normalizeOrchestratePlanPath;
+  const normalizePath = options.normalizePath ?? normalizePlanPath;
 
   for (let i = end; i >= start; i -= 1) {
     const msg = history[i];

@@ -74,17 +74,6 @@ describe('sub-agent event vocabulary', () => {
     assert.equal(ENVELOPE_VERSION, 1);
   });
 
-  it('does not dump its types into board EVENT_SCHEMAS', async () => {
-    const board = await import('../../server/orchestrator/core/events.js');
-    for (const type of EVENT_TYPES) {
-      assert.equal(
-        Object.prototype.hasOwnProperty.call(board.EVENT_SCHEMAS, type),
-        false,
-        `${type} leaked into board EVENT_SCHEMAS`,
-      );
-    }
-  });
-
   it('recognises known types and only known types', () => {
     for (const type of EVENT_TYPES) assert.equal(isKnownEventType(type), true);
     assert.equal(isKnownEventType('some.future.event'), false);

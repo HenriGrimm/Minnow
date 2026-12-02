@@ -1,6 +1,4 @@
-/**
- * Dependency dir symlinks into board worktrees.
- */
+/** Shared dependency preparation for Git worktrees. */
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -16,13 +14,10 @@ import {
   materializeDepDirs,
   unlinkSharedDepsBeforeInstall,
 } from '../../server/worktree/dep-symlinks.js';
-import { createWorktree, ensureIntegration } from '../../server/worktree/worktree-ops.js';
-import { getWorktreeSlotPath } from '../../server/worktree/paths.js';
 import { setWorkspaceRoot } from '../../server/workspace/root.js';
 import { runWorktreeSetupProcess } from '../../server/worktree/setup-process.js';
 
 const execFileAsync = promisify(execFile);
-const BOARD_ID = 'dep-symlink-board-22222222';
 
 describe('dep-symlinks', () => {
   let repoDir;
@@ -75,70 +70,6 @@ describe('dep-symlinks', () => {
     assert.equal(content, 'installed\n');
 
     await fs.rm(wtDir, { recursive: true, force: true });
-  });
-
-  test('createWorktree links node_modules from integration worktree (seed resolves to main)', async () => {
-    const integrationBranch = `minnow/board/${BOARD_ID}/integration`;
-    const taskBranch = `minnow/board/${BOARD_ID}/task/W1-A`;
-
-    const ensured = await ensureIntegration({
-      boardId: BOARD_ID,
-      branch: integrationBranch,
-    });
-    assert.equal(ensured.ok, true);
-
-    const intPath = getWorktreeSlotPath(BOARD_ID, 'integration');
-    const intNm = path.join(intPath, 'node_modules');
-    assert.ok(await fs.stat(intNm).then((s) => s.isDirectory() || s.isSymbolicLink()));
-
-    const created = await createWorktree({
-      boardId: BOARD_ID,
-      slotId: 'task-W1-A',
-      branch: taskBranch,
-      baseRef: integrationBranch,
-    });
-    assert.equal(created.ok, true);
-
-    const wtPath = getWorktreeSlotPath(BOARD_ID, 'task-W1-A');
-    const wtNm = path.join(wtPath, 'node_modules');
-    const resolved = await fs.realpath(wtNm);
-    // Integration seeds node_modules from main; realpath collapse still lands on main.
-    const sourceResolved = await fs.realpath(path.join(repoDir, 'node_modules'));
-    assert.equal(resolved, sourceResolved);
-  });
-
-  test('createWorktree sees integration-layer installs in node_modules', async () => {
-    const boardId = 'dep-symlink-board-33333333';
-    const integrationBranch = `minnow/board/${boardId}/integration`;
-    const taskBranch = `minnow/board/${boardId}/task/W2-A`;
-
-    assert.equal(
-      (await ensureIntegration({ boardId, branch: integrationBranch })).ok,
-      true,
-    );
-
-    const intPath = getWorktreeSlotPath(boardId, 'integration');
-    const intNm = path.join(intPath, 'node_modules');
-    await fs.rm(intNm);
-    await fs.mkdir(intNm, { recursive: true });
-    await fs.writeFile(path.join(intNm, 'integration-marker.txt'), 'from-integration\n', 'utf8');
-
-    const created = await createWorktree({
-      boardId,
-      slotId: 'task-W2-A',
-      branch: taskBranch,
-      baseRef: integrationBranch,
-    });
-    assert.equal(created.ok, true);
-
-    const wtPath = getWorktreeSlotPath(boardId, 'task-W2-A');
-    const wtNm = path.join(wtPath, 'node_modules');
-    const resolved = await fs.realpath(wtNm);
-    const intResolved = await fs.realpath(intNm);
-    assert.equal(resolved, intResolved);
-
-    const marker = await fs.readFile(path.join(wtNm, 'integration-marker.txt'), 'utf8');
-    assert.equal(marker, 'from-integration\n');
   });
 
   // ── repair (the ELOOP class) ─────────────────────────────────────────────
@@ -275,38 +206,6 @@ describe('dep-symlinks', () => {
     await fs.rm(otherSource, { recursive: true, force: true });
   });
 
-  test('a broken integration link does not propagate to tasks in the wave', async () => {
-    const boardId = 'dep-symlink-board-55555555';
-    const integrationBranch = `minnow/board/${boardId}/integration`;
-    const taskBranch = `minnow/board/${boardId}/task/W3-A`;
-
-    assert.equal((await ensureIntegration({ boardId, branch: integrationBranch })).ok, true);
-
-    // Corrupt the integration link the way the reported worktree was corrupt.
-    const intPath = getWorktreeSlotPath(boardId, 'integration');
-    const intNm = path.join(intPath, 'node_modules');
-    await makeBrokenCycle(intNm);
-    assert.equal(await inspectDepDir(intNm), 'broken');
-
-    // The next board pass re-runs ensureIntegration, which repairs before any task chains on.
-    const reused = await ensureIntegration({ boardId, branch: integrationBranch });
-    assert.equal(reused.created, false);
-    assert.equal(reused.deps.ok, true, JSON.stringify(reused.deps.failed));
-    assert.equal(await inspectDepDir(intNm), 'link-ok');
-
-    const created = await createWorktree({
-      boardId,
-      slotId: 'task-W3-A',
-      branch: taskBranch,
-      baseRef: integrationBranch,
-    });
-    assert.equal(created.ok, true, created.output);
-
-    const wtNm = path.join(getWorktreeSlotPath(boardId, 'task-W3-A'), 'node_modules');
-    assert.equal(await inspectDepDir(wtNm), 'link-ok');
-    assert.equal(await fs.readFile(path.join(wtNm, 'pkg.txt'), 'utf8'), 'installed\n');
-  });
-
   test('ensureDependencyDirs removes a broken target when the source is also broken', async () => {
     const srcDir = await makeWorkDir('broken-src');
     await fs.writeFile(path.join(srcDir, 'package.json'), '{"name":"broken-src"}\n', 'utf8');
@@ -329,77 +228,9 @@ describe('dep-symlinks', () => {
     await fs.rm(wtDir, { recursive: true, force: true });
   });
 
-  test('createWorktree falls back to the workspace when integration node_modules is broken', async () => {
-    const boardId = 'dep-symlink-board-77777777';
-    const integrationBranch = `minnow/board/${boardId}/integration`;
-    const taskBranch = `minnow/board/${boardId}/task/W5-A`;
-
-    assert.equal((await ensureIntegration({ boardId, branch: integrationBranch })).ok, true);
-
-    const intNm = path.join(getWorktreeSlotPath(boardId, 'integration'), 'node_modules');
-    await makeBrokenCycle(intNm);
-    assert.equal(await inspectDepDir(intNm), 'broken');
-
-    // Do not re-run ensureIntegration — that is the V2 allocate cache hole.
-    const created = await createWorktree({
-      boardId,
-      slotId: 'task-W5-A',
-      branch: taskBranch,
-      baseRef: integrationBranch,
-    });
-    assert.equal(created.ok, true, created.output);
-
-    const wtNm = path.join(getWorktreeSlotPath(boardId, 'task-W5-A'), 'node_modules');
-    assert.equal(await inspectDepDir(wtNm), 'link-ok');
-    assert.equal(
-      await fs.realpath(wtNm),
-      await fs.realpath(path.join(repoDir, 'node_modules')),
-    );
-    assert.equal(await fs.readFile(path.join(wtNm, 'pkg.txt'), 'utf8'), 'installed\n');
-  });
-
-  test('createWorktree repairs a broken link in a reused slot', async () => {
-    const boardId = 'dep-symlink-board-66666666';
-    const integrationBranch = `minnow/board/${boardId}/integration`;
-    const taskBranch = `minnow/board/${boardId}/task/W4-A`;
-
-    assert.equal((await ensureIntegration({ boardId, branch: integrationBranch })).ok, true);
-    const first = await createWorktree({
-      boardId,
-      slotId: 'task-W4-A',
-      branch: taskBranch,
-      baseRef: integrationBranch,
-    });
-    assert.equal(first.ok, true, first.output);
-
-    const wtNm = path.join(getWorktreeSlotPath(boardId, 'task-W4-A'), 'node_modules');
-    await makeBrokenCycle(wtNm);
-    assert.equal(await inspectDepDir(wtNm), 'broken');
-
-    const reused = await createWorktree({
-      boardId,
-      slotId: 'task-W4-A',
-      branch: taskBranch,
-      baseRef: integrationBranch,
-    });
-
-    assert.equal(reused.ok, true, reused.output);
-    assert.equal(reused.created, false);
-    assert.deepEqual(reused.deps.repaired, ['node_modules']);
-    assert.equal(await inspectDepDir(wtNm), 'link-ok');
-    assert.equal(await fs.readFile(path.join(wtNm, 'pkg.txt'), 'utf8'), 'installed\n');
-  });
-
   test('materializeDepDirs converts seed junction to absent dir without deleting main target', async () => {
-    const boardId = 'dep-symlink-board-44444444';
-    const integrationBranch = `minnow/board/${boardId}/integration`;
-
-    assert.equal(
-      (await ensureIntegration({ boardId, branch: integrationBranch })).ok,
-      true,
-    );
-
-    const intPath = getWorktreeSlotPath(boardId, 'integration');
+    const intPath = await makeWorkDir('materialize-wt');
+    await symlinkDependencyDirs(repoDir, intPath);
     const intNm = path.join(intPath, 'node_modules');
     const mainNm = path.join(repoDir, 'node_modules');
 

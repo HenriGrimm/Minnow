@@ -17,8 +17,8 @@ import path from 'node:path';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 
 import { resetMinnowHomeCache } from '../../server/config/home.js';
-import { emitLive } from '../../server/orchestrator/live-events.js';
-import { createScriptedEffector } from '../../server/orchestrator/effector-scripted.js';
+import { emitLive } from '../../server/sub-agents/live-events.js';
+import { createScriptedEffector } from './fixtures/scripted-effector.mjs';
 import {
   createAgentsMiddleware,
   matchRoute,
@@ -619,7 +619,7 @@ describe('/api/agents routes', () => {
 
 describe('GET /api/agents/:runId/transcript', () => {
   it('returns recorded tool_call lines for the latest attempt', async () => {
-    const { recordTranscriptEvent } = await import('../../server/orchestrator/transcripts.js');
+    const { recordTranscriptEvent } = await import('../../server/sub-agents/transcripts.js');
     const { agentsDir } = await import('../../server/sub-agents/journal.js');
     const spawned = await spawnOk();
     const attemptId =

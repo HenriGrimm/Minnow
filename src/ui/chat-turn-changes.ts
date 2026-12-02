@@ -1,4 +1,4 @@
-import { normalizeOrchestratePlanPath } from '../chat/plans/plan-path';
+import { normalizePlanPath } from '../chat/plans/plan-path';
 import type { Chat } from '../types';
 import { getPerFileChangeSummary } from '../usage/code-change-ledger';
 import { createIcon, type IconName } from './icon';
@@ -203,7 +203,7 @@ export function findTurnPlanPath(paths: string[]): string | undefined {
     const relative = path.replace(/\\/g, '/');
     if (relative.startsWith('/') || relative.includes(':') || relative.split('/').some(part => !part || part === '.' || part === '..')) continue;
     const match = /^(?:.+\/)?(?:documentation|docs)\/plans\/(.+)$/i.exec(relative);
-    if (match && normalizeOrchestratePlanPath('documentation/plans/' + match[1])) return relative;
+    if (match && normalizePlanPath('documentation/plans/' + match[1])) return relative;
   }
   return undefined;
 }

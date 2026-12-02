@@ -63,7 +63,7 @@ import { getWorkspacePath } from '../state/workspace';
 import { getCurrentRoute } from '../os/router';
 import { getChatLastMessageAt } from '../state/session-workspace-scope';
 import { normalizeModeId, workflowSkillForMode, type ModeId } from '../chat/modes/types';
-import { normalizeOrchestratePlanPath } from '../chat/plans/plan-path';
+import { normalizePlanPath } from '../chat/plans/plan-path';
 import type { Chat, ChatGroup, Message } from '../types';
 import {
   applySidebarVisuals,
@@ -1880,11 +1880,12 @@ export async function deleteChat(chatId: string, evt?: Event, isCurrent: () => b
 
 export async function switchChat(id: string, isCurrent: () => boolean = () => true): Promise<void> {
   const target = sessionState?.chats.find((chat) => chat.id === id);
-  if (target) {
+  const sharedHost = getSharedChatHost(id);
+  // An embedded conversation can borrow the composer without navigating the chat list.
+  if (target && !sharedHost) {
     const archived = isChatArchived(target) || projectChatRelationships(sessionState!.chats).ancestors(id).some(isChatArchived);
     setSidebarChatView(archived ? 'archive' : 'working');
   }
-  const sharedHost = getSharedChatHost(id);
   if (!sharedHost && document.getElementById('codeMapChatSidebar')) {
     teardownCodeBrainMapBeforeChatPaint();
   }
@@ -2165,7 +2166,7 @@ export async function createChatWithMode(
 
   const planPath = options.orchestratePlanPath?.trim();
   if (planPath) {
-    const normalized = normalizeOrchestratePlanPath(planPath);
+    const normalized = normalizePlanPath(planPath);
     if (normalized) chat.orchestratePlanPath = normalized;
   }
 

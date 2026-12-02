@@ -127,7 +127,7 @@ export function eventsForAttemptEnd(end) {
 
 /**
  * @param {import('./types').Caps} [caps]
- * @returns {import('../orchestrator/engine.js').Graph}
+ * @returns {import('./engine.js').Graph}
  */
 export function createSubAgentGraph(caps = defaultCaps()) {
   return {
@@ -144,6 +144,6 @@ export function createSubAgentGraph(caps = defaultCaps()) {
 }
 
 /**
- * @type {import('../orchestrator/engine.js').Graph}
+ * @type {import('./engine.js').Graph}
  */
 export const subAgentGraph = createSubAgentGraph();

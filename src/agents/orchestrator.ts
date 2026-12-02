@@ -25,7 +25,7 @@ import {
 import { withSessionToken } from '../api/session-token';
 import { createSubAgentRunClient, type EventStream, type DeliverFrame } from './sub-agent-client';
 import { derive } from '../../server/sub-agents/derive.js';
-import { applyTurnEventToMessages, countToolCalls, turnEventsToMessages, mergeTranscriptMessages } from '../../server/orchestrator/transcript-messages.js';
+import { applyTurnEventToMessages, countToolCalls, turnEventsToMessages, mergeTranscriptMessages } from '../../server/sub-agents/transcript-messages.js';
 import type { PersistedSubAgentRun } from '../types';
 import type {
   AggregateResult,

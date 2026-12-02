@@ -1,13 +1,9 @@
 # `server/sub-agents` — the runless graph (P8-C / MIN-756) + effector (P8-D / MIN-757) + delivery (P8-E / MIN-758) + HTTP view (P8-F / MIN-759)
 
-Sub-agent runs are independent. No `dependsOn`, no waves, no `touches`, no merge
-queue, no worktrees, no integration, no final tester. If a dependency notion
-starts growing here, it was copied from the board core rather than derived.
-
-State is a pure fold over a journal at `~/.minnow/agents/<parentChatId>/` (the
-namespace P8-B added). The **graph modules** (`events`, `derive`, `plan`,
-`policy`, `graph`, `evidence`, `index`) do not read that path — purity, like
-`server/orchestrator/core/`.
+Sub-agent runs are independent; there is no dependency or integration graph.
+State is a pure fold over a journal at `~/.minnow/agents/<parentChatId>/`.
+The graph modules (`events`, `derive`, `plan`, `policy`, `graph`, `evidence`,
+`index`) do not read that path.
 
 ## The three rules
 
@@ -19,9 +15,8 @@ These apply to the graph modules. Enforced by `test/sub-agents/core-purity.test.
 3. **No imports outside this directory.** No `node:fs`, no `node:path`, nothing
    under `server/runner/`.
 
-P8-D I/O siblings (`config.js`, `journal.js`, `prompts.js`, `effector-runner.js`)
-and P8-E (`delivery.js`) are excluded from that guard. They must not be imported
-by the graph core.
+Runtime siblings such as `engine.js`, `journal.js`, and `effector-runner.js`
+do not participate in the pure fold and must not be imported by the graph.
 
 **No LLM call.** `plan()`, `derive()`, and the policy table are the control
 plane. A model call here would break replay, which is the recovery mechanism.
@@ -44,12 +39,10 @@ They gate **starting**, not continuing. Lowering a cap mid-run does not kill
 in-flight work. The invariant is: *no tick starts work that would push
 in-flight attempts above the global cap OR the per-type cap.*
 
-## What is not here
+## Recovery
 
-The V1 watchdog is not replaced by anything in the fold. Heartbeats, stall
-timers, and tier-1 recovery go away with P8-G. Liveness is `inspect()` versus
-the journal; a vanished attempt is `crashed` on the next tick, the same way
-boards reap.
+The engine compares `inspect()` with the journal. A vanished attempt is
+recorded as `crashed` on the next tick.
 
 `result.delivered` is declared and folded so pending vs delivered is derivable.
 P8-E (`delivery.js`) appends it **after** the parent resume is known delivered.
@@ -59,10 +52,9 @@ a process-lifetime Set (MIN-639 / MIN-758).
 
 ## Effector (P8-D)
 
-[`effector-runner.js`](./effector-runner.js) is the board runner's sibling:
-`inspect` / `start` / `stop` / `onEnd`. `start()` resolves once the attempt is
-in the live map (that licenses `attempt.started`). Caps stay `plan()` arguments;
-the effector does not re-implement them.
+[`effector-runner.js`](./effector-runner.js) implements
+`inspect` / `start` / `stop` / `onEnd`. It reserves a live attempt before
+the engine journals `attempt.started`. Caps remain arguments to `plan()`.
 
 `sub-agents.json` is read here (`config.js` — shipped JSON + `~/.minnow/sub-agents.json`),
 never from renderer TS. Mapping onto `runTurn()`:
@@ -81,20 +73,15 @@ wall-clock cap; a `timeout` exit (a `maxTurns` hit, or an explicit
 `options.limits.wallClockMs`) is routed through P8-C policy (retry with continue
 seed + transcript), not a cancel.
 
-Lossy attempt transcripts land next to the journal (`attempts/*.jsonl`, same
-P9-D recorder as boards). High-frequency `delta` / `stream_meta` stay off disk.
-`runTurn` `no_report` with real assistant prose is a degraded pass here
-(`degradeNoReportIfProse`) — boards stay on `report_outcome`; the runner has
-no `isSubAgent` branch.
+Attempt transcripts land next to the journal (`attempts/*.jsonl`). They
+coalesce cumulative prose and reasoning and omit high-frequency metadata.
+A run with useful assistant prose but no report can degrade to a pass.
 
-**`ask_question` (MIN-724).** Unattended/headless: `ask: null`, same as boards,
-so the tool is stripped. Do not add an `isBoard` / `isSubAgent` branch inside
-`server/runner/`. A parent-injected `AskCapability` later is an options argument
-on this effector, default `null`.
+**`ask_question`.** Unattended attempts omit this tool unless the caller
+supplies an `AskCapability`.
 
-Tokens ride `live-events.js` (opaque key = parent chat id) and are never journaled.
-Orphan cancel (`cancelOrphanedSubAgentGenerations`) only touches `sa-` chat ids so
-it cannot steal a live board attempt.
+Live frames use the parent chat ID as the routing key. Orphan cleanup acts
+only on the sub-agent generation prefix (`sa-`).
 
 ## Delivery (P8-E)
 
@@ -107,17 +94,15 @@ once known delivered" survives renderer reload and server restart.
 resolves. A crash between inject and append re-delivers (safe extra); a crash
 after append does not. The reverse ordering silently drops results.
 
-An undeliverable parent (chat deleted, or orchestrate) still reaches a terminal
-journal state (`result.delivered` with `skipReason`) so the fold stops offering.
-`buildSubAgentParentResumeMessage` copy is unchanged; inject `buildMessage` to
-use it. This module is I/O and is not imported by derive / plan / policy.
+An undeliverable parent still reaches a terminal journal state
+(`result.delivered` with `skipReason`) so the fold stops offering. This
+module is I/O and is not imported by derive, plan, or policy.
 
 ## HTTP + runtime (P8-F / MIN-759)
 
-[`middleware.js`](./middleware.js) is `/api/agents/*`, the same shape as
-`/api/boards/*`: a `ROUTES` table and `MUTATING_ROUTES` (`spawn` | `cancel`).
-Spawn and cancel are POSTs; everything else is a read. The renderer is a view
-of derived state — it never writes a run except by POSTing a command.
+[`middleware.js`](./middleware.js) serves `/api/agents/*`. Spawn and cancel
+are POSTs; everything else is a read. The renderer is a view of derived
+state and never writes a run except by POSTing a command.
 
 | Method | Path | Purpose |
 | ------ | ---- | ------- |

@@ -1,5 +1,5 @@
 import type { AgentsState, RunState } from '../sub-agents/types';
-import type { Effector, AttemptEnd } from '../orchestrator/engine';
+import type { Effector, AttemptEnd } from '../sub-agents/engine';
 import type { ChatCommandService } from './service';
 import type { ChatRepository } from './repository';
 import type { TurnResult } from '../runner/run-turn';

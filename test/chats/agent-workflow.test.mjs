@@ -12,7 +12,7 @@ before(async () => {
   modules = Object.assign({}, ...await Promise.all([
     import('../../server/chats/delegation.js'), import('../../server/chats/task-bridge.js'),
     import('../../server/chats/preparation.js'), import('../../server/chats/tools.js'),
-    import('../../server/orchestrator/engine.js'), import('../../server/sub-agents/graph.js'),
+    import('../../server/sub-agents/engine.js'), import('../../server/sub-agents/graph.js'),
     import('../../server/sub-agents/journal.js'),
   ]));
   modules.resetJournalCache();

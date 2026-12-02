@@ -114,7 +114,7 @@ Do not implement anything: skip frontend-design's implement, inspect, and delive
 2. Follow Plan mode's workflow, using the context recap, the PRD, `PRODUCT.md`, and the design artifact as inputs. State the Execution choice from the PRD header ("Execution: Build, per the PRD") so Plan mode uses it without asking again.
 3. Save the plan as `documentation/plans/<slug>.md`, and link the context recap, PRD, and design artifact in its context section. UI steps or tasks name `/frontend-design` for implementation and rendered verification, against the recorded direction.
 
-**Done when:** the plan is saved and `check_plan` passes.
+**Done when:** the saved plan has sequential steps, observable acceptance criteria, and concrete checks.
 
 ## Finish
 

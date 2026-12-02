@@ -16,15 +16,15 @@ import {
 } from './journal.js';
 import * as agentsJournal from './journal.js';
 import { createSubAgentEffector } from './effector-runner.js';
-import { disposeEngines, getEngine, peekEngine } from '../orchestrator/engine.js';
+import { disposeEngines, getEngine, peekEngine } from './engine.js';
 import {
   subscribeDeliver,
   subscribeErrors,
   subscribeLive,
-} from '../orchestrator/live-events.js';
+} from './live-events.js';
 import { getProductionDelivery } from './runtime.js';
-import { safeSegment } from '../orchestrator/journal-store.js';
-import { flushTranscripts, readTranscript } from '../orchestrator/transcripts.js';
+import { safeSegment } from './journal-store.js';
+import { flushTranscripts, readTranscript } from './transcripts.js';
 
 /** Heartbeat cadence. Intermediaries close idle streams without it. */
 const HEARTBEAT_MS = 15_000;
@@ -39,7 +39,7 @@ const MUTATING_ROUTES = new Set(['spawn', 'cancel', 'cancel-parent', 'delivery-a
  * `setAgentsEffectorFactory` from `server/runtime/middlewares.js` supplies
  * `createSubAgentEffector`.
  *
- * @type {(parentChatId: string) => import('../orchestrator/engine.js').Effector}
+ * @type {(parentChatId: string) => import('./engine.js').Effector}
  */
 let makeEffector = (parentChatId) => createSubAgentEffector({ parentChatId });
 let persistentSpawner = null;
@@ -54,7 +54,7 @@ export function configurePersistentAgentSpawner(handler) {
 }
 
 /**
- * @param {(parentChatId: string) => import('../orchestrator/engine.js').Effector} factory
+ * @param {(parentChatId: string) => import('./engine.js').Effector} factory
  * @returns {void}
  */
 export function setAgentsEffectorFactory(factory) {
@@ -88,11 +88,10 @@ function capsFromFile(file) {
 }
 
 /**
- * The live engine for one parent chat. Namespace `'agents'`, this directory's
- * graph and journal — never the board defaults.
+ * The live engine for one parent chat.
  *
  * @param {string} parentChatId
- * @returns {Promise<import('../orchestrator/engine.js').Engine>}
+ * @returns {Promise<import('./engine.js').Engine>}
  */
 export async function getAgentsEngine(parentChatId, { skipRecoveryGate = false } = {}) {
   if (recoveryGate && !skipRecoveryGate) await recoveryGate();
@@ -745,7 +744,7 @@ async function streamParentEvents(req, res, parentChatId) {
 /**
  * Latest attempt transcript for a run (or `?attemptId=`).
  *
- * Mirrors GET `/api/boards/:id/attempts/:attemptId`. A missing file is an
+ * A missing file is an
  * empty transcript, not a 404 — an attempt that has not called a tool yet
  * has nothing to show.
  *

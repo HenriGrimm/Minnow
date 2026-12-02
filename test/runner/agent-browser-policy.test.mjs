@@ -1,26 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  AGENT_BROWSER_TOOL_IDS, BOARD_WRITE_TOOL_IDS,
-  dispatchToolIdsForRole, headlessToolIdsForRole, isRendererOnlyTool,
-} from '../../server/runner/tool-set.js';
+import { AGENT_BROWSER_TOOL_IDS, DEFAULT_HEADLESS_TOOL_IDS, isRendererOnlyTool } from '../../server/runner/tool-set.js';
 import { agentBrowserToolDefinition } from '../../server/tools/agent-browser-tool-defs.js';
 
-test('board roles cannot reserve browsers; sub-agents retain browser tools', () => {
-  for (const role of ['builder', 'tester', 'final', 'merge']) {
-    const allowed = new Set(headlessToolIdsForRole(role));
-    const dispatchable = new Set(dispatchToolIdsForRole(role));
-    for (const id of AGENT_BROWSER_TOOL_IDS) {
-      assert.equal(allowed.has(id), false, `${role} must not have ${id}`);
-      assert.equal(dispatchable.has(id), false, `${role} must not dispatch ${id}`);
-      assert.equal(isRendererOnlyTool(id), false);
-    }
-    if (['tester', 'final', 'merge'].includes(role)) {
-      for (const id of BOARD_WRITE_TOOL_IDS) assert.equal(allowed.has(id), false);
-    }
+test('headless agent browser tools use server handlers', () => {
+  for (const id of AGENT_BROWSER_TOOL_IDS) {
+    assert.ok(DEFAULT_HEADLESS_TOOL_IDS.includes(id));
+    assert.equal(isRendererOnlyTool(id), false);
   }
-  const subAgentTools = new Set(headlessToolIdsForRole('sub-agent'));
-  for (const id of AGENT_BROWSER_TOOL_IDS) assert.ok(subAgentTools.has(id));
 });
 
 test('server browser schemas require explicit targets and never expose ownership arguments', () => {

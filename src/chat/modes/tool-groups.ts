@@ -20,7 +20,6 @@ export const TOOL_GROUP_IDS = {
     'list_directory',
     'read_file',
     'read_file_range',
-    'check_plan',
     'read_document',
     'find_files',
     'get_file_metadata',
@@ -313,7 +312,7 @@ export type BoardMemberRole = 'build' | 'test' | 'fix';
 
 /**
  * Legacy board-role rows. The live board tool set is
- * `server/runner/tool-set.js` — `headlessToolIdsForRole` — which is narrower;
+ * `server/runner/tool-set.js` — `DEFAULT_HEADLESS_TOOL_IDS` — which is narrower;
  * these rows survive only for the leftover matrix tests.
  */
 export const BOARD_ROLE_ALLOWED_GROUPS: Record<BoardMemberRole, readonly ToolGroupId[]> = {

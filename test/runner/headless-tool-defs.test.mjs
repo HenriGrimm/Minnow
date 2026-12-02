@@ -3,35 +3,36 @@ import { test } from 'node:test';
 import { headlessToolDefinitions } from '../../server/tools/headless-tool-defs.js';
 import { getToolById } from '../../server/tools/builtin-catalog.js';
 import { agentBrowserToolDefinition } from '../../server/tools/agent-browser-tool-defs.js';
-import { headlessToolIdsForRole } from '../../server/runner/tool-set.js';
-import { createLazyToolSession } from '../../server/runner/lazy-tools.js';
+import { DEFAULT_HEADLESS_TOOL_IDS } from '../../server/runner/tool-set.js';
+import { CORE_TOOL_NAMES, createLazyToolSession } from '../../server/runner/lazy-tools.js';
 
-for (const role of ['builder', 'tester', 'final', 'sub-agent']) {
-  test(`${role} advertises full schemas for every permitted tool`, () => {
-    const ids = headlessToolIdsForRole(role);
-    const tools = headlessToolDefinitions(ids);
-    assert.deepEqual(tools.map(tool => tool.function.name), ids);
-    for (const { function: fn } of tools) {
-      assert.ok(fn.parameters.properties, `${fn.name} has no parameter definitions`);
-      assert.notEqual(fn.description, fn.name);
-      for (const required of fn.parameters.required ?? []) {
-        assert.ok(fn.parameters.properties[required], `${fn.name}.${required} is missing`);
-      }
+test('the default headless catalog advertises full schemas for every permitted tool', () => {
+  const tools = headlessToolDefinitions(DEFAULT_HEADLESS_TOOL_IDS);
+  assert.deepEqual(tools.map(tool => tool.function.name), DEFAULT_HEADLESS_TOOL_IDS);
+  for (const { function: fn } of tools) {
+    assert.ok(fn.parameters.properties, `${fn.name} has no parameter definitions`);
+    assert.notEqual(fn.description, fn.name);
+    for (const required of fn.parameters.required ?? []) {
+      assert.ok(fn.parameters.properties[required], `${fn.name}.${required} is missing`);
     }
-    const byName = new Map(tools.map(tool => [tool.function.name, tool]));
-    for (const [name, required] of [['read_file', 'path'], ['grep', 'pattern'], ['execute_command', 'command']]) {
-      assert.ok(byName.get(name).function.parameters.required.includes(required));
-    }
-    if (role === 'sub-agent') {
-      assert.deepEqual(byName.get('browser_navigate'), agentBrowserToolDefinition('browser_navigate'));
-    } else {
-      assert.equal(byName.has('browser_navigate'), false);
-    }
-  });
-}
+  }
+  const byName = new Map(tools.map(tool => [tool.function.name, tool]));
+  for (const [name, required] of [['read_file', 'path'], ['grep', 'pattern'], ['execute_command', 'command']]) {
+    assert.ok(byName.get(name).function.parameters.required.includes(required));
+  }
+  assert.deepEqual(byName.get('browser_navigate'), agentBrowserToolDefinition('browser_navigate'));
+});
+
+test('the retired plan checker is not exposed or discoverable', () => {
+  assert.ok(!getToolById('check_plan'));
+  assert.ok(!DEFAULT_HEADLESS_TOOL_IDS.includes('check_plan'));
+  assert.ok(!CORE_TOOL_NAMES.includes('check_plan'));
+  const session = createLazyToolSession(headlessToolDefinitions(DEFAULT_HEADLESS_TOOL_IDS));
+  assert.deepEqual(JSON.parse(session.search({ query: 'select:check_plan' })).loaded, []);
+});
 
 test('lazy discovery retains required arguments and canonical descriptions', () => {
-  const session = createLazyToolSession(headlessToolDefinitions(headlessToolIdsForRole('builder')));
+  const session = createLazyToolSession(headlessToolDefinitions(DEFAULT_HEADLESS_TOOL_IDS));
   assert.equal(session.isLoaded('search_in_file'), false);
   session.search({ query: 'select:search_in_file' });
   const tool = session.tools.find(tool => tool.function.name === 'search_in_file');

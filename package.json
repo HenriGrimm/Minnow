@@ -99,9 +99,8 @@
     "test:design": "node test/run-all.mjs --suite design",
     "test:browser": "node test/run-all.mjs --suite browser",
     "test:benchmark": "node test/run-all.mjs --suite benchmark",
-    "test:orchestrator": "node test/run-all.mjs --suite orchestrator",
-    "test:board": "node test/run-all.mjs --suite orchestrator",
-    "test:board-gates": "node test/run-all.mjs --suite board-gates",
+    "test:sub-agents": "node test/run-all.mjs --suite sub-agents",
+    "test:scripts": "node test/run-all.mjs --suite scripts",
     "test:a11y": "node test/run-all.mjs --suite a11y"
   },
   "dependencies": {

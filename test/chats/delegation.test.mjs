@@ -14,15 +14,15 @@ import { createPersistentSubAgentEffector, createLazyPersistentSubAgentEffector,
 import { createChatCommandService } from '../../server/chats/service.js';
 import { createChatTaskDelivery } from '../../server/chats/task-delivery.js';
 import { createServerChatExecutionHost } from '../../server/chats/execution-host.js';
-import { createEngine } from '../../server/orchestrator/engine.js';
+import { createEngine } from '../../server/sub-agents/engine.js';
 import { createSubAgentGraph } from '../../server/sub-agents/graph.js';
 import * as agentsJournal from '../../server/sub-agents/journal.js';
 import { createChatPolicy as policyFromStored } from '../../server/chats/policy.js';
 import { derive, serializeState } from '../../server/sub-agents/derive.js';
 import { plan } from '../../server/sub-agents/plan.js';
 import { makeEvent, EVENT_TYPES } from '../../server/sub-agents/events.js';
-import { subscribeLive } from '../../server/orchestrator/live-events.js';
-import { readTranscript } from '../../server/orchestrator/transcripts.js';
+import { subscribeLive } from '../../server/sub-agents/live-events.js';
+import { readTranscript } from '../../server/sub-agents/transcripts.js';
 
 const enabled = () => ({ version: 1, capability: 'agentConversationsV1', creationEnabled: true, recoveryEnabled: true, reason: 'development_opt_in' });
 const pause = () => new Promise(resolve => setTimeout(resolve, 5));

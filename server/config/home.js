@@ -180,7 +180,6 @@ const DEFAULT_META = {
     askUserOnBudgetExhausted: true,
     stallMs: 30_000,
     maxRetriesPerTask: 3,
-    orchestratorHeartbeatMs: 90_000,
     inProgressNoRunMs: 45_000,
     spawnStuckMs: 30_000,
     parentSilenceAfterToolMs: 20_000,

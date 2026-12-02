@@ -1,6 +1,6 @@
 import { AGENTS_NAMESPACE, derive } from './derive.js';
 import { validateEvent } from './events.js';
-import { createJournalStore } from '../orchestrator/journal-store.js';
+import { createJournalStore } from './journal-store.js';
 
 const agents = createJournalStore({
   namespace: AGENTS_NAMESPACE,

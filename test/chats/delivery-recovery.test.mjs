@@ -11,7 +11,7 @@ import { createChatTaskDelivery } from '../../server/chats/task-delivery.js';
 import { createChatCaller, createChatProjectRegistry, resolveProjectScope } from '../../server/chats/caller.js';
 import { createChatPolicy } from '../../server/chats/policy.js';
 import { createChatTranscriptStore } from '../../server/chats/transcript-store.js';
-import { createJournalStore } from '../../server/orchestrator/journal-store.js';
+import { createJournalStore } from '../../server/sub-agents/journal-store.js';
 import { derive } from '../../server/sub-agents/derive.js';
 import { makeEvent, validateEvent } from '../../server/sub-agents/events.js';
 import { resetMinnowHomeCache } from '../../server/config/home.js';

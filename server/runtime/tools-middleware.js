@@ -88,8 +88,6 @@ import {
   toolCreateSpreadsheet,
   toolCreateWordDocument,
 } from '../tools/create-document.js';
-import { toolBoardProvisionInfra } from '../workspace/board-infra-provision.js';
-import { BROWSER_DRIVER_TOOL_HANDLERS } from '../tools/browser-driver-tools.js';
 import {
   toolFetchWebContent,
   toolRagWebContent,
@@ -161,8 +159,6 @@ import {
 } from '../browser-agent-api.js';
 import { unlinkSharedDepsBeforeInstall } from '../worktree/dep-symlinks.js';
 import { toolGodotControl, toolGodotInspect } from '../godot/tool-handler.js';
-import { readPlanType } from '../orchestrator/core/plan-format.js';
-import { formatParseErrors, validateBuildPlan } from '../tools/validate-build-plan.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -398,26 +394,6 @@ async function toolReadFile(args) {
     if (outline) rendered = renderReadFileWindow(decoded.text, { ...windowOptions, outline });
   }
   return decoded.note ? `[${decoded.note}]\n${rendered.text}` : rendered.text;
-}
-
-async function toolCheckPlan(args) {
-  if (typeof args?.path !== 'string' || !args.path.trim()) {
-    return 'Error: path is required';
-  }
-  const filePath = resolveSafePath(args.path);
-  const stat = await fs.stat(filePath);
-  if (!stat.isFile()) return `Error: "${args.path}" is not a file`;
-  if (stat.size > MAX_READ_FILE_BYTES) {
-    return `Error: file is ${formatMb(stat.size)} (limit ${formatMb(MAX_READ_FILE_BYTES)}).`;
-  }
-  const markdown = await fs.readFile(filePath, 'utf8');
-  if (readPlanType(markdown) !== 'build') {
-    return 'Error: this plan has no `planType: build` front matter. Orchestrate board plans are retired; rewrite it in the Build format (it can still be run unattended with /factory).';
-  }
-  const { errors, stepCount } = validateBuildPlan(markdown);
-  return errors.length
-    ? `Plan does not parse:\n${formatParseErrors(errors)}`
-    : `Build plan parses successfully: ${stepCount} sequential step(s).`;
 }
 
 async function readUtf8OrEmpty(filePath) {
@@ -1496,7 +1472,6 @@ const SERVER_TOOL_HANDLERS = {
   list_directory: toolListDirectory,
   read_file: toolReadFile,
   read_file_range: toolReadFileRange,
-  check_plan: toolCheckPlan,
   save_file: lockTextWrite(toolSaveFile),
   apply_patch: toolApplyPatch,
   append_file: lockTextWrite(toolAppendFile),
@@ -1566,7 +1541,6 @@ const SERVER_TOOL_HANDLERS = {
   search_settings: toolSearchSettings,
   get_settings: toolGetSettings,
   update_settings: toolUpdateSettings,
-  board_provision_infra: toolBoardProvisionInfra,
   repo_map: toolRepoMap,
   find_symbol: toolFindSymbol,
   who_calls: toolWhoCalls,
@@ -1613,7 +1587,6 @@ const SERVER_TOOL_HANDLERS = {
       2,
     );
   },
-  ...BROWSER_DRIVER_TOOL_HANDLERS,
 };
 
 // ── Dispatch ─────────────────────────────────────────────────────────────────

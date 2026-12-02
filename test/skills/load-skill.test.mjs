@@ -10,7 +10,7 @@ import { normalizeToolConfig } from '../../server/config/validators.js';
 import { toolLoadSkill } from '../../server/skills/load-skill.js';
 import { getSkillById, listMergedSkills } from '../../server/skills/scan.js';
 import { BUILT_IN_TOOLS } from '../../server/tools/builtin-catalog.js';
-import { DEFAULT_HEADLESS_TOOL_IDS, BOARD_VERIFIER_TOOL_IDS } from '../../server/runner/tool-set.js';
+import { DEFAULT_HEADLESS_TOOL_IDS } from '../../server/runner/tool-set.js';
 import { isParallelSafeTool } from '../../server/runner/parallel-tool-policy.js';
 
 let scratch, appRoot, home;
@@ -153,7 +153,6 @@ test('registers a read-only tool across shared and unattended tool sets with pre
   assert.equal('permissions' in defaultToolsJson(), false);
   assert.ok(BUILT_IN_TOOLS.some(tool => tool.id === 'load_skill' && tool.serverRequired));
   assert.ok(DEFAULT_HEADLESS_TOOL_IDS.includes('load_skill'));
-  assert.ok(BOARD_VERIFIER_TOOL_IDS.includes('load_skill'));
   assert.equal(isParallelSafeTool('load_skill'), true);
   for (const raw of [undefined, {}, { enabled: { read_file: true } }]) {
     const config = normalizeToolConfig(raw);

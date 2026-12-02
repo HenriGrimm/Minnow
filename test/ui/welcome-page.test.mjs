@@ -270,7 +270,6 @@ describe('welcome-page', { concurrency: false }, () => {
         switches.push(JSON.parse(init.body).path);
         return new Response(JSON.stringify({ error: 'Opening failed' }), { status: 400 });
       }
-      if (String(url).startsWith('/api/boards')) return new Response(JSON.stringify({ boards: [] }));
       return originalFetch(url, init);
     };
     const tick = () => new Promise((resolve) => setTimeout(resolve, 0));

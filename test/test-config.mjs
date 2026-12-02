@@ -118,9 +118,6 @@ export const PATH_RUNNER_RULES = [
   { pattern: 'test/remote/ingress.test.mjs', runner: 'node-clean-exit' },
   { pattern: 'test/models/library-bind-route.test.mjs', runner: 'node-clean-exit' },
   { pattern: 'test/generations/agent-cli-*.test.mjs', runner: 'node' },
-  // Orchestrator V2. The core is plain .js + .d.ts because the server ships
-  // untranspiled; running these on bare `node` is part of the assertion.
-  { pattern: 'test/orchestrator/**/*.test.mjs', runner: 'node' },
   // Shared runner package (MIN-698). Plain node — same untranspiled contract as the core.
   { pattern: 'test/runner/**/*.test.mjs', runner: 'node' },
   // Conversation server contracts and persistence must run on packaged plain Node.
@@ -299,18 +296,13 @@ export const SCOPED_SUITES = {
       'test/ui/question-cards-modal-focus.test.mts',
     ],
   },
-  orchestrator: {
-    patterns: [
-      'test/orchestrator/**/*.test.mjs',
-      'test/orchestrator/**/*.test.mts',
-      'test/dev/**/*.test.mts',
-      'test/dev/**/*.test.mjs',
-    ],
+  'sub-agents': {
+    patterns: ['test/sub-agents/**/*.test.mjs', 'test/sub-agents/**/*.test.mts'],
   },
   runner: {
     patterns: ['test/runner/**/*.test.mjs', 'test/runner/**/*.test.mts', 'test/headless/**/*.test.mjs', 'test/headless/**/*.test.mts'],
   },
-  'board-gates': {
+  scripts: {
     patterns: ['test/scripts/*.test.mjs'],
   },
   onboarding: {

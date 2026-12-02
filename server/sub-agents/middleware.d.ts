@@ -1,4 +1,4 @@
-import type { Effector, Engine } from '../orchestrator/engine';
+import type { Effector, Engine } from './engine';
 import type { RunState } from './types';
 
 export const ROUTES: Array<{ method: string; pattern: RegExp; name: string }>;
@@ -42,4 +42,4 @@ export function createAgentsMiddleware(): (
 
 export function resetAgentsMiddlewareForTests(): void;
 
-export { disposeEngines } from '../orchestrator/engine';
+export { disposeEngines } from './engine';

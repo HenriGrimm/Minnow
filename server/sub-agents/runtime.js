@@ -10,7 +10,7 @@ import {
   loadState,
   readEvents,
 } from './journal.js';
-import { emitDeliver } from '../orchestrator/live-events.js';
+import { emitDeliver } from './live-events.js';
 import { getSessionsDb } from '../config/sessions-db.js';
 import { useJsonSessionsStore } from '../config/sessions-repo.js';
 

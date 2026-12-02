@@ -150,7 +150,7 @@ Scoped suites (each delegates to `node test/run-all.mjs --suite <name>`):
 | `npm run test:terminal-pty` | Terminal PTY session (live server) |
 | `npm run test:ui-designer` | UI Designer agent |
 | `npm run test:settings` | Settings registry |
-| `npm run test:orchestrator` | Journal engine suite (`test/orchestrator/`), shared with sub-agents |
+| `npm run test:sub-agents` | Sub-agent scheduling, journals, and renderer integration |
 | `npm run test:check-coverage` | Orphan test detection (also in CI) |
 
 Most TS/UI suites run under `tsx` with `--import ./test/test-loader.mjs` (stubs `.css` + xterm); some use `--experimental-test-module-mocks`.

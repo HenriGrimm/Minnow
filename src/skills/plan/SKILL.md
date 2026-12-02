@@ -36,7 +36,7 @@ Decide this first.
 - **The user is changing an existing plan** ("add a step for X", "drop step 4", "split step 2", "update the plan") → **revise it in place**. Do not start a fresh file and do not rewrite the whole document.
   1. Find the plan (`find_files` / `list_directory` under `documentation/plans/`) and `read_file` the part you are changing.
   2. Apply the smallest correct edit with **`replace_text_in_file`** (preferred — pass `expected_count` to prove the match is as narrow as you think), **`insert_at_line`** (use `after_text` / `before_text` anchors, not line numbers), or **`append_file`** for a new trailing section.
-  3. Re-read the edited region, then run **`check_plan`** on the saved path (see **Plan-quality requirements**).
+  3. Re-read the edited region and compare it with the plan-quality requirements below.
   - Use **`save_file`** on an existing plan only when the rewrite is genuinely wholesale — a new structure, or more than roughly half the document.
 
 Edits are scoped the same way saves are: `documentation/plans/**.md` only. Anything outside is refused.
@@ -75,7 +75,7 @@ Every plan MUST follow the **Build plan schema** at the end of this skill.
 ## Step 3 — Confirm and hand off
 
 After writing the plan:
-1. Run **`check_plan`** with the saved plan path. If it reports errors, fix the file and run the check again. Do not mark planning done until it parses successfully.
+1. Re-read the saved plan. Verify the steps are in order and each has observable acceptance criteria and concrete checks. Fix any gaps before finishing.
 2. Tell the user the exact path of the plan file you wrote or edited.
 3. Give a one-paragraph summary of the sequential steps — for a revision, summarize what changed instead.
 4. If this turn is for an existing issue (or you filed one), call **`issue_update`** with `plan_path` set to the plan file. Use **`issue_link`** / **`issue_comment`** when related cards or a short status note help.
@@ -137,4 +137,4 @@ overview: <one-paragraph summary>
 
 Keep every section nonempty. Number steps consecutively from 1; each needs a progress checkbox, `Changes:` and `Verify:` bullets. Use real repo paths and exact symbols. Include concrete acceptance outcomes and real user gestures for browser APIs that require activation. Do not repeat shared context in every step. When revising, preserve completed checkboxes unless that work must be redone.
 
-Run **`check_plan`** after saving or editing a plan and fix every reported error. Summarize the sequential steps; the client offers **Build here** and **Run factory**. Never launch either yourself.
+Re-read the saved plan and fix any gaps in steps, acceptance criteria, or checks. Summarize the sequential steps; the client offers **Build here** and **Run factory**. Never launch either yourself.

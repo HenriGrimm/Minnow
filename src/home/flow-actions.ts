@@ -243,7 +243,6 @@ export async function approveHomePlan(issue: IssueCard): Promise<void> {
   if (home.boardId) throw new Error('This plan ran on an Orchestrate board, which Minnow no longer runs. Retry the issue to build it in a chat.');
   if (streamingChatIds.has(chat.id)) throw new Error('Wait for the planning turn to finish.');
   const plan = await readSavedIssuePlan(issue);
-  if (plan.type === 'invalid') throw new Error('The saved plan has an invalid planType. Revise it to a Build plan.');
   await replyHomeIssue(issue, `The plan in \`${plan.path}\` is approved. Implement it, run checks, commit the work, and stop for review. Do not merge.`, true);
 }
 

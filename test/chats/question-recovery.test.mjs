@@ -6,7 +6,7 @@ import { installChatDelegation } from '../../server/chats/delegation.js';
 import { createPersistentSubAgentEffector } from '../../server/chats/task-bridge.js';
 import { createChatTranscriptStore } from '../../server/chats/transcript-store.js';
 import { chatInputMessageId } from '../../server/chats/execution-host.js';
-import { createEngine } from '../../server/orchestrator/engine.js';
+import { createEngine } from '../../server/sub-agents/engine.js';
 import { createSubAgentGraph } from '../../server/sub-agents/graph.js';
 import { makeEvent } from '../../server/sub-agents/events.js';
 import * as journal from '../../server/sub-agents/journal.js';

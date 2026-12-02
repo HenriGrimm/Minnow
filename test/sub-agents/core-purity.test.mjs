@@ -1,12 +1,6 @@
 /**
- * P8-C — purity guard for `server/sub-agents/`.
- *
- * Modeled on `test/orchestrator/core-purity.test.mjs`. Replay only recovers a
- * crashed run if this graph is a pure function of the event list, so purity
- * is load-bearing. Zero imports from `node:fs`, `node:path`, or anything
- * under `server/runner/`. Helpers are duplicated rather than imported from
- * the board test file, because importing that file would re-register its
- * suites.
+ * The event fold must describe the same run after a restart, so the graph
+ * cannot read the host, schedule work, or depend on time or randomness.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,19 +12,22 @@ const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 const GRAPH_DIR = path.join(PROJECT_ROOT, 'server', 'sub-agents');
 
 /**
- * I/O modules added in P8-D (MIN-757) and P8-E (MIN-758). They live next to
- * the graph so the effector / delivery queue can import them, but they are
- * not the fold — purity still applies to events / derive / plan / policy /
- * graph / evidence / index.
+ * Runtime siblings are checked separately. The graph cannot import them.
  */
 const IO_MODULES = new Set([
   'config.js',
-  'journal.js',
-  'prompts.js',
-  'effector-runner.js',
   'delivery.js',
+  'effector-runner.js',
+  'engine.js',
+  'journal-store.js',
+  'journal.js',
+  'live-events.js',
   'middleware.js',
+  'model-binding.js',
+  'prompts.js',
   'runtime.js',
+  'transcript-messages.js',
+  'transcripts.js',
   'ws.js',
 ]);
 
@@ -198,6 +195,7 @@ describe('sub-agent graph purity guard', () => {
 
   it('every graph module has a .d.ts companion', () => {
     for (const relPath of graphModules()) {
+      if (IO_MODULES.has(relPath)) continue;
       const companion = path.join(GRAPH_DIR, relPath.replace(/\.js$/, '.d.ts'));
       assert.ok(fs.existsSync(companion), `missing type companion for sub-agents/${relPath}`);
     }

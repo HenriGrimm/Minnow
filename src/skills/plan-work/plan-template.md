@@ -45,4 +45,4 @@ overview: <one-paragraph summary>
 
 Keep every section nonempty. Number steps consecutively from 1; each needs a progress checkbox, `Changes:` and `Verify:` bullets. Use real repo paths and exact symbols. Give each browser check an observable pass condition. Include concrete acceptance outcomes and real user gestures for browser APIs that require activation. Do not repeat shared context in every step. When revising, preserve completed checkboxes unless that work must be redone.
 
-Run **`check_plan`** after saving or editing a plan and fix every reported error. Summarize the sequential steps and suggest **Build here** or **`/factory <plan path>`**. Never launch either yourself.
+Re-read the saved plan and fix any gaps in steps, acceptance criteria, or checks. Summarize the sequential steps and suggest **Build here** or **`/factory <plan path>`**. Never launch either yourself.

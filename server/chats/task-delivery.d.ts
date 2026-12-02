@@ -5,7 +5,7 @@ import type { ChatRepository } from './repository';
 import type { ChatCommandService } from './service';
 import type { ChatTaskRepository } from './task-repository';
 import type { PersistentTaskSettlement } from './task-bridge';
-import type { Engine } from '../orchestrator/engine';
+import type { Engine } from '../sub-agents/engine';
 import type { TurnEvent } from '../runner/run-turn';
 import type * as diskJournal from '../sub-agents/journal';
 

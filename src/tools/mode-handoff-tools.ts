@@ -1,7 +1,7 @@
 import { normalizeModeId, type ModeId } from '../chat/modes/types';
 import { listModes } from '../chat/modes/registry';
 import { clearPendingMode } from '../chat/pending-mode';
-import { normalizeOrchestratePlanPath } from '../chat/plans/plan-path';
+import { normalizePlanPath } from '../chat/plans/plan-path';
 import { findChatById, getActiveChat } from '../state/sessions';
 import { createChatWithMode } from '../ui/sidebar';
 import { setChatMode } from '../ui/mode-selector';
@@ -62,7 +62,7 @@ export async function executeCreateChatWithMode(args: Record<string, unknown>): 
       : typeof args.planPath === 'string'
         ? args.planPath.trim()
         : '';
-  const normalizedPlan = planPath ? normalizeOrchestratePlanPath(planPath) : undefined;
+  const normalizedPlan = planPath ? normalizePlanPath(planPath) : undefined;
 
   const initialUserMessage =
     typeof args.initial_user_message === 'string'

@@ -56,10 +56,9 @@ test('an older saved plan builds in the same planning chat', async () => {
   for (const row of rows) assert.equal(findIssueById(row.id)?.agent?.home?.mode, 'build');
 });
 
-test('invalid types preserve the planned batch for recovery', async () => {
+test('plan approval does not require a particular front matter format', async () => {
   markdown = '---\nplanType: unknown\n---\n# Invalid';
-  await assert.rejects(approveHomePlan(findIssueById(rows[0].id)!), /invalid planType/);
-  assert.equal(sends.length, 0);
-  assert.equal(chat.modeId, 'plan');
-  for (const row of rows) { assert.equal(findIssueById(row.id)?.agent?.home?.state, 'planned'); assert.equal(findIssueById(row.id)?.agent?.home?.boardId, undefined); }
+  await approveHomePlan(findIssueById(rows[0].id)!);
+  assert.equal(sends.length, 1);
+  assert.equal(chat.modeId, 'build');
 });

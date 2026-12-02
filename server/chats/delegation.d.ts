@@ -5,7 +5,7 @@ import type { ChatCommandService } from './service';
 import type { AgentConversationsFeature, ModelSelection, TaskCompletionPolicy } from './contracts';
 import type { captureChatProfile } from './preparation';
 import type { ResolvedAgentModelSelection, AgentModelSelectionInput, AgentCatalogContext } from './model-selection';
-import type { Engine } from '../orchestrator/engine';
+import type { Engine } from '../sub-agents/engine';
 
 export interface DelegationInput {
   type: string; task: string; title?: string; target?: ModelSelection;

@@ -13,7 +13,7 @@ import { installChatWorkspaces, resolveDelegationWorkspace } from '../chats/work
 import { installChatTools } from '../chats/tools.js';
 import { createAgentChatToolsMiddleware } from '../chats/agent-tools-middleware.js';
 import { createLazyPersistentSubAgentEffector } from '../chats/task-bridge.js';
-import { peekEngine } from '../orchestrator/engine.js';
+import { peekEngine } from '../sub-agents/engine.js';
 import { AGENTS_NAMESPACE } from '../sub-agents/derive.js';
 import { loadState as loadAgentState } from '../sub-agents/journal.js';
 import { createBenchmarkWorkspaceMiddleware } from '../benchmark-workspace/middleware.js';

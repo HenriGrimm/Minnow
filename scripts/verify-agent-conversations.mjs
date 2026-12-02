@@ -141,7 +141,7 @@ async function productionCase({ sourceHome, scratch, target, timeoutMs, maxToken
       import('../server/chats/preparation.js'), import('../server/chats/tools.js'), import('../server/tools/builtin-catalog.js'),
       import('../server/chats/model-selection.js'), import('../server/generations/store.js'), import('../server/generations/codex-app-server/lifecycle.js'),
       import('../server/chats/delegation.js'), import('../server/chats/task-bridge.js'), import('../server/sub-agents/middleware.js'),
-      import('../server/sub-agents/effector-runner.js'), import('../server/sub-agents/derive.js'), import('../server/sub-agents/journal.js'), import('../server/orchestrator/engine.js')]);
+      import('../server/sub-agents/effector-runner.js'), import('../server/sub-agents/derive.js'), import('../server/sub-agents/journal.js'), import('../server/sub-agents/engine.js')]);
     modules = Object.assign({}, ...imported); await modules.ensureMinnowLayout();
     const { default: Database } = await import('better-sqlite3');
     const composerFile = await modules.buildChatPreparation({ outfile: path.join(scratch, 'composer.mjs'), logLevel: 'error' });

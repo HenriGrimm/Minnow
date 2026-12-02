@@ -31,9 +31,6 @@ const TOOL_SOURCE_RESOLVERS = {
         : 'document';
     return `document:${name}`;
   },
-  browser_drive_read_page: (args) => `browser:${String(args?.mode ?? 'a11y').trim() || 'a11y'}`,
-  browser_drive_read_console: () => 'browser:console',
-  browser_drive_read_network: () => 'browser:network',
   web_search_ddg: () => 'web-search:ddg',
   web_search_tavily: () => 'web-search:tavily',
   web_map: () => 'web-map:tavily',

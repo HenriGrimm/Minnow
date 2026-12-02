@@ -3,7 +3,7 @@ import { getFileTreeClipboard } from './file-tree-clipboard';
 import { pasteTargetDirForPath } from './file-tree-path';
 import { selectionForRow, type FileTreeSelectionEntry } from './file-tree-selection';
 import { isMarkdownFilePath } from './file-markdown-path';
-import { isExecutableOrchestratePlan } from '../chat/plans/plan-path';
+import { isPlanPath } from '../chat/plans/plan-path';
 import * as fileTreeOps from './file-tree-ops';
 import { revealPathInSystemExplorer } from './reveal-in-system-explorer';
 import { CAPTURE_MENU_KINDS, legacyCaptureMenuItems } from './issue-capture';
@@ -219,7 +219,7 @@ export function buildFileMenuItems(ctx: FileTreeMenuContext): MenuItemDef[] {
   const offline = !serverCrudEnabled();
   const isMarkdown = isMarkdownFilePath(ctx.path);
   const isHtml = ctx.kind === 'file' && /\.html?$/i.test(ctx.path);
-  const isPlan = ctx.kind === 'file' && isExecutableOrchestratePlan(ctx.path);
+  const isPlan = ctx.kind === 'file' && isPlanPath(ctx.path);
 
   const openItems: MenuItemDef[] = isMarkdown
     ? [

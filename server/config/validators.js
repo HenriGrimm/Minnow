@@ -4,7 +4,7 @@ import { normalizeContextEnforcementPolicy } from '../runner/context-budget.js';
 import { normalizeWorkspacePathKey } from '../workspace/root.js';
 import { normalizeToolOutputConfig } from '../tools/output-cap.js';
 import { normalizeSamplerPreset } from '../agents/sampler.js';
-import { ATTEMPT_WALL_CLOCK_MS, clampAttemptWallClockMs } from '../orchestrator/attempt-limits.js';
+import { ATTEMPT_WALL_CLOCK_MS, clampAttemptWallClockMs } from '../sub-agents/attempt-limits.js';
 import {
   clampThinkingBudgetTokens,
   normalizeThinkingGlobalDefault,
@@ -1118,7 +1118,6 @@ const SUPERVISOR_DEFAULTS = {
   askUserOnBudgetExhausted: true,
   stallMs: 30_000,
   maxRetriesPerTask: 3,
-  orchestratorHeartbeatMs: 90_000,
   inProgressNoRunMs: 45_000,
   spawnStuckMs: 30_000,
   parentSilenceAfterToolMs: 20_000,
@@ -1166,9 +1165,6 @@ export function mergeSupervisorConfig(patch, base) {
   }
   if (typeof p.maxRetriesPerTask === 'number' && Number.isFinite(p.maxRetriesPerTask)) {
     out.maxRetriesPerTask = Math.min(10, Math.max(0, Math.round(p.maxRetriesPerTask)));
-  }
-  if (typeof p.orchestratorHeartbeatMs === 'number' && Number.isFinite(p.orchestratorHeartbeatMs)) {
-    out.orchestratorHeartbeatMs = Math.min(600_000, Math.max(10_000, Math.round(p.orchestratorHeartbeatMs)));
   }
   if (typeof p.inProgressNoRunMs === 'number' && Number.isFinite(p.inProgressNoRunMs)) {
     out.inProgressNoRunMs = Math.min(300_000, Math.max(10_000, Math.round(p.inProgressNoRunMs)));

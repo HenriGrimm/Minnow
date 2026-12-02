@@ -5,8 +5,7 @@
  * renderer. A `src/` import, a browser global, or a board-shaped name would
  * make one of those hosts unloadable. Enforced here, not in review.
  *
- * Runs on the plain `node` runner with no loader flags — same contract as
- * `test/orchestrator/core-purity.test.mjs`.
+ * Runs on the plain `node` runner with no loader flags.
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

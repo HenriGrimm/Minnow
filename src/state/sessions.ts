@@ -23,7 +23,7 @@ import { isServerStorageMode } from '../config/storage-mode';
 import { isChatRunningRemotely, remoteChatTurnsRevision } from '../chat/remote-turn-state';
 import { sendRemoteChatCommand, shouldRelayChat } from '../chat/remote-chat-client';
 import { DEFAULT_MODE_ID, normalizeModeId } from '../chat/modes/types';
-import { normalizeOrchestratePlanPath } from '../chat/plans/plan-path';
+import { normalizePlanPath } from '../chat/plans/plan-path';
 import { normalizeWorkspacePath } from '../lib/normalize-workspace-path';
 import { isMinnowSandboxWorkspacePath } from '../lib/workspace-sandbox';
 import { paintChatHistoryPendingInForegroundShell } from '../ui/messages';
@@ -2683,7 +2683,7 @@ export function removeChatById(chatId: string, fallbackModelId: string, deletion
 
   const boardGroup = (state.groups ?? []).find((g) => g.plannerChatId === chatId);
   if (boardGroup) {
-    const planPath = normalizeOrchestratePlanPath(victim.orchestratePlanPath);
+    const planPath = normalizePlanPath(victim.orchestratePlanPath);
     if (planPath) {
       boardGroup.orchestratePlanPath = planPath;
     }

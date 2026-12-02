@@ -13,7 +13,7 @@ import path from 'node:path';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
 import * as journal from '../../server/sub-agents/journal.js';
 import { makeEvent } from '../../server/sub-agents/events.js';
-import { transcriptPathFor } from '../../server/orchestrator/transcripts.js';
+import { transcriptPathFor } from '../../server/sub-agents/transcripts.js';
 
 function setup(t, options = {}) {
   const db = new Database(':memory:'); db.pragma('foreign_keys=ON'); initSessionsSchema(db); t.after(() => db.close());

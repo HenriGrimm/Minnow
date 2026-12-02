@@ -11,7 +11,7 @@
 import type { Message } from '../../src/types';
 import type { TurnEvent } from '../../server/runner/run-turn';
 import type { ConversationSnapshot } from '../../src/chat/conversation-view';
-import { applyTurnEventToMessages } from '../../server/orchestrator/transcript-messages.js';
+import { applyTurnEventToMessages } from '../../server/sub-agents/transcript-messages.js';
 
 /** Board journals adapt data; the shared chat owns all message and stream DOM. */
 export function adaptAttemptConversation(events: readonly Record<string, unknown>[], isLive: boolean): ConversationSnapshot & { end: AttemptOutcomeLine | null } {

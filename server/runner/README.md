@@ -4,36 +4,21 @@ Extract of the turn loop (MIN-698 / P2-A; originally
 `src/agents/sub-agent-runner.ts`, deleted in P8-G). Plain `.js` + `.d.ts`
 so the Node server can import it without a transpile step.
 
-`turn-runner.js` holds the **only** tool loop in the product. Main chat,
-orchestrator boards and sub-agents all run through `runTurn()`, which is its
-single construction site — `input.type` is the only difference between them
-(`'turn'` is main chat). It kept a sub-agent name long after it stopped being
-sub-agent-specific; changes here affect every turn in the app.
+The shared tool loop in `turn-runner.js` runs main chat, sub-agents, and headless
+turns. Completions, tools, and transcripts are injected through `RunnerDeps`.
+Callers provide their tool set and any structured report schema.
 
-The package does not know what a board is. Completions, tools, and transcripts
-are injected (`RunnerDeps`). P2-C binds completions in-process. P2-D binds
-tools in-process (`createInProcessToolDispatch`). P2-E supplies
-Builder/Tester report schemas. P2-F maps turn results onto the engine.
-
-## `runTurn()` — Phase 6 contract (MIN-699 / P2-B)
+## `runTurn()`
 
 ```ts
 runTurn({ chatId, seed, tools, model, onEvent }) -> TurnResult
 ```
 
-**Any change to this signature is a Phase 6 finding and must be recorded as one.**
-Phase 6 is "all chat eventually" (locked decision 5). If this entry point learns
-what a board is, that phase becomes a rewrite.
-
-`chatId` is an opaque string. The runner never parses it, never looks it up, and
-does not require a board (or any other product object) to exist.
+`chatId` is opaque; the runner does not parse it or look it up.
 
 ### Result shape
 
-The return value is the six-way **object** union from PRD §5.3. It is named
-`TurnResult` in this package because `server/orchestrator/core` already uses
-`AttemptResult` for the **string** alias (`'pass' | 'fail' | …`). Do not smash
-those types together. P2-F maps `result.outcome` onto the core string.
+The return value is an object union. The sub-agent engine consumes its `outcome` field.
 
 ```ts
 type TurnResult =
@@ -52,8 +37,7 @@ type TurnResult =
   (malformed payload) is not this: the tool was called, the model can retry.
 - `crashed` — unrecoverable error (provider throw, HTTP failure, …) with message.
   `providerUnreachable: true` when the model server refused connections for
-  longer than `limits.providerWaitMs` (the runner waits that out first); boards
-  treat it as an interruption, not the agent's failure. `limits.maxRepeatedToolCalls`
+  longer than `limits.providerWaitMs` (the runner waits that out first). `limits.maxRepeatedToolCalls`
   also ends a turn as `crashed` when one call keeps returning the same result.
 - `timeout` — `limits.wallClockMs` elapsed **or** `limits.maxTurns` was hit.
 
@@ -82,16 +66,16 @@ object so a caller can reject without teaching this package a role name.
 | `reportToolName` | Injected report tool (default `report_outcome`). Pass `null` to omit. Not a role name. **P6-C.** |
 | `injectReportTool` | When `false`, do not append a report tool. Default `true` (board unchanged). **P6-C.** |
 | `parseReport` | Optional. How to accept a report payload. Default: PRD union. A `{ ok: false, error }` result is a tool error, not `no_report`. Phase 6 finding. |
-| `ask` | **P6-B / MIN-724 (Phase 6 finding, PRD §9).** `{ ask(question, ctx) -> Promise<Answer> } \| null`. Presence of `ask()` puts `ask_question` on the resolved tool list and routes the call to the handler (never through in-process `executeServerTool`). `null` / omitted **strips** the tool even if the caller passed it in `tools`. Unattended callers (board effector) pass `null`. |
+| `ask` | **P6-B / MIN-724 (Phase 6 finding, PRD §9).** `{ ask(question, ctx) -> Promise<Answer> } \| null`. Presence of `ask()` puts `ask_question` on the resolved tool list and routes the call to the handler (never through in-process `executeServerTool`). `null` / omitted **strips** the tool even if the caller passed it in `tools`. Unattended callers pass `null`. |
 | `askTimeoutMs` | Watchdog for an unanswered interactive question. Default `DEFAULT_ASK_TIMEOUT_MS` (60 min, independent of the generation silence watchdog). Ignored when `ask` is null (immediate tool error). Never `0` — a chat turn must not hang forever. Test hook: pass a small positive number. |
 | `messages` | Prior transcript for a continuation (no leading system required). **P6-C.** Wins over `seedKind`. |
-| `seedKind` | `'continue'` loads `transcript.load(chatId).messages` and appends `user(seed)` unless that user row is already last. Default / omitted is isolated `[system, user(seed)]` (board callers that pass only `seed`). **P6-C.** |
+| `seedKind` | `'continue'` loads `transcript.load(chatId).messages` and appends `user(seed)` unless that user row is already last. Default / omitted is isolated `[system, user(seed)]`. **P6-C.** |
 | `nudgeToolUse` | When `false`, skip the inner `SUB_AGENT_TOOL_USE_NUDGE_INSTRUCTION` user row. Default `true`. Chat passes `false`. **P6-C.** Announce-then-stop prose (`looksLikeIntentToAct`) still spends one hidden `INTENT_TO_ACT_RETRY_INSTRUCTION` retry with tools present, even when this flag is `false`. |
-| `finalizeStructuredOutcome` | When `false`, skip `requestStructuredOutcome`. Default `true`. Chat and the board effector pass `false`. Sub-agents omit (stay on). **P6-C.** |
+| `finalizeStructuredOutcome` | When `false`, skip `requestStructuredOutcome`. Default `true`. Chat passes `false`. Sub-agents omit (stay on). **P6-C.** |
 | `summarySchema` | Forwarded to the inner loop when finalization is on. Chat omits it. |
 
 `ask_question` is callable when an `AskCapability` is injected, and unavailable
-when it is not. The runner still has no `isBoard` / chat-vs-board branch.
+when it is not.
 A fabricated call with `ask: null` returns an `Error:` tool result immediately
 and the turn continues.
 
@@ -110,7 +94,7 @@ capability rather than a hardcoded absence").
 
 The P6-A spike injects a handler backed by `enqueueAskQuestion`. It does **not**
 put `ask_question` in `spikeChatToolDefinitions()` — the capability is what
-adds the schema. Board `createRunnerEffector` passes `ask: null`. Human-gated
+adds the schema. Unattended turns pass `ask: null`. Human-gated
 tools that are not this injection (`enqueueToolApproval`, destructive confirm)
 are documented in
 [`documentation/plans/orchestrator-v2-p6b-human-tools.md`](../../documentation/plans/orchestrator-v2-p6b-human-tools.md).
@@ -199,7 +183,7 @@ in-process adapters are on [`node.js`](./node.js), not the isomorphic `index.js`
 
 Default unattended tool ids: `DEFAULT_HEADLESS_TOOL_IDS`. Renderer-only tools
 are enumerated in [`tool-set.md`](./tool-set.md) (port vs exclude). The default
-set contains none of them. The runner still does not know what a board is —
+set contains none of them. The runner does not select tools by role —
 the list is an argument.
 
 ## Phase 8 — P8-D sub-agent effector (MIN-757)
@@ -210,7 +194,7 @@ existing options (`parseReport`, `systemPrompt`, `ask`, `seedKind: 'continue'`,
 [`server/sub-agents/effector-runner.js`](../sub-agents/effector-runner.js).
 
 **MIN-724 on a background surface:** the sub-agent effector passes `ask: null`,
-the same as the board effector. `ask_question` is therefore absent from the
+so `ask_question` is absent from the
 resolved list. Unattended/headless has no human to answer; a fabricated call
 is an immediate tool error. A parent-injected `AskCapability` later is an
 **options argument on the effector** (default `null`), not an `isSubAgent`
@@ -248,9 +232,9 @@ silent. `execute` no longer emits.
 High-frequency types (`stream_meta`, `phase`, `round_start`, `reasoning_end`,
 plus `token` / `delta` / `reasoning_delta`) are classified by
 `isHighFrequencyTurnEvent` in this package. **This is a runner contract any
-`TurnEvent` sink must use** — not a board detail. Do not invent a second list.
+`TurnEvent` sink must use**. Do not invent a second list.
 
-- **Disk** (board `transcripts.js`) drops this set except cumulative `delta`
+- **Disk** (`server/sub-agents/transcripts.js`) drops this set except cumulative `delta`
   response snapshots, which it coalesces like thinking so live and interrupted
   prose survives. **Board live SSE** drops the set except `phase` (below).
   A 12 Hz `stream_meta` cannot cap a P9-D log. `round_end` is **not**
@@ -264,7 +248,7 @@ plus `token` / `delta` / `reasoning_delta`) are classified by
 
 Continue-mode turns used to persist **once**, in `finally`, from the last
 `onMessagesChange` snapshot. A crash, Stop, or chat-switch mid-turn lost every
-completed tool round. Isolated (board) persist was already live and is
+completed tool round. Isolated transcript persistence was already live and is
 **unchanged**.
 
 **Inner callback (backward compatible):** `onMessagesChange(messages, meta?)`

@@ -9,7 +9,7 @@ import { headlessToolDefinitions } from '../tools/headless-tool-defs.js';
 import {
   createInProcessToolDispatch,
   createMemoryTranscriptStore,
-  headlessToolIdsForRole,
+  DEFAULT_HEADLESS_TOOL_IDS,
   postChatCompletionsInProcess,
   runTurn as defaultRunTurn,
 } from '../runner/node.js';
@@ -30,11 +30,11 @@ import { cancel as cancelGeneration, listGenerationStates } from '../generations
 import { resolveLibraryAttemptBinding } from '../models/library-binding.js';
 import { resolveServerModelContextLimit } from '../models/context-window.js';
 import { getProvider } from '../providers/store.js';
-import { attemptLimits } from '../orchestrator/attempt-limits.js';
-import { emitLive } from '../orchestrator/live-events.js';
+import { attemptLimits } from './attempt-limits.js';
+import { emitLive } from './live-events.js';
 import { shouldEmitSubAgentLiveTurnEvent } from '../runner/turn-event.js';
-import { resolveAttemptModel } from '../orchestrator/model-binding.js';
-import { peekEngine } from '../orchestrator/engine.js';
+import { resolveAttemptModel } from './model-binding.js';
+import { peekEngine } from './engine.js';
 import {
   DEFAULT_AGENT_MAX_TOKENS,
   readGlobalSamplerForTurn,
@@ -45,8 +45,8 @@ import {
   readTranscript,
   recordTranscriptEnd,
   recordTranscriptEvent,
-} from '../orchestrator/transcripts.js';
-import { turnEventsToProviderMessages } from '../orchestrator/transcript-messages.js';
+} from './transcripts.js';
+import { turnEventsToProviderMessages } from './transcript-messages.js';
 import { SUB_AGENT_ROLE } from './events.js';
 import { AGENTS_NAMESPACE, lastEndedAttempt } from './derive.js';
 import { agentsDir } from './journal.js';
@@ -286,14 +286,13 @@ function recordPendingResponse(parentChatId, runId, attemptId) {
  * Headless default, then the per-type allow/deny list. Resolved once per
  * type id — do not re-walk the catalog on every turn of the same run.
  *
- * Sub-agents are not role `final`, so `headlessToolIdsForRole` yields
- * `DEFAULT_HEADLESS_TOOL_IDS` and no `browser_drive_*` tools.
+ * Sub-agent types narrow the default headless tool catalog.
  *
  * @param {Record<string, unknown>} typeRow
  * @returns {string[]}
  */
 export function resolveSubAgentToolIds(typeRow) {
-  let ids = [...headlessToolIdsForRole(SUB_AGENT_ROLE)];
+  let ids = [...DEFAULT_HEADLESS_TOOL_IDS];
   if (Array.isArray(typeRow.allowedTools) && typeRow.allowedTools.length > 0) {
     const allow = new Set(typeRow.allowedTools.filter((n) => typeof n === 'string'));
     ids = ids.filter((name) => allow.has(name));
@@ -381,7 +380,7 @@ export function parseReportForSchema(schemaId) {
  * @param {string} attemptId
  * @param {string} runId
  * @param {import('../runner/run-turn').TurnResult} result
- * @returns {import('../orchestrator/engine.js').AttemptEnd}
+ * @returns {import('./engine.js').AttemptEnd}
  */
 function toAttemptEnd(attemptId, runId, result) {
   /** @type {Record<string, unknown>} */
@@ -400,7 +399,7 @@ function toAttemptEnd(attemptId, runId, result) {
     evidence.error = result.error;
   }
 
-  /** @type {import('../orchestrator/engine.js').AttemptEnd} */
+  /** @type {import('./engine.js').AttemptEnd} */
   const end = {
     attemptId,
     taskId: runId,
@@ -518,7 +517,7 @@ export function createSubAgentEffector(options = {}) {
 
   /** @type {Map<string, LiveAttempt>} */
   const running = new Map();
-  /** @type {Array<(end: import('../orchestrator/engine.js').AttemptEnd) => Promise<void> | void>} */
+  /** @type {Array<(end: import('./engine.js').AttemptEnd) => Promise<void> | void>} */
   const listeners = [];
   /** @type {Array<{ taskId: string, role: string, attemptId: string, seedKind?: string, cwd: string }>} */
   const startLog = [];
@@ -550,7 +549,7 @@ export function createSubAgentEffector(options = {}) {
    * Dropping it first is the contract violation `engine.js` warns about.
    *
    * @param {LiveAttempt} entry
-   * @param {import('../orchestrator/engine.js').AttemptEnd} end
+   * @param {import('./engine.js').AttemptEnd} end
    */
   async function deliverEnd(entry, end) {
     if (entry.stopped) return;
@@ -871,7 +870,7 @@ export function createSubAgentEffector(options = {}) {
     },
 
     /**
-     * @param {(end: import('../orchestrator/engine.js').AttemptEnd) => Promise<void> | void} handler
+     * @param {(end: import('./engine.js').AttemptEnd) => Promise<void> | void} handler
      * @returns {void}
      */
     onEnd(handler) {

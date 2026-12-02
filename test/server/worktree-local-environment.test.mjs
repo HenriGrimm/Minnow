@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mock, test } from 'node:test';
 import { prepareWorktreeEnvironment } from '../../server/worktree/local-environment.js';
-import { createChatWorktree, enableChatWorktree, ensureIntegration, createWorktree } from '../../server/worktree/worktree-ops.js';
+import { createChatWorktree, enableChatWorktree } from '../../server/worktree/worktree-ops.js';
 import { worktreeAdd } from '../../server/git/git-ops.js';
 import { handleWorktreeRequest } from '../../server/worktree/middleware.js';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
@@ -213,7 +213,7 @@ test('does not follow environment-file symlinks or destination directory junctio
   });
 });
 
-test('chat, canonical, direct, existing-branch, board, and Source Control creation inherit environments', async () => {
+test('chat, canonical, direct, existing-branch, and Source Control creation inherit environments', async () => {
   await fixture(async f => {
     await write(f.repo, '.env', 'FIXTURE=source');
     await write(f.repo, 'apps/web/.env.local', 'FIXTURE=nested');
@@ -228,10 +228,8 @@ test('chat, canonical, direct, existing-branch, board, and Source Control creati
     const direct = await f.scoped(() => createChatWorktree({ chatId: 'direct', branch: 'fixture-direct' }));
     await f.git(['branch', 'fixture-existing']);
     const existing = await f.scoped(() => createChatWorktree({ chatId: 'existing', branch: 'fixture-existing', checkoutExisting: true }));
-    const integration = await f.scoped(() => ensureIntegration({ boardId: 'fixture-board', branch: 'fixture-integration' }));
-    const task = await f.scoped(() => createWorktree({ boardId: 'fixture-board', slotId: 'task', branch: 'fixture-task', baseRef: 'fixture-integration' }));
     const scc = await worktreeAdd({ cwd: f.repo, branch: 'fixture-scc', path: path.join(f.root, 'source-control') });
-    for (const result of [canonical, automatic, direct, existing, integration, task, scc]) {
+    for (const result of [canonical, automatic, direct, existing, scc]) {
       assert.equal(result.ok, true, JSON.stringify(result));
       assert.equal(await fs.readFile(path.join(result.path, '.env'), 'utf8'), 'FIXTURE=source');
       assert.equal(await fs.readFile(path.join(result.path, 'apps/web/.env.local'), 'utf8'), 'FIXTURE=nested');
@@ -353,45 +351,6 @@ test('private staging stays ignored even when a source repository ignores only t
     assert.equal((await prepareWorktreeEnvironment(f.repo, f.target)).ok, true);
     const exclude = (await f.git(['rev-parse', '--git-path', 'info/exclude'], f.target)).stdout.trim();
     assert.match(await fs.readFile(path.resolve(f.target, exclude), 'utf8'), /\.minnow-env-\*\.tmp/);
-  });
-});
-
-test('board task environment failures do not fall back to a different checkout configuration', async () => {
-  await fixture(async f => {
-    await write(f.repo, '.env', 'FIXTURE=workspace');
-    const integration = await f.scoped(() => ensureIntegration({ boardId: 'failure-board', branch: 'fixture-failure-integration' }));
-    assert.equal(integration.ok, true);
-    await write(integration.path, '.env', Buffer.alloc(1024 * 1024 + 1, 65));
-    const input = { boardId: 'failure-board', slotId: 'failure-task', branch: 'fixture-failure-task', baseRef: 'fixture-failure-integration' };
-    const failed = await f.scoped(() => createWorktree(input));
-    assert.equal(failed.ok, false);
-    assert.match(failed.output, /1 MiB/);
-    assert.equal(await exists(path.join(failed.path, '.env')), false, 'source fallback would conceal integration configuration failure');
-    await write(integration.path, '.env', 'FIXTURE=integration');
-    const retried = await f.scoped(() => createWorktree(input));
-    assert.equal(retried.ok, true, JSON.stringify(retried));
-    assert.equal(await fs.readFile(path.join(retried.path, '.env'), 'utf8'), 'FIXTURE=integration');
-  });
-});
-
-test('task base synchronization checks the final ignore rules before copying local credentials', async () => {
-  await fixture(async f => {
-    const existing = { boardId: 'sync-board', slotId: 'existing-slot', branch: 'fixture-existing-slot' };
-    assert.equal((await f.scoped(() => createWorktree(existing))).ok, true);
-    await f.git(['branch', 'fixture-reopened-branch']);
-    await f.git(['checkout', '-b', 'unignored-base']);
-    await write(f.repo, '.gitignore', '');
-    await f.git(['add', '.gitignore']);
-    await f.git(['commit', '-m', 'different environment policy']);
-    await f.git(['checkout', 'main']);
-    await write(f.repo, '.env', 'FIXTURE=must-stay-ignored');
-    const reopened = { boardId: 'sync-board', slotId: 'new-slot', branch: 'fixture-reopened-branch' };
-    for (const input of [existing, reopened]) {
-      const failure = await f.scoped(() => createWorktree({ ...input, baseRef: 'unignored-base' }));
-      assert.equal(failure.ok, false, JSON.stringify(failure));
-      assert.match(failure.output, /does not ignore/);
-      assert.equal(await exists(path.join(failure.path, '.env')), false);
-    }
   });
 });
 

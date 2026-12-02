@@ -100,7 +100,6 @@ export const ALL_TOOL_IDS = [
   'issue_assign',
   'issue_unlink',
   'issue_move',
-  'report_orchestrator_status',
   'browser_list',
   'browser_navigate',
   'browser_new_tab',

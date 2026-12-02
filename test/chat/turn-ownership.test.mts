@@ -101,7 +101,6 @@ test('opening a PC-owned chat on the phone never resumes a generation or pending
         : Response.json({ turns: [{ chatId: CHAT, ownerId: 'pc' }] });
     }
     // Board-resume polling is unrelated to chat execution.
-    if (path === '/api/boards/resume/pending') return Response.json({ ok: true, boards: [] });
     throw new Error(`Observer attempted an unexpected request: ${path}`);
   };
   const original = structuredClone(chat);

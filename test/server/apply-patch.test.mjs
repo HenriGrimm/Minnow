@@ -7,7 +7,7 @@ import { toolApplyPatch } from '../../server/tools/apply-patch.js';
 import { parsePatch, patchText } from '../../src/lib/apply-patch.mjs';
 import { pathAccessStore } from '../../server/runtime/path-access.js';
 import { blockPlanModeWrite } from '../../server/tools/plan-write-guard.js';
-import { BOARD_BUILDER_TOOL_IDS, BOARD_VERIFIER_TOOL_IDS } from '../../server/runner/tool-set.js';
+import { DEFAULT_HEADLESS_TOOL_IDS } from '../../server/runner/tool-set.js';
 import { BUILT_IN_TOOLS } from '../../server/tools/builtin-catalog.js';
 import { ALL_TOOL_IDS } from '../../server/config/tool-ids.js';
 import { normalizeToolConfig } from '../../server/config/validators.js';
@@ -141,8 +141,7 @@ test('write failures restore earlier edits', t => workspace(t, async root => {
 test('patch is catalogued and builder-only; Plan refuses even plan-document patches', () => {
   assert.ok(ALL_TOOL_IDS.includes('apply_patch'));
   assert.ok(BUILT_IN_TOOLS.some(t => t.id === 'apply_patch'));
-  assert.ok(BOARD_BUILDER_TOOL_IDS.includes('apply_patch'));
-  assert.ok(!BOARD_VERIFIER_TOOL_IDS.includes('apply_patch'));
+  assert.ok(DEFAULT_HEADLESS_TOOL_IDS.includes('apply_patch'));
   assert.ok(blockPlanModeWrite('plan', 'apply_patch', { patch: patch('*** Add File: documentation/plans/a.md\n+plan') }));
 });
 

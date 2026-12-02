@@ -12,7 +12,7 @@ import { readSessionMeta, writeSessionMeta } from '../config/sessions-schema.js'
 import { readConfigJson, readResource, updateConfigJson, updateIssuesResource } from '../config/store.js';
 import { normalizeWorkspacePath } from '../config/validators.js';
 import { listDevServerStatuses } from '../dev-server/manager.js';
-import { listBoards, readBoardIdentity } from '../orchestrator/journal.js';
+import { listBoards, readBoardIdentity } from './legacy-board-journals.js';
 import { runProcess } from '../process-runner.js';
 import { hasJobsForWorkspace } from '../scheduler/store.js';
 import { listKnownActiveRuns } from '../terminal-runner.js';

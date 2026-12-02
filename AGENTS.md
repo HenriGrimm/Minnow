@@ -34,7 +34,7 @@ The **authoritative reference** is [`documentation/context.md`](documentation/co
 - **`npm run test:check-coverage`** fails if any discoverable test file is not covered (CI gate).
 - **CI:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) on every PR + push to `main` — `npm ci`, `test:check-coverage`, `npx tsc --noEmit`, `npm test` (Windows + Ubuntu + macOS), plus fast Ubuntu jobs **product wiki** (`npm run test:product-wiki`) and **architecture inventory**. Enable branch protection per [`.github/BRANCH_PROTECTION.md`](.github/BRANCH_PROTECTION.md).
 - **`npx tsc --noEmit`** for type checking (no separate ESLint config).
-- Scoped suites: `npm run test:memory|brain|engine|lsp|mcp|browser|skills|attachments|benchmark|webhooks|notifications|voice|servers|plugins|terminal-pty|ui-designer|scheduler|backup|onboarding|issues|orchestrator`. See `package.json` for exact globs. The orchestrator suite covers the retained journal engine.
+- Scoped suites: `npm run test:memory|brain|engine|lsp|mcp|browser|skills|attachments|benchmark|webhooks|notifications|voice|servers|plugins|terminal-pty|ui-designer|scheduler|backup|onboarding|issues|sub-agents`. See `package.json` for exact globs.
 - Many TS/UI suites run under `tsx` with `--import ./test/test-loader.mjs` (the loader stubs `.css` and xterm). Some use `--experimental-test-module-mocks`.
 
 ## Building & packaging

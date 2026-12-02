@@ -1,5 +1,5 @@
 /**
- * Project memory tool wiring: catalog, lazy discovery, board roles, headless
+ * Project memory tool wiring: catalog, lazy discovery, headless
  * defaults, permissions and parallel policy. The retired wiki tools are gone.
  */
 
@@ -8,11 +8,7 @@ import { describe, test } from 'node:test';
 import { BUILT_IN_TOOLS } from '../../server/tools/builtin-catalog.js';
 import { ALL_TOOL_IDS, MEMORY_TOOL_IDS } from '../../server/config/tool-ids.js';
 import { createLazyToolSession } from '../../server/runner/lazy-tools.js';
-import {
-  BOARD_BUILDER_TOOL_IDS,
-  BOARD_VERIFIER_TOOL_IDS,
-  DEFAULT_HEADLESS_TOOL_IDS,
-} from '../../server/runner/tool-set.js';
+import { DEFAULT_HEADLESS_TOOL_IDS } from '../../server/runner/tool-set.js';
 import { isParallelSafeTool } from '../../server/runner/parallel-tool-policy.js';
 import { classifyToolCall, decidePermission } from '../../src/lib/permissions.mjs';
 
@@ -41,16 +37,8 @@ describe('memory tool wiring', () => {
     assert.deepEqual(loaded, MEMORY_TOOL_IDS);
   });
 
-  test('board attempts and headless runs: reads everywhere, writes never on boards', () => {
-    for (const role of [BOARD_VERIFIER_TOOL_IDS, BOARD_BUILDER_TOOL_IDS]) {
-      assert.ok(role.includes('memory_search'));
-      assert.ok(role.includes('memory_read'));
-      assert.ok(!role.includes('memory_save'));
-      assert.ok(!role.includes('memory_forget'));
-      for (const id of RETIRED) assert.ok(!role.includes(id), id);
-    }
-    assert.ok(DEFAULT_HEADLESS_TOOL_IDS.includes('memory_save'));
-    assert.ok(DEFAULT_HEADLESS_TOOL_IDS.includes('memory_forget'));
+  test('headless tools include memory reads and writes, but not the retired tools', () => {
+    for (const id of MEMORY_TOOL_IDS) assert.ok(DEFAULT_HEADLESS_TOOL_IDS.includes(id), id);
     for (const id of RETIRED) assert.ok(!DEFAULT_HEADLESS_TOOL_IDS.includes(id), id);
   });
 

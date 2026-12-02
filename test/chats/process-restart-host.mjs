@@ -12,7 +12,7 @@ const modules = Object.assign({}, ...await Promise.all([
   import('../../server/chats/repository.js'), import('../../server/chats/runtime.js'), import('../../server/chats/middleware.js'),
   import('../../server/chats/tools.js'), import('../../server/chats/delegation.js'), import('../../server/chats/task-bridge.js'),
   import('../../server/chats/preparation.js'), import('../../server/sub-agents/middleware.js'), import('../../server/sub-agents/effector-runner.js'),
-  import('../../server/sub-agents/derive.js'), import('../../server/sub-agents/journal.js'), import('../../server/orchestrator/engine.js'),
+  import('../../server/sub-agents/derive.js'), import('../../server/sub-agents/journal.js'), import('../../server/sub-agents/engine.js'),
   import('../../server/workspace/open-workspaces.js'), import('../../server/runtime/path-access.js'), import('../../server/tools/builtin-catalog.js'),
   import('../../server/runner/tool-dispatch.js'),
 ]));

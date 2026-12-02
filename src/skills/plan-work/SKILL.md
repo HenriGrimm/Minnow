@@ -102,7 +102,7 @@ Templates: [prompt-templates.md](prompt-templates.md)
 2. Follow the Build schema in [plan-template.md](plan-template.md).
 3. Use sequential numbered steps with Changes, Verify, and progress checkboxes; share context once.
 4. Keep verification concrete: scoped commands, expected outcomes, and browser interactions for UI changes. Respect the active granularity setting.
-5. Run `check_plan`, fix errors, and rerun before finalizing.
+5. Re-read the saved plan and check that each step has observable acceptance criteria and concrete verification.
 
 **Full browser suites are opt-in.** Unless the user explicitly requests a full browser/end-to-end suite, plan affected unit tests, relevant type/build checks, and a small browser smoke check for rendered behavior. Name the affected spec/test and its observable pass condition. Allow enough time to run required checks and repair failures; do not impose a fixed total browser-check budget per attempt. Do not add a Playwright installation, broad acceptance-suite task, mandatory `test:e2e` gate, or screenshot/performance matrix by default. A generic request to build or verify an app does not request a full suite. Keep broader browser coverage as an optional follow-up with its cost and unverified scope stated; do not make delivery depend on it.
 

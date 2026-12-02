@@ -21,7 +21,7 @@ import { derive } from '../../server/sub-agents/derive.js';
 import { makeEvent, SUB_AGENT_ROLE } from '../../server/sub-agents/events.js';
 import { plan } from '../../server/sub-agents/plan.js';
 import { createSubAgentGraph } from '../../server/sub-agents/graph.js';
-import { createEngine } from '../../server/orchestrator/engine.js';
+import { createEngine } from '../../server/sub-agents/engine.js';
 
 const CASES = Number(process.env.MINNOW_SUBAGENT_CONFORMANCE_CASES ?? 200);
 const ONLY_SEED = process.env.MINNOW_SUBAGENT_CONFORMANCE_SEED

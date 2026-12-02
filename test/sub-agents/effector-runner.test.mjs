@@ -22,16 +22,16 @@ import {
   runHeadlessToolBatchStub,
 } from '../../server/runner/node.js';
 import { ASK_QUESTION_TOOL_NAME, DEFAULT_REPORT_TOOL_NAME } from '../../server/runner/run-turn.js';
-import { DEFAULT_HEADLESS_TOOL_IDS, browserToolsIn } from '../../server/runner/tool-set.js';
+import { DEFAULT_HEADLESS_TOOL_IDS } from '../../server/runner/tool-set.js';
 import {
   deleteGenerationsForProviderShutdown,
   listGenerationStates,
 } from '../../server/generations/store.js';
-import { createEngine, disposeEngines, getEngine } from '../../server/orchestrator/engine.js';
-import { subscribeLive } from '../../server/orchestrator/live-events.js';
-import { flushTranscripts, readTranscript, recordTranscriptEvent } from '../../server/orchestrator/transcripts.js';
+import { createEngine, disposeEngines, getEngine } from '../../server/sub-agents/engine.js';
+import { subscribeLive } from '../../server/sub-agents/live-events.js';
+import { flushTranscripts, readTranscript, recordTranscriptEvent } from '../../server/sub-agents/transcripts.js';
 import { agentsDir } from '../../server/sub-agents/journal.js';
-import { attemptLimits } from '../../server/orchestrator/attempt-limits.js';
+import { attemptLimits } from '../../server/sub-agents/attempt-limits.js';
 import { derive } from '../../server/sub-agents/derive.js';
 import { makeEvent, SUB_AGENT_ROLE, validateEvent } from '../../server/sub-agents/events.js';
 import { createSubAgentGraph, subAgentGraph } from '../../server/sub-agents/graph.js';
@@ -45,7 +45,7 @@ import {
 } from '../../server/sub-agents/effector-runner.js';
 
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const ENGINE_JS = path.join(PROJECT_ROOT, 'server', 'orchestrator', 'engine.js');
+const ENGINE_JS = path.join(PROJECT_ROOT, 'server', 'sub-agents', 'engine.js');
 const EFFECTOR_JS = path.join(PROJECT_ROOT, 'server', 'sub-agents', 'effector-runner.js');
 const RUNNER_DIR = path.join(PROJECT_ROOT, 'server', 'runner');
 
@@ -279,25 +279,20 @@ function streamingCount() {
 }
 
 describe('P8-D source contract', () => {
-  test('engine.js is untouched by this task', () => {
+  test('engine does not depend on the production effector', () => {
     const source = fs.readFileSync(ENGINE_JS, 'utf8');
-    assert.equal(source.includes('sub-agents/effector'), false);
+    assert.equal(source.includes('./effector-runner'), false);
     assert.equal(source.includes('createSubAgentEffector'), false);
     assert.equal(source.includes('cancelOrphanedSubAgentGenerations'), false);
   });
 
-  test('runner package still does not import the orchestrator or sub-agents', () => {
+  test('runner package does not import the sub-agent runtime', () => {
     const walk = (dir) => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) walk(full);
         else if (entry.name.endsWith('.js')) {
           const code = fs.readFileSync(full, 'utf8');
-          assert.equal(
-            code.includes('orchestrator/'),
-            false,
-            `${path.relative(RUNNER_DIR, full)} imported orchestrator`,
-          );
           assert.equal(
             code.includes('sub-agents/'),
             false,
@@ -359,7 +354,7 @@ describe('P8-D source contract', () => {
     assert.ok(ids.includes('read_file'));
     assert.ok(ids.includes('grep'));
     assert.equal(ids.includes('spawn_sub_agent'), false);
-    assert.deepEqual(browserToolsIn(ids), []);
+    assert.ok(!ids.includes('browser_drive_navigate'));
     assert.ok(DEFAULT_HEADLESS_TOOL_IDS.includes('read_file'));
   });
 });
@@ -852,7 +847,7 @@ describe('sub-agent runner effector', { concurrency: false }, () => {
       getState: () => state,
       limits: { wallClockMs: 1000, maxTurns: 40 },
     });
-/** @type {import('../../server/orchestrator/engine.js').AttemptEnd | null} */
+/** @type {import('../../server/sub-agents/engine.js').AttemptEnd | null} */
     let ended = null;
     effector.onEnd((payload) => {
       ended = payload;
@@ -965,7 +960,7 @@ describe('sub-agent runner effector', { concurrency: false }, () => {
     await journal.appendEvent(parentChatId, runRequested(parentChatId, cwd));
     const state = await journal.loadState(parentChatId);
     const effector = makeEffector({ parentChatId, getState: () => state });
-/** @type {import('../../server/orchestrator/engine.js').AttemptEnd | null} */
+/** @type {import('../../server/sub-agents/engine.js').AttemptEnd | null} */
     let ended = null;
     effector.onEnd((payload) => {
       ended = payload;

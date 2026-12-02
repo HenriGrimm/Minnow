@@ -1,5 +1,4 @@
 import { readWorkspaceTextFile } from '../attachments/workspace-text-read';
-import { readPlanType } from '../../server/orchestrator/core/plan-format.js';
 import type { IssueCard } from '../types';
 import { readSavedIssuePlan, type SavedIssuePlan } from '../issues/saved-plan';
 import { mountPlanPreviewContent } from '../chat/plans/plan-preview';
@@ -52,7 +51,7 @@ export function mountIssuePlanPreview(host: HTMLElement, onPlanChange?: (plan: S
   }
   async function readOpenedPlan(source: { path: string; workspaceRoot: string }): Promise<SavedIssuePlan> {
     const markdown = await readWorkspaceTextFile(source.path, source.workspaceRoot, Date.now());
-    return { ...source, markdown, type: readPlanType(markdown) };
+    return { ...source, markdown };
   }
 
   function open(issue: IssueCard, path: string, workspaceRoot: string): void {

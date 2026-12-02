@@ -1,8 +1,6 @@
 import type { Caps } from './types';
-import type { Graph } from '../orchestrator/engine';
-import type { AttemptEnd } from '../orchestrator/engine';
-import type { Desired } from '../orchestrator/core/types';
-import type { AgentsState } from './types';
+import type { AttemptEnd, Graph } from './engine';
+import type { AgentsState, Desired } from './types';
 
 export function isSubAgentRole(role: string): boolean;
 export function impliedEvents(state: AgentsState): Record<string, unknown>[];

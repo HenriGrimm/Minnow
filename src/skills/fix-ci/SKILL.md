@@ -232,7 +232,7 @@ From `package.json` — use when logs show a specific suite/file:
 | mcp | `npm run test:mcp` |
 | skills | `npm run test:skills` |
 | engine | `npm run test:engine` |
-| board | `npm run test:board` |
+| sub-agents | `npm run test:sub-agents` |
 | settings | `npm run test:settings` |
 | browser | `npm run test:browser` |
 
