@@ -267,7 +267,12 @@ function getReadStmts(db) {
     ),
     runForChat: db.prepare('SELECT payload_json FROM chat_runs WHERE chat_id = ? AND run_id = ?'),
     lastChatProfile: db.prepare('SELECT profile_id,profile_version FROM chat_execution_profiles WHERE chat_id=? ORDER BY rowid DESC LIMIT 1'),
-    explicitOrdinaryRoot: db.prepare("SELECT json_extract(meta_json,'$.explicitOrdinaryRoot') AS explicit FROM chat_conversation_state WHERE chat_id=?"),
+    managedWorkspaceFlags: db.prepare(`SELECT
+      json_extract(meta_json,'$.explicitOrdinaryRoot') AS explicit,
+      json_extract(meta_json,'$.worktreeEnabled') AS enabled,
+      json_extract(meta_json,'$.worktreeSetupRequired') AS required,
+      json_extract(meta_json,'$.chatWorktreeManaged') AS owned
+      FROM chat_conversation_state WHERE chat_id=?`),
   };
   readStmtsByDb.set(db, stmts);
   return stmts;
@@ -366,7 +371,16 @@ function stitchChat(row, children) {
   if (agentConversation) chat.agentConversation = agentConversation;
   if (isManagedConversation(db, row.id)) {
     chat.chatCommandVersion = 1;
-    if (row.message_count === 0 && getReadStmts(db).explicitOrdinaryRoot.get(row.id)?.explicit === 1) chat.explicitOrdinaryRoot = true;
+    const flags = getReadStmts(db).managedWorkspaceFlags.get(row.id);
+    if (row.message_count === 0 && flags?.explicit === 1) chat.explicitOrdinaryRoot = true;
+    // Legacy row metadata is only a fallback until the canonical owner writes
+    // a choice. In particular, a saved false must override a stale true.
+    for (const [field, value] of Object.entries({
+      worktreeEnabled: flags?.enabled, worktreeSetupRequired: flags?.required, chatWorktreeManaged: flags?.owned,
+    })) {
+      if (value === 1) chat[field] = true;
+      else if (value === 0) chat[field] = false;
+    }
   }
   const profile = getReadStmts(db).lastChatProfile.get(row.id);
   if (profile) chat.profileReference = { profileId: profile.profile_id, profileVersion: profile.profile_version };

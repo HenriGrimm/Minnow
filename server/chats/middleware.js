@@ -182,7 +182,7 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
       }
       const { caller, target } = await human(chatId, {
         reconcileCheckout: req.method === 'GET' && (!operation || operation === 'requests'),
-        workspaceRecovery: req.method === 'POST' && operation === 'workspace',
+        workspaceRecovery: operation === 'workspace' && !requestId,
       });
       assertCallerCanTarget(caller, target, { operation: 'read', currentPolicy: target.currentPolicy, registry: target.registry });
       if (operation === 'recovery' && !requestId) {
@@ -227,10 +227,18 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
           presentation.changed(chatId); send(200, snapshot(receipt)); return;
         }
       }
-      if (operation === 'workspace' && req.method === 'POST' && !requestId) {
-        const body = await readBody(req, 8192); fields(body, ['action', 'expectedIntentId', 'clientRequestId']);
-        const result = await service.chooseWorkspace(caller, { ...body, chatId });
-        presentation.changed(chatId); send(200, result); return;
+      if (operation === 'workspace' && !requestId) {
+        if (req.method === 'GET') {
+          // Read only the choice pin through Local scope, even if the old
+          // checkout no longer verifies. Transcript reads still use normal scope.
+          const setup = target.chat.workspacePreparation;
+          send(200, { chat: { id: chatId }, intentId: setup?.intent?.id ?? null, status: setup?.status ?? null }); return;
+        }
+        if (req.method === 'POST') {
+          const body = await readBody(req, 8192); fields(body, ['action', 'expectedIntentId', 'clientRequestId', 'path', 'branch', 'baseRef', 'checkoutExisting']);
+          const result = await service.chooseWorkspace(caller, { ...body, chatId });
+          presentation.changed(chatId); send(200, result); return;
+        }
       }
       if (operation === 'fork' && req.method === 'POST' && !requestId) {
         const body = await readBody(req); fields(body, ['messageId', 'expectedRevision', 'message', 'selection', 'clientRequestId']);

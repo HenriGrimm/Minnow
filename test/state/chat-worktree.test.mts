@@ -29,7 +29,7 @@ describe('chat-worktree helpers', () => {
     globalThis.fetch = (async (url, init) => {
       const body = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ url: String(url), body });
-      if (!body) return Response.json({ chat: { id: 'managed', workspacePreparation: { intent: { id: 'intent-id' } } } });
+      if (!body) return Response.json({ chat: { id: 'managed' }, intentId: 'intent-id', status: 'failed' });
       assert.equal(body.expectedIntentId, 'intent-id');
       return Response.json({ chat: body.action === 'retry'
         ? { id: 'managed', worktreeRoot: '/isolated', gitBranch: 'minnow/test', chatWorktreeManaged: true }
@@ -45,29 +45,30 @@ describe('chat-worktree helpers', () => {
       assert.equal(chat.worktreeSetupRequired, undefined);
       assert.deepEqual(calls.filter(call => call.body).map(call => call.body.action), ['retry', 'local']);
       assert.ok(calls.every(call => call.url.startsWith('/api/chats/managed')));
-      assert.equal((await applyChatRunTargetChoice(chat, { kind: 'attach', path: '/unsafe' })).ok, false);
-      assert.equal(calls.length, 5, 'canonical attach reads the saved target but never mutates an arbitrary worktree');
     } finally { globalThis.fetch = previousFetch; }
   });
 
-  test('managed attach returns to the saved worktree using server Retry, ignoring the supplied branch', async () => {
+  test('managed attach delegates checkout validation to the server without trusting the supplied branch', async () => {
     const previousFetch = globalThis.fetch, actions: any[] = [];
     const chat = { id: 'retained', workspacePath: '/repo', chatCommandVersion: 1 } as any;
     globalThis.fetch = (async (_url, init) => {
-      if (!init?.body) return Response.json({ chat: { id: chat.id,
-        workspacePreparation: { status: 'local', intent: { id: 'saved' }, binding: { path: '/retained' } } } });
-      actions.push(JSON.parse(String(init.body)));
+      if (!init?.body) return Response.json({ chat: { id: chat.id }, intentId: 'saved', status: 'local' });
+      const action = JSON.parse(String(init.body));
+      actions.push(action);
+      if (action.path !== '/retained') return Response.json({ error: { message: 'Unregistered worktree' } }, { status: 403 });
       return Response.json({ chat: { id: chat.id, worktreeRoot: '/retained', gitBranch: 'verified',
         workspacePreparation: { status: 'ready' }, chatWorktreeManaged: true } });
     }) as typeof fetch;
     try {
       assert.equal((await applyChatRunTargetChoice(chat, { kind: 'attach', path: '/other' })).ok, false);
-      assert.equal(actions.length, 0);
+      assert.equal(chat.worktreeRoot, undefined);
       assert.equal((await applyChatRunTargetChoice(chat, { kind: 'attach', path: '/retained', branch: 'untrusted' })).ok, true);
       assert.equal(chat.worktreeRoot, '/retained');
       assert.equal(chat.gitBranch, 'verified');
-      assert.equal(actions[0].action, 'retry');
-      assert.equal(actions[0].expectedIntentId, 'saved');
+      assert.deepEqual(actions.map(({ clientRequestId: _, ...action }) => action), [
+        { action: 'attach', expectedIntentId: 'saved', path: '/other' },
+        { action: 'attach', expectedIntentId: 'saved', path: '/retained' },
+      ]);
     } finally { globalThis.fetch = previousFetch; }
   });
 
@@ -76,7 +77,7 @@ describe('chat-worktree helpers', () => {
     const chat = { id: 'failed-managed', workspacePath: '/repo', chatCommandVersion: 1, worktreeSetupRequired: true } as any;
     globalThis.fetch = (async (_url, init) => init?.body
       ? Response.json({ error: { message: 'Inspect the retained checkout before retrying' } }, { status: 409 })
-      : Response.json({ chat: { id: chat.id, workspacePreparation: { intent: { id: 'intent-id' } } } })) as typeof fetch;
+      : Response.json({ chat: { id: chat.id }, intentId: 'intent-id', status: 'failed' })) as typeof fetch;
     try {
       const result = await applyChatRunTargetChoice(chat, { kind: 'automatic' });
       assert.equal(result.ok, false);

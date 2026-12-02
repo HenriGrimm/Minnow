@@ -9,7 +9,8 @@ const fields = ['name', 'groupId', 'pinnedAt', 'archivedAt', 'composerDraft', 'w
   'gitBranch', 'chatWorktreeManaged', 'worktreeSetupRequired', 'workspacePreparation'];
 const summaryFields = ['name', 'workspacePath', 'worktreeRoot', 'modelId', 'providerId', 'modeId', 'messageCount',
   'lastMessageAt', 'updatedAt', 'agentConversation', 'agentTypeId', 'chatCommandVersion', 'explicitOrdinaryRoot', 'agentExecution',
-  'agentPendingCommand', 'agentRequestSummary', 'agentActivityCursor', 'agentPresentationRevision', 'agentTitleCandidate', 'unread', 'turnError'];
+  'agentPendingCommand', 'agentRequestSummary', 'agentActivityCursor', 'agentPresentationRevision', 'agentTitleCandidate', 'unread', 'turnError',
+  'worktreeEnabled', 'workspacePreparation', 'worktreeSetupRequired', 'gitBranch', 'chatWorktreeManaged'];
 
 /** Bounded view state only. SQLite remains the transcript and command authority. */
 export function createChatPresentation({ repository, needsManualRecovery, now = Date.now, flushMs = 40 } = {}) {
@@ -29,9 +30,6 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
     return { kind: 'chat-changed', chatId, sequence: ++sequence, at: now(),
       execution: execution ? { executionId: execution.executionId, status: execution.status } : null, requests,
       fields: { ...Object.fromEntries(summaryFields.map(name => [name, chat[name] ?? null])), agentTaskAttention: repository.getTaskAttention(chatId),
-        ...(chat.workspacePreparation ? { workspacePreparation: chat.workspacePreparation, worktreeSetupRequired: chat.worktreeSetupRequired ?? null,
-          worktreeEnabled: chat.worktreeEnabled ?? null, gitBranch: chat.gitBranch ?? null, chatWorktreeManaged: chat.chatWorktreeManaged ?? null } : {}),
-        ...(!chat.workspacePreparation && chat.explicitOrdinaryRoot && chat.worktreeEnabled ? { worktreeEnabled: true } : {}),
         ...(chat.historyRewrite ? { historyRewriteRevision: chat.historyRewrite.revision } : {}) },
     };
   }

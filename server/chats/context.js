@@ -7,7 +7,7 @@ import { ChatContractError } from './contracts.js';
 import { createChatPolicy, intersectChatPolicies, withOrdinaryWorktreeRetry } from './policy.js';
 import { createChatCaller, createChatProjectRegistry, resolveProjectScope } from './caller.js';
 import { checkoutKey as key, directory, identity, readChatCheckoutIdentity } from './checkout-identity.js';
-import { readMirroredBinding } from './worktree-binding.js';
+import { readGitBinding, readMirroredBinding } from './worktree-binding.js';
 
 export { readChatCheckoutIdentity } from './checkout-identity.js';
 const activeStates = new Set(['running', 'waiting', 'waiting_for_model', 'loading_model', 'waiting_for_agents', 'waiting_for_input', 'waiting_for_approval']);
@@ -212,6 +212,15 @@ export function createChatContext({ repository, resolvePolicyInput, validateRoot
     const prepared = sharedMirror ? { ...sharedMirror, status: 'ready' } : chat.workspacePreparation;
     const mirrored = Boolean(!options.workspaceRecovery && chat.worktreeRoot && prepared?.intent?.source?.repos);
     const canonical = await directory(checkout);
+    if (!options.workspaceRecovery && chat.worktreeRoot && prepared?.intent?.external) {
+      const binding = await readGitBinding(canonical, { exactRoot: true, registered: true, rebasingBranch: prepared.binding?.branch });
+      const saved = prepared.binding;
+      if (prepared.intent.chatId !== chatId || prepared.status !== 'ready' || !saved || key(saved.path) !== key(canonical) ||
+          binding.checkoutIdentity !== saved.checkoutIdentity || binding.gitIdentity !== saved.gitIdentity ||
+          binding.commonIdentity !== saved.commonIdentity || binding.branch !== saved.branch) {
+        throw new ChatContractError('workspace_denied', 'The selected worktree or branch changed. Return to Local and select it again.');
+      }
+    }
     let root;
     if (mirrored) {
       if ((sharedMirror && (prepared.intent.chatId !== relation.parentChatId || prepared.intent.projectId !== repository.getChatProjectId(chatId))) ||

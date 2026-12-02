@@ -143,7 +143,7 @@ export function isManagedChatWorktreePath(
 /** Detach without deleting work. Cleanup is an explicit Source Control action. */
 export async function detachChatWorktree(chat: Chat): Promise<void> {
   if (chat.chatCommandVersion === 1) {
-    const result = await applyManagedRunTarget(chat, 'local');
+    const result = await applyManagedRunTarget(chat, { kind: 'local' });
     if (!result.ok) throw new Error(result.error);
     return;
   }
@@ -288,28 +288,25 @@ export function deferredChatWorktreeChoice(chat: Chat): { kind: 'automatic' } | 
     ? { kind: 'automatic' } : undefined;
 }
 
-/** The server confirms Local or retries a saved setup for a canonical chat. */
-async function applyManagedRunTarget(chat: Chat, kind: 'automatic' | 'local', retainedPath?: string): Promise<{ ok: boolean; error?: string }> {
-  const endpoint = `/api/chats/${encodeURIComponent(chat.id)}`;
+/** All checkout changes for canonical chats go through the server. */
+async function applyManagedRunTarget(chat: Chat, choice: ChatRunTargetChoice): Promise<{ ok: boolean; error?: string }> {
+  const endpoint = `/api/chats/${encodeURIComponent(chat.id)}/workspace`;
   const currentResponse = await fetch(endpoint, { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
   const current = await currentResponse.json();
   if (!currentResponse.ok || current.chat?.id !== chat.id) {
     return { ok: false, error: current.error?.message || 'The server could not read this conversation. No run target was changed.' };
   }
-  const intentId = current.chat.workspacePreparation?.intent?.id;
-  if (retainedPath && !worktreePathsEqual(retainedPath, current.chat.workspacePreparation?.binding?.path ?? '')) {
-    return { ok: false, error: 'This server-owned conversation can only return to its saved worktree. No checkout was changed.' };
-  }
-  if ((kind !== 'local' || current.chat.workspacePreparation) && (typeof intentId !== 'string' || !intentId)) {
-    return { ok: false, error: 'This server has no saved worktree setup intent. Send your message to start setup, or update Minnow.' };
-  }
-  const response = await fetch(`${endpoint}/workspace`, {
+  const action = choice.kind === 'automatic' ? (current.intentId && current.status !== 'local' ? 'retry' : 'enable') : choice.kind;
+  const options = choice.kind === 'create' ? { branch: choice.name, baseRef: choice.startPoint, checkoutExisting: choice.checkoutExisting }
+    : choice.kind === 'attach' ? { path: choice.path } : {};
+  const response = await fetch(endpoint, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Minnow-Chat-Protocol': '1' },
-    body: JSON.stringify({ action: kind === 'automatic' ? 'retry' : 'local', expectedIntentId: intentId ?? null, clientRequestId: randomUUID() }),
+    body: JSON.stringify({ action, expectedIntentId: current.intentId ?? null, clientRequestId: randomUUID(), ...options }),
     signal: AbortSignal.timeout(610_000),
   });
   const body = await response.json();
   if (!response.ok || body.chat?.id !== chat.id) {
+    if (typeof window !== 'undefined') window.dispatchEvent(new window.CustomEvent('minnow:managed-chat-change', { detail: { chatId: chat.id } }));
     return { ok: false, error: body.error?.message || 'The server did not confirm the run target. Retry to recover its saved setup.' };
   }
   const saved = body.chat;
@@ -371,14 +368,8 @@ async function applyRunTarget(
   choice: ChatRunTargetChoice,
 ): Promise<{ ok: boolean; error?: string }> {
   if (chat.chatCommandVersion === 1) {
-    if (choice.kind === 'attach') {
-      const local = worktreePathsEqual(choice.path, chat.workspacePath?.trim() || composerGitRepoRoot());
-      return applyManagedRunTarget(chat, local ? 'local' : 'automatic', local ? undefined : choice.path);
-    }
-    if (choice.kind !== 'automatic' && choice.kind !== 'local') {
-      return { ok: false, error: 'Server-owned conversations use automatic setup or explicit Local. No checkout was changed.' };
-    }
-    return applyManagedRunTarget(chat, choice.kind);
+    const local = choice.kind === 'attach' && worktreePathsEqual(choice.path, chat.workspacePath?.trim() || composerGitRepoRoot());
+    return applyManagedRunTarget(chat, local ? { kind: 'local' } : choice);
   }
   if (choice.kind === 'automatic') {
     if (isChatWorktreeMode(chat)) return { ok: true };

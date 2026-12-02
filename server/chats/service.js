@@ -461,6 +461,9 @@ export function createChatCommandService({
   const chooseWorkspace = (caller, input) => serialized(input.chatId, async () => {
     requireCaller(caller);
     if (typeof applyWorkspaceChoice !== 'function') failure('capability_unavailable', 'Workspace recovery is unavailable on this host');
+    if (input.action !== 'local' && (active.has(input.chatId) || externallyOwned(input.chatId))) {
+      failure('ownership_conflict', 'Finish the current chat activity before changing checkouts');
+    }
     return applyWorkspaceChoice(caller, input);
   });
   // The authenticated host read adapter is the only caller. Serialize with

@@ -339,7 +339,8 @@ function cardKey(chat: Chat, view: TurnFailureView): string {
 
 /** Should this chat show a failure card right now? */
 export function shouldShowTurnFailure(chat: Chat): boolean {
-  return chat.chatCommandVersion === 1 && chat.agentExecution?.status === 'failed' && !chat.agentPendingCommand && !isChatStreaming(chat.id);
+  return chat.chatCommandVersion === 1 && chat.agentExecution?.status === 'failed' && !chat.agentPendingCommand &&
+    !chat.worktreeSetupRequired && !isChatStreaming(chat.id);
 }
 
 const mounts = new Map<string, HTMLElement>();

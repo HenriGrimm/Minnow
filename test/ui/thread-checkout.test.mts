@@ -19,11 +19,12 @@ test('thread checkout switches a canonical chat Local and back through the serve
   const preparation = { status: 'ready', intent: { id: 'saved' }, binding: { path: '/retained' } } as any;
   Object.assign(chat, { chatCommandVersion: 1, worktreeRoot: '/retained', gitBranch: 'feature', workspacePreparation: preparation });
   let saved = { ...chat };
-  const actions: string[] = [];
+  const actions: { action: string; path?: string; expectedIntentId: string }[] = [];
   installHappyDomGlobals(dom, { fetch: (async (url, init) => {
     const body = JSON.parse(String(init?.body || '{}'));
     if (String(url).endsWith('/workspace')) {
-      actions.push(body.action);
+      if (!body.action) return Response.json({ chat: { id: chat.id }, intentId: 'saved', status: saved.workspacePreparation?.status });
+      actions.push({ action: body.action, expectedIntentId: body.expectedIntentId, ...(body.path ? { path: body.path } : {}) });
       saved = { ...saved, worktreeRoot: body.action === 'local' ? '' : '/retained',
         gitBranch: body.action === 'local' ? '' : 'feature',
         workspacePreparation: { ...preparation, status: body.action === 'local' ? 'local' : 'ready' } };
@@ -68,7 +69,10 @@ test('thread checkout switches a canonical chat Local and back through the serve
     click('Worktrees');
     click('feature');
     await wait(() => chat.worktreeRoot === '/retained');
-    assert.deepEqual(actions, ['local', 'retry']);
+    assert.deepEqual(actions, [
+      { action: 'local', expectedIntentId: 'saved' },
+      { action: 'attach', expectedIntentId: 'saved', path: '/retained' },
+    ]);
     assert.equal(chat.gitBranch, 'feature');
     assert.doesNotMatch(host.textContent!, /server-managed checkout/);
   } finally {

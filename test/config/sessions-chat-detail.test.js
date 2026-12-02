@@ -10,7 +10,8 @@ import zlib from 'node:zlib';
 import { after, before, beforeEach, describe, test } from 'node:test';
 
 import { mergeOmittedChatDetail, slimChatSummary } from '../../server/config/chat-detail.js';
-import { closeSessionsDb } from '../../server/config/sessions-db.js';
+import { closeSessionsDb, getSessionsDb } from '../../server/config/sessions-db.js';
+import { createChatRepository } from '../../server/chats/repository.js';
 import {
   createConfigTestServer,
   httpRequest,
@@ -136,6 +137,29 @@ describe('session summaries and chat detail', () => {
     assert.deepEqual(detail.injectedContext, { 'code-map': 'map body' });
     assert.equal(detail.runnerTiming.startedAt, 1);
     assert.deepEqual(detail.tokenLedger, seedChat().tokenLedger);
+  });
+
+  test('reloading an empty chat shows the canonical worktree failure, not stale renderer metadata', async () => {
+    const db = getSessionsDb();
+    const id = 'failed-worktree-no-transcript';
+    createChatRepository({ db }).createChat({ id, name: 'New chat', workspacePath: '/ws/detail' });
+    db.prepare('UPDATE chat_conversation_state SET meta_json=? WHERE chat_id=?').run(JSON.stringify({
+      worktreeEnabled: true, worktreeSetupRequired: true, workspacePreparation: { status: 'failed' },
+    }), id);
+    const load = async () => {
+      const response = await httpRequest(baseUrl, 'GET', '/api/config/sessions/summaries?view=compact');
+      assert.equal(response.status, 200);
+      return response.json.chats.find(chat => chat.id === id);
+    };
+    const failed = await load();
+    assert.equal(failed.messageCount, 0);
+    assert.equal(failed.worktreeSetupRequired, true);
+    assert.equal(failed.worktreeEnabled, true);
+    db.prepare("UPDATE chats SET meta_json=json_set(meta_json,'$.worktreeEnabled',json('true')) WHERE id=?").run(id);
+    db.prepare("UPDATE chat_conversation_state SET meta_json=json_set(meta_json,'$.worktreeEnabled',json('false'),'$.worktreeSetupRequired',json('false')) WHERE chat_id=?").run(id);
+    const local = await load();
+    assert.equal(local.worktreeEnabled, false);
+    assert.equal(local.worktreeSetupRequired, false);
   });
 
   test('compact full and delta summaries preserve totals while Usage reads the saved ledger', async () => {

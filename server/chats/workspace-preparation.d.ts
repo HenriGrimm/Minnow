@@ -16,13 +16,20 @@ export interface InitialWorkspaceSource {
 export interface ChatWorkspaceIntent {
   version: 1; kind: 'automatic'; id: string; chatId: string; projectId: string;
   source: CheckoutBinding | MirrorSource | InitialWorkspaceSource; sourceWorkspaceId: string; slotPath: string; title: string;
+  manual?: { branch: string; baseRef: string; checkoutExisting: boolean };
+  external?: true;
 }
 export interface ChatWorkspaceState {
   intent: ChatWorkspaceIntent; status: 'pending' | 'preparing' | 'ready' | 'failed' | 'cancelled' | 'local';
   binding: CheckoutBinding | MirrorBinding | null; error?: string | null;
   /** Local retained a checkout whose dependency preparation completed. */
   retainedReady?: boolean;
+  retained?: ChatWorkspaceState;
 }
+export type ChatWorkspaceChoice = { chatId: string; expectedIntentId: string | null; clientRequestId?: string } & (
+  { action: 'retry' | 'local' | 'enable' } | { action: 'attach'; path: string } |
+  ({ action: 'create' } & NonNullable<ChatWorkspaceIntent['manual']>)
+);
 export interface WorkspacePreparationInput {
   command: ChatCommand; execution: ExecutionRecord; fence: ExecutionFence; signal?: AbortSignal;
 }
@@ -31,7 +38,7 @@ export function rebindChatWorkspacePolicy(policy: import('./policy.js').ChatPoli
 export function createChatWorkspacePreparation(options: {
   repository: ChatRepository; context: Pick<ChatContext, 'project' | 'resolveTarget' | 'verifyMirroredSlot'>;
   enableWorktree?: (input: { chatId: string; title: string; signal?: AbortSignal;
-    onCheckout: (result: { path: string; branch: string }) => Promise<void> }) => Promise<{ ok: boolean; path?: string; branch?: string; error?: string }>;
+    manual?: ChatWorkspaceIntent['manual']; onCheckout: (result: { path: string; branch: string }) => Promise<void> }) => Promise<{ ok: boolean; path?: string; branch?: string; error?: string }>;
   onChange?: (chatId: string) => unknown; id?: () => string;
 }): {
   capture(target: ChatTargetContext, choice?: { kind: 'automatic' | 'local' }, options?: { newChat?: boolean }): Promise<ChatWorkspaceIntent | null>;
@@ -45,6 +52,5 @@ export function createChatWorkspacePreparation(options: {
   /** Authenticated human Retry; prepares dependencies but never replays inference. */
   retry(input: { chatId: string; expectedIntentId: string; signal?: AbortSignal }): Promise<ChatShell>;
   stopRetry(chatId: string, executionId?: string): boolean;
-  applyChoice(caller: import('./caller.js').ChatCaller, input: { chatId: string; action: 'retry' | 'local';
-    expectedIntentId: string | null; clientRequestId?: string }): Promise<{ chat: ChatShell }>;
+  applyChoice(caller: import('./caller.js').ChatCaller, input: ChatWorkspaceChoice): Promise<{ chat: ChatShell }>;
 };

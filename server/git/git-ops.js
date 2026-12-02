@@ -33,10 +33,11 @@ function resolveCwd(cwd) {
   return cwd && String(cwd).trim() ? String(cwd).trim() : getEffectiveWorkspaceRoot();
 }
 
-async function git(args, cwd, env) {
+async function git(args, cwd, env, signal) {
   return runProcess('git', args, {
     cwd,
     timeout: GIT_TIMEOUT_MS,
+    signal,
     ...(env && typeof env === 'object' ? { env } : {}),
   });
 }
@@ -1249,6 +1250,8 @@ export async function worktreeAdd({
   path: worktreePath,
   baseRef,
   checkoutExisting,
+  prepareEnvironment = true,
+  signal,
 } = {}) {
   const repo = await requireGitRepo(cwd);
   if (!repo.ok) return repo;
@@ -1281,17 +1284,18 @@ export async function worktreeAdd({
     baseRef,
   });
 
-  let result = await git(args, repo.cwd);
+  let result = await git(args, repo.cwd, undefined, signal);
   if (result.code !== 0 && checkout && args.includes('--track')) {
     // --track needs a configured remote; a bare refs/remotes/… ref still works with -b.
     const fallbackArgs = args.filter((part) => part !== '--track');
-    result = await git(fallbackArgs, repo.cwd);
+    result = await git(fallbackArgs, repo.cwd, undefined, signal);
   }
   if (result.code !== 0) {
     return { ok: false, error: processError(result) };
   }
 
   invalidateRegisteredWorktreeCache();
+  if (!prepareEnvironment) return { ok: true, path: targetPath, branch: checkoutName };
   const environment = await prepareWorktreeEnvironment(repoRoot, path.resolve(repo.cwd, targetPath));
   if (!environment.ok) return { ok: false, path: targetPath, branch: checkoutName, environment,
     error: `Worktree kept. Local environment setup failed: ${environment.failed.map(item => item.reason).join(' ')}` };

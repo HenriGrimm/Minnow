@@ -81,7 +81,7 @@ export interface ChatCommandService {
   retryAssignedWorktree(caller: ChatCaller, input: { chatId: string; expectedIntentId: string }, signal?: AbortSignal): Promise<{ chatId: string; commandId: string; status: 'ready' | 'failed' | 'cancelled' }>;
   replayAgentAction(caller: ChatCaller, operation: 'send' | 'stop', input: ChatSendInput | ChatStopInput): Promise<ChatCommandReceipt | null>;
   send(caller: ChatCaller, input: ChatSendInput, proof?: OrdinaryChatWriteAuthorization): Promise<ChatCommandReceipt>;
-  chooseWorkspace(caller: ChatCaller, input: { chatId: string; action: 'retry' | 'local'; expectedIntentId: string | null; clientRequestId?: string }): Promise<{ chat: import('./repository.js').ChatShell }>;
+  chooseWorkspace(caller: ChatCaller, input: import('./workspace-preparation.js').ChatWorkspaceChoice): Promise<{ chat: import('./repository.js').ChatShell }>;
   recoverMissingWorktree(chatId: string, workspacePath: string): Promise<boolean>;
   fork(caller: ChatCaller, input: {
     chatId: string; messageId: string; expectedRevision: number; message?: string; selection?: ModelSelection; clientRequestId: string;

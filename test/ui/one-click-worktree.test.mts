@@ -18,11 +18,13 @@ test('managed composer enables without setup and lets the user return to Local b
   chat.gitBranch = 'main';
   chat.composerDraft = 'Keep this draft';
   const endpoint = `/api/chats/${chat.id}`;
+  let savedEnabled = false;
   installHappyDomGlobals(dom, { fetch: (async (url, init) => {
     const body = JSON.parse(String(init?.body || '{}'));
     requests.push({ url: String(url), ...body });
-    if (url === endpoint || url === `${endpoint}/workspace`) {
-      return Response.json({ chat: { id: chat.id, gitBranch: 'main', worktreeRoot: '' } });
+    if (url === `${endpoint}/workspace`) {
+      if (body.action) savedEnabled = body.action === 'enable';
+      return Response.json({ chat: { id: chat.id, gitBranch: 'main', worktreeRoot: '', worktreeEnabled: savedEnabled } });
     }
     return Response.json({ ok: true, current: 'main' });
   }) as typeof fetch });
@@ -38,8 +40,9 @@ test('managed composer enables without setup and lets the user return to Local b
     assert.equal(enable.textContent, '');
     assert.equal(enable.getAttribute('aria-label'), 'Enable worktree');
     enable.click();
+    for (let i = 0; i < 40 && enable.disabled; i++) await new Promise(resolve => setTimeout(resolve, 5));
     assert.equal(requests.filter(r => r.op === 'enable_chat').length, 0);
-    assert.equal(requests.some(r => r.url === `${endpoint}/workspace`), false);
+    assert.equal(savedEnabled, true);
     assert.equal(chat.worktreeEnabled, true);
     assert.equal(chat.worktreeRoot, undefined);
     assert.equal(enable.disabled, false);
@@ -57,10 +60,8 @@ test('managed composer enables without setup and lets the user return to Local b
     assert.equal(chat.worktreeEnabled, undefined);
     assert.equal(enable.getAttribute('aria-label'), 'Enable worktree');
     assert.equal(chat.composerDraft, 'Keep this draft');
-    const choices = requests.filter(r => r.url === `${endpoint}/workspace`);
-    assert.equal(choices.length, 1);
-    assert.equal(choices[0].action, 'local');
-    assert.equal(choices[0].expectedIntentId, null);
+    const choices = requests.filter(r => r.url === `${endpoint}/workspace` && r.action);
+    assert.deepEqual(choices.map(choice => [choice.action, choice.expectedIntentId]), [['enable', null], ['local', null]]);
     assert.equal(requests.some(r => r.op === 'enable_chat'), false);
   } finally {
     setLocalServerAvailableForTests(false);

@@ -1632,7 +1632,7 @@ export async function prepareChatWorktreeEnvironment(wtPath, options = {}) {
 }
 
 /** One-click setup. Coalesce repeated clicks and retain failed slots for retry. */
-export function enableChatWorktree({ chatId, title, signal, onCheckout }) {
+export function enableChatWorktree({ chatId, title, signal, onCheckout, manual }) {
   signal?.throwIfAborted();
   if (typeof chatId !== 'string' || !chatId.trim()) {
     return Promise.resolve({ ok: false, error: 'chatId is required' });
@@ -1643,7 +1643,12 @@ export function enableChatWorktree({ chatId, title, signal, onCheckout }) {
     let branch;
     const sources = await multiRepoSources(getEffectiveWorkspaceRoot());
     const mirror = await readMirrorManifest(wtPath);
-    if (mirror) {
+    if (manual) {
+      const created = await createChatWorktree({ chatId, ...manual,
+        requireNewBranch: !manual.checkoutExisting, requireVacantSlot: true, signal, prepareDependencies: false });
+      if (!created.ok) return { ...created, error: created.error || created.output || 'Could not create worktree' };
+      branch = created.branch;
+    } else if (mirror) {
       branch = mirror.branch;
     } else if (sources && !(await pathExists(wtPath))) {
       const slug = slugifyGitRefName(typeof title === 'string' ? title : '', 'worktree').slice(0, 48).replace(/[./-]+$/, '') || 'worktree';
@@ -1698,9 +1703,9 @@ export function enableChatWorktree({ chatId, title, signal, onCheckout }) {
 }
 
 /**
- * @param {{ chatId: string, branch: string, baseRef?: string, checkoutExisting?: boolean, requireNewBranch?: boolean, signal?: AbortSignal, prepareDependencies?: boolean }} input
+ * @param {{ chatId: string, branch: string, baseRef?: string, checkoutExisting?: boolean, requireNewBranch?: boolean, requireVacantSlot?: boolean, signal?: AbortSignal, prepareDependencies?: boolean }} input
  */
-export async function createChatWorktree({ chatId, branch, baseRef, checkoutExisting, requireNewBranch = false, signal, prepareDependencies = true }) {
+export async function createChatWorktree({ chatId, branch, baseRef, checkoutExisting, requireNewBranch = false, requireVacantSlot = false, signal, prepareDependencies = true }) {
   signal?.throwIfAborted();
   if (!chatId || typeof chatId !== 'string' || !chatId.trim()) {
     return { ok: false, error: 'chatId is required' };
@@ -1724,7 +1729,7 @@ export async function createChatWorktree({ chatId, branch, baseRef, checkoutExis
   }
 
   if (exists) {
-    if (requireNewBranch) return { ok: false, error: 'The owned worktree slot already exists; verify its allocation before reuse', path: wtPath, branch: branchName };
+    if (requireNewBranch || requireVacantSlot) return { ok: false, error: 'The owned worktree slot already exists; verify its allocation before reuse', path: wtPath, branch: branchName };
     const mirror = await readMirrorManifest(wtPath);
     if (mirror) {
       const repos = mirror.repos.map(({ id, worktreePath }) => ({ id, path: worktreePath }));
@@ -1769,6 +1774,8 @@ export async function createChatWorktree({ chatId, branch, baseRef, checkoutExis
       branch: branchName,
       path: wtPath,
       checkoutExisting: true,
+      prepareEnvironment: prepareDependencies,
+      signal,
     });
     if (!added.ok) {
       return {
@@ -1791,7 +1798,7 @@ export async function createChatWorktree({ chatId, branch, baseRef, checkoutExis
     };
   }
 
-  const resolvedBase = signal ? await git(['rev-parse', '--verify', base], depSource, { signal }) : null;
+  const resolvedBase = signal ? await git(['rev-parse', '--verify', '--end-of-options', base], depSource, { signal }) : null;
   const baseSha = signal ? ok(resolvedBase) ? resolvedBase.stdout.trim().split(/\s/)[0] : null : await resolveRef(base);
   if (!baseSha) {
     return { ok: false, error: `invalid baseRef: ${base}`, path: wtPath, branch: branchName };

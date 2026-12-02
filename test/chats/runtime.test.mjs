@@ -247,6 +247,83 @@ test('ordinary HTTP Local clears a saved worktree preference before the first se
   assert.equal(f.calls.length, 1);
 });
 
+test('an existing Local chat can attach and manually create a checkout without starting a turn', { timeout: 45000 }, async t => {
+  const f = await fixture(t, () => 'Done.');
+  const git = (args, cwd = f.workspace) => promisify(execFile)('git', args, { cwd, windowsHide: true });
+  await git(['init', '-b', 'main']); await git(['config', 'user.name', 'Fixture']); await git(['config', 'user.email', 'fixture@example.invalid']);
+  await git(['add', '.']); await git(['commit', '-m', 'seed']);
+  const picked = path.join(f.workspace, '.worktrees', 'existing');
+  await git(['worktree', 'add', '-b', 'existing', picked]);
+  const initial = await f.request('/api/chats/chat/commands', { action: 'send', text: 'Start in Local', clientRequestId: 'first-local-turn' });
+  assert.equal(initial.status, 202, JSON.stringify(initial.body));
+  await f.runtime.service.idle('chat');
+  assert.equal(f.calls.length, 1);
+  const route = '/api/chats/chat/workspace';
+  const denied = await f.request(route, { action: 'attach', expectedIntentId: null, path: path.dirname(f.workspace) });
+  assert.ok(denied.status >= 400);
+  const attached = await f.request(route, { action: 'attach', expectedIntentId: null, path: picked });
+  assert.equal(attached.status, 200, JSON.stringify(attached.body));
+  assert.equal(attached.body.chat.gitBranch, 'existing');
+  assert.equal(attached.body.chat.chatWorktreeManaged, false);
+  assert.equal(await fs.realpath(attached.body.chat.worktreeRoot), await fs.realpath(picked));
+  const followup = await f.request('/api/chats/chat/commands', { action: 'send', text: 'Continue in the picked checkout', clientRequestId: 'attached-turn' });
+  assert.equal(followup.status, 202, JSON.stringify(followup.body));
+  await f.runtime.service.idle('chat');
+  assert.equal(f.repository.getCommand(followup.body.receipt.commandId).state, 'settled');
+  assert.equal(f.calls.length, 2);
+  await git(['switch', '-c', 'changed-externally'], picked);
+  assert.ok((await f.request('/api/chats/chat')).status >= 400, 'an attached branch must still match its saved identity');
+  const pin = await f.request(route);
+  assert.equal(pin.status, 200, JSON.stringify(pin.body));
+  assert.equal(pin.body.intentId, attached.body.chat.workspacePreparation.intent.id);
+  const local = await f.request(route, { action: 'local', expectedIntentId: pin.body.intentId });
+  assert.equal(local.status, 200, JSON.stringify(local.body));
+  assert.equal(local.body.chat.worktreeRoot, '');
+  await git(['switch', 'existing'], picked);
+  const enabled = await f.request(route, { action: 'enable', expectedIntentId: null });
+  assert.equal(enabled.status, 200, JSON.stringify(enabled.body));
+  const refreshed = await f.request('/api/chats/chat');
+  assert.equal(refreshed.body.frame.fields.worktreeEnabled, true);
+  assert.equal(refreshed.body.frame.fields.worktreeRoot, '');
+  const created = await f.request(route, { action: 'create', expectedIntentId: null,
+    branch: 'feature/manual', baseRef: 'refs/heads/main', checkoutExisting: false }, 30000);
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  assert.equal(created.body.chat.workspacePreparation.status, 'ready');
+  assert.equal(created.body.chat.gitBranch, 'feature/manual');
+  assert.equal(created.body.chat.chatWorktreeManaged, true);
+  const switched = await f.request(route, { action: 'attach', expectedIntentId: created.body.chat.workspacePreparation.intent.id, path: picked });
+  assert.equal(switched.status, 200, JSON.stringify(switched.body));
+  const restored = await f.request(route, { action: 'attach', expectedIntentId: switched.body.chat.workspacePreparation.intent.id,
+    path: created.body.chat.worktreeRoot });
+  assert.equal(restored.status, 200, JSON.stringify(restored.body));
+  assert.equal(restored.body.chat.workspacePreparation.intent.id, created.body.chat.workspacePreparation.intent.id);
+  assert.equal((await git(['branch', '--show-current'])).stdout.trim(), 'main');
+  assert.equal((await git(['branch', '--show-current'], picked)).stdout.trim(), 'existing');
+  assert.equal(f.calls.length, 2, 'changing or creating a checkout never starts inference');
+  assert.equal(f.repository.readTranscript('chat').messages.length, 4);
+});
+
+test('Enable worktree after a settled Local turn prepares the next send', { timeout: 30000 }, async t => {
+  const f = await fixture(t, () => 'Done.');
+  const git = args => promisify(execFile)('git', args, { cwd: f.workspace, windowsHide: true });
+  await git(['init']); await git(['config', 'user.name', 'Fixture']); await git(['config', 'user.email', 'fixture@example.invalid']);
+  await git(['add', '.']); await git(['commit', '-m', 'seed']);
+  const send = key => f.request('/api/chats/chat/commands', { action: 'send', text: key, clientRequestId: key });
+  assert.equal((await send('local-turn')).status, 202);
+  await f.runtime.service.idle('chat');
+  assert.equal(f.repository.getChat('chat').worktreeRoot, '');
+  const enabled = await f.request('/api/chats/chat/workspace', { action: 'enable', expectedIntentId: null });
+  assert.equal(enabled.status, 200, JSON.stringify(enabled.body));
+  assert.equal((await f.request('/api/chats/chat')).body.frame.fields.worktreeEnabled, true);
+  assert.equal(f.runtime.workspacePreparation.read('chat'), null);
+  assert.equal((await send('isolated-turn')).status, 202);
+  await f.runtime.service.idle('chat');
+  const final = f.repository.getChat('chat');
+  assert.equal(final.workspacePreparation?.status, 'ready', final.workspacePreparation?.error);
+  assert.notEqual(final.worktreeRoot, '');
+  assert.equal(f.calls.length, 2);
+});
+
 test('ordinary HTTP worktree sends stay isolated until an authenticated read reconciles a deleted worktree', { timeout: 30000 }, async t => {
   const f = await fixture(t, input => input.messages.some(row => row.role === 'tool')
     ? 'Verified isolated checkout.' : [toolCall('save_file', { path: 'isolated.txt', content: 'only in checkout' }, 'isolated-write')]);
@@ -261,6 +338,8 @@ test('ordinary HTTP worktree sends stay isolated until an authenticated read rec
   assert.equal(promotion.status, 200, JSON.stringify(promotion.body));
   assert.equal(promotion.body.receipt.disposition, 'promoted');
   assert.equal(f.calls.length, 0, 'promotion never starts inference');
+  const deferred = await f.request('/api/chats/chat/workspace', { action: 'enable', expectedIntentId: null });
+  assert.equal(deferred.status, 200, JSON.stringify(deferred.body));
   const first = await f.request('/api/chats/chat/commands', { action: 'send', text: 'Use isolated worktree', clientRequestId: 'worktree-first' });
   assert.equal(first.status, 202, JSON.stringify(first.body));
   const initial = f.repository.getCommand(first.body.receipt.commandId);
@@ -372,6 +451,7 @@ test('failed worktree dependency setup has HTTP Retry and explicit Local without
   const local = await f.request('/api/chats/chat/workspace', { action: 'local', expectedIntentId: failed.intent.id, clientRequestId: 'back-local' });
   assert.equal(local.status, 200, JSON.stringify(local.body)); assert.equal(local.body.chat.worktreeRoot || '', '');
   assert.equal(local.body.chat.workspacePreparation.status, 'local');
+  assert.equal(local.body.chat.explicitOrdinaryRoot, true, 'an empty attempted chat remains listable after returning to Local');
   assert.equal(await fs.readFile(path.join(failed.binding.path, 'AGENTS.md'), 'utf8'), 'Production fixture workspace instructions.');
 });
 

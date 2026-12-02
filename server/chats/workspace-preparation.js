@@ -75,6 +75,10 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
     if (chat.worktreeRoot && previous?.status === 'ready') return null;
     if (chat.worktreeRoot) fail('workspace_denied', 'Detach the existing checkout explicitly before requesting automatic setup');
     if (previous?.intent && previous.status !== 'local') return previous.intent;
+    if (previous?.binding) {
+      if (!previous.retainedReady) fail('recovery_required', 'The retained worktree did not finish setup. Inspect it in Source Control.');
+      return previous.intent;
+    }
     const source = await readWorktreeSource(chat.workspacePath);
     if (source.checkoutIdentity !== target.checkoutIdentity || key(source.path) !== target.scope.canonicalKey) {
       fail('workspace_denied', 'The source checkout changed before worktree admission');
@@ -87,10 +91,30 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
     if (!intent) return;
     if (intent.version !== 1 || intent.kind !== 'automatic' || intent.chatId !== chatId) fail('invalid_request', 'Invalid server workspace intent');
     const previous = read(chatId);
-    if (previous?.intent?.id === intent.id) return;
+    if (previous?.intent?.id === intent.id && previous.status !== 'local') return;
     if (previous && previous.status !== 'local') fail('stale_revision', 'The selected workspace preparation changed');
-    write(chatId, { intent, status: 'pending', binding: previous?.binding ?? null },
+    write(chatId, { intent, status: 'pending', binding: previous?.binding ?? null, retainedReady: previous?.retainedReady === true },
       { worktreeEnabled: true, worktreeSetupRequired: true });
+  }
+  function assertIdle(chatId) {
+    if (repository.getLease(chatId)?.state === 'active' ||
+        repository.listCommands({ chatId, states: pendingStates, limit: 1 }).length) {
+      fail('ownership_conflict', 'Finish the current chat activity before changing checkouts');
+    }
+  }
+  function assertExpected(chat, expectedIntentId) {
+    if ((chat.workspacePreparation?.intent?.id ?? null) !== expectedIntentId) {
+      fail('stale_revision', 'Worktree setup changed. Refresh and try again.');
+    }
+  }
+  function assertLocalAvailable(chat, { create = false } = {}) {
+    const state = chat.workspacePreparation;
+    if (chat.worktreeRoot || state && state.status !== 'local') {
+      fail('workspace_denied', 'Return to Local before setting up another worktree.');
+    }
+    if (state?.binding && (create || !state.retainedReady)) {
+      fail('recovery_required', 'This chat already has a retained checkout. Select it in the checkout picker or inspect it in Source Control.');
+    }
   }
   function assertOwner(input, intent) {
     input.signal?.throwIfAborted();
@@ -110,7 +134,7 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
     if (key(getChatWorktreePath(intent.chatId, intent.source.path)) !== key(intent.slotPath)) {
       fail('workspace_denied', 'The managed worktree storage location changed');
     }
-    const current = await readGitBinding(intent.slotPath);
+    const current = await readGitBinding(intent.slotPath, { registered: true });
     // Once setup is ready, prior turns may legitimately commit on this branch.
     // HEAD is a setup fence, not an immutable execution-directory identity.
     const comparable = value => ready ? { ...value, head: null } : value;
@@ -168,8 +192,9 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
       // A previous execution may have finished Git initialization before it was interrupted.
       intent = current.intent;
       if (intent.source.head === null) intent = await initializeSource(input, intent);
-      if (current.status !== 'ready') await assertBinding(intent.source);
-      if (current.binding) await verifiedSlot(intent, current.binding, { ready: current.status === 'ready' });
+      const prepared = current.status === 'ready' || current.retainedReady === true;
+      if (!prepared) await assertBinding(intent.source);
+      if (current.binding) await verifiedSlot(intent, current.binding, { ready: prepared });
       else {
         // A crash may leave an allocated folder without a durable binding. Never
         // adopt it automatically: an unrelated replacement must not inherit it.
@@ -177,11 +202,12 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
           fail('recovery_required', 'An unconfirmed worktree allocation exists. Inspect it in Source Control before retrying; it will not be replaced.');
         }
       }
-      if (current.status !== 'ready') {
+      if (!prepared) {
         repository.atomic(() => { current = assertOwner(input, intent); write(command.chatId, { ...current, status: 'preparing', error: null }); });
         changed(command.chatId);
         let bound = false;
         const result = await runWithToolContext(() => enableWorktree({ chatId: command.chatId, title: intent.title, signal,
+          ...(intent.manual && !current.binding ? { manual: intent.manual } : {}),
           onCheckout: async result => {
             assertOwner(input, intent);
             await assertBinding(intent.source);
@@ -194,12 +220,13 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
             bound = true;
           } }), { workspaceRoot: intent.source.path });
         assertOwner(input, intent);
+        if (!bound && result?.error) fail('capability_unavailable', String(result.error).slice(0, 3200));
         if (!bound) fail('recovery_required', 'Worktree setup did not confirm its checkout before dependency preparation. Inspect it before retrying.');
         if (!result?.ok) fail('capability_unavailable', String(result?.error || 'Dependency preparation failed. The worktree has been kept.').slice(0, 3200) + ' Retry setup or explicitly choose Local.');
         current = read(command.chatId);
       }
-      if (current.status !== 'ready') await assertBinding(intent.source);
-      const verified = await verifiedSlot(intent, current.binding, { ready: current.status === 'ready' });
+      if (!prepared) await assertBinding(intent.source);
+      const verified = await verifiedSlot(intent, current.binding, { ready: prepared });
       const policyBinding = { sourceWorkspaceId: intent.sourceWorkspaceId, workspaceId: verified.scope.workspaceId };
       const rebind = captured => ({ ...captured, workspacePreparation: intent, scope: verified.scope, checkoutIdentity: verified.binding.checkoutIdentity,
         workspacePolicyBinding: policyBinding,
@@ -271,13 +298,17 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
         write(chatId, null, localFlags);
         return repository.getChat(chatId);
       }
+      if (current.intent.external) assertIdle(chatId);
       for (const record of repository.listCommands({ chatId, states: pendingStates, limit: 1000 })) {
         if (record.captured.workspacePreparation?.id === expectedIntentId) repository.updateCommand(record.commandId,
           { state: 'cancelled', result: { disposition: 'worktree_detached' } });
       }
       db.prepare("UPDATE chats SET worktree_root='',git_branch='' WHERE id=?").run(chatId);
-      write(chatId, { ...current, status: 'local', error: null,
-        retainedReady: current.status === 'ready' || current.status === 'local' && current.retainedReady === true }, localFlags);
+      // Setup can fail before the first input reaches the transcript. Choosing
+      // Local must not make that intentionally created conversation ephemeral.
+      write(chatId, current.intent.external ? current.retained ?? null : { ...current, status: 'local', error: null,
+        retainedReady: current.status === 'ready' || current.retainedReady === true },
+      { ...localFlags, ...(chat.messageCount === 0 ? { explicitOrdinaryRoot: true } : {}) });
       return repository.getChat(chatId);
     });
     changed(chatId);
@@ -295,18 +326,42 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
           { state: 'cancelled', result: { disposition: 'worktree_removed' } });
       }
       db.prepare("UPDATE chats SET worktree_root='',git_branch='' WHERE id=?").run(chat.id);
-      write(chat.id, null, localFlags);
+      write(chat.id, chat.workspacePreparation?.retained ?? null, localFlags);
       return true;
     });
     if (detached) changed(observed.id);
     return detached;
   }
+  async function restoreRetained(chatId, observed, retained, signal) {
+    // Older Local projections lack retainedReady. A rebound execution is
+    // durable proof that this exact allocation finished preparation.
+    const prepared = retained.retainedReady === true || db.prepare(`SELECT 1 FROM chat_executions
+      WHERE chat_id=? AND json_extract(captured_json, '$.workspacePreparation.id')=?
+      AND json_extract(captured_json, '$.checkoutIdentity')=?
+      AND json_extract(captured_json, '$.workspacePolicyBinding.workspaceId') IS NOT NULL LIMIT 1`)
+      .get(chatId, retained.intent.id, retained.binding.checkoutIdentity);
+    if (!prepared) fail('recovery_required', 'The retained worktree did not finish setup. No checkout was changed.');
+    const verified = await verifiedSlot(retained.intent, retained.binding, { ready: true });
+    signal?.throwIfAborted();
+    const result = repository.atomic(() => {
+      if (!same(read(chatId), observed)) fail('stale_revision', 'Workspace setup changed. Refresh before retrying.');
+      assertIdle(chatId);
+      bindReady(chatId, { ...retained, binding: verified.binding, status: 'ready', error: null });
+      return repository.getChat(chatId);
+    });
+    changed(chatId);
+    return result;
+  }
+  function bindReady(chatId, state) {
+    db.prepare('UPDATE chats SET worktree_root=?,git_branch=? WHERE id=?').run(state.binding.path, state.binding.branch, chatId);
+    write(chatId, state, { ...localFlags, chatWorktreeManaged: !state.intent.external });
+  }
   /** Explicit human Retry: setup only, never replay the failed model command. */
-  function retry({ chatId, expectedIntentId, signal }) {
-    if (typeof expectedIntentId !== 'string' || !expectedIntentId) fail('invalid_request', 'A saved worktree setup identity is required');
+  function retry({ chatId, expectedIntentId, signal }, fresh) {
+    if (!fresh && (typeof expectedIntentId !== 'string' || !expectedIntentId)) fail('invalid_request', 'A saved worktree setup identity is required');
     const existing = retries.get(chatId);
     if (existing) {
-      if (existing.intentId !== expectedIntentId) fail('stale_revision', 'The pending worktree retry changed');
+      if (fresh || existing.intentId !== expectedIntentId) fail('stale_revision', 'The pending worktree retry changed');
       return existing.promise;
     }
     const controller = new AbortController();
@@ -314,44 +369,31 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
     const promise = (async () => {
       let input, renewal;
       const retained = read(chatId);
-      if (retained?.intent?.id === expectedIntentId && retained.status === 'local' && retained.binding) {
-        // Older Local projections lack retainedReady. A rebound execution is
-        // durable proof that this exact allocation finished preparation.
-        const prepared = retained.retainedReady === true || db.prepare(`SELECT 1 FROM chat_executions
-          WHERE chat_id=? AND json_extract(captured_json, '$.workspacePreparation.id')=?
-          AND json_extract(captured_json, '$.checkoutIdentity')=?
-          AND json_extract(captured_json, '$.workspacePolicyBinding.workspaceId') IS NOT NULL LIMIT 1`)
-          .get(chatId, expectedIntentId, retained.binding.checkoutIdentity);
-        if (!prepared) fail('recovery_required', 'The retained worktree did not finish setup. No checkout was changed.');
-        const verified = await verifiedSlot(retained.intent, retained.binding, { ready: true });
-        combined.throwIfAborted();
-        const result = repository.atomic(() => {
-          if (!same(read(chatId), retained)) fail('stale_revision', 'Workspace setup changed. Refresh before retrying.');
-          if (repository.getLease(chatId)?.state === 'active' ||
-              repository.listCommands({ chatId, states: pendingStates, limit: 1 }).length) {
-            fail('ownership_conflict', 'Finish the current chat activity before changing checkouts');
-          }
-          db.prepare('UPDATE chats SET worktree_root=?,git_branch=? WHERE id=?').run(verified.binding.path, verified.binding.branch, chatId);
-          write(chatId, { ...retained, status: 'ready', binding: verified.binding, error: null },
-            { worktreeEnabled: false, worktreeSetupRequired: false, chatWorktreeManaged: true });
-          return repository.getChat(chatId);
-        });
-        changed(chatId);
-        return result;
+      if (!fresh && retained?.intent?.id === expectedIntentId && retained.status === 'local' && retained.binding) {
+        return restoreRetained(chatId, retained, retained, combined);
       }
       repository.atomic(() => {
+        if (fresh) {
+          const chat = repository.getChat(chatId);
+          assertExpected(chat, expectedIntentId);
+          assertIdle(chatId);
+          assertLocalAvailable(chat, { create: true });
+          admit(chatId, fresh);
+        }
         const state = read(chatId);
-        if (state?.intent?.id !== expectedIntentId || state.status === 'local') fail('stale_revision', 'Workspace setup changed. Refresh before retrying.');
+        const intentId = fresh?.id ?? expectedIntentId;
+        if (state?.intent?.id !== intentId || state.status === 'local') fail('stale_revision', 'Workspace setup changed. Refresh before retrying.');
         if (state.status === 'ready') return;
         if (repository.getLease(chatId)?.state === 'active') fail('ownership_conflict', 'Stop the active setup or turn before retrying');
         const command = repository.listCommands({ chatId, states: ['failed', 'cancelled'], limit: 1000 })
-          .findLast(row => row.captured.workspacePreparation?.id === expectedIntentId);
-        if (!command) fail('capability_unavailable', 'Send your message to prepare the selected worktree');
+          .findLast(row => row.captured.workspacePreparation?.id === intentId);
+        if (!command && !state.intent.manual) fail('capability_unavailable', 'Send your message to prepare the selected worktree');
         const executionId = 'workspace-' + id();
-        const execution = repository.createExecution({ executionId, chatId, commandId: command.commandId, kind: 'server',
-          captured: { ...command.captured, cancellationEpoch: repository.getCancellationEpoch(chatId), workspaceSetupOnly: true } });
+        const execution = repository.createExecution({ executionId, chatId, commandId: command?.commandId, kind: 'server',
+          captured: { ...command?.captured, workspacePreparation: state.intent,
+            cancellationEpoch: repository.getCancellationEpoch(chatId), workspaceSetupOnly: true } });
         const fence = repository.claimExecution({ executionId, chatId, ownerId: 'workspace-setup', leaseMs: 30000 });
-        input = { command: command.effectiveCommand, execution: repository.getExecution(execution.executionId), fence, signal: combined };
+        input = { command: command?.effectiveCommand ?? { chatId, commandId: null }, execution: repository.getExecution(execution.executionId), fence, signal: combined };
       });
       if (!input) return repository.getChat(chatId);
       renewal = setInterval(() => {
@@ -377,7 +419,7 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
         changed(chatId);
       }
     })().finally(() => { if (retries.get(chatId)?.promise === promise) retries.delete(chatId); });
-    retries.set(chatId, { intentId: expectedIntentId, controller, promise });
+    retries.set(chatId, { intentId: fresh?.id ?? expectedIntentId, controller, promise });
     return promise;
   }
   function stopRetry(chatId, executionId) {
@@ -388,24 +430,88 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
     entry.controller.abort(new DOMException('Worktree setup stopped', 'AbortError'));
     return true;
   }
+  async function attach(caller, target, { chatId, expectedIntentId, path: checkout }) {
+    const { chat, scope } = target;
+    const observed = chat.workspacePreparation;
+    const retained = observed?.intent.external ? observed.retained : observed;
+    if (observed && !observed.intent.external && observed.status !== 'ready' && observed.status !== 'local') {
+      fail('workspace_denied', 'Finish worktree setup or return to Local before switching checkouts.');
+    }
+    // Reattaching a retained allocation uses its original, stronger verification.
+    if (retained?.binding && key(checkout) === key(retained.binding.path)) {
+      return retained === observed && retained.status === 'ready' ? chat : restoreRetained(chatId, observed, retained);
+    }
+    // Only a Git-registered checkout in the source project may be selected.
+    const selected = resolveProjectScope(target.registry, { projectId: scope.projectId, workspaceKey: key(checkout) });
+    assertCallerCanTarget(caller, { ...target, scope: selected }, {
+      operation: 'send', currentPolicy: target.currentPolicy, registry: target.registry,
+    });
+    const source = await readGitBinding(chat.workspacePath, { registered: true });
+    const binding = await readGitBinding(selected.canonicalKey, { exactRoot: true, registered: true });
+    if (source.checkoutIdentity !== target.checkoutIdentity || source.commonIdentity !== binding.commonIdentity ||
+        key(binding.path) === scope.canonicalKey) fail('workspace_denied', 'Choose a registered worktree in this chat’s repository.');
+    const intent = { version: 1, kind: 'automatic', external: true, id: id(), chatId, projectId: scope.projectId,
+      source, sourceWorkspaceId: scope.workspaceId, slotPath: binding.path, title: chat.name };
+    const result = repository.atomic(() => {
+      assertExpected(repository.getChat(chatId), expectedIntentId);
+      assertIdle(chatId);
+      bindReady(chatId, { intent, binding, status: 'ready', ...(retained ? { retained: {
+        ...retained, status: 'local', retainedReady: retained.status === 'ready' || retained.retainedReady === true,
+      } } : {}) });
+      return repository.getChat(chatId);
+    });
+    changed(chatId);
+    return result;
+  }
   /** POST /api/chats/:id/workspace authenticated adapter. The command service
    * should serialize this with human configuration/admission for the same chat.
    * Do not pass the HTTP disconnect signal: setup is server-owned. */
   async function applyChoice(caller, input) {
     assertCaller(caller);
     if (caller.actor !== 'human' || !['renderer', 'device', 'cli'].includes(caller.ingress)) {
-      fail('caller_denied', 'Only a human may retry setup or explicitly choose Local');
+      fail('caller_denied', 'Only a human may change the chat checkout');
     }
-    if (!input || Object.keys(input).some(key => !['chatId', 'action', 'expectedIntentId', 'clientRequestId'].includes(key)) ||
-        !['retry', 'local'].includes(input.action) ||
-        (typeof input.expectedIntentId !== 'string' && !(input.action === 'local' && input.expectedIntentId === null))) {
-      fail('invalid_request', 'Invalid worktree recovery choice');
+    const action = input?.action;
+    const extra = action === 'create' ? ['branch', 'baseRef', 'checkoutExisting'] : action === 'attach' ? ['path'] : [];
+    if (!['retry', 'local', 'enable', 'create', 'attach'].includes(action) ||
+        Object.keys(input).some(key => !['chatId', 'action', 'expectedIntentId', 'clientRequestId', ...extra].includes(key)) ||
+        !(typeof input.expectedIntentId === 'string' && input.expectedIntentId || action !== 'retry' && input.expectedIntentId === null)) {
+      fail('invalid_request', 'Invalid worktree choice');
     }
     // The user must be able to return to Local if a prepared checkout went missing.
     const target = await context.resolveTarget(input.chatId, { workspaceRecovery: true });
     assertCallerCanTarget(caller, target, { operation: 'send', currentPolicy: target.currentPolicy, registry: target.registry });
     if (target.chat.agentConversation || target.chat.chatCommandVersion !== 1) fail('policy_denied', 'This control requires an ordinary canonical conversation');
-    return { chat: input.action === 'local' ? chooseLocal(input) : await retry(input) };
+    if (action === 'local') return { chat: chooseLocal(input) };
+    if (action === 'retry') return { chat: await retry(input) };
+    assertExpected(target.chat, input.expectedIntentId);
+    assertIdle(input.chatId);
+    if (action === 'attach') {
+      if (typeof input.path !== 'string' || !path.isAbsolute(input.path) || input.path.includes('\0')) fail('invalid_request', 'Choose a worktree path');
+      return { chat: await attach(caller, target, input) };
+    }
+    assertLocalAvailable(target.chat, { create: action === 'create' });
+    if (action === 'create') {
+      const { branch, baseRef, checkoutExisting } = input;
+      const ref = value => typeof value === 'string' && value.length <= 512 && value.trim() === value && value.length > 0 &&
+        !value.startsWith('-') && !/[\x00-\x20\x7f]/.test(value);
+      if (!ref(branch) || !ref(baseRef) || typeof checkoutExisting !== 'boolean') fail('invalid_request', 'Choose a valid branch and starting point');
+      const intent = await capture(target, { kind: 'automatic' });
+      if (intent.source.repos && (checkoutExisting || baseRef !== 'HEAD')) {
+        fail('invalid_request', 'A multi-repository worktree needs a new branch from each repository’s current HEAD.');
+      }
+      return { chat: await retry(input, { ...intent, manual: { branch, baseRef, checkoutExisting } }) };
+    }
+    const chat = repository.atomic(() => {
+      const current = repository.getChat(input.chatId);
+      assertExpected(current, input.expectedIntentId);
+      assertIdle(input.chatId);
+      assertLocalAvailable(current);
+      write(input.chatId, current.workspacePreparation ?? null, { worktreeEnabled: true });
+      return repository.getChat(input.chatId);
+    });
+    changed(input.chatId);
+    return { chat };
   }
   return { capture, admit, prepare, read, chooseLocal, detachMissingWorktree, retry, stopRetry, applyChoice };
 }

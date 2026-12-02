@@ -267,7 +267,7 @@ async function refreshGitPanelFromComposer(): Promise<void> {
 
 async function applyChoice(choice: ChatRunTargetChoice, chat = getActiveChat()): Promise<void> {
   if (busyChats.has(chat.id) || isChatStreaming(chat.id)) return;
-  if (choice.kind === 'automatic' && !chat.worktreeSetupRequired) {
+  if (choice.kind === 'automatic' && !chat.worktreeSetupRequired && chat.chatCommandVersion !== 1) {
     enableChatWorktreeOnSend(chat);
     touchChat(chat);
     scheduleSaveSessions();
@@ -287,7 +287,7 @@ async function applyChoice(choice: ChatRunTargetChoice, chat = getActiveChat()):
       setStatus('error', msg);
       return;
     }
-    if (choice.kind === 'local') {
+    if (choice.kind === 'local' && chat.chatCommandVersion !== 1) {
       const branch = await gitBranches(chat.workspacePath?.trim() || composerGitRepoRoot());
       if (branch.ok && branch.current?.trim()) chat.gitBranch = branch.current.trim();
       else delete chat.gitBranch;
@@ -300,6 +300,7 @@ async function applyChoice(choice: ChatRunTargetChoice, chat = getActiveChat()):
       setStatus('ok', 'Run target: Local');
       return;
     }
+    if (choice.kind === 'automatic' && chat.worktreeEnabled && !isChatWorktreeMode(chat)) return;
     const label =
       chat.gitBranch?.trim() ||
       (choice.kind === 'create'
@@ -377,7 +378,8 @@ async function rebuildRunTargetMenu(): Promise<void> {
     onReviewRepositories: mirror ? () => {
       void import('./source-control-center').then(({ openSourceControlCenter }) => openSourceControlCenter({ section: 'changes', cwd: mirror.path }));
     } : undefined,
-    onSelectBranch: mirror || chat.worktreeEnabled && !isChatWorktreeMode(chat) ? undefined : () => {
+    onSelectBranch: mirror || chat.chatCommandVersion === 1 && chat.workspacePreparation && chat.workspacePreparation.status !== 'local' ||
+      chat.worktreeEnabled && !isChatWorktreeMode(chat) ? undefined : () => {
       void rebuildBranchMenu().then(() => {
         if (runTargetOpen) reopenRunTargetMenu();
       });
