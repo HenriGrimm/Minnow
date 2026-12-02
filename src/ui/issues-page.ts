@@ -1119,7 +1119,6 @@ function paintRowState(row: HTMLElement, issue: IssueCard): void {
   const isOpen = getSelectedIssueId() === issue.id;
   row.classList.toggle('is-checked', isMultiSelected);
   row.classList.toggle('is-selected', isOpen);
-  row.classList.toggle('is-focused', focusedIssueId === issue.id);
   if (isOpen) row.setAttribute('aria-current', 'true');
   else row.removeAttribute('aria-current');
   if (isMultiSelected) row.setAttribute('aria-description', 'Selected for bulk actions');
@@ -1716,6 +1715,11 @@ export function renderIssuesPanel(): void {
   if (issues.length === 0) {
   } else if (viewMode === 'list') {
     renderList(next, issues);
+    // Keep one Tab entry point even before a row has been clicked or moved to.
+    if (!next.querySelector('.issues-row[tabindex="0"]')) {
+      const firstRow = next.querySelector<HTMLElement>('.issues-row');
+      if (firstRow) firstRow.tabIndex = 0;
+    }
   } else {
     renderBoard(next, issues);
   }
@@ -2796,7 +2800,9 @@ function focusedIssue(): IssueCard | undefined {
 function moveFocus(delta: number): void {
   const ordered = visibleIssueOrder();
   if (ordered.length === 0) return;
-  const current = focusedIssueId ? ordered.findIndex((issue) => issue.id === focusedIssueId) : -1;
+  const activeRow = document.activeElement?.closest<HTMLElement>('.issues-row, .issues-card');
+  const cursorId = activeRow?.dataset.issueId ?? focusedIssueId;
+  const current = ordered.findIndex((issue) => issue.id === cursorId);
   const nextIndex = current < 0 ? 0 : Math.max(0, Math.min(ordered.length - 1, current + delta));
   focusedIssueId = ordered[nextIndex].id;
   renderIssuesPanel();

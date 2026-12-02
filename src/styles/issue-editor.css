@@ -72,8 +72,7 @@
   outline: none;
 }
 
-.mn-editor__body:focus-visible,
-.mn-editor__body:focus-within {
+:where(:root:not([data-pointer-focus])) .mn-editor__body:focus-visible {
   outline: 2px solid var(--mn-accent);
   outline-offset: 2px;
 }
@@ -283,7 +282,7 @@
   color: var(--mn-fg);
 }
 
-.mn-editor__raw-source:focus-visible {
+:where(:root:not([data-pointer-focus])) .mn-editor__raw-source:focus-visible {
   outline: 1px solid var(--mn-accent);
   outline-offset: 2px;
 }

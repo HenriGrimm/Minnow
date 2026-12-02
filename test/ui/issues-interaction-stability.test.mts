@@ -38,6 +38,7 @@ test('Issues preserves copy shortcuts and open menus during background refreshes
     await openIssuesEmbeddedInCode();
     const issueRow = document.querySelector<HTMLElement>('.issues-row');
     assert.ok(issueRow);
+    assert.equal(issueRow.tabIndex, 0, 'the Issues list is reachable by Tab before any pointer interaction');
     issueRow.dispatchEvent(new win.MouseEvent('contextmenu', {
       bubbles: true,
       cancelable: true,

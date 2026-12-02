@@ -17,6 +17,11 @@ body {
   outline-offset: 2px;
 }
 
+/* Suppress the generic ring, not component-specific editing or selection states. */
+:where(:root[data-pointer-focus]) :focus-visible {
+  outline: none;
+}
+
 :root {
   --mn-brand-mark: #9ec5a7;
   --mn-scrollbar-thumb: color-mix(in srgb, var(--mn-fg) 32%, transparent);

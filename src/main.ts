@@ -78,6 +78,7 @@ import { initMobileLayout } from './ui/mobile-layout';
 import { initAttachments } from './attachments/store';
 import { initShellHandlers } from './ui/shell-handlers';
 import { installInputBindings } from './ui/input-bindings';
+import { installFocusInputTracking } from './ui/focus-input';
 import { installScopedSelectAllHandler } from './ui/scoped-select-all';
 import { initComposerDrop } from './ui/composer-drop';
 import { initComposerPaste } from './ui/composer-paste';
@@ -541,6 +542,7 @@ export async function initApp(): Promise<void> {
 
 /** Start init once the document is ready (module scripts often run after `load`). */
 async function startApp(): Promise<void> {
+  installFocusInputTracking();
   if (window.minnow?.viewContext?.agentBrowserViewer || window.location.hash === '#/agent-browser') {
     const { initAgentBrowserViewer } = await import('./agent-browser/viewer');
     initTheme();
