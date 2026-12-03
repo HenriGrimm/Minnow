@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import Database from 'better-sqlite3';
@@ -159,7 +159,7 @@ test('a queued follow-up waits for the interrupted command to stop and then runs
     const fence = repository.claimExecution({ chatId: 'chat', executionId, ownerId: 'minnow-server' });
     repository.recordToolIntent({ chatId: 'chat', executionId, invocationId: 'live-intent', toolCallId: 'live-call',
       toolName: 'execute_command', input: { command: 'should never run' } }, { fence });
-    runtime.hasRunningRecoveryCommand = async () => running;
+    runtime.listInterruptedRuns = async () => running ? [{ runId: 'live-run', command: 'live', pid: null, orphaned: true }] : [];
   });
   assert.equal(f.repository.getExecution(executionId).status, 'recovery_required');
   const accepted = await f.request('/api/chats/chat/commands', { action: 'send', text: 'A new follow-up', clientRequestId: 'queued-during-recovery' });
@@ -175,6 +175,32 @@ test('a queued follow-up waits for the interrupted command to stop and then runs
   assert.equal(f.repository.getExecution(executionId).status, 'stopped');
   assert.equal(f.repository.getCommand(commandId).state, 'settled');
   assert.equal(f.calls.length, 1);
+});
+
+test('an interrupted command that keeps running is stopped after the grace period so the chat recovers', { timeout: 15000 }, async t => {
+  const { INTERRUPTED_RUN_GRACE_MS } = await import('../../server/chats/runtime.js');
+  const executionId = 'interrupted-hung-command';
+  const hung = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+  t.after(() => { try { hung.kill('SIGKILL'); } catch { /* gone */ } });
+  const alive = () => { try { process.kill(hung.pid, 0); return true; } catch { return false; } };
+  let clock = 1_000_000;
+  const f = await fixture(t, () => 'Continued.', [], { now: () => clock }, async ({ repository, workspace, runtime }) => {
+    await promisify(execFile)('git', ['init'], { cwd: workspace, windowsHide: true });
+    const fence = repository.claimExecution({ chatId: 'chat', executionId, ownerId: 'minnow-server' });
+    repository.recordToolIntent({ chatId: 'chat', executionId, invocationId: 'hung-intent', toolCallId: 'hung-call',
+      toolName: 'execute_command', input: { command: 'hangs forever' } }, { fence });
+    runtime.listInterruptedRuns = async () => alive()
+      ? [{ runId: 'hung-run', command: 'hangs forever', pid: hung.pid, orphaned: true, toolCallId: 'hung-call' }] : [];
+  });
+  await new Promise(resolve => setTimeout(resolve, 1500));
+  assert.equal(f.repository.getExecution(executionId).status, 'recovery_required', 'the grace period has not elapsed');
+  assert.equal(alive(), true);
+  clock += INTERRUPTED_RUN_GRACE_MS;
+  for (let attempt = 0; attempt < 100 && f.repository.getExecution(executionId).status === 'recovery_required'; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(alive(), false);
+  assert.equal(f.repository.getExecution(executionId).status, 'stopped');
 });
 
 test('production managed HTTP send runs the shared composer/transport/canonical host without UI or a report tool', { timeout: 15000 }, async t => {
