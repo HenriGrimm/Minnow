@@ -62,7 +62,8 @@ export function createChatCheckpointCoordinator({ repository, capture = snapshot
           const result = await capture({ cwd, message: `minnow ${stage} ${executionId}` });
           if (!result?.ok || !result.sha) {
             if (result?.error === 'Not a git repository') return { skipped: 'not_git' };
-            throw new ChatContractError('capability_unavailable', 'Could not capture a safety checkpoint; no new mutation was admitted');
+            const cause = typeof result?.error === 'string' && result.error.trim() ? ` (${result.error.trim().slice(0, 300)})` : '';
+            throw new ChatContractError('capability_unavailable', `Could not capture a safety checkpoint; no new mutation was admitted${cause}`);
           }
           return { sha: result.sha, ...(result.headSha ? { headSha: result.headSha } : {}) };
         } finally { try { onTiming?.(stage, performance.now() - started); } catch { /* diagnostics */ } }

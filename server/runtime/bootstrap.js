@@ -56,10 +56,11 @@ export function reportPendingRestore(result) {
  * @returns {Promise<{ workspacePath: string, homePath: string }>}
  */
 export async function bootstrapMinnowRuntime() {
+  // Throws when another live host owns this home; nothing below may touch it.
+  writeHostLock();
   reportPendingRestore(applyPendingRestore());
   activateDevToolsPath();
   await ensureChatPreparationArtifact({ appRoot: getAppRoot() });
-  writeHostLock();
   await ensureMinnowLayoutInitialized();
   await ensureChatsWorkspace();
   await ensureBenchmarkWorkspace();

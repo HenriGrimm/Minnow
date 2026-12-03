@@ -1542,6 +1542,12 @@ function handleBackendExit(code: number, pid?: number): void {
 
 /** Recover a staged restore before any store opens a potentially mixed home. */
 async function applyStagedRestoreBeforeBoot(): Promise<void> {
+  const { readLiveHost } = await importServerModule<{
+    readLiveHost: () => { pid: number; ppid: number | null } | null;
+  }>('runtime/host-lock.js');
+  // Another Minnow owns this home; swapping folders under it would corrupt its
+  // stores. The backend refuses to boot on it too, and says why.
+  if (readLiveHost()) return;
   const { applyPendingRestore } = await importServerModule<{
     applyPendingRestore: () => { applied: boolean; kind?: string; error?: string };
   }>('backup/restore-apply.js');

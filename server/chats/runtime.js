@@ -90,7 +90,13 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
     return target;
   }
   const presentation = createChatPresentation({ repository,
-    needsManualRecovery: (chatId, executionId) => manualRecovery.get(chatId) === executionId });
+    needsManualRecovery: (chatId, executionId) => {
+      if (manualRecovery.get(chatId) === executionId) return true;
+      // Interrupted work this process did not record itself (another boot,
+      // an import) still needs a reconciler, or the chat waits forever.
+      if (ready) scheduleInterruptedRecovery(chatId);
+      return false;
+    } });
   const requests = createChatRequestService({ repository,
     assertLegacyOwner: caller => isExternalExecutionActive(caller),
     authorizeResponse(request, input) {

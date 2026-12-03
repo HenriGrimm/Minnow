@@ -675,24 +675,24 @@
 .sub-agent-overlay summary {
   cursor: pointer;
 }
-.sub-agent-overlay__prompt > summary, .sub-agent-overlay__run-details > summary {
+.sub-agent-overlay__prompt > summary, .sub-agent-overlay__run-details > summary, .sub-agent-overlay__activity > summary {
   display: flex;
   align-items: center;
   gap: 8px;
   list-style: none;
   font-size: 12px;
 }
-.sub-agent-overlay__prompt > summary::-webkit-details-marker, .sub-agent-overlay__run-details > summary::-webkit-details-marker {
+.sub-agent-overlay__prompt > summary::-webkit-details-marker, .sub-agent-overlay__run-details > summary::-webkit-details-marker, .sub-agent-overlay__activity > summary::-webkit-details-marker {
   display: none;
 }
-.sub-agent-overlay__prompt > summary::after, .sub-agent-overlay__run-details > summary::after {
+.sub-agent-overlay__prompt > summary::after, .sub-agent-overlay__run-details > summary::after, .sub-agent-overlay__activity > summary::after {
   content: '›';
   margin-left: auto;
   color: var(--mn-fg-muted);
   font-size: 17px;
   line-height: 1;
 }
-.sub-agent-overlay__prompt[open] > summary::after, .sub-agent-overlay__run-details[open] > summary::after {
+.sub-agent-overlay__prompt[open] > summary::after, .sub-agent-overlay__run-details[open] > summary::after, .sub-agent-overlay__activity[open] > summary::after {
   transform: rotate(90deg);
 }
 .sub-agent-overlay__prompt-text {
@@ -847,8 +847,6 @@
 }
 .sub-agent-overlay__activity > summary {
   padding-block: var(--mn-space-2);
-  font-size: 13px;
-  font-weight: 600;
 }
 .sub-agent-overlay__activity > .sub-agent-overlay__body {
   margin-block-start: var(--mn-space-2);
