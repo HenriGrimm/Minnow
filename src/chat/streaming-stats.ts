@@ -171,7 +171,7 @@ export function createStreamingStatsPublisher(chat: Chat): StreamingStatsPublish
     // lastStats is persisted session state; mark dirty so PATCH tracking sees it (MIN-584).
     // Not touchChat: this fires every 100 ms, and restamping updatedAt reorders the sidebar,
     // whose insertBefore move restarts the row's CSS animations (MIN-793).
-    markChatDirty(chat);
+    markChatDirty(chat, { transcriptChanged: false });
 
     if (getActiveChat().id !== chat.id) return;
 

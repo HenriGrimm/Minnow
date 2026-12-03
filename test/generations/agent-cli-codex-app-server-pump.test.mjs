@@ -430,6 +430,8 @@ test('Codex enables isolated tool orchestration and disables native environment 
   assert.match(start.developerInstructions, /must group independent read-only lookups/);
   assert.match(start.dynamicTools[0].description, /use mn_read_batch/);
   assert.match(start.developerInstructions, /interactive tools sequential/);
+  assert.match(start.developerInstructions, /keep working on the remaining authorized steps/);
+  assert.doesNotMatch(start.developerInstructions, /Return only the next assistant response/);
 });
 
 test('the production provider entry selects app-server for legacy persisted replay profiles', async () => {

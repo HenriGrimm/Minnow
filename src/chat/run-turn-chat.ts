@@ -1345,7 +1345,7 @@ export async function runChatTurn(options: RunChatTurnOptions): Promise<boolean>
       if (timing.events.length > 256) { timing.events.shift(); timing.dropped++; }
       const total = timing.totals[event.stage] ??= { count: 0, durationMs: 0 };
       total.count++; total.durationMs += event.durationMs;
-      touchChat(chat); // Existing round/final saves; never a per-token write.
+      markChatDirty(chat, { transcriptChanged: false }); // Persist on existing round/final saves.
     };
     painter = createChatTurnEventPainter({
       wrap: streamRow.wrap,
@@ -1715,7 +1715,7 @@ export async function runChatTurn(options: RunChatTurnOptions): Promise<boolean>
         if (event.type === 'stream_meta') {
           liveStreamMeta = applyStreamMetaEvent(liveStreamMeta, event);
           if (recordNativeContext(chat, liveStreamMeta.minnow_cli?.context, provider.id, sendModelId)) {
-            markChatDirty(chat);
+            markChatDirty(chat, { transcriptChanged: false });
             scheduleContextUsageRefresh({ duringStream: true });
           }
           if (typeof event.model === 'string' && event.model.trim()) {
@@ -1737,7 +1737,7 @@ export async function runChatTurn(options: RunChatTurnOptions): Promise<boolean>
         if (event.type === 'round_end') {
           const roundStreamMeta = streamMetaFromRoundEnd(liveStreamMeta, event);
           if (recordNativeContext(chat, roundStreamMeta.minnow_cli?.context, provider.id, sendModelId)) {
-            markChatDirty(chat);
+            markChatDirty(chat, { transcriptChanged: false });
             scheduleContextUsageRefresh({ duringStream: true });
           }
           const tEnd = Number.isFinite(event.tEnd) ? event.tEnd : performance.now();

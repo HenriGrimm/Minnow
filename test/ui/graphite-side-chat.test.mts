@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { getChatAbort, setChatAbort, streamingChatIds } from '../../src/app-state';
 import { notifyChatStreamActivity, notifyChatStreamEnded, registerChatStreamText } from '../../src/chat/streaming-state';
+import { createStreamingStatsPublisher } from '../../src/chat/streaming-stats';
 import { graphiteSideChatKey } from '../../src/lib/graphite-side-chat.mjs';
 import { isSidebarListedChat } from '../../src/state/session-workspace-scope';
 import { createEmptyChatObject, setSessionStateForTests, sessionState } from '../../src/state/sessions';
@@ -100,6 +101,24 @@ test('Side Chat keeps one primary control and paints the shared live transcript 
   assert.equal(panel.root.querySelector('.msg.assistant strong')?.textContent, 'Here is what happened.');
   assert.ok(panel.root.querySelector('.cursor--prose'));
   assert.ok(panel.root.querySelector('.tool-call-msg[data-tool-call-id="read-1"]'));
+  const liveRow = panel.root.querySelector('.msg.assistant[data-stream-phase="prose"]');
+  assert.ok(liveRow);
+  const toolRow = panel.root.querySelector('.tool-call-msg[data-tool-call-id="read-1"]');
+  const stats = createStreamingStatsPublisher(child);
+  for (const word of ['First.', 'Second.']) {
+    text = { ...text, lastDelta: text.lastDelta + ' ' + word };
+    stats.flush({ streamMeta: {}, t0: 0, tFirst: 1, partialText: text.lastDelta });
+    notifyChatStreamActivity(child.id);
+    // Wait for the throttled Markdown paint or for the failure (a detached row).
+    const deadline = Date.now() + 1000;
+    while (liveRow.isConnected && !liveRow.textContent?.includes(word) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.ok(liveRow.isConnected, 'a metrics update must not remount the streaming reply');
+    assert.ok(toolRow?.isConnected, 'a metrics update must not repaint settled history');
+    assert.ok(liveRow.textContent?.includes(word), 'the mounted reply still receives new prose');
+  }
+  assert.ok(child.lastStats, 'live stats still update');
   assert.equal(panel.root.querySelector('.send-btn'), primary);
   assert.equal(sessionState?.activeId, parent.id);
   assert.equal(getChatAbort(child.id), abort);

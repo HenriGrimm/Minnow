@@ -1953,9 +1953,10 @@ export function touchChat(chat: Chat): void {
 /**
  * Mark a chat dirty without restamping `updatedAt`. For machine-written fields (live stats)
  * that must persist but are not a user edit — restamping churns sidebar order (MIN-793).
+ * Telemetry-only writes can also skip invalidating the mounted transcript.
  */
-export function markChatDirty(chat: Chat): void {
-  noteChatMutation(chat);
+export function markChatDirty(chat: Chat, { transcriptChanged = true }: { transcriptChanged?: boolean } = {}): void {
+  if (transcriptChanged) noteChatMutation(chat);
   addDirtyChatId(chat.id);
   bumpSessionDirtyEpoch();
   notifyPluginContextChanged();

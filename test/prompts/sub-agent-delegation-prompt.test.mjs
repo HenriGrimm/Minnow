@@ -42,5 +42,7 @@ describe('sub-agent-delegation prompts', () => {
     const withTools = composeSystemPrompt(baseComposeContext({ enabledToolIds: ['read_file', 'chat_send'] }));
     assert.match(withTools, /## Chat coordination/);
     assert.doesNotMatch(withTools, /stronger mode/);
+    assert.match(withTools, /keep implementing and verifying any remaining work/);
+    assert.match(withTools, /only when further progress depends on the pending result/);
   });
 });

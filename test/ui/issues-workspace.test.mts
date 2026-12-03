@@ -16,6 +16,8 @@ import { APPEARANCE_STORAGE_KEYS } from '../../src/appearance/types.ts';
 import { streamingChatIds } from '../../src/app-state.ts';
 import { notifyChatStreamActivity, notifyChatStreamEnded, registerChatStreamText } from '../../src/chat/streaming-state.ts';
 import { launchInstance, resetInstancesForTests } from '../../src/os/instances.ts';
+import { renderSidebar } from '../../src/ui/sidebar.ts';
+import { resetWorkspaceStateForTests, setWorkspaceFromServer } from '../../src/state/workspace.ts';
 
 let calls: Array<{ action: string; input: any }> = [];
 let inspect: IssueWorkSnapshot = {} as IssueWorkSnapshot;
@@ -318,13 +320,21 @@ test('Chat borrows the wired composer and returns the same controls on close', a
   send.click(); assert.equal(clicks, 2);
 });
 
-test('switching from issue Chat to Code returns the composer and restores it on return', async () => {
+test('returning to an archived issue chat restores the composer without switching the sidebar to Archive', async () => {
   const panel = document.querySelector('.issues-work-tabs')!.parentElement!.parentElement!;
   const issueView = document.createElement('div');
   issueView.id = 'issuesView';
   panel.before(issueView);
   issueView.append(panel);
   const composer = document.querySelector('.input-bar');
+  const list = document.createElement('div');
+  list.id = 'chatList';
+  document.body.append(list);
+  setWorkspaceFromServer({ path: 'C:/repo', label: 'Issue workspace', isDefault: false });
+  const [linked] = sessionState!.chats;
+  const working = createEmptyChatObject('model', 'C:/repo');
+  working.history = [{ role: 'user', content: 'Current work' }];
+  sessionState!.chats.push(working);
 
   try {
     launchInstance('issues');
@@ -334,11 +344,20 @@ test('switching from issue Chat to Code returns the composer and restores it on 
 
     launchInstance('code');
     assert.equal(document.querySelector('#mainColumn > .input-bar'), composer);
+    linked.archivedAt = 100;
+    sessionState!.activeId = working.id;
+    renderSidebar();
+    assert.equal(list.getAttribute('aria-label'), 'Working chats');
 
     launchInstance('issues');
     await flush();
     assert.equal(issueView.querySelector('.shared-chat-host .input-bar'), composer);
+    assert.equal(sessionState!.activeId, linked.id);
+    assert.equal(list.getAttribute('aria-label'), 'Working chats');
+    assert.ok(list.querySelector(`[data-chat-id="${working.id}"]`));
+    assert.equal(list.querySelector('#chatArchiveSearch'), null);
   } finally {
     resetInstancesForTests();
+    resetWorkspaceStateForTests();
   }
 });
