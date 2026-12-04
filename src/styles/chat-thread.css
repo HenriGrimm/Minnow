@@ -13,6 +13,22 @@
   gap: var(--chat-block-gap);
 }
 
+.history-work-gap { flex: none; }
+
+/* Recreated history must be measured at its settled position. */
+.history-work-page .tool-call-msg { animation: none; }
+
+.history-work-range,
+.history-work-page {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: var(--chat-block-gap);
+  width: 100%;
+  min-width: 0;
+}
+
+.chat-thread > .history-work-range,
 .chat-thread > .msg.user,
 .chat-thread > .msg.assistant,
 .chat-thread > .tool-call-msg,

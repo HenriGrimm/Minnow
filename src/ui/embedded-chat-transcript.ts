@@ -34,7 +34,15 @@ export function createEmbeddedChatTranscript(mount: HTMLElement, scroller: HTMLE
   let liveRow: ReturnType<typeof mountLiveRow> | undefined;
   let pinned = true;
   const updatePinned = () => { pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 32; };
-  const scroll = () => { if (pinned) scroller.scrollTop = scroller.scrollHeight; };
+  const view = scroller.ownerDocument.defaultView!;
+  let follow: number | undefined;
+  const scroll = () => {
+    if (!pinned || follow !== undefined) return;
+    follow = view.requestAnimationFrame(() => {
+      follow = undefined;
+      if (pinned && scroller.isConnected) scroller.scrollTop = scroller.scrollHeight;
+    });
+  };
   scroller.addEventListener('scroll', updatePinned, { passive: true });
 
   function disclosuresFor(chatId: string) {
@@ -101,6 +109,8 @@ export function createEmbeddedChatTranscript(mount: HTMLElement, scroller: HTMLE
   }
 
   function clear(): void {
+    if (follow !== undefined) view.cancelAnimationFrame(follow);
+    follow = undefined;
     liveRow?.dispose();
     liveRow = undefined;
     historyView?.dispose();

@@ -105,6 +105,7 @@ test('presentation selects the latest execution and transmits a bounded canonica
   f.settle(old);
   f.repository.saveProfile('chat', { profileId: 'private-profile', profileVersion: 1, snapshot: { prompt: 'PRIVATE_SYSTEM_PROMPT' } });
   const latest = f.claim('latest-execution');
+  f.repository.readTranscript = () => { throw Error('Publishing a tail must not hydrate the entire conversation'); };
   const frame = f.presentation.frame('chat');
   assert.equal(frame.fields.agentExecution.executionId, latest.executionId);
   assert.equal(frame.running, true);
@@ -321,4 +322,18 @@ test('unresolved current-epoch tasks project separate attention after the parent
   assert.deepEqual(notices[0].fields.agentTaskAttention, frame.fields.agentTaskAttention);
   f.repository.advanceCancellationEpoch('chat');
   assert.equal(f.presentation.frame('chat').fields.agentTaskAttention, null);
+});
+
+test('an embedded frame subscription omits duplicate project baselines and notices', async t => {
+  const f = fixture(t), received = [];
+  f.claim('other', 'sibling');
+  f.claim();
+  f.presentation.subscribe({ projectId: 'project', chatId: 'chat', framesOnly: true, send: event => received.push(event) });
+  f.presentation.onServiceEvent({ type: 'configuration', chatId: 'sibling' });
+  f.presentation.onEvent({ chatId: 'chat', executionId: 'execution', event: { type: 'round_start' } });
+  f.presentation.onEvent({ chatId: 'chat', executionId: 'execution', event: { type: 'delta', text: 'visible' } });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.ok(received.length >= 2);
+  assert.ok(received.every(event => event.kind === 'frame' && event.frame.chatId === 'chat'));
+  assert.equal(received.at(-1).frame.live.lastDelta, 'visible');
 });

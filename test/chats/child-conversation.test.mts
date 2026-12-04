@@ -180,7 +180,11 @@ test('Dev Servers keeps the column when a long child transcript has pending hist
   const parent = shell('parent'), child = shell('child', parent.id);
   const area = setup([parent, child], child.id);
   child.history = Array.from({ length: 68 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: `Saved message ${i}` }));
+  // Keep an exceptional first turn outside the settled range. This exercises
+  // both a pending prepend and a scheduled virtual page when the column moves.
+  child.history[0] = { role: 'user', content: 'Saved message 0', workStatus: 'failed' };
   renderChatFromHistory(child);
+  assert.ok(area.querySelector('.history-turn-range'));
   assert.ok(Number(area.dataset.historyStart) > 0);
   await openDevServerScreen();
   try {

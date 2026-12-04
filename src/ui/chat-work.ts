@@ -1,3 +1,4 @@
+import { isRenderIdle, subscribeRenderIdle } from '../boot/render-idle';
 import type { Chat, ChatTodo } from '../types';
 import { CHAT_VIEW_CHANGED, getChatView, type ChatView } from '../appearance/chat-view';
 import { collectTranscriptTurns, formatWorkDuration, type TranscriptTurn } from '../chat/transcript-turns';
@@ -11,7 +12,8 @@ import { getChatTodos } from '../state/sessions';
 import { streamingChatIds } from '../app-state';
 import { markPreviewOccluder } from './preview-occlusion';
 import { createIcon } from './icon';
-import { observeChatScrollLayout } from './chat-scroll';
+import { releaseWorkRange, showWorkRange } from './history-work-range';
+import { getChatScrollRoot, observeChatScrollLayout } from './chat-scroll';
 import { supportsLocalHistoryMutation, supportsManagedHistoryMutation } from '../state/chat-relationships';
 import { subscribeManagedChatMetadata } from '../chat/managed-chat-view';
 import { groupWorkedToolRows } from './chat-work-tool-groups';
@@ -79,7 +81,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
   let liveView: LiveView | null = null;
 
   function schedule(): void {
-    if (disposed || frame !== undefined) return;
+    if (disposed || frame !== undefined || isRenderIdle()) return;
     frame = view!.requestAnimationFrame(() => { frame = undefined; sync(); });
   }
 
@@ -89,7 +91,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
       if (!target) return false;
       // Streaming markdown can change every token; only structural/phase changes
       // affect the work disclosure. Never walk the transcript for prose deltas.
-      if (target.closest('.chat-work, .chat-turn-changes, .chat-turn-todos, .chat-presented-files, .chat-reply-foot, .msg-bubble, .thoughts-flow, .managed-chat-requests, .chat-turn-failure')) return false;
+      if (target.closest('.history-work-range, .chat-work, .chat-turn-changes, .chat-turn-todos, .chat-presented-files, .chat-reply-foot, .msg-bubble, .thoughts-flow, .managed-chat-requests, .chat-turn-failure')) return false;
       // Token counts and elapsed clocks rewrite every ~80ms while streaming; the
       // 1s live tick picks them up. Phase changes still land via classes/data-stream-phase.
       if (target.closest(LIVE_TEXT_LEAVES)) return false;
@@ -302,6 +304,13 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
         || (live && (row.dataset.toolName === 'ask_question'
           || Boolean(row.querySelector('[data-tool-name="ask_question"]'))));
       showActivity(row, show || attention, group);
+      if (row.classList.contains('history-work-range')) {
+        showWorkRange(row, show, (options.isolated ? mount.parentElement : getChatScrollRoot()) ?? mount, items => {
+          paintSteps(ongoing ? items : groupWorkedToolRows(items), full, live);
+        });
+        controlled.push(row.id);
+        continue;
+      }
       for (const thought of row.querySelectorAll('.thoughts-panel-wrap, .thought-stage')) thought.classList.remove('chat-work-hidden');
       controlled.push(row.id);
     }
@@ -315,6 +324,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     paintSteps(activity, full, live);
     if (live) syncRunStatus(duration, turn.toolCount);
     for (const row of rows) {
+      if (row.classList.contains('history-work-range')) continue;
       const toolDetails = [
         ...(row.matches('.tool-call-batch') ? [row as HTMLDetailsElement] : []),
         ...row.querySelectorAll<HTMLDetailsElement>('.tool-call-details'),
@@ -358,6 +368,8 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     }
   }
 
+  // A repaint can detach rows before disposal. Keep ownership independent of the DOM.
+  const ownedRanges = new Set<HTMLElement>();
   function sync(): void {
     if (disposed) return;
     if (!options.isolated && mount.id === 'chatArea' && isMainColumnOverlaySuppressingChatDom()) {
@@ -371,6 +383,11 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     const full = chatView() === 'full';
     mount.classList.add('chat-thread');
     mount.dataset.chatView = full ? 'full' : 'compact';
+    for (const root of ownedRanges) {
+      if (root.parentElement === mount) continue;
+      releaseWorkRange(root);
+      ownedRanges.delete(root);
+    }
     const turns = collectTranscriptTurns(chat);
     syncFloatingTodos(turns);
     const byIndex = new Map<number, TranscriptTurn>();
@@ -379,6 +396,14 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     let current: TranscriptTurn | undefined;
     for (const node of Array.from(mount.children)) {
       if (!(node instanceof HTMLElement) || node.matches('.chat-work, .chat-turn-changes, .chat-turn-todos, .chat-presented-files, .chat-reply-foot')) continue;
+      if (node.classList.contains('history-work-range')) ownedRanges.add(node);
+      if (node.classList.contains('history-turn-range')) {
+        const scroll = (options.isolated ? mount.parentElement : getChatScrollRoot()) ?? mount;
+        showWorkRange(node, true, scroll, () => {}, page => {
+          installChatWorkView(page, chat, () => false, { isolated: true, expanded, view: options.view });
+        }, disposeChatWorkView);
+        continue;
+      }
       // Admission feedback has no history index and belongs to the next input,
       // not the completed turn whose files and reply footer precede that input.
       if (node.matches('.msg--sending-status')) continue;
@@ -386,7 +411,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
       if (index != null && Number(index) < (turns[0]?.fork ?? 0)) continue;
       current = (index != null ? byIndex.get(Number(index)) : undefined) ?? current ?? turns.at(-1);
       if (!current || node.matches('.msg.user')) continue;
-      if (!node.matches('.msg.assistant, .tool-call-msg, .tool-call-batch, .tool-start-indicator, .sub-agent-card, .sub-agent-group, .msg-stopped-row, .compaction-divider')) continue;
+      if (!node.matches('.history-work-range, .msg.assistant, .tool-call-msg, .tool-call-batch, .tool-start-indicator, .sub-agent-card, .sub-agent-group, .msg-stopped-row, .compaction-divider')) continue;
       const bucket = buckets.get(current) ?? [];
       bucket.push(node);
       buckets.set(current, bucket);
@@ -458,6 +483,8 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
   function dispose(): void {
     disposed = true;
     disposeScrollLayout();
+    for (const root of ownedRanges) releaseWorkRange(root);
+    ownedRanges.clear();
     todoPanel?.remove();
     observer.disconnect();
     for (const group of groups.values()) { group.button.remove(); group.card?.remove(); group.presentedFiles?.remove(); group.foot?.remove(); group.todos?.remove(); }
@@ -470,11 +497,21 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     view!.removeEventListener('minnow:todos-changed', schedule);
     mount.removeEventListener(TOOL_START_INDICATOR_CHANGED, schedule);
     unsubscribeMetadata();
+    unwatchIdle();
     controllers.delete(mount);
   }
   view.addEventListener(CHAT_VIEW_CHANGED, onPreference);
   view.addEventListener('minnow:todos-changed', schedule);
   mount.addEventListener(TOOL_START_INDICATOR_CHANGED, schedule);
+  const unwatchIdle = subscribeRenderIdle(idle => {
+    if (!idle) schedule();
+    else {
+      if (frame !== undefined) view!.cancelAnimationFrame(frame);
+      frame = undefined;
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+    }
+  });
   const unsubscribeMetadata = subscribeManagedChatMetadata(chatId => { if (chatId === chat.id) schedule(); });
   controllers.set(mount, { chat, sync, dispose });
   sync();

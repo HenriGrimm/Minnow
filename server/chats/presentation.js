@@ -81,16 +81,16 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
     if (history) {
       output.historyDigest = chat.historyDigest;
       output.historyRewriteRevision = chat.historyRewrite?.revision ?? 0;
-      const transcript = repository.readTranscript(chatId)?.messages ?? [];
-      const start = Math.max(0, transcript.length - 20);
-      result.history = { start, length: transcript.length, messages: withFactoryActivity(repository.getDatabase(), chatId, transcript.slice(start)) };
+      const tail = repository.readTranscriptTail(chatId, 20);
+      const length = chat.messageCount;
+      result.history = { start: length - tail.length, length, messages: withFactoryActivity(repository.getDatabase(), chatId, tail) };
     }
     return result;
   }
   function publish(chatId, withHistory = true) {
     const projectId = repository.getChatProjectId(chatId);
     if (!projectId) return;
-    const audiences = [...viewers].filter(viewer => viewer.projectId === projectId && (withHistory || viewer.chatId === chatId));
+    const audiences = [...viewers].filter(viewer => viewer.projectId === projectId && (viewer.chatId === chatId || withHistory && !viewer.framesOnly));
     if (!audiences.length) return;
     const summary = withHistory ? notice(chatId) : null;
     let snapshot;
@@ -123,7 +123,7 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
       const message = externalRequestNotice(chatId);
       if (message.requests.length) externalRequests.set(chatId, projectId);
       else externalRequests.delete(chatId);
-      for (const viewer of [...viewers]) if (viewer.projectId === projectId) {
+      for (const viewer of [...viewers]) if (viewer.projectId === projectId && !viewer.framesOnly) {
         try { viewer.send(message); } catch { viewers.delete(viewer); }
       }
     },
@@ -161,7 +161,7 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
       // trigger a full transcript hydration in the shared frame observer.
       if (event.type === 'configuration') {
         const projectId = repository.getChatProjectId(event.chatId);
-        const audiences = [...viewers].filter(viewer => viewer.projectId === projectId);
+        const audiences = [...viewers].filter(viewer => viewer.projectId === projectId && !viewer.framesOnly);
         if (!audiences.length) return;
         const snapshot = frame(event.chatId, { history: false });
         const message = { kind: 'chat-changed', chatId: event.chatId, sequence: snapshot.sequence, fields: snapshot.fields };
@@ -173,10 +173,11 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
       if (terminal.has(event.status) && event.executionId && live.get(event.chatId)?.executionId === event.executionId) live.delete(event.chatId);
       changed(event.chatId);
     },
-    subscribe({ projectId, chatId, send }) {
-      const viewer = { projectId, chatId, send }; viewers.add(viewer);
+    subscribe({ projectId, chatId, send, framesOnly = false }) {
+      const viewer = { projectId, chatId, send, framesOnly }; viewers.add(viewer);
       try {
         if (chatId && repository.getChatProjectId(chatId) === projectId) send({ kind: 'frame', baseline: true, frame: frame(chatId) });
+        if (framesOnly) return () => viewers.delete(viewer);
         for (const id of repository.listActiveChatIds({ projectId, limit: 100 })) {
           if (id !== chatId) send({ ...notice(id), baseline: true });
         }

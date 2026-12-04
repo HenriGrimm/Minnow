@@ -24,7 +24,7 @@ test('the Agents panel watches only its selected child without replacing the mai
     },
   }));
   setEmbeddedManagedChatView(child.id);
-  assert.deepEqual(sources.map(source => source.url), [`/api/chats/events?chatId=${parent.id}`, `/api/chats/events?chatId=${child.id}`]);
+  assert.deepEqual(sources.map(source => source.url), [`/api/chats/events?chatId=${parent.id}`, `/api/chats/events?chatId=${child.id}&framesOnly=1`]);
   const frame = (chatId: string) => ({ data: JSON.stringify({ kind: 'frame', frame: { chatId, running: true } }) });
   sources[1].onmessage(frame(parent.id));
   sources[1].onmessage(frame(child.id));
@@ -224,4 +224,56 @@ test('reopening the same stream fences fallback reads from its previous connecti
   decoded({ frame: { chatId: chat.id, fields: { chatCommandVersion: 1, name: 'Old baseline' } } });
   await new Promise(done => setImmediate(done));
   assert.equal(receives, 1);
+});
+
+test('slow hydration collapses cumulative text only between ordered boundaries and leaves other chats free', async t => {
+  const a = createEmptyChatObject('model'), b = createEmptyChatObject('model');
+  a.chatCommandVersion = b.chatCommandVersion = 1;
+  setSessionStateForTests({ version: 6, activeId: a.id, sidebarCollapsed: false, chats: [a, b] });
+  const source = { onopen: null as any, onmessage: null as any, close() {} };
+  const seen: number[] = [];
+  let resume!: () => void;
+  const held = new Promise<void>(resolve => { resume = resolve; });
+  t.after(startManagedChatBridge({ reconnect() {}, async receive(frame, current) {
+    if (frame.sequence === 1) await held;
+    if (current?.()) seen.push(frame.sequence);
+  } }, () => {}, { createSource: () => source }));
+  source.onopen();
+  const emit = (sequence: number, extra = {}) => source.onmessage({ data: JSON.stringify({ kind: 'frame',
+    frame: { chatId: a.id, hostId: 'minnow-server', sequence, epoch: 'a', running: true,
+      live: { lastDelta: String(sequence), lastThinking: '', toolCallCount: 0 }, ...extra } }) });
+  emit(1, { fields: {} });
+  for (let n = 2; n <= 100; n++) emit(n);
+  emit(101, { fields: { agentRequestSummary: [] } });
+  emit(102); emit(103);
+  emit(104, { running: false, live: null });
+  emit(105, { chatId: b.id });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(seen, [105]);
+  resume();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(seen, [105, 1, 100, 101, 103, 104]);
+});
+
+test('ordered metadata applies backpressure to its presentation channel and drains in order', async t => {
+  const chat = createEmptyChatObject('model');
+  chat.chatCommandVersion = 1;
+  setSessionStateForTests({ version: 6, activeId: chat.id, sidebarCollapsed: false, chats: [chat] });
+  const source = { onopen: null as any, onmessage: null as any, pauseUntil: undefined as Promise<void> | undefined, close() {} };
+  const seen: number[] = [];
+  let resume!: () => void;
+  const held = new Promise<void>(resolve => { resume = resolve; });
+  t.after(startManagedChatBridge({ reconnect() {}, async receive(frame) {
+    await held;
+    seen.push(frame.sequence);
+  } }, () => {}, { createSource: () => source }));
+  source.onopen();
+  const expected = Array.from({ length: 128 }, (_, i) => i);
+  for (const sequence of expected) source.onmessage({ data: JSON.stringify({ kind: 'frame',
+    frame: { chatId: chat.id, sequence, fields: { agentRequestSummary: [] } } }) });
+  assert.ok(source.pauseUntil);
+  assert.deepEqual(seen, []);
+  resume();
+  await source.pauseUntil;
+  assert.deepEqual(seen, expected);
 });

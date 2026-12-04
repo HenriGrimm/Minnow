@@ -10,9 +10,16 @@ interface HistoryPagerOptions {
   mount: HTMLElement;
   scrollRoot: () => HTMLElement | null;
   from: number;
+  rangeStart?: (index: number) => number;
   renderRow: (host: HTMLElement, index: number) => void;
   /** Settle inserted rows synchronously before restoring the scroll anchor. */
   onPageLoaded?: () => void;
+}
+
+const revealers = new WeakMap<HTMLElement, (index: number) => void>();
+
+export function loadHistoryThrough(mount: HTMLElement, index: number): void {
+  revealers.get(mount)?.(index);
 }
 
 /** Load ahead of an upward-scrolling reader without competing with a new chat's paint. */
@@ -26,6 +33,7 @@ export function mountHistoryPager(options: HistoryPagerOptions): () => void {
   let end = options.from;
   let disposed = false;
   let loading = false;
+  let requested = Infinity;
   let interested = false;
   let fillingInitialBuffer = true;
   let lastTop = root.scrollTop;
@@ -53,7 +61,8 @@ export function mountHistoryPager(options: HistoryPagerOptions): () => void {
     if (disposed || loading || end <= 0 || !mount.isConnected) return;
     loading = true;
     const chunk = mount.ownerDocument.createElement('div');
-    const start = Math.max(0, end - PAGE_SIZE);
+    const boundary = Math.max(0, end - PAGE_SIZE);
+    const start = options.rangeStart?.(boundary) ?? boundary;
     let index = end;
     const step = () => {
       cancelSlice = undefined;
@@ -61,7 +70,7 @@ export function mountHistoryPager(options: HistoryPagerOptions): () => void {
       if (isRenderIdle()) { schedule(step); return; }
       const started = performance.now();
       do {
-        index -= 1;
+        index = options.rangeStart?.(index - 1) ?? index - 1;
         const row = mount.ownerDocument.createElement('div');
         renderRow(row, index);
         chunk.prepend(...row.childNodes);
@@ -84,6 +93,8 @@ export function mountHistoryPager(options: HistoryPagerOptions): () => void {
   }
 
   const nearTop = () => {
+    if (requested < end) { load(); return; }
+    requested = Infinity;
     const distance = Math.max(MIN_PRELOAD_DISTANCE_PX, root.clientHeight * PRELOAD_VIEWPORTS);
     if (root.scrollTop > distance) {
       fillingInitialBuffer = false;
@@ -115,6 +126,7 @@ export function mountHistoryPager(options: HistoryPagerOptions): () => void {
     }
     touchY = y;
   };
+  revealers.set(mount, index => { requested = index; nearTop(); });
   root.addEventListener('scroll', scroll, { passive: true });
   root.addEventListener('wheel', wheel, { passive: true });
   root.addEventListener('keydown', key);
@@ -125,6 +137,7 @@ export function mountHistoryPager(options: HistoryPagerOptions): () => void {
   schedule(() => { cancelSlice = undefined; nearTop(); });
   return () => {
     disposed = true;
+    revealers.delete(mount);
     cancelSlice?.();
     unwatchIdle?.();
     root.removeEventListener('scroll', scroll);

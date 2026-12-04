@@ -71,7 +71,7 @@ import {
   measureBootPhase,
 } from './boot/boot-metrics';
 import { initTheme } from './ui/theme';
-import { initRenderIdleTracking } from './boot/render-idle';
+import { initRenderIdleTracking, isRenderIdle, subscribeRenderIdle } from './boot/render-idle';
 import { installNativeSelectPreviewGuard } from './ui/native-select-preview-guard';
 import { installThemedSelects } from './ui/themed-selects';
 import { initMobileLayout } from './ui/mobile-layout';
@@ -148,6 +148,7 @@ import {
 } from './ui/composer-model-trigger';
 import {
   renderSidebar,
+  scheduleRenderSidebar,
   syncModelSelectForActiveChat,
 } from './ui/sidebar';
 import { bootstrapActiveChatOpenedTimestamp } from './ui/chat-item-dot';
@@ -457,9 +458,20 @@ export async function initApp(): Promise<void> {
   }
   if (hasComposerSurface) void refreshSkillCatalog();
   window.addEventListener('minnow-host-reconnected', () => { void fetchModels(); });
+  let chromePending = false;
+  const scheduleChrome = () => {
+    if (chromePending || isRenderIdle()) return;
+    chromePending = true;
+    scheduleRenderSidebar();
+    requestAnimationFrame(() => {
+      chromePending = false;
+      if (!isRenderIdle()) refreshHubLiveData();
+    });
+  };
+  subscribeRenderIdle(idle => { if (!idle) scheduleChrome(); });
   const renderSharedSessionChanges = (activeChanged: boolean) => {
-    renderSidebar();
-    refreshHubLiveData();
+    scheduleChrome();
+    if (isRenderIdle()) return;
     if (activeChanged && hasComposerSurface) {
       renderChatFromHistory(getActiveChat());
       renderStatsForChat(getActiveChat());

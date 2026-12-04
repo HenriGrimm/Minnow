@@ -76,6 +76,19 @@ Use `--provider minnow-library --model "mtplx:<repo-id>"` for an MTPLX row in My
 
 UI-only tools (e.g. `ask_question`) fail with a clear error in headless mode unless you opt into unsafe automation (`MINNOW_I_UNDERSTAND_UNSAFE_AUTOMATION`).
 
+## Concurrent chat regression checks
+
+Run `node scripts/benchmark-concurrent-chats.mjs --scenario check` with an installed Chromium browser. Set `MINNOW_BROWSER_PATH` to select one. Add `--electron` to run the same fixture in a hidden window using the repository’s Electron build and a disposable user-data directory. The driver creates a temporary profile, builds a chat fixture with production styles and uses synthetic transcripts. It needs no provider credentials. Use `--output /tmp/chat-results.json` for machine-readable measurements.
+
+| Scenario | Workload |
+| --- | --- |
+| `baseline` | Short Compact and long Compact and Full conversations, including traversal to the beginning |
+| `check` | Expansion, eviction, disclosure restoration, a tenfold history comparison, switching and exact settlement |
+| `matrix` | 1, 4, 8, 16 and 32 simultaneous streams in both views, 60 seconds per case |
+| `soak` | 16 streams for an hour with switches and post-GC samples every 40 seconds |
+
+`--seconds N` changes the duration per case. A shortened soak under an hour skips the endurance heap gate. CI uses `check --structural` to enforce correctness and DOM bounds independently of host timing. Omit `--structural` on a controlled machine to enforce timing through 16 streams. The driver reports 32 as an overload observation. Input and streaming timings end at a renderer animation frame. Browser layout and task totals also include mount, traversal and settlement. The separate `node --test test/chats/concurrent-delivery.test.mjs` exercises server admission, cancellation, retry receipts and provider queuing with a loopback provider.
+
 ## Account chat latency benchmark
 
 `node scripts/benchmark-chat-latency.mjs --account --samples 3 --output /tmp/chat-latency.json` runs synthetic cold/warm replies and a tool round through installed CLI adapters and configured API providers. `--account` explicitly enables billable inference using existing logins/keys. Override targets with `--targets '[{"providerId":"codex-cli","model":"gpt-6-luna","kind":"codex"},{"providerId":"opencode-go","model":"gpt-6-luna"}]'`; omit `kind` for API targets and use `"claude"` for Claude Code or `"cursor"` for Cursor Agent. `--restart` adds a CLI follow-up after closing its process to measure checkpoint recovery. The script uses a temporary workspace, cleans its native sessions, records failed targets, and does not save chats. Measurements end at the local generation subscriber, before browser paint. Compare distributions across runs: native instructions, account routing and upstream load differ even for the same model.

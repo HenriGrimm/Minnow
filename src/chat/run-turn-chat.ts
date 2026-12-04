@@ -246,6 +246,7 @@ import { burstPartyConfetti } from '../ui/party-confetti';
 import {
   appendBubble,
   appendCompactionDividerDom,
+  compactLocalChatWork,
   appendInjectionNoticesDom,
   appendMessageMetricSlots,
   appendStreamingAssistantRow,
@@ -278,7 +279,7 @@ import {
 } from '../ui/chat-item-dot';
 import { scheduleRenderSidebar } from '../ui/sidebar';
 import { clearStaleGenerationStatus, setStatus } from '../ui/status';
-import { scrollChatIfPinned } from '../ui/chat-scroll';
+import { scheduleChatFollow } from '../ui/chat-scroll';
 import { completeStreamAnnouncer } from '../ui/a11y/stream-announcer';
 import { refreshBranchPickerAtFork } from '../ui/branch-picker';
 import { registerStreamDomRemount } from '../tools/stream-chat-dom';
@@ -1349,6 +1350,7 @@ export async function runChatTurn(options: RunChatTurnOptions): Promise<boolean>
       total.count++; total.durationMs += event.durationMs;
       markChatDirty(chat, { transcriptChanged: false }); // Persist on existing round/final saves.
     };
+    let closedRounds = 0;
     painter = createChatTurnEventPainter({
       wrap: streamRow.wrap,
       bubble: streamRow.bubble,
@@ -1371,6 +1373,11 @@ export async function runChatTurn(options: RunChatTurnOptions): Promise<boolean>
         if (!connected || !isStreamDomVisible(chat.id)) return;
         appendMessageMetricSlots(closedWrap, metricsState.lastRound?.stats, metricsState.lastRound?.usage);
         const histIdx = stampLiveRowHistoryIndex(closedWrap);
+        // The current round may still own tool controls. Earlier completed
+        // rounds can move into the same paged transcript as managed chats.
+        if (++closedRounds > 24 && closedRounds % 24 === 1 && closedWrap.parentElement) {
+          compactLocalChatWork(chat, closedWrap.parentElement);
+        }
         if (histIdx === undefined) return;
         void import('../ui/message-actions').then(({ attachMessageActions }) => {
           attachMessageActions(closedWrap, {
@@ -2033,7 +2040,7 @@ export async function runChatTurn(options: RunChatTurnOptions): Promise<boolean>
       streamStatus?.dispose();
       if (isStreamDomVisible(chat.id)) {
         setStatus('ok', 'Ready');
-        scrollChatIfPinned();
+        scheduleChatFollow();
       }
       scheduleRenderSidebar();
 

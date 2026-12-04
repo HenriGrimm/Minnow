@@ -115,7 +115,8 @@ test('existing round batches combine with adjacent calls after completion withou
 
 test('older history pages merge into the existing group in order and preserve its open state', async () => {
   chat.history = [{ role: 'user', content: 'Inspect many files.' },
-    ...Array.from({ length: 45 }, (_, i) => calls([`file-${i}`])).flat(),
+    // Span the 30-entry pager while staying below the long-work window threshold.
+    ...Array.from({ length: 22 }, (_, i) => calls([`file-${i}`])).flat(),
     { role: 'assistant', content: 'Done.' }];
   renderChatFromHistory(chat);
   mount.querySelector('.chat-work').click();
@@ -131,7 +132,7 @@ test('older history pages merge into the existing group in order and preserve it
   assert.equal(groups()[0], batch);
   assert.equal(batch.open, true);
   assert.equal(batch.querySelector('.tool-call-msg:last-child'), lastRow);
-  assert.deepEqual(toolIds(batch), Array.from({ length: 45 }, (_, i) => `file-${i}`));
+  assert.deepEqual(toolIds(batch), Array.from({ length: 22 }, (_, i) => `file-${i}`));
   assert.equal(mount.querySelectorAll('.chat-work').length, 1);
 });
 
@@ -143,4 +144,29 @@ test('secondary chat surfaces use the same completed tool groups', () => {
     assert.equal(groups()[0].classList.contains('chat-work-hidden'), false);
     assert.deepEqual(toolIds(groups()[0]), ['a', 'b']);
   } finally { rendered.dispose(); }
+});
+
+test('all 45 grouped calls remain reachable in order through paged search and reopen', async () => {
+  const { visitHistoryRow } = await import('../../src/ui/history-position.ts');
+  chat.history = [{ role: 'user', content: 'Inspect many files.' },
+    ...Array.from({ length: 45 }, (_, i) => calls([`file-${i}`])).flat(),
+    { role: 'assistant', content: 'Done.' }];
+  renderChatFromHistory(chat);
+  assert.equal(mount.querySelectorAll('.tool-call-msg').length, 0);
+  const seen = [];
+  for (let i = 0; i < 45; i++) {
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Missing call ' + i)), 2000);
+      visitHistoryRow(mount, mount, 1 + 2 * i, row => {
+        clearTimeout(timeout);
+        assert.ok(row.closest('.tool-call-batch').open);
+        seen.push(row.dataset.toolCallId);
+        resolve();
+      }, 'file-' + i);
+    });
+  }
+  assert.deepEqual(seen, Array.from({ length: 45 }, (_, i) => 'file-' + i));
+  assert.equal(mount.querySelectorAll('.chat-work').length, 1);
+  mount.querySelector('.chat-work').click();
+  assert.equal(mount.querySelectorAll('.tool-call-msg').length, 0);
 });

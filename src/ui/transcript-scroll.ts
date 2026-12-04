@@ -102,6 +102,10 @@ class TranscriptScroller {
     if (intent === 'up' || up && (sameLayout || this.scrubbing)) {
       this.pinned = false;
       this.lastDirection = 'up';
+    } else if (intent === 'down' && this.pinned && !sameLayout && !up) {
+      // The user reached the tail, then content grew before the queued scroll
+      // event arrived. Keep following that growth unless the reader moved up.
+      if (!this.atEnd()) this.writeTo(this.root.scrollHeight);
     } else if (intent === 'down' || this.scrubbing || down && sameLayout) {
       this.pinned = this.atEnd();
       this.lastDirection = 'down';
@@ -154,6 +158,18 @@ class TranscriptScroller {
     this.notify();
   }
 
+  /** An explicit search or restored reading position must survive later page measurements. */
+  reveal(row: HTMLElement, offset?: number): void {
+    const viewport = this.root.getBoundingClientRect();
+    const rect = row.getBoundingClientRect();
+    const scale = this.root.offsetHeight ? viewport.height / this.root.offsetHeight : 1;
+    const target = offset ?? Math.max(0, (viewport.height - rect.height) / 2);
+    this.pinned = false;
+    this.intent = this.lastDirection = null;
+    this.shiftBy((rect.top - viewport.top - target) / (scale || 1));
+    this.notify();
+  }
+
   /** Apply a prepend/disclosure change and its scroll policy as one synchronous operation. */
   preserve(mount: HTMLElement, mutate: () => void): void {
     if (this.pinned) {
@@ -169,9 +185,10 @@ class TranscriptScroller {
     let hit = viewport.width > 0 ? this.root.ownerDocument.elementFromPoint?.(
       viewport.left + viewport.width / 2, viewport.top + Math.min(24, viewport.height / 2),
     ) : null;
-    while (hit && hit.parentElement !== mount) hit = hit.parentElement;
-    const anchor = hit?.hasAttribute('data-history-index') ? hit : Array.from(mount.children).find(node => {
-      if (!node.hasAttribute('data-history-index')) return false;
+    const message = hit?.closest('[data-history-index]:not(.history-work-range)');
+    const anchor = message && mount.contains(message) ? message : Array.from(
+      mount.querySelectorAll('[data-history-index]:not(.history-work-range)'),
+    ).find(node => {
       const rect = node.getBoundingClientRect();
       return rect.height > 0 && rect.bottom > viewport.top && rect.top < viewport.bottom;
     });

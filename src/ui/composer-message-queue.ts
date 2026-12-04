@@ -348,9 +348,10 @@ export function syncComposerFollowUpPlaceholder(streaming: boolean): void {
   const idlePlaceholder = inputEl.id === 'msgInput'
     ? (getActiveChat().history.length ? 'Ask for a follow-up…' : 'Describe a change, paste an error, or @ an issue')
     : inputEl.dataset.defaultPlaceholder;
-  inputEl.placeholder = streaming
+  const placeholder = streaming
     ? composerFollowUpPlaceholder()
     : idlePlaceholder;
+  if (inputEl.placeholder !== placeholder) inputEl.placeholder = placeholder;
 }
 
 /** Reset collapse state when switching chats (optional UX). */

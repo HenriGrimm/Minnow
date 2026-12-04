@@ -503,6 +503,7 @@ test('phone paints live reasoning/prose, reconnects without duplicates, then dis
     await observer.receive(frame);
     await observer.receive({ chatId: CHAT, hostId: 'pc', sequence: 2, epoch: 'turn', running: true,
       liveAppend: { textOffset: 5, thinkingOffset: 8, text: ' world', thinking: ' more' } });
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
     assert.match(document.getElementById('chatArea')!.textContent!, /Hello world/);
     assert.equal(chat.history.length, 1, 'streamed tokens are a view, not a second persisted message');
     assert.equal(streamingChatIds.has(CHAT), false);
@@ -540,6 +541,7 @@ test('legacy presence refreshes cannot settle a managed turn or clear its live o
     renderChatFromHistory(chat);
     assert.equal(document.querySelector('.chat-work')?.getAttribute('data-outcome'), 'live');
     await observer.receive({ ...frame, sequence: 2, live: { ...frame.live!, lastDelta: 'The review is still running' } });
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
     assert.match(document.getElementById('chatArea')!.textContent!, /review is still running/);
     await observer.receive({ ...frame, sequence: 3, running: false, live: null,
       fields: { agentExecution: { executionId: 'managed-turn', status: 'completed' } },
@@ -674,6 +676,7 @@ test('phone chat settings use PC commands instead of racing its transcript persi
   };
   renameChatTitle(CHAT, 'Phone title');
   setChatPinned(chat, true);
+  assert.equal(chat.pinnedAt, undefined, 'the pending pin is not stored before acknowledgement');
   setChatArchived(chat, true);
   onActiveChatModelChange('another-model');
   assert.equal(setChatMode('build', chat).ok, true);
@@ -683,7 +686,7 @@ test('phone chat settings use PC commands instead of racing its transcript persi
   assert.equal(chat.name, original.name);
   assert.equal(chat.modelId, original.modelId);
   assert.equal(chat.modeId, original.modeId);
-  assert.equal(chat.pinnedAt, undefined);
+  assert.ok(chat.pinnedAt! > 0, 'pin placement is reflected after the PC acknowledges it');
   assert.ok(chat.archivedAt! > 0, 'archive placement is reflected after the PC acknowledges it');
   assert.deepEqual(getSessionDirtyTrackingForTests().dirtyChatIds, [], 'the observer does not save the PC transcript');
 });
@@ -732,4 +735,60 @@ test('phone send and Stop use the shared command API and keep drafts outside the
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.deepEqual(commands.map(command => command.action), ['send', 'stop']);
   assert.equal(commands[0].text, 'Phone draft');
+});
+
+test('a prose burst reduces every offset but paints once and leaves the draft and placeholder alone', async () => {
+  const chat = setup();
+  const observer = createSharedChatObserver(() => {});
+  const frame = { chatId: CHAT, hostId: 'pc', epoch: 'turn', running: true };
+  try {
+    await observer.receive({ ...frame, sequence: 1, live: { lastDelta: 'Start', lastThinking: '', toolCallCount: 0 } });
+    const input = document.querySelector('textarea')!;
+    input.value = 'my draft';
+    input.setSelectionRange(1, 3);
+    const writes: MutationRecord[] = [];
+    const changes = new window.MutationObserver(records => writes.push(...records));
+    changes.observe(input, { attributes: true, attributeFilter: ['placeholder'] });
+    for (let i = 0; i < 100; i++) await observer.receive({ ...frame, sequence: i + 2,
+      liveAppend: { textOffset: 5 + i, thinkingOffset: 0, text: 'x', thinking: '' } });
+    const expected = 'Start' + 'x'.repeat(100);
+    assert.equal(readChatStreamText(chat.id)?.lastDelta, expected);
+    assert.ok(!document.querySelector('.msg-bubble')!.textContent!.includes(expected));
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
+    assert.ok(document.querySelector('.msg-bubble')!.textContent!.includes(expected));
+    assert.deepEqual([input.value, input.selectionStart, input.selectionEnd, writes.length], ['my draft', 1, 3, 0]);
+    changes.disconnect();
+    await assert.rejects(observer.receive({ ...frame, epoch: 'other', sequence: 102,
+      liveAppend: { textOffset: expected.length, thinkingOffset: 0, text: 'wrong', thinking: '' } }), /fresh snapshot/);
+  } finally { observer.dispose(); }
+});
+
+test('settling before the scheduled paint cannot resurrect a row or overwrite canonical output', async () => {
+  const chat = setup();
+  const observer = createSharedChatObserver(active => { if (active) renderChatFromHistory(chat); });
+  const frame = { chatId: CHAT, hostId: 'minnow-server', epoch: 'turn', running: true };
+  try {
+    for (const sequence of [1, 2]) await observer.receive({ ...frame, sequence,
+      live: { lastDelta: 'provisional ' + sequence, lastThinking: '', toolCallCount: 0 } });
+    await observer.receive({ ...frame, sequence: 3, running: false, live: null,
+      history: { start: 1, length: 2, messages: [{ role: 'assistant', content: 'Canonical result' }] } });
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
+    assert.equal(document.querySelectorAll('.msg.assistant').length, 1);
+    assert.match(document.querySelector('.msg.assistant')!.textContent!, /Canonical result/);
+    assert.equal(readChatStreamText(CHAT), null);
+  } finally { observer.dispose(); }
+});
+
+test('a new execution without live text clears the prior execution and its queued paint', async () => {
+  setup();
+  const observer = createSharedChatObserver(() => {});
+  const base = { chatId: CHAT, hostId: 'minnow-server', running: true };
+  try {
+    for (const sequence of [1, 2]) await observer.receive({ ...base, sequence, epoch: 'old',
+      live: { lastDelta: 'old reply ' + sequence, lastThinking: '', toolCallCount: 0 } });
+    await observer.receive({ ...base, sequence: 3, epoch: 'new' });
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
+    assert.equal(readChatStreamText(CHAT), null);
+    assert.doesNotMatch(document.getElementById('chatArea')!.textContent!, /old reply/);
+  } finally { observer.dispose(); }
 });
