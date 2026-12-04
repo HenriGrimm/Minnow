@@ -23,6 +23,7 @@ const QWEN38_REASONING_OPTIONS = [
   "medium",
   "high"
 ];
+const QWEN4_REASONING_OPTIONS = ["off", "low", "high", "xhigh"];
 const GLM53_REASONING_OPTIONS = [
   "low",
   "high",
@@ -41,6 +42,31 @@ function isDeepSeekV4ModelId(modelId) {
 function isQwen38ModelId(modelId) {
   if (!modelId) return false;
   return /(?:^|[^a-z0-9])qwen3[._]8(?![0-9])/i.test(modelId);
+}
+function isQwen4ModelId(modelId) {
+  return /(?:^|[^a-z0-9])qwen4[-_]35b[-_]a3b(?![a-z0-9])/i.test(modelId ?? "")
+    || /(?:^|\/)qwen4(?::(?:latest|35b-a3b(?:-[a-z0-9_.-]+)?))?$/i.test(modelId ?? "");
+}
+function normalizeQwen4Effort(value) {
+  if (value === "none") return "off";
+  if (value === "minimal") return "low";
+  if (value === "medium" || value === "on") return "high";
+  if (value === "max" || value === "extra_high" || value === "extra high") return "xhigh";
+  return QWEN4_REASONING_OPTIONS.includes(value) ? value : undefined;
+}
+function qwen4ReasoningOptions(advertised = []) {
+  if (!Array.isArray(advertised)) return [...QWEN4_REASONING_OPTIONS];
+  const levels = new Set(advertised.filter((value) => value !== "on").map(normalizeQwen4Effort));
+  return QWEN4_REASONING_OPTIONS.some((value) => value !== "off" && levels.has(value))
+    ? QWEN4_REASONING_OPTIONS.filter((value) => levels.has(value))
+    : advertised.includes("on") ? (levels.has("off") ? ["off", "on"] : ["on"])
+    : [...QWEN4_REASONING_OPTIONS];
+}
+function qwen4ReasoningDefault(allowed = [], advertised) {
+  if (advertised === "on" && allowed.includes("on")) return "on";
+  const level = normalizeQwen4Effort(advertised);
+  if (level && allowed.includes(level)) return level;
+  return allowed.includes("high") ? "high" : allowed.find((option) => option !== "off");
 }
 function isGlm53ModelId(modelId) {
   if (!modelId) return false;
@@ -140,6 +166,9 @@ function formatReasoningEffortLabel(option) {
   }
 }
 function inferReasoningOptionsFromModelId(modelId, apiKind) {
+  if (isQwen4ModelId(modelId) && (!apiKind || apiKind === "openai-v1" || apiKind === "lm-studio-v0")) {
+    return [...QWEN4_REASONING_OPTIONS];
+  }
   if (isGlm53ModelId(modelId)) {
     return [...GLM53_REASONING_OPTIONS];
   }
@@ -206,6 +235,7 @@ export {
   DEEPSEEK_V4_REASONING_OPTIONS,
   GLM53_REASONING_OPTIONS,
   QWEN38_REASONING_OPTIONS,
+  QWEN4_REASONING_OPTIONS,
   REASONING_EFFORT_OPTIONS,
   defaultComposerReasoningLevel,
   ensureGlm53ReasoningAllowedOptions,
@@ -220,6 +250,7 @@ export {
   isGlm53ModelId,
   isDeepSeekV4ModelId,
   isQwen38ModelId,
+  isQwen4ModelId,
   isReasoningEffortOption,
   modelHasReasoningEffortLevels,
   modelHasSelectableReasoningEffort,
@@ -231,5 +262,8 @@ export {
   modelUsesComposerThinkingToggle,
   normalizeReasoningAllowedOptions,
   normalizeReasoningCatalogValue,
+  normalizeQwen4Effort,
+  qwen4ReasoningDefault,
+  qwen4ReasoningOptions,
   resolveEffectiveReasoningEffort
 };

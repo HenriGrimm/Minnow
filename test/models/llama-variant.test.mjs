@@ -91,6 +91,28 @@ describe('llama variant', () => {
     }
   });
 
+  test('b12973 resolves the versioned CUDA runtime archive for the selected binary', () => {
+    if (process.arch !== 'x64' || !['win32', 'linux'].includes(process.platform)) return;
+    const platform = process.platform === 'win32' ? 'win' : 'ubuntu';
+    const extension = process.platform === 'win32' ? 'zip' : 'tar.gz';
+    const cuda12 = process.platform === 'win32' ? '12.4' : '12.8';
+    const main = (version, arch = 'x64') =>
+      `llama-b12973-bin-${platform}-cuda-${version}-${arch}.${extension}`;
+    const names = [main(cuda12), main('13.5'), main('13.5', 'arm64')];
+    const assets = names.flatMap((name) => [{ name }, { name: `cudart-${name}` }]);
+
+    for (const [variant, version] of [['cuda-12.4', cuda12], ['cuda-13', '13.5']]) {
+      const result = resolveLlamaAssets({ variant, tag: 'b12973', assets });
+      assert.deepEqual(result.assetNames, [main(version), `cudart-${main(version)}`]);
+    }
+
+    const withoutMatch = assets.filter(({ name }) => name !== `cudart-${main('13.5')}`);
+    assert.deepEqual(
+      resolveLlamaAssets({ variant: 'cuda-13', tag: 'b12973', assets: withoutMatch }).assetNames,
+      [main('13.5')],
+    );
+  });
+
   test('listInstallableVariants filters by manifest', () => {
     const variants = listInstallableVariants(MOCK_ASSETS);
     assert.ok(variants.includes('cpu'));

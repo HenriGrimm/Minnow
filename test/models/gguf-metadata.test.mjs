@@ -96,6 +96,21 @@ async function writeGguf(name, spec) {
 }
 
 describe('gguf metadata', () => {
+  it('reads the Qwen4 tokenizer independently of the shared qwen4exp architecture', async () => {
+    const filePath = await writeGguf('qwen4.gguf', {
+      kv: [
+        kvString('general.architecture', 'qwen4exp'),
+        kvString('tokenizer.ggml.pre', 'qwen4'),
+        kvU32('split.count', 2),
+      ],
+      tensors: [],
+    });
+    const meta = await parseGgufHeader(filePath);
+    assert.equal(meta.arch, 'qwen4exp');
+    assert.equal(meta.tokenizerPre, 'qwen4');
+    assert.equal(meta.splitCount, 2);
+  });
+
   it('reads attention geometry and per-role tensor bytes', async () => {
     const filePath = await writeGguf('llama.gguf', {
       kv: [

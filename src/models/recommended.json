@@ -42,6 +42,20 @@
     "source": "https://huggingface.co/google/gemma-4-12B-it"
   },
   {
+    "name": "Qwen/Qwen4-35B-A3B",
+    "repo": "unsloth/Qwen4-35B-A3B-GGUF",
+    "parameters": 35,
+    "title": "Coding and reasoning",
+    "reason": "A mixture-of-experts model with 3B active parameters. The two-part UD-IQ4_XS download is about 32 GB. Keep both shards together and start with a short context on a 24 GB GPU.",
+    "purpose": "reasoning",
+    "filename": "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf",
+    "sizeBytes": 32000000000,
+    "architecture": "qwen4_moe",
+    "context": 1048576,
+    "reviewedAt": "2026-12-04",
+    "source": "https://huggingface.co/Qwen/Qwen4-35B-A3B"
+  },
+  {
     "name": "Qwen/Qwen3.8-27B",
     "repo": "unsloth/Qwen3.8-27B-GGUF",
     "parameters": 27.32,

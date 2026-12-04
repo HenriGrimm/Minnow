@@ -17,6 +17,7 @@ import {
 import { buildAuthHeaders } from './auth-headers.js';
 import { validateApiKind, validateAuthStyle, validateBaseUrl, validateProviderId, validateProviderPath } from './validate.js';
 import { resolveModelApi } from '../generations/resolve-model-api.js';
+import { llamaServerFetch } from '../generations/upstream-fetch.js';
 import { NON_AGENT_FALLBACK_ROLES } from '../generations/store.js';
 import { enrichMlxLmModelsWithCachedContext } from '../models/mlx-context-length.js';
 import { enrichLlamaCppModelsFromProps } from '../models/llama-cpp-modalities.js';
@@ -152,7 +153,8 @@ export async function proxyModels(id, options = {}) {
   const timer = setTimeout(() => controller.abort(), MODELS_TIMEOUT_MS);
 
   try {
-    const res = await fetch(url, {
+    const request = id === LLAMA_CPP_LOCAL_ID ? llamaServerFetch : fetch;
+    const res = await request(url, {
       method: 'GET',
       headers: mergeOpenCodeIdentityHeaders(
         {
@@ -201,6 +203,7 @@ export async function proxyModels(id, options = {}) {
         profile.baseUrl,
         headers,
         normalized,
+        { fetchImpl: llamaServerFetch },
       );
     }
     normalized = {

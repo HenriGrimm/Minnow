@@ -1,6 +1,14 @@
 import { ChatContractError, resolveModelSelection, validateModelOptions, validateModelSelection } from './contracts.js';
 import { cursorVariantParts, reasoningFavoriteKey, resolveCursorVariantId, usesCliReasoningFavorite } from '../../src/models/cursor-variants.mjs';
-import { ensureGlm53ReasoningAllowedOptions, ensureQwen38ReasoningAllowedOptions, legacyMtplxReasoningEffort, normalizeReasoningAllowedOptions } from '../runner/reasoning-effort.js';
+import {
+  ensureGlm53ReasoningAllowedOptions,
+  ensureQwen38ReasoningAllowedOptions,
+  isQwen4ModelId,
+  legacyMtplxReasoningEffort,
+  normalizeReasoningAllowedOptions,
+  qwen4ReasoningDefault,
+  qwen4ReasoningOptions,
+} from '../runner/reasoning-effort.js';
 import { mtplxReasoningCatalog } from '../models/mtplx-reasoning.js';
 
 export const AGENT_POOL_PROVIDER_ID = 'minnow-router';
@@ -50,8 +58,11 @@ export function modelOptionSupport(model, providerCapabilities = {}, provider = 
   const raw = model?.reasoning?.allowed_options ?? rowCaps.reasoningAllowedOptions;
   const advertised = Array.isArray(raw) ? raw : [];
   const nativeMtplx = model?.reasoning?.source === 'mtplx';
+  const api = model?.api ?? provider.apiKind;
+  const qwen4 = isQwen4ModelId(modelId) && (!api || api === 'openai-v1' || api === 'lm-studio-v0');
   const allowed = nativeMtplx ? normalizeReasoningAllowedOptions(advertised)
-    : probed.reasoning === false ? [] : ensureGlm53ReasoningAllowedOptions(modelId,
+    : probed.reasoning === false ? [] : qwen4 ? qwen4ReasoningOptions(advertised.length || api !== 'lm-studio-v0' ? advertised : ['off', 'on'])
+    : ensureGlm53ReasoningAllowedOptions(modelId,
     ensureQwen38ReasoningAllowedOptions(modelId, normalizeReasoningAllowedOptions(advertised, modelId)));
   const knownReasoning = nativeMtplx ? allowed.some((level) => level !== 'off')
     : probed.reasoning !== false && (allowed.length > 0 || probed.reasoning === true || rowCaps.reasoning === true
@@ -62,6 +73,8 @@ export function modelOptionSupport(model, providerCapabilities = {}, provider = 
   if (nativeMtplx ? allowed.includes('off') : probed.reasoning === false || model?.reasoning === false || (knownReasoning && !alwaysOn)) thinkingModes.push('off');
   const nativeBudget = providerCapabilities.supportsThinkingBudget === true || rowCaps.supportsThinkingBudget === true;
   const budget = nativeBudget ? 'native' : knownReasoning && provider.apiKind !== 'agent-cli-v1' ? 'runner' : null;
+  const advertisedDefault = model?.reasoning?.default ?? rowCaps.reasoningDefault;
+  const reasoningDefault = qwen4 && !nativeMtplx ? qwen4ReasoningDefault(allowed, advertisedDefault) : text(advertisedDefault);
   return Object.freeze({
     reasoningEffort: Object.freeze([...allowed]),
     ...(provider.apiKind === 'agent-cli-v1' && model?.supportsFastMode === true ? { fastMode: true } : {}),
@@ -71,7 +84,7 @@ export function modelOptionSupport(model, providerCapabilities = {}, provider = 
       reasoning: knownReasoning,
       ...(nativeMtplx ? { reasoningSource: 'mtplx' } : {}),
       reasoningAllowedOptions: Object.freeze([...allowed]),
-      ...(text(model?.reasoning?.default ?? rowCaps.reasoningDefault) ? { reasoningDefault: text(model?.reasoning?.default ?? rowCaps.reasoningDefault) } : {}),
+      ...(reasoningDefault ? { reasoningDefault } : {}),
     }),
   });
 }

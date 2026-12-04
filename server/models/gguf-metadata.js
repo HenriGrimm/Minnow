@@ -338,6 +338,7 @@ function resolveHybridAttention(arch, nLayers, kv, swa, tensors) {
  * @property {number} fixedBytes
  * @property {number} nVocab
  * @property {number} ssmLayerCount
+ * @property {boolean} pleOnly
  */
 
 /**
@@ -349,10 +350,12 @@ async function readTensorIndex(reader, tensorCount) {
   let layerBytes = 0;
   let fixedBytes = 0;
   let nVocab = 0;
+  let pleOnly = false;
   const ssmLayers = new Set();
 
   for (let i = 0; i < tensorCount; i += 1) {
     const name = await reader.string();
+    if (tensorCount === 1) pleOnly = name === 'per_layer_token_embd.weight';
     const nDims = await reader.u32();
     if (nDims > 4) throw new Error('GGUF tensor rank invalid');
     const dims = [];
@@ -376,7 +379,7 @@ async function readTensorIndex(reader, tensorCount) {
     if (name === 'token_embd.weight' && dims.length >= 2) nVocab = dims[1];
   }
 
-  return { layerBytes, fixedBytes, nVocab, ssmLayerCount: ssmLayers.size };
+  return { layerBytes, fixedBytes, nVocab, ssmLayerCount: ssmLayers.size, pleOnly };
 }
 
 // ── Header ───────────────────────────────────────────────────────────────────
@@ -384,6 +387,8 @@ async function readTensorIndex(reader, tensorCount) {
 /**
  * @typedef {object} GgufMetadata
  * @property {string} arch
+ * @property {string} [tokenizerPre]
+ * @property {boolean} [pleOnly]
  * @property {number} nLayers
  * @property {number} nHead
  * @property {number} nKvHeads
@@ -430,6 +435,7 @@ export async function parseGgufHeader(filePath) {
     }
 
     const arch = typeof kv['general.architecture'] === 'string' ? kv['general.architecture'] : '';
+    const tokenizerPre = kv['tokenizer.ggml.pre'];
     const tensors = await readTensorIndex(reader, tensorCount);
 
     const nLayers = asNumber(kv[`${arch}.block_count`]);
@@ -451,6 +457,8 @@ export async function parseGgufHeader(filePath) {
 
     return {
       arch,
+      ...(typeof tokenizerPre === 'string' ? { tokenizerPre } : {}),
+      ...(tensors.pleOnly ? { pleOnly: true } : {}),
       nLayers,
       nHead,
       nKvHeads,
@@ -485,7 +493,7 @@ const CACHE_LIMIT = 64;
  */
 export async function readGgufMetadata(filePath) {
   const resolved = path.resolve(String(filePath || ''));
-  if (!resolved.toLowerCase().endsWith('.gguf')) return null;
+  if (!/\.gguf(?:_file)?$/i.test(resolved)) return null;
 
   let stat;
   try {

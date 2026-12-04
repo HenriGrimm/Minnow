@@ -92,6 +92,13 @@ export const GEOMETRY_FAMILIES = {
       { paramsB: 27.78, nLayers: 64, nEmbd: 5120, nKvHeads: 4, headDim: 256 },
     ],
   },
+  qwen4_moe: {
+    nKvHeads: 2,
+    headDim: 256,
+    nVocab: 248320,
+    swaPeriod: 4,
+    sizes: [{ paramsB: 35, nLayers: 40, nEmbd: 2048, nExperts: 256 }],
+  },
   qwen2: {
     nKvHeads: 4,
     headDim: 128,
@@ -321,6 +328,7 @@ const ARCH_ALIASES = {
 
 /** Ordered name probes for catalog rows with no usable `architecture`. */
 const NAME_TO_FAMILY = [
+  ['qwen4-35b-a3b', 'qwen4_moe'],
   ['qwen3.8', 'qwen3_5'],
   ['qwen3_8', 'qwen3_5'],
   ['qwen3.5', 'qwen3_5'],

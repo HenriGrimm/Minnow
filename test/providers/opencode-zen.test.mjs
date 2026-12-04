@@ -88,3 +88,9 @@ describe('sanitizeCompletionBodyForProvider (server)', () => {
     assert.equal(out.reasoning_effort, undefined);
   });
 });
+test('local provider base URLs can include the OpenAI version prefix', () => {
+  for (const base of ['http://127.0.0.1:8888/v1', 'http://192.168.1.32:11434/v1']) {
+    assert.equal(resolveOpenCodeZenUpstreamUrl(base, '/v1/chat/completions'), `${base}/chat/completions`);
+    assert.equal(normalizeOpenCodeZenRelativePath(base, '/v1/models'), '/models');
+  }
+});

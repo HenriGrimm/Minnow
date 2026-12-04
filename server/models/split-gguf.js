@@ -67,12 +67,14 @@ export function expandSplitGgufFilenames(chosen, listedPaths) {
 }
 
 /**
+ * Validate and describe the sibling files, excluding shard 00001.
  * @param {string} modelPath
  * @param {number} splitCount
+ * @param {{ allowMissingLast?: boolean }} [options]
  */
-export async function assertSplitGgufSiblings(modelPath, splitCount) {
+export async function listSplitGgufSiblings(modelPath, splitCount, options = {}) {
   const n = Number(splitCount);
-  if (!Number.isFinite(n) || n <= 1) return;
+  if (!Number.isFinite(n) || n <= 1) return [];
 
   const base = path.basename(modelPath);
   const parsed = parseSplitGgufFilename(base);
@@ -86,14 +88,18 @@ export async function assertSplitGgufSiblings(modelPath, splitCount) {
   }
 
   const dir = path.dirname(modelPath);
+  const files = [];
   /** @type {string[]} */
   const missing = [];
   for (let i = 2; i <= n; i += 1) {
     const sibling = splitGgufShardName({ ...parsed, dir: '' }, i, n);
     try {
-      const stat = await fsp.stat(path.join(dir, sibling));
-      if (!stat.isFile()) missing.push(sibling);
-    } catch {
+      const filePath = path.join(dir, sibling);
+      const stat = await fsp.stat(filePath);
+      if (stat.isFile()) files.push({ filePath, size: stat.size });
+      else missing.push(sibling);
+    } catch (error) {
+      if (options.allowMissingLast && i === n && error?.code === 'ENOENT') continue;
       missing.push(sibling);
     }
   }
@@ -102,4 +108,5 @@ export async function assertSplitGgufSiblings(modelPath, splitCount) {
       `Split GGUF is missing ${missing.join(', ')} next to ${base}`,
     );
   }
+  return files;
 }

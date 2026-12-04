@@ -1,4 +1,4 @@
-import { isGlm53ModelId, isQwen38ModelId } from "./reasoning-effort.js";
+import { isGlm53ModelId, isQwen38ModelId, isQwen4ModelId, normalizeQwen4Effort } from "./reasoning-effort.js";
 const LM_STUDIO_BEST_EFFORT = {
   bestEffort: true,
   message: "LM Studio may ignore API reasoning controls and use per-model Inference settings instead."
@@ -142,6 +142,18 @@ function reasoningEffortToCompletionBody(effort, apiKind, modelCapabilities, bud
   if (reasoningBlocked(effort, modelCapabilities)) {
     return { body: {} };
   }
+  if (isQwen4ModelId(modelId) && (apiKind === "openai-v1" || apiKind === "lm-studio-v0")) {
+    const level = normalizeQwen4Effort(effort);
+    if (!level) return { body: {} };
+    const body = { reasoning_effort: level };
+    if (budgetTokens > 0 && level !== "off") body.thinking_budget_tokens = budgetTokens;
+    if (apiKind === "lm-studio-v0") {
+      body.enable_thinking = level !== "off";
+      body.chat_template_kwargs = { enable_thinking: body.enable_thinking, reasoning_effort: level };
+      return { body, hint: LM_STUDIO_BEST_EFFORT };
+    }
+    return { body };
+  }
   const enabledValue = modelCapabilities?.reasoningThinkingEnabledValue ?? "enabled";
   if (apiKind === "anthropic-v1") {
     if (effort === "off") {
@@ -240,6 +252,11 @@ function thinkingToCompletionBody(resolved, apiKind, modelCapabilities, budgetTo
   }
   if (isGlm53ModelId(modelId)) {
     return glm53CompletionPatch(resolved, apiKind, budgetTokens, modelId);
+  }
+  if (isQwen4ModelId(modelId) && (apiKind === "openai-v1" || apiKind === "lm-studio-v0")) {
+    const effort = resolved === "off" ? "off" : modelCapabilities?.reasoningDefault === "off" ? "high"
+      : modelCapabilities?.reasoningDefault ?? "high";
+    return reasoningEffortToCompletionBody(effort, apiKind, modelCapabilities, budgetTokens, modelId);
   }
   const allowed = modelCapabilities?.reasoningAllowedOptions;
   if (allowed && allowed.length > 0) {

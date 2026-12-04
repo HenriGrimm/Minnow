@@ -7,7 +7,8 @@
  * in upstream.js via AbortController — undici must not cut the stream early.
  */
 
-import { Agent } from 'undici';
+import { Agent, request } from 'undici';
+import { isLocalProviderHostname } from '../providers/provider-host.js';
 
 /** Shared dispatcher for all generation upstream requests. */
 const upstreamAgent = new Agent({
@@ -25,6 +26,21 @@ const upstreamAgent = new Agent({
  */
 export function upstreamFetch(url, init = {}) {
   return fetch(url, { ...init, dispatcher: upstreamAgent });
+}
+
+/** The managed llama.cpp child expects a server HTTP client on loopback. */
+export async function llamaServerFetch(url, init = {}) {
+  const target = new URL(url);
+  if (target.protocol !== 'http:' || !isLocalProviderHostname(target.hostname)) {
+    throw new Error('The managed llama.cpp endpoint must be HTTP on loopback');
+  }
+  const result = await request(target, { ...init, dispatcher: upstreamAgent });
+  const noBody = init.method === 'HEAD' || [204, 205, 304].includes(result.statusCode);
+  if (noBody) await result.body.dump();
+  return new Response(noBody ? null : result.body.body, {
+    status: result.statusCode,
+    headers: result.headers,
+  });
 }
 
 /** @internal Test hook — verify undici is not enforcing short body timeouts. */

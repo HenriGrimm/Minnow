@@ -9,12 +9,8 @@ import { entryKey } from './scheduler.js';
 import { pumpUpstreamAsync } from '../generations/upstream.js';
 import { addLocalSubscriber, appendChunk, cancel, createGenerationState, markComplete, markError } from '../generations/store.js';
 import { readCapabilities } from '../providers/capabilities-store.js';
-import {
-  ensureGlm53ReasoningAllowedOptions,
-  ensureQwen38ReasoningAllowedOptions,
-  getComposerReasoningLevelOptions,
-  normalizeReasoningAllowedOptions,
-} from '../runner/reasoning-effort.js';
+import { getComposerReasoningLevelOptions, isQwen4ModelId } from '../runner/reasoning-effort.js';
+import { applyQwen4SamplerDefaults } from '../runner/qwen4-completion.js';
 import { routerEntryTier, routerTierFallbackOrder } from '../../src/models/router-tiers.mjs';
 import { isRouterTaskType } from '../../src/models/router-task-types.mjs';
 import { decideRoute } from './evaluator.js';
@@ -89,9 +85,7 @@ async function resolveEntryEffort(bound, effort) {
   const probed = (await readCapabilities(bound.providerId).catch(() => null))?.models?.[bound.id];
   const nativeMtplx = row?.reasoning?.source === 'mtplx';
   if (probed?.reasoning === false && !nativeMtplx) return { reasoningStatus: 'unsupported' };
-  const raw = Array.isArray(row?.reasoning?.allowed_options) ? row.reasoning.allowed_options : [];
-  const allowed = nativeMtplx ? normalizeReasoningAllowedOptions(raw) : ensureGlm53ReasoningAllowedOptions(bound.id,
-    ensureQwen38ReasoningAllowedOptions(bound.id, normalizeReasoningAllowedOptions(raw, bound.id)));
+  const allowed = modelOptionSupport(row ?? { id: bound.id }).reasoningEffort;
   const level = mapEffortToLevels(effort, getComposerReasoningLevelOptions(allowed)) || (allowed.includes('on') ? 'on' : undefined);
   return level ? { effort: level, reasoningStatus: 'applied', caps: { reasoning: true, reasoningAllowedOptions: allowed,
     ...(nativeMtplx ? { reasoningSource: 'mtplx' } : {}) } }
@@ -304,12 +298,15 @@ export async function runRouterGeneration(state) {
           || (effort && effortCaps?.reasoningSource === 'mtplx')) {
         // Rebuild the semantic patch for the selected provider, rather than
         // keeping a contradictory synthetic-pool reasoning/thinking object.
-        for (const key of ['thinking', 'reasoning', 'reasoning_effort', 'enable_thinking', 'thinking_budget_tokens']) delete childBody[key];
+        for (const key of ['thinking', 'reasoning', 'reasoning_effort', 'enable_thinking', 'thinking_budget_tokens', 'chat_template_kwargs']) delete childBody[key];
         const apiKind = requested?.provider.apiKind ?? 'openai-v1';
         const patch = effort !== undefined
           ? reasoningEffortToCompletionBody(effort, apiKind, requested?.caps ?? effortCaps, explicitOptions?.thinkingBudgetTokens, bound.id)
           : thinkingToCompletionBody(requested.options.thinkingMode ?? 'on', apiKind, requested.caps, explicitOptions.thinkingBudgetTokens, bound.id);
         Object.assign(childBody, patch.body);
+      }
+      if (isQwen4ModelId(bound.id) && (requested?.caps ?? effortCaps)?.reasoningSource !== 'mtplx') {
+        applyQwen4SamplerDefaults(childBody, bound.id, effort !== 'off' && childBody.thinking?.type !== 'disabled', true);
       }
       child = createGenerationState({ providerId: bound.providerId, body: childBody,
         fallbackRole: state.fallbackRole || (state.chatId || state.persist ? 'default' : null),

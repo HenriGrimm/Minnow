@@ -22,6 +22,11 @@ export declare function isDeepSeekV4ModelId(modelId: string | null | undefined):
  * Used for 262K defaults, wire `xhigh`, and `preserve_thinking`.
  */
 export declare function isQwen38ModelId(modelId: string | null | undefined): boolean;
+export declare function isQwen4ModelId(modelId: string | null | undefined): boolean;
+export declare const QWEN4_REASONING_OPTIONS: readonly ReasoningEffortOption[];
+export declare function normalizeQwen4Effort(value: unknown): 'off' | 'low' | 'high' | 'xhigh' | undefined;
+export declare function qwen4ReasoningDefault(allowed: readonly ReasoningEffortOption[] | undefined, advertised: unknown): ReasoningEffortOption | undefined;
+export declare function qwen4ReasoningOptions(advertised?: readonly unknown[]): ReasoningEffortOption[];
 /**
  * GLM-5.3 / GLM-5.3-Flash ids (`glm-5.3`, `z-ai/glm-5.3-flash`, GGUF names).
  * Does not match GLM-4.x, GLM-5, GLM-5.1, or GLM-5.2.

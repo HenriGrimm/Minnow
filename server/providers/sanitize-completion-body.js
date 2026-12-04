@@ -3,6 +3,7 @@ import { LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID } from '../../src/models/runtime-id
 import { providerSupportsChatTemplateKwargs } from './provider-host.js';
 import { isOpenCodeGoBaseUrl, shouldUseOpenAiResponses } from '../../src/lib/openai-responses-route.mjs';
 import { isDeepSeekV4ModelId } from '../runner/reasoning-effort.js';
+import { rewriteQwen4Completion } from '../runner/qwen4-completion.js';
 import { projectChatAttribution } from '../chats/attribution.js';
 
 /**
@@ -197,19 +198,24 @@ function providerKeepsExtendedSamplers(provider) {
 export function sanitizeCompletionBodyForProvider(body, provider, modelCapabilities) {
   const providerId = typeof provider.id === 'string' ? provider.id : '';
   if (provider.apiKind !== 'openai-v1') {
-    return stripInternalApiMessageFields(body, provider.apiKind === 'agent-cli-v1');
+    const next = stripInternalApiMessageFields(body, provider.apiKind === 'agent-cli-v1');
+    if (provider.apiKind !== 'lm-studio-v0') return next;
+    const lmStudio = { ...next };
+    rewriteQwen4Completion(lmStudio, provider, true, modelCapabilities);
+    return lmStudio;
   }
 
   const next = stripInternalApiMessageFields({ ...body });
   const openCodeGo = isOpenCodeGoBaseUrl(provider.baseUrl);
   const nativeMtplx = modelCapabilities?.reasoningSource === 'mtplx';
   const templateKwargsReachModel = nativeMtplx || providerSupportsChatTemplateKwargs(provider);
-  if (!providerKeepsExtendedSamplers(provider)) {
+  const qwen4 = !nativeMtplx && rewriteQwen4Completion(next, provider, templateKwargsReachModel, modelCapabilities);
+  if (!providerKeepsExtendedSamplers(provider) && !(qwen4 && templateKwargsReachModel)) {
     delete next.top_k;
     delete next.min_p;
     delete next.repetition_penalty;
   }
-  if (!templateKwargsReachModel && !providerKeepsExtendedSamplers(provider)) {
+  if (!qwen4 && !templateKwargsReachModel && !providerKeepsExtendedSamplers(provider)) {
     delete next.enable_thinking;
   }
 
@@ -220,7 +226,7 @@ export function sanitizeCompletionBodyForProvider(body, provider, modelCapabilit
       typeof next.reasoning_effort === 'string') ||
     modelCapabilities?.reasoning === true ||
     (modelCapabilities?.reasoningAllowedOptions?.length ?? 0) > 0;
-  if (!reasoningSupported) {
+  if (!qwen4 && !reasoningSupported) {
     if (!isThinkingExplicitlyDisabled(next.thinking)) {
       delete next.thinking;
     }
@@ -229,7 +235,7 @@ export function sanitizeCompletionBodyForProvider(body, provider, modelCapabilit
   }
 
   if (
-    reasoningSupported &&
+    !qwen4 && reasoningSupported &&
     templateKwargsReachModel &&
     isThinkingExplicitlyDisabled(next.thinking)
   ) {
@@ -281,7 +287,7 @@ export function sanitizeCompletionBodyForProvider(body, provider, modelCapabilit
     delete next.thinking_budget_tokens;
   }
 
-  if (!templateKwargsReachModel) {
+  if (!qwen4 && !templateKwargsReachModel) {
     delete next.chat_template_kwargs;
     delete next.preserve_thinking;
   }

@@ -21,6 +21,7 @@ import {
 } from './opencode-identity.js';
 import { sanitizeCompletionBodyForProvider } from './sanitize-completion-body.js';
 import { isLocalProviderBaseUrl } from './provider-host.js';
+import { llamaServerFetch } from '../generations/upstream-fetch.js';
 import {
   LLAMA_CPP_LOCAL_PROVIDER_ID,
   MLX_LM_LOCAL_PROVIDER_ID,
@@ -199,6 +200,8 @@ function buildStructuredProbeBody(runtime, probeModelId, responseFormat, extra =
  */
 async function runStructuredOutputHttpProbe(runtime, probeModelId) {
   const url = resolveProbeChatCompletionsUrl(runtime);
+  const request = runtime.profile.id === LLAMA_CPP_LOCAL_PROVIDER_ID ? llamaServerFetch : fetch;
+  const post = (body) => postStructuredProbeCompletion({ url, headers: runtime.headers, body, request });
   const jsonSchemaFormat = {
     type: 'json_schema',
     json_schema: {
@@ -209,41 +212,25 @@ async function runStructuredOutputHttpProbe(runtime, probeModelId) {
   };
   const jsonObjectFormat = { type: 'json_object' };
 
-  const structuredOnlySchema = await postStructuredProbeCompletion({
-    url,
-    headers: runtime.headers,
-    body: buildStructuredProbeBody(runtime, probeModelId, jsonSchemaFormat),
-  });
+  const structuredOnlySchema = await post(buildStructuredProbeBody(runtime, probeModelId, jsonSchemaFormat));
 
   let structuredOnly = structuredOnlySchema;
   let usedJsonObjectFallback = false;
   if (!structuredOnly.ok) {
-    structuredOnly = await postStructuredProbeCompletion({
-      url,
-      headers: runtime.headers,
-      body: buildStructuredProbeBody(runtime, probeModelId, jsonObjectFormat),
-    });
+    structuredOnly = await post(buildStructuredProbeBody(runtime, probeModelId, jsonObjectFormat));
     usedJsonObjectFallback = structuredOnly.ok;
   }
 
-  const withTools = await postStructuredProbeCompletion({
-    url,
-    headers: runtime.headers,
-    body: buildStructuredProbeBody(runtime, probeModelId, jsonSchemaFormat, {
-      tools: [DUMMY_TOOL],
-      tool_choice: 'auto',
-    }),
-  });
+  const withTools = await post(buildStructuredProbeBody(runtime, probeModelId, jsonSchemaFormat, {
+    tools: [DUMMY_TOOL],
+    tool_choice: 'auto',
+  }));
 
-  const streaming = await postStructuredProbeCompletion({
-    url,
-    headers: runtime.headers,
-    body: buildStructuredProbeBody(runtime, probeModelId, jsonSchemaFormat, {
-      stream: true,
-      tools: [DUMMY_TOOL],
-      tool_choice: 'auto',
-    }),
-  });
+  const streaming = await post(buildStructuredProbeBody(runtime, probeModelId, jsonSchemaFormat, {
+    stream: true,
+    tools: [DUMMY_TOOL],
+    tool_choice: 'auto',
+  }));
 
   const probeError =
     !structuredOnly.ok && !withTools.ok
@@ -328,8 +315,9 @@ function ingestFromCatalog(row) {
  * @param {object} body
  * @param {number} timeoutMs
  * @param {AbortSignal | undefined} signal
+ * @param {typeof fetch} [request]
  */
-async function postChatCompletion(url, headers, body, timeoutMs, signal) {
+async function postChatCompletion(url, headers, body, timeoutMs, signal, request = fetch) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const linked = () => controller.abort();
@@ -339,7 +327,7 @@ async function postChatCompletion(url, headers, body, timeoutMs, signal) {
   }
 
   try {
-    const res = await fetch(url, {
+    const res = await request(url, {
       method: 'POST',
       headers: mergeOpenCodeIdentityHeaders(
         {
@@ -375,9 +363,9 @@ async function postChatCompletion(url, headers, body, timeoutMs, signal) {
  * @param {number} timeoutMs
  * @param {AbortSignal | undefined} signal
  */
-async function postVisionProbeCompletion(url, headers, body, timeoutMs, signal) {
+async function postVisionProbeCompletion(url, headers, body, timeoutMs, signal, request) {
   try {
-    return await postChatCompletion(url, headers, body, timeoutMs, signal);
+    return await postChatCompletion(url, headers, body, timeoutMs, signal, request);
   } catch (err) {
     // Parent abort (user cancelled / drain aborted) must still unwind the probe.
     if (err instanceof Error && err.name === 'AbortError' && signal?.aborted) {
@@ -394,15 +382,16 @@ async function postVisionProbeCompletion(url, headers, body, timeoutMs, signal) 
 }
 
 /**
- * @param {{ url: string, headers: Record<string, string>, body: object }} params
+ * @param {{ url: string, headers: Record<string, string>, body: object, request: typeof fetch }} params
  */
-async function postStructuredProbeCompletion({ url, headers, body }) {
+async function postStructuredProbeCompletion({ url, headers, body, request }) {
   const result = await postChatCompletion(
     url,
     headers,
     body,
     STRUCTURED_PROBE_TIMEOUT_MS,
     undefined,
+    request,
   );
   if (result.ok) {
     return { ok: true, status: result.status };
@@ -708,6 +697,7 @@ async function probeModelCapabilities(modelRow, runtime, signal, probeOptions = 
 
   const modelId = modelRow.id;
   const url = resolveProbeCompletionUrl(runtime, modelId);
+  const request = runtime.profile.id === LLAMA_CPP_LOCAL_PROVIDER_ID ? llamaServerFetch : fetch;
 
   const chatBody = probeRequestBody(runtime, modelId, {
     model: modelId,
@@ -725,6 +715,7 @@ async function probeModelCapabilities(modelRow, runtime, signal, probeOptions = 
       chatBody,
       MODEL_PROBE_TIMEOUT_MS,
       signal,
+      request,
     ),
   );
   applyStreamingProbe(cap, chatResult);
@@ -756,6 +747,7 @@ async function probeModelCapabilities(modelRow, runtime, signal, probeOptions = 
       toolBody,
       MODEL_PROBE_TIMEOUT_MS,
       signal,
+      request,
     ),
   );
   applyToolsProbe(cap, toolResult);
@@ -786,6 +778,7 @@ async function probeModelCapabilities(modelRow, runtime, signal, probeOptions = 
         imageProbeBody(PROBE_IMAGE_DATA_URL),
         MODEL_PROBE_TIMEOUT_MS,
         signal,
+        request,
       ),
     );
     const sendControl =
@@ -802,6 +795,7 @@ async function probeModelCapabilities(modelRow, runtime, signal, probeOptions = 
             imageProbeBody(PROBE_INVALID_IMAGE_DATA_URL),
             MODEL_PROBE_TIMEOUT_MS,
             signal,
+            request,
           ),
         )
       : undefined;

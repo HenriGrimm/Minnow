@@ -344,10 +344,12 @@ function reasoningBlockFromV1ModelRow(item) {
   const block = direct ?? nested;
   if (!block) return undefined;
 
-  const allowed_options = Array.isArray(block.allowed_options)
-    ? block.allowed_options.filter((v) => typeof v === 'string')
+  const efforts = block.allowed_options ?? block.supported_efforts;
+  const allowed_options = Array.isArray(efforts)
+    ? efforts.filter((v) => typeof v === 'string')
     : undefined;
-  const def = typeof block.default === 'string' ? block.default : undefined;
+  const defaultEffort = block.default ?? block.default_effort;
+  const def = typeof defaultEffort === 'string' ? defaultEffort : undefined;
   if (!allowed_options?.length && !def) return undefined;
   return {
     ...(allowed_options?.length ? { allowed_options } : {}),

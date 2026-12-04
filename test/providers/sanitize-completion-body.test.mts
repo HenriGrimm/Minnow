@@ -4,6 +4,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { sanitizeCompletionBodyForProvider } from '../../src/providers/sanitize-completion-body.ts';
+import { sanitizeCompletionBodyForProvider as sanitizeServerBody } from '../../server/providers/sanitize-completion-body.js';
+import { mergeThinkingIntoCompletionBody } from '../../server/runner/merge-thinking-body.js';
+import { catalogCapabilitiesFromRow } from '../../src/providers/model-capabilities.ts';
 import type { ProviderPublic } from '../../src/providers/types.ts';
 import {
   EXTENDED_SAMPLER_BODY,
@@ -29,6 +32,82 @@ const LM_STUDIO: ProviderPublic = {
   hasApiKey: false,
   hasBearer: false,
 };
+
+test('Qwen4 carries all four reasoning levels and mode-specific sampling through both sanitizers', () => {
+  const local = { ...OPENAI, id: 'llama-cpp-local', baseUrl: 'http://127.0.0.1:8085' };
+  const lan = { ...OPENAI, id: 'remote-vllm', baseUrl: 'http://192.168.1.42:8000' };
+  const openrouter = { ...OPENAI, id: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1' };
+  const vercel = { ...OPENAI, id: 'vercel', baseUrl: 'https://ai-gateway.vercel.sh/v1' };
+  const qwenCloud = { ...OPENAI, id: 'qwencloud', baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1' };
+  const generic = { ...OPENAI, id: 'generic', baseUrl: 'https://company.example' };
+  const model = 'qwen/qwen4-35b-a3b';
+  const caps = catalogCapabilitiesFromRow({ id: model, type: 'llm' }, 'openai-v1');
+  assert.deepEqual(caps.reasoningAllowedOptions, ['off', 'low', 'high', 'xhigh']);
+  assert.equal(caps.reasoningDefault, 'high');
+  for (const provider of [local, lan, openrouter, vercel, qwenCloud, generic]) {
+    for (const effort of ['off', 'low', 'high', 'xhigh'] as const) {
+      const body = { model, messages: [{ role: 'assistant', reasoning: 'use the tool' }], temperature: 1, top_p: 0.95 };
+      mergeThinkingIntoCompletionBody(body, effort === 'off' ? 'off' : 'on', provider, caps, effort);
+      const out = sanitizeCompletionBodyForProvider(body, provider, caps);
+      assert.deepEqual(sanitizeServerBody(out, provider, caps), out, provider.id);
+      assert.equal(out.temperature, effort === 'off' ? 0.7 : 1);
+      assert.equal(out.top_p, effort === 'off' ? 0.8 : 0.95);
+      assert.equal(out.presence_penalty, effort === 'off' ? 1.5 : 0);
+      if (provider === local || provider === lan) {
+        assert.deepEqual(out.chat_template_kwargs, { enable_thinking: effort !== 'off', reasoning_effort: effort });
+        assert.deepEqual(out.messages, [{ role: 'assistant', reasoning_content: 'use the tool' }]);
+        assert.equal(out.reasoning_effort, undefined);
+        if (provider === local) {
+          assert.equal(out.top_k, 20);
+          assert.equal(out.repeat_penalty, 1);
+        }
+      } else if (provider === openrouter || provider === vercel) {
+        assert.deepEqual(out.reasoning, { effort: effort === 'off' ? 'none' : effort });
+        assert.equal(out.reasoning_effort, undefined);
+        assert.equal(out.chat_template_kwargs, undefined);
+      } else if (provider === qwenCloud) {
+        assert.equal(out.enable_thinking, effort !== 'off');
+        assert.equal(out.reasoning_effort, effort === 'off' ? undefined : effort);
+      } else {
+        assert.equal(out.reasoning_effort, effort === 'off' ? 'none' : effort);
+      }
+    }
+  }
+});
+
+test('Qwen4 local runtimes get the reasoning controls and sampler names they accept', () => {
+  const ollama = { ...OPENAI, id: 'ollama', baseUrl: 'http://127.0.0.1:11434' };
+  const unsloth = { ...OPENAI, id: 'unsloth', baseUrl: 'http://127.0.0.1:8888' };
+  const model = 'qwen4:35b-a3b-q4_K_M';
+  const caps = catalogCapabilitiesFromRow({ id: model }, 'openai-v1');
+  assert.deepEqual(caps.reasoningAllowedOptions, ['off', 'low', 'high', 'xhigh']);
+  for (const provider of [ollama, unsloth, LM_STUDIO]) {
+    for (const level of ['off', 'low', 'high', 'xhigh']) {
+      const out = sanitizeCompletionBodyForProvider({ model, reasoning_effort: level }, provider, caps);
+      assert.deepEqual(sanitizeServerBody(out, provider, caps), out, provider.id);
+      assert.equal(out.reasoning_effort, level === 'off' ? 'none' : level);
+      assert.equal(out.chat_template_kwargs, undefined);
+      assert.equal(out.temperature, level === 'off' ? 0.7 : 1);
+      if (provider === ollama) {
+        assert.equal(out.top_k, undefined);
+        assert.equal(out.repetition_penalty, undefined);
+      } else if (provider === unsloth) {
+        assert.equal(out.enable_thinking, level !== 'off');
+        assert.equal(out.top_k, 20);
+        assert.equal(out.repetition_penalty, 1);
+      } else {
+        assert.equal(out.repeat_penalty, 1);
+        assert.equal(out.repetition_penalty, undefined);
+      }
+    }
+  }
+
+  const binary = catalogCapabilitiesFromRow({ id: model, reasoning: { allowed_options: ['off', 'on'], default: 'on' } }, 'lm-studio-v0');
+  assert.deepEqual(binary.reasoningAllowedOptions, ['off', 'on']);
+  assert.equal(binary.reasoningDefault, 'on');
+  const unsupported = sanitizeCompletionBodyForProvider({ model, reasoning_effort: 'xhigh' }, LM_STUDIO, binary);
+  assert.equal(unsupported.reasoning_effort, undefined);
+});
 
 describe('sanitizeCompletionBodyForProvider', () => {
   test('strips LM Studio sampler fields for openai-v1', () => {
