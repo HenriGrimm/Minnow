@@ -1,13 +1,15 @@
 import {
   ensureChatHistoryLoaded,
+  findChatById,
   getActiveGoal,
+  hasActiveLoops,
   isGoalLoopActive,
   recordChatMessage,
   requireHistory,
   scheduleSaveSessions,
   touchChat,
 } from '../../state/sessions';
-import type { ActiveGoalState, Chat } from '../../types';
+import type { Chat, GoalCheck, GoalReview } from '../../types';
 import { resumeParentChatWithMessage } from '../run-turn-chat';
 import { isStreamDomVisible } from '../streaming-state';
 import { appendBubble } from '../../ui/messages';
@@ -16,131 +18,67 @@ import { markMessageGoalAchieved } from '../../ui/goal-affordance';
 import { syncGoalActiveHint } from '../../ui/goal-active-hint';
 import { renderSidebar } from '../../ui/sidebar';
 import { runGoalEvalAgent, setGoalEvalAgentImplForTests, setGoalEvalPortFactoryForTests } from './eval-agent';
-import type { GoalEvalAgentResult } from './eval-agent';
-import {
-  MIN_GOAL_EVAL_VERIFICATION_TOOL_CALLS,
-  MIN_GOAL_TURNS_BEFORE_PASS,
-} from './eval-tools';
+import { goalContext } from './prompt';
+import { GOAL_REVIEW_LIMIT } from '../../state/session-schema.mjs';
 import { syncGoalEvalUi } from '../../ui/goal-eval-status';
-import { isGoalEvaluating, setGoalEvaluating } from './evaluating-state';
+import { beginGoalEvaluation, cancelGoalEvaluation, endGoalEvaluation, isGoalEvaluating } from './evaluating-state';
 import { finishGoalEvalSession, patchGoalEvalSession, startGoalEvalSession } from './eval-session';
-import { parseGoalEvalResponse } from './parse-response';
-import type { ParsedGoalEvalResponse } from './parse-response';
 import { isChatTurnInProgress } from '../chat-turn-guard';
+
+export { setGoalEvalAgentImplForTests, setGoalEvalPortFactoryForTests };
 
 export interface GoalEvaluationResult {
   met: boolean;
   reason: string;
-  /** No verdict could be produced (evaluator model/config/provider failure). */
   failed?: boolean;
+  reviews: GoalReview[];
+  raw: string;
 }
 
-export { setGoalEvalAgentImplForTests, setGoalEvalPortFactoryForTests };
-
-let goalEvalImpl: typeof runGoalEvalRequest = runGoalEvalRequest;
-
-/** Replace evaluator request impl (unit tests). */
-export function setGoalEvalImplForTests(
-  impl: typeof runGoalEvalRequest | null,
-): void {
-  goalEvalImpl = impl ?? runGoalEvalRequest;
-}
-
-export function enforceGoalPassGates(
-  parsed: ParsedGoalEvalResponse,
-  goal: ActiveGoalState,
-  agentResult: Pick<GoalEvalAgentResult, 'verificationToolCalls'>,
-): ParsedGoalEvalResponse {
-  if (!parsed.met) return parsed;
-
-  if (goal.turnCount < MIN_GOAL_TURNS_BEFORE_PASS) {
-    return {
-      met: false,
-      reason: `Pass blocked: at least ${MIN_GOAL_TURNS_BEFORE_PASS} goal turns required before achievement (currently ${goal.turnCount}).`,
-    };
-  }
-
-  if (agentResult.verificationToolCalls < MIN_GOAL_EVAL_VERIFICATION_TOOL_CALLS) {
-    return {
-      met: false,
-      reason: `Pass blocked: evaluator ran only ${agentResult.verificationToolCalls} verification tool call(s); minimum ${MIN_GOAL_EVAL_VERIFICATION_TOOL_CALLS} required.`,
-    };
-  }
-
-  return parsed;
-}
-
-async function runGoalEvalRequest(
-  chat: Chat,
-  conditionText: string,
-  signal: AbortSignal,
-): Promise<GoalEvaluationResult> {
+export async function evaluateGoal(chat: Chat, signal = new AbortController().signal): Promise<GoalEvaluationResult> {
   const goal = getActiveGoal(chat);
-  if (!goal) {
-    finishGoalEvalSession(chat.id, {
-      met: false,
-      reason: 'No active goal.',
-      rawVerdict: '',
-      verificationToolCalls: 0,
+  const reviews: GoalReview[] = [];
+  if (!goal) return { met: false, reason: 'No active goal.', reviews, raw: '' };
+
+  const { conditionText, turnCount } = goal;
+  async function assess(stage: GoalReview['stage'], requirements?: GoalCheck[]): Promise<GoalEvaluationResult> {
+    signal.throwIfAborted();
+    const { raw, tools, decision } = await runGoalEvalAgent(chat, conditionText, signal, requirements);
+    const outcome = decision.met ? (stage === 'review' ? 'achieved' : 'candidate')
+      : decision.failed ? 'paused' : 'continue';
+    reviews.push({
+      round: turnCount, stage, outcome, tools,
+      reason: decision.reason.slice(0, 2000), checks: decision.checks,
     });
-    return { met: false, reason: 'No active goal.' };
+    return { met: decision.met, reason: decision.reason, failed: decision.failed, raw, reviews };
   }
 
-  const agentResult = await runGoalEvalAgent(chat, conditionText, signal);
-  if (agentResult.failed) {
-    const reason = parseGoalEvalResponse(agentResult.raw).reason;
-    finishGoalEvalSession(chat.id, {
-      met: false,
-      reason,
-      rawVerdict: agentResult.raw,
-      verificationToolCalls: agentResult.verificationToolCalls,
-    });
-    patchGoalEvalSession(chat.id, { status: 'failed' });
-    return { met: false, reason, failed: true };
-  }
-  const parsed = parseGoalEvalResponse(agentResult.raw);
-  const gated = enforceGoalPassGates(parsed, goal, agentResult);
-  finishGoalEvalSession(chat.id, {
-    met: gated.met,
-    reason: gated.reason,
-    rawVerdict: agentResult.raw,
-    verificationToolCalls: agentResult.verificationToolCalls,
-  });
-  return gated;
+  const initial = await assess('evaluation');
+  if (!initial.met) return initial;
+  signal.throwIfAborted();
+  patchGoalEvalSession(chat.id, { finalReview: true, messages: [], liveCurrentToolName: undefined });
+  return assess('review', reviews[0].checks);
 }
 
-export function shouldEvaluateGoalAfterTurn(chat: Chat, goalDriven: boolean): boolean {
-  return goalDriven || isGoalLoopActive(chat);
+export function shouldEvaluateGoalAfterTurn(chat: Chat, _goalDriven: boolean): boolean {
+  return isGoalLoopActive(chat) && !chat.activeGoal?.paused;
 }
 
-/** Call the configured goal-eval model once after a goal-driven turn. */
-export async function evaluateGoal(chat: Chat): Promise<GoalEvaluationResult> {
-  const goal = getActiveGoal(chat);
-  if (!goal) {
-    return { met: false, reason: 'No active goal.' };
-  }
-
-  const controller = new AbortController();
-  return goalEvalImpl(chat, goal.conditionText, controller.signal);
-}
-
-/** User-visible continuation directive after a failed evaluation. */
 export function buildGoalContinuationMessage(
-  conditionText: string,
-  evaluatorReason: string,
+  conditionText: string, evaluatorReason: string, checks: GoalCheck[] = [], scope = '',
 ): string {
   return [
     'Continue working toward the active goal.',
     '',
-    `Goal: ${conditionText}`,
+    'Goal: ' + conditionText,
     '',
-    `Evaluator feedback: ${evaluatorReason}`,
+    'Evaluator feedback: ' + evaluatorReason,
     '',
     'Next steps:',
-    '- Re-read every changed file and confirm the diff matches your claims.',
-    '- Run the full relevant test suite, typecheck, or build and fix any failures.',
-    '- For UI or user-facing work, verify in the browser (navigate, snapshot, interact).',
-    '- Do not claim the goal is done in prose alone — produce verifiable evidence.',
+    ...checks.filter(item => item.status !== 'verified').map(item => '- ' + item.requirement + ': ' + item.detail),
+    ...scope.split('\n').filter(line => line.startsWith('Possible related plan: ')),
+    'Work through the remaining requirements in the original scope and applicable plan. Keep going across increments.',
+    'Verify changed behavior with relevant tests and live interaction for UI work. Report evidence, outstanding work and concrete blockers.',
   ].join('\n');
 }
 
@@ -177,14 +115,17 @@ export function isGoalTurnBusy(chat: Chat): boolean {
 }
 
 async function defaultContinueGoalTurn(chat: Chat, directive: string): Promise<void> {
-  const requiredSkillId = getActiveGoal(chat)?.skillId;
+  const goal = getActiveGoal(chat);
+  const requiredSkillId = goal?.skillId;
   if (requiredSkillId || chat.chatCommandVersion === 1) {
     // A goal-owned skill needs its instructions on each new turn.
     const { sendProgrammaticChatText } = await import('../messaging');
+    if (getActiveGoal(chat) !== goal || !shouldEvaluateGoalAfterTurn(chat, true) || isGoalTurnBusy(chat)) return;
     await sendProgrammaticChatText(chat, directive, { requiredSkillId, goalDriven: true, parseSlash: false, clearComposerOnSend: false });
     return;
   }
-  await resumeParentChatWithMessage(chat, directive, { goalDriven: true });
+  const completed = await resumeParentChatWithMessage(chat, directive, { goalDriven: true });
+  if (!completed) throw new Error('The continuation did not complete.');
 }
 
 let continueGoalTurnImpl: (chat: Chat, directive: string) => Promise<void> = defaultContinueGoalTurn;
@@ -199,72 +140,126 @@ function settleGoalUi(): void {
   renderSidebar();
 }
 
-export async function maybeContinueGoalAfterTurn(chat: Chat): Promise<void> {
-  if (!isGoalLoopActive(chat)) return;
-  // One evaluation at a time, and never while the agent is still working.
-  if (isGoalEvaluating(chat.id) || isGoalTurnBusy(chat)) return;
+/** A newer turn can finish while the previous verifier is still unwinding. */
+const pendingEvaluation = new Set<string>();
 
+export async function resumeGoal(chat: Chat): Promise<void> {
   const goal = getActiveGoal(chat);
-  if (!goal) return;
-
-  goal.turnCount += 1;
-  delete goal.paused;
-  touchChat(chat);
-  scheduleSaveSessions();
-
-  startGoalEvalSession(chat.id, goal.conditionText);
-  setGoalEvaluating(chat.id, true);
-  syncGoalEvalUi(chat.id);
-  let result: GoalEvaluationResult;
-  try {
-    // Background server-run chats may not have their transcript in memory yet.
-    await ensureChatHistoryLoaded(chat.id);
-    result = await evaluateGoal(chat);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    result = { met: false, reason: `Goal evaluator failed: ${message}`, failed: true };
-    patchGoalEvalSession(chat.id, { status: 'failed', endedAt: Date.now(), met: false, reason: result.reason, liveCurrentToolName: undefined });
-  } finally {
-    setGoalEvaluating(chat.id, false);
-    syncGoalEvalUi(chat.id);
+  if (!goal || isGoalEvaluating(chat.id) || isGoalTurnBusy(chat)) return;
+  if (hasActiveLoops(chat) || chat.followupChain?.remaining) throw new Error('Finish the active loop or follow-up first.');
+  if (goal.achieved && !goal.reviews?.length && goal.lastReason) {
+    goal.reviews = [{
+      round: goal.turnCount, stage: 'evaluation', outcome: 'achieved',
+      reason: goal.lastReason.slice(0, 2000), checks: [], tools: [],
+    }];
   }
-  if (getActiveGoal(chat) !== goal) return;
-  goal.lastReason = result.reason;
+  delete goal.achieved;
+  delete goal.paused;
+  saveGoal(chat);
+  await maybeContinueGoalAfterTurn(chat);
+}
+
+function saveGoal(chat: Chat): void {
   touchChat(chat);
   scheduleSaveSessions();
+  settleGoalUi();
+}
 
-  if (result.met) {
-    goal.achieved = true;
-    // Server-run transcripts are written only by the server; keep the marker in goal state.
-    if (chat.chatCommandVersion !== 1) await recordGoalAchieved(chat, result.reason);
+export async function maybeContinueGoalAfterTurn(chat: Chat): Promise<void> {
+  const goal = getActiveGoal(chat);
+  if (!goal || !shouldEvaluateGoalAfterTurn(chat, true) || isGoalTurnBusy(chat)) return;
+  if (isGoalEvaluating(chat.id)) {
+    pendingEvaluation.add(chat.id);
+    return;
+  }
+
+  const signal = beginGoalEvaluation(chat.id);
+  const execution = chat.agentExecution?.executionId;
+  const current = () => !signal.aborted && findChatById(chat.id) === chat && chat.activeGoal === goal
+    && !goal.paused && !goal.achieved && !isGoalTurnBusy(chat) && chat.agentExecution?.executionId === execution;
+  startGoalEvalSession(chat.id, goal.conditionText);
+  syncGoalEvalUi(chat.id);
+  let directive: string | undefined;
+  let stale = false;
+  try {
+    await ensureChatHistoryLoaded(chat.id);
+    if (!current()) {
+      stale = true;
+      return;
+    }
+    const length = chat.history.length;
+    const revision = chat.historyRewriteRevision;
+    const lastMessageAt = chat.lastMessageAt;
+    goal.scope ||= goalContext(chat).scope;
+    goal.turnCount += 1;
     touchChat(chat);
     scheduleSaveSessions();
-    settleGoalUi();
-    return;
-  }
+    const result = await evaluateGoal(chat, signal);
+    if (!current() || chat.history.length !== length || chat.historyRewriteRevision !== revision
+      || chat.lastMessageAt !== lastMessageAt) {
+      stale = true;
+      return;
+    }
 
-  if (result.failed) {
-    // Without a verdict, continuing would re-run the agent on an error message forever.
-    // Pause until the user resumes from the Goal popover after fixing the evaluator model.
+    const latest = result.reviews.at(-1)!;
+    const previous = goal.reviews ?? [];
+    const repeated = latest.outcome === 'continue' && previous.length >= 2
+      && previous.slice(-2).every(row => row.outcome === 'continue' && row.reason === latest.reason
+        && JSON.stringify(row.checks) === JSON.stringify(latest.checks));
+    if (repeated) {
+      latest.outcome = 'paused';
+      latest.reason = 'Three evaluations reported the same remaining work. ' + latest.reason;
+    }
+    goal.checks = latest.checks;
+    goal.reviews = [...previous, ...result.reviews].slice(-GOAL_REVIEW_LIMIT);
+    goal.lastReason = latest.reason;
+    if (result.met) {
+      goal.achieved = true;
+    } else if (result.failed || repeated) {
+      goal.paused = true;
+      goal.lastReason = 'Paused: ' + latest.reason;
+    } else {
+      directive = buildGoalContinuationMessage(goal.conditionText, result.reason, goal.checks, goal.scope);
+    }
+    finishGoalEvalSession(chat.id, {
+      met: result.met, reason: goal.lastReason, rawVerdict: result.raw, verificationToolCalls: latest.tools.length,
+    });
+    if (goal.paused) patchGoalEvalSession(chat.id, { status: 'failed' });
+    saveGoal(chat);
+    if (result.met && chat.chatCommandVersion !== 1) await recordGoalAchieved(chat, result.reason);
+  } catch (error) {
+    if (!current()) {
+      stale = true;
+      return;
+    }
     goal.paused = true;
-    goal.lastReason = `Paused: ${result.reason}`;
-    settleGoalUi();
-    return;
+    goal.lastReason = 'Paused: ' + (error instanceof Error ? error.message : String(error));
+    goal.reviews = [...(goal.reviews ?? []), {
+      round: goal.turnCount, stage: 'evaluation' as const, outcome: 'paused' as const,
+      reason: goal.lastReason.slice(0, 2000), checks: [], tools: [],
+    }].slice(-GOAL_REVIEW_LIMIT);
+    patchGoalEvalSession(chat.id, {
+      status: 'failed', endedAt: Date.now(), met: false, reason: goal.lastReason, liveCurrentToolName: undefined,
+    });
+    saveGoal(chat);
+  } finally {
+    endGoalEvaluation(chat.id);
+    if (stale && chat.activeGoal === goal) patchGoalEvalSession(chat.id, {
+      status: 'failed', endedAt: Date.now(), reason: 'Superseded by newer work.', liveCurrentToolName: undefined,
+    });
+    syncGoalEvalUi(chat.id);
+    const pending = pendingEvaluation.delete(chat.id);
+    if (stale && pending) void maybeContinueGoalAfterTurn(chat);
   }
-
-  syncGoalActiveHint();
-  // The user may have sent another message during evaluation; its completion re-evaluates.
-  if (isGoalTurnBusy(chat)) return;
-  const directive = buildGoalContinuationMessage(goal.conditionText, result.reason);
+  if (!directive || !current()) return;
+  const round = goal.turnCount;
   try {
     await continueGoalTurnImpl(chat, directive);
   } catch (error) {
-    if (getActiveGoal(chat) !== goal) return;
+    if (getActiveGoal(chat) !== goal || goal.turnCount !== round || goal.achieved) return;
     goal.paused = true;
-    goal.lastReason = `Paused: could not continue the goal: ${error instanceof Error ? error.message : String(error)}`;
-    touchChat(chat);
-    scheduleSaveSessions();
-    settleGoalUi();
+    goal.lastReason = 'Paused: could not continue the goal: ' + (error instanceof Error ? error.message : String(error));
+    saveGoal(chat);
   }
 }
 
@@ -289,11 +284,12 @@ export function noteManagedGoalExecution(
   continueGoal: (chat: Chat) => Promise<void> = maybeContinueGoalAfterTurn,
 ): void {
   if (chat.chatCommandVersion !== 1 || !execution?.executionId) return;
-  if (!isGoalLoopActive(chat) || MANAGED_STOPPED_STATUSES.has(execution.status)) {
+  if (!isGoalLoopActive(chat) || chat.activeGoal?.paused || MANAGED_STOPPED_STATUSES.has(execution.status)) {
     managedGoalExecutions.delete(chat.id);
     return;
   }
   if (execution.status !== 'completed') {
+    cancelGoalEvaluation(chat.id);
     managedGoalExecutions.set(chat.id, execution.executionId);
     return;
   }

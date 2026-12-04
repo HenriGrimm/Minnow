@@ -372,7 +372,12 @@ test('archive configuration is durable, projected and fenced against stale prese
 
 test('managed /goal state persists without advancing the presentation fence and clears with null', async t => {
   const f = await fixture(t);
-  const goal = { conditionText: 'Ship the plan', startedAt: 1, turnCount: 2, tokenBaseline: 0, lastReason: 'Paused: no model', paused: true };
+  const checks = [{ requirement: 'Save', status: 'blocked', method: 'interaction', detail: 'Browser unavailable', evidence: [] }];
+  const goal = {
+    conditionText: 'Ship the plan', startedAt: 1, turnCount: 2, tokenBaseline: 0,
+    scope: 'See documentation/plans/editor.md', lastReason: 'Paused: browser unavailable', paused: true, checks,
+    reviews: [{ round: 2, stage: 'evaluation', outcome: 'paused', reason: 'Browser unavailable', checks, tools: ['read_file'] }],
+  };
   const saved = await f.request('/api/config/sessions', 'PATCH', patch({ activeGoal: goal }));
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
   assert.equal(f.counter(), 0, 'goal loop bookkeeping is not a presentation edit');

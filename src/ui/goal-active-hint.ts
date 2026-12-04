@@ -1,4 +1,4 @@
-import { getActiveGoal, isGoalLoopActive } from '../state/sessions';
+import { getActiveGoal } from '../state/sessions';
 import { isGoalEvaluating } from '../chat/goal/evaluating-state';
 import { getActiveChat } from '../state/sessions';
 
@@ -22,7 +22,7 @@ export function syncGoalActiveHint(): void {
 
   const chat = getActiveChat();
   const goal = getActiveGoal(chat);
-  const show = Boolean(goal && (isGoalLoopActive(chat) || goal.achieved));
+  const show = Boolean(goal);
   el.classList.toggle('hidden', !show);
 
   if (!show || !goal) {
@@ -31,10 +31,10 @@ export function syncGoalActiveHint(): void {
     return;
   }
 
-  const suffix = goal.achieved ? ' · achieved' : goal.paused ? ' · paused' : '';
+  const status = goal.achieved ? 'achieved' : goal.paused ? 'paused' : 'active';
   const evaluating = isGoalEvaluating(chat.id);
   const phase = evaluating ? ' · evaluating…' : '';
-  el.textContent = `◎ goal active${suffix}${phase} · ${goal.turnCount} turn(s)`;
+  el.textContent = `◎ goal ${status}${phase} · ${goal.turnCount} round(s)`;
   el.classList.toggle('composer-goal-active-hint--evaluating', evaluating);
   if (goal.lastReason) {
     el.title = goal.lastReason;

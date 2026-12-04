@@ -859,6 +859,41 @@ function ensureSuperPlanSummary(raw) {
   };
 }
 
+/** Shared validation for saved requirements and evaluator JSON. */
+export function normalizeGoalChecks(value) {
+  if (!Array.isArray(value) || value.length > 64) return undefined;
+  const checks = [];
+  const names = new Set();
+  for (const item of value) {
+    const requirement = typeof item?.requirement === 'string' ? item.requirement.trim() : '';
+    const detail = typeof item?.detail === 'string' ? item.detail.trim() : '';
+    if (!requirement || requirement.length > 400 || names.has(requirement.toLowerCase())
+      || !detail || detail.length > 800
+      || !['open', 'blocked', 'verified'].includes(item.status)
+      || !['tool', 'browser', 'interaction'].includes(item.method)
+      || !Array.isArray(item.evidence) || item.evidence.length > 64
+      || !item.evidence.every(id => Number.isSafeInteger(id) && id > 0)) return undefined;
+    names.add(requirement.toLowerCase());
+    checks.push({ requirement, detail, status: item.status, method: item.method, evidence: [...item.evidence] });
+  }
+  return checks;
+}
+
+export const GOAL_REVIEW_LIMIT = 12;
+
+function normalizeGoalReviews(value) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(-GOAL_REVIEW_LIMIT).flatMap(row => {
+    const checks = normalizeGoalChecks(row?.checks);
+    if (!checks || !Number.isSafeInteger(row.round) || row.round < 0
+      || !['evaluation', 'review'].includes(row.stage)
+      || !['continue', 'paused', 'candidate', 'achieved'].includes(row.outcome)
+      || typeof row.reason !== 'string' || !Array.isArray(row.tools)) return [];
+    const tools = row.tools.slice(0, 256).map(name => typeof name === 'string' ? name.slice(0, 64) : '');
+    return [{ round: row.round, stage: row.stage, outcome: row.outcome, reason: row.reason.slice(0, 2000), checks, tools }];
+  });
+}
+
 /** Coerce /goal loop state (mirror src/state/sessions.ts ensureActiveGoal). */
 export function ensureActiveGoal(raw) {
   if (!raw || typeof raw !== 'object') return undefined;
@@ -866,9 +901,14 @@ export function ensureActiveGoal(raw) {
   const conditionText =
     typeof goal.conditionText === 'string' ? goal.conditionText.trim() : '';
   if (!conditionText) return undefined;
+  const checks = normalizeGoalChecks(goal.checks);
+  const reviews = normalizeGoalReviews(goal.reviews);
   if (goal.factoryRunId) return undefined; // Retired managed run in an imported chat.
   return {
     conditionText: conditionText.slice(0, MAX_GOAL_CONDITION_CHARS),
+    ...(typeof goal.scope === 'string' && goal.scope ? { scope: goal.scope.slice(0, 12000) } : {}),
+    ...(checks?.length ? { checks } : {}),
+    ...(reviews.length ? { reviews } : {}),
     ...(typeof goal.skillId === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(goal.skillId) ? { skillId: goal.skillId } : {}),
     startedAt:
       typeof goal.startedAt === 'number' && Number.isFinite(goal.startedAt)

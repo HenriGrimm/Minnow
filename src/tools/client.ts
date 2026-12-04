@@ -785,6 +785,10 @@ async function executeStreamingCodeTool(
   try {
     const { getChatAbort } = await import('../app-state');
     const { runCommandWithTerminalStream } = await import('../ui/terminal-panel');
+    const chatSignal = context.chatId ? getChatAbort(context.chatId)?.signal : undefined;
+    const abortSignal = context.signal && chatSignal
+      ? AbortSignal.any([context.signal, chatSignal])
+      : context.signal ?? chatSignal;
     return await runCommandWithTerminalStream(mapped.command, {
       chatId: context.chatId!,
       source: 'agent',
@@ -794,9 +798,7 @@ async function executeStreamingCodeTool(
       shell: mapped.shell,
       workspaceRoot,
       ...streamOptions,
-      abortSignal: context.chatId
-        ? getChatAbort(context.chatId)?.signal
-        : undefined,
+      abortSignal,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

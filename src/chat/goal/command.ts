@@ -30,7 +30,7 @@ function formatGoalStatus(chat: Chat): string {
     (chat.tokenLedger?.totals.totalTokens ?? chat.tokenLedgerTotals?.totalTokens ?? 0) - goal.tokenBaseline,
   );
   const elapsed = formatElapsed(Date.now() - goal.startedAt);
-  const achievedLine = goal.achieved ? ' · achieved' : '';
+  const achievedLine = goal.achieved ? ' · achieved' : goal.paused ? ' · paused' : '';
   const reasonLine = goal.lastReason ? ` Last evaluator: ${goal.lastReason}` : '';
   return `Goal${achievedLine}: ${goal.conditionText} · ${elapsed} · ${goal.turnCount} turn(s) evaluated · ~${tokensSince} tokens.${reasonLine}`;
 }

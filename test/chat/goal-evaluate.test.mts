@@ -8,12 +8,13 @@ import {
   resetManagedGoalExecutionsForTests,
   setGoalContinuationForTests,
   setGoalEvalAgentImplForTests,
-  setGoalEvalImplForTests,
+  resumeGoal,
   shouldEvaluateGoalAfterTurn,
 } from '../../src/chat/goal/evaluate.ts';
 import { buildGoalTranscriptExcerpt } from '../../src/chat/goal/prompt.ts';
 import { managedChatPresentationForWire } from '../../src/config/api-client.ts';
-import { MIN_GOAL_EVAL_VERIFICATION_TOOL_CALLS, MIN_GOAL_TURNS_BEFORE_PASS } from '../../src/chat/goal/eval-tools.ts';
+import { ensureActiveGoal } from '../../src/state/session-schema.mjs';
+import { assessGoalReport } from '../../src/chat/goal/report.ts';
 import {
   createEmptyChatObject,
   flushScheduledSessionSaveForTests,
@@ -24,7 +25,7 @@ import {
 const FIXED_CHAT_ID = '11111111-1111-1111-1111-111111111111';
 const CONDITION = 'all unit tests pass';
 
-function seedChat(turnCount = MIN_GOAL_TURNS_BEFORE_PASS) {
+function seedChat(turnCount = 0) {
   const chat = createEmptyChatObject('m1');
   chat.id = FIXED_CHAT_ID;
   chat.providerId = 'lmstudio';
@@ -40,37 +41,41 @@ function seedChat(turnCount = MIN_GOAL_TURNS_BEFORE_PASS) {
   return chat;
 }
 
+function verdict(raw: string) {
+  const tools = ['execute_command'];
+  return { raw, tools, decision: assessGoalReport(raw, CONDITION, [], tools) };
+}
+
+const complete = JSON.stringify({
+  met: true, reason: 'Verified tests.', remaining: [],
+  checks: [{ requirement: CONDITION, status: 'verified', method: 'tool', detail: 'Tests passed', evidence: [1] }],
+});
+
 describe('evaluateGoal', () => {
   afterEach(() => {
     setGoalEvalAgentImplForTests(null);
-    setGoalEvalImplForTests(null);
     flushScheduledSessionSaveForTests();
     setSessionStateForTests(null);
   });
 
-  test('gate forces NO when agent returns YES with low verification tool count', async () => {
+  test('requires an independent review and honors its disagreement', async () => {
     const chat = seedChat();
-    setGoalEvalAgentImplForTests(async () => ({
-      raw: 'YES: rubber stamp.',
-      verificationToolCalls: MIN_GOAL_EVAL_VERIFICATION_TOOL_CALLS - 1,
-    }));
-
+    setGoalEvalAgentImplForTests(async (_chat, _condition, _signal, review) => {
+      if (!review) return verdict(complete);
+      assert.equal(review[0].requirement, CONDITION);
+      return verdict('NO: integration tests missing.');
+    });
     const result = await evaluateGoal(chat);
     assert.equal(result.met, false);
-    assert.match(result.reason, /Pass blocked/);
-    assert.match(result.reason, /verification tool call/);
+    assert.deepEqual(result.reviews.map(item => item.outcome), ['candidate', 'continue']);
   });
 
-  test('allows YES when agent returns sufficient verification tool calls', async () => {
+  test('a small goal can finish after two independent checks in one round', async () => {
     const chat = seedChat();
-    setGoalEvalAgentImplForTests(async () => ({
-      raw: 'YES: verified with tests.',
-      verificationToolCalls: MIN_GOAL_EVAL_VERIFICATION_TOOL_CALLS,
-    }));
-
+    setGoalEvalAgentImplForTests(async () => verdict(complete));
     const result = await evaluateGoal(chat);
     assert.equal(result.met, true);
-    assert.equal(result.reason, 'verified with tests.');
+    assert.deepEqual(result.reviews.map(item => item.outcome), ['candidate', 'achieved']);
   });
 });
 
@@ -183,7 +188,7 @@ describe('maybeContinueGoalAfterTurn', () => {
 
   test('a NO verdict counts the round and sends one continuation with the feedback', async () => {
     const chat = managed();
-    setGoalEvalAgentImplForTests(async () => ({ raw: 'NO: tests still failing.', verificationToolCalls: 5 }));
+    setGoalEvalAgentImplForTests(async () => verdict('NO: tests still failing.'));
     await maybeContinueGoalAfterTurn(chat);
     assert.equal(chat.activeGoal!.turnCount, 1);
     assert.equal(chat.activeGoal!.lastReason, 'tests still failing.');
@@ -194,14 +199,18 @@ describe('maybeContinueGoalAfterTurn', () => {
 
   test('an evaluator failure pauses the loop instead of re-running the agent', async () => {
     const chat = managed();
-    setGoalEvalAgentImplForTests(async () => ({ raw: 'NO: Goal evaluator failed: Background use of this CLI is off.', verificationToolCalls: 0, failed: true }));
+    setGoalEvalAgentImplForTests(async () => ({
+      raw: '', tools: [], decision: { met: false, failed: true, checks: [], reason: 'Background use of this CLI is off.' },
+    }));
     await maybeContinueGoalAfterTurn(chat);
     assert.deepEqual(sent, []);
     assert.equal(chat.activeGoal!.paused, true);
     assert.match(chat.activeGoal!.lastReason ?? '', /^Paused: .*Background use of this CLI is off/);
     // Resume clears the pause and continues on a real verdict.
-    setGoalEvalAgentImplForTests(async () => ({ raw: 'NO: not done.', verificationToolCalls: 4 }));
+    setGoalEvalAgentImplForTests(async () => verdict('NO: not done.'));
     await maybeContinueGoalAfterTurn(chat);
+    assert.equal(chat.activeGoal!.paused, true);
+    await resumeGoal(chat);
     assert.equal(chat.activeGoal!.paused, undefined);
     assert.equal(sent.length, 1);
   });
@@ -215,19 +224,98 @@ describe('maybeContinueGoalAfterTurn', () => {
   });
 
   test('achievement on a server-run chat never writes a local transcript row', async () => {
-    const chat = managed(MIN_GOAL_TURNS_BEFORE_PASS);
+    const chat = managed();
     const before = chat.history.length;
-    setGoalEvalAgentImplForTests(async () => ({ raw: 'YES: verified.', verificationToolCalls: MIN_GOAL_EVAL_VERIFICATION_TOOL_CALLS }));
+    setGoalEvalAgentImplForTests(async () => verdict(complete));
     await maybeContinueGoalAfterTurn(chat);
     assert.equal(chat.activeGoal!.achieved, true);
     assert.equal(chat.history.length, before);
     assert.deepEqual(sent, []);
   });
 
+  test('the legacy Loquat verdict continues with the open work and never writes an achievement marker', async () => {
+    const chat = seedChat(4);
+    chat.activeGoal!.conditionText = 'Finish the fully working UI and UX design system';
+    setGoalContinuationForTests(async (_chat, directive) => { sent.push(directive); });
+    setGoalEvalAgentImplForTests(async () => verdict(
+      'Checks passed.\nYES: Image drawing works, though the full goal remains an ongoing goal with items still open.',
+    ));
+    await maybeContinueGoalAfterTurn(chat);
+    assert.equal(chat.activeGoal!.turnCount, 5);
+    assert.equal(chat.activeGoal!.achieved, undefined);
+    assert.equal(chat.history.length, 0);
+    assert.equal(sent.length, 1);
+    assert.match(sent[0], /still open/);
+  });
+
+  test('replacing a goal cancels its evaluator and prevents a stale continuation', async () => {
+    const chat = managed();
+    setGoalEvalAgentImplForTests(async (_chat, _condition, signal) => {
+      setActiveGoal(chat, 'Replacement');
+      assert.ok(signal.aborted);
+      return verdict('NO: obsolete');
+    });
+    await maybeContinueGoalAfterTurn(chat);
+    assert.equal(chat.activeGoal!.conditionText, 'Replacement');
+    assert.equal(chat.activeGoal!.lastReason, undefined);
+    assert.deepEqual(sent, []);
+  });
+
+  test('reopens an older achieved goal, preserves history and continues once', async () => {
+    const chat = managed(5);
+    Object.assign(chat.activeGoal!, { achieved: true, lastReason: 'Earlier verdict' });
+    setGoalEvalAgentImplForTests(async () => verdict('NO: missing styles'));
+    await resumeGoal(chat);
+    assert.equal(chat.activeGoal!.achieved, undefined);
+    assert.equal(sent.length, 1);
+    assert.deepEqual(ensureActiveGoal(chat.activeGoal)?.reviews?.map(row => row.outcome), ['achieved', 'continue']);
+  });
+
+  test('discards an obsolete result and evaluates the newer completed turn exactly once', async () => {
+    const chat = managed();
+    let calls = 0;
+    setGoalEvalAgentImplForTests(async () => {
+      if (++calls === 1) {
+        noteManagedGoalExecution(chat, { executionId: 'e2', status: 'running' });
+        chat.agentExecution = { executionId: 'e2', status: 'completed' };
+        noteManagedGoalExecution(chat);
+        return verdict(complete);
+      }
+      return verdict('NO: newer work needs testing');
+    });
+    await maybeContinueGoalAfterTurn(chat);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(calls, 2);
+    assert.equal(chat.activeGoal!.achieved, undefined);
+    assert.equal(sent.length, 1);
+    assert.match(sent[0], /newer work needs testing/);
+  });
+
+  test('rejects completion if a newer execution starts during evaluation', async () => {
+    const chat = managed();
+    setGoalEvalAgentImplForTests(async () => {
+      chat.agentExecution = { executionId: 'new', status: 'running' };
+      return verdict(complete);
+    });
+    await maybeContinueGoalAfterTurn(chat);
+    assert.equal(chat.activeGoal!.achieved, undefined);
+    assert.deepEqual(sent, []);
+  });
+
+  test('pauses after three identical findings and can explicitly resume', async () => {
+    const chat = managed();
+    setGoalEvalAgentImplForTests(async () => verdict('NO: same missing styles'));
+    for (let round = 0; round < 3; round++) await maybeContinueGoalAfterTurn(chat);
+    assert.equal(chat.activeGoal!.paused, true);
+    assert.equal(sent.length, 2);
+    await resumeGoal(chat);
+    assert.equal(sent.length, 3);
+  });
+
   test('skips evaluation while a server turn is running or queued', async () => {
     const chat = managed();
     let calls = 0;
-    setGoalEvalAgentImplForTests(async () => { calls += 1; return { raw: 'NO: x', verificationToolCalls: 0 }; });
+    setGoalEvalAgentImplForTests(async () => { calls += 1; return verdict('NO: x'); });
     chat.agentExecution = { executionId: 'e2', status: 'running' };
     await maybeContinueGoalAfterTurn(chat);
     chat.agentExecution = { executionId: 'e2', status: 'completed' };

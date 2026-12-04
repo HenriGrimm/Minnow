@@ -144,7 +144,7 @@ async function toggleThreadGoal(chat: Chat, anchor: HTMLElement): Promise<void> 
     goalPopover.close('anchor');
     return;
   }
-  const [{ getGoalEvalSession, subscribeGoalEvalSessions }, { isGoalEvaluating }, { isGoalTurnBusy, maybeContinueGoalAfterTurn }] = await Promise.all([
+  const [{ getGoalEvalSession, subscribeGoalEvalSessions }, { isGoalEvaluating }, { isGoalTurnBusy, resumeGoal }] = await Promise.all([
     import('../chat/goal/eval-session'),
     import('../chat/goal/evaluating-state'),
     import('../chat/goal/evaluate'),
@@ -176,31 +176,59 @@ async function toggleThreadGoal(chat: Chat, anchor: HTMLElement): Promise<void> 
     void import('./goal-active-hint').then(({ syncGoalActiveHint }) => syncGoalActiveHint());
     renderSidebar();
   }, 'stop');
-  const resume = button(goal.achieved ? 'Review changes' : 'Resume loop', () => {
-    if (activeChat()?.id !== chat.id || getActiveGoal(chat) !== goal) return;
-    if (goal.achieved) {
-      goalPopover?.close();
-      openSurface('changes', { force: true });
-      return;
+  const review = button('Review changes', () => {
+    goalPopover?.close();
+    openSurface('changes', { force: true });
+  }, 'gitGraph');
+  const resume = button('Resume loop', () => {
+    if (activeChat()?.id !== chat.id || getActiveGoal(chat) !== goal || isGoalTurnBusy(chat) || isGoalEvaluating(chat.id)) return;
+    goalPopover?.close();
+    void resumeGoal(chat).catch(error => showToast(error instanceof Error ? error.message : 'Could not resume the goal', 'error'));
+  }, 'loop');
+  const history = el('div', 'graphite-goal-card__history');
+  controls.append(stop, review, resume);
+  root.append(heading, el('p', 'graphite-goal-card__condition', goal.conditionText), evaluator, history, controls);
+
+  let shownReviews = goal.reviews;
+  function renderReviews(): void {
+    shownReviews = goal?.reviews;
+    history.replaceChildren();
+    history.hidden = !shownReviews?.length;
+    for (const item of [...(shownReviews ?? [])].reverse()) {
+      const details = el('details', '');
+      const verified = item.checks.filter(check => check.status === 'verified').length;
+      const coverage = item.checks.length ? ' · ' + verified + '/' + item.checks.length + ' verified' : '';
+      const stage = item.stage === 'review' ? 'final review' : 'evaluation';
+      details.append(el('summary', '', 'Round ' + item.round + ' · ' + stage + ' · ' + item.outcome + coverage));
+      details.append(el('p', '', item.reason));
+      for (const check of item.checks) {
+        const row = el('p', '');
+        row.append(el('strong', '', check.requirement + ' · ' + check.status), document.createElement('br'), check.detail);
+        const evidence = check.evidence.map(id => item.tools[id - 1]).filter(Boolean);
+        if (check.status === 'verified' && evidence.length) {
+          row.append(document.createElement('br'), el('small', '', evidence.join(', ')));
+        }
+        details.append(row);
+      }
+      history.append(details);
     }
-    if (isGoalTurnBusy(chat) || isGoalEvaluating(chat.id)) return;
-    resume.disabled = true;
-    void ensureChatHistoryLoaded(chat.id).then(() => {
-      if (activeChat()?.id === chat.id && getActiveGoal(chat) === goal && !isGoalTurnBusy(chat)) return maybeContinueGoalAfterTurn(chat);
-    }).catch(error => showToast(error instanceof Error ? error.message : 'Could not resume the goal', 'error')).finally(sync);
-  }, goal.achieved ? 'gitGraph' : 'loop');
-  controls.append(stop, resume);
-  root.append(heading, el('p', 'graphite-goal-card__condition', goal.conditionText), evaluator, controls);
+  }
+  renderReviews();
 
   function sync(): void {
     const latest = getGoalEvalSession(chat.id);
     const running = isGoalEvaluating(chat.id) || isGoalTurnBusy(chat);
     state.textContent = goal?.achieved ? 'Achieved' : goal?.paused ? 'Paused' : running ? 'Running' : 'Ready';
     rounds.textContent = `${goal?.turnCount ?? 0} ${goal?.turnCount === 1 ? 'round' : 'rounds'}`;
-    result.textContent = (goal?.paused ? goal.lastReason : undefined) || latest?.reason || goal?.lastReason || (running ? 'Evaluating…' : 'Waiting for the next round');
+    result.textContent = latest?.status === 'running' ? (latest.finalReview ? 'Independently checking completion…' : 'Evaluating…')
+      : goal?.lastReason || latest?.reason || 'Waiting for the next round';
     inspect.hidden = !latest;
     stop.hidden = Boolean(goal?.achieved);
-    resume.disabled = running && !goal?.achieved;
+    review.hidden = !goal?.achieved;
+    resume.disabled = running;
+    resume.lastChild!.textContent = goal?.achieved ? 'Reopen goal' : 'Resume loop';
+    resume.title = 'Verify again and continue working if the goal is incomplete';
+    if (shownReviews !== goal?.reviews) renderReviews();
   }
   sync();
   const unsubscribe = subscribeGoalEvalSessions(latest => { if (latest.chatId === chat.id) queueMicrotask(sync); });

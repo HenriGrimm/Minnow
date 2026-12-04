@@ -399,6 +399,8 @@ html.is-electron-shell .graphite-thread-header__actions {
 }
 
 .mn-popover.graphite-goal-popover {
+  max-height: calc(100vh - 80px);
+  overflow: auto;
   width: 400px;
   max-width: calc(100vw - 16px);
   padding: 16px;
@@ -455,7 +457,25 @@ html.is-electron-shell .graphite-thread-header__actions {
   font-size: 12px;
 }
 
+.graphite-goal-card__history {
+  max-height: 32vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.graphite-goal-card__history summary {
+  cursor: pointer;
+  padding: 5px 0;
+}
+
+.graphite-goal-card__history p,
+.graphite-goal-card__evaluator p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .graphite-goal-card__actions {
+  flex-wrap: wrap;
   justify-content: flex-end;
 }
 

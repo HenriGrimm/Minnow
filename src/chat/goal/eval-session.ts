@@ -13,6 +13,7 @@ export interface GoalEvalSession {
   verificationToolCalls: number;
   /** Tool name shown in the drawer footer while tools execute. */
   liveCurrentToolName?: string;
+  finalReview?: boolean;
   rawVerdict?: string;
   met?: boolean;
   reason?: string;
@@ -57,6 +58,10 @@ export function getGoalEvalSession(chatId: string): GoalEvalSession | null {
   return sessionsByChatId.get(id) ?? null;
 }
 
+export function forgetGoalEvalSession(chatId: string): void {
+  sessionsByChatId.delete(chatId);
+}
+
 /** Begin a new evaluation pass (replaces any prior session for this chat). */
 export function startGoalEvalSession(chatId: string, conditionText: string): GoalEvalSession {
   const id = chatId.trim();
@@ -82,6 +87,7 @@ export function patchGoalEvalSession(
       | 'messages'
       | 'verificationToolCalls'
       | 'liveCurrentToolName'
+      | 'finalReview'
       | 'rawVerdict'
       | 'status'
       | 'endedAt'

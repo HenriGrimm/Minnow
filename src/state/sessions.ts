@@ -58,6 +58,8 @@ import { ensureTokenLedger } from '../usage/token-ledger';
 import { getWorkspacePath } from './workspace';
 import { notifyPluginContextChanged } from '../plugins/events';
 import { getRouterConfigSync } from '../models/routers';
+import { cancelGoalEvaluation } from '../chat/goal/evaluating-state';
+import { forgetGoalEvalSession } from '../chat/goal/eval-session';
 import { MAX_GOAL_CONDITION_CHARS } from '../chat/goal/parse-command';
 import { validateChatRequest } from '../../server/chats/contracts.js';
 import {
@@ -1966,6 +1968,8 @@ export function markChatDirty(chat: Chat, { transcriptChanged = true }: { transc
 export function setActiveGoal(chat: Chat, conditionText: string, skillId?: string): void {
   const trimmed = conditionText.trim().slice(0, MAX_GOAL_CONDITION_CHARS);
   if (!trimmed) return;
+  cancelGoalEvaluation(chat.id);
+  forgetGoalEvalSession(chat.id);
   chat.activeGoal = {
     conditionText: trimmed,
     ...(skillId ? { skillId } : {}),
@@ -1985,6 +1989,8 @@ export function canArmSkillGoal(chat: Chat): boolean {
 /** Remove goal state from the chat (/goal clear, /clear, etc.). */
 export function clearActiveGoal(chat: Chat): void {
   if (!chat.activeGoal) return;
+  cancelGoalEvaluation(chat.id);
+  forgetGoalEvalSession(chat.id);
   chat.activeGoal = undefined;
   touchChat(chat);
   scheduleSaveSessions();

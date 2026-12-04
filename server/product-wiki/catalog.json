@@ -115,11 +115,12 @@
       "summary": "Type / at the start of an empty composer, then choose a skill or command from the menu. Continue with the exact task and relevant file or issue. Use the picker to see what is installed. Workflow skills Skill Use it to Example /ask Investigate with a read only turn /ask What invok",
       "headings": [
         "Workflow skills",
+        "Work toward a goal",
         "Run a follow-up or compact a thread",
         "Install or write a skill"
       ],
       "section": "Chat",
-      "hash": "b1a62a9a2a2ada186315c71339330a1718d7bec5f862ce4d343de1613fbc4868"
+      "hash": "8ee04a5d71ff6ce9b30cc182619864ffd3dac049dd8cd09354a94b4af4577e78"
     },
     {
       "path": "documentation/manual/chat/factory.md",
@@ -144,7 +145,7 @@
     {
       "path": "documentation/manual/apps/code.md",
       "title": "Edit, run, and review in Code",
-      "summary": "Start in an open workspace and choose a thread or New thread . The thread header opens the side and bottom panels. Use + in an open panel to add another surface. See Workspace navigation for the launcher and thread card. Drop a file, editor selection, editor or preview tab, or an",
+      "summary": "Start in an open workspace and choose a thread or New thread . The thread header opens the side and bottom panels. Use + in an open panel to add another surface. See Workspace navigation for the launcher and thread card. In desktop Code, opening a surface in a new thread keeps th",
       "headings": [
         "Ask the agent to open another thread",
         "Find and edit a file",
@@ -158,7 +159,7 @@
         "Code map"
       ],
       "section": "Apps",
-      "hash": "3bf1ffde0fd4ce39d0eea362aa896e2013cb7d36d7ab1c5ac105f8dafba0455d"
+      "hash": "8a0469b191ad1e746a4afb1f869b8a2cdc63859547c1b0536c56c3b5b08a1d4a"
     },
     {
       "path": "documentation/manual/apps/models.md",
@@ -172,19 +173,19 @@
         "Usage and cost"
       ],
       "section": "Apps",
-      "hash": "7387bc964bdeb9269fbb2009974a8827f232301a788f0e3270823b2953736d3a"
+      "hash": "6284fa70fd27fcf74d162ae7b5be757e3bebc8881498119e108f0a36d9f88022"
     },
     {
       "path": "documentation/manual/apps/issues.md",
       "title": "Capture, assign, and review issues",
-      "summary": "Open Issues from the command palette. Select the workspace you want to work in. To keep issues beside a Code thread, open the surface launcher and use Open issues beside Issue . Capture a bug in context 1. Use New issue in Issues, or Capture issue in a Code thread. The thread cap",
+      "summary": "Open Issues from the command palette. Select the workspace you want to work in. To keep issues beside a Code thread, open the surface launcher and use Open issues beside Issue . Minnow issue links in chat open the issue directly in Issues , not in a browser. Capture a bug in cont",
       "headings": [
         "Capture a bug in context",
         "Hand it to an agent",
         "Sync with GitHub"
       ],
       "section": "Apps",
-      "hash": "a053e3abe9204407478595d171d41506ad5e6cb42ec59e6f4151e263a84405b7"
+      "hash": "c23f1e2597d02fdfd6189450fbe5d6975fec0375705dcede2887ab5425da0b68"
     },
     {
       "path": "documentation/manual/apps/brain.md",

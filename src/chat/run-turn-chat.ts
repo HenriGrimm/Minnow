@@ -91,6 +91,7 @@ import type { ApplyContextPolicyResult } from './context/apply-policy';
 import { hiddenTranscriptUserMessage } from './hidden-transcript-user-messages';
 import { normalizeModeId } from './modes/types';
 import { resolveOutboundSystemMessages } from './prompts/compose-context';
+import { cancelGoalEvaluation } from './goal/evaluating-state';
 import {
   beginChatTurnSetup,
   endChatTurnSetup,
@@ -744,6 +745,7 @@ export async function runChatTurn(options: RunChatTurnOptions): Promise<boolean>
     syncComposerFromStreamingState();
     return false;
   }
+  cancelGoalEvaluation(chat.id);
   if (isServerStorageMode()) await loadAgentConversationsCapability();
   if (resumeGenerationId) {
     try {

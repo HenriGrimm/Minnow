@@ -10,6 +10,8 @@ export const GOAL_EVAL_TOOL_ALLOWLIST = [
   'git_status',
   'git_diff',
   'git_log',
+  'browser_reserve_tab',
+  'browser_release_tab',
   'browser_list',
   'browser_navigate',
   'browser_snapshot',
