@@ -876,8 +876,13 @@ test('long-history backfill merges work into one disclosure per turn', async () 
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   assert.equal(mount.querySelectorAll('.chat-work').length, 1);
-  assert.equal(mount.querySelectorAll('.tool-call-msg').length, 25);
-  assert.equal(mount.querySelectorAll('.tool-call-msg.chat-work-hidden').length, 25);
+  assert.equal(mount.querySelectorAll('.tool-call-msg').length, 0, 'collapsed history allocates no tool bodies');
+  assert.equal(mount.querySelectorAll('.history-work-range.chat-work-hidden').length, 1);
+  mount.querySelector('.chat-work').click();
+  for (let n = 0; !mount.querySelector('.tool-call-msg') && n < 30; n++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.ok(mount.querySelector('.tool-call-msg'), 'expansion materializes visible work');
+  mount.querySelector('.chat-work').click();
+  assert.equal(mount.querySelectorAll('.tool-call-msg').length, 0);
   assert.equal(mount.querySelectorAll('.chat-turn-changes').length, 1);
 });
 
@@ -1189,9 +1194,10 @@ test('a repeat sync of a long live turn writes no transcript classes', async () 
   }
   appendStreamingAssistantRow(chat.id);
   installChatWorkView(mount, chat, () => true);
+  for (let n = 0; !mount.querySelector('.chat-step') && n < 30; n++) await new Promise(resolve => setTimeout(resolve, 10));
   const steps = mount.querySelectorAll('.chat-step').length;
   const joined = mount.querySelectorAll('.chat-step--joined').length;
-  assert.ok(steps >= 40 && joined >= 39, `rail painted (${steps} steps, ${joined} joined)`);
+  assert.ok(steps >= 10 && joined >= 9, `rail painted (${steps} steps, ${joined} joined)`);
 
   const records = [];
   const observer = new win.MutationObserver((list) => records.push(...list));
@@ -1272,4 +1278,75 @@ test('the live tick repaints the activity line without walking a long run', asyn
   }
   assert.ok(reads >= history.length, `full sync after history grew (${reads} reads)`);
   row.streamStatus.dispose();
+});
+
+test('a growing managed turn compacts the loaded suffix and keeps late tool results on expansion', async () => {
+  chat.chatCommandVersion = 1;
+  chat.history = [{ role: 'user', content: 'Grow' },
+    ...Array.from({ length: 20 }, (_, i) => tool(String(i), i + '.ts')).flat()];
+  renderChatFromHistory(chat);
+  assert.ok(Number(mount.dataset.historyStart) > 0);
+  for (let i = 20; i < 55; i++) {
+    const [call, result] = tool(String(i), i + '.ts');
+    chat.history.push(call);
+    renderChatFromHistory(chat);
+    chat.history.push({ ...result, content: 'Late result ' + i });
+    renderChatFromHistory(chat);
+  }
+  const range = mount.querySelector('.history-work-range');
+  assert.ok(range);
+  assert.ok(mount.querySelectorAll('.tool-call-msg').length < 24);
+  mount.dispatchEvent(new win.WheelEvent('wheel', { deltaY: -40 }));
+  for (let i = 0; i < 60 && Number(mount.dataset.historyStart); i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(mount.dataset.historyStart, '0');
+  assert.equal(mount.querySelectorAll('[data-tool-call-id="0"]').length, 1);
+  mount.querySelector('.chat-work').click();
+  // Like search, request a specific off-screen page and inspect it when mounted.
+  const { revealWorkIndex } = await import('../../src/ui/history-work-range.ts');
+  let result;
+  const observer = new win.MutationObserver(() => {
+    const matches = mount.querySelectorAll('[data-tool-call-id="20"]');
+    if (matches.length) result = Array.from(matches, row => row.textContent);
+  });
+  observer.observe(range, { childList: true, subtree: true });
+  revealWorkIndex(mount, 41);
+  for (let i = 0; i < 60 && !result; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  observer.disconnect();
+  assert.equal(result?.length, 1);
+  assert.match(result[0], /Late result 20/);
+});
+
+test('ordinary older turns page together, keep the latest answer and release detached pages', async () => {
+  chat.history = Array.from({ length: 100 }, (_, i) => [
+    { role: 'user', content: 'Question ' + i }, { role: 'assistant', content: 'Answer ' + i },
+  ]).flat();
+  renderChatFromHistory(chat);
+  const range = mount.querySelector('.history-turn-range');
+  assert.ok(range);
+  assert.match(mount.textContent, /Answer 99/);
+  for (let i = 0; i < 60 && !range.querySelector('.msg.user'); i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.match(range.textContent, /Answer 0/);
+  assert.ok(range.querySelectorAll('.msg.user').length < 20);
+  mount.replaceChildren();
+  disposeChatWorkView(mount);
+  assert.equal(range.children.length, 0);
+});
+
+test('local round folding keeps the unfinished owner and removes settled tool nodes exactly once', async () => {
+  const { compactLocalChatWork } = await import('../../src/ui/messages.ts');
+  chat.history = [{ role: 'user', content: 'Local' },
+    ...Array.from({ length: 23 }, (_, i) => tool(String(i), i + '.ts')).flat()];
+  renderChatFromHistory(chat);
+  mount.dispatchEvent(new win.WheelEvent('wheel', { deltaY: -40 }));
+  for (let i = 0; i < 60 && Number(mount.dataset.historyStart); i++) await new Promise(resolve => setTimeout(resolve, 10));
+  for (const row of mount.querySelectorAll('.tool-call-msg')) delete row.dataset.historyIndex;
+  chat.history.push(...tool('last', 'last.ts'), tool('unfinished', 'pending.ts')[0]);
+  const pending = document.createElement('div');
+  pending.className = 'tool-call-msg';
+  pending.dataset.toolCallId = 'unfinished';
+  mount.append(pending);
+  compactLocalChatWork(chat, mount);
+  assert.ok(pending.isConnected);
+  assert.equal(mount.querySelectorAll(':scope > .history-work-range').length, 1);
+  assert.equal(mount.querySelectorAll(':scope > .tool-call-msg').length, 1);
 });

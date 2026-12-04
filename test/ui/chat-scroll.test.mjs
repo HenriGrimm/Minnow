@@ -14,6 +14,7 @@ const {
   restoreChatScrollAnchor,
   scrollChatToBottom,
   scrollChatIfPinned,
+  scheduleChatFollow,
 } = await import('../../src/ui/chat-scroll.ts');
 
 function makeChatArea({ scrollHeight, clientHeight, scrollTop }) {
@@ -29,6 +30,33 @@ function makeChatArea({ scrollHeight, clientHeight, scrollTop }) {
 }
 
 describe('chat-scroll', () => {
+  test('a stream burst schedules one follow read and respects an intervening upward gesture', async () => {
+    const window = new Window();
+    globalThis.document = window.document;
+    const area = document.createElement('main');
+    area.id = 'chatArea';
+    document.body.append(area);
+    const frames = [];
+    window.requestAnimationFrame = callback => frames.push(callback);
+    let reads = 0;
+    Object.defineProperties(area, {
+      scrollHeight: { get: () => { reads++; return 400; } }, clientHeight: { value: 400 },
+    });
+    try {
+      initChatScroll();
+      const flush = () => frames.splice(0).forEach(callback => callback(0));
+      flush();
+      reads = 0;
+      for (let n = 0; n < 100; n++) scheduleChatFollow();
+      assert.equal(reads, 0);
+      flush();
+      assert.equal(reads, 1);
+      scheduleChatFollow();
+      area.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -100 }));
+      flush();
+      assert.equal(isChatScrollPinned(), false);
+    } finally { await window.happyDOM.close(); }
+  });
   test('an up/down reversal during a follow write reaches the tail without Jump to latest', async () => {
     const window = new Window();
     globalThis.document = window.document;
@@ -258,9 +286,10 @@ describe('chat-scroll', () => {
     try {
       assert.ok(observed.has(area));
       assert.ok(observed.has(row), 'fixed-height root alone cannot report transcript growth');
+      scheduleChatFollow();
       height = 2100;
       resize();
-      assert.equal(top, 1700, 'expanded Full view reaches the new bottom without a scroll event');
+      assert.equal(top, 1700, 'resize consumes an already queued stream follow before paint');
       const before = writes;
       resize();
       assert.equal(writes, before, 'settled layout must not keep writing scrollTop');

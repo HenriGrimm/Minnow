@@ -28,7 +28,7 @@ async function waitForCapture(pending, signal) {
  * baseline certify that another chat/user has not changed the files.
  * Segments are observations for explicit recovery, not an automatic whole-tree undo.
  */
-export function createChatCheckpointCoordinator({ repository, capture = snapshotCreateForCheckpoint } = {}) {
+export function createChatCheckpointCoordinator({ repository, capture = snapshotCreateForCheckpoint, onInterruptedWork } = {}) {
   const db = repository.getDatabase();
   const read = (executionId, id) => {
     const row = db.prepare('SELECT state,payload_json FROM chat_workspace_checkpoints WHERE execution_id=? AND checkpoint_id=?').get(executionId, id);
@@ -46,8 +46,11 @@ export function createChatCheckpointCoordinator({ repository, capture = snapshot
       };
       const assertCurrent = async (activeId = '') => {
         await assertIdentity();
-        const uncertain = db.prepare("SELECT execution_id FROM chat_workspace_checkpoints WHERE workspace_key=? AND state IN ('executing','uncertain') AND NOT (execution_id=? AND checkpoint_id=? AND state='executing') LIMIT 1")
+        const uncertain = db.prepare("SELECT execution_id,chat_id FROM chat_workspace_checkpoints WHERE workspace_key=? AND state IN ('executing','uncertain') AND NOT (execution_id=? AND checkpoint_id=? AND state='executing') LIMIT 1")
           .get(workspaceKey, executionId, activeId);
+        // Whoever holds the checkout must be moving toward release; nudge its
+        // reconciler so a blocked edit never depends on a timer that is gone.
+        if (uncertain && uncertain.execution_id !== executionId) { try { onInterruptedWork?.(uncertain.chat_id); } catch { /* best effort */ } }
         if (uncertain) throw new ChatContractError(uncertain.execution_id === executionId ? 'recovery_required' : 'ownership_conflict',
           'Interrupted work in this checkout is still being resolved. Try the edit again once it has stopped.');
       };
@@ -62,7 +65,8 @@ export function createChatCheckpointCoordinator({ repository, capture = snapshot
           const result = await capture({ cwd, message: `minnow ${stage} ${executionId}` });
           if (!result?.ok || !result.sha) {
             if (result?.error === 'Not a git repository') return { skipped: 'not_git' };
-            throw new ChatContractError('capability_unavailable', 'Could not capture a safety checkpoint; no new mutation was admitted');
+            const cause = typeof result?.error === 'string' && result.error.trim() ? ` (${result.error.trim().slice(0, 300)})` : '';
+            throw new ChatContractError('capability_unavailable', `Could not capture a safety checkpoint; no new mutation was admitted${cause}`);
           }
           return { sha: result.sha, ...(result.headSha ? { headSha: result.headSha } : {}) };
         } finally { try { onTiming?.(stage, performance.now() - started); } catch { /* diagnostics */ } }

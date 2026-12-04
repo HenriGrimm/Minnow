@@ -2,7 +2,7 @@ import { formatGenerationErrorMessage } from '../../api/generations';
 import { loadGoalEvalConfig } from '../../config/goal-eval-meta';
 import { sessionState } from '../../state/sessions';
 import { resolveChatToolWorkspaceRoot } from '../../state/chat-worktree';
-import type { ApiMessage, Chat, ToolCall } from '../../types';
+import type { ApiMessage, Chat, GoalCheck, ToolCall } from '../../types';
 import { ensureToolConfigReady } from '../../tools/config';
 import { executeTool } from '../../tools/client';
 import { runHeadlessToolBatch } from '../../tools/headless-tool-batch';
@@ -10,20 +10,21 @@ import type { ChatCompletionBody } from '../../api/chat';
 import { extractGoalEvalCompletionText } from './completion-text';
 import {
   getGoalEvalToolDefinitions,
-  isGoalEvalVerificationTool,
   MAX_GOAL_EVAL_TOOL_ROUNDS,
   MAX_GOAL_EVAL_VERDICT_RETRIES,
 } from './eval-tools';
 import { buildGoalEvalMessages, GOAL_EVAL_VERDICT_NUDGE } from './prompt';
-import { isGoalEvalVerdictResponse } from './parse-response';
+import { assessGoalReport, successfulVerification, type GoalDecision } from './report';
+import { openAgentBrowserRuntime } from '../../tools/agent-browser-runtime';
+import { extractAssistantCompletionText } from '../../api/chat';
+import { extractInlineThinkingFromContent } from '../../api/inline-thinking';
 import { createGoalEvalProviderPort } from './provider-port';
 import { patchGoalEvalSession } from './eval-session';
 
 export interface GoalEvalAgentResult {
   raw: string;
-  verificationToolCalls: number;
-  /** The evaluator could not produce a verdict (model/config/provider failure), not a NO. */
-  failed?: true;
+  tools: string[];
+  decision: GoalDecision;
 }
 
 let goalEvalPortFactory: typeof createGoalEvalProviderPort = createGoalEvalProviderPort;
@@ -62,170 +63,107 @@ async function completeGoalEvalWithRetry(
   }
 }
 
-function countVerificationToolCalls(toolCalls: ToolCall[]): number {
-  return toolCalls.filter((tc) => isGoalEvalVerificationTool(tc.function.name)).length;
-}
-
-/** Run the agentic verifier loop for one evaluation pass. */
 export async function runGoalEvalAgent(
-  chat: Chat,
-  conditionText: string,
-  signal: AbortSignal,
+  chat: Chat, conditionText: string, signal: AbortSignal, reviewChecks?: GoalCheck[],
 ): Promise<GoalEvalAgentResult> {
-  return goalEvalAgentImpl(chat, conditionText, signal);
+  return goalEvalAgentImpl(chat, conditionText, signal, reviewChecks);
 }
 
 async function runGoalEvalAgentInner(
-  chat: Chat,
-  conditionText: string,
-  signal: AbortSignal,
+  chat: Chat, conditionText: string, signal: AbortSignal, reviewChecks?: GoalCheck[],
 ): Promise<GoalEvalAgentResult> {
   const config = await loadGoalEvalConfig();
   const modelId = config.modelId.trim() || chat.modelId.trim();
-  const messages: ApiMessage[] = buildGoalEvalMessages(chat, conditionText);
-
-  if (!modelId) {
-    const raw = 'NO: No model configured for goal evaluation.';
-    patchGoalEvalSession(chat.id, {
-      messages: [...messages, { role: 'assistant', content: raw }],
-      rawVerdict: raw,
-      liveCurrentToolName: undefined,
-    });
-    return {
-      raw,
-      verificationToolCalls: 0,
-      failed: true,
-    };
-  }
+  let prior = reviewChecks ?? chat.activeGoal?.checks ?? [];
+  const messages = buildGoalEvalMessages(chat, conditionText, reviewChecks);
+  const tools: string[] = [];
+  const fail = (reason: string): GoalEvalAgentResult => ({
+    raw: reason, tools, decision: { met: false, reason, checks: prior, failed: true },
+  });
+  if (!modelId) return fail('No model configured for goal evaluation.');
 
   await ensureToolConfigReady();
-
-  const providerId = config.providerId.trim() || chat.providerId?.trim() || undefined;
-  const port = goalEvalPortFactory(providerId);
-  const tools = getGoalEvalToolDefinitions();
-  const workspaceRoot =
-    resolveChatToolWorkspaceRoot(chat, sessionState?.groups ?? undefined) ?? undefined;
-
-  let verificationToolCalls = 0;
+  const port = goalEvalPortFactory(config.providerId.trim() || chat.providerId?.trim() || undefined);
+  const definitions = getGoalEvalToolDefinitions();
+  const allowed = new Set(definitions.map(tool => tool.function.name));
+  const workspaceRoot = resolveChatToolWorkspaceRoot(chat, sessionState?.groups ?? undefined) ?? undefined;
+  const owner = { chatId: chat.id, runId: crypto.randomUUID(), agentId: 'goal-evaluator' };
+  let browser: Awaited<ReturnType<typeof openAgentBrowserRuntime>> = null;
   let verdictRetries = 0;
   let toolRounds = 0;
 
-  const syncSession = (liveCurrentToolName?: string): void => {
+  function sync(liveCurrentToolName?: string): void {
+    if (signal.aborted) return;
     patchGoalEvalSession(chat.id, {
-      messages: [...messages],
-      verificationToolCalls,
-      liveCurrentToolName,
+      messages: [...messages], verificationToolCalls: tools.length, liveCurrentToolName,
     });
-  };
+  }
 
-  syncSession();
-
+  sync();
   try {
     for (;;) {
-      const toolsAllowed = tools.length > 0 && toolRounds < MAX_GOAL_EVAL_TOOL_ROUNDS;
-      const body: ChatCompletionBody = {
-        model: modelId,
-        messages,
-        temperature: config.temperature,
-        max_tokens: config.maxTokens,
-        ...(toolsAllowed ? { tools, tool_choice: 'auto' as const } : {}),
-      };
-
-      const chunk = await completeGoalEvalWithRetry(port, body, signal);
+      signal.throwIfAborted();
+      const toolsAllowed = definitions.length > 0 && toolRounds < MAX_GOAL_EVAL_TOOL_ROUNDS;
+      const chunk = await completeGoalEvalWithRetry(port, {
+        model: modelId, messages, temperature: config.temperature, max_tokens: config.maxTokens,
+        ...(toolsAllowed ? { tools: definitions, tool_choice: 'auto' as const } : {}),
+      }, signal);
+      signal.throwIfAborted();
       const message = chunk.choices?.[0]?.message;
-      const toolCalls: ToolCall[] =
-        message && Array.isArray((message as { tool_calls?: ToolCall[] }).tool_calls)
-          ? ((message as { tool_calls?: ToolCall[] }).tool_calls ?? [])
-          : [];
-
-      if (toolCalls.length > 0 && toolsAllowed) {
+      const calls = (message as { tool_calls?: ToolCall[] } | undefined)?.tool_calls;
+      const toolCalls = Array.isArray(calls) ? calls : [];
+      if (toolCalls.length && toolsAllowed) {
         toolRounds += 1;
-        verificationToolCalls += countVerificationToolCalls(toolCalls);
-        messages.push({
-          role: 'assistant',
-          content: extractGoalEvalCompletionText(message) || null,
-          tool_calls: toolCalls,
-        });
-        syncSession(toolCalls[0]?.function.name);
-
+        messages.push({ role: 'assistant', content: extractGoalEvalCompletionText(message) || null, tool_calls: toolCalls });
+        sync(toolCalls[0].function.name);
+        if (!browser && toolCalls.some(call => allowed.has(call.function.name) && call.function.name.startsWith('browser_'))) {
+          browser = await openAgentBrowserRuntime(owner);
+        }
         const outcomes = await runHeadlessToolBatch({
-          toolCalls,
-          signal,
-          execute: (name, args, ctx) =>
-            executeTool(name, args as Record<string, unknown>, {
-              chatId: chat.id,
-              toolCallId: ctx.toolCallId,
-              modeId: chat.modeId,
-              workspaceRoot,
-            }),
+          toolCalls, signal,
+          execute: async (name, args, ctx) => {
+            if (!allowed.has(name)) return { content: 'Error: unavailable verification tool.' };
+            const input = args as Record<string, unknown>;
+            if (name.startsWith('browser_') && (!browser || input.surface === 'user')) {
+              return { content: 'Error: isolated evaluator browser unavailable. Report unverified UI as blocked.' };
+            }
+            if (name === 'execute_command' && input.background) return { content: 'Error: use foreground commands.' };
+            return executeTool(name, input, {
+              ...owner, toolCallId: ctx.toolCallId, modeId: chat.modeId, workspaceRoot, signal, skipResultCache: true,
+            });
+          },
         });
-
         for (const outcome of outcomes) {
-          const tc = outcome.toolCall;
-          messages.push({
-            role: 'tool',
-            tool_call_id: tc.id,
-            content: outcome.parseError ?? outcome.result?.content ?? '',
-          });
+          const content = outcome.parseError ?? outcome.result?.content ?? '';
+          let label = 'No usable evidence';
+          if (successfulVerification(outcome) && tools.length < 256) {
+            tools.push(outcome.toolCall.function.name);
+            label = 'Evidence ' + tools.length;
+          }
+          messages.push({ role: 'tool', tool_call_id: outcome.toolCall.id, content: label + '\n' + content });
         }
-        syncSession();
-        if (toolRounds >= MAX_GOAL_EVAL_TOOL_ROUNDS) {
-          messages.push({ role: 'user', content: GOAL_EVAL_VERDICT_NUDGE });
-          syncSession();
-        }
+        if (toolRounds >= MAX_GOAL_EVAL_TOOL_ROUNDS) messages.push({ role: 'user', content: GOAL_EVAL_VERDICT_NUDGE });
+        sync();
         continue;
       }
 
-      const raw = extractGoalEvalCompletionText(message);
-      const trimmed = raw.trim();
-      if (trimmed) {
-        if (!isGoalEvalVerdictResponse(trimmed)) {
-          if (verdictRetries < MAX_GOAL_EVAL_VERDICT_RETRIES) {
-            verdictRetries += 1;
-            messages.push({ role: 'assistant', content: trimmed });
-            messages.push({ role: 'user', content: GOAL_EVAL_VERDICT_NUDGE });
-            syncSession();
-            continue;
-          }
-
-          const fallback = `NO: Evaluator did not return a YES/NO verdict after ${MAX_GOAL_EVAL_VERDICT_RETRIES} attempts.`;
-          patchGoalEvalSession(chat.id, {
-            messages: [...messages, { role: 'assistant', content: fallback }],
-            verificationToolCalls,
-            liveCurrentToolName: undefined,
-            rawVerdict: fallback,
-          });
-          return { raw: fallback, verificationToolCalls, failed: true };
-        }
-
-        patchGoalEvalSession(chat.id, {
-          messages: [...messages, { role: 'assistant', content: trimmed }],
-          verificationToolCalls,
-          liveCurrentToolName: undefined,
-          rawVerdict: trimmed,
-        });
-        return { raw: trimmed, verificationToolCalls };
+      // Only a visible final answer can authorize completion.
+      const raw = extractInlineThinkingFromContent(extractAssistantCompletionText(message)).reply.trim();
+      if (!raw) return fail('Evaluator returned no visible final report.');
+      messages.push({ role: 'assistant', content: raw });
+      const decision = assessGoalReport(raw, conditionText, prior, tools);
+      if (!decision.retry || verdictRetries >= MAX_GOAL_EVAL_VERDICT_RETRIES) {
+        sync();
+        return { raw, tools, decision };
       }
-
-      return {
-        raw: 'NO: Evaluator returned an empty response.',
-        verificationToolCalls,
-        failed: true,
-      };
+      prior = decision.checks;
+      verdictRetries += 1;
+      messages.push({ role: 'user', content: decision.reason + '\n' + GOAL_EVAL_VERDICT_NUDGE });
+      sync();
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    const raw = `NO: Goal evaluator failed: ${formatGenerationErrorMessage(message)}`;
-    patchGoalEvalSession(chat.id, {
-      messages: [...messages, { role: 'assistant', content: raw }],
-      rawVerdict: raw,
-      liveCurrentToolName: undefined,
-      verificationToolCalls,
-    });
-    return {
-      raw,
-      verificationToolCalls,
-      failed: true,
-    };
+    return fail('Goal evaluator failed: ' + formatGenerationErrorMessage(err instanceof Error ? err.message : String(err)));
+  } finally {
+    await browser?.close();
   }
 }

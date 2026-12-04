@@ -13,7 +13,7 @@ import {
   removeOrphanStreamingRow,
   revealAssistantProseBubble,
 } from '../ui/messages';
-import { scrollChatIfPinned } from '../ui/chat-scroll';
+import { scheduleChatFollow } from '../ui/chat-scroll';
 import { renderToolCall, renderToolResult } from '../ui/tool-messages';
 import {
   appendToolCallBatchItem,
@@ -284,7 +284,7 @@ export function createChatTurnEventPainter(host: ChatTurnPaintHost): ChatTurnEve
         immediate: opts?.immediate,
       });
     });
-  const scrollTranscript = host.scrollTranscript ?? scrollChatIfPinned;
+  const scrollTranscript = host.scrollTranscript ?? scheduleChatFollow;
   const schedulePaintTick = host.schedulePaintTick ?? defaultSchedulePaintTick;
 
   const originStreamVisible = (): boolean => {

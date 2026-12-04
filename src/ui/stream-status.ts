@@ -131,6 +131,7 @@ export function attachStreamStatus(wrap: HTMLElement): StreamingStatusHandle {
 
   const setPhase = (phase: StreamPhase): void => {
     if (disposed) return;
+    if (phase === currentPhase && phase === 'prose' && wrap.dataset.streamPhase === phase && detailEl.hidden && elapsedEl.hidden) return;
     currentPhase = phase;
 
     if (phase === 'prose' || phase === 'done') {
@@ -157,7 +158,7 @@ export function attachStreamStatus(wrap: HTMLElement): StreamingStatusHandle {
       statusEl.classList.add(`stream-status--${phase.replace('_', '-')}`);
       setActivityShimmerText(labelEl, text, '', { transition: true });
     }
-    wrap.dataset.streamPhase = phase;
+    if (wrap.dataset.streamPhase !== phase) wrap.dataset.streamPhase = phase;
     if (phase !== 'thinking') {
       elapsedEl.hidden = true;
     } else {

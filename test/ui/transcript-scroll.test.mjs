@@ -90,3 +90,28 @@ test('overlapping follow writes leave CSS behavior untouched and preserve user d
   wheel(900); scroll(root.scrollHeight - root.clientHeight);
   assert.equal(scroller.isPinned(), true);
 });
+
+test('growth after downward intent at the tail cannot turn a delayed follow event into an unpin', () => {
+  win = new Window();
+  const { root, scroller, scroll, wheel, grow } = surface();
+  wheel(100);
+  grow(0, 45);
+  scroller.follow();
+  grow(0, 31);
+  scroll(root.scrollTop);
+  assert.equal(scroller.isPinned(), true);
+  assert.equal(root.scrollTop, root.scrollHeight - root.clientHeight);
+});
+
+test('revealing an older search result releases follow and preserves the requested offset at zoom', () => {
+  win = new Window();
+  const { root, row, scroller, grow } = surface({ scale: 1.25 });
+  scroller.reveal(row, 25);
+  assert.equal(row.getBoundingClientRect().top, 25);
+  assert.equal(scroller.isPinned(), false);
+  grow(0, 300);
+  scroller.follow();
+  assert.equal(root.scrollTop, 380);
+  scroller.reveal(row);
+  assert.equal(row.getBoundingClientRect().top, 125);
+});

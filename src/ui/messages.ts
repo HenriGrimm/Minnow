@@ -6,6 +6,8 @@ import { syncManagedChatRequests } from './managed-chat-requests';
 import { getSharedChatHost } from './shared-chat-host-state';
 import { showToast } from './toast';
 import { isHubMounted, renderHub, refreshHubLiveData, teardownHub } from './hub';
+import { compactAppendedWork, createWorkRange, indexWorkRanges, type WorkRange } from './history-work-range';
+import { switchHistoryPosition } from './history-position';
 import { mountHistoryPager } from './history-pager';
 import { chatHistoryAppendStart, forgetChatSurface, rememberChatSurface, retainedChatHistoryStart } from './chat-surface-state';
 import { getTranscriptScroller } from './transcript-scroll';
@@ -208,6 +210,8 @@ export function paintChatTranscriptHistoryPending(mount?: string | HTMLElement):
   const embeddedHost = sharedHost ?? mapChatHost;
   const area = embeddedHost ?? resolveChatMount(mount);
   if (!area) return;
+  switchHistoryPosition(area, getChatScrollRoot(), mountedContexts.get(area)?.chat);
+  mountedContexts.delete(area);
   forgetChatSurface(area);
   disposeChatWorkView(area);
   const codeMount = isCodeChatMount(mount);
@@ -263,6 +267,7 @@ type ToolResultLookup = Map<
 interface HistoryRenderContext {
   chat: Chat;
   toolResultMap: ToolResultLookup;
+  ranges: Map<number, WorkRange>;
   /** Latest compaction checkpoint's fold, or null when the chat has none. */
   fold: ReturnType<typeof compactionFoldView>;
   presentation?: ChatTranscriptPresentation;
@@ -295,7 +300,7 @@ export function renderChatTranscriptHistory(
   try {
     area.replaceChildren();
     runWithChatMount(area, () => {
-      for (let i = 0; i < history.length; i++) appendHistoryMessageAt(area, ctx, i);
+      for (let i = 0; i < history.length; i++) appendHistoryDetail(area, ctx, i);
     });
   } finally {
     embeddedHistoryPaint = wasEmbedded;
@@ -303,6 +308,10 @@ export function renderChatTranscriptHistory(
     suppressBubbleScroll = wasSuppressed;
   }
 }
+
+// The pager owns its original boundaries. Deferred renderers share the latest
+// results so a tool that settled after mount is also correct on a later revisit.
+const mountedContexts = new WeakMap<HTMLElement, HistoryRenderContext>();
 
 function historyRenderContext(chat: Chat): HistoryRenderContext {
   const toolResultMap: ToolResultLookup = new Map();
@@ -314,7 +323,46 @@ function historyRenderContext(chat: Chat): HistoryRenderContext {
       ...(msg.codeChange ? { codeChange: msg.codeChange } : {}),
     });
   }
-  return { chat, toolResultMap, fold: compactionFoldView(chat.history) };
+  const protectedIndices = new Set(getBeforeAfterPairs(chat.id).map(pair => Number(pair.turnId)));
+  return { chat, toolResultMap, ranges: indexWorkRanges(chat, protectedIndices), fold: compactionFoldView(chat.history) };
+}
+
+function refreshMountedContext(area: HTMLElement, chat: Chat): [HistoryRenderContext, Map<number, WorkRange>] {
+  const latest = historyRenderContext(chat);
+  const mounted = mountedContexts.get(area);
+  if (!mounted || mounted.chat !== chat) {
+    mountedContexts.set(area, latest);
+    return [latest, latest.ranges];
+  }
+  mounted.toolResultMap = latest.toolResultMap;
+  mounted.fold = latest.fold;
+  return [mounted, latest.ranges];
+}
+
+/** Local painters own the open round. Only fold older calls with recorded results. */
+export function compactLocalChatWork(chat: Chat, area: HTMLElement): void {
+  const [ctx, ranges] = refreshMountedContext(area, chat);
+  if (!ranges.size) return;
+  const indices = new Map<string, number>();
+  for (const range of new Set(ranges.values())) for (const index of range.indices) {
+    const message = chat.history[index];
+    if (message?.role === 'assistant' && 'tool_calls' in message) {
+      for (const call of message.tool_calls) indices.set(call.id, index);
+    }
+  }
+  const update = () => {
+    for (const row of area.querySelectorAll<HTMLElement>(':scope > .tool-call-msg, :scope > .tool-call-batch')) {
+      const calls = row.matches('.tool-call-msg') ? [row] : Array.from(row.querySelectorAll<HTMLElement>('.tool-call-msg'));
+      const first = indices.get(calls[0]?.dataset.toolCallId ?? '');
+      if (first === undefined || calls.some(call => indices.get(call.dataset.toolCallId ?? '') !== first)) continue;
+      row.dataset.historyIndex = String(first);
+    }
+    compactAppendedWork(area, ranges, detailRenderer(ctx));
+    installChatWorkView(area, chat, () => isChatStreaming(chat.id));
+  };
+  const scroll = getChatScrollRoot();
+  if (scroll) getTranscriptScroller(scroll).preserve(area, update);
+  else update();
 }
 
 /** Show accepted input immediately without changing the runner's saved history. */
@@ -392,7 +440,7 @@ export function renderEmbeddedChatTranscript(chat: Chat, area: HTMLElement, expa
   disposeChatWorkView(area);
   const host = document.createElement('div');
   const ctx = { ...historyRenderContext(chat), presentation };
-  const tailStart = Math.min(Math.max(0, chat.history.length - HISTORY_SYNC_TAIL), retainedChatHistoryStart(area, chat) ?? Infinity);
+  const tailStart = historyTailStart(ctx, retainedChatHistoryStart(area, chat));
   const syncWorkView = () => installChatWorkView(area, chat, isStreaming, { expanded, isolated: true });
   function paint(target: HTMLElement, callback: () => void): void {
     const wasSuppressed = suppressBubbleScroll;
@@ -409,7 +457,9 @@ export function renderEmbeddedChatTranscript(chat: Chat, area: HTMLElement, expa
     }
   }
   paint(host, () => {
-    for (let i = tailStart; i < chat.history.length; i += 1) appendHistoryMessageAt(host, ctx, i);
+    for (let i = tailStart; i < chat.history.length; i = ctx.ranges.get(i)?.end ?? i + 1) {
+      appendHistoryMessageAt(host, ctx, i);
+    }
     const messages = getPendingTranscriptMessages(chat);
     syncPendingUserMessages(chat, host, messages);
     syncSendingStatus(chat, host, messages);
@@ -418,6 +468,7 @@ export function renderEmbeddedChatTranscript(chat: Chat, area: HTMLElement, expa
   syncWorkView();
   const cancelBackfill = mountHistoryPager({ mount: area, from: tailStart,
     scrollRoot: () => area.parentElement,
+    rangeStart: i => ctx.ranges.get(i)?.start ?? i,
     renderRow: (row, index) => paint(row, () => appendHistoryMessageAt(row, ctx, index)),
     onPageLoaded: syncWorkView,
   });
@@ -425,12 +476,35 @@ export function renderEmbeddedChatTranscript(chat: Chat, area: HTMLElement, expa
   return { dispose: () => { cancelBackfill(); disposeChatWorkView(area); } };
 }
 
+function historyTailStart(ctx: HistoryRenderContext, retained?: number): number {
+  const start = Math.min(Math.max(0, ctx.chat.history.length - HISTORY_SYNC_TAIL), retained ?? Infinity);
+  return ctx.ranges.get(start)?.start ?? start;
+}
+
+function detailRenderer(ctx: HistoryRenderContext) {
+  const embedded = embeddedHistoryPaint;
+  return (host: HTMLElement, index: number) => {
+    const prior = { embeddedHistoryPaint, embeddedHistoryChat, suppressBubbleScroll };
+    embeddedHistoryPaint = embedded;
+    embeddedHistoryChat = embedded ? ctx.chat : null;
+    suppressBubbleScroll = true;
+    try { runWithChatMount(host, () => appendHistoryDetail(host, ctx, index)); }
+    finally { ({ embeddedHistoryPaint, embeddedHistoryChat, suppressBubbleScroll } = prior); }
+  };
+}
+
+function appendHistoryMessageAt(host: HTMLElement, ctx: HistoryRenderContext, i: number): void {
+  const range = ctx.ranges.get(i);
+  if (!range) return appendHistoryDetail(host, ctx, i);
+  if (range.start === i) host.append(createWorkRange(range, detailRenderer(ctx), Boolean(ctx.presentation)));
+}
+
 /**
  * Render one history entry into `host`. Split out of `renderChatFromHistory` so the transcript
  * can be built in chunks across frames instead of one unbroken task (MIN-793).
  * Caller must already be inside `runWithChatMount(host, …)`.
  */
-function appendHistoryMessageAt(host: HTMLElement, ctx: HistoryRenderContext, i: number): void {
+function appendHistoryDetail(host: HTMLElement, ctx: HistoryRenderContext, i: number): void {
   const { fold } = ctx;
   const msg = ctx.chat.history[i];
   if (!fold || !msg || msg.role === 'context' || i > fold.foldThrough || i === fold.pinnedIndex) {
@@ -680,6 +754,7 @@ export function unmountCodeChatTranscript(area: HTMLElement): void {
 function backfillChatHistory(area: HTMLElement, ctx: HistoryRenderContext, from: number, onPageLoaded: () => void): void {
   cancelPendingBackfill = mountHistoryPager({ mount: area, from,
     scrollRoot: getChatScrollRoot,
+    rangeStart: i => ctx.ranges.get(i)?.start ?? i,
     renderRow: (row, index) => {
       const wasSuppressed = suppressBubbleScroll;
       suppressBubbleScroll = true;
@@ -727,7 +802,12 @@ export function renderChatFromHistory(chat: Chat, mount?: string | HTMLElement):
   const codeMount = isCodeChatMount(mount);
   const retainedStart = retainedChatHistoryStart(area, chat);
   const appendStart = chatHistoryAppendStart(area, chat);
-  if (appendStart === undefined) forgetChatSurface(area);
+  const restorePosition = appendStart === undefined
+    ? switchHistoryPosition(area, getChatScrollRoot(), mountedContexts.get(area)?.chat, chat) : undefined;
+  if (appendStart === undefined) {
+    mountedContexts.delete(area);
+    forgetChatSurface(area);
+  }
   const scrollAnchor = appendStart === undefined && retainedStart !== undefined ? captureChatScrollAnchor() : null;
   const restoreAgentFocus = captureAgentConversationFocus(area, chat.id);
   if (appendStart === undefined) disposeChatWorkView(area);
@@ -782,15 +862,24 @@ export function renderChatFromHistory(chat: Chat, mount?: string | HTMLElement):
   if (appendStart !== undefined) {
     const update = () => {
       const sending = area.querySelector(':scope > .msg--sending-status');
-      if (chat.history.length > appendStart) removeStaleLiveStreamingRows(area);
-      const renderCtx = historyRenderContext(chat);
-      for (let i = appendStart; i < chat.history.length; i++) {
-        const message = chat.history[i];
-        if (message.role === 'tool') {
-          const tool = Array.from(area.querySelectorAll<HTMLElement>('.tool-call-msg'))
-            .find(row => row.dataset.toolCallId === message.tool_call_id);
-          if (tool) renderToolResult(tool, message.content, message.attachments, undefined, message.codeChange);
-        } else appendHistoryMessageAt(area, renderCtx, i);
+      if (chat.history.length > appendStart) {
+        removeStaleLiveStreamingRows(area);
+        const [renderCtx, ranges] = refreshMountedContext(area, chat);
+        for (let i = appendStart; i < chat.history.length; i++) {
+          const range = ranges.get(i);
+          if (range?.start === i) {
+            area.append(createWorkRange(range, detailRenderer(renderCtx)));
+            i = range.end - 1;
+            continue;
+          }
+          const message = chat.history[i];
+          if (message.role === 'tool') {
+            const tool = Array.from(area.querySelectorAll<HTMLElement>('.tool-call-msg'))
+              .find(row => row.dataset.toolCallId === message.tool_call_id);
+            if (tool) renderToolResult(tool, message.content, message.attachments, undefined, message.codeChange);
+          } else appendHistoryDetail(area, renderCtx, i);
+        }
+        compactAppendedWork(area, ranges, detailRenderer(renderCtx));
       }
       // Insert the committed input ahead of the status without detaching the status.
       for (let node = sending?.nextSibling; node;) {
@@ -814,10 +903,11 @@ export function renderChatFromHistory(chat: Chat, mount?: string | HTMLElement):
   // Paint off-DOM and swap so the previous transcript stays until the new one is ready (MIN-584).
   const transcriptHost = document.createElement('div');
   const renderCtx = historyRenderContext(chat);
+  mountedContexts.set(area, renderCtx);
   const total = chat.history.length;
-  const tailStart = Math.min(Math.max(0, total - HISTORY_SYNC_TAIL), retainedStart ?? Infinity);
+  const tailStart = historyTailStart(renderCtx, retainedStart);
   runWithChatMount(transcriptHost, () => {
-    for (let i = tailStart; i < total; i += 1) {
+    for (let i = tailStart; i < total; i = renderCtx.ranges.get(i)?.end ?? i + 1) {
       appendHistoryMessageAt(transcriptHost, renderCtx, i);
     }
     syncPendingUserMessages(chat, transcriptHost, pending);
@@ -845,6 +935,7 @@ export function renderChatFromHistory(chat: Chat, mount?: string | HTMLElement):
   syncThoughtsCaretPulse(area);
   if (scrollAnchor) restoreChatScrollAnchor(scrollAnchor);
   else scrollChatToBottom();
+  restorePosition?.();
   refreshMetricsStripForChat(chat);
   refreshContextUsageRing();
   if (isChatStreaming(chat.id) && isStreamDomVisible(chat.id)) {

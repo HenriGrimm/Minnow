@@ -15,11 +15,12 @@ import { isChatTurnSetupPending } from './chat-turn-guard';
 import { isStreamDomVisible, notifyChatStreamActivity, readChatStreamText, registerChatStreamText } from './streaming-state';
 import { getMainTurnActivity, subscribeMainTurnActivity } from './main-turn-activity';
 import { appendStreamingAssistantRow, revealAssistantProseBubble } from '../ui/messages';
-import { scheduleAssistantBubbleRender, cancelAssistantBubbleRenderDebounce, flushAssistantBubbleRender } from '../markdown/renderer';
+import { scheduleAssistantBubbleRender, cancelAssistantBubbleRenderDebounce } from '../markdown/renderer';
 import { createRunnerTiming } from '../../server/runner/timing.js';
 import { ThoughtBubbleController } from '../ui/thought-bubbles';
 import { registerStreamDomRemount, type StreamDomHandles } from '../tools/stream-chat-dom';
-import { scrollChatIfPinned } from '../ui/chat-scroll';
+import { isRenderIdle } from '../boot/render-idle';
+import { scheduleChatFollow } from '../ui/chat-scroll';
 import { syncComposerFromStreamingState } from '../ui/composer-send';
 import { enqueueComposerMessage, pushQueuedMessageNow, removeQueuedMessage, updateQueuedMessage } from './message-queue';
 import { clearPendingSteer, enqueueSteerMessage } from './steer-message';
@@ -189,7 +190,7 @@ export function createSharedChatPublisher(send: (frame: Omit<SharedChatFrame, 'h
 }
 
 interface Observation { frame: SharedChatFrame; row?: StreamDomHandles; thoughts?: ThoughtBubbleController; thinking: string;
-  proseEpoch?: string; firstProseReceived?: number; prosePainted?: boolean; unregisterStreamText?: () => void }
+  paintHandle?: number; proseEpoch?: string; firstProseReceived?: number; prosePainted?: boolean; unregisterStreamText?: () => void }
 
 /** Render live output without executing tools or adding anything to persisted history. */
 export function createSharedChatObserver(onChange: (activeChanged: boolean) => void, options: {
@@ -205,15 +206,28 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
     if (options.onTiming) options.onTiming(event, chatId);
     else window.dispatchEvent(new window.CustomEvent('minnow:chat-presentation-timing', { detail: { chatId, event } }));
   }, options.clock);
+  function cancelPaint(state: Observation): void {
+    if (state.paintHandle !== undefined) window.cancelAnimationFrame(state.paintHandle);
+    state.paintHandle = undefined;
+  }
+  function discardRow(state: Observation): void {
+    cancelPaint(state);
+    if (state.row) cancelAssistantBubbleRenderDebounce(state.row.bubble);
+    state.thoughts?.abort();
+    state.thoughts = undefined;
+    state.thinking = '';
+    state.row?.streamStatus.dispose();
+    state.row?.wrap.remove();
+    state.row = undefined;
+  }
   function paint(state: Observation, receivedAt?: number): void {
+    cancelPaint(state);
     const frame = state.frame;
-    if (!isStreamDomVisible(frame.chatId)) return;
-    if (!frame.running || !frame.live) {
-      if (state.row) { flushAssistantBubbleRender(state.row.bubble); cancelAssistantBubbleRenderDebounce(state.row.bubble); }
-      state.thoughts?.abort(); state.thoughts = undefined; state.thinking = '';
-      state.row?.streamStatus.dispose(); state.row?.wrap.remove(); state.row = undefined;
-      return;
+    if (!frame.running || !frame.live || (state.row && !state.row.wrap.isConnected)) {
+      discardRow(state);
+      if (!frame.running || !frame.live) return;
     }
+    if (!isStreamDomVisible(frame.chatId)) return;
     if (!state.row?.wrap.isConnected) {
       state.row = appendStreamingAssistantRow(frame.chatId);
       state.thoughts?.abort();
@@ -241,21 +255,21 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
             state.prosePainted = true;
             timing.end('first_prose_dom', state.firstProseReceived, { correlationId: frame.chatId, category: 'presentation' });
           }
-          scrollChatIfPinned();
+          scheduleChatFollow();
         },
       });
     }
     if (!lastDelta) state.row.streamStatus.setPhase(phase === 'thinking' ? 'thinking' : phase === 'loading_model' ? 'loading_model' : 'generating');
     state.row.streamStatus.setRuntimeDetail(currentTool ? `Running ${currentTool}` : null);
-    scrollChatIfPinned();
+    if (!lastDelta) scheduleChatFollow();
   }
-  async function apply(frame: SharedChatFrame, receivedAt: number): Promise<void> {
-    if (disposed) return;
+  async function apply(frame: SharedChatFrame, receivedAt: number, current: () => boolean): Promise<void> {
+    if (disposed || !current()) return;
     if (frame.hostId === getChatHostId() && !isPairedDevice()) return;
     const existing = observed.get(frame.chatId);
     if (existing && existing.frame.sequence >= frame.sequence) return;
     if (!findChatById(frame.chatId)) await refreshSessionsFromServer();
-    if (disposed) return;
+    if (disposed || !current()) return;
     let chat = findChatById(frame.chatId);
     if (!chat && frame.fields) {
       chat = applySharedChatFrame(frame.chatId, frame.fields);
@@ -263,12 +277,12 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
     }
     if (!chat) throw new Error('Chat transcript has not arrived yet.');
     if (chat?.historyLoaded === false) await ensureChatHistoryLoaded(chat.id);
-    if (disposed) return;
+    if (disposed || !current()) return;
     const rewrite = frame.fields?.historyRewriteRevision;
     const needsRewrittenPrefix = typeof rewrite === 'number' && rewrite > (chat.historyRewriteRevision ?? 0);
     if (frame.history && (frame.history.start > chat.history.length || needsRewrittenPrefix && frame.history.start > 0)) {
       const { history, detail } = await getChatTranscript(chat.id);
-      if (disposed) return;
+      if (disposed || !current()) return;
       if (needsRewrittenPrefix) {
         // A fetch can overtake this frame. A newer rewrite must arrive with its own metadata.
         if (detail?.historyRewriteRevision !== rewrite) throw new Error('Transcript changed during refresh.');
@@ -279,30 +293,48 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
       }
     }
     const next = { ...existing?.frame, ...frame };
-    if (next.epoch !== existing?.frame.epoch) next.completedModelRounds = frame.completedModelRounds;
+    if (next.epoch !== existing?.frame.epoch) {
+      next.completedModelRounds = frame.completedModelRounds;
+      next.live = frame.live ?? null;
+    }
     if (frame.liveAppend) {
       const before = existing?.frame.live;
       const append = frame.liveAppend;
-      if (!before || before.lastDelta.length !== append.textOffset || before.lastThinking.length !== append.thinkingOffset) {
+      if (next.epoch !== existing?.frame.epoch || !before || before.lastDelta.length !== append.textOffset || before.lastThinking.length !== append.thinkingOffset) {
         throw new Error('Live output needs a fresh snapshot.');
       }
       next.live = { ...before, lastDelta: before.lastDelta + append.text, lastThinking: before.lastThinking + append.thinking };
     }
-    const state = existing ?? { frame: next, thinking: '' };
+    const previous = existing?.frame;
+    const state: Observation = existing ?? { frame: next, thinking: '' };
     const wasRunning = streamingChatIds.has(frame.chatId);
     if (wasRunning) return;
     setRemoteChatRunning(frame.chatId, frame.running, frame.hostId === 'minnow-server' ? 'managed' : 'legacy');
-    const applied = applySharedChatFrame(frame.chatId, frame.fields, frame.history);
+    const applied = frame.fields || frame.history ? applySharedChatFrame(frame.chatId, frame.fields, frame.history) : chat;
     if (!applied) throw new Error('Transcript prefix has not arrived yet.');
     const liveChanged = next.live !== existing?.frame.live || next.completedModelRounds !== existing?.frame.completedModelRounds;
-    state.frame = next;
+    // The session owns history and metadata. Retain only what a remount or delta needs.
+    state.frame = { ...next, fields: undefined, history: undefined, liveAppend: undefined };
     observed.set(frame.chatId, state);
-    registerStreamDomRemount(frame.chatId, next.running && next.live ? row => {
+    const transition = !previous || previous.running !== next.running || previous.epoch !== next.epoch ||
+      Boolean(previous.live) !== Boolean(next.live);
+    if (previous && (previous.epoch !== next.epoch || previous.live?.lastDelta && !next.live?.lastDelta)) {
+      discardRow(state);
+    }
+    if (transition) registerStreamDomRemount(frame.chatId, next.running && next.live ? row => {
+      if (state.row?.wrap !== row.wrap) discardRow(state);
       state.row = row; state.thoughts?.abort(); state.thoughts = new ThoughtBubbleController(row.wrap); state.thinking = ''; paint(state);
     } : null);
     if (frame.fields || frame.history) onChange(getActiveChat().id === frame.chatId);
-    paint(state, receivedAt);
-    syncComposerFromStreamingState();
+    // First text, phase changes and terminal transitions remain synchronous. A burst
+    // within a phase only needs the latest already-reduced text at the next paint.
+    if (transition || !state.row?.wrap.isConnected || Boolean(previous?.live?.lastDelta) !== Boolean(next.live?.lastDelta) ||
+        previous?.live?.phase !== next.live?.phase || previous?.live?.currentTool !== next.live?.currentTool) {
+      paint(state, receivedAt);
+    } else if (liveChanged && state.paintHandle === undefined && isStreamDomVisible(frame.chatId)) {
+      state.paintHandle = window.requestAnimationFrame(() => paint(state, receivedAt));
+    }
+    if (!isRenderIdle() && (transition || frame.fields || frame.history) && getActiveChat().id === frame.chatId) syncComposerFromStreamingState();
     // Observed turns have no local painter to publish activity for the composer.
     if (next.running && (next.live || next.completedModelRounds) && !state.unregisterStreamText) {
       state.unregisterStreamText = registerChatStreamText(frame.chatId, () => {
@@ -320,24 +352,38 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
       }
       notifyChatStreamActivity(frame.chatId);
     }
-    if (!frame.running) { state.frame.history = undefined; state.frame.fields = undefined; }
+    if (!frame.running) state.frame.live = null;
+  }
+  function release(id: string): void {
+    const state = observed.get(id);
+    if (!state) return;
+    discardRow(state);
+    state.unregisterStreamText?.();
+    if (!streamingChatIds.has(id)) registerStreamDomRemount(id, null);
+    observed.delete(id);
   }
   return {
-    receive(frame: SharedChatFrame): Promise<void> {
+    releaseManaged(id: string) {
+      if (observed.get(id)?.frame.hostId === 'minnow-server') release(id);
+    },
+    receive(frame: SharedChatFrame, current: () => boolean = () => true): Promise<void> {
       const receivedAt = timing.start();
-      const pending = (chains.get(frame.chatId) ?? Promise.resolve()).catch(() => {}).then(() => apply(frame, receivedAt));
+      const pending = (chains.get(frame.chatId) ?? Promise.resolve()).catch(() => {}).then(() => apply(frame, receivedAt, current));
       chains.set(frame.chatId, pending);
+      const release = () => { if (chains.get(frame.chatId) === pending) chains.delete(frame.chatId); };
+      void pending.then(release, release);
       return pending;
     },
-    reconnect() { for (const state of observed.values()) state.frame.sequence = -1; },
+    reconnect(chatId?: string) {
+      for (const state of observed.values()) if (chatId === undefined || state.frame.chatId === chatId) state.frame.sequence = -1;
+    },
+    reconnectLegacy() {
+      for (const state of observed.values()) if (state.frame.hostId !== 'minnow-server') state.frame.sequence = -1;
+    },
     dispose() {
       disposed = true;
-      for (const [id, state] of observed) {
-        state.unregisterStreamText?.();
-        if (state.row) cancelAssistantBubbleRenderDebounce(state.row.bubble);
-        state.thoughts?.abort(); state.row?.streamStatus.dispose(); state.row?.wrap.remove(); registerStreamDomRemount(id, null);
-      }
-      observed.clear();
+      chains.clear();
+      for (const id of observed.keys()) release(id);
     },
   };
 }
@@ -464,10 +510,7 @@ export function startSharedChatBridge(onChange: (activeChanged: boolean) => void
   });
   const publisher = createSharedChatPublisher(sendPublication);
   const observer = createSharedChatObserver(onChange);
-  const disposeManagedBridge = startManagedChatBridge(observer, activeChanged => {
-    onChange(activeChanged);
-    if (!activeChanged) syncComposerFromStreamingState();
-  });
+  const disposeManagedBridge = startManagedChatBridge(observer, onChange);
   const disposeManagedRequests = startManagedChatRequests();
   const disposeHostCapabilities = hasHostSessionToken() ? startChatHostCapabilities() : () => {};
   const handle = createHostChatCommandHandler((id, running) => publisher.update(id, undefined, running));
@@ -476,17 +519,21 @@ export function startSharedChatBridge(onChange: (activeChanged: boolean) => void
   const connect = () => {
     events?.close(); host?.close();
     events = new StreamEventSource('/api/chat-sync/events');
-    events.onopen = () => observer.reconnect();
+    const connected = events;
+    let version = 0;
+    events.onopen = () => { version++; observer.reconnectLegacy(); };
     events.onmessage = event => {
       try {
         const message = JSON.parse(event.data);
-        if (message.kind === 'frame') void observer.receive(message.frame).catch(async () => {
+        const epoch = version;
+        const current = () => events === connected && epoch === version;
+        if (message.kind === 'frame') void observer.receive(message.frame, current).catch(async () => {
           // A wake or a history hydration race can miss a prefix. Recover from
           // the coalesced snapshot, never by replaying the model/tool runner.
           try {
             const response = await fetch(`/api/chat-sync/snapshot?chatId=${encodeURIComponent(message.frame.chatId)}`,
               { cache: 'no-store', signal: AbortSignal.timeout(5_000) });
-            if (response.ok) await observer.receive(await response.json());
+            if (response.ok && current()) await observer.receive(await response.json(), current);
           } catch {}
         });
         if (message.kind === 'command-result') receiveRemoteCommandResult(message.id, message);

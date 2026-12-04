@@ -1,3 +1,5 @@
+import { visitHistoryRow } from './history-position';
+import { getTranscriptScroller } from './transcript-scroll';
 import { markPreviewOccluder, unmarkPreviewOccluder } from './preview-occlusion';
 import {
   filterChatsByWorkspacePath,
@@ -176,20 +178,12 @@ function openSearchResult(result: SearchResult): void {
     if (messageIndex === undefined || sessionState?.activeId !== chat.id) return;
     const mount = document.getElementById('chatArea');
     if (!mount) return;
-    const selector = `.msg[data-history-index="${messageIndex}"]`;
-    const show = () => {
-      if (sessionState?.activeId !== chat.id) return true;
-      const row = mount.querySelector<HTMLElement>(selector);
-      if (!row) return false;
-      row.scrollIntoView({ block: 'center' });
+    visitHistoryRow(mount, mount, messageIndex, row => {
+      if (sessionState?.activeId !== chat.id) return;
+      getTranscriptScroller(mount).reveal(row);
       row.classList.add('chat-search-hit');
       setTimeout(() => row.classList.remove('chat-search-hit'), 1_600);
-      return true;
-    };
-    if (show()) return;
-    const observer = new MutationObserver(() => { if (show()) observer.disconnect(); });
-    observer.observe(mount, { childList: true, subtree: true });
-    setTimeout(() => observer.disconnect(), 3_000);
+    });
   });
 }
 

@@ -33,6 +33,13 @@ import { listGenerationStates } from '../generations/store.js';
 
 const normalStatuses = ['running', 'loading_model'];
 const terminalTools = new Set(['execute_command', 'run_javascript', 'run_python']);
+/**
+ * How long an interrupted call's own process may keep running before recovery
+ * stops it. Nothing will ever read its result, and while it runs the chat and
+ * its checkout stay locked. The grace lets a short command (a commit, an
+ * install) finish instead of being cut off mid-write.
+ */
+export const INTERRUPTED_RUN_GRACE_MS = 60_000;
 const digest = value => createHash('sha256').update(value).digest('hex').slice(0, 40);
 let productionFactory, production, productionPromise;
 export function setProductionChatRuntimeFactory(factory) { productionFactory = factory; production = undefined; productionPromise = undefined; }
@@ -47,7 +54,7 @@ export function getProductionChatRuntime() {
 /** One production command service and host, shared by every transport. */
 export function createProductionChatRuntime({ turns, stopExternalOwner, repository = createChatRepository(),
   preparationAdapters, modelAdapters, prepare = prepareChatExecution, createRunnerDeps = createChatRunnerDeps,
-  generations = listGenerationStates, enableChatWorktree } = {}) {
+  generations = listGenerationStates, enableChatWorktree, now = Date.now } = {}) {
   let ready = false, taskAdapter, taskDelivery, causality, questionRecovery;
   let removeLegacyDelivery;
   let releaseReady;
@@ -73,6 +80,8 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
   const toolHandlers = new Map();
   const recoveryTimers = new Map();
   const manualRecovery = new Map();
+  /** executionId → when its interrupted processes were first seen still running. */
+  const interruptedRunsSeen = new Map();
   let disposing = false;
   const resolvePolicyInput = (chat, scope, registry) => resolveChatPolicyInput(chat, scope, {
     adapters: preparationAdapters,
@@ -90,7 +99,13 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
     return target;
   }
   const presentation = createChatPresentation({ repository,
-    needsManualRecovery: (chatId, executionId) => manualRecovery.get(chatId) === executionId });
+    needsManualRecovery: (chatId, executionId) => {
+      if (manualRecovery.get(chatId) === executionId) return true;
+      // Interrupted work this process did not record itself (another boot,
+      // an import) still needs a reconciler, or the chat waits forever.
+      if (ready) scheduleInterruptedRecovery(chatId);
+      return false;
+    } });
   const requests = createChatRequestService({ repository,
     assertLegacyOwner: caller => isExternalExecutionActive(caller),
     authorizeResponse(request, input) {
@@ -205,7 +220,8 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
       }
     },
   });
-  const checkpoints = createChatCheckpointCoordinator({ repository });
+  const checkpoints = createChatCheckpointCoordinator({ repository,
+    onInterruptedWork: chatId => { if (ready) scheduleInterruptedRecovery(chatId); } });
   const host = createServerChatExecutionHost({ repository, requestService: requests,
     prepareNativeExecution: async ({ execution, fence, prepared, checkpoint, signal, resolveCurrentPolicy }) => {
       const selection = execution.captured.nativeExecution;
@@ -285,7 +301,14 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
   async function reconcileInterruptedExecution(chatId) {
     const execution = repository.getLatestExecution(chatId);
     if (execution?.status !== 'recovery_required') return;
-    if (!isRecoveryIdle(execution) || await runtime.hasRunningRecoveryCommand(chatId)) return 'waiting';
+    if (!isRecoveryIdle(execution)) return 'waiting';
+    const runs = await runtime.listInterruptedRuns(chatId);
+    if (runs.length) {
+      const seen = interruptedRunsSeen.get(execution.executionId) ?? interruptedRunsSeen.set(execution.executionId, now()).get(execution.executionId);
+      if (now() - seen >= INTERRUPTED_RUN_GRACE_MS) await stopInterruptedRuns(execution, runs);
+      return 'waiting';
+    }
+    interruptedRunsSeen.delete(execution.executionId);
     if (disposing) return;
     const current = repository.getLatestExecution(chatId);
     if (current?.status !== 'recovery_required') return;
@@ -313,6 +336,25 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
       if (execution.runId) await taskDelivery.reconcileRemovedTask(execution);
     } finally {
       if (ready) void service.kick(chatId).catch(() => {});
+    }
+  }
+
+  async function stopInterruptedRuns(execution, runs) {
+    const { stopActiveRun, killProcessTree } = await import('../terminal-runner.js');
+    for (const run of runs) {
+      console.warn(`[chats] stopping interrupted command after ${INTERRUPTED_RUN_GRACE_MS / 1000}s so ${execution.chatId} can recover: ${String(run.command).slice(0, 120)}`);
+      try {
+        // A run from a previous server process can only be reached by pid.
+        if (run.orphaned) {
+          if (!run.pid) continue;
+          killProcessTree({ pid: run.pid });
+          // SIGTERM can be ignored; the next pass must not find it again.
+          setTimeout(() => {
+            for (const target of [-run.pid, run.pid]) { try { process.kill(target, 'SIGKILL'); } catch { /* gone */ } }
+          }, 3000).unref?.();
+        }
+        else await stopActiveRun(run.runId, { graceMs: 2000 });
+      } catch (error) { console.error('[chats] could not stop interrupted command:', error.message); }
     }
   }
 
@@ -376,13 +418,21 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
       try { assertExecutionCaller(caller); return isExternalExecutionActive(caller); } catch { return false; }
     },
     async hasRunningRecoveryCommand(chatId) {
+      return (await runtime.listInterruptedRuns(chatId)).length > 0;
+    },
+    /** Terminal runs started by the interrupted execution's unsettled calls. */
+    async listInterruptedRuns(chatId) {
       const { listKnownActiveRuns } = await import('../terminal-runner.js');
       const execution = repository.getLatestExecution(chatId);
       const interruptedCalls = execution?.status === 'recovery_required'
         ? new Set(repository.listUnsettledToolInvocations(execution.executionId).filter(op => terminalTools.has(op.toolName)).map(op => op.toolCallId))
         : new Set();
-      return (await listKnownActiveRuns({ source: 'agent' })).some(run => run.chatId === chatId ||
-        (!run.chatId && run.startedAt >= (execution?.createdAt ?? 0) && interruptedCalls.has(run.toolCallId)));
+      if (!interruptedCalls.size) return [];
+      // Only the interrupted calls' own processes matter. A dev server or
+      // watcher an earlier, settled call started on purpose may run for days;
+      // waiting on it would hold the chat and its checkout forever.
+      return (await listKnownActiveRuns({ source: 'agent' })).filter(run => run.startedAt >= (execution?.createdAt ?? 0) &&
+        (run.toolCallId ? interruptedCalls.has(run.toolCallId) : run.chatId === chatId));
     },
     hasExternalExecution: chatId => Boolean(getExternalOwner(chatId))
       || generations().some(row => row.chatId === chatId && ['pending', 'streaming'].includes(row.status)),

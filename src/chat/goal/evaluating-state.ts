@@ -1,17 +1,19 @@
-const goalEvaluatingChatIds = new Set<string>();
+const evaluations = new Map<string, AbortController>();
 
-/** True while the goal evaluator agent loop is running for this chat. */
 export function isGoalEvaluating(chatId: string): boolean {
-  return goalEvaluatingChatIds.has(chatId);
+  return evaluations.has(chatId);
 }
 
-/** Mark goal evaluation start/end for UI affordances. */
-export function setGoalEvaluating(chatId: string, evaluating: boolean): void {
-  const id = chatId.trim();
-  if (!id) return;
-  if (evaluating) {
-    goalEvaluatingChatIds.add(id);
-    return;
-  }
-  goalEvaluatingChatIds.delete(id);
+export function beginGoalEvaluation(chatId: string): AbortSignal {
+  const controller = new AbortController();
+  evaluations.set(chatId, controller);
+  return controller.signal;
+}
+
+export function cancelGoalEvaluation(chatId: string): void {
+  evaluations.get(chatId)?.abort();
+}
+
+export function endGoalEvaluation(chatId: string): void {
+  evaluations.delete(chatId);
 }

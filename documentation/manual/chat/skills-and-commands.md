@@ -12,9 +12,20 @@ Type **/** at the start of an empty composer, then choose a skill or command fro
 
 A workflow skill applies to the turn. To build after reviewing a plan, send a normal prompt and reference the plan file, or run it unattended with [/factory](factory.md).
 
+## Work toward a goal
+
+Use **/goal** with a testable outcome. Include the plan path when a plan defines completion. For example, `/goal Finish the editor in documentation/plans/editor.md and verify saving and reopening a design in the browser`.
+
+Open **Goal** in the thread header to inspect the checklist, findings and recent decisions. Minnow carries unfinished requirements into later rounds. When the evaluator proposes completion, the configured model starts a fresh review and gathers its own evidence. Interactive checks require an action followed by an observation in the browser.
+
+Minnow saves the latest 12 decision summaries. **View evaluator activity** shows the latest detailed session while it is available in memory.
+
+- **Resume loop** checks the goal again after a pause. Check the reason first. Missing verification, unusable evaluator output or three identical continuation reports can pause work.
+- **Reopen goal** checks an achieved goal again, including goals saved by older versions. Both actions can restart work automatically.
+- **/goal clear** removes the current goal and its saved reviews. Set a new goal when you change the required scope.
+
 ## Run a follow-up or compact a thread
 
-- Use **/goal** when a thread needs to iterate toward a testable result. State the goal and what counts as success. Inspect each iteration and stop once you have the evidence you need.
 - Use **/loop** to schedule a prompt in the current thread. Check the parsed interval and make sure the thread is available to run it. Use [Automations](../apps/scheduler.md) for a job with its own run history.
 - Use **/followup** to add next steps to the thread. Check the command menu for the available options.
 - Use **/compact** when you need to shorten a long conversation. Restate critical details from earlier messages if you need their exact wording.

@@ -49,7 +49,7 @@ import { markMessageStopped } from '../ui/stopped-affordance';
 import { recordMainChatTurnUsage } from '../usage/record-chat-usage';
 import { normalizeUsageTotals } from '../usage/pricing';
 import { getActiveProvider } from '../providers/store';
-import { scrollChatIfPinned } from '../ui/chat-scroll';
+import { scheduleChatFollow, scrollChatIfPinned } from '../ui/chat-scroll';
 import {
   setComposerStreamingMode,
   syncComposerFromStreamingState,
@@ -621,7 +621,7 @@ export async function sendMessage(): Promise<void> {
         modelInfo: chat.modelInfo ?? undefined,
       });
       if (isStreamDomVisible(chat.id)) {
-        scrollChatIfPinned();
+        scheduleChatFollow();
       }
     }
 

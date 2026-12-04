@@ -37,7 +37,7 @@ function statusMeta(session: GoalEvalSession): { label: string; tone: StatusTone
   if (session.status === 'completed') {
     return session.met ? { label: 'Passed', tone: 'done' } : { label: 'Not yet', tone: 'working' };
   }
-  return { label: 'Evaluating', tone: 'working' };
+  return { label: session.finalReview ? 'Final review' : 'Evaluating', tone: 'working' };
 }
 
 function formatTimestamp(ms: number | undefined): string | null {

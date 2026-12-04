@@ -11,7 +11,7 @@ interface MountedChat {
   last: Message | undefined;
   content: unknown;
   anchor: Element;
-  transcript?: { start: number; messages: { message: Message; json: string }[] };
+  transcript?: { start: number; messages: Message[] };
 }
 
 const mounted = new WeakMap<HTMLElement, MountedChat>();
@@ -19,16 +19,12 @@ const contentOf = (row: Message | undefined): unknown => row && 'content' in row
 
 /** Track only the currently mounted view; no detached transcript DOM is retained. */
 export function rememberChatSurface(area: HTMLElement, chat: Chat): void {
-  const anchor = area.querySelector('.msg[data-history-index]') ?? area.firstElementChild;
+  const anchor = area.querySelector(':scope > [data-history-index]') ?? area.firstElementChild;
   if (!anchor) { mounted.delete(area); return; }
   const start = Number(area.dataset.historyStart);
-  const previous = mounted.get(area);
   const transcript = chat.chatCommandVersion === 1 && Number.isSafeInteger(start) && start >= 0 &&
     !area.classList.contains('chat-area--hub') && (chat.history.length > 0 || area.querySelector('.msg--sending'))
-    ? { start, messages: chat.history.slice(start).map((message, offset) => {
-      const prior = previous?.chat === chat ? previous.transcript?.messages[start + offset - previous.transcript.start] : undefined;
-      return prior?.message === message ? prior : { message, json: JSON.stringify(message) };
-    }) } : undefined;
+    ? { start, messages: chat.history.slice(start) } : undefined;
   mounted.set(area, { chat, history: chat.history, length: chat.history.length,
     updatedAt: chat.updatedAt, revision: chatMutationVersion(chat), mode: chat.modeId, last: chat.history.at(-1),
     content: contentOf(chat.history.at(-1)), anchor, transcript });
@@ -43,7 +39,9 @@ export function chatHistoryAppendStart(area: HTMLElement, chat: Chat): number | 
   if (Number(area.dataset.historyStart) !== start) return;
   for (let i = start; i < state.length; i++) {
     const prior = messages[i - start];
-    if (prior.message !== chat.history[i] && prior.json !== JSON.stringify(chat.history[i])) return;
+    // Only the transmitted tail normally changes identity. Avoid duplicating
+    // the entire loaded transcript as JSON on every cold mount.
+    if (prior !== chat.history[i] && JSON.stringify(prior) !== JSON.stringify(chat.history[i])) return;
   }
   if (chat.history.slice(state.length).some(message => message.role === 'context' || message.role === 'injection')) return;
   return state.length;

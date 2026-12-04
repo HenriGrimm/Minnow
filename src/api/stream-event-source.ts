@@ -19,6 +19,8 @@ export class StreamEventSource extends EventTarget {
   onopen: ((event: Event) => unknown) | null = null;
   onerror: ((event: Event) => unknown) | null = null;
   onmessage: ((event: MessageEvent) => unknown) | null = null;
+  /** A presentation consumer can pause just this channel until ordered work drains. */
+  pauseUntil?: Promise<void>;
   private controller = new AbortController();
   private retry = 3000;
   private lastEventId = '';
@@ -104,6 +106,11 @@ export class StreamEventSource extends EventTarget {
         while ((match = /\r\n|\r|\n/.exec(buffer))) {
           if (!done && match[0] === '\r' && match.index === buffer.length - 1) break;
           line(buffer.slice(0, match.index));
+          if (this.pauseUntil) {
+            const pending = this.pauseUntil;
+            this.pauseUntil = undefined;
+            await pending;
+          }
           buffer = buffer.slice(match.index + match[0].length);
           if (this.controller.signal.aborted) return;
         }

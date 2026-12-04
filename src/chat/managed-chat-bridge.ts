@@ -6,17 +6,41 @@ import { setRemoteChatRunning } from './remote-turn-state';
 import { getEmbeddedManagedChatView, getManagedChatView, notifyManagedChatMetadata, subscribeEmbeddedManagedChatView, subscribeManagedChatView } from './managed-chat-view';
 import type { SharedChatFrame } from './shared-chat-protocol';
 
+type PresentationSource = Pick<StreamEventSource, 'onopen' | 'onmessage' | 'close' | 'pauseUntil'>;
+
 /** Project summaries plus full live output for mounted transcripts. */
-export function startManagedChatBridge(observer: { receive(frame: SharedChatFrame): Promise<void>; reconnect(): void }, onChange: (activeChanged: boolean) => void,
-  options: { createSource?: (url: string) => Pick<StreamEventSource, 'onopen' | 'onmessage' | 'close'> } = {}): () => void {
-  let source: Pick<StreamEventSource, 'onopen' | 'onmessage' | 'close'> | undefined, watched = '', disposed = false;
+export function startManagedChatBridge(observer: { receive(frame: SharedChatFrame, current?: () => boolean): Promise<void>; reconnect(chatId?: string): void; releaseManaged?(id: string): void }, onChange: (activeChanged: boolean) => void,
+  options: { createSource?: (url: string) => PresentationSource } = {}): () => void {
+  let source: PresentationSource | undefined, watched = '', disposed = false;
   let reconciliation: AbortController | undefined;
   let connection = new AbortController();
   let connectionVersion = 0;
   const awaitingBaseline = new Set<string>();
   const pending = new Map<string, Promise<void>>();
-  let embeddedSource: Pick<StreamEventSource, 'onopen' | 'onmessage' | 'close'> | undefined;
+  let embeddedSource: PresentationSource | undefined;
   let embeddedId = '';
+  let embeddedVersion = 0;
+  // The socket tunnel pulls on demand. Bound decoded work while hydration is
+  // slow, leaving unrelated subscriptions and command receipts free to run.
+  function channelBudget(channel: PresentationSource) {
+    let count = 0, bytes = 0;
+    const outstanding = new Set<Promise<void>>();
+    return (chatId: string, characters: number) => {
+      const work = pending.get(chatId);
+      if (!work) return;
+      const size = characters * 2;
+      count++;
+      bytes += size;
+      outstanding.add(work);
+      void work.then(() => { count--; bytes -= size; outstanding.delete(work); });
+      if (count >= 128 || bytes >= 2 * 1024 * 1024) {
+        channel.pauseUntil = Promise.all(outstanding).then(() => {});
+      }
+    };
+  }
+  // Managed token frames contain cumulative text. Only adjacent snapshots of
+  // the same phase may replace a waiting snapshot. Metadata is always ordered.
+  const queued = new Map<string, { frame: SharedChatFrame; current: () => boolean }>();
   function metadataChanged(chatId: string, baseline?: boolean): void {
     notifyManagedChatMetadata(chatId, { baseline });
     const chat = findChatById(chatId);
@@ -35,7 +59,7 @@ export function startManagedChatBridge(observer: { receive(frame: SharedChatFram
     // monotonic; rollback must never turn this view back into a transcript writer.
     return null;
   }
-  const observeFrame = (frame: SharedChatFrame, baseline: boolean | undefined, isCurrent: () => boolean) => observer.receive(frame).then(() => { if (isCurrent() && frame.fields) metadataChanged(frame.chatId, baseline); }).catch(async () => {
+  const observeFrame = (frame: SharedChatFrame, baseline: boolean | undefined, isCurrent: () => boolean) => observer.receive(frame, isCurrent).then(() => { if (isCurrent() && frame.fields) metadataChanged(frame.chatId, baseline); }).catch(async () => {
     if (!isCurrent()) return;
     const signal = connection.signal;
     try {
@@ -46,7 +70,7 @@ export function startManagedChatBridge(observer: { receive(frame: SharedChatFram
         const fields = raw && canonicalFields(raw.chatId, raw.fields);
         if (fields === null) return;
         const restored = raw && { ...raw, fields };
-        await observer.receive(restored);
+        await observer.receive(restored, isCurrent);
         if (isCurrent() && restored?.fields) metadataChanged(restored.chatId, true);
       }
     } catch { /* Reconnection hydrates the authoritative prefix. */ }
@@ -81,8 +105,22 @@ export function startManagedChatBridge(observer: { receive(frame: SharedChatFram
     const chatId = frame?.chatId ?? message.chatId;
     if (!chatId) return;
     if (Object.hasOwn(frame?.fields ?? message.fields ?? {}, 'agentExecution')) awaitingBaseline.delete(chatId);
+    const replaceable = frame?.running && frame.live && !frame.fields && !frame.history && !frame.liveAppend && !baseline;
+    const prior = queued.get(chatId);
+    if (replaceable && prior?.current() && prior.frame.epoch === frame.epoch &&
+        prior.frame.sequence < frame.sequence && prior.frame.live?.phase === frame.live?.phase &&
+        prior.frame.live?.currentTool === frame.live?.currentTool && prior.frame.live?.toolCallCount === frame.live?.toolCallCount &&
+        prior.frame.completedModelRounds === frame.completedModelRounds) {
+      prior.frame = frame;
+      return;
+    }
+    const slot = replaceable ? { frame, current: isCurrent } : undefined;
+    if (slot) queued.set(chatId, slot);
+    else queued.delete(chatId);
     const apply = async () => {
+      if (queued.get(chatId) === slot) queued.delete(chatId);
       if (!isCurrent()) return;
+      const frame = slot?.frame ?? message.frame;
       const fields = canonicalFields(chatId, frame?.fields ?? message.fields);
       if (fields === null) return;
       if (frame) await observeFrame({ ...frame, fields }, baseline, isCurrent);
@@ -120,10 +158,12 @@ export function startManagedChatBridge(observer: { receive(frame: SharedChatFram
     const candidate = findChatById(mounted)?.chatCommandVersion === 1 ? mounted : '';
     connectEmbedded(candidate, force);
     if (!force && source && watched === candidate) return;
+    if (watched && watched !== candidate && watched !== embeddedId) observer.releaseManaged?.(watched);
     watched = candidate; source?.close(); reconciliation?.abort(); connection.abort(); connection = new AbortController();
     const url = `/api/chats/events${watched ? `?chatId=${encodeURIComponent(watched)}` : ''}`;
     source = options.createSource?.(url) ?? new StreamEventSource(url);
     const connected = source;
+    const account = channelBudget(connected);
     source.onopen = () => {
       if (disposed || source !== connected) return;
       connectionVersion++; connection.abort(); connection = new AbortController();
@@ -132,7 +172,7 @@ export function startManagedChatBridge(observer: { receive(frame: SharedChatFram
       for (const chat of sessionState?.chats ?? []) {
         if (chat.id !== watched && chat.chatCommandVersion === 1 && isCurrentWindowWorkspace(chat.workspacePath ?? '') && hasUnsettledAgentWork(chat)) awaitingBaseline.add(chat.id);
       }
-      observer.reconnect();
+      observer.reconnect(watched);
       window.dispatchEvent(new window.CustomEvent('minnow:managed-chat-reconnected'));
     };
     source.onmessage = event => {
@@ -143,6 +183,7 @@ export function startManagedChatBridge(observer: { receive(frame: SharedChatFram
         else if (message.kind === 'frame' || message.kind === 'chat-changed') {
           const version = connectionVersion;
           receive(message, () => !disposed && source === connected && version === connectionVersion);
+          account(message.frame?.chatId ?? message.chatId, event.data.length);
         }
       } catch { /* A complete snapshot follows reconnect. */ }
     };
@@ -152,19 +193,28 @@ export function startManagedChatBridge(observer: { receive(frame: SharedChatFram
     const id = getEmbeddedManagedChatView();
     const candidate = id !== primary && findChatById(id)?.chatCommandVersion === 1 ? id : '';
     if (!force && candidate === embeddedId) return;
+    if (embeddedId && embeddedId !== candidate && embeddedId !== primary) observer.releaseManaged?.(embeddedId);
     embeddedId = candidate;
     embeddedSource?.close();
     embeddedSource = undefined;
     if (!candidate) return;
-    const url = `/api/chats/events?chatId=${encodeURIComponent(candidate)}`;
+    const url = `/api/chats/events?chatId=${encodeURIComponent(candidate)}&framesOnly=1`;
     const connected = options.createSource?.(url) ?? new StreamEventSource(url);
     embeddedSource = connected;
+    const account = channelBudget(connected);
+    connected.onopen = () => {
+      if (disposed || embeddedSource !== connected) return;
+      embeddedVersion++;
+      observer.reconnect(candidate);
+    };
     connected.onmessage = event => {
       if (disposed || embeddedSource !== connected) return;
       try {
         const message = JSON.parse(event.data);
         if (message.kind === 'frame' && message.frame?.chatId === candidate) {
-          receive(message, () => !disposed && embeddedSource === connected);
+          const version = embeddedVersion;
+          receive(message, () => !disposed && embeddedSource === connected && version === embeddedVersion);
+          account(candidate, event.data.length);
         }
       } catch { /* The next snapshot restores the transcript. */ }
     };

@@ -452,6 +452,11 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
       return { rowId, messageId: message.messageId, revision: updateMessageDerived(chatId) };
     });
   }
+  function readTranscriptTail(chatId, limit) {
+    identity(chatId);
+    const rows = db.prepare('SELECT payload_json FROM messages WHERE chat_id=? ORDER BY seq DESC LIMIT ?').all(chatId, limit);
+    return rows.reverse().map(row => parse(row.payload_json));
+  }
   function readTranscript(chatId) {
     identity(chatId);
     if (!db.prepare('SELECT 1 FROM chats WHERE id=?').get(chatId)) return null;
@@ -997,7 +1002,7 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         return recovery;
       });
     },
-    assertFence, appendMessage, patchMessage, readMessage, readTranscript, setTranscriptMeta,
+    assertFence, appendMessage, patchMessage, readMessage, readTranscript, readTranscriptTail, setTranscriptMeta,
     /** Trusted admission only: retain a legacy result while no execution owns the transcript. */
     appendAdmittedResult(commandId) {
       return transaction(() => {

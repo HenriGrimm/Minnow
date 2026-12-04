@@ -15,7 +15,13 @@ The transcript uses native chronological DOM flow with incremental history pagin
 
 [TanStack Virtual's chat guide](https://tanstack.com/virtual/latest/docs/chat) describes stable keyed-message anchoring, conditional bottom follow and chronological scroll containers. [Virtuoso's message-list policies](https://virtuoso.dev/message-list/scroll-modifier/) distinguish prepending history, appending messages, content resizing and switching conversations. [Element's ScrollPanel notes](https://web-docs.element.dev/scrolling.html) document the problems with competing absolute scroll writes during native scrolling and its use of relative compensation.
 
-Minnow applies those policies to its existing native DOM renderer. Virtualization is useful for limiting the number of mounted messages in very large conversations, but is not a drop-in scroll fix here: live tool owners, thoughts, work disclosures, sub-agent cards and message actions retain references to their mounted nodes. The current implementation pages history without recycling those nodes or introducing estimated spacer heights. The actual latest reply stays in the native scroll range.
+## Long transcripts
+
+`history-work-range.ts` indexes stretches of at least 24 settled tool rounds and runs of at least 24 short, completed older turns. Compact can summarize a long collapsed work section without constructing its tool bodies. Full and expanded sections build pages near the viewport in animation-frame slices. Whole turns stay together. The latest two turns are excluded from whole-turn paging, but their settled tool rounds can still be paged. Open questions, active tools, delegation and recovery rows keep their owners. Mixed histories with many such exceptions can still grow.
+
+Gaps start with an estimated height. A mounted page supplies its measured height before eviction. Focus and text selections pin pages. Revisited pages restore expanded details within the same view. Chat search requests missing history and reveals the target page. Browser find and select-all can only see mounted text. Switching away from a reading position saves the visible message and offset per viewport and chat. An intervening gesture cancels pending restoration. Pinned chats reopen at the tail.
+
+Stream painters use `scheduleChatFollow` after content changes. Pending requests share one frame per viewport and check current follow intent at execution. Keep explicit jumps and prepend compensation synchronous.
 
 ## Verification
 

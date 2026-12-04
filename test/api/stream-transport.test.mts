@@ -269,3 +269,27 @@ test('an oversized tool body falls back to HTTP instead of exceeding the frame l
   } finally { globalThis.fetch = original; }
   assert.equal(httpPath, '/api/tools');
 });
+
+test('pausing ordered delivery holds even buffered events while another socket channel advances', async () => {
+  const paused = new StreamEventSource('/api/live');
+  const other = new StreamEventSource('/api/live');
+  const seen: string[] = [];
+  let resume!: () => void;
+  const held = new Promise<void>(resolve => { resume = resolve; });
+  let advanced = false;
+  paused.onmessage = event => {
+    seen.push(event.data);
+    if (seen.length === 1) paused.pauseUntil = held;
+  };
+  other.onmessage = event => { if (event.data === 'second') advanced = true; };
+  try {
+    await until(() => seen.length === 1 && active.size === 2);
+    for (const res of active) res.write('data: first\n\ndata: second\n\n');
+    await until(() => advanced);
+    assert.equal(seen.length, 1);
+    resume();
+    await until(() => seen.includes('second'));
+    assert.deepEqual(seen.slice(-2), ['first', 'second']);
+  } finally { resume(); paused.close(); other.close(); }
+  await until(() => active.size === 0);
+});

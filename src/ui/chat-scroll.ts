@@ -64,6 +64,21 @@ export function scrollChatIfPinned(): void {
   updateJumpChipVisibility();
 }
 
+// Stream writes and resize notifications share one read after DOM updates.
+const pendingFollow = new WeakMap<HTMLElement, { frame?: number }>();
+export function scheduleChatFollow(): void {
+  const root = getChatScrollRoot();
+  const view = root?.ownerDocument.defaultView;
+  if (!root || !view || pendingFollow.has(root)) return;
+  const pending: { frame?: number } = {};
+  pendingFollow.set(root, pending);
+  pending.frame = view.requestAnimationFrame(() => {
+    if (pendingFollow.get(root) !== pending) return;
+    pendingFollow.delete(root);
+    if (root.isConnected && getChatScrollRoot() === root) getTranscriptScroller(root).follow();
+  });
+}
+
 /** Observe row sizes as well as the fixed-height host, including late image/Markdown reflow. */
 export function observeChatScrollLayout(mount: HTMLElement): () => void {
   const view = mount.ownerDocument.defaultView;
@@ -73,6 +88,12 @@ export function observeChatScrollLayout(mount: HTMLElement): () => void {
     if (!mount.isConnected) return;
     const activeRoot = getChatScrollRoot();
     if (!activeRoot || (activeRoot !== mount && !activeRoot.contains(mount))) return;
+    // ResizeObserver runs after layout. Follow before paint to avoid a visible jump.
+    // A growing composer can shrink the viewport after the animation callbacks
+    // have run. Consume any queued follow here so the tail is visible this paint.
+    const pending = pendingFollow.get(activeRoot);
+    if (pending?.frame !== undefined) view.cancelAnimationFrame(pending.frame);
+    pendingFollow.delete(activeRoot);
     scrollChatIfPinned();
   });
   resize.observe(mount);

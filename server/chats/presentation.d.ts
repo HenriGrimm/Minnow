@@ -8,7 +8,7 @@ export interface ChatPresentation {
   externalRequestChanged(input: { chatId: string; projectId: string }): void;
   onEvent(event: ChatHostEvent): void;
   onServiceEvent(event: ChatServiceEvent): void;
-  subscribe(input: { projectId: string; chatId?: string; send: (event: any) => void }): () => void;
+  subscribe(input: { projectId: string; chatId?: string; framesOnly?: boolean; send: (event: any) => void }): () => void;
   dispose(): void;
 }
 export function createChatPresentation(options: { repository: ChatRepository; needsManualRecovery?(chatId: string, executionId: string): boolean; now?: () => number; flushMs?: number }): ChatPresentation;

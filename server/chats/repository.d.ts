@@ -137,6 +137,7 @@ export interface ChatRepository {
   }): { rowId: number; messageId: string; revision: number };
   readMessage(chatId: string, rowId: number): { rowId: number; message: TranscriptMessage; rowHash: string } | null;
   readMessageByIdentity(chatId: string, messageId: string): { rowId: number; message: TranscriptMessage; rowHash: string } | null;
+  readTranscriptTail(chatId: string, limit: number): TranscriptMessage[];
   readTranscript(chatId: string): TranscriptSnapshot | null;
   /** Trusted system-result admission, only while the managed transcript is quiescent. */
   appendAdmittedResult(commandId: string): MessageAppendResult;

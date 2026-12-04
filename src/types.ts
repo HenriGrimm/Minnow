@@ -196,6 +196,23 @@ export interface ChatTodo {
   status: 'pending' | 'in_progress' | 'completed';
 }
 
+export interface GoalCheck {
+  requirement: string;
+  status: 'open' | 'blocked' | 'verified';
+  method: 'tool' | 'browser' | 'interaction';
+  detail: string;
+  evidence: number[];
+}
+
+export interface GoalReview {
+  round: number;
+  stage: 'evaluation' | 'review';
+  outcome: 'continue' | 'paused' | 'candidate' | 'achieved';
+  reason: string;
+  checks: GoalCheck[];
+  tools: string[];
+}
+
 /** Persistent /goal loop state on a chat (Claude Code–style completion condition). */
 export interface ActiveGoalState {
   /** Completion condition text (max 4000 chars). */
@@ -205,6 +222,11 @@ export interface ActiveGoalState {
   skillId?: string;
   /** Evaluator passes after each goal-driven turn (display only). */
   turnCount: number;
+  /** User requests and plan references pinned before the transcript rolls forward. */
+  scope?: string;
+  /** Latest requirements survive history trimming and failed reviews. */
+  checks?: GoalCheck[];
+  reviews?: GoalReview[];
   /** Ledger total at goal start — for "tokens since goal" display. */
   tokenBaseline: number;
   /** Evaluator rationale from the most recent pass. */

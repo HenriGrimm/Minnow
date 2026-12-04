@@ -1,3 +1,4 @@
+import { createPresentationWriter } from './presentation-writer.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { disposeCodexSessions } from '../generations/codex-app-server/lifecycle.js';
 import { getRequestWorkspaceRoot } from '../runtime/path-access.js';
@@ -31,10 +32,14 @@ function openEvents(req, res, attach, eventName) {
     if (res.writableLength > 4 * 1024 * 1024) { res.destroy(); return; }
     res.write(`${eventName ? 'event: ' + eventName + '\n' : ''}data: ${JSON.stringify(body)}\n\n`);
   };
-  try { cleanup = attach(send); } catch { res.destroy(); return; }
-  const heartbeat = setInterval(() => { if (!res.destroyed) res.write(': ping\n\n'); }, 15_000);
+  const writer = eventName ? undefined : createPresentationWriter(res);
+  const heartbeat = setInterval(() => {
+    if (writer) writer.heartbeat();
+    else if (!res.destroyed) res.write(': ping\n\n');
+  }, 15_000);
   heartbeat.unref?.();
-  res.once('close', () => { clearInterval(heartbeat); cleanup?.(); });
+  res.once('close', () => { clearInterval(heartbeat); writer?.dispose(); cleanup?.(); });
+  try { cleanup = attach(writer?.send ?? send); } catch { res.destroy(); }
 }
 
 /** Authenticated transport only. JSON authorship/execution claims are never accepted. */
@@ -118,7 +123,8 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
           assertCallerCanTarget(caller, target, { operation: 'read', currentPolicy: target.currentPolicy, registry: target.registry });
         }
         openEvents(req, res, write => {
-          const unsubscribe = presentation.subscribe({ projectId: project.projectId, chatId, send: write });
+          const unsubscribe = presentation.subscribe({ projectId: project.projectId, chatId, send: write,
+            framesOnly: Boolean(chatId && url.searchParams.get('framesOnly') === '1') });
           write({ kind: 'baseline-end' });
           return unsubscribe;
         }); return;

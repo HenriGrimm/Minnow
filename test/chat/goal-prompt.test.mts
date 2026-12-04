@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { buildGoalTranscriptExcerpt } from '../../src/chat/goal/prompt.ts';
+import { buildGoalEvalMessages, buildGoalTranscriptExcerpt } from '../../src/chat/goal/prompt.ts';
 import { createEmptyChatObject } from '../../src/state/sessions.ts';
 
 const FIXED_CHAT_ID = '11111111-1111-1111-1111-111111111111';
@@ -76,4 +76,19 @@ describe('buildGoalTranscriptExcerpt', () => {
     assert.match(excerpt, /TAIL-MARKER-visible/);
     assert.ok(excerpt.length <= 48_000);
   });
+});
+
+test('pins the original request, related plan and previous blockers across long transcripts', () => {
+  const chat = createEmptyChatObject('m1');
+  chat.activeGoal = { conditionText: 'Finish the editor', startedAt: 1, turnCount: 5, tokenBaseline: 0 };
+  chat.history = [
+    { role: 'user', content: 'Compare against the original design' },
+    { role: 'assistant', content: 'See documentation/plans/editor.md' },
+    { role: 'user', content: 'Continue working toward the active goal.\n\nGoal: Finish the editor\n\nEvaluator feedback: missing constraints' },
+    { role: 'assistant', content: 'x'.repeat(50000) },
+  ];
+  const prompt = String(buildGoalEvalMessages(chat, chat.activeGoal.conditionText)[1].content);
+  assert.match(prompt, /original design/);
+  assert.match(prompt, /documentation\/plans\/editor.md/);
+  assert.match(prompt, /missing constraints/);
 });
