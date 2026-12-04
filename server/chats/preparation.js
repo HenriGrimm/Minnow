@@ -621,6 +621,7 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   const goalContext = intent?.goalDriven ? '\n\nThis is a continuation toward the user\'s active goal. Verify completion before reporting success.' : '';
   const turnContext = resumeGuidance + goalContext + enrichmentNotice + surfaceContext;
   const prepared = { systemPrompt: composed.systemPrompt + taskGuidance + (cli ? '' : turnContext),
+    runOptions: { lazyTools: live.settings.tools?.lazyTools !== false },
     ...(cli ? { cliTurnContext: (composed.cliTurnContext ?? '') + turnContext } : {}),
     tools, model, cwd, policy, contextBodies, enrichmentOmissions, checkoutIdentity,
     selectedModelSelection: resolved.selection,

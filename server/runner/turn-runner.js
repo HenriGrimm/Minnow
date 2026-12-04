@@ -664,9 +664,9 @@ function createTurnRunner(deps) {
         emitReasoningEnd();
       }
       if (toolCallDeltas?.length) {
-        const activeToolIndex = toolCallDeltas.at(-1).index;
+        const activeToolIndex = toolCallDeltas.at(-1).index ?? 0;
         const streamingToolName = toolAcc[activeToolIndex]?.function?.name?.trim();
-        if (streamingToolName) streamOptions?.onToolCallDelta?.(streamingToolName);
+        if (streamingToolName) streamOptions?.onToolCallDelta?.(streamingToolName, toolAcc[activeToolIndex].function.arguments);
       }
     }
     try {
@@ -1518,12 +1518,13 @@ function createTurnRunner(deps) {
               currentToolName: null
             });
           },
-          onToolCallDelta: (toolName) => {
+          onToolCallDelta: (toolName, args) => {
             // Argument streaming can last minutes; flush prose before "Calling…".
             emitLiveDelta(streamingAssistant, true);
             emitLiveActivity({
               phase: "tools",
-              currentToolName: toolName
+              currentToolName: toolName,
+              streamingArguments: args
             });
           }
         };

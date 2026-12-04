@@ -46,6 +46,8 @@ For models with reasoning levels, the model menu lists them under **Reasoning**.
 
 Open **Routing** to assign a different model to utility tasks or sub-agents. Utility tasks include titles, prompt or issue expansion, and commit messages. Without a fixed utility binding, the originating model supplies that role. Sub-agents inherit the parent model unless the delegation, agent type, or routing sets an override.
 
+Under **Routing → Utility tasks → Options**, **Suggested follow-ups** defaults to **Chat model**. Choose **Utility model only** to send the latest exchange to the configured utility model for suggestions. Minnow skips suggestions if that model is unset. Choose **Off** to skip the request entirely. On a server that keeps just one conversation cached, turning off suggestions and automatic titles can speed up the next reply.
+
 Use **Sampling and thinking** when you need to adjust inference settings. Change one setting and repeat the same test prompt so you can tell which adjustment helped.
 
 ## Model pools

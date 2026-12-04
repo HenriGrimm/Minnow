@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { runProcess } from '../process-runner.js';
+import { mayHaveGitRepository } from '../git/repository-probe.js';
 import { validateAllowedWorkspaceRoot } from '../chats-workspace/paths.js';
 import { getRequestWorkspaceRoot } from '../runtime/path-access.js';
 import { ChatContractError } from './contracts.js';
@@ -51,10 +52,21 @@ async function filesystemIdentity(value) {
 async function discoverProject(workspacePath, runGit) {
   const canonical = await directory(workspacePath);
   let common;
-  try {
-    const result = await runGit(['rev-parse', '--path-format=absolute', '--git-common-dir'], canonical);
-    if (result.code === 0 && result.stdout?.trim()) common = await fs.realpath(result.stdout.trim());
-  } catch { /* A non-git project remains a single, exact directory. */ }
+  let listed;
+  if (runGit !== git || await mayHaveGitRepository(canonical)) {
+    // Both queries are read-only. Keep the fresh registration and filesystem
+    // identity checks below even when an earlier resolution is cached.
+    const [resolved, listing] = await Promise.allSettled([
+      runGit(['rev-parse', '--path-format=absolute', '--git-common-dir'], canonical),
+      runGit(['worktree', 'list', '--porcelain', '-z'], canonical),
+    ]);
+    const result = resolved.status === 'fulfilled' ? resolved.value : null;
+    listed = listing.status === 'fulfilled' ? listing.value : null;
+    if (result?.code === 0 && result.stdout?.trim()) {
+      try { common = await fs.realpath(result.stdout.trim()); }
+      catch { throw new ChatContractError('workspace_denied', 'Cannot verify the project repository identity'); }
+    }
+  }
   if (!common) {
     try { await fs.lstat(path.join(canonical, '.git')); }
     catch (error) {
@@ -64,10 +76,7 @@ async function discoverProject(workspacePath, runGit) {
     }
     throw new ChatContractError('workspace_denied', 'Cannot verify the project repository identity');
   }
-  let listed;
-  try { listed = await runGit(['worktree', 'list', '--porcelain', '-z'], canonical); }
-  catch { throw new ChatContractError('workspace_denied', 'Cannot verify the project checkout registry'); }
-  if (listed.code !== 0 || listed.accumulationTruncated) {
+  if (listed?.code !== 0 || listed.accumulationTruncated) {
     throw new ChatContractError('workspace_denied', 'Cannot verify the project checkout registry');
   }
   const candidates = String(listed.stdout ?? '').split('\0').filter(entry => entry.startsWith('worktree ')).map(entry => entry.slice(9));

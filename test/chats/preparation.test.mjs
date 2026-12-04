@@ -87,6 +87,19 @@ function fixture(overrides = {}) {
   };
 }
 
+test('managed preparation forwards the live lazy setting without narrowing the authorized catalog', async () => {
+  for (const cli of [false, true]) {
+    const f = fixture({ cli });
+    const first = await f.prepare();
+    assert.equal(first.runOptions.lazyTools, true);
+    assert.ok(first.tools.some(t => t.function.name === 'issue_search'));
+    f.settings.tools.lazyTools = false;
+    const next = await f.prepare();
+    assert.equal(next.runOptions.lazyTools, false);
+    assert.deepEqual(next.tools, first.tools);
+  }
+});
+
 test('delegated completion guidance reaches the system prompt and report schema for API and CLI models', async () => {
   for (const cli of [false, true]) {
     const f = fixture({ cli });

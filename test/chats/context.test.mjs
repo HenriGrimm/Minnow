@@ -33,6 +33,22 @@ test('project membership uses real git registration and excludes a replaced unre
   await assert.rejects(loadChatProjectRegistry(dirs.other, { validateRoot, runGit }));
 });
 
+test('project discovery starts both Git reads together and still rejects a failed listing', async t => {
+  const { dirs, runGit, validateRoot } = await fixture(t);
+  let listingStarted = false;
+  const lookup = async (args, cwd) => {
+    if (args[0] === 'worktree') {
+      listingStarted = true;
+      throw new Error('listing failed');
+    }
+    await Promise.resolve();
+    assert.ok(listingStarted);
+    return runGit(args, cwd);
+  };
+  await assert.rejects(loadChatProjectRegistry(dirs.main, { validateRoot, runGit: lookup }),
+    error => error.code === 'workspace_denied' && /checkout registry/.test(error.message));
+});
+
 test('checkout verification overlaps bounded reads and preserves order with unavailable siblings', async t => {
   const { dirs, runGit, validateRoot } = await fixture(t);
   const siblings = await Promise.all(Array.from({ length: 9 }, async (_, i) => {

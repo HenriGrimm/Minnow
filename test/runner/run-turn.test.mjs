@@ -276,6 +276,26 @@ test('signed Anthropic blocks survive a tool round and reach the next request un
   });
 });
 
+test('streamed write progress exposes only a basename and size', async () => {
+  const args = { path: 'private\\notes.txt', content: 'private body' };
+  await withFake([
+    { match: { nth: 0 }, emit: functionCallChunks('save_file', args) },
+    { match: { nth: 1 }, emit: proseSseChunks('Finished.') },
+  ], async baseUrl => {
+    const updates = [];
+    await runTurn({ chatId: CHAT_UUID, seed: 'Write', tools: [{ type: 'function', function: { name: 'save_file' } }],
+      model: { providerId: 'local-fake', id: 'test-model' }, streamToolProgress: true,
+      deps: stubDeps(baseUrl, { runHeadlessToolBatch: passthroughBatch }),
+      execute: async () => ({ content: 'Saved' }),
+      injectReportTool: false, nudgeToolUse: false, finalizeStructuredOutcome: false,
+      onEvent: event => { if (event.type === 'tool_streaming') updates.push(event); },
+    });
+    assert.equal(updates[0].fileName, 'notes.txt');
+    assert.equal(updates[0].argumentChars, JSON.stringify(args).length);
+    assert.doesNotMatch(JSON.stringify(updates), /private/);
+  });
+});
+
 test('runner timings cover model, tools, refresh and between-round gaps without payloads', async () => {
   await withFake([
     { match: { nth: 0 }, emit: functionCallChunks('read_file', { path: 'private-path' }) },
@@ -376,6 +396,33 @@ test('lazy discovery loads schemas on the next request, executes matches, and su
       }
     });
   }
+});
+
+test('CLI deferred discovery keeps schemas fixed and sends original arguments to the permission gate', async () => {
+  const tool = { type: 'function', function: { name: 'issue_update', parameters: { type: 'object' } } };
+  await withFake([
+    { match: { nth: 0 }, emit: functionCallChunks('search_tools', { query: 'select:issue_update' }, 'find') },
+    { match: { nth: 1 }, emit: functionCallChunks('call_deferred_tool', { name: 'issue_update', arguments: { id: 'a' } }, 'invoke') },
+    { match: { nth: 2 }, emit: functionCallChunks('call_deferred_tool', { name: 'issue_delete', arguments: {} }, 'blocked') },
+    { match: { nth: 3 }, emit: proseSseChunks('Finished.') },
+  ], async (baseUrl, fake) => {
+    const deps = stubDeps(baseUrl, { runHeadlessToolBatch: passthroughBatch });
+    const provider = await deps.resolveProvider();
+    deps.resolveProvider = async () => ({ ...provider, apiKind: 'agent-cli-v1' });
+    const executed = [];
+    await runTurn({ chatId: CHAT_UUID, seed: 'Inspect', tools: [tool], lazyTools: true,
+      refreshRoundConfig: async () => ({ systemPrompt: 'Inspect', tools: [tool] }),
+      limits: { maxTurns: 5 }, injectReportTool: false, nudgeToolUse: false, finalizeStructuredOutcome: false,
+      model: { providerId: 'local-fake', id: 'fake-model' }, deps,
+      execute: async (name, args, ctx) => { executed.push([name, args, ctx.toolCallId]); return { content: 'Error: permission denied' }; },
+    });
+    assert.deepEqual(executed, [['issue_update', { id: 'a' }, 'invoke']]);
+    const requests = fake.requests.filter(row => row.pathname === '/v1/chat/completions');
+    assert.equal(requests.length, 4);
+    for (const request of requests) assert.deepEqual(request.body.tools, requests[0].body.tools);
+    assert.deepEqual(JSON.parse(requests[1].body.messages.find(row => row.tool_call_id === 'find').content).tools, [tool.function]);
+    assert.match(requests[3].body.messages.find(row => row.tool_call_id === 'blocked').content, /not available or permitted/);
+  });
 });
 
 test('CLI turns keep the permitted catalog stable across tool rounds and refreshes', async () => {

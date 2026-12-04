@@ -1,10 +1,12 @@
 import path from 'node:path';
 import { runProcess } from '../process-runner.js';
+import { mayHaveGitRepository } from '../git/repository-probe.js';
 
 /** Stamp the checkout at mutation time, never infer it from a chat's later branch. */
 export async function withCodeChangeCheckout(change, cwd) {
   if (!change || change.workspacePath) return change;
   const recorded = { ...change, workspacePath: path.resolve(cwd) };
+  if (!await mayHaveGitRepository(cwd)) return recorded;
   try {
     const result = await runProcess('git', ['symbolic-ref', '--quiet', '--short', 'HEAD'], {
       cwd, timeout: 5_000,

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 
 import { runProcess } from '../process-runner.js';
+import { mayHaveGitRepository } from './repository-probe.js';
 import { isGitRepository } from '../tools/git-change-stats.js';
 import { invalidateRegisteredWorktreeCache } from '../worktree/allowlist.js';
 import { prepareWorktreeEnvironment } from '../worktree/local-environment.js';
@@ -1726,6 +1727,7 @@ async function captureConflictIndex(cwd, indexPath, env) {
 
 async function captureSnapshot({ cwd, message, allowUnmerged = false }) {
   const repo = { cwd: resolveCwd(cwd) };
+  if (!await mayHaveGitRepository(repo.cwd)) return { ok: false, error: 'Not a git repository' };
   // rev-parse also validates repository membership. Avoid a separate Git
   // process for that check on every pre/post checkpoint, and overlap the two
   // independent metadata reads. Neither operation writes the user's index.

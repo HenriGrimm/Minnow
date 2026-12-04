@@ -103,7 +103,8 @@ export async function runCodexAppServerSmoke({ compactThreshold } = {}) {
     endpoint.scripts.push({ calls: [{ id: 'parallel-1', name: 'minnow_lookup' }, { id: 'parallel-2', name: 'minnow_lookup' }] });
     endpoint.scripts.push({ text: 'Tool reply.' });
     const result = await rpc.request('turn/start', { threadId, input: [{ type: 'text', text: 'Use tools.' }] });
-    await waitFor(() => calls.length === 1);
+    // A parallel-capable CLI can deliver both calls between polls.
+    await waitFor(() => calls.length >= 1);
     await new Promise(resolve => setTimeout(resolve, 250));
     evidence.parallelCallsBeforeFirstResult = calls.length;
     await rpc.respond(calls[0].id, { contentItems: [{ type: 'inputText', text: 'Real Minnow result 1.' }], success: true });
@@ -111,6 +112,7 @@ export async function runCodexAppServerSmoke({ compactThreshold } = {}) {
     await rpc.respond(calls[1].id, { contentItems: [{ type: 'inputText', text: 'Real Minnow result 2.' }], success: true });
     await waitFor(() => events.some(row => row.method === 'turn/completed' && row.params.turn.id === result.turn.id));
     evidence.dynamicCalls = calls.map(row => ({ method: row.method, params: row.params }));
+    assert.equal(calls.length, 2);
     assert.ok(calls.every(row => row.method === 'item/tool/call' && row.params.threadId === threadId
       && row.params.turnId === result.turn.id));
     assert.notEqual(calls[0].id, calls[1].id);

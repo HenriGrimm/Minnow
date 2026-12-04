@@ -10,6 +10,27 @@ const tool = (name, description = name) => ({ type: 'function', function: {
 } });
 const native = catalog => createToolExposure(catalog, { apiKind: 'agent-cli-v1', lazyTools: true });
 
+test('subscription discovery preserves native schemas, pinned tools and the current permission boundary', () => {
+  const catalog = ['save_file', 'report', 'issue_update', 'issue_list', 'mcp__docs__read'].map(name => tool(name));
+  const options = { apiKind: 'agent-cli-v1', lazyTools: true, alwaysLoaded: ['report'] };
+  const exposed = createToolExposure(catalog, options);
+  const before = structuredClone(exposed.tools);
+  assert.deepEqual(before.map(t => t.function.name), ['save_file', 'report', 'search_tools', 'call_deferred_tool', 'search_mcp_tools', 'call_mcp_tool']);
+  const discovery = exposed.cliDeferredTools;
+  assert.deepEqual(JSON.parse(discovery.search({ query: 'select:issue_update' })).tools, [catalog[2].function]);
+  assert.deepEqual(exposed.tools, before);
+  const call = { name: 'issue_update', arguments: { value: 'a' } };
+  assert.deepEqual(discovery.resolveCall(JSON.stringify(call)), call);
+  for (const name of ['report', 'save_file', 'mcp__docs__read', 'call_deferred_tool', 'unknown']) {
+    assert.match(discovery.resolveCall({ ...call, name }).error, /^Error:/);
+  }
+  const refreshed = createToolExposure(catalog.filter(t => t.function.name !== call.name), options);
+  assert.match(refreshed.cliDeferredTools.resolveCall(call).error, /not available or permitted/);
+  const full = createToolExposure(catalog, { ...options, lazyTools: false });
+  assert.equal(full.cliDeferredTools, null);
+  assert.ok(full.tools.includes(catalog[2]));
+});
+
 test('large MCP catalogs load only matching schemas into history, leaving native schemas and reserves fixed', () => {
   const builtins = [tool('read_file'), tool('git_log')];
   const mcp = Array.from({ length: 137 }, (_, i) => tool(`mcp__resend__email_${i}`, 'Email schema details '.repeat(200)));

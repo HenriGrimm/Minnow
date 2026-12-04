@@ -41,6 +41,7 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
       running, live: running && state?.executionId === execution?.executionId && state.roundOpen ? {
         lastDelta: state.text, lastThinking: state.thinking, toolCallCount: state.toolCount,
         phase: state.phase, currentTool: state.tool,
+        ...(state.toolProgress && { toolProgress: state.toolProgress }),
       } : null };
     if (running && state?.executionId === execution?.executionId && state.completedModelRounds) {
       result.completedModelRounds = state.completedModelRounds;
@@ -135,19 +136,36 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
       if (!state || state.executionId !== executionId) {
         if (activity(chatId)?.agentExecution?.executionId !== executionId) return;
         state = { executionId, text: '', thinking: '', phase: 'generating', tool: null, toolCount: 0,
-          roundOpen: false, completedModelRounds: 0 };
+          activeTools: new Map(), roundOpen: false, completedModelRounds: 0 };
         live.set(chatId, state);
       }
       if (event.type === 'round_start' || event.type === 'response_restart') {
-        Object.assign(state, { text: '', thinking: '', phase: 'generating', tool: null, toolCount: 0, roundOpen: true });
+        state.activeTools.clear();
+        Object.assign(state, { text: '', thinking: '', phase: 'generating', tool: null, toolProgress: null, toolCount: 0, roundOpen: true });
       } else if (event.type === 'delta') state.text = event.text;
       else if (event.type === 'thinking') state.thinking = event.text;
       else if (event.type === 'phase') state.phase = event.phase;
       else if (event.type === 'loading_model') state.phase = 'loading_model';
-      else if (event.type === 'tool_call') { state.tool = event.name; state.toolCount++; }
-      else if (event.type === 'tool_streaming') state.tool = event.name;
-      else if (event.type === 'tool_result') state.tool = null;
-      else if (event.type === 'round_end') {
+      else if (event.type === 'tool_call') {
+        state.tool = event.name;
+        state.toolCount++;
+        state.toolProgress = { stage: 'pending' };
+        state.activeTools.set(event.id, { name: event.name, progress: state.toolProgress });
+      } else if (event.type === 'tool_streaming') {
+        state.tool = event.name;
+        state.toolProgress = { stage: 'preparing', argumentChars: event.argumentChars, fileName: event.fileName };
+      } else if (event.type === 'tool_dispatch') {
+        state.tool = event.name;
+        state.toolProgress = { stage: 'running' };
+        state.activeTools.set(event.id, { name: event.name, progress: state.toolProgress });
+      } else if (event.type === 'tool_result') {
+        state.activeTools.delete(event.id);
+        const remaining = [...state.activeTools.values()];
+        const active = remaining.find(tool => tool.progress.stage === 'running') ?? remaining.at(-1);
+        state.tool = active?.name ?? null;
+        state.toolProgress = active?.progress ?? null;
+      } else if (event.type === 'round_end') {
+        state.activeTools.clear();
         // Short native rounds can open and close within one presentation frame.
         if (state.roundOpen && (event.text || event.reasoning || event.toolCallCount > 0)) state.completedModelRounds++;
         state.roundOpen = false;

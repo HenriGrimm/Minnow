@@ -90,6 +90,7 @@ export interface ChatStreamText {
   reasoningFormat?: 'summary';
   phase?: string;
   currentTool?: string | null;
+  toolProgress?: { stage: 'preparing' | 'pending' | 'running'; argumentChars?: number; fileName?: string };
   epoch?: string;
   completedModelRounds?: number;
 }

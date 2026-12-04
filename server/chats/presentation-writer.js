@@ -37,7 +37,7 @@ export function createPresentationWriter(res, { maxBytes = 1024 * 1024, maxWaitM
     const frame = body.frame;
     const replaceable = !body.baseline && frame?.running && frame.live && !frame.fields && !frame.history && !frame.liveAppend;
     const key = replaceable ? JSON.stringify([frame.chatId, frame.epoch, frame.completedModelRounds,
-      frame.live.phase, frame.live.currentTool, frame.live.toolCallCount]) : null;
+      frame.live.phase, frame.live.currentTool, frame.live.toolProgress?.stage, frame.live.toolCallCount]) : null;
     if (key && pending.at(-1)?.key === key) bytes -= pending.pop().size;
     const size = Buffer.byteLength(text);
     if (bytes + size > maxBytes) return reconnect();

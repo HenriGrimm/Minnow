@@ -170,6 +170,7 @@ export function createServerChatExecutionHost({
           });
         }
         const dispatchTool = async (name, args, ctx) => {
+          present(onEvent, { chatId, executionId, event: { type: 'tool_dispatch', name, id: ctx.toolCallId } });
           const started = timing.start();
           if (!hostTools.has(name)) {
             try { return await dispatch.execute(name, args, { ...ctx, signal: combinedSignal,
@@ -330,6 +331,7 @@ export function createServerChatExecutionHost({
         const providerStarted = timing.start();
         const result = await runTurn({
           ...(prepared.runOptions ?? {}),
+          streamToolProgress: true,
           // The accepted input is already canonical, including image policy
           // projection that may differ from command.message on the wire.
           chatId, seed: '', seedKind: 'continue', systemPrompt: prepared.systemPrompt,

@@ -10,6 +10,12 @@ Choose how independently the agent can work using the permission control in the 
 
 The limit captured for a running turn or delegated agent still applies. Send a new turn to use a higher level. For one task with narrower scope, start the turn with **/ask** for read-only work or **/plan** to allow plan writes under `documentation/plans/`. Issue tools can still manage issues during **/plan**, with deletion blocked.
 
+## Follow a tool call
+
+**Preparing** means the model is generating the tool arguments. When the provider streams them, the character count includes formatting and other arguments. The file can still be waiting to be written. **Pending** means the call is waiting to run, which can include an approval. **Running** means Minnow has dispatched it. Short calls and providers that deliver complete calls can skip visible stages.
+
+**Load tool schemas on demand** in **Settings → Integrations → Tools** keeps common tools available and lets the model discover others as needed. Subscription CLIs can show `call_deferred_tool` for these calls. The underlying tool keeps its normal permissions. If a model struggles with discovery, turn the setting off for subsequent turns. Subscription CLIs still discover external MCP tools separately.
+
 ## Decide on an approval
 
 1. Read the requested action and reason. Expand **Review tool arguments** when available. Check the full command, path, URL, or integration and which checkout owns the request.

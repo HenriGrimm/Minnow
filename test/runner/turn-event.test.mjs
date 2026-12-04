@@ -232,7 +232,7 @@ describe('isHighFrequencyTurnEvent', () => {
 
   test('transcripts.js uses the runner predicate, not a second list', () => {
     const source = fs.readFileSync(
-      path.join(PROJECT_ROOT, 'server', 'orchestrator', 'transcripts.js'),
+      path.join(PROJECT_ROOT, 'server', 'sub-agents', 'transcripts.js'),
       'utf8',
     );
     assert.match(source, /isHighFrequencyTurnEvent/);
@@ -251,7 +251,7 @@ describe('isHighFrequencyTurnEvent', () => {
 
     // The transcript is the durable record and phase says nothing durable.
     const transcripts = fs.readFileSync(
-      path.join(PROJECT_ROOT, 'server', 'orchestrator', 'transcripts.js'),
+      path.join(PROJECT_ROOT, 'server', 'sub-agents', 'transcripts.js'),
       'utf8',
     );
     assert.match(transcripts, /isHighFrequencyTurnEvent/);

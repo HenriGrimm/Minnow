@@ -56,6 +56,19 @@ function options(adapters: RunnerDeps) {
   };
 }
 
+test('headless turns honor both tool loading settings on the wire', async () => {
+  for (const lazyTools of [true, false]) {
+    let names: string[] = [];
+    const adapters = deps(async (_provider, body) => {
+      names = (body.tools as typeof tool[]).map(t => t.function.name);
+      return response({ content: 'Done.' });
+    });
+    await runHeadlessSharedTurn({ ...options(adapters), lazyTools,
+      tools: [tool, { ...tool, function: { ...tool.function, name: 'issue_list' } }] });
+    assert.deepEqual(names, ['read_file', lazyTools ? 'search_tools' : 'issue_list']);
+  }
+});
+
 test('shared headless core completes a tool round and retains persistence and JSON output records', async () => {
   let requests = 0;
   const bodies: Record<string, unknown>[] = [];

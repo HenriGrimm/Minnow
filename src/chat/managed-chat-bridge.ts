@@ -110,6 +110,7 @@ export function startManagedChatBridge(observer: { receive(frame: SharedChatFram
     if (replaceable && prior?.current() && prior.frame.epoch === frame.epoch &&
         prior.frame.sequence < frame.sequence && prior.frame.live?.phase === frame.live?.phase &&
         prior.frame.live?.currentTool === frame.live?.currentTool && prior.frame.live?.toolCallCount === frame.live?.toolCallCount &&
+        prior.frame.live?.toolProgress?.stage === frame.live?.toolProgress?.stage &&
         prior.frame.completedModelRounds === frame.completedModelRounds) {
       prior.frame = frame;
       return;

@@ -2,7 +2,7 @@ import { sumUsageSegments } from './stats-math.js';
 import { createProgressBudget } from './progress-budget.js';
 import { createRunnerTiming } from './timing.js';
 import { SEARCH_TOOLS_NAME } from './lazy-tools.js';
-import { createToolExposure, SEARCH_MCP_TOOLS_NAME, CALL_MCP_TOOL_NAME } from './tool-exposure.js';
+import { createToolExposure, SEARCH_MCP_TOOLS_NAME, CALL_MCP_TOOL_NAME, CALL_DEFERRED_TOOL_NAME } from './tool-exposure.js';
 import { createTurnRunner } from './turn-runner.js';
 import { buildOpeningTranscript } from './opening-messages.js';
 import { projectUserContent } from './user-content.js';
@@ -488,7 +488,7 @@ export async function runTurn(options) {
 
   const injection = resolveReportInjection(options);
   const reportToolName = injection.reportToolName;
-  const catalog = resolveTurnTools(options.tools, {
+  let catalog = resolveTurnTools(options.tools, {
     reportToolName: options.reportToolName,
     injectReportTool: options.injectReportTool,
     ask: options.ask,
@@ -497,7 +497,7 @@ export async function runTurn(options) {
   try { apiKind = (await deps.resolveProvider(model.providerId))?.apiKind; }
   catch (error) { return { outcome: 'crashed', error: errorMessage(error) }; }
   const exposureOptions = { apiKind, lazyTools: options.lazyTools === true };
-  let { tools, lazyTools, cliMcpTools } = createToolExposure(catalog, { ...exposureOptions,
+  let { tools, lazyTools, cliMcpTools, cliDeferredTools } = createToolExposure(catalog, { ...exposureOptions,
     alwaysLoaded: [...(options.alwaysLoadedToolNames ?? []), ...(reportToolName ? [reportToolName] : [])],
   });
   const seed = typeof options.seed === 'string' ? options.seed : '';
@@ -672,10 +672,19 @@ export async function runTurn(options) {
     const callableNames = new Set(tools.map(tool => tool.function.name));
     for (const toolCall of toolCalls) {
       const inspected = inspectToolCall(toolCall);
-      if (cliMcpTools && (inspected.name === SEARCH_MCP_TOOLS_NAME || inspected.name.startsWith('mcp__'))) {
-        const content = inspected.name === SEARCH_MCP_TOOLS_NAME
-          ? cliMcpTools.search(inspected.arguments)
-          : 'Error: invoke MCP tools through call_mcp_tool. Use search_mcp_tools to discover their schemas.';
+      let nativeResult;
+      if (cliMcpTools) {
+        if (inspected.name === SEARCH_MCP_TOOLS_NAME) nativeResult = cliMcpTools.search(inspected.arguments);
+        else if (inspected.name === SEARCH_TOOLS_NAME && cliDeferredTools) nativeResult = cliDeferredTools.search(inspected.arguments);
+        else if (inspected.name.startsWith('mcp__')) {
+          nativeResult = 'Error: invoke MCP tools through call_mcp_tool. Use search_mcp_tools to discover their schemas.';
+        } else if (!callableNames.has(inspected.name) && inspected.name !== RECALL_HISTORY_TOOL_NAME && inspected.name !== ASK_QUESTION_TOOL_NAME) {
+          nativeResult = cliDeferredTools ? 'Error: tool unavailable directly. Use search_tools and call_deferred_tool for permitted tools.'
+            : 'Error: tool is unavailable in this execution.';
+        }
+      }
+      if (nativeResult !== undefined) {
+        const content = nativeResult;
         publish({ type: 'tool_result', name: inspected.name, id: inspected.id,
           content, ...(content.startsWith('Error:') ? { isError: true } : {}) });
         outcomes.push({ toolCall, result: { content } });
@@ -779,8 +788,9 @@ export async function runTurn(options) {
     if (otherCalls.length === 0) return outcomes;
     const execute = async (name, args, ctx) => {
       if (transcriptFailure) throw transcriptFailure;
-      if (cliMcpTools && name === CALL_MCP_TOOL_NAME) {
-        const call = cliMcpTools.resolveCall(args);
+      const discovery = name === CALL_MCP_TOOL_NAME ? cliMcpTools : name === CALL_DEFERRED_TOOL_NAME ? cliDeferredTools : null;
+      if (discovery) {
+        const call = discovery.resolveCall(args);
         if (call.error) return { content: call.error };
         name = call.name;
         args = call.arguments;
@@ -860,6 +870,7 @@ export async function runTurn(options) {
   let lastDelta = '';
   let lastThinking = '';
   let lastStreamingTool = '';
+  let lastToolProgressAt = 0;
   /** @type {string | null} */
   let lastPhase = null;
   let lastSnapshot = null;
@@ -903,13 +914,13 @@ export async function runTurn(options) {
           const updated = await options.refreshRoundConfig?.();
           if (!updated) return null;
           if (Object.hasOwn(updated, 'cliTurnContext')) options.cliTurnContext = updated.cliTurnContext;
-          const catalog = resolveTurnTools(updated.tools, {
+          catalog = resolveTurnTools(updated.tools, {
             reportToolName: options.reportToolName,
             injectReportTool: options.injectReportTool,
             ask: options.ask,
           });
           const loadedToolNames = lazyTools?.tools.map(tool => tool.function.name) ?? [];
-          ({ tools, lazyTools, cliMcpTools } = createToolExposure(catalog, { ...exposureOptions,
+          ({ tools, lazyTools, cliMcpTools, cliDeferredTools } = createToolExposure(catalog, { ...exposureOptions,
             alwaysLoaded: [...loadedToolNames, ...(options.alwaysLoadedToolNames ?? []), ...(reportToolName ? [reportToolName] : [])],
           }));
           if (recallActive) tools = withRecallTool(tools);
@@ -1059,9 +1070,22 @@ export async function runTurn(options) {
           typeof activity?.currentToolName === 'string'
             ? activity.currentToolName.trim()
             : '';
-        if (toolName && toolName !== lastStreamingTool) {
+        const args = options.streamToolProgress ? activity?.streamingArguments : undefined;
+        const now = performance.now();
+        if (toolName && (toolName !== lastStreamingTool ||
+            (typeof args === 'string' && now - lastToolProgressAt >= 250))) {
           lastStreamingTool = toolName;
-          publish({ type: 'tool_streaming', name: toolName });
+          lastToolProgressAt = now;
+          // Never forward partial argument bodies to presentation subscribers.
+          const progress = typeof args === 'string' ? { argumentChars: args.length } : {};
+          if (toolName === 'save_file' && typeof args === 'string') {
+            const path = /^\s*\{\s*"path"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(args.slice(0, 512));
+            if (path) {
+              try { progress.fileName = JSON.parse(path[1]).split(/[\\/]/).pop().replace(/[\x00-\x1f\x7f]/g, '').slice(0, 120); }
+              catch { /* Incomplete or invalid JSON still has a useful size. */ }
+            }
+          }
+          publish({ type: 'tool_streaming', name: toolName, ...progress });
         }
       },
     });

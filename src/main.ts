@@ -354,6 +354,43 @@ export async function initApp(): Promise<void> {
       document.documentElement.classList.remove('welcome-pending');
     }
   }
+  let chromePending = false;
+  const scheduleChrome = () => {
+    if (chromePending || isRenderIdle()) return;
+    chromePending = true;
+    scheduleRenderSidebar();
+    requestAnimationFrame(() => {
+      chromePending = false;
+      if (!isRenderIdle()) refreshHubLiveData();
+    });
+  };
+  subscribeRenderIdle(idle => { if (!idle) scheduleChrome(); });
+  const renderSharedSessionChanges = (activeChanged: boolean) => {
+    scheduleChrome();
+    if (isRenderIdle()) return;
+    if (activeChanged && hasComposerSurface) {
+      renderChatFromHistory(getActiveChat());
+      renderStatsForChat(getActiveChat());
+      syncModelSelectForActiveChat();
+      syncModeSelectorFromActiveChat();
+      syncComposerReasoningEffortFromActiveChat();
+      syncComposerPinnedSkillFromActiveChat();
+      syncChatLinkChipsFromActiveChat();
+      syncGoalActiveHint();
+      syncLoopActiveHint();
+      syncFollowupActiveHint();
+      syncTodoPanel();
+      refreshContextUsageRing();
+      syncComposerFromStreamingState();
+    }
+  };
+  // Subscribe before the composer can send. Onboarding and workspace setup can
+  // remain pending while a visible chat already accepts its first message.
+  if (hasChatSurface) {
+    const { startSharedChatBridge } = await import('./chat/shared-chat-bridge');
+    startSharedChatBridge(renderSharedSessionChanges);
+  }
+
   if (hasComposerSurface) {
     initModelSelectPicker();
     initComposerModelTriggers();
@@ -458,46 +495,11 @@ export async function initApp(): Promise<void> {
   }
   if (hasComposerSurface) void refreshSkillCatalog();
   window.addEventListener('minnow-host-reconnected', () => { void fetchModels(); });
-  let chromePending = false;
-  const scheduleChrome = () => {
-    if (chromePending || isRenderIdle()) return;
-    chromePending = true;
-    scheduleRenderSidebar();
-    requestAnimationFrame(() => {
-      chromePending = false;
-      if (!isRenderIdle()) refreshHubLiveData();
-    });
-  };
-  subscribeRenderIdle(idle => { if (!idle) scheduleChrome(); });
-  const renderSharedSessionChanges = (activeChanged: boolean) => {
-    scheduleChrome();
-    if (isRenderIdle()) return;
-    if (activeChanged && hasComposerSurface) {
-      renderChatFromHistory(getActiveChat());
-      renderStatsForChat(getActiveChat());
-      syncModelSelectForActiveChat();
-      syncModeSelectorFromActiveChat();
-      syncComposerReasoningEffortFromActiveChat();
-      syncComposerPinnedSkillFromActiveChat();
-      syncChatLinkChipsFromActiveChat();
-      syncGoalActiveHint();
-      syncLoopActiveHint();
-      syncFollowupActiveHint();
-      syncTodoPanel();
-      refreshContextUsageRing();
-      syncComposerFromStreamingState();
-    }
-  };
   startSessionLiveSync(renderSharedSessionChanges);
   if (hasComposerSurface) {
     const { startChatSurfaceWake } = await import('./ui/chat-surface-wake');
     startChatSurfaceWake(() => renderSharedSessionChanges(true));
   }
-  if (hasChatSurface) {
-    const { startSharedChatBridge } = await import('./chat/shared-chat-bridge');
-    startSharedChatBridge(renderSharedSessionChanges);
-  }
-
   // Dedicated windows still expose the shared default-model chip in the menubar.
   void fetchModels().then(() => {
     syncModelSelectForActiveChat();

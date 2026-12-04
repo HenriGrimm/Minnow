@@ -1,7 +1,8 @@
-import { createLazyToolSession } from './lazy-tools.js';
+import { buildCapabilityIndex, CORE_TOOL_NAMES, createLazyToolSession, SEARCH_TOOLS_DEFINITION, SEARCH_TOOLS_NAME } from './lazy-tools.js';
 
 export const SEARCH_MCP_TOOLS_NAME = 'search_mcp_tools';
 export const CALL_MCP_TOOL_NAME = 'call_mcp_tool';
+export const CALL_DEFERRED_TOOL_NAME = 'call_deferred_tool';
 
 const MCP_TOOLS = [{ type: 'function', function: {
   name: SEARCH_MCP_TOOLS_NAME,
@@ -20,30 +21,29 @@ const MCP_TOOLS = [{ type: 'function', function: {
   }, required: ['name', 'arguments'] },
 } }];
 
-/** Stable native schemas; only discovery results contain individual MCP schemas. */
-function createCliMcpTools(catalog) {
-  const permitted = new Map(catalog.filter(tool => tool.function.name.startsWith('mcp__'))
-    .map(tool => [tool.function.name, tool]));
+/** Native sessions fingerprint their schemas. Discover without mutating the advertised list. */
+function createCliDiscovery(catalog, searchName, callName, kind) {
+  const permitted = new Map(catalog.map(tool => [tool.function.name, tool]));
   const discovery = createLazyToolSession([...permitted.values()]);
   return {
     search(raw) {
       const found = discovery.search(raw);
-      if (found.startsWith('Error:')) return found.replaceAll('search_tools', SEARCH_MCP_TOOLS_NAME);
+      if (found.startsWith('Error:')) return found.replaceAll('search_tools', searchName);
       const result = JSON.parse(found);
-      return JSON.stringify(result.names ? { names: result.names, message: 'Search by name to retrieve its schema, then use call_mcp_tool.' }
+      return JSON.stringify(result.names ? { names: result.names, message: `Search by name to retrieve its schema, then use ${callName}.` }
         : { tools: result.loaded.map(name => permitted.get(name).function),
-          message: result.loaded.length ? 'Use call_mcp_tool with the exact name and arguments matching its schema.' : 'No permitted MCP tools matched.' });
+          message: result.loaded.length ? `Use ${callName} with the exact name and arguments matching its schema.` : `No permitted ${kind} tools matched.` });
     },
     resolveCall(raw) {
       let args = raw;
       if (typeof args === 'string') {
-        try { args = JSON.parse(args); } catch { return { error: 'Error: call_mcp_tool requires valid JSON arguments.' }; }
+        try { args = JSON.parse(args); } catch { return { error: `Error: ${callName} requires valid JSON arguments.` }; }
       }
       if (!args || typeof args !== 'object' || Array.isArray(args) || typeof args.name !== 'string'
         || !args.arguments || typeof args.arguments !== 'object' || Array.isArray(args.arguments)) {
-        return { error: 'Error: provide an exact MCP tool name and an arguments object.' };
+        return { error: `Error: provide an exact ${kind} tool name and an arguments object.` };
       }
-      if (!permitted.has(args.name)) return { error: 'Error: this MCP tool is not available or permitted. Use search_mcp_tools to find permitted tools.' };
+      if (!permitted.has(args.name)) return { error: `Error: this ${kind} tool is not available or permitted. Use ${searchName} to find permitted tools.` };
       return { name: args.name, arguments: args.arguments };
     },
   };
@@ -52,9 +52,33 @@ function createCliMcpTools(catalog) {
 /** Shared by execution and the outbound context estimate. */
 export function createToolExposure(catalog, { apiKind, lazyTools = false, alwaysLoaded = [] } = {}) {
   if (apiKind === 'agent-cli-v1') {
-    return { tools: [...catalog.filter(tool => !tool.function.name.startsWith('mcp__')
-      && ![SEARCH_MCP_TOOLS_NAME, CALL_MCP_TOOL_NAME].includes(tool.function.name)), ...structuredClone(MCP_TOOLS)],
-    cliMcpTools: createCliMcpTools(catalog), lazyTools: null };
+    // Keep file edits and agent lifecycle calls identifiable in native transcripts.
+    const direct = new Set([...CORE_TOOL_NAMES, ...alwaysLoaded, 'git_status', 'git_diff', 'git_log', 'recall_history',
+      'append_file', 'insert_at_line', 'move_file', 'copy_file', 'delete_path', 'make_directory', 'wait', 'list_sub_agents']);
+    const tools = [], deferred = [], mcp = [];
+    for (const tool of catalog) {
+      const name = tool.function.name;
+      if (name.startsWith('mcp__')) mcp.push(tool);
+      else if (![SEARCH_MCP_TOOLS_NAME, CALL_MCP_TOOL_NAME, SEARCH_TOOLS_NAME, CALL_DEFERRED_TOOL_NAME].includes(name)) {
+        if (lazyTools && !direct.has(name) && !name.endsWith('_sub_agent')) deferred.push(tool);
+        else tools.push(tool);
+      }
+    }
+    let cliDeferredTools = null;
+    if (deferred.length) {
+      const search = structuredClone(SEARCH_TOOLS_DEFINITION);
+      search.function.description = 'Discover permitted Minnow tools by keyword or select:name. Use call_deferred_tool with the returned schema. list_only lists names.\n' +
+        buildCapabilityIndex(deferred.map(tool => tool.function.name));
+      const call = structuredClone(MCP_TOOLS[1]);
+      call.function.name = CALL_DEFERRED_TOOL_NAME;
+      call.function.description = 'Invoke a deferred Minnow tool by its exact name and arguments from search_tools. The original permissions apply.';
+      call.function.parameters.properties.name.description = 'Exact name returned by search_tools.';
+      call.function.parameters.properties.arguments.description = 'Arguments matching the discovered schema.';
+      tools.push(search, call);
+      cliDeferredTools = createCliDiscovery(deferred, SEARCH_TOOLS_NAME, CALL_DEFERRED_TOOL_NAME, 'deferred');
+    }
+    tools.push(...structuredClone(MCP_TOOLS));
+    return { tools, cliDeferredTools, cliMcpTools: createCliDiscovery(mcp, SEARCH_MCP_TOOLS_NAME, CALL_MCP_TOOL_NAME, 'MCP'), lazyTools: null };
   }
   const lazy = lazyTools ? createLazyToolSession(catalog, alwaysLoaded) : null;
   return { tools: lazy?.tools ?? catalog, cliMcpTools: null, lazyTools: lazy };

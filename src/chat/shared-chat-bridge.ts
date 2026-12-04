@@ -260,7 +260,12 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
       });
     }
     if (!lastDelta) state.row.streamStatus.setPhase(phase === 'thinking' ? 'thinking' : phase === 'loading_model' ? 'loading_model' : 'generating');
-    state.row.streamStatus.setRuntimeDetail(currentTool ? `Running ${currentTool}` : null);
+    const progress = frame.live.toolProgress;
+    const size = progress?.argumentChars && progress.argumentChars > 1 ? ` · ${progress.argumentChars.toLocaleString()} characters` : '';
+    const detail = progress?.stage === 'preparing'
+      ? `Preparing ${progress.fileName || currentTool}${size}`
+      : progress?.stage === 'pending' ? `Pending ${currentTool}` : `Running ${currentTool}`;
+    state.row.streamStatus.setRuntimeDetail(currentTool ? detail : null);
     if (!lastDelta) scheduleChatFollow();
   }
   async function apply(frame: SharedChatFrame, receivedAt: number, current: () => boolean): Promise<void> {

@@ -76,6 +76,7 @@ export interface ModelRoutingRow {
   fallbackToChatModel?: boolean;
   /** Titles: enabled flag from config. */
   titlesEnabled?: boolean;
+  followups?: 'chat' | 'utility' | 'off';
   /** Stored sampler override (empty = inherit). */
   sampler?: SamplerPreset | null;
   /** Stored thinking tri-state when applicable. */
@@ -201,6 +202,7 @@ export async function loadModelRoutingCatalog(
     effectiveProviderId: utilityUsesCurrentModel ? chatCtx.providerId : utilityModelConfig.providerId,
     effectiveModelId: utilityUsesCurrentModel ? chatCtx.modelId : utilityModelConfig.modelId,
     titlesEnabled: titlesConfig.enabled,
+    followups: utilityModelConfig.followups ?? 'chat',
   });
 
   const goalEvalEffective = computeEffectiveGoalEvalBinding(goalEvalConfig, chatCtx);
