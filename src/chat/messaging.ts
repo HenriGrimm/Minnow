@@ -67,7 +67,6 @@ export {
 
 export type { ComposerSurface } from '../ui/composer-surface';
 /** Non-tool send (legacy / internal). */
-export { sendMessage as sendMessagePlain } from '../api/chat';
 
 // â”€â”€ Options â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 

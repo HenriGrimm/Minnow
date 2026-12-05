@@ -24,6 +24,13 @@ describe('renderer chat engine removed', () => {
     });
   }
 
+  test('the renderer has no plain streaming send loop', () => {
+    const chat = fs.readFileSync(path.join(ROOT, 'src', 'api', 'chat.ts'), 'utf8');
+    assert.equal(/export async function sendMessage/.test(chat), false);
+    const messaging = fs.readFileSync(path.join(ROOT, 'src', 'chat', 'messaging.ts'), 'utf8');
+    assert.equal(messaging.includes('sendMessagePlain'), false);
+  });
+
   test('the server has no JSON session store or ordinary-execution kill switch', () => {
     const repo = fs.readFileSync(path.join(ROOT, 'server', 'config', 'sessions-repo.js'), 'utf8');
     assert.equal(repo.includes('useJsonSessionsStore'), false);
