@@ -103,6 +103,9 @@ export function createChatTaskDelivery({ repository, context, service, journal =
   function recipientDisposition(sub) {
     let chat;
     try { chat = repository.getChat(sub.recipientChatId); } catch { return 'missing_chat'; }
+    // A parent that never ran on the server is a read-only retired-engine
+    // transcript: the result stays recorded, but nothing wakes the parent.
+    if (chat.chatCommandVersion !== 1) return 'retired_engine';
     return chat.subAgentAutoResumeBlocked === true || repository.getCancellationEpoch(sub.recipientChatId) !== sub.cancellationEpoch
       ? 'disposed' : null;
   }

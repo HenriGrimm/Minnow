@@ -3,7 +3,6 @@ import { isChatStreaming, subscribeChatStreamEnd } from '../chat/streaming-state
 import { reportBackgroundError } from '../boot/report-background-error';
 import { findChatById, recordChatMessage, touchChat } from '../state/sessions';
 import { hiddenTranscriptUserMessage } from '../chat/hidden-transcript-user-messages';
-import { isResumeGateHeld } from '../chat/resume-gate';
 import { isChatTurnInProgress } from '../chat/chat-turn-guard';
 import type { PersistedSubAgentRun } from '../types';
 import {
@@ -220,47 +219,19 @@ async function defaultDeliverResume(
     }
     if (!(await persistSessionsBeforeDeliveryAck())) throw new Error('Parent chat completion could not be persisted');
   };
-  const cancelledResults = completion && freshIds.length > 0 && freshIds.every((id) =>
-    resolveSubAgentRunForParentSession(id, chatId)?.status === 'cancelled');
   if (completion && freshIds.length !== runIdsToMark.length) {
     const freshRuns = freshIds.map((id) => resolveSubAgentRunForParentSession(id, chatId));
     if (freshRuns.every((run): run is SubAgentRun => run !== undefined)) {
       message = buildSubAgentParentResumeMessage('completion', freshRuns);
     }
   }
-  if (chat.subAgentAutoResumeBlocked || isResumeGateHeld(chatId) || cancelledResults) {
-    if (!completion) return;
-    chat.history.push(hiddenTranscriptUserMessage(message));
-    recordChatMessage(chat);
-    await recordAcceptance();
-    return;
-  }
-  const { resumeParentChatWithMessage } = await import('../chat/run-turn-chat');
-  if (hasManagedParent(chatId)) throw new ParentChatDeliveryDeferredError();
-  if (runIdsToMark.some(id => hasPersistentBinding(chatId, id))) return defaultDeliverResume(chatId, message, runIdsToMark, kind);
-  // Stop can land while the turn module is being loaded.
-  if (chat.subAgentAutoResumeBlocked || isResumeGateHeld(chatId)) {
-    return defaultDeliverResume(chatId, message, runIdsToMark, kind);
-  }
-  if (isChatTurnInProgress(chatId)) throw new ParentChatDeliveryDeferredError();
-  // Acceptance is durable storage of the result, not successful completion of
-  // the next model turn. Stop or a provider failure must not re-deliver it.
-  await new Promise<void>((resolve, reject) => {
-    let accepted = false;
-    void resumeParentChatWithMessage(chat, message, {
-      suppressUserEcho: true,
-      onUserMessageAccepted: async () => {
-        await recordAcceptance();
-        accepted = true;
-        resolve();
-      },
-    }).then(() => {
-      if (!accepted) reject(new ParentChatDeliveryDeferredError());
-    }, (err) => {
-      if (!accepted) reject(err);
-      else reportBackgroundError('sub-agent-parent-turn', err);
-    });
-  });
+  // A parent that never ran on the server is a read-only transcript: keep the
+  // result in its history, but nothing resumes it. Server parents are delivered
+  // by the server and never reach this path.
+  if (!completion) return;
+  chat.history.push(hiddenTranscriptUserMessage(message));
+  recordChatMessage(chat);
+  await recordAcceptance();
 }
 
 // ── Hooks ────────────────────────────────────────────────────────────────────

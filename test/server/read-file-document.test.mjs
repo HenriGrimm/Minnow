@@ -125,11 +125,16 @@ describe('read_file office documents', () => {
   });
 
   it('suggests the workspace parent for a missing file', async () => {
-    const { result } = await executeServerTool('read_file', { path: 'missing/note.txt' }, { workspaceRoot: tempRoot });
+    const { result } = await executeServerTool('read_file', { path: 'missing/absent-file.txt' }, { workspaceRoot: tempRoot });
     assert.match(result, /ENOENT.*list_directory in "\."/);
     await fs.mkdir(path.join(tempRoot, 'nested'));
-    const nested = await executeServerTool('read_file', { path: 'nested/note.txt' }, { workspaceRoot: tempRoot });
+    const nested = await executeServerTool('read_file', { path: 'nested/absent-file.txt' }, { workspaceRoot: tempRoot });
     assert.match(nested.result, /list_directory in "nested"/);
+  });
+
+  it('names a same-named file elsewhere when the path is wrong', async () => {
+    const { result } = await executeServerTool('read_file', { path: 'missing/note.txt' }, { workspaceRoot: tempRoot });
+    assert.match(result, /ENOENT: file not found\. Did you mean: note\.txt\?/);
   });
 
   it('redirects an inaccessible skill to scoped discovery without revealing an external directory', async () => {

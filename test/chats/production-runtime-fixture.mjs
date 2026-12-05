@@ -26,8 +26,9 @@ export async function createProductionRuntimeTestEnvironment() {
   const raw = (kind, id, body) => '---\nid: ' + id + '\nkind: ' + kind + '\nlabel: ' + id + '\nversion: 1\n---\n' + body;
   return {
     modules, root,
-    async fixture(t, { respond, toolNames, chats, install, loadSkill, agentMiddleware, runtimeOptions, subAgentTypes, usage } = {}) {
+    async fixture(t, { respond, toolNames, chats, install, loadSkill, agentMiddleware, runtimeOptions, subAgentTypes, usage, prepareWorkspace } = {}) {
       const workspace = await fs.mkdtemp(path.join(root, 'workspace-'));
+      await prepareWorkspace?.(workspace);
       const foreign = await fs.mkdtemp(path.join(root, 'foreign-'));
       modules.openWorkspace(workspace); modules.openWorkspace(foreign);
       let runtime, upstream, server, db, installation;

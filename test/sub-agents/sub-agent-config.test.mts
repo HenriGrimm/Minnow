@@ -92,7 +92,6 @@ describe('sub-agent config', () => {
     assert.equal(r.summarySchema, 'minnow.sub-agent.v1');
     assert.ok(r.allowedTools?.includes('read_file'));
     assert.ok(r.allowedTools?.includes('grep'));
-    assert.ok(r.allowedTools?.includes('git_log'));
     assert.ok(r.allowedTools?.includes('web_search'));
     assert.ok(!r.allowedTools?.includes('execute_command'));
     assert.ok(r.deniedTools.includes('save_file'));
@@ -112,7 +111,6 @@ describe('sub-agent config', () => {
     assert.ok(r.allowedTools?.includes('git_diff'));
     assert.ok(r.deniedTools.includes('save_file'));
     assert.ok(r.deniedTools.includes('git_commit'));
-    assert.ok(r.deniedTools.includes('git_checkout'));
   });
 
   test('user override merges sampler fields on a type', () => {

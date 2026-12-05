@@ -159,7 +159,7 @@ test('an acknowledged first send clears the visible composer while its reply run
   assert.equal(button.getAttribute('aria-label'), 'Stop generating');
 });
 
-test('a paired phone persists the new chat before it relays the first message', async () => {
+test('a paired phone persists the new chat before its first send reaches the server', async () => {
   const { chat, input } = setup();
   delete chat.chatCommandVersion;
   delete chat.composerDraft;
@@ -175,13 +175,11 @@ test('a paired phone persists the new chat before it relays the first message', 
       requests.push('save');
       return Response.json({ ok: true, revision: 3 });
     }
-    if (String(url) === '/api/chat-sync/commands') {
+    if (String(url) === `/api/chats/${chat.id}/commands`) {
       assert.deepEqual(requests, ['save']);
-      const body = JSON.parse(String(init?.body));
-      assert.equal(body.chatId, chat.id);
-      assert.equal(body.text, 'How is our DB setup?');
+      assert.ok(String(init?.body).includes('How is our DB setup?'));
       requests.push('send');
-      return Response.json({ id: body.id, ok: true });
+      return Response.json({ receipt: { chatId: chat.id, commandId: 'accepted-phone', revision: 1, state: 'accepted' } });
     }
     return Response.json({});
   };

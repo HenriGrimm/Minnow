@@ -24,11 +24,11 @@ Minnow saves the latest 12 decision summaries. **View evaluator activity** shows
 - **Reopen goal** checks an achieved goal again, including goals saved by older versions. Both actions can restart work automatically.
 - **/goal clear** removes the current goal and its saved reviews. Set a new goal when you change the required scope.
 
-## Run a follow-up or compact a thread
+## Run a loop or a follow-up
 
 - Use **/loop** to schedule a prompt in the current thread. Check the parsed interval and make sure the thread is available to run it. Use [Automations](../apps/scheduler.md) for a job with its own run history.
 - Use **/followup** to add next steps to the thread. Check the command menu for the available options.
-- Use **/compact** when you need to shorten a long conversation. Restate critical details from earlier messages if you need their exact wording.
+- Long conversations are compacted automatically as they near the model's context limit. Restate critical details from earlier messages if you need their exact wording.
 
 ## Install or write a skill
 

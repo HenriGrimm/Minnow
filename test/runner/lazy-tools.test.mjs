@@ -12,7 +12,7 @@ test('the lean core is immediately callable only when authorized', () => {
     'load_skill', 'read_file', 'list_directory', 'grep', 'find_files',
     'apply_patch', 'save_file', 'replace_text_in_file', 'execute_command',
     'read_command_log', 'stop_command', 'todo_write', 'ask_question',
-    'spawn_sub_agent', 'web_search', 'fetch_web_content',
+    'spawn_sub_agent', 'fetch_web_content',
   ];
   const session = createLazyToolSession(names.map(name => tool(name)));
   for (const name of names) assert.equal(session.isLoaded(name), true);

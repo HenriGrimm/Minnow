@@ -272,10 +272,11 @@ function contextHasLaunchMinnowAppTool(ctx: ComposeContext): boolean {
 }
 
 function contextHasSettingsTools(ctx: ComposeContext): boolean {
-  return (ctx.enabledToolIds ?? []).includes('update_settings');
+  const ids = ctx.enabledToolIds ?? [];
+  return ids.includes('get_settings') || ids.includes('search_settings');
 }
 
-/** Settings agent tools guidance when update_settings is enabled. */
+/** Settings agent tools guidance when the settings read tools are enabled. */
 function resolveManageSettingsBody(ctx: ComposeContext): string {
   if (!contextHasSettingsTools(ctx)) {
     return '';
@@ -312,7 +313,7 @@ function buildInterpolationVars(ctx: ComposeContext): InterpolationVars {
     work_agent: ctx.workAgentId ?? '',
     work_agent_label: ctx.workAgentLabel?.trim() || ctx.workAgentId || '',
     skill: ctx.skillBody ?? '',
-    date: new Date().toISOString().slice(0, 10),
+    date: ctx.date ?? new Date().toISOString().slice(0, 10),
     os: typeof navigator !== 'undefined' ? navigator.platform : 'node',
     plan_granularity: ctx.planGranularity ?? 'medium',
     orchestrate_plan: ctx.orchestratePlanPath ?? '',

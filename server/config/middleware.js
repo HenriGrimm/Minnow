@@ -27,7 +27,6 @@ import {
 } from './validators.js';
 import { resolveConfigPath, ALLOWED_CONFIG_FILES } from './paths.js';
 import { handleRunsConfigRequest } from '../runs/middleware.js';
-import { pickChatDetail, slimChatSummary } from './chat-detail.js';
 import {
   exportSessionStateToJson,
   readChatDetail,
@@ -37,13 +36,10 @@ import {
   serializeSessionSummaries,
   readSessionTokenLedgers,
   searchSessionChats,
-  useJsonSessionsStore,
 } from './sessions-repo.js';
 import { getSessionsDb, readSessionMeta } from './sessions-db.js';
 import { withFactoryActivity } from '../chats/factory-activity.js';
 import { sessionsDbPath } from './sessions-paths.js';
-import { runRecallHistory } from '../runner/compaction/recall.js';
-import { isUiOnlyTranscriptRole } from '../runner/injection-notice.js';
 import { updateOnboarding } from './onboarding.js';
 import { getTavilyUsage } from '../tools/tavily-usage.js';
 import { loadSearchSettings } from '../tools/search-settings.js';
@@ -129,7 +125,7 @@ async function handleMigrate(body) {
     {
       key: 'sessions',
       raw: ls.sessions,
-      file: useJsonSessionsStore() ? 'sessions/state.json' : 'sessions/sessions.db',
+      file: 'sessions/sessions.db',
       parse: (str) => {
         const parsed = JSON.parse(str);
         if (parsed?.conversationArchive || parsed?.kind === 'minnow.conversation-archive') throw new Error('Import a versioned conversation archive through /api/chats/archive/import');
@@ -139,9 +135,6 @@ async function handleMigrate(body) {
         await writeResource('sessions', parsed);
       },
       exists: async () => {
-        if (useJsonSessionsStore()) {
-          return configFileExists('sessions/state.json');
-        }
         return fs.existsSync(sessionsDbPath());
       },
     },
@@ -316,15 +309,13 @@ export async function handleConfigRequest(req, res, pathname) {
         storage: 'home',
         migrated: meta.migratedFromLocalStorage === true,
         schemaVersion: meta.schemaVersion ?? 1,
-        sessionsStore: useJsonSessionsStore() ? 'json' : 'sqlite',
+        sessionsStore: 'sqlite',
       };
-      if (!useJsonSessionsStore()) {
-        try {
-          const db = getSessionsDb();
-          const failedAt = readSessionMeta(db, 'jsonImportFailedAt');
-          if (failedAt) status.jsonImportFailedAt = failedAt;
-        } catch {
-        }
+      try {
+        const db = getSessionsDb();
+        const failedAt = readSessionMeta(db, 'jsonImportFailedAt');
+        if (failedAt) status.jsonImportFailedAt = failedAt;
+      } catch {
       }
       sendJson(res, 200, status);
       return true;
@@ -332,9 +323,7 @@ export async function handleConfigRequest(req, res, pathname) {
 
     if (pathname === '/api/config/sessions/export-json' && req.method === 'POST') {
       await ensureMinnowLayout();
-      const data = useJsonSessionsStore()
-        ? ((await readConfigJson('sessions/state.json')) ?? (await readResource('sessions')))
-        : exportSessionStateToJson();
+      const data = exportSessionStateToJson();
       sendJson(res, 200, { ok: true, data });
       return true;
     }
@@ -343,33 +332,6 @@ export async function handleConfigRequest(req, res, pathname) {
       await ensureMinnowLayoutInitialized();
       const url = new URL(req.url ?? '', 'http://localhost');
       const compact = url.searchParams.get('view') === 'compact';
-      if (useJsonSessionsStore()) {
-        const full = (await readConfigJson('sessions/state.json')) ?? (await readResource('sessions'));
-        const workspace = url.searchParams.get('workspace') ?? '';
-        const chats = Array.isArray(full?.chats) ? full.chats : [];
-        const summaries = chats
-          .filter((chat) => {
-            if (!workspace) return true;
-            const wp = typeof chat.workspacePath === 'string' ? chat.workspacePath : '';
-            return wp === workspace;
-          })
-          .map((chat) => {
-            const history = Array.isArray(chat.history) ? chat.history : [];
-            const last = history.length ? history[history.length - 1] : null;
-            let lastMessagePreview = '';
-            if (last && typeof last === 'object' && typeof last.content === 'string') {
-              lastMessagePreview = last.content.slice(0, 240);
-            }
-            const { history: _drop, ...rest } = slimChatSummary(chat, { compact });
-            return {
-              ...rest,
-              messageCount: history.length,
-              lastMessagePreview,
-            };
-          });
-        await sendJsonCompressed(req, res, 200, { ...full, chats: summaries });
-        return true;
-      }
       const workspace = url.searchParams.get('workspace') ?? undefined;
       const sinceRaw = url.searchParams.get('sinceRevision');
       const sinceRevision = sinceRaw && /^\d+$/.test(sinceRaw) ? Number(sinceRaw) : undefined;
@@ -382,14 +344,7 @@ export async function handleConfigRequest(req, res, pathname) {
       await ensureMinnowLayoutInitialized();
       const chatId = new URL(req.url ?? '', 'http://localhost').searchParams.get('chatId')?.trim();
       let ledgers;
-      if (useJsonSessionsStore()) {
-        const full = (await readConfigJson('sessions/state.json')) ?? (await readResource('sessions'));
-        ledgers = Object.fromEntries((full?.chats ?? [])
-          .filter((chat) => chat?.tokenLedger && (!chatId || chat.id === chatId))
-          .map((chat) => [chat.id, chat.tokenLedger]));
-      } else {
-        ledgers = readSessionTokenLedgers(chatId);
-      }
+      ledgers = readSessionTokenLedgers(chatId);
       await sendJsonCompressed(req, res, 200, { ledgers });
       return true;
     }
@@ -407,20 +362,6 @@ export async function handleConfigRequest(req, res, pathname) {
       // `detail=1`: also send what summaries leave out (full runs, ledgers, sub-agent runs).
       const withDetail = url.searchParams.get('detail') === '1';
 
-      if (useJsonSessionsStore()) {
-        const full = (await readConfigJson('sessions/state.json')) ?? (await readResource('sessions'));
-        const chat = Array.isArray(full?.chats)
-          ? full.chats.find((c) => c && c.id === chatId)
-          : null;
-        let history = Array.isArray(chat?.history) ? chat.history : [];
-        const offset = typeof opts.offset === 'number' && opts.offset > 0 ? Math.floor(opts.offset) : 0;
-        const limit = typeof opts.limit === 'number' && opts.limit > 0 ? Math.floor(opts.limit) : null;
-        if (offset || limit != null) {
-          history = limit != null ? history.slice(offset, offset + limit) : history.slice(offset);
-        }
-        await sendJsonCompressed(req, res, 200, { chatId, history, ...(withDetail ? { detail: pickChatDetail(chat) } : {}) });
-        return true;
-      }
 
       await sendJsonCompressed(req, res, 200, {
         chatId,
@@ -448,23 +389,6 @@ export async function handleConfigRequest(req, res, pathname) {
         sendJson(res, 400, { error: 'chatId is required' });
         return true;
       }
-      if (useJsonSessionsStore()) {
-        // No FTS index here: the in-memory BM25 alone.
-        const full = (await readConfigJson('sessions/state.json')) ?? (await readResource('sessions'));
-        const chat = Array.isArray(full?.chats) ? full.chats.find((c) => c && c.id === chatId) : null;
-        const entries = [];
-        (Array.isArray(chat?.history) ? chat.history : []).forEach((row, seq) => {
-          if (row && typeof row === 'object' && !isUiOnlyTranscriptRole(row.role)) entries.push({ id: seq, row });
-        });
-        const text = runRecallHistory(entries, {
-          ...(args.q ? { query: args.q } : {}),
-          ...(args.rows ? { rows: args.rows } : {}),
-          ...(args.page ? { page: args.page } : {}),
-          ...(args.include_tool_results ? { include_tool_results: true } : {}),
-        });
-        sendJson(res, 200, { chatId, text, ranked: [] });
-        return true;
-      }
       sendJson(res, 200, { chatId, ...recallChatHistory(chatId, args) });
       return true;
     }
@@ -478,65 +402,6 @@ export async function handleConfigRequest(req, res, pathname) {
       const limit = limitRaw != null && limitRaw !== '' ? Number(limitRaw) : 30;
       const match = url.searchParams.get('match');
 
-      if (useJsonSessionsStore()) {
-        const full = (await readConfigJson('sessions/state.json')) ?? (await readResource('sessions'));
-        const chats = Array.isArray(full?.chats) ? full.chats : [];
-        const tokens = String(q)
-          .toLowerCase()
-          .split(/\s+/)
-          .filter(Boolean);
-        const wsKey = workspace ? String(workspace) : '';
-        /** @type {Array<Record<string, unknown>>} */
-        const results = [];
-        for (const chat of chats) {
-          if (!chat || typeof chat !== 'object') continue;
-          if (wsKey && String(chat.workspacePath ?? '') !== wsKey) continue;
-          const name = String(chat.name ?? '');
-          const nameLower = name.toLowerCase();
-          let best = null;
-          if (match !== 'message' && tokens.length && tokens.every((t) => nameLower.includes(t))) {
-            best = {
-              chatId: chat.id,
-              name,
-              workspacePath: chat.workspacePath ?? '',
-              lastMessageAt: chat.lastMessageAt ?? 0,
-              score: 280,
-              matchedIn: 'title',
-              snippet: '',
-            };
-          }
-          const history = match !== 'title' && Array.isArray(chat.history) ? chat.history : [];
-          for (const [messageIndex, msg] of history.entries()) {
-            if (!msg || (msg.role !== 'user' && msg.role !== 'assistant')) continue;
-            const body = typeof msg.content === 'string' ? msg.content : '';
-            if (!body || !tokens.length) continue;
-            const lower = body.toLowerCase();
-            if (!tokens.every((t) => lower.includes(t))) continue;
-            const score = 140;
-            if (best && best.score >= score) continue;
-            const idx = lower.indexOf(tokens[0]);
-            const start = Math.max(0, idx - 32);
-            best = {
-              chatId: chat.id,
-              name,
-              workspacePath: chat.workspacePath ?? '',
-              lastMessageAt: chat.lastMessageAt ?? 0,
-              score,
-              matchedIn: 'message',
-              messageIndex,
-              role: msg.role,
-              snippet: `${start > 0 ? '…' : ''}${body.slice(start, start + 110).trim()}${start + 110 < body.length ? '…' : ''}`,
-            };
-          }
-          if (best) results.push(best);
-        }
-        results.sort((a, b) => {
-          if (a.score !== b.score) return b.score - a.score;
-          return (b.lastMessageAt || 0) - (a.lastMessageAt || 0);
-        });
-        sendJson(res, 200, { results: results.slice(0, Math.min(100, Math.max(1, limit || 30))) });
-        return true;
-      }
 
       sendJson(res, 200, searchSessionChats({ q, workspace, limit, match }));
       return true;
@@ -604,7 +469,7 @@ export async function handleConfigRequest(req, res, pathname) {
 
       if (req.method === 'PUT') {
         const body = await readJsonBody(req);
-        const sessionReceipt = resource === 'sessions' && !useJsonSessionsStore();
+        const sessionReceipt = resource === 'sessions';
         const saved = resource === 'issues' && body?.state && Object.hasOwn(body, 'base')
           ? await mergeIssuesResource(body.base, body.state)
           : await writeResource(resource, body, { sessionReceipt });

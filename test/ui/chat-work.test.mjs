@@ -1110,6 +1110,7 @@ test('a sub-agent card replaces its spawn row on the rail without breaking the c
 });
 
 test('the latest compact reply has copy and remake controls while built-in metrics stay below the composer', () => {
+  chat.chatCommandVersion = 1;
   chat.history.push({ role: 'user', content: 'Now update settings.' }, ...tool('b', 'src/settings.ts'),
     {
       role: 'assistant',
@@ -1132,6 +1133,13 @@ test('the latest compact reply has copy and remake controls while built-in metri
   setChatView('full');
   assert.equal(mount.querySelector('.chat-reply-foot, .msg-stat-value:not([hidden])'), null);
   setChatView('compact');
+  // A retired-engine transcript is read-only: Copy stays, Remake does not.
+  delete chat.chatCommandVersion;
+  renderChatFromHistory(chat);
+  assert.deepEqual(
+    [...mount.querySelectorAll('.chat-reply-foot button')].map((b) => b.getAttribute('aria-label')),
+    ['Copy reply'],
+  );
 });
 
 test('per-message plugin contributions follow transcript repaints and dispose on unload', { timeout: 5000 }, async (t) => {

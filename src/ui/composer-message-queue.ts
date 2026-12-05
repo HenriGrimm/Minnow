@@ -2,15 +2,12 @@ import { showToast } from './toast';
 import {
   getPendingMessageQueue,
   getSendingManagedMessage,
-  enqueueComposerMessage,
   pushQueuedMessageNow,
   removeQueuedMessage,
   setPendingMessageQueueChangedListener,
   updateQueuedMessage,
   setQueuedMessageEditing,
-  flushPendingMessageQueue,
 } from '../chat/message-queue';
-import { setSteerEnqueuedListener } from '../chat/steer-message';
 import { syncPendingTranscriptMessages } from './messages';
 import { sendRemoteChatCommand, shouldRelayChat } from '../chat/remote-chat-client';
 import { isChatTurnInProgress } from '../chat/chat-turn-guard';
@@ -29,7 +26,6 @@ const DEFAULT_PLACEHOLDERS: Record<string, string> = {
 
 let queueCollapsed = false;
 const edits = new Map<string, string>();
-const resumeAfterEdit = new Set<string>();
 
 interface QueueMountTarget {
   host: HTMLElement;
@@ -136,9 +132,6 @@ function renderQueueItem(item: Pick<QueuedComposerMessage, 'id' | 'text' | 'mode
       edits.delete(editKey);
       setQueuedMessageEditing(chat.id, item.id, false);
       syncComposerMessageQueue();
-      if (resumeAfterEdit.delete(editKey) && !isChatTurnInProgress(chat.id) && !chat.subAgentAutoResumeBlocked && !chat.turnError) {
-        void flushPendingMessageQueue(chat).catch(error => showToast(String(error?.message || error), 'error'));
-      }
     };
     cancel.addEventListener('click', finish);
     save.addEventListener('click', async () => {
@@ -147,14 +140,8 @@ function renderQueueItem(item: Pick<QueuedComposerMessage, 'id' | 'text' | 'mode
       save.disabled = cancel.disabled = editor.disabled = true;
       try {
         if (!stillQueued) {
-          if (shouldRelayChat(chat.id)) await sendRemoteChatCommand(chat.id, 'send', { text: value });
-          else {
-            enqueueComposerMessage(chat, value);
-            if (!isChatTurnInProgress(chat.id)) {
-              const queued = getPendingMessageQueue(chat).at(-1)!;
-              pushQueuedMessageNow(chat, queued.id);
-            }
-          }
+          if (!shouldRelayChat(chat.id)) throw new Error('This conversation is read-only.');
+          await sendRemoteChatCommand(chat.id, 'send', { text: value });
         } else if (shouldRelayChat(chat.id)) await sendRemoteChatCommand(chat.id, 'edit', { itemId: item.id, text: value });
         else if (!updateQueuedMessage(chat, item.id, value)) throw new Error('This message has already been sent. Your edit is kept here.');
         finish();
@@ -207,7 +194,6 @@ function renderQueueItem(item: Pick<QueuedComposerMessage, 'id' | 'text' | 'mode
     iconButton('composer-message-queue__action', 'Edit queued message', 'edit', () => {
       edits.set(editKey, item.text);
       setQueuedMessageEditing(chat.id, item.id, true);
-      if (isChatTurnInProgress(chat.id)) resumeAfterEdit.add(editKey);
       syncComposerMessageQueue();
       document.querySelector<HTMLTextAreaElement>('.composer-message-queue__editor')?.focus();
     }),
@@ -246,7 +232,6 @@ function bindQueueChangedListener(): void {
   setPendingMessageQueueChangedListener(() => {
     syncComposerMessageQueue();
   });
-  setSteerEnqueuedListener(() => syncComposerMessageQueue());
 }
 
 // ── Sync ─────────────────────────────────────────────────────────────────────

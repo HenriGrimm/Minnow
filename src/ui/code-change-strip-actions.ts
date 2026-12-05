@@ -1,7 +1,6 @@
 import { showToast } from './toast';
 import { reportBackgroundError } from '../boot/report-background-error';
 import { isChatStreaming } from '../chat/streaming-state';
-import { formatHistoryWithSkillTag } from '../skills/parse-slash';
 import { gitCommit, gitDiff, gitStage } from '../state/git-api';
 import { isWorkspaceGitRepo } from '../state/git-workspace';
 import { getActiveChat, saveSessionsNow, sessionState, touchChat } from '../state/sessions';
@@ -9,8 +8,6 @@ import { getWorkspacePath } from '../state/workspace';
 import { resolveEffectiveChatModelBinding } from '../models/selection';
 import type { Chat, ToolResultMessage, AssistantToolCallMessage } from '../types';
 import { getPerFileChangeSummary } from '../usage/code-change-ledger';
-import { buildHistoryUserContent } from '../chat/build-api-messages';
-import { runChatTurn } from '../chat/run-turn-chat';
 import { setStatus } from './status';
 import { runSettingsAction } from './settings-controls';
 import { findPrimaryTurnChangesCard } from './chat-turn-changes';
@@ -180,21 +177,9 @@ async function runSkillTurn(
   userText: string,
 ): Promise<{ ok: boolean; historyStart: number }> {
   const historyStart = chat.history.length;
-  const displayText = formatHistoryWithSkillTag(userText, skillId);
-  const historyContent = buildHistoryUserContent(displayText, []);
-  await runChatTurn({
-    chat,
-    pushUser: true,
-    rawText: `/${skillId} ${userText}`,
-    userText,
-    skillId,
-    displayText,
-    historyContent,
-    validAttachments: [],
-    titleSeed: userText,
-    shouldScheduleTitle: false,
-    skillBody: null,
-    ownsGlobalStreaming: chat.id === getActiveChat().id,
+  const { sendProgrammaticChatText } = await import('../chat/messaging');
+  await sendProgrammaticChatText(chat, userText, {
+    requiredSkillId: skillId, clearComposerOnSend: false, requireCompletedTurn: true, titleSeed: userText,
   });
   return { ok: true, historyStart };
 }

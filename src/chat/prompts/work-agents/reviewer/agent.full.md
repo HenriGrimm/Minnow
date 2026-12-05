@@ -18,15 +18,12 @@ allowedTools:
   - release_inspect
   - get_datetime
   - read_file
-  - read_file_range
   - read_document
   - present_files
   - list_directory
   - find_files
-  - search_in_file
   - git_status
   - git_diff
-  - git_log
 ---
 
 # Work agent: Reviewer

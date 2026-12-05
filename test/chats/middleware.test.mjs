@@ -330,28 +330,15 @@ test('deleting the last conversation atomically keeps one empty independent repl
   assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM chats').get().n, 1);
 });
 
-test('capabilities explicitly distinguish SQLite from the legacy JSON store without widening the strict feature contract', async t => {
+test('capabilities report the SQLite store and an always-on server engine', async t => {
   const f = await fixture(t);
   const sqlite = await f.request('/api/chats/capabilities'); assert.equal(sqlite.body.conversationStorage, 'sqlite');
   assert.equal(sqlite.body.creationEnabled, true); assert.equal(sqlite.body.reason, 'released'); assert.equal(sqlite.body.recoveryEnabled, true);
   assert.deepEqual(sqlite.body.clientProtocol, { version: 1, minReaderVersion: 1, minWriterVersion: 1 });
-  const previous = process.env.MINNOW_SESSIONS_STORE;
-  try {
-    process.env.MINNOW_SESSIONS_STORE = 'json';
-    const json = await f.request('/api/chats/capabilities');
-    assert.equal(json.body.conversationStorage, 'json'); assert.equal(json.body.creationEnabled, false); assert.equal(json.body.reason, 'disabled');
-    assert.equal(json.body.recoveryEnabled, true); assert.deepEqual(json.body.clientProtocol, sqlite.body.clientProtocol);
-    assert.equal(json.body.ordinaryExecution.admissionEnabled, false);
-    assert.equal(json.body.ordinaryExecution.promotionEnabled, false);
-    assert.equal(json.body.ordinaryExecution.recoveryEnabled, false);
-    assert.equal(json.body.ordinaryExecution.reason, 'storage_unsupported');
-    f.db.prepare('DELETE FROM chat_conversation_state WHERE chat_id=?').run('chat');
-    const promotion = await f.request('/api/chats/chat/ordinary-routing', { method: 'POST', body: {
-      expectedRevision: f.repository.getChat('chat').revision, clientRequestId: 'json-promotion' } });
-    assert.equal(promotion.status, 409); assert.equal(promotion.body.error.code, 'capability_unavailable');
-    assert.match(promotion.body.error.message, /SQLite/);
-    assert.equal(f.repository.getChat('chat').chatCommandVersion, undefined);
-  } finally { if (previous === undefined) delete process.env.MINNOW_SESSIONS_STORE; else process.env.MINNOW_SESSIONS_STORE = previous; }
+  assert.equal(sqlite.body.ordinaryExecution.admissionEnabled, true);
+  assert.equal(sqlite.body.ordinaryExecution.recoveryEnabled, true);
+  const route = await f.request('/api/chats/chat/ordinary-routing');
+  assert.equal(route.status, 404, 'the retired promotion route is gone');
 });
 
 test('old connected clients can inspect but cannot mutate persistent chats or provide execution callbacks', async t => {
@@ -785,22 +772,33 @@ test('a delegated chat can change models while live permissions are narrower tha
   assert.equal((await f.context.resolveTarget('child')).policy.permissionLevel, 'manual');
 });
 
-test('ordinary rollout is advertised separately and human admission cannot accidentally promote a legacy root', async t => {
+test('a human send adopts an empty root; retired-engine history stays read-only', async t => {
   const f = await fixture(t);
   const caps = await f.request('/api/chats/capabilities');
-  assert.equal(caps.body.creationEnabled, true);
   assert.equal(caps.body.ordinaryExecution.capability, 'ordinaryChatExecutionV1');
   assert.equal(caps.body.ordinaryExecution.admissionEnabled, true);
-  assert.equal(caps.body.ordinaryExecution.promotionEnabled, true);
   assert.equal(caps.body.ordinaryExecution.reason, 'released');
   assert.deepEqual(caps.body.ordinaryExecution.blockers, []);
   f.db.prepare('DELETE FROM chat_conversation_state WHERE chat_id=?').run('chat');
   assert.equal(f.repository.getChat('chat').chatCommandVersion, undefined);
+  const legacy = f.repository.getChat('chat').messageCount > 0;
   const sent = await f.request('/api/chats/chat/commands', { method: 'POST', body: {
-    action: 'send', text: 'Do not take over', clientRequestId: 'unpromoted' } });
-  assert.equal(sent.status, 409); assert.equal(sent.body.error.code, 'capability_unavailable');
-  assert.equal(f.repository.listCommands({ chatId: 'chat' }).length, 0);
-  assert.equal(f.repository.getChat('chat').chatCommandVersion, undefined);
+    action: 'send', text: 'Start on the server', clientRequestId: 'adopt' } });
+  if (legacy) {
+    assert.equal(sent.status, 409); assert.match(sent.body.error.message, /read-only/);
+    assert.equal(f.repository.getChat('chat').chatCommandVersion, undefined);
+  } else {
+    assert.ok(sent.status < 300, JSON.stringify(sent.body));
+    assert.equal(f.repository.getChat('chat').chatCommandVersion, 1);
+    assert.equal(f.repository.listCommands({ chatId: 'chat' }).length, 1);
+  }
+  f.repository.createChat({ ...f.repository.getChat('chat'), id: 'old', name: 'Old', chatCommandVersion: undefined });
+  f.db.prepare('DELETE FROM chat_conversation_state WHERE chat_id=?').run('old');
+  f.db.prepare("INSERT INTO messages (chat_id,seq,payload_json) VALUES ('old',0,?)").run(JSON.stringify({ role: 'user', content: 'Ran on the renderer' }));
+  const refused = await f.request('/api/chats/old/commands', { method: 'POST', body: {
+    action: 'send', text: 'Continue', clientRequestId: 'old-send' } });
+  assert.equal(refused.status, 409); assert.match(refused.body.error.message, /retired renderer engine/);
+  assert.equal(f.repository.listCommands({ chatId: 'old' }).length, 0);
 });
 
 

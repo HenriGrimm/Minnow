@@ -9,6 +9,14 @@ import {
 
 export const COMMAND_TIMEOUT_MS = 30_000;
 
+/** Process launches by command name since boot. Diagnostics and benchmarks only. */
+const spawnCounts = new Map();
+
+/** @returns {Record<string, number>} */
+export function getProcessSpawnCounts() {
+  return Object.fromEntries(spawnCounts);
+}
+
 /**
  * @param {string} command
  * @param {string[]} args
@@ -41,6 +49,13 @@ export function runProcess(command, args, options = {}) {
 
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { reject(signal.reason); return; }
+    spawnCounts.set(command, (spawnCounts.get(command) ?? 0) + 1);
+    if (process.env.MINNOW_TRACE_SPAWNS === '1') {
+      // Benchmark diagnostics: which caller launched which subcommand. Never
+      // logs arguments past the subcommand (they can carry paths or content).
+      const caller = new Error().stack?.split('\n').slice(2, 6).map(line => line.trim().replace(/^at /, '')).join(' < ');
+      process.stderr.write(`[spawn] ${command} ${args[0] ?? ''} ← ${caller}\n`);
+    }
     const child = spawn(command, args, {
       cwd,
       env: { ...process.env, ...env },

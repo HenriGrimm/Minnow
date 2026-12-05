@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { readConfigJson } from '../config/store.js';
 import { argsRequestFullResult, getOutputCapPolicy } from '../tools/output-cap.js';
@@ -41,6 +42,29 @@ function renderPage(items, args, defaultLimit, render) {
   return result;
 }
 
+/** Skill folders agent CLIs read on their own; Minnow's catalog does not include them. */
+const CLI_SKILL_DIRS = ['.agents/skills', '.codex/skills', '.claude/skills'];
+
+/**
+ * An agent CLI lists skills from its own folders (Codex reads ~/.agents/skills)
+ * and then asks Minnow's load_skill for one. Point it at the file instead of a
+ * bare "unknown" it retries.
+ */
+async function unknownSkillMessage(id, projectRoot) {
+  const roots = [projectRoot, os.homedir()].filter(Boolean);
+  for (const root of roots) {
+    for (const dir of CLI_SKILL_DIRS) {
+      const file = path.join(root, dir, id, 'SKILL.md');
+      try {
+        if ((await fs.stat(file)).isFile()) {
+          return `Unknown skill: ${id}. It is not a Minnow skill; it comes from your own skill list. Read ${file} with your own file tools and follow it there. Do not call load_skill for it again.`;
+        }
+      } catch { /* not there */ }
+    }
+  }
+  return `Unknown skill: ${id}. Call load_skill without an id to list the skills that exist.`;
+}
+
 /** Discover model-invocable skills or read one skill and its bundled references. */
 export async function toolLoadSkill(args = {}, projectRoot) {
   try {
@@ -66,9 +90,9 @@ export async function toolLoadSkill(args = {}, projectRoot) {
     const id = args.id;
     if (!enabled(id)) throw new Error(`Skill "${id}" is disabled in Settings`);
     const catalog = await listMergedSkills(projectRoot);
-    if (!catalog.some(skill => skill.id === id)) throw new Error(`Unknown skill: ${id}`);
+    if (!catalog.some(skill => skill.id === id)) throw new Error(await unknownSkillMessage(id, projectRoot));
     const skill = await getSkillById(projectRoot, id);
-    if (!skill) throw new Error(`Unknown skill: ${id}`);
+    if (!skill) throw new Error(await unknownSkillMessage(id, projectRoot));
     if (skill.disableModelInvocation) throw new Error(`Skill "${id}" requires explicit user invocation with /${id}`);
 
     const root = await fs.realpath(path.dirname(skill.path));

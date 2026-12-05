@@ -185,20 +185,19 @@ test('inline wait holds automatic wake until its exact terminal tool result is c
   f.repository.updateExecution(fence.executionId, { status: 'completed' }, { fence }); f.repository.releaseLease('parent', fence);
 });
 
-test('raw parent Stop flag disposes an inline wake while missing canonical result after a crash permits one safe fallback', async t => {
-  const f = await fixture(t); f.setLegacyActive(true);
+test('a parent that never ran on the server keeps the result but is never woken', async t => {
+  const f = await fixture(t);
   f.db.prepare('DELETE FROM chat_conversation_state WHERE chat_id=?').run('parent');
-  const first = await f.spawn('raw-stopped', { inline: true }); await f.complete(first);
   assert.equal(f.repository.getChat('parent').chatCommandVersion, undefined);
-  f.repository.setAutoResumeBlocked('parent', true); f.setLegacyActive(false);
-  await f.delivery.drain();
-  assert.equal(f.delivery.tasks.getSubscription(first.runId).state, 'disposed');
+  for (const [runId, inline] of [['retired-inline', true], ['retired-queued', false]]) {
+    const task = await f.spawn(runId, { inline }); await f.complete(task);
+    await f.delivery.drain();
+    assert.equal(f.delivery.tasks.getSubscription(task.runId).state, 'disposed');
+    assert.equal(f.delivery.tasks.getSubscription(task.runId).disposition, 'retired_engine');
+    assert.equal(f.delivery.tasks.getResult(task.runId).status, 'completed');
+  }
   assert.equal(f.calls.filter(call => call.chatId === 'parent').length, 0);
-  f.repository.setAutoResumeBlocked('parent', false); f.setLegacyActive(true);
-  const fallback = await f.spawn('raw-crashed', { inline: true }); await f.complete(fallback);
-  f.setLegacyActive(false); await f.delivery.drain(); await f.service.idle('parent');
-  assert.equal(f.calls.filter(call => call.chatId === 'parent').length, 1);
-  assert.equal(f.delivery.tasks.getSubscription(fallback.runId).state, 'delivered');
+  assert.deepEqual(f.errors, []);
 });
 
 test('lost delivery acknowledgement retries immediately without duplicating journal events or parent commands', async t => {

@@ -14,6 +14,9 @@ import { registerAgentBrowserRuntime, formatAgentBrowserGuideForTranscript } fro
 import { validateAskQuestionArgs } from '../../src/lib/ask-question.mjs';
 
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 48);
+// Live policy resolves reuse one result for this long (a burst of calls in one
+// round). An approval wait always resolves fresh; settings changes apply after it.
+const LIVE_POLICY_REUSE_MS = 500;
 export const chatInputMessageId = commandId => commandId.length <= 154 ? `input-${commandId}`
   : `input-${createHash('sha256').update(commandId).digest('hex')}`;
 const errorText = error => error instanceof Error ? error.message : String(error);
@@ -183,13 +186,25 @@ export function createServerChatExecutionHost({
           }
           status('waiting_for_host');
           try { return await executeHostTool({ name, args, ctx, chatId, executionId, fence, signal: combinedSignal, prepared,
-            revalidate: () => checkTool(name, args, ctx.toolCallId) }); }
+            revalidate: () => checkTool(name, args, ctx.toolCallId, { fresh: true }) }); }
           finally {
             timing.end('host_wait', started, { name, id: ctx.toolCallId, category: 'host_wait' });
             if (!combinedSignal.aborted && repository.getExecution(executionId)?.status === 'waiting_for_host') status('running');
           }
         };
-        const livePolicy = async () => assertChatPolicy(await resolveCurrentPolicy({ ...dispatchContext, prepared }));
+        // Resolving live policy verifies the checkout and project, which costs
+        // Git processes. Calls in one burst (a parallel read batch, a write and
+        // its admission) share one resolve. A human wait always resolves fresh.
+        let livePolicyCache = null;
+        const livePolicy = async ({ fresh = false } = {}) => {
+          const now = performance.now();
+          if (fresh || !livePolicyCache || now - livePolicyCache.at > LIVE_POLICY_REUSE_MS) {
+            const pending = (async () => assertChatPolicy(await resolveCurrentPolicy({ ...dispatchContext, prepared })))();
+            livePolicyCache = { at: now, pending };
+            pending.catch(() => { if (livePolicyCache?.pending === pending) livePolicyCache = null; });
+          }
+          return livePolicyCache.pending;
+        };
         if (execution.captured?.nativeExecution?.requestedMode === 'native') {
           if (typeof prepareNativeExecution !== 'function' || !checkpoint) throw new ChatContractError('capability_unavailable', 'This host cannot enforce the accepted native-tool selection. No fallback was started.');
           nativeExecution = await prepareNativeExecution({ command, execution, fence, prepared, checkpoint, signal: combinedSignal,
@@ -201,7 +216,7 @@ export function createServerChatExecutionHost({
             { ...options, ...(nativeExecution ? { nativeExecution, fallbackRole: 'default', exactModel: true } : { minnowOnly: true }) }),
         };
         const approvals = new Map();
-        const checkTool = async (name, args, toolCallId) => {
+        const checkTool = async (name, args, toolCallId, { fresh = false } = {}) => {
           repository.assertFence(chatId, fence);
           const approvalKey = digest([name, args]);
           const gate = { workspaceRoot: prepared.cwd, grants: getChatPermissionGrants(chatId) };
@@ -209,10 +224,10 @@ export function createServerChatExecutionHost({
           const exactConsent = name === 'chat_create' || ['chat_send', 'chat_stop'].includes(name)
             && typeof args.chat_id === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(args.chat_id)
             && args.chat_id !== chatId && !repository.getRelation(args.chat_id);
-          try { return assertChatToolAllowed(policy, name, args, { ...gate, currentPolicy: await livePolicy(), approvalGranted: exactConsent || approvals.get(toolCallId) === approvalKey }); }
+          try { return assertChatToolAllowed(policy, name, args, { ...gate, currentPolicy: await livePolicy({ fresh }), approvalGranted: exactConsent || approvals.get(toolCallId) === approvalKey }); }
           catch (error) {
             if (error?.reason !== 'approval_required') throw error;
-            const current = await livePolicy();
+            const current = await livePolicy({ fresh: true });
             const action = classifyChatToolCall(current, name, args, gate);
             const answer = await waitForHuman({ toolCallId, kind: 'approval', title: action.title,
               presentation: { toolName: name, arguments: args, workspaceRoot: prepared.cwd, action, level: current.permissionLevel } });
@@ -225,15 +240,16 @@ export function createServerChatExecutionHost({
             if (answerDecision(answer) === 'allow_chat' && action.grant && action.risk !== 'high') addChatPermissionGrant(chatId, action.grant.key);
             approvals.set(toolCallId, approvalKey);
             repository.assertFence(chatId, fence);
-            return assertChatToolAllowed(policy, name, args, { ...gate, currentPolicy: await livePolicy(), approvalGranted: true });
+            return assertChatToolAllowed(policy, name, args, { ...gate, currentPolicy: await livePolicy({ fresh: true }), approvalGranted: true });
           }
         };
-        const checkToolForDispatch = async (name, args, toolCallId) => {
-          try { return { allowed: await checkTool(name, args, toolCallId) }; }
+        const checkToolForDispatch = async (name, args, toolCallId, options) => {
+          const policyStarted = timing.start();
+          try { return { allowed: await checkTool(name, args, toolCallId, options) }; }
           catch (error) {
             if (!isChatToolDenial(error)) throw error;
             return { denial: toolError(error) };
-          }
+          } finally { timing.end('tool_policy', policyStarted, { name, id: toolCallId, category: 'policy' }); }
         };
         const execute = async (name, rawArgs, ctx) => {
           if (combinedSignal.aborted) throw combinedSignal.reason ?? new DOMException('Stopped', 'AbortError');
@@ -259,10 +275,15 @@ export function createServerChatExecutionHost({
               throw error;
             }
           }
-          const invoke = async () => {
-            // Waiting for a checkout baseline must never preserve a stale grant.
-            const { allowed, denial } = await checkToolForDispatch(name, args, ctx.toolCallId);
-            if (denial) return denial;
+          const invoke = async (waited = false) => {
+            // A real wait for the checkout lock must never preserve a stale
+            // grant; admission straight after the check reuses it.
+            let current = allowed;
+            if (waited) {
+              const rechecked = await checkToolForDispatch(name, args, ctx.toolCallId, { fresh: true });
+              if (rechecked.denial) return rechecked.denial;
+              current = rechecked.allowed;
+            }
             const invocationId = `tool-${digest([executionId, ctx.toolCallId])}`;
             let intent;
             try {
@@ -275,7 +296,7 @@ export function createServerChatExecutionHost({
             effectsStarted++;
             try {
               let committed = false;
-              const result = await dispatchTool(name, args, { ...ctx, approvalGranted: allowed.permission === 'ask',
+              const result = await dispatchTool(name, args, { ...ctx, approvalGranted: current.permission === 'ask',
                 ...(name === 'chat_create' ? { settleOrdinaryCreation: receipt => {
                   repository.settleToolInvocation(invocationId, { content: JSON.stringify(receipt) }, { fence });
                   committed = true;
@@ -335,7 +356,7 @@ export function createServerChatExecutionHost({
           // The accepted input is already canonical, including image policy
           // projection that may differ from command.message on the wire.
           chatId, seed: '', seedKind: 'continue', systemPrompt: prepared.systemPrompt,
-          cliTurnContext: prepared.cliTurnContext, tools: prepared.tools, model: prepared.model, cwd: prepared.cwd,
+          cliTurnContext: prepared.cliTurnContext, turnContext: prepared.turnContext, tools: prepared.tools, model: prepared.model, cwd: prepared.cwd,
           transcript, deps: { ...runnerDeps, transcriptStore: transcript, runHeadlessToolBatch: dispatch.runHeadlessToolBatch,
             recordTurnUsage: async (_input, turn) => {
               try { await usage.recordRound({ executionId, roundIndex: completionIndex++, fence, turn, modelSelection: actualModel }); }

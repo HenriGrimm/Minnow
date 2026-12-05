@@ -123,7 +123,7 @@ test('managed live frames feed the composer wave activity until the turn settles
   }
 });
 
-test('the stop rim reacts to activity without amplifying or replaying fast bursts', t => {
+test('the stop rim follows the stream without amplifying or replaying fast bursts', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let now = 0;
   t.mock.method(performance, 'now', () => now);
@@ -160,8 +160,27 @@ test('the stop rim reacts to activity without amplifying or replaying fast burst
     rim.wave.feed(sample, empty);
     return rim;
   });
-  const capped = mount(), burst = mount(), fragmented = mount();
-  capped.wave.feed({ ...empty, lastDelta: 'word '.repeat(6) }, empty);
+  /** How far a rim's drawn points travel over the following frames, while `each` runs before every frame. */
+  function travel(rims: Array<ReturnType<typeof mount>>, frames: number, each: (frame: number) => void = () => {}) {
+    const totals = rims.map(() => 0);
+    let previous = rims.map(rim => rim.path.map(point => [...point]));
+    for (let frame = 0; frame < frames; frame++) {
+      each(frame);
+      tick();
+      rims.forEach((rim, index) => {
+        rim.path.forEach((point, at) => {
+          const was = previous[index][at];
+          if (was) totals[index] += Math.hypot(point[2] - was[2], point[3] - was[3]);
+        });
+      });
+      previous = rims.map(rim => rim.path.map(point => [...point]));
+    }
+    return totals;
+  }
+
+  // Already saturating (400 chars at once), a huge burst (10k) and the same text in 100 fragments.
+  const saturated = mount(), burst = mount(), fragmented = mount();
+  saturated.wave.feed({ ...empty, lastDelta: 'word '.repeat(80) }, empty);
   burst.wave.feed({ ...empty, lastDelta: 'word '.repeat(2_000) }, empty);
   let before = empty;
   for (let index = 0; index < 100; index++) {
@@ -172,11 +191,27 @@ test('the stop rim reacts to activity without amplifying or replaying fast burst
   tick();
   assert.ok(quiet.path.length);
   for (const rim of active) assert.notDeepEqual(rim.path, quiet.path);
-  for (let frame = 0; frame < 25; frame++) {
-    assert.deepEqual(burst.path, capped.path);
-    assert.deepEqual(fragmented.path, capped.path);
-    tick();
-  }
+  // Past saturation more text neither swells the rim further nor queues up a replay.
+  const [reference, burstTravel, fragmentedTravel] = travel([saturated, burst, fragmented], 25);
+  assert.ok(burstTravel < reference * 1.5, `burst moved ${burstTravel}, saturated ${reference}`);
+  assert.ok(fragmentedTravel < reference * 1.5, `fragments moved ${fragmentedTravel}, saturated ${reference}`);
+
+  // The rim tracks the stream: a steady reply (~300 chars/s) stirs it far more than a trickle,
+  // while a very fast model (~3,000 chars/s) looks no wilder than the steady reply.
+  const trickle = mount(), steady = mount(), torrent = mount();
+  const streams = new Map([[trickle, empty], [steady, empty], [torrent, empty]]);
+  const stream = (rim: ReturnType<typeof mount>, text: string) => {
+    const before = streams.get(rim)!, next = { ...before, lastDelta: before.lastDelta + text };
+    rim.wave.feed(next, before);
+    streams.set(rim, next);
+  };
+  const [trickleTravel, steadyTravel, torrentTravel] = travel([trickle, steady, torrent], 30, frame => {
+    if (frame % 6 === 0) stream(trickle, 'a ');
+    stream(steady, 'streaming ');
+    stream(torrent, 'streaming '.repeat(10));
+  });
+  assert.ok(steadyTravel > trickleTravel * 1.5, `steady moved ${steadyTravel}, trickle ${trickleTravel}`);
+  assert.ok(torrentTravel < steadyTravel * 1.3, `torrent moved ${torrentTravel}, steady ${steadyTravel}`);
 
   // A turn that starts and finishes before the next paint leaves no pending activity.
   const short = mount(), fresh = mount();
@@ -593,8 +628,9 @@ test('a mixed ownership refresh cannot keep a completed managed chat working', a
   } finally { observer.dispose(); }
 });
 
-test('PC admits phone send once, queues and steers on its engine, and Stop aborts that same run', async () => {
+test('PC relay admits a phone first send once, leaves queueing to the server, and Stop aborts that same start', async () => {
   const chat = setup();
+  chat.history = [];
   let calls = 0;
   let runningSignal: AbortSignal | undefined;
   const handler = createHostChatCommandHandler(async () => {}, {
@@ -612,12 +648,9 @@ test('PC admits phone send once, queues and steers on its engine, and Stop abort
   const command: RemoteChatCommand = { id: 'first', deliveryId: 'phone:first', chatId: CHAT, action: 'send', text: 'Phone message' };
   await Promise.all([handler(command), handler(command)]);
   assert.equal(calls, 1);
-  await handler({ id: 'second', chatId: CHAT, action: 'send', text: 'Follow-up' });
-  assert.equal(chat.pendingMessageQueue?.[0].text, 'Follow-up');
-  await handler({ id: 'third', chatId: CHAT, action: 'push', itemId: chat.pendingMessageQueue![0].id });
-  assert.equal(chat.pendingMessageQueue?.[0]?.kind, 'steer');
-  assert.equal(chat.pendingMessageQueue?.[0]?.text, 'Follow-up');
-  assert.equal(chat.pendingMessageQueue?.length, 1);
+  await assert.rejects(handler({ id: 'second', chatId: CHAT, action: 'send', text: 'Follow-up' }), /Wait for the first reply/);
+  await assert.rejects(handler({ id: 'third', chatId: CHAT, action: 'push', itemId: 'queued' }), /no live queue/);
+  assert.equal(chat.pendingMessageQueue, undefined);
   await handler({ id: 'stop', chatId: CHAT, action: 'stop' });
   assert.equal(runningSignal!.aborted, true);
   assert.equal(calls, 1);
@@ -627,21 +660,6 @@ test('PC admits phone send once, queues and steers on its engine, and Stop abort
   const reloadedHandler = createHostChatCommandHandler(async () => {}, { persist: async () => true,
     send: async () => { throw new Error('must not resend a persisted receipt'); } });
   await reloadedHandler(command);
-});
-
-test('phone queue edits and steering cancellation reach the owner without replacing its draft', async () => {
-  const chat = setup();
-  chat.composerDraft = 'computer draft';
-  chat.pendingMessageQueue = [{ id: 'queued', text: 'original', createdAt: 1 }];
-  chat.pendingSteerMessage = 'correction';
-  setStreaming(true, CHAT);
-  const handler = createHostChatCommandHandler(async () => {}, { persist: async () => true });
-  await handler({ id: 'edit', chatId: CHAT, action: 'edit', itemId: 'queued', text: 'revised' });
-  await handler({ id: 'cancel', chatId: CHAT, action: 'cancel-steer' });
-  assert.equal(chat.pendingMessageQueue[0].text, 'revised');
-  assert.equal(chat.pendingSteerMessage, undefined);
-  assert.equal(chat.composerDraft, 'computer draft');
-  assert.equal(streamingChatIds.has(CHAT), true);
 });
 
 test('an already-open stale phone transcript hydrates its missing prefix before applying the live turn', async () => {
@@ -665,6 +683,7 @@ test('an already-open stale phone transcript hydrates its missing prefix before 
 
 test('phone chat settings use PC commands instead of racing its transcript persistence', async () => {
   const chat = setup();
+  chat.history = [];
   const original = { name: chat.name, modelId: chat.modelId, modeId: chat.modeId };
   setPairedDevice(true);
   const commands: RemoteChatCommand[] = [];
@@ -711,26 +730,30 @@ test('host archive commands publish metadata and leave the active transcript int
   } finally { publisher.dispose(); }
 });
 
-test('phone send and Stop use the shared command API and keep drafts outside the PC chat', async () => {
+test('phone send and Stop use the server command API and keep drafts outside the PC chat', async () => {
   const chat = setup();
+  chat.workspacePath = 'C:/ws/phone';
+  chat.history = [];
   chat.composerDraft = 'Unsent PC draft';
   setPairedDevice(true);
+  setStorageModeForTests('server');
   persistComposerDraftOnChat(chat, 'Phone draft');
   assert.equal(chat.composerDraft, 'Unsent PC draft');
   applyComposerDraftForChat(chat);
   const input = document.getElementById('msgInput') as HTMLTextAreaElement;
   assert.equal(input.value, 'Phone draft');
-  const commands: RemoteChatCommand[] = [];
+  const commands: Array<{ action: string; text?: string }> = [];
   globalThis.fetch = async (url, init) => {
-    assert.equal(String(url), '/api/chat-sync/commands', 'phone must not call generations, tools or session writes');
+    assert.doesNotMatch(String(url), /\/api\/(generations|tools|chat-sync)/, 'phone must not call generations, tools or the PC relay');
+    if (String(url) !== `/api/chats/${CHAT}/commands`) return Response.json({ ok: true, revision: 1 });
     const body = JSON.parse(String(init?.body));
     commands.push(body);
-    return Response.json({ id: `phone:${body.id}`, ok: true, pending: false }, { status: 202 });
+    return Response.json({ receipt: { chatId: CHAT, commandId: `accepted-${commands.length}`, revision: commands.length, state: 'accepted' } });
   };
   await sendMessageWithTools({ inputEl: input });
   assert.equal(input.value, '');
   assert.equal(chat.composerDraft, 'Unsent PC draft');
-  assert.equal(chat.history.length, 1);
+  assert.equal(chat.history.length, 0);
   stopGeneration(CHAT);
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.deepEqual(commands.map(command => command.action), ['send', 'stop']);

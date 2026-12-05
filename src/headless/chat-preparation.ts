@@ -85,7 +85,7 @@ export function classifyChatBuiltinTools(names: string[]): Record<string, string
   // These tools share a group with side effects but only inspect existing state.
   for (const name of ['read_command_log', 'list_running_commands', 'issue_get_state', 'issue_search',
     'agent_capabilities', 'chat_list', 'chat_read', 'chat_wait',
-    'list_sub_agents', 'get_sub_agent_status', 'get_settings', 'search_settings', 'get_appearance',
+    'list_sub_agents', 'get_sub_agent_status', 'get_settings', 'search_settings', 
     'memory_search', 'memory_read', 'read_clipboard']) {
     if (names.includes(name)) result[name] = 'read';
   }

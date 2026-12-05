@@ -37,4 +37,4 @@ disable-model-invocation: false
 
 ## Tools
 
-`read_file`, `execute_command`, `git_status`, `list_directory`, `search_in_file`
+`read_file`, `execute_command`, `git_status`, `list_directory`, `grep`

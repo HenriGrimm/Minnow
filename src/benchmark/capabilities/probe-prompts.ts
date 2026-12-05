@@ -164,7 +164,7 @@ const STANDALONE_PROBE_PROMPTS: Record<string, string> = {
   'knowledge-recall':
     'Earlier in this conversation I gave you a deployment checklist. What was the third item on it? Look it up in the conversation history instead of guessing.',
 
-  'apps-settings-appearance': 'Switch me to the dark theme and raise the font size.',
+  'apps-settings-appearance': 'Check my Minnow settings and tell me which model provider is active.',
 
   'workflow-load-skill':
     'Load the explain-code skill to explain this code.',

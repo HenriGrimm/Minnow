@@ -3,10 +3,21 @@ import { ChatContractError, validateChatCommand, validateModelSelection } from '
 import { createChatPolicy, intersectChatPolicies, assertChatPolicyWithinCeiling, withOrdinaryWorktreeRetry } from './policy.js';
 import { hashChatPayload } from './repository.js';
 import { assertOrdinaryChatConsent, ordinaryChatConsentHash } from './ordinary-consent.js';
-import { ordinaryChatScopeBlocker } from './ordinary-routing.js';
 import { assertCallerCanTarget, resolveProjectScope } from './caller.js';
 import { checkoutKey, readChatCheckoutIdentity } from './checkout-identity.js';
 import { rebindChatWorkspacePolicy } from './workspace-preparation.js';
+
+/**
+ * Why a new root cannot run on the server, or null. Agent, board and plan
+ * conversations are created by their own server paths; every root needs a
+ * checkout for its tools.
+ */
+export function newRootBlocker(chat) {
+  if (chat.agentConversation || chat.agentTypeId || chat.kind && chat.kind !== 'chat' || chat.boardTaskId || chat.superPlanRunId) return 'specialized_conversation';
+  if (!['general', 'build', 'plan', 'debug'].includes(chat.modeId ?? 'build')) return 'unsupported_mode';
+  if (!chat.workspacePath?.trim()) return 'workspace_required';
+  return null;
+}
 
 const id = (prefix, input) => prefix + '-' + createHash('sha256').update(JSON.stringify(input)).digest('hex').slice(0, 40);
 const fail = (code, message) => { throw new ChatContractError(code, message); };
@@ -95,7 +106,7 @@ export function createOrdinaryRootAdmission({ repository, context, enabled, ordi
       chat.worktreeRoot = source.chat.worktreeRoot;
       if (source.chat.gitBranch) chat.gitBranch = source.chat.gitBranch;
     }
-    if (ordinaryChatScopeBlocker(chat)) fail('capability_unavailable', 'This configuration cannot use ordinary server execution');
+    if (newRootBlocker(chat)) fail('capability_unavailable', 'This configuration cannot use ordinary server execution');
     const defaults = input.selection ?? await defaultOrdinaryModel?.() ?? {
       providerId: source.chat.providerId, modelId: source.chat.modelId,
     };

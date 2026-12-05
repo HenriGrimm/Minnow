@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { getMinnowHome } from '../config/home.js';
+import { getMinnowHome, onMinnowHomeReset } from '../config/home.js';
 import { normalizeWorkspacePathKey } from '../workspace/root.js';
 
 // Linked worktrees share a project ledger without recording their merge twice.
@@ -19,12 +19,45 @@ export function activityWorkspaceKey(root) {
   return normalizeWorkspacePathKey(project);
 }
 
+// One open connection per ledger, closed after a quiet spell. Opening and
+// migrating the database cost ~9 ms of synchronous work on every agent edit.
+const IDLE_CLOSE_MS = 30_000;
+const connections = new Map();
+
+/** Close every cached ledger connection (tests, home switches, shutdown). */
+export function closeActivityDatabases() {
+  for (const entry of connections.values()) { clearTimeout(entry.timer); try { entry.db.close(); } catch { /* already closed */ } }
+  connections.clear();
+}
+onMinnowHomeReset(closeActivityDatabases);
+
 function database(root) {
   const dir = path.join(getMinnowHome(), 'activity');
-  fs.mkdirSync(dir, { recursive: true });
   const key = createHash('sha256').update(activityWorkspaceKey(root)).digest('hex');
-  const db = new Database(path.join(dir, `${key}.sqlite`));
+  const file = path.join(dir, `${key}.sqlite`);
+  let entry = connections.get(file);
+  if (entry?.db.open && fs.existsSync(file)) {
+    clearTimeout(entry.timer);
+  } else {
+    if (entry) { clearTimeout(entry.timer); try { entry.db.close(); } catch { /* replaced */ } }
+    entry = { db: openDatabase(dir, file), timer: null };
+    connections.set(file, entry);
+  }
+  entry.timer = setTimeout(() => {
+    if (connections.get(file) === entry) connections.delete(file);
+    try { entry.db.close(); } catch { /* already closed */ }
+  }, IDLE_CLOSE_MS);
+  entry.timer.unref?.();
+  return entry.db;
+}
+
+function openDatabase(dir, file) {
+  fs.mkdirSync(dir, { recursive: true });
+  const db = new Database(file);
   db.pragma('journal_mode = WAL');
+  // A ledger of edit counts: WAL with NORMAL sync is crash-safe and skips an
+  // fsync per insert (~4 ms each on Windows).
+  db.pragma('synchronous = NORMAL');
   db.pragma('busy_timeout = 5000');
   db.exec(`CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS edits (
@@ -45,13 +78,13 @@ export function recordCodeActivity(root, event) {
       additions + deletions > 10_000_000) throw new Error('Invalid edit counts or source');
   if (additions + deletions === 0) return false;
   const db = database(root);
-  try {
+  {
     return db.prepare('INSERT OR IGNORE INTO edits VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
       String(event.id || randomUUID()).slice(0, 160), new Date().toISOString(), source,
       additions, deletions, JSON.stringify((event.paths ?? []).filter(p => typeof p === 'string').slice(0, 100)),
       typeof event.chatId === 'string' ? event.chatId.slice(0, 160) : null, root,
     ).changes > 0;
-  } finally { db.close(); }
+  }
 }
 
 /** Calendar day (YYYY-MM-DD) of an ISO timestamp in `timeZone`; en-CA formats dates as ISO. */
@@ -66,7 +99,7 @@ export function readCodeActivity(root, { source = 'all', day, timeZone = 'UTC' }
   let localDay;
   try { localDay = dayFormatter(timeZone); } catch { throw new Error('Invalid timeZone'); }
   const db = database(root);
-  try {
+  {
     const trackingSince = localDay(db.prepare('SELECT value FROM metadata WHERE key = ?').get('trackingSince').value);
     // Timestamps are stored in UTC; widen the window by a day so edge days survive the zone shift.
     const since = new Date(Date.now() - 367 * 86400000).toISOString();
@@ -90,5 +123,5 @@ ${row.source}`;
         .map(r => ({ ...r, paths: JSON.parse(r.paths) }));
     }
     return { trackingSince, days, events };
-  } finally { db.close(); }
+  }
 }

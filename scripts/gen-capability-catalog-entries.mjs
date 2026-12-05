@@ -91,6 +91,7 @@ const ID_BY_HEADER = {
   'read_document': 'files-read-document',
   'save_file / append_file': 'files-save-append',
   'replace_text_in_file': 'files-replace-text',
+  'insert_at_line / read_file window': 'files-insert-range',
   'insert_at_line / read_file_range': 'files-insert-range',
   'grep / find_files': 'files-grep',
   'create_pdf / spreadsheet / word': 'docs-create-office',
@@ -123,6 +124,7 @@ const ID_BY_HEADER = {
   'recall_history': 'knowledge-recall',
   // Header before compaction v2 retired the archive recall tools.
   'recall_chat_context / recall_turn_full': 'knowledge-recall',
+  'Settings tools': 'apps-settings-appearance',
   'Settings & appearance tools': 'apps-settings-appearance',
   'set_chat_mode / propose_mode_switch': 'mode-set-chat-mode',
   'create_chat_with_mode / launch app': 'mode-create-chat',

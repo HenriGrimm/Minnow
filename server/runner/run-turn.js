@@ -4,6 +4,7 @@ import { createRunnerTiming } from './timing.js';
 import { SEARCH_TOOLS_NAME } from './lazy-tools.js';
 import { createToolExposure, SEARCH_MCP_TOOLS_NAME, CALL_MCP_TOOL_NAME, CALL_DEFERRED_TOOL_NAME } from './tool-exposure.js';
 import { createTurnRunner } from './turn-runner.js';
+import { canonicalToolName, resolveRetiredToolCall } from '../tools/tool-aliases.js';
 import { buildOpeningTranscript } from './opening-messages.js';
 import { projectUserContent } from './user-content.js';
 import { STOPPED_TOOL_MSG } from './tool-batch.js';
@@ -497,9 +498,8 @@ export async function runTurn(options) {
   try { apiKind = (await deps.resolveProvider(model.providerId))?.apiKind; }
   catch (error) { return { outcome: 'crashed', error: errorMessage(error) }; }
   const exposureOptions = { apiKind, lazyTools: options.lazyTools === true };
-  let { tools, lazyTools, cliMcpTools, cliDeferredTools } = createToolExposure(catalog, { ...exposureOptions,
-    alwaysLoaded: [...(options.alwaysLoadedToolNames ?? []), ...(reportToolName ? [reportToolName] : [])],
-  });
+  const alwaysLoaded = [...(options.alwaysLoadedToolNames ?? []), ...(reportToolName ? [reportToolName] : [])];
+  let { tools, deferredTools, cliMcpTools } = createToolExposure(catalog, { ...exposureOptions, alwaysLoaded });
   const seed = typeof options.seed === 'string' ? options.seed : '';
   const limits = options.limits ?? {};
   const rawTranscript = options.transcript ?? deps.transcriptStore;
@@ -623,6 +623,29 @@ export async function runTurn(options) {
     [options.signal, timeoutCtrl.signal, transcriptAbort.signal].filter(Boolean),
   );
 
+  // The turn context rides on this turn's opening user message, at the same
+  // position on every request of the turn, so only the newest turn differs from
+  // the cached prefix. It is never written to the transcript.
+  let turnContextAnchor = null;
+  const withTurnContext = (body) => {
+    const messages = Array.isArray(body?.messages) ? body.messages : null;
+    if (!messages) return body;
+    const key = message => JSON.stringify(message?.content ?? null);
+    let index = turnContextAnchor?.index;
+    if (index === undefined || messages[index]?.role !== 'user' || key(messages[index]) !== turnContextAnchor.key) {
+      index = messages.findLastIndex(message => message?.role === 'user');
+      if (index < 0) return body;
+      turnContextAnchor = { index, key: key(messages[index]) };
+    }
+    const block = `<turn_context>\n${options.turnContext}\n</turn_context>`;
+    const target = messages[index];
+    const content = typeof target.content === 'string' ? `${block}\n\n${target.content}`
+      : Array.isArray(target.content) ? [{ type: 'text', text: block }, ...target.content]
+        : block;
+    const next = messages.slice();
+    next[index] = { ...target, content };
+    return { ...body, messages: next };
+  };
   const countedPost = async (provider, body, signal, postOptions) => {
     if (transcriptFailure) throw transcriptFailure;
     if (options.pauseGate?.paused) await options.pauseGate.wait(combinedSignal);
@@ -638,6 +661,7 @@ export async function runTurn(options) {
     firstProse = false;
     firstReasoning = false;
     let upstreamBody = stripTranscriptRouting(body, model.vision === true);
+    if (options.turnContext && provider.apiKind !== 'agent-cli-v1') upstreamBody = withTurnContext(upstreamBody);
     if (provider.apiKind === 'agent-cli-v1') {
       if (options.cliTurnContext) upstreamBody = { ...upstreamBody, minnow_cli_turn_context: options.cliTurnContext };
       if (model.options?.fastMode === true) upstreamBody = { ...upstreamBody, minnow_cli_fast_mode: true };
@@ -672,16 +696,25 @@ export async function runTurn(options) {
     const callableNames = new Set(tools.map(tool => tool.function.name));
     for (const toolCall of toolCalls) {
       const inspected = inspectToolCall(toolCall);
+      // A retired name (read_file_range, search_in_file) is as available as its replacement.
+      const reachable = name => callableNames.has(canonicalToolName(name)) || Boolean(deferredTools?.has(canonicalToolName(name)));
       let nativeResult;
-      if (cliMcpTools) {
+      const special = inspected.name === RECALL_HISTORY_TOOL_NAME || inspected.name === ASK_QUESTION_TOOL_NAME || inspected.name === reportToolName;
+      if (inspected.name === SEARCH_TOOLS_NAME && deferredTools) {
+        // Schemas come back in the result; the advertised list never changes.
+        nativeResult = deferredTools.search(inspected.arguments);
+      } else if (cliMcpTools) {
         if (inspected.name === SEARCH_MCP_TOOLS_NAME) nativeResult = cliMcpTools.search(inspected.arguments);
-        else if (inspected.name === SEARCH_TOOLS_NAME && cliDeferredTools) nativeResult = cliDeferredTools.search(inspected.arguments);
         else if (inspected.name.startsWith('mcp__')) {
           nativeResult = 'Error: invoke MCP tools through call_mcp_tool. Use search_mcp_tools to discover their schemas.';
-        } else if (!callableNames.has(inspected.name) && inspected.name !== RECALL_HISTORY_TOOL_NAME && inspected.name !== ASK_QUESTION_TOOL_NAME) {
-          nativeResult = cliDeferredTools ? 'Error: tool unavailable directly. Use search_tools and call_deferred_tool for permitted tools.'
+        } else if (!callableNames.has(canonicalToolName(inspected.name)) && !special) {
+          nativeResult = deferredTools ? 'Error: tool unavailable directly. Use search_tools and call_deferred_tool for permitted tools.'
             : 'Error: tool is unavailable in this execution.';
         }
+      } else if (exposureOptions.lazyTools && !special && !reachable(inspected.name)) {
+        // A permitted deferred tool called by its own name simply runs.
+        nativeResult = deferredTools ? 'Error: tool is unavailable in this execution. Use search_tools to find permitted tools.'
+          : 'Error: tool is unavailable in this execution. Choose an offered capability.';
       }
       if (nativeResult !== undefined) {
         const content = nativeResult;
@@ -709,20 +742,6 @@ export async function runTurn(options) {
           content,
           ...(content.startsWith('Error:') ? { isError: true } : {}),
         });
-        outcomes.push({ toolCall, result: { content } });
-        continue;
-      }
-      if (lazyTools && inspected.name !== ASK_QUESTION_TOOL_NAME &&
-          (inspected.name === SEARCH_TOOLS_NAME || !callableNames.has(inspected.name))) {
-        const content = inspected.name === SEARCH_TOOLS_NAME && callableNames.has(SEARCH_TOOLS_NAME)
-          ? lazyTools.search(inspected.arguments)
-          : catalog.some(tool => tool.function.name === inspected.name) && callableNames.has(SEARCH_TOOLS_NAME)
-            // Load it for the model instead of making it ask: models often call a name
-            // straight from the capability index. The schema comes back in this result.
-            ? `Error: permitted tool is not loaded yet, so this call did not run. search_tools has now loaded ${inspected.name}; retry it on the next request with this schema: ${JSON.stringify(JSON.parse(lazyTools.search({ query: `select:${inspected.name}` })).tools?.[0] ?? {})}`
-            : 'Error: tool is unavailable in this execution. Choose an offered capability.';
-        publish({ type: 'tool_result', name: inspected.name, id: inspected.id,
-          content, ...(content.startsWith('Error:') ? { isError: true } : {}) });
         outcomes.push({ toolCall, result: { content } });
         continue;
       }
@@ -788,13 +807,15 @@ export async function runTurn(options) {
     if (otherCalls.length === 0) return outcomes;
     const execute = async (name, args, ctx) => {
       if (transcriptFailure) throw transcriptFailure;
-      const discovery = name === CALL_MCP_TOOL_NAME ? cliMcpTools : name === CALL_DEFERRED_TOOL_NAME ? cliDeferredTools : null;
+      const discovery = name === CALL_MCP_TOOL_NAME ? cliMcpTools : name === CALL_DEFERRED_TOOL_NAME ? deferredTools : null;
       if (discovery) {
         const call = discovery.resolveCall(args);
         if (call.error) return { content: call.error };
         name = call.name;
         args = call.arguments;
       }
+      // Permission checks and execution see the replacement, never the retired name.
+      ({ name, args } = resolveRetiredToolCall(name, args));
       if (typeof options.execute === 'function') {
         // The inner loop's arg adjustments (read budget) apply here because this
         // execute replaces the one the loop passed.
@@ -919,11 +940,17 @@ export async function runTurn(options) {
             injectReportTool: options.injectReportTool,
             ask: options.ask,
           });
-          const loadedToolNames = lazyTools?.tools.map(tool => tool.function.name) ?? [];
-          ({ tools, lazyTools, cliMcpTools, cliDeferredTools } = createToolExposure(catalog, { ...exposureOptions,
-            alwaysLoaded: [...loadedToolNames, ...(options.alwaysLoadedToolNames ?? []), ...(reportToolName ? [reportToolName] : [])],
-          }));
-          if (recallActive) tools = withRecallTool(tools);
+          const next = createToolExposure(catalog, { ...exposureOptions, alwaysLoaded });
+          // Discovery and permission follow the live catalog. The advertised list
+          // is replaced only when its own tools change (a core tool turned off),
+          // never because a deferred tool or MCP server appeared: that would
+          // invalidate the cached prompt for nothing search_tools can't reach.
+          ({ deferredTools, cliMcpTools } = next);
+          const names = list => list.map(tool => tool.function.name).filter(name => name !== RECALL_HISTORY_TOOL_NAME).join('\n');
+          if (names(next.tools) !== names(tools)) {
+            tools = next.tools;
+            if (recallActive) tools = withRecallTool(tools);
+          }
           return { systemPrompt: updated.systemPrompt, tools };
         } finally { timing.end('refresh_config', started); }
       },
@@ -952,6 +979,9 @@ export async function runTurn(options) {
       modelContextLimit: limits.modelContextLimit,
       providerWaitMs: limits.providerWaitMs,
       maxRepeatedToolCalls: limits.maxRepeatedToolCalls,
+      // Agent CLIs keep their own transcript; a stub there points at nothing.
+      dedupeUnchangedReads: apiKind !== 'agent-cli-v1',
+      onNudge: kind => timing.end(`nudge_${kind}`, timing.start(), { category: 'nudge' }),
       signal: combinedSignal,
       toolExecuteContext: { chatId, cwd },
       priorMessages,

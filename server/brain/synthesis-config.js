@@ -4,9 +4,8 @@
 
 import {
   readActiveChatModelBinding,
-  useJsonSessionsStore,
 } from '../config/sessions-repo.js';
-import { readConfigJson, writeConfigJson, readResource } from '../config/store.js';
+import { readConfigJson, writeConfigJson } from '../config/store.js';
 import { normalizeSynthesisConfig } from '../config/validators.js';
 import { getActiveProviderId } from '../providers/store.js';
 
@@ -42,28 +41,12 @@ async function resolveActiveChatBinding(activeProviderId) {
   /** @type {{ providerId: string, modelId: string }} */
   let chatBinding = { providerId: '', modelId: '' };
 
-  if (!useJsonSessionsStore()) {
-    const binding = readActiveChatModelBinding();
-    if (binding) {
-      chatBinding = {
-        providerId: typeof binding.providerId === 'string' ? binding.providerId.trim() : '',
-        modelId: typeof binding.modelId === 'string' ? binding.modelId.trim() : '',
-      };
-    }
-  } else {
-    const sessions = await readResource('sessions');
-    const activeId = typeof sessions?.activeId === 'string' ? sessions.activeId : '';
-    const chats = Array.isArray(sessions?.chats) ? sessions.chats : [];
-    const activeChat = chats.find(
-      (chat) => chat && typeof chat === 'object' && chat.id === activeId,
-    );
-    if (activeChat) {
-      chatBinding = {
-        providerId:
-          typeof activeChat.providerId === 'string' ? activeChat.providerId.trim() : '',
-        modelId: typeof activeChat.modelId === 'string' ? activeChat.modelId.trim() : '',
-      };
-    }
+  const binding = readActiveChatModelBinding();
+  if (binding) {
+    chatBinding = {
+      providerId: typeof binding.providerId === 'string' ? binding.providerId.trim() : '',
+      modelId: typeof binding.modelId === 'string' ? binding.modelId.trim() : '',
+    };
   }
 
   let { providerId, modelId } = chatBinding;

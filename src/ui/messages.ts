@@ -111,9 +111,6 @@ import {
   markMessageStopped,
 } from './stopped-affordance';
 import { markMessageTruncated } from './truncated-affordance';
-import { appendFailedTurnRecoveryActions } from './failed-turn-recovery-actions';
-import { indexOfLastFailedAssistantAtTail } from '../chat/history';
-import { indexOfUserBeforeBlock } from '../chat/history-truncate-core';
 import { restoreGoalAchievedAffordance } from './goal-affordance';
 import {
   clearSubAgentCardDomRegistry,
@@ -136,7 +133,6 @@ import {
   type MessageTurnKind,
 } from './message-actions';
 import { attachVoicePlayButton } from './voice-controls';
-import { attachBranchPicker } from './branch-picker';
 import {
   renderUserMessageBubble,
   type UserBubbleRenderOptions,
@@ -580,7 +576,6 @@ function appendHistoryMessageRowAt(host: HTMLElement, ctx: HistoryRenderContext,
       historyIndex: i,
       turnKind: 'user',
     });
-    if (!ctx.presentation) attachBranchPicker(wrap, chat.id, i);
     return;
   }
 
@@ -711,14 +706,7 @@ function appendHistoryMessageRowAt(host: HTMLElement, ctx: HistoryRenderContext,
     markMessageStopped(wrap);
   }
   if (withThinking.failed) {
-    const tailFailed = indexOfLastFailedAssistantAtTail(chat.history);
-    const fork = indexOfUserBeforeBlock(chat.history, i);
-    markMessageFailed(
-      wrap,
-      !ctx.presentation && tailFailed === i && fork >= 0
-        ? { chatId: chat.id, forkHistoryIndex: fork }
-        : undefined,
-    );
+    markMessageFailed(wrap);
   }
   if (withThinking.truncated && !ctx.presentation) {
     markMessageTruncated(wrap, chat);
@@ -1307,39 +1295,6 @@ export function setAssistantErrorBubble(bubble: HTMLDivElement, message: string)
   bubble.classList.add('msg-bubble--error');
   bubble.replaceChildren();
   appendClassifiedError(bubble, bubble, message);
-}
-
-export interface AssistantErrorRecoveryOptions {
-  chatId: string;
-  forkHistoryIndex: number;
-  onRecover?: () => void;
-}
-
-/** Error bubble with Continue + Clear when history could not be auto-rolled back. */
-export function setAssistantErrorBubbleWithRecovery(
-  bubble: HTMLDivElement,
-  message: string,
-  recovery: AssistantErrorRecoveryOptions,
-): void {
-  bubble.classList.remove('msg-bubble--md', 'msg-bubble--awaiting');
-  bubble.classList.add('msg-bubble--error');
-  bubble.replaceChildren();
-
-  if (bubble.closest('#chatArea') && document.querySelector('#graphiteThreadHeader:not([hidden])')) {
-    bubble.classList.add('graphite-turn-recovery');
-    const icon = document.createElement('span');
-    icon.className = 'graphite-turn-recovery__icon';
-    icon.append(createIcon('warning', { size: 14 }));
-    const body = document.createElement('div');
-    body.className = 'graphite-turn-recovery__body';
-    appendClassifiedError(body, bubble, message);
-    appendFailedTurnRecoveryActions(body, recovery);
-    bubble.append(icon, body);
-    return;
-  }
-
-  appendClassifiedError(bubble, bubble, message);
-  appendFailedTurnRecoveryActions(bubble, recovery);
 }
 
 /** DOM row for an in-flight assistant reply (prose bubble hidden until first token). */

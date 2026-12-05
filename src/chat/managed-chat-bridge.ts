@@ -47,6 +47,10 @@ export function startManagedChatBridge(observer: { receive(frame: SharedChatFram
     if (chat?.agentTitleCandidate && chat.agentExecution?.status === 'completed') {
       void import('./titles/schedule').then(module => { if (!disposed) module.scheduleManagedChatTitleGeneration(chatId); }).catch(() => {});
     }
+    if (chat?.agentExecution) {
+      const execution = { executionId: chat.agentExecution.executionId, status: chat.agentExecution.status };
+      void import('./managed-turn-effects').then(module => { if (!disposed) module.noteManagedTurnExecution(chat, execution); }).catch(() => {});
+    }
     if (chat?.activeGoal && chat.agentExecution) {
       // Capture now: a later frame may change the execution before the import resolves.
       const execution = { executionId: chat.agentExecution.executionId, status: chat.agentExecution.status };

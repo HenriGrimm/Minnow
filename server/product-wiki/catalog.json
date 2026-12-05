@@ -96,7 +96,7 @@
         "Return to earlier work"
       ],
       "section": "Chat",
-      "hash": "d0f7088eff2dda44855c6e491696d2f833ff3d408f16b0ef825ed8e3a6e3a03f"
+      "hash": "53d70c5d6f1e2c17866d7da9256899f61928a8b4a8355021ebe32bb9cc3a6bb8"
     },
     {
       "path": "documentation/manual/chat/persistent-agent-chats.md",
@@ -117,11 +117,11 @@
       "headings": [
         "Workflow skills",
         "Work toward a goal",
-        "Run a follow-up or compact a thread",
+        "Run a loop or a follow-up",
         "Install or write a skill"
       ],
       "section": "Chat",
-      "hash": "8ee04a5d71ff6ce9b30cc182619864ffd3dac049dd8cd09354a94b4af4577e78"
+      "hash": "e9e28394927be5ce07be7cebe3a6c443daf2e66ed3e05c2ddc25816b2f625677"
     },
     {
       "path": "documentation/manual/chat/factory.md",

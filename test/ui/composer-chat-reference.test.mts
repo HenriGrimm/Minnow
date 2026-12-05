@@ -101,15 +101,28 @@ test('the actual composer paste event creates the chip immediately', () => {
 });
 
 for (const delivery of ['steer', 'queue'] as const) {
-  test(`a chip-only ${delivery} remains a text follow-up during a running reply`, () => {
+  test(`a chip-only ${delivery} remains a text follow-up during a running reply`, async () => {
     const chat = sessionState!.chats.find(chat => chat.id === 'draft-chat')!;
-    setStreaming(true, chat.id);
-    pasteChatReferences(input, url);
-    assert.equal(shouldSubmitComposerOnEnter(input.value), true);
-    submitComposerFollowup(delivery);
-    assert.equal(chat.pendingMessageQueue?.[0]?.text, url);
-    assert.equal(chat.pendingMessageQueue?.[0]?.kind, delivery === 'steer' ? 'steer' : undefined);
-    assert.equal(getPendingAttachments().length, 0);
+    chat.chatCommandVersion = 1;
+    chat.history = [{ role: 'user', content: 'Start' }];
+    const commands: Array<Record<string, unknown>> = [];
+    const previousFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url) !== '/api/chats/draft-chat/commands') return Response.json({});
+      commands.push(JSON.parse(String(init?.body)));
+      return Response.json({ receipt: { chatId: 'draft-chat', commandId: 'accepted', revision: 1, state: 'queued' } });
+    }) as typeof fetch;
+    try {
+      setStreaming(true, chat.id);
+      pasteChatReferences(input, url);
+      assert.equal(shouldSubmitComposerOnEnter(input.value), true);
+      await submitComposerFollowup(delivery);
+      assert.equal(commands.length, 1);
+      assert.equal(commands[0]!.action, delivery === 'steer' ? 'steer' : 'send');
+      assert.equal(commands[0]!.mode, delivery === 'queue' ? 'queue' : undefined);
+      assert.equal(commands[0]!.text, url);
+      assert.equal(getPendingAttachments().length, 0);
+    } finally { globalThis.fetch = previousFetch; }
   });
 }
 

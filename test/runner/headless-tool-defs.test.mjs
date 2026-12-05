@@ -33,10 +33,10 @@ test('the retired plan checker is not exposed or discoverable', () => {
 
 test('lazy discovery retains required arguments and canonical descriptions', () => {
   const session = createLazyToolSession(headlessToolDefinitions(DEFAULT_HEADLESS_TOOL_IDS));
-  assert.equal(session.isLoaded('search_in_file'), false);
-  session.search({ query: 'select:search_in_file' });
-  const tool = session.tools.find(tool => tool.function.name === 'search_in_file');
-  assert.deepEqual(tool, getToolById('search_in_file').definition);
+  assert.equal(session.isLoaded('insert_at_line'), false);
+  session.search({ query: 'select:insert_at_line' });
+  const tool = session.tools.find(tool => tool.function.name === 'insert_at_line');
+  assert.deepEqual(tool, getToolById('insert_at_line').definition);
   assert.ok(tool.function.parameters.required.length > 0);
 });
 

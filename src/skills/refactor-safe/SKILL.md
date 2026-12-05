@@ -17,7 +17,7 @@ disable-model-invocation: false
 
 1. **Minimal diff** — one concern per change set; no drive-by edits
 2. **Behavior preserved** — run existing tests before and after
-3. **Read first** — `read_file` / `search_in_file` to find all call sites
+3. **Read first** — `read_file` / `grep` to find all call sites
 4. **Mechanical steps** — rename → fix imports → run tests → fix types/lint
 5. If tests are missing, add **one** characterization test before risky edits (user approval)
 
@@ -37,4 +37,4 @@ disable-model-invocation: false
 
 ## Tools
 
-`read_file`, `search_in_file`, `replace_text_in_file`, `execute_command`, `git_diff`
+`read_file`, `grep`, `replace_text_in_file`, `execute_command`, `git_diff`

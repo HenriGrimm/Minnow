@@ -1,20 +1,15 @@
 import { showToast } from './toast';
 import { shouldRelayChat } from '../chat/remote-chat-client';
 import { streaming } from '../app-state';
-import { clearAttachments, getAttachmentEpoch, getPendingAttachments } from '../attachments/store';
-import { resolveWorkspaceReferences } from '../attachments/workspace-ref';
-import { clearComposerChatReferences, withComposerChatReferences } from '../attachments/chat-ref';
+import { getPendingAttachments } from '../attachments/store';
+import { withComposerChatReferences } from '../attachments/chat-ref';
 import { isChatTurnInProgress } from '../chat/chat-turn-guard';
-import { enqueueSteerMessage } from '../chat/steer-message';
 import { isChatWorktreeSetupPending } from '../state/chat-worktree';
-import { enqueueComposerMessage, flushPendingMessageQueue } from '../chat/message-queue';
-import { parseCompactSlashInput } from '../chat/context/parse-compact-command';
 import { isPluginSlashCommand } from '../chat/slash-commands/registry';
 import { isActiveChatStreaming } from '../chat/streaming-state';
 import { hasChatWorkToStop, stopGeneration } from '../chat/stop-generation';
 import { getActiveChat, sessionState } from '../state/sessions';
 import { chatLink, chatReadOnlyReason } from '../state/chat-relationships';
-import { clearComposerAfterSend } from './composer-draft';
 import { getActiveComposerSurface } from './composer-surface';
 import { refreshModeSelectorDisabled } from './mode-selector';
 import { isChatAppForeground } from './chat-mount';
@@ -255,10 +250,6 @@ export function syncComposerFromStreamingState(): void {
     if (!sessionState) return;
     m.refreshComposerRunTargetDisabled();
   });
-  void import('./composer-undo').then((m) => {
-    if (!sessionState) return;
-    m.refreshComposerUndoDisabled();
-  });
 }
 
 // ── Send ─────────────────────────────────────────────────────────────────────
@@ -266,43 +257,25 @@ export function syncComposerFromStreamingState(): void {
 export async function submitComposerFollowup(delivery: 'steer' | 'queue' = 'steer'): Promise<void> {
   if (sessionState && chatReadOnlyReason(getActiveChat())) { showToast(chatReadOnlyReason(getActiveChat())!); return; }
   const input = getActiveComposerSurface().inputEl;
-  const draft = input?.value ?? '';
   const text = withComposerChatReferences(input?.value ?? '').trim();
   if (!text && !getPendingAttachments().length) return;
-  const chat = getActiveChat();
-  if (shouldRelayChat(chat.id) || !isChatTurnInProgress(chat.id) || isPluginSlashCommand(text) || /^\/followup(?:\s|$)/i.test(text)) {
-    void loadChatMessaging().then(m => m.sendMessageWithTools({ followupDelivery: delivery }));
-    return;
-  }
-  const epoch = getAttachmentEpoch();
-  let attachments = getPendingAttachments();
-  if (attachments.some(a => a.pendingRead)) {
-    showToast('Still reading attached files. Wait for them to finish or remove them.');
-    return;
-  }
-  if (attachments.some(a => a.kind === 'workspace')) attachments = await resolveWorkspaceReferences(attachments, chat);
-  if (getAttachmentEpoch() !== epoch || getActiveChat().id !== chat.id || (input?.value ?? '') !== draft) return;
-  if (attachments.some(a => a.kind === 'error')) {
-    showToast('Could not read attached files. Fix or remove them before sending.');
-    return;
-  }
-  const queue = delivery === 'queue' || Boolean(parseCompactSlashInput(text));
-  if (!(queue ? enqueueComposerMessage : enqueueSteerMessage)(chat, text, attachments.filter(a => a.kind !== 'chatRef'))) return;
-  clearComposerChatReferences();
-  clearComposerAfterSend(chat, input);
-  clearAttachments();
-  if (parseCompactSlashInput(text)) showToast('Compaction queued for after this reply');
-  refreshComposerStreamingAffordance();
-  syncComposerMessageQueue();
-  if (!isChatTurnInProgress(chat.id)) await flushPendingMessageQueue(chat);
+  // Steering and queueing belong to the server engine, which owns the turn.
+  // A repeat keypress before the composer clears must not send the text twice.
+  const chatId = getActiveChat().id;
+  if (followupInFlight?.chatId === chatId && followupInFlight.text === text) return;
+  const submission = { chatId, text };
+  followupInFlight = submission;
+  await loadChatMessaging().then(m => m.sendMessageWithTools({ followupDelivery: delivery }))
+    .finally(() => { if (followupInFlight === submission) followupInFlight = null; });
 }
+let followupInFlight: { chatId: string; text: string } | null = null;
 
 /** Send when idle; steer with text during a turn; an empty primary button always stops. */
 export function handleComposerPrimaryAction(): void {
   if (sessionState && isFirstMessageSubmissionPending(getActiveChat())) return;
   if (sessionState && chatReadOnlyReason(getActiveChat())) { showToast(chatReadOnlyReason(getActiveChat())!); return; }
   if (sessionState && shouldRelayChat(getActiveChat().id)) {
-    if (composerInputHasText() || !hasChatWorkToStop(getActiveChat().id)) void loadChatMessaging().then(m => m.sendMessage());
+    if (composerInputHasText() || !hasChatWorkToStop(getActiveChat().id)) void submitComposerFollowup();
     else stopGeneration();
     return;
   }

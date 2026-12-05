@@ -112,6 +112,13 @@ test('blocks disabled, user-only, hidden, unknown and malformed ids', async () =
   ]) assert.match(await load({ id }), message);
 });
 
+test('an unknown id an agent CLI found in its own skill folder points at that file', async () => {
+  const file = path.join(await writeSkill(path.join(appRoot, '.agents/skills'), 'cli-only', 'CLI workflow'), 'SKILL.md');
+  const message = await load({ id: 'cli-only' });
+  assert.ok(message.includes(`Read ${file} with your own file tools`), message);
+  assert.match(await load({ id: 'absent' }), /Unknown skill: absent. Call load_skill without an id/);
+});
+
 test('rejects reference traversal, absolute paths, junction escapes and non-text files', async () => {
   for (const reference of ['../secret.txt', 'reference/../../secret.txt', '/secret.txt', 'C:\\secret.txt', '\\\\host\\share\\secret.txt', 'reference/escape/secret.txt', 'reference/checks.md:secret']) {
     assert.match(await load({ id: 'review', reference }), /^Error: Reference must stay inside/);

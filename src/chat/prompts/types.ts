@@ -54,6 +54,8 @@ export interface ParsedPrompt {
 /** Runtime inputs for composeSystemPrompt. */
 export interface ComposeContext {
   cwd: string;
+  /** ISO date for {{date}}. Fixed per chat so the system prompt stays cacheable; defaults to today. */
+  date?: string;
   modeId: string | null;
   expertId: string | null;
   /** Human label for {{expert}} interpolation (Step 06). */

@@ -15,7 +15,7 @@ disable-model-invocation: false
 
 ## Steps
 
-1. Read the relevant files with `read_file` or `read_file_range` — do not guess from memory.
+1. Read the relevant files with `read_file` — do not guess from memory.
 2. Start with **purpose** (one paragraph): what problem this code solves.
 3. Explain **data flow**: inputs → main steps → outputs.
 4. Call out non-obvious parts: algorithms, side effects, error paths, external APIs.
@@ -29,4 +29,4 @@ disable-model-invocation: false
 
 ## Tools
 
-`read_file`, `read_file_range`, `search_in_file`, `list_directory`, `git_log` (for history context)
+`read_file`, `grep`, `list_directory`

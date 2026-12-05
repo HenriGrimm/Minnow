@@ -122,10 +122,6 @@ import { initMinnowBrowserLinkRouting } from './ui/minnow-browser-links';
 import { initMarkdownLinkRouting } from './markdown/links';
 import { renderChatFromHistory, renderStatsForChat } from './ui/messages';
 import { refreshHubLiveData } from './ui/hub';
-import {
-  parkResumeCandidatesAtBoot,
-  startBootResumeGate,
-} from './boot/resume-gate-boot';
 import { notifyAskQuestionDisplayContextChanged } from './chat/ask-question-display';
 import { subscribeInstances } from './os/instances';
 import { initComposerInput } from './ui/input';
@@ -178,7 +174,6 @@ import { initLoopStatusUi } from './ui/loop-active-hint';
 import { initAgentActivityPanel } from './ui/agent-activity-panel';
 import { initComposerVoice } from './ui/composer-voice';
 import { initComposerExpand } from './ui/composer-expand';
-import { initComposerUndo } from './ui/composer-undo';
 import { initVoiceStatus } from './ui/voice-controls';
 import { dismissOpenLayers } from './ui/status';
 import { clearMobileFileSidebarOverlay, closeMobileFileSidebar } from './ui/file-layout';
@@ -312,7 +307,6 @@ export async function initApp(): Promise<void> {
 
     initComposerVoice();
     initComposerExpand();
-    initComposerUndo();
     const { initCodeChangeStripActions } = await import('./ui/code-change-strip-actions');
     initCodeChangeStripActions();
     void initVoiceStatus();
@@ -510,11 +504,6 @@ export async function initApp(): Promise<void> {
   if (hasChatSurface) {
     void import('./ui/terminal-panel').then((m) => m.refreshTerminalHistoryForActiveChat());
     warmIssuesAppInBackground();
-
-    if (sessionState && !isPairedDevice()) {
-      parkResumeCandidatesAtBoot(sessionState);
-      startBootResumeGate(sessionState);
-    }
 
     if (!isPairedDevice()) {
       const { startLoopTicker } = await import('./chat/loop/ticker');

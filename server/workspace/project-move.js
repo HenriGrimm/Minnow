@@ -7,7 +7,6 @@ import { checkoutKey, identity } from '../chats/checkout-identity.js';
 import { createChatRepository } from '../chats/repository.js';
 import { getMinnowHome } from '../config/home.js';
 import { getSessionsDb } from '../config/sessions-db.js';
-import { useJsonSessionsStore } from '../config/sessions-repo.js';
 import { readSessionMeta, writeSessionMeta } from '../config/sessions-schema.js';
 import { readConfigJson, readResource, updateConfigJson, updateIssuesResource } from '../config/store.js';
 import { normalizeWorkspacePath } from '../config/validators.js';
@@ -301,7 +300,6 @@ async function finishMove(db, move) {
 
 /** Finish metadata publication after a process exit between the rename and the config write. */
 export async function recoverProjectMove() {
-  if (useJsonSessionsStore()) return;
   const db = getSessionsDb();
   const move = readSessionMeta(db, MOVE_KEY);
   if (!move) return;
@@ -313,7 +311,6 @@ export async function recoverProjectMove() {
 
 export async function moveRecentProject(sourcePath, parentPath) {
   if (moving) throw new Error('A project move is already in progress. If it did not finish, restart Minnow to recover it.');
-  if (useJsonSessionsStore()) throw new Error('Moving projects requires the SQLite session store.');
   const requested = absolute(sourcePath);
   const source = await fsp.realpath(requested);
   const parent = await fsp.realpath(absolute(parentPath));

@@ -22,9 +22,37 @@ async function workspace(t, fn) {
 test('ambiguous candidates refer to the on-disk lines after an earlier insertion', () => {
   const sections = [
     { before: ['start'], after: ['start', 'added'], anchor: '' },
-    { before: ['same'], after: ['changed'], anchor: '' },
+    { before: ['same'], after: ['changed'], anchor: '', lineHint: 5 },
   ];
-  assert.throws(() => patchText('start\n' + 'same\n'.repeat(7), sections, 'doc'), /doc, hunk 2 of 2, 7 matches.*Candidate lines: 2, 3, 4, 5, 6, …/);
+  // Lines 4 and 6 (after the insertion shifts them to 5 and 7) are equally near hint 5 + 1.
+  const text = 'start\nx\nx\nsame\nx\nsame\nx\n';
+  assert.throws(() => patchText(text, sections, 'doc'), /doc, hunk 2 of 2, 2 matches at lines 4, 6\)/);
+  const first = [{ before: ['same'], after: ['changed'], anchor: '' }];
+  assert.throws(() => patchText('same\n'.repeat(7), first, 'doc'), /doc, hunk 1 of 1, 7 matches at lines 1, 2, 3, 4, 5, …\)\. Add more surrounding lines/);
+});
+
+test('a repeated context goes after the previous hunk, its anchor, or nearest its line hint', () => {
+  const hunks = body => parsePatch(patch(`*** Update File: a\n${body}`))[0].hunks;
+  const file = 'fn a\n  return 1;\nfn b\n  return 1;\nfn c\n  return 1;\n';
+  // A later hunk applies in file order: the first match after the previous hunk.
+  assert.equal(patchText(file, hunks('@@\n fn b\n@@\n-  return 1;\n+  return 2;')),
+    'fn a\n  return 1;\nfn b\n  return 2;\nfn c\n  return 1;\n');
+  // An anchor places a first hunk.
+  assert.equal(patchText(file, hunks('@@ fn c\n-  return 1;\n+  return 3;')),
+    'fn a\n  return 1;\nfn b\n  return 1;\nfn c\n  return 3;\n');
+  // A unified-diff header is a hint, not an anchor; section text after it is ignored.
+  const hinted = hunks('@@ -4,1 +4,1 @@ fn b\n-  return 1;\n+  return 2;');
+  assert.deepEqual([hinted[0].anchor, hinted[0].lineHint], ['', 4]);
+  assert.equal(patchText(file, hinted), 'fn a\n  return 1;\nfn b\n  return 2;\nfn c\n  return 1;\n');
+  assert.equal(patchText(file, hunks('@@ -6\n-  return 1;\n+  return 3;')),
+    'fn a\n  return 1;\nfn b\n  return 1;\nfn c\n  return 3;\n');
+  // Equally near two matches (line 5 sits between 4 and 6) is still ambiguous.
+  assert.throws(() => patchText(file, hunks('@@ -5\n-  return 1;\n+  return 3;')), /3 matches at lines 2, 4, 6/);
+  // A hint shifts by the lines earlier hunks added.
+  assert.equal(patchText(file, hunks('@@\n fn a\n+// a\n@@ -6\n-  return 1;\n+  return 3;')),
+    'fn a\n// a\n  return 1;\nfn b\n  return 1;\nfn c\n  return 3;\n');
+  // A unique match ignores the hint entirely.
+  assert.equal(patchText(file, hunks('@@ -1\n-fn c\n+fn z')), 'fn a\n  return 1;\nfn b\n  return 1;\nfn z\n  return 1;\n');
 });
 
 test('one patch adds, edits with CRLF, moves, deletes, and reports all changed paths', t => workspace(t, async root => {

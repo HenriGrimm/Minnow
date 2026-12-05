@@ -1861,6 +1861,4 @@ function applyPartialScalars(db, scalars) {
   }
 }
 
-export function useJsonSessionsStore() {
-  return process.env.MINNOW_SESSIONS_STORE === 'json';
-}
+

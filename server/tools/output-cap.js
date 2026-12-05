@@ -319,14 +319,16 @@ export function capTextOutput(text, options = {}) {
 }
 
 /** Lines one read_file call returns when the caller gives no `limit`. */
-export const READ_FILE_DEFAULT_LINES = 300;
+export const READ_FILE_DEFAULT_LINES = 2000;
 
 /**
- * Character ceiling for one read_file window (~8k tokens). Deliberately
- * under the general tool budget: a whole-file dump is the most common way an
- * agent burns context, and a smaller window plus `offset` loses nothing.
+ * Character ceiling for one read_file window (~16k tokens), in line with other
+ * harnesses. History showed small windows, not this cap, drove repeated reads:
+ * models re-read files they had paged through in 100–200 line slices. Small
+ * context windows stay protected by the per-call context budget
+ * (`max_output_chars`, set by the tool loop from the model's window).
  */
-export const READ_FILE_MAX_CHARS = 32_000;
+export const READ_FILE_MAX_CHARS = 64_000;
 
 /**
  * Split file text into lines; a trailing newline does not make an extra line.
@@ -367,7 +369,10 @@ export function parseLineOption(raw, name) {
  * straight to a definition instead of paging from the top.
  *
  * @param {string} content
- * @param {{ relPath: string, offset?: number, limit?: number, outline?: string }} options
+ * `maxChars` is the caller's own per-call budget (the context-scaled
+ * `max_output_chars`); it may lower the window, never raise it past the cap.
+ *
+ * @param {{ relPath: string, offset?: number, limit?: number, outline?: string, maxChars?: number }} options
  * @returns {{ text: string, truncated: boolean, totalLines: number, endLine: number }}
  */
 export function renderReadFileWindow(content, options) {
@@ -391,7 +396,12 @@ export function renderReadFileWindow(content, options) {
   }
 
   const lineLimit = options.limit ?? (capped ? READ_FILE_DEFAULT_LINES : Infinity);
-  const budget = capped ? Math.min(policy.maxOutputChars, READ_FILE_MAX_CHARS) : Infinity;
+  // The general policy clamps every result to 40k unless the user lowered it.
+  // Reads have their own ceiling, so only a lowered setting or the per-call
+  // context budget can shrink the window.
+  const userCeiling = policy.maxOutputChars < DEFAULT_MAX_OUTPUT_CHARS ? policy.maxOutputChars : Infinity;
+  const perCall = Number.isFinite(options.maxChars) && options.maxChars > 0 ? options.maxChars : Infinity;
+  const budget = capped ? Math.min(READ_FILE_MAX_CHARS, userCeiling, perCall) : Infinity;
 
   const renderBody = (charBudget) => {
     const kept = [];

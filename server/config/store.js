@@ -45,7 +45,6 @@ import {
 import {
   patchSessionState,
   readWholeSessionState,
-  useJsonSessionsStore,
   writeWholeSessionState,
 } from './sessions-repo.js';
 import { mergeOmittedChatDetail } from './chat-detail.js';
@@ -90,9 +89,6 @@ const SERIALIZED_CONFIG_KEYS = new Set(['config.json', 'skills.json', 'default-m
 /** @type {Map<string, Promise<void>>} */
 const configJsonQueues = new Map();
 
-/** @type {Promise<void>} */
-let sessionsJsonQueue = Promise.resolve();
-
 /**
  * @param {string} relativeKey
  * @returns {Promise<void>}
@@ -125,20 +121,6 @@ function withConfigJsonLock(relativeKey, fn) {
 }
 
 /**
- * @template T
- * @param {() => Promise<T>} fn
- * @returns {Promise<T>}
- */
-function withSessionsJsonLock(fn) {
-  const run = sessionsJsonQueue.then(fn, fn);
-  sessionsJsonQueue = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  return run;
-}
-
-/**
  * @param {string} src
  * @param {string} dest
  */
@@ -166,11 +148,19 @@ async function renameConfigAtomic(src, dest) {
  * @returns {Promise<unknown>}
  */
 async function readConfigJsonUnlocked(relativeKey) {
-  await ensureMinnowLayout();
   const full = relativeKey === 'sessions/state.json'
     ? sessionsJsonPath() : resolveConfigPath(relativeKey);
+  // The full layout check is about 40 filesystem calls, and config is read on
+  // every tool call. Read first; repair the layout (which writes any missing
+  // default file) only when the file is not there, then read again.
+  let raw;
+  try { raw = await fs.readFile(full, 'utf8'); }
+  catch (err) {
+    if (/** @type {NodeJS.ErrnoException} */ (err).code !== 'ENOENT') throw err;
+    await ensureMinnowLayout();
+  }
   try {
-    const raw = await fs.readFile(full, 'utf8');
+    raw ??= await fs.readFile(full, 'utf8');
     try {
       return JSON.parse(raw);
     } catch {
@@ -197,9 +187,6 @@ async function readConfigJsonUnlocked(relativeKey) {
  * @returns {Promise<unknown>}
  */
 export async function readConfigJson(relativeKey) {
-  if (relativeKey === 'sessions/state.json' && useJsonSessionsStore()) {
-    return withSessionsJsonLock(() => readConfigJsonUnlocked(relativeKey));
-  }
   if (!SERIALIZED_CONFIG_KEYS.has(relativeKey)) {
     return readConfigJsonUnlocked(relativeKey);
   }
@@ -245,9 +232,6 @@ async function writeConfigJsonUnlocked(relativeKey, data) {
  * @param {unknown} data
  */
 export async function writeConfigJson(relativeKey, data) {
-  if (relativeKey === 'sessions/state.json' && useJsonSessionsStore()) {
-    return withSessionsJsonLock(() => writeConfigJsonUnlocked(relativeKey, data));
-  }
   if (!SERIALIZED_CONFIG_KEYS.has(relativeKey)) {
     return writeConfigJsonUnlocked(relativeKey, data);
   }
@@ -291,14 +275,6 @@ async function backupIssuesStateOnSchemaChange(relativeKey, nextVersion) {
  * @returns {Promise<T>}
  */
 export async function updateConfigJson(relativeKey, mutator) {
-  if (relativeKey === 'sessions/state.json' && useJsonSessionsStore()) {
-    return withSessionsJsonLock(async () => {
-      const current = await readConfigJsonUnlocked(relativeKey);
-      const next = await mutator(current);
-      await writeConfigJsonUnlocked(relativeKey, next);
-      return next;
-    });
-  }
   if (!SERIALIZED_CONFIG_KEYS.has(relativeKey)) {
     const current = await readConfigJsonUnlocked(relativeKey);
     const next = await mutator(current);
@@ -322,10 +298,6 @@ export async function readResource(resource) {
   if (!key) throw new Error('Unknown resource');
 
   if (resource === 'sessions') {
-    if (useJsonSessionsStore()) {
-      const data = await readConfigJson(key);
-      return data ?? defaultSessionStateJson();
-    }
     await ensureMinnowLayout();
     return readWholeSessionState();
   }
@@ -451,14 +423,6 @@ export async function writeResource(resource, body, { sessionReceipt = false } =
     const validated = validateSessionState(body);
     const raw = body && typeof body === 'object' ? /** @type {Record<string, unknown>} */ (body) : {};
     const rawChats = Array.isArray(raw.chats) ? raw.chats : undefined;
-    if (useJsonSessionsStore()) {
-      const merged = await mergeJsonSessionHistories(key, validated, rawChats, {
-        deleteChatIds: Array.isArray(raw.deleteChatIds) ? raw.deleteChatIds : [],
-        pruneMissingChats: raw.pruneMissingChats === true,
-      });
-      await writeConfigJson(key, merged);
-      return validated;
-    }
     await ensureMinnowLayout();
     const committed = writeWholeSessionState(validated, {
       rawChats,
@@ -638,9 +602,6 @@ export async function patchResource(resource, body) {
     throw err;
   }
 
-  if (useJsonSessionsStore()) {
-    return patchJsonSessionState(body);
-  }
 
   await ensureMinnowLayout();
   return patchSessionState(body);

@@ -1,7 +1,8 @@
 import { latestCompactionCheckpoint } from '../../../server/runner/compaction/index';
 import { apiMessageContentToText } from '../../api/message-content';
 import { isPairedDevice } from '../../api/session-token';
-import { getChatAbort } from '../../app-state';
+import { hasChatWorkToStop, stopGeneration } from '../../chat/stop-generation';
+import { chatReadOnlyReason } from '../../state/chat-relationships';
 import { isHiddenTranscriptUserMessage } from '../../chat/hidden-transcript-user-messages';
 import { readChatStreamText, isChatStreaming, subscribeChatStreamActivity, subscribeChatStreamEnd, type ChatStreamText } from '../../chat/streaming-state';
 import { graphiteSideChatKey } from '../../lib/graphite-side-chat.mjs';
@@ -136,7 +137,7 @@ export function createGraphiteSideChat(parent: Chat): { root: HTMLElement; dispo
       transcript.append(empty);
     }
     paintComposerPrimaryButton(send, busy, busy);
-    send.disabled = busy ? !controller && !(child && getChatAbort(child.id)) : !input.value.trim();
+    send.disabled = busy ? !controller && !(child && hasChatWorkToStop(child.id)) : !input.value.trim();
     if (streaming) wave ??= createComposerWave(send);
     wave?.setLive(streaming);
     const stream = child && streaming ? readChatStreamText(child.id) : null;
@@ -156,7 +157,8 @@ export function createGraphiteSideChat(parent: Chat): { root: HTMLElement; dispo
     event.preventDefault();
     if (event.submitter === send && send.dataset.mode === 'stop') {
       const child = current();
-      (controller ?? (child && getChatAbort(child.id)))?.abort();
+      controller?.abort();
+      if (child && hasChatWorkToStop(child.id)) stopGeneration(child.id);
       return;
     }
     const question = input.value.trim();
@@ -174,7 +176,13 @@ export function createGraphiteSideChat(parent: Chat): { root: HTMLElement; dispo
         const model = resolveEffectiveChatModelBinding(parent);
         if (!model.modelId) throw new Error('Select a model in the main composer first.');
         const workspacePath = parent.workspacePath || getWorkspacePath();
-        const child = ensureBackgroundChat({ ...model, key: graphiteSideChatKey(parent.id), name: `Side chat · ${parent.name}`, workspacePath, modeId: 'general' });
+        const options = { ...model, key: graphiteSideChatKey(parent.id), name: `Side chat · ${parent.name}`, workspacePath, modeId: 'general' as const };
+        let child = ensureBackgroundChat(options);
+        if (child && chatReadOnlyReason(child)) {
+          // A side chat from the retired renderer engine is read-only; start a fresh one.
+          delete child.backgroundKey;
+          child = ensureBackgroundChat(options);
+        }
         if (!child) throw new Error('The workspace is still loading.');
         await Promise.all([ensureChatHistoryLoaded(parent.id), ensureChatHistoryLoaded(child.id)]);
         if (signal.aborted || sessionState?.activeId !== parent.id) return;
@@ -183,16 +191,10 @@ export function createGraphiteSideChat(parent: Chat): { root: HTMLElement; dispo
         child.worktreeRoot = resolveChatWorktreeRoot(parent);
         touchChat(child);
         saveSessionsNow();
-        const { runChatTurn } = await import('../../chat/run-turn-chat');
+        const { sendProgrammaticChatText } = await import('../../chat/messaging');
         if (signal.aborted || sessionState?.activeId !== parent.id) return;
-        const accepted = await runChatTurn({
-          chat: child,
-          pushUser: true,
-          rawText: question,
-          userText: question,
-          historyContent: question,
-          validAttachments: [],
-          skillId: 'ask',
+        await sendProgrammaticChatText(child, question, {
+          requiredSkillId: 'ask',
           clearComposerOnSend: false,
           ephemeralContext: sideChatContext(parent, readChatStreamText(parent.id)?.lastDelta),
           signal,
@@ -202,7 +204,7 @@ export function createGraphiteSideChat(parent: Chat): { root: HTMLElement; dispo
             render();
           },
         });
-        status.textContent = signal.aborted ? 'Stopped' : !accepted || child.turnError ? 'Could not complete the side question.' : '';
+        status.textContent = signal.aborted ? 'Stopped' : '';
       } catch (error) {
         status.textContent = signal.aborted ? 'Stopped' : error instanceof Error ? error.message : 'Could not start the side chat.';
       } finally {

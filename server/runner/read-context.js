@@ -91,13 +91,19 @@ function describeRead(args) {
  * A stub for `content` when an earlier read result with identical text is still
  * in `messages`, or null when the full result should be sent.
  *
+ * Only results from this turn count (`currentTurnIds`): an older result may be
+ * folded or elided by the time the stub is read back. A read made straight
+ * after a stub always gets the full text — the model evidently could not use
+ * the earlier one, and a second stub only feeds a loop.
+ *
  * @param {Array<{ role?: string, content?: unknown, tool_call_id?: string, tool_calls?: Array<{ id?: string, function?: { name?: string } }> }>} messages
  * @param {string} toolName
  * @param {Record<string, unknown>} args
  * @param {unknown} content
+ * @param {{ currentTurnIds?: Set<string> }} [options]
  * @returns {string | null}
  */
-export function unchangedReadStub(messages, toolName, args, content) {
+export function unchangedReadStub(messages, toolName, args, content, { currentTurnIds } = {}) {
   if (!DEDUPED_READ_TOOLS.has(toolName)) return null;
   if (typeof content !== 'string' || content.length < ELIDE_MIN_CHARS || content.startsWith('Error:')) {
     return null;
@@ -110,9 +116,18 @@ export function unchangedReadStub(messages, toolName, args, content) {
       if (call?.id && call.function?.name) callNames.set(call.id, call.function.name);
     }
   }
+  const inTurn = row => !currentTurnIds || (typeof row.tool_call_id === 'string' && currentTurnIds.has(row.tool_call_id));
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const row = messages[i];
-    if (row?.role !== 'tool' || row.content !== content) continue;
+    if (row?.role !== 'tool' || !inTurn(row)) continue;
+    const name = row.tool_call_id ? callNames.get(row.tool_call_id) : undefined;
+    if (!name || !DEDUPED_READ_TOOLS.has(name)) continue;
+    if (isUnchangedReadStub(row.content)) return null;
+    break;
+  }
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const row = messages[i];
+    if (row?.role !== 'tool' || row.content !== content || !inTurn(row)) continue;
     const priorName = row.tool_call_id ? callNames.get(row.tool_call_id) : undefined;
     if (!priorName || !DEDUPED_READ_TOOLS.has(priorName)) continue;
     const label = describeRead(args);

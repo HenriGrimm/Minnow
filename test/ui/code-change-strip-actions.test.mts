@@ -23,7 +23,7 @@ mock.module('../../src/ui/status.ts', { namedExports: { setStatus: (state: strin
 mock.module('../../src/chat/streaming-state.ts', { namedExports: { isChatStreaming: () => streaming } });
 mock.module('../../src/skills/parse-slash.ts', { namedExports: { formatHistoryWithSkillTag: (text: string) => text } });
 mock.module('../../src/chat/build-api-messages.ts', { namedExports: { buildHistoryUserContent: (text: string) => text } });
-mock.module('../../src/chat/run-turn-chat.ts', { namedExports: { runChatTurn: async () => { calls.push({ op: 'chat-turn' }); } } });
+mock.module('../../src/chat/messaging.ts', { namedExports: { sendProgrammaticChatText: async () => { calls.push({ op: 'chat-turn' }); } } });
 mock.module('../../src/state/sessions.ts', { namedExports: {
   sessionState: {},
   getActiveChat: () => active, touchChat: (chat: Chat) => calls.push({ op: 'touch', input: chat.id }), saveSessionsNow: () => {},

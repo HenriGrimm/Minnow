@@ -65,7 +65,7 @@ test('headless turns honor both tool loading settings on the wire', async () => 
     });
     await runHeadlessSharedTurn({ ...options(adapters), lazyTools,
       tools: [tool, { ...tool, function: { ...tool.function, name: 'issue_list' } }] });
-    assert.deepEqual(names, ['read_file', lazyTools ? 'search_tools' : 'issue_list']);
+    assert.deepEqual(names, lazyTools ? ['read_file', 'search_tools', 'call_deferred_tool'] : ['read_file', 'issue_list']);
   }
 });
 

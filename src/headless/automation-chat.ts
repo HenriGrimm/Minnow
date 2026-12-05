@@ -2,9 +2,9 @@
  * `chat_create` for automations that opted in (`allowChatCreation` on the job,
  * `--allow-chat-create` on the run). A scheduled run has no person to confirm,
  * so the job's setting is the approval: the tool saves a new top-level chat and,
- * with a first message, promotes that still-empty root to server execution
- * (the scheduler may promote only a new empty root) and starts it through the
- * scheduler command route a job targeting an existing chat uses. That new chat's turns carry scheduler
+ * with a first message, starts it through the scheduler command route a job
+ * targeting an existing chat uses; that first send makes the empty root a
+ * server chat. That new chat's turns carry scheduler
  * provenance, so they cannot open further chats themselves.
  */
 
@@ -84,11 +84,7 @@ export function createAutomationChatCreator(context: () => AutomationChatContext
       return body;
     };
     try {
-      // The new root is saved like a renderer chat; hand it to the server before its first turn.
-      const routing = await call('/ordinary-routing');
-      if (routing.route !== 'server') {
-        await call('/ordinary-routing', { method: 'POST', body: { expectedRevision: routing.revision, clientRequestId: `${chatId}-promote` } });
-      }
+      // The new root is saved like a renderer chat; its first send adopts it on the server.
       const sent = await call('/commands', { method: 'POST', body: { action: 'send', text: message, mode: 'auto', clientRequestId: `${chatId}-first` } });
       return { content: JSON.stringify({ chatId, link, commandId: sent.receipt?.commandId, disposition: sent.receipt?.state ?? 'queued' }) };
     } catch (error) {

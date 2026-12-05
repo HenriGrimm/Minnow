@@ -1,7 +1,6 @@
 import { resolveRouterId } from '../model-routers/store.js';
 import { resolveSubAgentBinding } from '../../src/agents/sub-agent-binding.mjs';
-import { readChatModelBinding, readChatWorkspacePath, useJsonSessionsStore } from '../config/sessions-repo.js';
-import { readResource } from '../config/store.js';
+import { readChatModelBinding, readChatWorkspacePath } from '../config/sessions-repo.js';
 import { randomUUID } from 'node:crypto';
 
 import { AGENTS_NAMESPACE, derive, isTerminal, lastEndedAttempt, stateToJSON } from './derive.js';
@@ -289,7 +288,7 @@ async function dispatch(route, req, res) {
       return spawnRun(req, res);
 
     case 'delivery-ack': {
-      if (recoveryGate && !useJsonSessionsStore()) await recoveryGate();
+      if (recoveryGate) await recoveryGate();
       const body = await readJsonBody(req);
       const parentChatId = typeof body.parentChatId === 'string' ? body.parentChatId.trim() : '';
       const runIds = Array.isArray(body.runIds) ? body.runIds : [];
@@ -548,9 +547,7 @@ async function spawnRun(req, res) {
   try {
     if (providerId && modelId && (!body.modelSource || body.modelSource === 'explicit')) selected = { providerId, modelId, source: 'explicit' };
     else {
-      const parent = body.parentModel?.providerId && body.parentModel?.modelId ? body.parentModel : useJsonSessionsStore()
-        ? (await readResource('sessions'))?.chats?.find((chat) => chat.id === parentChatId)
-        : readChatModelBinding(parentChatId);
+      const parent = body.parentModel?.providerId && body.parentModel?.modelId ? body.parentModel : readChatModelBinding(parentChatId);
       selected = resolveSubAgentBinding(typeRow, parent, file.defaultModel);
     }
   } catch (error) { return json(res, 400, { ok: false, error: error.message }); }

@@ -567,12 +567,17 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   enrichmentOmissions.sort((a, b) => a.kind.localeCompare(b.kind));
   signal?.throwIfAborted();
   const cli = inspection?.provider?.apiKind === 'agent-cli-v1';
+  // The system prompt is the cached prefix of every request in a chat. Fix its
+  // date to the chat's first message; a later day is stated in the turn context.
+  const today = new Date().toISOString().slice(0, 10);
+  const firstAt = history.find(row => Number.isFinite(row.createdAt))?.createdAt;
+  const promptDate = Number.isFinite(firstAt) ? new Date(firstAt).toISOString().slice(0, 10) : today;
   const promptChat = role.workAgent ? { ...effectiveChat, workAgentAuto: false, workAgentId: role.workAgent.id } : effectiveChat;
   const promptAgents = role.workAgent ? [...live.agents.filter(agent => agent.id !== role.workAgent.id), role.workAgent] : live.agents;
   const composed = live.composer.composeChatPrompt({ chat: promptChat, workAgents: promptAgents,
     workAgentOverrides: snapshot.prompt?.workAgentOverrides ?? live.workAgentOverrides,
     ...await withMemoryPolicySource(role.sources, tools),
-    context: { cwd, modeId: policy.modeId,
+    context: { cwd, date: promptDate, modeId: policy.modeId,
       expertId: snapshot.prompt?.expertId ?? null, expertLabel: snapshot.prompt?.expertLabel ?? null,
       workAgentId: null, skillBody: turn?.skillBody ?? snapshot.prompt?.skillBody ?? null,
       memoryBlock: null, memoryEnabled: false, codeMapBlock: nonempty(codeMapBlock), codeMapInjectionEnabled: codeMapEnabled,
@@ -584,7 +589,11 @@ export async function prepareChatExecution({ command, execution, fence, signal }
       providerIsLocal: providerRunsLocally(model.providerId, inspection?.provider),
       permissionLevel: policy.permissionLevel, turnClamp: policy.turnClamp ?? null,
       shellSandboxMode, browserActivated: history.some(row => /browser_/.test(row.toolName ?? '')),
-    }, rules: snapshot.prompt?.rules ?? live.settings.rules, separateCliContext: cli,
+    }, rules: snapshot.prompt?.rules ?? live.settings.rules,
+    // Workspace instructions and context documents stay in the system prompt,
+    // which is stable within a chat. Agent CLIs keep a fixed native prompt, so
+    // they get those parts in their turn context instead.
+    separateCliContext: cli,
   });
   const contextBodies = {};
   if (nonempty(codeMapBlock)) contextBodies['code-map'] = codeMapBlock;
@@ -619,10 +628,15 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   const surfaceContext = surfaceData && Object.keys(surfaceData).length
     ? '\n\n' + wrapUntrusted(JSON.stringify(surfaceData), { source: 'send-context' }) : '';
   const goalContext = intent?.goalDriven ? '\n\nThis is a continuation toward the user\'s active goal. Verify completion before reporting success.' : '';
-  const turnContext = resumeGuidance + goalContext + enrichmentNotice + surfaceContext;
-  const prepared = { systemPrompt: composed.systemPrompt + taskGuidance + (cli ? '' : turnContext),
+  const dateContext = promptDate !== today ? `
+
+Today's date is ${today}.` : '';
+  const turnContext = ((composed.cliTurnContext ?? '') + resumeGuidance + goalContext + enrichmentNotice + surfaceContext + dateContext).trim();
+  const prepared = { systemPrompt: composed.systemPrompt + taskGuidance,
     runOptions: { lazyTools: live.settings.tools?.lazyTools !== false },
-    ...(cli ? { cliTurnContext: (composed.cliTurnContext ?? '') + turnContext } : {}),
+    // Agent CLIs carry it in their own field; other providers get it on this
+    // turn's user message, for the request only (run-turn applies it).
+    ...(cli ? { cliTurnContext: turnContext } : turnContext ? { turnContext } : {}),
     tools, model, cwd, policy, contextBodies, enrichmentOmissions, checkoutIdentity,
     selectedModelSelection: resolved.selection,
     sendCapabilities,

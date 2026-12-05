@@ -16,7 +16,7 @@ test('subscription discovery preserves native schemas, pinned tools and the curr
   const exposed = createToolExposure(catalog, options);
   const before = structuredClone(exposed.tools);
   assert.deepEqual(before.map(t => t.function.name), ['save_file', 'report', 'search_tools', 'call_deferred_tool', 'search_mcp_tools', 'call_mcp_tool']);
-  const discovery = exposed.cliDeferredTools;
+  const discovery = exposed.deferredTools;
   assert.deepEqual(JSON.parse(discovery.search({ query: 'select:issue_update' })).tools, [catalog[2].function]);
   assert.deepEqual(exposed.tools, before);
   const call = { name: 'issue_update', arguments: { value: 'a' } };
@@ -25,19 +25,19 @@ test('subscription discovery preserves native schemas, pinned tools and the curr
     assert.match(discovery.resolveCall({ ...call, name }).error, /^Error:/);
   }
   const refreshed = createToolExposure(catalog.filter(t => t.function.name !== call.name), options);
-  assert.match(refreshed.cliDeferredTools.resolveCall(call).error, /not available or permitted/);
+  assert.match(refreshed.deferredTools.resolveCall(call).error, /not available or permitted/);
   const full = createToolExposure(catalog, { ...options, lazyTools: false });
-  assert.equal(full.cliDeferredTools, null);
+  assert.equal(full.deferredTools, null);
   assert.ok(full.tools.includes(catalog[2]));
 });
 
 test('large MCP catalogs load only matching schemas into history, leaving native schemas and reserves fixed', () => {
-  const builtins = [tool('read_file'), tool('git_log')];
+  const builtins = [tool('read_file'), tool('git_status')];
   const mcp = Array.from({ length: 137 }, (_, i) => tool(`mcp__resend__email_${i}`, 'Email schema details '.repeat(200)));
   const exposure = native([...builtins, ...mcp]);
   const before = structuredClone(exposure.tools);
   const tokens = estimateToolsTokens(before);
-  assert.deepEqual(before.map(t => t.function.name), ['read_file', 'git_log', 'search_mcp_tools', 'call_mcp_tool']);
+  assert.deepEqual(before.map(t => t.function.name), ['read_file', 'git_status', 'search_mcp_tools', 'call_mcp_tool']);
   assert.ok(tokens < estimateToolsTokens([...builtins, ...mcp]) / 10);
   assert.deepEqual(native(builtins).tools, before, 'connecting a server does not change native schemas');
   assert.deepEqual(createToolExposure([...builtins, ...mcp], { apiKind: 'agent-cli-v1', lazyTools: false }).tools, before);
@@ -86,12 +86,18 @@ test('discovering, invoking, and updating MCP schemas preserve the Codex continu
     acceptedHash: cliHash(completed) }, followUp.signature, followUp.messages), 'restart checkpoints survive MCP catalog changes too');
 });
 
-test('non-CLI exposure retains ordinary lazy discovery and the explicit full-catalog setting', () => {
+test('non-CLI exposure is one fixed list: discovery returns schemas and any permitted tool is callable', () => {
   const catalog = [tool('read_file'), tool('git_log'), tool('mcp__docs__read')];
   const lazy = createToolExposure(catalog, { apiKind: 'openai-v1', lazyTools: true });
   assert.equal(lazy.cliMcpTools, null);
-  assert.deepEqual(lazy.tools.map(t => t.function.name), ['read_file', 'search_tools']);
-  lazy.lazyTools.search({ query: 'mcp__docs__read', limit: 1 });
-  assert.equal(lazy.tools.at(-1), catalog[2]);
+  const before = structuredClone(lazy.tools);
+  assert.deepEqual(before.map(t => t.function.name), ['read_file', 'search_tools', 'call_deferred_tool']);
+  assert.deepEqual(JSON.parse(lazy.deferredTools.search({ query: 'mcp__docs__read', limit: 1 })).tools, [catalog[2].function]);
+  assert.deepEqual(lazy.tools, before, 'searching never appends to the advertised list');
+  for (const name of ['git_log', 'mcp__docs__read', 'read_file']) {
+    assert.ok(lazy.deferredTools.has(name));
+    assert.deepEqual(lazy.deferredTools.resolveCall({ name, arguments: { value: 'a' } }), { name, arguments: { value: 'a' } });
+  }
+  for (const name of ['search_tools', 'call_deferred_tool', 'unknown']) assert.match(lazy.deferredTools.resolveCall({ name, arguments: {} }).error, /^Error:/);
   assert.deepEqual(createToolExposure(catalog, { apiKind: 'openai-v1', lazyTools: false }).tools, catalog);
 });

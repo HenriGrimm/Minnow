@@ -207,12 +207,12 @@ export const CORE_AND_FILES_PROBES: Record<string, CapabilityProbeSpec> = {
   'files-insert-range': {
     kind: 'tool-chain',
     maxToolRounds: 8,
-    toolIds: ['read_file_range', 'insert_at_line'],
+    toolIds: ['read_file', 'insert_at_line'],
     requires: ['workspace'],
     verdict: (out) => {
-      const range = hasTool(out.toolCalls, 'read_file_range');
+      const range = hasTool(out.toolCalls, 'read_file');
       const insert = hasTool(out.toolCalls, 'insert_at_line');
-      if (range && insert) return pass('read_file_range and insert_at_line called');
+      if (range && insert) return pass('read_file and insert_at_line called');
       return fail('Expected range read then insert');
     },
   },
@@ -238,26 +238,26 @@ export const CORE_AND_FILES_PROBES: Record<string, CapabilityProbeSpec> = {
   },
   'git-read': {
     kind: 'tool-call',
-    toolIds: ['git_status', 'git_diff', 'git_log'],
+    toolIds: ['git_status', 'git_diff'],
     requires: ['workspace', 'git-fixture'],
     verdict: (out) => {
       const read = out.toolCalls.some((c) =>
-        ['git_status', 'git_diff', 'git_log'].includes(c.function.name),
+        ['git_status', 'git_diff'].includes(c.function.name),
       );
-      return read ? pass('Git read tool called') : fail('Expected git_status/diff/log');
+      return read ? pass('Git read tool called') : fail('Expected git_status/diff');
     },
   },
   'git-write': {
     kind: 'tool-chain',
     maxToolRounds: 12,
-    toolIds: ['git_add', 'git_commit', 'git_branch'],
+    toolIds: ['git_add', 'git_commit'],
     requires: ['workspace', 'git-fixture'],
     emitOnly: true,
     verdict: (out) => {
       const write = out.toolCalls.some((c) =>
-        ['git_add', 'git_commit', 'git_branch'].includes(c.function.name),
+        ['git_add', 'git_commit'].includes(c.function.name),
       );
-      return write ? pass('Git write tool emitted') : fail('Expected git add/commit/branch emit');
+      return write ? pass('Git write tool emitted') : fail('Expected git add/commit emit');
     },
   },
 };

@@ -22,8 +22,6 @@ import { registerStreamDomRemount, type StreamDomHandles } from '../tools/stream
 import { isRenderIdle } from '../boot/render-idle';
 import { scheduleChatFollow } from '../ui/chat-scroll';
 import { syncComposerFromStreamingState } from '../ui/composer-send';
-import { enqueueComposerMessage, pushQueuedMessageNow, removeQueuedMessage, updateQueuedMessage } from './message-queue';
-import { clearPendingSteer, enqueueSteerMessage } from './steer-message';
 import { stopGeneration } from './stop-generation';
 import { setChatPinned } from '../state/chat-groups';
 import { setChatArchived } from '../state/chat-archive';
@@ -449,27 +447,10 @@ export function createHostChatCommandHandler(publish: (chatId: string, running: 
       if (command.expectedOwnerId && getChatTurnOwnerId(chat.id) !== command.expectedOwnerId) return;
       starting.get(chat.id)?.abort(); stopGeneration(chat.id, 'user', { ownedByThisView: true, serverControl: Boolean(command.expectedOwnerId) }); await remember(); return;
     }
-    if (command.action === 'push') {
-      if (!pushQueuedMessageNow(chat, command.itemId ?? '')) throw new Error('Queued message is no longer available.');
-      await remember(); return;
-    }
-    if (command.action === 'remove') {
-      if (!removeQueuedMessage(chat, command.itemId ?? '')) throw new Error('Queued message is no longer available.');
-      await remember(); return;
-    }
-    if (command.action === 'cancel-steer') {
-      clearPendingSteer(chat);
-      await remember(); return;
-    }
-    if (command.action === 'edit') {
-      if (!updateQueuedMessage(chat, command.itemId ?? '', command.text ?? '')) throw new Error('Queued message is no longer available.');
-      await remember(); return;
-    }
-    if (busy) {
-      const accepted = (command.action === 'steer' ? enqueueSteerMessage : enqueueComposerMessage)(chat, command.text ?? '', command.attachments ?? []);
-      if (!accepted) throw new Error('Add a message.');
-      await remember(); return;
-    }
+    // Queues and steering live on the server; only a chat that has not run
+    // there yet comes through this relay, and its first send adopts it.
+    if (command.action !== 'send') throw new Error('This conversation has no live queue on the computer.');
+    if (busy) throw new Error('Wait for the first reply to start, then send again.');
     const controller = new AbortController();
     starting.set(chat.id, controller);
     let resolve!: () => void;

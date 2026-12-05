@@ -30,4 +30,4 @@ disable-model-invocation: false
 
 ## Tools
 
-`read_file`, `list_directory`, `find_files`, `search_in_file`, `save_file`, `execute_command`
+`read_file`, `list_directory`, `find_files`, `grep`, `save_file`, `execute_command`

@@ -30,7 +30,7 @@ export function parsePatch(patch) {
     } else if (file.kind === 'Update') {
       if (lines[i]?.startsWith('*** Move to: ')) file.move = lines[i++].slice(13);
       while (i < lines.length && (lines[i] === '@@' || lines[i].startsWith('@@ '))) {
-        const anchor = lines[i++].slice(3);
+        const { anchor, lineHint } = parseHunkHeader(lines[i++]);
         const before = [], after = [], ops = [];
         while (i < lines.length && isHunkLine(lines, i)) {
           // A bare empty line is a blank context line whose leading space
@@ -43,7 +43,7 @@ export function parsePatch(patch) {
         const eof = lines[i] === '*** End of File';
         if (eof) i++;
         if (!before.length && !after.length) throw new Error('Empty patch hunk');
-        file.hunks.push({ anchor, before, after, eof, ops });
+        file.hunks.push({ anchor, lineHint, before, after, eof, ops });
       }
       if (!file.hunks.length) throw new Error('Update requires at least one @@ hunk');
     }
@@ -52,6 +52,18 @@ export function parsePatch(patch) {
   }
   if (!files.length) throw new Error('Patch contains no files');
   return files;
+}
+
+/**
+ * `@@ text` anchors on a line of the file. A unified-diff style header
+ * (`@@ -12,5 +12,6 @@`) is no anchor: its old-file start line is a hint that
+ * places an otherwise ambiguous hunk. Any section text after it is ignored.
+ */
+function parseHunkHeader(line) {
+  const text = line.slice(3);
+  const hint = /^-(\d+)(?:,\d+)?(?:\s+\+\d+(?:,\d+)?)?(?:\s+@@.*)?$/.exec(text.trim());
+  if (hint) return { anchor: '', lineHint: Math.max(1, Number(hint[1])) };
+  return { anchor: text, lineHint: undefined };
 }
 
 /** An empty line only counts as context when more hunk lines follow it. */
@@ -65,7 +77,7 @@ function isHunkLine(lines, i) {
 
 /**
  * Context comparisons, strictest first. A looser pass runs only when every
- * stricter one found nothing, and any pass must find exactly one match.
+ * stricter one found nothing.
  */
 const MATCHERS = [
   (a, b) => a === b,
@@ -74,10 +86,13 @@ const MATCHERS = [
 ];
 
 /**
- * Context matching: exact, then whitespace-tolerant. An ambiguous hunk needs
- * more context, never a guess. Errors name the hunk that failed.
+ * Context matching: exact, then whitespace-tolerant. When the context matches
+ * more than once, the hunk goes where the patch itself points: nearest its
+ * `@@ -N` line hint, else the first match after its `@@` anchor or after the
+ * previous hunk (hunks apply in file order). Only a first hunk with neither
+ * anchor nor hint is refused as ambiguous. Errors name the hunk that failed.
  * @param {string} text
- * @param {Array<{ anchor: string, before: string[], after: string[], eof: boolean }>} hunks
+ * @param {Array<{ anchor: string, lineHint?: number, before: string[], after: string[], eof: boolean }>} hunks
  * @param {string} [label] file path, for error messages
  */
 export function patchText(text, hunks, label) {
@@ -102,17 +117,35 @@ export function patchText(text, hunks, label) {
       }
       if (matches.length) break;
     }
-    if (matches.length > 1) {
-      const candidates = matches.slice(0, 5).map(at => at + 1 - (lines.length - originalLength)).join(', ');
-      throw new Error(`Ambiguous patch context; include more surrounding lines (${where()}, ${matches.length} matches). Candidate lines: ${candidates}${matches.length > 5 ? ', …' : ''}.`);
-    }
     if (!matches.length) throw new Error(contextNotFound(lines, hunk, cursor, where()));
-    const at = matches[0];
+    const shift = lines.length - originalLength;
+    const at = matches.length === 1 ? matches[0] : placeAmbiguous(matches, hunk, index, shift);
+    if (at === undefined) {
+      const candidates = matches.slice(0, 5).map(at => at + 1 - shift).join(', ');
+      throw new Error(`Ambiguous patch context (${where()}, ${matches.length} matches at lines ${candidates}${matches.length > 5 ? ', …' : ''}). Add more surrounding lines, an "@@ <line above the change>" anchor, or a "@@ -<line number>" hint.`);
+    }
     const replacement = replacementFor(hunk, lines.slice(at, at + hunk.before.length));
     lines.splice(at, hunk.before.length, ...replacement);
     cursor = at + replacement.length;
   });
   return lines.join(eol) + (lines.length && (trailing || text === '') ? eol : '');
+}
+
+/**
+ * Pick one of several matching positions, or undefined when the patch gives no
+ * basis. A hint names an original-file line, so it is shifted by the lines
+ * earlier hunks added or removed; two matches equally near it stay ambiguous.
+ */
+function placeAmbiguous(matches, hunk, index, shift) {
+  if (Number.isInteger(hunk.lineHint)) {
+    const target = hunk.lineHint - 1 + shift;
+    const ranked = matches.map(at => ({ at, distance: Math.abs(at - target) }))
+      .sort((a, b) => a.distance - b.distance);
+    return ranked[0].distance === ranked[1].distance ? undefined : ranked[0].at;
+  }
+  // Matches only start at or after the cursor, so the first is nearest.
+  if (hunk.anchor || index > 0) return matches[0];
+  return undefined;
 }
 
 /**

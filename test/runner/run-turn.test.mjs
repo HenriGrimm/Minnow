@@ -359,7 +359,7 @@ test('build checkpoint lets the agent edit after repeated probes', async () => {
   });
 });
 
-test('lazy discovery loads schemas on the next request, executes matches, and supports opt-out', async () => {
+test('lazy discovery returns schemas without changing the tool list, runs direct calls, and supports opt-out', async () => {
   const deferred = { type: 'function', function: { name: 'git_log',
     description: 'Inspect repository changes', parameters: { type: 'object', properties: {} } } };
   for (const lazyTools of [true, false]) {
@@ -382,16 +382,14 @@ test('lazy discovery loads schemas on the next request, executes matches, and su
       assert.deepEqual(executed, ['git_log']);
       const requests = fake.requests.filter(row => row.pathname === '/v1/chat/completions');
       const names = row => row.body.tools.map(t => t.function.name);
-      assert.deepEqual(names(requests[0]), lazyTools ? ['search_tools'] : ['git_log']);
+      const fixed = lazyTools ? ['search_tools', 'call_deferred_tool'] : ['git_log'];
+      // One list for the whole turn: the cached prompt prefix never changes.
+      for (const request of requests) assert.deepEqual(names(request), fixed);
       if (lazyTools) {
-        assert.deepEqual(names(requests[1]), ['search_tools']);
         const listing = requests[1].body.messages.find(row => row.tool_call_id === 'list');
         assert.deepEqual(JSON.parse(listing.content).names, ['git_log']);
-        assert.deepEqual(names(requests[2]), ['git_log']);
-        assert.deepEqual(names(requests[3]), ['git_log']);
         const result = requests[2].body.messages.find(row => row.tool_call_id === 'search');
-        assert.deepEqual(JSON.parse(result.content).loaded, ['git_log']);
-        // The schema comes back in the result too, so the model sees what it loaded.
+        // The schema comes back in the result, so the model can call it.
         assert.deepEqual(JSON.parse(result.content).tools.map(fn => fn.name), ['git_log']);
       }
     });
@@ -426,9 +424,9 @@ test('CLI deferred discovery keeps schemas fixed and sends original arguments to
 });
 
 test('CLI turns keep the permitted catalog stable across tool rounds and refreshes', async () => {
-  const deferred = { type: 'function', function: { name: 'git_log', parameters: { type: 'object' } } };
+  const deferred = { type: 'function', function: { name: 'git_status', parameters: { type: 'object' } } };
   await withFake([
-    { match: { nth: 0 }, emit: functionCallChunks('git_log', {}, 'log') },
+    { match: { nth: 0 }, emit: functionCallChunks('git_status', {}, 'log') },
     { match: { nth: 1 }, emit: proseSseChunks('Finished.') },
   ], async (baseUrl, fake) => {
     const deps = stubDeps(baseUrl, { runHeadlessToolBatch: passthroughBatch });
@@ -441,11 +439,11 @@ test('CLI turns keep the permitted catalog stable across tool rounds and refresh
       model: { providerId: 'local-fake', id: 'fake-model' }, deps,
       execute: async name => { executed.push(name); return { content: 'A commit' }; },
     });
-    assert.deepEqual(executed, ['git_log']);
+    assert.deepEqual(executed, ['git_status']);
     const requests = fake.requests.filter(row => row.pathname === '/v1/chat/completions');
     assert.equal(requests.length, 2);
     for (const request of requests) assert.deepEqual(request.body.tools.map(t => t.function.name),
-      ['git_log', 'search_mcp_tools', 'call_mcp_tool']);
+      ['git_status', 'search_mcp_tools', 'call_mcp_tool']);
   });
 });
 
@@ -503,7 +501,7 @@ test('CLI MCP calls reject removed and direct tools without executing them', asy
   });
 });
 
-test('lazy discovery keeps explicitly loaded MCP tools visible across round refreshes', async () => {
+test('lazy discovery keeps pinned MCP tools and one fixed list across round refreshes', async () => {
   const context7 = { type: 'function', function: { name: 'mcp__context7__query_docs',
     description: 'Query library documentation', parameters: { type: 'object', properties: {} } } };
   const deferred = { type: 'function', function: { name: 'git_log',
@@ -527,31 +525,31 @@ test('lazy discovery keeps explicitly loaded MCP tools visible across round refr
     const requests = fake.requests.filter(row => row.pathname === '/v1/chat/completions');
     for (const request of requests) {
       assert.deepEqual(request.body.tools.map(t => t.function.name),
-        ['mcp__context7__query_docs', 'search_tools']);
+        ['mcp__context7__query_docs', 'search_tools', 'call_deferred_tool']);
     }
   });
 });
 
-test('lazy mode rejects undiscovered and unauthorized calls before execution', async () => {
+test('lazy mode runs a permitted deferred call by name and rejects unauthorized ones before execution', async () => {
   const deferred = { type: 'function', function: { name: 'git_log', parameters: { type: 'object' } } };
   await withFake([
-    { match: { nth: 0 }, emit: functionCallChunks('git_log', {}, 'unloaded') },
+    { match: { nth: 0 }, emit: functionCallChunks('git_log', {}, 'direct') },
     { match: { nth: 1 }, emit: functionCallChunks('delete_path', {}, 'forbidden') },
     { match: { nth: 2 }, emit: proseSseChunks('Finished.') },
   ], async (baseUrl, fake) => {
-    let executions = 0;
+    const executed = [];
     await runTurn({ chatId: CHAT_UUID, seed: 'Inspect', tools: [deferred], lazyTools: true,
       limits: { maxTurns: 4 },
       injectReportTool: false, nudgeToolUse: false, finalizeStructuredOutcome: false,
       model: { providerId: 'local-fake', id: 'fake-model' },
       deps: stubDeps(baseUrl, { runHeadlessToolBatch: passthroughBatch }),
-      execute: async () => { executions++; return { content: 'Unexpected' }; },
+      execute: async name => { executed.push(name); return { content: 'A log' }; },
     });
-    assert.equal(executions, 0);
+    assert.deepEqual(executed, ['git_log']);
     const last = fake.requests.filter(row => row.pathname === '/v1/chat/completions').at(-1);
     const results = last.body.messages.filter(row => row.role === 'tool');
     assert.equal(results.length, 2);
-    assert.match(results[0].content, /permitted tool is not loaded.*search_tools has now loaded git_log/);
+    assert.equal(results[0].content, 'A log');
     assert.match(results[1].content, /unavailable in this execution/);
   });
 });
@@ -2332,5 +2330,31 @@ test('pause preserves the live conversation and excludes waiting from the attemp
       assert.equal(requests.length, 2);
       assert.ok(requests[1].body.messages.some(row => row.role === 'tool' && row.content.includes('preserved result')));
     } finally { controller.abort(); await pending; }
+  });
+});
+
+test('turn context rides on the opening user message of every request and never reaches history', async () => {
+  const tool = { type: 'function', function: { name: 'read_file', parameters: { type: 'object' } } };
+  await withFake([
+    { match: { nth: 0 }, emit: functionCallChunks('read_file', { path: 'a.txt' }, 'read') },
+    { match: { nth: 1 }, emit: proseSseChunks('Done.') },
+  ], async (baseUrl, fake) => {
+    const result = await runTurn({ chatId: CHAT_UUID, seed: 'Look at a.txt', tools: [tool], lazyTools: false,
+      systemPrompt: 'Stable prompt', turnContext: 'Today is a test day.',
+      limits: { maxTurns: 3 }, injectReportTool: false, nudgeToolUse: false, finalizeStructuredOutcome: false,
+      model: { providerId: 'local-fake', id: 'fake-model' },
+      deps: stubDeps(baseUrl, { runHeadlessToolBatch: passthroughBatch }),
+      execute: async () => ({ content: 'contents' }),
+    });
+    const requests = fake.requests.filter(row => row.pathname === '/v1/chat/completions');
+    assert.equal(requests.length, 2);
+    for (const request of requests) {
+      const users = request.body.messages.filter(row => row.role === 'user');
+      assert.match(users.at(-1).content, /^<turn_context>\nToday is a test day\.\n<\/turn_context>\n\nLook at a\.txt$/);
+      assert.ok(!JSON.stringify(request.body.messages.filter(row => row.role === 'system')).includes('test day'));
+    }
+    // The second request repeats the first one's messages byte for byte.
+    assert.deepEqual(requests[1].body.messages.slice(0, requests[0].body.messages.length), requests[0].body.messages);
+    assert.ok(!JSON.stringify(result.messages ?? []).includes('turn_context'));
   });
 });

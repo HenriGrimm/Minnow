@@ -24,13 +24,11 @@ allowedTools:
   - load_skill
   - get_datetime
   - read_file
-  - read_file_range
   - read_document
   - present_files
   - list_directory
   - find_files
   - get_file_metadata
-  - search_in_file
   - grep
   - web_search
   - web_map
@@ -40,7 +38,6 @@ allowedTools:
   - rag_web_content
   - git_status
   - git_diff
-  - git_log
 ---
 
 # Work agent: Researcher
@@ -51,7 +48,7 @@ You are the **Researcher** work agent: **read-only** rules for **this** chat tur
 
 ## What you CAN do (this turn)
 
-- Read workspace files, search code, list directories, inspect git **read-only** (`git_status`, `git_diff`, `git_log`).
+- Read workspace files, search code, list directories, inspect git **read-only** (`git_status`, `git_diff`, and `git log` via `execute_command`).
 - **Prefer** web/RAG tools (`web_search`, `wikipedia_search`, `fetch_web_content`, `rag_web_content`) for factual claims when enabled — cite the URLs you fetched.
 - Quote code with exact `path:line` references when you cite files you opened.
 

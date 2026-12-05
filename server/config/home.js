@@ -51,6 +51,16 @@ export function getMinnowHome() {
 export function resetMinnowHomeCache() {
   cachedHome = null;
   layoutInitialization = null;
+  for (const listener of homeResetListeners) {
+    try { listener(); } catch { /* A store failing to close must not block the switch. */ }
+  }
+}
+
+const homeResetListeners = new Set();
+/** Run `listener` whenever the home cache resets, e.g. to close open file handles. */
+export function onMinnowHomeReset(listener) {
+  homeResetListeners.add(listener);
+  return () => homeResetListeners.delete(listener);
 }
 
 /** @deprecated Use getMinnowHome */
@@ -393,7 +403,7 @@ async function chmodSafe(filePath, mode) {
 
 /**
  * Create home layout and default JSON files when missing.
- * SQLite is the sessions store; only seed state.json when MINNOW_SESSIONS_STORE=json.
+ * SQLite is the sessions store; state.json is only ever an import source.
  * @returns {Promise<string>} Resolved home path
  */
 export async function ensureMinnowLayout() {
@@ -414,9 +424,6 @@ export async function ensureMinnowLayout() {
 
   const defaults = [
     { rel: 'config.json', data: DEFAULT_META },
-    ...(process.env.MINNOW_SESSIONS_STORE === 'json'
-      ? [{ rel: 'sessions/state.json', data: defaultSessionStateJson() }]
-      : []),
     { rel: 'tools.json', data: defaultToolsJson() },
     { rel: 'servers.json', data: defaultServersConfig() },
     { rel: 'skills.json', data: defaultSkillsJson() },

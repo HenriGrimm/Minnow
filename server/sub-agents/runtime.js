@@ -12,7 +12,6 @@ import {
 } from './journal.js';
 import { emitDeliver } from './live-events.js';
 import { getSessionsDb } from '../config/sessions-db.js';
-import { useJsonSessionsStore } from '../config/sessions-repo.js';
 
 /** @type {import('./delivery.js').DeliveryHandle | null} */
 let production = null;
@@ -21,7 +20,7 @@ function deliverCanonical(parentChatId, meta) {
   if (canonicalDelivery) return canonicalDelivery(parentChatId, meta);
   // A request can arrive before runtime recovery installs its ready callback.
   // A protected target must never be acknowledged through a legacy renderer.
-  const managed = !useJsonSessionsStore() && getSessionsDb().prepare('SELECT 1 FROM chat_conversation_state WHERE chat_id=?').get(parentChatId);
+  const managed = getSessionsDb().prepare('SELECT 1 FROM chat_conversation_state WHERE chat_id=?').get(parentChatId);
   return Promise.resolve(managed ? { acceptedRunIds: [] } : null);
 }
 

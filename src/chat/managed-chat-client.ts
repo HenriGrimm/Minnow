@@ -2,7 +2,7 @@ import type { InterruptedExecutionReview } from '../../server/chats/repository';
 import { buildHistoryUserContent, persistableUserImages } from './build-api-messages';
 import { decodeModelSelectKey } from '../lib/model-select-key';
 import { randomUUID } from '../lib/random-id';
-import { canArmSkillGoal, findChatById, setActiveGoal, touchChat, scheduleSaveSessions } from '../state/sessions';
+import { applySharedChatFrame, canArmSkillGoal, findChatById, setActiveGoal, touchChat, scheduleSaveSessions } from '../state/sessions';
 import { parseSlashCommand, formatHistoryWithSkillTag } from '../skills/parse-slash';
 import { resolveTurnSkill, normalizeCavemanUserText } from '../skills/pinned-skill';
 import { getSkillCatalog } from '../skills/client';
@@ -322,6 +322,8 @@ export async function sendManagedChatAction(chatId: string, action: RemoteChatAc
     throw new Error('The admission acknowledgement is incomplete. Your draft is kept; retry to recover its original receipt.');
   }
   clearReceipt();
+  // The first send of a new root made it a server chat; the configuration frame follows.
+  if (action === 'send' && chat.chatCommandVersion !== 1) applySharedChatFrame(chatId, { chatCommandVersion: 1 });
   // A rejected send must not leave a goal that can start unrelated work.
   if (skillGoal && canArmSkillGoal(chat) && !['failed', 'cancelled'].includes(body.receipt.state)) {
     setActiveGoal(chat, skillGoal.condition, skillGoal.id);

@@ -2236,12 +2236,6 @@ export async function refreshGitPanel(): Promise<void> {
     const status = await (graphiteGitActive() ? gitStatus(cwd, undefined, { lineStats: true }) : gitStatus(cwd));
     if (superseded()) return;
 
-    void import('./composer-undo').then((m) => {
-      if (!panelOpen || generation !== cwdGeneration) return;
-      m.invalidateComposerUndoGitCache();
-      m.syncComposerUndoFromActiveChat();
-    });
-
     if (!status.ok) {
       changesSelection?.clear();
       renderedSectionsKey = null;

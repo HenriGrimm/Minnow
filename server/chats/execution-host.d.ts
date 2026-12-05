@@ -15,7 +15,7 @@ export interface ChatExecutionInput {
 }
 export interface ChatHostEvent { chatId: string; executionId: string; event: TurnEvent }
 export interface ChatHostPreparation {
-  systemPrompt: string; cliTurnContext?: string; tools: TurnToolDefinition[]; model: TurnModel;
+  systemPrompt: string; cliTurnContext?: string; turnContext?: string; tools: TurnToolDefinition[]; model: TurnModel;
   cwd: string; policy: ChatPolicySnapshot; toolContext?: Record<string, unknown>; deps: RunnerDeps;
   hostToolNames?: string[];
   contextBodies?: Partial<Record<'brain-notes' | 'code-map' | 'context-documents', string>>;

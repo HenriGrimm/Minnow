@@ -19,20 +19,15 @@ export const BENCHMARK_FIXTURE_INITIAL =
 
 /** Middle file tools run after create + read, before delete_path. */
 const FILE_TOOL_MIDDLE_ORDER = [
-  'read_file_range',
   'append_file',
   'insert_at_line',
   'replace_text_in_file',
   'apply_patch',
-  'search_in_file',
   'grep',
   'list_directory',
   'get_file_metadata',
   'present_files',
   'find_files',
-  'make_directory',
-  'copy_file',
-  'move_file',
   'create_pdf',
   'create_spreadsheet',
   'create_word_document',
@@ -96,10 +91,6 @@ const FILE_FIXTURE_OVERRIDES: Record<string, ToolFixture> = {
     expectArgs: (a) => typeof a.path === 'string' && a.path.includes('fixture.txt'),
     verifyExec: (result) => result.includes('MINNOW_BENCH_MARKER'),
   },
-  read_file_range: {
-    prompt: `Use read_file_range on ${BENCHMARK_FIXTURE_FILE} for lines 2 through 3. Call the tool only.`,
-    expectArgs: (a) => typeof a.path === 'string' && typeof a.start_line === 'number',
-  },
   append_file: {
     prompt: `Use append_file to add a new line "gamma" to ${BENCHMARK_FIXTURE_FILE}. Call the tool only.`,
     expectArgs: (a) => typeof a.path === 'string' && typeof a.content === 'string',
@@ -113,10 +104,6 @@ const FILE_FIXTURE_OVERRIDES: Record<string, ToolFixture> = {
     prompt: `Use replace_text_in_file to replace "alpha" with "ALPHA" in ${BENCHMARK_FIXTURE_FILE}. Call the tool only.`,
     expectArgs: (a) =>
       typeof a.search === 'string' && typeof a.replace === 'string' && typeof a.path === 'string',
-  },
-  search_in_file: {
-    prompt: `Use search_in_file on ${BENCHMARK_FIXTURE_FILE} with pattern MINNOW_BENCH_MARKER. Call the tool only.`,
-    expectArgs: (a) => typeof a.path === 'string' && typeof a.pattern === 'string',
   },
   grep: {
     prompt: `Use grep to search for MINNOW_BENCH_MARKER under ${BENCHMARK_FIXTURE_DIR}. Call the tool only.`,
@@ -138,18 +125,6 @@ const FILE_FIXTURE_OVERRIDES: Record<string, ToolFixture> = {
   find_files: {
     prompt: `Use find_files with pattern "**/fixture.txt" under ${BENCHMARK_FIXTURE_DIR}. Call the tool only.`,
     expectArgs: (a) => typeof a.pattern === 'string',
-  },
-  make_directory: {
-    prompt: `Use make_directory to create ${BENCHMARK_FIXTURE_SUBDIR}. Call the tool only.`,
-    expectArgs: (a) => typeof a.path === 'string',
-  },
-  copy_file: {
-    prompt: `Use copy_file to copy ${BENCHMARK_FIXTURE_FILE} to ${BENCHMARK_FIXTURE_COPY}. Call the tool only.`,
-    expectArgs: (a) => typeof a.source === 'string' && typeof a.destination === 'string',
-  },
-  move_file: {
-    prompt: `Use move_file to move ${BENCHMARK_FIXTURE_COPY} to ${BENCHMARK_FIXTURE_MOVED}. Call the tool only.`,
-    expectArgs: (a) => typeof a.source === 'string' && typeof a.destination === 'string',
   },
   create_pdf: {
     prompt: `Use create_pdf to write ${BENCHMARK_FIXTURE_PDF} with body text containing MINNOW_BENCH_MARKER. Call the tool only.`,

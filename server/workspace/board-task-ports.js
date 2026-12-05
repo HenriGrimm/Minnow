@@ -8,7 +8,6 @@
 import path from 'node:path';
 import {
   resolveBoardTaskPorts,
-  useJsonSessionsStore,
 } from '../config/sessions-repo.js';
 import { readConfigJson } from '../config/store.js';
 import { validateSessionState } from '../config/validators.js';
@@ -126,11 +125,9 @@ export async function resolveBoardTaskSpawnEnvForCommand(
 ) {
   let state = injectedState;
   if (!state) {
-    if (!useJsonSessionsStore()) {
-      const ports = resolveBoardTaskPorts({ chatId, cwd });
-      if (!ports) return undefined;
-      return buildBoardTaskSpawnEnv(ports.devPort, ports.apiPort);
-    }
+    const ports = resolveBoardTaskPorts({ chatId, cwd });
+    if (!ports) return undefined;
+    return buildBoardTaskSpawnEnv(ports.devPort, ports.apiPort);
     const raw = (await readConfigJson('sessions/state.json')) ?? {
       version: 5,
       chats: [],

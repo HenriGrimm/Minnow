@@ -1,0 +1,1021 @@
+{
+  "version": 1,
+  "createdAt": "2026-12-05T03:23:28.789Z",
+  "node": "v24.19.0",
+  "platform": "win32",
+  "runs": 10,
+  "warmup": 1,
+  "revision": "3a252d882",
+  "scenarios": {
+    "plain-chat": {
+      "summary": {
+        "sendToFirstRequestMs": {
+          "p50": 105.18,
+          "p95": 111.42
+        },
+        "roundGapMs": {
+          "p50": null,
+          "p95": null
+        },
+        "totalMs": {
+          "p50": 110.34,
+          "p95": 123.52
+        },
+        "gitSpawns": {
+          "p50": 0,
+          "p95": 0
+        },
+        "toolListVariants": {
+          "p50": 1,
+          "p95": 1
+        },
+        "providerRequests": {
+          "p50": 1,
+          "p95": 1
+        },
+        "toolsJsonChars": {
+          "p50": 1658,
+          "p95": 1658
+        },
+        "policyMs": {
+          "p50": 0,
+          "p95": 0
+        },
+        "checkpointMs": {
+          "p50": 0,
+          "p95": 0
+        },
+        "toolExecutionMs": {
+          "p50": 0,
+          "p95": 0
+        },
+        "preparationMs": {
+          "p50": 5.64,
+          "p95": 16.24
+        },
+        "nudges": {},
+        "failures": []
+      },
+      "samples": [
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 83.75,
+          "roundGapMs": null,
+          "totalMs": 88.49,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 1,
+          "toolsJsonChars": 1658,
+          "policyMs": 0,
+          "checkpointMs": 0,
+          "toolExecutionMs": 0,
+          "preparationMs": 5.22,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 105.18,
+          "roundGapMs": null,
+          "totalMs": 109.6,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 1,
+          "toolsJsonChars": 1658,
+          "policyMs": 0,
+          "checkpointMs": 0,
+          "toolExecutionMs": 0,
+          "preparationMs": 5.44,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 107.6,
+          "roundGapMs": null,
+          "totalMs": 111.82,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 1,
+          "toolsJsonChars": 1658,
+          "policyMs": 0,
+          "checkpointMs": 0,
+          "toolExecutionMs": 0,
+          "preparationMs": 5.93,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 108.66,
+          "roundGapMs": null,
+          "totalMs": 123.52,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 1,
+          "toolsJsonChars": 1658,
+          "policyMs": 0,
+          "checkpointMs": 0,
+          "toolExecutionMs": 0,
+          "preparationMs": 5.3,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 97.15,
+          "roundGapMs": null,
+          "totalMs": 101.73,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 1,
+          "toolsJsonChars": 1658,
+          "policyMs": 0,
+          "checkpointMs": 0,
+          "toolExecutionMs": 0,
+          "preparationMs": 5.27,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 103.69,
+          "roundGapMs": null,
+          "totalMs": 119.2,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 1,
+          "toolsJsonChars": 1658,
+          "policyMs": 0,
+          "checkpointMs": 0,
+          "toolExecutionMs": 0,
+          "preparationMs": 5.96,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 111.42,
+          "roundGapMs": null,
+          "totalMs": 115.56,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 1,
+          "toolsJsonChars": 1658,
+          "policyMs": 0,
+          "checkpointMs": 0,
+          "toolExecutionMs": 0,
+          "preparationMs": 5.64,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 106.14,
+          "roundGapMs": null,
+          "totalMs": 110.34,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 1,
+          "toolsJsonChars": 1658,
+          "policyMs": 0,
+          "checkpointMs": 0,
+          "toolExecutionMs": 0,
+          "preparationMs": 6.8,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 103.94,
+          "roundGapMs": null,
+          "totalMs": 108.36,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 1,
+          "toolsJsonChars": 1658,
+          "policyMs": 0,
+          "checkpointMs": 0,
+          "toolExecutionMs": 0,
+          "preparationMs": 5.71,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 106.82,
+          "roundGapMs": null,
+          "totalMs": 123.5,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 1,
+          "toolsJsonChars": 1658,
+          "policyMs": 0,
+          "checkpointMs": 0,
+          "toolExecutionMs": 0,
+          "preparationMs": 16.24,
+          "nudges": {}
+        }
+      ]
+    },
+    "save-plain": {
+      "summary": {
+        "sendToFirstRequestMs": {
+          "p50": 97.15,
+          "p95": 108.99
+        },
+        "roundGapMs": {
+          "p50": 125.56,
+          "p95": 143.74
+        },
+        "totalMs": {
+          "p50": 227.43,
+          "p95": 255.13
+        },
+        "gitSpawns": {
+          "p50": 0,
+          "p95": 0
+        },
+        "toolListVariants": {
+          "p50": 1,
+          "p95": 1
+        },
+        "providerRequests": {
+          "p50": 2,
+          "p95": 2
+        },
+        "toolsJsonChars": {
+          "p50": 1658,
+          "p95": 1658
+        },
+        "policyMs": {
+          "p50": 5.14,
+          "p95": 7.25
+        },
+        "checkpointMs": {
+          "p50": 1.67,
+          "p95": 2.92
+        },
+        "toolExecutionMs": {
+          "p50": 54.7,
+          "p95": 71.81
+        },
+        "preparationMs": {
+          "p50": 5.27,
+          "p95": 11.24
+        },
+        "nudges": {},
+        "failures": []
+      },
+      "samples": [
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 107.08,
+          "roundGapMs": 143.74,
+          "totalMs": 255.13,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 5.85,
+          "checkpointMs": 2.15,
+          "toolExecutionMs": 62.76,
+          "preparationMs": 11.24,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 104.95,
+          "roundGapMs": 126.04,
+          "totalMs": 234.84,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 5.18,
+          "checkpointMs": 1.85,
+          "toolExecutionMs": 55.63,
+          "preparationMs": 5.98,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 92.66,
+          "roundGapMs": 122.73,
+          "totalMs": 219.26,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 4.94,
+          "checkpointMs": 1.69,
+          "toolExecutionMs": 52.84,
+          "preparationMs": 4.95,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 108.99,
+          "roundGapMs": 126.36,
+          "totalMs": 239.26,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 5.39,
+          "checkpointMs": 1.9,
+          "toolExecutionMs": 58.76,
+          "preparationMs": 5.95,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 88,
+          "roundGapMs": 108.51,
+          "totalMs": 201.02,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 4.68,
+          "checkpointMs": 1.46,
+          "toolExecutionMs": 49.55,
+          "preparationMs": 5.16,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 106.59,
+          "roundGapMs": 109.89,
+          "totalMs": 221.01,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 5.14,
+          "checkpointMs": 1.59,
+          "toolExecutionMs": 49.75,
+          "preparationMs": 5.38,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 90.83,
+          "roundGapMs": 118.46,
+          "totalMs": 213.28,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 5.06,
+          "checkpointMs": 1.67,
+          "toolExecutionMs": 54.7,
+          "preparationMs": 5.27,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 84.27,
+          "roundGapMs": 143.68,
+          "totalMs": 244.09,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 7.25,
+          "checkpointMs": 2.92,
+          "toolExecutionMs": 71.81,
+          "preparationMs": 4.76,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 97.15,
+          "roundGapMs": 126.38,
+          "totalMs": 227.43,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 5.6,
+          "checkpointMs": 1.66,
+          "toolExecutionMs": 61.68,
+          "preparationMs": 5.93,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 104.57,
+          "roundGapMs": 125.56,
+          "totalMs": 234.47,
+          "gitSpawns": 0,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 5.07,
+          "checkpointMs": 1.5,
+          "toolExecutionMs": 54.21,
+          "preparationMs": 5.14,
+          "nudges": {}
+        }
+      ]
+    },
+    "save-git": {
+      "summary": {
+        "sendToFirstRequestMs": {
+          "p50": 406.1,
+          "p95": 498.88
+        },
+        "roundGapMs": {
+          "p50": 815.42,
+          "p95": 867.17
+        },
+        "totalMs": {
+          "p50": 1226.04,
+          "p95": 1291.34
+        },
+        "gitSpawns": {
+          "p50": 37,
+          "p95": 37
+        },
+        "toolListVariants": {
+          "p50": 1,
+          "p95": 1
+        },
+        "providerRequests": {
+          "p50": 2,
+          "p95": 2
+        },
+        "toolsJsonChars": {
+          "p50": 1658,
+          "p95": 1658
+        },
+        "policyMs": {
+          "p50": 75.49,
+          "p95": 156.02
+        },
+        "checkpointMs": {
+          "p50": 406.19,
+          "p95": 588.6
+        },
+        "toolExecutionMs": {
+          "p50": 138.85,
+          "p95": 253.94
+        },
+        "preparationMs": {
+          "p50": 71.32,
+          "p95": 153.27
+        },
+        "nudges": {},
+        "failures": []
+      },
+      "samples": [
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 421.83,
+          "roundGapMs": 788.61,
+          "totalMs": 1214.48,
+          "gitSpawns": 37,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 149.92,
+          "checkpointMs": 367.07,
+          "toolExecutionMs": 199.91,
+          "preparationMs": 71.63,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 419.28,
+          "roundGapMs": 867.17,
+          "totalMs": 1291.34,
+          "gitSpawns": 37,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 156.02,
+          "checkpointMs": 397.57,
+          "toolExecutionMs": 253.94,
+          "preparationMs": 68.26,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 498.88,
+          "roundGapMs": 752.91,
+          "totalMs": 1268.12,
+          "gitSpawns": 37,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 75.49,
+          "checkpointMs": 403.84,
+          "toolExecutionMs": 207.58,
+          "preparationMs": 149.65,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 391.81,
+          "roundGapMs": 821.56,
+          "totalMs": 1217.21,
+          "gitSpawns": 37,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 148.87,
+          "checkpointMs": 406.19,
+          "toolExecutionMs": 210.19,
+          "preparationMs": 67.24,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 403.74,
+          "roundGapMs": 821.88,
+          "totalMs": 1229.68,
+          "gitSpawns": 37,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 151.25,
+          "checkpointMs": 405.78,
+          "toolExecutionMs": 210.66,
+          "preparationMs": 69.63,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 417.53,
+          "roundGapMs": 851.89,
+          "totalMs": 1281.52,
+          "gitSpawns": 37,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 73.23,
+          "checkpointMs": 573.14,
+          "toolExecutionMs": 138.85,
+          "preparationMs": 71.32,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 394.84,
+          "roundGapMs": 790.37,
+          "totalMs": 1189.31,
+          "gitSpawns": 37,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 73.87,
+          "checkpointMs": 543.95,
+          "toolExecutionMs": 118.41,
+          "preparationMs": 71.05,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 405.46,
+          "roundGapMs": 815.42,
+          "totalMs": 1226.04,
+          "gitSpawns": 37,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 70.44,
+          "checkpointMs": 554.72,
+          "toolExecutionMs": 118.03,
+          "preparationMs": 72.96,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 406.1,
+          "roundGapMs": 852.65,
+          "totalMs": 1262.92,
+          "gitSpawns": 37,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 70.17,
+          "checkpointMs": 588.6,
+          "toolExecutionMs": 133.05,
+          "preparationMs": 149.74,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 418.91,
+          "roundGapMs": 763.69,
+          "totalMs": 1186.55,
+          "gitSpawns": 37,
+          "toolListVariants": 1,
+          "providerRequests": 2,
+          "toolsJsonChars": 1658,
+          "policyMs": 153.32,
+          "checkpointMs": 412.78,
+          "toolExecutionMs": 134.62,
+          "preparationMs": 153.27,
+          "nudges": {}
+        }
+      ]
+    },
+    "ten-saves-git": {
+      "summary": {
+        "sendToFirstRequestMs": {
+          "p50": 415.14,
+          "p95": 630.11
+        },
+        "roundGapMs": {
+          "p50": 808.61,
+          "p95": 867.3
+        },
+        "totalMs": {
+          "p50": 8613.35,
+          "p95": 9364.3
+        },
+        "gitSpawns": {
+          "p50": 244,
+          "p95": 247
+        },
+        "toolListVariants": {
+          "p50": 1,
+          "p95": 1
+        },
+        "providerRequests": {
+          "p50": 11,
+          "p95": 11
+        },
+        "toolsJsonChars": {
+          "p50": 1658,
+          "p95": 1658
+        },
+        "policyMs": {
+          "p50": 940.18,
+          "p95": 1269.16
+        },
+        "checkpointMs": {
+          "p50": 5147.23,
+          "p95": 6039.81
+        },
+        "toolExecutionMs": {
+          "p50": 1400.68,
+          "p95": 1562.91
+        },
+        "preparationMs": {
+          "p50": 74.24,
+          "p95": 232.31
+        },
+        "nudges": {},
+        "failures": []
+      },
+      "samples": [
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 414.12,
+          "roundGapMs": 803.99,
+          "totalMs": 8316.97,
+          "gitSpawns": 244,
+          "toolListVariants": 1,
+          "providerRequests": 11,
+          "toolsJsonChars": 1658,
+          "policyMs": 1050.08,
+          "checkpointMs": 4845.68,
+          "toolExecutionMs": 1320.1,
+          "preparationMs": 154.36,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 415.14,
+          "roundGapMs": 794.69,
+          "totalMs": 8260.83,
+          "gitSpawns": 244,
+          "toolListVariants": 1,
+          "providerRequests": 11,
+          "toolsJsonChars": 1658,
+          "policyMs": 1030.43,
+          "checkpointMs": 4864.33,
+          "toolExecutionMs": 1295.04,
+          "preparationMs": 78.23,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 394.05,
+          "roundGapMs": 808.11,
+          "totalMs": 8507.03,
+          "gitSpawns": 244,
+          "toolListVariants": 1,
+          "providerRequests": 11,
+          "toolsJsonChars": 1658,
+          "policyMs": 875.15,
+          "checkpointMs": 5147.23,
+          "toolExecutionMs": 1426.81,
+          "preparationMs": 68.75,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 574.04,
+          "roundGapMs": 808.61,
+          "totalMs": 8782.12,
+          "gitSpawns": 247,
+          "toolListVariants": 1,
+          "providerRequests": 11,
+          "toolsJsonChars": 1658,
+          "policyMs": 1269.16,
+          "checkpointMs": 4732.08,
+          "toolExecutionMs": 1561.35,
+          "preparationMs": 232.31,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 474.38,
+          "roundGapMs": 804.66,
+          "totalMs": 8442.74,
+          "gitSpawns": 244,
+          "toolListVariants": 1,
+          "providerRequests": 11,
+          "toolsJsonChars": 1658,
+          "policyMs": 1096.47,
+          "checkpointMs": 4731.61,
+          "toolExecutionMs": 1518.42,
+          "preparationMs": 147.48,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 404,
+          "roundGapMs": 824.85,
+          "totalMs": 9022.29,
+          "gitSpawns": 244,
+          "toolListVariants": 1,
+          "providerRequests": 11,
+          "toolsJsonChars": 1658,
+          "policyMs": 717.89,
+          "checkpointMs": 5886.9,
+          "toolExecutionMs": 1270.29,
+          "preparationMs": 69.72,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 415.36,
+          "roundGapMs": 819.2,
+          "totalMs": 8613.35,
+          "gitSpawns": 244,
+          "toolListVariants": 1,
+          "providerRequests": 11,
+          "toolsJsonChars": 1658,
+          "policyMs": 940.18,
+          "checkpointMs": 5417.44,
+          "toolExecutionMs": 1219.18,
+          "preparationMs": 70.22,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 630.11,
+          "roundGapMs": 831.8,
+          "totalMs": 9305.34,
+          "gitSpawns": 247,
+          "toolListVariants": 1,
+          "providerRequests": 11,
+          "toolsJsonChars": 1658,
+          "policyMs": 1093.9,
+          "checkpointMs": 5509.25,
+          "toolExecutionMs": 1400.68,
+          "preparationMs": 228.26,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 417.98,
+          "roundGapMs": 867.3,
+          "totalMs": 9328.41,
+          "gitSpawns": 244,
+          "toolListVariants": 1,
+          "providerRequests": 11,
+          "toolsJsonChars": 1658,
+          "policyMs": 712.61,
+          "checkpointMs": 6039.81,
+          "toolExecutionMs": 1480.49,
+          "preparationMs": 74.24,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 400.47,
+          "roundGapMs": 863.77,
+          "totalMs": 9364.3,
+          "gitSpawns": 244,
+          "toolListVariants": 1,
+          "providerRequests": 11,
+          "toolsJsonChars": 1658,
+          "policyMs": 728.07,
+          "checkpointMs": 5959.67,
+          "toolExecutionMs": 1562.91,
+          "preparationMs": 69.46,
+          "nudges": {}
+        }
+      ]
+    },
+    "deferred-tool": {
+      "summary": {
+        "sendToFirstRequestMs": {
+          "p50": 532.22,
+          "p95": 649.73
+        },
+        "roundGapMs": {
+          "p50": 62.79,
+          "p95": 65.72
+        },
+        "totalMs": {
+          "p50": 803.94,
+          "p95": 919.84
+        },
+        "gitSpawns": {
+          "p50": 20,
+          "p95": 20
+        },
+        "toolListVariants": {
+          "p50": 2,
+          "p95": 2
+        },
+        "providerRequests": {
+          "p50": 3,
+          "p95": 3
+        },
+        "toolsJsonChars": {
+          "p50": 2937,
+          "p95": 2937
+        },
+        "policyMs": {
+          "p50": 35.63,
+          "p95": 37.55
+        },
+        "checkpointMs": {
+          "p50": 0,
+          "p95": 0
+        },
+        "toolExecutionMs": {
+          "p50": 107.67,
+          "p95": 116.09
+        },
+        "preparationMs": {
+          "p50": 149.52,
+          "p95": 155.15
+        },
+        "nudges": {},
+        "failures": []
+      },
+      "samples": [
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 514.36,
+          "roundGapMs": 63.91,
+          "totalMs": 801.69,
+          "gitSpawns": 20,
+          "toolListVariants": 2,
+          "providerRequests": 3,
+          "toolsJsonChars": 2937,
+          "policyMs": 35.63,
+          "checkpointMs": 0,
+          "toolExecutionMs": 105.78,
+          "preparationMs": 145.22,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 534.24,
+          "roundGapMs": 62.67,
+          "totalMs": 819.69,
+          "gitSpawns": 20,
+          "toolListVariants": 2,
+          "providerRequests": 3,
+          "toolsJsonChars": 2937,
+          "policyMs": 37.55,
+          "checkpointMs": 0,
+          "toolExecutionMs": 116.02,
+          "preparationMs": 152.45,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 530.67,
+          "roundGapMs": 63.56,
+          "totalMs": 804.03,
+          "gitSpawns": 20,
+          "toolListVariants": 2,
+          "providerRequests": 3,
+          "toolsJsonChars": 2937,
+          "policyMs": 36.26,
+          "checkpointMs": 0,
+          "toolExecutionMs": 106.34,
+          "preparationMs": 151.9,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 649.73,
+          "roundGapMs": 60.65,
+          "totalMs": 919.84,
+          "gitSpawns": 20,
+          "toolListVariants": 2,
+          "providerRequests": 3,
+          "toolsJsonChars": 2937,
+          "policyMs": 35.85,
+          "checkpointMs": 0,
+          "toolExecutionMs": 112.81,
+          "preparationMs": 151.53,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 516.88,
+          "roundGapMs": 62.79,
+          "totalMs": 789.96,
+          "gitSpawns": 20,
+          "toolListVariants": 2,
+          "providerRequests": 3,
+          "toolsJsonChars": 2937,
+          "policyMs": 36.24,
+          "checkpointMs": 0,
+          "toolExecutionMs": 107.51,
+          "preparationMs": 148.16,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 532.66,
+          "roundGapMs": 65.72,
+          "totalMs": 804.9,
+          "gitSpawns": 20,
+          "toolListVariants": 2,
+          "providerRequests": 3,
+          "toolsJsonChars": 2937,
+          "policyMs": 34.86,
+          "checkpointMs": 0,
+          "toolExecutionMs": 109.49,
+          "preparationMs": 148.99,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 533.02,
+          "roundGapMs": 62.03,
+          "totalMs": 802.44,
+          "gitSpawns": 20,
+          "toolListVariants": 2,
+          "providerRequests": 3,
+          "toolsJsonChars": 2937,
+          "policyMs": 34.19,
+          "checkpointMs": 0,
+          "toolExecutionMs": 116.09,
+          "preparationMs": 150.83,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 530.06,
+          "roundGapMs": 63.32,
+          "totalMs": 803.94,
+          "gitSpawns": 20,
+          "toolListVariants": 2,
+          "providerRequests": 3,
+          "toolsJsonChars": 2937,
+          "policyMs": 37.38,
+          "checkpointMs": 0,
+          "toolExecutionMs": 107.67,
+          "preparationMs": 146.14,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 535.95,
+          "roundGapMs": 63.56,
+          "totalMs": 833.66,
+          "gitSpawns": 20,
+          "toolListVariants": 2,
+          "providerRequests": 3,
+          "toolsJsonChars": 2937,
+          "policyMs": 35.36,
+          "checkpointMs": 0,
+          "toolExecutionMs": 107.15,
+          "preparationMs": 149.52,
+          "nudges": {}
+        },
+        {
+          "status": "completed",
+          "sendToFirstRequestMs": 532.22,
+          "roundGapMs": 62.74,
+          "totalMs": 803.85,
+          "gitSpawns": 20,
+          "toolListVariants": 2,
+          "providerRequests": 3,
+          "toolsJsonChars": 2937,
+          "policyMs": 35.06,
+          "checkpointMs": 0,
+          "toolExecutionMs": 110.49,
+          "preparationMs": 155.15,
+          "nudges": {}
+        }
+      ]
+    }
+  }
+}

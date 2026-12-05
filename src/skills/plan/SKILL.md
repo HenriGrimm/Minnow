@@ -26,7 +26,7 @@ A markdown file at:
 documentation/plans/<descriptive-kebab-name>.md
 ```
 
-If `documentation/plans/` does not exist yet, create it with **`make_directory`** (`path: "documentation/plans"`) or write the plan with **`save_file`** (the server creates parent directories automatically). Do not ask the user to create the folder manually.
+If `documentation/plans/` does not exist yet, write the plan with **`save_file`** (the server creates parent directories automatically). Do not ask the user to create the folder manually.
 
 ## New plan or revision?
 
@@ -68,7 +68,7 @@ Ask the user about unresolved goals, expected behavior, or constraints that chan
 
 ## Step 2 — Write the plan file
 
-Save a new plan with **`save_file`** to `documentation/plans/<descriptive-kebab-name>.md`. Only that path (and `make_directory` under `documentation/plans/` when needed) may be written in /plan. To change a plan that already exists, edit it in place instead — see **New plan or revision?**.
+Save a new plan with **`save_file`** to `documentation/plans/<descriptive-kebab-name>.md`. Only that path may be written in /plan. To change a plan that already exists, edit it in place instead — see **New plan or revision?**.
 
 Every plan MUST follow the **Build plan schema** at the end of this skill.
 
@@ -83,7 +83,7 @@ After writing the plan:
 
 ## Hard restrictions
 
-- You may write **only** plan `.md` files under `documentation/plans/`, with `save_file`, `replace_text_in_file`, `insert_at_line`, or `append_file`. No other file edits, creates, or deletes — `move_file`, `copy_file`, and `delete_path` stay blocked, so a plan cannot be renamed or removed from here.
+- You may write **only** plan `.md` files under `documentation/plans/`, with `save_file`, `replace_text_in_file`, `insert_at_line`, or `append_file`. No other file edits, creates, or deletes — shell moves and `delete_path` stay blocked, so a plan cannot be renamed or removed from here.
 - **`issue_*` tools are allowed.** Search, file, update, link, and comment on Issues. Set `plan_path` on the matching card. Do not implement application code.
 - No **mutating** shell or scripts — use `execute_command` / `run_javascript` / `run_python` only for read-only planning probes (per Plan tool policy).
 - No git mutations. No commits, no pushes, no branch changes.

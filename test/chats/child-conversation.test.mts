@@ -12,12 +12,8 @@ import { createAttributedAgentMessage, syncAgentConversationHeader } from '../..
 import { batchPersistentAgentActivity, clearPersistentAgentActivity, persistentAgentActivityOwner, refreshPersistentAgentActivity, upsertPersistentAgentActivity } from '../../src/ui/persistent-agent-activity.ts';
 import { renderChatFromHistory } from '../../src/ui/messages.ts';
 import { closeDevServerScreen, openDevServerScreen } from '../../src/ui/dev-server-screen.ts';
-import { attachMessageActions, closeMessageActionsMenu, completePendingMessageEdit, remakeAssistantRow } from '../../src/ui/message-actions.ts';
-import { attachBranchPicker } from '../../src/ui/branch-picker.ts';
-import { activateBranch } from '../../src/state/runs-store.ts';
-import { truncateChatHistory, updateUserMessageAt } from '../../src/chat/history-truncate.ts';
+import { attachMessageActions, closeMessageActionsMenu, remakeAssistantRow } from '../../src/ui/message-actions.ts';
 import { forkFromUserIndex } from '../../src/chat/fork-from-run.ts';
-import { getUndoEligibility, undoLastAgentTurn } from '../../src/chat/undo-turn.ts';
 import type { Chat, UserMessage } from '../../src/types.ts';
 import type { SubAgentRun } from '../../src/agents/types.ts';
 import { persistSubAgentRunSnapshot } from '../../src/state/sub-agent-session-sync.ts';
@@ -71,22 +67,14 @@ test('managed and native transcripts expose copy without unsupported local histo
       const row = document.createElement('div'); row.className = `msg ${turnKind}`;
       row.innerHTML = '<div class="msg-bubble">Saved text</div>'; area.append(row);
       attachMessageActions(row, { chatId: child.id, historyIndex, turnKind });
-      attachBranchPicker(row, child.id, 0);
       row.querySelector<HTMLButtonElement>('.message-actions__trigger')!.click();
       const menu = document.querySelector('.message-actions__menu')!;
       assert.deepEqual([...menu.querySelectorAll('button')].map(button => button.textContent), ['Copy']);
-      assert.equal(row.querySelector('.branch-picker__trigger'), null);
       closeMessageActionsMenu();
     }
     const before = structuredClone(child.history);
-    assert.equal(truncateChatHistory(child.id, 0, 'inclusive').error, 'canonical_history');
-    assert.equal(updateUserMessageAt(child.id, 0, 'Overwrite'), false);
-    assert.equal(activateBranch(child, 0, 'old-branch'), false);
-    assert.equal(getUndoEligibility(child).reason, 'canonical_history');
-    assert.equal((await undoLastAgentTurn(child.id, { git: { snapshotRestore: async () => { throw new Error('Must never restore'); } } })).error, 'canonical_history');
     await forkFromUserIndex(child.id, 0);
     remakeAssistantRow(child.id, 1);
-    await completePendingMessageEdit(child.id, 0, 'Overwrite');
     assert.deepEqual(child.history, before);
     assert.equal(child.composerDraft, 'Keep my unsent draft.');
     await win?.happyDOM.close(); win = undefined;

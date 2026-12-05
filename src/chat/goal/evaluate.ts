@@ -10,7 +10,6 @@ import {
   touchChat,
 } from '../../state/sessions';
 import type { Chat, GoalCheck, GoalReview } from '../../types';
-import { resumeParentChatWithMessage } from '../run-turn-chat';
 import { isStreamDomVisible } from '../streaming-state';
 import { appendBubble } from '../../ui/messages';
 import { scrollChatIfPinned } from '../../ui/chat-scroll';
@@ -117,15 +116,10 @@ export function isGoalTurnBusy(chat: Chat): boolean {
 async function defaultContinueGoalTurn(chat: Chat, directive: string): Promise<void> {
   const goal = getActiveGoal(chat);
   const requiredSkillId = goal?.skillId;
-  if (requiredSkillId || chat.chatCommandVersion === 1) {
-    // A goal-owned skill needs its instructions on each new turn.
-    const { sendProgrammaticChatText } = await import('../messaging');
-    if (getActiveGoal(chat) !== goal || !shouldEvaluateGoalAfterTurn(chat, true) || isGoalTurnBusy(chat)) return;
-    await sendProgrammaticChatText(chat, directive, { requiredSkillId, goalDriven: true, parseSlash: false, clearComposerOnSend: false });
-    return;
-  }
-  const completed = await resumeParentChatWithMessage(chat, directive, { goalDriven: true });
-  if (!completed) throw new Error('The continuation did not complete.');
+  // A goal-owned skill needs its instructions on each new turn.
+  const { sendProgrammaticChatText } = await import('../messaging');
+  if (getActiveGoal(chat) !== goal || !shouldEvaluateGoalAfterTurn(chat, true) || isGoalTurnBusy(chat)) return;
+  await sendProgrammaticChatText(chat, directive, { requiredSkillId, goalDriven: true, parseSlash: false, clearComposerOnSend: false });
 }
 
 let continueGoalTurnImpl: (chat: Chat, directive: string) => Promise<void> = defaultContinueGoalTurn;

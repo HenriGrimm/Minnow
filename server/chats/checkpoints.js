@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { snapshotCreateForCheckpoint } from '../git/git-ops.js';
-import { canonicalWorktreeMutationKey, withCoordinatedWorktreeMutation } from '../git/action-run-lock.js';
+import { canonicalWorktreeMutationKey, coordinatedMutationWaited, withCoordinatedWorktreeMutation } from '../git/action-run-lock.js';
 import { readChatCheckoutIdentity } from './context.js';
 import { ChatContractError } from './contracts.js';
 
@@ -8,7 +8,7 @@ import { ChatContractError } from './contracts.js';
 // checkout. They never hold its filesystem boundary while that child runs.
 export const CHECKPOINT_COORDINATION_TOOLS = new Set([
   'spawn_sub_agent', 'chat_create', 'chat_read', 'chat_send', 'chat_wait', 'chat_stop', 'chat_retry_worktree', 'cancel_sub_agent',
-  'ask_question', 'wait', 'todo_write', 'set_chat_mode', 'propose_mode_switch', 'create_chat_with_mode',
+  'ask_question', 'wait', 'todo_write',
 ]);
 
 async function waitForCapture(pending, signal) {
@@ -23,10 +23,17 @@ async function waitForCapture(pending, signal) {
   } finally { if (cancel) signal.removeEventListener('abort', cancel); }
 }
 
-/** One canonical journal, in sessions.db. Baselines may overlap model work, but
- * every effect recaptures under the checkout lock: neither watchers nor an old
- * baseline certify that another chat/user has not changed the files.
- * Segments are observations for explicit recovery, not an automatic whole-tree undo.
+/** One canonical journal, in sessions.db.
+ *
+ * Every effect runs under the checkout lock with an intent row, so a tool call
+ * never repeats and a crash mid-effect is reported as uncertain, never replayed.
+ *
+ * Git snapshots are taken only with `snapshots: true`: native CLI execution,
+ * which needs a real baseline to prove what the CLI's own writers did. Ordinary
+ * chat effects take none. Nothing read those snapshot SHAs back, and two
+ * full-tree captures dominated the gap between model requests. An ordinary
+ * effect that throws becomes a terminal `failed` row plus the caller's own
+ * error, never a checkout-wide `uncertain` lockout.
  */
 export function createChatCheckpointCoordinator({ repository, capture = snapshotCreateForCheckpoint, onInterruptedWork } = {}) {
   const db = repository.getDatabase();
@@ -36,7 +43,7 @@ export function createChatCheckpointCoordinator({ repository, capture = snapshot
   };
   return {
     read,
-    async prepare({ chatId, executionId, cwd, fence, signal, onTiming, deferBaseline = false }) {
+    async prepare({ chatId, executionId, cwd, fence, signal, onTiming, deferBaseline = false, snapshots = true }) {
       const canonical = await fs.realpath(cwd);
       const workspaceKey = canonicalWorktreeMutationKey(cwd);
       const identity = await readChatCheckoutIdentity(cwd);
@@ -71,6 +78,42 @@ export function createChatCheckpointCoordinator({ repository, capture = snapshot
           return { sha: result.sha, ...(result.headSha ? { headSha: result.headSha } : {}) };
         } finally { try { onTiming?.(stage, performance.now() - started); } catch { /* diagnostics */ } }
       };
+      if (!snapshots) {
+        const admit = async (toolCallId, state) => {
+          signal?.throwIfAborted();
+          await assertCurrent();
+          if (read(executionId, toolCallId)) throw new ChatContractError('recovery_required', 'A checkpointed mutation cannot be automatically repeated');
+          write(toolCallId, state, {});
+        };
+        return {
+          baseline: Promise.resolve({ skipped: 'no_snapshots' }),
+          effect: (toolCallId, operation) => withCoordinatedWorktreeMutation(cwd, async () => {
+            await admit(toolCallId, 'executing');
+            let result;
+            // The operation learns whether admission waited, so it re-checks
+            // live policy only when a stale grant was actually possible.
+            try { result = await operation(coordinatedMutationWaited()); }
+            catch (error) {
+              // The intent row already proves this call ran once. Its own error,
+              // or its execution's recovery, says what happened next.
+              try { write(toolCallId, 'failed', {}); } catch { /* Fence lost: restart marks it uncertain. */ }
+              throw error;
+            }
+            write(toolCallId, 'settled', {});
+            return result;
+          }, { signal }),
+          detached: (toolCallId, operation) => withCoordinatedWorktreeMutation(cwd, async () => {
+            await admit(toolCallId, 'detached');
+            return operation(coordinatedMutationWaited());
+          }, { signal }),
+          async finalize() {
+            await assertIdentity();
+            if (db.prepare("SELECT 1 FROM chat_workspace_checkpoints WHERE execution_id=? AND state IN ('executing','uncertain') LIMIT 1").get(executionId)) {
+              throw new ChatContractError('recovery_required', 'This execution has an unsettled filesystem checkpoint requiring explicit recovery');
+            }
+          },
+        };
+      }
       let baselineSettled = false;
       const deferred = deferBaseline ? Promise.withResolvers() : null;
       const baseline = deferred?.promise ?? withCoordinatedWorktreeMutation(cwd, async () => {
@@ -106,7 +149,7 @@ export function createChatCheckpointCoordinator({ repository, capture = snapshot
             }
             write(toolCallId, 'executing', { pre });
             try {
-              const result = await operation();
+              const result = await operation(true);
               const post = await snapshot('post_effect');
               await assertCurrent(toolCallId);
               write(toolCallId, 'settled', { pre, post, divergentHead: pre.headSha !== post.headSha });
@@ -139,7 +182,7 @@ export function createChatCheckpointCoordinator({ repository, capture = snapshot
               deferred.resolve(pre);
             }
             write(toolCallId, 'detached', { pre });
-            return operation();
+            return operation(true);
           }, { signal });
         },
         // Finalization is a required durable barrier, not fire-and-forget.

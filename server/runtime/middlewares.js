@@ -5,7 +5,6 @@ import { createChatLiveBroker, createChatLiveMiddleware } from '../chat-turns/li
 import { ChatContractError } from '../chats/contracts.js';
 import { createChatMiddleware } from '../chats/middleware.js';
 import { createChatRepository } from '../chats/repository.js';
-import { useJsonSessionsStore } from '../config/sessions-repo.js';
 import { createProductionChatRuntime, getProductionChatRuntime, peekProductionChatRuntime, publishProductionChatRuntime, setProductionChatRuntimeFactory } from '../chats/runtime.js';
 import { installChatDelegation } from '../chats/delegation.js';
 import { installLegacyChatImporter } from '../chats/legacy-import.js';
@@ -92,8 +91,7 @@ export function applyMinnowMiddlewares(connectApp, { resolveSafePath, runWithPat
       getState: () => peekEngine(parentChatId, AGENTS_NAMESPACE)?.getState() ?? loadAgentState(parentChatId),
     });
   });
-  configureAgentRecoveryGate(useJsonSessionsStore() ? null : () => getProductionChatRuntime());
-  if (useJsonSessionsStore()) void bootAgentsRuntime();
+  configureAgentRecoveryGate(() => getProductionChatRuntime());
   connectApp.use(createRemoteResponseHeadersMiddleware());
   connectApp.use(createAuthMiddleware());
   // Authenticate first, then scope: every downstream handler runs inside the
@@ -110,7 +108,6 @@ export function applyMinnowMiddlewares(connectApp, { resolveSafePath, runWithPat
     extraTurns: () => peekProductionChatRuntime()?.listTurns() ?? [],
     captureCancellationEpoch(chatId) { try { return createChatRepository().getCancellationEpoch(chatId); } catch { return undefined; } },
     canClaim(chatId, ownerId) {
-      if (useJsonSessionsStore()) return true;
       try {
         const lease = createChatRepository().getLease(chatId);
         return !lease || lease.state !== 'active' || (lease.ownerId === ownerId && lease.expiresAt > Date.now());
@@ -169,7 +166,7 @@ export function applyMinnowMiddlewares(connectApp, { resolveSafePath, runWithPat
   connectApp.use(createAgentChatToolsMiddleware({ getRuntime: getProductionChatRuntime }));
   connectApp.use(createChatMiddleware({ getRuntime: getProductionChatRuntime }));
   connectApp.use(createChatLiveMiddleware(chatTurns, { broker: liveBroker }));
-  if (!useJsonSessionsStore()) void getProductionChatRuntime().catch(error => console.error('[chats] boot recovery failed:', error.message));
+  void getProductionChatRuntime().catch(error => console.error('[chats] boot recovery failed:', error.message));
   connectApp.use(createAuthRoutesMiddleware());
   connectApp.use(createRemoteMiddleware());
   connectApp.use(createDiagnosticsMiddleware());

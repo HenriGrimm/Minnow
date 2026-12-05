@@ -14,7 +14,7 @@ import { markPreviewOccluder } from './preview-occlusion';
 import { createIcon } from './icon';
 import { releaseWorkRange, showWorkRange } from './history-work-range';
 import { getChatScrollRoot, observeChatScrollLayout } from './chat-scroll';
-import { supportsLocalHistoryMutation, supportsManagedHistoryMutation } from '../state/chat-relationships';
+import { supportsManagedHistoryMutation } from '../state/chat-relationships';
 import { subscribeManagedChatMetadata } from '../chat/managed-chat-view';
 import { groupWorkedToolRows } from './chat-work-tool-groups';
 import { TOOL_START_INDICATOR_CHANGED } from './stream-status';
@@ -143,7 +143,6 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
   function syncTurnChangeActions(): void {
     if (options.isolated) return;
     void import('./code-change-strip-actions').then((m) => m.syncCodeChangeStripActionsVisibility(chat));
-    void import('./composer-undo').then((m) => m.syncComposerUndoFromActiveChat());
   }
 
   function syncFloatingTodos(turns: TranscriptTurn[]): void {
@@ -626,7 +625,7 @@ function syncReplyFoot(
     return;
   }
   let foot = group.foot;
-  const canRewrite = supportsLocalHistoryMutation(chat) || supportsManagedHistoryMutation(chat);
+  const canRewrite = supportsManagedHistoryMutation(chat);
   if (!foot || foot.dataset.index !== String(index) || foot.dataset.canRewrite !== String(canRewrite)) {
     foot?.remove();
     foot = document.createElement('div');

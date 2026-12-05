@@ -748,6 +748,8 @@ function createTurnRunner(deps) {
       const imageToolCallIds = new Set();
       let toolTurns = 0;
       const repeatGuard = createRepeatGuard({ maxRepeats: input.maxRepeatedToolCalls });
+      // Tool results produced by this run: only these can back an "Unchanged" stub.
+      const turnToolCallIds = new Set();
       let repeatStop = null;
       let proseQuestionRetries = 0;
       let intentToActRetries = 0;
@@ -1803,13 +1805,16 @@ function createTurnRunner(deps) {
                 // `messages` is the projected prompt, so an earlier result that was
                 // elided or folded never counts as still in context.
                 const toolName = tc?.function?.name ?? "";
-                const unchanged = unchangedReadStub(
+                const unchanged = input.dedupeUnchangedReads === false ? null : unchangedReadStub(
                   messages,
                   toolName,
                   parseToolArguments(tc?.function?.arguments ?? "").args,
-                  toolOut.content
+                  toolOut.content,
+                  { currentTurnIds: turnToolCallIds }
                 );
                 const repeat = repeatGuard.note(toolName, tc?.function?.arguments ?? "", toolOut.content ?? "");
+                if (repeat.warning) input.onNudge?.("repeat_warning");
+                if (unchanged != null) input.onNudge?.("unchanged_read");
                 if (repeat.stop && !repeatStop) {
                   repeatStop = new RepeatedToolCallError(toolName, tc?.function?.arguments ?? "", repeat.count);
                 }
@@ -1818,6 +1823,7 @@ function createTurnRunner(deps) {
                   tool_call_id: tc.id,
                   content: (unchanged ?? toolOut.content) + (repeat.warning ? `\n\n${repeat.warning}` : "")
                 });
+                if (tc?.id) turnToolCallIds.add(tc.id);
                 if (unchanged == null && toolOut.attachments?.some((att) => att.type === "image")) imageToolCallIds.add(tc.id);
                 if (sendToolImages) {
                   const followUp = toolImageFollowUpFromAttachments(toolOut.attachments, tc.id);
@@ -1859,12 +1865,14 @@ function createTurnRunner(deps) {
         }
         if (!prose && toolTurns > 0 && hasPostToolTail(messages) && emptyPostToolRetries < MAX_EMPTY_POST_TOOL_RETRIES) {
           emptyPostToolRetries += 1;
+          input.onNudge?.("empty_post_tool");
           messages.push({ role: "user", content: EMPTY_POST_TOOL_CONTINUE_INSTRUCTION });
           emitProgress(void 0, true);
           continue;
         }
         if (hasAskQuestionTool && prose && looksLikeProseStructuredQuestion(prose) && proseQuestionRetries < MAX_PROSE_QUESTION_RETRIES) {
           proseQuestionRetries += 1;
+          input.onNudge?.("prose_question");
           messages.push({ role: "assistant", content: prose });
           messages.push({ role: "user", content: PROSE_QUESTION_RETRY_INSTRUCTION });
           emitProgress(void 0, true);
@@ -1881,6 +1889,7 @@ function createTurnRunner(deps) {
           intentToActRetries < MAX_INTENT_TO_ACT_RETRIES
         ) {
           intentToActRetries += 1;
+          input.onNudge?.("intent_to_act");
           messages.push({ role: "assistant", content: prose });
           messages.push({ role: "user", content: INTENT_TO_ACT_RETRY_INSTRUCTION });
           emitProgress(void 0, true);
@@ -1888,6 +1897,7 @@ function createTurnRunner(deps) {
         }
         if (input.nudgeToolUse !== false && input.tools.length > 0 && toolTurns === 0 && !toolUseNudgeSent) {
           toolUseNudgeSent = true;
+          input.onNudge?.("tool_use");
           messages.push({ role: "user", content: SUB_AGENT_TOOL_USE_NUDGE_INSTRUCTION });
           emitProgress(void 0, true);
           continue;
