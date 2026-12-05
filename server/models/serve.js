@@ -40,6 +40,7 @@ import {
 } from '../servers/mlx-lm.js';
 import { contextLengthFromTransformersConfig } from './mlx-context-length.js';
 import { detectHardware } from '../system/hardware.js';
+import { isCpuLlamaVariant } from '../../src/models/launch-plan.mjs';
 import { detectRuntimes } from './runtime-detect.js';
 import {
   buildLlamaServerLaunch,
@@ -103,6 +104,7 @@ import {
   assertLlamaServerMatchesHostArch,
   assertLlamaTokenizerSupport,
   listLlamaGpuDevices,
+  readLlamaGpuFreeMemory,
 } from './llama-runtime.js';
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -648,6 +650,21 @@ function clearTtlEvictionIfMatchesRow(row) {
 /**
  * @param {object} plan
  */
+/**
+ * Free VRAM on the only GPU right now, as llama.cpp reports it, or null when it cannot be read
+ * or more than one GPU is listed.
+ * @param {string | null} binaryPath
+ * @param {string} variant
+ * @returns {Promise<number | null>}
+ */
+async function freeVramBeforeLaunch(binaryPath, variant) {
+  if (isCpuLlamaVariant(variant)) return null;
+  const devices = await readLlamaGpuFreeMemory(binaryPath);
+  if (devices.length !== 1) return null;
+  const freeMiB = Number(devices[0].freeMiB);
+  return freeMiB > 0 ? freeMiB / 1024 : null;
+}
+
 export async function admitServe(plan, { waitTimeoutMs = MODEL_LOAD_TIMEOUT_MS } = {}) {
   await loadServes();
   const hardware = plan?.hardware && typeof plan.hardware === 'object' ? plan.hardware : {};
@@ -1191,6 +1208,19 @@ async function startServeWithFiles(body) {
     splitCount: ggufMeta?.splitCount ?? 1,
   };
   await admitServe(launchPlan);
+
+  // llama.cpp's --fit sizes against free VRAM, and the desktop and other apps already hold some.
+  // Re-plan against what is free now, after admission evicted what it had to; otherwise --fit
+  // moves MoE experts off a card the plan thought had room. Only for a detected single NVIDIA
+  // GPU; a caller-supplied hardware snapshot is used as-is.
+  if (!body.hardware) {
+    const freeVramGb = await freeVramBeforeLaunch(llamaServerPath, llamaVariant);
+    if (freeVramGb != null) {
+      launchOpts.hardware = { ...hardware, freeVramGb };
+      launch = buildLlamaServerLaunch(launchOpts);
+      Object.assign(launchPlan, launch.plan, { hardware: launchOpts.hardware });
+    }
+  }
 
   const loadedAt = Date.now();
   const row = /** @type {ServeRecord} */ ({

@@ -105,6 +105,14 @@ export const DEFAULT_UBATCH = 512;
  */
 const GRAPH_SCRATCH_TENSORS = 6;
 
+/**
+ * Reserved-graph bytes per vocabulary entry per micro-batch token. Measured on llama.cpp b12973
+ * (CUDA, flash attention): Qwen4-35B-A3B and Qwen3.5-9B (248k vocab) reserve 0.33 MiB per
+ * batch token, Gemma-4-26B-A4B (262k) 0.41 MiB, i.e. ~1.4-1.6 B. The old 4 B (one f32 logits
+ * row per batch token) tripled the buffer: llama.cpp keeps logits for the outputs only.
+ */
+const GRAPH_VOCAB_BYTES = 1.6;
+
 // ── KV cache ─────────────────────────────────────────────────────────────────
 
 /** @param {string | null | undefined} cacheType */
@@ -214,7 +222,7 @@ export function kvBytesPerToken(geometry, cacheType = 'f16') {
 }
 
 /**
- * Compute-graph buffer. Dominated by the logits tensor (`n_vocab x ubatch`), which is why
+ * Compute-graph buffer. Dominated by a vocabulary-sized term (`n_vocab x ubatch`), which is why
  * a 0.6B model with a 152k vocabulary reserves nearly as much scratch as an 8B one.
  *
  * Assumes flash attention, which is llama.cpp's default (`--flash-attn auto`). Without it the
@@ -225,7 +233,7 @@ export function kvBytesPerToken(geometry, cacheType = 'f16') {
  */
 export function computeBufferBytes(geometry, opts = {}) {
   const ubatch = opts.ubatch ?? DEFAULT_UBATCH;
-  const logits = geometry.nVocab * ubatch * 4;
+  const logits = geometry.nVocab * ubatch * GRAPH_VOCAB_BYTES;
   const scratch = ubatch * geometry.nEmbd * 4 * GRAPH_SCRATCH_TENSORS;
   return logits + scratch;
 }
@@ -266,6 +274,8 @@ export function weightsBytesFor(paramsB, quant) {
  * @property {number} [draftWeightsBytes] Speculative draft model file size, when one is set.
  * @property {number} [expertsOnHostBytes] MoE expert bytes moved to system RAM (`--n-cpu-moe`,
  *   or what `--fit` spills). Capped at the experts actually on the GPU.
+ * @property {boolean} [mtp] `false`: MTP is off, so llama.cpp never loads the MTP block(s)
+ *   (`geometry.mtpLayerBytes`). Unset counts them, the safe side.
  */
 
 /**
@@ -307,8 +317,9 @@ function toGb(bytes) {
  * @param {number} gpuLayers
  * @param {boolean} offloadOutput
  * @param {number} expertsOnHostBytes
+ * @param {number} [unusedLayerBytes] tensor bytes of blocks llama.cpp skips (the MTP layer)
  */
-function splitWeights(geometry, weightsBytes, gpuLayers, offloadOutput, expertsOnHostBytes) {
+function splitWeights(geometry, weightsBytes, gpuLayers, offloadOutput, expertsOnHostBytes, unusedLayerBytes = 0) {
   const layerFraction = geometry.nLayers > 0 ? gpuLayers / geometry.nLayers : 0;
   const layerBytes = Math.max(0, geometry.layerBytes ?? 0);
   const hostBytes = Math.max(0, geometry.hostResidentBytes ?? 0);
@@ -319,10 +330,17 @@ function splitWeights(geometry, weightsBytes, gpuLayers, offloadOutput, expertsO
   let repeating = weightsBytes;
   let fixed = 0;
   let hostResident = 0;
+  let inputEmbd = 0;
   if (exactTotal > 0) {
     hostResident = hostBytes * scale;
     repeating = layerBytes * scale;
     fixed = weightsBytes - repeating - hostResident;
+    // Skipped blocks are neither loaded nor counted; the rest scales as before.
+    const unused = Math.min(repeating, Math.max(0, unusedLayerBytes) * scale);
+    repeating -= unused;
+    weightsBytes -= unused;
+    // The input embedding is a row lookup llama.cpp runs on the CPU from the mapped file.
+    inputEmbd = Math.min(fixed, Math.max(0, geometry.inputEmbdBytes ?? 0) * scale);
   }
 
   const repeatingOnGpu = repeating * layerFraction;
@@ -330,8 +348,8 @@ function splitWeights(geometry, weightsBytes, gpuLayers, offloadOutput, expertsO
   const expertsOnGpu = Math.max(0, geometry.expertBytes ?? 0) * scale * layerFraction;
   const spilled = Math.min(Math.max(0, expertsOnHostBytes || 0) * scale, expertsOnGpu);
 
-  const onGpu = repeatingOnGpu - spilled + (offloadOutput ? fixed : 0);
-  const hostOnly = gpuLayers > 0 ? hostResident + spilled : 0;
+  const onGpu = repeatingOnGpu - spilled + (offloadOutput ? fixed - inputEmbd : 0);
+  const hostOnly = gpuLayers > 0 ? hostResident + spilled + (offloadOutput ? inputEmbd : 0) : 0;
   return { weightsVram: onGpu, weightsRam: weightsBytes - onGpu, hostOnly };
 }
 
@@ -366,6 +384,7 @@ export function estimateRunMemory(input) {
     gpuLayers,
     offloadOutput,
     input.expertsOnHostBytes ?? 0,
+    input.mtp === false ? geometry.mtpLayerBytes ?? 0 : 0,
   );
   const draftWeights = Math.max(0, input.draftWeightsBytes || 0);
   const weightsVram = split.weightsVram + (onGpu ? draftWeights : 0);

@@ -209,6 +209,28 @@ describe('agent browser trusted runtime integration', { concurrency: false }, ()
     assert.match(reserved.content, /Do NOT retry with surface="user"/);
   });
 
+  test('a tab quarantined in an earlier turn does not fail the next turn of that chat', async () => {
+    const previous = { chatId: 'chat-after-quarantine', runId: 'idle', agentId: 'main' };
+    const { tab: dead } = await fake.reserveTab(previous);
+    const { tab: live } = await fake.reserveTab(previous);
+    fake.tabs.get(dead.tabId).status = 'unsafe';
+    const reassign = fake.reassignTab.bind(fake);
+    fake.reassignTab = async (tabId, owner) => {
+      const status = fake.tabs.get(tabId)?.status;
+      if (status !== 'ready') throw new AgentBrowserError(`tab is ${status}`, 'busy');
+      return reassign(tabId, owner);
+    };
+
+    const next = { chatId: previous.chatId, runId: 'turn-2', agentId: 'main' };
+    const runtime = await registerAgentBrowserRuntime(next, { kind: 'chat' });
+    try {
+      assert.ok(sameOwner(fake.tabs.get(live.tabId).owner, next), 'the usable tab follows the chat');
+      assert.ok(sameOwner(fake.tabs.get(dead.tabId).owner, previous), 'the quarantined tab is left behind');
+    } finally {
+      runtime.close();
+    }
+  });
+
   test('an idle foreground Guide is queued once and delivered to the next exact chat turn', async () => {
     const idleOwner = { chatId: 'chat-across-turns', runId: 'idle', agentId: 'main' };
     const { tab } = await fake.reserveTab(idleOwner);

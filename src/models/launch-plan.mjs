@@ -32,6 +32,21 @@ const CACHE_DEGRADE = ['f16', 'q8_0', 'q4_0'];
 /** Lowest rung we will plan. Below this the graph still needs a micro-batch of scratch. */
 const MIN_LADDER = CONTEXT_LADDER[0];
 
+/**
+ * Micro-batch for a plan with MoE experts in system RAM. llama.cpp uploads the CPU-resident
+ * experts to the GPU for every prompt micro-batch, so the default 512 makes prompt reading
+ * PCIe-bound: Qwen4-35B-A3B with 20 layers of experts in RAM read prompts at ~400 tok/s at
+ * 512, ~1,700 at 4096 (RTX-class card, 8.6k-token prompt), for ~1.2 GB more compute buffer.
+ */
+export const SPILL_UBATCH = 4096;
+
+/**
+ * Micro-batch for a mixture-of-experts model that runs fully on the GPU. A bigger batch wakes
+ * each expert for more tokens per weight read: Qwen4-35B-A3B read an 8.6k-token prompt at
+ * ~8,600 tok/s at 2048 against ~7,000 at the default 512, for ~0.8 GB of compute buffer.
+ */
+export const MOE_GPU_UBATCH = 2048;
+
 /** Share of available RAM a spilled-expert plan may claim. */
 const SPILL_RAM_FRACTION = 0.85;
 
@@ -42,6 +57,7 @@ const MISSING_TRAIN_CTX = 8192;
  * @typedef {object} LaunchHardware
  * @property {number} [gpuVramGb]
  * @property {number} [selectedGpuVramGb]
+ * @property {number} [freeVramGb] Free VRAM measured just before launch (single-GPU NVIDIA).
  * @property {number} [availableRamGb]
  * @property {number} [totalRamGb]
  * @property {string} [backend]
@@ -129,8 +145,17 @@ function backendForVariant(variant) {
 }
 
 /**
+ * Free VRAM llama.cpp `--fit` must leave when Minnow knows how much is free (`freeVramGb`).
+ * `--fit` measures against free memory, not the card size: on a 24 GB card whose desktop held
+ * 1.5 GB, a plan sized against the card left 286 MiB too little and `--fit` quietly moved MoE
+ * experts to RAM (Qwen4 decode 134 → 114 tok/s).
+ */
+export const FREE_VRAM_MARGIN_MIB = 1024;
+
+/**
  * Bytes the run is allowed to consume. GPU cards keep a WDDM/UI reserve; CPU runs must
- * leave RAM for the OS and the Minnow renderer.
+ * leave RAM for the OS and the Minnow renderer. With a live `freeVramGb` reading, the budget
+ * is also capped at free VRAM minus FREE_VRAM_MARGIN_MIB, the margin `--fit` then keeps.
  * @param {LaunchHardware | null | undefined} hardware
  * @param {string | null | undefined} variant
  */
@@ -140,7 +165,9 @@ export function launchBudgetBytes(hardware, variant) {
   if (!isCpuLlamaVariant(variant) && gpuVramGb > 0) {
     const vram = gpuVramGb * GIB;
     const reserve = Math.max(0.9 * GIB, vram * 0.08);
-    return Math.max(0, vram - reserve);
+    const free = Number(hardware?.freeVramGb) || 0;
+    const byFree = free > 0 ? free * GIB - FREE_VRAM_MARGIN_MIB * 1024 * 1024 : Infinity;
+    return Math.max(0, Math.min(vram - reserve, byFree));
   }
   const available = Number(hardware?.availableRamGb) || 0;
   const total = Number(hardware?.totalRamGb) || 0;
@@ -187,7 +214,10 @@ function budgetGbLabel(bytes) {
  * Weights llama.cpp keeps on the host regardless (the n-gram embedding table) never count
  * against the card. `requested.ctx` is an upper cap only; `requested.cache_type` is a starting
  * KV type (still degrades under pressure). Multi-token prediction is recommended (`mtp`) when
- * the weights carry MTP heads and the whole model sits on the GPU.
+ * a dense model carries MTP heads and sits wholly on the GPU. Measured on llama.cpp b12973
+ * (RTX 4090, 8.6k-token prompt): Qwen3.5-9B decodes 123 → 154-198 tok/s with MTP for ~12%
+ * slower prompt reading, but Qwen4-35B-A3B loses on both (decode 134 → 116-128, prompts read
+ * at half speed): a 3B-active MoE already decodes fast, and verifying drafts wakes more experts.
  *
  * @param {LaunchPlanInput} input
  * @returns {LlamaLaunchPlan}
@@ -223,6 +253,12 @@ export function planLlamaLaunch(input) {
   }
   const floor = snapContextToLadder(Math.min(PREFERRED_CONTEXT_TOKENS, target)) || MIN_LADDER;
 
+  const moe = Number(geometry.expertBytes) > 0 || Number(geometry.nExperts) > 0;
+  // Auto runs MTP only on dense weights with heads; otherwise llama.cpp never loads the block.
+  const wantsMtp = !moe && Number(geometry.nextnPredictLayers) > 0;
+  /** @type {number | undefined} micro-batch of the on-GPU plan; undefined = llama.cpp's 512 */
+  let gpuUbatch;
+
   /**
    * @param {number} ctx
    * @param {string} cacheType
@@ -237,6 +273,8 @@ export function planLlamaLaunch(input) {
       backend,
       nGpuLayers: cpu ? 0 : undefined,
       expertsOnHostBytes,
+      ubatch: expertsOnHostBytes > 0 ? SPILL_UBATCH : gpuUbatch,
+      mtp: wantsMtp,
     });
 
   // A fork-only type (turbo3 …) is already the small end: plan it as-is, never swap it for q4_0.
@@ -296,6 +334,17 @@ export function planLlamaLaunch(input) {
 
   let { cache_type, ctxPerSlot } = pickCacheType(target, 0, floor);
 
+  // A MoE on the GPU reads prompts faster with a bigger micro-batch. Context comes first: take
+  // the bigger batch only when it costs no context, or the plan still reaches the spill goal.
+  if (!cpu && moe && ctxPerSlot >= floor) {
+    gpuUbatch = MOE_GPU_UBATCH;
+    const batched = pickCacheType(target, 0, floor);
+    const keeps = batched.cache_type === cache_type &&
+      (batched.ctxPerSlot >= ctxPerSlot || batched.ctxPerSlot >= Math.min(target, MOE_SPILL_CONTEXT_TOKENS));
+    if (keeps) ({ cache_type, ctxPerSlot } = batched);
+    else gpuUbatch = undefined;
+  }
+
   // MoE that does not fit the card: experts go to system RAM, attention and KV stay on the GPU.
   const expertBytes = Math.max(0, Number(geometry.expertBytes) || 0);
   let expertsOnHost = 0;
@@ -337,7 +386,7 @@ export function planLlamaLaunch(input) {
         ? `${fitLabel}; clamped from ${target}.`
         : `${fitLabel}.`;
 
-  const mtp = fits && expertsOnHost <= 0 && Number(geometry.nextnPredictLayers) > 0;
+  const mtp = fits && wantsMtp && expertsOnHost <= 0;
 
   return {
     ctx,
@@ -349,6 +398,7 @@ export function planLlamaLaunch(input) {
     estimateGb: estimate.totalGb,
     vramGb: estimate.vramGb,
     expertsOnHostGb: spillGb,
+    ubatch: !fits ? null : expertsOnHost > 0 ? SPILL_UBATCH : gpuUbatch ?? null,
     mtp,
     reason,
     clampedFrom: Object.keys(clampedFrom).length ? clampedFrom : null,

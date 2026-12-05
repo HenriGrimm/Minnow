@@ -339,6 +339,10 @@ function resolveHybridAttention(arch, nLayers, kv, swa, tensors) {
  * @property {number} fixedBytes Embedding / output tensors, minus `hostResidentBytes`.
  * @property {number} hostResidentBytes Tensors llama.cpp keeps in host memory at every `-ngl`.
  * @property {number} expertBytes MoE expert tensors (`*_exps`), a subset of `layerBytes`.
+ * @property {number} tokenEmbdBytes `token_embd.weight`, a subset of `fixedBytes`.
+ * @property {number} outputBytes `output.weight`, a subset of `fixedBytes`; 0 when embeddings are tied.
+ * @property {number} lastBlockIndex Highest `blk.N` index in this file (-1 when none).
+ * @property {number} lastBlockBytes Tensor bytes of that block — the MTP layer when the model has one.
  * @property {number} nVocab
  * @property {number} ssmLayerCount
  * @property {boolean} pleOnly
@@ -364,6 +368,10 @@ async function readTensorIndex(reader, tensorCount) {
   let fixedBytes = 0;
   let hostResidentBytes = 0;
   let expertBytes = 0;
+  let tokenEmbdBytes = 0;
+  let outputBytes = 0;
+  let lastBlockIndex = -1;
+  let lastBlockBytes = 0;
   let nVocab = 0;
   let pleOnly = false;
   const ssmLayers = new Set();
@@ -390,8 +398,15 @@ async function readTensorIndex(reader, tensorCount) {
       const dot = name.indexOf('.', 4);
       const idx = dot > 4 ? Number(name.slice(4, dot)) : NaN;
       if (Number.isInteger(idx) && name.includes('.ssm_')) ssmLayers.add(idx);
+      if (Number.isInteger(idx) && idx > lastBlockIndex) {
+        lastBlockIndex = idx;
+        lastBlockBytes = 0;
+      }
+      if (idx === lastBlockIndex) lastBlockBytes += bytes;
     } else {
       fixedBytes += bytes;
+      if (name === 'token_embd.weight') tokenEmbdBytes += bytes;
+      if (name === 'output.weight') outputBytes += bytes;
     }
 
     if (name === 'token_embd.weight' && dims.length >= 2) nVocab = dims[1];
@@ -402,6 +417,10 @@ async function readTensorIndex(reader, tensorCount) {
     fixedBytes,
     hostResidentBytes,
     expertBytes,
+    tokenEmbdBytes,
+    outputBytes,
+    lastBlockIndex,
+    lastBlockBytes,
     nVocab,
     ssmLayerCount: ssmLayers.size,
     pleOnly,
@@ -433,6 +452,10 @@ async function readTensorIndex(reader, tensorCount) {
  * @property {number} fixedBytes
  * @property {number} hostResidentBytes
  * @property {number} expertBytes
+ * @property {number} tokenEmbdBytes
+ * @property {number} outputBytes
+ * @property {number} lastBlockIndex
+ * @property {number} lastBlockBytes
  * @property {number} splitCount
  * @property {number} fileSizeBytes
  */
@@ -445,74 +468,90 @@ export async function parseGgufHeader(filePath) {
   const handle = await fsp.open(filePath, 'r');
   try {
     const stat = await handle.stat();
-    const reader = new HeaderReader(handle, stat.size);
-
-    if ((await reader.u32()) !== GGUF_MAGIC) throw new Error('Not a GGUF file');
-    const version = await reader.u32();
-    if (version < 2 || version > 3) throw new Error(`Unsupported GGUF version ${version}`);
-
-    const tensorCount = await reader.u64();
-    const kvCount = await reader.u64();
-    if (tensorCount > 1e6 || kvCount > 1e5) throw new Error('GGUF header counts invalid');
-
-    /** @type {Record<string, unknown>} */
-    const kv = {};
-    for (let i = 0; i < kvCount; i += 1) {
-      const key = await reader.string();
-      const type = await reader.u32();
-      kv[key] = await readValue(reader, type);
-    }
-
-    const arch = typeof kv['general.architecture'] === 'string' ? kv['general.architecture'] : '';
-    const tokenizerPre = kv['tokenizer.ggml.pre'];
-    const tensors = await readTensorIndex(reader, tensorCount);
-
-    const nLayers = asNumber(kv[`${arch}.block_count`]);
-    const nEmbd = asNumber(kv[`${arch}.embedding_length`]);
-    const nHead = asNumber(kv[`${arch}.attention.head_count`]);
-    const nKvHeadsRaw = asNumber(kv[`${arch}.attention.head_count_kv`]);
-    const nKvHeads = nKvHeadsRaw > 0 ? nKvHeadsRaw : nHead;
-    const keyLength = asNumber(kv[`${arch}.attention.key_length`]);
-    const headDim = keyLength > 0 ? keyLength : nHead > 0 ? Math.floor(nEmbd / nHead) : 0;
-    const swaKeyLength = asNumber(kv[`${arch}.attention.key_length_swa`]);
-    const swa = readSwaPattern(kv[`${arch}.attention.sliding_window_pattern`], nLayers);
-    const hybrid = resolveHybridAttention(arch, nLayers, kv, swa, tensors);
-
-    const tokens = kv['tokenizer.ggml.tokens'];
-    const tokenCount =
-      tokens && typeof tokens === 'object' && 'arrayLength' in tokens
-        ? Number(tokens.arrayLength)
-        : 0;
-
-    return {
-      arch,
-      ...(typeof tokenizerPre === 'string' ? { tokenizerPre } : {}),
-      ...(tensors.pleOnly ? { pleOnly: true } : {}),
-      nLayers,
-      nHead,
-      nKvHeads,
-      headDim,
-      nEmbd,
-      nVocab: tensors.nVocab || asNumber(kv[`${arch}.vocab_size`]) || tokenCount,
-      nExperts: asNumber(kv[`${arch}.expert_count`]),
-      swaWindow: asNumber(kv[`${arch}.attention.sliding_window`]),
-      swaPeriod: hybrid.swaPeriod,
-      nFullAttentionLayers: hybrid.fullLayers,
-      fullAttentionInterval: hybrid.fullAttentionInterval,
-      nextnPredictLayers: hybrid.nextnPredictLayers,
-      swaHeadDim: swaKeyLength,
-      indexerKeyLength: asNumber(kv[`${arch}.attention.indexer.key_length`]),
-      trainCtx: asNumber(kv[`${arch}.context_length`]),
-      layerBytes: tensors.layerBytes,
-      fixedBytes: tensors.fixedBytes,
-      hostResidentBytes: tensors.hostResidentBytes,
-      expertBytes: tensors.expertBytes,
-      splitCount: Math.max(1, asNumber(kv['split.count'])),
-      fileSizeBytes: stat.size,
-    };
+    return await parseGgufHeaderFromSource(handle, stat.size);
   } finally {
     await handle.close();
   }
+}
+
+/**
+ * Parse a GGUF header from any byte source with a FileHandle-style `read` — a local file, or
+ * HTTP range reads of a Hugging Face file (see hf-gguf-meta.js), which is how Discover sizes a
+ * model before it is downloaded.
+ * @param {{ read: (buffer: Buffer, offset: number, length: number, position: number) => Promise<{ bytesRead: number }> }} source
+ * @param {number} size Total file size in bytes.
+ * @returns {Promise<GgufMetadata>}
+ */
+export async function parseGgufHeaderFromSource(source, size) {
+  const reader = new HeaderReader(source, size);
+
+  if ((await reader.u32()) !== GGUF_MAGIC) throw new Error('Not a GGUF file');
+  const version = await reader.u32();
+  if (version < 2 || version > 3) throw new Error(`Unsupported GGUF version ${version}`);
+
+  const tensorCount = await reader.u64();
+  const kvCount = await reader.u64();
+  if (tensorCount > 1e6 || kvCount > 1e5) throw new Error('GGUF header counts invalid');
+
+  /** @type {Record<string, unknown>} */
+  const kv = {};
+  for (let i = 0; i < kvCount; i += 1) {
+    const key = await reader.string();
+    const type = await reader.u32();
+    kv[key] = await readValue(reader, type);
+  }
+
+  const arch = typeof kv['general.architecture'] === 'string' ? kv['general.architecture'] : '';
+  const tokenizerPre = kv['tokenizer.ggml.pre'];
+  const tensors = await readTensorIndex(reader, tensorCount);
+
+  const nLayers = asNumber(kv[`${arch}.block_count`]);
+  const nEmbd = asNumber(kv[`${arch}.embedding_length`]);
+  const nHead = asNumber(kv[`${arch}.attention.head_count`]);
+  const nKvHeadsRaw = asNumber(kv[`${arch}.attention.head_count_kv`]);
+  const nKvHeads = nKvHeadsRaw > 0 ? nKvHeadsRaw : nHead;
+  const keyLength = asNumber(kv[`${arch}.attention.key_length`]);
+  const headDim = keyLength > 0 ? keyLength : nHead > 0 ? Math.floor(nEmbd / nHead) : 0;
+  const swaKeyLength = asNumber(kv[`${arch}.attention.key_length_swa`]);
+  const swa = readSwaPattern(kv[`${arch}.attention.sliding_window_pattern`], nLayers);
+  const hybrid = resolveHybridAttention(arch, nLayers, kv, swa, tensors);
+
+  const tokens = kv['tokenizer.ggml.tokens'];
+  const tokenCount =
+    tokens && typeof tokens === 'object' && 'arrayLength' in tokens
+      ? Number(tokens.arrayLength)
+      : 0;
+
+  return {
+    arch,
+    ...(typeof tokenizerPre === 'string' ? { tokenizerPre } : {}),
+    ...(tensors.pleOnly ? { pleOnly: true } : {}),
+    nLayers,
+    nHead,
+    nKvHeads,
+    headDim,
+    nEmbd,
+    nVocab: tensors.nVocab || asNumber(kv[`${arch}.vocab_size`]) || tokenCount,
+    nExperts: asNumber(kv[`${arch}.expert_count`]),
+    swaWindow: asNumber(kv[`${arch}.attention.sliding_window`]),
+    swaPeriod: hybrid.swaPeriod,
+    nFullAttentionLayers: hybrid.fullLayers,
+    fullAttentionInterval: hybrid.fullAttentionInterval,
+    nextnPredictLayers: hybrid.nextnPredictLayers,
+    swaHeadDim: swaKeyLength,
+    indexerKeyLength: asNumber(kv[`${arch}.attention.indexer.key_length`]),
+    trainCtx: asNumber(kv[`${arch}.context_length`]),
+    layerBytes: tensors.layerBytes,
+    fixedBytes: tensors.fixedBytes,
+    hostResidentBytes: tensors.hostResidentBytes,
+    expertBytes: tensors.expertBytes,
+    tokenEmbdBytes: tensors.tokenEmbdBytes,
+    outputBytes: tensors.outputBytes,
+    lastBlockIndex: tensors.lastBlockIndex,
+    lastBlockBytes: tensors.lastBlockBytes,
+    splitCount: Math.max(1, asNumber(kv['split.count'])),
+    fileSizeBytes: size,
+  };
 }
 
 /** @type {Map<string, GgufMetadata>} */
@@ -552,7 +591,9 @@ export async function readGgufMetadata(filePath) {
 }
 
 /** Per-tensor byte totals that add up across the shards of a split GGUF. */
-const SUMMED_TENSOR_FIELDS = ['layerBytes', 'fixedBytes', 'hostResidentBytes', 'expertBytes'];
+const SUMMED_TENSOR_FIELDS = [
+  'layerBytes', 'fixedBytes', 'hostResidentBytes', 'expertBytes', 'tokenEmbdBytes', 'outputBytes',
+];
 
 /**
  * Fold one shard's tensor bytes into the shard-00001 header. Only shard 00001 carries the
@@ -566,6 +607,15 @@ export function addShardTensorBytes(base, shard) {
   const out = { ...base };
   for (const field of SUMMED_TENSOR_FIELDS) {
     out[field] = (Number(base[field]) || 0) + (Number(shard[field]) || 0);
+  }
+  // The last block may sit in any shard, or straddle two.
+  const baseLast = Number.isInteger(base.lastBlockIndex) ? base.lastBlockIndex : -1;
+  const shardLast = Number.isInteger(shard.lastBlockIndex) ? shard.lastBlockIndex : -1;
+  if (shardLast > baseLast) {
+    out.lastBlockIndex = shardLast;
+    out.lastBlockBytes = Number(shard.lastBlockBytes) || 0;
+  } else if (shardLast === baseLast && shardLast >= 0) {
+    out.lastBlockBytes = (Number(base.lastBlockBytes) || 0) + (Number(shard.lastBlockBytes) || 0);
   }
   return out;
 }

@@ -11,6 +11,9 @@ export declare const MAX_CONTEXT_TOKENS: 1048576;
 
 /** Context a MoE plan aims for once its experts spill to system RAM. */
 export declare const MOE_SPILL_CONTEXT_TOKENS: 131072;
+export declare const SPILL_UBATCH: 4096;
+export declare const MOE_GPU_UBATCH: 2048;
+export declare const FREE_VRAM_MARGIN_MIB: 1024;
 
 /**
  * Per-slot context sizes the planner will emit. Includes non-power-of-two rungs so a
@@ -89,7 +92,9 @@ export interface LlamaLaunchPlan {
   vramGb?: number;
   /** MoE expert weights planned in system RAM (`--fit` moves them); 0 when none. */
   expertsOnHostGb?: number;
-  /** Weights carry MTP heads and the plan has the room to run `--spec-type draft-mtp`. */
+  /** `-b` / `-ub` for the run, when the plan needs more than llama.cpp's default (MoE spill). */
+  ubatch?: number | null;
+  /** A dense model with MTP heads, wholly on the GPU: Auto runs `--spec-type draft-mtp`. */
   mtp?: boolean;
   reason: string;
   clampedFrom: LaunchPlanClampedFrom | null;

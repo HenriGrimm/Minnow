@@ -545,6 +545,26 @@ export async function fetchGgufGeometry(
   return parseJson<GgufGeometryFacts>(res);
 }
 
+/**
+ * Header facts for a GGUF on Hugging Face, read with range requests (a few MB per shard).
+ * Resolves to null when the server cannot reach or parse it; Discover then falls back to size.
+ */
+export async function fetchHubGgufFacts(
+  repoId: string,
+  filename: string,
+): Promise<GgufGeometryFacts | null> {
+  try {
+    const res = await fetch(
+      `/api/models/hub-gguf-meta?repo=${encodeURIComponent(repoId)}&file=${encodeURIComponent(filename)}`,
+      { signal: AbortSignal.timeout(60_000) },
+    );
+    if (!res.ok) return null;
+    return await parseJson<GgufGeometryFacts>(res);
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchCachedModels(): Promise<CachedModelRow[]> {
   const res = await fetch('/api/models/cached');
   const data = await parseJson<{ models: CachedModelRow[] }>(res);

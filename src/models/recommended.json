@@ -11,7 +11,23 @@
     "architecture": "qwen35",
     "context": 262144,
     "reviewedAt": "2026-09-14",
-    "source": "https://huggingface.co/Qwen/Qwen3.5-4B"
+    "source": "https://huggingface.co/Qwen/Qwen3.5-4B",
+    "gguf": {
+      "arch": "qwen35",
+      "nLayers": 32,
+      "nKvHeads": 4,
+      "headDim": 256,
+      "nEmbd": 2560,
+      "nVocab": 248320,
+      "swaPeriod": 4,
+      "nFullAttentionLayers": 8,
+      "fullAttentionInterval": 4,
+      "layerBytes": 2208487424,
+      "fixedBytes": 521482240,
+      "tokenEmbdBytes": 521472000,
+      "lastBlockBytes": 66562048,
+      "trainCtx": 262144
+    }
   },
   {
     "name": "Qwen/Qwen3.5-9B",
@@ -25,7 +41,24 @@
     "architecture": "qwen35",
     "context": 262144,
     "reviewedAt": "2026-09-14",
-    "source": "https://huggingface.co/Qwen/Qwen3.5-9B"
+    "source": "https://huggingface.co/Qwen/Qwen3.5-9B",
+    "gguf": {
+      "arch": "qwen35",
+      "nLayers": 32,
+      "nKvHeads": 4,
+      "headDim": 256,
+      "nEmbd": 4096,
+      "nVocab": 248320,
+      "swaPeriod": 4,
+      "nFullAttentionLayers": 8,
+      "fullAttentionInterval": 4,
+      "layerBytes": 4263053312,
+      "fixedBytes": 1406500864,
+      "tokenEmbdBytes": 572129280,
+      "outputBytes": 834355200,
+      "lastBlockBytes": 130975744,
+      "trainCtx": 262144
+    }
   },
   {
     "name": "google/gemma-4-12B-it",
@@ -39,21 +72,59 @@
     "architecture": "gemma4",
     "context": 262144,
     "reviewedAt": "2026-09-14",
-    "source": "https://huggingface.co/google/gemma-4-12B-it"
+    "source": "https://huggingface.co/google/gemma-4-12B-it",
+    "gguf": {
+      "arch": "gemma4",
+      "nLayers": 48,
+      "nKvHeads": 8,
+      "headDim": 512,
+      "nEmbd": 3840,
+      "nVocab": 262144,
+      "swaWindow": 1024,
+      "nFullAttentionLayers": 8,
+      "swaHeadDim": 256,
+      "layerBytes": 6134284480,
+      "fixedBytes": 825769984,
+      "tokenEmbdBytes": 825753600,
+      "lastBlockBytes": 136093700,
+      "trainCtx": 262144
+    }
   },
   {
     "name": "Qwen/Qwen4-35B-A3B",
     "repo": "unsloth/Qwen4-35B-A3B-GGUF",
     "parameters": 35,
     "title": "Coding and reasoning",
-    "reason": "A mixture-of-experts model with 3B active parameters. The two-part UD-IQ4_XS download is about 32 GB. Keep both shards together and start with a short context on a 24 GB GPU.",
+    "reason": "A mixture-of-experts model with 3B active parameters and a 1M-token context. The two-part UD-IQ4_XS download is about 32 GB, but 11 GB of it is an n-gram table llama.cpp keeps in system RAM, so it runs fully on a 24 GB GPU. Keep both shards together.",
     "purpose": "reasoning",
     "filename": "UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf",
-    "sizeBytes": 32000000000,
-    "architecture": "qwen4_moe",
+    "sizeBytes": 32036540704,
+    "architecture": "qwen4exp",
     "context": 1048576,
-    "reviewedAt": "2026-12-04",
-    "source": "https://huggingface.co/Qwen/Qwen4-35B-A3B"
+    "reviewedAt": "2026-12-05",
+    "source": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+    "gguf": {
+      "arch": "qwen4exp",
+      "nLayers": 41,
+      "nKvHeads": 2,
+      "headDim": 256,
+      "nEmbd": 2048,
+      "nVocab": 248320,
+      "nExperts": 256,
+      "swaPeriod": 4,
+      "nFullAttentionLayers": 11,
+      "fullAttentionInterval": 4,
+      "nextnPredictLayers": 1,
+      "layerBytes": 19733974528,
+      "fixedBytes": 771301376,
+      "hostResidentBytes": 11520258048,
+      "indexerKeyLength": 128,
+      "expertBytes": 18001952768,
+      "tokenEmbdBytes": 349634560,
+      "outputBytes": 417177600,
+      "lastBlockBytes": 593886208,
+      "trainCtx": 1048576
+    }
   },
   {
     "name": "Qwen/Qwen3.8-27B",
@@ -63,11 +134,29 @@
     "reason": "A newer dense model for difficult code changes, reasoning, and multi-step agent tasks. Budget memory beyond the weights for context and runtime overhead.",
     "purpose": "reasoning",
     "filename": "Qwen3.8-27B-UD-Q4_K_M.gguf",
-    "sizeBytes": 16464440224,
+    "sizeBytes": 16564259744,
     "architecture": "qwen35",
     "context": 262144,
     "reviewedAt": "2026-09-14",
-    "source": "https://huggingface.co/Qwen/Qwen3.8-27B"
+    "source": "https://huggingface.co/Qwen/Qwen3.8-27B",
+    "gguf": {
+      "arch": "qwen35",
+      "nLayers": 65,
+      "nKvHeads": 4,
+      "headDim": 256,
+      "nEmbd": 5120,
+      "nVocab": 248320,
+      "swaPeriod": 4,
+      "nFullAttentionLayers": 17,
+      "fullAttentionInterval": 4,
+      "nextnPredictLayers": 1,
+      "layerBytes": 14795137024,
+      "fixedBytes": 1758126080,
+      "tokenEmbdBytes": 715161600,
+      "outputBytes": 1042944000,
+      "lastBlockBytes": 351008768,
+      "trainCtx": 262144
+    }
   },
   {
     "name": "Qwen/Qwen3-Coder-Next",
@@ -81,7 +170,26 @@
     "architecture": "qwen3next",
     "context": 262144,
     "reviewedAt": "2026-09-14",
-    "source": "https://huggingface.co/Qwen/Qwen3-Coder-Next"
+    "source": "https://huggingface.co/Qwen/Qwen3-Coder-Next",
+    "gguf": {
+      "arch": "qwen3next",
+      "nLayers": 48,
+      "nKvHeads": 2,
+      "headDim": 256,
+      "nEmbd": 2048,
+      "nVocab": 151936,
+      "nExperts": 512,
+      "swaPeriod": 4,
+      "nFullAttentionLayers": 12,
+      "fullAttentionInterval": 4,
+      "layerBytes": 48092040192,
+      "fixedBytes": 430290944,
+      "expertBytes": 46808432640,
+      "tokenEmbdBytes": 175030272,
+      "outputBytes": 255252480,
+      "lastBlockBytes": 1066182656,
+      "trainCtx": 262144
+    }
   },
   {
     "name": "Qwen/Qwen3.8-Flash-Next",
@@ -95,6 +203,27 @@
     "architecture": "qwen4exp",
     "context": 262144,
     "reviewedAt": "2026-09-14",
-    "source": "https://huggingface.co/Qwen/Qwen3.8-Flash-Next"
+    "source": "https://huggingface.co/Qwen/Qwen3.8-Flash-Next",
+    "gguf": {
+      "arch": "qwen4exp",
+      "nLayers": 48,
+      "nKvHeads": 2,
+      "headDim": 256,
+      "nEmbd": 2560,
+      "nVocab": 248320,
+      "nExperts": 512,
+      "swaPeriod": 4,
+      "nFullAttentionLayers": 46,
+      "fullAttentionInterval": 4,
+      "layerBytes": 83056340480,
+      "fixedBytes": 883189760,
+      "hostResidentBytes": 35200168960,
+      "indexerKeyLength": 128,
+      "expertBytes": 80530636800,
+      "tokenEmbdBytes": 357580800,
+      "outputBytes": 521472000,
+      "lastBlockBytes": 1884644352,
+      "trainCtx": 262144
+    }
   }
 ]

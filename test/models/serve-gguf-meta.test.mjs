@@ -156,6 +156,8 @@ describe('startServe GGUF metadata', () => {
       ...QWEN4_GGUF_META,
       hostResidentBytes: 240,
       expertBytes: 0,
+      tokenEmbdBytes: 0,
+      outputBytes: 0,
     });
     await stopServe(serve.id);
   });

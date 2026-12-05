@@ -156,7 +156,7 @@ const IDLE_TTL_OPTIONS = [
 
 /** `--spec-type` modes worth exposing. */
 const SPEC_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'auto', label: 'Auto — MTP when the model has heads' },
+  { value: 'auto', label: 'Auto — MTP for dense models with heads' },
   { value: 'none', label: 'Off' },
   { value: 'draft-mtp', label: 'MTP — heads inside these weights' },
   { value: 'draft-simple', label: 'Draft model' },
@@ -240,6 +240,12 @@ function mtpCapable(model: LibraryModel): boolean | null {
   const facts = ensureGgufGeometry(model);
   if (!facts) return null;
   return Number(facts.nextnPredictLayers) > 0;
+}
+
+/** Mixture-of-experts weights, from the GGUF header. */
+function isMoeModel(model: LibraryModel): boolean {
+  const facts = ensureGgufGeometry(model);
+  return Number(facts?.expertBytes) > 0 || Number(facts?.nExperts) > 0;
 }
 
 function root(): HTMLElement | null {
@@ -904,11 +910,13 @@ function speculativeSection(
       el(
         'p',
         'models-hint',
-        'Auto runs MTP with the heads in these weights — no second model. It switches off when MoE experts have to spill to system RAM.',
+        isMoeModel(model)
+          ? 'Auto leaves MTP off for this mixture-of-experts model: it already generates fast, and checking drafts wakes more experts and halves prompt reading speed. Choose MTP to try it anyway.'
+          : 'Auto runs MTP with the heads in these weights, drafting two tokens — no second model. Generation gets faster; long prompts read slightly slower.',
       ),
     );
   } else if (specType === 'auto') {
-    children.push(el('p', 'models-hint', 'Auto turns MTP on for weights that ship MTP heads.'));
+    children.push(el('p', 'models-hint', 'Auto turns MTP on for dense models that ship MTP heads.'));
   } else if (mtp === false) {
     children.push(
       el(

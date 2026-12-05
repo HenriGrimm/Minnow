@@ -874,6 +874,24 @@ export async function listLlamaGpuDevices(binaryPath, variant) {
   return probe;
 }
 
+/**
+ * Free memory per GPU as llama.cpp itself sees it, read now (never cached): `--fit` sizes
+ * against exactly this number. On Windows it differs from nvidia-smi's `memory.free` (a 4090
+ * showed 23,036 MiB here vs 21,589 there), so planning from nvidia-smi lost a context rung.
+ * @param {string | null | undefined} binaryPath
+ * @returns {Promise<Array<{ id: string, memoryMiB: number, freeMiB: number | null }>>}
+ */
+export async function readLlamaGpuFreeMemory(binaryPath) {
+  if (!binaryPath) return [];
+  try {
+    const result = await runProcess(binaryPath, ['--list-devices'], { timeout: 15_000 });
+    return parseLlamaListDevices(`${result.stdout}
+${result.stderr}`);
+  } catch {
+    return [];
+  }
+}
+
 export function resetLlamaDeviceListCacheForTests() {
   listDevicesCache.clear();
 }

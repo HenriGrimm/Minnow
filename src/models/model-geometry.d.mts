@@ -39,6 +39,17 @@ export interface ModelGeometry {
   /** MoE expert tensor bytes, a subset of `layerBytes` (GGUF only). */
   expertBytes?: number;
   /**
+   * Input embedding bytes llama.cpp keeps mmapped on the CPU (a subset of `fixedBytes`). Set only
+   * when the model has its own `output.weight`: with tied embeddings the GPU holds a copy as
+   * the output layer, so the bytes stay on the VRAM bill.
+   */
+  inputEmbdBytes?: number;
+  /**
+   * Bytes of the MTP block(s) (the last `nextnPredictLayers` blocks, a subset of `layerBytes`).
+   * llama.cpp skips loading them unless `--spec-type draft-mtp` is on.
+   */
+  mtpLayerBytes?: number;
+  /**
    * `<arch>.nextn_predict_layers` — multi-token-prediction heads shipped inside the
    * weights. Non-zero is what makes `--spec-type draft-mtp` startable with no draft
    * model. GGUF headers only; undefined for family-derived geometry.

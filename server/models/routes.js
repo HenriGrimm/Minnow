@@ -14,6 +14,7 @@ import { getModelsConfig, patchModelsConfig } from './models-config.js';
 import { getInferencePrefs, setLibraryInferenceSampler } from './inference-prefs.js';
 import { getLaunchPrefs, setLibraryLaunchSettings } from './launch-prefs.js';
 import { readSplitGgufMetadata } from './gguf-metadata.js';
+import { readHubGgufMetadata } from './hf-gguf-meta.js';
 import { listServeActivity, subscribeServeActivity } from './serve-activity.js';
 import { computeServeProfiles } from './profiles.js';
 import { detectRuntimes } from './runtime-detect.js';
@@ -381,6 +382,19 @@ export async function handleModelsRequest(req, res, pathname) {
       return true;
     }
     sendJson(res, 200, meta);
+    return true;
+  }
+
+  // Header facts for a GGUF still on Hugging Face, read with range requests: Discover judges
+  // fit from them, since the download size alone counts RAM-only tables as VRAM.
+  if (pathname === '/api/models/hub-gguf-meta' && req.method === 'GET') {
+    const parsed = new URL(req.url ?? '/', 'http://127.0.0.1');
+    try {
+      const meta = await readHubGgufMetadata(parsed.searchParams.get('repo') || '', parsed.searchParams.get('file') || '');
+      sendJson(res, 200, meta);
+    } catch (err) {
+      sendJson(res, 502, { error: err instanceof Error ? err.message : String(err) });
+    }
     return true;
   }
 

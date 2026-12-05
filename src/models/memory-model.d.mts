@@ -31,6 +31,8 @@ export interface MemoryEstimateInput {
   draftWeightsBytes?: number;
   /** MoE expert bytes moved to system RAM (`--n-cpu-moe`, or what `--fit` spills). */
   expertsOnHostBytes?: number;
+  /** `false`: MTP is off, so the MTP block(s) (`geometry.mtpLayerBytes`) are never loaded. */
+  mtp?: boolean;
 }
 
 export interface MemoryEstimateBreakdown {

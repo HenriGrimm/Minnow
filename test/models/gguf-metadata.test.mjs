@@ -337,6 +337,47 @@ describe('gguf metadata', () => {
     assert.equal(meta.expertBytes, 2 * 2048 * 64 * 8 * 4);
     assert.equal(meta.layerBytes, 2048 * 256 * 4 + meta.expertBytes);
     assert.equal(meta.indexerKeyLength, 128);
+    assert.equal(meta.tokenEmbdBytes, 2048 * 1024 * 4);
+    assert.equal(meta.outputBytes, 0, 'no output.weight: embeddings are tied');
+  });
+
+  it('records a separate output layer, so the input embedding can stay on the CPU', async () => {
+    const filePath = await writeGguf('untied.gguf', {
+      kv: [kvString('general.architecture', 'llama'), kvU32('llama.block_count', 1)],
+      tensors: [
+        tensor('token_embd.weight', [256, 1000], GGML_F32),
+        tensor('output.weight', [256, 1000], GGML_F32),
+        tensor('output_norm.weight', [256], GGML_F32),
+      ],
+    });
+    const meta = await parseGgufHeader(filePath);
+    assert.equal(meta.tokenEmbdBytes, 256 * 1000 * 4);
+    assert.equal(meta.outputBytes, 256 * 1000 * 4);
+    assert.equal(meta.fixedBytes, 2 * 256 * 1000 * 4 + 256 * 4);
+  });
+
+  it('measures the last block, the MTP layer, even when it straddles shards', async () => {
+    const first = await writeGguf('Mtp-00001-of-00002.gguf', {
+      kv: [
+        kvString('general.architecture', 'qwen35'),
+        kvU32('qwen35.block_count', 2),
+        kvU32('qwen35.nextn_predict_layers', 1),
+        kvU32('split.count', 2),
+      ],
+      tensors: [
+        tensor('blk.0.attn_q.weight', [64, 64], GGML_F32),
+        tensor('blk.1.attn_q.weight', [64, 32], GGML_F32),
+      ],
+    });
+    await writeGguf('Mtp-00002-of-00002.gguf', {
+      kv: [kvU32('split.count', 2)],
+      tensors: [tensor('blk.1.ffn_up.weight', [64, 16], GGML_F32)],
+    });
+    const head = await readGgufMetadata(first);
+    assert.equal(head.lastBlockIndex, 1);
+    assert.equal(head.lastBlockBytes, 64 * 32 * 4);
+    const whole = await readSplitGgufMetadata(first);
+    assert.equal(whole.lastBlockBytes, 64 * 32 * 4 + 64 * 16 * 4);
   });
 
   it('adds every shard\'s tensor bytes for a split GGUF, including a PLE-only shard', async () => {

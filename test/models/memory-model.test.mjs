@@ -10,7 +10,7 @@ import {
   maxContextForBudget,
   weightsBytesFor,
 } from '../../src/models/memory-model.mjs';
-import { resolveGeometry } from '../../src/models/model-geometry.mjs';
+import { geometryFromGgufMetadata, resolveGeometry } from '../../src/models/model-geometry.mjs';
 
 const geom = (over = {}) => ({
   nLayers: 32,
@@ -106,6 +106,48 @@ describe('compute buffer', () => {
     const bigVocab = computeBufferBytes(geom({ nEmbd: 896, nVocab: 152064 }));
     const smallVocab = computeBufferBytes(geom({ nEmbd: 4096, nVocab: 32000 }));
     assert.ok(bigVocab > smallVocab);
+  });
+
+  it('matches what llama.cpp reserves, not one logits row per batch token', () => {
+    // llama.cpp b12973 CUDA: Qwen4-35B-A3B reserved 177 / 685 / 1368 MiB at -ub 512 / 2048 /
+    // 4096; Gemma-4-26B-A4B 209 / 840 MiB at 512 / 2048.
+    const MiB = 1024 * 1024;
+    const qwen4 = geom({ nEmbd: 2048, nVocab: 248320 });
+    const gemma = geom({ nEmbd: 2816, nVocab: 262144 });
+    for (const [g, ubatch, measured] of [[qwen4, 512, 177], [qwen4, 2048, 685], [qwen4, 4096, 1368], [gemma, 512, 209], [gemma, 2048, 840]]) {
+      const est = computeBufferBytes(g, { ubatch }) / MiB;
+      assert.ok(est >= measured * 0.95 && est <= measured * 1.4, `ub ${ubatch}: ${est.toFixed(0)} vs ${measured} MiB`);
+    }
+  });
+});
+
+describe('input embedding', () => {
+  const sizes = { layerBytes: 6 * GIB, fixedBytes: 1 * GIB };
+  const run = (extra) => estimateRunMemory({
+    geometry: geom({ ...sizes, ...extra }), weightsBytes: 7 * GIB, ctx: 4096, backend: 'cuda',
+  });
+
+  it('stays on the CPU when the model has its own output layer', () => {
+    const tied = run({});
+    const untied = run({ inputEmbdBytes: 0.4 * GIB });
+    assert.ok(Math.abs(tied.vramBytes - untied.vramBytes - 0.4 * GIB) < 1024);
+    assert.equal(untied.breakdown.weightsHostOnly, 0.4 * GIB);
+    assert.ok(Math.abs(tied.fitBytes - untied.fitBytes - 0.4 * GIB) < 1024);
+  });
+
+  it('is read from the header only when output.weight is separate', () => {
+    assert.equal(geometryFromGgufMetadata({ nLayers: 2, nKvHeads: 1, headDim: 64, tokenEmbdBytes: 10, outputBytes: 12 }).inputEmbdBytes, 10);
+    assert.equal(geometryFromGgufMetadata({ nLayers: 2, nKvHeads: 1, headDim: 64, tokenEmbdBytes: 10, outputBytes: 0 }).inputEmbdBytes, undefined);
+  });
+});
+
+describe('MTP block', () => {
+  it('is skipped only when MTP is off', () => {
+    const geometry = geom({ layerBytes: 6 * GIB, fixedBytes: 1 * GIB, mtpLayerBytes: 0.5 * GIB });
+    const est = (mtp) => estimateRunMemory({ geometry, weightsBytes: 7 * GIB, ctx: 4096, backend: 'cuda', mtp });
+    assert.ok(Math.abs(est(undefined).vramBytes - est(false).vramBytes - 0.5 * GIB) < 1024);
+    assert.equal(est(true).vramBytes, est(undefined).vramBytes);
+    assert.ok(Math.abs(est(undefined).totalBytes - est(false).totalBytes - 0.5 * GIB) < 1024, 'not moved to RAM either');
   });
 });
 

@@ -751,6 +751,12 @@ describe('llama args', () => {
     const auto = buildLlamaServerLaunch(opts);
     assert.equal(flagValue(auto.args, '--spec-type'), 'draft-mtp');
     assert.equal(auto.settings.spec_type, 'draft-mtp');
+    // Two drafted tokens measured faster than llama.cpp's default three.
+    assert.equal(flagValue(auto.args, '--spec-draft-n-max'), '2');
+    const ownDraft = buildLlamaServerLaunch({ ...opts, settings: { spec_draft_n_max: 4 } });
+    assert.equal(flagValue(ownDraft.args, '--spec-draft-n-max'), '4');
+    const chosenMtp = buildLlamaServerLaunch({ ...opts, settings: { spec_type: 'draft-mtp' } });
+    assert.equal(chosenMtp.args.includes('--spec-draft-n-max'), false, 'an explicit MTP keeps llama.cpp defaults');
 
     const off = buildLlamaServerLaunch({ ...opts, settings: { spec_type: 'none' } });
     assert.equal(off.args.includes('--spec-type'), false);
@@ -767,7 +773,7 @@ describe('llama args', () => {
     assert.equal(flagValue(ngram.args, '--spec-type'), 'ngram-mod');
   });
 
-  test('auto mode leaves MTP off when MoE experts have to spill to system RAM', () => {
+  test('auto mode leaves MTP off for a MoE, on the GPU or spilling, unless chosen', () => {
     const ggufMeta = {
       arch: 'qwen4exp', nLayers: 41, nKvHeads: 2, headDim: 256, nEmbd: 2048, nVocab: 248320,
       nExperts: 256, nFullAttentionLayers: 11, trainCtx: 1048576, nextnPredictLayers: 1,
@@ -781,8 +787,44 @@ describe('llama args', () => {
     });
     assert.ok(launch.plan.expertsOnHostGb > 0);
     assert.equal(launch.args.includes('--spec-type'), false);
+    const onCard = buildLlamaServerLaunch({
+      modelPath: '/tmp/model.gguf', port: 8085, variant: 'cuda-13',
+      hardware: { gpuVramGb: 48, availableRamGb: 47, totalRamGb: 64, backend: 'cuda' },
+      ggufMeta, weightsBytes: 32036540704,
+    });
+    assert.equal(onCard.plan.expertsOnHostGb, 0);
+    // A plan sized against measured free VRAM asks --fit only for the margin it already left.
+    const measured = buildLlamaServerLaunch({
+      modelPath: '/tmp/model.gguf', port: 8085, variant: 'cuda-13',
+      hardware: { gpuVramGb: 24, freeVramGb: 22.5, availableRamGb: 47, totalRamGb: 64, backend: 'cuda' },
+      ggufMeta, weightsBytes: 32036540704,
+    });
+    assert.equal(flagValue(measured.args, '--fit-target'), '1024');
+    assert.equal(measured.plan.expertsOnHostGb, 0);
+    assert.equal(onCard.args.includes('--spec-type'), false);
+    assert.equal(flagValue(onCard.args, '-ub'), '2048');
+    const chosen = buildLlamaServerLaunch({
+      modelPath: '/tmp/model.gguf', port: 8085, variant: 'cuda-13',
+      hardware: { gpuVramGb: 48, availableRamGb: 47, totalRamGb: 64, backend: 'cuda' },
+      ggufMeta, weightsBytes: 32036540704, settings: { spec_type: 'draft-mtp' },
+    });
+    assert.equal(flagValue(chosen.args, '--spec-type'), 'draft-mtp');
     assert.equal(flagValue(launch.args, '--fit'), 'on');
     assert.ok(Number(flagValue(launch.args, '-c')) >= 32768);
+    // Large micro-batches for the spilled experts, re-planned on every load rather than saved.
+    assert.equal(flagValue(launch.args, '-b'), '4096');
+    assert.equal(flagValue(launch.args, '-ub'), '4096');
+    assert.equal(launch.settings.batch_size, undefined);
+    assert.equal(launch.settings.ubatch_size, undefined);
+
+    const userBatch = buildLlamaServerLaunch({
+      modelPath: '/tmp/model.gguf', port: 8085, variant: 'cuda-13',
+      hardware: { gpuVramGb: 16, availableRamGb: 47, totalRamGb: 64, backend: 'cuda' },
+      ggufMeta, weightsBytes: 32036540704, settings: { ubatch_size: 1024 },
+    });
+    assert.equal(flagValue(userBatch.args, '-ub'), '1024');
+    assert.equal(userBatch.args.includes('-b'), false);
+    assert.equal(userBatch.settings.ubatch_size, 1024);
   });
 
   test('draft-mtp needs no draft model, and spec flags vanish when the mode is off', () => {

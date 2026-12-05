@@ -15,6 +15,8 @@
  * @property {number} [fixedBytes]
  * @property {number} [hostResidentBytes]
  * @property {number} [expertBytes]
+ * @property {number} [inputEmbdBytes]
+ * @property {number} [mtpLayerBytes]
  * @property {number} [indexerKeyLength]
  */
 
@@ -525,9 +527,17 @@ export function geometryFromGgufMetadata(meta) {
     hostResidentBytes:
       Number(meta.hostResidentBytes) > 0 ? Number(meta.hostResidentBytes) : undefined,
     expertBytes: Number(meta.expertBytes) > 0 ? Number(meta.expertBytes) : undefined,
+    inputEmbdBytes:
+      Number(meta.outputBytes) > 0 && Number(meta.tokenEmbdBytes) > 0
+        ? Number(meta.tokenEmbdBytes)
+        : undefined,
     indexerKeyLength:
       Number(meta.indexerKeyLength) > 0 ? Number(meta.indexerKeyLength) : undefined,
     nextnPredictLayers:
       Number(meta.nextnPredictLayers) > 0 ? Number(meta.nextnPredictLayers) : undefined,
+    mtpLayerBytes:
+      Number(meta.nextnPredictLayers) > 0 && Number(meta.lastBlockBytes) > 0
+        ? Number(meta.lastBlockBytes) * Number(meta.nextnPredictLayers)
+        : undefined,
   };
 }

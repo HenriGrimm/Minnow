@@ -14,6 +14,9 @@ import {
   launchBudgetBytes,
   MAX_CONTEXT_TOKENS,
   MOE_SPILL_CONTEXT_TOKENS,
+  SPILL_UBATCH,
+  MOE_GPU_UBATCH,
+  FREE_VRAM_MARGIN_MIB,
   planLlamaLaunch,
   PREFERRED_CONTEXT_TOKENS,
   snapContextToLadder,
@@ -422,13 +425,14 @@ describe('planLlamaLaunch variant policy', () => {
 
 describe('planLlamaLaunch KV degradation', () => {
   it('quantizes KV under pressure before giving up, and still fits when q4_0 saves enough', () => {
-    // 8B Q6_K (~6.16 GiB weights) on 8 GB: f16 KV at 4096 does not fit; q4_0 does.
-    const plan = planCuda(DENSE_8B, WEIGHTS_8B_Q6_K, 8);
+    // ~6.36 GiB of 8B weights on 8 GB: neither f16 nor q8_0 KV fits at 4096; q4_0 does.
+    const weights = WEIGHTS_8B_Q6_K + 0.2 * GIB;
+    const plan = planCuda(DENSE_8B, weights, 8);
     assert.equal(plan.fits, true);
     assert.equal(plan.cache_type, 'q4_0');
     assert.equal(plan.ctxPerSlot, 4096);
     assert.deepEqual(plan.clampedFrom, { ctx: TRAIN_CTX, cache_type: 'f16' });
-    const est = estimatePlan(DENSE_8B, WEIGHTS_8B_Q6_K, plan, 'cuda-12.4');
+    const est = estimatePlan(DENSE_8B, weights, plan, 'cuda-12.4');
     assert.ok(est.totalBytes <= launchBudgetBytes(cudaHw(8), 'cuda-12.4'));
   });
 });
@@ -480,8 +484,11 @@ describe('planLlamaLaunch Qwen4-style weights', () => {
     assert.ok(plan.vramGb <= launchBudgetBytes(cudaHw(24), 'cuda-13') / GIB);
   });
 
-  it('recommends MTP when the heads ship in the weights and everything is on the GPU', () => {
-    assert.equal(planQwen4(24).mtp, true);
+  it('recommends MTP only for dense weights with heads, never for a MoE', () => {
+    // Measured: MTP slowed Qwen4-35B-A3B's decode and halved its prompt reading.
+    assert.equal(planQwen4(24).mtp, false);
+    assert.equal(planQwen4(48).mtp, false);
+    assert.equal(planCuda({ ...DENSE_8B, nextnPredictLayers: 1 }, WEIGHTS_8B_Q4_KM, 24).mtp, true);
     assert.equal(planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 24).mtp, false);
   });
 
@@ -493,6 +500,34 @@ describe('planLlamaLaunch Qwen4-style weights', () => {
     assert.ok(plan.ctxPerSlot <= MOE_SPILL_CONTEXT_TOKENS);
     assert.equal(plan.mtp, false);
     assert.match(plan.reason, /MoE experts in system RAM/);
+    // Experts in RAM are uploaded per micro-batch: 512 leaves prompt reading PCIe-bound.
+    assert.equal(plan.ubatch, SPILL_UBATCH);
+  });
+
+  it('uses a larger micro-batch for a MoE on the GPU only when it costs no context', () => {
+    assert.equal(planQwen4(48).ubatch, MOE_GPU_UBATCH);
+    // On 24 GB the batch would cost a context rung, so the default stays.
+    const tight = planQwen4(24);
+    assert.equal(tight.ubatch, null);
+    assert.ok(tight.ctxPerSlot >= 65536, `planned ${tight.ctxPerSlot}`);
+    assert.equal(planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 24).ubatch, null);
+  });
+
+  it('budgets against free VRAM when it was measured, leaving the --fit margin', () => {
+    const card = launchBudgetBytes(cudaHw(24), 'cuda-13');
+    const busy = launchBudgetBytes({ ...cudaHw(24), freeVramGb: 20 }, 'cuda-13');
+    assert.equal(busy, 20 * GIB - FREE_VRAM_MARGIN_MIB * 1024 * 1024);
+    assert.ok(busy < card);
+    assert.equal(launchBudgetBytes({ ...cudaHw(24), freeVramGb: 24 }, 'cuda-13'), card, 'never above the card reserve');
+    // A desktop holding 1.5 GB still leaves Qwen4 on the card, with less context if need be.
+    const plan = planQwen4(24, { hardware: { gpuVramGb: 24, freeVramGb: 22.5, availableRamGb: 47, totalRamGb: 64, backend: 'cuda' } });
+    assert.equal(plan.expertsOnHostGb, 0);
+    assert.ok(plan.vramGb * GIB <= 21.5 * GIB);
+  });
+
+  it('does not count the MTP block when the plan leaves MTP off', () => {
+    const withBlock = planQwen4(24, { geometry: { ...QWEN4_35B_A3B, mtpLayerBytes: 593886208 } });
+    assert.ok(withBlock.vramGb < planQwen4(24).vramGb || withBlock.ctxPerSlot > planQwen4(24).ctxPerSlot);
   });
 
   it('does not spill experts into RAM the machine does not have', () => {
