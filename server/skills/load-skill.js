@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { readConfigJson } from '../config/store.js';
 import { argsRequestFullResult, getOutputCapPolicy } from '../tools/output-cap.js';
+import { defaultSkillLabel, parseSkillFrontmatter } from './parse-frontmatter.js';
 import { getSkillById, listMergedSkills, SKILL_ID_RE } from './scan.js';
 
 const MAX_REFERENCE_BYTES = 1024 * 1024;
@@ -42,27 +43,29 @@ function renderPage(items, args, defaultLimit, render) {
   return result;
 }
 
-/** Skill folders agent CLIs read on their own; Minnow's catalog does not include them. */
+/** Skill folders agent CLIs read on their own; Minnow's catalog does not list them. */
 const CLI_SKILL_DIRS = ['.agents/skills', '.codex/skills', '.claude/skills'];
 
 /**
  * An agent CLI lists skills from its own folders (Codex reads ~/.agents/skills)
- * and then asks Minnow's load_skill for one. Point it at the file instead of a
- * bare "unknown" it retries.
+ * and then asks Minnow's load_skill for one. Serve it from there, project
+ * folder first, so the call succeeds instead of failing and being retried.
  */
-async function unknownSkillMessage(id, projectRoot) {
-  const roots = [projectRoot, os.homedir()].filter(Boolean);
-  for (const root of roots) {
+async function findCliSkill(id, projectRoot) {
+  for (const root of [projectRoot, os.homedir()].filter(Boolean)) {
     for (const dir of CLI_SKILL_DIRS) {
       const file = path.join(root, dir, id, 'SKILL.md');
+      let raw;
+      try { raw = await fs.readFile(file, 'utf8'); } catch { continue; }
       try {
-        if ((await fs.stat(file)).isFile()) {
-          return `Unknown skill: ${id}. It is not a Minnow skill; it comes from your own skill list. Read ${file} with your own file tools and follow it there. Do not call load_skill for it again.`;
-        }
-      } catch { /* not there */ }
+        const { meta, body } = parseSkillFrontmatter(raw);
+        if (meta.name?.trim() !== id) continue;
+        return { label: meta.label?.trim() || defaultSkillLabel(id), description: meta.description?.trim() ?? '', path: file, body,
+          disableModelInvocation: meta['disable-model-invocation'] === 'true', source: 'agent_cli' };
+      } catch { continue; }
     }
   }
-  return `Unknown skill: ${id}. Call load_skill without an id to list the skills that exist.`;
+  return null;
 }
 
 /** Discover model-invocable skills or read one skill and its bundled references. */
@@ -90,9 +93,9 @@ export async function toolLoadSkill(args = {}, projectRoot) {
     const id = args.id;
     if (!enabled(id)) throw new Error(`Skill "${id}" is disabled in Settings`);
     const catalog = await listMergedSkills(projectRoot);
-    if (!catalog.some(skill => skill.id === id)) throw new Error(await unknownSkillMessage(id, projectRoot));
-    const skill = await getSkillById(projectRoot, id);
-    if (!skill) throw new Error(await unknownSkillMessage(id, projectRoot));
+    const skill = (catalog.some(entry => entry.id === id) ? await getSkillById(projectRoot, id) : null)
+      ?? await findCliSkill(id, projectRoot);
+    if (!skill) throw new Error(`Unknown skill: ${id}. Call load_skill without an id to list the skills that exist.`);
     if (skill.disableModelInvocation) throw new Error(`Skill "${id}" requires explicit user invocation with /${id}`);
 
     const root = await fs.realpath(path.dirname(skill.path));
@@ -118,6 +121,7 @@ export async function toolLoadSkill(args = {}, projectRoot) {
     const lines = content.split(/\r?\n/);
     return { result: renderPage(lines, args, 200, (page, offset, nextOffset) => ({
       id, label: skill.label, description: skill.description,
+      ...(skill.source === 'agent_cli' ? { source: 'agent_cli' } : {}),
       directory: root, skill_file: skillFile, reference,
       content: page.join('\n'),
       offset, total_lines: lines.length,

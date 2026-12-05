@@ -31,7 +31,6 @@ import {
   exportSessionStateToJson,
   readChatDetail,
   readChatHistory,
-  recallChatHistory,
   readSessionRevision,
   serializeSessionSummaries,
   readSessionTokenLedgers,
@@ -368,28 +367,6 @@ export async function handleConfigRequest(req, res, pathname) {
         history: withFactoryActivity(getSessionsDb(), chatId, readChatHistory(chatId, opts)),
         ...(withDetail ? { detail: readChatDetail(chatId) } : {}),
       });
-      return true;
-    }
-
-    const recallMatch = pathname.match(/^\/api\/config\/sessions\/recall\/([^/]+)$/);
-    if (recallMatch && req.method === 'GET') {
-      await ensureMinnowLayout();
-      const chatId = decodeURIComponent(recallMatch[1] ?? '').trim();
-      const url = new URL(req.url ?? '', 'http://localhost');
-      const q = url.searchParams.get('q') ?? '';
-      const rows = url.searchParams.get('rows') ?? '';
-      const pageRaw = Number(url.searchParams.get('page') ?? '');
-      const args = {
-        ...(q.trim() ? { q } : {}),
-        ...(rows.trim() ? { rows } : {}),
-        ...(Number.isFinite(pageRaw) && pageRaw >= 1 ? { page: Math.floor(pageRaw) } : {}),
-        ...(url.searchParams.get('include_tool_results') === 'true' ? { include_tool_results: true } : {}),
-      };
-      if (!chatId) {
-        sendJson(res, 400, { error: 'chatId is required' });
-        return true;
-      }
-      sendJson(res, 200, { chatId, ...recallChatHistory(chatId, args) });
       return true;
     }
 

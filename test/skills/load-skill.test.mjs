@@ -112,10 +112,21 @@ test('blocks disabled, user-only, hidden, unknown and malformed ids', async () =
   ]) assert.match(await load({ id }), message);
 });
 
-test('an unknown id an agent CLI found in its own skill folder points at that file', async () => {
-  const file = path.join(await writeSkill(path.join(appRoot, '.agents/skills'), 'cli-only', 'CLI workflow'), 'SKILL.md');
-  const message = await load({ id: 'cli-only' });
-  assert.ok(message.includes(`Read ${file} with your own file tools`), message);
+test('a skill an agent CLI found in its own skill folder loads from there', async () => {
+  const dir = await writeSkill(path.join(appRoot, '.agents/skills'), 'cli-only', 'CLI workflow');
+  await fs.writeFile(path.join(dir, 'notes.md'), 'CLI reference');
+  const loaded = JSON.parse(await load({ id: 'cli-only' }));
+  assert.equal(loaded.source, 'agent_cli');
+  assert.equal(loaded.content, 'CLI workflow');
+  assert.equal(loaded.skill_file, await fs.realpath(path.join(dir, 'SKILL.md')));
+  assert.equal(JSON.parse(await load({ id: 'cli-only', reference: 'notes.md' })).content, 'CLI reference');
+  assert.match(await load({ id: 'cli-only', reference: '../review/SKILL.md' }), /^Error: Reference must stay inside/);
+  // A Minnow skill with the same id wins, and a CLI skill stays out of the Minnow list.
+  await writeSkill(path.join(appRoot, '.agents/skills'), 'impeccable', 'CLI copy');
+  assert.equal(JSON.parse(await load({ id: 'impeccable' })).content, 'Design workflow');
+  assert.equal(JSON.parse(await load({})).skills.some(skill => skill.id === 'cli-only'), false);
+  await writeSkill(path.join(appRoot, '.agents/skills'), 'cli-manual', 'User only', true);
+  assert.match(await load({ id: 'cli-manual' }), /explicit user invocation/);
   assert.match(await load({ id: 'absent' }), /Unknown skill: absent. Call load_skill without an id/);
 });
 

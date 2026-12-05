@@ -10,6 +10,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import '../tools/output-cap-als.js';
 import { COMMAND_TIMEOUT_MS, formatProcessOutput, runProcess } from '../process-runner.js';
+import { resolveUserCodeNode } from '../lsp/node-runtime.js';
 import {
   MAX_READ_FILE_BYTES,
   capTextOutput,
@@ -1369,9 +1370,11 @@ async function toolRunJavascript(args, options) {
   }
 
   try {
+    const node = resolveUserCodeNode();
     return await executeCommandBlocking({
-      command: 'node',
+      command: node.command,
       args: ['-e', code],
+      ...(node.env ? { env: node.env } : {}),
       cwd: getEffectiveWorkspaceRoot(),
       shell: false,
       signal: options?.abortSignal,

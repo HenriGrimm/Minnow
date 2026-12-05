@@ -31,8 +31,8 @@ test('closed native meter updates measured usage and pending input without estim
   } });
   const before = estimates;
   const first = await getContextBudget({ chat, includeBreakdown: false, pendingComposerText: 'x'.repeat(360),
-    pendingAttachmentTokens: 50, inFlight: { pendingToolCallsJson: 'x'.repeat(36) } });
-  assert.equal(first.used, 42162);
+    pendingAttachmentTokens: 50 });
+  assert.equal(first.used, 42150);
   assert.equal(first.limit, 200000);
   assert.equal(first.isEstimate, false);
   assert.equal(first.compressAtTokens, 160000);

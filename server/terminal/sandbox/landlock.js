@@ -311,6 +311,9 @@ export function buildLandlockPathLists(policy, { compactHomeRead = false } = {})
     }
   }
   if (policy.workspaceRoot) readSet.add(policy.workspaceRoot);
+  // Electron's own Node runs user code when no `node` is installed; an
+  // AppImage mounts the app outside the system read roots.
+  if (process.versions?.electron) readSet.add(path.dirname(process.execPath));
   return {
     writePaths: writePaths.filter((p) => typeof p === 'string' && p.length > 0),
     readPaths: [...readSet].filter((p) => typeof p === 'string' && p.length > 0),

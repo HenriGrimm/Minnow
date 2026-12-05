@@ -5,14 +5,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
-  estimateInFlightOverlayTokens,
-  getContextInFlightOverlay,
-  resetContextOverlayWriteCountForTests,
-  getContextOverlayWriteCountForTests,
-  setContextInFlightOverlay,
-  syncTurnContextUsage,
-} from '../../src/chat/context-in-flight.ts';
-import {
   assembleContextBudget,
   buildContextUsageBreakdown,
   computeContextUsagePercent,
@@ -84,80 +76,7 @@ describe('estimateAttachmentTokens', () => {
   });
 });
 
-describe('estimateInFlightOverlayTokens', () => {
-  test('counts only pending tool-call JSON (not streaming completion)', () => {
-    const tokens = estimateInFlightOverlayTokens({
-      partialAssistantText: 'abcd',
-      thinkingText: 'efgh',
-      pendingToolCallsJson: '{"name":"read_file"}',
-    });
-    // 20 chars of tool-call JSON, priced at the payload rate.
-    assert.equal(tokens, 7);
-  });
-
-  test('returns zero when only streaming prose or reasoning is present', () => {
-    assert.equal(
-      estimateInFlightOverlayTokens({
-        partialAssistantText: 'abcd',
-        thinkingText: 'efgh',
-      }),
-      0,
-    );
-  });
-});
-
-describe('P10-I syncTurnContextUsage overlay (MIN-774)', () => {
-  test('writes overlay once per helper call and clears', () => {
-    resetContextOverlayWriteCountForTests();
-    syncTurnContextUsage({
-      chatId: 'c-overlay',
-      partialAssistantText: 'hello',
-      thinkingText: 'hmm',
-      pendingToolCallsJson: '{"name":"read_file"}',
-    });
-    assert.equal(getContextOverlayWriteCountForTests(), 1);
-    const overlay = getContextInFlightOverlay('c-overlay');
-    assert.equal(overlay?.pendingToolCallsJson, '{"name":"read_file"}');
-    assert.equal(overlay?.partialAssistantText, 'hello');
-    setContextInFlightOverlay(null);
-    assert.equal(getContextInFlightOverlay('c-overlay'), undefined);
-    assert.equal(getContextOverlayWriteCountForTests(), 2);
-  });
-
-  test('concurrent chats keep separate overlays (MIN-584)', () => {
-    resetContextOverlayWriteCountForTests();
-    syncTurnContextUsage({ chatId: 'chat-a', partialAssistantText: 'A' });
-    syncTurnContextUsage({ chatId: 'chat-b', partialAssistantText: 'B' });
-    assert.equal(getContextInFlightOverlay('chat-a')?.partialAssistantText, 'A');
-    assert.equal(getContextInFlightOverlay('chat-b')?.partialAssistantText, 'B');
-  });
-
-  test('token burst through one paint-tick helper is one write', () => {
-    resetContextOverlayWriteCountForTests();
-    // Mimic coalesced paint: many deltas, one overlay write.
-    const last = 'x'.repeat(20);
-    syncTurnContextUsage({
-      chatId: 'c-burst',
-      partialAssistantText: last,
-    });
-    assert.equal(getContextOverlayWriteCountForTests(), 1);
-    assert.equal(getContextInFlightOverlay('c-burst')?.partialAssistantText, last);
-    resetContextOverlayWriteCountForTests();
-  });
-});
-
 describe('buildContextUsageBreakdown', () => {
-  test('includes in-flight row when non-zero', () => {
-    const estimate = computeOutboundPromptEstimateFromParts({
-      systemText: 'sys',
-      history: [],
-      tools: [],
-    });
-    const rows = buildContextUsageBreakdown(estimate, 0, 0, 12);
-    assert.equal(rows.find((r) => r.key === 'inFlight')?.tokens, 12);
-    assert.equal(rows.find((r) => r.key === 'inFlight')?.label, 'In progress (estimate)');
-  });
-
   test('includes composer and attachments when non-zero', () => {
     const estimate = computeOutboundPromptEstimateFromParts({
       systemText: 'sys',
@@ -383,10 +302,10 @@ describe('assembleContextBudget', () => {
     const budget = assembleContextBudget({
       modelId: 'fixture', modelDisplayName: 'Fixture', limit: 1_000_000,
       estimate: computeOutboundPromptEstimateFromParts({ systemText: 'System', history: [], tools: [] }),
-      composerTokens: 10, attachmentTokens: 20, inFlightTokens: 30,
+      composerTokens: 10, attachmentTokens: 20,
       lastTurnPromptTokens: 0, lastTurnCompletionTokens: 0, lastTurnTotalTokens: 0, nativeContext,
     });
-    assert.equal(budget.used, 120_060);
+    assert.equal(budget.used, 120_030);
     assert.equal(budget.limit, 240_000);
     assert.equal(budget.percent, 50);
     assert.equal(budget.isEstimate, false);
@@ -417,13 +336,12 @@ describe('assembleContextBudget', () => {
       estimate,
       composerTokens: 10,
       attachmentTokens: 5,
-      inFlightTokens: 7,
       lastTurnPromptTokens: null,
     });
 
     const bucketSum = budget.breakdown.reduce((sum, row) => sum + row.tokens, 0);
     assert.equal(budget.used, bucketSum);
-    assert.equal(budget.used, estimate.total + 10 + 5 + 7);
+    assert.equal(budget.used, estimate.total + 10 + 5);
     assert.equal(budget.remaining, 32_768 - budget.used);
     assert.equal(budget.percent, Math.round((budget.used / 32_768) * 100));
     assert.equal(budget.isEstimate, true);
@@ -472,7 +390,7 @@ describe('assembleContextBudget', () => {
       lastTurnTotalTokens: 67_486,
     });
     const core = budget.breakdown
-      .filter((row) => row.key !== 'composer' && row.key !== 'attachments' && row.key !== 'inFlight')
+      .filter((row) => row.key !== 'composer' && row.key !== 'attachments')
       .reduce((sum, row) => sum + row.tokens, 0);
     assert.equal(core, 67_486);
     assert.equal(budget.used, 67_496);

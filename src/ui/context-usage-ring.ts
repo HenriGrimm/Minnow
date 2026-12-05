@@ -1,4 +1,3 @@
-import { getContextInFlightOverlay } from '../chat/context-in-flight';
 import {
   estimateAttachmentTokens,
   getContextBudget,
@@ -166,7 +165,6 @@ async function runRefresh(generation: number): Promise<void> {
       modelId,
       pendingComposerText: readPendingComposerText(),
       pendingAttachmentTokens: estimateAttachmentTokens(getPendingAttachments()),
-      inFlight: getContextInFlightOverlay(chat.id),
       includeBreakdown: isContextUsageBreakdownOpen(),
     });
     if (!shouldApplyRefreshResult(generation, chatIdAtStart)) return;
