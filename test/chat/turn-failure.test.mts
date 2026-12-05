@@ -41,10 +41,31 @@ describe('classifyTurnFailure', () => {
   });
 
   test('quota wins over an auth-looking status and unknown resets still read clearly', () => {
-    const view = classifyTurnFailure({ message: 'Upstream HTTP 402 (payment required)', failure: { quotaExceeded: true }, now: NOW });
+    const view = classifyTurnFailure({ message: 'You exceeded your current quota', failure: { quotaExceeded: true, status: 403 }, now: NOW });
     assert.equal(view.kind, 'usage_limit');
     assert.equal(view.availableAt, undefined);
     assert.match(view.body, /Retry once it resets/);
+  });
+
+  test('a spent prepaid balance asks for credit and never schedules a retry', () => {
+    const retryAt = NOW + 30 * 60_000;
+    for (const message of ['Upstream HTTP 402: Insufficient Balance (request_id: x)', 'Upstream HTTP 402 (payment required)']) {
+      const view = classifyTurnFailure({ message, failure: { kind: 'quota', retryAt, providerId: 'deepseek' }, providerLabel: 'DeepSeek', now: NOW });
+      assert.equal(view.kind, 'usage_limit');
+      assert.equal(view.title, 'DeepSeek is out of credit');
+      assert.match(view.body, /Add credit to your DeepSeek account/);
+      assert.doesNotMatch(view.body, /resets/);
+      assert.equal(view.availableAt, undefined);
+      assert.equal(view.settings, 'providers');
+    }
+  });
+
+  test('a cooldown without a provider reset is not presented as the plan resetting', () => {
+    const retryAt = NOW + 30 * 60_000;
+    const view = classifyTurnFailure({ message: 'Usage limit reached', failure: { kind: 'quota', retryAt }, now: NOW });
+    assert.doesNotMatch(view.body, /resets in/);
+    assert.match(view.body, /Minnow can check again in 30 minutes/);
+    assert.equal(view.availableAt, retryAt);
   });
 
   test('a past reset time is not offered as a future retry', () => {

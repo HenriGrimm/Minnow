@@ -51,6 +51,7 @@ import {
   isHiddenFromMainSidebar,
   markSessionScalarsDirty,
   onWorkspaceChanged,
+  rememberActivatedChat,
   pruneEphemeralEmptyChats,
   removeChatByIdAsync,
   sessionState,
@@ -1953,6 +1954,7 @@ export async function switchChat(id: string, isCurrent: () => boolean = () => tr
   // events or a send acknowledgement from the conversation we're leaving.
   switchComposerDraft(prevActiveId, chat);
   markSessionScalarsDirty();
+  rememberActivatedChat(chat);
   const historyPending = chat.historyLoaded === false;
   if (historyPending) {
     paintChatHistoryPendingInForegroundShell();
@@ -2161,6 +2163,7 @@ export async function createChatWithMode(
   sessionState!.chats.unshift(chat);
   pruneEphemeralEmptyChats(sessionState!, chat.id);
   sessionState!.activeId = chat.id;
+  rememberActivatedChat(chat);
   if (!initial) resetComposerForEphemeralReuse();
   recordChatOpened(chat.id);
   paintActiveChatInForegroundShell(chat);

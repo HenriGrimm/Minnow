@@ -283,6 +283,21 @@ test('stopped work settles even when child cards or task attention have not caug
   assert.ok(mount.querySelector('.chat-turn-changes'));
 });
 
+test('a turn stopped before it saved a step still shows its outcome under the message', () => {
+  chat.chatCommandVersion = 1;
+  chat.history.push({ role: 'user', content: 'Write a README.', commandId: 'readme', workStatus: 'stopped', workDurationMs: 4000 },
+    { role: 'user', content: 'List the files.', commandId: 'list', workStatus: 'completed' },
+    { role: 'assistant', content: 'cart.js' });
+  chat.agentExecution = { executionId: 'list-execution', commandId: 'list', status: 'completed' };
+  renderChatFromHistory(chat);
+  const stopped = [...mount.querySelectorAll('.chat-work')].find(work => work.dataset.outcome === 'stopped');
+  assert.ok(stopped, 'the interrupted turn has an outcome line');
+  assert.match(stopped.textContent, /Stopped after 4s/);
+  assert.ok(stopped.previousElementSibling?.matches('.msg.user'));
+  assert.match(stopped.previousElementSibling.textContent, /Write a README/);
+  assert.equal(stopped.disabled, true, 'nothing to expand');
+});
+
 test('automatic agent handoffs keep each settled reply visible in the original work group', () => {
   chat.chatCommandVersion = 1;
   chat.history[0].commandId = 'review-command';

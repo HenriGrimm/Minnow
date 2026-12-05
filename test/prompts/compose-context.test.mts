@@ -27,6 +27,7 @@ import {
 } from '../../src/state/workspace.ts';
 import type { Chat } from '../../src/types.ts';
 import { resetConfigFileCacheForTests } from '../../src/config/config-file-cache.ts';
+import { resetContextDocumentMissesForTests } from '../../src/chat/context-documents/injection.ts';
 import { isLocalServerAvailable, setLocalServerAvailableForTests } from '../../src/tools/config.ts';
 
 const REPO_ROOT = path.resolve(
@@ -78,6 +79,7 @@ async function loadShippedPromptsRaw(): Promise<Record<string, string>> {
 describe('buildComposeContext cwd', () => {
   beforeEach(() => {
     resetPromptMetaCache();
+    resetContextDocumentMissesForTests();
     setPromptMetaCacheForTests({ ...DEFAULT_PROMPT_META });
     resetWorkspaceStateForTests();
     setWorkspaceFromServer({

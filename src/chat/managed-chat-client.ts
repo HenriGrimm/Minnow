@@ -2,7 +2,7 @@ import type { InterruptedExecutionReview } from '../../server/chats/repository';
 import { buildHistoryUserContent, persistableUserImages } from './build-api-messages';
 import { decodeModelSelectKey } from '../lib/model-select-key';
 import { randomUUID } from '../lib/random-id';
-import { applySharedChatFrame, canArmSkillGoal, findChatById, setActiveGoal, touchChat, scheduleSaveSessions } from '../state/sessions';
+import { adoptManagedChatConfiguration, adoptManagedChatPresentation, applySharedChatFrame, canArmSkillGoal, findChatById, setActiveGoal, touchChat, scheduleSaveSessions } from '../state/sessions';
 import { parseSlashCommand, formatHistoryWithSkillTag } from '../skills/parse-slash';
 import { resolveTurnSkill, normalizeCavemanUserText } from '../skills/pinned-skill';
 import { getSkillCatalog } from '../skills/client';
@@ -323,7 +323,10 @@ export async function sendManagedChatAction(chatId: string, action: RemoteChatAc
   }
   clearReceipt();
   // The first send of a new root made it a server chat; the configuration frame follows.
-  if (action === 'send' && chat.chatCommandVersion !== 1) applySharedChatFrame(chatId, { chatCommandVersion: 1 });
+  if (action === 'send' && chat.chatCommandVersion !== 1) {
+    applySharedChatFrame(chatId, { chatCommandVersion: 1 });
+    adoptManagedChatPresentation(chatId, body.frame?.fields);
+  }
   // A rejected send must not leave a goal that can start unrelated work.
   if (skillGoal && canArmSkillGoal(chat) && !['failed', 'cancelled'].includes(body.receipt.state)) {
     setActiveGoal(chat, skillGoal.condition, skillGoal.id);
@@ -343,6 +346,14 @@ export async function sendManagedChatAction(chatId: string, action: RemoteChatAc
     touchChat(chat);
     scheduleSaveSessions();
     syncComposerPinnedSkillFromActiveChat();
+  }
+  if (action === 'configure') {
+    const patch = data.patch ?? {};
+    adoptManagedChatConfiguration(chatId, [
+      ...(patch.name !== undefined ? ['name' as const] : []),
+      ...(patch.pinned !== undefined ? ['pinnedAt' as const] : []),
+      ...(patch.archived !== undefined ? ['archivedAt' as const] : []),
+    ], body.frame?.fields);
   }
   const detail = action === 'configure'
     ? { chatId, fields: body.frame?.fields, receipt: body.receipt }

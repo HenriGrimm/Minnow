@@ -30,6 +30,9 @@ const THINKING_TITLE_SUBSTRINGS = [
   /chain[- ]?of[- ]?thought/i,
   /<\s*\/?think\s*>/i,
   /redacted_thinking/i,
+  // An agent CLI asked for a title can answer with a tool call instead.
+  /<\s*\/?(?:parameter|invoke|function_calls?|function|tool_call|tool_use|tool_result)\b/i,
+  /\bmcp__[a-z0-9_]+/i,
 ];
 
 function isThinkingBoilerplateTitle(text: string): boolean {

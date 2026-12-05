@@ -56,8 +56,10 @@ export function chatReadOnlyReason(chat: Chat): string | null {
   if (!relation) {
     // Every chat runs on the server engine; history from the retired renderer engine is kept, read-only.
     // A new root may carry only the summary of the thread it forked from.
-    const hasHistory = chat.history.some(message => message.role !== 'context') ||
-      chat.historyLoaded === false && (chat.messageCount ?? 0) > 1;
+    // An unloaded chat answers from its count: reading `history` would trip the lazy-load trap.
+    const hasHistory = chat.historyLoaded === false
+      ? (chat.messageCount ?? 0) > 1
+      : chat.history.some(message => message.role !== 'context');
     return chat.chatCommandVersion !== 1 && hasHistory ? LEGACY_ENGINE_READ_ONLY : null;
   }
   if (relation.origin === 'native') return 'This native agent conversation is available for inspection. Continue it in its original host.';
