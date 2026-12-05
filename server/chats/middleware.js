@@ -7,6 +7,7 @@ import { getAgentConversationsFeature, getOrdinaryChatExecutionFeature } from '.
 import { ChatContractError, CHAT_MIN_CLIENT_VERSION } from './contracts.js';
 import { assertCallerCanTarget } from './caller.js';
 import { exportChatArchive, importChatArchive } from './archive.js';
+import { enterChatReadScope } from './preparation.js';
 
 const ID = /^[A-Za-z0-9_-]{1,160}$/;
 function fail(message) { throw new ChatContractError('invalid_request', message); }
@@ -184,6 +185,9 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
         });
         await finish(receipt); return;
       }
+      // A send resolves the caller here and three more policy snapshots in the
+      // service; they share one read of the tool catalog, agents and prompts.
+      if (operation === 'commands' && req.method === 'POST') res.once('close', enterChatReadScope());
       const { caller, target } = await human(chatId, {
         reconcileCheckout: req.method === 'GET' && (!operation || operation === 'requests'),
         workspaceRecovery: operation === 'workspace' && !requestId,

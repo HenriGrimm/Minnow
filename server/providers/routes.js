@@ -2,6 +2,7 @@
  * HTTP routes for /api/providers/* (Vite configureServer middleware).
  */
 
+import { invalidateProviderCatalog } from './catalog-cache.js';
 import { ensureProviderRegistry } from './store.js';
 import {
   createProvider,
@@ -304,7 +305,9 @@ export async function handleProviderRequest(req, res, pathname) {
       }
       const query = new URL(req.url ?? pathname, 'http://localhost').searchParams;
       try {
-        sendJson(res, 200, await proxyModels(id, { refresh: query.get('refresh') === '1' }));
+        const refresh = query.get('refresh') === '1';
+        if (refresh) invalidateProviderCatalog(id);
+        sendJson(res, 200, await proxyModels(id, { refresh }));
       } catch (error) {
         if (error?.code !== 'CODEX_CATALOG_BUSY') throw error;
         res.setHeader('Retry-After', '5');

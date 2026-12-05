@@ -9,7 +9,7 @@ import {
   resolveConfigPath,
   resourceToRelativeKey,
 } from './paths.js';
-import { ensureMinnowLayout } from './home.js';
+import { ensureMinnowLayout, LAYOUT_DEFAULT_FILES } from './home.js';
 import {
   mergeConfigMeta,
   migrateChatRowV5ToV6,
@@ -150,13 +150,15 @@ async function renameConfigAtomic(src, dest) {
 async function readConfigJsonUnlocked(relativeKey) {
   const full = relativeKey === 'sessions/state.json'
     ? sessionsJsonPath() : resolveConfigPath(relativeKey);
-  // The full layout check is about 40 filesystem calls, and config is read on
+  // The full layout check is about 70 filesystem calls, and config is read on
   // every tool call. Read first; repair the layout (which writes any missing
-  // default file) only when the file is not there, then read again.
+  // default file) only when one of its default files is not there, then read
+  // again. An optional file such as sub-agents.json would still be missing.
   let raw;
   try { raw = await fs.readFile(full, 'utf8'); }
   catch (err) {
     if (/** @type {NodeJS.ErrnoException} */ (err).code !== 'ENOENT') throw err;
+    if (!LAYOUT_DEFAULT_FILES.has(relativeKey)) return null;
     await ensureMinnowLayout();
   }
   try {

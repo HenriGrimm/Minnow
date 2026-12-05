@@ -9,6 +9,7 @@ import path from 'node:path';
 import { getMinnowHome } from '../config/home.js';
 import { readConfigJson, writeConfigJson } from '../config/store.js';
 import { withFileWriteLocks } from '../workspace/file-write-lock.js';
+import { invalidateProviderCatalog } from './catalog-cache.js';
 import {
   readEncryptedJsonFile,
   writeEncryptedJsonFile,
@@ -173,6 +174,7 @@ async function writeProfile(id, profile) {
   await fs.writeFile(tmp, `${JSON.stringify(profile, null, 2)}\n`, 'utf8');
   invalidateNativeProviderBeforeWrite(previous, profile);
   await renameFileWithRetry(tmp, file);
+  invalidateProviderCatalog(id);
 }
 
 /**
@@ -185,6 +187,7 @@ async function writeSecrets(id, secrets) {
   const file = path.join(dir, 'secrets.json');
   invalidateNativePolicyBeforeWrite(`providers/${id}/secrets.json`);
   await writeEncryptedJsonFile(file, secrets);
+  invalidateProviderCatalog(id);
   await chmodSecrets(file);
 }
 
@@ -614,6 +617,7 @@ export async function deleteProvider(id) {
 
   const dir = providerDir(id);
   await withFileWriteLocks([path.join(dir, 'profile.json')], () => fs.rm(dir, { recursive: true, force: true }));
+  invalidateProviderCatalog(id);
 
   const active = await getActiveProviderId();
   if (active === id) {

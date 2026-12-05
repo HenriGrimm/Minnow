@@ -22,9 +22,14 @@ const LIMITS = {
   sendToFirstRequestMs: 250 * SCALE,
   roundGapMs: 500 * SCALE,
 };
+// Admitting one send with the production readers took about 770 filesystem
+// calls and two provider catalog fetches before they were shared (~390 and 0).
+// On a busy host every call waits behind the event loop, so counts are gated
+// exactly rather than by time.
+const ADMISSION_FS_OPS = 500;
 
 test('chat speed gate', { timeout: 300_000 }, async () => {
-  const report = await runBench({ scenarios: ['plain-chat', 'save-git', 'ten-saves-git', 'deferred-tool'], runs: RUNS, warmup: 1 });
+  const report = await runBench({ scenarios: ['plain-chat', 'save-git', 'ten-saves-git', 'deferred-tool', 'admission-large-store'], runs: RUNS, warmup: 1 });
   const summary = name => report.scenarios[name].summary;
 
   for (const [name, { summary: s }] of Object.entries(report.scenarios)) {
@@ -37,6 +42,10 @@ test('chat speed gate', { timeout: 300_000 }, async () => {
   for (const name of Object.keys(report.scenarios)) {
     assert.ok(summary(name).toolListVariants.p95 <= 1, `${name}: the tool list stays fixed for the whole chat`);
   }
+  const admission = summary('admission-large-store');
+  assert.equal(admission.catalogFetches.p95, 0, 'a warm send reuses the provider catalog instead of fetching /models');
+  assert.ok(admission.admissionFsOps.p95 <= ADMISSION_FS_OPS,
+    `admitting one send issues ${admission.admissionFsOps.p95} filesystem calls (limit ${ADMISSION_FS_OPS}); policy snapshots should share catalog reads`);
 
   // Timing, p50 so one slow run on a shared runner does not fail the gate.
   const checks = [

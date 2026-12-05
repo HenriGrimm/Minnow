@@ -406,6 +406,10 @@ async function chmodSafe(filePath, mode) {
  * SQLite is the sessions store; state.json is only ever an import source.
  * @returns {Promise<string>} Resolved home path
  */
+/** Config files ensureMinnowLayout writes when missing. Any other file stays missing after a repair. */
+export const LAYOUT_DEFAULT_FILES = new Set(['config.json', 'tools.json', 'servers.json', 'skills.json',
+  'system-prompt.json', 'rules.json', 'bugs/state.json']);
+
 export async function ensureMinnowLayout() {
   const home = getMinnowHome();
   await fsp.mkdir(home, { recursive: true });
@@ -431,6 +435,7 @@ export async function ensureMinnowLayout() {
     { rel: 'rules.json', data: DEFAULT_RULES },
     { rel: 'bugs/state.json', data: { version: 1, bugs: [] } },
   ];
+  // LAYOUT_DEFAULT_FILES names exactly these; readers repair only for them.
 
   for (const { rel, data } of defaults) {
     const full = path.join(home, rel);

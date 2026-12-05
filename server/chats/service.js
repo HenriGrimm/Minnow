@@ -3,7 +3,7 @@ import { createChatRepository, hashChatPayload } from './repository.js';
 import { assertCaller, assertCallerCanTarget } from './caller.js';
 import { createChatPolicy, intersectChatPolicies, assertChatPolicyWithinCeiling, assertChatToolAllowed } from './policy.js';
 import { ChatContractError, validateChatCommand, validateChatId, validateModelSelection, validateChatTaskResult, validateChatError, validateChatSendIntent } from './contracts.js';
-import { captureChatTurnIntent } from './preparation.js';
+import { captureChatTurnIntent, withChatReadScope } from './preparation.js';
 import { getAgentConversationsFeature, getOrdinaryChatExecutionFeature } from './feature.js';
 import { resolveAgentModelSelection } from './model-selection.js';
 import { assertOrdinaryChatConsent, ordinaryChatConsentHash } from './ordinary-consent.js';
@@ -277,7 +277,8 @@ export function createChatCommandService({
     checked(validateChatId(input.chatId));
     const key = keyFor(input), intent = hashChatPayload({ ...input, mode, clientRequestId: key,
       ...(legacyCompletion ? { legacyCompletion: true, retainOnly: legacyCompletion.retainOnly } : {}) });
-    return serialized(input.chatId, async () => {
+    // The policy snapshots below share one catalog read (withChatReadScope).
+    return serialized(input.chatId, () => withChatReadScope(async () => {
       assertLegacyAdmission();
       const previous = await replay(caller, input, key, intent);
       if (previous) return previous;
@@ -393,7 +394,7 @@ export function createChatCommandService({
       announce(record);
       if (mode !== 'steer' && record.state === 'queued') schedule(input.chatId);
       return receipt(record);
-    });
+    }));
   }
   const send = (caller, input, proof) => sendCommand(caller, input, null, proof);
   /**

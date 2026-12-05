@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -65,8 +66,64 @@ async function rawPrompts(root, required = false) {
   return result;
 }
 
+const readScope = new AsyncLocalStorage();
+/** Catalog reads one admission may share. Never settings: they carry the policy. */
+const SCOPED_READS = ['listTools', 'loadWorkAgents', 'loadSubAgentTypes', 'loadPromptSources'];
+
+/**
+ * Share catalog reads across the policy snapshots of one send. Admission
+ * resolves the caller, the target, the profile and a final recheck, and each
+ * snapshot read the same tool catalog, agents and prompt files again: about
+ * 400 filesystem calls per send. Settings are still read every time, because
+ * they carry the policy the recheck exists to observe. The scope closes when
+ * fn settles, so the turn it schedules reads everything fresh.
+ * @template T
+ * @param {() => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+export async function withChatReadScope(fn) {
+  if (readScope.getStore()?.open) return fn();
+  const store = { open: true, reads: new Map() };
+  try { return await readScope.run(store, fn); }
+  finally { store.open = false; store.reads.clear(); }
+}
+
+/** withChatReadScope for an HTTP handler: enter now, call the result when the response closes. */
+export function enterChatReadScope() {
+  if (readScope.getStore()?.open) return () => {};
+  const store = { open: true, reads: new Map() };
+  readScope.enterWith(store);
+  return () => { store.open = false; store.reads.clear(); };
+}
+
+function scopedRead(name, read) {
+  return async (...args) => {
+    const store = readScope.getStore();
+    let key;
+    try { key = name + ':' + JSON.stringify(args); } catch { key = null; }
+    // A wrapped adapter can wrap another scoped read of the same name; the
+    // inner one must read, not wait for the outer promise that waits for it.
+    if (!store?.open || key === null || store.active?.has(key)) return read(...args);
+    let pending = store.reads.get(key);
+    if (!pending) {
+      const inner = Object.create(store, { active: { value: new Set([...(store.active ?? []), key]) } });
+      pending = readScope.run(inner, () => Promise.resolve().then(() => read(...args)));
+      store.reads.set(key, pending);
+      pending.catch(() => { if (store.reads.get(key) === pending) store.reads.delete(key); });
+    }
+    // Callers may extend what they receive (a type prompt joins userRaw).
+    return structuredClone(await pending);
+  };
+}
+
 /** Load normal persisted settings and real schemas; adapters keep tests off the live home. */
 export function createChatPreparationAdapters(overrides = {}) {
+  const adapters = createUnscopedPreparationAdapters(overrides);
+  for (const name of SCOPED_READS) if (typeof adapters[name] === 'function') adapters[name] = scopedRead(name, adapters[name]);
+  return adapters;
+}
+
+function createUnscopedPreparationAdapters(overrides) {
   return {
     loadComposer: loadChatPreparationComposer,
     async loadSkill(id) {

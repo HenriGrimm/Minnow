@@ -11,12 +11,20 @@
  * - totalMs: POST send → execution reaches a terminal state
  * - gitSpawns: git processes launched during the run
  * - toolListVariants: distinct `tools` arrays sent to the provider in one chat
+ * - admissionMs: POST send → 202 (the send is accepted and queued)
+ * - admissionFsOps: filesystem requests issued while admitting one send
+ * - catalogFetches: provider /models requests per send (admission + preparation)
+ *
+ * admission-large-store runs the production settings, tool, agent, prompt and
+ * provider-catalog readers (not the stubs) beside 2,000 other chats. A busy
+ * server makes every filesystem call slow, so the count is what it multiplies.
  *
  * MINNOW_TRACE_SPAWNS=1 prints which caller launched each subprocess.
  *
  * Never touches the live ~/.minnow. Usage:
  *   node scripts/bench-chat.mjs [--runs 10] [--scenario save-git,plain-chat] [--out file.json]
  */
+import { createHook } from 'node:async_hooks';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -27,7 +35,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TERMINAL = new Set(['completed', 'failed', 'stopped', 'recovery_required']);
 const CONTENT = 'blue sky\n';
 
-/** @typedef {{ name: string, toolNames: string[], git?: boolean, respond: (body: any, state: any) => any, verify?: (workspace: string, state: any) => Promise<string | null> }} Scenario */
+/** @typedef {{ name: string, toolNames: string[], git?: boolean, realAdapters?: boolean, fillerChats?: number, respond: (body: any, state: any) => any, verify?: (workspace: string, state: any) => Promise<string | null> }} Scenario */
+
+// Counts libuv filesystem requests while `counting` is set (admission only).
+let counting = false, fsOps = 0;
+createHook({ init(_id, type) { if (counting && type.startsWith('FSREQ')) fsOps++; } }).enable();
 
 const lastRole = body => body.messages?.at(-1)?.role;
 const toolResults = body => (body.messages ?? []).filter(m => m.role === 'tool');
@@ -85,6 +97,13 @@ const SCENARIOS = [
     },
     verify: async (_workspace, state) => state.notLoaded ? 'a deferred call returned "not loaded"' : null,
   },
+  {
+    name: 'admission-large-store',
+    realAdapters: true,
+    fillerChats: 2000,
+    toolNames: ['read_file', 'save_file'],
+    respond: () => 'Done.',
+  },
 ];
 
 function parseArgs(argv) {
@@ -112,7 +131,7 @@ const median = values => percentile(values, 0.5);
 
 function summarize(samples) {
   const fields = ['sendToFirstRequestMs', 'roundGapMs', 'totalMs', 'gitSpawns', 'toolListVariants', 'providerRequests',
-    'toolsJsonChars', 'policyMs', 'checkpointMs', 'toolExecutionMs', 'preparationMs'];
+    'toolsJsonChars', 'policyMs', 'checkpointMs', 'toolExecutionMs', 'preparationMs', 'admissionMs', 'admissionFsOps', 'catalogFetches'];
   const summary = {};
   for (const field of fields) {
     const values = samples.filter(s => !s.error).map(s => s[field]);
@@ -165,8 +184,10 @@ async function runScenario(environment, scenario, { runs, warmup }, getSpawns) {
     const match = /RUN:(bench-[a-z-]+-\d+)/.exec(text);
     return match ? states.get(match[1]) : null;
   };
+  const filler = Array.from({ length: scenario.fillerChats ?? 0 }, (_, i) => `filler-${i}`);
   const fixture = await environment.fixture(t, {
-    chats: Object.fromEntries(ids.map(id => [id, {}])),
+    realAdapters: scenario.realAdapters === true,
+    chats: Object.fromEntries([...filler, ...ids].map(id => [id, {}])),
     toolNames: scenario.toolNames,
     prepareWorkspace: scenario.git ? initGit : undefined,
     respond: async (body) => {
@@ -192,8 +213,13 @@ async function runScenario(environment, scenario, { runs, warmup }, getSpawns) {
         file: n => `out-${i}-${n}.txt` };
       states.set(id, state);
       const spawnsBefore = getSpawns();
+      const catalogBefore = fixture.catalogRequests;
       const started = performance.now();
-      const sent = await fixture.request(`/api/chats/${id}/commands`, { action: 'send', text: `RUN:${id} please do the task`, clientRequestId: `send-${id}` });
+      fsOps = 0; counting = true;
+      let sent;
+      try { sent = await fixture.request(`/api/chats/${id}/commands`, { action: 'send', text: `RUN:${id} please do the task`, clientRequestId: `send-${id}` }); }
+      finally { counting = false; }
+      const admissionMs = +(performance.now() - started).toFixed(2), admissionFsOps = fsOps;
       let sample;
       if (sent.status !== 202) {
         sample = { error: `send rejected ${sent.status}: ${JSON.stringify(sent.body).slice(0, 200)}` };
@@ -212,6 +238,9 @@ async function runScenario(environment, scenario, { runs, warmup }, getSpawns) {
           sample = {
             status: execution.status,
             sendToFirstRequestMs: +(state.arrivals[0] - started).toFixed(2),
+            admissionMs,
+            admissionFsOps,
+            catalogFetches: fixture.catalogRequests - catalogBefore,
             roundGapMs: gaps.length ? +median(gaps) : null,
             totalMs: +(finished - started).toFixed(2),
             gitSpawns: (getSpawns().git ?? 0) - (spawnsBefore.git ?? 0),
@@ -257,7 +286,7 @@ export async function runBench({ scenarios = SCENARIOS.map(s => s.name), runs = 
       const samples = await runScenario(environment, scenario, { runs, warmup }, getProcessSpawnCounts);
       report.scenarios[name] = { summary: summarize(samples), samples };
       const s = report.scenarios[name].summary;
-      log(`[bench] ${name}: first request p50 ${s.sendToFirstRequestMs.p50} ms · gap p50 ${s.roundGapMs.p50} ms · total p50 ${s.totalMs.p50} ms · git ${s.gitSpawns.p50} · tool lists ${s.toolListVariants.p50}${s.failures.length ? ` · ${s.failures.length} failed` : ''}`);
+      log(`[bench] ${name}: first request p50 ${s.sendToFirstRequestMs.p50} ms · gap p50 ${s.roundGapMs.p50} ms · total p50 ${s.totalMs.p50} ms · git ${s.gitSpawns.p50} · tool lists ${s.toolListVariants.p50} · admit p50 ${s.admissionMs.p50} ms / ${s.admissionFsOps.p50} fs ops / ${s.catalogFetches.p50} catalog fetches${s.failures.length ? ` · ${s.failures.length} failed` : ''}`);
     }
   } finally {
     await environment.dispose();

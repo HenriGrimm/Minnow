@@ -634,6 +634,18 @@ system prompt is the chat's first message date. Agent CLIs receive the same text
 twice in a row, and never for agent CLIs. Benchmark: `node scripts/bench-chat.mjs`; CI gate:
 `test/chats/chat-speed-gate.test.mjs`.
 
+**Admission reads:** one send resolves four policy snapshots (caller, target, profile, final
+recheck). Within a send they share one read of the tool catalog, work agents, sub-agent types
+and prompt sources (`withChatReadScope` / `enterChatReadScope` in
+[preparation.js](../server/chats/preparation.js)); settings are read every time because they
+carry the policy the recheck observes, and the scope closes when the send settles. Model
+inspection uses provider catalogs shared for 60 s
+([catalog-cache.js](../server/providers/catalog-cache.js)): only complete answers are kept,
+provider profile/secret writes and a manual refresh drop the entry, and a model missing from
+a shared list is looked up fresh before the send is refused. The bench scenario
+`admission-large-store` runs the production readers beside 2,000 chats and the gate holds
+warm sends to 0 catalog fetches and ≤ 500 filesystem calls.
+
 The renderer starts the shared chat listener before enabling composer input. Managed chat
 distinguishes streaming arguments, waiting for dispatch and execution. Progress updates
 carry a character count and optionally a bounded save basename. Settings → Models → Routing

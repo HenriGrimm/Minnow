@@ -29,7 +29,10 @@ function samePair(a, b) { return a?.providerId === b?.providerId && a?.modelId =
 export function createAgentModelAdapters(overrides = {}) {
   return {
     listProviders: async () => (await import('../providers/store.js')).listProviders(),
-    listModels: async (id) => (await import('../providers/proxy.js')).proxyModels(id),
+    // Shared for a minute: every send inspects its model, and remote catalogs
+    // cost a network round trip (providers/catalog-cache.js).
+    listModels: async (id) => (await import('../providers/catalog-cache.js')).cachedProviderModels(id),
+    refreshModels: async (id) => (await import('../providers/catalog-cache.js')).cachedProviderModels(id, { refresh: true }),
     readCapabilities: async (id) => (await import('../providers/capabilities-store.js')).readCapabilities(id),
     readReasoningDefaults: async () => (await (await import('../config/store.js')).readConfigJson('model-reasoning-defaults.json'))?.defaults,
     listPools: async () => {
@@ -47,6 +50,8 @@ export function createAgentModelAdapters(overrides = {}) {
       return (await getAllowanceTracker()).availability(await allowanceContext(selection.providerId, selection.modelId));
     },
     ...overrides,
+    // A replaced catalog has no shared copy to go stale.
+    ...(overrides.listModels && !overrides.refreshModels ? { refreshModels: undefined } : {}),
   };
 }
 
@@ -220,7 +225,16 @@ export async function inspectAgentModel(selection, context = {}) {
   catch (error) { abort(snapshot); if (error?.name === 'AbortError') throw error; unavailable('The selected provider catalog is unavailable'); }
   abort(snapshot);
   if (catalog?.error || catalog?.unreachable) unavailable('The selected provider is unavailable or not authenticated');
-  const model = (Array.isArray(catalog) ? catalog : catalog?.data ?? []).find((row) => row.id === selected.modelId);
+  const rows = (value) => Array.isArray(value) ? value : value?.data ?? [];
+  let model = rows(catalog).find((row) => row.id === selected.modelId);
+  if (!model && typeof snapshot.adapters.refreshModels === 'function') {
+    // The shared catalog can predate a model downloaded or enabled moments ago.
+    try { catalog = await snapshot.adapters.refreshModels(provider.id); }
+    catch (error) { abort(snapshot); if (error?.name === 'AbortError') throw error; unavailable('The selected provider catalog is unavailable'); }
+    abort(snapshot);
+    if (catalog?.error || catalog?.unreachable) unavailable('The selected provider is unavailable or not authenticated');
+    model = rows(catalog).find((row) => row.id === selected.modelId);
+  }
   if (!model || model.enabled === false || ['embedding', 'embeddings', 'image', 'imagegen'].includes(model.type)) unavailable('The selected model is not advertised for chat by its provider');
   const caps = await snapshot.capabilities(provider.id);
   abort(snapshot);
