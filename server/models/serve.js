@@ -51,7 +51,7 @@ import {
 } from './llama-args.js';
 import { appendServeLog } from './serve-logs.js';
 import { setProviderThinkingBudgetSupport } from '../providers/capabilities-store.js';
-import { readGgufMetadata } from './gguf-metadata.js';
+import { addShardTensorBytes, readGgufMetadata } from './gguf-metadata.js';
 import { listSplitGgufSiblings } from './split-gguf.js';
 import { normalizeExtraArgs } from '../../src/models/argv-tokenize.mjs';
 import { diagnoseLlamaFailure } from './diagnose-llama-failure.js';
@@ -886,7 +886,10 @@ async function validateServeModelTarget(runtime, rawModelPath) {
   return { modelPath, ggufMeta: await readGgufMetadata(modelPath), fileSizeBytes };
 }
 
-/** Read the same shards llama.cpp loads, including a user-supplied Qwen4 embedding table. */
+/**
+ * Read the same shards llama.cpp loads, including a user-supplied Qwen4 embedding table, and
+ * add every shard's tensor bytes to the header so the planner sees the whole model.
+ */
 async function readLlamaSplitWeights(modelPath, ggufMeta, fileSizeBytes, extraArgs, shardEnv, cwd) {
   const qwen4 = ggufMeta?.tokenizerPre === 'qwen4';
   let externalPle = null;
@@ -907,10 +910,6 @@ async function readLlamaSplitWeights(modelPath, ggufMeta, fileSizeBytes, extraAr
   const siblings = await listSplitGgufSiblings(modelPath, ggufMeta?.splitCount, {
     allowMissingLast: !!externalPle && ggufMeta?.splitCount === 2,
   });
-  if (!qwen4) {
-    return { ggufMeta, fileSizeBytes: siblings.reduce((total, file) => total + file.size, fileSizeBytes) };
-  }
-
   const parts = await Promise.all(siblings.map(async (file) => ({
     ...file, header: await readGgufMetadata(file.filePath),
   })));
@@ -919,12 +918,7 @@ async function readLlamaSplitWeights(modelPath, ggufMeta, fileSizeBytes, extraAr
     : parts;
   for (const { header, size } of effectiveParts) {
     fileSizeBytes += size;
-    if (!header) continue;
-    ggufMeta = {
-      ...ggufMeta,
-      layerBytes: ggufMeta.layerBytes + header.layerBytes,
-      fixedBytes: ggufMeta.fixedBytes + header.fixedBytes,
-    };
+    if (ggufMeta) ggufMeta = addShardTensorBytes(ggufMeta, header);
   }
   return { ggufMeta, fileSizeBytes };
 }
@@ -1179,6 +1173,8 @@ async function startServeWithFiles(body) {
     libraryId: libraryId || undefined,
     llamaDevices: await listLlamaGpuDevices(llamaServerPath, llamaVariant),
     asymmetricKv: llamaAsymmetricKv,
+    // Forks pin older llama.cpp trees that may not know draft-mtp; only upstream defaults it on.
+    defaultMtp: !llamaEngineId || llamaEngineId === 'upstream',
   };
   let launch = buildLlamaServerLaunch(launchOpts);
 

@@ -1,5 +1,6 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { listSplitGgufSiblings } from './split-gguf.js';
 
 const GGUF_MAGIC = 0x46554747; 
 
@@ -335,11 +336,23 @@ function resolveHybridAttention(arch, nLayers, kv, swa, tensors) {
 /**
  * @typedef {object} GgufTensorSummary
  * @property {number} layerBytes
- * @property {number} fixedBytes
+ * @property {number} fixedBytes Embedding / output tensors, minus `hostResidentBytes`.
+ * @property {number} hostResidentBytes Tensors llama.cpp keeps in host memory at every `-ngl`.
+ * @property {number} expertBytes MoE expert tensors (`*_exps`), a subset of `layerBytes`.
  * @property {number} nVocab
  * @property {number} ssmLayerCount
  * @property {boolean} pleOnly
  */
+
+/**
+ * Tensors llama.cpp never offloads: the per-layer / n-gram embedding table (Gemma 3n, Qwen4)
+ * is a row lookup, so it stays on the CPU (mmapped, lazily read) whatever `-ngl` says.
+ * Counting it as VRAM made Qwen4-35B-A3B look 11 GB larger on the GPU than it is.
+ */
+const HOST_RESIDENT_TENSORS = new Set(['per_layer_token_embd.weight']);
+
+/** MoE expert weights — what `--n-cpu-moe` and `--fit` move to system RAM first. */
+const EXPERT_TENSOR = /\.ffn_(?:gate|up|down|gate_up)_exps\./;
 
 /**
  * @param {HeaderReader} reader
@@ -349,6 +362,8 @@ function resolveHybridAttention(arch, nLayers, kv, swa, tensors) {
 async function readTensorIndex(reader, tensorCount) {
   let layerBytes = 0;
   let fixedBytes = 0;
+  let hostResidentBytes = 0;
+  let expertBytes = 0;
   let nVocab = 0;
   let pleOnly = false;
   const ssmLayers = new Set();
@@ -367,8 +382,11 @@ async function readTensorIndex(reader, tensorCount) {
     const [blockSize, blockBytes] = GGML_TYPE_SIZES[type] ?? [1, 4];
     const bytes = (elements / blockSize) * blockBytes;
 
-    if (name.startsWith('blk.')) {
+    if (HOST_RESIDENT_TENSORS.has(name)) {
+      hostResidentBytes += bytes;
+    } else if (name.startsWith('blk.')) {
       layerBytes += bytes;
+      if (EXPERT_TENSOR.test(name)) expertBytes += bytes;
       const dot = name.indexOf('.', 4);
       const idx = dot > 4 ? Number(name.slice(4, dot)) : NaN;
       if (Number.isInteger(idx) && name.includes('.ssm_')) ssmLayers.add(idx);
@@ -379,7 +397,15 @@ async function readTensorIndex(reader, tensorCount) {
     if (name === 'token_embd.weight' && dims.length >= 2) nVocab = dims[1];
   }
 
-  return { layerBytes, fixedBytes, nVocab, ssmLayerCount: ssmLayers.size, pleOnly };
+  return {
+    layerBytes,
+    fixedBytes,
+    hostResidentBytes,
+    expertBytes,
+    nVocab,
+    ssmLayerCount: ssmLayers.size,
+    pleOnly,
+  };
 }
 
 // ── Header ───────────────────────────────────────────────────────────────────
@@ -401,9 +427,12 @@ async function readTensorIndex(reader, tensorCount) {
  * @property {number} nFullAttentionLayers
  * @property {number} fullAttentionInterval
  * @property {number} swaHeadDim
+ * @property {number} indexerKeyLength `{arch}.attention.indexer.key_length` (sparse-attention indexer cache).
  * @property {number} trainCtx
  * @property {number} layerBytes
  * @property {number} fixedBytes
+ * @property {number} hostResidentBytes
+ * @property {number} expertBytes
  * @property {number} splitCount
  * @property {number} fileSizeBytes
  */
@@ -472,9 +501,12 @@ export async function parseGgufHeader(filePath) {
       fullAttentionInterval: hybrid.fullAttentionInterval,
       nextnPredictLayers: hybrid.nextnPredictLayers,
       swaHeadDim: swaKeyLength,
+      indexerKeyLength: asNumber(kv[`${arch}.attention.indexer.key_length`]),
       trainCtx: asNumber(kv[`${arch}.context_length`]),
       layerBytes: tensors.layerBytes,
       fixedBytes: tensors.fixedBytes,
+      hostResidentBytes: tensors.hostResidentBytes,
+      expertBytes: tensors.expertBytes,
       splitCount: Math.max(1, asNumber(kv['split.count'])),
       fileSizeBytes: stat.size,
     };
@@ -517,6 +549,48 @@ export async function readGgufMetadata(filePath) {
   if (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value);
   cache.set(key, parsed);
   return parsed;
+}
+
+/** Per-tensor byte totals that add up across the shards of a split GGUF. */
+const SUMMED_TENSOR_FIELDS = ['layerBytes', 'fixedBytes', 'hostResidentBytes', 'expertBytes'];
+
+/**
+ * Fold one shard's tensor bytes into the shard-00001 header. Only shard 00001 carries the
+ * architecture keys, so everything else comes from `base`.
+ * @param {GgufMetadata} base
+ * @param {Partial<GgufMetadata> | null | undefined} shard
+ * @returns {GgufMetadata}
+ */
+export function addShardTensorBytes(base, shard) {
+  if (!shard) return base;
+  const out = { ...base };
+  for (const field of SUMMED_TENSOR_FIELDS) {
+    out[field] = (Number(base[field]) || 0) + (Number(shard[field]) || 0);
+  }
+  return out;
+}
+
+/**
+ * Header facts for the whole model: shard 00001's header with every sibling shard's tensor
+ * bytes added in. A single-file GGUF reads exactly like readGgufMetadata. Siblings that are
+ * missing or unreadable are skipped — the estimate degrades, the read does not fail.
+ * @param {string} filePath
+ * @returns {Promise<GgufMetadata | null>}
+ */
+export async function readSplitGgufMetadata(filePath) {
+  const head = await readGgufMetadata(filePath);
+  if (!head || !(head.splitCount > 1)) return head;
+  let siblings = [];
+  try {
+    siblings = await listSplitGgufSiblings(path.resolve(filePath), head.splitCount, { allowMissingLast: true });
+  } catch {
+    return head;
+  }
+  let merged = head;
+  for (const sibling of siblings) {
+    merged = addShardTensorBytes(merged, await readGgufMetadata(sibling.filePath));
+  }
+  return merged;
 }
 
 export function clearGgufMetadataCache() {

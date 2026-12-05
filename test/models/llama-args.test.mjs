@@ -743,6 +743,48 @@ describe('llama args', () => {
     assert.equal(flagValue(args, '--spec-draft-p-min'), '0.4');
   });
 
+  test('MTP is on by default for weights with MTP heads, and an explicit none keeps it off', () => {
+    const opts = {
+      modelPath: '/tmp/model.gguf', port: 8085, variant: 'cuda-12.4',
+      hardware: HW_12GB, ggufMeta: { ...GGUF_8B, nextnPredictLayers: 1 }, weightsBytes: WEIGHTS_8B_Q4_KM,
+    };
+    const auto = buildLlamaServerLaunch(opts);
+    assert.equal(flagValue(auto.args, '--spec-type'), 'draft-mtp');
+    assert.equal(auto.settings.spec_type, 'draft-mtp');
+
+    const off = buildLlamaServerLaunch({ ...opts, settings: { spec_type: 'none' } });
+    assert.equal(off.args.includes('--spec-type'), false);
+    // Persisted so a restart does not bring the default back.
+    assert.equal(off.settings.spec_type, 'none');
+
+    const fork = buildLlamaServerLaunch({ ...opts, defaultMtp: false });
+    assert.equal(fork.args.includes('--spec-type'), false);
+
+    const noHeads = buildLlamaServerLaunch({ ...opts, ggufMeta: GGUF_8B });
+    assert.equal(noHeads.args.includes('--spec-type'), false);
+
+    const ngram = buildLlamaServerLaunch({ ...opts, settings: { spec_type: 'ngram-mod' } });
+    assert.equal(flagValue(ngram.args, '--spec-type'), 'ngram-mod');
+  });
+
+  test('auto mode leaves MTP off when MoE experts have to spill to system RAM', () => {
+    const ggufMeta = {
+      arch: 'qwen4exp', nLayers: 41, nKvHeads: 2, headDim: 256, nEmbd: 2048, nVocab: 248320,
+      nExperts: 256, nFullAttentionLayers: 11, trainCtx: 1048576, nextnPredictLayers: 1,
+      layerBytes: 19733974528, fixedBytes: 771301376, hostResidentBytes: 11520258048,
+      expertBytes: 18001952768, indexerKeyLength: 128,
+    };
+    const launch = buildLlamaServerLaunch({
+      modelPath: '/tmp/model.gguf', port: 8085, variant: 'cuda-13',
+      hardware: { gpuVramGb: 16, availableRamGb: 47, totalRamGb: 64, backend: 'cuda' },
+      ggufMeta, weightsBytes: 32036540704,
+    });
+    assert.ok(launch.plan.expertsOnHostGb > 0);
+    assert.equal(launch.args.includes('--spec-type'), false);
+    assert.equal(flagValue(launch.args, '--fit'), 'on');
+    assert.ok(Number(flagValue(launch.args, '-c')) >= 32768);
+  });
+
   test('draft-mtp needs no draft model, and spec flags vanish when the mode is off', () => {
     const mtp = buildLlamaServerArgs({
       modelPath: '/tmp/model.gguf',

@@ -40,6 +40,7 @@ import type {
 } from '../types';
 import { createIcon, type IconName } from './icon';
 import { getModelRowForSelectOrCanonicalId, resolveModelInfo, showCachedModelInfo } from '../api/models';
+import { chatModelDisplayName } from '../models/selection';
 import { getPermissionLevelCached } from '../config/tool-security-meta';
 import { PERMISSION_LEVEL_META } from '../lib/permissions.mjs';
 import { resolveChatWorktreeRoot } from '../state/chat-worktree';
@@ -774,7 +775,13 @@ function showGraphiteThreadSummary(area: HTMLElement, chat: Chat): void {
     const relative = chat.workspacePath && worktree.startsWith(`${chat.workspacePath}/`) ? worktree.slice(chat.workspacePath.length + 1) : worktree;
     add('gitBranch', relative, worktree);
   }
-  if (chat.modelId) add('appModels', getModelRowForSelectOrCanonicalId(chat.modelId)?.display_name || chat.modelId);
+  if (chat.modelId) {
+    const name = chatModelDisplayName(
+      { providerId: chat.providerId, modelId: chat.modelId },
+      getModelRowForSelectOrCanonicalId(chat.modelId)?.display_name,
+    );
+    add('appModels', name, name === chat.modelId ? undefined : chat.modelId);
+  }
   add('shieldCheck', PERMISSION_LEVEL_META[getPermissionLevelCached()].label);
   area.prepend(summary);
 }

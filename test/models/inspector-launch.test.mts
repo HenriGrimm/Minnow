@@ -70,6 +70,12 @@ describe('inspector-launch draft helpers', () => {
     assert.equal(payload.kv_unified, true);
   });
 
+  it('sends an explicit speculative Off in auto mode, and leaves unset as Auto (MTP default)', () => {
+    assert.equal(settingsForDraft({ spec_type: 'none' }).spec_type, 'none');
+    assert.equal(settingsForDraft({ batch_size: 512 }).spec_type, undefined);
+    assert.equal(settingsForDraft({ spec_type: 'draft-mtp' }).spec_type, 'draft-mtp');
+  });
+
   it('preserves selected context when toggling between shared and separate KV', () => {
     const draft = { fit_mode: 'manual' as const, ctx: 98304 * 3, parallel: 3 };
     const displayed = displayedLaunchFrom(draft, PLAN, 262144);
@@ -215,8 +221,8 @@ describe('inspector-launch draft helpers', () => {
     assert.equal(payload.spec_type, 'draft-mtp');
     assert.equal(payload.spec_draft_n_max, 5);
     assert.equal(payload.spec_draft_p_min, 0.4);
-    // `none` is the absence of the flag, not a value to send.
-    assert.equal(settingsForDraft({ spec_type: 'none' }).spec_type, undefined);
+    // `none` is an explicit Off now: unset means Auto, which turns MTP on for capable weights.
+    assert.equal(settingsForDraft({ spec_type: 'none' }).spec_type, 'none');
   });
 
   it('carries device split fields through an auto draft', () => {
@@ -235,9 +241,12 @@ describe('inspector-launch draft helpers', () => {
   it('snapCtxPerSlot and contextSliderMax never exceed trainCtx', () => {
     assert.equal(contextSliderMax(8192), 8192);
     assert.equal(contextSliderMax(131072), 131072);
-    // Missing header → last ladder rung, not an unbounded slider.
-    assert.equal(contextSliderMax(null), CONTEXT_LADDER[CONTEXT_LADDER.length - 1]);
-    assert.equal(contextSliderMax(undefined), CONTEXT_LADDER[CONTEXT_LADDER.length - 1]);
+    // A 1M-token header (Qwen4) gets the whole window, not the old 256k ceiling.
+    assert.equal(contextSliderMax(1_048_576), 1_048_576);
+    assert.equal(contextSliderMax(4_000_000), CONTEXT_LADDER[CONTEXT_LADDER.length - 1]);
+    // Missing header → 256k, not an unbounded slider.
+    assert.equal(contextSliderMax(null), 262_144);
+    assert.equal(contextSliderMax(undefined), 262_144);
     // 20k requested but trained context is 8k → snap to 8192, not 16384.
     assert.equal(snapCtxPerSlot(20000, 8192), 8192);
     // 5k under an 8k cap → floor onto the 1k slider grid (4096).

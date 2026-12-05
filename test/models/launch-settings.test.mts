@@ -46,6 +46,7 @@ describe('launch settings', () => {
   test('contextSliderMax caps at trained context when known', () => {
     assert.equal(contextSliderMax(8192), 8192);
     assert.equal(contextSliderMax(262_144), 262_144);
+    assert.equal(contextSliderMax(1_048_576), 1_048_576);
     assert.equal(contextSliderMax(null), CONTEXT_SLIDER_MAX);
   });
 

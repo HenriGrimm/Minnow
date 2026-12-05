@@ -176,7 +176,26 @@ export function kvCacheBytes(geometry, ctx, cacheType = 'f16', opts = {}) {
   const fullBytes = kvBytes * geometry.nKvHeads * geometry.headDim;
   const windowBytes = kvBytes * geometry.nKvHeads * swaHeadDim;
 
-  return fullBytes * fullLayers * tokens + windowBytes * windowedLayers * windowTokens;
+  return (
+    fullBytes * fullLayers * tokens +
+    windowBytes * windowedLayers * windowTokens +
+    indexerBytesPerToken(geometry) * tokens
+  );
+}
+
+/** llama.cpp stores the sparse-attention indexer keys as f32, whatever `--cache-type-k` says. */
+const INDEXER_ELEMENT_BYTES = 4;
+
+/**
+ * Indexer cache bytes per token (sparse-attention models such as Qwen4): one f32 key of
+ * `indexerKeyLength` per full-attention layer. Measured against llama-server's own
+ * "indexer KV cache" line (1280 MiB at 262144 tokens over 10 layers of 128).
+ * @param {ModelGeometry} geometry
+ */
+function indexerBytesPerToken(geometry) {
+  const width = Number(geometry.indexerKeyLength) || 0;
+  if (!(width > 0)) return 0;
+  return width * INDEXER_ELEMENT_BYTES * fullAttentionLayers(geometry);
 }
 
 /**
@@ -188,7 +207,10 @@ export function kvCacheBytes(geometry, ctx, cacheType = 'f16', opts = {}) {
  */
 export function kvBytesPerToken(geometry, cacheType = 'f16') {
   const { k, v } = kvElementBytesPair(cacheType);
-  return (k + v) * fullAttentionLayers(geometry) * geometry.nKvHeads * geometry.headDim;
+  return (
+    (k + v) * fullAttentionLayers(geometry) * geometry.nKvHeads * geometry.headDim +
+    indexerBytesPerToken(geometry)
+  );
 }
 
 /**
@@ -242,6 +264,8 @@ export function weightsBytesFor(paramsB, quant) {
  * @property {number} [ubatch]
  * @property {boolean} [swaFull] `--swa-full`: sliding-window layers hold the full context.
  * @property {number} [draftWeightsBytes] Speculative draft model file size, when one is set.
+ * @property {number} [expertsOnHostBytes] MoE expert bytes moved to system RAM (`--n-cpu-moe`,
+ *   or what `--fit` spills). Capped at the experts actually on the GPU.
  */
 
 /**
@@ -256,7 +280,11 @@ export function weightsBytesFor(paramsB, quant) {
  * @property {number} gpuLayers
  * @property {number} nLayers
  * @property {import('./model-geometry.d.mts').GeometrySource} geometrySource
- * @property {{ weightsVram: number, weightsRam: number, kvVram: number, kvRam: number, compute: number, overhead: number }} breakdown Bytes.
+ * @property {number} fitBytes What must fit the run's budget: on a GPU run, everything except
+ *   the weights that live in host memory by design (n-gram embedding tables, spilled experts),
+ *   which are not competing for VRAM. Equal to `totalBytes` on a CPU run.
+ * @property {{ weightsVram: number, weightsRam: number, weightsHostOnly: number, kvVram: number, kvRam: number, compute: number, overhead: number }} breakdown Bytes.
+ *   `weightsHostOnly` is the part of `weightsRam` that stays in RAM at every `-ngl`.
  */
 
 /** @param {number} bytes */
@@ -271,24 +299,40 @@ function toGb(bytes) {
  * `-ngl` exceeds the block count. When the GGUF header gave us exact per-tensor sizes we use
  * the real repeating/fixed split; otherwise we fall back to a proportional one, which
  * overstates GPU use for models with a large vocabulary.
+ *
+ * Host-resident tensors (the n-gram embedding table) never reach the GPU, and spilled MoE
+ * experts come off the offloaded blocks; both land in `hostOnly`.
  * @param {ModelGeometry} geometry
  * @param {number} weightsBytes
  * @param {number} gpuLayers
  * @param {boolean} offloadOutput
+ * @param {number} expertsOnHostBytes
  */
-function splitWeights(geometry, weightsBytes, gpuLayers, offloadOutput) {
+function splitWeights(geometry, weightsBytes, gpuLayers, offloadOutput, expertsOnHostBytes) {
   const layerFraction = geometry.nLayers > 0 ? gpuLayers / geometry.nLayers : 0;
-  const exactTotal = (geometry.layerBytes ?? 0) + (geometry.fixedBytes ?? 0);
+  const layerBytes = Math.max(0, geometry.layerBytes ?? 0);
+  const hostBytes = Math.max(0, geometry.hostResidentBytes ?? 0);
+  const exactTotal = layerBytes + Math.max(0, geometry.fixedBytes ?? 0) + hostBytes;
+  // Tensor bytes → file bytes, so every role scales with the real file size.
+  const scale = exactTotal > 0 ? weightsBytes / exactTotal : 1;
 
   let repeating = weightsBytes;
   let fixed = 0;
+  let hostResident = 0;
   if (exactTotal > 0) {
-    repeating = weightsBytes * ((geometry.layerBytes ?? 0) / exactTotal);
-    fixed = weightsBytes - repeating;
+    hostResident = hostBytes * scale;
+    repeating = layerBytes * scale;
+    fixed = weightsBytes - repeating - hostResident;
   }
 
-  const onGpu = repeating * layerFraction + (offloadOutput ? fixed : 0);
-  return { weightsVram: onGpu, weightsRam: weightsBytes - onGpu };
+  const repeatingOnGpu = repeating * layerFraction;
+  // Experts on the offloaded blocks, scaled from tensor bytes to file bytes like `repeating`.
+  const expertsOnGpu = Math.max(0, geometry.expertBytes ?? 0) * scale * layerFraction;
+  const spilled = Math.min(Math.max(0, expertsOnHostBytes || 0) * scale, expertsOnGpu);
+
+  const onGpu = repeatingOnGpu - spilled + (offloadOutput ? fixed : 0);
+  const hostOnly = gpuLayers > 0 ? hostResident + spilled : 0;
+  return { weightsVram: onGpu, weightsRam: weightsBytes - onGpu, hostOnly };
 }
 
 // ── Estimate ─────────────────────────────────────────────────────────────────
@@ -305,7 +349,8 @@ export function estimateRunMemory(input) {
   const ubatch = input.ubatch ?? DEFAULT_UBATCH;
   const requested = input.nGpuLayers ?? geometry.nLayers;
   const gpuLayers = Math.max(0, Math.min(geometry.nLayers, requested));
-  const offloadOutput = requested > geometry.nLayers;
+  // Unset `-ngl` is llama.cpp's "everything": the output and embedding tensors go too.
+  const offloadOutput = input.nGpuLayers == null || requested > geometry.nLayers;
   const onGpu = gpuLayers > 0;
 
   const kvTotal = kvCacheBytes(geometry, ctx, input.cacheType, {
@@ -315,7 +360,13 @@ export function estimateRunMemory(input) {
   const kvVram = geometry.nLayers > 0 ? kvTotal * (gpuLayers / geometry.nLayers) : 0;
   const kvRam = kvTotal - kvVram;
 
-  const split = splitWeights(geometry, weightsBytes, gpuLayers, offloadOutput);
+  const split = splitWeights(
+    geometry,
+    weightsBytes,
+    gpuLayers,
+    offloadOutput,
+    input.expertsOnHostBytes ?? 0,
+  );
   const draftWeights = Math.max(0, input.draftWeightsBytes || 0);
   const weightsVram = split.weightsVram + (onGpu ? draftWeights : 0);
   const weightsRam = split.weightsRam + (onGpu ? 0 : draftWeights);
@@ -339,6 +390,7 @@ export function estimateRunMemory(input) {
     vramBytes,
     ramBytes,
     totalBytes: vramBytes + ramBytes,
+    fitBytes: vramBytes + ramBytes - split.hostOnly,
     kvBytesPerToken: kvBytesPerToken(geometry, input.cacheType),
     gpuLayers,
     nLayers: geometry.nLayers,
@@ -346,6 +398,7 @@ export function estimateRunMemory(input) {
     breakdown: {
       weightsVram,
       weightsRam,
+      weightsHostOnly: split.hostOnly,
       kvVram,
       kvRam,
       compute,

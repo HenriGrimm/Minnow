@@ -156,6 +156,7 @@ const IDLE_TTL_OPTIONS = [
 
 /** `--spec-type` modes worth exposing. */
 const SPEC_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'auto', label: 'Auto — MTP when the model has heads' },
   { value: 'none', label: 'Off' },
   { value: 'draft-mtp', label: 'MTP — heads inside these weights' },
   { value: 'draft-simple', label: 'Draft model' },
@@ -883,7 +884,7 @@ function speculativeSection(
   refresh: () => void,
 ): HTMLElement {
   const draft = draftFor(model.id);
-  const specType = draft?.spec_type ?? 'none';
+  const specType: string = draft?.spec_type ?? 'auto';
   const mtp = mtpCapable(model);
   const needsDraftModel = specType === 'draft-simple' || specType === 'draft-eagle3';
 
@@ -893,12 +894,22 @@ function speculativeSection(
 
   const children: Node[] = [
     selectField('Mode', options, specType, (v) => {
-      touch({ spec_type: v === 'none' ? undefined : (v as LlamaServeSettings['spec_type']) });
+      touch({ spec_type: v === 'auto' ? undefined : (v as LlamaServeSettings['spec_type']) });
       refresh();
     }),
   ];
 
-  if (mtp === false) {
+  if (specType === 'auto' && mtp === true) {
+    children.push(
+      el(
+        'p',
+        'models-hint',
+        'Auto runs MTP with the heads in these weights — no second model. It switches off when MoE experts have to spill to system RAM.',
+      ),
+    );
+  } else if (specType === 'auto') {
+    children.push(el('p', 'models-hint', 'Auto turns MTP on for weights that ship MTP heads.'));
+  } else if (mtp === false) {
     children.push(
       el(
         'p',
@@ -941,7 +952,7 @@ function speculativeSection(
     );
   }
 
-  if (specType !== 'none') {
+  if (specType !== 'none' && specType !== 'auto') {
     children.push(
       numberField('Max draft tokens', draft?.spec_draft_n_max, '3', (v) => {
         touch({ spec_draft_n_max: v });

@@ -150,6 +150,47 @@ describe('run memory', () => {
     assert.equal(est.breakdown.weightsRam, 2 * GIB);
   });
 
+  it('never charges the host-resident n-gram table to VRAM', () => {
+    // Qwen4-style: half the file is a per-layer embedding table llama.cpp keeps on the CPU.
+    const geometry = geom({ layerBytes: 3, fixedBytes: 1, hostResidentBytes: 4 });
+    const est = estimateRunMemory({ geometry, weightsBytes: 8 * GIB, ctx: 0, backend: 'cuda' });
+    assert.equal(est.breakdown.weightsVram, 4 * GIB);
+    assert.equal(est.breakdown.weightsHostOnly, 4 * GIB);
+    assert.equal(est.fitBytes, est.totalBytes - 4 * GIB);
+    const cpu = estimateRunMemory({ geometry, weightsBytes: 8 * GIB, ctx: 0, nGpuLayers: 0 });
+    assert.equal(cpu.fitBytes, cpu.totalBytes);
+  });
+
+  it('counts unset -ngl as llama.cpp does: output and embeddings on the GPU too', () => {
+    const geometry = geom({ layerBytes: 3, fixedBytes: 1 });
+    const est = estimateRunMemory({ geometry, weightsBytes: 8 * GIB, ctx: 0, backend: 'cuda' });
+    assert.equal(est.breakdown.weightsVram, 8 * GIB);
+    assert.equal(est.breakdown.weightsRam, 0);
+  });
+
+  it('moves spilled MoE experts off the card, never more than the experts on it', () => {
+    const geometry = geom({ layerBytes: 6 * GIB, fixedBytes: 2 * GIB, expertBytes: 4 * GIB });
+    const est = estimateRunMemory({
+      geometry, weightsBytes: 8 * GIB, ctx: 0, backend: 'cuda', expertsOnHostBytes: 3 * GIB,
+    });
+    assert.equal(est.breakdown.weightsVram, 5 * GIB);
+    assert.equal(est.breakdown.weightsHostOnly, 3 * GIB);
+    const capped = estimateRunMemory({
+      geometry, weightsBytes: 8 * GIB, ctx: 0, backend: 'cuda', expertsOnHostBytes: 40 * GIB,
+    });
+    assert.equal(capped.breakdown.weightsVram, 4 * GIB);
+  });
+
+  it('adds the sparse-attention indexer cache at f32 whatever the KV type', () => {
+    // llama-server: "indexer KV cache" 1280 MiB at 262144 tokens over 10 full-attention layers.
+    const base = geom({ nLayers: 10, nKvHeads: 2, headDim: 256 });
+    const withIndexer = { ...base, indexerKeyLength: 128 };
+    for (const cacheType of ['f16', 'q4_0']) {
+      const extra = kvCacheBytes(withIndexer, 262144, cacheType) - kvCacheBytes(base, 262144, cacheType);
+      assert.equal(extra, 1280 * 1024 * 1024, cacheType);
+    }
+  });
+
   it('runs on the CPU at ngl 0', () => {
     const est = estimateRunMemory({ geometry: geom(), weightsBytes: 4 * GIB, ctx: 8192, nGpuLayers: 0 });
     assert.equal(est.vramGb, 0);

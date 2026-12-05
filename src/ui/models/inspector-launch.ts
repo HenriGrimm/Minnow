@@ -12,6 +12,9 @@ import type { HardwareSnapshot } from '../../models/types';
 
 const LADDER_MAX = CONTEXT_LADDER[CONTEXT_LADDER.length - 1];
 
+/** Slider ceiling when the GGUF header did not say how long the model was trained for. */
+const UNKNOWN_TRAIN_CTX_MAX = 262_144;
+
 /** Inspector slider floor. Same as the planner's lowest rung. */
 export const CONTEXT_SLIDER_MIN = CONTEXT_LADDER[0];
 
@@ -31,9 +34,9 @@ export interface DisplayedLaunch {
   plan: LlamaLaunchPlan;
 }
 
-/** Slider ceiling: trained context when the header has it, else the last ladder rung, never above 262144. */
+/** Slider ceiling: the trained context when the header has it (up to 1M), else 262144. */
 export function contextSliderMax(trainCtx?: number | null): number {
-  const trained = Number(trainCtx) > 0 ? Math.trunc(Number(trainCtx)) : LADDER_MAX;
+  const trained = Number(trainCtx) > 0 ? Math.trunc(Number(trainCtx)) : UNKNOWN_TRAIN_CTX_MAX;
   return Math.min(trained, LADDER_MAX);
 }
 
@@ -78,7 +81,10 @@ export function settingsForDraft(draft: LlamaServeSettings | undefined): LlamaSe
     if (draft.reasoning_budget_message) {
       out.reasoning_budget_message = draft.reasoning_budget_message;
     }
-    if (draft.spec_type && draft.spec_type !== 'none') {
+    if (draft.spec_type === 'none') {
+      // Explicit Off — unset means Auto, which turns MTP on for weights that carry heads.
+      out.spec_type = 'none';
+    } else if (draft.spec_type) {
       out.spec_type = draft.spec_type;
       if (draft.spec_draft_model) out.spec_draft_model = draft.spec_draft_model;
       if (draft.spec_draft_ngl != null) out.spec_draft_ngl = draft.spec_draft_ngl;

@@ -24,8 +24,20 @@ export interface ModelGeometry {
   swaHeadDim?: number;
   /** Exact bytes of repeating `blk.*` tensors (GGUF only). */
   layerBytes?: number;
-  /** Exact bytes of embedding / output tensors (GGUF only). */
+  /** Exact bytes of embedding / output tensors (GGUF only), minus `hostResidentBytes`. */
   fixedBytes?: number;
+  /**
+   * Bytes llama.cpp keeps in host memory at every `-ngl` — the per-layer / n-gram embedding
+   * table of Gemma 3n and Qwen4 (GGUF only). Never charged to VRAM.
+   */
+  hostResidentBytes?: number;
+  /**
+   * Sparse-attention indexer key width (`{arch}.attention.indexer.key_length`). llama.cpp keeps
+   * a separate f32 indexer cache of this width on every full-attention layer.
+   */
+  indexerKeyLength?: number;
+  /** MoE expert tensor bytes, a subset of `layerBytes` (GGUF only). */
+  expertBytes?: number;
   /**
    * `<arch>.nextn_predict_layers` — multi-token-prediction heads shipped inside the
    * weights. Non-zero is what makes `--spec-type draft-mtp` startable with no draft

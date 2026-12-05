@@ -35,12 +35,16 @@ const QWEN4_GGUF_META = {
   fixedBytes: 10,
 };
 
+const { addShardTensorBytes } = await import('../../server/models/gguf-metadata.js');
+
 mock.module('../../server/models/gguf-metadata.js', {
   namedExports: {
+    addShardTensorBytes,
     readGgufMetadata: async (filePath) => {
       ggufReads.push(filePath);
-      if (path.basename(filePath).includes('-00002-of-')) return { layerBytes: 0, fixedBytes: 240, pleOnly: true };
-      if (filePath.endsWith('.gguf_file')) return { layerBytes: 0, fixedBytes: 500, fileSizeBytes: 512, pleOnly: true };
+      // A PLE-only shard holds just per_layer_token_embd, which the reader reports as host-resident.
+      if (path.basename(filePath).includes('-00002-of-')) return { layerBytes: 0, fixedBytes: 0, hostResidentBytes: 240, pleOnly: true };
+      if (filePath.endsWith('.gguf_file')) return { layerBytes: 0, fixedBytes: 0, hostResidentBytes: 500, fileSizeBytes: 512, pleOnly: true };
       return path.basename(filePath).startsWith('Qwen4-') ? QWEN4_GGUF_META : FAKE_GGUF_META;
     },
   },
@@ -148,7 +152,11 @@ describe('startServe GGUF metadata', () => {
     assert.equal(lastBuildOpts.modelPath, shard);
     assert.equal(lastBuildOpts.weightsBytes, 384);
     assert.equal(lastBuildOpts.mmprojPath, projector);
-    assert.deepEqual(lastBuildOpts.ggufMeta, { ...QWEN4_GGUF_META, fixedBytes: 250 });
+    assert.deepEqual(lastBuildOpts.ggufMeta, {
+      ...QWEN4_GGUF_META,
+      hostResidentBytes: 240,
+      expertBytes: 0,
+    });
     await stopServe(serve.id);
   });
 
@@ -159,7 +167,8 @@ describe('startServe GGUF metadata', () => {
     await fs.writeFile(table, Buffer.alloc(512));
     const serve = await startServe({ modelPath: shard, async: true, llama: { extra_args: ['--ple', table] } });
     assert.equal(lastBuildOpts.weightsBytes, 640);
-    assert.equal(lastBuildOpts.ggufMeta.fixedBytes, 510);
+    assert.equal(lastBuildOpts.ggufMeta.fixedBytes, 10);
+    assert.equal(lastBuildOpts.ggufMeta.hostResidentBytes, 500);
     await stopServe(serve.id);
   });
 

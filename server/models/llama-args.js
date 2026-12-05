@@ -232,6 +232,8 @@ function effectiveLlamaSettings(merged) {
   if (merged.cache_type_k) out.cache_type_k = merged.cache_type_k;
   if (merged.cache_type_v) out.cache_type_v = merged.cache_type_v;
   if (merged.idle_ttl_ms != null) out.idle_ttl_ms = merged.idle_ttl_ms;
+  // An explicit Off survives a restart; without it the MTP default would come back.
+  if (merged.spec_type === 'none') out.spec_type = 'none';
   if (SPEC_TYPES.has(String(merged.spec_type)) && merged.spec_type !== 'none') {
     out.spec_type = merged.spec_type;
     if (merged.spec_draft_model) out.spec_draft_model = merged.spec_draft_model;
@@ -466,6 +468,8 @@ function manualOverBudgetWarning(opts, variant, merged, plan) {
  * @param {string} [opts.libraryId]
  * @param {Array<{ id: string, name?: string, memoryMiB?: number }>} [opts.llamaDevices]
  * @param {boolean} [opts.asymmetricKv] Active engine runs mixed K/V types natively.
+ * @param {boolean} [opts.defaultMtp] Turn `draft-mtp` on for MTP-capable weights when the user
+ *   left speculative decoding unset. Default true; pass false for engines without draft-mtp.
  * @returns {LlamaServerLaunch}
  */
 export function buildLlamaServerLaunch(opts) {
@@ -704,6 +708,20 @@ export function buildLlamaServerLaunch(opts) {
       : '';
   if (reasoningBudgetMessage && !extraHasFlag('--reasoning-budget-message')) {
     args.push('--reasoning-budget-message', reasoningBudgetMessage);
+  }
+
+  // MTP is on by default: the heads ship inside the weights, so it needs no second model.
+  // Auto drops it when the plan had to push MoE experts off the card (the extra verify
+  // tokens would wake more CPU experts than the draft saves), the way Unsloth drops its
+  // drafter when only the model fits. An explicit `spec_type`, including `none`, wins.
+  if (
+    merged.spec_type == null &&
+    opts.defaultMtp !== false &&
+    !extraHasFlag('--spec-type') &&
+    Number(ggufMeta?.nextnPredictLayers) > 0 &&
+    (fitMode === 'manual' || plan.mtp !== false)
+  ) {
+    merged.spec_type = 'draft-mtp';
   }
 
   const specType = SPEC_TYPES.has(String(merged.spec_type)) ? String(merged.spec_type) : '';
