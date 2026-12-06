@@ -1,0 +1,118 @@
+/* Screenshot tiles: what the agent looked at, visible without opening a row. */
+.chat-shots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.chat-shot {
+  position: relative;
+  display: block;
+  min-width: 0;
+  aspect-ratio: 16 / 10;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--mn-border);
+  border-radius: 8px;
+  background: var(--mn-surface-1);
+  color: var(--mn-fg-subtle);
+  cursor: zoom-in;
+  transition: border-color var(--duration-fast) var(--ease-out);
+}
+
+.chat-shot__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* Pages read from the top; the header says the most about where the agent was. */
+  object-position: top center;
+  opacity: 0;
+  transition: opacity var(--duration-normal) var(--ease-out);
+}
+
+.chat-shot--loaded .chat-shot__img { opacity: 1; }
+
+@media (hover: hover) and (pointer: fine) {
+  .chat-shot:hover { border-color: var(--mn-border-strong); }
+}
+
+.chat-shot:focus-visible {
+  outline: 2px solid var(--mn-accent);
+  outline-offset: 2px;
+}
+
+.chat-shot__more {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--mn-bg) 64%, transparent);
+  color: var(--mn-fg);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-shot--missing {
+  display: grid;
+  place-items: center;
+  cursor: default;
+}
+
+/* Under a single call: aligned with the row's action text, outside its disclosure. */
+.tool-call-msg > .tool-call-shots { margin: 6px 0 8px; }
+.chat-thread .tool-call-msg > .tool-call-shots { box-sizing: border-box; padding-left: 21px; }
+
+/* Under a collapsed round's summary line; open, each row shows its own. */
+.tool-call-batch__shots {
+  flex: 1 0 100%;
+  margin-top: 8px;
+  cursor: default;
+}
+.tool-call-batch[open] .tool-call-batch__shots { display: none; }
+
+/* A finished turn's screenshots, between its reply and its file cards. */
+.chat-thread > .chat-turn-shots {
+  width: 100%;
+  max-width: var(--chat-reading-width);
+  align-self: center;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.chat-turn-shots {
+  display: grid;
+  gap: 8px;
+}
+
+.chat-turn-shots[hidden] { display: none; }
+
+.chat-turn-shots__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--mn-fg-muted);
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.chat-turn-shots__icon { color: var(--mn-fg-subtle); }
+
+.chat-turn-shots__count {
+  color: var(--mn-fg-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-turn-shots__grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-shot,
+  .chat-shot__img { transition: none; }
+}

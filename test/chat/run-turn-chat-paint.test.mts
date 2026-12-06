@@ -804,7 +804,7 @@ describe('P10-H tool-row chrome (MIN-773)', () => {
         },
       ],
     });
-    assert.ok(stub.mount.querySelector('.tool-call-screenshot'));
+    assert.ok(stub.mount.querySelector('.tool-call-shots .chat-shot'));
   });
 
   test('execute_command reveals Stop after a background runId result', () => {

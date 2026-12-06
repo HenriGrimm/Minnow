@@ -1,6 +1,7 @@
 import type { Message, ToolCall, ToolResultMessage } from '../types';
 import { isToolResultFailure } from '../lib/tool-result-failure';
 import { formatWorkDuration } from './transcript-turns';
+import { unwrapFacadeToolCall } from '../lib/facade-tool-call';
 
 /**
  * Deterministic tally for a collapsed chat turn ("Read 6 files · Ran 4 commands").
@@ -105,7 +106,7 @@ function changedPaths(result: ToolResultMessage): string[] {
 }
 
 /** What the call acted on. Calls with the same key count once. */
-function targetsFor(kind: TurnSummaryKind, call: ToolCall, args: Record<string, unknown>, result: ToolResultMessage): string[] {
+function targetsFor(kind: TurnSummaryKind, name: string, call: ToolCall, args: Record<string, unknown>, result: ToolResultMessage): string[] {
   switch (kind) {
     case 'read':
     case 'edit': {
@@ -115,7 +116,7 @@ function targetsFor(kind: TurnSummaryKind, call: ToolCall, args: Record<string, 
       return [path ? normalizePath(path) : call.id];
     }
     case 'search':
-      return [`${call.function.name}:${str(args, 'pattern', 'query', 'symbol', 'name', 'path') ?? call.id}`];
+      return [`${name}:${str(args, 'pattern', 'query', 'symbol', 'name', 'path') ?? call.id}`];
     case 'run':
       return [str(args, 'command', 'code', 'script') ?? call.id];
     case 'web':
@@ -181,11 +182,12 @@ export function summarizeTurn(
     for (const call of msg.tool_calls) {
       const result = results.get(call.id);
       if (!result || isToolResultFailure(result.content)) continue;
-      const kind = kindForTool(call.function.name, result);
+      // Facade calls (call_deferred_tool) count as the tool they ran.
+      const { name, args } = unwrapFacadeToolCall(call.function.name, parseArgs(call));
+      const kind = kindForTool(name, result);
       if (!kind) continue;
-      const args = parseArgs(call);
       const tally = tallies.get(kind) ?? { targets: new Set<string>(), weight: 0 };
-      for (const target of targetsFor(kind, call, args, result)) tally.targets.add(target);
+      for (const target of targetsFor(kind, name, call, args, result)) tally.targets.add(target);
       tally.weight += kind === 'asked' ? questionCount(args) : 1;
       tallies.set(kind, tally);
     }

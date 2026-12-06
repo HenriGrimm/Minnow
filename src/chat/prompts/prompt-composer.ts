@@ -305,7 +305,7 @@ const UI_CHECK_TOOLS = ['browser_reserve_tab', 'browser_screenshot', 'browser_sn
 export function resolveUiCheckBody(ctx: ComposeContext): string {
   const tools = ctx.enabledToolIds ?? [];
   if (!UI_CHECK_TOOLS.every(name => tools.includes(name))) return '';
-  return '**Check UI you change:** open it with `browser_reserve_tab` (`url`; add `width: 390` for narrow), then `browser_screenshot` and `browser_snapshot`. Fix what looks wrong before calling it done.';
+  return '**Check UI you change:** open every page or screen you changed with `browser_reserve_tab` (`url`; add `width: 390` for narrow), then `browser_screenshot` and `browser_snapshot`. The user sees each screenshot in the chat. Fix what looks wrong and screenshot it again before calling it done.';
 }
 
 /** Workflows the model can load; listed so it picks one without a discovery call. */

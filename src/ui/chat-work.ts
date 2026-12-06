@@ -7,6 +7,8 @@ import { getPerFileChangeSummary } from '../usage/code-change-ledger';
 import { createTurnChanges } from './chat-turn-changes';
 import { getTurnPresentedFiles } from '../chat/presented-files';
 import { createPresentedFileCards } from './presented-file-cards';
+import { getTurnScreenshots } from '../chat/turn-screenshots';
+import { createTurnScreenshots } from './chat-screenshots';
 import { createTurnTodoPanel, getTurnTodos, updateTodoPanel } from './todo-panel';
 import { getChatTodos } from '../state/sessions';
 import { streamingChatIds } from '../app-state';
@@ -32,6 +34,8 @@ interface WorkGroup {
   cardKey?: string;
   presentedFiles?: HTMLElement | null;
   presentedFilesKey?: string;
+  shots?: HTMLElement | null;
+  shotsKey?: string;
   foot?: HTMLElement | null;
   replies?: HTMLElement[];
   todos?: HTMLDetailsElement | null;
@@ -91,7 +95,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
       if (!target) return false;
       // Streaming markdown can change every token; only structural/phase changes
       // affect the work disclosure. Never walk the transcript for prose deltas.
-      if (target.closest('.history-work-range, .chat-work, .chat-turn-changes, .chat-turn-todos, .chat-presented-files, .chat-reply-foot, .msg-bubble, .thoughts-flow, .managed-chat-requests, .chat-turn-failure')) return false;
+      if (target.closest('.history-work-range, .chat-work, .chat-turn-changes, .chat-turn-todos, .chat-presented-files, .chat-turn-shots, .chat-reply-foot, .msg-bubble, .thoughts-flow, .managed-chat-requests, .chat-turn-failure')) return false;
       // Token counts and elapsed clocks rewrite every ~80ms while streaming; the
       // 1s live tick picks them up. Phase changes still land via classes/data-stream-phase.
       if (target.closest(LIVE_TEXT_LEAVES)) return false;
@@ -352,8 +356,19 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
       group.presentedFiles = createPresentedFileCards(presentedFiles);
       group.presentedFilesKey = presentedFilesKey;
     }
+    // Folded work still shows what the agent looked at; expanded rows carry their own.
+    const shots = ongoing ? [] : getTurnScreenshots(chat, turn.fork + 1, turn.end);
+    const shotsKey = shots.map((shot) => `${shot.url}\u0000${shot.source}`).join('\n');
+    if (group.shotsKey !== shotsKey) {
+      group.shots?.remove();
+      group.shots = createTurnScreenshots(shots);
+      group.shotsKey = shotsKey;
+    }
+    if (group.shots) group.shots.hidden = show;
     const lastRow = rows.at(-1) ?? firstMountedRow ?? group.todos ?? group.button;
-    if (group.presentedFiles && lastRow.nextElementSibling !== group.presentedFiles) lastRow.after(group.presentedFiles);
+    if (group.shots && lastRow.nextElementSibling !== group.shots) lastRow.after(group.shots);
+    const filesAnchor = group.shots ?? lastRow;
+    if (group.presentedFiles && filesAnchor.nextElementSibling !== group.presentedFiles) filesAnchor.after(group.presentedFiles);
     if (!ongoing) {
       const key = `${turn.end}:${run?.endedAt ?? ''}:${turn.fork === primaryFork ? 'primary' : ''}`;
       if (group.cardKey !== key) {
@@ -364,7 +379,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
         group.cardKey = key;
         if (turn.fork === primaryFork) syncTurnChangeActions();
       }
-      const last = group.presentedFiles ?? lastRow;
+      const last = group.presentedFiles ?? group.shots ?? lastRow;
       if (group.card && last.nextElementSibling !== group.card) last.after(group.card);
       syncReplyFoot(group, replies, latest && !full, group.card ?? last, chat);
     } else {
@@ -402,7 +417,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     const buckets = new Map<TranscriptTurn, HTMLElement[]>();
     let current: TranscriptTurn | undefined;
     for (const node of Array.from(mount.children)) {
-      if (!(node instanceof HTMLElement) || node.matches('.chat-work, .chat-turn-changes, .chat-turn-todos, .chat-presented-files, .chat-reply-foot')) continue;
+      if (!(node instanceof HTMLElement) || node.matches('.chat-work, .chat-turn-changes, .chat-turn-todos, .chat-presented-files, .chat-turn-shots, .chat-reply-foot')) continue;
       if (node.classList.contains('history-work-range')) ownedRanges.add(node);
       if (node.classList.contains('history-turn-range')) {
         const scroll = (options.isolated ? mount.parentElement : getChatScrollRoot()) ?? mount;
@@ -444,6 +459,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
       group.button.remove();
       group.card?.remove();
       group.presentedFiles?.remove();
+      group.shots?.remove();
       group.foot?.remove();
       group.todos?.remove();
       groups.delete(fork);
@@ -496,7 +512,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     ownedRanges.clear();
     todoPanel?.remove();
     observer.disconnect();
-    for (const group of groups.values()) { group.button.remove(); group.card?.remove(); group.presentedFiles?.remove(); group.foot?.remove(); group.todos?.remove(); }
+    for (const group of groups.values()) { group.button.remove(); group.card?.remove(); group.presentedFiles?.remove(); group.shots?.remove(); group.foot?.remove(); group.todos?.remove(); }
     for (const row of mount.querySelectorAll('.chat-work-hidden')) row.classList.remove('chat-work-hidden');
     clearSteps(mount);
     syncRunStatus(null);

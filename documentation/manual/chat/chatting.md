@@ -16,6 +16,17 @@ Start with **/ask** for read-only investigation, **/plan** for a saved plan, or 
 | Check a sub-agent | Open **Agents** in the surface launcher and pick the assignment. Use its conversation for a direct follow-up when supported. |
 | Stop execution | Select **Stop** in the composer. Check **Diff** or the terminal before continuing. Work that already ran can leave files or other effects. |
 
+## See what the agent checked
+
+When the agent screenshots a page, the screenshot appears in the thread under that step, including when the step is collapsed. A finished turn lists its screenshots under the reply. Select one to open the viewer:
+
+| You want to… | Do this |
+| --- | --- |
+| Move between screenshots | Use **←** / **→**, the side arrows, or the strip along the bottom. The viewer holds every screenshot in the thread. |
+| Zoom | Click the image to switch between fitted and actual size, use **+** / **−**, or pinch. **0** fits the image again. |
+| Copy or keep one | Use **Copy image**, or **Open in new tab** to save it. |
+| Close | Press **Esc** or click outside the image. |
+
 ## Recover after a failed turn
 
 When a turn fails, a card at the end of the chat says what happened and how to recover. Your message and any finished work stay in the chat.

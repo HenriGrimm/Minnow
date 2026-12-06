@@ -261,7 +261,7 @@ describe('renderToolCall row zones', () => {
     assert.equal(badge?.querySelector('.tool-call-code-change__del')?.textContent, '−1');
   });
 
-  test('browser screenshot attachment uses session token on img and link', () => {
+  test('browser screenshot shows a tile outside the row disclosure, with the session token', () => {
     window = setupDom();
     window.__MINNOW_SESSION_TOKEN__ = 'test-session-token';
     const wrap = renderToolCall('browser_screenshot', {});
@@ -273,12 +273,22 @@ describe('renderToolCall row zones', () => {
         alt: 'Browser screenshot',
       },
     ]);
-    const link = wrap.querySelector('.tool-call-screenshot-link');
-    const img = wrap.querySelector('.tool-call-screenshot');
-    assert.ok(link);
-    assert.ok(img);
-    assert.match(link.getAttribute('href') ?? '', /token=test-session-token/);
-    assert.match(img.getAttribute('src') ?? '', /token=test-session-token/);
+    const grid = wrap.querySelector(':scope > .tool-call-shots');
+    const tile = grid?.querySelector('.chat-shot');
+    assert.ok(tile, 'tile is a direct child grid of the row, not inside the collapsed body');
+    assert.equal(tile.dataset.shotUrl, '/api/browser/screenshot/abc');
+    assert.match(tile.querySelector('img')?.getAttribute('src') ?? '', /token=test-session-token/);
+    assert.equal(wrap.querySelector('.tool-call-body .chat-shot'), null);
+    assert.equal(wrap.querySelector('a[target="_blank"]'), null);
+  });
+
+  test('a failed screenshot call shows no tile', () => {
+    window = setupDom();
+    const wrap = renderToolCall('browser_screenshot', {});
+    renderToolResult(wrap, 'Error: screenshot not captured', [
+      { type: 'image', url: '/api/browser/screenshot/abc', mime: 'image/png' },
+    ], undefined, undefined, { showFailure: true });
+    assert.equal(wrap.querySelector('.chat-shot'), null);
   });
 
   test('run_impeccable detect exit 2 paints as success, not failed', () => {

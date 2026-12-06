@@ -108,6 +108,7 @@ export type ChromeIconName =
   | 'menu'
   | 'plus'
   | 'capture'
+  | 'picture'
   | 'check'
   | 'help'
   | 'info'
@@ -345,6 +346,7 @@ export const ICON_CLASS: Record<IconName, string> = {
   menu: 'fi-rr-menu-burger',
   plus: 'fi-rr-plus-small',
   capture: 'fi-rr-ticket',
+  picture: 'fi-rr-picture',
   check: 'fi-rr-check',
   help: 'fi-rr-interrogation',
   info: 'fi-rr-info',

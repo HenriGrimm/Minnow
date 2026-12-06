@@ -1,12 +1,13 @@
 import { expandGitmojiShortcodes } from '../lib/gitmoji-shortcodes.mjs';
-import { withSessionToken } from '../api/session-token.ts';
 import type { CodeChangeDiffLine, CodeChangeStats, ToolImageAttachment } from '../types';
 import { BUILT_IN_TOOLS } from '../tools/definitions';
 import { renderUnifiedPromptDiff } from './prompt-diff-unified';
 import { formatAskQuestionResultAsListItems } from './format-ask-question-result';
 import { createIcon } from './icon';
 import { syncToolCallBatchForRow } from './tool-call-batch';
+import { syncToolRowShots } from './chat-screenshots';
 import { isToolResultFailure } from '../lib/tool-result-failure';
+import { isFacadeToolName, unwrapFacadeToolCall } from '../lib/facade-tool-call';
 import { resolveChatWorktreeRoot } from '../state/chat-worktree';
 import { sessionState } from '../state/sessions';
 import {
@@ -150,6 +151,8 @@ export function syncToolCallKillButtons(activeRunIds: Set<string>): void {
 }
 
 export function humanizeToolName(name: string): string {
+  // "Calling …" labels get only the name; the inner tool is still streaming in the facade's args.
+  if (isFacadeToolName(name)) return 'tool';
   return LEGACY_TOOL_LABELS[name] ?? TOOL_LABEL_MAP.get(name) ?? name.replace(/_/g, ' ');
 }
 
@@ -707,9 +710,13 @@ export function renderToolCall(
   const empty = options.standalone ? null : document.getElementById('emptyState');
   if (empty) empty.remove();
 
+  const facadeName = name;
+  ({ name, args: argsObj } = unwrapFacadeToolCall(name, argsObj));
+
   const wrap = document.createElement('div');
   wrap.className = 'tool-call-msg';
   wrap.dataset.toolName = name;
+  if (facadeName !== name) wrap.dataset.facadeToolName = facadeName;
   wrap.setAttribute('aria-busy', 'true');
   const argsForPresentation = normalizeArgsForPresentation(argsObj);
   rememberToolArgs(wrap, argsForPresentation);
@@ -882,8 +889,13 @@ export function renderToolResult(
   const displayResult = isImpeccableDetectFindingsResult(result)
     ? stripImpeccableDetectExitBanner(result)
     : result;
+  // Callers pass the args the model sent; a facade row shows the inner tool's.
+  const facadeName = wrap.dataset.facadeToolName;
+  const callArgs = facadeName && toolArgs !== undefined
+    ? unwrapFacadeToolCall(facadeName, toolArgs).args
+    : toolArgs;
   const argsForPresentation = normalizeArgsForPresentation(
-    toolArgs ?? tryParseArgsFromToolWrap(wrap),
+    callArgs ?? tryParseArgsFromToolWrap(wrap),
   );
   const argsRecord = argsRecordFromUnknown(argsForPresentation);
 
@@ -903,7 +915,7 @@ export function renderToolResult(
   );
 
   const isFileCard = wrap.classList.contains('tool-call-msg--file');
-  const displayPath = isFileCard ? resolveFileCardPath(wrap, codeChange, toolArgs) : undefined;
+  const displayPath = isFileCard ? resolveFileCardPath(wrap, codeChange, callArgs) : undefined;
   if (isFileCard && displayPath) {
     wrap.dataset.filePath = displayPath;
     applyFileCardTarget(wrap, displayPath);
@@ -924,6 +936,8 @@ export function renderToolResult(
   }
 
   appendSandboxBadge(summary, result);
+  // Screenshots sit outside the disclosure so a collapsed row still shows them.
+  syncToolRowShots(wrap, failed ? undefined : attachments);
   syncToolCallBatchForRow(wrap);
 
   if (body.dataset.resultRendered === 'true') return;
@@ -969,26 +983,6 @@ export function renderToolResult(
   }
 
   appendCodeChangeDiffPanel(body, codeChange, codeChange?.path);
-
-  if (attachments?.length) {
-    for (const att of attachments) {
-      if (att.type !== 'image' || !att.url) continue;
-      const authenticatedUrl = withSessionToken(att.url);
-      const link = document.createElement('a');
-      link.className = 'tool-call-screenshot-link';
-      link.href = authenticatedUrl;
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.title = 'Open screenshot in a new tab';
-      const img = document.createElement('img');
-      img.className = 'tool-call-screenshot';
-      img.loading = 'lazy';
-      img.alt = att.alt ?? 'Browser screenshot';
-      img.src = authenticatedUrl;
-      link.appendChild(img);
-      body.appendChild(link);
-    }
-  }
 
   if (!rawShownInline) appendRawDisclosure(body, argsForPresentation, displayResult);
 }

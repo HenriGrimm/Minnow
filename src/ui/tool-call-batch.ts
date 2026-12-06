@@ -1,6 +1,7 @@
 import { createIcon } from './icon';
 import { getToolAction } from './tool-call-presentation';
 import { setActivityShimmerText } from './activity-shimmer';
+import { syncBatchShots } from './chat-screenshots';
 
 export interface ToolCallBatchItem {
   name: string;
@@ -116,6 +117,7 @@ export function syncToolCallBatch(batch: HTMLDetailsElement): void {
   }
   batch.querySelector('.tool-call-batch__counts')?.replaceChildren(...countParts);
   paintChips(batch, rows);
+  syncBatchShots(batch, rows);
 
   const status = batch.querySelector<HTMLElement>('.tool-call-batch__status');
   if (status) {
@@ -179,6 +181,8 @@ function paintChips(batch: HTMLDetailsElement, rows: readonly HTMLElement[]): vo
   if (!host) return;
   const chips: HTMLElement[] = [];
   for (const row of rows.slice(0, MAX_CHIPS)) {
+    // A screenshot's tile already says what it captured.
+    if (row.querySelector(':scope > .tool-call-shots')) continue;
     const target = row.querySelector('.tool-call-target__base') ?? row.querySelector('.tool-call-target');
     const text = target?.textContent?.trim();
     if (!text) continue;
