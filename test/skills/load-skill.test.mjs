@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
 import { defaultToolsJson } from '../../server/config/home.js';
 import { normalizeToolConfig } from '../../server/config/validators.js';
-import { toolLoadSkill } from '../../server/skills/load-skill.js';
+import { __resetSkillIndexCacheForTests, buildSkillIndexBlock, toolLoadSkill } from '../../server/skills/load-skill.js';
 import { getSkillById, listMergedSkills } from '../../server/skills/scan.js';
 import { BUILT_IN_TOOLS } from '../../server/tools/builtin-catalog.js';
 import { DEFAULT_HEADLESS_TOOL_IDS } from '../../server/runner/tool-set.js';
@@ -71,6 +71,13 @@ test('discovers only enabled, model-invocable skills; filters and paginates', as
   assert.equal(JSON.parse(await load({ query: 'missing' })).total, 0);
   const catalog = await listMergedSkills(appRoot);
   assert.equal(catalog.find(skill => skill.id === 'manual').disableModelInvocation, true);
+});
+
+test('the prompt skill index lists the same skills discovery does, one line each', async () => {
+  __resetSkillIndexCacheForTests();
+  assert.equal(await buildSkillIndexBlock(appRoot),
+    '- impeccable: Test impeccable workflow\n- review: Test review workflow');
+  __resetSkillIndexCacheForTests();
 });
 
 test('Factory loads directly from its portable skill file', async () => {

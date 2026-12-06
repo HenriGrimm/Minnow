@@ -167,18 +167,22 @@ export function mergeSkillLists(builtin, user) {
 
 /**
  * @param {string} projectRoot
+ * @param {{ readOnly?: boolean }} [options] readOnly lists without creating the
+ *   user folder or installing home builtins (prompt capture must not write).
  * @returns {Promise<import('./types.js').SkillListItem[]>}
  */
-export async function listMergedSkills(projectRoot) {
+export async function listMergedSkills(projectRoot, { readOnly = false } = {}) {
   const builtinRoot = getBuiltinSkillsRoot(projectRoot);
   const userRoot = getUserSkillsRoot();
 
-  try {
-    await fs.mkdir(userRoot, { recursive: true });
-  } catch {
-    /* ignore */
+  if (!readOnly) {
+    try {
+      await fs.mkdir(userRoot, { recursive: true });
+    } catch {
+      /* ignore */
+    }
+    ensureHomeInstalledBuiltins(projectRoot);
   }
-  ensureHomeInstalledBuiltins(projectRoot);
 
   const [builtin, user] = await Promise.all([
     scanSkillDir(builtinRoot, 'builtin'),

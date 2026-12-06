@@ -1,6 +1,6 @@
 ---
 name: impeccable
-description: Design, critique, audit, and refine Minnow UI using PRODUCT.md, DESIGN.md, and .impeccable/design.json. Not for backend-only tasks.
+description: Design, critique, audit, and refine the active project's interface using PRODUCT.md, DESIGN.md, and .impeccable/design.json. Use for new screens, redesigns, polish, layout, typography, color and motion. Not for backend-only tasks.
 disable-model-invocation: false
 ---
 

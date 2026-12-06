@@ -135,6 +135,10 @@ function createUnscopedPreparationAdapters(overrides) {
       if (!skill?.body?.trim()) throw new ChatContractError('capability_unavailable', `Unknown or unavailable skill: ${id}`);
       return skill;
     },
+    async loadSkillIndex() {
+      const { buildSkillIndexBlock } = await import('../skills/load-skill.js');
+      return buildSkillIndexBlock(appRoot);
+    },
     async composeImpeccable(body, userText, composer) {
       const { getInstalledImpeccableDir } = await import('../impeccable/skill-install.js');
       const { readImpeccableUpstreamBody } = await import('../impeccable/upstream-handler.js');
@@ -414,8 +418,12 @@ export async function captureChatProfile(chat, scope, options = {}) {
     workAgentOverrides: live.workAgentOverrides, meta,
     ...(live.typeId ? { typeId: live.typeId, typeConfig: live.type } : {}) });
   const chatSettings = pick(chat, ['thinkingMode', 'codeMapInjection', 'contextDocumentsInjection', 'memoryEnabled']);
+  // The list changes only when skills are installed or toggled, so the cached
+  // prompt prefix holds across sends. An unreadable list only costs the model
+  // a load_skill discovery call.
+  const skillIndexBlock = await Promise.resolve(live.adapters.loadSkillIndex?.()).catch(() => '') || null;
   const prompt = { sources, workAgent: role.workAgent, meta: capturedMeta,
-    chatLinksBlock: standingChatLinks(chat.links),
+    chatLinksBlock: standingChatLinks(chat.links), skillIndexBlock,
     workAgentOverrides, rules: structuredClone(live.settings.rules) };
   if (Buffer.byteLength(JSON.stringify(prompt)) > 512 * 1024) throw new ChatContractError('capability_unavailable', 'The captured chat prompt exceeds 512 KiB');
   return { policy, exactModel: options.exactModel === true, ...(selected.ok ? { modelSelection: selected.value } : {}),
@@ -436,6 +444,11 @@ function providerRunsLocally(providerId, provider) {
     if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') return true;
   } catch { return false; }
   return isLanProviderBaseUrl(baseUrl);
+}
+/** Claude models (any provider) are trained on exact-string edits, not apply_patch. */
+function isClaudeModel(model, provider) {
+  if (provider?.apiKind === 'anthropic-v1' || provider?.agentCli?.kind === 'claude') return true;
+  return /claude|anthropic/i.test(String(model?.id ?? ''));
 }
 function enabled(tri, fallback) { return tri === 'on' || (tri !== 'off' && fallback); }
 function nonempty(value) { return typeof value === 'string' && value.trim() ? value : null; }
@@ -640,6 +653,8 @@ export async function prepareChatExecution({ command, execution, fence, signal }
       memoryBlock: null, memoryEnabled: false, codeMapBlock: nonempty(codeMapBlock), codeMapInjectionEnabled: codeMapEnabled,
       contextDocumentsBlock: nonempty(contextDocumentsBlock), contextDocumentsInjectionEnabled: documentsEnabled,
       chatLinksBlock: snapshot.prompt?.chatLinksBlock ?? null, workspaceReposBlock: nonempty(workspaceReposBlock), enabledToolIds: tools.map(row => row.function.name),
+      skillIndexBlock: snapshot.prompt?.skillIndexBlock ?? null,
+      preferStringEdits: isClaudeModel(model, inspection?.provider),
       infoPresetId: meta.activeInfoPresetId ?? 'general-assistant', planGranularity: meta.planning?.granularity ?? 'medium',
       flaticonIconGuidanceEnabled: meta.flaticonIconGuidanceEnabled !== false, userMessagePreview: query.slice(0, 200),
       localModelGuidance: ['on', 'off'].includes(meta.localModelGuidance) ? meta.localModelGuidance : 'auto',

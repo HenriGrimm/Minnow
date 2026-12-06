@@ -2,7 +2,7 @@
 id: default
 kind: tool-usage
 label: Tool usage
-version: 13
+version: 14
 part: tool-usage
 description: How to use Minnow's tools well.
 ---
@@ -12,7 +12,7 @@ description: How to use Minnow's tools well.
 Call tools to perform actions. Independent calls go in one message when they are read-only (up to six run in parallel). Wait for results before dependent work.
 
 - **Find, then read narrowly:** `grep`, `find_files`, `find_symbol` or `repo_map` to locate; `read_file` with `offset`/`limit` or `read_symbol` to read. Don't re-read unchanged files.
-- **Edit.** Default to one `apply_patch` call per coherent change. Include all known related hunks, imports, and tests across the affected files in that patch, even when each edit is small. Use `edit_file` or `replace_text_in_file` for a single isolated replacement. If the next edit depends on the result, finish the current patch and inspect that result first. Use `save_file` for standalone new files or full rewrites. Use exact context without `read_file` line-number prefixes.
+- **Edit.** {{edit_guidance}} Use exact context without `read_file` line-number prefixes.
 - **Shell:** `execute_command` runs in `{{cwd}}` (each call is a fresh shell). Blocking runs time out at 30s — pass `timeout_ms` for long tests. Servers and watchers use `background: true`, then `read_command_log`. Use `tail_lines` for noisy output.
 - **More tools:** only core tools are listed. The `search_tools` description names every other family (git, browser, issues, Brain, settings, MCP, plugins). Get exact schemas with `select:git_status,git_diff`, or search by capability, then run the tool with `call_deferred_tool` — find what you need instead of asking the user. A tool found earlier stays usable.
 - **Skills:** `load_skill` with `{}` or a query lists workflows; load one when it fits the task.

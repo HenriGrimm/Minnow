@@ -294,6 +294,31 @@ function resolveLaunchMinnowAppBody(ctx: ComposeContext): string {
   return loaded?.body?.trim() ?? '';
 }
 
+const PATCH_EDIT_GUIDANCE = 'Default to one `apply_patch` call per coherent change. Include all known related hunks, imports, and tests across the affected files in that patch, even when each edit is small. Use `replace_text_in_file` for a single isolated replacement. If the next edit depends on the result, finish the current patch and inspect that result first. Use `save_file` for standalone new files or full rewrites.';
+
+/** Claude is trained on exact-string edits; apply_patch is another model family's format. */
+const STRING_EDIT_GUIDANCE = 'Use `replace_text_in_file` for each change: copy `search` exactly from the file, with enough surrounding lines to be unique, and pass `expected_count: 1` so an ambiguous match is refused instead of rewriting several sites. Use `save_file` for new files and full rewrites. Use `apply_patch` only to delete or move files.';
+
+const UI_CHECK_TOOLS = ['browser_reserve_tab', 'browser_screenshot', 'browser_snapshot'];
+
+/** See-and-fix loop for interface work, only when the browser tools are on. */
+export function resolveUiCheckBody(ctx: ComposeContext): string {
+  const tools = ctx.enabledToolIds ?? [];
+  if (!UI_CHECK_TOOLS.every(name => tools.includes(name))) return '';
+  return '**Check UI you change:** open it with `browser_reserve_tab` (`url`; add `width: 390` for narrow), then `browser_screenshot` and `browser_snapshot`. Fix what looks wrong before calling it done.';
+}
+
+/** Workflows the model can load; listed so it picks one without a discovery call. */
+export function resolveSkillIndexBody(ctx: ComposeContext): string {
+  const index = ctx.skillIndexBlock?.trim();
+  if (!index || !(ctx.enabledToolIds ?? []).includes('load_skill')) return '';
+  return [
+    '## Skills',
+    'Skills are expert workflows. When the request matches a skill below, call `load_skill` with its id before you start that work, then follow it.',
+    index,
+  ].join('\n');
+}
+
 function buildInterpolationVars(ctx: ComposeContext): InterpolationVars {
   const modeId = ctx.modeId ?? '';
   const modeLabel =
@@ -318,6 +343,7 @@ function buildInterpolationVars(ctx: ComposeContext): InterpolationVars {
     plan_granularity: ctx.planGranularity ?? 'medium',
     orchestrate_plan: ctx.orchestratePlanPath ?? '',
     permission_line: permissionPromptBlock(ctx.permissionLevel ?? 'auto', ctx.turnClamp ?? null),
+    edit_guidance: ctx.preferStringEdits ? STRING_EDIT_GUIDANCE : PATCH_EDIT_GUIDANCE,
   };
 }
 
@@ -403,6 +429,11 @@ export function composeSystemPrompt(ctx: ComposeContext, options?: { turnContext
           sections.push(sandboxInterpolated.trim());
         }
       }
+      const uiCheck = resolveUiCheckBody(ctx);
+      if (uiCheck) sections.push(uiCheck);
+      // Data, not a prompt file: never interpolated, so skill text stays literal.
+      const skillIndex = resolveSkillIndexBody(ctx);
+      if (skillIndex) sections.push(skillIndex);
     }
   }
 

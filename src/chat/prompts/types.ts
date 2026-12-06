@@ -64,6 +64,10 @@ export interface ComposeContext {
   /** Human label for {{work_agent_label}} interpolation (Step 08). */
   workAgentLabel?: string | null;
   skillBody: string | null;
+  /** One `- id: description` line per model-invocable skill, captured with the chat profile. */
+  skillIndexBlock?: string | null;
+  /** Claude models: steer edits to exact string replacement instead of apply_patch. */
+  preferStringEdits?: boolean;
   memoryBlock: string | null;
   /** True when memory retrieval/saving is enabled for this chat (injects save guidance even with an empty wiki). */
   memoryEnabled?: boolean;
@@ -125,4 +129,6 @@ export interface InterpolationVars {
   orchestrate_plan: string;
   /** Permission level (and any turn clamp) sentence for the environment block. */
   permission_line: string;
+  /** Which edit tools to default to; differs for Claude models. */
+  edit_guidance: string;
 }
