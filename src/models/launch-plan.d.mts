@@ -1,10 +1,19 @@
 import type { ModelGeometry } from './model-geometry.d.mts';
 
 /**
- * Comfortable default context. Launch planning uses this instead of the deprecated
- * `DEFAULT_CONTEXT_TOKENS` (125000).
+ * Context the auto plan reaches before it quantizes the KV cache; above it the plan keeps
+ * f16 and simply plans less context.
  */
 export declare const PREFERRED_CONTEXT_TOKENS: 32768;
+
+/** Largest per-slot context the planner emits. */
+export declare const MAX_CONTEXT_TOKENS: 1048576;
+
+/** Context a MoE plan aims for once its experts spill to system RAM. */
+export declare const MOE_SPILL_CONTEXT_TOKENS: 131072;
+export declare const SPILL_UBATCH: 4096;
+export declare const MOE_GPU_UBATCH: 2048;
+export declare const FREE_VRAM_MARGIN_MIB: 1024;
 
 /**
  * Per-slot context sizes the planner will emit. Includes non-power-of-two rungs so a
@@ -35,7 +44,7 @@ export interface LaunchRequested {
 export interface LaunchPlanInput {
   geometry: ModelGeometry;
   weightsBytes: number;
-  /** GGUF `trainCtx`. Missing → 8192 ceiling on the target formula. Hard cap when set. */
+  /** GGUF `trainCtx`: the auto plan's target and hard cap (≤ 1M). Missing → 8192. */
   trainCtx?: number | null;
   hardware: LaunchHardware;
   /** llama.cpp variant id (`cuda-12.4`, `vulkan`, `metal`, `rocm`, `cpu`, …). */
@@ -79,6 +88,14 @@ export interface LlamaLaunchPlan {
   fits: boolean;
   /** `estimateRunMemory(...).totalGb` at the planned ctx / cache / offload. */
   estimateGb: number;
+  /** GPU share of the estimate. */
+  vramGb?: number;
+  /** MoE expert weights planned in system RAM (`--fit` moves them); 0 when none. */
+  expertsOnHostGb?: number;
+  /** `-b` / `-ub` for the run, when the plan needs more than llama.cpp's default (MoE spill). */
+  ubatch?: number | null;
+  /** A dense model with MTP heads, wholly on the GPU: Auto runs `--spec-type draft-mtp`. */
+  mtp?: boolean;
   reason: string;
   clampedFrom: LaunchPlanClampedFrom | null;
 }

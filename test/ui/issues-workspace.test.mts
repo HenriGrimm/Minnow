@@ -50,6 +50,7 @@ beforeEach(() => {
   };
   const chat = createEmptyChatObject('model', 'C:/repo');
   chat.id = 'issue-chat'; chat.modeId = 'build'; chat.worktreeRoot = 'C:/worktree'; chat.chatWorktreeManaged = true;
+  chat.chatCommandVersion = 1;
   chat.history = [{ role: 'user', content: 'Fix it' }, { role: 'assistant', content: 'Fixed. The regression test passed.' }];
   setSessionStateForTests({ chats: [chat], activeId: chat.id });
   const issue: IssueCard = { id: 'MIN-1', title: 'Fix it', type: 'bug', status: 'review', priority: 'medium', labels: [], description: 'Keep the original description.', workspacePath: 'C:/repo', createdAt: 1, updatedAt: 1, chatIds: [chat.id] };

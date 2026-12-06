@@ -353,7 +353,7 @@ export const BUILT_IN_TOOLS = [
     serverRequired: true,
     definition: toolSchema(
       'read_file',
-      'Read a text file as numbered lines ("12: code"). Returns at most 300 lines (~60k chars) per call; the footer gives the offset to continue from, and a file too large for one read starts with its symbol outline. When you know which part you need — from grep, find_symbol or an outline — pass offset/limit and read only that part; use read_symbol for a single definition. Never copy the "N: " prefixes into edits. PDF, Excel, Word, PowerPoint and OpenDocument files are extracted to text (same as read_document).',
+      'Read a text file as numbered lines ("12: code"). Read the whole file by default: one call returns up to 2000 lines (~64k chars). Only a file too large for that comes back in parts; it starts with its symbol outline and the footer gives the offset to continue from. Pass offset/limit only for such large files, or when you already know the exact lines you need (e.g. from grep). Use read_symbol for a single definition. Never copy the "N: " prefixes into edits. PDF, Excel, Word, PowerPoint and OpenDocument files are extracted to text (same as read_document).',
       withFullResult({
         path: { type: 'string', description: 'Relative file path' },
         offset: {
@@ -362,7 +362,7 @@ export const BUILT_IN_TOOLS = [
         },
         limit: {
           type: 'integer',
-          description: 'Number of lines to return. Default 2000.',
+          description: 'Number of lines to return. Default 2000; omit it to read the whole file.',
         },
       }),
       ['path'],
@@ -407,23 +407,6 @@ export const BUILT_IN_TOOLS = [
     ),
   },
   {
-    id: 'read_file_range',
-    label: 'Read file lines',
-    description: 'Reads a line range from a text file (1-based line numbers).',
-    category: 'files',
-    serverRequired: true,
-    definition: toolSchema(
-      'read_file_range',
-      'Read lines start_line..end_line (inclusive, 1-based) as numbered lines — the same as read_file with offset/limit. For PDF/Excel/Word, line numbers refer to the extracted text, not the binary file.',
-      withFullResult({
-        path: { type: 'string', description: 'Relative file path' },
-        start_line: { type: 'integer', description: 'First line number (1-based)' },
-        end_line: { type: 'integer', description: 'Last line number (inclusive)' },
-      }),
-      ['path', 'start_line', 'end_line'],
-    ),
-  },
-  {
     id: 'present_files',
     label: 'Present files',
     description: 'Shows saved files as compact chat cards with Open and Download actions.',
@@ -444,7 +427,7 @@ export const BUILT_IN_TOOLS = [
     description: 'Apply a coherent multi-file patch.',
     category: 'files',
     serverRequired: true,
-    definition: toolSchema('apply_patch', 'Edit multiple files in one patch. Format: *** Begin Patch, then *** Add File: path (all content lines prefixed +), *** Delete File: path, or *** Update File: path (optional *** Move to: path), followed by @@ hunks with context lines prefixed space, removals -, additions +; finish with *** End Patch. Optional *** End of File anchors the preceding hunk to EOF. Use exact, unique surrounding context. All paths and hunks are validated before writing. Existing line endings are preserved. Prefer this for related code edits.', {
+    definition: toolSchema('apply_patch', 'Edit multiple files in one patch. Format: *** Begin Patch, then *** Add File: path (all content lines prefixed +), *** Delete File: path, or *** Update File: path (optional *** Move to: path), followed by @@ hunks with context lines prefixed space, removals -, additions +; finish with *** End Patch. Optional *** End of File anchors the preceding hunk to EOF. Use exact surrounding context. When it repeats in the file, the hunk goes after the previous hunk, or after an "@@ <line above the change>" anchor, or nearest an "@@ -<old line number>" hint. All paths and hunks are validated before writing. Existing line endings are preserved. Prefer this for related code edits.', {
       patch: { type: 'string', description: 'Complete Begin Patch / End Patch text; paths relative to the workspace.' },
     }, ['patch']),
   },
@@ -534,22 +517,6 @@ export const BUILT_IN_TOOLS = [
     ),
   },
   {
-    id: 'search_in_file',
-    label: 'Search in file',
-    description: 'Finds lines matching a pattern in a file.',
-    category: 'files',
-    serverRequired: true,
-    definition: toolSchema(
-      'search_in_file',
-      'Search for lines matching a regex pattern in a file.',
-      withFullResult({
-        path: { type: 'string', description: 'Relative file path' },
-        pattern: { type: 'string', description: 'Regular expression pattern' },
-      }),
-      ['path', 'pattern'],
-    ),
-  },
-  {
     id: 'grep',
     label: 'Grep / Search workspace',
     description:
@@ -575,53 +542,6 @@ export const BUILT_IN_TOOLS = [
         },
       }),
       ['pattern'],
-    ),
-  },
-  {
-    id: 'make_directory',
-    label: 'Make directory',
-    description: 'Creates a directory (and parents if needed).',
-    category: 'files',
-    serverRequired: true,
-    definition: toolSchema(
-      'make_directory',
-      'Create a directory, including parent directories if needed.',
-      {
-        path: { type: 'string', description: 'Relative directory path' },
-      },
-      ['path'],
-    ),
-  },
-  {
-    id: 'move_file',
-    label: 'Move / rename',
-    description: 'Moves or renames a file or directory.',
-    category: 'files',
-    serverRequired: true,
-    definition: toolSchema(
-      'move_file',
-      'Move or rename a file or directory.',
-      {
-        source: { type: 'string', description: 'Source relative path' },
-        destination: { type: 'string', description: 'Destination relative path' },
-      },
-      ['source', 'destination'],
-    ),
-  },
-  {
-    id: 'copy_file',
-    label: 'Copy file',
-    description: 'Copies a file to a new path.',
-    category: 'files',
-    serverRequired: true,
-    definition: toolSchema(
-      'copy_file',
-      'Copy a file to a new path.',
-      {
-        source: { type: 'string', description: 'Source relative path' },
-        destination: { type: 'string', description: 'Destination relative path' },
-      },
-      ['source', 'destination'],
     ),
   },
   {
@@ -799,24 +719,6 @@ export const BUILT_IN_TOOLS = [
     ),
   },
   {
-    id: 'git_log',
-    label: 'Git log',
-    description: 'Shows recent commit history on one line each.',
-    category: 'git',
-    serverRequired: true,
-    definition: toolSchema(
-      'git_log',
-      'Show recent git commits (oneline).',
-      {
-        count: {
-          type: 'integer',
-          description: 'Number of commits to show (default 10)',
-        },
-        repo: GIT_REPO_PARAM,
-      },
-    ),
-  },
-  {
     id: 'git_add',
     label: 'Git add',
     description: 'Stages files for commit.',
@@ -850,44 +752,6 @@ export const BUILT_IN_TOOLS = [
         repo: GIT_REPO_PARAM,
       },
       ['message'],
-    ),
-  },
-  {
-    id: 'git_checkout',
-    label: 'Git checkout',
-    description: 'Checks out a branch, optionally creating it.',
-    category: 'git',
-    serverRequired: true,
-    definition: toolSchema(
-      'git_checkout',
-      'Checkout a git branch.',
-      {
-        branch: { type: 'string', description: 'Branch name' },
-        create: {
-          type: 'boolean',
-          description: 'If true, create branch with -b before checkout',
-        },
-        repo: GIT_REPO_PARAM,
-      },
-      ['branch'],
-    ),
-  },
-  {
-    id: 'git_branch',
-    label: 'Git branch',
-    description: 'Lists branches (most recently committed first); optionally includes remotes.',
-    category: 'git',
-    serverRequired: true,
-    definition: toolSchema(
-      'git_branch',
-      'List git branches, most recent commit first. The current branch is marked with *. Pass all=true to include remote-tracking branches.',
-      {
-        all: {
-          type: 'boolean',
-          description: 'If true, include remote-tracking branches (git branch --all)',
-        },
-        repo: GIT_REPO_PARAM,
-      },
     ),
   },
 
@@ -2104,126 +1968,6 @@ export const BUILT_IN_TOOLS = [
           description: 'Read all server-backed fields in a settings section',
         },
       },
-    ),
-  },
-  {
-    id: 'update_settings',
-    label: 'Update settings',
-    description:
-      'Change Minnow Settings after user approval. Batch multiple keys in one call. Secret/dangerous fields require confirmed: true.',
-    category: 'utility',
-    serverRequired: true,
-    definition: toolSchema(
-      'update_settings',
-      'Apply settings changes. Always search_settings or get_settings first for unfamiliar keys. Summarize intended changes in chat before calling.',
-      {
-        changes: {
-          type: 'array',
-          items: {
-            type: 'object',
-            properties: {
-              key: { type: 'string' },
-              value: {},
-            },
-            required: ['key', 'value'],
-          },
-          description: 'List of { key, value } patches',
-        },
-        confirmed: {
-          type: 'boolean',
-          description: 'Required true after approval for secret or dangerous fields',
-        },
-      },
-      ['changes'],
-    ),
-  },
-  {
-    id: 'get_appearance',
-    label: 'Get appearance',
-    description:
-      'Read current Minnow appearance: theme family/mode, custom colors, and fonts.',
-    category: 'utility',
-    serverRequired: false,
-    definition: toolSchema(
-      'get_appearance',
-      'Return JSON snapshot of browser-local appearance (theme, customColors, fonts). Desktop mode only.',
-      {},
-      [],
-    ),
-  },
-  {
-    id: 'update_appearance',
-    label: 'Update appearance',
-    description:
-      'Change theme, custom color tokens, or fonts after user approval. Desktop mode only.',
-    category: 'utility',
-    serverRequired: false,
-    definition: toolSchema(
-      'update_appearance',
-      'Batch patch appearance. All fields optional. Call get_appearance first. Summarize intended changes in chat before calling.',
-      {
-        patch: {
-          type: 'object',
-          description: 'Appearance patch object',
-          properties: {
-            theme: {
-              type: 'object',
-              properties: {
-                family: {
-                  type: 'string',
-                  enum: ['swamp', 'desert', 'ocean', 'coral', 'mono', 'matrix', 'human', 'mint'],
-                },
-                mode: { type: 'string', enum: ['dark', 'light', 'system'] },
-              },
-            },
-            customColors: {
-              type: 'object',
-              properties: {
-                enabled: { type: 'boolean' },
-                advanced: { type: 'boolean' },
-                seeds: {
-                  type: 'object',
-                  properties: {
-                    bg: { type: 'string' },
-                    fg: { type: 'string' },
-                    accent: { type: 'string' },
-                    danger: { type: 'string' },
-                  },
-                },
-                tokens: { type: 'object', additionalProperties: { type: 'string' } },
-                replaceTokens: { type: 'object', additionalProperties: { type: 'string' } },
-              },
-            },
-            fonts: {
-              type: 'object',
-              properties: {
-                ui: {},
-                mono: {},
-              },
-            },
-          },
-        },
-      },
-      ['patch'],
-    ),
-  },
-  {
-    id: 'upload_appearance_asset',
-    label: 'Upload appearance asset',
-    description:
-      'Import a workspace font into browser appearance storage. Requires Minnow running locally.',
-    category: 'utility',
-    serverRequired: false,
-    definition: toolSchema(
-      'upload_appearance_asset',
-      'Read a workspace file and store it in IndexedDB for custom fonts. Follow with update_appearance to apply the font to a slot.',
-      {
-        kind: { type: 'string', enum: ['font'] },
-        path: { type: 'string', description: 'Workspace-relative file path' },
-        slot: { type: 'string', enum: ['ui', 'mono'], description: 'Font slot when kind is font' },
-        familyName: { type: 'string', description: 'CSS font-family name for uploaded fonts' },
-      },
-      ['kind', 'path'],
     ),
   },
   {

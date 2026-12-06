@@ -43,6 +43,18 @@ export interface GgufGeometryFacts {
   swaHeadDim?: number;
   layerBytes?: number;
   fixedBytes?: number;
+  /** Per-layer / n-gram embedding table llama.cpp keeps in RAM (Gemma 3n, Qwen4). */
+  hostResidentBytes?: number;
+  /** Sparse-attention indexer key width; adds an f32 cache per full-attention layer. */
+  indexerKeyLength?: number;
+  /** MoE expert tensors, the part `--fit` spills to RAM first. */
+  expertBytes?: number;
+  /** `token_embd.weight` bytes; with `outputBytes > 0` llama.cpp keeps them on the CPU. */
+  tokenEmbdBytes?: number;
+  /** `output.weight` bytes; 0 when the output layer reuses the input embedding. */
+  outputBytes?: number;
+  /** Bytes of the highest `blk.N`; with `nextnPredictLayers` it is the MTP layer. */
+  lastBlockBytes?: number;
   /** Trained context window from the header — hard ceiling for the inspector slider. */
   trainCtx?: number;
 }

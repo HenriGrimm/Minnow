@@ -62,13 +62,11 @@ export function resetGitSetupBackgroundLaunchingForTests(): void {
 /** Refresh git UIs after init so the no-repo overlay does not wait on the poll. */
 async function refreshGitSurfacesAfterSetup(): Promise<void> {
   try {
-    const [{ invalidateComposerUndoGitCache }, { refreshSourceControlCenter }, gitPanel] =
+    const [{ refreshSourceControlCenter }, gitPanel] =
       await Promise.all([
-        import('../ui/composer-undo.ts'),
         import('../ui/source-control-center.ts'),
         import('../ui/git-panel.ts'),
       ]);
-    invalidateComposerUndoGitCache();
     refreshSourceControlCenter();
     await gitPanel.refreshGitPanel();
   } catch (err) {

@@ -7,7 +7,6 @@ import { getMinnowHome } from './config/home.js';
 import {
   appendTerminalRun,
   readTerminalHistory,
-  useJsonSessionsStore,
 } from './config/sessions-repo.js';
 import { readConfigJson, updateConfigJson } from './config/store.js';
 import { validateSessionState } from './config/validators.js';
@@ -184,10 +183,8 @@ async function persistTerminalHistory(chatId, record) {
   if (!chatId) return;
 
   try {
-    if (!useJsonSessionsStore()) {
-      appendTerminalRun(chatId, record);
-      return;
-    }
+    appendTerminalRun(chatId, record);
+    return;
 
     await updateConfigJson('sessions/state.json', (raw) => {
       const base = raw ?? { version: 3, chats: [] };
@@ -1266,9 +1263,7 @@ export async function killProcessTreeAndWait(child, opts = {}) {
  * @returns {Promise<TerminalRunRecord[]>}
  */
 export async function getTerminalHistoryForChat(chatId) {
-  if (!useJsonSessionsStore()) {
-    return /** @type {TerminalRunRecord[]} */ (readTerminalHistory(chatId));
-  }
+  return /** @type {TerminalRunRecord[]} */ (readTerminalHistory(chatId));
 
   const raw = (await readConfigJson('sessions/state.json')) ?? { version: 3, chats: [] };
   let state;

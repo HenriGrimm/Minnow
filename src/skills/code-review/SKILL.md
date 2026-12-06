@@ -15,7 +15,7 @@ disable-model-invocation: false
 
 ## Steps
 
-1. Gather context: `git_diff` (staged or range), or `read_file` / `read_file_range` for named paths.
+1. Gather context: `git_diff` (staged or range), or `read_file` for named paths.
 2. Summarize **intent** of the change in 2–3 sentences before nitpicks.
 3. Walk this checklist:
 
@@ -58,4 +58,4 @@ disable-model-invocation: false
 
 ## Tools
 
-`git_diff`, `read_file`, `read_file_range`, `search_in_file`, `list_directory`
+`git_diff`, `read_file`, `grep`, `list_directory`

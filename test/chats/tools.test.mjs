@@ -155,6 +155,8 @@ test('send refuses broader target and foreign project, while read/list stay scop
     await assert.rejects(f.execute('chat_read', { chat_id: 'foreign-chat' }), error => ['cross_project_denied', 'workspace_denied'].includes(error.code));
     const list = await f.execute('chat_list');
     assert.deepEqual(list.chats.map(row => row.chat_id), ['source', 'target', 'other']);
+    // The broader target is marked before a send is attempted; the caller itself and an equal peer are not.
+    assert.deepEqual(list.chats.map(row => row.can_message), [undefined, false, undefined]);
   }, { mode: 'plan' });
 });
 

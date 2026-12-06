@@ -51,6 +51,7 @@ import {
   isHiddenFromMainSidebar,
   markSessionScalarsDirty,
   onWorkspaceChanged,
+  rememberActivatedChat,
   pruneEphemeralEmptyChats,
   removeChatByIdAsync,
   sessionState,
@@ -69,8 +70,6 @@ import {
   applySidebarVisuals,
   closeMobileSidebar,
 } from './layout';
-import { bootGenerationResumeForChat } from '../chat/generation-resume';
-import { resumeIncompleteToolBatchOnChatSwitch } from '../chat/incomplete-tool-resume';
 import { notifyAskQuestionDisplayContextChanged } from '../chat/ask-question-display';
 import { syncAskQuestionModalOnChatSwitch } from './question-cards-modal';
 import {
@@ -90,10 +89,6 @@ import { syncComposerReasoningEffortFromActiveChat } from './composer-reasoning-
 import { syncComposerPinnedSkillFromActiveChat } from './composer-pinned-skill';
 import { syncChatLinkChipsFromActiveChat } from './chat-link-chips';
 import { syncComposerRunTargetFromActiveChat } from './composer-run-target';
-import {
-  invalidateComposerUndoGitCache,
-  syncComposerUndoFromActiveChat,
-} from './composer-undo';
 import { clearPanelCwdUserOverride, syncPanelFromActiveChat } from './git-panel';
 import { buildDefaultPinnedSkillForNewChat } from '../skills/config';
 import { dismissCodeOverviewForNavigation, isCodeOverviewOpen } from './code-overview';
@@ -250,7 +245,6 @@ export async function applyWorkspaceScopedSession(
 ): Promise<void> {
   clearChatSelection();
   setSidebarChatView('working');
-  invalidateComposerUndoGitCache();
   const { activeChat, activeChanged } = await onWorkspaceChanged(newPath, previousPath);
   if (activeChanged) {
     clearAttachments();
@@ -263,7 +257,6 @@ export async function applyWorkspaceScopedSession(
     syncComposerPinnedSkillFromActiveChat();
     syncChatLinkChipsFromActiveChat();
     syncComposerRunTargetFromActiveChat();
-    syncComposerUndoFromActiveChat();
     if (!options?.skipFileTreeSync) {
       clearPanelCwdUserOverride();
       syncPanelFromActiveChat({ forceFileTree: true });
@@ -1935,8 +1928,6 @@ export async function switchChat(id: string, isCurrent: () => boolean = () => tr
           syncComposerPinnedSkillFromActiveChat();
           syncComposerRunTargetFromActiveChat();
           syncChatLinkChipsFromActiveChat();
-          void bootGenerationResumeForChat(sameChat);
-          void resumeIncompleteToolBatchOnChatSwitch(sameChat);
         }
         renderChatInForegroundShell(sameChat);
         syncComposerFromStreamingState();
@@ -1963,6 +1954,7 @@ export async function switchChat(id: string, isCurrent: () => boolean = () => tr
   // events or a send acknowledgement from the conversation we're leaving.
   switchComposerDraft(prevActiveId, chat);
   markSessionScalarsDirty();
+  rememberActivatedChat(chat);
   const historyPending = chat.historyLoaded === false;
   if (historyPending) {
     paintChatHistoryPendingInForegroundShell();
@@ -1981,15 +1973,12 @@ export async function switchChat(id: string, isCurrent: () => boolean = () => tr
       updateWorkspaceCodeChangeDisplay();
     }),
   );
-  void bootGenerationResumeForChat(chat);
-  void resumeIncompleteToolBatchOnChatSwitch(chat);
   renderStatsForChat(chat);
   syncModeSelectorFromActiveChat();
   syncComposerReasoningEffortFromActiveChat();
   syncComposerPinnedSkillFromActiveChat();
   syncChatLinkChipsFromActiveChat();
   syncComposerRunTargetFromActiveChat();
-  syncComposerUndoFromActiveChat();
   clearPanelCwdUserOverride();
   syncPanelFromActiveChat();
   syncWorkAgentDevFromActiveChat();
@@ -2040,32 +2029,14 @@ function syncCreateChatChrome(chatId: string): void {
   syncComposerPinnedSkillFromActiveChat();
   syncChatLinkChipsFromActiveChat();
   syncComposerRunTargetFromActiveChat();
-  syncComposerUndoFromActiveChat();
   syncWorkAgentDevFromActiveChat();
   onModelRoutingActiveChatChanged(chatId);
 }
 
-/** Start an LLM turn when the user message was already pushed into history. */
+/** Send a new chat's opening message through the server engine. */
 async function kickoffSeededChatTurn(chat: Chat, message: string): Promise<void> {
-  const { detectLocalServer } = await import('../tools/client');
-  const { buildHistoryUserContent } = await import('../chat/build-api-messages');
-  const { runChatTurn } = await import('../chat/run-turn-chat');
-  const { isFirstUserMessagePending } = await import('../chat/titles/schedule');
-
-  await detectLocalServer();
-  await runChatTurn({
-    chat,
-    pushUser: false,
-    rawText: message,
-    userText: message,
-    displayText: message,
-    historyContent: buildHistoryUserContent(message, []),
-    skillId: null,
-    validAttachments: [],
-    titleSeed: message,
-    shouldScheduleTitle: isFirstUserMessagePending(chat),
-    ownsGlobalStreaming: chat.id === getActiveChat().id,
-  });
+  const { sendProgrammaticChatText } = await import('../chat/messaging');
+  await sendProgrammaticChatText(chat, message, { clearComposerOnSend: false, titleSeed: message });
 }
 
 export interface CreateChatWithModeResult {
@@ -2176,10 +2147,6 @@ export async function createChatWithMode(
     chat.history = options.fork.history;
     recordChatMessage(chat);
   }
-  if (initial) {
-    chat.history.push({ role: 'user', content: initial });
-    recordChatMessage(chat);
-  }
 
   if (options.fork?.checkout) {
     chat.worktreeRoot = options.fork.checkout;
@@ -2196,10 +2163,10 @@ export async function createChatWithMode(
   sessionState!.chats.unshift(chat);
   pruneEphemeralEmptyChats(sessionState!, chat.id);
   sessionState!.activeId = chat.id;
+  rememberActivatedChat(chat);
   if (!initial) resetComposerForEphemeralReuse();
   recordChatOpened(chat.id);
   paintActiveChatInForegroundShell(chat);
-  void bootGenerationResumeForChat(chat);
   renderStatsForChat(chat);
   syncCreateChatChrome(chat.id);
   clearPanelCwdUserOverride();
@@ -2213,7 +2180,8 @@ export async function createChatWithMode(
   applySidebarVisuals();
 
   if (initial) {
-    void kickoffSeededChatTurn(chat, initial).catch(() => {
+    void kickoffSeededChatTurn(chat, initial).catch(error => {
+      setStatus('err', error instanceof Error ? error.message : String(error));
     });
   }
 

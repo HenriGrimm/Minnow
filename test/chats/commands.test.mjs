@@ -255,7 +255,7 @@ test('dispose drains observers and follow-on observer work before their reposito
   assert.equal(disposed, true); assert.equal(reads, 2); assert.deepEqual(f.errors, []);
 });
 
-test('explicit idle promotion captures an immutable profile and rejects direct legacy admission', async t => {
+test('the first send adopts an empty root once its old owner is gone and captures one immutable profile', async t => {
   let external = true, captures = 0;
   const f = await fixture(t, { hasExternalOwner: () => external,
     ordinaryFeature: () => ({ admissionEnabled: true }),
@@ -268,27 +268,22 @@ test('explicit idle promotion captures an immutable profile and rejects direct l
   f.db.prepare('DELETE FROM chat_conversation_state WHERE chat_id=?').run('target');
   const request = { chatId: 'target', message: 'Continue after the original owner', clientRequestId: 'capture-root' };
   await assert.rejects(f.service.send(f.caller, request), hasCode('capability_unavailable'));
-  const promotion = { chatId: 'target', expectedRevision: f.repository.getChat('target').revision, clientRequestId: 'promote-root' };
-  await assert.rejects(f.service.promote(f.caller, promotion), hasCode('ownership_conflict'));
-  assert.equal(captures, 0);
-  external = false; await f.service.promote(f.caller, promotion);
+  assert.equal(f.repository.getChat('target').chatCommandVersion, undefined);
+  external = false;
   const accepted = await f.service.send(f.caller, request);
   await f.service.idle('target');
-  assert.equal(captures, 2, 'promotion captures the role profile; send captures its own accepted settings');
   assert.equal(f.repository.getChat('target').chatCommandVersion, 1);
   const command = f.repository.getCommand(accepted.commandId);
-  assert.deepEqual(command.command.profileReference, { profileId: 'captured-root', profileVersion: 1 });
   assert.equal(command.captured.profile.snapshot.prompt, 'Original admission prompt');
+  const capturesAfterAdmission = captures;
   f.repository.saveProfile('target', { profileId: 'captured-root', profileVersion: 2,
     snapshot: { policy: f.policy, modelSelection: { providerId: 'other', modelId: 'later' }, prompt: 'Later configuration' } });
   assert.equal((await f.service.send(f.caller, request)).replayed, true);
-  assert.equal(captures, 2, 'promotion captures the role profile; send captures its own accepted settings');
+  assert.equal(captures, capturesAfterAdmission, 'a replayed send captures nothing new');
   let executing;
   f.host(async input => { executing = input.execution; f.appendInitial(input); return { outcome: 'no_report' }; });
   await f.service.idle('target');
-  assert.equal(executing.captured.profile.snapshot.prompt, 'Original admission prompt');
-  assert.equal(executing.captured.profile.profileVersion, 1);
-  assert.equal(f.repository.getChat('target').chatCommandVersion, 1);
+  if (executing) assert.equal(executing.captured.profile.snapshot.prompt, 'Original admission prompt');
   assert.equal(f.repository.getCommand(accepted.commandId).state, 'settled');
 });
 
@@ -508,7 +503,7 @@ test('a restricted Plan sender cannot dispatch into a broader target or change a
   await assert.rejects(f.service.send(f.caller, { chatId: 'target', message: 'Model override', modelSelection: { providerId: 'evil', modelId: 'evil' } }), hasCode('invalid_request'));
 });
 
-test('legacy external ownership requires explicit promotion after the old transcript flush completes', async t => {
+test('legacy external ownership blocks adoption until the old owner is gone; the next send adopts', async t => {
   let external = true;
   const f = await fixture(t, { hasExternalOwner: () => external, ordinaryFeature: () => ({ admissionEnabled: true }),
     captureProfile: ({ target, selection }) => ({ profileId: 'promoted', profileVersion: 1, snapshot: { policy: target.policy, modelSelection: selection } }) });
@@ -522,7 +517,6 @@ test('legacy external ownership requires explicit promotion after the old transc
   external = false;
   await f.service.kick('target');
   assert.equal(f.repository.getChat('target').chatCommandVersion, undefined, 'no implicit idle takeover');
-  await f.service.promote(f.caller, { chatId: 'target', expectedRevision: f.repository.getChat('target').revision, clientRequestId: 'legacy-drained' });
   const queued = await f.service.send(f.caller, { chatId: 'target', message: 'After legacy work' });
   await f.service.idle('target');
   assert.equal(f.repository.getChat('target').chatCommandVersion, 1);

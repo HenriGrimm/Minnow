@@ -1,7 +1,9 @@
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { readConfigJson } from '../config/store.js';
 import { argsRequestFullResult, getOutputCapPolicy } from '../tools/output-cap.js';
+import { defaultSkillLabel, parseSkillFrontmatter } from './parse-frontmatter.js';
 import { getSkillById, listMergedSkills, SKILL_ID_RE } from './scan.js';
 
 const MAX_REFERENCE_BYTES = 1024 * 1024;
@@ -41,6 +43,81 @@ function renderPage(items, args, defaultLimit, render) {
   return result;
 }
 
+/** Skill folders agent CLIs read on their own; Minnow's catalog does not list them. */
+const CLI_SKILL_DIRS = ['.agents/skills', '.codex/skills', '.claude/skills'];
+
+/**
+ * An agent CLI lists skills from its own folders (Codex reads ~/.agents/skills)
+ * and then asks Minnow's load_skill for one. Serve it from there, project
+ * folder first, so the call succeeds instead of failing and being retried.
+ */
+async function findCliSkill(id, projectRoot) {
+  for (const root of [projectRoot, os.homedir()].filter(Boolean)) {
+    for (const dir of CLI_SKILL_DIRS) {
+      const file = path.join(root, dir, id, 'SKILL.md');
+      let raw;
+      try { raw = await fs.readFile(file, 'utf8'); } catch { continue; }
+      try {
+        const { meta, body } = parseSkillFrontmatter(raw);
+        if (meta.name?.trim() !== id) continue;
+        return { label: meta.label?.trim() || defaultSkillLabel(id), description: meta.description?.trim() ?? '', path: file, body,
+          disableModelInvocation: meta['disable-model-invocation'] === 'true', source: 'agent_cli' };
+      } catch { continue; }
+    }
+  }
+  return null;
+}
+
+const INDEX_DESCRIPTION_CHARS = 220;
+const INDEX_MAX_CHARS = 8000;
+
+function shortDescription(text) {
+  const flat = String(text ?? '').replace(/\s+/g, ' ').trim();
+  if (flat.length <= INDEX_DESCRIPTION_CHARS) return flat;
+  const cut = flat.slice(0, INDEX_DESCRIPTION_CHARS);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), INDEX_DESCRIPTION_CHARS / 2)).replace(/[\s,;:.]+$/, '')}…`;
+}
+
+/**
+ * One `- id: description` line per enabled, model-invocable skill, the same set
+ * load_skill discovery lists. Captured once per chat profile so the system
+ * prompt (the cached prefix) stays fixed for the chat. Lines past the size cap
+ * collapse to their ids.
+ */
+export function buildSkillIndexBlock(projectRoot) {
+  // Admission captures a profile per send; a scan there costs ~25 fs calls
+  // (chat-speed-gate). A new or toggled skill reaches new chats within the TTL.
+  const now = Date.now();
+  if (indexCache?.projectRoot === projectRoot && now - indexCache.at < INDEX_CACHE_MS) return indexCache.pending;
+  const pending = scanSkillIndex(projectRoot);
+  indexCache = { projectRoot, at: now, pending };
+  pending.catch(() => { if (indexCache?.pending === pending) indexCache = null; });
+  return pending;
+}
+
+const INDEX_CACHE_MS = 30_000;
+/** @type {{ projectRoot: string, at: number, pending: Promise<string> } | null} */
+let indexCache = null;
+export function __resetSkillIndexCacheForTests() { indexCache = null; }
+
+async function scanSkillIndex(projectRoot) {
+  const config = await readConfigJson('skills.json');
+  const skills = (await listMergedSkills(projectRoot, { readOnly: true }))
+    .filter(skill => config?.enabled?.[skill.id] !== false && !skill.disableModelInvocation)
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const lines = [];
+  let size = 0;
+  let rest = [];
+  for (const skill of skills) {
+    const line = `- ${skill.id}: ${shortDescription(skill.description) || skill.label}`;
+    if (rest.length || size + line.length + 1 > INDEX_MAX_CHARS) { rest.push(skill.id); continue; }
+    lines.push(line);
+    size += line.length + 1;
+  }
+  if (rest.length) lines.push(`- Also available (load_skill with {} describes them): ${rest.join(', ')}`);
+  return lines.join('\n');
+}
+
 /** Discover model-invocable skills or read one skill and its bundled references. */
 export async function toolLoadSkill(args = {}, projectRoot) {
   try {
@@ -66,9 +143,9 @@ export async function toolLoadSkill(args = {}, projectRoot) {
     const id = args.id;
     if (!enabled(id)) throw new Error(`Skill "${id}" is disabled in Settings`);
     const catalog = await listMergedSkills(projectRoot);
-    if (!catalog.some(skill => skill.id === id)) throw new Error(`Unknown skill: ${id}`);
-    const skill = await getSkillById(projectRoot, id);
-    if (!skill) throw new Error(`Unknown skill: ${id}`);
+    const skill = (catalog.some(entry => entry.id === id) ? await getSkillById(projectRoot, id) : null)
+      ?? await findCliSkill(id, projectRoot);
+    if (!skill) throw new Error(`Unknown skill: ${id}. Call load_skill without an id to list the skills that exist.`);
     if (skill.disableModelInvocation) throw new Error(`Skill "${id}" requires explicit user invocation with /${id}`);
 
     const root = await fs.realpath(path.dirname(skill.path));
@@ -94,6 +171,7 @@ export async function toolLoadSkill(args = {}, projectRoot) {
     const lines = content.split(/\r?\n/);
     return { result: renderPage(lines, args, 200, (page, offset, nextOffset) => ({
       id, label: skill.label, description: skill.description,
+      ...(skill.source === 'agent_cli' ? { source: 'agent_cli' } : {}),
       directory: root, skill_file: skillFile, reference,
       content: page.join('\n'),
       offset, total_lines: lines.length,

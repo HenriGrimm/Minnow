@@ -466,16 +466,3 @@ it('legacy session saves cannot erase managed history, forge lineage, prune chil
     fs.rmSync(folder, { recursive: true, force: true });
   }
 });
-
-it('JSON-store development mode refuses new conversation storage without opening a second canonical database', () => {
-  const prior = process.env.MINNOW_SESSIONS_STORE;
-  process.env.MINNOW_SESSIONS_STORE = 'json';
-  try {
-    assert.throws(() => createChatRepository(), code('capability_unavailable'));
-    const fixture = setup();
-    assert.equal(fixture.repository.createChat(chat('fixture')).id, 'fixture', 'explicit injected test DB remains supported');
-  } finally {
-    if (prior === undefined) delete process.env.MINNOW_SESSIONS_STORE;
-    else process.env.MINNOW_SESSIONS_STORE = prior;
-  }
-});

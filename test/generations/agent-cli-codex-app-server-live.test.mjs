@@ -10,6 +10,7 @@ import { pumpCodexAppServer } from '../../server/generations/codex-app-server/pu
 import { createGenerationState } from '../../server/generations/store.js';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
 import { toolImageFollowUpFromAttachments } from '../../server/runner/tool-image-follow-up.js';
+import { createToolExposure } from '../../server/runner/tool-exposure.js';
 
 test('real installed app-server drives Minnow streams, exactly-once tool rounds and warm turns without replay', {
   skip: process.env.MINNOW_CODEX_APP_SERVER_SMOKE !== '1', timeout: 60_000,
@@ -137,6 +138,25 @@ test('real installed app-server drives Minnow streams, exactly-once tool rounds 
     assert.equal(batchResumed.content, 'Batch resumed.');
     assert.equal(batchResumed.rows.at(-1).minnow_cli.continuation, 'resumed');
     assert.equal(processes, 4);
+
+    // Exercise both dynamic schemas through the installed CLI. A search result
+    // must reach the next inference without replacing the native session.
+    const issue = { type: 'function', function: { name: 'issue_list', parameters: { type: 'object', properties: {} } } };
+    const exposure = createToolExposure([issue], { apiKind: 'agent-cli-v1', lazyTools: true });
+    tools.splice(0, tools.length, ...exposure.tools);
+    messages.splice(1, messages.length - 1, { role: 'user', content: 'Find issues.' });
+    const search = await round({ calls: [{ id: 'discover', name: 'mn_tool_0', args: { query: 'select:issue_list' } }] });
+    assert.equal(search.calls[0].function.name, 'search_tools');
+    const afterDiscovery = processes;
+    const schema = exposure.cliDeferredTools.search(search.calls[0].function.arguments);
+    messages.at(-2).content = schema;
+    const args = { name: 'issue_list', arguments: {} };
+    const invoke = await round({ calls: [{ id: 'invoke', name: 'mn_tool_1', args }] });
+    assert.ok(JSON.stringify(endpoint.requests.at(-1).input).includes('issue_list'));
+    assert.equal(invoke.calls[0].function.name, 'call_deferred_tool');
+    assert.deepEqual(exposure.cliDeferredTools.resolveCall(invoke.calls[0].function.arguments), args);
+    assert.equal((await round({ text: 'Issues received.' })).content, 'Issues received.');
+    assert.equal(processes, afterDiscovery);
   } finally {
     await shutdownCodexSessions(); __setCodexInvocationForTests();
     for (const state of states) clearTimeout(state.evictTimer);

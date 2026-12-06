@@ -13,11 +13,6 @@ import {
   resolveOutputCapPolicy,
   runWithOutputCapPolicy,
 } from '../../server/tools/output-cap.js';
-import {
-  toolGetAppearance,
-  toolUpdateAppearance,
-  toolUploadAppearanceAsset,
-} from './appearance-tools';
 import { toolLaunchMinnowApp } from './os-launch-tool';
 
 /** Browser-fallback fetch cap: same policy as the Node /api/tools path. */
@@ -66,12 +61,6 @@ export async function executeBrowserTool(
         return toolGetSystemInfo();
       case 'launch_minnow_app':
         return toolLaunchMinnowApp(args);
-      case 'get_appearance':
-        return toolGetAppearance();
-      case 'update_appearance':
-        return await toolUpdateAppearance(args);
-      case 'upload_appearance_asset':
-        return await toolUploadAppearanceAsset(args);
       default:
         return `Error: unknown browser tool "${name}"`;
     }

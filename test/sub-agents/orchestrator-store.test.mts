@@ -515,17 +515,12 @@ describe('cancel origin wiring (P10-L / MIN-777)', () => {
     assert.doesNotMatch(source.slice(cancelStart), /context\.signal/, 'read/status/cancel helpers do not retain the parent turn AbortSignal');
   });
 
-  test('parent Stop cancels the chat children without coupling runChatTurn to a turn signal', () => {
+  test('parent Stop cancels the chat children', () => {
     const stop = fs.readFileSync(
       path.join(PROJECT_ROOT, 'src', 'chat', 'stop-generation.ts'),
       'utf8',
     );
-    const chat = fs.readFileSync(
-      path.join(PROJECT_ROOT, 'src', 'chat', 'run-turn-chat.ts'),
-      'utf8',
-    );
     assert.equal(stop.includes('cancelAllForParentChat'), true);
-    assert.equal(chat.includes('cancelAllForParentTurn'), false);
   });
 
   test('rehydrateLiveParentSubAgents is a no-op when no live children', async () => {

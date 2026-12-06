@@ -31,6 +31,7 @@ import { detectConfigServer, isServerStorageMode } from '../config/storage-mode'
 import { detectLocalServer } from '../tools/client';
 import {
   ensureToolConfigReady,
+  loadToolConfig,
   isToolConfigReadyForSettingsUi,
 } from '../tools/config';
 import type { ApiMessage, Chat, ChatCompletionChunk, ToolCallAccumulator } from '../types';
@@ -364,6 +365,7 @@ export async function runHeadless(options: RunHeadlessOptions): Promise<Headless
     });
     const contextLimits = await resolveHeadlessContextLimits(chat, options.signal);
     const shared = await runHeadlessSharedTurn({
+      lazyTools: loadToolConfig().lazyTools !== false,
       onEvent: options.onEvent,
       chatId: chat.id,
       messages: messages as unknown as TranscriptMessage[],

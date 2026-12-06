@@ -1,4 +1,5 @@
 import type { SamplerPreset } from '../agents/sampler-types';
+import { qwen4SamplerPreset } from '../../server/runner/qwen4-completion.js';
 
 export interface ModelSamplerPreset {
   id: string;
@@ -35,6 +36,15 @@ export const MODEL_SAMPLER_PRESET_FAMILIES: readonly ModelSamplerPresetFamily[] 
     source: 'https://huggingface.co/Qwen/Qwen3-Coder-Next#best-practices',
     reviewedAt: '2026-10-02',
     presets: [{ id: 'coding', label: 'Coding', values: { temperature: 1, topP: 0.95, topK: 40 } }],
+  },
+  {
+    id: 'qwen4', label: 'Qwen4', matches: /\bqwen4-35b-a3b\b|(?:^|\/)qwen4(?::(?:latest|35b-a3b(?:-[a-z0-9_.-]+)?))?$/i,
+    source: 'https://huggingface.co/Qwen/Qwen4-35B-A3B#best-practices',
+    reviewedAt: '2026-12-04',
+    presets: [
+      { id: 'thinking', label: 'Thinking', values: qwen4SamplerPreset('', true) },
+      { id: 'instruct', label: 'Non-thinking', values: qwen4SamplerPreset('', false) },
+    ],
   },
   {
     id: 'qwen3.8', label: 'Qwen3.8', matches: /\bqwen3[.-]8\b/i,
@@ -87,10 +97,18 @@ export function recommendedSamplerFamily(...modelNames: (string | null | undefin
   const names = modelNames.filter((name): name is string => Boolean(name?.trim()))
     .map((name) => name.toLowerCase().replace(/[_\s]+/g, '-'));
   // July 2025 Qwen3 updates have their own tuning; do not use the original hybrid presets.
-  return MODEL_SAMPLER_PRESET_FAMILIES.find((family) =>
+  const family = MODEL_SAMPLER_PRESET_FAMILIES.find((family) =>
     !(family.id === 'qwen3' && names.some((name) => /2507|thinking|instruct|\bbase\b/i.test(name))) &&
     names.some((name) => family.matches.test(name)),
   ) ?? null;
+  if (family?.id !== 'qwen4') return family;
+  return {
+    ...family,
+    presets: family.presets.map((preset) => ({
+      ...preset,
+      values: qwen4SamplerPreset(names.join(' '), preset.id === 'thinking'),
+    })),
+  };
 }
 
 /** Only the documented sampler values change; output limits and other overrides survive. */

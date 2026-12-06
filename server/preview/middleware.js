@@ -6,8 +6,11 @@
 
 import fsp from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
+import path from 'node:path';
 import { validateAllowedWorkspaceRoot } from '../chats-workspace/paths.js';
-import { runWithToolContext } from '../runtime/path-access.js';
+import { getMinnowHome } from '../config/home.js';
+import { getEffectiveWorkspaceRoot, runWithToolContext } from '../runtime/path-access.js';
+import { isResolvedPathUnderRoot, realpathForBoundaryCheck } from '../workspace/safe-path.js';
 import { contentTypeForPreviewPath } from './mime-types.js';
 import { previewScrollbarStyle } from './scrollbars.js';
 import {
@@ -39,13 +42,35 @@ function insertPreviewHeadMarkup(html, markup) {
   return html.slice(0, offset) + markup + html.slice(offset);
 }
 
-/**
- * @param {string} relativePath
- * @returns {boolean}
- */
-function isBlockedPreviewPath(relativePath) {
-  const parts = relativePath.replace(/\\/g, '/').split('/');
-  return parts.some((segment) => BLOCKED_PATH_SEGMENTS.has(segment));
+function previewPathSegments(filePath) {
+  return filePath.replace(/\\/g, '/').toLowerCase().split('/');
+}
+
+function isBlockedPreviewPath(filePath, allowProjectConfig) {
+  return previewPathSegments(filePath).some((segment) =>
+    BLOCKED_PATH_SEGMENTS.has(segment) && !(allowProjectConfig && segment === '.minnow'));
+}
+
+async function resolvePreviewPath(filePath, workspaceRoot, deps, allowProjectConfig) {
+  if (allowProjectConfig && previewPathSegments(filePath).includes('.minnow')) {
+    const root = workspaceRoot ?? getEffectiveWorkspaceRoot();
+    return runWithToolContext(async () => {
+      const resolved = realpathForBoundaryCheck(deps.resolveSafePath(filePath));
+      const relative = path.relative(realpathForBoundaryCheck(root), resolved);
+      const home = getMinnowHome();
+      // This exception is only for project config, not the host's data folder,
+      // symlinks into a blocked tree, or a path that normalizes out of .minnow.
+      if (!previewPathSegments(relative).includes('.minnow') ||
+          isBlockedPreviewPath(relative, true) ||
+          (isResolvedPathUnderRoot(home, root) && isResolvedPathUnderRoot(resolved, home))) {
+        throw Object.assign(new Error('Not a project .minnow file'), { code: 'EPREVIEWDENIED' });
+      }
+      return resolved;
+    }, { workspaceRoot: root, enforceWorkspace: true });
+  }
+  return workspaceRoot
+    ? runWithToolContext(async () => deps.resolveSafePath(filePath), { workspaceRoot })
+    : deps.runWithPathAccess(async () => deps.resolveSafePath(filePath));
 }
 
 /**
@@ -149,9 +174,12 @@ export async function handlePreviewRequest(req, res, pathname, searchParams, dep
     return true;
   }
 
+  // The authenticated file viewer can read project config. Browser previews
+  // use a separate origin and still reject all hidden path segments.
+  const allowProjectConfig = !deps.isolated;
   const documentHtmlPath = decodeDocumentHtmlRelativePath(pathname);
   if (documentHtmlPath !== null) {
-    if (isBlockedPreviewPath(documentHtmlPath)) {
+    if (isBlockedPreviewPath(documentHtmlPath, allowProjectConfig)) {
       sendJson(res, 403, {
         error:
           'Preview blocked for dependency/build paths (node_modules, dist, .git, .vite, .minnow).',
@@ -178,11 +206,7 @@ export async function handlePreviewRequest(req, res, pathname, searchParams, dep
     }
 
     try {
-      const absPath = workspaceRoot
-        ? await runWithToolContext(async () => deps.resolveSafePath(documentHtmlPath), {
-            workspaceRoot,
-          })
-        : await deps.runWithPathAccess(async () => deps.resolveSafePath(documentHtmlPath));
+      const absPath = await resolvePreviewPath(documentHtmlPath, workspaceRoot, deps, allowProjectConfig);
       const buffer = await fsp.readFile(absPath);
       const html = await renderDocumentPreviewHtml(absPath, buffer);
       res.statusCode = 200;
@@ -212,7 +236,7 @@ export async function handlePreviewRequest(req, res, pathname, searchParams, dep
   }
 
   const wantDownload = searchParams?.get('download') === '1' && !deps.isolated;
-  if (!wantDownload && isBlockedPreviewPath(relativePath)) {
+  if (!wantDownload && isBlockedPreviewPath(relativePath, allowProjectConfig)) {
     sendJson(res, 403, {
       error:
         'Preview blocked for dependency/build paths (node_modules, dist, .git, .vite, .minnow).',
@@ -238,11 +262,7 @@ export async function handlePreviewRequest(req, res, pathname, searchParams, dep
   }
 
   try {
-    const absPath = workspaceRoot
-      ? await runWithToolContext(async () => deps.resolveSafePath(relativePath), {
-          workspaceRoot,
-        })
-      : await deps.runWithPathAccess(async () => deps.resolveSafePath(relativePath));
+    const absPath = await resolvePreviewPath(relativePath, workspaceRoot, deps, allowProjectConfig && !wantDownload);
     const stat = await fsp.stat(absPath);
     if (!stat.isFile()) {
       sendJson(res, 404, { error: 'Not a file' });

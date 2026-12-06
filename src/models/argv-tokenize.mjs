@@ -85,9 +85,8 @@ export function quoteArgvToken(token) {
 }
 
 /**
- * Join argv tokens for an inspector text box. Only tokens that contain
- * whitespace are quoted, so a naive whitespace split of `--chat-template "hello world"`
- * still round-trips after join + tokenize.
+ * Join argv tokens for an inspector text box. Quote paths with backslashes as
+ * well as tokens with whitespace, so Windows paths survive retokenization.
  *
  * @param {readonly string[]} tokens
  * @returns {string}
@@ -96,7 +95,7 @@ export function joinArgv(tokens) {
   if (!Array.isArray(tokens)) return '';
   return tokens
     .filter((t) => typeof t === 'string' && t.length > 0)
-    .map((t) => (/\s/.test(t) ? quoteArgvToken(t) : t))
+    .map((t) => (/[\s\\]/.test(t) ? quoteArgvToken(t) : t))
     .join(' ');
 }
 

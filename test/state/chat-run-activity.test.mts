@@ -8,7 +8,6 @@ import { notifyChatStreamEnded } from '../../src/chat/streaming-state.ts';
 import { setSessionStateForTests, createEmptyChatObject, flushScheduledSessionSaveForTests } from '../../src/state/sessions.ts';
 import { setLocalServerAvailableForTests, setToolConfigForTests } from '../../src/tools/config.ts';
 import { defaultToolConfig } from '../../src/config/defaults.ts';
-import { finalizeRun } from '../../src/state/runs-store.ts';
 import type { Chat, IssueCard } from '../../src/types.ts';
 
 const originalChannel = globalThis.BroadcastChannel;
@@ -125,7 +124,7 @@ test('shared stream lifecycle publishes start and finalized run outcome', () => 
   const badge = createIssueChatActivity({ chatIds: [chat.id] } as IssueCard);
   document.body.append(badge);
   assert.equal(badge.textContent, 'Chat running');
-  finalizeRun(chat, 'turn-1', { status: 'failed' });
+  Object.assign(chat.runs![0], { status: 'failed', endedAt: 20 });
   setChatRunActivity(chat.id, 'failed');
   assert.equal(badge.textContent, 'Chat failed');
   setStreaming(false, chat.id);

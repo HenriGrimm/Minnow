@@ -8,9 +8,10 @@
  */
 
 import { isOpenCodeProviderBaseUrl } from './models-dev-context.js';
+import { providerSupportsChatTemplateKwargs } from './provider-host.js';
 
 /**
- * Avoid https://opencode.ai/zen/v1/v1/chat/completions when defaults stack /v1 twice.
+ * Avoid stacking /v1 twice when a Zen or local OpenAI-compatible base URL includes it.
  * @param {string} baseUrl
  * @param {string} relativePath
  */
@@ -18,7 +19,8 @@ export function normalizeOpenCodeZenRelativePath(baseUrl, relativePath) {
   const base = typeof baseUrl === 'string' ? baseUrl.replace(/\/$/, '') : '';
   const path = typeof relativePath === 'string' ? relativePath : '';
   if (!base || !path) return path;
-  if (isOpenCodeProviderBaseUrl(base) && base.endsWith('/v1') && path.startsWith('/v1/')) {
+  if (base.endsWith('/v1') && path.startsWith('/v1/') &&
+      (isOpenCodeProviderBaseUrl(base) || providerSupportsChatTemplateKwargs({ baseUrl: base }))) {
     return path.slice(3);
   }
   return path;

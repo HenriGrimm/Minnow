@@ -111,6 +111,22 @@ describe('renderReadFileWindow', () => {
     assert.match(text, new RegExp(`continue with offset=${READ_FILE_DEFAULT_LINES + 1}`));
   });
 
+  const wide = Array.from({ length: 900 }, (_, i) => `line-${i + 1} ${'x'.repeat(50)}`).join('\n');
+
+  it('reads a typical source file whole, past the general 40k result cap', () => {
+    const { truncated, endLine } = renderReadFileWindow(wide, { relPath: 'wide.txt' });
+    assert.equal(truncated, false, '~52k chars fits one read');
+    assert.equal(endLine, 900);
+  });
+
+  it('a per-call context budget shrinks the window but never raises it', () => {
+    const small = renderReadFileWindow(wide, { relPath: 'wide.txt', maxChars: 5_000 });
+    assert.equal(small.truncated, true);
+    assert.ok(small.endLine < 100);
+    const huge = renderReadFileWindow(`${wide}\n${wide}`, { relPath: 'wide.txt', maxChars: 500_000 });
+    assert.equal(huge.truncated, true, 'the 64k read ceiling still applies');
+  });
+
   it('stops at the char budget on a complete line', () => {
     const { text, truncated, endLine } = withBudget(600, () =>
       renderReadFileWindow(numbered(500), { relPath: 'big.txt' }),

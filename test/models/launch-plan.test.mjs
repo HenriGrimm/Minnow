@@ -12,6 +12,11 @@ import { DEFAULT_CONTEXT_TOKENS } from '../../server/models/default-context-toke
 import {
   CONTEXT_LADDER,
   launchBudgetBytes,
+  MAX_CONTEXT_TOKENS,
+  MOE_SPILL_CONTEXT_TOKENS,
+  SPILL_UBATCH,
+  MOE_GPU_UBATCH,
+  FREE_VRAM_MARGIN_MIB,
   planLlamaLaunch,
   PREFERRED_CONTEXT_TOKENS,
   snapContextToLadder,
@@ -98,7 +103,9 @@ describe('launch-plan constants', () => {
   it('exports the locked context ladder including non-power-of-two rungs', () => {
     assert.deepEqual(CONTEXT_LADDER, [
       4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 98304, 131072, 196608, 262144,
+      393216, 524288, 786432, 1048576,
     ]);
+    assert.equal(MAX_CONTEXT_TOKENS, CONTEXT_LADDER[CONTEXT_LADDER.length - 1]);
   });
 });
 
@@ -144,13 +151,14 @@ describe('snapContextToLadder', () => {
 // ── planLlamaLaunch 8B dense ─────────────────────────────────────────────────
 
 describe('planLlamaLaunch 8B dense × VRAM', () => {
-  // Locked 2026-08-16 from planLlamaLaunch + weightsBytesFor(8, 'Q4_K_M').
+  // Locked 2026-12-05 (auto context: as much as fits, up to trainCtx) from planLlamaLaunch +
+  // weightsBytesFor(8, 'Q4_K_M'). 8 GB trades f16 for q8_0 to get closer to the 32k floor.
   const EXPECTED = {
     6: { ctxPerSlot: 4096, cache_type: 'q4_0', fits: false },
-    8: { ctxPerSlot: 12288, cache_type: 'f16', fits: true },
+    8: { ctxPerSlot: 24576, cache_type: 'q8_0', fits: true },
     12: { ctxPerSlot: 32768, cache_type: 'f16', fits: true },
-    24: { ctxPerSlot: 32768, cache_type: 'f16', fits: true },
-    96: { ctxPerSlot: 32768, cache_type: 'f16', fits: true },
+    24: { ctxPerSlot: 131072, cache_type: 'f16', fits: true },
+    96: { ctxPerSlot: 131072, cache_type: 'f16', fits: true },
   };
 
   it('matches the locked ctx table and stays on the ladder', () => {
@@ -177,9 +185,21 @@ describe('planLlamaLaunch 8B dense × VRAM', () => {
   });
 
   it('uses a non-power-of-two ladder rung at 8 GB, which power2 snap would have killed', () => {
-    // 8 GB fits 12288 at f16. maxContextForBudget's default power2 snap would have
-    // reported 8192 and the 12288 rung would be dead.
-    assert.equal(planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 8).ctxPerSlot, 12288);
+    // 8 GB fits 24576 at q8_0. maxContextForBudget's default power2 snap would have
+    // reported 16384 and the 24576 rung would be dead.
+    assert.equal(planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 8).ctxPerSlot, 24576);
+  });
+
+  it('quantizes KV only up to the 32k floor, so a smaller card never out-plans a bigger one', () => {
+    const small = planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 8);
+    assert.equal(small.cache_type, 'q8_0');
+    assert.ok(small.ctxPerSlot <= PREFERRED_CONTEXT_TOKENS);
+  });
+
+  it('never reaches for q4_0 KV while q8_0 can start the model', () => {
+    for (const vram of [8, 12, 24, 96]) {
+      assert.notEqual(planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, vram).cache_type, 'q4_0', `${vram}GB`);
+    }
   });
 
   it('defaults to f16 KV when the card has room', () => {
@@ -207,13 +227,14 @@ describe('planLlamaLaunch 30B-A3B MoE × VRAM', () => {
     assert.equal(MOE_30B_A3B.nExperts, 128);
   });
 
-  // 17.1 GiB Q4_K_M weights cannot land on 6/8/12 GB cards; 24 GB reaches the 32k preferred cap.
+  // 17.1 GiB Q4_K_M weights cannot land on 6/8/12 GB cards. Family geometry carries no
+  // expert byte count, so there is no spill plan here — that path needs a GGUF header.
   const EXPECTED = {
     6: { ctxPerSlot: 4096, cache_type: 'q4_0', fits: false },
     8: { ctxPerSlot: 4096, cache_type: 'q4_0', fits: false },
     12: { ctxPerSlot: 4096, cache_type: 'q4_0', fits: false },
     24: { ctxPerSlot: 32768, cache_type: 'f16', fits: true },
-    96: { ctxPerSlot: 32768, cache_type: 'f16', fits: true },
+    96: { ctxPerSlot: 131072, cache_type: 'f16', fits: true },
   };
 
   it('matches the locked MoE ctx table', () => {
@@ -238,10 +259,10 @@ describe('planLlamaLaunch Gemma-style SWA × VRAM', () => {
   // Same 8B Q4_K_M file size as the dense fixture so the extra context at 8 GB is SWA, not weights.
   const EXPECTED = {
     6: { ctxPerSlot: 4096, cache_type: 'q4_0', fits: false },
-    8: { ctxPerSlot: 16384, cache_type: 'f16', fits: true },
-    12: { ctxPerSlot: 32768, cache_type: 'f16', fits: true },
-    24: { ctxPerSlot: 32768, cache_type: 'f16', fits: true },
-    96: { ctxPerSlot: 32768, cache_type: 'f16', fits: true },
+    8: { ctxPerSlot: 32768, cache_type: 'q8_0', fits: true },
+    12: { ctxPerSlot: 65536, cache_type: 'f16', fits: true },
+    24: { ctxPerSlot: 131072, cache_type: 'f16', fits: true },
+    96: { ctxPerSlot: 131072, cache_type: 'f16', fits: true },
   };
 
   it('matches the locked SWA ctx table and never plans less context than dense 8B at the same VRAM', () => {
@@ -296,7 +317,8 @@ describe('planLlamaLaunch ceilings and parallel', () => {
     assert.match(shared.reason, /shared across slots/);
     const separate = planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 24, { parallel: 3, kvUnified: false });
     assert.equal(separate.ctx, separate.ctxPerSlot * 3);
-    assert.ok(separate.estimateGb > shared.estimateGb);
+    // Three fixed partitions split the same budget, so each slot gets less than the shared pool.
+    assert.ok(separate.ctxPerSlot < shared.ctxPerSlot);
   });
 
   it('never plans above trainCtx=8192 even on a 96 GB card', () => {
@@ -310,7 +332,7 @@ describe('planLlamaLaunch ceilings and parallel', () => {
     assert.equal(plan.ctx, 8192);
     assert.equal(plan.ctxPerSlot, 8192);
     assert.equal(plan.fits, true);
-    assert.deepEqual(plan.clampedFrom, { ctx: 32768 });
+    assert.equal(plan.clampedFrom, null);
   });
 
   it('treats missing trainCtx as an 8192 ceiling on the target formula', () => {
@@ -327,8 +349,22 @@ describe('planLlamaLaunch ceilings and parallel', () => {
   it('treats requested.ctx as an upper cap, not a raise', () => {
     const capped = planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 96, { requested: { ctx: 8192 } });
     assert.equal(capped.ctxPerSlot, 8192);
-    const ignoredRaise = planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 96, { requested: { ctx: 65536 } });
-    assert.equal(ignoredRaise.ctxPerSlot, 32768);
+    const underCap = planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 96, { requested: { ctx: 65536 } });
+    assert.equal(underCap.ctxPerSlot, 65536);
+    const ignoredRaise = planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 96, { requested: { ctx: 4_000_000 } });
+    assert.equal(ignoredRaise.ctxPerSlot, TRAIN_CTX);
+  });
+
+  it('plans past 256k for a 1M-token model when the card holds it', () => {
+    const plan = planLlamaLaunch({
+      geometry: DENSE_8B,
+      weightsBytes: WEIGHTS_8B_Q4_KM,
+      trainCtx: 1_048_576,
+      hardware: cudaHw(192),
+      variant: 'cuda-12.4',
+    });
+    assert.ok(plan.ctxPerSlot > 262144, `planned ${plan.ctxPerSlot}`);
+    assert.equal(CONTEXT_LADDER.includes(plan.ctxPerSlot), true);
   });
 
   it('emits ctx = ctxPerSlot * parallel so -c is the total cache, not one slot', () => {
@@ -389,13 +425,115 @@ describe('planLlamaLaunch variant policy', () => {
 
 describe('planLlamaLaunch KV degradation', () => {
   it('quantizes KV under pressure before giving up, and still fits when q4_0 saves enough', () => {
-    // 8B Q6_K (~6.16 GiB weights) on 8 GB: f16 KV at 4096 does not fit; q4_0 does.
-    const plan = planCuda(DENSE_8B, WEIGHTS_8B_Q6_K, 8);
+    // ~6.36 GiB of 8B weights on 8 GB: neither f16 nor q8_0 KV fits at 4096; q4_0 does.
+    const weights = WEIGHTS_8B_Q6_K + 0.2 * GIB;
+    const plan = planCuda(DENSE_8B, weights, 8);
     assert.equal(plan.fits, true);
     assert.equal(plan.cache_type, 'q4_0');
     assert.equal(plan.ctxPerSlot, 4096);
-    assert.deepEqual(plan.clampedFrom, { ctx: 32768, cache_type: 'f16' });
-    const est = estimatePlan(DENSE_8B, WEIGHTS_8B_Q6_K, plan, 'cuda-12.4');
+    assert.deepEqual(plan.clampedFrom, { ctx: TRAIN_CTX, cache_type: 'f16' });
+    const est = estimatePlan(DENSE_8B, weights, plan, 'cuda-12.4');
     assert.ok(est.totalBytes <= launchBudgetBytes(cudaHw(8), 'cuda-12.4'));
+  });
+});
+
+// ── planLlamaLaunch Qwen4-style: n-gram table, MoE spill, MTP ───────────────
+
+/**
+ * Header facts of Qwen4-35B-A3B UD-IQ4_XS (both shards summed): an 11 GB per-layer n-gram
+ * embedding table llama.cpp keeps on the CPU, 18 GB of experts, one MTP layer.
+ */
+const QWEN4_35B_A3B = {
+  nFullAttentionLayers: 11,
+  nLayers: 41,
+  nKvHeads: 2,
+  headDim: 256,
+  nEmbd: 2048,
+  nVocab: 248320,
+  nExperts: 256,
+  swaWindow: 0,
+  swaPeriod: 4,
+  source: 'gguf',
+  layerBytes: 19733974528,
+  fixedBytes: 771301376,
+  hostResidentBytes: 11520258048,
+  expertBytes: 18001952768,
+  indexerKeyLength: 128,
+  nextnPredictLayers: 1,
+};
+const QWEN4_WEIGHTS = 32036540704;
+
+function planQwen4(gpuVramGb, extra = {}) {
+  return planLlamaLaunch({
+    geometry: QWEN4_35B_A3B,
+    weightsBytes: QWEN4_WEIGHTS,
+    trainCtx: 1_048_576,
+    hardware: { gpuVramGb, availableRamGb: 47, totalRamGb: 64, backend: 'cuda' },
+    variant: 'cuda-13',
+    ...extra,
+  });
+}
+
+describe('planLlamaLaunch Qwen4-style weights', () => {
+  it('keeps the host-resident n-gram table off the card, so 24 GB holds every weight', () => {
+    const plan = planQwen4(24);
+    assert.equal(plan.fits, true);
+    assert.equal(plan.expertsOnHostGb, 0);
+    assert.equal(plan.cache_type, 'f16');
+    assert.ok(plan.ctxPerSlot >= PREFERRED_CONTEXT_TOKENS, `planned ${plan.ctxPerSlot}`);
+    assert.ok(plan.vramGb <= launchBudgetBytes(cudaHw(24), 'cuda-13') / GIB);
+  });
+
+  it('recommends MTP only for dense weights with heads, never for a MoE', () => {
+    // Measured: MTP slowed Qwen4-35B-A3B's decode and halved its prompt reading.
+    assert.equal(planQwen4(24).mtp, false);
+    assert.equal(planQwen4(48).mtp, false);
+    assert.equal(planCuda({ ...DENSE_8B, nextnPredictLayers: 1 }, WEIGHTS_8B_Q4_KM, 24).mtp, true);
+    assert.equal(planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 24).mtp, false);
+  });
+
+  it('spills MoE experts to system RAM instead of collapsing to 4k when the weights do not fit', () => {
+    const plan = planQwen4(16);
+    assert.equal(plan.fits, true);
+    assert.ok(plan.expertsOnHostGb > 0);
+    assert.ok(plan.ctxPerSlot >= PREFERRED_CONTEXT_TOKENS, `planned ${plan.ctxPerSlot}`);
+    assert.ok(plan.ctxPerSlot <= MOE_SPILL_CONTEXT_TOKENS);
+    assert.equal(plan.mtp, false);
+    assert.match(plan.reason, /MoE experts in system RAM/);
+    // Experts in RAM are uploaded per micro-batch: 512 leaves prompt reading PCIe-bound.
+    assert.equal(plan.ubatch, SPILL_UBATCH);
+  });
+
+  it('uses a larger micro-batch for a MoE on the GPU only when it costs no context', () => {
+    assert.equal(planQwen4(48).ubatch, MOE_GPU_UBATCH);
+    // On 24 GB the batch would cost a context rung, so the default stays.
+    const tight = planQwen4(24);
+    assert.equal(tight.ubatch, null);
+    assert.ok(tight.ctxPerSlot >= 65536, `planned ${tight.ctxPerSlot}`);
+    assert.equal(planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 24).ubatch, null);
+  });
+
+  it('budgets against free VRAM when it was measured, leaving the --fit margin', () => {
+    const card = launchBudgetBytes(cudaHw(24), 'cuda-13');
+    const busy = launchBudgetBytes({ ...cudaHw(24), freeVramGb: 20 }, 'cuda-13');
+    assert.equal(busy, 20 * GIB - FREE_VRAM_MARGIN_MIB * 1024 * 1024);
+    assert.ok(busy < card);
+    assert.equal(launchBudgetBytes({ ...cudaHw(24), freeVramGb: 24 }, 'cuda-13'), card, 'never above the card reserve');
+    // A desktop holding 1.5 GB still leaves Qwen4 on the card, with less context if need be.
+    const plan = planQwen4(24, { hardware: { gpuVramGb: 24, freeVramGb: 22.5, availableRamGb: 47, totalRamGb: 64, backend: 'cuda' } });
+    assert.equal(plan.expertsOnHostGb, 0);
+    assert.ok(plan.vramGb * GIB <= 21.5 * GIB);
+  });
+
+  it('does not count the MTP block when the plan leaves MTP off', () => {
+    const withBlock = planQwen4(24, { geometry: { ...QWEN4_35B_A3B, mtpLayerBytes: 593886208 } });
+    assert.ok(withBlock.vramGb < planQwen4(24).vramGb || withBlock.ctxPerSlot > planQwen4(24).ctxPerSlot);
+  });
+
+  it('does not spill experts into RAM the machine does not have', () => {
+    const plan = planQwen4(16, {
+      hardware: { gpuVramGb: 16, availableRamGb: 8, totalRamGb: 16, backend: 'cuda' },
+    });
+    assert.equal(plan.expertsOnHostGb, 0);
   });
 });

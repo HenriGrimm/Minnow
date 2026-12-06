@@ -9,6 +9,8 @@ const CURRENT_WS = '/home/user/minnow';
 
 /** @type {import('happy-dom').Window | undefined} */
 let happyDomWindow: import('happy-dom').Window | undefined;
+/** Send commands the client posted to the server engine. */
+let commands: Array<{ chatId: string; body: Record<string, any> }> = [];
 
 function stubCodeAppDom(doc: Document): void {
   const statsIds = [
@@ -68,8 +70,16 @@ describe('applyCodeLaunchOptions', () => {
     stubCodeAppDom(win.document);
 
     let workspacePath = CURRENT_WS;
+    commands = [];
     g.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
       const path = String(url);
+      const command = /^\/api\/chats\/([^/]+)\/commands$/.exec(path);
+      if (command) {
+        const chatId = decodeURIComponent(command[1]!);
+        commands.push({ chatId, body: JSON.parse(String(init?.body)) });
+        return Response.json({ receipt: { chatId, commandId: `accepted-${commands.length}`, revision: commands.length, state: 'accepted' } });
+      }
+      if (path === '/api/config/sessions') return Response.json({ ok: true, revision: 1 });
       if (path.endsWith('/api/skills/debug')) {
         return Response.json({ skill: { id: 'debug', label: 'Debug', source: 'builtin', body: 'Investigate the issue and verify the cause.' } });
       }
@@ -193,13 +203,14 @@ describe('applyCodeLaunchOptions', () => {
     const inHistory = chat.history.some(
       (m) => m.role === 'user' && typeof m.content === 'string' && m.content.includes('Find bugs in the finance app'),
     );
+    const sent = commands.some(command => command.chatId === chat.id && String(command.body.text).includes('Find bugs in the finance app'));
     assert.ok(
-      inComposer === 'Find bugs in the finance app' || inHistory,
-      'seed should remain in composer or chat history after send attempt',
+      inComposer === 'Find bugs in the finance app' || inHistory || sent,
+      'seed should remain in the composer or reach the server after the send attempt',
     );
   });
 
-  test('sending an issue locally persists the ticket snapshot on the user message', async () => {
+  test('sending an issue sends its ticket snapshot to the server without staging composer text', async () => {
     const { addIssue, setIssuesStateForTests } = await import('../../src/state/issues-store.ts');
     const { runIssueForegroundChat } = await import('../../src/chat/issues/pipeline.ts');
     setIssuesStateForTests({ version: 2, schemaRevision: 3, nextId: 1, issues: [] });
@@ -216,19 +227,15 @@ describe('applyCodeLaunchOptions', () => {
       assert.equal(result.ok, true);
       assert.equal(window.location.hash, '#/app/issues', 'Send to chat must keep the Issues app foregrounded');
       const { getActiveChat } = await import('../../src/state/sessions.ts');
-      const message = getActiveChat().history.find((row) => row.role === 'user');
-      assert.equal(message?.role, 'user');
-      if (message?.role !== 'user') return;
-      assert.equal(message.issue?.id, issue.id);
-      assert.equal(message.issue?.description, issue.description);
-      assert.equal(message.issue?.workspacePath, CURRENT_WS);
-      assert.notEqual(message.issue?.labels, issue.labels);
+      assert.equal(commands.length, 1);
+      assert.equal(commands[0]!.chatId, getActiveChat().id);
+      const sent = commands[0]!.body.intent?.issue;
+      assert.equal(sent?.id, issue.id);
+      assert.equal(sent?.description, issue.description);
+      assert.equal(sent?.workspacePath, CURRENT_WS);
       assert.ok(composerValues.every((value) => value === ''), 'issue context must never be staged as composer text');
-      assert.equal(document.querySelectorAll('.msg-bubble--issue-ticket').length, 1);
-      assert.equal(document.querySelector('.issue-ticket__title')?.textContent, issue.title);
       assert.equal((document.getElementById('msgInput') as HTMLTextAreaElement).value, '');
       assert.equal(getActiveChat().composerDraft, undefined);
-      assert.equal(getActiveChat().history.filter((row) => row.role === 'user').length, 1);
     } finally {
       setIssuesStateForTests(null);
     }
@@ -291,11 +298,9 @@ describe('applyCodeLaunchOptions', () => {
       finishWorktree?.();
       await launch;
       if (issueHandoff) {
-        const { getActiveChat } = await import('../../src/state/sessions.ts');
-        const users = getActiveChat().history.filter((row) => row.role === 'user');
-        assert.equal(users.length, 1);
-        assert.equal(users[0].issue?.id, 'MIN-1');
-        assert.ok(String(users[0].content).includes('checkout();'), 'programmatic send retains code references');
+        assert.equal(commands.length, 1);
+        assert.equal(commands[0]!.body.intent?.issue?.id, 'MIN-1');
+        assert.ok(String(commands[0]!.body.text).includes('checkout();'), 'programmatic send retains code references');
         assert.equal((document.getElementById('msgInput') as HTMLTextAreaElement).value, '');
         const { getPendingAttachments } = await import('../../src/attachments/store.ts');
         assert.equal(getPendingAttachments().length, 0, 'issue references do not leak into the composer');

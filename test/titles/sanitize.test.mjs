@@ -52,6 +52,13 @@ describe('normalizeTitle', () => {
     assert.equal(normalizeTitle('My analysis of the attachment name'), null);
   });
 
+  test('rejects a tool call an agent CLI sent instead of a title', () => {
+    assert.equal(normalizeTitle('<parameter name="mcp__minnow__read_file">src/cart.js'), null);
+    assert.equal(normalizeTitle('<invoke name="Read">'), null);
+    assert.equal(normalizeTitle('Calling mcp__minnow__search_files now'), null);
+    assert.equal(normalizeTitle('Fix <Button> focus ring'), 'Fix <Button> focus ring');
+  });
+
   test('rejects thinking markers anywhere in title', () => {
     const thinkOpen = '<' + 'think>';
     assert.equal(normalizeTitle('Sidebar: chain-of-thought dump'), null);

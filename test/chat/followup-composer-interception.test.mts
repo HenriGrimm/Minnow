@@ -26,17 +26,27 @@ import type { Chat } from '../../src/types.ts';
 
 let win: Window | undefined;
 const originalFetch = globalThis.fetch;
+let commands: Array<Record<string, unknown>> = [];
 
 function setup(options: { streaming?: boolean } = {}): Chat {
   win = new Window();
+  commands = [];
   installHappyDomGlobals(win, {
-    fetch: async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    fetch: async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url) === '/api/chats/root/commands') {
+        commands.push(JSON.parse(String(init?.body)));
+        return Response.json({ receipt: { chatId: 'root', commandId: `accepted-${commands.length}`, revision: commands.length, state: 'queued' } });
+      }
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+    },
   });
   setupMinimalComposerDom(document);
 
+  // A server chat that already ran one turn.
   const chat = createEmptyChatObject('m1', 'C:/ws/min-206');
   chat.id = 'root';
   chat.modeId = 'build';
+  chat.chatCommandVersion = 1;
   chat.history = [{ role: 'user', content: 'fix the build' }];
   chat.historyLoaded = true;
 
@@ -100,7 +110,7 @@ describe('/followup composer interception', () => {
     assert.equal(chain?.promptText, 'review the build');
     assert.equal(chat.history.length, historyBefore);
     assert.equal(input.value, '');
-    assert.equal(getPendingMessageQueue(chat).length, 0);
+    assert.deepEqual(commands, []);
   });
 
   test('arms even while the chat is still streaming', async () => {
@@ -110,7 +120,7 @@ describe('/followup composer interception', () => {
     await sendMessageWithTools();
 
     assert.equal(getFollowupChain(chat)?.total, 1);
-    assert.equal(getPendingMessageQueue(chat).length, 0);
+    assert.deepEqual(commands, []);
     assert.equal(chat.history.some((row) => row.content === '/followup review the build'), false);
   });
 
@@ -121,21 +131,26 @@ describe('/followup composer interception', () => {
     await sendMessageWithTools();
 
     assert.equal(getFollowupChain(chat), null);
-    assert.equal(getPendingMessageQueue(chat).length, 1);
-    assert.equal(chat.pendingMessageQueue?.[0]?.kind, 'steer');
-    assert.equal(chat.pendingMessageQueue?.[0]?.text, 'keep going with the refactor');
+    assert.equal(commands.length, 1);
+    assert.equal(commands[0].action, 'steer');
+    assert.equal(commands[0].text, 'keep going with the refactor');
   });
 
   test('an explicit queue action waits for the current turn', async () => {
     const chat = setup({ streaming: true });
     setComposerText('review the result afterwards');
     await sendMessageWithTools({ followupDelivery: 'queue' });
-    assert.equal(chat.pendingSteerMessage, undefined);
-    assert.equal(getPendingMessageQueue(chat)[0]?.text, 'review the result afterwards');
+    assert.equal(commands.length, 1);
+    assert.equal(commands[0].action, 'send');
+    assert.equal(commands[0].mode, 'queue');
+    assert.equal(commands[0].text, 'review the result afterwards');
   });
 
   test('strict programmatic send rejects when no model is selected', async () => {
     const chat = setup();
+    // A new root: nothing has run yet, so the model binding is resolved first.
+    delete chat.chatCommandVersion;
+    chat.history = [];
     chat.modelId = '';
 
     await assert.rejects(

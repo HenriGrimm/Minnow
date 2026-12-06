@@ -11,6 +11,7 @@ import { detectConfigServer, isConfigServerMode } from './storage-mode';
 export interface UtilityModelConfig {
   modelId: string;
   providerId: string;
+  followups?: 'chat' | 'utility' | 'off';
 }
 
 const STORAGE_KEY = 'minnow.utilityModelMeta';
@@ -30,6 +31,7 @@ export function parseUtilityModelBlock(raw: unknown): UtilityModelConfig {
   return {
     modelId: typeof block.modelId === 'string' ? block.modelId : '',
     providerId: typeof block.providerId === 'string' ? block.providerId : '',
+    ...(block.followups === 'utility' || block.followups === 'off' ? { followups: block.followups } : {}),
   };
 }
 
@@ -79,6 +81,7 @@ export async function saveUtilityModelConfig(
   const next: UtilityModelConfig = {
     modelId: patch.modelId !== undefined ? patch.modelId : current.modelId,
     providerId: patch.providerId !== undefined ? patch.providerId : current.providerId,
+    followups: patch.followups ?? current.followups ?? 'chat',
   };
   cached = next;
   writeLocal(next);

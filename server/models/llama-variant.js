@@ -134,19 +134,24 @@ function findAsset(pattern, assets) {
   const exact = assets.find((a) => a.name === pattern);
   if (exact) return exact.name;
 
-  if (pattern.includes('cuda-13')) {
-    const isCudart = pattern.startsWith('cudart-');
-    const cuda13 = assets
+  const cudaMajor = pattern.match(/cuda-(\d+)/i)?.[1];
+  if (cudaMajor) {
+    const candidates = assets
       .map((a) => a.name)
       .filter(
         (n) =>
-          /cuda-13/i.test(n) &&
-          (isCudart ? n.startsWith('cudart-') : !n.startsWith('cudart-')) &&
+          n.startsWith('llama-') &&
+          n.match(/cuda-(\d+)/i)?.[1] === cudaMajor &&
           assetMatchesExpectedHost(n, pattern),
       );
-    cuda13.sort((a, b) => cudaVersionScore(a) - cudaVersionScore(b) || a.localeCompare(b));
-    const picked = cuda13.at(-1);
-    if (picked) return picked;
+    candidates.sort((a, b) => cudaVersionScore(a) - cudaVersionScore(b) || a.localeCompare(b));
+    return candidates.at(-1) ?? null;
+  }
+
+  if (pattern.includes('-ubuntu-rocm-')) {
+    return assets.find(({ name }) =>
+      /-ubuntu-rocm-[\d.]+-/i.test(name) && assetMatchesExpectedHost(name, pattern),
+    )?.name ?? null;
   }
 
   const needle = pattern.split('-bin-')[1]?.split('.')[0] ?? pattern;
@@ -161,22 +166,14 @@ function findAsset(pattern, assets) {
  * @param {Array<{ name: string }>} assets
  */
 function findCudartCompanion(mainZip, assets) {
-  const verMatch = mainZip.match(/cuda-([\d.]+)/i);
-  if (!verMatch) return null;
-  const cudaVer = verMatch[1];
-  const arch = hostArchToken();
-  const exact = `cudart-llama-bin-win-cuda-${cudaVer}-${arch}.zip`;
-  const hit = assets.find((a) => a.name === exact);
-  if (hit) return hit.name;
-  return (
-    assets.find(
-      (a) =>
-        a.name.startsWith('cudart-') &&
-        a.name.includes(`cuda-${cudaVer}`) &&
-        a.name.endsWith('.zip') &&
-        llamaAssetArch(a.name) === arch,
-    )?.name ?? null
-  );
+  const version = mainZip.match(/cuda-(\d+(?:\.\d+)?)/i)?.[1];
+  if (!version) return undefined;
+  return assets.find(({ name }) => name === `cudart-${mainZip}`)?.name ??
+    assets.find(({ name }) =>
+      name.startsWith('cudart-') &&
+      name.match(/cuda-(\d+(?:\.\d+)?)/i)?.[1] === version &&
+      assetMatchesExpectedHost(name, mainZip),
+    )?.name;
 }
 
 /**
@@ -193,10 +190,7 @@ export function resolveLlamaAssets({ variant, tag = LLAMA_CPP_RELEASE_TAG, asset
     );
   }
 
-  let companionZip;
-  if (expected.companion) {
-    companionZip = findCudartCompanion(mainZip, assets) ?? findAsset(expected.companion, assets) ?? undefined;
-  }
+  const companionZip = findCudartCompanion(mainZip, assets);
 
   const assetNames = companionZip ? [mainZip, companionZip] : [mainZip];
   return { mainZip, companionZip, assetNames };

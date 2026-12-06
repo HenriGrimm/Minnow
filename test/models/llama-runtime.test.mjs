@@ -41,9 +41,9 @@ describe('llama runtime', () => {
     assert.fail(`unexpected platform ${process.platform}`);
   });
 
-  test('pinned llama.cpp release is new enough for Qwen3.8 qwen35 GGUFs', () => {
+  test('pinned llama.cpp release is new enough for the Qwen4 tokenizer', () => {
     const build = Number(String(LLAMA_CPP_RELEASE_TAG).replace(/^b/, ''));
-    assert.ok(build >= 10430, `expected b10430+, got ${LLAMA_CPP_RELEASE_TAG}`);
+    assert.ok(build >= 12969, `expected b12969+, got ${LLAMA_CPP_RELEASE_TAG}`);
   });
 
   test('copyFlattenedExtractContents merges cudart-style trees without llama-server', async () => {
@@ -64,7 +64,7 @@ describe('llama release tag compare', () => {
   test('strips a leading b and compares build numbers', () => {
     // Drift between an older managed install and the current pin.
     assert.equal(llamaReleaseTagsEqual('b9628', 'b10448'), false);
-    assert.equal(llamaReleaseTagsEqual('b10448', LLAMA_CPP_RELEASE_TAG), true);
+    assert.equal(llamaReleaseTagsEqual(LLAMA_CPP_RELEASE_TAG.slice(1), LLAMA_CPP_RELEASE_TAG), true);
     assert.equal(llamaReleaseTagsEqual('10448', 'b10448'), true);
   });
 

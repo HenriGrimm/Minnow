@@ -35,6 +35,7 @@ test('Qwen3.6 coding preset encodes the issue example and preserves unrelated ov
 test('family matching distinguishes popular variants and converted file names', () => {
   for (const [name, familyId] of [
     ['Qwen3.6-27B-Q4_K_M.gguf', 'qwen3.6'],
+    ['Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf', 'qwen4'],
     ['Qwen3_8-Flash-Next-4bit', 'qwen3.8'],
     ['qwen3.5:9b', 'qwen3.5'],
     ['Qwen3-Coder-Next-Q4_K_M', 'qwen3-coder-next'],
@@ -47,6 +48,20 @@ test('family matching distinguishes popular variants and converted file names', 
   }
   for (const name of ['unknown', 'qwen3.9-27b', 'Qwen3-Coder-30B', 'Qwen3-8B-Base', 'Qwen3-30B-A3B-Instruct-2507']) {
     assert.equal(recommendedSamplerFamily(name), null, name);
+  }
+});
+
+test('Qwen4 presets match both modes and compensate for the smallest UD quants', () => {
+  const base = recommendedSamplerFamily('Qwen4-35B-A3B')!.presets;
+  assert.deepEqual(base.map(({ values }) => values), [
+    { temperature: 1, topP: 0.95, topK: 20, minP: 0, presencePenalty: 0, repetitionPenalty: 1 },
+    { temperature: 0.7, topP: 0.8, topK: 20, minP: 0, presencePenalty: 1.5, repetitionPenalty: 1 },
+  ]);
+  for (const quant of ['UD-IQ1_S', 'UD-IQ1_M', 'UD-IQ2_XXS']) {
+    const { presets } = recommendedSamplerFamily(`Qwen4-35B-A3B-${quant}-00001-of-00002.gguf`)!;
+    assert.deepEqual(presets.map(({ values }) => values), base.map(({ values }) => ({
+      ...values, minP: 0.01, presencePenalty: 1.5,
+    })));
   }
 });
 

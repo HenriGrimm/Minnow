@@ -3,6 +3,7 @@
  */
 
 import { runProcess } from '../process-runner.js';
+import { mayHaveGitRepository } from '../git/repository-probe.js';
 import { buildCodeChangePayload } from './line-diff-stats.js';
 import { withCodeChangeCheckout } from './code-change-checkout.js';
 
@@ -50,6 +51,7 @@ async function gitStdout(cwd, args) {
 
 /** True when workspace root is inside a git repository. */
 export async function isGitRepository(cwd) {
+  if (!await mayHaveGitRepository(cwd)) return false;
   const out = await gitStdout(cwd, ['rev-parse', '--is-inside-work-tree']);
   return out.trim() === 'true';
 }

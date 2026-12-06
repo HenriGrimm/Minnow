@@ -10,7 +10,7 @@ Write a single markdown **fix plan** at the workspace-relative path specified in
 - **Waves** of independent tasks with Build + Test sub-tasks per task
 - No code implementation — planning only
 
-Use `save_file` for the plan. Use `make_directory` if the target directory is missing.
+Use `save_file` for the plan; it creates missing directories.
 
 ## Unattended rules (non-negotiable)
 

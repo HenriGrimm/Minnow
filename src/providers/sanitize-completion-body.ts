@@ -4,6 +4,7 @@
 
 import { anthropicThinkingTypeFromProviderOptions } from '../lib/anthropic-thinking-style';
 import { isDeepSeekV4ModelId, isGlm53ModelId } from '../lib/reasoning-effort';
+import { rewriteQwen4Completion } from '../../server/runner/qwen4-completion.js';
 import type { ProviderPublic, ApiKind } from './types';
 import { LLAMA_CPP_LOCAL_PROVIDER_ID, MLX_LM_LOCAL_PROVIDER_ID } from './types';
 import { providerSupportsChatTemplateKwargs } from './provider-host';
@@ -173,19 +174,24 @@ export function sanitizeCompletionBodyForProvider(
   }
 
   if (apiKind !== 'openai-v1') {
-    return stripInternalApiMessageFields(body, apiKind === 'agent-cli-v1');
+    const next = stripInternalApiMessageFields(body, apiKind === 'agent-cli-v1');
+    if (apiKind !== 'lm-studio-v0') return next;
+    const lmStudio = { ...next };
+    rewriteQwen4Completion(lmStudio, { ...provider, apiKind }, true, modelCapabilities);
+    return lmStudio;
   }
 
   const next = stripInternalApiMessageFields({ ...body });
   const nativeMtplx = modelCapabilities?.reasoningSource === 'mtplx';
   const templateKwargsReachModel = nativeMtplx || providerSupportsChatTemplateKwargs(provider);
+  const qwen4 = !nativeMtplx && rewriteQwen4Completion(next, { ...provider, apiKind }, templateKwargsReachModel, modelCapabilities);
   const openCodeGo = isOpenCodeGoBaseUrl(provider.baseUrl);
-  if (!providerKeepsExtendedSamplers(provider)) {
+  if (!providerKeepsExtendedSamplers(provider) && !(qwen4 && templateKwargsReachModel)) {
     delete next.top_k;
     delete next.min_p;
     delete next.repetition_penalty;
   }
-  if (!templateKwargsReachModel && !providerKeepsExtendedSamplers(provider)) {
+  if (!qwen4 && !templateKwargsReachModel && !providerKeepsExtendedSamplers(provider)) {
     delete next.enable_thinking;
   }
 
@@ -196,7 +202,7 @@ export function sanitizeCompletionBodyForProvider(
       typeof next.reasoning_effort === 'string') ||
     modelCapabilities?.reasoning === true ||
     (modelCapabilities?.reasoningAllowedOptions?.length ?? 0) > 0;
-  if (!reasoningSupported) {
+  if (!qwen4 && !reasoningSupported) {
     if (!isThinkingExplicitlyDisabled(next.thinking)) {
       delete next.thinking;
     }
@@ -205,7 +211,7 @@ export function sanitizeCompletionBodyForProvider(
   }
 
   if (
-    reasoningSupported &&
+    !qwen4 && reasoningSupported &&
     templateKwargsReachModel &&
     isThinkingExplicitlyDisabled(next.thinking)
   ) {
@@ -239,7 +245,7 @@ export function sanitizeCompletionBodyForProvider(
     delete next.thinking_budget_tokens;
   }
 
-  if (!templateKwargsReachModel) {
+  if (!qwen4 && !templateKwargsReachModel) {
     delete next.chat_template_kwargs;
     delete next.preserve_thinking;
   }

@@ -1,4 +1,5 @@
 import {
+  isQwen4ModelId,
   modelUsesComposerReasoningDropdown,
   resolveEffectiveReasoningEffort
 } from "./reasoning-effort.js";
@@ -10,6 +11,7 @@ import {
   wasLmStudioThinkingHintShown
 } from "./thinking-to-body.js";
 import { DEFAULT_LLAMA_THINKING_BUDGET_TOKENS } from "./thinking-types.js";
+import { applyQwen4SamplerDefaults } from "./qwen4-completion.js";
 function applyUtilityThinkingOff(body, provider, modelCapabilities, modelApi) {
   const apiKind = modelApi ?? modelCapabilities?.api ?? provider.apiKind;
   // CLI models may require reasoning. Without an advertised off option, leave
@@ -49,11 +51,15 @@ function mergeThinkingIntoCompletionBody(body, resolved, provider, modelCapabili
     modelId
   ) : thinkingToCompletionBody(resolved, apiKind, modelCapabilities, budgetTokens, modelId);
   Object.assign(body, patch.body);
+  if (isQwen4ModelId(modelId) && modelCapabilities?.reasoningSource !== "mtplx" &&
+      (apiKind === "openai-v1" || apiKind === "lm-studio-v0")) {
+    applyQwen4SamplerDefaults(body, modelId, resolved !== "off" && effortForSend !== "off", true);
+  }
   let nativeBudgetApplied = patch.nativeBudgetApplied === true;
   if (!nativeBudgetApplied && provider.id === LLAMA_CPP_LOCAL_PROVIDER_ID && options?.llamaSupportsThinkingBudget === true && budgetTokens != null && budgetTokens > 0 && typeof body.thinking_budget_tokens === "number") {
     nativeBudgetApplied = true;
   }
-  if (resolved === "on" && provider.id === LLAMA_CPP_LOCAL_PROVIDER_ID && options?.llamaSupportsThinkingBudget === true && (budgetTokens == null || budgetTokens <= 0) && typeof body.thinking_budget_tokens !== "number") {
+  if (resolved === "on" && !isQwen4ModelId(modelId) && provider.id === LLAMA_CPP_LOCAL_PROVIDER_ID && options?.llamaSupportsThinkingBudget === true && (budgetTokens == null || budgetTokens <= 0) && typeof body.thinking_budget_tokens !== "number") {
     body.thinking_budget_tokens = DEFAULT_LLAMA_THINKING_BUDGET_TOKENS;
     nativeBudgetApplied = true;
   }

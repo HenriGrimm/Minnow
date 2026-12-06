@@ -3,6 +3,7 @@ import { classifyTurnFailure, formatAvailableAt, formatWait, type TurnFailureKin
 import { rewriteManagedChatHistory, sendManagedChatAction } from '../chat/managed-chat-client';
 import { isChatStreaming } from '../chat/streaming-state';
 import { findChatById } from '../state/sessions';
+import { getCachedProviderList } from '../providers/store';
 import { createIcon, type IconName } from './icon';
 import '../styles/turn-failure-card.css';
 
@@ -101,7 +102,8 @@ const pendingChains = new Map<string, number>();
 function failureView(chat: Chat): TurnFailureView {
   const execution = chat.agentExecution!;
   const providerId = execution.failure?.providerId ?? execution.resolvedModel?.providerId ?? execution.modelSelection?.providerId ?? chat.providerId;
-  return classifyTurnFailure({ message: execution.error, failure: execution.failure, providerId });
+  const providerLabel = getCachedProviderList()?.providers.find(provider => provider.id === providerId)?.label;
+  return classifyTurnFailure({ message: execution.error, failure: execution.failure, providerId, providerLabel });
 }
 
 function failureModel(chat: Chat): { providerId: string; modelId: string } | null {

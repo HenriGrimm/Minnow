@@ -9,6 +9,7 @@ import {
   countHybridFullAttentionLayers,
   parseGgufHeader,
   readGgufMetadata,
+  readSplitGgufMetadata,
 } from '../../server/models/gguf-metadata.js';
 
 const TYPE = { UINT32: 4, STRING: 8, ARRAY: 9, BOOL: 7 };
@@ -96,6 +97,21 @@ async function writeGguf(name, spec) {
 }
 
 describe('gguf metadata', () => {
+  it('reads the Qwen4 tokenizer independently of the shared qwen4exp architecture', async () => {
+    const filePath = await writeGguf('qwen4.gguf', {
+      kv: [
+        kvString('general.architecture', 'qwen4exp'),
+        kvString('tokenizer.ggml.pre', 'qwen4'),
+        kvU32('split.count', 2),
+      ],
+      tensors: [],
+    });
+    const meta = await parseGgufHeader(filePath);
+    assert.equal(meta.arch, 'qwen4exp');
+    assert.equal(meta.tokenizerPre, 'qwen4');
+    assert.equal(meta.splitCount, 2);
+  });
+
   it('reads attention geometry and per-role tensor bytes', async () => {
     const filePath = await writeGguf('llama.gguf', {
       kv: [
@@ -295,6 +311,100 @@ describe('gguf metadata', () => {
   it('returns null for a missing path and for non-gguf suffixes', async () => {
     assert.equal(await readGgufMetadata(path.join(tmpDir, 'nope.gguf')), null);
     assert.equal(await readGgufMetadata(path.join(tmpDir, 'llama.safetensors')), null);
+  });
+
+  it('keeps the n-gram embedding table out of fixedBytes and counts expert tensors', async () => {
+    const filePath = await writeGguf('ple-moe.gguf', {
+      kv: [
+        kvString('general.architecture', 'qwen4exp'),
+        kvU32('qwen4exp.block_count', 1),
+        kvU32('qwen4exp.attention.head_count', 16),
+        kvU32('qwen4exp.attention.head_count_kv', 2),
+        kvU32('qwen4exp.attention.key_length', 256),
+        kvU32('qwen4exp.attention.indexer.key_length', 128),
+      ],
+      tensors: [
+        tensor('token_embd.weight', [2048, 1024], GGML_F32),
+        tensor('per_layer_token_embd.weight', [128, 4096], GGML_F32),
+        tensor('blk.0.attn_q.weight', [2048, 256], GGML_F32),
+        tensor('blk.0.ffn_up_exps.weight', [2048, 64, 8], GGML_F32),
+        tensor('blk.0.ffn_down_exps.weight', [64, 2048, 8], GGML_F32),
+      ],
+    });
+    const meta = await parseGgufHeader(filePath);
+    assert.equal(meta.fixedBytes, 2048 * 1024 * 4);
+    assert.equal(meta.hostResidentBytes, 128 * 4096 * 4);
+    assert.equal(meta.expertBytes, 2 * 2048 * 64 * 8 * 4);
+    assert.equal(meta.layerBytes, 2048 * 256 * 4 + meta.expertBytes);
+    assert.equal(meta.indexerKeyLength, 128);
+    assert.equal(meta.tokenEmbdBytes, 2048 * 1024 * 4);
+    assert.equal(meta.outputBytes, 0, 'no output.weight: embeddings are tied');
+  });
+
+  it('records a separate output layer, so the input embedding can stay on the CPU', async () => {
+    const filePath = await writeGguf('untied.gguf', {
+      kv: [kvString('general.architecture', 'llama'), kvU32('llama.block_count', 1)],
+      tensors: [
+        tensor('token_embd.weight', [256, 1000], GGML_F32),
+        tensor('output.weight', [256, 1000], GGML_F32),
+        tensor('output_norm.weight', [256], GGML_F32),
+      ],
+    });
+    const meta = await parseGgufHeader(filePath);
+    assert.equal(meta.tokenEmbdBytes, 256 * 1000 * 4);
+    assert.equal(meta.outputBytes, 256 * 1000 * 4);
+    assert.equal(meta.fixedBytes, 2 * 256 * 1000 * 4 + 256 * 4);
+  });
+
+  it('measures the last block, the MTP layer, even when it straddles shards', async () => {
+    const first = await writeGguf('Mtp-00001-of-00002.gguf', {
+      kv: [
+        kvString('general.architecture', 'qwen35'),
+        kvU32('qwen35.block_count', 2),
+        kvU32('qwen35.nextn_predict_layers', 1),
+        kvU32('split.count', 2),
+      ],
+      tensors: [
+        tensor('blk.0.attn_q.weight', [64, 64], GGML_F32),
+        tensor('blk.1.attn_q.weight', [64, 32], GGML_F32),
+      ],
+    });
+    await writeGguf('Mtp-00002-of-00002.gguf', {
+      kv: [kvU32('split.count', 2)],
+      tensors: [tensor('blk.1.ffn_up.weight', [64, 16], GGML_F32)],
+    });
+    const head = await readGgufMetadata(first);
+    assert.equal(head.lastBlockIndex, 1);
+    assert.equal(head.lastBlockBytes, 64 * 32 * 4);
+    const whole = await readSplitGgufMetadata(first);
+    assert.equal(whole.lastBlockBytes, 64 * 32 * 4 + 64 * 16 * 4);
+  });
+
+  it('adds every shard\'s tensor bytes for a split GGUF, including a PLE-only shard', async () => {
+    const first = await writeGguf('Split-00001-of-00002.gguf', {
+      kv: [
+        kvString('general.architecture', 'qwen4exp'),
+        kvU32('qwen4exp.block_count', 1),
+        kvU32('qwen4exp.attention.head_count', 16),
+        kvU32('qwen4exp.context_length', 1048576),
+        kvU32('split.count', 2),
+      ],
+      tensors: [
+        tensor('token_embd.weight', [2048, 1024], GGML_F32),
+        tensor('blk.0.ffn_up_exps.weight', [2048, 64, 8], GGML_F32),
+      ],
+    });
+    await writeGguf('Split-00002-of-00002.gguf', {
+      kv: [kvU32('split.count', 2)],
+      tensors: [tensor('per_layer_token_embd.weight', [128, 4096], GGML_F32)],
+    });
+    const head = await readGgufMetadata(first);
+    const whole = await readSplitGgufMetadata(first);
+    assert.equal(head.hostResidentBytes, 0);
+    assert.equal(whole.hostResidentBytes, 128 * 4096 * 4);
+    assert.equal(whole.expertBytes, 2048 * 64 * 8 * 4);
+    assert.equal(whole.fixedBytes, head.fixedBytes);
+    assert.equal(whole.trainCtx, 1048576);
   });
 
   it('memoizes on path, size, and mtime', async () => {

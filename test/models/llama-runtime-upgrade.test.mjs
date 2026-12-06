@@ -51,6 +51,7 @@ mock.module('../../server/process-runner.js', {
 const { resetMinnowHomeCache } = await import('../../server/config/home.js');
 const {
   LLAMA_CPP_RELEASE_TAG,
+  assertLlamaTokenizerSupport,
   detectLlamaThinkingBudgetSupport,
   ensureLlamaServer,
   getLlamaRuntimeStatus,
@@ -138,6 +139,21 @@ describe('llama runtime version drift', () => {
     assert.equal(status.installedVersion, LLAMA_CPP_RELEASE_TAG);
     assert.equal(status.upgradeAvailable, false);
     assert.equal(status.version, LLAMA_CPP_RELEASE_TAG);
+  });
+
+  test('Qwen4 requires the new tokenizer on the managed build', async () => {
+    await plantManagedRuntime(homeDir, 'b12968');
+    await assert.rejects(
+      assertLlamaTokenizerSupport({ source: 'managed' }, 'qwen4'),
+      /Qwen4 needs llama\.cpp b12969 or newer.*Models → Engine/,
+    );
+    await assertLlamaTokenizerSupport({ source: 'managed' }, 'qwen4exp');
+    await assertLlamaTokenizerSupport({ source: 'fork' }, 'qwen4');
+
+    await plantManagedRuntime(homeDir, 'b12969');
+    await assertLlamaTokenizerSupport({ source: 'managed' }, 'qwen4');
+    await plantManagedRuntime(homeDir, LLAMA_CPP_RELEASE_TAG);
+    await assertLlamaTokenizerSupport({ source: 'managed' }, 'qwen4');
   });
 });
 

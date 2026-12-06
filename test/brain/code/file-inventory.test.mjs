@@ -16,7 +16,7 @@ let scratch;
 const previousHome = process.env.MINNOW_HOME;
 before(async () => {
   scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-file-inventory-'));
-  process.env.MINNOW_HOME = path.join(scratch, 'home');
+  process.env.MINNOW_HOME = path.join(scratch, 'runtime[local]', '.minnow');
   resetMinnowHomeCache();
 });
 after(async () => {
@@ -73,6 +73,11 @@ test('file API scopes to a subtree and rejects escaping paths', async () => {
   await fs.mkdir(path.join(root, 'src'), { recursive: true });
   await fs.writeFile(path.join(root, 'src/app.ts'), 'export {};');
   await fs.writeFile(path.join(root, 'README.md'), 'docs');
+  await fs.writeFile(path.join(root, '.gitignore'), '.claude/\n.minnow/\n');
+  for (const dir of ['.claude', '.minnow']) {
+    await fs.mkdir(path.join(root, dir));
+    await fs.writeFile(path.join(root, dir, 'settings.json'), '{}');
+  }
   async function request(query) {
     let payload;
     const response = { statusCode: 0, setHeader() {}, end(body) { payload = JSON.parse(body); } };
@@ -82,5 +87,15 @@ test('file API scopes to a subtree and rejects escaping paths', async () => {
     return { status: response.statusCode, payload };
   }
   assert.deepEqual(await request('path=src'), { status: 200, payload: { files: ['src/app.ts'] } });
+  for (const dir of ['.claude', '.minnow']) {
+    assert.deepEqual(await request(`path=${dir}`), { status: 200, payload: { files: [`${dir}/settings.json`] } });
+  }
   assert.notEqual((await request('path=..')).status, 200);
+});
+
+test('file inventory skips the runtime home but keeps project .minnow folders', async () => {
+  await fs.writeFile(path.join(process.env.MINNOW_HOME, 'runtime-only.txt'), 'fixture');
+  const files = await workspaceFileInventory(scratch);
+  assert.ok(files.includes('api/.minnow/settings.json'));
+  assert.ok(!files.some(file => file.startsWith('runtime[local]/.minnow/')));
 });

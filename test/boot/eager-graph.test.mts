@@ -12,6 +12,13 @@ const REPO_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..
 const SRC_ROOT = path.join(REPO_ROOT, 'src');
 const ENTRY = path.join(SRC_ROOT, 'main.ts');
 
+it('subscribes to chat updates before enabling sends or waiting for onboarding', () => {
+  const source = fs.readFileSync(ENTRY, 'utf8');
+  const subscribe = source.indexOf('startSharedChatBridge(renderSharedSessionChanges)');
+  assert.ok(subscribe >= 0 && subscribe < source.indexOf('initComposerInput(msgInput)'));
+  assert.ok(subscribe < source.indexOf('await mountOnboarding()'));
+});
+
 const FORBIDDEN_PREFIXES = ['@codemirror/', '@xterm/'] as const;
 
 function isForbiddenSpecifier(specifier: string): boolean {

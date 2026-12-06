@@ -1369,6 +1369,9 @@ export function mergeConfigMeta(existing, patch) {
         ? { .../** @type {Record<string, unknown>} */ (base.utilityModel) }
         : { providerId: '', modelId: '' };
     const utilityModel = /** @type {Record<string, unknown>} */ (p.utilityModel);
+    if (['chat', 'utility', 'off'].includes(utilityModel.followups)) {
+      existingUtilityModel.followups = utilityModel.followups;
+    }
     if (typeof utilityModel.providerId === 'string') {
       existingUtilityModel.providerId = utilityModel.providerId.trim();
     }

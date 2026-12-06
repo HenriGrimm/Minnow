@@ -3,7 +3,6 @@ import { hasHostSessionToken } from '../api/session-token';
 import { isChatTurnInProgress } from '../chat/chat-turn-guard';
 import { subscribeManagedChatMetadata } from '../chat/managed-chat-view';
 import { subscribeFirstMessageSubmission } from '../chat/first-message-submission';
-import { findIncompleteToolBatchAtTail } from '../chat/incomplete-tool-batch';
 import { getPendingTranscriptMessages } from '../chat/message-queue';
 import { getCurrentRoute, navigateToCodeDevServers } from '../os/router';
 import { isChatArchived } from '../state/chat-archive';
@@ -88,36 +87,27 @@ export async function forkThreadWithModel(chat: Chat): Promise<void> {
     if (!chat.history.length) return;
     if (isChatTurnInProgress(chat.id)) throw new Error('Finish or stop the current turn before forking');
     const { openForkModelDialog } = await import('./fork-model-dialog');
-    const allowFull = !findIncompleteToolBatchAtTail(chat);
+    // A fork is a new server chat seeded with a summary of this thread; the
+    // server never adopts copied transcript rows.
+    const allowFull = false;
     const selection = await openForkModelDialog(
       { providerId: chat.providerId, modelId: chat.modelId },
       { title: chat.name, allowFull },
     );
     if (!selection || activeChat()?.id !== chat.id) return;
     if (isChatTurnInProgress(chat.id)) throw new Error('Finish or stop the current turn before forking');
-    let history: Message[];
-    if (selection.carry === 'full' && !findIncompleteToolBatchAtTail(chat)) {
-      history = structuredClone(chat.history);
-      for (const row of history) {
-        if (row.role !== 'user') continue;
-        delete row.messageId;
-        delete row.commandId;
-        delete row.provenance;
-      }
-    } else {
-      const [{ buildFollowupContextSummary }, { emptyCompactionState }] = await Promise.all([
-        import('../chat/followup/summary'),
-        import('../../server/runner/compaction/index.js'),
-      ]);
-      if (activeChat()?.id !== chat.id || isChatTurnInProgress(chat.id)) return;
-      const summary = buildFollowupContextSummary(chat);
-      const tokens = Math.ceil(summary.length / 4);
-      history = [{
-        role: 'context', policy: 'compact', droppedTurns: 0, summaryText: summary, createdAt: Date.now(),
-        compaction: { version: 1, foldThroughIndex: null, state: emptyCompactionState(), trigger: 'manual',
-          summary, tokensBefore: tokens, tokensAfter: tokens },
-      }];
-    }
+    const [{ buildFollowupContextSummary }, { emptyCompactionState }] = await Promise.all([
+      import('../chat/followup/summary'),
+      import('../../server/runner/compaction/index.js'),
+    ]);
+    if (activeChat()?.id !== chat.id || isChatTurnInProgress(chat.id)) return;
+    const summary = buildFollowupContextSummary(chat);
+    const tokens = Math.ceil(summary.length / 4);
+    const history: Message[] = [{
+      role: 'context', policy: 'compact', droppedTurns: 0, summaryText: summary, createdAt: Date.now(),
+      compaction: { version: 1, foldThroughIndex: null, state: emptyCompactionState(), trigger: 'manual',
+        summary, tokensBefore: tokens, tokensAfter: tokens },
+    }];
     const { providerId, modelId } = selection;
     const result = await createChatWithMode({
       modeId: 'general', forceNewChat: true, providerId, modelId,

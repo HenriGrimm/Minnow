@@ -4,7 +4,7 @@ import {
   type HubSearchResult,
   type ModelDownloadFormat,
 } from '../../models/api-client';
-import { discoverFit } from '../../models/discover-fit';
+import { discoverFit, formatDiscoverMemory } from '../../models/discover-fit';
 import { el, formatCount, textButton } from './dom';
 import { getModelsState, refreshHardware, refreshModels, subscribeModelsStore } from './store';
 import { createDiscoverInspector, type DiscoverSelection } from './discover-inspector';
@@ -268,7 +268,7 @@ export function render(): void {
     const action = el('div', 'discover-pick__action');
     const estimate = el('span', `discover-fit discover-fit--${fit.tone}`, fit.label);
     estimate.title = `Default download. ${fit.detail}`;
-    const memory = el('span', 'models-muted', fit.memoryGb ? `~${fit.memoryGb.toFixed(1)} GiB` : 'Unknown memory');
+    const memory = el('span', 'models-muted', formatDiscoverMemory(fit));
     const readout = el('span', 'discover-pick__memory');
     readout.append(estimate, memory);
     const hardware = getModelsState().hardware;
@@ -289,7 +289,7 @@ export function render(): void {
   }
 
   function recommendedSelection(pick: (typeof recommended)[number]): DiscoverSelection {
-    return { repoId: pick.repo, name: pick.name.split('/').pop()!, reason: pick.reason, params: pick.parameters, arch: pick.architecture, maxContext: pick.context, format: 'gguf', preferredFilename: pick.filename };
+    return { repoId: pick.repo, name: pick.name.split('/').pop()!, reason: pick.reason, params: pick.parameters, arch: pick.architecture, maxContext: pick.context, format: 'gguf', preferredFilename: pick.filename, gguf: pick.gguf ?? null };
   }
 
   function hubRow(model: HubSearchResult): HTMLElement {
@@ -344,6 +344,7 @@ export function render(): void {
             context: preferences.context,
             maxContext: pick.context,
             hardware: getModelsState().hardware,
+            gguf: pick.gguf ?? null,
           }),
         }))
         .filter(({ fit }) => !preferences.fitsOnly || fit.fits)

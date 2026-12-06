@@ -27,7 +27,8 @@ import {
   variantForFork,
 } from './llama-forks-catalog.js';
 
-export const LLAMA_CPP_RELEASE_TAG = 'b10448';
+export const LLAMA_CPP_RELEASE_TAG = 'b12973';
+const QWEN4_MIN_LLAMA_BUILD = 12969;
 
 const BINARY_BASE = 'llama-server';
 
@@ -381,6 +382,19 @@ async function readManagedLlamaMeta() {
     return meta && typeof meta === 'object' ? meta : null;
   } catch {
     return null;
+  }
+}
+
+/** @param {{ source: string | null }} runtime @param {string | undefined} tokenizerPre */
+export async function assertLlamaTokenizerSupport(runtime, tokenizerPre) {
+  if (runtime.source !== 'managed' || tokenizerPre !== 'qwen4') return;
+  const meta = await readManagedLlamaMeta();
+  const version = typeof meta?.version === 'string' ? meta.version : '';
+  const { build } = normalizeLlamaReleaseTag(version);
+  if (build !== null && build < QWEN4_MIN_LLAMA_BUILD) {
+    throw new Error(
+      `Qwen4 needs llama.cpp b${QWEN4_MIN_LLAMA_BUILD} or newer. Open Models → Engine and upgrade llama.cpp from ${version} to ${LLAMA_CPP_RELEASE_TAG}.`,
+    );
   }
 }
 
@@ -812,6 +826,9 @@ export function buildLlamaServerEnv(binaryPath, baseEnv = process.env) {
   return {
     ...baseEnv,
     [pathKey]: existing ? `${binDir}${path.delimiter}${existing}` : binDir,
+    ...(process.platform === 'linux'
+      ? { LD_LIBRARY_PATH: [binDir, baseEnv.LD_LIBRARY_PATH].filter(Boolean).join(path.delimiter) }
+      : {}),
   };
 }
 
@@ -855,6 +872,24 @@ export async function listLlamaGpuDevices(binaryPath, variant) {
 
   listDevicesCache.set(key, probe);
   return probe;
+}
+
+/**
+ * Free memory per GPU as llama.cpp itself sees it, read now (never cached): `--fit` sizes
+ * against exactly this number. On Windows it differs from nvidia-smi's `memory.free` (a 4090
+ * showed 23,036 MiB here vs 21,589 there), so planning from nvidia-smi lost a context rung.
+ * @param {string | null | undefined} binaryPath
+ * @returns {Promise<Array<{ id: string, memoryMiB: number, freeMiB: number | null }>>}
+ */
+export async function readLlamaGpuFreeMemory(binaryPath) {
+  if (!binaryPath) return [];
+  try {
+    const result = await runProcess(binaryPath, ['--list-devices'], { timeout: 15_000 });
+    return parseLlamaListDevices(`${result.stdout}
+${result.stderr}`);
+  } catch {
+    return [];
+  }
 }
 
 export function resetLlamaDeviceListCacheForTests() {

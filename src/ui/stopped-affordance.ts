@@ -1,8 +1,3 @@
-import type { FailedTurnRecoveryTarget } from './failed-turn-recovery-actions';
-import { appendFailedTurnRecoveryActions } from './failed-turn-recovery-actions';
-
-export type { FailedTurnRecoveryTarget };
-
 /** Chip inserted above an assistant bubble's body (stopped / failed states). */
 function insertMessageChip(
   wrap: HTMLElement,
@@ -44,17 +39,11 @@ export function createStoppedMarkerRow(): HTMLElement {
 }
 
 /** Partial-reply label on an assistant row the turn errored out of. */
-export function markMessageFailed(
-  wrap: HTMLElement,
-  recovery?: FailedTurnRecoveryTarget,
-): void {
-  const chip = insertMessageChip(
+export function markMessageFailed(wrap: HTMLElement): void {
+  insertMessageChip(
     wrap,
     'msg--failed',
     'msg-failed-chip',
     'Partial reply — turn failed',
   );
-  if (recovery) {
-    appendFailedTurnRecoveryActions(chip, recovery);
-  }
 }

@@ -18,7 +18,6 @@ let scratch, first, second, moved, server, url;
 before(async () => {
   scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-brain-identity-'));
   process.env.MINNOW_HOME = path.join(scratch, 'home');
-  process.env.MINNOW_SESSIONS_STORE = 'json';
   resetMinnowHomeCache();
   [first, second, moved] = ['one', 'two', 'moved'].map(name => path.join(scratch, name, 'api'));
   for (const dir of [first, second]) await fs.mkdir(dir, { recursive: true });

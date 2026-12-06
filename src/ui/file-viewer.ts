@@ -18,6 +18,7 @@ import { mountEditableMarkdownPreview } from './markdown-preview-edit';
 import { bindMarkdownWorkspace, scrollMarkdownHeading, takePendingMarkdownHeading } from '../markdown/links';
 import { executeWorkspaceFileAction, getLocalServerAvailable } from '../tools/client';
 import { resolveDocumentHtmlLoadUrl, resolvePreviewLoadUrl } from './preview-load-url';
+import { diagnoseImagePreviewFailure, filePreviewHttpError } from './file-preview-error';
 import { fileTreeListingRootsEqual, getFileTreeListingWorkspaceRoot } from './file-tree-listing-root';
 import { getCurrentWorkspaceInfo, getWorkspacePath } from '../state/workspace';
 import { getActivePreviewTabId, listPreviewTabs } from './preview-tab-store';
@@ -787,7 +788,7 @@ function mountEditor(tab: ViewerTabState, content: string): void {
   })();
 }
 
-function mountImagePreview(tab: ViewerTabState, src: string, onImageError?: () => void): void {
+function mountImagePreview(tab: ViewerTabState, src: string): void {
   const host = getViewerHost();
   if (!host) return;
   destroyEditor();
@@ -802,11 +803,15 @@ function mountImagePreview(tab: ViewerTabState, src: string, onImageError?: () =
   const figure = document.createElement('figure');
   figure.className = 'file-viewer-image-preview';
   const img = document.createElement('img');
-  img.src = src;
   img.alt = tab.displayName;
-  if (onImageError) {
-    img.onerror = onImageError;
+  if (tab.kind !== 'attachment') {
+    img.addEventListener('error', async () => {
+      if (!host.contains(img)) return;
+      const message = await diagnoseImagePreviewFailure(src);
+      if (host.contains(img)) setViewerError(message);
+    }, { once: true });
   }
+  img.src = src;
   figure.appendChild(img);
   host.appendChild(figure);
   updateViewerChrome();
@@ -848,13 +853,16 @@ async function mountPdfPreview(tab: ViewerTabState, src: string): Promise<void> 
   if (!host) return;
   destroyEditor();
   host.innerHTML = '<p class="file-viewer-status">Loading PDF…</p>';
+  const loading = host.firstElementChild!;
 
   try {
     const response = await fetch(src);
     if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
+      if (host.contains(loading)) setViewerError(filePreviewHttpError(response.status));
+      return;
     }
     const blob = await response.blob();
+    if (!host.contains(loading)) return;
     revokeActivePdfPreviewBlob();
     activePdfPreviewBlobUrl = URL.createObjectURL(blob);
 
@@ -874,9 +882,7 @@ async function mountPdfPreview(tab: ViewerTabState, src: string): Promise<void> 
     host.appendChild(embed);
     updateViewerChrome();
   } catch {
-    setViewerError(
-      'Could not load PDF preview. Is Minnow running locally?',
-    );
+    if (host.contains(loading)) setViewerError('Could not load the PDF preview. Try opening the file again.');
   }
 }
 
@@ -1086,11 +1092,7 @@ export function renderActiveViewerTab(): void {
         undefined,
         tab.workspaceRoot ?? getFileTreeListingWorkspaceRoot(),
       );
-      mountImagePreview(tab, src, () => {
-        setViewerError(
-          'Could not load image preview. Is Minnow running locally?',
-        );
-      });
+      mountImagePreview(tab, src);
     }
     return;
   }
@@ -1113,9 +1115,7 @@ export function renderActiveViewerTab(): void {
     );
     const label = tab.viewMode === 'spreadsheet' ? 'Spreadsheet preview' : 'Word document preview';
     mountDocumentHtmlPreview(tab, src, label, () => {
-      setViewerError(
-        'Could not load document preview. Is Minnow running locally?',
-      );
+      setViewerError('Could not load the document preview. Try opening the file again.');
     });
     return;
   }

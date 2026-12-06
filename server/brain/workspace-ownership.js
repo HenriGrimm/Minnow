@@ -16,16 +16,8 @@ function legacyChatSource(page) {
 }
 
 async function chatRootLookup() {
-  const { useJsonSessionsStore, readChatWorkspacePath } = await import('../config/sessions-repo.js');
-  if (!useJsonSessionsStore()) return readChatWorkspacePath;
-  const { readResource } = await import('../config/store.js');
-  const sessions = await readResource('sessions');
-  const roots = new Map();
-  for (const chat of sessions?.chats ?? []) {
-    const existing = roots.get(chat.id);
-    roots.set(chat.id, roots.has(chat.id) && existing !== chat.workspacePath ? null : chat.workspacePath);
-  }
-  return id => roots.get(id);
+  const { readChatWorkspacePath } = await import('../config/sessions-repo.js');
+  return readChatWorkspacePath;
 }
 
 /** Resolve proven legacy owners in memory. This inventory never rewrites pages. */

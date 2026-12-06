@@ -220,11 +220,8 @@ test('production managed HTTP send runs the shared composer/transport/canonical 
   assert.equal(rawClaim.status, 409); assert.equal(rawClaim.body.ok, false);
 });
 
-test('default production routing promotes an idle historical root and continues server execution after rollback without a renderer', { timeout: 30000 }, async t => {
-  const previous = process.env.MINNOW_ORDINARY_CHAT_EXECUTION;
-  delete process.env.MINNOW_ORDINARY_CHAT_EXECUTION;
-  t.after(() => { if (previous === undefined) delete process.env.MINNOW_ORDINARY_CHAT_EXECUTION; else process.env.MINNOW_ORDINARY_CHAT_EXECUTION = previous; });
-  const f = await fixture(t, () => 'Server-owned after promotion.');
+test('retired-engine history is read-only while a new root adopts on its first send and runs without a renderer', { timeout: 30000 }, async t => {
+  const f = await fixture(t, () => 'Server-owned from the first send.');
   const dbRows = [{ role: 'user', content: 'Saved earlier task' },
     { role: 'assistant', content: '', tool_calls: [toolCall('save_file', { path: 'old.txt', content: 'historical' }, 'saved-old-call')] },
     { role: 'tool', tool_call_id: 'saved-old-call', content: 'Saved previously' }, { role: 'assistant', content: 'Earlier task complete' }];
@@ -233,16 +230,15 @@ test('default production routing promotes an idle historical root and continues 
   f.db.prepare('UPDATE chats SET message_count=? WHERE id=?').run(dbRows.length, 'legacy');
   const capability = await f.request('/api/chats/capabilities');
   assert.equal(capability.body.ordinaryExecution.admissionEnabled, true);
-  const route = await f.request('/api/chats/legacy/ordinary-routing');
-  assert.equal(route.body.eligible, true, JSON.stringify(route.body));
-  const promoted = await f.request('/api/chats/legacy/ordinary-routing', { expectedRevision: route.body.revision, clientRequestId: 'production-promotion' });
-  assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
+  const refused = await f.request('/api/chats/legacy/commands', { action: 'send', text: 'Continue on server', clientRequestId: 'legacy-send' });
+  assert.equal(refused.status, 409); assert.match(refused.body.error.message, /read-only/);
   assert.equal(f.calls.length, 0); assert.deepEqual(f.repository.readTranscript('legacy').messages, dbRows);
-  process.env.MINNOW_ORDINARY_CHAT_EXECUTION = '0';
-  const accepted = await f.request('/api/chats/legacy/commands', { action: 'send', text: 'Continue on server', clientRequestId: 'after-promotion-rollback' });
-  assert.equal(accepted.status, 202); await f.runtime.service.idle('legacy');
+  assert.equal(f.repository.getChat('legacy').chatCommandVersion, undefined);
+  f.db.prepare('DELETE FROM chat_conversation_state WHERE chat_id=?').run('chat');
+  const accepted = await f.request('/api/chats/chat/commands', { action: 'send', text: 'Start on server', clientRequestId: 'first-send' });
+  assert.equal(accepted.status, 202, JSON.stringify(accepted.body)); await f.runtime.service.idle('chat');
   assert.equal(f.repository.getCommand(accepted.body.receipt.commandId).state, 'settled');
-  assert.equal(f.calls.length, 1); assert.equal(f.repository.getChat('legacy').chatCommandVersion, 1);
+  assert.equal(f.calls.length, 1); assert.equal(f.repository.getChat('chat').chatCommandVersion, 1);
   const recorded = f.repository.getCommand(accepted.body.receipt.commandId).result.timings;
   assert.equal(recorded.intervalsOverlap, true);
   assert.ok(recorded.totals.host_execution.count > 0);
@@ -357,13 +353,6 @@ test('ordinary HTTP worktree sends stay isolated until an authenticated read rec
   await git(['init']); await git(['config', 'user.name', 'Fixture']); await git(['config', 'user.email', 'fixture@example.invalid']);
   await git(['add', '.']); await git(['commit', '-m', 'seed']);
   f.db.prepare("UPDATE chats SET meta_json=json_set(meta_json,'$.worktreeEnabled',json('true')) WHERE id='chat'").run();
-  f.db.prepare('DELETE FROM chat_conversation_state WHERE chat_id=?').run('chat');
-  const eligible = await f.request('/api/chats/chat/ordinary-routing');
-  assert.equal(eligible.body.reason, 'new_root'); assert.equal(eligible.body.eligible, true);
-  const promotion = await f.request('/api/chats/chat/ordinary-routing', { expectedRevision: eligible.body.revision, clientRequestId: 'worktree-promotion' });
-  assert.equal(promotion.status, 200, JSON.stringify(promotion.body));
-  assert.equal(promotion.body.receipt.disposition, 'promoted');
-  assert.equal(f.calls.length, 0, 'promotion never starts inference');
   const deferred = await f.request('/api/chats/chat/workspace', { action: 'enable', expectedIntentId: null });
   assert.equal(deferred.status, 200, JSON.stringify(deferred.body));
   const first = await f.request('/api/chats/chat/commands', { action: 'send', text: 'Use isolated worktree', clientRequestId: 'worktree-first' });
@@ -421,40 +410,6 @@ test('ordinary HTTP worktree sends stay isolated until an authenticated read rec
   assert.equal(resumed.state, 'settled');
   assert.equal(resumed.captured.scope.workspaceId, saved.workspacePreparation.intent.sourceWorkspaceId);
   assert.equal(f.calls.length, callsBeforeRecovery + 1);
-});
-
-test('default idle HTTP promotion preserves saved history; rollback only blocks new ownership', { timeout: 15000 }, async t => {
-  const f = await fixture(t, () => 'Continued saved history.');
-  const history = [{ role: 'user', content: 'Saved earlier question' }, { role: 'assistant', content: 'Saved earlier answer' }];
-  history.forEach((message, index) => upsertMessageRow(f.db, 'legacy', index, message));
-  f.db.prepare('UPDATE chats SET message_count=? WHERE id=?').run(history.length, 'legacy');
-  const eligible = await f.request('/api/chats/legacy/ordinary-routing');
-  assert.equal(eligible.body.reason, 'idle_root'); assert.equal(eligible.body.eligible, true);
-  const input = { expectedRevision: eligible.body.revision, clientRequestId: 'idle-promotion' };
-  const promoted = await f.request('/api/chats/legacy/ordinary-routing', input);
-  assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
-  assert.equal(promoted.body.frame.fields.chatCommandVersion, 1);
-  assert.equal(f.calls.length, 0);
-  process.env.MINNOW_ORDINARY_CHAT_EXECUTION = '0';
-  t.after(() => { delete process.env.MINNOW_ORDINARY_CHAT_EXECUTION; });
-  const capability = await f.request('/api/chats/capabilities');
-  assert.equal(capability.body.ordinaryExecution.admissionEnabled, false);
-  assert.equal(capability.body.ordinaryExecution.recoveryEnabled, true);
-  f.db.prepare('DELETE FROM chat_conversation_state WHERE chat_id=?').run('chat');
-  const disabled = await f.request('/api/chats/chat/ordinary-routing');
-  assert.equal(disabled.body.reason, 'disabled'); assert.equal(disabled.body.eligible, false);
-  const denied = await f.request('/api/chats/chat/ordinary-routing', { expectedRevision: disabled.body.revision, clientRequestId: 'disabled-promotion' });
-  assert.equal(denied.status, 409);
-  const retry = await f.request('/api/chats/legacy/ordinary-routing', input);
-  assert.equal(retry.status, 200); assert.equal(retry.body.receipt.replayed, true);
-  const send = await f.request('/api/chats/legacy/commands', { action: 'send', text: 'Continue without taking a renderer lease', clientRequestId: 'idle-followup' });
-  assert.equal(send.status, 202, JSON.stringify(send.body));
-  await f.runtime.service.idle('legacy');
-  assert.equal(f.repository.getCommand(send.body.receipt.commandId).state, 'settled');
-  assert.equal(f.calls.length, 1);
-  assert.ok(f.calls[0].messages.some(row => row.content === history[0].content));
-  assert.ok(f.calls[0].messages.some(row => row.content === history[1].content));
-  assert.deepEqual(f.repository.readTranscript('legacy').messages.slice(0, 2).map(row => row.content), history.map(row => row.content));
 });
 
 test('failed worktree dependency setup has HTTP Retry and explicit Local without replaying the accepted inference', { timeout: 45000 }, async t => {
@@ -550,7 +505,7 @@ test('legacy renderer authority drains without bypassing ordinary admission pari
   await assert.rejects(f.runtime.service.send({ ...legacy.caller }, { chatId: 'chat', message: 'Forged caller' }), error => error.code === 'caller_denied');
   const queued = await f.request('/api/chats/legacy/commands', { action: 'send', text: 'After old flush', clientRequestId: 'legacy-follow-up' });
   assert.equal(queued.status, 409);
-  assert.match(JSON.stringify(queued.body), /promotion/);
+  assert.match(JSON.stringify(queued.body), /cannot start on the server|read-only/);
   await f.runtime.service.idle('legacy');
   assert.equal(f.repository.getChat('legacy').chatCommandVersion, undefined);
   assert.equal(f.calls.length, 0);

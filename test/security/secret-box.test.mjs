@@ -247,3 +247,35 @@ describe('key generation', () => {
     assert.equal(decoded.length, 32);
   });
 });
+
+describe('key cache follows the home', () => {
+  /** @type {string[]} */
+  const homes = [];
+
+  afterEach(async () => {
+    for (const dir of homes.splice(0)) await rmTestHome(dir);
+  });
+
+  test('a switched home encrypts with its own key, not the one cached for the last home', async () => {
+    const first = setTestHome();
+    homes.push(first);
+    await fs.mkdir(first, { recursive: true });
+    await fs.writeFile(path.join(first, '.key'), `${FIXED_KEY_A.toString('base64')}\n`);
+    await encryptSecretPayload(PLAINTEXT_FIXTURE);
+
+    // A test's teardown switches homes without clearing the key cache.
+    resetMinnowHomeCache();
+    const second = `${first}-second`;
+    homes.push(second);
+    process.env.MINNOW_HOME = second;
+    await fs.mkdir(second, { recursive: true });
+    await fs.writeFile(path.join(second, '.key'), `${FIXED_KEY_B.toString('base64')}\n`);
+
+    const file = path.join(second, 'providers', 'local', 'secrets.json');
+    await writeEncryptedJsonFile(file, { apiKey: '', bearerToken: '' });
+
+    resetSecretBoxCacheForTests();
+    const read = await readEncryptedJsonFile(file, {});
+    assert.deepEqual(read, { apiKey: '', bearerToken: '' }, 'the file decrypts with the second home\'s key');
+  });
+});

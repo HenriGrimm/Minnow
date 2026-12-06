@@ -13,6 +13,11 @@
  * @property {number} [swaHeadDim]
  * @property {number} [layerBytes]
  * @property {number} [fixedBytes]
+ * @property {number} [hostResidentBytes]
+ * @property {number} [expertBytes]
+ * @property {number} [inputEmbdBytes]
+ * @property {number} [mtpLayerBytes]
+ * @property {number} [indexerKeyLength]
  */
 
 /** @typedef {'gguf' | 'family' | 'heuristic'} GeometrySource */
@@ -91,6 +96,13 @@ export const GEOMETRY_FAMILIES = {
       { paramsB: 9.0, nLayers: 32, nEmbd: 4096, nKvHeads: 4, headDim: 256 },
       { paramsB: 27.78, nLayers: 64, nEmbd: 5120, nKvHeads: 4, headDim: 256 },
     ],
+  },
+  qwen4_moe: {
+    nKvHeads: 2,
+    headDim: 256,
+    nVocab: 248320,
+    swaPeriod: 4,
+    sizes: [{ paramsB: 35, nLayers: 40, nEmbd: 2048, nExperts: 256 }],
   },
   qwen2: {
     nKvHeads: 4,
@@ -321,6 +333,7 @@ const ARCH_ALIASES = {
 
 /** Ordered name probes for catalog rows with no usable `architecture`. */
 const NAME_TO_FAMILY = [
+  ['qwen4-35b-a3b', 'qwen4_moe'],
   ['qwen3.8', 'qwen3_5'],
   ['qwen3_8', 'qwen3_5'],
   ['qwen3.5', 'qwen3_5'],
@@ -511,7 +524,20 @@ export function geometryFromGgufMetadata(meta) {
     source: 'gguf',
     layerBytes: Number(meta.layerBytes) > 0 ? Number(meta.layerBytes) : undefined,
     fixedBytes: Number(meta.fixedBytes) > 0 ? Number(meta.fixedBytes) : undefined,
+    hostResidentBytes:
+      Number(meta.hostResidentBytes) > 0 ? Number(meta.hostResidentBytes) : undefined,
+    expertBytes: Number(meta.expertBytes) > 0 ? Number(meta.expertBytes) : undefined,
+    inputEmbdBytes:
+      Number(meta.outputBytes) > 0 && Number(meta.tokenEmbdBytes) > 0
+        ? Number(meta.tokenEmbdBytes)
+        : undefined,
+    indexerKeyLength:
+      Number(meta.indexerKeyLength) > 0 ? Number(meta.indexerKeyLength) : undefined,
     nextnPredictLayers:
       Number(meta.nextnPredictLayers) > 0 ? Number(meta.nextnPredictLayers) : undefined,
+    mtpLayerBytes:
+      Number(meta.nextnPredictLayers) > 0 && Number(meta.lastBlockBytes) > 0
+        ? Number(meta.lastBlockBytes) * Number(meta.nextnPredictLayers)
+        : undefined,
   };
 }

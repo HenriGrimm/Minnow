@@ -256,7 +256,9 @@ export function refreshMetricsStripForChat(chat: Chat): void {
   const resolved = resolveLastTurnMetrics(chat);
   if (resolved && lastStatsNeedsHydration(chat.lastStats, resolved)) {
     chat.lastStats = resolved;
-    markChatDirty(chat);
+    // A server chat's stats are the server's: this is a local cache, and a
+    // save would only re-send its shell against a stale base (409, then retry).
+    if (chat.chatCommandVersion !== 1 && !chat.agentConversation) markChatDirty(chat);
   }
   const ls = resolved ?? chat.lastStats;
   const options = { live: isChatStreaming(chat.id) };

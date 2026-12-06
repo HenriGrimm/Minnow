@@ -1,4 +1,5 @@
 import { readMtplxActivity } from './mtplx-activity.js';
+import { llamaServerFetch } from '../generations/upstream-fetch.js';
 const BUSY_INTERVAL_MS = 400;
 const IDLE_INTERVAL_MS = 2_500;
 const REQUEST_TIMEOUT_MS = 1_500;
@@ -36,14 +37,14 @@ const pollers = new Map();
 const listeners = new Set();
 
 /** @type {typeof fetch} */
-let fetchImpl = (...args) => fetch(...args);
+let fetchImpl = null;
 
 export function setServeActivityFetchForTests(fn) {
-  fetchImpl = fn ?? ((...args) => fetch(...args));
+  fetchImpl = fn ?? null;
 }
 
 export function resetServeActivityFetchForTests() {
-  fetchImpl = (...args) => fetch(...args);
+  fetchImpl = null;
 }
 
 /**
@@ -159,7 +160,7 @@ async function fetchSlots(baseUrl) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const res = await fetchImpl(`${baseUrl.replace(/\/+$/, '')}/slots`, {
+    const res = await (fetchImpl ?? llamaServerFetch)(`${baseUrl.replace(/\/+$/, '')}/slots`, {
       signal: controller.signal,
     });
     if (!res.ok) return null;
@@ -179,7 +180,7 @@ async function fetchMetricsText(baseUrl) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const res = await fetchImpl(`${baseUrl.replace(/\/+$/, '')}/metrics`, {
+    const res = await (fetchImpl ?? llamaServerFetch)(`${baseUrl.replace(/\/+$/, '')}/metrics`, {
       signal: controller.signal,
     });
     if (!res.ok) return null;
@@ -212,7 +213,7 @@ export function startServeActivity(serve) {
     if (entry.stopped) return;
     if (serve.runtime === 'mtplx') {
       let activity;
-      try { activity = await readMtplxActivity(serve, fetchImpl); }
+      try { activity = await readMtplxActivity(serve, fetchImpl ?? fetch); }
       catch { activity = entry.last ? { ...entry.last, stale: true } : { serveId: serve.id, ...identity, updatedAt: Date.now(), available: false, stale: true, queued: 0, slots: [] }; }
       if (entry.stopped) return;
       entry.last = activity;

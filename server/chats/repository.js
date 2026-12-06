@@ -124,9 +124,6 @@ function outboxRecord(row) {
 
 /** Synchronous transactional primitives; authorization is the service boundary. */
 export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
-  if (!injectedDb && process.env.MINNOW_SESSIONS_STORE === 'json') {
-    fail('capability_unavailable', 'Persistent agent conversations require the SQLite session store');
-  }
   const db = injectedDb ?? getSessionsDb();
   const transaction = (work) => db.transaction(work).immediate();
   const time = () => integer(now(), 'clock');

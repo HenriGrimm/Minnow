@@ -152,7 +152,18 @@ async function rebindDormantTabs(owner) {
   for (const tab of browser.listTabs()) {
     if (sameOwner(tab.owner, owner)) continue;
     if (!canRebindFrom(tab.owner, owner)) continue;
-    const reservation = await browser.reassignTab(tab.tabId, owner, { continuingChat: true });
+    // A quarantined or closing tab has no usable browser; carrying it into the
+    // new run would throw "tab is unsafe" and fail every later turn of the chat.
+    if (tab.status && tab.status !== 'ready') continue;
+    let reservation;
+    try {
+      reservation = await browser.reassignTab(tab.tabId, owner, { continuingChat: true });
+    } catch (error) {
+      // One tab that cannot move must not stop the turn; the agent can reserve a new one.
+      if (!(error instanceof AgentBrowserError)) throw error;
+      console.warn(`[agent-browser] could not carry tab ${tab.tabId} into the new run: ${error.message}`);
+      continue;
+    }
     deleteLeasesForTab(tab.tabId);
     if (reservation.lease) leases.set(leaseKey(owner, tab.tabId), reservation.lease);
   }

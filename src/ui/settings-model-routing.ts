@@ -89,6 +89,7 @@ interface RowControls {
   combinedModelPicker?: boolean;
   fallbackCb?: HTMLInputElement;
   enabledCb?: HTMLInputElement;
+  followupsSelect?: HTMLSelectElement;
   effectiveEl?: HTMLElement;
   sourceEl?: HTMLElement;
   resetBtn?: HTMLButtonElement;
@@ -346,6 +347,7 @@ function wireRoutingRowAutoSave(controls: RowControls): void {
   controls.modelSelect.addEventListener('change', flushBinding);
   controls.fallbackCb?.addEventListener('change', flushBinding);
   controls.enabledCb?.addEventListener('change', flushBinding);
+  controls.followupsSelect?.addEventListener('change', flushBinding);
   controls.thinkingSelect?.addEventListener('change', flushAdvanced);
   controls.samplerFields?.root.addEventListener('change', flushAdvanced);
   controls.thinkingBudgetFields?.root.addEventListener('change', flushAdvanced);
@@ -448,7 +450,9 @@ async function saveRow(controls: RowControls, options?: RoutingPersistOptions): 
       break;
     }
     case 'utility': {
-      await saveUtilityModelConfig({ providerId, modelId });
+      const followups = controls.followupsSelect?.value;
+      await saveUtilityModelConfig({ providerId, modelId,
+        followups: followups === 'utility' || followups === 'off' ? followups : 'chat' });
       await saveTitlesConfig({
         enabled: enabledCb?.checked !== false,
       });
@@ -563,6 +567,20 @@ function appendRoutingRole(
     enabledRow.classList.add('settings-toggle-row--compact');
     controls.enabledCb = enabledInput;
     extras.appendChild(enabledRow);
+    const label = el('label', 'settings-field-label', 'Suggested follow-ups');
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', 'Suggested follow-ups');
+    for (const [value, text] of [['chat', 'Chat model'], ['utility', 'Utility model only'], ['off', 'Off']]) {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = text;
+      select.appendChild(option);
+    }
+    select.value = row.followups ?? 'chat';
+    controls.followupsSelect = select;
+    label.appendChild(select);
+    extras.append(label, el('p', 'settings-routing-role__desc',
+      'Suggestions send the latest exchange to the selected model. Utility model only skips suggestions when no utility model is set. If background requests slow down your next reply, turn off suggestions and automatic titles.'));
   }
   if (extras.childElementCount) optionsBody.appendChild(extras);
 

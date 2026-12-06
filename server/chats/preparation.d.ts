@@ -31,6 +31,7 @@ export interface ChatPreparationAdapters {
 export interface PreparedChatExecution {
   systemPrompt: string;
   cliTurnContext?: string;
+  turnContext?: string;
   tools: TurnToolDefinition[];
   model: TurnModel;
   cwd: string;

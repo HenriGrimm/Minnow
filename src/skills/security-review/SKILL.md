@@ -49,4 +49,4 @@ disable-model-invocation: false
 
 ## Tools
 
-`git_diff`, `read_file`, `search_in_file`, `list_directory`
+`git_diff`, `read_file`, `grep`, `list_directory`

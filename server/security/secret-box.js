@@ -15,9 +15,12 @@ const KEY_SOURCE_FILE = 'file';
 const IV_BYTES = 12;
 const KEY_BYTES = 32;
 
-/** Cached raw key bytes for this process. */
+/** Cached raw key bytes for this process, and the key file they belong to. */
 let cachedKeyBytes = null;
+let cachedKeyPath = null;
 let keyAcquisition = null;
+/** `cachedKeyPath` for a key set by setSecretKeyBytesForTests. */
+const INJECTED_KEY = Symbol('injected test key');
 
 /** Whether the key file was created during this process. */
 let keyCreatedThisProcess = false;
@@ -47,14 +50,29 @@ async function chmodSafe(filePath, mode) {
  * @returns {Promise<Buffer>}
  */
 async function loadFileKeyBytes() {
-  if (cachedKeyBytes) {
+  if (cachedKeyBytes && cachedKeyPath === INJECTED_KEY) {
     return cachedKeyBytes;
   }
+  const keyPath = secretKeyPath();
+  // A key cached for another home must never encrypt this one's files: a test
+  // that switched back to the real home would write secrets it cannot read.
+  if (cachedKeyBytes && cachedKeyPath === keyPath) {
+    return cachedKeyBytes;
+  }
+  cachedKeyBytes = null;
 
-  if (!keyAcquisition) {
-    keyAcquisition = acquireKey(secretKeyPath())
-      .then((key) => { cachedKeyBytes = key; return key; })
-      .finally(() => { keyAcquisition = null; });
+  if (!keyAcquisition || keyAcquisition.keyPath !== keyPath) {
+    const acquisition = acquireKey(keyPath)
+      .then((key) => {
+        if (secretKeyPath() === keyPath) {
+          cachedKeyBytes = key;
+          cachedKeyPath = keyPath;
+        }
+        return key;
+      })
+      .finally(() => { if (keyAcquisition === acquisition) keyAcquisition = null; });
+    acquisition.keyPath = keyPath;
+    keyAcquisition = acquisition;
   }
   return keyAcquisition;
 }
@@ -306,6 +324,7 @@ export async function writeEncryptedJsonFile(filePath, value) {
 /** Reset cached key state (tests only). */
 export function resetSecretBoxCacheForTests() {
   cachedKeyBytes = null;
+  cachedKeyPath = null;
   keyCreatedThisProcess = false;
 }
 
@@ -318,5 +337,8 @@ export function setSecretKeyBytesForTests(keyBytes) {
     throw new Error('Test secret key must be a 32-byte Buffer');
   }
   cachedKeyBytes = Buffer.from(keyBytes);
+  // An injected key stands for whatever home the test sets next; resolving the
+  // home here would cache it before the test points MINNOW_HOME at a scratch dir.
+  cachedKeyPath = INJECTED_KEY;
   keyCreatedThisProcess = false;
 }

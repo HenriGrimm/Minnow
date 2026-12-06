@@ -1,5 +1,6 @@
 import type { Chat } from '../types';
 import { CONTINUE_AFTER_TRUNCATION_INSTRUCTION } from '../tools/turn-continuation';
+import { showToast } from './toast';
 
 /** Length-truncation label and Continue action on an assistant message row. */
 export function markMessageTruncated(wrap: HTMLElement, chat: Chat): void {
@@ -18,20 +19,14 @@ export function markMessageTruncated(wrap: HTMLElement, chat: Chat): void {
   action.textContent = 'Continue';
   action.addEventListener('click', () => {
     action.disabled = true;
-    void import('../chat/run-turn-chat').then(({ runChatTurn }) =>
-      runChatTurn({
-        chat,
-        pushUser: false,
-        rawText: '',
-        userText: '',
-        skillId: null,
-        displayText: '',
-        historyContent: '',
-        validAttachments: [],
-        ephemeralContinueInstruction: CONTINUE_AFTER_TRUNCATION_INSTRUCTION,
-        ownsGlobalStreaming: true,
+    void import('../chat/messaging').then(({ sendProgrammaticChatText }) =>
+      sendProgrammaticChatText(chat, 'Continue', {
+        clearComposerOnSend: false, parseSlash: false, ephemeralContext: CONTINUE_AFTER_TRUNCATION_INSTRUCTION,
       }),
-    );
+    ).catch(error => {
+      action.disabled = false;
+      showToast(error instanceof Error ? error.message : String(error), 'error');
+    });
   });
   chip.appendChild(action);
 

@@ -9,8 +9,6 @@ import {
 } from '../state/sessions';
 import { forceCloseAskQuestionModalForChat } from '../ui/question-cards-modal';
 import { isChatTurnInProgress } from './chat-turn-guard';
-import { syncPendingTranscriptMessages } from '../ui/messages';
-import { parseCompactSlashInput } from './context/parse-compact-command';
 import { sendRemoteChatCommand, shouldRelayChat } from './remote-chat-client';
 import { setStatus } from '../ui/status';
 import { showToast } from '../ui/toast';
@@ -18,7 +16,6 @@ import { getFirstMessageSubmission } from './first-message-submission';
 
 type QueueChangedListener = () => void;
 var queueChangedListener: QueueChangedListener | null = null;
-const dispatching = new Map<string, object>();
 const editing = new Set<string>();
 const sendingManagedMessages = new WeakMap<Chat, QueuedComposerMessage>();
 
@@ -37,35 +34,6 @@ export function setPendingMessageQueueChangedListener(
 
 function notifyPendingMessageQueueChanged(): void {
   queueChangedListener?.();
-}
-
-function restoreDequeuedMessage(chat: Chat, item: QueuedComposerMessage): void {
-  const queue = getPendingMessageQueue(chat);
-  if (queue.some((entry) => entry.id === item.id)) return;
-  chat.pendingMessageQueue = [item, ...queue];
-  touchChat(chat);
-  scheduleSaveSessions();
-  notifyPendingMessageQueueChanged();
-}
-
-async function dispatchQueuedMessage(chat: Chat, item: QueuedComposerMessage): Promise<void> {
-  const token = {};
-  dispatching.set(chat.id, token);
-  let admitted = false;
-  const release = () => { if (dispatching.get(chat.id) === token) dispatching.delete(chat.id); };
-  try {
-    const { resumeParentChatWithMessage } = await import('./run-turn-chat');
-    const completed = await resumeParentChatWithMessage(chat, item.text, {
-      images: item.images,
-      onUserMessageAccepted: async () => { admitted = true; release(); },
-    });
-    if (!completed && !admitted) restoreDequeuedMessage(chat, item);
-    // Local commands have no turn teardown to advance the next queued message.
-    if (completed && !admitted) { release(); queueMicrotask(() => { void flushPendingMessageQueue(chat); }); }
-  } catch (error) {
-    if (!admitted) restoreDequeuedMessage(chat, item);
-    throw error;
-  } finally { release(); }
 }
 
 /** Return the chat queue array (empty when unset). */
@@ -215,38 +183,9 @@ export type PushQueuedMessageNowResult = 'sent' | 'deferred' | false;
 
 /** Promote a queued item to steer while streaming, or send immediately when idle. */
 export function pushQueuedMessageNow(chat: Chat, id: string): PushQueuedMessageNowResult {
-  if (shouldRelayChat(chat.id)) {
-    void sendRemoteChatCommand(chat.id, 'push', { itemId: id }).catch(error => setStatus('err', String(error?.message || error)));
-    return 'sent';
-  }
-  const queue = getPendingMessageQueue(chat);
-  const index = queue.findIndex((item) => item.id === id);
-  if (index < 0) return false;
-  const queued = queue[index];
-  if (dispatching.has(chat.id) || editing.has(`${chat.id}:${id}`)) return false;
-  // Local commands must reach their command handler after the current turn.
-  // Sending one as a steer persists it as ordinary user text for the model.
-  if (isChatTurnInProgress(chat.id) && parseCompactSlashInput(queued?.text ?? '')) {
-    return 'deferred';
-  }
-  const [item] = queue.splice(index, 1);
-  chat.pendingMessageQueue = queue.length > 0 ? queue : undefined;
-  touchChat(chat);
-  scheduleSaveSessions();
-  notifyPendingMessageQueueChanged();
-  if (!item) return false;
-
-  if (isChatTurnInProgress(chat.id)) {
-    forceCloseAskQuestionModalForChat(chat.id);
-    item.kind = 'steer';
-    chat.pendingMessageQueue = [...(chat.pendingMessageQueue ?? []), item];
-    // Notify through the steering path without rebuilding saved image placeholders.
-    syncPendingTranscriptMessages(chat);
-    notifyPendingMessageQueueChanged();
-    return 'sent';
-  }
-
-  void dispatchQueuedMessage(chat, item).catch(error => setStatus('err', String(error?.message || error)));
+  // Only a server chat has a live queue; a retired-engine chat is read-only.
+  if (!shouldRelayChat(chat.id)) return false;
+  void sendRemoteChatCommand(chat.id, 'push', { itemId: id }).catch(error => setStatus('err', String(error?.message || error)));
   return 'sent';
 }
 
@@ -258,21 +197,6 @@ export function clearPendingMessageQueue(chat: Chat): void {
   touchChat(chat);
   scheduleSaveSessions();
   notifyPendingMessageQueueChanged();
-}
-
-/** Send the oldest queued follow-up as a new turn after streaming ends. */
-export async function flushPendingMessageQueue(chat: Chat): Promise<void> {
-  if (chat.chatCommandVersion === 1) return;
-  const queue = getPendingMessageQueue(chat);
-  if (queue.length === 0 || isChatTurnInProgress(chat.id) || dispatching.has(chat.id) || editing.has(`${chat.id}:${queue[0].id}`)) return;
-  const item = queue.shift();
-  chat.pendingMessageQueue = queue.length > 0 ? queue : undefined;
-  touchChat(chat);
-  scheduleSaveSessions();
-  notifyPendingMessageQueueChanged();
-  if (!item?.text.trim()) return;
-
-  await dispatchQueuedMessage(chat, item);
 }
 
 /** @internal Test hook — append a queue row with a fixed id. */

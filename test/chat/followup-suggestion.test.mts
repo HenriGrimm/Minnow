@@ -25,6 +25,13 @@ test('only completed assistant prose seeds a suggestion', () => {
   assert.equal(followupSuggestionReply(chat), null);
 });
 
+test('an unloaded transcript offers no suggestion without reading its history', () => {
+  const chat = createEmptyChatObject('model');
+  chat.historyLoaded = false;
+  Object.defineProperty(chat, 'history', { get() { throw new Error('history read before load'); } });
+  assert.equal(followupSuggestionReply(chat), null);
+});
+
 test('canonical completion takes precedence over an older legacy run and rejects incomplete executions', () => {
   const chat = createEmptyChatObject('model');
   const reply = { role: 'assistant' as const, content: 'Finished the new managed turn.' };

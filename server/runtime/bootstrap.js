@@ -17,7 +17,6 @@ import { initBrainApi } from '../brain/routes.js';
 import { ensureProviderRegistry } from '../providers/store.js';
 import { snapshotSessionsDbIfDue } from '../config/sessions-snapshot.js';
 import { initializeSessionsDb } from '../config/sessions-db.js';
-import { useJsonSessionsStore } from '../config/sessions-repo.js';
 import { initPluginsApi } from '../tools/middleware.js';
 import { initWorkspaceRoot, getAppRoot } from '../workspace/root.js';
 import { recoverProjectMove } from '../workspace/project-move.js';
@@ -66,7 +65,7 @@ export async function bootstrapMinnowRuntime() {
   await ensureBenchmarkWorkspace();
   await ensureSchedulerWorkspace();
   await ensureAgentPacksLayout();
-  if (!useJsonSessionsStore()) await initializeSessionsDb();
+  await initializeSessionsDb();
   await recoverProjectMove().catch(error => {
     console.warn('[workspace] Project move recovery could not finish:', error.message);
   });

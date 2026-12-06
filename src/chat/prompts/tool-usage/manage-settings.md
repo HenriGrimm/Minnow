@@ -5,20 +5,12 @@ profile: full
 part: tool-usage
 ---
 
-# Manage settings
+# Minnow settings
 
-Use **`search_settings`**, **`get_settings`**, and **`update_settings`** when the user asks to change Minnow Settings in natural language.
+Use **`search_settings`** and **`get_settings`** to answer questions about Minnow's current settings. They are read-only.
 
 ## Rules
 
-1. **Discover keys first** — run `search_settings` or `get_settings` before changing unfamiliar fields.
-2. **Summarize in chat** — describe intended changes before calling `update_settings`.
-3. **Never ask for secrets in chat** — after the user agrees, call `update_settings` with the secret value (redacted on read and in approval UI).
-4. **Batch changes** — combine multiple keys in one `update_settings` call (one approval strip).
-5. **Visual check** — offer `launch_minnow_app` → `settings` when the user may want to verify in the UI.
-6. **Appearance** — theme, fonts, and custom colors are **not** writable via `update_settings`; use `get_appearance` / `update_appearance` instead.
-
-## Permissions
-
-- `search_settings` / `get_settings` — read-only
-- `update_settings` — changes settings; follows the permission level
+1. **Look before you answer** — run `search_settings` to find the key, then `get_settings` for its value. Do not guess a setting from memory.
+2. **Changes happen in the UI** — you cannot change settings. Tell the user where the setting lives and open it with `launch_minnow_app` → `settings`.
+3. **Never ask for secrets in chat** — secret values are redacted on read; point the user to the Settings page to enter them.

@@ -19,12 +19,10 @@ export const TOOL_GROUP_IDS = {
     'plugin_inspect',
     'list_directory',
     'read_file',
-    'read_file_range',
     'read_document',
     'find_files',
     'get_file_metadata',
     'present_files',
-    'search_in_file',
     'grep',
   ],
   'files-write': [
@@ -34,16 +32,13 @@ export const TOOL_GROUP_IDS = {
     'append_file',
     'insert_at_line',
     'replace_text_in_file',
-    'make_directory',
-    'move_file',
-    'copy_file',
     'delete_path',
     'create_pdf',
     'create_spreadsheet',
     'create_word_document',
   ],
-  'git-read': ['git_status', 'git_diff', 'git_log', 'git_branch', ...ACTION_READ_TOOLS],
-  'git-write': ['git_add', 'git_commit', 'git_checkout', ...ACTION_WRITE_TOOLS],
+  'git-read': ['git_status', 'git_diff', ...ACTION_READ_TOOLS],
+  'git-write': ['git_add', 'git_commit', ...ACTION_WRITE_TOOLS],
   'code-exec': [
     'execute_command',
     'read_command_log',
@@ -102,8 +97,7 @@ export const TOOL_GROUP_IDS = {
   'brain-core': ['memory_search', 'memory_read', 'memory_save', 'memory_forget'],
   'brain-admin': ['manage_brain'],
   'minnow-docs': ['minnow_docs_search', 'minnow_docs_read', 'minnow_docs_list'],
-  settings: ['search_settings', 'get_settings', 'update_settings'],
-  appearance: ['get_appearance', 'update_appearance', 'upload_appearance_asset'],
+  settings: ['search_settings', 'get_settings'],
   diagnostics: ['read_diagnostics'],
   impeccable: ['load_impeccable_context', 'load_aesthetics_reference', 'run_impeccable'],
   todo: ['todo_write'],
@@ -124,7 +118,6 @@ export const TOOL_GROUP_ID_LIST: ToolGroupId[] = Object.keys(
  */
 export const PLAN_FILES_WRITE_ALLOW = [
   'save_file',
-  'make_directory',
   'append_file',
   'insert_at_line',
   'replace_text_in_file',
@@ -263,8 +256,8 @@ export const MODE_ALLOWED_GROUPS: Record<RegisteredModeId, readonly ToolGroupId[
 
 /** Per-mode explicit deny overrides applied after group expansion. */
 export const MODE_TOOL_DENY_OVERRIDES: Partial<Record<ModeId, readonly string[]>> = {
-  plan: ['move_file', 'copy_file', 'delete_path', 'update_settings'],
-  'super-plan': ['move_file', 'copy_file', 'delete_path', 'update_settings'],
+  plan: ['delete_path'],
+  'super-plan': ['delete_path'],
   orchestrate: ['spawn_sub_agent', 'cancel_sub_agent', 'agent_capabilities', 'chat_list', 'chat_read', 'chat_send', 'chat_wait', 'chat_stop'],
 };
 

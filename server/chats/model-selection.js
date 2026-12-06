@@ -1,6 +1,14 @@
 import { ChatContractError, resolveModelSelection, validateModelOptions, validateModelSelection } from './contracts.js';
 import { cursorVariantParts, reasoningFavoriteKey, resolveCursorVariantId, usesCliReasoningFavorite } from '../../src/models/cursor-variants.mjs';
-import { ensureGlm53ReasoningAllowedOptions, ensureQwen38ReasoningAllowedOptions, legacyMtplxReasoningEffort, normalizeReasoningAllowedOptions } from '../runner/reasoning-effort.js';
+import {
+  ensureGlm53ReasoningAllowedOptions,
+  ensureQwen38ReasoningAllowedOptions,
+  isQwen4ModelId,
+  legacyMtplxReasoningEffort,
+  normalizeReasoningAllowedOptions,
+  qwen4ReasoningDefault,
+  qwen4ReasoningOptions,
+} from '../runner/reasoning-effort.js';
 import { mtplxReasoningCatalog } from '../models/mtplx-reasoning.js';
 
 export const AGENT_POOL_PROVIDER_ID = 'minnow-router';
@@ -21,7 +29,10 @@ function samePair(a, b) { return a?.providerId === b?.providerId && a?.modelId =
 export function createAgentModelAdapters(overrides = {}) {
   return {
     listProviders: async () => (await import('../providers/store.js')).listProviders(),
-    listModels: async (id) => (await import('../providers/proxy.js')).proxyModels(id),
+    // Shared for a minute: every send inspects its model, and remote catalogs
+    // cost a network round trip (providers/catalog-cache.js).
+    listModels: async (id) => (await import('../providers/catalog-cache.js')).cachedProviderModels(id),
+    refreshModels: async (id) => (await import('../providers/catalog-cache.js')).cachedProviderModels(id, { refresh: true }),
     readCapabilities: async (id) => (await import('../providers/capabilities-store.js')).readCapabilities(id),
     readReasoningDefaults: async () => (await (await import('../config/store.js')).readConfigJson('model-reasoning-defaults.json'))?.defaults,
     listPools: async () => {
@@ -39,6 +50,8 @@ export function createAgentModelAdapters(overrides = {}) {
       return (await getAllowanceTracker()).availability(await allowanceContext(selection.providerId, selection.modelId));
     },
     ...overrides,
+    // A replaced catalog has no shared copy to go stale.
+    ...(overrides.listModels && !overrides.refreshModels ? { refreshModels: undefined } : {}),
   };
 }
 
@@ -50,8 +63,11 @@ export function modelOptionSupport(model, providerCapabilities = {}, provider = 
   const raw = model?.reasoning?.allowed_options ?? rowCaps.reasoningAllowedOptions;
   const advertised = Array.isArray(raw) ? raw : [];
   const nativeMtplx = model?.reasoning?.source === 'mtplx';
+  const api = model?.api ?? provider.apiKind;
+  const qwen4 = isQwen4ModelId(modelId) && (!api || api === 'openai-v1' || api === 'lm-studio-v0');
   const allowed = nativeMtplx ? normalizeReasoningAllowedOptions(advertised)
-    : probed.reasoning === false ? [] : ensureGlm53ReasoningAllowedOptions(modelId,
+    : probed.reasoning === false ? [] : qwen4 ? qwen4ReasoningOptions(advertised.length || api !== 'lm-studio-v0' ? advertised : ['off', 'on'])
+    : ensureGlm53ReasoningAllowedOptions(modelId,
     ensureQwen38ReasoningAllowedOptions(modelId, normalizeReasoningAllowedOptions(advertised, modelId)));
   const knownReasoning = nativeMtplx ? allowed.some((level) => level !== 'off')
     : probed.reasoning !== false && (allowed.length > 0 || probed.reasoning === true || rowCaps.reasoning === true
@@ -62,6 +78,8 @@ export function modelOptionSupport(model, providerCapabilities = {}, provider = 
   if (nativeMtplx ? allowed.includes('off') : probed.reasoning === false || model?.reasoning === false || (knownReasoning && !alwaysOn)) thinkingModes.push('off');
   const nativeBudget = providerCapabilities.supportsThinkingBudget === true || rowCaps.supportsThinkingBudget === true;
   const budget = nativeBudget ? 'native' : knownReasoning && provider.apiKind !== 'agent-cli-v1' ? 'runner' : null;
+  const advertisedDefault = model?.reasoning?.default ?? rowCaps.reasoningDefault;
+  const reasoningDefault = qwen4 && !nativeMtplx ? qwen4ReasoningDefault(allowed, advertisedDefault) : text(advertisedDefault);
   return Object.freeze({
     reasoningEffort: Object.freeze([...allowed]),
     ...(provider.apiKind === 'agent-cli-v1' && model?.supportsFastMode === true ? { fastMode: true } : {}),
@@ -71,7 +89,7 @@ export function modelOptionSupport(model, providerCapabilities = {}, provider = 
       reasoning: knownReasoning,
       ...(nativeMtplx ? { reasoningSource: 'mtplx' } : {}),
       reasoningAllowedOptions: Object.freeze([...allowed]),
-      ...(text(model?.reasoning?.default ?? rowCaps.reasoningDefault) ? { reasoningDefault: text(model?.reasoning?.default ?? rowCaps.reasoningDefault) } : {}),
+      ...(reasoningDefault ? { reasoningDefault } : {}),
     }),
   });
 }
@@ -207,7 +225,16 @@ export async function inspectAgentModel(selection, context = {}) {
   catch (error) { abort(snapshot); if (error?.name === 'AbortError') throw error; unavailable('The selected provider catalog is unavailable'); }
   abort(snapshot);
   if (catalog?.error || catalog?.unreachable) unavailable('The selected provider is unavailable or not authenticated');
-  const model = (Array.isArray(catalog) ? catalog : catalog?.data ?? []).find((row) => row.id === selected.modelId);
+  const rows = (value) => Array.isArray(value) ? value : value?.data ?? [];
+  let model = rows(catalog).find((row) => row.id === selected.modelId);
+  if (!model && typeof snapshot.adapters.refreshModels === 'function') {
+    // The shared catalog can predate a model downloaded or enabled moments ago.
+    try { catalog = await snapshot.adapters.refreshModels(provider.id); }
+    catch (error) { abort(snapshot); if (error?.name === 'AbortError') throw error; unavailable('The selected provider catalog is unavailable'); }
+    abort(snapshot);
+    if (catalog?.error || catalog?.unreachable) unavailable('The selected provider is unavailable or not authenticated');
+    model = rows(catalog).find((row) => row.id === selected.modelId);
+  }
   if (!model || model.enabled === false || ['embedding', 'embeddings', 'image', 'imagegen'].includes(model.type)) unavailable('The selected model is not advertised for chat by its provider');
   const caps = await snapshot.capabilities(provider.id);
   abort(snapshot);

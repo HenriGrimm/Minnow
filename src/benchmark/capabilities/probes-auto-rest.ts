@@ -220,11 +220,11 @@ export const REMAINING_AUTO_PROBES: Record<string, CapabilityProbeSpec> = {
   },
   'apps-settings-appearance': {
     kind: 'tool-call',
-    toolIds: ['update_settings', 'update_appearance'],
+    toolIds: ['search_settings', 'get_settings'],
     emitOnly: true,
     verdict: (out) => {
-      const settings = hasTool(out.toolCalls, 'update_settings') || hasTool(out.toolCalls, 'update_appearance');
-      return settings ? pass('Settings/appearance tool emitted') : fail('No settings tool emit');
+      const settings = hasTool(out.toolCalls, 'search_settings') || hasTool(out.toolCalls, 'get_settings');
+      return settings ? pass('Settings tool emitted') : fail('No settings tool emit');
     },
   },
   'workflow-load-skill': {

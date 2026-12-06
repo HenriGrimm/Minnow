@@ -28,7 +28,7 @@ export type TurnPhase = 'generating' | 'thinking' | 'tools';
   | { type: 'model_selected'; providerId: string; modelId: string; routerId?: string; reasoning?: string; reasoningStatus?: string }
   | { type: 'delta'; text: string }
   | { type: 'thinking'; text: string; reasoningFormat?: 'summary' }
-  | { type: 'tool_streaming'; name: string }
+  | { type: 'tool_streaming'; name: string; argumentChars?: number; fileName?: string }
   | { type: 'tool_call'; name: string; id?: string; arguments?: unknown }
   | {
       type: 'tool_result';
@@ -176,6 +176,8 @@ export interface RunTurnOptions {
   alwaysLoadedToolNames?: string[];
   model: TurnModel;
   onEvent?: (event: TurnEvent) => void;
+  /** Include throttled argument sizes for live presentation subscribers. */
+  streamToolProgress?: boolean;
   cwd?: string;
   transcript?: TranscriptStore;
   pauseGate?: import('./pause-gate').PauseGate;
@@ -188,6 +190,13 @@ export interface RunTurnOptions {
   systemPrompt?: string;
   /** Explicit current-turn data for managed CLI conversations. */
   cliTurnContext?: string;
+  /**
+   * Context for this turn only (retrieved code map, documents, surface data,
+   * goal and date notes). Sent ahead of the turn's opening user message on
+   * every request of the turn, never persisted, so earlier history and the
+   * system prompt stay byte-identical for the provider's prompt cache.
+   */
+  turnContext?: string;
   ask?: AskCapability | null;
   askTimeoutMs?: number;
   nudgeToolUse?: boolean;

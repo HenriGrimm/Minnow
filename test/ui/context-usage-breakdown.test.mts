@@ -35,14 +35,13 @@ test('context opens with a usage summary and keeps diagnostics behind Details', 
   const details = panel.querySelector('details')!;
   assert.equal(details.open, false);
   assert.equal(details.querySelector('summary')?.textContent, 'Details');
-  assert.equal(details.contains(panel.querySelector('[data-context-action="compact"]')), false);
   assert.equal(panel.querySelectorAll('.context-usage-row').length, 2);
   const usage = details.querySelector('table')!;
   assert.match(usage.textContent!, /Last request/);
   assert.match(usage.textContent!, /Session/);
   assert.match(usage.textContent!, /38,309/);
   assert.match(usage.textContent!, /592,733/);
-  assert.ok(panel.querySelector('[data-context-action="compact"]'));
+  assert.equal(panel.querySelector('[data-context-action="compact"]'), null, 'server chats compact automatically');
   assert.equal(panel.querySelectorAll('[data-context-profile]').length, 0);
   assert.equal(ring.getAttribute('aria-expanded'), 'true');
   assert.ok(parseFloat(panel.style.top) >= 8);
@@ -52,10 +51,10 @@ test('context opens with a usage summary and keeps diagnostics behind Details', 
 test('refresh preserves keyboard focus; Escape closes and restores panel and trigger focus', () => {
   toggleContextUsageBreakdown(budget, surface);
   panel.querySelector('details')!.open = true;
-  panel.querySelector<HTMLButtonElement>('[data-context-action="compact"]')!.focus();
+  panel.querySelector<HTMLButtonElement>('[data-context-action="close"]')!.focus();
   syncContextUsageBreakdownIfOpen({ ...budget, used: 42000 });
   assert.equal(panel.querySelector('details')?.open, true);
-  assert.equal((document.activeElement as HTMLElement).dataset.contextAction, 'compact');
+  assert.equal((document.activeElement as HTMLElement).dataset.contextAction, 'close');
   assert.match(panel.textContent!, /42,000/);
   document.dispatchEvent(new dom.KeyboardEvent('keydown', { key: 'Escape' }));
   assert.ok(panel.classList.contains('hidden'));

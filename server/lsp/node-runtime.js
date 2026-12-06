@@ -13,6 +13,7 @@
  * tsserver, most importantly — inherit the flag.
  */
 
+import fs from 'node:fs';
 import path from 'node:path';
 
 /** Command heads that mean "run this script with Node". */
@@ -66,4 +67,35 @@ export function applyNodeRuntimeEnv(env, bin) {
     return env;
   }
   return { ...env, ELECTRON_RUN_AS_NODE: '1' };
+}
+
+/** First `node` on this PATH, or null. */
+function findNodeOnPath(env) {
+  const raw = env.PATH ?? env.Path ?? '';
+  const names = process.platform === 'win32' ? ['node.exe', 'node.cmd', 'node'] : ['node'];
+  for (const dir of raw.split(path.delimiter)) {
+    if (!dir) continue;
+    for (const name of names) {
+      const file = path.join(dir, name);
+      try {
+        fs.accessSync(file, process.platform === 'win32' ? fs.constants.F_OK : fs.constants.X_OK);
+        if (fs.statSync(file).isFile()) return file;
+      } catch { /* not here */ }
+    }
+  }
+  return null;
+}
+
+/**
+ * Node for user code (`run_javascript`). The user's own `node` comes first, so
+ * native packages built for it still load; without one on PATH (a macOS app
+ * opened from Finder sees only /usr/bin:/bin:/usr/sbin:/sbin) Electron's
+ * bundled Node runs it instead.
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {{ command: string, env?: Record<string, string> }}
+ */
+export function resolveUserCodeNode(env = process.env) {
+  if (findNodeOnPath(env)) return { command: 'node' };
+  const command = process.execPath;
+  return isElectronNodeExecutable(command) ? { command, env: { ELECTRON_RUN_AS_NODE: '1' } } : { command };
 }

@@ -206,7 +206,36 @@ test('live token bursts are coalesced for scoped observers and never become cano
   Object.assign(f.repository, originals); liveOnly.dispose();
 });
 
-test('coalesced model rounds keep their activity after the transcript row closes', async t => {
+test('argument generation, pending approval and actual dispatch have separate live states', t => {
+  const f = fixture(t), fence = f.claim();
+  const event = value => f.presentation.onEvent({ chatId: 'chat', executionId: fence.executionId, event: value });
+  const live = () => f.presentation.frame('chat').live;
+  event({ type: 'round_start' });
+  event({ type: 'tool_streaming', name: 'save_file', argumentChars: 750, fileName: 'test.txt' });
+  assert.deepEqual(live().toolProgress, { stage: 'preparing', argumentChars: 750, fileName: 'test.txt' });
+  event({ type: 'tool_call', name: 'save_file', arguments: { content: 'private' } });
+  assert.equal(live().toolProgress.stage, 'pending');
+  assert.ok(!JSON.stringify(live()).includes('private'));
+  event({ type: 'tool_dispatch', name: 'save_file' });
+  assert.equal(live().toolProgress.stage, 'running');
+  event({ type: 'tool_result', name: 'save_file' });
+  assert.equal(live().toolProgress, undefined);
+  assert.equal(live().currentTool, null);
+});
+
+  test('a parallel tool finishing leaves the other running call visible', t => {
+    const f = fixture(t), fence = f.claim();
+    const send = event => f.presentation.onEvent({ chatId: 'chat', executionId: fence.executionId, event });
+    send({ type: 'round_start' });
+    send({ type: 'tool_dispatch', id: 'a', name: 'read_file' });
+    send({ type: 'tool_dispatch', id: 'b', name: 'grep' });
+    send({ type: 'tool_result', id: 'b' });
+    assert.equal(f.presentation.frame('chat').live.currentTool, 'read_file');
+    send({ type: 'response_restart' });
+    assert.equal(f.presentation.frame('chat').live.currentTool, null);
+  });
+
+  test('coalesced model rounds keep their activity after the transcript row closes', async t => {
   const f = fixture(t), fence = f.claim();
   const event = value => f.presentation.onEvent({ chatId: 'chat', executionId: fence.executionId, event: value });
   const delivered = notification(f.presentation, { projectId: 'project', chatId: 'chat' }, value => !value.baseline);

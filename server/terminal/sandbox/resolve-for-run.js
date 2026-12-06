@@ -4,7 +4,6 @@ import {
 } from '../../config/tool-security.js';
 import {
   resolveChatWorktreeContext,
-  useJsonSessionsStore,
 } from '../../config/sessions-repo.js';
 import { readConfigJson } from '../../config/store.js';
 import { validateSessionState } from '../../config/validators.js';
@@ -20,11 +19,9 @@ async function resolveBoardSandboxContext(chatId) {
   if (!trimmedId) return { onBoard: false, boardMode: undefined };
 
   try {
-    if (!useJsonSessionsStore()) {
-      const ctx = await resolveChatWorktreeContext(trimmedId);
-      if (!ctx.groupId) return { onBoard: false, boardMode: undefined };
-      return { onBoard: true, boardMode: undefined, groupId: ctx.groupId };
-    }
+    const ctx = await resolveChatWorktreeContext(trimmedId);
+    if (!ctx.groupId) return { onBoard: false, boardMode: undefined };
+    return { onBoard: true, boardMode: undefined, groupId: ctx.groupId };
 
     const raw = (await readConfigJson('sessions/state.json')) ?? {
       version: 5,

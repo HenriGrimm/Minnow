@@ -215,17 +215,6 @@ html[data-theme$="-dark"] .context-usage-ring--warn .context-usage-ring__fill {
   margin-top: 9px;
 }
 .context-usage-breakdown__action-hint { margin: 0; font-size: 11px; color: var(--mn-fg-muted); }
-.context-usage-breakdown__action {
-  flex-shrink: 0;
-  padding: 6px 10px;
-  border: 1px solid var(--mn-border-strong);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--mn-fg);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
 .context-usage-breakdown button:hover:not(:disabled) { background: var(--mn-surface-2); color: var(--mn-fg); }
 .context-usage-breakdown summary:hover { color: var(--mn-fg); }
 .context-usage-breakdown :is(button, summary):focus-visible { outline: 2px solid var(--mn-accent); outline-offset: 2px; }

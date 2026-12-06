@@ -14,7 +14,7 @@ import { markPreviewOccluder } from './preview-occlusion';
 import { createIcon } from './icon';
 import { releaseWorkRange, showWorkRange } from './history-work-range';
 import { getChatScrollRoot, observeChatScrollLayout } from './chat-scroll';
-import { supportsLocalHistoryMutation, supportsManagedHistoryMutation } from '../state/chat-relationships';
+import { supportsManagedHistoryMutation } from '../state/chat-relationships';
 import { subscribeManagedChatMetadata } from '../chat/managed-chat-view';
 import { groupWorkedToolRows } from './chat-work-tool-groups';
 import { TOOL_START_INDICATOR_CHANGED } from './stream-status';
@@ -143,7 +143,6 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
   function syncTurnChangeActions(): void {
     if (options.isolated) return;
     void import('./code-change-strip-actions').then((m) => m.syncCodeChangeStripActionsVisibility(chat));
-    void import('./composer-undo').then((m) => m.syncComposerUndoFromActiveChat());
   }
 
   function syncFloatingTodos(turns: TranscriptTurn[]): void {
@@ -186,6 +185,12 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     todoPanelKey = key;
   }
 
+  function rowAfterUserMessage(fork: number): HTMLElement | null {
+    let next = mount.querySelector<HTMLElement>(`:scope > .msg.user[data-history-index="${fork}"]`)?.nextElementSibling ?? null;
+    while (next?.matches('.chat-work, .chat-turn-todos')) next = next.nextElementSibling;
+    return next as HTMLElement | null;
+  }
+
   function syncGroup(
     turn: TranscriptTurn,
     rows: HTMLElement[],
@@ -222,7 +227,9 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     const firstMountedRow = rows[0];
     rows = rows.filter(row => !row.hidden);
     if (!ongoing) rows = groupWorkedToolRows(rows);
-    const firstRow = rows[0] ?? firstMountedRow;
+    // A turn interrupted before it saved a step has no rows: its outcome line
+    // goes straight after the user's message.
+    const firstRow = rows[0] ?? firstMountedRow ?? rowAfterUserMessage(turn.fork);
     let group = groups.get(turn.fork);
     const assistants = rows.filter((row) => row.matches('.msg.assistant'));
     const final = ongoing ? undefined : assistants.find((row) => Number(row.dataset.historyIndex) === turn.finalIndex)
@@ -345,7 +352,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
       group.presentedFiles = createPresentedFileCards(presentedFiles);
       group.presentedFilesKey = presentedFilesKey;
     }
-    const lastRow = rows.at(-1) ?? firstRow;
+    const lastRow = rows.at(-1) ?? firstMountedRow ?? group.todos ?? group.button;
     if (group.presentedFiles && lastRow.nextElementSibling !== group.presentedFiles) lastRow.after(group.presentedFiles);
     if (!ongoing) {
       const key = `${turn.end}:${run?.endedAt ?? ''}:${turn.fork === primaryFork ? 'primary' : ''}`;
@@ -410,6 +417,8 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
       const index = node.dataset.historyIndex;
       if (index != null && Number(index) < (turns[0]?.fork ?? 0)) continue;
       current = (index != null ? byIndex.get(Number(index)) : undefined) ?? current ?? turns.at(-1);
+      if (current && node.matches('.msg.user') && !buckets.has(current)
+          && (current.executionStatus === 'stopped' || current.executionStatus === 'failed')) buckets.set(current, []);
       if (!current || node.matches('.msg.user')) continue;
       if (!node.matches('.history-work-range, .msg.assistant, .tool-call-msg, .tool-call-batch, .tool-start-indicator, .sub-agent-card, .sub-agent-group, .msg-stopped-row, .compaction-divider')) continue;
       const bucket = buckets.get(current) ?? [];
@@ -629,7 +638,7 @@ function syncReplyFoot(
     return;
   }
   let foot = group.foot;
-  const canRewrite = supportsLocalHistoryMutation(chat) || supportsManagedHistoryMutation(chat);
+  const canRewrite = supportsManagedHistoryMutation(chat);
   if (!foot || foot.dataset.index !== String(index) || foot.dataset.canRewrite !== String(canRewrite)) {
     foot?.remove();
     foot = document.createElement('div');

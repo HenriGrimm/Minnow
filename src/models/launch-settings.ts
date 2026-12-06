@@ -13,8 +13,10 @@ import type { LibraryModel } from './library';
 
 /** Floor of the inspector context slider — also the smallest -c we offer. */
 export const CONTEXT_SLIDER_MIN = 2_048;
-/** Ceiling when the GGUF header has not given us a tighter trainCtx. */
+/** Ceiling when the GGUF header has not reported trainCtx. */
 export const CONTEXT_SLIDER_MAX = 262_144;
+/** Hard ceiling for models whose header reports a longer trained window (Qwen4: 1M). */
+export const CONTEXT_SLIDER_TRAINED_MAX = 1_048_576;
 /**
  * HTML range requires value = min + n×step. A 1000-token step with min 2048
  * cannot represent 125000, so the browser may snap the thumb (sometimes to min).
@@ -56,7 +58,7 @@ export function contextSliderValueIsValid(
 /** Slider max: never above the model's trained window when we know it. */
 export function contextSliderMax(trainCtx: number | null | undefined): number {
   if (typeof trainCtx === 'number' && trainCtx >= CONTEXT_SLIDER_MIN) {
-    return Math.min(CONTEXT_SLIDER_MAX, trainCtx);
+    return Math.min(CONTEXT_SLIDER_TRAINED_MAX, trainCtx);
   }
   return CONTEXT_SLIDER_MAX;
 }

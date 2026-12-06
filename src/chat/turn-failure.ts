@@ -50,6 +50,8 @@ const CLI_KINDS: Record<string, { kind: AgentCliKind; label: string }> = {
 
 const AUTH_RE = /unauthori[sz]ed|unauthenticated|not (?:logged|signed) in|log ?in required|login required|please (?:log|sign) ?in|(?:session|token|credentials?|login) (?:has )?expired|authentication (?:failed|required|error)|invalid (?:api[ _-]?key|x-api-key|token|credentials?)|incorrect api key|\bHTTP 40[13]\b|\(auth\)|\b401\b/i;
 const USAGE_RE = /out of usage|usage limit|hit your (?:usage |session |weekly )?limit|quota exceeded|exceeded your current quota|insufficient[_ ](?:quota|credits?)|out of credits|credit balance is too low|billing hard limit|spend(?:ing)? limit|plan limit reached|upgrade your plan|HTTP 402|payment required/i;
+/** Pay-as-you-go accounts run dry; that never resets on a timer. */
+const BILLING_RE = /insufficient[_ ](?:balance|credits?|funds)|out of credits|no credits remaining|credit balance is too low|purchase more credits|payment required|HTTP 402/i;
 const RATE_RE = /rate.?limit|too many requests|\bHTTP 429\b|\b429\b|overloaded|server is busy|capacity/i;
 const UNREACHABLE_RE = /ECONNREFUSED|ECONNRESET|ENOTFOUND|EHOSTUNREACH|ETIMEDOUT|fetch failed|network ?error|socket hang up|could not (?:reach|connect)|connection (?:refused|reset|closed)|provider (?:is )?unreachable|\bHTTP 50[0234]\b|\bHTTP 529\b|endpoint.*unavailable|temporarily unavailable/i;
 const MODEL_RE = /model[^.]{0,60}(?:not found|not available|unavailable|does not exist|not supported|isn'?t supported)|unknown model|no such model|model_not_found|HTTP 400 \(bad request \/ model not found\)|no models? (?:loaded|available)/i;
@@ -103,14 +105,27 @@ export function classifyTurnFailure(input: TurnFailureInput): TurnFailureView {
   const availableAt = failure.resetAt ?? failure.retryAt;
 
   const quota = failure.kind === 'quota' || failure.quotaExceeded === true || (!failure.kind && USAGE_RE.test(message));
+  if (quota && !cli && (status === 402 || BILLING_RE.test(message))) {
+    // No timer refills a prepaid balance, so there is nothing to retry automatically.
+    return {
+      kind: 'usage_limit',
+      title: name ? `${name} is out of credit` : 'This provider is out of credit',
+      body: `Add credit to your ${name || 'provider'} account, then retry, or switch to another model below. ${KEEP}`,
+      detail,
+      settings: 'providers',
+    };
+  }
   if (quota) {
-    const when = availability(availableAt, now);
+    // Only a provider-announced reset is a reset. A bare retryAt is Minnow's own
+    // cooldown before it checks again, so it must not read as the plan's reset time.
+    const reset = availability(failure.resetAt, now);
+    const recheck = !reset ? availability(failure.retryAt, now) : '';
     return {
       kind: 'usage_limit',
       title: name ? `You’re out of usage on ${name}` : 'You’re out of usage',
-      body: when
-        ? `Your plan’s allowance resets ${when}. Retry then, or switch to another model below. ${KEEP}`
-        : `Your plan’s allowance is used up for now. Retry once it resets, or switch to another model below. ${KEEP}`,
+      body: reset
+        ? `Your plan’s allowance resets ${reset}. Retry then, or switch to another model below. ${KEEP}`
+        : `Your plan’s allowance is used up for now.${recheck ? ` Minnow can check again ${recheck}.` : ' Retry once it resets.'} Or switch to another model below. ${KEEP}`,
       detail,
       ...(availableAt && availableAt > now ? { availableAt } : {}),
       ...(cli ? { settings: 'clis' as const } : {}),

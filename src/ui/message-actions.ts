@@ -1,32 +1,12 @@
 import { showToast } from './toast';
 import { isActiveChatStreaming } from '../chat/streaming-state';
-import {
-  indexOfUserBeforeBlock,
-  truncateChatHistory,
-  updateUserMessageAt,
-} from '../chat/history-truncate';
 import { forkFromUserIndex } from '../chat/fork-from-run';
-import {
-  getUndoEligibility,
-  undoBlockMessage,
-  undoLastAgentTurn,
-  UNDO_STATUS,
-} from '../chat/undo-turn';
-import { openForkModelDialog } from './fork-model-dialog';
-import { getActiveRun } from '../state/runs-store';
 import { formatComposerTextFromHistory, parseSkillTagFromHistory } from '../skills/history-content';
 import { stripIssueRefBlocks } from '../chat/issue-mentions';
-import { messageEditDraft } from '../chat/message-edit-draft';
-import { replacePendingAttachments } from '../attachments/store';
-import type { Attachment } from '../attachments/types';
-import { buildHistoryUserContent, persistableUserImages } from '../chat/build-api-messages';
 import { findChatById, getActiveChat } from '../state/sessions';
-import { autoResize } from './input';
-import { renderChatFromHistory, renderStatsForChat } from './messages';
-import { renderSidebar } from './sidebar';
 import { appConfirm } from './app-dialog';
 import { setStatus } from './status';
-import { CANONICAL_HISTORY_HINT, hasUnsettledAgentWork, supportsLocalHistoryMutation, supportsManagedHistoryMutation } from '../state/chat-relationships';
+import { CANONICAL_HISTORY_HINT, hasUnsettledAgentWork, supportsManagedHistoryMutation } from '../state/chat-relationships';
 import type { Chat } from '../types';
 import type { ManagedHistoryAction } from '../chat/managed-chat-client';
 import { splitHistoryUserContentForEdit } from '../chat/user-message-parts';
@@ -42,19 +22,6 @@ export interface MessageActionTarget {
 
 let openMenu: HTMLElement | null = null;
 let closeMenuListeners: (() => void) | undefined;
-let pendingEdit: { chatId: string; historyIndex: number } | null = null;
-
-/** Pending user-message edit awaiting the next send. */
-export function consumePendingMessageEdit(chatId: string): {
-  chatId: string;
-  historyIndex: number;
-} | null {
-  if (pendingEdit?.chatId !== chatId) return null;
-  const next = pendingEdit;
-  pendingEdit = null;
-  return next;
-}
-
 /** Close any open message actions dropdown. */
 export function closeMessageActionsMenu(): void {
   if (!openMenu) return;
@@ -102,13 +69,7 @@ export function remakeAssistantRow(chatId: string, historyIndex: number): void {
     if (userIndex >= 0) void runManagedHistoryAction(chat, userIndex, 'replay');
     return;
   }
-  if (!supportsLocalHistoryMutation(chat)) { showToast(CANONICAL_HISTORY_HINT); return; }
-  const userIdx = indexOfUserBeforeBlock(chat.history, historyIndex);
-  if (userIdx < 0) {
-    setStatus('err', 'No user message to resend from');
-    return;
-  }
-  void forkFromUserIndex(chatId, userIdx);
+  showToast(CANONICAL_HISTORY_HINT);
 }
 
 function canReplayManagedMessage(chat: Chat, index: number): boolean {
@@ -171,12 +132,6 @@ async function runManagedHistoryAction(chat: Chat, index: number, action: Manage
   } catch (error) { setStatus('err', error instanceof Error ? error.message : String(error)); }
 }
 
-function shouldConfirmDelete(historyIndex: number): boolean {
-  const chat = getActiveChat();
-  const remaining = chat.history.length - historyIndex;
-  return remaining > 1;
-}
-
 function buildMenuButton(
   label: string,
   action: () => void,
@@ -198,33 +153,6 @@ function buildMenuButton(
     action();
   });
   return btn;
-}
-
-/** Undo last agent turn from the ⋮ menu; re-render + focus composer on success. */
-async function runUndoFromMenu(chatId: string): Promise<void> {
-  const result = await undoLastAgentTurn(chatId);
-  if (!result.ok) {
-    if (result.error === 'cancelled') {
-      showToast(UNDO_STATUS.cancelled);
-      return;
-    }
-    const msg =
-      result.error === 'streaming'
-        ? undoBlockMessage('streaming')
-        : UNDO_STATUS.failed;
-    if (result.error === 'streaming') showToast(msg);
-    else setStatus('err', msg);
-    return;
-  }
-  const chat = getActiveChat();
-  renderChatFromHistory(chat);
-  renderStatsForChat(chat);
-  renderSidebar();
-  void import('./composer-undo').then((m) => m.syncComposerUndoFromActiveChat());
-  const input = document.getElementById('msgInput') as HTMLTextAreaElement | null;
-  input?.focus();
-  showToast(result.filesRestored ? UNDO_STATUS.successFiles : UNDO_STATUS.successChat,
-  );
 }
 
 function openMenuAt(trigger: HTMLButtonElement, items: HTMLButtonElement[]): void {
@@ -285,7 +213,6 @@ export function attachMessageActions(
     );
 
     const actionChat = findChatById(target.chatId) ?? getActiveChat();
-    const canRewrite = supportsLocalHistoryMutation(actionChat);
     const canRewriteManaged = supportsManagedHistoryMutation(actionChat);
     const savedUser = actionChat.history[target.historyIndex];
     if (canRewriteManaged) {
@@ -302,144 +229,10 @@ export function attachMessageActions(
         void forkFromUserIndex(target.chatId, target.historyIndex);
       }, { title: 'Start a new saved branch; keep this conversation and its completed tool results unchanged' }));
     }
-    if (canRewrite && target.turnKind === 'user') {
-      items.push(
-        buildMenuButton('Edit', () => {
-          const chat = findChatById(target.chatId);
-          if (!chat || !supportsLocalHistoryMutation(chat)) return;
-          const row = chat.history[target.historyIndex];
-          if (!row || row.role !== 'user') return;
-          if (!truncateChatHistory(target.chatId, target.historyIndex, 'inclusive').ok) return;
-          renderChatFromHistory(getActiveChat());
-          const draft = messageEditDraft(row.content);
-          replacePendingAttachments(draft.attachments);
-          const input = document.getElementById('msgInput') as HTMLTextAreaElement;
-          input.value = draft.text;
-          input.dispatchEvent(new Event('input', { bubbles: true }));
-          autoResize(input);
-          input.focus();
-          pendingEdit = {
-            chatId: target.chatId,
-            historyIndex: target.historyIndex,
-          };
-        }),
-      );
-      items.push(
-        buildMenuButton('Replay', () => {
-          void forkFromUserIndex(target.chatId, target.historyIndex);
-        }),
-      );
-      items.push(
-        buildMenuButton('Fork with different model…', () => {
-          void (async () => {
-            const chat = getActiveChat();
-            const prior = getActiveRun(chat, target.historyIndex);
-            const snap = prior?.snapshot;
-            const picked = await openForkModelDialog({
-              providerId: snap?.providerId ?? chat.providerId,
-              modelId: snap?.modelId ?? chat.modelId,
-              temperature: snap?.temperature,
-              maxTokens: snap?.maxTokens,
-            });
-            if (!picked) return;
-            void forkFromUserIndex(target.chatId, target.historyIndex, picked);
-          })();
-        }),
-      );
-    }
-
-    if (canRewrite && (target.turnKind === 'assistant' || target.turnKind === 'assistant-tools')) {
-      items.push(
-        buildMenuButton('Remake', () => remakeAssistantRow(target.chatId, target.historyIndex)),
-      );
-    }
-
-    {
-      const chat = getActiveChat();
-      const eligibility = getUndoEligibility(chat);
-      const isAssistantRow =
-        target.turnKind === 'assistant' || target.turnKind === 'assistant-tools';
-      const isTargetUserFork =
-        target.turnKind === 'user' &&
-        eligibility.ok &&
-        eligibility.target?.forkHistoryIndex === target.historyIndex;
-      if (canRewrite && (isAssistantRow || isTargetUserFork)) {
-        items.push(
-          buildMenuButton(
-            'Undo turn',
-            () => {
-              void runUndoFromMenu(target.chatId);
-            },
-            eligibility.ok
-              ? { title: 'Undo last agent turn (rewind chat; restore files if snapshotted)' }
-              : {
-                  disabled: true,
-                  title: eligibility.message ?? 'Undo unavailable',
-                },
-          ),
-        );
-      }
-    }
-
     if (canRewriteManaged) items.push(buildMenuButton('Delete message', () => { void runManagedHistoryAction(actionChat, target.historyIndex, 'delete'); }));
-    if (canRewrite) items.push(
-      buildMenuButton('Delete message', () => {
-        void (async () => {
-          if (shouldConfirmDelete(target.historyIndex)) {
-            const ok = await appConfirm('Delete this message and all messages after it?', {
-              confirmLabel: 'Delete',
-              danger: true,
-            });
-            if (!ok) return;
-          }
-          const result = truncateChatHistory(
-            target.chatId,
-            target.historyIndex,
-            'exclusive',
-          );
-          if (!result.ok) {
-            if (result.error === 'streaming') guardStreaming();
-            else setStatus('err', 'Could not delete');
-            return;
-          }
-          const chat = getActiveChat();
-          renderChatFromHistory(chat);
-          renderStatsForChat(chat);
-          renderSidebar();
-          setStatus('ok', 'Message deleted');
-        })();
-      }),
-    );
-
     openMenuAt(trigger, items);
   });
 
   wrap.classList.add('msg--has-actions');
   wrap.appendChild(trigger);
-}
-
-/** After edit+send: replace user row and resend from that index. */
-export async function completePendingMessageEdit(
-  chatId: string,
-  historyIndex: number,
-  newContent: string,
-  attachments: Attachment[] = [],
-): Promise<void> {
-  if (guardStreaming()) return;
-  const chat = findChatById(chatId);
-  if (!chat || !supportsLocalHistoryMutation(chat)) { showToast(CANONICAL_HISTORY_HINT); return; }
-  const trimmed = newContent.trim();
-  const { attachMentionedIssues } = await import('../chat/issue-mention-context');
-  const tagged = attachMentionedIssues(buildHistoryUserContent(trimmed, attachments), trimmed);
-  if (!updateUserMessageAt(chatId, historyIndex, tagged)) {
-    setStatus('err', 'Could not update message');
-    return;
-  }
-  const row = findChatById(chatId)?.history[historyIndex];
-  const images = persistableUserImages(attachments);
-  if (row?.role === 'user' && images.length) {
-    row.images = [...(row.images ?? []), ...images];
-  }
-  renderChatFromHistory(getActiveChat());
-  await forkFromUserIndex(chatId, historyIndex);
 }

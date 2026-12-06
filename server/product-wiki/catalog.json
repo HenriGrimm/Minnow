@@ -68,10 +68,11 @@
       "title": "Tools and permissions",
       "summary": "Choose how independently the agent can work using the permission control in the composer. This setting applies across chats and agent tools, including shell commands, browser actions, MCP servers, and plugins. Choose Use it for Manual Review edits, commands, and actions outside t",
       "headings": [
+        "Follow a tool call",
         "Decide on an approval"
       ],
       "section": "Core concepts",
-      "hash": "f54643c67c63072e2373b857fd5ed924e345ade3e9d668d86519257fd4c31e03"
+      "hash": "0d82afa9ea72d0ce3b032969c928f6d9300f2298b0d11887edd2660fc1570434"
     },
     {
       "path": "documentation/manual/concepts/context-and-memory.md",
@@ -95,7 +96,7 @@
         "Return to earlier work"
       ],
       "section": "Chat",
-      "hash": "d0f7088eff2dda44855c6e491696d2f833ff3d408f16b0ef825ed8e3a6e3a03f"
+      "hash": "53d70c5d6f1e2c17866d7da9256899f61928a8b4a8355021ebe32bb9cc3a6bb8"
     },
     {
       "path": "documentation/manual/chat/persistent-agent-chats.md",
@@ -116,11 +117,11 @@
       "headings": [
         "Workflow skills",
         "Work toward a goal",
-        "Run a follow-up or compact a thread",
+        "Run a loop or a follow-up",
         "Install or write a skill"
       ],
       "section": "Chat",
-      "hash": "8ee04a5d71ff6ce9b30cc182619864ffd3dac049dd8cd09354a94b4af4577e78"
+      "hash": "e9e28394927be5ce07be7cebe3a6c443daf2e66ed3e05c2ddc25816b2f625677"
     },
     {
       "path": "documentation/manual/chat/factory.md",
@@ -167,13 +168,14 @@
       "summary": "Open Models from the command palette. To connect a provider for the first time, follow Connect a model. Download, load, and unload a local model 1. In Discover , pick a recommendation or search Hugging Face, then choose View model . Discover selects one GGUF download based on you",
       "headings": [
         "Download, load, and unload a local model",
+        "Qwen4-35B-A3B",
         "Providers and subscriptions",
         "Routing",
         "Model pools",
         "Usage and cost"
       ],
       "section": "Apps",
-      "hash": "6284fa70fd27fcf74d162ae7b5be757e3bebc8881498119e108f0a36d9f88022"
+      "hash": "f9970b33343ef9623b8f40ed6f22285428010400a2eac8b0989abba33a1a8e20"
     },
     {
       "path": "documentation/manual/apps/issues.md",

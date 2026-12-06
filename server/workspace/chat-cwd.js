@@ -1,6 +1,5 @@
 import {
   resolveChatWorktreeContext,
-  useJsonSessionsStore,
 } from '../config/sessions-repo.js';
 import { readConfigJson } from '../config/store.js';
 import { validateSessionState } from '../config/validators.js';
@@ -52,9 +51,7 @@ export async function resolveChatContext(chatId, injectedState) {
 
   let raw = injectedState;
   if (raw == null) {
-    if (!useJsonSessionsStore()) {
-      return resolveChatWorktreeContext(trimmedId);
-    }
+    return resolveChatWorktreeContext(trimmedId);
     raw = (await readConfigJson('sessions/state.json')) ?? {
       version: 5,
       chats: [],

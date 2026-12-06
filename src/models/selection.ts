@@ -29,6 +29,35 @@ export function modelSelectionLabel(value: string): string {
   return catalogLabels.get(value) || decodeModelSelectKey(value)?.modelId || value;
 }
 
+/**
+ * Display name for a chat's model: the picker's own label when the catalog lists it, then
+ * the provider row's display name, then a readable form of the raw id.
+ */
+export function chatModelDisplayName(
+  binding: { providerId?: string; modelId: string },
+  rowDisplayName?: string,
+): string {
+  const key = binding.providerId ? encodeModelSelectKey(binding.providerId, binding.modelId) : '';
+  const fromCatalog = key ? catalogLabels.get(key) : undefined;
+  if (fromCatalog?.trim()) return fromCatalog.trim();
+  const fromRow = rowDisplayName?.trim();
+  if (fromRow && fromRow !== binding.modelId) return fromRow;
+  return readableModelId(binding.modelId);
+}
+
+/**
+ * A raw model id made readable when nothing better is known. Library GGUF ids
+ * (`gguf:org/repo:sha/quant/File-00001-of-00002.gguf`) become the file stem without the shard
+ * suffix; any other id is returned as-is.
+ */
+export function readableModelId(modelId: string): string {
+  const id = modelId.trim();
+  if (!/^gguf:/i.test(id) && !/\.gguf$/i.test(id)) return id;
+  const file = id.split(/[\\/:]/).pop() ?? '';
+  const stem = file.replace(/\.gguf$/i, '').replace(/-\d{5}-of-\d{5}$/i, '');
+  return stem || id;
+}
+
 export function setModelCatalogValues(values: readonly string[]): void { catalogValues = [...values]; }
 export function getModelCatalogValues(): readonly string[] { return catalogValues; }
 export function subscribeModelSelection(listener: () => void): () => void {

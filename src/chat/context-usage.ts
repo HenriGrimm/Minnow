@@ -17,10 +17,6 @@ import { resolveNativeContext } from './native-context';
 import { resolveChatContextBudget } from './context/chat-context-budget';
 import { resolveCompactionConfig } from '../../server/runner/compaction/index.js';
 import {
-  estimateInFlightOverlayTokens,
-  type ContextInFlightOverlay,
-} from './context-in-flight';
-import {
   estimateImageUrlTokens,
   estimateTokensFromText,
   type OutboundPromptEstimate,
@@ -36,7 +32,6 @@ export type ContextUsageSectionKey =
   | 'tools'
   | 'history'
   | 'compressed'
-  | 'inFlight'
   | 'composer'
   | 'attachments';
 
@@ -104,8 +99,6 @@ export interface GetContextBudgetOptions {
   pendingComposerText?: string;
   /** Precomputed attachment token estimate. */
   pendingAttachmentTokens?: number;
-  /** Streaming / not-yet-persisted turn content (BUG-019). */
-  inFlight?: Omit<ContextInFlightOverlay, 'chatId'>;
   /** A closed meter needs only measured usage; defer transcript estimates until its panel opens. */
   includeBreakdown?: boolean;
 }
@@ -144,7 +137,6 @@ export function buildContextUsageBreakdown(
   estimate: OutboundPromptEstimate,
   composerTokens: number,
   attachmentTokens: number,
-  inFlightTokens = 0,
 ): ContextUsageSection[] {
   const historyLabel = estimate.historyCompacted || estimate.historyCompressed
     ? 'History (after compaction)'
@@ -200,13 +192,6 @@ export function buildContextUsageBreakdown(
       key: 'compressed',
       label: 'Compaction summary',
       tokens: estimate.compressedContextEstimate,
-    });
-  }
-  if (inFlightTokens > 0) {
-    rows.push({
-      key: 'inFlight',
-      label: 'In progress (estimate)',
-      tokens: inFlightTokens,
     });
   }
   if (composerTokens > 0) {
@@ -374,7 +359,6 @@ export function assembleContextBudget(params: {
   estimate: OutboundPromptEstimate;
   composerTokens: number;
   attachmentTokens: number;
-  inFlightTokens?: number;
   lastTurnPromptTokens?: number | null;
   lastTurnCompletionTokens?: number | null;
   lastTurnTotalTokens?: number | null;
@@ -393,7 +377,6 @@ export function assembleContextBudget(params: {
     params.estimate,
     params.composerTokens,
     params.attachmentTokens,
-    params.inFlightTokens ?? 0,
   );
   if (apiCore != null) {
     if (sumCoreBreakdownTokens(breakdown) > 0) {
@@ -481,7 +464,6 @@ export async function getContextBudget(
   }
   const composerTokens = estimateTokensFromText(options?.pendingComposerText?.trim() ?? '');
   const attachmentTokens = options?.pendingAttachmentTokens ?? 0;
-  const inFlightTokens = estimateInFlightOverlayTokens(options?.inFlight);
 
   const lastTurn = resolveLastRequestMetrics(chat);
 
@@ -492,7 +474,6 @@ export async function getContextBudget(
     estimate,
     composerTokens,
     attachmentTokens,
-    inFlightTokens,
     lastTurnPromptTokens: lastTurn?.prompt_tokens ?? null,
     lastTurnCompletionTokens: lastTurn?.completion_tokens ?? null,
     lastTurnTotalTokens: lastTurn?.total_tokens ?? null,

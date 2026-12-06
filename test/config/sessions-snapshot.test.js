@@ -228,10 +228,6 @@ describe('sessions.db snapshots', () => {
     seed();
     closeSessionsDb();
 
-    process.env.MINNOW_SESSIONS_STORE = 'json';
-    assert.deepEqual(await snapshotSessionsDbIfDue(), { ok: false, reason: 'json_store' });
-    delete process.env.MINNOW_SESSIONS_STORE;
-
     const result = await snapshotSessionsDbIfDue();
     assert.equal(result.ok, true, result.reason);
     assert.deepEqual(listSessionsSnapshots(), [result.file]);

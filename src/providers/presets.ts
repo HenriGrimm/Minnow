@@ -92,6 +92,13 @@ export const SETTINGS_LOCAL_PRESETS: ProviderPreset[] = [
     apiKind: 'openai-v1',
     authHint: 'Ollama OpenAI-compatible API (default port 11434).',
   },
+  {
+    id: 'unsloth',
+    label: 'Unsloth Studio',
+    baseUrl: 'http://localhost:8888',
+    apiKind: 'openai-v1',
+    authHint: 'Use the API key and port shown by Unsloth Studio.',
+  },
 ];
 
 export function getProviderPreset(id: string): ProviderPreset | undefined {

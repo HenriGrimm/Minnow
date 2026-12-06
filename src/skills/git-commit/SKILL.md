@@ -50,8 +50,8 @@ Example: `✨ feat(git): add AI commit message generator`
 - Body explains *why*, not *what files changed*
 - No secrets, `.env`, or credentials in committed files — warn if diff shows them
 - Breaking changes called out in body with `BREAKING CHANGE: description`
-- Use `git_log` for recent message style reference when unsure
+- Run `git log --oneline -n 10` for recent message style reference when unsure
 
 ## Tools
 
-`git_status`, `git_diff`, `git_add`, `git_commit`, `git_log` (for style reference)
+`git_status`, `git_diff`, `git_add`, `git_commit`

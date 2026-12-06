@@ -53,10 +53,16 @@ export async function withWorktreeMutation(cwd, operation) {
  * The same async owner can call guarded Git helpers without relocking itself.
  * Existing actions outside this queue still refuse an occupied checkout.
  */
+/** True inside a coordinated mutation that queued behind another one. */
+export function coordinatedMutationWaited() {
+  return mutationScope.getStore()?.contended === true;
+}
+
 export async function withCoordinatedWorktreeMutation(cwd, operation, { signal } = {}) {
   const canonical = key(cwd);
   const parent = mutationScope.getStore();
   if (parent && owners.get(canonical) === parent.id) return operation();
+  const contended = queues.has(canonical);
   const previous = queues.get(canonical) ?? Promise.resolve();
   let release;
   const gate = new Promise(resolve => { release = resolve; });
@@ -74,7 +80,7 @@ export async function withCoordinatedWorktreeMutation(cwd, operation, { signal }
     if (key(cwd) !== canonical) throw new Error('Checkout identity changed while waiting for its mutation boundary');
     const id = `checkpoint-${randomUUID()}`;
     acquireActionWorktree(cwd, id);
-    try { return await mutationScope.run({ id }, operation); }
+    try { return await mutationScope.run({ id, contended }, operation); }
     finally { if (owners.get(canonical) === id) owners.delete(canonical); }
   } finally {
     if (abort) signal.removeEventListener('abort', abort);

@@ -11,7 +11,6 @@ const { setSessionStateForTests, createEmptyChatObject } = await import(
 const { enqueueComposerMessage, removeQueuedMessage } = await import('../../src/chat/message-queue.ts');
 const appState = await import('../../src/app-state.ts');
 const { composerFollowUpPlaceholder } = await import('../../src/ui/composer-shortcuts.ts');
-const { enqueueSteerMessage } = await import('../../src/chat/steer-message.ts');
 
 const FIXED_CHAT_ID = '11111111-1111-1111-1111-111111111111';
 const QUEUE_TEXT = 'hello';
@@ -152,27 +151,12 @@ describe('composer message queue mount', () => {
     assert.equal(chat.pendingMessageQueue[0].id, id);
     editor.value = 'revised first';
     editor.dispatchEvent(new document.defaultView.Event('input'));
-    // A new correction must not discard edits or steal focus.
     editor.focus();
-    enqueueSteerMessage(chat, 'use the helper');
-    assert.equal(document.activeElement.value, 'revised first');
     const save = [...document.querySelectorAll('.composer-message-queue__text-action')].find(el => el.textContent === 'Save');
     save.click();
     await Promise.resolve();
-    assert.deepEqual(chat.pendingMessageQueue.filter(item => item.kind !== 'steer').map(item => item.text), ['revised first', 'second']);
+    assert.deepEqual(chat.pendingMessageQueue.map(item => item.text), ['revised first', 'second']);
     assert.equal(input.value, 'unsent draft');
-  });
-
-  test('steering appears immediately as normal chat with no queue display', () => {
-    const { chat, chatArea } = seed();
-    syncComposerMessageQueue();
-    enqueueSteerMessage(chat, 'use the existing helper');
-    const queue = document.getElementById('composerMessageQueue');
-    assert.equal(queue.classList.contains('hidden'), true);
-    assert.match(chatArea.querySelector('.msg.user .msg-bubble').textContent, /use the existing helper/);
-    assert.equal(chatArea.querySelector('.msg-send-status, .msg-steer-chip'), null);
-    assert.equal(appState.streamingChatIds.has(chat.id), true);
-    assert.equal(document.getElementById('msgInput').placeholder, composerFollowUpPlaceholder());
   });
 
   test('a remotely removed queue item cannot take an unsaved edit with it', () => {

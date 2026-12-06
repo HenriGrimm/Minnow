@@ -12,7 +12,7 @@ description: Extra tool discipline for models running locally (LM Studio, llama.
 - To act, make a tool call. Writing "I'll run X" or showing a call in text does nothing.
 - Arguments are JSON that matches the tool's schema exactly. Paths are relative to the working directory.
 - Never write a tool's result yourself. If you have not seen the output, you do not know it.
-- If a tool you need is not in your list, load it with `search_tools` (`select:name`) using a name from its description. Do not guess tool names.
+- If a tool you need is not in your list, find it with `search_tools` (`select:name`, using a name from its description), then run it with `call_deferred_tool`. Do not guess tool names.
 - Batch independent calls. When the next call depends on a result, wait for it.
 
 ## Editing

@@ -91,6 +91,19 @@ export function createChatTools({ repository, context, service, validateCaller, 
     });
     return target;
   }
+
+  /** chat_send to a chat that runs with broader permissions is always refused; chat_list says so up front. */
+  function broaderThanCaller(caller, source, chatId, target) {
+    if (chatId === caller.chatId) return false;
+    try {
+      assertCallerCanTarget(caller, { chatId, scope: target.scope, policy: target.policy }, {
+        operation: 'send', currentPolicy: source.currentPolicy, registry: target.registry,
+      });
+      return false;
+    } catch (error) {
+      return error?.reason === 'broader_target_denied';
+    }
+  }
   const tools = {
     async execute(name, args = {}, { caller, toolCallId, signal, approvalGranted = false, requestOrdinaryConfirmation, settleOrdinaryCreation } = {}) {
       if (!AGENT_CHAT_TOOL_IDS.includes(name)) fail('Unknown conversation tool');
@@ -181,6 +194,7 @@ export function createChatTools({ repository, context, service, validateCaller, 
           chats.push({ chat_id: row.id, title: String(target.chat.name ?? '').slice(0, 240), status,
             mode: target.policy.modeId, workspace_id: target.scope.workspaceId, model: { providerId: target.chat.providerId, modelId: target.chat.modelId },
             ...(target.chat.agentConversation ? { relationship: target.chat.agentConversation } : {}),
+            ...(broaderThanCaller(caller, source, row.id, target) ? { can_message: false } : {}),
             execution_id: activity.execution?.executionId ?? null, pending_request_count: activity.pendingRequestCount,
             link: link(row.id) });
           if (chats.length === limit) break;

@@ -37,7 +37,7 @@ import { getNativeExecutionContext } from './native-execution-context.js';
 import { deriveMessagesPathFromChat } from '../../src/lib/derive-messages-path.mjs';
 import { resolveGenerationApi } from './resolve-model-api.js';
 import { formatUpstreamHttpErrorMessage } from './upstream-error-detail.js';
-import { upstreamFetch } from './upstream-fetch.js';
+import { llamaServerFetch, upstreamFetch } from './upstream-fetch.js';
 import {
   mergeOpenCodeIdentityHeaders,
   openCodeSessionIdForGeneration,
@@ -464,7 +464,8 @@ async function attemptCandidateStream({
   try {
     markStreaming(state);
 
-    const upstream = await upstreamFetch(url, {
+    const request = candidate.providerId === LLAMA_CPP_LOCAL_ID ? llamaServerFetch : upstreamFetch;
+    const upstream = await request(url, {
       method: 'POST',
       headers: mergeOpenCodeIdentityHeaders(
         {

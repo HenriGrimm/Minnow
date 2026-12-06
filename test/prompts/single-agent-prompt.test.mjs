@@ -83,4 +83,26 @@ describe('single-agent prompt', () => {
       LOCAL_HEADING,
     );
   });
+
+  test('skill index is listed only when load_skill is available', () => {
+    const skillIndexBlock = '- impeccable: Design and refine interfaces';
+    const withTool = composeSystemPrompt(baseComposeContext({ skillIndexBlock, enabledToolIds: ['read_file', 'load_skill'] }));
+    assert.match(withTool, /## Skills\n.*call `load_skill` with its id.*\n- impeccable: Design and refine interfaces/);
+    assert.doesNotMatch(composeSystemPrompt(baseComposeContext({ skillIndexBlock })), /## Skills/);
+    assert.doesNotMatch(composeSystemPrompt(baseComposeContext({ enabledToolIds: ['load_skill'] })), /## Skills/);
+  });
+
+  test('UI check names the browser tools only when they are enabled', () => {
+    const browser = ['browser_reserve_tab', 'browser_screenshot', 'browser_snapshot'];
+    assert.match(composeSystemPrompt(baseComposeContext({ enabledToolIds: ['read_file', ...browser] })), /Check UI you change:.*browser_screenshot/);
+    assert.doesNotMatch(composeSystemPrompt(baseComposeContext({ enabledToolIds: ['read_file', 'browser_screenshot'] })), /Check UI you change/);
+  });
+
+  test('Claude models default to exact-string edits; others to apply_patch', () => {
+    const claude = composeSystemPrompt(baseComposeContext({ preferStringEdits: true }));
+    assert.match(claude, /\*\*Edit\.\*\* Use `replace_text_in_file` for each change.*`expected_count: 1`/);
+    const other = composeSystemPrompt(baseComposeContext());
+    assert.match(other, /\*\*Edit\.\*\* Default to one `apply_patch` call per coherent change/);
+    for (const prompt of [claude, other]) assert.doesNotMatch(prompt, /\{\{edit_guidance\}\}|edit_file/);
+  });
 });

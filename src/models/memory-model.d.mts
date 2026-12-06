@@ -29,11 +29,17 @@ export interface MemoryEstimateInput {
   swaFull?: boolean;
   /** Speculative draft model file size, when one is set. */
   draftWeightsBytes?: number;
+  /** MoE expert bytes moved to system RAM (`--n-cpu-moe`, or what `--fit` spills). */
+  expertsOnHostBytes?: number;
+  /** `false`: MTP is off, so the MTP block(s) (`geometry.mtpLayerBytes`) are never loaded. */
+  mtp?: boolean;
 }
 
 export interface MemoryEstimateBreakdown {
   weightsVram: number;
   weightsRam: number;
+  /** Part of `weightsRam` that stays in RAM at every `-ngl` (n-gram tables, spilled experts). */
+  weightsHostOnly: number;
   kvVram: number;
   kvRam: number;
   compute: number;
@@ -47,6 +53,8 @@ export interface MemoryEstimate {
   vramBytes: number;
   ramBytes: number;
   totalBytes: number;
+  /** What must fit the budget: `totalBytes` minus host-only weights on a GPU run. */
+  fitBytes: number;
   kvBytesPerToken: number;
   gpuLayers: number;
   nLayers: number;

@@ -120,9 +120,11 @@
 .chat-thread .chat-work-hidden { display: none !important; }
 
 /* Compact rules stop at a nested full-view thread: an orchestrator board renders
-   its attempt transcript inside #chatArea, which is itself a compact thread. */
+   its attempt transcript inside #chatArea, which is itself a compact thread.
+   Paged history wraps settled rows in .history-work-page, so rules for the
+   thread's own rows also match that page's children. */
 @scope (.chat-thread[data-chat-view='compact']) to (.chat-thread[data-chat-view='full']) {
-  :scope.chat-thread > .tool-call-msg .tool-call-details,
+  :is(:scope, .history-work-page).chat-thread > .tool-call-msg .tool-call-details,
   :scope.chat-thread .tool-call-batch__body > .tool-call-msg .tool-call-details {
     background: transparent;
     border-color: transparent;
@@ -163,14 +165,14 @@
   }
 
   /* A step that is itself one call reads with the weight of a group heading. */
-  :scope.chat-thread > .tool-call-msg .tool-call-action {
+  :is(:scope, .history-work-page).chat-thread > .tool-call-msg .tool-call-action {
     font-size: 13px;
     font-weight: 500;
     color: var(--mn-fg);
   }
 
   /* ── Round groups: "Explored 5 files, 1 search" with file chips while collapsed ── */
-  :scope.chat-thread > .tool-call-batch { color: var(--mn-fg-muted); }
+  :is(:scope, .history-work-page).chat-thread > .tool-call-batch { color: var(--mn-fg-muted); }
   :scope.chat-thread .tool-call-batch__summary {
     flex-wrap: wrap;
     gap: 0 6px;

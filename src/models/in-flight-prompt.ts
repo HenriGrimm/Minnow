@@ -5,7 +5,6 @@
  * when this overlay is live. External `curl` traffic keeps an honest token count.
  */
 
-import type { LlamaPromptProgress } from '../types';
 import type { ServeActivity } from './api-client';
 
 export interface InFlightPromptOverlay {
@@ -99,35 +98,6 @@ export function overlayMatchesActivity(
     return true;
   }
   return false;
-}
-
-/**
- * Publish overlay from a stream chunk. Keepalive / `prompt_progress` updates
- * the prefill fraction; `timings.predicted_n` (real or synthesized) updates
- * the live GEN count. Callers clear on stream end.
- */
-export function publishInFlightPromptFromMeta(
-  meta: {
-    prompt_progress?: LlamaPromptProgress;
-    timings?: { predicted_n?: number };
-  } | null | undefined,
-  modelId: string,
-): void {
-  const progress = meta?.prompt_progress;
-  const predictedN = Number(meta?.timings?.predicted_n);
-  const hasProgress = Boolean(progress && progress.total > 0);
-  const hasGen = Number.isFinite(predictedN) && predictedN > 0;
-  if (!hasProgress && !hasGen) return;
-
-  setInFlightPromptOverlay({
-    serveId: overlay?.serveId ?? null,
-    libraryId: modelId,
-    modelLabel: modelId,
-    processed: hasProgress && progress ? progress.processed : (overlay?.processed ?? 0),
-    total: hasProgress && progress ? progress.total : (overlay?.total ?? 0),
-    cache: hasProgress && progress ? progress.cache : (overlay?.cache ?? 0),
-    predictedN: hasGen ? predictedN : (overlay?.predictedN ?? 0),
-  });
 }
 
 /** Drop the overlay when the Minnow-owned stream ends. */

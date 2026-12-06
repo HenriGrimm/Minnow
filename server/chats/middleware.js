@@ -2,11 +2,12 @@ import { createPresentationWriter } from './presentation-writer.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { disposeCodexSessions } from '../generations/codex-app-server/lifecycle.js';
 import { getRequestWorkspaceRoot } from '../runtime/path-access.js';
-import { patchSessionState, useJsonSessionsStore } from '../config/sessions-repo.js';
+import { patchSessionState } from '../config/sessions-repo.js';
 import { getAgentConversationsFeature, getOrdinaryChatExecutionFeature } from './feature.js';
 import { ChatContractError, CHAT_MIN_CLIENT_VERSION } from './contracts.js';
 import { assertCallerCanTarget } from './caller.js';
 import { exportChatArchive, importChatArchive } from './archive.js';
+import { enterChatReadScope } from './preparation.js';
 
 const ID = /^[A-Za-z0-9_-]{1,160}$/;
 function fail(message) { throw new ChatContractError('invalid_request', message); }
@@ -52,9 +53,8 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
     try {
       if (req.method === 'GET' && url.pathname === '/api/chats/capabilities') {
         const state = feature();
-        const json = useJsonSessionsStore();
-        send(200, { ...state, ...(json ? { creationEnabled: false, reason: 'disabled' } : {}), conversationStorage: json ? 'json' : 'sqlite',
-          ordinaryExecution: { ...getOrdinaryChatExecutionFeature(), ...(json ? { reason: 'storage_unsupported', admissionEnabled: false, promotionEnabled: false, recoveryEnabled: false } : {}) },
+        send(200, { ...state, conversationStorage: 'sqlite',
+          ordinaryExecution: getOrdinaryChatExecutionFeature(),
           clientProtocol: { version: 1, minReaderVersion: CHAT_MIN_CLIENT_VERSION, minWriterVersion: CHAT_MIN_CLIENT_VERSION } }); return;
       }
       if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) || url.pathname === '/api/chats/host') {
@@ -80,7 +80,6 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
       };
       if (url.pathname === '/api/chats/archive/export' || url.pathname === '/api/chats/archive/import') {
         if (req.minnowAuth?.kind !== 'host') throw new ChatContractError('caller_denied', 'Only the authenticated local host may transfer a conversation archive');
-        if (useJsonSessionsStore()) throw new ChatContractError('capability_unavailable', 'Versioned conversation archives require the SQLite session store');
         if (url.pathname.endsWith('/export') && req.method === 'GET') {
           send(200, { archive: exportChatArchive(repository.getDatabase()) }); return;
         }
@@ -137,7 +136,7 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
         send(200, { receipt: await service.readCommand(caller, record.commandId) }); return;
       }
       const legacy = /^\/api\/chats\/([A-Za-z0-9_-]{1,160})\/legacy\/([A-Za-z0-9_-]{1,160})\/continue$/.exec(url.pathname);
-      const match = legacy ? [legacy[0], legacy[1], 'legacy-continue', legacy[2]] : /^\/api\/chats\/([A-Za-z0-9_-]{1,160})(?:\/(commands|configuration|fork|history|requests|ack|recovery|workspace|ordinary-routing)(?:\/([A-Za-z0-9_-]{1,160})\/respond)?)?$/.exec(url.pathname);
+      const match = legacy ? [legacy[0], legacy[1], 'legacy-continue', legacy[2]] : /^\/api\/chats\/([A-Za-z0-9_-]{1,160})(?:\/(commands|configuration|fork|history|requests|ack|recovery|workspace)(?:\/([A-Za-z0-9_-]{1,160})\/respond)?)?$/.exec(url.pathname);
       if (!match) { send(404, { error: { code: 'chat_not_found', message: 'Conversation operation does not exist', retryable: false } }); return; }
       const [, chatId, operation, requestId] = match;
       if (!operation && req.method === 'DELETE') {
@@ -186,6 +185,9 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
         });
         await finish(receipt); return;
       }
+      // A send resolves the caller here and three more policy snapshots in the
+      // service; they share one read of the tool catalog, agents and prompts.
+      if (operation === 'commands' && req.method === 'POST') res.once('close', enterChatReadScope());
       const { caller, target } = await human(chatId, {
         reconcileCheckout: req.method === 'GET' && (!operation || operation === 'requests'),
         workspaceRecovery: operation === 'workspace' && !requestId,
@@ -224,15 +226,6 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
         send(200, { chatId, fields: presentation.activity(chatId) }); return;
       }
       const snapshot = receipt => ({ ...(receipt ? { receipt } : {}), frame: presentation.frame(chatId) });
-      if (operation === 'ordinary-routing' && !requestId) {
-        if (useJsonSessionsStore()) throw new ChatContractError('capability_unavailable', 'Ordinary server promotion requires the SQLite session store');
-        if (req.method === 'GET') { send(200, await service.ordinaryEligibility(caller, chatId)); return; }
-        if (req.method === 'POST') {
-          const body = await readBody(req, 8192); fields(body, ['expectedRevision', 'clientRequestId']);
-          const receipt = await service.promote(caller, { ...body, chatId });
-          presentation.changed(chatId); send(200, snapshot(receipt)); return;
-        }
-      }
       if (operation === 'workspace' && !requestId) {
         if (req.method === 'GET') {
           // Read only the choice pin through Local scope, even if the old

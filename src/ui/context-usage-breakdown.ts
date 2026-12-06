@@ -3,7 +3,6 @@ import { iconHtml } from './icon';
 import { markPreviewOccluder, unmarkPreviewOccluder } from './preview-occlusion';
 import type { ContextBudget, ContextUsageSection } from '../chat/context-usage';
 import { formatStatCount } from '../usage/format-stat-count';
-import { getActiveChat } from '../state/sessions';
 
 import {
   getActiveContextUsageSurface,
@@ -58,18 +57,6 @@ function renderSummary(budget: ContextBudget): string {
   </section>`;
 }
 
-/** Compact now: the same manual checkpoint `/compact` writes (no completion call). */
-async function handleCompactNow(button: HTMLButtonElement): Promise<void> {
-  button.disabled = true;
-  try {
-    const chat = getActiveChat();
-    const { runManualCompaction } = await import('../chat/context/compact-command');
-    if (getActiveChat().id === chat.id) await runManualCompaction(chat);
-  } finally {
-    button.disabled = false;
-  }
-}
-
 function handlePanelClick(event: Event): void {
   const target = event.target;
   if (!(target instanceof HTMLElement)) return;
@@ -77,12 +64,6 @@ function handlePanelClick(event: Event): void {
     const ring = openSurface && getContextUsageRingButton(openSurface);
     closeContextUsageBreakdown();
     ring?.focus();
-    return;
-  }
-  const action = target.closest('[data-context-action="compact"]') as HTMLButtonElement | null;
-  if (action) {
-    event.stopPropagation();
-    void handleCompactNow(action);
     return;
   }
 }
@@ -145,7 +126,6 @@ function renderPanelBody(budget: ContextBudget, detailsOpen = false): string {
     ${renderSummary(budget)}
     <div class="context-usage-breakdown__actions">
       <p class="context-usage-breakdown__action-hint${budget.willCompress ? ' is-warn' : ''}">${compaction}</p>
-      <button type="button" class="context-usage-breakdown__action" data-context-action="compact" title="Summarize older turns. The full conversation is kept.">Compact now</button>
     </div>
     <details class="context-usage-breakdown__details"${detailsOpen ? ' open' : ''}>
       <summary data-context-action="details">Details</summary>

@@ -81,6 +81,7 @@ export const KNOWN_CONTEXT_WINDOWS = {
   'llama-3.1': 131_072,
   'llama-3': 131_072,
 
+  'qwen4-35b-a3b': 1_048_576,
   'qwen3.8': 262_144,
   qwen3_8: 262_144,
   'qwen3.5': 262_144,
@@ -126,6 +127,7 @@ export const KNOWN_CONTEXT_WINDOWS = {
 export function lookupKnownContextLength(modelId) {
   const name = modelId.toLowerCase();
   const basename = name.split('/').pop() ?? name;
+  if (/^qwen4(?::(?:latest|35b-a3b(?:-[a-z0-9_.-]+)?))?$/.test(basename)) return 1_048_576;
   const stem = basename.split(':')[0];
 
   let bestKey;

@@ -13,6 +13,9 @@ import {
   inferReasoningOptionsFromModelId,
   isGlm53ModelId,
   isQwen38ModelId,
+  isQwen4ModelId,
+  qwen4ReasoningDefault,
+  qwen4ReasoningOptions,
   modelHasReasoningEffortLevels,
   normalizeReasoningAllowedOptions,
   normalizeReasoningCatalogValue,
@@ -191,6 +194,8 @@ export function catalogCapabilitiesFromRow(
   const reasoningCaps = reasoningCatalogFromRow(row);
   let reasoningAllowedOptions = reasoningCaps.reasoningAllowedOptions;
   const nativeMtplx = row.reasoning?.source === 'mtplx';
+  const qwen4 = !nativeMtplx && isQwen4ModelId(row.id) &&
+    (!resolvedApi || resolvedApi === 'openai-v1' || resolvedApi === 'lm-studio-v0');
   if (!nativeMtplx && (!reasoningAllowedOptions || reasoningAllowedOptions.length === 0)) {
     const inferred = inferReasoningOptionsFromModelId(row.id, resolvedApi);
     if (inferred.length > 0) {
@@ -209,6 +214,11 @@ export function catalogCapabilitiesFromRow(
       reasoningAllowedOptions ?? [],
     );
   }
+  if (qwen4) {
+    const reported = row.reasoning?.allowed_options;
+    reasoningAllowedOptions = qwen4ReasoningOptions(reported?.length ? reported
+      : resolvedApi === 'lm-studio-v0' ? ['off', 'on'] : undefined);
+  }
   const isMiniMax = /minimax/i.test(row.id);
   const usesAdaptiveAnthropicThinking =
     resolvedApi === 'anthropic-v1' && anthropicModelUsesAdaptiveThinking(row.id);
@@ -226,7 +236,9 @@ export function catalogCapabilitiesFromRow(
         : usesAdaptiveAnthropicThinking
           ? (['off', 'low', 'medium', 'high'] as const)
           : reasoningAllowedOptions,
-    reasoningDefault: nativeMtplx ? reasoningCaps.reasoningDefault : resolveCatalogReasoningDefault(
+    reasoningDefault: nativeMtplx ? reasoningCaps.reasoningDefault : qwen4
+      ? qwen4ReasoningDefault(reasoningAllowedOptions, row.reasoning?.default)
+      : resolveCatalogReasoningDefault(
       row.id,
       reasoningAllowedOptions,
       reasoningCaps.reasoningDefault,
@@ -265,15 +277,15 @@ function glm53AssumedCapabilities(): ModelCapabilities {
   };
 }
 
-/** Empty capability shell used when Qwen3.8 is selected but not in modelCache. */
-function qwen38AssumedCapabilities(): ModelCapabilities {
+/** Empty capability shell used when a known Qwen model is absent from the catalog. */
+function qwenAssumedCapabilities(allowed: ModelCapabilities['reasoningAllowedOptions']): ModelCapabilities {
   return {
     vision: null,
     tools: null,
     streaming: null,
     grammar: null,
     reasoning: true,
-    reasoningAllowedOptions: [...QWEN38_REASONING_OPTIONS],
+    reasoningAllowedOptions: allowed,
     reasoningDefault: 'high',
     contextLength: null,
     loadState: null,
@@ -352,7 +364,12 @@ export function resolveSendCapabilities(
   const row = findModelCacheRow(pid, mid);
   if (!row) {
     if (isGlm53ModelId(mid)) return glm53AssumedCapabilities();
-    return isQwen38ModelId(mid) ? qwen38AssumedCapabilities() : undefined;
+    if (isQwen38ModelId(mid)) return qwenAssumedCapabilities([...QWEN38_REASONING_OPTIONS]);
+    if (isQwen4ModelId(mid) && (apiKind === 'lm-studio-v0' || pid === 'lm-studio-local')) {
+      return { ...qwenAssumedCapabilities(['off', 'on']), reasoningDefault: 'on' };
+    }
+    const inferred = inferReasoningOptionsFromModelId(mid, apiKind);
+    return inferred.length ? qwenAssumedCapabilities(inferred) : undefined;
   }
 
   const kind =
@@ -363,6 +380,17 @@ export function resolveSendCapabilities(
     isGlm53ModelId(mid) || isQwen38ModelId(mid) ? mid : row.id;
 
   if (!cached) return withFamilyReasoningLevels(familyId, fromCatalog);
+
+  if (fromCatalog.reasoningSource !== 'mtplx' && isQwen4ModelId(row.id)
+      && (!kind || kind === 'openai-v1' || kind === 'lm-studio-v0')
+      && (!row.api || row.api === 'openai-v1' || row.api === 'lm-studio-v0')) {
+    return {
+      ...cached,
+      reasoning: fromCatalog.reasoning,
+      reasoningAllowedOptions: fromCatalog.reasoningAllowedOptions,
+      reasoningDefault: fromCatalog.reasoningDefault,
+    };
+  }
 
   if (fromCatalog.reasoningSource === 'mtplx' || row.reasoning?.allowed_options?.length) {
     return withFamilyReasoningLevels(familyId, {

@@ -39,8 +39,8 @@ import type {
   UserMessage,
 } from '../types';
 import { createIcon, type IconName } from './icon';
-import { classifyTurnFailure } from '../chat/turn-failure';
 import { getModelRowForSelectOrCanonicalId, resolveModelInfo, showCachedModelInfo } from '../api/models';
+import { chatModelDisplayName } from '../models/selection';
 import { getPermissionLevelCached } from '../config/tool-security-meta';
 import { PERMISSION_LEVEL_META } from '../lib/permissions.mjs';
 import { resolveChatWorktreeRoot } from '../state/chat-worktree';
@@ -111,9 +111,6 @@ import {
   markMessageStopped,
 } from './stopped-affordance';
 import { markMessageTruncated } from './truncated-affordance';
-import { appendFailedTurnRecoveryActions } from './failed-turn-recovery-actions';
-import { indexOfLastFailedAssistantAtTail } from '../chat/history';
-import { indexOfUserBeforeBlock } from '../chat/history-truncate-core';
 import { restoreGoalAchievedAffordance } from './goal-affordance';
 import {
   clearSubAgentCardDomRegistry,
@@ -136,7 +133,6 @@ import {
   type MessageTurnKind,
 } from './message-actions';
 import { attachVoicePlayButton } from './voice-controls';
-import { attachBranchPicker } from './branch-picker';
 import {
   renderUserMessageBubble,
   type UserBubbleRenderOptions,
@@ -580,7 +576,6 @@ function appendHistoryMessageRowAt(host: HTMLElement, ctx: HistoryRenderContext,
       historyIndex: i,
       turnKind: 'user',
     });
-    if (!ctx.presentation) attachBranchPicker(wrap, chat.id, i);
     return;
   }
 
@@ -711,14 +706,7 @@ function appendHistoryMessageRowAt(host: HTMLElement, ctx: HistoryRenderContext,
     markMessageStopped(wrap);
   }
   if (withThinking.failed) {
-    const tailFailed = indexOfLastFailedAssistantAtTail(chat.history);
-    const fork = indexOfUserBeforeBlock(chat.history, i);
-    markMessageFailed(
-      wrap,
-      !ctx.presentation && tailFailed === i && fork >= 0
-        ? { chatId: chat.id, forkHistoryIndex: fork }
-        : undefined,
-    );
+    markMessageFailed(wrap);
   }
   if (withThinking.truncated && !ctx.presentation) {
     markMessageTruncated(wrap, chat);
@@ -787,7 +775,13 @@ function showGraphiteThreadSummary(area: HTMLElement, chat: Chat): void {
     const relative = chat.workspacePath && worktree.startsWith(`${chat.workspacePath}/`) ? worktree.slice(chat.workspacePath.length + 1) : worktree;
     add('gitBranch', relative, worktree);
   }
-  if (chat.modelId) add('appModels', getModelRowForSelectOrCanonicalId(chat.modelId)?.display_name || chat.modelId);
+  if (chat.modelId) {
+    const name = chatModelDisplayName(
+      { providerId: chat.providerId, modelId: chat.modelId },
+      getModelRowForSelectOrCanonicalId(chat.modelId)?.display_name,
+    );
+    add('appModels', name, name === chat.modelId ? undefined : chat.modelId);
+  }
   add('shieldCheck', PERMISSION_LEVEL_META[getPermissionLevelCached()].label);
   area.prepend(summary);
 }
@@ -1162,33 +1156,6 @@ function appendInjectionNotice(
   wrap.classList.add('context-notice--user-turn');
 }
 
-/**
- * Mount injection notice chips during an in-flight turn (before assistant stream).
- */
-export function appendInjectionNoticesDom(
-  notices: InjectionNoticeMessage[],
-  startHistoryIndex: number,
-  meta?: { chatId?: string },
-): void {
-  const active = getActiveChat();
-  const targetId = meta?.chatId?.trim() || active.id;
-  if (targetId !== active.id && !isStreamDomVisible(targetId)) return;
-  const chat = resolveBubbleTargetChat({
-    chatId: targetId,
-    historyIndex: startHistoryIndex,
-    turnKind: 'user',
-  });
-  const mount = getActiveChatMountElement();
-  clearTranscriptEmptyState(mount);
-  const insertBefore = mount.querySelector('.msg.assistant.msg--awaiting-prose');
-  let index = startHistoryIndex;
-  for (const notice of notices) {
-    appendInjectionNotice(mount, notice, index, insertBefore);
-    index += 1;
-  }
-  scrollChatIfPinned();
-}
-
 // ── Bubbles ──────────────────────────────────────────────────────────────────
 
 /**
@@ -1272,74 +1239,6 @@ export function appendBubble(
     }
   }
   return { wrap, bubble };
-}
-
-/** Plain-language title, guidance and raw reason for a failed reply bubble. */
-function appendClassifiedError(host: HTMLElement, bubble: HTMLElement, message: string): void {
-  const chatId = bubble.closest<HTMLElement>('.msg')?.dataset.chatId;
-  const chat = chatId ? sessionState?.chats.find(row => row.id === chatId) : undefined;
-  const view = classifyTurnFailure({
-    message: message.replace(/^Could not complete this reply:\s*/i, ''),
-    providerId: chat?.providerId,
-  });
-  const title = document.createElement('strong');
-  title.className = 'msg-error-title';
-  title.textContent = view.title;
-  const note = document.createElement('span');
-  note.className = 'msg-error-note';
-  note.textContent = view.body;
-  host.append(title, note);
-  if (view.detail && view.detail !== view.body) {
-    const details = document.createElement('details');
-    details.className = 'msg-error-details';
-    const summary = document.createElement('summary');
-    summary.textContent = 'Details';
-    const reason = document.createElement('p');
-    reason.textContent = view.detail;
-    details.append(summary, reason);
-    host.append(details);
-  }
-}
-
-/** Inline assistant failure copy (network, provider, or lost generation). */
-export function setAssistantErrorBubble(bubble: HTMLDivElement, message: string): void {
-  bubble.classList.remove('msg-bubble--md', 'msg-bubble--awaiting', 'graphite-turn-recovery');
-  bubble.classList.add('msg-bubble--error');
-  bubble.replaceChildren();
-  appendClassifiedError(bubble, bubble, message);
-}
-
-export interface AssistantErrorRecoveryOptions {
-  chatId: string;
-  forkHistoryIndex: number;
-  onRecover?: () => void;
-}
-
-/** Error bubble with Continue + Clear when history could not be auto-rolled back. */
-export function setAssistantErrorBubbleWithRecovery(
-  bubble: HTMLDivElement,
-  message: string,
-  recovery: AssistantErrorRecoveryOptions,
-): void {
-  bubble.classList.remove('msg-bubble--md', 'msg-bubble--awaiting');
-  bubble.classList.add('msg-bubble--error');
-  bubble.replaceChildren();
-
-  if (bubble.closest('#chatArea') && document.querySelector('#graphiteThreadHeader:not([hidden])')) {
-    bubble.classList.add('graphite-turn-recovery');
-    const icon = document.createElement('span');
-    icon.className = 'graphite-turn-recovery__icon';
-    icon.append(createIcon('warning', { size: 14 }));
-    const body = document.createElement('div');
-    body.className = 'graphite-turn-recovery__body';
-    appendClassifiedError(body, bubble, message);
-    appendFailedTurnRecoveryActions(body, recovery);
-    bubble.append(icon, body);
-    return;
-  }
-
-  appendClassifiedError(bubble, bubble, message);
-  appendFailedTurnRecoveryActions(bubble, recovery);
 }
 
 /** DOM row for an in-flight assistant reply (prose bubble hidden until first token). */

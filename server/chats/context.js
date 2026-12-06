@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { runProcess } from '../process-runner.js';
+import { mayHaveGitRepository } from '../git/repository-probe.js';
 import { validateAllowedWorkspaceRoot } from '../chats-workspace/paths.js';
 import { getRequestWorkspaceRoot } from '../runtime/path-access.js';
 import { ChatContractError } from './contracts.js';
@@ -48,13 +49,86 @@ async function filesystemIdentity(value) {
   return [key(canonical), String(stat.dev), String(stat.ino), String(stat.birthtimeNs), marker];
 }
 
+const statStamp = async file => {
+  try {
+    const s = await fs.stat(file, { bigint: true });
+    return [String(s.dev), String(s.ino), String(s.size), String(s.mtimeNs), String(s.ctimeNs)];
+  } catch (error) { if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return 'missing'; throw error; }
+};
+
+/**
+ * A stamp of every file `git rev-parse --git-common-dir` and `git worktree list`
+ * read for this checkout: the `.git` marker, the common directory and its config,
+ * and each `worktrees/<id>/gitdir`. Same stamp, same Git answer, so discovery
+ * reuses it instead of starting two Git processes on every policy check.
+ * Null (always ask Git) for anything unusual: GIT_* overrides, a bare-looking
+ * directory on the way up, an unreadable marker.
+ */
+async function gitDiscoveryStamp(canonical, env = process.env) {
+  if (['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_CEILING_DIRECTORIES', 'GIT_DISCOVERY_ACROSS_FILESYSTEM'].some(name => env[name] != null)) return null;
+  try {
+    for (let dir = canonical; ; dir = path.dirname(dir)) {
+      const marker = path.join(dir, '.git');
+      const info = await fs.stat(marker, { bigint: true }).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+      if (!info) {
+        if (await statStamp(path.join(dir, 'HEAD')) !== 'missing') return null;
+        if (path.dirname(dir) === dir) return null;
+        continue;
+      }
+      let gitDir = marker, link = null;
+      if (info.isFile()) {
+        link = await fs.readFile(marker, 'utf8');
+        const match = /^gitdir:\s*(.+?)\s*$/m.exec(link);
+        if (!match) return null;
+        gitDir = path.resolve(dir, match[1]);
+      } else if (!info.isDirectory()) return null;
+      let common = gitDir;
+      try { common = path.resolve(gitDir, (await fs.readFile(path.join(gitDir, 'commondir'), 'utf8')).trim()); }
+      catch (error) { if (error.code !== 'ENOENT') return null; }
+      const worktrees = path.join(common, 'worktrees');
+      const names = await fs.readdir(worktrees).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
+      const parts = [dir, link, gitDir, common, await statStamp(marker), await statStamp(common),
+        await statStamp(path.join(common, 'config')), await statStamp(worktrees)];
+      for (const name of names.sort()) parts.push(name, await statStamp(path.join(worktrees, name, 'gitdir')));
+      return JSON.stringify(parts);
+    }
+  } catch { return null; }
+}
+
+// canonical checkout key → { stamp, common, listed } from the last Git run.
+const gitDiscoveries = new Map();
+
 async function discoverProject(workspacePath, runGit) {
   const canonical = await directory(workspacePath);
   let common;
-  try {
-    const result = await runGit(['rev-parse', '--path-format=absolute', '--git-common-dir'], canonical);
-    if (result.code === 0 && result.stdout?.trim()) common = await fs.realpath(result.stdout.trim());
-  } catch { /* A non-git project remains a single, exact directory. */ }
+  let listed;
+  if (runGit !== git || await mayHaveGitRepository(canonical)) {
+    // Both queries are read-only. Keep the fresh registration and filesystem
+    // identity checks below even when an earlier resolution is reused.
+    const stamp = runGit === git ? await gitDiscoveryStamp(canonical) : null;
+    const prior = stamp && gitDiscoveries.get(key(canonical));
+    let result;
+    if (prior?.stamp === stamp) {
+      ({ result, listed } = prior);
+    } else {
+      const [resolved, listing] = await Promise.allSettled([
+        runGit(['rev-parse', '--path-format=absolute', '--git-common-dir'], canonical),
+        runGit(['worktree', 'list', '--porcelain', '-z'], canonical),
+      ]);
+      result = resolved.status === 'fulfilled' ? resolved.value : null;
+      listed = listing.status === 'fulfilled' ? listing.value : null;
+      // The stamp was taken before Git ran: a change in between makes the next
+      // stamp differ, so a stale answer is never reused.
+      if (stamp && result?.code === 0 && listed?.code === 0 && !listed.accumulationTruncated) {
+        if (gitDiscoveries.size >= 64) gitDiscoveries.clear();
+        gitDiscoveries.set(key(canonical), { stamp, result, listed });
+      }
+    }
+    if (result?.code === 0 && result.stdout?.trim()) {
+      try { common = await fs.realpath(result.stdout.trim()); }
+      catch { throw new ChatContractError('workspace_denied', 'Cannot verify the project repository identity'); }
+    }
+  }
   if (!common) {
     try { await fs.lstat(path.join(canonical, '.git')); }
     catch (error) {
@@ -64,10 +138,7 @@ async function discoverProject(workspacePath, runGit) {
     }
     throw new ChatContractError('workspace_denied', 'Cannot verify the project repository identity');
   }
-  let listed;
-  try { listed = await runGit(['worktree', 'list', '--porcelain', '-z'], canonical); }
-  catch { throw new ChatContractError('workspace_denied', 'Cannot verify the project checkout registry'); }
-  if (listed.code !== 0 || listed.accumulationTruncated) {
+  if (listed?.code !== 0 || listed.accumulationTruncated) {
     throw new ChatContractError('workspace_denied', 'Cannot verify the project checkout registry');
   }
   const candidates = String(listed.stdout ?? '').split('\0').filter(entry => entry.startsWith('worktree ')).map(entry => entry.slice(9));

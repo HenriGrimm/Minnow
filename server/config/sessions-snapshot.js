@@ -245,9 +245,6 @@ async function writeSessionsSnapshot(db, dir, options) {
  */
 export async function snapshotSessionsDbIfDue(options = {}) {
   try {
-    if (process.env.MINNOW_SESSIONS_STORE === 'json') {
-      return { ok: false, reason: 'json_store' };
-    }
     if (!fs.existsSync(sessionsDbPath())) {
       return { ok: false, reason: 'no_db' };
     }

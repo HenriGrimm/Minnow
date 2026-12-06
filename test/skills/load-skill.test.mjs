@@ -7,7 +7,7 @@ import { after, before, test } from 'node:test';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
 import { defaultToolsJson } from '../../server/config/home.js';
 import { normalizeToolConfig } from '../../server/config/validators.js';
-import { toolLoadSkill } from '../../server/skills/load-skill.js';
+import { __resetSkillIndexCacheForTests, buildSkillIndexBlock, toolLoadSkill } from '../../server/skills/load-skill.js';
 import { getSkillById, listMergedSkills } from '../../server/skills/scan.js';
 import { BUILT_IN_TOOLS } from '../../server/tools/builtin-catalog.js';
 import { DEFAULT_HEADLESS_TOOL_IDS } from '../../server/runner/tool-set.js';
@@ -73,6 +73,13 @@ test('discovers only enabled, model-invocable skills; filters and paginates', as
   assert.equal(catalog.find(skill => skill.id === 'manual').disableModelInvocation, true);
 });
 
+test('the prompt skill index lists the same skills discovery does, one line each', async () => {
+  __resetSkillIndexCacheForTests();
+  assert.equal(await buildSkillIndexBlock(appRoot),
+    '- impeccable: Test impeccable workflow\n- review: Test review workflow');
+  __resetSkillIndexCacheForTests();
+});
+
 test('Factory loads directly from its portable skill file', async () => {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const raw = await fs.readFile(path.join(root, 'src/skills/factory/SKILL.md'), 'utf8');
@@ -110,6 +117,24 @@ test('blocks disabled, user-only, hidden, unknown and malformed ids', async () =
     ['_hidden', /Invalid skill id/], ['absent', /Unknown skill/],
     ['../secret', /Invalid skill id/], [42, /Invalid skill id/], ['', /Invalid skill id/],
   ]) assert.match(await load({ id }), message);
+});
+
+test('a skill an agent CLI found in its own skill folder loads from there', async () => {
+  const dir = await writeSkill(path.join(appRoot, '.agents/skills'), 'cli-only', 'CLI workflow');
+  await fs.writeFile(path.join(dir, 'notes.md'), 'CLI reference');
+  const loaded = JSON.parse(await load({ id: 'cli-only' }));
+  assert.equal(loaded.source, 'agent_cli');
+  assert.equal(loaded.content, 'CLI workflow');
+  assert.equal(loaded.skill_file, await fs.realpath(path.join(dir, 'SKILL.md')));
+  assert.equal(JSON.parse(await load({ id: 'cli-only', reference: 'notes.md' })).content, 'CLI reference');
+  assert.match(await load({ id: 'cli-only', reference: '../review/SKILL.md' }), /^Error: Reference must stay inside/);
+  // A Minnow skill with the same id wins, and a CLI skill stays out of the Minnow list.
+  await writeSkill(path.join(appRoot, '.agents/skills'), 'impeccable', 'CLI copy');
+  assert.equal(JSON.parse(await load({ id: 'impeccable' })).content, 'Design workflow');
+  assert.equal(JSON.parse(await load({})).skills.some(skill => skill.id === 'cli-only'), false);
+  await writeSkill(path.join(appRoot, '.agents/skills'), 'cli-manual', 'User only', true);
+  assert.match(await load({ id: 'cli-manual' }), /explicit user invocation/);
+  assert.match(await load({ id: 'absent' }), /Unknown skill: absent. Call load_skill without an id/);
 });
 
 test('rejects reference traversal, absolute paths, junction escapes and non-text files', async () => {

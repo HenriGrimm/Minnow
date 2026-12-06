@@ -10,8 +10,16 @@
 
 import type { Message } from '../../src/types';
 import type { TurnEvent } from '../../server/runner/run-turn';
-import type { ConversationSnapshot } from '../../src/chat/conversation-view';
 import { applyTurnEventToMessages } from '../../server/sub-agents/transcript-messages.js';
+
+/** What a transcript renderer receives for one conversation. */
+export interface ConversationSnapshot {
+  history: Message[];
+  completedRound: number;
+  openEvents: TurnEvent[];
+  isLive: boolean;
+  pendingToolStatus?: 'paused' | 'stopped';
+}
 
 /** Board journals adapt data; the shared chat owns all message and stream DOM. */
 export function adaptAttemptConversation(events: readonly Record<string, unknown>[], isLive: boolean): ConversationSnapshot & { end: AttemptOutcomeLine | null } {

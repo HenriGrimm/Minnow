@@ -21,12 +21,31 @@ const FAKE_GGUF_META = {
   nEmbd: 4096,
   nVocab: 128256,
 };
+const QWEN4_GGUF_META = {
+  arch: 'qwen4exp',
+  tokenizerPre: 'qwen4',
+  splitCount: 2,
+  nLayers: 41,
+  nKvHeads: 2,
+  headDim: 256,
+  nEmbd: 2048,
+  nVocab: 248320,
+  trainCtx: 1048576,
+  layerBytes: 110,
+  fixedBytes: 10,
+};
+
+const { addShardTensorBytes } = await import('../../server/models/gguf-metadata.js');
 
 mock.module('../../server/models/gguf-metadata.js', {
   namedExports: {
+    addShardTensorBytes,
     readGgufMetadata: async (filePath) => {
       ggufReads.push(filePath);
-      return FAKE_GGUF_META;
+      // A PLE-only shard holds just per_layer_token_embd, which the reader reports as host-resident.
+      if (path.basename(filePath).includes('-00002-of-')) return { layerBytes: 0, fixedBytes: 0, hostResidentBytes: 240, pleOnly: true };
+      if (filePath.endsWith('.gguf_file')) return { layerBytes: 0, fixedBytes: 0, hostResidentBytes: 500, fileSizeBytes: 512, pleOnly: true };
+      return path.basename(filePath).startsWith('Qwen4-') ? QWEN4_GGUF_META : FAKE_GGUF_META;
     },
   },
 });
@@ -109,13 +128,49 @@ describe('startServe GGUF metadata', () => {
     });
     assert.equal(serve.status, 'starting');
 
-    // validateServeModelTarget also reads the header (split-shard sibling guard).
-    // Production `readGgufMetadata` is LRU-cached; this mock is not, so we see both calls.
-    assert.ok(ggufReads.length >= 1);
-    assert.ok(ggufReads.every((p) => p === modelPath));
+    assert.deepEqual(ggufReads, [modelPath]);
     assert.ok(lastBuildOpts);
     assert.equal(lastBuildOpts.ggufMeta, FAKE_GGUF_META);
 
+    await stopServe(serve.id);
+  });
+
+  test('Qwen4 launches from shard one with both shards accounted for and an optional projector', async () => {
+    const modelDir = path.join(homeDir, 'UD-IQ4_XS');
+    await fs.mkdir(modelDir);
+    const prefix = 'Qwen4-35B-A3B-UD-IQ4_XS';
+    const shard = path.join(modelDir, `${prefix}-00001-of-00002.gguf`);
+    const engram = path.join(modelDir, `${prefix}-00002-of-00002.gguf`);
+    const projector = path.join(modelDir, 'mmproj-F16.gguf');
+    await fs.writeFile(shard, Buffer.alloc(128));
+    await assert.rejects(startServe({ modelPath: shard }), /Split GGUF is missing/);
+    await fs.writeFile(engram, Buffer.alloc(256));
+    await fs.writeFile(projector, Buffer.alloc(64));
+
+    const serve = await startServe({ modelPath: shard, async: true, weightsGb: 128 / 1024 ** 3 });
+    assert.equal(serve.status, 'starting');
+    assert.equal(lastBuildOpts.modelPath, shard);
+    assert.equal(lastBuildOpts.weightsBytes, 384);
+    assert.equal(lastBuildOpts.mmprojPath, projector);
+    assert.deepEqual(lastBuildOpts.ggufMeta, {
+      ...QWEN4_GGUF_META,
+      hostResidentBytes: 240,
+      expertBytes: 0,
+      tokenEmbdBytes: 0,
+      outputBytes: 0,
+    });
+    await stopServe(serve.id);
+  });
+
+  test('Qwen4 budgets an explicit n-gram table in place of the default shard', async () => {
+    const shard = path.join(homeDir, 'Qwen4-alt-00001-of-00002.gguf');
+    const table = path.join(homeDir, 'Qwen4-engram-Q8_0.gguf_file');
+    await fs.writeFile(shard, Buffer.alloc(128));
+    await fs.writeFile(table, Buffer.alloc(512));
+    const serve = await startServe({ modelPath: shard, async: true, llama: { extra_args: ['--ple', table] } });
+    assert.equal(lastBuildOpts.weightsBytes, 640);
+    assert.equal(lastBuildOpts.ggufMeta.fixedBytes, 10);
+    assert.equal(lastBuildOpts.ggufMeta.hostResidentBytes, 500);
     await stopServe(serve.id);
   });
 

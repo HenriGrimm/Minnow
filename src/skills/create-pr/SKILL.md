@@ -18,7 +18,7 @@ disable-model-invocation: true
 
 1. Run `git_status` — note branch, staged/unstaged state, and whether `origin` exists.
 2. If there are uncommitted changes that belong to this work, ask the user if they would like to commit this first. Do not open a PR on a dirty tree unless the user explicitly asked to include uncommitted work.
-3. Run `git_log` (recent commits) and `git_diff` as needed to summarize what the PR contains.
+3. Run `git log --oneline -n 20` with `execute_command` (recent commits) and `git_diff` as needed to summarize what the PR contains.
 4. Push the current branch: `execute_command` with `git push -u origin HEAD` when upstream is missing, otherwise `git push`.
 5. Create the PR: `execute_command` with `gh pr create` and a clear title (≤72 chars) plus a body that explains **why** (user impact, not a file list). Use `--fill` only when it produces a good title/body.
 6. Return the PR URL from gh output. If gh is missing, say so plainly.
@@ -32,4 +32,4 @@ disable-model-invocation: true
 
 ## Tools
 
-`git_status`, `git_log`, `git_diff`, `execute_command`
+`git_status`, `git_diff`, `execute_command`

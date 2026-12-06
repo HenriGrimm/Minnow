@@ -10,7 +10,8 @@ import { createServer } from 'node:http';
 import { after, before, describe, test } from 'node:test';
 import { request as httpRequestNode } from 'node:http';
 import { handlePreviewRequest } from '../../server/preview/middleware.js';
-import { initWorkspaceRoot, setWorkspaceRoot } from '../../server/workspace/root.js';
+import { resetMinnowHomeCache } from '../../server/config/home.js';
+import { runWithViewWorkspace } from '../../server/runtime/path-access.js';
 import { isResolvedPathUnderRoot } from '../../server/workspace/safe-path.js';
 
 function httpRequest(baseUrl, method, pathname) {
@@ -49,10 +50,11 @@ function resolveSafePath(userPath) {
 async function startPreviewServer() {
   const server = createServer(async (req, res) => {
     const parsed = new URL(req.url ?? '/', 'http://127.0.0.1');
-    const handled = await handlePreviewRequest(req, res, parsed.pathname, parsed.searchParams, {
-      resolveSafePath,
-      runWithPathAccess: (fn) => fn(),
-    });
+    const handled = await runWithViewWorkspace(process.env.MINNOW_WORKSPACE, () =>
+      handlePreviewRequest(req, res, parsed.pathname, parsed.searchParams, {
+        resolveSafePath,
+        runWithPathAccess: (fn) => fn(),
+      }));
     if (!handled) {
       res.statusCode = 404;
       res.end('not found');
@@ -67,6 +69,7 @@ describe('preview middleware', () => {
   let workspaceDir;
   let server;
   let baseUrl;
+  const previousHome = process.env.MINNOW_HOME;
 
   before(async () => {
     workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-preview-'));
@@ -79,15 +82,22 @@ describe('preview middleware', () => {
     await fs.writeFile(path.join(workspaceDir, 'UPPER.HTML'), '<script>window.ran=true</script>', 'utf8');
     await fs.writeFile(path.join(workspaceDir, 'headless.html'), '<!DOCTYPE html><p>Preview</p>', 'utf8');
     await fs.writeFile(path.join(workspaceDir, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"></svg>', 'utf8');
+    for (const dir of ['.minnow', '.claude', 'runtime/.minnow', '.minnow/dist']) {
+      await fs.mkdir(path.join(workspaceDir, dir), { recursive: true });
+      await fs.writeFile(path.join(workspaceDir, dir, 'settings.json'), '{}\r\n');
+    }
+    process.env.MINNOW_HOME = path.join(workspaceDir, 'runtime/.minnow');
+    resetMinnowHomeCache();
     process.env.MINNOW_WORKSPACE = workspaceDir;
-    await setWorkspaceRoot(workspaceDir);
-    await initWorkspaceRoot();
     ({ server, baseUrl } = await startPreviewServer());
   });
 
   after(async () => {
     await new Promise((resolve) => server.close(resolve));
     delete process.env.MINNOW_WORKSPACE;
+    if (previousHome === undefined) delete process.env.MINNOW_HOME;
+    else process.env.MINNOW_HOME = previousHome;
+    resetMinnowHomeCache();
     await fs.rm(workspaceDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   });
 
@@ -114,6 +124,27 @@ describe('preview middleware', () => {
     assert.equal(res.status, 200);
     assert.match(res.body, /Hello/);
     assert.doesNotMatch(res.body, /<base\s/i);
+  });
+
+  test('the file viewer reads project dotfolder files without changing their contents', async () => {
+    for (const dir of ['.minnow', '.claude']) {
+      const res = await httpRequest(baseUrl, 'GET', `/api/preview/file/${dir}/settings.json?raw=1`);
+      assert.equal(res.status, 200, dir);
+      assert.equal(res.body, '{}\r\n', dir);
+      assert.match(res.headers['content-security-policy'], /sandbox/);
+    }
+  });
+
+  test('project dotfolder access does not open the runtime home or blocked trees', async () => {
+    await fs.symlink(path.join(workspaceDir, 'runtime/.minnow'), path.join(workspaceDir, '.minnow/alias'),
+      process.platform === 'win32' ? 'junction' : 'dir');
+    for (const name of [
+      'runtime/.minnow/settings.json', '.minnow/alias/settings.json', '.minnow/dist/settings.json',
+      '.minnow%2F..%2Fnode_modules%2Fmissing.json',
+    ]) {
+      const res = await httpRequest(baseUrl, 'GET', `/api/preview/file/${name}?raw=1`);
+      assert.equal(res.status, 403, name);
+    }
   });
 
   test('isolated HTML previews get scrollbar styling while raw source stays intact', async () => {
@@ -214,6 +245,8 @@ describe('preview middleware workspaceRoot override', () => {
     await ensureScratchWorkspaceRegistered();
     desktopRoot = getScratchWorkspacePath();
     await fs.writeFile(path.join(desktopRoot, 'desktop-only.txt'), 'desktop workspace file\n', 'utf8');
+    await fs.mkdir(path.join(desktopRoot, '.minnow'));
+    await fs.writeFile(path.join(desktopRoot, '.minnow/settings.json'), '{"scope":"desktop"}');
 
     workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-preview-code-'));
     await fs.writeFile(path.join(workspaceDir, 'code-only.txt'), 'code workspace file\n', 'utf8');
@@ -253,6 +286,16 @@ describe('preview middleware workspaceRoot override', () => {
     );
     assert.equal(res.status, 200);
     assert.match(res.body, /desktop workspace file/);
+  });
+
+  test('project .minnow files open in a workspace override within the runtime home', async () => {
+    const res = await httpRequest(
+      baseUrl,
+      'GET',
+      `/api/preview/file/.minnow/settings.json?raw=1&workspaceRoot=${encodeURIComponent(desktopRoot)}`,
+    );
+    assert.equal(res.status, 200);
+    assert.deepEqual(res.json, { scope: 'desktop' });
   });
 
   test('rejects disallowed workspaceRoot', async () => {

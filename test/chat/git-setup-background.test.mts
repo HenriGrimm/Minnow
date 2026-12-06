@@ -60,13 +60,6 @@ mock.module('../../src/ui/toast.ts', {
   },
 });
 
-mock.module('../../src/ui/composer-undo.ts', {
-  namedExports: {
-    invalidateComposerUndoGitCache: () => {},
-    syncComposerUndoFromActiveChat: () => {},
-  },
-});
-
 mock.module('../../src/ui/source-control-center.ts', {
   namedExports: {
     refreshSourceControlCenter: () => {},

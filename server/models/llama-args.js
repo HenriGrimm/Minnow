@@ -9,6 +9,7 @@ import { SPEC_TYPES } from '../../src/models/spec-decode.mjs';
 import {
   CONTEXT_LADDER,
   flashAttnForVariant,
+  FREE_VRAM_MARGIN_MIB,
   isCpuLlamaVariant,
   launchBudgetBytes,
   planLlamaLaunch,
@@ -157,6 +158,9 @@ function fitTargetMib(hardware, variant) {
   const selected = Number(hardware?.selectedGpuVramGb) || 0;
   const gpuVramGb = selected > 0 ? selected : Number(hardware?.gpuVramGb) || 0;
   if (!isCpuLlamaVariant(variant) && gpuVramGb > 0) {
+    // With free VRAM measured, the plan already left FREE_VRAM_MARGIN_MIB of it; asking --fit
+    // for the card-sized reserve on top would make it spill experts the plan kept on the GPU.
+    if (Number(hardware?.freeVramGb) > 0) return FREE_VRAM_MARGIN_MIB;
     const reserveGib = Math.max(0.9, gpuVramGb * 0.08);
     return Math.max(1, Math.round(reserveGib * 1024));
   }
@@ -197,6 +201,12 @@ function resolveLaunchGeometry(modelMeta, ggufMeta) {
   });
 }
 
+/** `--spec-draft-n-max` when Auto turns MTP on. */
+const MTP_DEFAULT_DRAFT_TOKENS = 2;
+
+/** Settings objects whose batch sizes came from the auto plan, not the user. */
+const planBatched = new WeakSet();
+
 /**
  * @param {LlamaServeSettings} merged
  * @returns {LlamaServeSettings}
@@ -216,8 +226,11 @@ function effectiveLlamaSettings(merged) {
   if (merged.no_mmap === true) out.no_mmap = true;
   if (merged.no_mmproj === true) out.no_mmproj = true;
   if (merged.mlock === true) out.mlock = true;
-  if (merged.batch_size != null) out.batch_size = merged.batch_size;
-  if (merged.ubatch_size != null) out.ubatch_size = merged.ubatch_size;
+  // A planned batch is re-planned on the next load; saving it would pin it as a user choice.
+  if (!planBatched.has(merged)) {
+    if (merged.batch_size != null) out.batch_size = merged.batch_size;
+    if (merged.ubatch_size != null) out.ubatch_size = merged.ubatch_size;
+  }
   if (merged.n_cpu_moe != null) out.n_cpu_moe = merged.n_cpu_moe;
   if (merged.threads != null) out.threads = merged.threads;
   if (typeof merged.kv_unified === 'boolean') out.kv_unified = merged.kv_unified;
@@ -232,6 +245,8 @@ function effectiveLlamaSettings(merged) {
   if (merged.cache_type_k) out.cache_type_k = merged.cache_type_k;
   if (merged.cache_type_v) out.cache_type_v = merged.cache_type_v;
   if (merged.idle_ttl_ms != null) out.idle_ttl_ms = merged.idle_ttl_ms;
+  // An explicit Off survives a restart; without it the MTP default would come back.
+  if (merged.spec_type === 'none') out.spec_type = 'none';
   if (SPEC_TYPES.has(String(merged.spec_type)) && merged.spec_type !== 'none') {
     out.spec_type = merged.spec_type;
     if (merged.spec_draft_model) out.spec_draft_model = merged.spec_draft_model;
@@ -399,6 +414,13 @@ function applyAutoPlan(merged, plan) {
   merged.cache_type = plan.cache_type;
   merged.fit = plan.n_gpu_layers == null;
   merged.fit_mode = 'auto';
+  // Experts in RAM are uploaded per micro-batch; a large one keeps prompt reading off the PCIe
+  // floor. A batch size the user set wins.
+  if (Number(plan.ubatch) > 0 && merged.batch_size == null && merged.ubatch_size == null) {
+    merged.batch_size = plan.ubatch;
+    merged.ubatch_size = plan.ubatch;
+    planBatched.add(merged);
+  }
 }
 
 /**
@@ -466,6 +488,8 @@ function manualOverBudgetWarning(opts, variant, merged, plan) {
  * @param {string} [opts.libraryId]
  * @param {Array<{ id: string, name?: string, memoryMiB?: number }>} [opts.llamaDevices]
  * @param {boolean} [opts.asymmetricKv] Active engine runs mixed K/V types natively.
+ * @param {boolean} [opts.defaultMtp] Turn `draft-mtp` on for MTP-capable weights when the user
+ *   left speculative decoding unset. Default true; pass false for engines without draft-mtp.
  * @returns {LlamaServerLaunch}
  */
 export function buildLlamaServerLaunch(opts) {
@@ -704,6 +728,28 @@ export function buildLlamaServerLaunch(opts) {
       : '';
   if (reasoningBudgetMessage && !extraHasFlag('--reasoning-budget-message')) {
     args.push('--reasoning-budget-message', reasoningBudgetMessage);
+  }
+
+  // MTP is on by default where it pays: the heads ship inside the weights, so it needs no
+  // second model. The plan says where (`plan.mtp`): dense weights wholly on the GPU. MoE
+  // models skip it — verifying drafts wakes more experts than the draft saves, and prompts
+  // read at half speed (see planLlamaLaunch). An explicit `spec_type`, including `none`, wins.
+  let defaultMtpOn = false;
+  if (
+    merged.spec_type == null &&
+    opts.defaultMtp !== false &&
+    !extraHasFlag('--spec-type') &&
+    Number(ggufMeta?.nextnPredictLayers) > 0 &&
+    !(Number(ggufMeta?.expertBytes) > 0 || Number(ggufMeta?.nExperts) > 0) &&
+    (fitMode === 'manual' || plan.mtp === true)
+  ) {
+    merged.spec_type = 'draft-mtp';
+    defaultMtpOn = true;
+  }
+  // Two drafted tokens beat llama.cpp's three: Qwen3.5-9B accepted 60% vs 50%, 167-198 vs
+  // 154-189 tok/s.
+  if (defaultMtpOn && merged.spec_draft_n_max == null && !extraHasFlag('--spec-draft-n-max')) {
+    merged.spec_draft_n_max = MTP_DEFAULT_DRAFT_TOKENS;
   }
 
   const specType = SPEC_TYPES.has(String(merged.spec_type)) ? String(merged.spec_type) : '';

@@ -88,3 +88,20 @@ describe('unchangedReadStub', () => {
     assert.equal(unchangedReadStub(readRound('c1', 'read_file', BODY), 'grep', {}, BODY), null);
   });
 });
+
+describe('unchangedReadStub scope', () => {
+  it('only a result from the current turn can back a stub', () => {
+    const messages = [{ role: 'system', content: 's' }, ...readRound('old', 'read_file', BODY), ...readRound('now', 'grep', 'x')];
+    assert.equal(unchangedReadStub(messages, 'read_file', { path: 'a' }, BODY, { currentTurnIds: new Set(['now']) }), null);
+    assert.ok(unchangedReadStub(messages, 'read_file', { path: 'a' }, BODY, { currentTurnIds: new Set(['old', 'now']) }));
+  });
+
+  it('a read straight after a stub gets the full text', () => {
+    const ids = new Set(['c1', 'c2']);
+    const first = [{ role: 'system', content: 's' }, ...readRound('c1', 'read_file', BODY)];
+    const stub = unchangedReadStub(first, 'read_file', { path: 'a' }, BODY, { currentTurnIds: ids });
+    assert.ok(stub);
+    const second = [...first, ...readRound('c2', 'read_file', stub)];
+    assert.equal(unchangedReadStub(second, 'read_file', { path: 'a' }, BODY, { currentTurnIds: ids }), null);
+  });
+});

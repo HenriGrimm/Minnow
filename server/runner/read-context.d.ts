@@ -12,10 +12,11 @@ export declare function withReadBudget(
   budgetChars: number | null,
 ): Record<string, unknown>;
 export declare function isUnchangedReadStub(content: unknown): boolean;
-/** Stub for a read whose identical output is still verbatim in context, else null. */
+/** Stub for a read whose identical output from this turn is still verbatim in context, else null. */
 export declare function unchangedReadStub(
   messages: ReadonlyArray<unknown>,
   toolName: string,
   args: Record<string, unknown>,
   content: unknown,
+  options?: { currentTurnIds?: Set<string> },
 ): string | null;

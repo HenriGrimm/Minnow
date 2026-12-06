@@ -65,5 +65,4 @@ export function updateCodeChangeStrip(chat?: Chat | null): void {
   void import('./code-change-strip-actions').then((m) =>
     m.syncCodeChangeStripActionsVisibility(chat ?? null),
   );
-  void import('./composer-undo').then((m) => m.syncComposerUndoFromActiveChat());
 }

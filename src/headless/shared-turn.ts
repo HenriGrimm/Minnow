@@ -14,6 +14,7 @@ export interface HeadlessSharedTurnOptions {
   systemPrompt: string;
   model: RunTurnOptions['model'];
   tools: RunTurnOptions['tools'];
+  lazyTools?: boolean;
   signal: AbortSignal;
   deps: RunnerDeps;
   execute: (name: string, args: unknown, signal: AbortSignal) => Promise<{ content: string }>;
@@ -58,6 +59,7 @@ export async function runHeadlessSharedTurn(options: HeadlessSharedTurnOptions) 
     systemPrompt: options.systemPrompt,
     model: options.model,
     tools: options.tools,
+    lazyTools: options.lazyTools,
     signal: options.signal,
     deps,
     limits: {

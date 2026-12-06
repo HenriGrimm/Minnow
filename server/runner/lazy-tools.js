@@ -21,7 +21,9 @@ export const CORE_TOOL_NAMES = Object.freeze([
   'apply_patch', 'save_file', 'replace_text_in_file',
   'execute_command', 'read_command_log', 'stop_command',
   'todo_write', 'ask_question', 'spawn_sub_agent',
-  'web_search', 'fetch_web_content',
+  'fetch_web_content',
+  // Seeing a page is part of building one: interface work needs no discovery hop.
+  'browser_reserve_tab', 'browser_navigate', 'browser_snapshot', 'browser_screenshot',
 ]);
 
 export const SEARCH_TOOLS_NAME = 'search_tools';
@@ -49,14 +51,14 @@ const TOOL_FAMILIES = [
   ['issues (project tracker)', (n) => n.startsWith('issue_')],
   ['browser (in-app preview)', (n) => n.startsWith('browser_') || n === 'request_browser_origin_access'],
   ['code intelligence', (n) => ['repo_map', 'find_symbol', 'read_symbol', 'who_calls', 'get_lsp_diagnostics'].includes(n) || n.startsWith('lsp_')],
-  ['files', (n) => ['read_file_range', 'read_document', 'append_file', 'insert_at_line', 'search_in_file', 'make_directory', 'move_file', 'copy_file', 'delete_path', 'get_file_metadata', 'present_files'].includes(n)],
+  ['files', (n) => ['read_document', 'append_file', 'insert_at_line', 'delete_path', 'get_file_metadata', 'present_files'].includes(n)],
   ['documents', (n) => n.startsWith('create_') && ['create_pdf', 'create_spreadsheet', 'create_word_document'].includes(n)],
   ['shell & processes', (n) => ['list_running_commands', 'start_background_command', 'stop_background_command', 'manage_dev_servers', 'run_javascript', 'run_python'].includes(n)],
   ['web', (n) => n.startsWith('web_') || ['wikipedia_search', 'rag_web_content'].includes(n)],
   ['sub-agents & chats', (n) => n.endsWith('_sub_agent') || n === 'list_sub_agents' || n === 'wait' || n.startsWith('chat_') || n === 'agent_capabilities'],
   ['memory', (n) => n.startsWith('memory_') || n === 'manage_brain'],
   ['Minnow docs', (n) => n.startsWith('minnow_docs_')],
-  ['Minnow settings & appearance', (n) => /(_settings|_appearance|appearance_asset|read_diagnostics)$/.test(n) || n === 'search_settings' || n === 'launch_minnow_app'],
+  ['Minnow settings', (n) => /(_settings|read_diagnostics)$/.test(n) || n === 'launch_minnow_app'],
   ['skills & design', (n) => n.startsWith('load_') || n === 'run_impeccable'],
   ['plugins', (n) => n.startsWith('plugin_')],
   ['Godot', (n) => n.startsWith('godot_')],
@@ -187,7 +189,7 @@ export function createLazyToolSession(catalog, alwaysLoaded = []) {
       // Clicking requires a UID from a snapshot. Discover the pair together.
       if (matches.some(tool => tool.function.name === 'browser_click')) {
         const snapshot = byName.get('browser_snapshot');
-        if (snapshot && !matches.includes(snapshot)) matches.unshift(snapshot);
+        if (snapshot && !matches.includes(snapshot) && !loaded.has(snapshot.function.name)) matches.unshift(snapshot);
       }
       matches.forEach(load);
       return result(matches, 'No permitted tools matched. Try different capability keywords, an exact select:<name>, or list_only: true.');

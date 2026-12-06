@@ -10,7 +10,7 @@ import {
   maxContextForBudget,
   weightsBytesFor,
 } from '../../src/models/memory-model.mjs';
-import { resolveGeometry } from '../../src/models/model-geometry.mjs';
+import { geometryFromGgufMetadata, resolveGeometry } from '../../src/models/model-geometry.mjs';
 
 const geom = (over = {}) => ({
   nLayers: 32,
@@ -107,6 +107,48 @@ describe('compute buffer', () => {
     const smallVocab = computeBufferBytes(geom({ nEmbd: 4096, nVocab: 32000 }));
     assert.ok(bigVocab > smallVocab);
   });
+
+  it('matches what llama.cpp reserves, not one logits row per batch token', () => {
+    // llama.cpp b12973 CUDA: Qwen4-35B-A3B reserved 177 / 685 / 1368 MiB at -ub 512 / 2048 /
+    // 4096; Gemma-4-26B-A4B 209 / 840 MiB at 512 / 2048.
+    const MiB = 1024 * 1024;
+    const qwen4 = geom({ nEmbd: 2048, nVocab: 248320 });
+    const gemma = geom({ nEmbd: 2816, nVocab: 262144 });
+    for (const [g, ubatch, measured] of [[qwen4, 512, 177], [qwen4, 2048, 685], [qwen4, 4096, 1368], [gemma, 512, 209], [gemma, 2048, 840]]) {
+      const est = computeBufferBytes(g, { ubatch }) / MiB;
+      assert.ok(est >= measured * 0.95 && est <= measured * 1.4, `ub ${ubatch}: ${est.toFixed(0)} vs ${measured} MiB`);
+    }
+  });
+});
+
+describe('input embedding', () => {
+  const sizes = { layerBytes: 6 * GIB, fixedBytes: 1 * GIB };
+  const run = (extra) => estimateRunMemory({
+    geometry: geom({ ...sizes, ...extra }), weightsBytes: 7 * GIB, ctx: 4096, backend: 'cuda',
+  });
+
+  it('stays on the CPU when the model has its own output layer', () => {
+    const tied = run({});
+    const untied = run({ inputEmbdBytes: 0.4 * GIB });
+    assert.ok(Math.abs(tied.vramBytes - untied.vramBytes - 0.4 * GIB) < 1024);
+    assert.equal(untied.breakdown.weightsHostOnly, 0.4 * GIB);
+    assert.ok(Math.abs(tied.fitBytes - untied.fitBytes - 0.4 * GIB) < 1024);
+  });
+
+  it('is read from the header only when output.weight is separate', () => {
+    assert.equal(geometryFromGgufMetadata({ nLayers: 2, nKvHeads: 1, headDim: 64, tokenEmbdBytes: 10, outputBytes: 12 }).inputEmbdBytes, 10);
+    assert.equal(geometryFromGgufMetadata({ nLayers: 2, nKvHeads: 1, headDim: 64, tokenEmbdBytes: 10, outputBytes: 0 }).inputEmbdBytes, undefined);
+  });
+});
+
+describe('MTP block', () => {
+  it('is skipped only when MTP is off', () => {
+    const geometry = geom({ layerBytes: 6 * GIB, fixedBytes: 1 * GIB, mtpLayerBytes: 0.5 * GIB });
+    const est = (mtp) => estimateRunMemory({ geometry, weightsBytes: 7 * GIB, ctx: 4096, backend: 'cuda', mtp });
+    assert.ok(Math.abs(est(undefined).vramBytes - est(false).vramBytes - 0.5 * GIB) < 1024);
+    assert.equal(est(true).vramBytes, est(undefined).vramBytes);
+    assert.ok(Math.abs(est(undefined).totalBytes - est(false).totalBytes - 0.5 * GIB) < 1024, 'not moved to RAM either');
+  });
 });
 
 describe('run memory', () => {
@@ -148,6 +190,47 @@ describe('run memory', () => {
     });
     assert.equal(est.breakdown.weightsVram, 6 * GIB);
     assert.equal(est.breakdown.weightsRam, 2 * GIB);
+  });
+
+  it('never charges the host-resident n-gram table to VRAM', () => {
+    // Qwen4-style: half the file is a per-layer embedding table llama.cpp keeps on the CPU.
+    const geometry = geom({ layerBytes: 3, fixedBytes: 1, hostResidentBytes: 4 });
+    const est = estimateRunMemory({ geometry, weightsBytes: 8 * GIB, ctx: 0, backend: 'cuda' });
+    assert.equal(est.breakdown.weightsVram, 4 * GIB);
+    assert.equal(est.breakdown.weightsHostOnly, 4 * GIB);
+    assert.equal(est.fitBytes, est.totalBytes - 4 * GIB);
+    const cpu = estimateRunMemory({ geometry, weightsBytes: 8 * GIB, ctx: 0, nGpuLayers: 0 });
+    assert.equal(cpu.fitBytes, cpu.totalBytes);
+  });
+
+  it('counts unset -ngl as llama.cpp does: output and embeddings on the GPU too', () => {
+    const geometry = geom({ layerBytes: 3, fixedBytes: 1 });
+    const est = estimateRunMemory({ geometry, weightsBytes: 8 * GIB, ctx: 0, backend: 'cuda' });
+    assert.equal(est.breakdown.weightsVram, 8 * GIB);
+    assert.equal(est.breakdown.weightsRam, 0);
+  });
+
+  it('moves spilled MoE experts off the card, never more than the experts on it', () => {
+    const geometry = geom({ layerBytes: 6 * GIB, fixedBytes: 2 * GIB, expertBytes: 4 * GIB });
+    const est = estimateRunMemory({
+      geometry, weightsBytes: 8 * GIB, ctx: 0, backend: 'cuda', expertsOnHostBytes: 3 * GIB,
+    });
+    assert.equal(est.breakdown.weightsVram, 5 * GIB);
+    assert.equal(est.breakdown.weightsHostOnly, 3 * GIB);
+    const capped = estimateRunMemory({
+      geometry, weightsBytes: 8 * GIB, ctx: 0, backend: 'cuda', expertsOnHostBytes: 40 * GIB,
+    });
+    assert.equal(capped.breakdown.weightsVram, 4 * GIB);
+  });
+
+  it('adds the sparse-attention indexer cache at f32 whatever the KV type', () => {
+    // llama-server: "indexer KV cache" 1280 MiB at 262144 tokens over 10 full-attention layers.
+    const base = geom({ nLayers: 10, nKvHeads: 2, headDim: 256 });
+    const withIndexer = { ...base, indexerKeyLength: 128 };
+    for (const cacheType of ['f16', 'q4_0']) {
+      const extra = kvCacheBytes(withIndexer, 262144, cacheType) - kvCacheBytes(base, 262144, cacheType);
+      assert.equal(extra, 1280 * 1024 * 1024, cacheType);
+    }
   });
 
   it('runs on the CPU at ngl 0', () => {

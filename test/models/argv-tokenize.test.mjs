@@ -82,9 +82,15 @@ describe('normalizeExtraArgs', () => {
     ]);
   });
 
-  test('joinArgv quotes only tokens that contain whitespace', () => {
+  test('joinArgv leaves simple flags unquoted', () => {
     assert.equal(joinArgv(['--chat-template', 'hello world']), '--chat-template "hello world"');
     assert.equal(quoteArgvToken('hello world'), '"hello world"');
     assert.equal(joinArgv(['--no-mmap']), '--no-mmap');
+  });
+
+  test('retokenizing a Windows n-gram table path preserves its backslashes', () => {
+    const args = ['--ple', 'C:\\Models\\Qwen4-engram-Q8_0.gguf_file'];
+    assert.deepEqual(normalizeExtraArgs(args), args);
+    assert.deepEqual(tokenizeArgv(joinArgv(args)), args);
   });
 });

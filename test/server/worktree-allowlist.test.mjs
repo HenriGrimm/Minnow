@@ -9,27 +9,29 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { after, before, describe, test } from 'node:test';
-import {
-  isAllowedWorkspaceRoot,
-  isAllowedWorkspaceRootAsync,
-  validateAllowedWorkspaceRoot,
-} from '../../server/chats-workspace/paths.js';
-import {
-  invalidateRegisteredWorktreeCache,
-  isRegisteredGitWorktreePath,
-  isRepoLocalWorktreePath,
-} from '../../server/worktree/allowlist.js';
-import { setWorkspaceRoot } from '../../server/workspace/root.js';
+
+// setWorkspaceRoot persists the default workspace to config.json, so this file
+// gets its own home: it used to repoint the developer's real ~/.minnow at a
+// temp repo on every npm test run, and leave that repo behind in the temp dir.
+const scratchHome = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-wt-allow-home-'));
+const savedHome = process.env.MINNOW_HOME;
+process.env.MINNOW_HOME = scratchHome;
+const { resetMinnowHomeCache } = await import('../../server/config/home.js');
+resetMinnowHomeCache();
+const { isAllowedWorkspaceRoot, isAllowedWorkspaceRootAsync, validateAllowedWorkspaceRoot } = await import('../../server/chats-workspace/paths.js');
+const { invalidateRegisteredWorktreeCache, isRegisteredGitWorktreePath, isRepoLocalWorktreePath } = await import('../../server/worktree/allowlist.js');
+const { setWorkspaceRoot } = await import('../../server/workspace/root.js');
 
 const execFileAsync = promisify(execFile);
 
 describe('worktree allowlist', { concurrency: false }, () => {
+  let root;
   let repoDir;
   let siblingWt;
   let localWt;
 
   before(async () => {
-    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-wt-allow-'));
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-wt-allow-'));
     repoDir = path.join(root, 'repo');
     siblingWt = path.join(root, 'sibling-wt');
     localWt = path.join(repoDir, '.worktrees', 'feature-a');
@@ -56,6 +58,9 @@ describe('worktree allowlist', { concurrency: false }, () => {
 
   after(async () => {
     invalidateRegisteredWorktreeCache();
+    if (savedHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = savedHome;
+    resetMinnowHomeCache();
+    for (const dir of [root, scratchHome]) if (dir) await fs.rm(dir, { recursive: true, force: true, maxRetries: 3 });
   });
 
   test('isRepoLocalWorktreePath accepts repo-local .worktrees/', () => {

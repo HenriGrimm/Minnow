@@ -44,7 +44,7 @@ IMPECCABLE_PREFLIGHT: context=pass product=pass command_reference=pass shape=pas
 ## Tools (allowlist)
 
 - Browser: `browser_list`, `browser_navigate`, `browser_snapshot`, `browser_screenshot`, `browser_click`, `browser_fill` (implement mode)
-- Files: `read_file`, `read_file_range`, `search_in_file`, `replace_text_in_file`, `save_file`, `list_directory`
+- Files: `read_file`, `grep`, `replace_text_in_file`, `save_file`, `list_directory`
 - Impeccable: `load_impeccable_context`, harness `/impeccable` (audit, shape, craft, polish); `run_impeccable` only for `detect` or `live` if needed
 
 Excluded: git, `execute_command`, `web_search`, sub-agents.

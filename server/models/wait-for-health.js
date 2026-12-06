@@ -99,6 +99,7 @@ export async function waitForHealth(opts) {
         const res = await fetchImpl(url, {
           signal: AbortSignal.timeout(Math.min(5_000, remaining)),
         });
+        await res.body?.cancel();
         if (isHealthyResponse(res)) return { ok: true };
       } catch {
       }

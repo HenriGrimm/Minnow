@@ -300,3 +300,48 @@ test('a legacy renderer file mutation cannot run inside a server checkpoint boun
   assert.doesNotMatch((await writing).result, /^Error:/);
   assert.equal(await fs.readFile(path.join(f.cwd, 'legacy.txt'), 'utf8'), 'saved after checkpoint');
 });
+
+test('without snapshots an effect captures nothing, journals its intent once and never repeats', async t => {
+  let captures = 0, effects = 0;
+  const f = await fixture(t, async () => { captures++; throw Error('No capture should run'); });
+  const turn = await f.prepare('light', undefined, { snapshots: false });
+  assert.deepEqual(await turn.baseline, { skipped: 'no_snapshots' });
+  assert.equal(await turn.effect('write', async waited => { effects++; assert.equal(waited, false); return 'ok'; }), 'ok');
+  assert.equal(f.coordinator.read('light', 'write').state, 'settled');
+  await assert.rejects(turn.effect('write', async () => { effects++; }), { code: 'recovery_required' });
+  await turn.finalize();
+  assert.equal(captures, 0); assert.equal(effects, 1);
+});
+
+test('without snapshots a failed effect is a local failure, not a checkout-wide lockout', async t => {
+  const f = await fixture(t, async () => { throw Error('No capture should run'); });
+  const first = await f.prepare('first', undefined, { snapshots: false });
+  await assert.rejects(first.effect('broken', async () => { throw Error('disk full'); }), /disk full/);
+  assert.equal(f.coordinator.read('first', 'broken').state, 'failed');
+  await first.finalize();
+  const other = await f.prepare('other', undefined, { snapshots: false });
+  assert.equal(await other.effect('next', async () => 'written'), 'written');
+});
+
+test('without snapshots an effect that queued behind another learns that it waited', async t => {
+  const f = await fixture(t, async () => { throw Error('No capture should run'); });
+  const a = await f.prepare('a', undefined, { snapshots: false });
+  const b = await f.prepare('b', undefined, { snapshots: false });
+  const hold = gate(), entered = gate();
+  const first = a.effect('first', async waited => { entered.resolve(); await hold.promise; return waited; });
+  await entered.promise;
+  const second = b.effect('second', async waited => waited);
+  hold.resolve();
+  assert.equal(await first, false); assert.equal(await second, true);
+});
+
+test('without snapshots a crash mid-effect still becomes uncertain on restart', async t => {
+  const f = await fixture(t, async () => { throw Error('No capture should run'); });
+  const turn = await f.prepare('crashed', undefined, { snapshots: false });
+  const hold = gate(), entered = gate();
+  const running = turn.effect('write', async () => { entered.resolve(); await hold.promise; });
+  await entered.promise;
+  f.coordinator.recoverInterrupted();
+  assert.equal(f.coordinator.read('crashed', 'write').state, 'uncertain');
+  hold.resolve(); await running.catch(() => {});
+});

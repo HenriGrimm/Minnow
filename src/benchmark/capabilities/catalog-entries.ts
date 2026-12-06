@@ -177,7 +177,7 @@ export const CAPABILITY_CATALOG_ENTRIES: CapabilityCatalogEntry[] =
   {
     "id": "files-insert-range",
     "group": "files",
-    "header": "insert_at_line / read_file_range",
+    "header": "insert_at_line / read_file window",
     tier: 2,
     "scoreMode": "auto",
     "howToTest": "'Read lines 40-60 of X, then insert a comment at line 41.'",
@@ -474,12 +474,12 @@ export const CAPABILITY_CATALOG_ENTRIES: CapabilityCatalogEntry[] =
   {
     "id": "apps-settings-appearance",
     "group": "apps",
-    "header": "Settings & appearance tools",
+    "header": "Settings tools",
     tier: 3,
     "scoreMode": "auto",
-    "howToTest": "'Switch me to the dark theme and raise the font size.'",
+    "howToTest": "'Check my Minnow settings and tell me which model provider is active.'",
     "setup": "Benchmark scratch workspace with tool server running; capability-matrix fixtures seeded when required.",
-    "prompt": "Switch me to the dark theme and raise the font size.",
+    "prompt": "Check my Minnow settings and tell me which model provider is active.",
     "passCriteria": "Automated probe returns pass, partial, or fail; n-a when requirements (vision, LSP, workspace, mode prompt) are missing."
   },
   {

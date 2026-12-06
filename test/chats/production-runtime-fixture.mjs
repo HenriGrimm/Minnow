@@ -26,8 +26,11 @@ export async function createProductionRuntimeTestEnvironment() {
   const raw = (kind, id, body) => '---\nid: ' + id + '\nkind: ' + kind + '\nlabel: ' + id + '\nversion: 1\n---\n' + body;
   return {
     modules, root,
-    async fixture(t, { respond, toolNames, chats, install, loadSkill, agentMiddleware, runtimeOptions, subAgentTypes, usage } = {}) {
+    // realAdapters: read settings, tools, agents, prompts and the provider catalog
+    // the way production does, from this scratch home, instead of the stubs below.
+    async fixture(t, { respond, toolNames, chats, install, loadSkill, agentMiddleware, runtimeOptions, subAgentTypes, usage, prepareWorkspace, realAdapters = false } = {}) {
       const workspace = await fs.mkdtemp(path.join(root, 'workspace-'));
+      await prepareWorkspace?.(workspace);
       const foreign = await fs.mkdtemp(path.join(root, 'foreign-'));
       modules.openWorkspace(workspace); modules.openWorkspace(foreign);
       let runtime, upstream, server, db, installation;
@@ -40,8 +43,9 @@ export async function createProductionRuntimeTestEnvironment() {
         modules.closeWorkspace(workspace); modules.closeWorkspace(foreign); if (db?.open) db.close();
       });
       const calls = [], loadedSkills = [];
+      let catalogRequests = 0;
       upstream = http.createServer(async (request, response) => {
-        if (request.method === 'GET') { response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ data: [{ id: 'model' }] })); return; }
+        if (request.method === 'GET') { catalogRequests++; response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ data: [{ id: 'model' }] })); return; }
         let encoded = ''; for await (const chunk of request) encoded += chunk;
         const body = JSON.parse(encoded); const ordinal = calls.push(body);
         let value;
@@ -91,7 +95,7 @@ export async function createProductionRuntimeTestEnvironment() {
       const turns = modules.createChatTurnRegistry({ generations: () => [],
         isServerOwned: id => repository.getChat(id).chatCommandVersion === 1,
         extraTurns: () => runtime?.listTurns() ?? [], onRelease: (chatId, ownerId) => runtime?.releaseLegacy(chatId, ownerId) });
-      runtime = modules.createProductionChatRuntime({ repository, turns, preparationAdapters, modelAdapters, ...runtimeOptions });
+      runtime = modules.createProductionChatRuntime({ repository, turns, ...(realAdapters ? {} : { preparationAdapters, modelAdapters }), ...runtimeOptions });
       installation = await install?.(runtime, { providerId, provider, modelAdapters, preparationAdapters, workspace });
       const chatMiddleware = modules.createChatMiddleware({ getRuntime: () => runtime });
       const rawTurns = modules.createChatTurnsMiddleware(turns);
@@ -111,7 +115,7 @@ export async function createProductionRuntimeTestEnvironment() {
         return { status: response.status, body: await response.json() };
       }
       return { runtime, repository, db, calls, loadedSkills, workspace, foreign, turns, providerId, request, settings,
-        preparationAdapters, modelAdapters, installation };
+        preparationAdapters, modelAdapters, installation, get catalogRequests() { return catalogRequests; } };
     },
     async dispose() {
       modules.deleteGenerationsForProviderShutdown(); modules.closeSessionsDb();

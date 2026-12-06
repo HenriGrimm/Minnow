@@ -4,6 +4,7 @@ export const MAX_FOLLOWUP_SUGGESTION_CHARS = 240;
 
 /** Only settled prose can seed a suggested user reply. */
 export function followupSuggestionReply(chat: Chat): AssistantMessage | null {
+  if (chat.historyLoaded === false) return null;
   const last = chat.history.at(-1);
   if (!last || last.role !== 'assistant' || 'tool_calls' in last || !last.content.trim()) return null;
   if (last.stopped || last.failed || last.truncated) return null;

@@ -68,6 +68,23 @@ test('uses the conversation model even when a different utility model is configu
   assert.equal(called, true);
 });
 
+test('suggestions can isolate utility work or skip inference without falling back to the chat', async () => {
+  const chat = setup();
+  const calls: string[] = [];
+  for (const config of [
+    { followups: 'off', modelId: 'unused' },
+    { followups: 'utility', modelId: '' },
+    { followups: 'utility', modelId: 'small' },
+  ] as const) {
+    setUtilityModelConfigForTests({ providerId: 'local', ...config });
+    await generateFollowupSuggestion(chat, new AbortController().signal, async (_provider, body) => {
+      calls.push(body.model);
+      return { choices: [{ message: { content: 'NONE' } }] };
+    });
+  }
+  assert.deepEqual(calls, ['small']);
+});
+
 test('a managed pool reply uses its resolved chat model for the suggestion', async () => {
   const chat = setup();
   chat.providerId = 'minnow-router'; chat.modelId = 'pool';

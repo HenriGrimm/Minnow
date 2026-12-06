@@ -233,8 +233,10 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
         providerId: prepared.model.providerId, modelId: prepared.model.id, cliVersion: selection.cliVersion,
         requestedNative: true, signal });
     },
+    // Only native CLI execution takes Git snapshots: its baseline proves what
+    // the CLI's own writers changed. Minnow's own tools need the intent row only.
     prepareCheckpoint: input => checkpoints.prepare({ ...input,
-      deferBaseline: repository.getExecution(input.executionId)?.captured?.nativeExecution?.requestedMode !== 'native' }),
+      snapshots: repository.getExecution(input.executionId)?.captured?.nativeExecution?.requestedMode === 'native' }),
     prepareWorkspace: input => workspacePreparation.prepare(input),
     hydrateRecoveredQuestions: input => questionRecovery?.hydrate(input), beforeInference: awaitReady,
     prepareExecution: async input => {

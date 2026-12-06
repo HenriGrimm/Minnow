@@ -40,6 +40,7 @@ import {
 } from '../servers/mlx-lm.js';
 import { contextLengthFromTransformersConfig } from './mlx-context-length.js';
 import { detectHardware } from '../system/hardware.js';
+import { isCpuLlamaVariant } from '../../src/models/launch-plan.mjs';
 import { detectRuntimes } from './runtime-detect.js';
 import {
   buildLlamaServerLaunch,
@@ -51,8 +52,9 @@ import {
 } from './llama-args.js';
 import { appendServeLog } from './serve-logs.js';
 import { setProviderThinkingBudgetSupport } from '../providers/capabilities-store.js';
-import { readGgufMetadata } from './gguf-metadata.js';
-import { assertSplitGgufSiblings } from './split-gguf.js';
+import { addShardTensorBytes, readGgufMetadata } from './gguf-metadata.js';
+import { listSplitGgufSiblings } from './split-gguf.js';
+import { normalizeExtraArgs } from '../../src/models/argv-tokenize.mjs';
 import { diagnoseLlamaFailure } from './diagnose-llama-failure.js';
 import { geometryFromGgufMetadata } from '../../src/models/model-geometry.mjs';
 import { parseSpecContextBytes, updateLoadRate } from '../../src/models/load-progress.mjs';
@@ -73,6 +75,7 @@ import { validatePort, validateRuntime, validateServeId } from './validate.js';
 import { MODEL_LOAD_TIMEOUT_MS } from './timeouts.js';
 import { listGenerationStates } from '../generations/store.js';
 import { waitForHealth as waitForEndpointHealth } from './wait-for-health.js';
+import { llamaServerFetch } from '../generations/upstream-fetch.js';
 import {
   classifyServeExit,
   resetClassifyServeExitOverrideForTests,
@@ -99,7 +102,9 @@ import {
   getActiveLlamaFork,
   detectLlamaThinkingBudgetSupport,
   assertLlamaServerMatchesHostArch,
+  assertLlamaTokenizerSupport,
   listLlamaGpuDevices,
+  readLlamaGpuFreeMemory,
 } from './llama-runtime.js';
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -321,14 +326,16 @@ export function setServeRestartDelayMsForTests(ms) {
 /**
  * @param {string} baseUrl
  */
-async function isServeEndpointReachable(baseUrl) {
+async function isServeEndpointReachable(baseUrl, runtime) {
   if (reachabilityProbeOverrideForTests) {
     return reachabilityProbeOverrideForTests(baseUrl);
   }
   const urls = [`${baseUrl}/health`, `${baseUrl}/v1/models`];
   for (const url of urls) {
     try {
-      const res = await fetch(url, { signal: AbortSignal.timeout(2_500) });
+      const request = runtime === 'llama-cpp' ? llamaServerFetch : fetch;
+      const res = await request(url, { signal: AbortSignal.timeout(2_500) });
+      await res.body?.cancel();
       if (res.ok) return true;
     } catch {
     }
@@ -352,7 +359,7 @@ async function isServeStillLive(row) {
     if (run && !run.finished) return true;
   }
   if (row.baseUrl) {
-    return isServeEndpointReachable(row.baseUrl);
+    return isServeEndpointReachable(row.baseUrl, row.runtime);
   }
   return false;
 }
@@ -565,6 +572,7 @@ async function waitForHealth(baseUrl, timeoutMs = MODEL_LOAD_TIMEOUT_MS, runId) 
   return waitForEndpointHealth({
     healthPath: '/health',
     extraPaths: ['/v1/models'],
+    fetchImpl: llamaServerFetch,
     baseUrl,
     timeoutMs,
     runId,
@@ -642,6 +650,21 @@ function clearTtlEvictionIfMatchesRow(row) {
 /**
  * @param {object} plan
  */
+/**
+ * Free VRAM on the only GPU right now, as llama.cpp reports it, or null when it cannot be read
+ * or more than one GPU is listed.
+ * @param {string | null} binaryPath
+ * @param {string} variant
+ * @returns {Promise<number | null>}
+ */
+async function freeVramBeforeLaunch(binaryPath, variant) {
+  if (isCpuLlamaVariant(variant)) return null;
+  const devices = await readLlamaGpuFreeMemory(binaryPath);
+  if (devices.length !== 1) return null;
+  const freeMiB = Number(devices[0].freeMiB);
+  return freeMiB > 0 ? freeMiB / 1024 : null;
+}
+
 export async function admitServe(plan, { waitTimeoutMs = MODEL_LOAD_TIMEOUT_MS } = {}) {
   await loadServes();
   const hardware = plan?.hardware && typeof plan.hardware === 'object' ? plan.hardware : {};
@@ -852,7 +875,6 @@ async function warmupMlxWeights(baseUrl, modelId) {
 /**
  * @param {string} runtime
  * @param {unknown} rawModelPath
- * @returns {Promise<string>}
  */
 async function validateServeModelTarget(runtime, rawModelPath) {
   const modelPath = path.resolve(String(rawModelPath || ''));
@@ -864,23 +886,58 @@ async function validateServeModelTarget(runtime, rawModelPath) {
     } catch {
       throw new Error('MLX model directory not found');
     }
-    return modelPath;
+    return { modelPath, ggufMeta: null, fileSizeBytes: 0 };
   }
 
+  let fileSizeBytes;
   try {
     const stat = await fsp.stat(modelPath);
     if (!stat.isFile()) throw new Error('Model path is not a file');
+    fileSizeBytes = stat.size;
   } catch {
     throw new Error('Model file not found');
   }
   if (!modelPath.toLowerCase().endsWith('.gguf')) {
     throw new Error('Only local .gguf files can be served in v1');
   }
-  const meta = await readGgufMetadata(modelPath);
-  if (meta && meta.splitCount > 1) {
-    await assertSplitGgufSiblings(modelPath, meta.splitCount);
+  return { modelPath, ggufMeta: await readGgufMetadata(modelPath), fileSizeBytes };
+}
+
+/**
+ * Read the same shards llama.cpp loads, including a user-supplied Qwen4 embedding table, and
+ * add every shard's tensor bytes to the header so the planner sees the whole model.
+ */
+async function readLlamaSplitWeights(modelPath, ggufMeta, fileSizeBytes, extraArgs, shardEnv, cwd) {
+  const qwen4 = ggufMeta?.tokenizerPre === 'qwen4';
+  let externalPle = null;
+  if (qwen4) {
+    const shardArgs = normalizeExtraArgs(extraArgs);
+    const values = shardEnv ? [shardEnv] : [];
+    for (let i = 0; i < shardArgs.length; i += 1) {
+      const match = /^--(?:ple|shard)(?:=(.*))?$/.exec(shardArgs[i]);
+      if (match) values.push(match[1] ?? shardArgs[++i]);
+    }
+    for (const name of values.filter(Boolean).flatMap((value) => value.split(',')).filter(Boolean)) {
+      const filePath = path.resolve(cwd, name);
+      const header = await readGgufMetadata(filePath);
+      if (header?.pleOnly) externalPle = { filePath, header };
+    }
   }
-  return modelPath;
+
+  const siblings = await listSplitGgufSiblings(modelPath, ggufMeta?.splitCount, {
+    allowMissingLast: !!externalPle && ggufMeta?.splitCount === 2,
+  });
+  const parts = await Promise.all(siblings.map(async (file) => ({
+    ...file, header: await readGgufMetadata(file.filePath),
+  })));
+  const effectiveParts = externalPle
+    ? [...parts.filter((part) => !part.header?.pleOnly), { ...externalPle, size: externalPle.header.fileSizeBytes }]
+    : parts;
+  for (const { header, size } of effectiveParts) {
+    fileSizeBytes += size;
+    if (ggufMeta) ggufMeta = addShardTensorBytes(ggufMeta, header);
+  }
+  return { ggufMeta, fileSizeBytes };
 }
 
 /**
@@ -918,7 +975,8 @@ export async function startServe(body) {
 async function startServeWithFiles(body) {
   await loadServes();
   const runtime = validateRuntime(body.runtime || 'llama-cpp');
-  const modelPath = await validateServeModelTarget(runtime, body.modelPath);
+  const target = await validateServeModelTarget(runtime, body.modelPath);
+  const { modelPath } = target;
 
   if (runtime === 'mtplx') {
     const task = mtplxStartQueue.catch(() => {}).then(async () => startMtplxServe({ ...body, modelPath, hardware: body.hardware ?? await detectHardware() }, {
@@ -930,8 +988,6 @@ async function startServeWithFiles(body) {
     mtplxStartQueue = task;
     return publicServe(await task);
   }
-  const ggufMeta = runtime === 'llama-cpp' ? await readGgufMetadata(modelPath) : null;
-
   const runtimes = await detectRuntimes();
   let llamaServerPath = null;
   let llamaVariant = 'cpu';
@@ -951,6 +1007,7 @@ async function startServeWithFiles(body) {
       );
     }
     assertLlamaServerMatchesHostArch(llamaServerPath);
+    await assertLlamaTokenizerSupport(resolvedLlama, target.ggufMeta?.tokenizerPre);
     llamaVariant = (await getInstalledLlamaVariant()) ?? 'cpu';
     llamaEngineId = resolvedLlama.engineId;
     llamaAsymmetricKv = (await getActiveLlamaFork())?.asymmetricKv === true;
@@ -1080,16 +1137,23 @@ async function startServeWithFiles(body) {
   const requestLlama =
     body.llama && typeof body.llama === 'object' ? body.llama : undefined;
   const userSettings = mergeLaunchSettings(savedLaunch, requestLlama);
-  const mmprojPath = await findSiblingMmproj(modelPath);
-
-  let weightsBytes = Number(body.weightsGb) > 0 ? Number(body.weightsGb) * 1024 ** 3 : 0;
-  if (!(weightsBytes > 0)) {
-    try {
-      weightsBytes = (await fsp.stat(modelPath)).size;
-    } catch {
-      weightsBytes = 0;
-    }
+  const { ggufMeta, fileSizeBytes } = await readLlamaSplitWeights(
+    modelPath, target.ggufMeta, target.fileSizeBytes,
+    userSettings?.extra_args ?? llamaConfig.defaults?.extra_args,
+    userSettings?.env?.LLAMA_ARG_SHARD ?? process.env.LLAMA_ARG_SHARD,
+    llamaServerSpawnCwd(llamaServerPath),
+  );
+  let mmprojPath = await findSiblingMmproj(modelPath);
+  const unslothQwen4 = ggufMeta?.tokenizerPre === 'qwen4' &&
+    /^gguf:unsloth\/qwen4-35b-a3b-gguf:ud-[^/]+\//i.test(libraryId);
+  if (!mmprojPath && unslothQwen4 && /^ud-/i.test(path.basename(path.dirname(modelPath)))) {
+    // Unsloth publishes the projector at the repo root and the weights under the quant.
+    mmprojPath = await findSiblingMmproj(path.join(path.dirname(path.dirname(modelPath)), path.basename(modelPath)));
   }
+
+  const weightsBytes = ggufMeta?.tokenizerPre !== 'qwen4' && !(ggufMeta?.splitCount > 1) && Number(body.weightsGb) > 0
+    ? Number(body.weightsGb) * 1024 ** 3
+    : fileSizeBytes;
 
   let draftWeightsBytes = 0;
   const draftModelPath =
@@ -1107,7 +1171,7 @@ async function startServeWithFiles(body) {
     quantization: body.quant,
     parameters_raw: body.paramsB,
     is_moe: body.isMoe,
-    serveWeightsGb: body.weightsGb,
+    serveWeightsGb: weightsBytes / 1024 ** 3,
     serveQuant: body.quant,
   };
   const launchOpts = {
@@ -1126,6 +1190,8 @@ async function startServeWithFiles(body) {
     libraryId: libraryId || undefined,
     llamaDevices: await listLlamaGpuDevices(llamaServerPath, llamaVariant),
     asymmetricKv: llamaAsymmetricKv,
+    // Forks pin older llama.cpp trees that may not know draft-mtp; only upstream defaults it on.
+    defaultMtp: !llamaEngineId || llamaEngineId === 'upstream',
   };
   let launch = buildLlamaServerLaunch(launchOpts);
 
@@ -1142,6 +1208,19 @@ async function startServeWithFiles(body) {
     splitCount: ggufMeta?.splitCount ?? 1,
   };
   await admitServe(launchPlan);
+
+  // llama.cpp's --fit sizes against free VRAM, and the desktop and other apps already hold some.
+  // Re-plan against what is free now, after admission evicted what it had to; otherwise --fit
+  // moves MoE experts off a card the plan thought had room. Only for a detected single NVIDIA
+  // GPU; a caller-supplied hardware snapshot is used as-is.
+  if (!body.hardware) {
+    const freeVramGb = await freeVramBeforeLaunch(llamaServerPath, llamaVariant);
+    if (freeVramGb != null) {
+      launchOpts.hardware = { ...hardware, freeVramGb };
+      launch = buildLlamaServerLaunch(launchOpts);
+      Object.assign(launchPlan, launch.plan, { hardware: launchOpts.hardware });
+    }
+  }
 
   const loadedAt = Date.now();
   const row = /** @type {ServeRecord} */ ({
@@ -1678,7 +1757,9 @@ async function probeServeHealth(row) {
   if (heartbeatProbeOverrideForTests) return heartbeatProbeOverrideForTests(row);
   if (!row.baseUrl) return false;
   try {
-    const res = await fetch(`${row.baseUrl}/health`, { signal: AbortSignal.timeout(2_500) });
+    const request = row.runtime === 'llama-cpp' ? llamaServerFetch : fetch;
+    const res = await request(`${row.baseUrl}/health`, { signal: AbortSignal.timeout(2_500) });
+    await res.body?.cancel();
     return res.ok;
   } catch {
     return false;

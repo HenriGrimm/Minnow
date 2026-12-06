@@ -418,6 +418,28 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
     assert.equal(toolBorder, 'rgba(0, 0, 0, 0)');
   }
 
+  // Paged history wraps settled rows in a page; they must read exactly like the thread's own rows.
+  const paged = await session.evaluate(`(() => {
+    const body = document.querySelector('.auto-transcript__body');
+    const direct = body.querySelector(':scope > .tool-call-msg');
+    direct.querySelector('summary').insertAdjacentHTML('beforeend', '<span class="tool-call-action">Run</span>');
+    const range = document.createElement('div');
+    range.className = 'history-work-range';
+    range.innerHTML = '<div class="history-work-page chat-thread">' + direct.outerHTML + '</div>';
+    direct.after(range);
+    const read = row => {
+      const details = getComputedStyle(row.querySelector('.tool-call-details'));
+      const action = getComputedStyle(row.querySelector('.tool-call-action'));
+      return { background: details.backgroundColor, border: details.borderTopColor, weight: action.fontWeight, size: action.fontSize };
+    };
+    const result = { direct: read(direct), paged: read(range.querySelector('.tool-call-msg')) };
+    range.remove();
+    direct.querySelector('.tool-call-action').remove();
+    return result;
+  })()`);
+  assert.deepEqual(paged.paged, paged.direct);
+  assert.equal(paged.paged.background, 'rgba(0, 0, 0, 0)');
+
   await session.client.send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, mobile: false, deviceScaleFactor: 1 });
   for (const long of [false, true]) {
     const { footerGap, scrolls, rootScrolls } = await session.evaluate(`(() => {

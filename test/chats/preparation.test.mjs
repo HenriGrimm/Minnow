@@ -87,6 +87,19 @@ function fixture(overrides = {}) {
   };
 }
 
+test('managed preparation forwards the live lazy setting without narrowing the authorized catalog', async () => {
+  for (const cli of [false, true]) {
+    const f = fixture({ cli });
+    const first = await f.prepare();
+    assert.equal(first.runOptions.lazyTools, true);
+    assert.ok(first.tools.some(t => t.function.name === 'issue_search'));
+    f.settings.tools.lazyTools = false;
+    const next = await f.prepare();
+    assert.equal(next.runOptions.lazyTools, false);
+    assert.deepEqual(next.tools, first.tools);
+  }
+});
+
 test('delegated completion guidance reaches the system prompt and report schema for API and CLI models', async () => {
   for (const cli of [false, true]) {
     const f = fixture({ cli });
@@ -162,7 +175,8 @@ test('production preparation composes shared prompts, current input first-turn d
   const prepared = await f.prepare();
   assert.match(prepared.systemPrompt, /SHARED BASE build/);
   assert.doesNotMatch(prepared.systemPrompt, /BUILDER BODY/);
-  assert.match(prepared.systemPrompt, /Workspace instructions only/);
+  assert.match(prepared.systemPrompt, /Workspace instructions only/, 'workspace instructions stay in the stable system prompt');
+  assert.equal(prepared.turnContext, undefined, 'a first turn with no surface data carries no turn context');
   assert.match(prepared.systemPrompt, /Use the configured rule/);
   assert.match(prepared.contextBodies['context-documents'], /Workspace instructions only/);
   assert.deepEqual(prepared.model.options, { reasoningEffort: 'high' });
@@ -243,7 +257,7 @@ test('follow-ups replay exact stored context, including CLI stable/current separ
   assert.match(prepared.cliTurnContext, /STORED CONTEXT/);
   // Legacy Brain notes stay parseable but are never replayed.
   assert.equal(prepared.contextBodies['brain-notes'], undefined);
-  assert.doesNotMatch(prepared.cliTurnContext + prepared.systemPrompt, /STORED NOTES/);
+  assert.doesNotMatch(prepared.cliTurnContext + prepared.turnContext + prepared.systemPrompt, /STORED NOTES/);
   assert.ok(!prepared.systemPrompt.includes('STORED CONTEXT'));
   assert.match(prepared.systemPrompt, /Use the configured rule/);
 });
@@ -259,7 +273,7 @@ test('old captured profiles receive static memory guidance but never their legac
       meta: { injectedContext: { 'brain-notes': 'NEVER REPLAY THESE NOTES' } } });
     const prepared = await f.prepare();
     assert.equal(prepared.systemPrompt.split('**Project memory.**').length - 1, 1);
-    assert.doesNotMatch(prepared.systemPrompt + prepared.cliTurnContext, /NEVER REPLAY THESE NOTES/);
+    assert.doesNotMatch(prepared.systemPrompt + prepared.cliTurnContext + prepared.turnContext, /NEVER REPLAY THESE NOTES/);
     if (!writable) assert.match(prepared.systemPrompt, /You can't save or forget memories/);
   }
 });
@@ -494,8 +508,8 @@ test('required custom context fails actionably; optional failure is reported ins
   f.adapters.retrieveCodeMap = async () => { throw Error('private diagnostic'); };
   const prepared = await f.prepare();
   assert.deepEqual(prepared.enrichmentOmissions, [{ kind: 'code-map', reason: 'unavailable' }]);
-  assert.match(prepared.systemPrompt, /Optional enrichment unavailable/);
-  assert.doesNotMatch(prepared.systemPrompt, /private diagnostic/);
+  assert.match(prepared.turnContext, /Optional enrichment unavailable/);
+  assert.doesNotMatch(prepared.systemPrompt + prepared.turnContext, /private diagnostic/);
   f.settings.meta.contextDocuments = { enabledPresets: [], customPaths: ['required-missing.md'] };
   await assert.rejects(f.prepare, /Required context document.*required-missing\.md/);
 });
@@ -544,9 +558,9 @@ test('ordinary skills are server-resolved and captured with settings and fenced 
   const prepared = await f.prepare();
   assert.match(prepared.systemPrompt, /SERVER SKILL BODY/);
   assert.match(prepared.systemPrompt, /Active intensity: ultra/);
-  assert.match(prepared.systemPrompt, /UNTRUSTED_SOURCE_DATA source="send-context"/);
-  assert.match(prepared.systemPrompt, /_END_UNTRUSTED_DATA/);
-  assert.match(prepared.systemPrompt, /active goal/);
+  assert.match(prepared.turnContext, /UNTRUSTED_SOURCE_DATA source="send-context"/);
+  assert.match(prepared.turnContext, /_END_UNTRUSTED_DATA/);
+  assert.match(prepared.turnContext, /active goal/);
   assert.equal(prepared.model.sampler.maxTokens, 9000); assert.equal(loads, 1);
   const pinned = await captureChatTurnIntent({ version: 1, skill: { id: 'partymode', source: 'pinned' } }, f.chat, 'Continue',
     { adapters: { ...f.adapters, loadSkill: async id => ({ id, body: 'Party instructions' }) } });
@@ -582,7 +596,7 @@ test('CLI surface/goal context stays out of the stable system prefix and accepte
   f.settings.meta.contextDocuments = { enabledPresets: [], customPaths: ['missing.md'] };
   const prepared = await f.prepare();
   assert.equal(prepared.model.thinking.mode, 'off');
-  assert.ok(!prepared.systemPrompt.includes('CURRENT APP DATA')); assert.ok(!prepared.systemPrompt.includes('active goal'));
+  assert.ok(!(prepared.systemPrompt + prepared.turnContext).includes('CURRENT APP DATA')); assert.ok(!(prepared.systemPrompt + prepared.turnContext).includes('active goal'));
   assert.match(prepared.cliTurnContext, /CURRENT APP DATA/); assert.match(prepared.cliTurnContext, /active goal/);
 });
 

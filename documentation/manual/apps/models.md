@@ -11,6 +11,29 @@ Open **Models** from the command palette. To connect a provider for the first ti
 
 If loading fails, keep the model selected in **Local server** while you read the log. Missing GGUF shards, an incompatible runtime, and memory exhaustion call for different fixes. For memory pressure, lower the context or load a smaller model. For a split GGUF, keep every shard together.
 
+### Qwen4-35B-A3B
+
+Select upstream **llama.cpp** in **Models → Engine**. If you have an older install, choose **Upgrade** to get Minnow’s Qwen4-capable build. In **Discover**, open **Qwen4-35B-A3B** or search for `unsloth/Qwen4-35B-A3B-GGUF`. **UD-IQ4_XS** uses about 32 GB of disk across two shards. Start with a 4,096-token context on a 24 GB GPU.
+
+For image input, enable vision in the load settings. Minnow can attach Unsloth's `mmproj-F16.gguf` from the repository root in the Hugging Face cache. For a standalone copy, place the projector beside both model shards and reload.
+
+Select **Low**, **High**, or **Extra high** for thinking. **High** is the model default. Turn thinking off for quick replies. Minnow uses Qwen's recommended sampler defaults for each mode and keeps customized values that differ from the shared sampler baseline.
+
+| Setting | Thinking | Off |
+| --- | ---: | ---: |
+| Temperature | 1.0 | 0.7 |
+| Top P | 0.95 | 0.80 |
+| Top K | 20 | 20 |
+| Min P | 0.0 | 0.0 |
+| Presence penalty | 0.0 | 1.5 |
+| Repetition penalty | 1.0 | 1.0 |
+
+The UD-IQ1_S, UD-IQ1_M, and UD-IQ2_XXS defaults use Min P **0.01** and presence penalty **1.5** in both modes. Qwen4's native context is 1,048,576 tokens. Local chats use the loaded context size, and hosted chats use their provider's limits and supported sampler settings. See the [Qwen model card](https://huggingface.co/Qwen/Qwen4-35B-A3B#best-practices) and [Unsloth’s GGUF guide](https://unsloth.ai/docs/models/qwen4).
+
+The second shard in Unsloth's Qwen4 GGUF contains its bundled n-gram table. Keep both shards together for the default load. To use a separate Unsloth table, add `--ple "C:/path/Qwen4-35B-A3B-engram-Q8_0.gguf_file"` in **Load → Advanced → Extra arguments**. Minnow budgets the separate table in place of the bundled table. llama.cpp handles the table reads. The [Unsloth GGUF guide](https://unsloth.ai/docs/models/qwen4#engram-table-swaps) lists the supported table variants.
+
+You can also select Qwen4 from the **Unsloth Studio**, **Ollama**, or **LM Studio** provider after starting that server. Unsloth's default port is 8888 and its API requires the server's key. Ollama's published tags include `qwen4` and `qwen4:35b-a3b`. LM Studio uses the reasoning levels reported by its model catalog. Its model-specific **Inference → Custom Fields** also exposes reasoning controls. When an external server loads the model, it manages the model files and n-gram table.
+
 ## Providers and subscriptions
 
 Use **Providers** to manage API endpoints, keys, and model discovery. Use the switch on a provider row to control whether its models are available. Choose **Edit** to open the connection editor and read the full result of a connection test. Changes save automatically. Use **Subscriptions** to manage sign-in and installation for supported agent CLIs. Verify the model appears on the expected provider before selecting it. Pick it in the composer or press **Ctrl+M** / **Cmd+M**. Your selection becomes the starting choice for new ordinary threads. Existing threads keep their saved model.
@@ -22,6 +45,8 @@ For models with reasoning levels, the model menu lists them under **Reasoning**.
 ## Routing
 
 Open **Routing** to assign a different model to utility tasks or sub-agents. Utility tasks include titles, prompt or issue expansion, and commit messages. Without a fixed utility binding, the originating model supplies that role. Sub-agents inherit the parent model unless the delegation, agent type, or routing sets an override.
+
+Under **Routing → Utility tasks → Options**, **Suggested follow-ups** defaults to **Chat model**. Choose **Utility model only** to send the latest exchange to the configured utility model for suggestions. Minnow skips suggestions if that model is unset. Choose **Off** to skip the request entirely. On a server that keeps just one conversation cached, turning off suggestions and automatic titles can speed up the next reply.
 
 Use **Sampling and thinking** when you need to adjust inference settings. Change one setting and repeat the same test prompt so you can tell which adjustment helped.
 

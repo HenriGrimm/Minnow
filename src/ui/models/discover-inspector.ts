@@ -1,5 +1,6 @@
-import { fetchHubFiles, type HubFile, type ModelDownloadFormat } from '../../models/api-client';
-import { discoverFit, recommendDiscoverVariant } from '../../models/discover-fit';
+import { fetchHubFiles, fetchHubGgufFacts, type HubFile, type ModelDownloadFormat } from '../../models/api-client';
+import { discoverFit, formatDiscoverMemory, recommendDiscoverVariant } from '../../models/discover-fit';
+import type { GgufGeometryFacts } from '../../models/serve-memory-estimate';
 import type { HardwareSnapshot } from '../../models/types';
 import { el, formatBytes, icon, textButton } from './dom';
 import { downloadModel, getModelsState } from './store';
@@ -15,6 +16,8 @@ export interface DiscoverSelection {
   format: ModelDownloadFormat;
   sizeBytes?: number | null;
   preferredFilename?: string;
+  /** Header facts for one of the repo's GGUFs; scaled to each variant's size for the fit. */
+  gguf?: GgufGeometryFacts | null;
 }
 
 function quantName(file: HubFile): string {
@@ -24,6 +27,7 @@ function quantName(file: HubFile): string {
 const compactFitLabels: Record<string, string> = {
   'Fits GPU memory': 'Fits GPU',
   'Fits unified memory': 'Fits unified',
+  'Fits GPU + RAM': 'GPU + RAM',
   'Fits in RAM': 'Fits RAM',
   'Exceeds memory budget': 'Over budget',
 };
@@ -35,6 +39,7 @@ export function createDiscoverInspector(
 ) {
   let selection: DiscoverSelection | null = null;
   let files: HubFile[] = [];
+  let ggufFacts: GgufGeometryFacts | null = null;
   let chosenFilename = '';
   let showQuants = false;
   let targetEngine: 'mtplx' | undefined;
@@ -113,7 +118,7 @@ export function createDiscoverInspector(
     const env = environment();
     const variants = files.map((file) => ({
       file,
-      fit: discoverFit({ ...env, ...model, sizeBytes: file.sizeBytes }),
+      fit: discoverFit({ ...env, ...model, sizeBytes: file.sizeBytes, gguf: ggufFacts }),
     }));
     const suggested = recommendDiscoverVariant(variants, model.preferredFilename);
     let variant = variants.find(({ file }) => file.filename === chosenFilename) ?? suggested;
@@ -149,7 +154,7 @@ export function createDiscoverInspector(
         if (fit.fits) badge.append(icon('check'));
         badge.append(fit.label);
         status.append(badge);
-        if (fit.memoryGb !== null) status.append(el('span', 'models-muted', `~${fit.memoryGb.toFixed(1)} GiB at ${env.context.toLocaleString()} tokens`));
+        if (fit.memoryGb !== null) status.append(el('span', 'models-muted', `${formatDiscoverMemory(fit)} at ${env.context.toLocaleString()} tokens`));
         status.title = fit.detail;
         summary.append(heading, identity, status);
         if (fit.label === 'Context too long') summary.append(el('p', 'models-muted', fit.detail));
@@ -279,6 +284,7 @@ export function createDiscoverInspector(
     controller = request;
     selection = model;
     files = [];
+    ggufFacts = model.gguf ?? null;
     chosenFilename = '';
     showQuants = false;
     targetEngine = undefined;
@@ -291,7 +297,10 @@ export function createDiscoverInspector(
     if (!loading) return;
     try {
       const result = await fetchHubFiles(model.repoId, request.signal);
-      if (!request.signal.aborted) files = result;
+      if (!request.signal.aborted) {
+        files = result;
+        if (!ggufFacts) void loadHeaderFacts(model, request);
+      }
     } catch (err) {
       if (!request.signal.aborted) error = err instanceof Error ? err.message : 'Could not find repository downloads.';
     } finally {
@@ -300,6 +309,22 @@ export function createDiscoverInspector(
         render();
       }
     }
+  }
+
+  /**
+   * Reads one variant's GGUF header from Hugging Face, then repaints: the fit then knows which
+   * bytes llama.cpp keeps in RAM and which are MoE experts. Every quant of a repo shares them.
+   */
+  async function loadHeaderFacts(model: DiscoverSelection, request: AbortController): Promise<void> {
+    const ok = files.filter((file) => !file.error && /\.gguf$/i.test(file.filename));
+    const probe = ok.find((file) => file.filename === model.preferredFilename)
+      ?? ok.find((file) => file.quant === 'Q4_K_M')
+      ?? ok[0];
+    if (!probe) return;
+    const facts = await fetchHubGgufFacts(model.repoId, probe.filename);
+    if (!facts || request.signal.aborted || disposed || selection !== model) return;
+    ggufFacts = facts;
+    render();
   }
 
   render();

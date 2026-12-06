@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { discoverFit, recommendDiscoverVariant } from '../../src/models/discover-fit.ts';
+import { discoverFit, formatDiscoverMemory, recommendDiscoverVariant } from '../../src/models/discover-fit.ts';
+import recommended from '../../src/models/recommended.json' with { type: 'json' };
 import type { HardwareSnapshot } from '../../src/models/types.ts';
 
 const hardware = {
@@ -69,4 +70,66 @@ test('recommends the curated variant within the fastest fitting tier', () => {
   assert.equal(recommendDiscoverVariant([ramOnly, overBudget]), ramOnly);
   assert.equal(recommendDiscoverVariant([overBudget, broken]), overBudget);
   assert.equal(recommendDiscoverVariant([broken]), undefined);
+});
+
+const qwen4 = recommended.find((pick) => pick.name === 'Qwen/Qwen4-35B-A3B')!;
+const qwen4Input = (vram: number, ram: number, context = 32768) => ({
+  name: qwen4.name,
+  sizeBytes: qwen4.sizeBytes,
+  params: qwen4.parameters,
+  arch: qwen4.architecture,
+  context,
+  maxContext: qwen4.context,
+  gguf: qwen4.gguf,
+  hardware: { ...hardware, gpuVramGb: vram, availableRamGb: ram, totalRamGb: ram * 1.3 } as HardwareSnapshot,
+});
+
+test('the curated list carries header facts for every pick', () => {
+  for (const pick of recommended) {
+    assert.ok(pick.gguf && pick.gguf.nLayers! > 0 && pick.gguf.layerBytes! > 0, pick.name);
+  }
+});
+
+test('the n-gram table llama.cpp keeps in RAM is not charged to the GPU', () => {
+  const withHeader = discoverFit(qwen4Input(24, 48));
+  const sizeOnly = discoverFit({ ...qwen4Input(24, 48), gguf: null });
+  assert.equal(withHeader.tier, 'gpu');
+  assert.equal(withHeader.label, 'Fits GPU memory');
+  assert.ok(withHeader.memoryGb! < 22, `VRAM ${withHeader.memoryGb}`);
+  assert.ok(withHeader.ramGb > 10, 'the table is reported as system RAM');
+  assert.match(formatDiscoverMemory(withHeader), /GiB VRAM \+ \d+\.\d GiB RAM/);
+  assert.match(withHeader.detail, /n-gram table/);
+  assert.notEqual(sizeOnly.tier, 'gpu', 'the download size alone overstates VRAM');
+});
+
+test('MoE experts that overflow the card run from RAM when RAM allows', () => {
+  const spill = discoverFit(qwen4Input(16, 32));
+  assert.equal(spill.tier, 'gpu-ram');
+  assert.equal(spill.fits, true);
+  assert.ok(spill.memoryGb! <= 16);
+  assert.match(spill.detail, /mixture-of-experts/);
+  const tooLittleRam = discoverFit(qwen4Input(8, 11));
+  assert.equal(tooLittleRam.fits, false);
+  assert.equal(tooLittleRam.label, 'Exceeds memory budget');
+});
+
+test('header facts supply the trained window when the catalog has none', () => {
+  const fit = discoverFit({ ...qwen4Input(24, 48, 2_000_000), maxContext: undefined });
+  assert.equal(fit.label, 'Context too long');
+  assert.match(fit.detail, /1,048,576/);
+});
+
+test('a fully on-GPU variant beats one that spills experts to RAM', () => {
+  const variant = (quant: string, sizeGb: number) => {
+    const sizeBytes = sizeGb * 1024 ** 3;
+    return {
+      file: { filename: `${quant}.gguf`, quant, files: [`${quant}.gguf`], sizeBytes, error: null },
+      fit: discoverFit({ ...qwen4Input(24, 48), sizeBytes }),
+    };
+  };
+  const small = variant('IQ4_XS', 29.8);
+  const big = variant('Q8_0', 45);
+  assert.equal(small.fit.tier, 'gpu');
+  assert.equal(big.fit.tier, 'gpu-ram');
+  assert.equal(recommendDiscoverVariant([big, small], big.file.filename), small);
 });

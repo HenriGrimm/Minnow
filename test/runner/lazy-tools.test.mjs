@@ -12,15 +12,17 @@ test('the lean core is immediately callable only when authorized', () => {
     'load_skill', 'read_file', 'list_directory', 'grep', 'find_files',
     'apply_patch', 'save_file', 'replace_text_in_file', 'execute_command',
     'read_command_log', 'stop_command', 'todo_write', 'ask_question',
-    'spawn_sub_agent', 'web_search', 'fetch_web_content',
+    'spawn_sub_agent', 'fetch_web_content',
+    'browser_reserve_tab', 'browser_navigate', 'browser_snapshot', 'browser_screenshot',
   ];
   const session = createLazyToolSession(names.map(name => tool(name)));
   for (const name of names) assert.equal(session.isLoaded(name), true);
   assert.equal(createLazyToolSession([tool('read_file')]).isLoaded('apply_patch'), false);
-  for (const name of CORE_TOOL_NAMES) assert.equal(name.startsWith('git_') || name.startsWith('browser_'), false);
+  assert.deepEqual([...CORE_TOOL_NAMES].sort(), [...names].sort());
+  for (const name of CORE_TOOL_NAMES) assert.equal(name.startsWith('git_'), false);
 });
 const catalog = [tool('read_file'), tool('git_log', 'Inspect repository changes'),
-  tool('browser_screenshot', 'Capture browser image'), tool('report_custom')];
+  tool('browser_eval', 'Run script in a browser tab'), tool('report_custom')];
 
 test('core and injected tools stay present; discovery adds schemas once and resets per turn', () => {
   const session = createLazyToolSession(catalog, ['report_custom']);
@@ -86,10 +88,10 @@ test('discovering browser_click also loads the snapshot needed to get its UID', 
   const session = createLazyToolSession([
     tool('browser_click'), tool('browser_snapshot'), tool('browser_eval'),
   ]);
-  assert.equal(session.isLoaded('browser_click'), false);
-  assert.deepEqual(JSON.parse(session.search({ query: 'browser_click', limit: 1 })).loaded,
-    ['browser_snapshot', 'browser_click']);
+  // The snapshot is core, so discovery adds only the click tool.
   assert.equal(session.isLoaded('browser_snapshot'), true);
+  assert.equal(session.isLoaded('browser_click'), false);
+  assert.deepEqual(JSON.parse(session.search({ query: 'browser_click', limit: 1 })).loaded, ['browser_click']);
   assert.equal(session.isLoaded('browser_click'), true);
 });
 

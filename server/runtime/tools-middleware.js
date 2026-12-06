@@ -10,6 +10,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import '../tools/output-cap-als.js';
 import { COMMAND_TIMEOUT_MS, formatProcessOutput, runProcess } from '../process-runner.js';
+import { resolveUserCodeNode } from '../lsp/node-runtime.js';
 import {
   MAX_READ_FILE_BYTES,
   capTextOutput,
@@ -360,6 +361,8 @@ async function toolReadFile(args) {
     const parent = path.dirname(filePath);
     const relative = path.relative(root, parent);
     const hint = relative && relative.length <= 500 && (await fs.stat(parent).catch(() => null))?.isDirectory() ? relative : '.';
+    const similar = await similarWorkspacePaths(filePath);
+    if (similar.length) return `Error: ENOENT: file not found. Did you mean: ${similar.join(', ')}?`;
     return `Error: ENOENT: file not found. Check the path with list_directory in ${JSON.stringify(hint)}.`;
   }
   if (!stat.isFile()) {
@@ -387,13 +390,35 @@ async function toolReadFile(args) {
       `Use read_document for PDF, Excel, Word, and other office files.`
     );
   }
-  const windowOptions = { relPath: rel, offset: offset.value, limit: limit.value };
+  const perCallChars = Number(args?.max_output_chars);
+  const windowOptions = { relPath: rel, offset: offset.value, limit: limit.value,
+    ...(Number.isFinite(perCallChars) && perCallChars > 0 ? { maxChars: perCallChars } : {}) };
   let rendered = renderReadFileWindow(decoded.text, windowOptions);
   if (rendered.truncated && offset.value == null && limit.value == null) {
     const outline = await indexedFileOutline(rel, decoded.text);
     if (outline) rendered = renderReadFileWindow(decoded.text, { ...windowOptions, outline });
   }
   return decoded.note ? `[${decoded.note}]\n${rendered.text}` : rendered.text;
+}
+
+/**
+ * Up to five workspace files with the missing file's name, so a wrong
+ * directory costs one retry instead of a list_directory walk. Ignored and
+ * generated paths are skipped (ripgrep honours .gitignore).
+ * @param {string} filePath
+ * @returns {Promise<string[]>}
+ */
+async function similarWorkspacePaths(filePath) {
+  const base = path.basename(filePath);
+  if (!base || /[*?[\]{}]/.test(base)) return [];
+  try {
+    const out = await runFindFilesSearch({ pattern: `**/${base}`, path: '.' }, {
+      resolveSafePath, toRelativePath, getWorkspaceRoot: getEffectiveWorkspaceRoot,
+    }, { maxResults: 5 });
+    if (typeof out !== 'string' || out.startsWith('Error')) return [];
+    return out.split('\n').map(line => line.trim())
+      .filter(line => line && !line.startsWith('[') && path.basename(line) === base).slice(0, 5);
+  } catch { return []; }
 }
 
 async function readUtf8OrEmpty(filePath) {
@@ -1345,9 +1370,11 @@ async function toolRunJavascript(args, options) {
   }
 
   try {
+    const node = resolveUserCodeNode();
     return await executeCommandBlocking({
-      command: 'node',
+      command: node.command,
       args: ['-e', code],
+      ...(node.env ? { env: node.env } : {}),
       cwd: getEffectiveWorkspaceRoot(),
       shell: false,
       signal: options?.abortSignal,

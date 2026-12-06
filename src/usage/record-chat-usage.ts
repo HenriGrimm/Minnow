@@ -3,7 +3,6 @@
  */
 
 import { finalizeResponseMeta, type StreamMetaAccumulator } from '../api/chat';
-import { normalizeModeId } from '../chat/modes/types';
 import { findChatById } from '../state/sessions';
 import { getSessionTokenLedgers } from '../config/api-client';
 import { listProviders } from '../providers/store';
@@ -76,42 +75,6 @@ export function recordChatCompletionUsageWithPricing(
     ...input,
     costUsd,
     ...(input.stats ? { stats: input.stats } : {}),
-  });
-}
-
-/** Record one main-chat streamed turn (tool loop or legacy send). */
-export async function recordMainChatTurnUsage(
-  chat: Chat,
-  opts: {
-    providerId: string;
-    modelId: string;
-    streamMeta: StreamMetaAccumulator;
-    t0: number;
-    tFirst: number | null;
-    tEnd: number;
-    workAgentId?: string | null;
-  },
-): Promise<void> {
-  const usage = opts.streamMeta.usage;
-  if (!hasMeasurableUsage(usage)) return;
-  const measuredUsage = usage as Usage;
-  const { stats } = finalizeResponseMeta(
-    opts.streamMeta,
-    opts.t0,
-    opts.tFirst ?? opts.tEnd,
-    opts.tEnd,
-  );
-  await recordChatCompletionUsage(chat, {
-    source: {
-      kind: 'main',
-      modeId: normalizeModeId(chat.modeId),
-      workAgentId: opts.workAgentId ?? chat.workAgentId ?? null,
-    },
-    providerId: opts.providerId,
-    modelId: opts.modelId,
-    usage: measuredUsage,
-    reportedCostUsd: opts.streamMeta.minnow_cli?.cost_usd,
-    stats,
   });
 }
 

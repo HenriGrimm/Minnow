@@ -38,14 +38,6 @@ export interface SlashCommandListItem {
 /** Registry of non-skill slash commands. Add new commands here. */
 const SLASH_COMMANDS: SlashCommandListItem[] = [
   {
-    id: 'compact',
-    label: 'Compact',
-    description: 'Fold older turns into a summary now; add text to say what to keep',
-    insertion: '/compact',
-    icon: 'slashCompact',
-    order: 40,
-  },
-  {
     id: 'goal',
     label: 'Goal',
     description: 'Set a completion condition; a verifier checks it before the loop stops',
@@ -102,7 +94,7 @@ interface RegisteredPluginSlash {
   running: boolean;
 }
 const pluginCommands = new Map<string, RegisteredPluginSlash>();
-const builtinTokens = new Set(['compress', 'summarize', 'model', 'permissions', 'reasoning', 'mcp', 'review',
+const builtinTokens = new Set(['compact', 'compress', 'summarize', 'model', 'permissions', 'reasoning', 'mcp', 'review',
   ...SLASH_COMMANDS.map(c => c.insertion.slice(1).split(/\s/)[0])]);
 const reserved = (name: string) => builtinTokens.has(name) || getSkillCatalog().some(skill => skill.id === name);
 

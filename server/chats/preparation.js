@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -65,8 +66,64 @@ async function rawPrompts(root, required = false) {
   return result;
 }
 
+const readScope = new AsyncLocalStorage();
+/** Catalog reads one admission may share. Never settings: they carry the policy. */
+const SCOPED_READS = ['listTools', 'loadWorkAgents', 'loadSubAgentTypes', 'loadPromptSources'];
+
+/**
+ * Share catalog reads across the policy snapshots of one send. Admission
+ * resolves the caller, the target, the profile and a final recheck, and each
+ * snapshot read the same tool catalog, agents and prompt files again: about
+ * 400 filesystem calls per send. Settings are still read every time, because
+ * they carry the policy the recheck exists to observe. The scope closes when
+ * fn settles, so the turn it schedules reads everything fresh.
+ * @template T
+ * @param {() => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+export async function withChatReadScope(fn) {
+  if (readScope.getStore()?.open) return fn();
+  const store = { open: true, reads: new Map() };
+  try { return await readScope.run(store, fn); }
+  finally { store.open = false; store.reads.clear(); }
+}
+
+/** withChatReadScope for an HTTP handler: enter now, call the result when the response closes. */
+export function enterChatReadScope() {
+  if (readScope.getStore()?.open) return () => {};
+  const store = { open: true, reads: new Map() };
+  readScope.enterWith(store);
+  return () => { store.open = false; store.reads.clear(); };
+}
+
+function scopedRead(name, read) {
+  return async (...args) => {
+    const store = readScope.getStore();
+    let key;
+    try { key = name + ':' + JSON.stringify(args); } catch { key = null; }
+    // A wrapped adapter can wrap another scoped read of the same name; the
+    // inner one must read, not wait for the outer promise that waits for it.
+    if (!store?.open || key === null || store.active?.has(key)) return read(...args);
+    let pending = store.reads.get(key);
+    if (!pending) {
+      const inner = Object.create(store, { active: { value: new Set([...(store.active ?? []), key]) } });
+      pending = readScope.run(inner, () => Promise.resolve().then(() => read(...args)));
+      store.reads.set(key, pending);
+      pending.catch(() => { if (store.reads.get(key) === pending) store.reads.delete(key); });
+    }
+    // Callers may extend what they receive (a type prompt joins userRaw).
+    return structuredClone(await pending);
+  };
+}
+
 /** Load normal persisted settings and real schemas; adapters keep tests off the live home. */
 export function createChatPreparationAdapters(overrides = {}) {
+  const adapters = createUnscopedPreparationAdapters(overrides);
+  for (const name of SCOPED_READS) if (typeof adapters[name] === 'function') adapters[name] = scopedRead(name, adapters[name]);
+  return adapters;
+}
+
+function createUnscopedPreparationAdapters(overrides) {
   return {
     loadComposer: loadChatPreparationComposer,
     async loadSkill(id) {
@@ -77,6 +134,10 @@ export function createChatPreparationAdapters(overrides = {}) {
       const skill = await getSkillById(appRoot, id);
       if (!skill?.body?.trim()) throw new ChatContractError('capability_unavailable', `Unknown or unavailable skill: ${id}`);
       return skill;
+    },
+    async loadSkillIndex() {
+      const { buildSkillIndexBlock } = await import('../skills/load-skill.js');
+      return buildSkillIndexBlock(appRoot);
     },
     async composeImpeccable(body, userText, composer) {
       const { getInstalledImpeccableDir } = await import('../impeccable/skill-install.js');
@@ -357,8 +418,12 @@ export async function captureChatProfile(chat, scope, options = {}) {
     workAgentOverrides: live.workAgentOverrides, meta,
     ...(live.typeId ? { typeId: live.typeId, typeConfig: live.type } : {}) });
   const chatSettings = pick(chat, ['thinkingMode', 'codeMapInjection', 'contextDocumentsInjection', 'memoryEnabled']);
+  // The list changes only when skills are installed or toggled, so the cached
+  // prompt prefix holds across sends. An unreadable list only costs the model
+  // a load_skill discovery call.
+  const skillIndexBlock = await Promise.resolve(live.adapters.loadSkillIndex?.()).catch(() => '') || null;
   const prompt = { sources, workAgent: role.workAgent, meta: capturedMeta,
-    chatLinksBlock: standingChatLinks(chat.links),
+    chatLinksBlock: standingChatLinks(chat.links), skillIndexBlock,
     workAgentOverrides, rules: structuredClone(live.settings.rules) };
   if (Buffer.byteLength(JSON.stringify(prompt)) > 512 * 1024) throw new ChatContractError('capability_unavailable', 'The captured chat prompt exceeds 512 KiB');
   return { policy, exactModel: options.exactModel === true, ...(selected.ok ? { modelSelection: selected.value } : {}),
@@ -379,6 +444,11 @@ function providerRunsLocally(providerId, provider) {
     if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') return true;
   } catch { return false; }
   return isLanProviderBaseUrl(baseUrl);
+}
+/** Claude models (any provider) are trained on exact-string edits, not apply_patch. */
+function isClaudeModel(model, provider) {
+  if (provider?.apiKind === 'anthropic-v1' || provider?.agentCli?.kind === 'claude') return true;
+  return /claude|anthropic/i.test(String(model?.id ?? ''));
 }
 function enabled(tri, fallback) { return tri === 'on' || (tri !== 'off' && fallback); }
 function nonempty(value) { return typeof value === 'string' && value.trim() ? value : null; }
@@ -567,24 +637,35 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   enrichmentOmissions.sort((a, b) => a.kind.localeCompare(b.kind));
   signal?.throwIfAborted();
   const cli = inspection?.provider?.apiKind === 'agent-cli-v1';
+  // The system prompt is the cached prefix of every request in a chat. Fix its
+  // date to the chat's first message; a later day is stated in the turn context.
+  const today = new Date().toISOString().slice(0, 10);
+  const firstAt = history.find(row => Number.isFinite(row.createdAt))?.createdAt;
+  const promptDate = Number.isFinite(firstAt) ? new Date(firstAt).toISOString().slice(0, 10) : today;
   const promptChat = role.workAgent ? { ...effectiveChat, workAgentAuto: false, workAgentId: role.workAgent.id } : effectiveChat;
   const promptAgents = role.workAgent ? [...live.agents.filter(agent => agent.id !== role.workAgent.id), role.workAgent] : live.agents;
   const composed = live.composer.composeChatPrompt({ chat: promptChat, workAgents: promptAgents,
     workAgentOverrides: snapshot.prompt?.workAgentOverrides ?? live.workAgentOverrides,
     ...await withMemoryPolicySource(role.sources, tools),
-    context: { cwd, modeId: policy.modeId,
+    context: { cwd, date: promptDate, modeId: policy.modeId,
       expertId: snapshot.prompt?.expertId ?? null, expertLabel: snapshot.prompt?.expertLabel ?? null,
       workAgentId: null, skillBody: turn?.skillBody ?? snapshot.prompt?.skillBody ?? null,
       memoryBlock: null, memoryEnabled: false, codeMapBlock: nonempty(codeMapBlock), codeMapInjectionEnabled: codeMapEnabled,
       contextDocumentsBlock: nonempty(contextDocumentsBlock), contextDocumentsInjectionEnabled: documentsEnabled,
       chatLinksBlock: snapshot.prompt?.chatLinksBlock ?? null, workspaceReposBlock: nonempty(workspaceReposBlock), enabledToolIds: tools.map(row => row.function.name),
+      skillIndexBlock: snapshot.prompt?.skillIndexBlock ?? null,
+      preferStringEdits: isClaudeModel(model, inspection?.provider),
       infoPresetId: meta.activeInfoPresetId ?? 'general-assistant', planGranularity: meta.planning?.granularity ?? 'medium',
       flaticonIconGuidanceEnabled: meta.flaticonIconGuidanceEnabled !== false, userMessagePreview: query.slice(0, 200),
       localModelGuidance: ['on', 'off'].includes(meta.localModelGuidance) ? meta.localModelGuidance : 'auto',
       providerIsLocal: providerRunsLocally(model.providerId, inspection?.provider),
       permissionLevel: policy.permissionLevel, turnClamp: policy.turnClamp ?? null,
       shellSandboxMode, browserActivated: history.some(row => /browser_/.test(row.toolName ?? '')),
-    }, rules: snapshot.prompt?.rules ?? live.settings.rules, separateCliContext: cli,
+    }, rules: snapshot.prompt?.rules ?? live.settings.rules,
+    // Workspace instructions and context documents stay in the system prompt,
+    // which is stable within a chat. Agent CLIs keep a fixed native prompt, so
+    // they get those parts in their turn context instead.
+    separateCliContext: cli,
   });
   const contextBodies = {};
   if (nonempty(codeMapBlock)) contextBodies['code-map'] = codeMapBlock;
@@ -619,9 +700,15 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   const surfaceContext = surfaceData && Object.keys(surfaceData).length
     ? '\n\n' + wrapUntrusted(JSON.stringify(surfaceData), { source: 'send-context' }) : '';
   const goalContext = intent?.goalDriven ? '\n\nThis is a continuation toward the user\'s active goal. Verify completion before reporting success.' : '';
-  const turnContext = resumeGuidance + goalContext + enrichmentNotice + surfaceContext;
-  const prepared = { systemPrompt: composed.systemPrompt + taskGuidance + (cli ? '' : turnContext),
-    ...(cli ? { cliTurnContext: (composed.cliTurnContext ?? '') + turnContext } : {}),
+  const dateContext = promptDate !== today ? `
+
+Today's date is ${today}.` : '';
+  const turnContext = ((composed.cliTurnContext ?? '') + resumeGuidance + goalContext + enrichmentNotice + surfaceContext + dateContext).trim();
+  const prepared = { systemPrompt: composed.systemPrompt + taskGuidance,
+    runOptions: { lazyTools: live.settings.tools?.lazyTools !== false },
+    // Agent CLIs carry it in their own field; other providers get it on this
+    // turn's user message, for the request only (run-turn applies it).
+    ...(cli ? { cliTurnContext: turnContext } : turnContext ? { turnContext } : {}),
     tools, model, cwd, policy, contextBodies, enrichmentOmissions, checkoutIdentity,
     selectedModelSelection: resolved.selection,
     sendCapabilities,

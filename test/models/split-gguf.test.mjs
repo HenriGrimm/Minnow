@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import {
-  assertSplitGgufSiblings,
+  listSplitGgufSiblings,
   expandSplitGgufFilenames,
   parseSplitGgufFilename,
 } from '../../server/models/split-gguf.js';
@@ -49,7 +49,7 @@ describe('split GGUF helpers', () => {
     );
   });
 
-  describe('assertSplitGgufSiblings', () => {
+  describe('listSplitGgufSiblings', () => {
     /** @type {string} */
     let dir;
 
@@ -64,7 +64,7 @@ describe('split GGUF helpers', () => {
     test('no-ops when splitCount is 1', async () => {
       const shard1 = path.join(dir, 'solo.gguf');
       await fsp.writeFile(shard1, 'GGUF');
-      await assertSplitGgufSiblings(shard1, 1);
+      assert.deepEqual(await listSplitGgufSiblings(shard1, 1), []);
     });
 
     test('accepts a complete 00001..00003 set', async () => {
@@ -72,7 +72,10 @@ describe('split GGUF helpers', () => {
       await fsp.writeFile(shard1, 'GGUF');
       await fsp.writeFile(path.join(dir, 'weights-00002-of-00003.gguf'), 'GGUF');
       await fsp.writeFile(path.join(dir, 'weights-00003-of-00003.gguf'), 'GGUF');
-      await assertSplitGgufSiblings(shard1, 3);
+      assert.deepEqual(await listSplitGgufSiblings(shard1, 3), [
+        { filePath: path.join(dir, 'weights-00002-of-00003.gguf'), size: 4 },
+        { filePath: path.join(dir, 'weights-00003-of-00003.gguf'), size: 4 },
+      ]);
     });
 
     test('throws when a sibling is missing', async () => {
@@ -80,7 +83,7 @@ describe('split GGUF helpers', () => {
       await fsp.writeFile(shard1, 'GGUF');
       await fsp.writeFile(path.join(dir, 'missing-00002-of-00003.gguf'), 'GGUF');
       await assert.rejects(
-        () => assertSplitGgufSiblings(shard1, 3),
+        () => listSplitGgufSiblings(shard1, 3),
         /missing missing-00003-of-00003\.gguf/,
       );
     });
@@ -88,7 +91,7 @@ describe('split GGUF helpers', () => {
     test('refuses -m pointed at shard 00002', async () => {
       const shard2 = path.join(dir, 'weights-00002-of-00003.gguf');
       await assert.rejects(
-        () => assertSplitGgufSiblings(shard2, 3),
+        () => listSplitGgufSiblings(shard2, 3),
         /must point at shard 00001/,
       );
     });

@@ -11,13 +11,13 @@ import { readCliCheckpoint } from '../generations/agent-cli/checkpoints.js';
 // Shell can implement every one of these operations. A native write profile
 // requires the equivalent filesystem/Git capabilities in the execution catalog.
 export const NATIVE_READ_TOOLS = Object.freeze([
-  'read_file', 'read_file_range', 'read_document', 'list_directory', 'find_files',
-  'grep', 'search_in_file', 'get_file_metadata', 'execute_command', 'run_python', 'run_javascript',
-  'git_status', 'git_diff', 'git_log', 'git_branch', 'repo_map', 'find_symbol', 'read_symbol', 'who_calls',
+  'read_file', 'read_document', 'list_directory', 'find_files',
+  'grep', 'get_file_metadata', 'execute_command', 'run_python', 'run_javascript',
+  'git_status', 'git_diff', 'repo_map', 'find_symbol', 'read_symbol', 'who_calls',
 ]);
 export const NATIVE_WRITE_TOOLS = Object.freeze([
-  'save_file', 'make_directory', 'append_file', 'insert_at_line', 'replace_text_in_file',
-  'apply_patch', 'delete_path', 'move_file', 'copy_file', 'git_add', 'git_commit', 'git_checkout',
+  'save_file', 'append_file', 'insert_at_line', 'replace_text_in_file',
+  'apply_patch', 'delete_path', 'git_add', 'git_commit', 
   'create_pdf', 'create_spreadsheet', 'create_word_document',
 ]);
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -27,7 +27,7 @@ const uncertain = message => Object.assign(new ChatContractError('recovery_requi
 const id = value => typeof value === 'string' && value.length > 0 && value.length <= 256 && !/[\u0000-\u001f\u007f]/.test(value);
 const key = value => process.platform === 'win32' ? path.resolve(value).toLowerCase() : path.resolve(value);
 const MAX_NATIVE_ARGUMENT_BYTES = 512 * 1024;
-const NATIVE_GIT_READ_TOOLS = new Set(['git_status', 'git_diff', 'git_log', 'git_branch']);
+const NATIVE_GIT_READ_TOOLS = new Set(['git_status', 'git_diff']);
 
 // Redact before the shared diagnostic tail limit, including quoted JSON/env
 // values and CLI flags that the ordinary error-message matcher does not cover.

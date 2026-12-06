@@ -811,11 +811,11 @@ function installUnloadedHistoryTrap(chat: Chat): void {
   Object.defineProperty(chat, 'history', {
     configurable: true,
     enumerable: true,
-    get() {
-      if (chat.historyLoaded === false && !warned) {
+    get(this: Chat) {
+      if (this.historyLoaded === false && !warned) {
         warned = true;
         console.error(
-          `[sessions] chat.history read before ensureChatHistoryLoaded (${chat.id})`,
+          `[sessions] chat.history read before ensureChatHistoryLoaded (${this.id})`,
           new Error().stack,
         );
       }
@@ -1217,13 +1217,25 @@ export function getExpertChats(expertId: string): Chat[] {
  * Await this (or {@link ensureChatHistoryLoaded}) before painting the transcript —
  * lazy-boot chats start with `history: []` until the history GET lands.
  */
+/**
+ * Record the chat just made active. Reload restores the workspace's remembered
+ * chat, so every path that sets `activeId` from a user choice must call this.
+ */
+export function rememberActivatedChat(chat: Chat): void {
+  const state = sessionState;
+  if (!state || state.activeId !== chat.id) return;
+  const workspaceKey = normalizeWorkspacePath(chat.workspacePath ?? '');
+  if (workspaceKey) rememberActiveChatForWorkspaceKey(workspaceKey);
+  maybeRememberActiveChatForForegroundApp(state, chat);
+}
+
 export async function activateChatById(id: string): Promise<void> {
   const state = requireSessionState();
   const chat = state.chats.find((c) => c.id === id);
   if (!chat) return;
   state.activeId = id;
   markSessionScalarsDirty();
-  maybeRememberActiveChatForForegroundApp(state, chat);
+  rememberActivatedChat(chat);
   scheduleSaveSessions();
   if (chat.historyLoaded === false) {
     paintChatHistoryPendingInForegroundShell();
@@ -1772,7 +1784,8 @@ export async function refreshSessionsFromServer(signal?: AbortSignal): Promise<{
     if (local && protectedChat(local)) { deferred = true; continue; }
     if (local) {
       for (const key of Object.keys(local)) delete (local as unknown as Record<string, unknown>)[key];
-      Object.assign(local, chat);
+      // Copy descriptors, not values: an unloaded row keeps its lazy `history` accessor unread.
+      Object.defineProperties(local, Object.getOwnPropertyDescriptors(chat));
     } else {
       state.chats.push(chat);
     }
@@ -1863,6 +1876,42 @@ export function applySharedChatAttention(chatId: string, fields?: Record<string,
   // Observer updates invalidate presentation without becoming local persistence edits.
   if (fields || history) noteChatMutation(chat);
   return chat;
+}
+
+/**
+ * A first send just made this chat a server chat. The server retitled it from
+ * the prompt and opened its presentation revision; adopt both so this window's
+ * next draft or title edit is a fenced presentation write, not a stale save the
+ * server must treat as a competing window.
+ */
+export function adoptManagedChatPresentation(chatId: string, fields?: Record<string, unknown>): void {
+  const chat = sessionState?.chats.find(row => row.id === chatId);
+  const revision = Number(fields?.agentPresentationRevision);
+  if (!chat || chat.chatCommandVersion !== 1 || !Number.isSafeInteger(revision) || revision < 0) return;
+  if (typeof fields?.name === 'string' && fields.name.trim() && isPlaceholderChatName(chat.name)) chat.name = fields.name;
+  chatPresentationRevisions.set(chatId, revision);
+}
+
+/**
+ * The server's reply to this window's own configure is canonical for the shell
+ * fields it patched, even while unrelated local edits (a usage ledger) keep the
+ * chat dirty and frames therefore leave its name alone. When the whole shell
+ * then matches, the reply's presentation revision becomes this window's base.
+ */
+export function adoptManagedChatConfiguration(chatId: string, patched: readonly ('name' | 'pinnedAt' | 'archivedAt')[], fields?: Record<string, unknown>): void {
+  const chat = sessionState?.chats.find(row => row.id === chatId);
+  if (!chat || chat.chatCommandVersion !== 1 || !fields) return;
+  const record = chat as unknown as Record<string, unknown>;
+  for (const key of patched) {
+    if (!Object.hasOwn(fields, key)) continue;
+    if (fields[key] === null) delete record[key];
+    else record[key] = fields[key];
+  }
+  const shell = (source: Record<string, unknown>, key: string) => source[key] ?? (key === 'pinnedAt' ? null : '');
+  const matches = ['name', 'groupId', 'pinnedAt', 'composerDraft'].every(key => shell(fields, key) === shell(record, key));
+  const revision = Number(fields.agentPresentationRevision);
+  if (matches && Number.isSafeInteger(revision) && revision >= 0) chatPresentationRevisions.set(chatId, revision);
+  noteChatMutation(chat);
 }
 
 export function applySharedChatFrame(

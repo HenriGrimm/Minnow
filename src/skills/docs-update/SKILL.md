@@ -33,4 +33,4 @@ disable-model-invocation: false
 
 ## Tools
 
-`read_file`, `save_file`, `search_in_file`, `list_directory`, `git_diff`
+`read_file`, `save_file`, `grep`, `list_directory`, `git_diff`

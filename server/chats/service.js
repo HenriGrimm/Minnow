@@ -3,12 +3,11 @@ import { createChatRepository, hashChatPayload } from './repository.js';
 import { assertCaller, assertCallerCanTarget } from './caller.js';
 import { createChatPolicy, intersectChatPolicies, assertChatPolicyWithinCeiling, assertChatToolAllowed } from './policy.js';
 import { ChatContractError, validateChatCommand, validateChatId, validateModelSelection, validateChatTaskResult, validateChatError, validateChatSendIntent } from './contracts.js';
-import { captureChatTurnIntent } from './preparation.js';
+import { captureChatTurnIntent, withChatReadScope } from './preparation.js';
 import { getAgentConversationsFeature, getOrdinaryChatExecutionFeature } from './feature.js';
 import { resolveAgentModelSelection } from './model-selection.js';
-import { ordinaryChatScopeBlocker, ordinaryChatHistoryBlocker } from './ordinary-routing.js';
 import { assertOrdinaryChatConsent, ordinaryChatConsentHash } from './ordinary-consent.js';
-import { createOrdinaryRootAdmission } from './ordinary-create.js';
+import { createOrdinaryRootAdmission, newRootBlocker } from './ordinary-create.js';
 import { createChatTaskRepository } from './task-repository.js';
 
 const ACTIVE = new Set(['running', 'waiting', 'waiting_for_model', 'loading_model', 'waiting_for_agents', 'waiting_for_input', 'waiting_for_approval']);
@@ -278,7 +277,8 @@ export function createChatCommandService({
     checked(validateChatId(input.chatId));
     const key = keyFor(input), intent = hashChatPayload({ ...input, mode, clientRequestId: key,
       ...(legacyCompletion ? { legacyCompletion: true, retainOnly: legacyCompletion.retainOnly } : {}) });
-    return serialized(input.chatId, async () => {
+    // The policy snapshots below share one catalog read (withChatReadScope).
+    return serialized(input.chatId, () => withChatReadScope(async () => {
       assertLegacyAdmission();
       const previous = await replay(caller, input, key, intent);
       if (previous) return previous;
@@ -286,8 +286,13 @@ export function createChatCommandService({
       let { target, source } = await authorizeWithSource(caller, input.chatId, 'send', true);
       verifyOrdinaryAction(caller, 'send', input, target, proof, source);
       const epoch = repository.getCancellationEpoch(input.chatId);
-      if (caller.actor === 'human' && target.chat.chatCommandVersion !== 1) {
-        failure('capability_unavailable', 'Ordinary server execution requires an idle, durably reconciled parity-ready promotion before command admission. Continue using this conversation\'s existing execution host until routing is available.');
+      const adopting = target.chat.chatCommandVersion !== 1;
+      if (adopting) {
+        if (caller.actor !== 'human' || mode === 'steer') failure('capability_unavailable', 'This conversation has not started on the server yet');
+        const blocker = adoptionBlocker(input.chatId);
+        if (blocker) failure('capability_unavailable', blocker === 'legacy_history'
+          ? 'This chat ran on the retired renderer engine and is read-only. Start a new chat to continue.'
+          : `This chat cannot start on the server (${blocker}).`);
       }
       const workspacePreparation = mode !== 'steer' && typeof captureWorkspacePreparation === 'function'
         ? await captureWorkspacePreparation(target) : null;
@@ -347,7 +352,11 @@ export function createChatCommandService({
           failure('ownership_conflict', 'The automatic completion subscription was stopped');
         }
         if (caller.actor === 'human') repository.setAutoResumeBlocked(input.chatId, false);
-        if (capturedProfile) repository.saveProfile(input.chatId, capturedProfile);
+        if (adopting) {
+          const blocker = adoptionBlocker(input.chatId);
+          if (blocker) failure('ownership_conflict', `The conversation changed before its first send (${blocker})`);
+          repository.ensureManagedChat(input.chatId, { projectId: target.scope.projectId, ...(capturedProfile ? { profile: capturedProfile } : {}) });
+        } else if (capturedProfile) repository.saveProfile(input.chatId, capturedProfile);
         if (workspacePreparation) admitWorkspacePreparation(input.chatId, workspacePreparation);
         const causal = caller.actor === 'system' ? { causalRootId: command.provenance.causalRootId, causalDepth: input.delivery?.causalDepth ?? 0 }
           : admitCausality?.({ caller, command }) ?? { causalRootId: command.provenance.causalRootId, causalDepth: 0 };
@@ -381,82 +390,29 @@ export function createChatCommandService({
           state: 'queued', ...(mode === 'steer' ? { executionId: live.execution.executionId } : {}),
         });
       });
+      if (adopting) emit({ type: 'configuration', chatId: input.chatId });
       announce(record);
       if (mode !== 'steer' && record.state === 'queued') schedule(input.chatId);
       return receipt(record);
-    });
+    }));
   }
   const send = (caller, input, proof) => sendCommand(caller, input, null, proof);
-  function routingState(chatId) {
+  /**
+   * Every chat runs on the server. A chat the renderer created is adopted by its
+   * first human send while it is still an empty root; a chat that already has
+   * history from the retired renderer engine stays read-only.
+   */
+  function adoptionBlocker(chatId) {
     const chat = repository.getChat(chatId);
-    if (chat.chatCommandVersion === 1) return { chatId, route: 'server', eligible: true, reason: 'already_canonical', revision: chat.revision };
-    const state = ordinaryFeature(), existing = chat.messageCount > 0;
+    if (chat.chatCommandVersion === 1) return null;
     const db = repository.getDatabase();
-    const storedController = db.prepare('SELECT 1 FROM chat_loops WHERE chat_id=? LIMIT 1').get(chatId)
-      || db.prepare('SELECT 1 FROM chat_sub_agent_runs WHERE chat_id=? LIMIT 1').get(chatId);
-    const busy = externallyOwned(chatId) || active.has(chatId) || repository.getLease(chatId)?.state === 'active' || queued(chatId).length;
-    const reason = busy ? 'legacy_owner_active' : storedController ? 'legacy_controller_active' : ordinaryChatScopeBlocker(chat)
-      ?? ordinaryChatHistoryBlocker(repository.readTranscript(chatId)?.messages ?? [])
-      ?? (!state?.admissionEnabled || existing && !state?.promotionEnabled ? state?.reason ?? 'capability_unavailable' : null);
-    return { chatId, route: 'legacy', eligible: !reason, reason: reason ?? (existing ? 'idle_root' : 'new_root'), revision: chat.revision };
-  }
-  async function ordinaryEligibility(caller, chatId) {
-    await authorize(caller, chatId, 'read');
-    return routingState(chatId);
-  }
-  /** Promotion changes ownership only, never starts a turn or releases a legacy lease. */
-  async function promote(caller, input) {
-    requireCaller(caller);
-    // A scheduler run may promote only a root it just created and has not used
-    // yet (automation chat_create); anything with history stays renderer-only.
-    const newRootOnly = caller.actor === 'human' && caller.ingress === 'scheduler';
-    if (caller.actor !== 'human' || (caller.ingress !== 'renderer' && !newRootOnly)) failure('caller_denied', 'Only the local conversation client may promote an idle root');
-    fields(input, ['chatId', 'expectedRevision', 'clientRequestId']);
-    checked(validateChatId(input.chatId)); checked(validateChatId(input.clientRequestId));
-    if (!Number.isSafeInteger(input.expectedRevision) || input.expectedRevision < 0) failure('invalid_request', 'Promotion requires the durably saved revision');
-    const receiptId = hashId('promotion', [caller.scope.projectId, input.chatId, caller.ingress, input.clientRequestId].join(':'));
-    const intentHash = hashChatPayload(input);
-    const replay = () => {
-      const prior = repository.getOutbox(receiptId);
-      if (!prior) return null;
-      if (prior.kind !== 'conversation.promoted' || prior.payload.intentHash !== intentHash) failure('idempotency_conflict', 'Promotion identity was reused');
-      return { ...prior.payload.receipt, replayed: true };
-    };
-    return serialized(input.chatId, async () => {
-      const target = await authorize(caller, input.chatId, 'send');
-      const previous = replay(); if (previous) return previous;
-      if (target.chat.chatCommandVersion === 1) return { chatId: input.chatId, disposition: 'already_canonical', revision: target.chat.revision, replayed: false };
-      const epoch = repository.getCancellationEpoch(input.chatId);
-      if (disposed || !feature()?.recoveryEnabled) failure('capability_unavailable', 'The conversation service is unavailable');
-      const assertEligible = () => {
-        if (repository.getCancellationEpoch(input.chatId) !== epoch) failure('ownership_conflict', 'Conversation stopped during promotion');
-        const state = routingState(input.chatId);
-        if (state.revision !== input.expectedRevision) failure('stale_revision', 'The saved conversation changed before promotion');
-        if (!state.eligible) failure(state.reason === 'legacy_owner_active' ? 'ownership_conflict' : 'capability_unavailable', 'Ordinary execution cannot promote this conversation: ' + state.reason);
-        if (newRootOnly && state.reason !== 'new_root') failure('caller_denied', 'A scheduled run may only promote a new empty chat');
-      };
-      assertEligible();
-      const selection = await selectionFor(target, caller, { chatId: input.chatId }, false);
-      if (typeof captureProfile !== 'function') failure('capability_unavailable', 'The server cannot capture an ordinary execution profile');
-      const profile = await captureProfile({ target, selection, caller, input: { chatId: input.chatId, message: '' } });
-      if (!profile?.snapshot?.policy) failure('capability_unavailable', 'The ordinary execution profile is incomplete');
-      const current = await authorize(caller, input.chatId, 'send');
-      if (current.scope.projectId !== target.scope.projectId || current.scope.canonicalKey !== target.scope.canonicalKey ||
-          target.checkoutIdentity && current.checkoutIdentity !== target.checkoutIdentity) failure('workspace_denied', 'The checkout changed during promotion');
-      const result = repository.atomic(() => {
-        const previous = replay(); if (previous) return previous;
-        if (disposed || !feature()?.recoveryEnabled) failure('capability_unavailable', 'The conversation service is unavailable');
-        assertEligible();
-        // Recheck the live gate and owner after every asynchronous preparation.
-        const chat = repository.ensureManagedChat(input.chatId, { projectId: target.scope.projectId, profile });
-        const receipt = { chatId: chat.id, disposition: 'promoted', revision: chat.revision, replayed: false };
-        repository.putOutbox({ outboxId: receiptId, chatId: chat.id, kind: 'conversation.promoted', payload: { intentHash, receipt } });
-        const claim = repository.claimOutbox(receiptId, 'promotion-receipt'); repository.finishOutbox(receiptId, claim);
-        return receipt;
-      });
-      emit({ type: 'configuration', chatId: input.chatId });
-      return result;
-    });
+    // A new root may carry one summary of the thread it forked from; any other
+    // saved row is history from the retired renderer engine.
+    if (db.prepare("SELECT 1 FROM messages WHERE chat_id=? AND json_extract(payload_json,'$.role')!='context' LIMIT 1").get(chatId)) return 'legacy_history';
+    if (db.prepare('SELECT 1 FROM chat_loops WHERE chat_id=? LIMIT 1').get(chatId)
+      || db.prepare('SELECT 1 FROM chat_sub_agent_runs WHERE chat_id=? LIMIT 1').get(chatId)) return 'legacy_controller_active';
+    if (externallyOwned(chatId) || active.has(chatId) || repository.getLease(chatId)?.state === 'active' || queued(chatId).length) return 'legacy_owner_active';
+    return newRootBlocker(chat);
   }
   const chooseWorkspace = (caller, input) => serialized(input.chatId, async () => {
     requireCaller(caller);
@@ -1253,7 +1209,6 @@ export function createChatCommandService({
     return { chatId: input.chatId, commandId: assignment.commandId, status: 'ready' };
   });
   const service = {
-    ordinaryEligibility, promote,
     async replayAgentAction(caller, operation, input) {
       requireCaller(caller);
       if (caller.actor !== 'agent' || !['send', 'stop'].includes(operation)) failure('caller_denied', 'Invalid agent receipt request');

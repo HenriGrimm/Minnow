@@ -48,18 +48,23 @@ export function projectChatRelationships(chats: readonly Chat[]): ChatRelationsh
   } };
 }
 
+export const LEGACY_ENGINE_READ_ONLY = 'This chat ran on the retired renderer engine and is read-only. Start a new chat to continue.';
+
 export function chatReadOnlyReason(chat: Chat): string | null {
   if (chat.kind === 'expert' || chat.kind === 'expert-lab') return 'Experts has been retired. This saved transcript is read-only.';
   const relation = chat.agentConversation;
-  if (!relation) return null;
+  if (!relation) {
+    // Every chat runs on the server engine; history from the retired renderer engine is kept, read-only.
+    // A new root may carry only the summary of the thread it forked from.
+    // An unloaded chat answers from its count: reading `history` would trip the lazy-load trap.
+    const hasHistory = chat.historyLoaded === false
+      ? (chat.messageCount ?? 0) > 1
+      : chat.history.some(message => message.role !== 'context');
+    return chat.chatCommandVersion !== 1 && hasHistory ? LEGACY_ENGINE_READ_ONLY : null;
+  }
   if (relation.origin === 'native') return 'This native agent conversation is available for inspection. Continue it in its original host.';
   if (chat.chatCommandVersion !== 1 || relation.capabilities?.canSend !== true) return 'This saved agent conversation is inspect-only. Open its parent to start new work.';
   return null;
-}
-
-/** Canonical and imported agent transcripts cannot be rewritten by legacy local branch helpers. */
-export function supportsLocalHistoryMutation(chat: Chat): boolean {
-  return chat.chatCommandVersion !== 1 && !chatReadOnlyReason(chat) && !isGraphiteSideChat(chat);
 }
 
 export function supportsManagedHistoryMutation(chat: Chat): boolean {
