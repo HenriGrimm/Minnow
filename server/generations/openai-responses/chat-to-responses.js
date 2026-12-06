@@ -289,7 +289,7 @@ function reasoningTextFromItem(item) {
         return '';
       })
       .filter(Boolean)
-      .join('');
+      .join('\n\n');
   }
   if (typeof item.content === 'string') return item.content;
   return '';
@@ -335,7 +335,8 @@ export function responsesJsonToOpenAiCompletion(data, modelId) {
       continue;
     }
     if (item.type === 'reasoning') {
-      reasoning += reasoningTextFromItem(item);
+      const text = reasoningTextFromItem(item);
+      if (text) reasoning += (reasoning ? '\n\n' : '') + text;
       continue;
     }
     if (item.type === 'function_call') {

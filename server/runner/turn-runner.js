@@ -1017,6 +1017,10 @@ function createTurnRunner(deps) {
         return spliced > 0;
       };
       const emitTurnEvent = (event) => {
+        // Reasoning still queued for the microtask flush must land before its
+        // end marker. Arriving after, it reopens the live "Thinking…" row while
+        // tool arguments stream, and nothing closes it until the call lands.
+        if (event?.type === "reasoning_end" && pendingLive?.partialReasoning !== undefined) flushLiveActivity();
         if (typeof input.onTurnEvent !== "function") return;
         try {
           input.onTurnEvent(event);

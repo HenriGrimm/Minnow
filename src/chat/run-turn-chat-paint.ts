@@ -536,6 +536,13 @@ export function createChatTurnEventPainter(host: ChatTurnPaintHost): ChatTurnEve
     }
     if (event.type === 'tool_streaming') {
       flushPaint({ immediateMarkdown: true });
+      // Arguments are streaming, so the model has left reasoning. A thinking event
+      // that slipped in after reasoning_end would otherwise keep "Thinking…" live
+      // until the whole call lands, which reads as a stuck chat.
+      if (lastThinking && !reasoningPhaseEnded) {
+        reasoningPhaseEnded = true;
+        host.thoughtController.endReasoningPhase?.();
+      }
       lastStreamingToolName = event.name;
       bindToolStartIndicator();
       return;

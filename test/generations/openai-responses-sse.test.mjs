@@ -50,3 +50,16 @@ describe('createResponsesSseTranslator', () => {
     assert.ok(joined.endsWith('data: [DONE]\n\n'));
   });
 });
+
+describe('Responses reasoning summary parts', () => {
+  test('separate parts with a paragraph break so each title starts a line', () => {
+    const translator = createResponsesSseTranslator();
+    const event = (summary_index, delta, item_id = 'rs_1') =>
+      `event: response.reasoning_summary_text.delta\ndata: ${JSON.stringify({ type: 'response.reasoning_summary_text.delta', item_id, summary_index, delta })}\n\n`;
+    const out = translator.push(
+      event(0, '**First**\n\nbody') + event(0, ' more') + event(1, '**Second**\n\nnext') + event(0, '**Third**', 'rs_2'),
+    );
+    const reasoning = parseDataLines(out.join('')).map((chunk) => chunk.choices[0].delta.reasoning).join('');
+    assert.equal(reasoning, '**First**\n\nbody more\n\n**Second**\n\nnext\n\n**Third**');
+  });
+});

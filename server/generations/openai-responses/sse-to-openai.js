@@ -44,6 +44,8 @@ export function createResponsesSseTranslator() {
   let sawToolCall = false;
   let emittedFinish = false;
   let closed = false;
+  /** Reasoning part last streamed (`item:summary_index`), so parts don't run together. */
+  let reasoningPartKey = '';
 
   /**
    * @param {string} type
@@ -61,7 +63,13 @@ export function createResponsesSseTranslator() {
       case 'response.reasoning_text.delta': {
         const text = typeof data.delta === 'string' ? data.delta : '';
         if (!text) return null;
-        return encoder.encodeStreamPart({ type: 'reasoning-delta', text });
+        // Each summary part opens with its own `**Title**`; a paragraph break
+        // between parts keeps that title on its own line for the Thinking row.
+        const index = data.summary_index ?? data.content_index ?? 0;
+        const key = `${typeof data.item_id === 'string' ? data.item_id : ''}:${index}`;
+        const separator = reasoningPartKey && key !== reasoningPartKey ? '\n\n' : '';
+        reasoningPartKey = key;
+        return encoder.encodeStreamPart({ type: 'reasoning-delta', text: separator + text });
       }
       case 'response.output_item.added': {
         const item = data.item && typeof data.item === 'object' ? data.item : null;

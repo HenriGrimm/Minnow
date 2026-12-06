@@ -474,6 +474,38 @@ describe('P10-F per-round transcript rows (MIN-771)', () => {
     assert.ok(stub.wrap.querySelector('.tool-start-indicator'), 'Calling… still mounts');
   });
 
+  test('tool_streaming settles thinking that arrived after reasoning_end', () => {
+    const ticks: Array<() => void> = [];
+    const stub = hostStub({
+      schedulePaintTick: (cb) => { ticks.push(cb); },
+      scrollTranscript: () => {},
+      scheduleMarkdown: () => {},
+    });
+    const phases: string[] = [];
+    const thoughts = new ThoughtBubbleController(stub.wrap, {
+      onThinkingStart: () => phases.push('start'),
+      onReasoningEnded: () => phases.push('end'),
+    });
+    const streamStatus = { setPhase() {}, setThinkingElapsed() {}, setRuntimeDetail() {}, dispose() {} };
+    const painter = createChatTurnEventPainter({ ...stub.host, streamStatus, thoughtController: thoughts });
+
+    painter.onEvent({ type: 'thinking', text: 'Need to write the file.' });
+    painter.onEvent({ type: 'reasoning_end' });
+    // The last reasoning token lands after its end marker, then arguments stream.
+    painter.onEvent({ type: 'thinking', text: 'Need to write the file. Writing it now.' });
+    painter.onEvent({ type: 'tool_streaming', name: 'save_file' });
+    for (const tick of ticks.splice(0)) tick();
+
+    const panel = stub.wrap.querySelector('.thoughts-panel-wrap');
+    assert.ok(panel);
+    assert.equal(panel?.classList.contains('thoughts-panel-wrap--live'), false, 'Thinking… must not stay live');
+    assert.equal(stub.wrap.querySelector('.thought-stage'), null);
+    assert.equal(phases.at(-1), 'end');
+    stub.wrap.querySelector<HTMLButtonElement>('.thoughts-toggle')?.click();
+    assert.match(stub.wrap.querySelector('.thoughts-content')?.textContent ?? '', /Writing it now\./);
+    assert.ok(stub.wrap.querySelector('.tool-start-indicator'), 'Calling… mounts');
+  });
+
   test('round_end with tools finalizes one thought group per round and keeps tool rows under the caller', () => {
     const ticks: Array<() => void> = [];
     const durations: number[] = [1100, 2300];

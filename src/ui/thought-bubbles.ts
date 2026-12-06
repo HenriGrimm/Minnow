@@ -1,5 +1,6 @@
 import { resolveChatMount } from './chat-mount';
 import { splitThinkingSegments } from '../api/reasoning';
+import { scanReasoningHeading } from '../api/reasoning-heading';
 import { formatThinkingDuration } from './thinking-duration';
 import { setActivityShimmerText } from './activity-shimmer';
 import {
@@ -64,6 +65,15 @@ export class ThoughtBubbleController {
 
   private summaryStartedAt: number | null = null;
 
+  /** Latest step title from finalized segments of the current reasoning phase. */
+  private settledHeading: string | undefined;
+
+  /** Whether finalized segments ended inside a fenced code block (titles there are code). */
+  private headingInFence = false;
+
+  /** Title shown beside "Thinking…"; empty when the reasoning has none. */
+  private liveHeading = '';
+
   constructor(assistantWrap: HTMLElement, phaseCallbacks: ThoughtPhaseCallbacks = {}, private options: ThoughtsToggleOptions = {}) {
     this.assistantWrap = assistantWrap;
     this.phaseCallbacks = phaseCallbacks;
@@ -100,6 +110,7 @@ export class ThoughtBubbleController {
     this.openBuffer = '';
     this.joinedDisplayCache = null;
     this.elapsedMs = null;
+    this.resetHeading();
     this.teardownStage();
     this.resetStreamPhaseHints();
   }
@@ -151,6 +162,8 @@ export class ThoughtBubbleController {
       panel?.remove();
       this.reasoningPhaseEnded = false;
       this.thinkingStartNotified = false;
+      // A new think after tools or prose has its own steps; the old title is stale.
+      this.resetHeading();
     }
     this.invalidateJoinedDisplayCache();
     if (!this.thinkingStartNotified) {
@@ -166,12 +179,14 @@ export class ThoughtBubbleController {
         const seg = part.trim();
         if (seg) {
           this.finalizedSegments.push(seg);
+          this.settleHeading(seg);
         }
       }
       this.openBuffer = carry;
     }
 
     this.ensureThinkingPanel();
+    this.syncLiveHeading();
     this.syncFlowContent();
   }
 
@@ -259,6 +274,7 @@ export class ThoughtBubbleController {
     this.reasoningPhaseEnded = false;
     this.expanded = false;
     this.elapsedMs = null;
+    this.resetHeading();
     return segments;
   }
 
@@ -270,6 +286,32 @@ export class ThoughtBubbleController {
 
   private invalidateJoinedDisplayCache(): void {
     this.joinedDisplayCache = null;
+  }
+
+  /** Each finalized segment is scanned once, so long thinks cost O(delta) per chunk. */
+  private settleHeading(segment: string): void {
+    const scan = scanReasoningHeading(segment, this.headingInFence);
+    this.headingInFence = scan.inFence;
+    if (scan.heading) this.settledHeading = scan.heading;
+  }
+
+  private resetHeading(): void {
+    this.settledHeading = undefined;
+    this.headingInFence = false;
+    this.liveHeading = '';
+  }
+
+  /** Show the latest step title, or nothing; any parse miss leaves plain "Thinking…". */
+  private syncLiveHeading(): void {
+    let heading = this.settledHeading ?? '';
+    try {
+      heading = scanReasoningHeading(this.openBuffer, this.headingInFence, true).heading ?? heading;
+    } catch {
+      // Titles are decoration; never let a parse problem touch the stream.
+    }
+    if (heading === this.liveHeading) return;
+    this.liveHeading = heading;
+    this.updateToggleLabel();
   }
 
   private getDisplayText(): string {
@@ -306,11 +348,21 @@ export class ThoughtBubbleController {
       labelSpan.className = 'thoughts-toggle__label';
       labelSpan.textContent = LIVE_THINKING_LABEL;
 
+      const headingSpan = document.createElement('span');
+      headingSpan.className = 'thoughts-toggle__heading';
+      headingSpan.hidden = true;
+      const headingText = document.createElement('span');
+      headingText.className = 'thoughts-toggle__heading-text';
+      const headingElapsed = document.createElement('span');
+      headingElapsed.className = 'thoughts-toggle__heading-elapsed';
+      headingSpan.append(headingText, headingElapsed);
+
       const caret = document.createElement('span');
       caret.className = 'thoughts-caret thoughts-caret--pulse';
       caret.setAttribute('aria-hidden', 'true');
 
       btn.appendChild(labelSpan);
+      btn.appendChild(headingSpan);
       btn.appendChild(caret);
 
       const flow = document.createElement('div');
@@ -405,13 +457,30 @@ export class ThoughtBubbleController {
     const labelEl = this.toggleBtn.querySelector('.thoughts-toggle__label');
     if (!labelEl) return;
 
+    const heading = this.liveHeading;
+    const elapsed = this.elapsedMs != null && this.elapsedMs > 0 ? formatThinkingDuration(this.elapsedMs) : '';
     if (this.options.reasoningFormat === 'summary') {
       setActivityShimmerText(labelEl, 'Reasoning summary');
     } else {
-      const suffix = this.elapsedMs != null && this.elapsedMs > 0 ? ` ${formatThinkingDuration(this.elapsedMs)}` : '';
-      setActivityShimmerText(labelEl, LIVE_THINKING_LABEL, suffix);
+      // With a step title the duration trails it: "Thinking… Seed data 12s".
+      setActivityShimmerText(labelEl, LIVE_THINKING_LABEL, heading || !elapsed ? '' : ` ${elapsed}`);
     }
-    this.toggleBtn.setAttribute('aria-label', this.expanded ? 'Hide reasoning' : 'Show reasoning');
+    const headingEl = this.toggleBtn.querySelector<HTMLElement>('.thoughts-toggle__heading');
+    const titleEl = headingEl?.querySelector('.thoughts-toggle__heading-text');
+    const timeEl = headingEl?.querySelector('.thoughts-toggle__heading-elapsed');
+    if (headingEl && titleEl && timeEl) {
+      headingEl.hidden = !heading;
+      // Touch only what changed: the elapsed tick must not look like a new title to observers.
+      if (titleEl.textContent !== heading) {
+        titleEl.textContent = heading;
+        if (heading) headingEl.title = heading;
+        else headingEl.removeAttribute('title');
+      }
+      const suffix = heading && elapsed && this.options.reasoningFormat !== 'summary' ? ` ${elapsed}` : '';
+      if (timeEl.textContent !== suffix) timeEl.textContent = suffix;
+    }
+    const base = this.expanded ? 'Hide reasoning' : 'Show reasoning';
+    this.toggleBtn.setAttribute('aria-label', heading ? `${base}: ${heading}` : base);
   }
 
   private teardownStage(): void {

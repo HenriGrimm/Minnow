@@ -42,7 +42,7 @@ interface WorkGroup {
 }
 
 /** Text that ticks on a timer during a stream; never worth a transcript walk. */
-const LIVE_TEXT_LEAVES = '.stream-status__label, .stream-status__detail, .stream-status__elapsed, .tool-start-indicator__detail, .thoughts-toggle__label, .reasoning-summary-activity__elapsed';
+const LIVE_TEXT_LEAVES = '.stream-status__label, .stream-status__detail, .stream-status__elapsed, .tool-start-indicator__detail, .thoughts-toggle__label, .thoughts-toggle__heading-elapsed, .reasoning-summary-activity__elapsed';
 
 const controllers = new WeakMap<HTMLElement, { chat: Chat; sync: () => void; dispose: () => void }>();
 const expandedByChat = new WeakMap<Chat, Set<number>>();
@@ -582,7 +582,10 @@ function liveActivityText(mount: HTMLElement, rows: HTMLElement[], assistants: H
   const owners = new Set(Array.from(mount.querySelectorAll('.thoughts-panel-wrap--live'), (panel) => panel.closest('.msg')));
   const thinking = assistants.some((row) => row.dataset.streamPhase === 'thinking' || owners.has(row));
   const summary = latestAssistant?.querySelector('.reasoning-summary-activity');
-  return [narration || toolText || (summary ? 'Working' : thinking ? 'Thinking' : phaseLabel || 'Generating response'), runtime].filter(Boolean).join(' · ');
+  // The reasoning's latest step title, when it writes one; otherwise the plain phase word.
+  const heading = thinking ? mount.querySelector('.thoughts-panel-wrap--live .thoughts-toggle__heading:not([hidden]) .thoughts-toggle__heading-text')?.textContent?.trim() : '';
+  const phase = summary ? 'Working' : thinking ? 'Thinking' : phaseLabel || 'Generating response';
+  return [narration || toolText || (heading ? `${phase}: ${heading}` : phase), runtime].filter(Boolean).join(' · ');
 }
 
 function endLabel(run: TranscriptTurn['run'], failed: boolean, stopped: boolean, duration: string): string {

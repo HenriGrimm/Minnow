@@ -509,6 +509,60 @@ describe('TurnEvent members (P10-B)', () => {
     );
   });
 
+  // One read() can carry the last reasoning token and the first tool-call delta.
+  // A thinking event published after reasoning_end reopens the live "Thinking…"
+  // row on the client, which then sits there while the arguments stream.
+  for (const [label, toolEvent] of [
+    ['native tool_calls', { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_dt', type: 'function', function: { name: 'get_datetime', arguments: '' } }] } }] }],
+    ['tool envelope in reasoning', { choices: [{ delta: { reasoning_content: ' Now.<tool_call>{"name":"get_datetime","arguments":' } }] }],
+  ]) {
+    test(`no thinking after reasoning_end when reasoning and ${label} share a read`, { timeout: 20_000 }, async () => {
+      const events = [];
+      const sse = (chunk) => `data: ${JSON.stringify(chunk)}\n\n`;
+      const reads = [
+        sse({ choices: [{ delta: { reasoning_content: 'I should check the clock.' } }] }),
+        sse({ choices: [{ delta: { reasoning_content: ' Calling it.' } }] }) + sse(toolEvent),
+        label === 'native tool_calls'
+          ? sse({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: '{}' } }] } }] })
+          : sse({ choices: [{ delta: { reasoning_content: '{}}</tool_call>' } }] }),
+        sse({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }),
+      ];
+      await withFake([{ emit: proseSseChunks('It is noon.') }], async (baseUrl) => {
+        let requests = 0;
+        await runTurn({
+          chatId: CHAT_UUID,
+          seed: 'What time is it?',
+          tools: [DATETIME_TOOL],
+          model: { providerId: 'local-fake', id: 'fake-model' },
+          onEvent: (event) => events.push(event),
+          deps: stubDeps(baseUrl, {
+            runHeadlessToolBatch: passthroughBatch,
+            postChatCompletions: async (...args) => {
+              if (requests++ > 0) return postChatCompletionsHttp(...args);
+              let index = 0;
+              return new Response(new ReadableStream({
+                pull(controller) {
+                  if (index < reads.length) controller.enqueue(new TextEncoder().encode(reads[index++]));
+                  else controller.close();
+                },
+              }, { highWaterMark: 0 }));
+            },
+          }),
+          execute: async () => ({ content: 'noon' }),
+          ...CHAT_SHAPED,
+        });
+      });
+      const firstRound = events.slice(0, events.findIndex((e) => e.type === 'round_end'));
+      const types = firstRound.map((e) => e.type);
+      const reasoningEnd = types.indexOf('reasoning_end');
+      assert.ok(reasoningEnd !== -1, 'expected reasoning_end');
+      assert.deepEqual(types.slice(reasoningEnd).filter((t) => t === 'thinking'), [], `thinking after reasoning_end: ${types.join(',')}`);
+      const lastThinking = firstRound.filter((e) => e.type === 'thinking').at(-1);
+      assert.match(String(lastThinking?.text), /Calling it\./, 'the last reasoning token still reaches the client');
+      assert.ok(types.indexOf('tool_streaming') > reasoningEnd);
+    });
+  }
+
   for (const [format, fragments] of [
     ['JSON', ['<tool_', 'call>{"name":"get_date', 'time","arguments":', '{}}</tool_call>']],
     ['Qwen XML', ['<tool_', 'call><function=get_date', 'time>', '</function></tool_call>']],

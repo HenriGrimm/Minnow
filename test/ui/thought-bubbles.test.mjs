@@ -462,3 +462,70 @@ describe('anchorPersistedThoughtsOnRow', () => {
     assert.equal(streamStatus?.isConnected, false);
   });
 });
+
+describe('live reasoning step titles', { concurrency: false }, () => {
+  const heading = (wrap) => wrap.querySelector('.thoughts-panel-wrap--live .thoughts-toggle__heading');
+  const label = (wrap) => wrap.querySelector('.thoughts-panel-wrap--live .thoughts-toggle__label .activity-shimmer__text')?.textContent;
+
+  test('shows the latest bold or markdown title beside Thinking…', () => {
+    setupDom();
+    const wrap = assistantWrap();
+    document.body.append(wrap);
+    const ctrl = new ThoughtBubbleController(wrap);
+    ctrl.appendReasoningDelta('**Inspecting PR');
+    assert.equal(heading(wrap).hidden, true, 'a half-streamed title must not show');
+    ctrl.appendReasoningDelta(' workflow**\n\nLooking at CI.');
+    assert.equal(heading(wrap).hidden, false);
+    assert.equal(heading(wrap).textContent.trim(), 'Inspecting PR workflow');
+    assert.equal(label(wrap), 'Thinking…');
+    assert.match(wrap.querySelector('.thoughts-toggle').getAttribute('aria-label'), /Inspecting PR workflow/);
+    ctrl.appendReasoningDelta('\n\nMore plain thinking with no title.\n\n');
+    assert.equal(heading(wrap).textContent.trim(), 'Inspecting PR workflow', 'title holds until the next one');
+    ctrl.appendReasoningDelta('## Seed data specifics\nThe fixtures');
+    assert.equal(heading(wrap).textContent.trim(), 'Seed data specifics');
+    ctrl.endReasoningPhase();
+    assert.equal(heading(wrap), null);
+    assert.ok(!wrap.querySelector('.thoughts-toggle__heading'), 'settled toggle carries no live title');
+  });
+
+  test('stays plain Thinking… when the reasoning has no titles', () => {
+    setupDom();
+    const wrap = assistantWrap();
+    document.body.append(wrap);
+    const ctrl = new ThoughtBubbleController(wrap);
+    ctrl.appendReasoningDelta('The user wants a fix. I should **really** check\n\n```py\n# not a title\n');
+    ctrl.appendReasoningDelta('\n\n## still code\n```\nok');
+    assert.equal(heading(wrap).hidden, true);
+    assert.equal(heading(wrap).textContent, '');
+    assert.equal(label(wrap), 'Thinking…');
+    assert.equal(wrap.querySelector('.thoughts-toggle').getAttribute('aria-label'), 'Show reasoning');
+  });
+
+  test('moves the elapsed time after the title', () => {
+    setupDom();
+    const wrap = assistantWrap();
+    document.body.append(wrap);
+    const ctrl = new ThoughtBubbleController(wrap);
+    ctrl.setThinkingElapsed(4000);
+    ctrl.appendReasoningDelta('thinking');
+    const suffix = () => wrap.querySelector('.thoughts-toggle__label .activity-shimmer__suffix').textContent;
+    assert.match(suffix(), /4/);
+    ctrl.appendReasoningDelta('\n**Reading files**\n');
+    assert.equal(suffix(), '');
+    assert.match(wrap.querySelector('.thoughts-toggle__heading-elapsed').textContent, /4/);
+  });
+
+  test('a new think after tools drops the previous title', () => {
+    setupDom();
+    const wrap = assistantWrap();
+    document.body.append(wrap);
+    const ctrl = new ThoughtBubbleController(wrap);
+    ctrl.appendReasoningDelta('**Old step**\n\nbody');
+    ctrl.endReasoningPhase();
+    ctrl.appendReasoningDelta('fresh thinking without a title');
+    assert.equal(heading(wrap).hidden, true);
+    ctrl.resetFailedResponse();
+    ctrl.appendReasoningDelta('retry');
+    assert.equal(heading(wrap).hidden, true);
+  });
+});
