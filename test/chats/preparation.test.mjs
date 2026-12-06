@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { after, before, test } from 'node:test';
 import { buildChatPreparation } from '../../scripts/build-headless-runner.mjs';
 import { createChatPolicy, assertChatToolAllowed } from '../../server/chats/policy.js';
-import { captureChatProfile, captureChatTurnIntent, prepareChatExecution, resolveChatPolicyInput } from '../../server/chats/preparation.js';
+import { captureChatProfile, captureChatTurnIntent, isPatchTrainedModel, prepareChatExecution, resolveChatPolicyInput } from '../../server/chats/preparation.js';
 import { SUB_AGENT_COMPLETION_GUIDANCE } from '../../server/sub-agents/reporting.js';
 
 let directory;
@@ -86,6 +86,17 @@ function fixture(overrides = {}) {
     setTranscript: value => { transcript = value; },
   };
 }
+
+test('only GPT/Codex models are steered to apply_patch; every other family edits by exact string', () => {
+  for (const id of ['gpt-5.2', 'openai/gpt-4o', 'gpt-5-codex', 'o3', 'o4-mini', 'gpt-oss-120b']) {
+    assert.equal(isPatchTrainedModel({ id }, { apiKind: 'openai-v1' }), true, id);
+  }
+  for (const id of ['deepseek-v4.1-flash', 'qwen3-coder-30b', 'glm-4.6', 'kimi-k2', 'gemini-3-pro', 'claude-opus-5-5']) {
+    assert.equal(isPatchTrainedModel({ id }, { apiKind: 'openai-v1' }), false, id);
+  }
+  assert.equal(isPatchTrainedModel({ id: 'default' }, { agentCli: { kind: 'codex' } }), true);
+  assert.equal(isPatchTrainedModel({ id: 'gpt-5' }, { agentCli: { kind: 'claude' } }), false);
+});
 
 test('managed preparation forwards the live lazy setting without narrowing the authorized catalog', async () => {
   for (const cli of [false, true]) {
@@ -665,5 +676,33 @@ test('old Full disk flags never elevate a chat policy above the global mode', as
     const policy = await resolveChatPolicyInput(f.chat, f.scope, { adapters: f.adapters });
     assert.equal(policy.permissionLevel, permissionLevel ?? 'auto');
     assert.equal(policy.filesystemAccess, permissionLevel === 'full' ? 'full' : 'workspace');
+  }
+});
+
+test('the server prompt names the host OS and carries PR guidance only in a git workspace', async () => {
+  const { invalidateWorkspaceRepos } = await import('../../server/workspace/repos.js');
+  const f = fixture();
+  f.sources.builtinRaw['base/default.full.md'] = raw('base', 'default', 'SHARED BASE {{mode}} Platform: {{os}}');
+  f.sources.builtinRaw['tool-usage/default.full.md'] = raw('tool-usage', 'default', 'TOOLS');
+  f.sources.builtinRaw['tool-usage/pull-requests.md'] = raw('tool-usage', 'pull-requests', 'PR SECTIONS');
+  f.sources.builtinRaw['tool-usage/windows-shell.md'] = raw('tool-usage', 'windows-shell', 'CMD RULES');
+  const label = { darwin: 'macOS', win32: 'Windows', linux: 'Linux' }[process.platform];
+
+  invalidateWorkspaceRepos(directory);
+  const plain = await f.prepare();
+  if (label) assert.match(plain.systemPrompt, new RegExp(`Platform: ${label}`));
+  assert.doesNotMatch(plain.systemPrompt, /PR SECTIONS/);
+  assert.equal(/CMD RULES/.test(plain.systemPrompt), process.platform === 'win32');
+
+  const { execFileSync } = await import('node:child_process');
+  const repo = path.join(directory, 'app');
+  await fs.mkdir(repo, { recursive: true });
+  execFileSync('git', ['init', '-q', repo]);
+  try {
+    invalidateWorkspaceRepos(directory);
+    assert.match((await f.prepare()).systemPrompt, /PR SECTIONS/);
+  } finally {
+    await fs.rm(repo, { recursive: true, force: true });
+    invalidateWorkspaceRepos(directory);
   }
 });

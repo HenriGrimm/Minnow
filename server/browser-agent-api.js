@@ -322,6 +322,21 @@ function tabIdFrom(args) {
   return requiredId(args?.tab_id ?? args?.tabId, 'tab_id');
 }
 
+/** `wait_for` text or selector, if the call gave one. */
+function waitForFrom(args) {
+  return typeof args?.wait_for === 'string' && args.wait_for.trim() ? args.wait_for.trim() : '';
+}
+
+/** Wait for `wait_for` on an owned tab and describe the outcome as one result line. */
+async function waitForLine(browser, call, query) {
+  if (!query) return '';
+  const waitMs = Math.min(Number(call.timeoutMs) || 10_000, 30_000);
+  const out = await browser.waitFor({ ...call, query, waitMs });
+  return out.found
+    ? `\nWaited for: ${JSON.stringify(query)} (found after ${out.waitedMs} ms)`
+    : `\nWaited for: ${JSON.stringify(query)} (NOT found after ${out.waitedMs} ms)`;
+}
+
 function timeoutFrom(args) {
   const value = Number(args?.timeout_ms ?? args?.timeoutMs);
   return Number.isFinite(value) && value > 0 ? Math.min(120_000, Math.floor(value)) : undefined;
@@ -435,7 +450,8 @@ export async function executeAgentBrowserTool(name, args = {}, options = {}) {
     await refreshTrustedTabPolicy(browser, tabId);
     if (name === 'browser_navigate') {
       const url = requiredId(args.url, 'url');
-      return { result: await navigateOwned(browser, owner, tabId, lease, url, timeoutMs) };
+      const navigated = await navigateOwned(browser, owner, tabId, lease, url, timeoutMs);
+      return { result: navigated + await waitForLine(browser, call, waitForFrom(args)) };
     }
     if (name === 'browser_snapshot') {
       const snapshot = await browser.snapshot(call);
@@ -443,7 +459,8 @@ export async function executeAgentBrowserTool(name, args = {}, options = {}) {
     }
     if (name === 'browser_click') {
       const out = await browser.click({ ...call, uid: Number(args.uid) });
-      return { result: `Clicked [${out.uid}] ${out.role}${out.name ? ` "${out.name}"` : ''}` };
+      const waited = await waitForLine(browser, call, waitForFrom(args));
+      return { result: `Clicked [${out.uid}] ${out.role}${out.name ? ` "${out.name}"` : ''}${waited}` };
     }
     if (name === 'browser_fill') {
       const text = args.value != null ? String(args.value) : '';
@@ -456,12 +473,16 @@ export async function executeAgentBrowserTool(name, args = {}, options = {}) {
       return { result: formatValue(value) };
     }
     if (name === 'browser_screenshot') {
-      const shot = await browser.screenshot(call);
+      const waited = await waitForLine(browser, call, waitForFrom(args));
+      const shot = await browser.screenshot({ ...call, fullPage: args.full_page === true });
       if (!shot.ok) return { result: `Error: screenshot not captured (${shot.error})` };
       const data = await fs.readFile(shot.filePath);
       const url = `/api/browser/screenshot/${shot.id}`;
+      const page = shot.fullPage
+        ? `\nFull page: ${shot.fullPage.width}×${shot.fullPage.height}${shot.fullPage.contentHeight > shot.fullPage.height ? ` (page is ${shot.fullPage.contentHeight}px tall; captured the top ${shot.fullPage.height}px; scroll with browser_eval for the rest)` : ''}`
+        : '';
       return {
-        result: `Screenshot saved: ${shot.id}.png\nURL: ${url}\n(${Math.round(shot.sizeBytes / 1024)} KB)`,
+        result: `Screenshot saved: ${shot.id}.png\nURL: ${url}\n(${Math.round(shot.sizeBytes / 1024)} KB)${page}${waited}`,
         attachments: [{ type: 'image', url, mime: 'image/png', alt: 'Agent browser screenshot', dataUrl: `data:image/png;base64,${data.toString('base64')}` }],
       };
     }

@@ -482,9 +482,14 @@ export class AgentBrowserService extends EventEmitter {
     });
   }
 
-  /** @param {{owner:unknown,tabId:string,lease:string,timeoutMs?:number}} input */
+  /** @param {{owner:unknown,tabId:string,lease:string,timeoutMs?:number,fullPage?:boolean}} input */
   screenshot(input) {
-    return this.#run(input, 'screenshot', (tab) => tab.session.screenshot({ timeoutMs: input.timeoutMs }));
+    return this.#run(input, 'screenshot', (tab) => tab.session.screenshot({ timeoutMs: input.timeoutMs, fullPage: input.fullPage === true }));
+  }
+
+  /** @param {{owner:unknown,tabId:string,lease:string,query:string,waitMs?:number,timeoutMs?:number}} input */
+  waitFor(input) {
+    return this.#run(input, 'wait-for', (tab) => tab.session.waitFor(input.query, { timeoutMs: input.waitMs }));
   }
 
   /** @param {{owner:unknown,tabId:string,lease:string}} input */

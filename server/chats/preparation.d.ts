@@ -57,6 +57,7 @@ export interface ChatPreparationInput {
   signal?: AbortSignal;
 }
 export function loadChatPreparationComposer(): Promise<any>;
+export function isPatchTrainedModel(model: { id?: string } | null | undefined, provider?: { apiKind?: string; agentCli?: { kind?: string } } | null): boolean;
 export function createChatPreparationAdapters(overrides?: Partial<ChatPreparationAdapters>): ChatPreparationAdapters;
 export function captureChatTurnIntent(intent: import('./contracts.js').ChatSendIntent, chat: ChatShell, message: string, options?: {
   adapters?: Partial<ChatPreparationAdapters>; timeoutMs?: number;

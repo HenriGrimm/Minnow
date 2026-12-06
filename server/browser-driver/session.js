@@ -19,6 +19,11 @@ import {
 } from './process.js';
 import { takeSnapshot } from './snapshot.js';
 
+/** Tallest full-page capture in CSS pixels; past this a vision model downscales it into mush. */
+export const FULL_PAGE_MAX_HEIGHT = 6_000;
+/** Default budget for `waitFor` when the caller gives none. */
+export const WAIT_FOR_DEFAULT_MS = 5_000;
+
 export class BrowserDriverError extends Error {
   /**
  * @param {string} message
@@ -95,6 +100,7 @@ export class BrowserPage {
     const remaining = () => Math.max(0, timeoutMs - (Date.now() - startedAt));
 
     let loaded = false;
+    let sameDocument = false;
     /** @type {(() => void) | null} */
     let resolveLoad = null;
     const loadPromise = new Promise((resolve) => {
@@ -113,7 +119,16 @@ export class BrowserPage {
       ack.catch(() => {});
       const acked = await Promise.race([
         ack.then(
-          () => /** @type {const} */ ('ok'),
+          (result) => {
+            // CDP omits loaderId for a same-document navigation (hash or
+            // history change): no new document loads, so no load event will
+            // fire. Waiting for one stalled every SPA route change to timeout.
+            if (result && typeof result === 'object' && !result.loaderId && !result.errorText) {
+              sameDocument = true;
+              resolveLoad?.();
+            }
+            return /** @type {const} */ ('ok');
+          },
           (err) => (err?.code === 'closed' ? /** @type {const} */ ('closed') : /** @type {const} */ ('stalled')),
         ),
         delay(timeoutMs).then(() => /** @type {const} */ ('stalled')),
@@ -145,6 +160,8 @@ export class BrowserPage {
     }
 
     this.currentUrl = target;
+    // Let the app render the new route (and set its title) before reporting.
+    if (sameDocument) await this.evaluate('new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)))', { awaitPromise: true, timeoutMs: 1_000 }).catch(() => {});
     return { outcome: 'loaded', url: target, title: await this.#safeTitle() };
   }
 
@@ -221,23 +238,58 @@ export class BrowserPage {
   }
 
   /**
- * @param {{ timeoutMs?: number }} [opts]
- * @returns {Promise<{ ok: true, id: string, filePath: string, sizeBytes: number } | { ok: false, error: string }>}
+ * Poll until `query` is on the page: a CSS selector that matches, or text in
+ * the body. Lets one call cover "open the route and wait for it to render".
+ * @param {string} query
+ * @param {{ timeoutMs?: number, intervalMs?: number }} [opts]
+ * @returns {Promise<{ found: boolean, waitedMs: number }>}
+ */
+  async waitFor(query, opts = {}) {
+    this.#assertAlive();
+    const timeoutMs = Math.max(0, opts.timeoutMs ?? WAIT_FOR_DEFAULT_MS);
+    const intervalMs = opts.intervalMs ?? 100;
+    const probe = `(() => { const q = ${JSON.stringify(String(query))}; try { if (document.querySelector(q)) return true; } catch {} return !!document.body && document.body.innerText.includes(q); })()`;
+    const started = Date.now();
+    for (;;) {
+      const found = await this.evaluate(probe, { timeoutMs: Math.min(this.options.commandTimeoutMs ?? 5_000, 5_000) }).catch(() => false);
+      const waitedMs = Date.now() - started;
+      if (found === true) return { found: true, waitedMs };
+      if (waitedMs >= timeoutMs) return { found: false, waitedMs };
+      await new Promise((resolve) => setTimeout(resolve, Math.min(intervalMs, timeoutMs - waitedMs)));
+    }
+  }
+
+  /**
+ * @param {{ timeoutMs?: number, fullPage?: boolean }} [opts]
+ * @returns {Promise<{ ok: true, id: string, filePath: string, sizeBytes: number, fullPage?: { width: number, height: number, contentHeight: number } } | { ok: false, error: string }>}
  */
   async screenshot(opts = {}) {
     if (!this.alive) return { ok: false, error: 'browser session is not usable' };
     try {
-      const result = await this.client.send(
-        'Page.captureScreenshot',
-        { format: 'png' },
-        { timeoutMs: opts.timeoutMs ?? this.options.commandTimeoutMs },
-      );
+      const timeoutMs = opts.timeoutMs ?? this.options.commandTimeoutMs;
+      /** @type {Record<string, unknown>} */
+      const params = { format: 'png' };
+      let fullPage;
+      if (opts.fullPage) {
+        const metrics = /** @type {any} */ (await this.client.send('Page.getLayoutMetrics', {}, { timeoutMs }));
+        const size = metrics?.cssContentSize ?? metrics?.contentSize;
+        const viewport = metrics?.cssLayoutViewport ?? metrics?.layoutViewport;
+        const width = Math.ceil(Number(size?.width) || Number(viewport?.clientWidth) || 0);
+        const contentHeight = Math.ceil(Number(size?.height) || 0);
+        if (width > 0 && contentHeight > 0) {
+          const height = Math.min(contentHeight, FULL_PAGE_MAX_HEIGHT);
+          params.captureBeyondViewport = true;
+          params.clip = { x: 0, y: 0, width, height, scale: 1 };
+          fullPage = { width, height, contentHeight };
+        }
+      }
+      const result = await this.client.send('Page.captureScreenshot', params, { timeoutMs });
       const data = /** @type {any} */ (result).data;
       if (typeof data !== 'string' || !data) {
         return { ok: false, error: 'browser returned no screenshot data' };
       }
       const written = await writeScreenshot(Buffer.from(data, 'base64'));
-      return { ok: true, ...written };
+      return fullPage ? { ok: true, ...written, fullPage } : { ok: true, ...written };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }

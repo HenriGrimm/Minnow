@@ -53,10 +53,11 @@ describe('interface icon prompt guidance', () => {
     registerPromptFilesFromRaw(await loadPromptMap());
   });
 
-  test('defaults to Flaticon guidance with an explicit emoji icon ban', () => {
+  test('bans emoji icons by default without forcing Flaticon on projects that do not use it', () => {
     const prompt = compose();
     assert.match(prompt, /Never use emojis as icons/);
-    assert.match(prompt, /@flaticon\/flaticon-uicons/);
+    assert.match(prompt, /`@flaticon\/flaticon-uicons` only when the project already depends on it; never add it/);
+    assert.doesNotMatch(prompt, /Source interface icons from the `@flaticon\/flaticon-uicons` npm package/);
   });
 
   test('can be disabled through compose context', () => {

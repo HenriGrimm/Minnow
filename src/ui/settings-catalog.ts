@@ -411,13 +411,13 @@ const SETTINGS_FIELD_CATALOG_ALL: SettingsFieldEntry[] = [
   }),
   field(
     'agents.prompting.interfaceIcons',
-    'Require Flaticon interface icons',
+    'Interface icon guidance',
     'agents',
     'agent-center',
     {
       keywords: ['emoji', 'icons', 'flaticon', 'uicons', 'system prompt'],
       description:
-        'Tell agents to avoid emoji icons and use @flaticon/flaticon-uicons.',
+        'Tell agents to avoid emoji icons, keep the project\'s icon set, and use @flaticon/flaticon-uicons only where the project already depends on it.',
     },
   ),
   field('agents.prompting.hub', 'Agent cards', 'agents', 'agent-center'),

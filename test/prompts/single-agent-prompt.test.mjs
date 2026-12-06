@@ -43,19 +43,47 @@ describe('single-agent prompt', () => {
     }
   });
 
-  test('PR description guidance is shared without a skill or tool-specific prompt', () => {
+  test('PR description guidance is shared in git workspaces, without a skill', () => {
     for (const context of [
+      baseComposeContext({ skillBody: null, hasGitRepo: true }),
+      baseComposeContext({ modeId: 'orchestrate', skillBody: null, hasGitRepo: true }),
+      // Composers that cannot tell (renderer previews) keep it.
       baseComposeContext({ skillBody: null }),
-      baseComposeContext({ modeId: 'orchestrate', skillBody: null, enabledToolIds: [] }),
     ]) {
       const prompt = composeSystemPrompt(context, { turnContext: [] });
       assert.match(prompt, /## Pull request descriptions/);
-      assert.match(prompt, /\*\*What changed\*\*.*plain-language description.*\*\*Technical notes\*\*/);
+      assert.match(prompt, /\*\*What changed\*\*.*plain-language.*description.*\*\*Technical notes\*\*/);
       assert.match(prompt, /\*\*How to test\*\*.*numbered steps.*expected results.*unverified/);
       assert.match(prompt, /\*\*Before and after\*\*.*embed labeled screenshots.*base and PR branches.*images reviewers can access/);
       assert.match(prompt, /Include both QA sections when both apply/);
       assert.match(prompt, /ask before opening the PR without them/);
     }
+    assert.doesNotMatch(composeSystemPrompt(baseComposeContext({ hasGitRepo: false })), /Pull request descriptions/);
+  });
+
+  test('Windows shell rules only on Windows; the platform reads as an OS name', () => {
+    const shell = ['read_file', 'execute_command'];
+    const mac = composeSystemPrompt(baseComposeContext({ platform: 'darwin', enabledToolIds: shell }));
+    assert.match(mac, /Platform: macOS/);
+    assert.doesNotMatch(mac, /cmd\.exe/);
+    const win = composeSystemPrompt(baseComposeContext({ platform: 'win32', enabledToolIds: shell }));
+    assert.match(win, /Platform: Windows/);
+    assert.match(win, /\*\*Windows:\*\* `execute_command` uses cmd\.exe/);
+    assert.doesNotMatch(composeSystemPrompt(baseComposeContext({ platform: 'win32', enabledToolIds: ['read_file'] })), /cmd\.exe/);
+    assert.match(composeSystemPrompt(baseComposeContext({ platform: 'linux' })), /Platform: Linux/);
+  });
+
+  test('issue link format only when the Issues tools are available', () => {
+    assert.match(composeSystemPrompt(baseComposeContext({ enabledToolIds: ['read_file', 'issue_add'] })), /\[MIN-42\]\(#\/app\/issues\/MIN-42\)/);
+    assert.doesNotMatch(composeSystemPrompt(baseComposeContext({ enabledToolIds: ['read_file'] })), /MIN-42/);
+  });
+
+  test('verification means running the work, and edits keep every line they mean to', () => {
+    const prompt = composeSystemPrompt(baseComposeContext({ enabledToolIds: ['read_file', 'execute_command'] }));
+    assert.match(prompt, /Verify by running, not by reading/);
+    assert.match(prompt, /look at every screen you changed/);
+    assert.match(prompt, /a line you leave out is deleted/);
+    assert.match(prompt, /never edit files through shell scripts/);
   });
 
   test('no mode-handoff, browser-allowlist or duplicated verification fragments', () => {
@@ -66,9 +94,11 @@ describe('single-agent prompt', () => {
   });
 
   test('base + tool usage stays lean', () => {
-    const prompt = composeSystemPrompt(baseComposeContext({ flaticonIconGuidanceEnabled: false }));
-    // Keep the existing 6k budget for other instructions; allow 1.4k for PR QA.
-    assert.ok(prompt.length < 7400, `prompt is ${prompt.length} chars`);
+    const greenfield = composeSystemPrompt(baseComposeContext({ flaticonIconGuidanceEnabled: false, hasGitRepo: false, platform: 'darwin' }));
+    assert.ok(greenfield.length < 6600, `greenfield prompt is ${greenfield.length} chars`);
+    // A git workspace adds about 1.4k for PR QA.
+    const repo = composeSystemPrompt(baseComposeContext({ flaticonIconGuidanceEnabled: false, hasGitRepo: true, platform: 'darwin' }));
+    assert.ok(repo.length < 7800, `repo prompt is ${repo.length} chars`);
   });
 
   test('local-model appendix: auto follows the provider, on/off override it', () => {
@@ -98,11 +128,12 @@ describe('single-agent prompt', () => {
     assert.doesNotMatch(composeSystemPrompt(baseComposeContext({ enabledToolIds: ['read_file', 'browser_screenshot'] })), /Check UI you change/);
   });
 
-  test('Claude models default to exact-string edits; others to apply_patch', () => {
-    const claude = composeSystemPrompt(baseComposeContext({ preferStringEdits: true }));
-    assert.match(claude, /\*\*Edit\.\*\* Use `replace_text_in_file` for each change.*`expected_count: 1`/);
-    const other = composeSystemPrompt(baseComposeContext());
-    assert.match(other, /\*\*Edit\.\*\* Default to one `apply_patch` call per coherent change/);
-    for (const prompt of [claude, other]) assert.doesNotMatch(prompt, /\{\{edit_guidance\}\}|edit_file/);
+  test('exact-string edits are the default; apply_patch only when a model is patch-trained', () => {
+    const defaulted = composeSystemPrompt(baseComposeContext());
+    assert.match(defaulted, /\*\*Edit\.\*\* Use `replace_text_in_file` for each change.*`expected_count: 1`/);
+    assert.equal(composeSystemPrompt(baseComposeContext({ preferStringEdits: true })), defaulted);
+    const patch = composeSystemPrompt(baseComposeContext({ preferStringEdits: false }));
+    assert.match(patch, /\*\*Edit\.\*\* Default to one `apply_patch` call per coherent change/);
+    for (const prompt of [defaulted, patch]) assert.doesNotMatch(prompt, /\{\{edit_guidance\}\}|edit_file/);
   });
 });

@@ -294,9 +294,42 @@ function resolveLaunchMinnowAppBody(ctx: ComposeContext): string {
   return loaded?.body?.trim() ?? '';
 }
 
+/** Raw host platform: the server passes `process.platform`; a renderer falls back to the browser's. */
+function rawPlatform(ctx: ComposeContext): string {
+  if (ctx.platform) return ctx.platform;
+  return typeof navigator !== 'undefined' ? navigator.platform : '';
+}
+
+/** Readable OS name for the environment line (`darwin` and `MacIntel` both read "macOS"). */
+export function platformLabel(ctx: ComposeContext): string {
+  const raw = rawPlatform(ctx);
+  if (/^(darwin|mac)/i.test(raw)) return 'macOS';
+  if (/^win/i.test(raw)) return 'Windows';
+  if (/^linux/i.test(raw)) return 'Linux';
+  return raw || 'unknown';
+}
+
+/** cmd.exe rules, only on a Windows host with a shell. */
+export function resolveWindowsShellBody(ctx: ComposeContext): string {
+  if (platformLabel(ctx) !== 'Windows' || !contextHasExecuteCommandTool(ctx)) return '';
+  return loadPromptById('tool-usage', 'windows-shell')?.body?.trim() ?? '';
+}
+
+/** PR description sections, unless the workspace is known to hold no git repository. */
+export function resolvePullRequestsBody(ctx: ComposeContext): string {
+  if (ctx.hasGitRepo === false) return '';
+  return loadPromptById('tool-usage', 'pull-requests')?.body?.trim() ?? '';
+}
+
+/** Issue link format, only when the chat can use the Issues tools. */
+export function resolveIssueLinkBody(ctx: ComposeContext): string {
+  if (!(ctx.enabledToolIds ?? []).some(id => id.startsWith('issue_'))) return '';
+  return '**Issues:** link a Minnow issue by its local ID, for example `[MIN-42](#/app/issues/MIN-42)`.';
+}
+
 const PATCH_EDIT_GUIDANCE = 'Default to one `apply_patch` call per coherent change. Include all known related hunks, imports, and tests across the affected files in that patch, even when each edit is small. Use `replace_text_in_file` for a single isolated replacement. If the next edit depends on the result, finish the current patch and inspect that result first. Use `save_file` for standalone new files or full rewrites.';
 
-/** Claude is trained on exact-string edits; apply_patch is another model family's format. */
+/** Default for every model family not trained on apply_patch (see isPatchTrainedModel). */
 const STRING_EDIT_GUIDANCE = 'Use `replace_text_in_file` for each change: copy `search` exactly from the file, with enough surrounding lines to be unique, and pass `expected_count: 1` so an ambiguous match is refused instead of rewriting several sites. Use `save_file` for new files and full rewrites. Use `apply_patch` only to delete or move files.';
 
 const UI_CHECK_TOOLS = ['browser_reserve_tab', 'browser_screenshot', 'browser_snapshot'];
@@ -305,7 +338,7 @@ const UI_CHECK_TOOLS = ['browser_reserve_tab', 'browser_screenshot', 'browser_sn
 export function resolveUiCheckBody(ctx: ComposeContext): string {
   const tools = ctx.enabledToolIds ?? [];
   if (!UI_CHECK_TOOLS.every(name => tools.includes(name))) return '';
-  return '**Check UI you change:** open every page or screen you changed with `browser_reserve_tab` (`url`; add `width: 390` for narrow), then `browser_screenshot` and `browser_snapshot`. The user sees each screenshot in the chat. Fix what looks wrong and screenshot it again before calling it done.';
+  return '**Check UI you change:** open every page or screen you changed with `browser_reserve_tab` (`url`; add `width: 390` for narrow), then `browser_screenshot` with `full_page: true` and `wait_for` set to text the page renders, so one call shows the whole settled page. Use `browser_snapshot` + `browser_click`/`browser_fill` to exercise flows. The user sees each screenshot in the chat. Fix what looks wrong and screenshot it again before calling it done.';
 }
 
 /** Workflows the model can load; listed so it picks one without a discovery call. */
@@ -339,11 +372,11 @@ function buildInterpolationVars(ctx: ComposeContext): InterpolationVars {
     work_agent_label: ctx.workAgentLabel?.trim() || ctx.workAgentId || '',
     skill: ctx.skillBody ?? '',
     date: ctx.date ?? new Date().toISOString().slice(0, 10),
-    os: typeof navigator !== 'undefined' ? navigator.platform : 'node',
+    os: platformLabel(ctx),
     plan_granularity: ctx.planGranularity ?? 'medium',
     orchestrate_plan: ctx.orchestratePlanPath ?? '',
     permission_line: permissionPromptBlock(ctx.permissionLevel ?? 'auto', ctx.turnClamp ?? null),
-    edit_guidance: ctx.preferStringEdits ? STRING_EDIT_GUIDANCE : PATCH_EDIT_GUIDANCE,
+    edit_guidance: ctx.preferStringEdits === false ? PATCH_EDIT_GUIDANCE : STRING_EDIT_GUIDANCE,
   };
 }
 
@@ -422,6 +455,12 @@ export function composeSystemPrompt(ctx: ComposeContext, options?: { turnContext
           sections.push(githubInterpolated.trim());
         }
       }
+      const windowsShell = resolveWindowsShellBody(ctx);
+      if (windowsShell) sections.push(interpolatePromptBody(windowsShell, vars).trim());
+      const issueLinks = resolveIssueLinkBody(ctx);
+      if (issueLinks) sections.push(issueLinks);
+      const pullRequests = resolvePullRequestsBody(ctx);
+      if (pullRequests) sections.push(interpolatePromptBody(pullRequests, vars).trim());
       const shellSandboxRaw = resolveShellSandboxBody(ctx);
       if (shellSandboxRaw.trim()) {
         const sandboxInterpolated = interpolatePromptBody(shellSandboxRaw, vars);

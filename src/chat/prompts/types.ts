@@ -66,7 +66,7 @@ export interface ComposeContext {
   skillBody: string | null;
   /** One `- id: description` line per model-invocable skill, captured with the chat profile. */
   skillIndexBlock?: string | null;
-  /** Claude models: steer edits to exact string replacement instead of apply_patch. */
+  /** Exact-string edits (default). `false` only for apply_patch-trained models (GPT/Codex). */
   preferStringEdits?: boolean;
   memoryBlock: string | null;
   /** True when memory retrieval/saving is enabled for this chat (injects save guidance even with an empty wiki). */
@@ -106,6 +106,10 @@ export interface ComposeContext {
   browserActivated?: boolean;
   /** Effective agent shell sandbox mode for this chat (MIN-553); gates shell-sandbox tool-usage. */
   shellSandboxMode?: 'off' | 'prefer' | 'require';
+  /** Host OS (`process.platform` on the server); falls back to `navigator.platform`. Gates Windows shell rules. */
+  platform?: string;
+  /** Whether the workspace holds a git repository. Gates PR description guidance; unknown keeps it. */
+  hasGitRepo?: boolean;
 }
 
 /** Tokens replaced in composed bodies via interpolate.ts. */

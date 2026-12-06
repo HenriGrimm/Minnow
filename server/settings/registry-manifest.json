@@ -1677,8 +1677,8 @@
   },
   {
     "key": "agents.prompting.interfaceIcons",
-    "label": "Require Flaticon interface icons",
-    "description": "Tell agents to avoid emoji icons and use @flaticon/flaticon-uicons.",
+    "label": "Interface icon guidance",
+    "description": "Tell agents to avoid emoji icons, keep the project's icon set, and use @flaticon/flaticon-uicons only where the project already depends on it.",
     "keywords": [
       "emoji",
       "icons",

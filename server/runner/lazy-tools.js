@@ -22,8 +22,10 @@ export const CORE_TOOL_NAMES = Object.freeze([
   'execute_command', 'read_command_log', 'stop_command',
   'todo_write', 'ask_question', 'spawn_sub_agent',
   'fetch_web_content',
-  // Seeing a page is part of building one: interface work needs no discovery hop.
+  // Seeing and using a page is part of building one: interface work needs no
+  // discovery hop (deferred click/fill/eval cost one wrapper call each).
   'browser_reserve_tab', 'browser_navigate', 'browser_snapshot', 'browser_screenshot',
+  'browser_click', 'browser_fill', 'browser_eval',
 ]);
 
 export const SEARCH_TOOLS_NAME = 'search_tools';
@@ -186,11 +188,6 @@ export function createLazyToolSession(catalog, alwaysLoaded = []) {
         .sort((a, b) => b.score - a.score || a.tool.function.name.localeCompare(b.tool.function.name))
         .slice(0, args.limit ?? 3)
         .map(row => row.tool);
-      // Clicking requires a UID from a snapshot. Discover the pair together.
-      if (matches.some(tool => tool.function.name === 'browser_click')) {
-        const snapshot = byName.get('browser_snapshot');
-        if (snapshot && !matches.includes(snapshot) && !loaded.has(snapshot.function.name)) matches.unshift(snapshot);
-      }
       matches.forEach(load);
       return result(matches, 'No permitted tools matched. Try different capability keywords, an exact select:<name>, or list_only: true.');
     },

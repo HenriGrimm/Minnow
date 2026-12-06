@@ -531,13 +531,13 @@ async function renderAgentCenterBasePrompts(): Promise<void> {
     guidanceMount.replaceChildren();
     let enabled = meta.flaticonIconGuidanceEnabled;
     const { row, input } = createSettingsToggleRow(
-      'Require Flaticon interface icons',
+      'Interface icon guidance',
       {
         id: 'settingsFlaticonIconGuidanceEnabled',
         checked: enabled,
         searchKey: 'agents.prompting.interfaceIcons',
         description:
-          'Tells agents never to use emoji as icons and to source icons from @flaticon/flaticon-uicons.',
+          'Tells agents never to use emoji as icons, to keep the project\'s own icon set, and to use @flaticon/flaticon-uicons only where the project already depends on it.',
         onChange: (checked) => {
           void (async () => {
             input.disabled = true;

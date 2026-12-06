@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { after, describe, it } from 'node:test';
 import { getSkillById, listMergedSkills } from '../server/skills/scan.js';
 import { readImpeccableReference } from '../server/impeccable/reference-handler.js';
+import { toolLoadSkill } from '../server/skills/load-skill.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '..');
@@ -93,6 +94,22 @@ describe('Impeccable built-in (Step 14)', () => {
     assert.match(skill.body, /PRODUCT\.md|load-context|minnow-context/);
     assert.equal(skill.body.includes('src/skills/impeccable/'), false);
     assert.ok(skill.body.includes(`${INSTALLED_DIR.replace(/\\/g, '/')}/scripts/minnow-context.mjs`));
+  });
+
+  it('a self-loaded impeccable carries the upstream design guide and no Minnow house style', async () => {
+    const { result } = await toolLoadSkill({ id: 'impeccable', full_result: true }, PROJECT_ROOT);
+    const payload = JSON.parse(result);
+    const text = payload.content;
+    assert.match(text, /# Impeccable \(in Minnow\)/);
+    assert.match(text, /## New project or empty workspace/);
+    assert.match(text, /## Setup/, 'upstream setup steps');
+    assert.match(text, /Verify contrast/, 'upstream color rules');
+    assert.match(text, /reference\/product\.md/);
+    for (const leak of [/Bench instrument/i, /Minnow’s frontend/, /soft green user bubbles/, /npm run impeccable:detect`?\s*$/m]) {
+      assert.doesNotMatch(text.split('## Maintenance')[0], leak);
+    }
+    const reference = JSON.parse((await toolLoadSkill({ id: 'impeccable', reference: 'reference/shape.md', full_result: true }, PROJECT_ROOT)).result);
+    assert.doesNotMatch(reference.content, /# Impeccable \(in Minnow\)/, 'a reference read stays the reference alone');
   });
 
   it('minnow-context.mjs exits 0 with designJson', () => {

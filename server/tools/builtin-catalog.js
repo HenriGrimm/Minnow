@@ -1447,11 +1447,12 @@ export const BUILT_IN_TOOLS = [
     serverRequired: false,
     definition: toolSchema(
       'browser_navigate',
-      'Navigate the specified tab_id on the chosen surface.',
+      'Navigate the specified tab_id on the chosen surface. Pass wait_for to also wait until the new page renders.',
       {
         surface: { type: 'string', enum: ['agent', 'user'], description: 'Browser surface. Defaults to agent. "user" is the user\'s own visible preview tab: only when they ask for it, never as a fallback.' },
         tab_id: { type: 'string', description: 'Explicit tab id from browser_reserve_tab or browser_list' },
         url: { type: 'string', description: 'URL to navigate to' },
+        wait_for: { type: 'string', description: 'Optional text or CSS selector to wait for (up to 10 s) before returning, e.g. a heading the route renders.' },
       },
       ['tab_id', 'url'],
     ),
@@ -1561,6 +1562,7 @@ export const BUILT_IN_TOOLS = [
         surface: { type: 'string', enum: ['agent', 'user'], description: 'Browser surface. Defaults to agent. "user" is the user\'s own visible preview tab: only when they ask for it, never as a fallback.' },
         tab_id: { type: 'string', description: 'Explicit tab id' },
         uid: { type: 'number', description: 'Element uid from snapshot' },
+        wait_for: { type: 'string', description: 'Optional text or CSS selector to wait for (up to 10 s) before returning, e.g. a heading the route renders.' },
       },
       ['tab_id', 'uid'],
     ),
@@ -1608,10 +1610,12 @@ export const BUILT_IN_TOOLS = [
     serverRequired: false,
     definition: toolSchema(
       'browser_screenshot',
-      'Capture a PNG screenshot of an explicit browser tab. On a vision model the PNG is attached as image input — inspect that image; do not fetch the file URL.',
+      'Capture a PNG screenshot of an explicit browser tab. On a vision model the PNG is attached as image input — inspect that image; do not fetch the file URL. full_page captures the whole scrollable page in one image (agent surface).',
       {
         surface: { type: 'string', enum: ['agent', 'user'], description: 'Browser surface. Defaults to agent. "user" is the user\'s own visible preview tab: only when they ask for it, never as a fallback.' },
         tab_id: { type: 'string', description: 'Explicit tab id' },
+        full_page: { type: 'boolean', description: 'Capture the whole page, not just the viewport (up to 6000 CSS px tall). Agent surface only.' },
+        wait_for: { type: 'string', description: 'Optional text or CSS selector to wait for (up to 10 s) before returning, e.g. a heading the route renders.' },
       },
       ['tab_id'],
     ),

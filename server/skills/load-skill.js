@@ -2,6 +2,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { readConfigJson } from '../config/store.js';
+import { readImpeccableUpstreamBody } from '../impeccable/upstream-handler.js';
+import { IMPECCABLE_SKILL_ID } from '../impeccable/skill-install.js';
 import { argsRequestFullResult, getOutputCapPolicy } from '../tools/output-cap.js';
 import { defaultSkillLabel, parseSkillFrontmatter } from './parse-frontmatter.js';
 import { getSkillById, listMergedSkills, SKILL_ID_RE } from './scan.js';
@@ -152,6 +154,13 @@ export async function toolLoadSkill(args = {}, projectRoot) {
     const skillFile = await fs.realpath(skill.path);
     if (!isWithin(root, skillFile)) throw new Error('Skill file must stay inside its skill directory');
     let content = skill.body;
+    // The shipped SKILL.md is Minnow's harness addendum; the design process
+    // (setup steps, register references, contrast and typography rules) lives in
+    // the upstream body. A typed /impeccable composes both; so does a self-load.
+    if (id === IMPECCABLE_SKILL_ID && skill.source === 'builtin' && args.reference === undefined) {
+      const upstream = readImpeccableUpstreamBody(root);
+      if (upstream) content = `${content.trimEnd()}\n\n---\n\n${upstream.content}`;
+    }
     let reference = null;
     if (args.reference !== undefined) {
       if (typeof args.reference !== 'string' || !args.reference.trim()) throw new Error('reference must be a relative file path');

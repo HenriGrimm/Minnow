@@ -445,22 +445,30 @@ function providerRunsLocally(providerId, provider) {
   } catch { return false; }
   return isLanProviderBaseUrl(baseUrl);
 }
-/** Claude models (any provider) are trained on exact-string edits, not apply_patch. */
-function isClaudeModel(model, provider) {
-  if (provider?.apiKind === 'anthropic-v1' || provider?.agentCli?.kind === 'claude') return true;
-  return /claude|anthropic/i.test(String(model?.id ?? ''));
+/**
+ * apply_patch is OpenAI's edit format; only GPT/Codex models are trained on it.
+ * Every other family (Claude, DeepSeek, Qwen, GLM, Kimi, Gemini, local models)
+ * edits by exact string and mangles patch syntax: leaked `+` prefixes and
+ * `*** End Patch` lines, merged Add File hunks, dropped `path` arguments.
+ */
+export function isPatchTrainedModel(model, provider) {
+  if (provider?.agentCli?.kind === 'codex') return true;
+  if (provider?.apiKind === 'anthropic-v1' || provider?.agentCli?.kind === 'claude') return false;
+  return /(^|[/:._-])(gpt|codex|o[1-9])([._-]|$)/i.test(String(model?.id ?? ''));
 }
 function enabled(tri, fallback) { return tri === 'on' || (tri !== 'off' && fallback); }
 function nonempty(value) { return typeof value === 'string' && value.trim() ? value : null; }
 
 /** Repo map for a multi-repo workspace folder; '' for a single repo or none. Never fails a turn. */
-async function workspaceReposPromptBlock(cwd) {
-  if (typeof cwd !== 'string' || !cwd.trim()) return '';
+/** The multi-repo prompt block, and whether the workspace holds any git repository. */
+async function workspaceRepos(cwd) {
+  if (typeof cwd !== 'string' || !cwd.trim()) return { block: '', hasGitRepo: false };
   try {
     const { discoverWorkspaceRepos, renderWorkspaceReposBlock } = await import('../workspace/repos.js');
-    return renderWorkspaceReposBlock(await discoverWorkspaceRepos(path.resolve(cwd)));
+    const repos = await discoverWorkspaceRepos(path.resolve(cwd));
+    return { block: renderWorkspaceReposBlock(repos), hasGitRepo: repos.length > 0 };
   } catch {
-    return '';
+    return { block: '', hasGitRepo: false };
   }
 }
 
@@ -627,12 +635,12 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   const capturedPrompt = snapshot.prompt;
   const capturedPromptProfile = capturedPrompt?.meta?.activePromptProfile;
   const useCapturedSources = capturedPrompt?.sources && (!capturedPromptProfile || capturedPromptProfile === 'full');
-  const [codeMapBlock, contextDocumentsBlock, role, workspaceReposBlock] = await Promise.all([
+  const [codeMapBlock, contextDocumentsBlock, role, { block: workspaceReposBlock, hasGitRepo }] = await Promise.all([
     codeMapEnabled ? firstTurn ? optional('code-map', enrichmentSignal => live.adapters.retrieveCodeMap({ cwd, query, composer: live.composer, signal: enrichmentSignal })) : replay.codeMapBlock : null,
     documentsEnabled ? firstTurn ? readDocuments() : replay.contextDocumentsBlock : null,
     useCapturedSources ? { sources: capturedPrompt.sources, workAgent: capturedPrompt.workAgent ?? null }
       : rolePromptSnapshot(live, effectiveChat),
-    workspaceReposPromptBlock(cwd),
+    workspaceRepos(cwd),
   ]);
   enrichmentOmissions.sort((a, b) => a.kind.localeCompare(b.kind));
   signal?.throwIfAborted();
@@ -647,14 +655,14 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   const composed = live.composer.composeChatPrompt({ chat: promptChat, workAgents: promptAgents,
     workAgentOverrides: snapshot.prompt?.workAgentOverrides ?? live.workAgentOverrides,
     ...await withMemoryPolicySource(role.sources, tools),
-    context: { cwd, date: promptDate, modeId: policy.modeId,
+    context: { cwd, date: promptDate, modeId: policy.modeId, platform: process.platform, hasGitRepo,
       expertId: snapshot.prompt?.expertId ?? null, expertLabel: snapshot.prompt?.expertLabel ?? null,
       workAgentId: null, skillBody: turn?.skillBody ?? snapshot.prompt?.skillBody ?? null,
       memoryBlock: null, memoryEnabled: false, codeMapBlock: nonempty(codeMapBlock), codeMapInjectionEnabled: codeMapEnabled,
       contextDocumentsBlock: nonempty(contextDocumentsBlock), contextDocumentsInjectionEnabled: documentsEnabled,
       chatLinksBlock: snapshot.prompt?.chatLinksBlock ?? null, workspaceReposBlock: nonempty(workspaceReposBlock), enabledToolIds: tools.map(row => row.function.name),
       skillIndexBlock: snapshot.prompt?.skillIndexBlock ?? null,
-      preferStringEdits: isClaudeModel(model, inspection?.provider),
+      preferStringEdits: !isPatchTrainedModel(model, inspection?.provider),
       infoPresetId: meta.activeInfoPresetId ?? 'general-assistant', planGranularity: meta.planning?.granularity ?? 'medium',
       flaticonIconGuidanceEnabled: meta.flaticonIconGuidanceEnabled !== false, userMessagePreview: query.slice(0, 200),
       localModelGuidance: ['on', 'off'].includes(meta.localModelGuidance) ? meta.localModelGuidance : 'auto',

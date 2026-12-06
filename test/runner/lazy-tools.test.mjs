@@ -14,6 +14,7 @@ test('the lean core is immediately callable only when authorized', () => {
     'read_command_log', 'stop_command', 'todo_write', 'ask_question',
     'spawn_sub_agent', 'fetch_web_content',
     'browser_reserve_tab', 'browser_navigate', 'browser_snapshot', 'browser_screenshot',
+    'browser_click', 'browser_fill', 'browser_eval',
   ];
   const session = createLazyToolSession(names.map(name => tool(name)));
   for (const name of names) assert.equal(session.isLoaded(name), true);
@@ -22,7 +23,7 @@ test('the lean core is immediately callable only when authorized', () => {
   for (const name of CORE_TOOL_NAMES) assert.equal(name.startsWith('git_'), false);
 });
 const catalog = [tool('read_file'), tool('git_log', 'Inspect repository changes'),
-  tool('browser_eval', 'Run script in a browser tab'), tool('report_custom')];
+  tool('browser_list', 'List browser tabs'), tool('report_custom')];
 
 test('core and injected tools stay present; discovery adds schemas once and resets per turn', () => {
   const session = createLazyToolSession(catalog, ['report_custom']);
@@ -84,15 +85,12 @@ test('search uses capability descriptions and never returns tools outside the pe
   assert.equal(session.isLoaded('delete_path'), false);
 });
 
-test('discovering browser_click also loads the snapshot needed to get its UID', () => {
+test('driving a page needs no discovery: snapshot, click, fill and eval are all core', () => {
   const session = createLazyToolSession([
-    tool('browser_click'), tool('browser_snapshot'), tool('browser_eval'),
+    tool('browser_click'), tool('browser_snapshot'), tool('browser_fill'), tool('browser_eval'), tool('browser_list'),
   ]);
-  // The snapshot is core, so discovery adds only the click tool.
-  assert.equal(session.isLoaded('browser_snapshot'), true);
-  assert.equal(session.isLoaded('browser_click'), false);
-  assert.deepEqual(JSON.parse(session.search({ query: 'browser_click', limit: 1 })).loaded, ['browser_click']);
-  assert.equal(session.isLoaded('browser_click'), true);
+  for (const name of ['browser_snapshot', 'browser_click', 'browser_fill', 'browser_eval']) assert.equal(session.isLoaded(name), true);
+  assert.equal(session.isLoaded('browser_list'), false);
 });
 
 test('list_only returns all permitted names without loading schemas or applying the search limit', () => {
