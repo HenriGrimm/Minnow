@@ -2,12 +2,23 @@ import path from 'node:path';
 import { Minimatch } from 'minimatch';
 import { getRipgrepPath } from '../../lib/ripgrep-path.js';
 import { runRipgrep } from '../../lib/ripgrep-run.js';
+import { getMinnowHome } from '../../config/home.js';
+import { realpathForBoundaryCheck } from '../../workspace/safe-path.js';
 import { brainWorkspaceKeyFromPath } from '../paths.js';
 import { getCodeDb } from './schema.js';
 
 const MAX_AGE_MS = 5_000;
 const pending = new Map();
-const SKIP_DIRS = ['.git', '.godot', 'node_modules', 'dist', 'build', '.minnow'];
+const SKIP_DIRS = ['.git', '.godot', 'node_modules', 'dist', 'build'];
+
+function runtimeHomeExclude(root) {
+  const relative = path.relative(realpathForBoundaryCheck(root), realpathForBoundaryCheck(getMinnowHome()));
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return [];
+  // Exclude the actual runtime home if it sits below the workspace, not every
+  // project directory with the same name. Ripgrep doesn't follow directory links.
+  const glob = relative.split(path.sep).map((part) => part.replace(/[\\*?\[\]{}]/g, '\\$&')).join('/');
+  return ['--glob', `!/${glob}/**`];
+}
 
 /** Full file catalog in the code-map DB, independent of LSP availability. */
 export async function workspaceFileInventory(root, { refresh = false } = {}) {
@@ -22,7 +33,7 @@ export async function workspaceFileInventory(root, { refresh = false } = {}) {
   const job = (async () => {
     // Match the explorer's full tree, including ignored config/source files.
     const args = ['--files', '--hidden', '--no-ignore', '--path-separator', '/', '--no-messages',
-      ...SKIP_DIRS.flatMap((dir) => ['--glob', `!**/${dir}/**`]), '.'];
+      ...SKIP_DIRS.flatMap((dir) => ['--glob', `!**/${dir}/**`]), ...runtimeHomeExclude(absoluteRoot), '.'];
     const result = await runRipgrep(getRipgrepPath(), args, { cwd: absoluteRoot, timeoutMs: 10_000 });
     // Never replace the complete catalog with a timed-out or truncated walk.
     if (result.stopped || (result.code !== 0 && result.code !== 1)) {

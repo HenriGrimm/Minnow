@@ -32,7 +32,9 @@ const DANGEROUS_SCHEME_RE = /^(javascript|data|vbscript|file):/iu;
 const LINE_FRAGMENT_RE = /^L(\d+)(?:-L?(\d+))?$/iu;
 
 /** A whole inline-code file reference, optionally followed by source line numbers. */
-const FILE_REFERENCE_RE = /^((?:\.{1,2}[\\/]|[\\/])?(?:[\w@.-]+[\\/])*[\w.-]+\.[a-zA-Z][\w-]*)(?::(\d+)(?:-(\d+))?|#L(\d+)(?:-L?(\d+))?)?$/u;
+const FILE_REFERENCE_RE = /^((?:[a-zA-Z]:[\\/]|\.{1,2}[\\/]|[\\/])?(?:[\w@.-]+[\\/])*[\w.-]+\.[a-zA-Z][\w-]*)(?::(\d+)(?:-(\d+))?|#L(\d+)(?:-L?(\d+))?)?$/u;
+
+const WINDOWS_ABSOLUTE_PATH_RE = /^[a-zA-Z]:[\\/]/;
 
 export function inlineFileReferenceHref(text: string): string | null {
   const match = FILE_REFERENCE_RE.exec(text.trim());
@@ -46,11 +48,18 @@ export function inlineFileReferenceHref(text: string): string | null {
   return `${path}#L${start}${end ? `-L${end}` : ''}`;
 }
 
+/** Keep local path syntax as a relative URL so sanitization need not allow new schemes. */
+export function normalizeMarkedFileHref(href: string): string {
+  const path = inlineFileReferenceHref(href) ?? href;
+  return WINDOWS_ABSOLUTE_PATH_RE.test(path) ? '/' + path.replace(/\\/g, '/') : path;
+}
+
 const MAIL_OR_TEL_RE = /^(mailto|tel):/iu;
 
 export type MarkdownLineRange = { startLine: number; endLine: number };
 
 let routingBound = false;
+let chatFilenameLookup: AbortController | undefined;
 
 const markdownWorkspaces = new WeakMap<Element, string>();
 
@@ -132,7 +141,7 @@ export function hardenMarkdownAnchors(root: ParentNode): void {
     const href = inlineFileReferenceHref(code.textContent ?? '');
     if (!href) return;
     const anchor = document.createElement('a');
-    anchor.setAttribute('href', href);
+    anchor.setAttribute('href', normalizeMarkedFileHref(href));
     anchor.title = `Open ${code.textContent}`;
     code.replaceWith(anchor);
     anchor.appendChild(code);
@@ -183,6 +192,7 @@ export function markdownSourceDir(sourcePath: string | null | undefined): string
 export function resolveMarkdownWorkspacePath(
   href: string,
   sourcePath: string | null | undefined,
+  workspaceRoot?: string,
 ): string | null {
   const raw = href.trim();
   if (!raw) return null;
@@ -195,14 +205,19 @@ export function resolveMarkdownWorkspacePath(
   }
 
   const withoutQuery = decoded.split('?')[0] ?? decoded;
-  const pathPart = (withoutQuery.split('#')[0] ?? withoutQuery).replace(/\\/g, '/');
+  let pathPart = (withoutQuery.split('#')[0] ?? withoutQuery).replace(/\\/g, '/');
   if (!pathPart || DANGEROUS_SCHEME_RE.test(pathPart) || MAIL_OR_TEL_RE.test(pathPart)) {
     return null;
   }
   if (HTTP_URL_RE.test(pathPart) || pathPart.startsWith('//')) return null;
+
+  if (pathPart.startsWith('/') && WINDOWS_ABSOLUTE_PATH_RE.test(pathPart.slice(1))) pathPart = pathPart.slice(1);
+  const absolute = pathPart.startsWith('/') || WINDOWS_ABSOLUTE_PATH_RE.test(pathPart);
+  const withinWorkspace = absolute && workspaceRoot ? relativeWorkspacePath(workspaceRoot, pathPart) : null;
+  if (withinWorkspace !== null) pathPart = withinWorkspace;
   if (/^[a-zA-Z]:/.test(pathPart)) return null;
 
-  const fromRoot = pathPart.startsWith('/');
+  const fromRoot = absolute;
   const startDir = fromRoot ? '.' : markdownSourceDir(sourcePath);
   const baseParts = startDir === '.' ? [] : startDir.split('/').filter(Boolean);
   const relParts = pathPart.replace(/^\/+/u, '').split('/');
@@ -244,6 +259,7 @@ function fragmentFromHref(href: string): string {
 export function classifyMarkdownHref(
   href: string,
   sourcePath: string | null | undefined,
+  workspaceRoot?: string,
 ): MarkdownLinkAction {
   const trimmed = href.trim();
   if (!trimmed) return { type: 'ignore' };
@@ -291,7 +307,7 @@ export function classifyMarkdownHref(
 
   // Models also emit ordinary Markdown links with the same path:line syntax.
   const referenceHref = inlineFileReferenceHref(trimmed) ?? trimmed;
-  const path = resolveMarkdownWorkspacePath(referenceHref, sourcePath);
+  const path = resolveMarkdownWorkspacePath(referenceHref, sourcePath, workspaceRoot);
   if (!path) return { type: 'ignore' };
 
   const fragment = fragmentFromHref(referenceHref);
@@ -393,7 +409,29 @@ function openWorkspaceFromMarkdown(
         : lineRange ? { asCode: true, initialLineRange: lineRange } : {}),
     });
     if (headingId) scrollMountedMarkdownHeading(tabPath);
-  });
+  }).catch(showWorkspaceLinkError);
+}
+
+async function showWorkspaceLinkError(error: unknown): Promise<void> {
+  const { showToast } = await import('../ui/toast');
+  showToast(error instanceof Error ? error.message : 'Could not open file link.', 'error');
+}
+
+async function resolveChatFilename(path: string, workspaceRoot: string, signal: AbortSignal): Promise<string> {
+  const { executeWorkspaceFileAction } = await import('../tools/client');
+  const { content } = await executeWorkspaceFileAction('get_file_metadata', { path }, { workspaceRoot, signal });
+  // Search only after a confirmed miss. An explicit file or access error must not
+  // silently open a different file of the same name.
+  if (!/^Error: ENOENT\b/.test(content)) return path;
+  const { fetchSharedFileIndex } = await import('../ui/file-tree-index-client');
+  const files = await fetchSharedFileIndex('.', workspaceRoot, signal);
+  if ('error' in files) return path;
+  if (files.includes(path)) return path;
+  const matches = files.filter(file => file.endsWith('/' + path));
+  if (matches.length > 1) {
+    throw new Error(`More than one file is named "${path}" in this checkout. Ask for the full project-relative path.`);
+  }
+  return matches[0] ?? path;
 }
 
 /** Intercept markdown link activation so the SPA hash and origin stay put. */
@@ -418,7 +456,7 @@ export function handleMarkdownLinkClick(event: MouseEvent): void {
   const relativeSource = sourcePath && workspaceRoot
     ? relativeWorkspacePath(workspaceRoot, sourcePath) ?? sourcePath
     : sourcePath;
-  const action = classifyMarkdownHref(href, relativeSource);
+  const action = classifyMarkdownHref(href, relativeSource, workspaceRoot);
 
   if (action.type === 'pass') return;
 
@@ -448,7 +486,22 @@ export function handleMarkdownLinkClick(event: MouseEvent): void {
     return;
   }
 
-  openWorkspaceFromMarkdown(action.path, action.headingId, action.lineRange, workspaceRoot);
+  chatFilenameLookup?.abort();
+  const assistantRow = root.closest('.msg.assistant');
+  if (!sourcePath && workspaceRoot && assistantRow && !/[\\/]/.test(href) && !action.path.includes('/')) {
+    const lookup = new AbortController();
+    chatFilenameLookup = lookup;
+    const isCurrent = () => assistantRow.isConnected && !lookup.signal.aborted;
+    void resolveChatFilename(action.path, workspaceRoot, lookup.signal).then(path => {
+      if (isCurrent()) openWorkspaceFromMarkdown(path, action.headingId, action.lineRange, workspaceRoot);
+    }).catch((error: unknown) => {
+      if (isCurrent()) void showWorkspaceLinkError(error);
+    }).finally(() => {
+      if (chatFilenameLookup === lookup) chatFilenameLookup = undefined;
+    });
+  } else {
+    openWorkspaceFromMarkdown(action.path, action.headingId, action.lineRange, workspaceRoot);
+  }
 }
 
 /** Install capture-phase listeners once at boot. */
@@ -461,6 +514,8 @@ export function initMarkdownLinkRouting(): void {
 
 /** Reset module state (tests). */
 export function resetMarkdownLinkRoutingForTests(): void {
+  chatFilenameLookup?.abort();
+  chatFilenameLookup = undefined;
   routingBound = false;
   pendingHeadingScroll = null;
   workspaceOpenerForTests = null;

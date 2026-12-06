@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Window } from 'happy-dom';
 import { installHappyDomGlobals, teardownHappyDomAsync } from '../os/dom-helpers.mts';
 import { resetFilePanelStateForTests } from '../../src/state/file-panel.ts';
@@ -11,6 +12,7 @@ import {
   snapshotViewerTabEditorContent,
 } from '../../src/ui/file-viewer-tab-store.ts';
 import { bindMarkdownWorkspace, decorateRenderedMarkdown, resetMarkdownLinkRoutingForTests } from '../../src/markdown/links.ts';
+import { resetToastsForTests } from '../../src/ui/toast.ts';
 
 mock.module('../../src/ui/file-layout.ts', { namedExports: {
   showViewerSplit() {}, hideViewerSplit() {}, hideViewerPaneDom() {}, isMobileLayout: () => false,
@@ -26,22 +28,36 @@ beforeEach(async () => {
   await import('../../src/ui/file-viewer.ts');
 });
 afterEach(async () => {
+  resetToastsForTests();
   await teardownHappyDomAsync(win);
   resetMarkdownLinkRoutingForTests();
   resetViewerTabStoreForTests();
   resetFilePanelStateForTests();
 });
 
-async function activateReference(markup: string, source?: { path: string; workspaceRoot: string }): Promise<void> {
+async function renderReference(markup: string, source?: {
+  path?: string;
+  workspaceRoot: string;
+}): Promise<HTMLAnchorElement> {
+  const row = document.createElement('div');
+  row.className = 'msg assistant';
   const bubble = document.createElement('div');
   bubble.className = 'msg-bubble msg-bubble--md';
   if (source) {
-    bubble.dataset.mdSourcePath = source.path;
-    bindMarkdownWorkspace(bubble, source.workspaceRoot);
+    if (source.path) bubble.dataset.mdSourcePath = source.path;
+    bindMarkdownWorkspace(row, source.workspaceRoot);
   }
+  row.appendChild(bubble);
+  document.body.appendChild(row);
   bubble.innerHTML = markup;
-  document.body.appendChild(bubble);
   decorateRenderedMarkdown(bubble);
+  const anchor = bubble.querySelector<HTMLAnchorElement>('a[href]');
+  assert.ok(anchor, 'Markdown rendered a clickable reference');
+  return anchor;
+}
+
+async function activateReference(...args: Parameters<typeof renderReference>): Promise<void> {
+  const anchor = await renderReference(...args);
   let unsubscribe = () => {};
   let timeout: ReturnType<typeof setTimeout>;
   const opened = new Promise<void>((resolve, reject) => {
@@ -49,7 +65,7 @@ async function activateReference(markup: string, source?: { path: string; worksp
     unsubscribe = onViewerTabStoreChange(resolve);
   });
   try {
-    bubble.querySelector<HTMLAnchorElement>('a')!.click();
+    anchor.click();
     await opened;
     // Let the viewer finish adopting and rendering the opened tab.
     await new Promise<void>((resolve) => setImmediate(resolve));
@@ -58,6 +74,11 @@ async function activateReference(markup: string, source?: { path: string; worksp
     unsubscribe();
   }
   assert.equal(window.location.hash, '#/app/code/chat');
+}
+
+async function waitFor(predicate: () => boolean): Promise<void> {
+  for (let i = 0; i < 100 && !predicate(); i++) await delay(10);
+  assert.ok(predicate());
 }
 
 for (const [path, reference] of [
@@ -106,4 +127,75 @@ test('a relative link inside a worktree Markdown preview stays in that worktree'
   const tab = getActiveViewerTab();
   assert.equal(tab?.workspaceRoot, workspaceRoot);
   assert.equal(tab?.path, workspaceRoot + '/docs/overview.md');
+});
+
+const checkout = 'C:/project/.worktrees/task';
+const screenshotName = 'before-detail-ordered.png';
+const screenshotPath = 'docs/review-shots/purchasing/' + screenshotName;
+
+test('an absolute Windows reference opens in the chat checkout at the requested lines', async () => {
+  await activateReference('<a href="/c:/project/.worktrees/task/src/main.ts#L10-L12">Change</a>', {
+    workspaceRoot: checkout,
+  });
+  const tab = getActiveViewerTab();
+  assert.equal(tab?.path, checkout + '/src/main.ts');
+  assert.deepEqual(tab?.pendingInitialLineRange, { startLine: 10, endLine: 12 });
+});
+
+for (const result of ['Error: ENOENT: no such file or directory', 'type: file', 'Error: Permission denied']) {
+  test(`a basename link uses the chat checkout (metadata: ${result})`, async t => {
+    let indexRequests = 0;
+    const missing = result.startsWith('Error: ENOENT');
+    if (missing) document.body.innerHTML = '<div id="fileViewerHost"></div>';
+    t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+      const url = new URL(input, window.location.origin);
+      if (url.pathname === '/api/tools/workspace-files') {
+        assert.deepEqual(JSON.parse(String(init?.body)), {
+          name: 'get_file_metadata', args: { path: screenshotName }, workspaceRoot: checkout,
+        });
+        return Response.json({ result });
+      }
+      assert.equal(url.pathname, '/api/brain/code/files');
+      assert.equal(url.searchParams.get('workspaceRoot'), checkout);
+      indexRequests++;
+      return Response.json({ files: [screenshotPath] });
+    });
+    await activateReference('Screenshots in <code>docs/review-shots/purchasing/</code>: <code>before-detail-ordered.png</code>', {
+      workspaceRoot: checkout,
+    });
+    assert.equal(indexRequests, missing ? 1 : 0);
+    assert.equal(getActiveViewerTab()?.path, checkout + '/' + (missing ? screenshotPath : screenshotName));
+    assert.equal(getActiveViewerTab()?.workspaceRoot, checkout);
+    if (missing) {
+      const src = new URL(document.querySelector<HTMLImageElement>('#fileViewerHost img')!.src);
+      assert.equal(src.pathname, '/api/preview/file/' + screenshotPath);
+      assert.equal(src.searchParams.get('workspaceRoot'), checkout);
+    }
+  });
+}
+
+test('an ambiguous basename link asks for the full path instead of opening an arbitrary match', async t => {
+  t.mock.method(globalThis, 'fetch', async (input: string) =>
+    input === '/api/tools/workspace-files'
+      ? Response.json({ result: 'Error: ENOENT: no such file or directory' })
+      : Response.json({ files: [screenshotPath, 'other/' + screenshotName] }));
+  const anchor = await renderReference('<code>before-detail-ordered.png</code>', { workspaceRoot: checkout });
+  anchor.click();
+  await waitFor(() => /More than one file.*full project-relative path/.test(document.body.textContent ?? ''));
+  assert.equal(getActiveViewerTab(), null);
+});
+
+test('a missing image link reports a missing file rather than suggesting a restart', async t => {
+  document.body.innerHTML = '<div id="fileViewerHost"></div>';
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    const url = new URL(input);
+    assert.equal(url.pathname, '/api/preview/file/' + screenshotPath);
+    assert.equal(url.searchParams.get('workspaceRoot'), checkout);
+    return new Response(null, { status: 404 });
+  });
+  await activateReference(`<a href="${screenshotPath}">Screenshot</a>`, { workspaceRoot: checkout });
+  const img = document.querySelector('#fileViewerHost img');
+  assert.ok(img);
+  img.dispatchEvent(new window.Event('error'));
+  await waitFor(() => document.querySelector('#fileViewerHost')?.textContent?.includes('File not found in this checkout') === true);
 });

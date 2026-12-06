@@ -25,6 +25,8 @@ describe('file-tree-filter', () => {
     assert.equal(shouldSkipDirName('node_modules'), true);
     assert.equal(shouldSkipDirName('.git'), true);
     assert.equal(shouldSkipDirName('.godot'), true);
+    assert.equal(shouldSkipDirName('.minnow'), false);
+    assert.equal(shouldSkipDirName('.claude'), false);
     assert.equal(shouldSkipDirName('src'), false);
   });
 

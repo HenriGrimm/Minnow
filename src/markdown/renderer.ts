@@ -8,10 +8,10 @@
  */
 
 import DOMPurify from 'dompurify';
-import { marked, type Token } from 'marked';
+import { Marked, Renderer, type Token } from 'marked';
 import { withSessionToken } from '../api/session-token';
 import { highlightCodeElement } from './highlighter';
-import { applyMarkdownHeadingIds, decorateRenderedMarkdown, hardenMarkdownAnchors, initMarkdownLinkRouting } from './links';
+import { applyMarkdownHeadingIds, decorateRenderedMarkdown, hardenMarkdownAnchors, initMarkdownLinkRouting, normalizeMarkedFileHref } from './links';
 import { ASSISTANT_RENDER_DEBOUNCE_MS } from '../constants';
 import {
   assistantRenderDebounceTimer,
@@ -22,7 +22,16 @@ import { scrollBottom } from '../ui/input';
 
 // ── State ────────────────────────────────────────────────────────────────────
 
-let minnowMarkedConfigured = false;
+const marked = new Marked({
+  gfm: true,
+  breaks: false,
+  renderer: {
+    link(token) {
+      const href = normalizeMarkedFileHref(token.href);
+      return href === token.href ? false : Renderer.prototype.link.call(this, { ...token, href });
+    },
+  },
+});
 
 /** Per-bubble incremental render state (WeakMap so detached bubbles GC cleanly). */
 interface RenderState {
@@ -155,21 +164,6 @@ export function finishStreamingBubbleRender(
   if (wrap) removeStreamingCarets(wrap);
 }
 
-/** Configure marked once for GitHub-flavored markdown without single-line breaks. */
-function ensureMarkedOptionsConfigured(): void {
-  if (minnowMarkedConfigured) return;
-  minnowMarkedConfigured = true;
-  try {
-    if (typeof marked.use === 'function') {
-      marked.use({ gfm: true, breaks: false });
-      return;
-    }
-    if (typeof (marked as { setOptions?: (o: object) => void }).setOptions === 'function') {
-      (marked as { setOptions: (o: object) => void }).setOptions({ gfm: true, breaks: false });
-    }
-  } catch {}
-}
-
 export interface AssistantBubbleOptions {
   streaming?: boolean;
   streamCursor?: HTMLElement | null;
@@ -244,8 +238,6 @@ function renderFull(
   streaming: boolean,
   streamCursor: HTMLElement | null,
 ): void {
-  ensureMarkedOptionsConfigured();
-
   let html: string;
   try {
     html = marked.parse(raw) as string;
@@ -283,7 +275,6 @@ function renderIncremental(
   raw: string,
   streamCursor: HTMLElement | null,
 ): void {
-  ensureMarkedOptionsConfigured();
   const state = getRenderState(bubble);
 
   let tokens: Token[];
@@ -392,7 +383,6 @@ export function renderMarkdownSourceBlocks(
   bubble: HTMLElement,
   raw: string,
 ): MarkdownSourceBlock[] {
-  ensureMarkedOptionsConfigured();
   bubble.classList.add('msg-bubble--md');
 
   let tokens: Token[] & { links?: unknown };

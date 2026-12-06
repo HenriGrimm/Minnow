@@ -212,6 +212,13 @@ describe('markdown links', () => {
     assert.equal(classifyMarkdownHref('javascript:alert(1)', null).type, 'ignore');
   });
 
+  test('absolute paths in the bound checkout are relative to its root, not the Markdown source directory', () => {
+    assert.equal(resolveMarkdownWorkspacePath('/checkout/docs/shot.png', 'notes/README.md', '/checkout'), 'docs/shot.png');
+    assert.equal(resolveMarkdownWorkspacePath('/README.md', 'notes/index.md', '/checkout'), 'README.md');
+    assert.equal(resolveMarkdownWorkspacePath('C:/unrelated/shot.png', null, 'C:/checkout'), null);
+    assert.equal(resolveMarkdownWorkspacePath('C:/checkout/../other/shot.png', 'notes/README.md', 'C:/checkout'), null);
+  });
+
   test('in-document hash click does not change the SPA location hash', () => {
     const preview = document.createElement('div');
     preview.className = 'file-viewer-markdown-preview msg-bubble msg-bubble--md';

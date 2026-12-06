@@ -2,7 +2,7 @@ import { parseListDirectoryResult, type ParsedListing } from '../lib/list-direct
 import { invalidateSharedFileIndex } from './file-tree-index-client';
 
 /** Directory basenames skipped during workspace index walks. */
-const SKIP_DIR_NAMES = new Set(['.git', '.godot', 'node_modules', 'dist', '.minnow']);
+const SKIP_DIR_NAMES = new Set(['.git', '.godot', 'node_modules', 'dist']);
 
 export type ListDirectoryFetcher = (
   relativePath: string,

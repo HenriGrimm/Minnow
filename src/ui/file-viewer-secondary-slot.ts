@@ -19,6 +19,7 @@ import { loadLanguageExtensionsForPath } from './editor-language';
 import { minnowEditorExtensions } from './codemirror-theme';
 import { notifyLspDocument } from '../lsp/completion-client';
 import { resolveDocumentHtmlLoadUrl, resolvePreviewLoadUrl } from './preview-load-url';
+import { diagnoseImagePreviewFailure } from './file-preview-error';
 import { getFileTreeListingWorkspaceRoot } from './file-tree-listing-root';
 import { getLocalServerAvailable } from '../tools/client';
 import {
@@ -193,7 +194,7 @@ function mountImage(host: HTMLElement, tab: ViewerTabState, content: string): vo
   const figure = document.createElement('figure');
   figure.className = 'file-viewer-image-preview';
   const img = document.createElement('img');
-  img.src =
+  const src =
     tab.kind === 'attachment'
       ? content
       : resolvePreviewLoadUrl(
@@ -202,6 +203,14 @@ function mountImage(host: HTMLElement, tab: ViewerTabState, content: string): vo
           tab.workspaceRoot ?? getFileTreeListingWorkspaceRoot(),
         );
   img.alt = tab.displayName;
+  if (tab.kind !== 'attachment') {
+    img.addEventListener('error', async () => {
+      if (!host.contains(img)) return;
+      const message = await diagnoseImagePreviewFailure(src);
+      if (host.contains(img)) showMessage(host, message, true);
+    }, { once: true });
+  }
+  img.src = src;
   figure.appendChild(img);
   host.appendChild(figure);
 }

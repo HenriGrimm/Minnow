@@ -84,6 +84,19 @@ describe('incremental assistant markdown render', () => {
     win?.close();
   });
 
+  it('normalizes local file links in both render paths without changing web links', async () => {
+    installWindow();
+    const { setAssistantBubbleContent } = await import('../../src/markdown/renderer.ts');
+    for (const streaming of [true, false]) {
+      const bubble = document.createElement('div');
+      setAssistantBubbleContent(bubble,
+        '[Change](C:/project/src/main.ts:10-12) [Setup](README.md:5) [Docs](https://example.com/docs)',
+        { streaming });
+      assert.deepEqual([...bubble.querySelectorAll('a')].map(a => a.getAttribute('href')),
+        ['/C:/project/src/main.ts#L10-L12', 'README.md#L5', 'https://example.com/docs']);
+    }
+  });
+
   it('chunked streaming matches one-shot final DOM', async () => {
     installWindow();
     // DOMPurify binds to window at module load — import renderer after happy-dom is installed.

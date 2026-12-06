@@ -14,6 +14,8 @@ test('a preview grant hides encoded hidden paths and links into hidden directori
   });
   await fs.mkdir(path.join(root, '.private'));
   await fs.writeFile(path.join(root, '.private', 'note.txt'), 'secret');
+  await fs.mkdir(path.join(root, '.minnow'));
+  await fs.writeFile(path.join(root, '.minnow', 'settings.json'), '{}');
   await fs.writeFile(path.join(root, 'open.txt'), 'visible');
   await fs.symlink(path.join(root, '.private'), path.join(root, 'alias'), process.platform === 'win32' ? 'junction' : 'dir');
   await startIsolatedPreviewHost();
@@ -23,7 +25,7 @@ test('a preview grant hides encoded hidden paths and links into hidden directori
     { setHeader() {}, end(value) { grant = JSON.parse(value); } }, () => assert.fail('unexpected route'),
   ), { workspaceRoot: root });
   const base = grant.origin + '/p/' + grant.token + '/api/preview/file/';
-  for (const name of ['.private/note.txt', 'x%5C.private%5Cnote.txt', 'alias/note.txt']) {
+  for (const name of ['.private/note.txt', 'x%5C.private%5Cnote.txt', 'alias/note.txt', '.minnow/settings.json?raw=1']) {
     assert.equal((await fetch(base + name)).status, 403, name);
   }
   assert.equal(await (await fetch(base + 'open.txt')).text(), 'visible');
