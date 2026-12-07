@@ -313,7 +313,9 @@ export async function resolveAgentModelSelection(input = {}, context = {}) {
   }
   let inspected = await inspectAgentModel(selection, snapshot);
   // Freeze the effective effort on the admitted command, not the chat profile.
-  if (input.resolveCliDefaults && usesCliReasoningFavorite(selection.providerId)) {
+  // A starred favorite is what "Default" means for every provider: without
+  // this, an API model's new chat ran at the provider's own default (MIN-1047).
+  if (input.resolveCliDefaults) {
     const options = selection.options ?? {};
     if (!options.reasoningEffort && options.thinkingMode !== 'off' && options.thinkingBudgetTokens !== 0) {
       const favorites = await snapshot.adapters.readReasoningDefaults();
@@ -324,6 +326,8 @@ export async function resolveAgentModelSelection(input = {}, context = {}) {
         selection = { ...selection, options: { ...options, reasoningEffort: favorite } };
       }
     }
+  }
+  if (input.resolveCliDefaults && usesCliReasoningFavorite(selection.providerId)) {
     if (selection.providerId === 'cursor-agent-cli' && selection.options?.reasoningEffort) {
       assertSupportedModelOptions(selection.options, inspected.support);
       const catalog = await snapshot.catalog(selection.providerId);

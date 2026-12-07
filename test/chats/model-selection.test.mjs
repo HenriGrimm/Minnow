@@ -29,6 +29,21 @@ it('captures a supported CLI favorite without changing the configured selection'
   }
 });
 
+it('captures an API model favorite too, so a new chat runs at the starred level', async () => {
+  // opencode-go/deepseek advertises low as its default; a starred High must win.
+  const { adapters } = fixture();
+  let saved = 'high';
+  adapters.readReasoningDefaults = async () => ({ 'api\u001fsmall': saved });
+  const target = { providerId: 'api', modelId: 'small', options: {} };
+  const resolve = (options, resolveCliDefaults = true) => resolveAgentModelSelection({ target: { ...target, options }, resolveCliDefaults }, { adapters });
+  assert.deepEqual((await resolve({})).selection, { ...target, options: { reasoningEffort: 'high' } });
+  assert.deepEqual((await resolve({}, false)).selection, target, 'configuration keeps the chat on Default');
+  assert.deepEqual((await resolve({ reasoningEffort: 'low' })).selection.options, { reasoningEffort: 'low' }, 'an explicit level wins');
+  assert.deepEqual((await resolve({ thinkingMode: 'off' })).selection.options, { thinkingMode: 'off' }, 'Off wins');
+  saved = 'max';
+  assert.deepEqual((await resolve({})).selection, target, 'a level the model does not advertise is ignored');
+});
+
 function fixture() {
   const calls = [];
   const providers = [{ id: 'api', label: 'API', enabled: true, apiKind: 'openai-v1', baseUrl: 'https://private.invalid', hasApiKey: true, customHeaders: { Authorization: 'secret' } }, { id: 'cli', label: 'CLI', enabled: true, apiKind: 'agent-cli-v1' }];

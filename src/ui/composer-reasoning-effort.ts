@@ -82,8 +82,8 @@ function resolveDisplayEffort(levels: EffortOption[], caps = getComposerReasonin
     chatThinkingMode: chat.thinkingMode,
   });
   const binding = reasoningModelBinding(chat);
-  const favorite = chat.chatCommandVersion === 1 && usesCliReasoningFavorite(binding?.providerId) && chat.thinkingMode !== 'off'
-    ? favoriteReasoningLevel(binding?.providerId, binding?.modelId) : undefined;
+  // The server sends the favorite when a chat is on Default (every provider), so show it.
+  const favorite = chat.thinkingMode !== 'off' ? favoriteReasoningLevel(binding?.providerId, binding?.modelId) : undefined;
   const effort = resolveEffectiveReasoningEffort(favorite ? { reasoningEffort: favorite } : chat, caps, favorite ? 'on' : resolved.mode, chat.modelId);
   if (effort && levels.includes(effort)) return effort;
   return levels.includes('medium') ? 'medium' : levels[0];
@@ -150,9 +150,8 @@ export function getComposerReasoningState() {
     kind: 'work-agent', agentKey: agent?.id ?? null, chatThinkingMode: chat.thinkingMode,
   });
   const favorite = levels.length ? favoriteReasoningLevel(binding?.providerId, binding?.modelId) : undefined;
-  const followsCliFavorite = chat.chatCommandVersion === 1 && usesCliReasoningFavorite(binding?.providerId)
-    && !chat.reasoningEffort && chat.thinkingMode !== 'off' && favorite;
-  const effective = followsCliFavorite || resolveEffectiveReasoningEffort(chat, caps, resolved.mode, chat.modelId) || resolved.mode;
+  const followsFavorite = !chat.reasoningEffort && chat.thinkingMode !== 'off' && favorite;
+  const effective = followsFavorite || resolveEffectiveReasoningEffort(chat, caps, resolved.mode, chat.modelId) || resolved.mode;
   const choices: ComposerReasoningChoice[] = [];
   if (levels.length || toggle) {
     choices.push({ value: 'inherit', label: 'Default' });

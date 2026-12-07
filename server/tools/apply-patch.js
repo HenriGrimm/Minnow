@@ -44,11 +44,17 @@ async function applyLockedPatch(files) {
       targets.add(key);
       await checkPath(target);
     }
-    let before = null;
+    let before = null, binary = false;
     try {
       const bytes = await fs.readFile(source);
-      before = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-      if (before.includes('\0')) throw new Error(`Cannot patch binary file: ${file.path}`);
+      try { before = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
+      catch { binary = true; }
+      if (binary || before.includes('\0')) {
+        // A binary file can be deleted whole (rollback restores its bytes) but never patched.
+        if (file.kind !== 'Delete') throw new Error(`Cannot patch binary file: ${file.path}`);
+        binary = true;
+        before = bytes;
+      }
     }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
     if (file.kind === 'Add' ? before !== null : before === null) throw new Error(`Cannot ${file.kind} ${file.path}: ${before === null ? 'file missing' : 'already exists'}`);
@@ -58,7 +64,7 @@ async function applyLockedPatch(files) {
     }
     const after = file.kind === 'Delete' ? null : file.kind === 'Add' ? file.content : patchText(before, file.hunks, file.path);
     const mode = before === null ? undefined : (await fs.stat(source)).mode;
-    plans.push({ file, source, destination, before, after, mode, wrote: false, removed: false });
+    plans.push({ file, source, destination, before, after, mode, binary, wrote: false, removed: false });
   }
   const applied = [];
   try {
@@ -92,7 +98,7 @@ async function applyLockedPatch(files) {
     }
     throw new Error(`${error.message}${failures.length ? `; rollback errors: ${failures.join('; ')}` : ''}`);
   }
-  const stats = plans.map(p => codeChangeFromDiff(p.before ?? '', p.after ?? '', p.file.move ?? p.file.path)).filter(Boolean);
+  const stats = plans.filter(p => !p.binary).map(p => codeChangeFromDiff(p.before ?? '', p.after ?? '', p.file.move ?? p.file.path)).filter(Boolean);
   let budget = MAX_CODE_CHANGE_DIFF_LINES;
   for (const file of stats) {
     file.diffTruncated ||= file.diffLines.length > budget;

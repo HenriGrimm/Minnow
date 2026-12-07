@@ -63,3 +63,18 @@ test('concurrent source callers share one build and a builder without output can
       importBuilder: async () => ({ async buildChatPreparation() {} }) }), error => error.code === 'capability_unavailable');
   });
 });
+
+test('a source checkout rebuilds a stale existing composer once per process', async () => {
+  await fixture(async ({ root, write, artifact }) => {
+    await write('src/headless/chat-preparation.ts'); await write('scripts/build-headless-runner.mjs');
+    await write('dist-headless/chat-preparation.mjs', 'export const stale=true;');
+    let calls = 0;
+    const options = { appRoot: root, env: { NODE_ENV: 'development' }, importBuilder: async () => ({ async buildChatPreparation({ outfile }) {
+      calls++; await fs.writeFile(outfile, 'export const fresh=true;');
+    } }) };
+    assert.equal((await ensureChatPreparationArtifact(options)).built, true);
+    assert.equal(await fs.readFile(artifact, 'utf8'), 'export const fresh=true;');
+    assert.equal((await ensureChatPreparationArtifact(options)).built, false, 'later callers reuse this process\'s build');
+    assert.equal(calls, 1);
+  });
+});

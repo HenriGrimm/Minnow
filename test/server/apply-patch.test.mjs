@@ -98,6 +98,20 @@ test('refuses overwrites, duplicate targets, binary files, and symlinks', t => w
   assert.equal(await fs.readFile(path.join(root, 'b'), 'utf8'), 'keep\n');
 }));
 
+test('a binary file can be deleted whole but never patched', t => workspace(t, async root => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0x00, 0xfe]);
+  await fs.writeFile(path.join(root, 'hero.png'), png);
+  await fs.writeFile(path.join(root, 'a'), 'old\n');
+  await assert.rejects(toolApplyPatch({ patch: patch('*** Update File: hero.png\n@@\n+bad') }), /Cannot patch binary file: hero\.png/);
+  // A later hunk that fails validation leaves the binary file untouched.
+  await assert.rejects(toolApplyPatch({ patch: patch('*** Delete File: hero.png\n*** Update File: a\n@@\n-missing\n+new') }), /context/i);
+  assert.deepEqual(await fs.readFile(path.join(root, 'hero.png')), png);
+  const out = await toolApplyPatch({ patch: patch('*** Delete File: hero.png') });
+  assert.match(out.result, /Delete: hero\.png/);
+  assert.deepEqual(out.codeChange.paths, ['hero.png']);
+  await assert.rejects(fs.stat(path.join(root, 'hero.png')), { code: 'ENOENT' });
+}));
+
 test('strict parsing, anchors, EOF, empty files, and missing trailing newline', () => {
   assert.throws(() => parsePatch('bad'), /Begin Patch/);
   assert.throws(() => parsePatch(patch('*** Update File: a')), /hunk/);

@@ -457,6 +457,34 @@ describe('syncComposerReasoningEffortFromActiveChat', () => {
     }
   });
 
+  test('a new API-model chat on Default shows its favorite, not the provider default', async () => {
+    const { resetModelReasoningDefaultsForTests, saveModelReasoningDefault } = await import('../../src/config/model-reasoning-defaults.ts');
+    resetModelReasoningDefaultsForTests();
+    try {
+      setupDom();
+      // DeepSeek on opencode-go advertises low as its default; the user starred High.
+      seedChat({ providerId: 'opencode-go', modelId: 'deepseek-v4.1-flash', chatCommandVersion: undefined });
+      const key = encodeModelSelectKey('opencode-go', 'deepseek-v4.1-flash');
+      modelCache.set(key, {
+        id: 'deepseek-v4.1-flash',
+        reasoning: { allowed_options: ['low', 'high', 'max'], default: 'low' },
+        capabilities: {
+          vision: false, tools: null, streaming: null, grammar: null, reasoning: true,
+          reasoningAllowedOptions: ['low', 'high', 'max'], reasoningDefault: 'low',
+          contextLength: null, loadState: null,
+        },
+      });
+      initThinkingControl();
+      initComposerReasoningEffort();
+      assert.equal(getComposerReasoningState().label, 'Low');
+      await saveModelReasoningDefault(key, 'high');
+      assert.equal(getComposerReasoningState().selected, 'inherit');
+      assert.equal(getComposerReasoningState().label, 'High');
+    } finally {
+      resetModelReasoningDefaultsForTests();
+    }
+  });
+
   test('a favorite the model no longer advertises is ignored (MIN-1047)', async () => {
     const { resetModelReasoningDefaultsForTests, saveModelReasoningDefault } = await import('../../src/config/model-reasoning-defaults.ts');
     const { favoriteReasoningLevel, savedReasoningFavorite } = await import('../../src/models/reasoning-favorite.ts');
