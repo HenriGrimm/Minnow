@@ -113,6 +113,7 @@ const TOOL_ICON: Record<string, IconName> = {
   browser_fill: 'edit',
   browser_eval: 'terminal',
   browser_screenshot: 'deviceDesktop',
+  browser_batch: 'browser',
 
   memory_search: 'search',
   memory_read: 'brainMemories',
@@ -224,6 +225,7 @@ const TOOL_ACTION: Record<string, string> = {
   browser_fill: 'Fill',
   browser_eval: 'Evaluate',
   browser_screenshot: 'Screenshot',
+  browser_batch: 'Browser steps',
 
   memory_search: 'Search memory',
   memory_read: 'Read memory',

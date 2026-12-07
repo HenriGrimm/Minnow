@@ -92,6 +92,7 @@ export const TOOL_GROUP_IDS = {
     'browser_fill',
     'browser_eval',
     'browser_screenshot',
+    'browser_batch',
     'request_browser_origin_access',
   ],
   'brain-core': ['memory_search', 'memory_read', 'memory_save', 'memory_forget'],

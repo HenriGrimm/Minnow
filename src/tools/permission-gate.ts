@@ -34,6 +34,7 @@ import {
 import {
   classifyToolCall,
   decidePermission,
+  grantKeysFor,
   type ClassifiedAction,
   type PermissionLevel,
 } from '../lib/permissions.mjs';
@@ -177,7 +178,7 @@ export async function maybeBlockToolForUserApproval(
       return deniedResult(action, decision.feedback);
     }
     if (decision.kind === 'allow-chat' && action.grant && action.risk !== 'high') {
-      addChatPermissionGrant(context.chatId, action.grant.key);
+      for (const key of grantKeysFor(action)) addChatPermissionGrant(context.chatId, key);
       settleQueuedApprovalsForGrant(action.grant.key, context.chatId);
     }
     applyDestructiveConfirmationAfterUserApproval(permissionToolId, args);

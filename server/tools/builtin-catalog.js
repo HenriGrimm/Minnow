@@ -1,4 +1,5 @@
 import { defaultAskQuestionTool } from '../runner/ask-question-tool.js';
+import { BATCH_DESCRIPTION, BATCH_STEPS } from './agent-browser-tool-defs.js';
 import { ACTION_TOOLS } from './action-catalog.js';
 import { CHAT_COORDINATION_TOOLS } from './chat-catalog.js';
 import { TAVILY_SEARCH_PROPERTIES } from './tavily-options.js';
@@ -1621,6 +1622,23 @@ export const BUILT_IN_TOOLS = [
         wait_for: { type: 'string', description: 'Optional text (case-insensitive) or CSS selector to wait for (up to 10 s) before returning, e.g. a heading the route renders. On a miss the result lists the page headings.' },
       },
       ['tab_id'],
+    ),
+  },
+  {
+    id: 'browser_batch',
+    label: 'Browser batch',
+    description: 'Run several browser steps on one agent tab in a single call.',
+    category: 'browser',
+    serverRequired: false,
+    definition: toolSchema(
+      'browser_batch',
+      `${BATCH_DESCRIPTION} Agent surface only.`,
+      {
+        surface: { type: 'string', enum: ['agent'], description: 'Agent browser only; the user surface takes single-step tools.' },
+        tab_id: { type: 'string', description: 'Explicit tab id' },
+        steps: BATCH_STEPS,
+      },
+      ['tab_id', 'steps'],
     ),
   },
   {

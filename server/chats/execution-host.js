@@ -12,6 +12,7 @@ import { createRunnerTiming, createRunnerTimingJournal } from '../runner/timing.
 import { CHECKPOINT_COORDINATION_TOOLS } from './checkpoints.js';
 import { registerAgentBrowserRuntime, formatAgentBrowserGuideForTranscript } from '../browser-agent-api.js';
 import { validateAskQuestionArgs } from '../../src/lib/ask-question.mjs';
+import { grantKeysFor } from '../../src/lib/permissions.mjs';
 
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 48);
 // Live policy resolves reuse one result for this long (a burst of calls in one
@@ -237,7 +238,7 @@ export function createServerChatExecutionHost({
                 ? `The user denied "${action.title}" and said: ${note}`
                 : `The user denied "${action.title}". Do not retry or work around it; ask the user how to proceed.`);
             }
-            if (answerDecision(answer) === 'allow_chat' && action.grant && action.risk !== 'high') addChatPermissionGrant(chatId, action.grant.key);
+            if (answerDecision(answer) === 'allow_chat' && action.grant && action.risk !== 'high') for (const key of grantKeysFor(action)) addChatPermissionGrant(chatId, key);
             approvals.set(toolCallId, approvalKey);
             repository.assertFence(chatId, fence);
             return assertChatToolAllowed(policy, name, args, { ...gate, currentPolicy: await livePolicy({ fresh: true }), approvalGranted: true });

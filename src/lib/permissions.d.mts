@@ -5,7 +5,7 @@ export type ActionKind =
   | 'integration' | 'settings' | 'unknown';
 export type ActionRisk = 'low' | 'elevated' | 'high';
 
-export interface ActionGrant { key: string; label: string }
+export interface ActionGrant { key: string; label: string; /** A batch's step grants; holding all of them covers it. */ keys?: string[] }
 
 export interface ClassifiedAction {
   tool: string;
@@ -31,6 +31,7 @@ export const PERMISSION_LEVEL_META: Readonly<Record<PermissionLevel, { label: st
 export const TURN_CLAMPS: readonly TurnClamp[];
 
 export function isPermissionLevel(value: unknown): value is PermissionLevel;
+export function grantKeysFor(action: ClassifiedAction | null | undefined): string[];
 export function normalizePermissionLevel(value: unknown, fallback?: PermissionLevel): PermissionLevel;
 export function minPermissionLevel(...levels: unknown[]): PermissionLevel;
 export function normalizeTurnClamp(value: unknown): TurnClamp | null;

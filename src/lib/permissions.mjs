@@ -701,6 +701,35 @@ export function classifyToolCall(name, args = {}, options = {}) {
     return action;
   }
 
+  // A batch is judged by its steps: the riskiest step sets the risk, every
+  // navigated origin is listed, and a grant covers it only when it covers
+  // every step's kind of action.
+  if (name === 'browser_batch') {
+    const steps = Array.isArray(a.steps) ? a.steps.filter((step) => step && typeof step === 'object' && !Array.isArray(step)) : [];
+    const parts = steps
+      .filter((step) => step.action !== 'wait_for')
+      .map((step) => classifyToolCall(`browser_${str(step.action) || 'click'}`, step, options));
+    action.kind = 'browser';
+    action.external = true;
+    action.mutates = parts.some((part) => part.mutates);
+    action.floor = parts.some((part) => part.floor);
+    for (const part of parts) {
+      bump(part.risk);
+      for (const reason of part.reasons) bump(part.risk, reason);
+      for (const resource of part.resources) if (!action.resources.includes(resource)) action.resources.push(resource);
+    }
+    action.title = `Run ${steps.length} browser ${plural(steps.length, 'step', 'steps')}`;
+    action.detail = parts.map((part) => part.detail ? `${part.title}: ${part.detail}` : part.title).join('\n');
+    const grants = [];
+    for (const part of parts) if (part.grant && !grants.some((g) => g.key === part.grant.key)) grants.push(part.grant);
+    action.grant = grants.length === 0
+      ? { key: 'browser:tabs', label: 'browser tabs' }
+      : grants.length === 1
+        ? grants[0]
+        : { key: `browser:batch:${grants.map((g) => g.key).sort().join('+')}`, label: grants.map((g) => g.label).join(', '), keys: grants.map((g) => g.key) };
+    return action;
+  }
+
   if (name.startsWith('browser_') || name === 'request_browser_origin_access') {
     action.kind = 'browser';
     action.external = true;
@@ -779,7 +808,16 @@ export function classifyToolCall(name, args = {}, options = {}) {
 
 function grantMatches(grants, action) {
   if (!action.grant || !Array.isArray(grants) || !grants.length) return false;
-  return grants.some((g) => (typeof g === 'string' ? g : g?.key) === action.grant.key);
+  const granted = new Set(grants.map((g) => (typeof g === 'string' ? g : g?.key)));
+  if (granted.has(action.grant.key)) return true;
+  // A batch grant lists the grants of its steps; holding all of them covers it.
+  return Array.isArray(action.grant.keys) && action.grant.keys.length > 0 && action.grant.keys.every((key) => granted.has(key));
+}
+
+/** Keys an "allow for this chat" answer records: each step's grant for a batch. */
+export function grantKeysFor(action) {
+  if (!action?.grant) return [];
+  return Array.isArray(action.grant.keys) && action.grant.keys.length ? [...action.grant.keys] : [action.grant.key];
 }
 
 function clampDenial(clamp, action) {

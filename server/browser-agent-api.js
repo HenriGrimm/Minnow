@@ -27,6 +27,7 @@ export const AGENT_BROWSER_TOOL_NAMES = Object.freeze([
   'browser_fill',
   'browser_eval',
   'browser_screenshot',
+  'browser_batch',
 ]);
 
 const AGENT_BROWSER_TOOL_SET = new Set(AGENT_BROWSER_TOOL_NAMES);
@@ -327,14 +328,17 @@ function waitForFrom(args) {
   return typeof args?.wait_for === 'string' && args.wait_for.trim() ? args.wait_for.trim() : '';
 }
 
-/** Wait for `wait_for` on an owned tab and describe the outcome as one result line. */
-async function waitForLine(browser, call, query) {
-  if (!query) return '';
+/**
+ * Wait for `wait_for` on an owned tab. `text` describes the outcome as one
+ * result line; `missed` is true when the query never appeared.
+ */
+async function waitForOutcome(browser, call, query) {
+  if (!query) return { text: '', missed: false };
   const waitMs = Math.min(Number(call.timeoutMs) || 10_000, 30_000);
   const out = await browser.waitFor({ ...call, query, waitMs });
   return out.found
-    ? `\nWaited for: ${JSON.stringify(query)} (found after ${out.waitedMs} ms)`
-    : `\nWaited for: ${JSON.stringify(query)} (NOT found after ${out.waitedMs} ms)${out.outline ? `\nPage shows: ${out.outline}` : ''}`;
+    ? { text: `\nWaited for: ${JSON.stringify(query)} (found after ${out.waitedMs} ms)`, missed: false }
+    : { text: `\nWaited for: ${JSON.stringify(query)} (NOT found after ${out.waitedMs} ms)${out.outline ? `\nPage shows: ${out.outline}` : ''}`, missed: true };
 }
 
 /** uid and/or selector for click and fill; NaN uid means "not given". */
@@ -377,6 +381,135 @@ async function navigateOwned(browser, owner, tabId, lease, url, timeoutMs) {
   const out = await browser.navigate({ owner, tabId, lease, url, timeoutMs });
   consumeEphemeralNavigation(originFromUrl(url));
   return `Navigated to: ${out.url}\nTitle: ${out.title || '(no title)'}\nOutcome: ${out.outcome}`;
+}
+
+/** Tools that act on one owned, policy-checked tab; browser_batch runs these as steps. */
+const TAB_ACTIONS = new Set(['browser_navigate', 'browser_snapshot', 'browser_click', 'browser_fill', 'browser_eval', 'browser_screenshot']);
+
+/**
+ * One action on an owned tab. Throws on failure; `missed` marks a `wait_for`
+ * that never appeared, which a single call reports and a batch stops on.
+ */
+async function runTabAction(browser, call, name, args) {
+  const { owner, tabId, lease, timeoutMs } = call;
+  const wait = () => waitForOutcome(browser, call, waitForFrom(args));
+  if (name === 'browser_navigate') {
+    const url = requiredId(args.url, 'url');
+    const navigated = await navigateOwned(browser, owner, tabId, lease, url, timeoutMs);
+    const waited = await wait();
+    return { result: navigated + waited.text, missed: waited.missed };
+  }
+  if (name === 'browser_snapshot') {
+    const snapshot = await browser.snapshot(call);
+    return { result: snapshot.text || '(empty page)' };
+  }
+  if (name === 'browser_click') {
+    const out = await browser.click({ ...call, ...targetFrom(args) });
+    const waited = await wait();
+    return { result: `Clicked ${targetLabel(out)}${waited.text}`, missed: waited.missed };
+  }
+  if (name === 'browser_fill') {
+    const text = args.value != null ? String(args.value) : '';
+    const out = await browser.fill({ ...call, ...targetFrom(args), text, clear: args.clear !== false, submit: args.submit === true });
+    const what = out.option != null ? `chose option ${JSON.stringify(out.option)}` : `with ${out.length} characters`;
+    const waited = await wait();
+    return { result: `Filled ${targetLabel(out)} ${what}${waited.text}`, missed: waited.missed };
+  }
+  if (name === 'browser_eval') {
+    const expression = requiredId(args.expression, 'expression');
+    const value = await browser.evaluate({ ...call, expression, awaitPromise: true });
+    return { result: formatValue(value) };
+  }
+  // browser_screenshot
+  const waited = await wait();
+  const shot = await browser.screenshot({ ...call, fullPage: args.full_page === true });
+  if (!shot.ok) throw new Error(`screenshot not captured (${shot.error})`);
+  const data = await fs.readFile(shot.filePath);
+  const url = `/api/browser/screenshot/${shot.id}`;
+  const page = shot.fullPage
+    ? `\nFull page: ${shot.fullPage.width}×${shot.fullPage.height}${shot.fullPage.contentHeight > shot.fullPage.height ? ` (page is ${shot.fullPage.contentHeight}px tall; captured the top ${shot.fullPage.height}px; scroll with browser_eval for the rest)` : ''}`
+    : '';
+  return {
+    result: `Screenshot saved: ${shot.id}.png\nURL: ${url}\n(${Math.round(shot.sizeBytes / 1024)} KB)${page}${waited.text}`,
+    missed: waited.missed,
+    attachments: [{ type: 'image', url, mime: 'image/png', alt: 'Agent browser screenshot', dataUrl: `data:image/png;base64,${data.toString('base64')}` }],
+  };
+}
+
+export const MAX_BATCH_STEPS = 20;
+export const MAX_BATCH_SCREENSHOTS = 6;
+const BATCH_STEP_ACTIONS = new Set(['navigate', 'click', 'fill', 'eval', 'screenshot', 'snapshot', 'wait_for']);
+
+/** `; step 3 did not run` or `; steps 3-5 did not run` after `ran` of `total` steps. */
+function skipped(ran, total) {
+  if (ran >= total) return '';
+  return ran + 1 === total ? `; step ${total} did not run` : `; steps ${ran + 1}-${total} did not run`;
+}
+
+/** Short label for a step in batch results, e.g. `click "Save"`. */
+function stepLabel(step) {
+  const what = step.url ?? step.selector ?? (step.uid != null ? `uid ${step.uid}` : undefined) ?? step.wait_for;
+  return what ? `${step.action} ${JSON.stringify(String(what)).slice(0, 80)}` : String(step.action);
+}
+
+/** Validate every step before the first one runs, so a typo never leaves a half-done flow. */
+function batchSteps(args) {
+  const steps = args?.steps;
+  if (!Array.isArray(steps) || steps.length === 0) throw new Error('steps must be a non-empty array');
+  if (steps.length > MAX_BATCH_STEPS) throw new Error(`a batch takes at most ${MAX_BATCH_STEPS} steps; split the flow`);
+  let shots = 0;
+  steps.forEach((step, index) => {
+    const at = `step ${index + 1}`;
+    if (!step || typeof step !== 'object' || Array.isArray(step)) throw new Error(`${at} must be an object`);
+    if (!BATCH_STEP_ACTIONS.has(step.action)) throw new Error(`${at}: action must be one of ${[...BATCH_STEP_ACTIONS].join(', ')}`);
+    if (step.action === 'navigate' && !(typeof step.url === 'string' && step.url.trim())) throw new Error(`${at}: navigate needs url`);
+    if ((step.action === 'click' || step.action === 'fill') && step.uid == null && !(typeof step.selector === 'string' && step.selector.trim())) {
+      throw new Error(`${at}: ${step.action} needs selector or uid`);
+    }
+    if (step.action === 'fill' && step.value == null) throw new Error(`${at}: fill needs value`);
+    if (step.action === 'eval' && !(typeof step.expression === 'string' && step.expression.trim())) throw new Error(`${at}: eval needs expression`);
+    if (step.action === 'wait_for' && !waitForFrom(step)) throw new Error(`${at}: wait_for needs wait_for text or selector`);
+    if (step.action === 'screenshot' && ++shots > MAX_BATCH_SCREENSHOTS) throw new Error(`a batch takes at most ${MAX_BATCH_SCREENSHOTS} screenshots`);
+  });
+  return steps;
+}
+
+/**
+ * Run steps in order on one owned tab, in a single tool call. Stops at the
+ * first failed step or missed `wait_for`, so later steps never act on a page
+ * the flow did not reach. Screenshots come back as attachments, in order.
+ */
+async function runBatch(browser, call, args) {
+  const steps = batchSteps(args);
+  const lines = [];
+  const attachments = [];
+  let stopped = '';
+  for (const [index, step] of steps.entries()) {
+    const label = `${index + 1}. ${stepLabel(step)}`;
+    try {
+      if (step.action === 'wait_for') {
+        const waited = await waitForOutcome(browser, call, waitForFrom(step));
+        lines.push(`${label}\n${waited.text.trim()}`);
+        if (waited.missed) { stopped = `step ${index + 1} did not find ${JSON.stringify(waitForFrom(step))}`; break; }
+        continue;
+      }
+      const out = await runTabAction(browser, call, `browser_${step.action}`, step);
+      if (out.attachments) attachments.push(...out.attachments);
+      lines.push(`${label}\n${out.result}`);
+      if (out.missed) { stopped = `step ${index + 1} did not find ${JSON.stringify(waitForFrom(step))}`; break; }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      lines.push(`${label}\nError: ${message.replace(/^Error:\s*/, '')}`);
+      stopped = `step ${index + 1} failed`;
+      break;
+    }
+  }
+  const ran = lines.length;
+  const head = stopped
+    ? `Stopped: ${stopped}. Ran ${ran} of ${steps.length} steps${skipped(ran, steps.length)}.`
+    : `Ran all ${steps.length} steps.`;
+  const result = `${head}\n\n${lines.join('\n\n')}`;
+  return attachments.length ? { result: stopped ? `Error: ${result}` : result, attachments } : { result: stopped ? `Error: ${result}` : result };
 }
 
 export async function executeAgentBrowserTool(name, args = {}, options = {}) {
@@ -461,45 +594,10 @@ export async function executeAgentBrowserTool(name, args = {}, options = {}) {
       return { result: `Agent tab: ${tab.tabId}\nTitle: ${tab.title || '(no title)'}\n${tab.url}` };
     }
     await refreshTrustedTabPolicy(browser, tabId);
-    if (name === 'browser_navigate') {
-      const url = requiredId(args.url, 'url');
-      const navigated = await navigateOwned(browser, owner, tabId, lease, url, timeoutMs);
-      return { result: navigated + await waitForLine(browser, call, waitForFrom(args)) };
-    }
-    if (name === 'browser_snapshot') {
-      const snapshot = await browser.snapshot(call);
-      return { result: snapshot.text || '(empty page)' };
-    }
-    if (name === 'browser_click') {
-      const out = await browser.click({ ...call, ...targetFrom(args) });
-      const waited = await waitForLine(browser, call, waitForFrom(args));
-      return { result: `Clicked ${targetLabel(out)}${waited}` };
-    }
-    if (name === 'browser_fill') {
-      const text = args.value != null ? String(args.value) : '';
-      const out = await browser.fill({ ...call, ...targetFrom(args), text, clear: args.clear !== false, submit: args.submit === true });
-      const what = out.option != null ? `chose option ${JSON.stringify(out.option)}` : `with ${out.length} characters`;
-      const waited = await waitForLine(browser, call, waitForFrom(args));
-      return { result: `Filled ${targetLabel(out)} ${what}${waited}` };
-    }
-    if (name === 'browser_eval') {
-      const expression = requiredId(args.expression, 'expression');
-      const value = await browser.evaluate({ ...call, expression, awaitPromise: true });
-      return { result: formatValue(value) };
-    }
-    if (name === 'browser_screenshot') {
-      const waited = await waitForLine(browser, call, waitForFrom(args));
-      const shot = await browser.screenshot({ ...call, fullPage: args.full_page === true });
-      if (!shot.ok) return { result: `Error: screenshot not captured (${shot.error})` };
-      const data = await fs.readFile(shot.filePath);
-      const url = `/api/browser/screenshot/${shot.id}`;
-      const page = shot.fullPage
-        ? `\nFull page: ${shot.fullPage.width}×${shot.fullPage.height}${shot.fullPage.contentHeight > shot.fullPage.height ? ` (page is ${shot.fullPage.contentHeight}px tall; captured the top ${shot.fullPage.height}px; scroll with browser_eval for the rest)` : ''}`
-        : '';
-      return {
-        result: `Screenshot saved: ${shot.id}.png\nURL: ${url}\n(${Math.round(shot.sizeBytes / 1024)} KB)${page}${waited}`,
-        attachments: [{ type: 'image', url, mime: 'image/png', alt: 'Agent browser screenshot', dataUrl: `data:image/png;base64,${data.toString('base64')}` }],
-      };
+    if (name === 'browser_batch') return await runBatch(browser, call, args);
+    if (TAB_ACTIONS.has(name)) {
+      const out = await runTabAction(browser, call, name, args);
+      return out.attachments ? { result: out.result, attachments: out.attachments } : { result: out.result };
     }
     return { result: `Not implemented: ${name}` };
   } catch (error) {

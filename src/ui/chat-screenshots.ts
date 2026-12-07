@@ -100,14 +100,14 @@ function stashedArgs(row: HTMLElement): Record<string, unknown> | undefined {
 }
 
 /** Page a tool row's screenshot shows, from the browser rows mounted before it. */
-export function rowScreenshotSource(row: HTMLElement): string {
+export function rowScreenshotSource(row: HTMLElement, shotIndex = 0): string {
   if (!row.isConnected || !row.dataset.toolName?.startsWith('browser_')) return '';
   const previous: BrowserCall[] = [];
   for (const other of outerThread(row).querySelectorAll<HTMLElement>('.tool-call-msg[data-tool-name^="browser_"]')) {
     if (other === row) break;
     previous.push({ name: other.dataset.toolName ?? '', args: stashedArgs(other) });
   }
-  return formatScreenshotSource(screenshotPageUrl(previous, stashedArgs(row)));
+  return formatScreenshotSource(screenshotPageUrl(previous, stashedArgs(row), shotIndex));
 }
 
 /**
@@ -121,8 +121,7 @@ export function syncToolRowShots(wrap: HTMLElement, attachments: readonly ToolIm
     existing?.remove();
     return;
   }
-  const source = rowScreenshotSource(wrap);
-  const shots = images.map((image) => ({ url: image.url, alt: image.alt ?? 'Screenshot', source }));
+  const shots = images.map((image, index) => ({ url: image.url, alt: image.alt ?? 'Screenshot', source: rowScreenshotSource(wrap, index) }));
   const key = gridKey(shots);
   if (existing?.dataset.key === key) return;
   const grid = createShotGrid(shots, 'tool-call-shots');

@@ -12,7 +12,7 @@ const identifier = (value: unknown): value is string => typeof value === 'string
 const managedTools = new Set(['set_chat_mode', 'create_chat_with_mode', 'propose_mode_switch', 'todo_write',
   'ask_question', 'spawn_sub_agent', 'cancel_sub_agent', 'list_sub_agents', 'get_sub_agent_status']);
 const browserTools = new Set(['browser_reserve_tab', 'browser_release_tab', 'browser_list', 'browser_navigate', 'browser_new_tab',
-  'browser_switch_tab', 'browser_close_tab', 'browser_snapshot', 'browser_click', 'browser_fill', 'browser_eval', 'browser_screenshot']);
+  'browser_switch_tab', 'browser_close_tab', 'browser_snapshot', 'browser_click', 'browser_fill', 'browser_eval', 'browser_screenshot', 'browser_batch']);
 
 /** Advertise actual client handlers; managed chat mutations require server transactions. */
 export function chatHostToolCapabilities(catalog: readonly ToolDefinition[], desktopReady: boolean): string[] {

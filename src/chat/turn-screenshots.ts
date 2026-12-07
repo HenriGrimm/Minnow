@@ -22,16 +22,37 @@ export function imageAttachments(attachments: readonly ToolImageAttachment[] | u
  * The page a screenshot shows: the latest earlier call that named a URL for the
  * same tab. Calls without a tab id (reserve, the user preview) match any tab.
  */
-export function screenshotPageUrl(previous: readonly BrowserCall[], shotArgs: Record<string, unknown> | undefined): string {
+export function screenshotPageUrl(
+  previous: readonly BrowserCall[],
+  shotArgs: Record<string, unknown> | undefined,
+  shotIndex = 0,
+): string {
+  // A browser_batch screenshot shows the page its own last navigate step opened.
+  const own = batchPages(shotArgs)?.shots[shotIndex];
+  if (own) return own;
   const tab = typeof shotArgs?.tab_id === 'string' ? shotArgs.tab_id : '';
   for (let i = previous.length - 1; i >= 0; i--) {
     const args = previous[i]!.args;
-    const url = typeof args?.url === 'string' ? args.url.trim() : '';
+    const url = (typeof args?.url === 'string' ? args.url.trim() : '') || (batchPages(args)?.last ?? '');
     if (!url) continue;
     const callTab = typeof args?.tab_id === 'string' ? args.tab_id : '';
     if (!tab || !callTab || callTab === tab) return url;
   }
   return '';
+}
+
+/** For a browser_batch call: the page each screenshot step shows, and the last page it opened. */
+function batchPages(args: Record<string, unknown> | undefined): { shots: string[]; last: string } | null {
+  if (!Array.isArray(args?.steps)) return null;
+  const shots: string[] = [];
+  let last = '';
+  for (const step of args.steps as unknown[]) {
+    if (!step || typeof step !== 'object') continue;
+    const { action, url } = step as { action?: unknown; url?: unknown };
+    if (action === 'navigate' && typeof url === 'string' && url.trim()) last = url.trim();
+    if (action === 'screenshot') shots.push(last);
+  }
+  return { shots, last };
 }
 
 /** `http://localhost:5174/settings?x=1` → `localhost:5174/settings?x=1`. */
@@ -80,12 +101,12 @@ export function getTurnScreenshots(chat: Chat, start: number, end: number): Chat
       const call = calls.get(message.tool_call_id);
       // Only a browser capture shows a page; other image tools (issue files) have no source.
       const at = call ? browserCalls.indexOf(call) : -1;
-      const source = at < 0 ? '' : formatScreenshotSource(screenshotPageUrl(browserCalls.slice(0, at), call?.args));
-      for (const image of images) {
-        if (seen.has(image.url)) continue;
+      images.forEach((image, index) => {
+        if (seen.has(image.url)) return;
         seen.add(image.url);
+        const source = at < 0 ? '' : formatScreenshotSource(screenshotPageUrl(browserCalls.slice(0, at), call?.args, index));
         shots.push({ url: image.url, alt: image.alt ?? 'Screenshot', source });
-      }
+      });
     }
   }
   return shots;

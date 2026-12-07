@@ -60,6 +60,7 @@ const SEQUENTIAL_DENY = new Set([
   'browser_fill',
   'browser_eval',
   'browser_screenshot',
+  'browser_batch',
   'request_browser_origin_access',
   'issue_add',
   'issue_update',

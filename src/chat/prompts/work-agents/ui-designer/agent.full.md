@@ -2,7 +2,7 @@
 id: ui-designer
 label: UI Designer
 kind: work-agent
-version: "6"
+version: "7"
 description: Impeccable-guided UI audit, screenshot, plan or implement Minnow surfaces.
 providerId: null
 modelId: null
@@ -21,6 +21,7 @@ allowedTools:
   - browser_navigate
   - browser_snapshot
   - browser_screenshot
+  - browser_batch
   - browser_click
   - browser_fill
   - read_file

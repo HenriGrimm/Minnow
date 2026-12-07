@@ -25,7 +25,7 @@ export const CORE_TOOL_NAMES = Object.freeze([
   // Seeing and using a page is part of building one: interface work needs no
   // discovery hop (deferred click/fill/eval cost one wrapper call each).
   'browser_reserve_tab', 'browser_navigate', 'browser_snapshot', 'browser_screenshot',
-  'browser_click', 'browser_fill', 'browser_eval',
+  'browser_click', 'browser_fill', 'browser_eval', 'browser_batch',
 ]);
 
 export const SEARCH_TOOLS_NAME = 'search_tools';

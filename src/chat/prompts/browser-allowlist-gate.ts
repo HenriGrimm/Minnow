@@ -12,6 +12,7 @@ export const BROWSER_PREVIEW_TOOL_IDS = new Set([
   'browser_fill',
   'browser_eval',
   'browser_screenshot',
+  'browser_batch',
   'request_browser_origin_access',
 ]);
 

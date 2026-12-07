@@ -102,6 +102,7 @@ export const ALL_TOOL_IDS = [
   'browser_fill',
   'browser_eval',
   'browser_screenshot',
+  'browser_batch',
   'run_impeccable',
   'load_impeccable_context',
   'load_aesthetics_reference',

@@ -203,6 +203,7 @@ const BROWSER_SURFACE_TOOL_NAMES = new Set([
   'browser_fill',
   'browser_eval',
   'browser_screenshot',
+  'browser_batch',
 ]);
 
 /** Plan alias: readable flag after detectLocalServer(). */
@@ -530,7 +531,7 @@ async function executeToolBodyAfterGates(
     }
     const surface = rawSurface === 'user' ? 'user' : 'agent';
     if (surface === 'user') {
-      if (name === 'browser_reserve_tab' || name === 'browser_release_tab') {
+      if (name === 'browser_reserve_tab' || name === 'browser_release_tab' || name === 'browser_batch') {
         return { content: `Error: ${name} is only available on surface="agent"` };
       }
       if (!isElectronPreviewAvailable()) {

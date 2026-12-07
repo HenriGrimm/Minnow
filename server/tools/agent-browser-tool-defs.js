@@ -6,6 +6,32 @@ const target = { surface, tab_id: tabId };
 const selector = { type: 'string', description: 'CSS selector, or the visible text, label, aria-label or placeholder of the element. Use instead of uid: no snapshot needed.' };
 const waitFor = { type: 'string', description: 'Optional text (case-insensitive) or CSS selector to wait for (up to 10 s) before returning, e.g. a heading the route renders. On a miss the result lists the page headings.' };
 
+export const BATCH_DESCRIPTION = 'Run up to 20 steps on this owned tab in one call: navigate, click, fill, wait_for, screenshot (at most 6), eval or snapshot. Use it to walk a whole flow (open a page, fill a form, submit, wait for the result, screenshot) instead of one call per action. Steps run in order and stop at the first failure or missed wait_for; the result lists each step and attaches the screenshots in order.';
+
+/** One step of browser_batch: an action plus the same fields its single tool takes. */
+export const BATCH_STEPS = {
+  type: 'array',
+  minItems: 1,
+  maxItems: 20,
+  items: {
+    type: 'object',
+    properties: {
+      action: { type: 'string', enum: ['navigate', 'click', 'fill', 'wait_for', 'screenshot', 'eval', 'snapshot'] },
+      url: { type: 'string', description: 'navigate: absolute HTTP(S) URL.' },
+      selector: { type: 'string', description: 'click/fill: CSS selector, or the visible text, label, aria-label or placeholder of the element.' },
+      uid: { type: 'integer', minimum: 1, description: 'click/fill: element uid from browser_snapshot, instead of selector.' },
+      value: { type: 'string', description: 'fill: text to enter, or the option to choose in a select.' },
+      clear: { type: 'boolean', description: 'fill: replace existing text; defaults to true.' },
+      submit: { type: 'boolean', description: 'fill: press Enter after filling.' },
+      expression: { type: 'string', description: 'eval: JavaScript to evaluate.' },
+      full_page: { type: 'boolean', description: 'screenshot: capture the whole page.' },
+      wait_for: { type: 'string', description: 'Text (case-insensitive) or CSS selector to wait for (up to 10 s) after this step; required for a wait_for step. A miss stops the batch.' },
+    },
+    required: ['action'],
+    additionalProperties: false,
+  },
+};
+
 function definition(name, description, properties, required = []) {
   return {
     type: 'function',
@@ -45,6 +71,7 @@ export const AGENT_BROWSER_TOOL_DEFINITIONS = Object.freeze([
     full_page: { type: 'boolean', description: 'Capture the whole page, not just the viewport (up to 6000 CSS px tall).' },
     wait_for: waitFor,
   }, ['tab_id']),
+  definition('browser_batch', BATCH_DESCRIPTION, { ...target, steps: BATCH_STEPS }, ['tab_id', 'steps']),
 ]);
 
 export const AGENT_BROWSER_TOOL_IDS = Object.freeze(AGENT_BROWSER_TOOL_DEFINITIONS.map((tool) => tool.function.name));

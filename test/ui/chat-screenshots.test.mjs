@@ -91,6 +91,23 @@ test('a screenshot shows the page its tab was last sent to', () => {
   assert.equal(formatScreenshotSource('https://example.test/a/b?c=1'), 'example.test/a/b?c=1');
 });
 
+test('each browser_batch screenshot shows the page its own steps opened', () => {
+  const batch = { tab_id: 't1', steps: [
+    { action: 'screenshot' },
+    { action: 'navigate', url: 'http://a.test/new' },
+    { action: 'click', selector: 'Save' },
+    { action: 'screenshot' },
+    { action: 'navigate', url: 'http://a.test/list' },
+    { action: 'screenshot' },
+  ] };
+  const previous = [{ name: 'browser_navigate', args: { tab_id: 't1', url: 'http://a.test/' } }];
+  assert.equal(screenshotPageUrl(previous, batch, 0), 'http://a.test/', 'before its first navigate, the earlier page');
+  assert.equal(screenshotPageUrl(previous, batch, 1), 'http://a.test/new');
+  assert.equal(screenshotPageUrl(previous, batch, 2), 'http://a.test/list');
+  // A later screenshot call sees the last page an earlier batch opened.
+  assert.equal(screenshotPageUrl([...previous, { name: 'browser_batch', args: batch }], { tab_id: 't1' }), 'http://a.test/list');
+});
+
 test('turn screenshots come from saved history, once each, with their page', () => {
   chat.history.push(
     { role: 'assistant', content: '', tool_calls: [call('i', 'issue_get', { id: 'MIN-1' })] },

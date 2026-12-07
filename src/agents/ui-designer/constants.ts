@@ -11,6 +11,7 @@ export const UI_DESIGNER_TOOL_ALLOWLIST = [
   'browser_screenshot',
   'browser_click',
   'browser_fill',
+  'browser_batch',
   'read_file',
   'read_document',
   'present_files',
@@ -26,6 +27,7 @@ export const UI_DESIGNER_WRITE_TOOLS = new Set([
   'replace_text_in_file',
   'browser_click',
   'browser_fill',
+  'browser_batch',
 ]);
 
 export type UiDesignerMode = 'plan' | 'implement';

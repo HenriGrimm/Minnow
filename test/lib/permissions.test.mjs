@@ -8,6 +8,7 @@ import {
   classifyShellCommand,
   classifyToolCall,
   decidePermission,
+  grantKeysFor,
   minPermissionLevel,
   normalizePermissionLevel,
 } from '../../src/lib/permissions.mjs';
@@ -186,5 +187,46 @@ describe('turn clamps', () => {
     assert.equal(decideIn('read-only', 'execute_command', { command: 'ls -la' }), 'allow');
     assert.equal(decideIn('read-only', 'execute_command', { command: 'npm test' }), 'deny');
     assert.equal(decideIn('read-only', 'save_file', { path: 'documentation/plans/x.md', content: '' }), 'deny');
+  });
+});
+
+describe('browser_batch', () => {
+  const flow = [
+    { action: 'navigate', url: 'https://example.com/recipes' },
+    { action: 'click', selector: 'New recipe' },
+    { action: 'wait_for', wait_for: 'Recipe name' },
+    { action: 'screenshot', full_page: true },
+  ];
+  const batch = (steps) => classifyToolCall('browser_batch', { tab_id: 'T1', steps }, opts);
+
+  test('takes the riskiest step and lists every navigated origin', () => {
+    const action = batch(flow);
+    assert.equal(action.risk, 'low');
+    assert.equal(action.mutates, true);
+    assert.deepEqual(action.resources, ['https://example.com']);
+    assert.equal(action.title, 'Run 4 browser steps');
+    assert.equal(decidePermission('auto', action).decision, 'allow');
+    assert.equal(decidePermission('manual', action).decision, 'ask');
+
+    const withFill = batch([...flow, { action: 'fill', selector: 'Recipe name', value: 'Sour cherry' }]);
+    assert.equal(withFill.risk, 'elevated');
+    assert.equal(decidePermission('auto', withFill).decision, 'ask', 'a fill inside a batch asks like a lone fill');
+    assert.equal(decidePermission('auto', batch([{ action: 'eval', expression: '1' }])).decision, 'ask');
+  });
+
+  test('a grant covers a batch only when it covers every step', () => {
+    const action = batch([...flow, { action: 'fill', selector: 'Recipe name', value: 'x' }]);
+    const keys = grantKeysFor(action);
+    assert.deepEqual([...keys].sort(), ['browser:browser_click', 'browser:browser_fill', 'origin:https://example.com']);
+    assert.equal(decidePermission('auto', action, { grants: keys }).decision, 'allow');
+    assert.equal(decidePermission('auto', action, { grants: keys.filter((k) => k !== 'browser:browser_fill') }).decision, 'ask');
+    assert.equal(decidePermission('manual', batch([{ action: 'click', selector: 'Save' }]), { grants: ['browser:browser_click'] }).decision, 'allow');
+  });
+
+  test('a read-only turn allows a looking batch and denies one that acts', () => {
+    const look = batch([{ action: 'screenshot' }, { action: 'snapshot' }]);
+    assert.equal(look.mutates, false);
+    assert.equal(decidePermission('full', look, { clamp: 'read-only' }).decision, 'allow');
+    assert.equal(decidePermission('full', batch(flow), { clamp: 'read-only' }).decision, 'deny');
   });
 });
