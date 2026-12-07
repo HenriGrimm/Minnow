@@ -138,6 +138,17 @@ test('envelope slips models make still parse; hunk content stays strict', () => 
   const files = parsePatch(patch('*** Update File: a\n@@\n-x\n+y\n\n*** Delete File: b'));
   assert.deepEqual(files[0].hunks[0].before, ['x']);
   assert.equal(files[1].kind, 'Delete');
+  // Run 4: a bare `@@` with no lines left before the next file header.
+  const trailing = parsePatch(patch('*** Update File: a\n@@\n-x\n+y\n@@\n*** Update File: b\n@@\n-p\n+q'));
+  assert.equal(trailing[0].hunks.length, 1);
+  assert.equal(trailing[1].hunks[0].after[0], 'q');
+  // An empty anchored hunk lends its anchor to the next one.
+  const lent = parsePatch(patch('*** Update File: a\n@@ fn b\n@@\n-  return 1;\n+  return 2;'))[0].hunks;
+  assert.equal(lent.length, 1);
+  assert.equal(lent[0].anchor, 'fn b');
+  assert.equal(patchText('fn a\n  return 1;\nfn b\n  return 1;\n', lent), 'fn a\n  return 1;\nfn b\n  return 2;\n');
+  // A file with nothing but empty hunks is still refused.
+  assert.throws(() => parsePatch(patch('*** Update File: a\n@@\n@@')), /at least one @@ hunk/);
 });
 
 test('whitespace-tolerant context only when exact finds nothing, and errors name the hunk', () => {
@@ -150,6 +161,42 @@ test('whitespace-tolerant context only when exact finds nothing, and errors name
     () => patchText('one\ntwo\nthree\n', hunks('@@\n-one\n+ONE\n@@\n two\n-four\n+FOUR'), 'src/a.ts'),
     /src\/a\.ts, hunk 2 of 2; context matches from line 2 but diverges at line 3: expected "four", file has "three"/,
   );
+});
+
+test('hunks listed out of file order still apply when the earlier match is unique and untouched', () => {
+  const hunks = body => parsePatch(patch(`*** Update File: pages.css\n${body}`))[0].hunks;
+  const css = '.pulse {\n  gap: 4px;\n}\n.mid {\n  color: red;\n}\n.filter {\n  gap: 8px;\n}\n';
+  // Run 3 listed `.filter` (line 7) before `.pulse` (line 1) twice in a row.
+  assert.equal(
+    patchText(css, hunks('@@\n .filter {\n-  gap: 8px;\n+  gap: 12px;\n+  wrap: yes;\n }\n@@\n .pulse {\n-  gap: 4px;\n+  gap: 6px;\n }')),
+    '.pulse {\n  gap: 6px;\n}\n.mid {\n  color: red;\n}\n.filter {\n  gap: 12px;\n  wrap: yes;\n}\n',
+  );
+  // A later forward hunk still finds its place after the out-of-order one moved lines.
+  assert.equal(
+    patchText(css, hunks('@@\n .mid {\n-  color: red;\n+  color: blue;\n@@\n .pulse {\n-  gap: 4px;\n@@\n .filter {\n-  gap: 8px;\n+  gap: 9px;')),
+    '.pulse {\n}\n.mid {\n  color: blue;\n}\n.filter {\n  gap: 9px;\n}\n',
+  );
+  // Context made of lines an earlier hunk wrote is not a place to land.
+  assert.throws(() => patchText('a\nb\nc\n', hunks('@@\n-c\n+C\n@@\n-a\n+A\n+x\n@@\n x\n-b\n+B')), /context not found/);
+  // Two matches above the previous hunk stay refused, with the way out.
+  assert.throws(
+    () => patchText('x\ny\nx\nz\n', hunks('@@\n-z\n+Z\n@@\n-x\n+X')),
+    /hunk 2 of 2\); it matches 2 times above it, at lines 1, 3\. List hunks in file order/,
+  );
+});
+
+test('a mismatch quotes the current file lines so the retry needs no re-read', () => {
+  const hunks = body => parsePatch(patch(`*** Update File: a\n${body}`))[0].hunks;
+  const file = Array.from({ length: 40 }, (_, n) => `line ${n + 1}`).join('\n') + '\n';
+  // Diverging context: quote from just above the match.
+  const diverged = (() => { try { patchText(file, hunks('@@\n line 20\n line 21\n-line 99\n+new')); } catch (error) { return error.message; } })();
+  assert.match(diverged, /diverges at line 22: expected "line 99", file has "line 22"\)\. The file now reads \(lines 18-26\):\n18\| line 18\n/);
+  assert.match(diverged, /26\| line 26\nRewrite the hunk against these lines\.$/);
+  // First line stale but a later context line is unique: quote around where the hunk should be.
+  const stale = (() => { try { patchText(file, hunks('@@\n gone\n line 31\n-line 32\n+new')); } catch (error) { return error.message; } })();
+  assert.match(stale, /first context line: "gone"\)\. The file now reads \(lines 28-36\):\n28\| line 28/);
+  // Nothing recognisable: no quote, just the re-read advice.
+  assert.throws(() => patchText(file, hunks('@@\n-nope\n+new')), /first context line: "nope"\)\. Re-read the file before retrying\.$/);
 });
 
 test('repeated updates share staged text and stats, and late mismatches write nothing', t => workspace(t, async root => {

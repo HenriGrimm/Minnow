@@ -29,6 +29,7 @@ const {
   revealAppAfterWorkspaceGate,
   resetWorkspaceGateForTests,
   shouldBlockBootOnWorkspaceGate,
+  syncWorkspaceGateFromRoute,
 } = await import('../../src/os/workspace-gate.ts');
 
 const { resetWorkspaceStateForTests, setWorkspaceFromServer } = await import(
@@ -185,6 +186,46 @@ describe('workspace-gate boot', { concurrency: false }, () => {
     assert.deepEqual(sessionState.chats, [codeChat]);
     await revealAppAfterWorkspaceGate();
     assert.equal(isWorkspaceGateOpen(), false);
+    resetInstancesForTests(); resetOsRouterForTests();
+  });
+
+  test('leaving the cold picker by route with a current workspace still releases boot', async () => {
+    const window = setupShellDom();
+    resetWorkspaceGateForTests(); resetInstancesForTests(); resetOsRouterForTests();
+    window.requestAnimationFrame = globalThis.requestAnimationFrame = cb => { cb(0); return 1; };
+    globalThis.fetch = async () => new Response(JSON.stringify({ path: '/projects/app', label: 'app', isDefault: false }));
+    performance.getEntriesByType = () => [{ type: 'navigate' }];
+    window.location.hash = '#/workspaces'; showWorkspaces();
+    document.body.innerHTML = '<div id="osWorkspaceGate" hidden></div><div id="welcomeView" hidden></div>';
+    const gate = await beginWorkspaceGateForBoot();
+    assert.ok(gate);
+    // Back or a typed hash: the shell routes to Issues without a pick.
+    window.location.hash = '#/app/issues'; launchInstance('issues');
+    syncWorkspaceGateFromRoute();
+    let released = false;
+    await Promise.race([gate.whenChosen.then(() => { released = true; }), new Promise(resolve => setTimeout(resolve, 50))]);
+    assert.equal(released, true, 'initApp must not wait forever behind a closed gate');
+    assert.equal(isHoldingWorkspaceGateForAppReady(), true);
+    assert.equal(window.location.hash, '#/app/issues');
+    await revealAppAfterWorkspaceGate();
+    assert.equal(isWorkspaceGateOpen(), false);
+    resetInstancesForTests(); resetOsRouterForTests();
+  });
+
+  test('leaving the cold picker by route without a workspace returns to the picker', async () => {
+    const window = setupShellDom();
+    resetWorkspaceGateForTests(); resetInstancesForTests(); resetOsRouterForTests(); resetWorkspaceStateForTests();
+    globalThis.fetch = async () => new Response('{}');
+    performance.getEntriesByType = () => [{ type: 'navigate' }];
+    window.location.hash = '#/workspaces'; showWorkspaces();
+    document.body.innerHTML = '<div id="osWorkspaceGate" hidden></div><div id="welcomeView" hidden></div>';
+    const gate = await beginWorkspaceGateForBoot();
+    assert.ok(gate);
+    window.location.hash = '#/app/code/chat'; launchInstance('code');
+    syncWorkspaceGateFromRoute();
+    assert.equal(window.location.hash, '#/workspaces');
+    assert.equal(isWorkspaceGateOpen(), true);
+    assert.equal(isHoldingWorkspaceGateForAppReady(), false);
     resetInstancesForTests(); resetOsRouterForTests();
   });
 

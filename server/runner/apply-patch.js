@@ -29,8 +29,14 @@ export function parsePatch(patch) {
       file.content = added.length ? added.join('\n') + '\n' : '';
     } else if (file.kind === 'Update') {
       if (lines[i]?.startsWith('*** Move to: ')) file.move = lines[i++].slice(13);
+      // A bare `@@` with no lines (often left before the next file header) is
+      // dropped; one with an anchor lends that anchor to the next hunk.
+      let carried = '';
       while (i < lines.length && (lines[i] === '@@' || lines[i].startsWith('@@ '))) {
-        const { anchor, lineHint } = parseHunkHeader(lines[i++]);
+        const header = parseHunkHeader(lines[i++]);
+        const anchor = header.anchor || (header.lineHint === undefined ? carried : '');
+        const { lineHint } = header;
+        carried = '';
         const before = [], after = [], ops = [];
         while (i < lines.length && isHunkLine(lines, i)) {
           // A bare empty line is a blank context line whose leading space
@@ -42,7 +48,11 @@ export function parsePatch(patch) {
         }
         const eof = lines[i] === '*** End of File';
         if (eof) i++;
-        if (!before.length && !after.length) throw new Error('Empty patch hunk');
+        if (!before.length && !after.length) {
+          if (eof) throw new Error('Empty patch hunk');
+          carried = anchor;
+          continue;
+        }
         file.hunks.push({ anchor, lineHint, before, after, eof, ops });
       }
       if (!file.hunks.length) throw new Error('Update requires at least one @@ hunk');
@@ -90,7 +100,10 @@ const MATCHERS = [
  * more than once, the hunk goes where the patch itself points: nearest its
  * `@@ -N` line hint, else the first match after its `@@` anchor or after the
  * previous hunk (hunks apply in file order). Only a first hunk with neither
- * anchor nor hint is refused as ambiguous. Errors name the hunk that failed.
+ * anchor nor hint is refused as ambiguous. A hunk without an anchor that has
+ * no match after the previous hunk may still match once above it, clear of
+ * every line an earlier hunk changed: models often list hunks out of order.
+ * Errors name the hunk that failed and show the file's lines there.
  * @param {string} text
  * @param {Array<{ anchor: string, lineHint?: number, before: string[], after: string[], eof: boolean }>} hunks
  * @param {string} [label] file path, for error messages
@@ -102,6 +115,8 @@ export function patchText(text, hunks, label) {
   if (trailing || text === '') lines.pop();
   const originalLength = lines.length;
   let cursor = 0;
+  /** Spans earlier hunks wrote, in current line numbers. */
+  const changed = [];
   hunks.forEach((hunk, index) => {
     const where = () => `${label ? `${label}, ` : ''}hunk ${index + 1} of ${hunks.length}`;
     if (hunk.anchor) {
@@ -109,13 +124,15 @@ export function patchText(text, hunks, label) {
       if (at < 0) throw new Error(`Patch anchor not found (${where()}): ${hunk.anchor}`);
       cursor = at + 1;
     }
-    let matches = hunk.before.length ? [] : [lines.length];
-    for (const same of hunk.before.length ? MATCHERS : []) {
-      for (let at = cursor; at <= lines.length - hunk.before.length; at++) {
-        if (hunk.eof && at + hunk.before.length !== lines.length) continue;
-        if (hunk.before.every((line, n) => same(lines[at + n], line))) matches.push(at);
+    let matches = hunk.before.length ? findContext(lines, hunk, cursor, lines.length) : [lines.length];
+    if (!matches.length && !hunk.anchor && cursor > 0 && hunk.before.length) {
+      // Out of file order: one clean match above the previous hunk still places it.
+      const earlier = findContext(lines, hunk, 0, cursor)
+        .filter(at => !changed.some(span => at < span.end && at + hunk.before.length > span.start));
+      if (earlier.length > 1) {
+        throw new Error(`Patch context not found after the previous hunk (${where()}); it matches ${earlier.length} times above it, at lines ${earlier.slice(0, 5).map(at => at + 1).join(', ')}. List hunks in file order or add an "@@ <line above the change>" anchor.`);
       }
-      if (matches.length) break;
+      matches = earlier;
     }
     if (!matches.length) throw new Error(contextNotFound(lines, hunk, cursor, where()));
     const shift = lines.length - originalLength;
@@ -126,7 +143,11 @@ export function patchText(text, hunks, label) {
     }
     const replacement = replacementFor(hunk, lines.slice(at, at + hunk.before.length));
     lines.splice(at, hunk.before.length, ...replacement);
-    cursor = at + replacement.length;
+    const delta = replacement.length - hunk.before.length;
+    for (const span of changed) if (span.start >= at + hunk.before.length) { span.start += delta; span.end += delta; }
+    changed.push({ start: at, end: at + replacement.length });
+    // An out-of-order hunk lands above the cursor; the cursor keeps its place.
+    cursor = at < cursor ? cursor + delta : at + replacement.length;
   });
   return lines.join(eol) + (lines.length && (trailing || text === '') ? eol : '');
 }
@@ -165,6 +186,19 @@ function replacementFor(hunk, matched) {
   return out;
 }
 
+/** Start lines in [from, to) where the hunk's context matches, by the strictest matcher that finds any. */
+function findContext(lines, hunk, from, to) {
+  for (const same of MATCHERS) {
+    const matches = [];
+    for (let at = from; at < to && at <= lines.length - hunk.before.length; at++) {
+      if (hunk.eof && at + hunk.before.length !== lines.length) continue;
+      if (hunk.before.every((line, n) => same(lines[at + n], line))) matches.push(at);
+    }
+    if (matches.length) return matches;
+  }
+  return [];
+}
+
 function findAnchor(lines, anchor, cursor) {
   for (const same of MATCHERS) {
     const at = lines.findIndex((line, n) => n >= cursor && same(line, anchor));
@@ -173,9 +207,12 @@ function findAnchor(lines, anchor, cursor) {
   return -1;
 }
 
+/** Most file lines a mismatch error quotes. */
+const QUOTE_LINES = 24;
+
 /**
- * Say which context line diverged and what the file has there, so the next
- * attempt re-reads that region instead of guessing again.
+ * Say which context line diverged and quote the file's current lines around
+ * the closest match, so the next attempt can be written without a re-read.
  */
 function contextNotFound(lines, hunk, cursor, where) {
   let best = { at: -1, matched: 0 };
@@ -187,9 +224,23 @@ function contextNotFound(lines, hunk, cursor, where) {
   }
   const first = hunk.before.find((line) => line.trim()) ?? hunk.before[0] ?? '';
   let detail = `first context line: ${JSON.stringify(first)}`;
+  let region = -1;
   if (best.matched > 0 && best.matched < hunk.before.length) {
     const line = best.at + best.matched;
     detail = `context matches from line ${best.at + 1} but diverges at line ${line + 1}: expected ${JSON.stringify(hunk.before[best.matched])}, file has ${JSON.stringify(lines[line] ?? '<end of file>')}`;
+    region = best.at;
+  } else {
+    // No prefix matches: anchor on the context line that occurs once in the file.
+    for (const [n, want] of hunk.before.entries()) {
+      if (!want.trim()) continue;
+      const hits = lines.flatMap((line, at) => loose(line, want) ? [at] : []);
+      if (hits.length === 1) { region = Math.max(0, hits[0] - n); break; }
+    }
   }
-  return `Patch context not found (${where}; ${detail}). Re-read the file before retrying.`;
+  if (region < 0) return `Patch context not found (${where}; ${detail}). Re-read the file before retrying.`;
+  const start = Math.max(0, region - 2);
+  const end = Math.min(lines.length, start + Math.min(QUOTE_LINES, hunk.before.length + 6));
+  const width = String(end).length;
+  const quoted = lines.slice(start, end).map((line, n) => `${String(start + n + 1).padStart(width)}| ${line}`).join('\n');
+  return `Patch context not found (${where}; ${detail}). The file now reads (lines ${start + 1}-${end}):\n${quoted}\nRewrite the hunk against these lines.`;
 }

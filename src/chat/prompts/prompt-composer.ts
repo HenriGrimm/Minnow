@@ -338,7 +338,7 @@ const UI_CHECK_TOOLS = ['browser_reserve_tab', 'browser_screenshot', 'browser_sn
 export function resolveUiCheckBody(ctx: ComposeContext): string {
   const tools = ctx.enabledToolIds ?? [];
   if (!UI_CHECK_TOOLS.every(name => tools.includes(name))) return '';
-  return '**Check UI you change:** open every page or screen you changed with `browser_reserve_tab` (`url`; add `width: 390` for narrow), then `browser_screenshot` with `full_page: true` and `wait_for` set to text the page renders, so one call shows the whole settled page. Use `browser_snapshot` + `browser_click`/`browser_fill` to exercise flows. The user sees each screenshot in the chat. Fix what looks wrong and screenshot it again before calling it done.';
+  return '**Check UI you change:** open every page or screen you changed with `browser_reserve_tab` (`url`; add `width: 390` for narrow), then `browser_screenshot` with `full_page: true` and `wait_for` set to text the page renders, so one call shows the whole settled page. Screenshots wait for animations to settle, so never sleep in `browser_eval` first. Exercise flows with `browser_click`/`browser_fill` using `selector` (CSS or the visible text or label), not `browser_eval` clicks or value setters. The user sees each screenshot in the chat. Fix real defects (broken layout, errors, clipped or unreadable text, a flow that does not work) and re-check only what you fixed. Taste-level polish is not a defect: once every screen passes, stop and name any remaining ideas in your summary instead of starting another pass.';
 }
 
 /** Workflows the model can load; listed so it picks one without a discovery call. */

@@ -8,10 +8,10 @@ import '../styles/workspace-gate.css';
 
 import { markChromeReady, waitForStablePaint } from '../boot/app-ready';
 import { isPageReload } from '../boot/page-navigation';
-import { loadWorkspaceFromServer } from '../state/workspace';
+import { getWorkspacePath, isDefaultWorkspace, loadWorkspaceFromServer } from '../state/workspace';
 import { isOsShellEnabled } from './page-bridge';
 import { getOsView, subscribeInstances } from './instances';
-import { initOsRouter, launchApp, returnToChat } from './router';
+import { initOsRouter, launchApp, navigateToWorkspaces, returnToChat } from './router';
 import { createBackToChatButton } from '../ui/back-to-chat';
 import { hasViewWorkspace } from '../state/view-workspace';
 import { getAppWindowId, isAppWindowRenderer } from './app-window';
@@ -286,6 +286,10 @@ export function syncWorkspaceGateFromRoute(): void {
   if (!isOsShellEnabled()) return;
   if (getOsView() !== 'workspaces') {
     if (holdGateUntilAppReady) return;
+    if (bootGatePromise) {
+      leaveBootGateByRoute();
+      return;
+    }
     if (gateOpen) closeWorkspaceGate();
     return;
   }
@@ -299,6 +303,26 @@ export function syncWorkspaceGateFromRoute(): void {
     return;
   }
   openWorkspaceGate();
+}
+
+/**
+ * Back, a hash link or a deep link left the cold-boot picker without a pick.
+ * Closing the gate alone would show a Code that never initialised (no models,
+ * no chats), because initApp still waits on the boot gate. With a real
+ * workspace already current, leaving counts as choosing it: boot continues
+ * under the cover at the route the user went to. Without one, stay on the picker.
+ */
+function leaveBootGateByRoute(): void {
+  if (!getWorkspacePath() || isDefaultWorkspace()) {
+    navigateToWorkspaces();
+    return;
+  }
+  markWorkspaceGatePassedThisSession();
+  setHoldingGateCover(true);
+  showGateElement();
+  resolveBootGate?.();
+  resolveBootGate = null;
+  bootGatePromise = null;
 }
 
 function ensureBootGatePromise(): void {

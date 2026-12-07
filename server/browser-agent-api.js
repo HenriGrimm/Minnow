@@ -334,7 +334,20 @@ async function waitForLine(browser, call, query) {
   const out = await browser.waitFor({ ...call, query, waitMs });
   return out.found
     ? `\nWaited for: ${JSON.stringify(query)} (found after ${out.waitedMs} ms)`
-    : `\nWaited for: ${JSON.stringify(query)} (NOT found after ${out.waitedMs} ms)`;
+    : `\nWaited for: ${JSON.stringify(query)} (NOT found after ${out.waitedMs} ms)${out.outline ? `\nPage shows: ${out.outline}` : ''}`;
+}
+
+/** uid and/or selector for click and fill; NaN uid means "not given". */
+function targetFrom(args) {
+  const uid = args?.uid == null || args.uid === '' ? NaN : Number(args.uid);
+  const selector = typeof args?.selector === 'string' && args.selector.trim() ? args.selector.trim() : undefined;
+  return { uid, selector };
+}
+
+/** `[uid] role "name"` or `role "name" (matched "selector")`. */
+function targetLabel(out) {
+  const name = out.name ? ` "${out.name}"` : '';
+  return Number.isInteger(out.uid) ? `[${out.uid}] ${out.role}${name}` : `${out.role}${name} (matched ${JSON.stringify(out.selector)})`;
 }
 
 function timeoutFrom(args) {
@@ -458,14 +471,16 @@ export async function executeAgentBrowserTool(name, args = {}, options = {}) {
       return { result: snapshot.text || '(empty page)' };
     }
     if (name === 'browser_click') {
-      const out = await browser.click({ ...call, uid: Number(args.uid) });
+      const out = await browser.click({ ...call, ...targetFrom(args) });
       const waited = await waitForLine(browser, call, waitForFrom(args));
-      return { result: `Clicked [${out.uid}] ${out.role}${out.name ? ` "${out.name}"` : ''}${waited}` };
+      return { result: `Clicked ${targetLabel(out)}${waited}` };
     }
     if (name === 'browser_fill') {
       const text = args.value != null ? String(args.value) : '';
-      const out = await browser.fill({ ...call, uid: Number(args.uid), text, clear: args.clear !== false, submit: args.submit === true });
-      return { result: `Filled [${out.uid}] ${out.role}${out.name ? ` "${out.name}"` : ''} with ${out.length} characters` };
+      const out = await browser.fill({ ...call, ...targetFrom(args), text, clear: args.clear !== false, submit: args.submit === true });
+      const what = out.option != null ? `chose option ${JSON.stringify(out.option)}` : `with ${out.length} characters`;
+      const waited = await waitForLine(browser, call, waitForFrom(args));
+      return { result: `Filled ${targetLabel(out)} ${what}${waited}` };
     }
     if (name === 'browser_eval') {
       const expression = requiredId(args.expression, 'expression');

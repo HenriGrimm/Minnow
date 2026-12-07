@@ -134,6 +134,11 @@ import {
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 const MAX_CONTEXT_OVERFLOW_RETRIES = 2;
+/**
+ * Replays of a round whose stream closed with no finish reason, prose or tool
+ * call. Such a stream died mid-generation; its reasoning is not an answer.
+ */
+const MAX_EARLY_END_RETRIES = 2;
 
 function errorText(err) {
   return err instanceof Error ? err.message : String(err);
@@ -754,6 +759,7 @@ function createTurnRunner(deps) {
       let proseQuestionRetries = 0;
       let intentToActRetries = 0;
       let emptyPostToolRetries = 0;
+      let earlyEndRetries = 0;
       let hasAskQuestionTool = input.tools.some((t) => t.function.name === "ask_question");
       const typeConfig = await getSubAgentTypeConfig(input.type);
       // `runTurn({ type: 'turn' })` is main chat, not a sub-agent type. The
@@ -1854,6 +1860,17 @@ function createTurnRunner(deps) {
         }
         recordCodexMeasurement(turnResult);
         emitRoundEnd(turnResult);
+        if (subStreamEnd.kind === "incomplete" && !turnResult.fullText.trim()) {
+          // Only reasoning arrived before the stream closed. Re-send the same
+          // request rather than settle the turn on half a thought.
+          if (earlyEndRetries >= MAX_EARLY_END_RETRIES) {
+            throw new Error("The model returned no output (the stream ended early).");
+          }
+          earlyEndRetries += 1;
+          input.onNudge?.("stream_ended_early");
+          emitProgress(void 0, true);
+          continue;
+        }
         let prose = await completionTextForTurn(
           turnResult,
           body,

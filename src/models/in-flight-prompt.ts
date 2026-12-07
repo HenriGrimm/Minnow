@@ -40,6 +40,8 @@ function ensureChannel(): void {
     if (data.overlay) remoteOverlays.set(data.source, data.overlay);
     emit();
   };
+  // Node keeps a referenced channel alive forever; a renderer never needs it to.
+  (channel as BroadcastChannel & { unref?: () => void }).unref?.();
   channel.postMessage({ type: 'request', source: sourceId });
   window.addEventListener('pagehide', () => {
     channel?.postMessage({ type: 'update', source: sourceId, overlay: null });

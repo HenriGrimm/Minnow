@@ -139,7 +139,7 @@ async function resolveNode(session, uid, timeoutMs) {
     throw new AgentBrowserError('uid must be a positive integer', 'invalid');
   }
   const snapshot = session.lastSnapshot;
-  if (!snapshot) throw new AgentBrowserError('take a fresh snapshot before using a uid', 'invalid');
+  if (!snapshot) throw new AgentBrowserError('take a fresh snapshot before using a uid, or pass selector instead', 'invalid');
   const node = snapshot.byUid.get(uid);
   if (!node?.backendNodeId) throw new AgentBrowserError(`uid ${uid} is not actionable`, 'invalid');
   await session.client.send('DOM.enable', {}, { timeoutMs });
@@ -158,6 +158,81 @@ async function resolveNode(session, uid, timeoutMs) {
     throw error;
   }
   return { node, objectId };
+}
+
+/**
+ * Page function that finds the element a `selector` names: a CSS selector
+ * first, else the visible control whose accessible text (label, aria-label,
+ * placeholder, title, text) equals the query, else one that contains it.
+ * Fields are searched for fill, clickable controls for click.
+ */
+const FIND_TARGET = `function (query, forFill) {
+  const visible = (el) => {
+    const box = el.getBoundingClientRect();
+    if (box.width <= 0 || box.height <= 0) return false;
+    const style = getComputedStyle(el);
+    return style.visibility !== 'hidden' && style.display !== 'none';
+  };
+  try {
+    const hit = [...document.querySelectorAll(query)].find(visible);
+    if (hit) return hit;
+  } catch {}
+  const norm = (s) => String(s || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+  const want = norm(query);
+  if (!want) return null;
+  const fields = 'input:not([type=hidden]):not([type=button]):not([type=submit]):not([type=checkbox]):not([type=radio]), textarea, select, [contenteditable=""], [contenteditable="true"], [role=textbox], [role=combobox], [role=spinbutton], [role=searchbox]';
+  const controls = 'button, a[href], summary, label, [role=button], [role=link], [role=tab], [role=menuitem], [role=option], [role=checkbox], [role=radio], [role=switch], input[type=button], input[type=submit], input[type=checkbox], input[type=radio], [onclick], [tabindex]:not([tabindex="-1"])';
+  const byId = (ids) => String(ids || '').split(/\\s+/).map((id) => document.getElementById(id)?.innerText || '').join(' ');
+  const names = (el) => [
+    el.getAttribute('aria-label'), byId(el.getAttribute('aria-labelledby')),
+    ...[...(el.labels || [])].map((label) => label.innerText),
+    el.getAttribute('placeholder'), el.getAttribute('title'), el.getAttribute('name'),
+    forFill ? '' : el.innerText, forFill ? '' : el.value,
+  ].map(norm).filter(Boolean);
+  let contains = null;
+  for (const el of document.querySelectorAll(forFill ? fields : controls)) {
+    if (!visible(el)) continue;
+    const list = names(el);
+    if (list.includes(want)) return el;
+    if (!contains && list.some((name) => name.includes(want))) contains = el;
+  }
+  return contains;
+}`;
+
+/** @param {any} session @param {string} selector @param {boolean} forFill @param {number | undefined} timeoutMs */
+async function resolveSelector(session, selector, forFill, timeoutMs) {
+  await session.client.send('DOM.enable', {}, { timeoutMs });
+  const doc = await session.client.send('Runtime.evaluate', { expression: 'document', returnByValue: false }, { timeoutMs });
+  const docId = doc.result?.objectId;
+  if (!docId) throw new AgentBrowserError('page document is not available', 'invalid');
+  let found;
+  try {
+    found = await session.client.send('Runtime.callFunctionOn', {
+      objectId: docId, functionDeclaration: FIND_TARGET,
+      arguments: [{ value: selector }, { value: forFill }], returnByValue: false,
+    }, { timeoutMs });
+  } finally {
+    await releaseObject(session, docId);
+  }
+  const objectId = found.result?.subtype === 'null' ? undefined : found.result?.objectId;
+  if (!objectId) {
+    throw new AgentBrowserError(`no visible ${forFill ? 'field' : 'element'} matches ${JSON.stringify(selector)}; try a CSS selector or browser_snapshot`, 'invalid');
+  }
+  const [role, name] = await callOn(session, objectId, 'function () { const text = (this.getAttribute("aria-label") || this.labels?.[0]?.innerText || this.innerText || this.getAttribute("placeholder") || this.value || "").replace(/\\s+/g, " ").trim(); return [this.getAttribute("role") || this.tagName.toLowerCase(), text.slice(0, 80)]; }', timeoutMs);
+  return { node: { role, name }, objectId };
+}
+
+/**
+ * The element a click or fill names: `uid` from the latest snapshot, or `selector`.
+ * @param {any} session @param {{ uid?: number, selector?: string, timeoutMs?: number }} input @param {boolean} forFill
+ */
+async function resolveTarget(session, input, forFill) {
+  const selector = typeof input.selector === 'string' ? input.selector.trim() : '';
+  if (input.uid == null || Number.isNaN(input.uid)) {
+    if (!selector) throw new AgentBrowserError('pass uid (from browser_snapshot) or selector', 'invalid');
+    return resolveSelector(session, selector, forFill, input.timeoutMs);
+  }
+  return resolveNode(session, input.uid, input.timeoutMs);
 }
 
 /** @param {any} session @param {string} objectId @param {string} declaration @param {number | undefined} timeoutMs */
@@ -445,10 +520,10 @@ export class AgentBrowserService extends EventEmitter {
     return this.#run(input, 'snapshot', (tab) => tab.session.snapshot({ timeoutMs: input.timeoutMs }));
   }
 
-  /** @param {{owner:unknown,tabId:string,lease:string,uid:number,timeoutMs?:number}} input */
+  /** @param {{owner:unknown,tabId:string,lease:string,uid?:number,selector?:string,timeoutMs?:number}} input */
   click(input) {
     return this.#run(input, 'click', async (tab) => {
-      const { node, objectId } = await resolveNode(tab.session, input.uid, input.timeoutMs);
+      const { node, objectId } = await resolveTarget(tab.session, input, false);
       try {
         await callOn(tab.session, objectId, 'function () { this.scrollIntoView?.({block:"center"}); if (typeof this.click !== "function") throw new Error("element is not clickable"); this.click(); return true; }', input.timeoutMs);
       } finally {
@@ -456,21 +531,37 @@ export class AgentBrowserService extends EventEmitter {
       }
       tab.documentRevision += 1;
       tab.guideSelections.clear();
-      return { uid: input.uid, role: node.role, name: node.name };
+      return { uid: input.uid, selector: input.selector, role: node.role, name: node.name };
     });
   }
 
-  /** @param {{owner:unknown,tabId:string,lease:string,uid:number,text:string,clear?:boolean,submit?:boolean,timeoutMs?:number}} input */
+  /** @param {{owner:unknown,tabId:string,lease:string,uid?:number,selector?:string,text:string,clear?:boolean,submit?:boolean,timeoutMs?:number}} input */
   fill(input) {
     return this.#run(input, 'fill', async (tab) => {
       if (typeof input.text !== 'string') throw new AgentBrowserError('text is required', 'invalid');
-      const { node, objectId } = await resolveNode(tab.session, input.uid, input.timeoutMs);
+      const { node, objectId } = await resolveTarget(tab.session, input, true);
+      let chosen;
       try {
-        await callOn(tab.session, objectId, `function () { this.scrollIntoView?.({block:"center"}); this.focus?.(); if (${input.clear !== false} && typeof this.select === "function") this.select(); return true; }`, input.timeoutMs);
-        await tab.session.client.send('Input.insertText', { text: input.text }, { timeoutMs: input.timeoutMs });
-        if (input.submit === true) {
-          for (const type of ['keyDown', 'keyUp']) {
-            await tab.session.client.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }, { timeoutMs: input.timeoutMs });
+        // A <select> takes the option whose label or value matches; typing would do nothing.
+        chosen = await callOn(tab.session, objectId, `function () {
+          if (this.tagName !== 'SELECT') return null;
+          const want = ${JSON.stringify(input.text)}.trim().toLowerCase();
+          const options = [...this.options];
+          const option = options.find((o) => o.label.trim().toLowerCase() === want || o.value.toLowerCase() === want)
+            || options.find((o) => o.label.trim().toLowerCase().includes(want));
+          if (!option) throw new Error('no option matches ' + JSON.stringify(want) + '; options: ' + options.map((o) => o.label.trim()).join(', '));
+          this.value = option.value;
+          this.dispatchEvent(new Event('input', { bubbles: true }));
+          this.dispatchEvent(new Event('change', { bubbles: true }));
+          return option.label.trim();
+        }`, input.timeoutMs);
+        if (chosen == null) {
+          await callOn(tab.session, objectId, `function () { this.scrollIntoView?.({block:"center"}); this.focus?.(); if (${input.clear !== false} && typeof this.select === "function") this.select(); return true; }`, input.timeoutMs);
+          await tab.session.client.send('Input.insertText', { text: input.text }, { timeoutMs: input.timeoutMs });
+          if (input.submit === true) {
+            for (const type of ['keyDown', 'keyUp']) {
+              await tab.session.client.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }, { timeoutMs: input.timeoutMs });
+            }
           }
         }
       } finally {
@@ -478,7 +569,7 @@ export class AgentBrowserService extends EventEmitter {
       }
       tab.documentRevision += 1;
       tab.guideSelections.clear();
-      return { uid: input.uid, role: node.role, name: node.name, length: input.text.length };
+      return { uid: input.uid, selector: input.selector, role: node.role, name: node.name, length: input.text.length, ...(chosen != null ? { option: chosen } : {}) };
     });
   }
 

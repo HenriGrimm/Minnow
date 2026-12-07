@@ -528,7 +528,7 @@ export async function executeBrowserPreviewTool(
       case 'browser_click': {
         const uid = Number(args.uid);
         if (!Number.isFinite(uid)) {
-          return { content: 'Error: uid is required' };
+          return { content: 'Error: uid is required on the user surface (selector works only on the agent surface)' };
         }
         return { content: await browserPreviewClick(uid, instance, signal, explicitTabId) };
       }
@@ -536,7 +536,7 @@ export async function executeBrowserPreviewTool(
         const uid = Number(args.uid);
         const value = args.value != null ? String(args.value) : '';
         if (!Number.isFinite(uid)) {
-          return { content: 'Error: uid is required' };
+          return { content: 'Error: uid is required on the user surface (selector works only on the agent surface)' };
         }
         return { content: await browserPreviewFill(uid, value, instance, signal, explicitTabId) };
       }

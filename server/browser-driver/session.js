@@ -23,6 +23,39 @@ import { takeSnapshot } from './snapshot.js';
 export const FULL_PAGE_MAX_HEIGHT = 6_000;
 /** Default budget for `waitFor` when the caller gives none. */
 export const WAIT_FOR_DEFAULT_MS = 5_000;
+/** How long a screenshot waits for entry animations and layout to settle. */
+export const SETTLE_MAX_MS = 1_500;
+
+/**
+ * Resolves once no finite animation is running and the page height has held
+ * for two polls, or at `max` ms. Infinite animations (spinners) are ignored.
+ */
+const SETTLE_SCRIPT = (max) => `new Promise((resolve) => {
+  const started = performance.now();
+  let last = -1, stable = 0;
+  const tick = () => {
+    const height = document.documentElement ? document.documentElement.scrollHeight : 0;
+    const busy = typeof document.getAnimations === 'function' && document.getAnimations().some((a) => {
+      if (a.playState !== 'running') return false;
+      const end = a.effect && a.effect.getComputedTiming ? a.effect.getComputedTiming().endTime : Infinity;
+      return Number.isFinite(end);
+    });
+    stable = !busy && height === last ? stable + 1 : 0;
+    last = height;
+    const waited = performance.now() - started;
+    if (stable >= 2 || waited >= ${max}) return resolve(Math.round(waited));
+    setTimeout(tick, 50);
+  };
+  tick();
+})`;
+
+/** Title and the first headings, so a missed wait says what the page shows instead. */
+const OUTLINE_SCRIPT = `(() => {
+  const clip = (s) => String(s || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
+  const heads = [...document.querySelectorAll('h1, h2, h3, [role=heading]')]
+    .map((el) => clip(el.innerText)).filter(Boolean).slice(0, 6);
+  return [location.pathname + location.search + location.hash, clip(document.title), ...heads.map((h) => JSON.stringify(h))].filter(Boolean).join(' | ');
+})()`;
 
 export class BrowserDriverError extends Error {
   /**
@@ -242,31 +275,50 @@ export class BrowserPage {
  * the body. Lets one call cover "open the route and wait for it to render".
  * @param {string} query
  * @param {{ timeoutMs?: number, intervalMs?: number }} [opts]
- * @returns {Promise<{ found: boolean, waitedMs: number }>}
+ * @returns {Promise<{ found: boolean, waitedMs: number, outline?: string }>}
  */
   async waitFor(query, opts = {}) {
     this.#assertAlive();
     const timeoutMs = Math.max(0, opts.timeoutMs ?? WAIT_FOR_DEFAULT_MS);
     const intervalMs = opts.intervalMs ?? 100;
-    const probe = `(() => { const q = ${JSON.stringify(String(query))}; try { if (document.querySelector(q)) return true; } catch {} return !!document.body && document.body.innerText.includes(q); })()`;
+    // Text matches case-insensitively: innerText applies CSS text-transform.
+    const probe = `(() => { const q = ${JSON.stringify(String(query))}; try { if (document.querySelector(q)) return true; } catch {} return !!document.body && document.body.innerText.toLowerCase().includes(q.toLowerCase()); })()`;
     const started = Date.now();
     for (;;) {
       const found = await this.evaluate(probe, { timeoutMs: Math.min(this.options.commandTimeoutMs ?? 5_000, 5_000) }).catch(() => false);
       const waitedMs = Date.now() - started;
       if (found === true) return { found: true, waitedMs };
-      if (waitedMs >= timeoutMs) return { found: false, waitedMs };
+      if (waitedMs >= timeoutMs) {
+        const outline = await this.evaluate(OUTLINE_SCRIPT, { timeoutMs: 2_000 }).catch(() => '');
+        return { found: false, waitedMs, outline: typeof outline === 'string' ? outline : '' };
+      }
       await new Promise((resolve) => setTimeout(resolve, Math.min(intervalMs, timeoutMs - waitedMs)));
     }
   }
 
   /**
- * @param {{ timeoutMs?: number, fullPage?: boolean }} [opts]
+ * Wait for finite animations to end and layout to stop moving, so a capture
+ * shows the finished page. Never throws; returns how long it waited.
+ * @param {{ maxMs?: number }} [opts]
+ * @returns {Promise<number>}
+ */
+  async settle(opts = {}) {
+    const max = Math.max(0, Math.floor(opts.maxMs ?? SETTLE_MAX_MS));
+    if (!max) return 0;
+    const waited = await this.evaluate(SETTLE_SCRIPT(max), { awaitPromise: true, timeoutMs: max + 2_000 }).catch(() => 0);
+    return typeof waited === 'number' ? waited : 0;
+  }
+
+  /**
+ * Captures after `settle()` unless `settle: false`.
+ * @param {{ timeoutMs?: number, fullPage?: boolean, settle?: boolean }} [opts]
  * @returns {Promise<{ ok: true, id: string, filePath: string, sizeBytes: number, fullPage?: { width: number, height: number, contentHeight: number } } | { ok: false, error: string }>}
  */
   async screenshot(opts = {}) {
     if (!this.alive) return { ok: false, error: 'browser session is not usable' };
     try {
       const timeoutMs = opts.timeoutMs ?? this.options.commandTimeoutMs;
+      if (opts.settle !== false) await this.settle();
       /** @type {Record<string, unknown>} */
       const params = { format: 'png' };
       let fullPage;

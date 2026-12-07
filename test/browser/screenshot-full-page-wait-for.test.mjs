@@ -70,7 +70,7 @@ test('waitFor polls until the text or selector appears', async () => {
   assert.ok(out.waitedMs >= 200 && out.waitedMs < 1_500, `waited ${out.waitedMs}ms`);
   const probe = sent.find(row => row.method === 'Runtime.evaluate').params.expression;
   assert.match(probe, /querySelector\(q\)/);
-  assert.match(probe, /innerText\.includes\(q\)/);
+  assert.match(probe, /innerText\.toLowerCase\(\)\.includes\(q\.toLowerCase\(\)\)/);
   assert.match(probe, /"Batches"/);
 });
 
