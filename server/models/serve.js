@@ -1144,12 +1144,16 @@ async function startServeWithFiles(body) {
     llamaServerSpawnCwd(llamaServerPath),
   );
   let mmprojPath = await findSiblingMmproj(modelPath);
+  // Library ids from the Hugging Face cache carry the snapshot hash before the quant folder:
+  // `gguf:unsloth/Qwen4-35B-A3B-GGUF:<sha>/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf`.
   const unslothQwen4 = ggufMeta?.tokenizerPre === 'qwen4' &&
-    /^gguf:unsloth\/qwen4-35b-a3b-gguf:ud-[^/]+\//i.test(libraryId);
+    /^gguf:unsloth\/qwen4-35b-a3b-gguf:(?:[0-9a-f]{40}\/)?ud-[^/]+\//i.test(libraryId);
   if (!mmprojPath && unslothQwen4 && /^ud-/i.test(path.basename(path.dirname(modelPath)))) {
     // Unsloth publishes the projector at the repo root and the weights under the quant.
     mmprojPath = await findSiblingMmproj(path.join(path.dirname(path.dirname(modelPath)), path.basename(modelPath)));
   }
+  // The plan budgets the projector's weights (plus its compute buffer) once it is attached.
+  const mmprojBytes = mmprojPath ? await fsp.stat(mmprojPath).then((st) => st.size, () => 0) : 0;
 
   const weightsBytes = ggufMeta?.tokenizerPre !== 'qwen4' && !(ggufMeta?.splitCount > 1) && Number(body.weightsGb) > 0
     ? Number(body.weightsGb) * 1024 ** 3
@@ -1184,6 +1188,7 @@ async function startServeWithFiles(body) {
     defaults: llamaConfig.defaults,
     variant: llamaVariant,
     mmprojPath: mmprojPath ?? undefined,
+    mmprojBytes,
     ggufMeta,
     weightsBytes,
     draftWeightsBytes,

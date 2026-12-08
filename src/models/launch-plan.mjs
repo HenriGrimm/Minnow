@@ -79,6 +79,8 @@ const MISSING_TRAIN_CTX = 8192;
  * @property {number} [parallel]
  * @property {boolean} [kvUnified] Slots share one context pool instead of fixed partitions.
  * @property {LaunchRequested} [requested]
+ * @property {number} [projectorBytes] Attached vision projector, weights plus compute buffer
+ *   (`projectorBytesFor`); 0 or unset when vision is off.
  */
 
 /**
@@ -107,6 +109,9 @@ const MISSING_TRAIN_CTX = 8192;
  * @property {number} [vramGb] GPU share of the estimate.
  * @property {number} [expertsOnHostGb] MoE expert weights planned in system RAM; 0 when none.
  * @property {boolean} [mtp] Weights carry MTP heads and the plan has the room to run them.
+ * @property {number} [projectorBytes] Vision projector bytes the plan counted (0 when none).
+ * @property {boolean} [mmprojOffload] Where the plan put the projector: `true` on the GPU,
+ *   `false` in system RAM (`--no-mmproj-offload`). Unset with no projector, or on a CPU run.
  * @property {string} reason
  * @property {LaunchPlanClampedFrom | null} clampedFrom
  */
@@ -220,6 +225,14 @@ function budgetGbLabel(bytes) {
  * b12973 and 136 → 189 on b13069 for ~9% slower prompt reading at 11.7k tokens, and with eight
  * layers of experts in system RAM still 95 → 111 with prompt reading unchanged.
  *
+ * An attached vision projector is planned on the GPU (`projectorBytes`), since llama.cpp puts
+ * it there and `--fit` reserves room for it. It moves to system RAM (`mmprojOffload: false`,
+ * `--no-mmproj-offload`) only when it is what would push MoE experts off the card, or keep the
+ * model from fitting at all. On the GPU the projector costs context; in RAM it costs every
+ * image: Qwen4-35B-A3B's mmproj-F16 (~1.1 GB with its compute buffer) encodes a 1920x1080
+ * image in 0.5 s on an RTX 4090 and in 16 s on the CPU, while spilled experts cost ~15% of
+ * every token's decode.
+ *
  * @param {LaunchPlanInput} input
  * @returns {LlamaLaunchPlan}
  */
@@ -257,8 +270,11 @@ export function planLlamaLaunch(input) {
   const moe = Number(geometry.expertBytes) > 0 || Number(geometry.nExperts) > 0;
   // Auto runs MTP on any weights with heads; without them llama.cpp never loads the block.
   const wantsMtp = Number(geometry.nextnPredictLayers) > 0;
+  const projectorBytes = Math.max(0, Number(input.projectorBytes) || 0);
   /** @type {number | undefined} micro-batch of the on-GPU plan; undefined = llama.cpp's 512 */
   let gpuUbatch;
+  /** Projector on the GPU (llama.cpp's default) for the attempt being planned. */
+  let projectorOffload = true;
 
   /**
    * @param {number} ctx
@@ -276,6 +292,8 @@ export function planLlamaLaunch(input) {
       expertsOnHostBytes,
       ubatch: expertsOnHostBytes > 0 ? SPILL_UBATCH : gpuUbatch,
       mtp: wantsMtp,
+      projectorBytes,
+      projectorOffload,
     });
 
   // A fork-only type (turbo3 …) is already the small end: plan it as-is, never swap it for q4_0.
@@ -333,33 +351,55 @@ export function planLlamaLaunch(input) {
     return best;
   }
 
-  let { cache_type, ctxPerSlot } = pickCacheType(target, 0, floor);
+  /**
+   * One placement of the projector: the KV type and context that fit, the micro-batch, and the
+   * expert bytes that have to leave the card.
+   * @param {boolean} offload projector on the GPU
+   */
+  function planAttempt(offload) {
+    projectorOffload = offload;
+    gpuUbatch = undefined;
+    let { cache_type, ctxPerSlot } = pickCacheType(target, 0, floor);
 
-  // A MoE on the GPU reads prompts faster with a bigger micro-batch. Context comes first: take
-  // the bigger batch only when it costs no context, or the plan still reaches the spill goal.
-  if (!cpu && moe && ctxPerSlot >= floor) {
-    gpuUbatch = MOE_GPU_UBATCH;
-    const batched = pickCacheType(target, 0, floor);
-    const keeps = batched.cache_type === cache_type &&
-      (batched.ctxPerSlot >= ctxPerSlot || batched.ctxPerSlot >= Math.min(target, MOE_SPILL_CONTEXT_TOKENS));
-    if (keeps) ({ cache_type, ctxPerSlot } = batched);
-    else gpuUbatch = undefined;
+    // A MoE on the GPU reads prompts faster with a bigger micro-batch. Context comes first: take
+    // the bigger batch only when it costs no context, or the plan still reaches the spill goal.
+    if (!cpu && moe && ctxPerSlot >= floor) {
+      gpuUbatch = MOE_GPU_UBATCH;
+      const batched = pickCacheType(target, 0, floor);
+      const keeps = batched.cache_type === cache_type &&
+        (batched.ctxPerSlot >= ctxPerSlot || batched.ctxPerSlot >= Math.min(target, MOE_SPILL_CONTEXT_TOKENS));
+      if (keeps) ({ cache_type, ctxPerSlot } = batched);
+      else gpuUbatch = undefined;
+    }
+
+    // MoE that does not fit the card: experts go to system RAM, attention and KV stay on the GPU.
+    const expertBytes = Math.max(0, Number(geometry.expertBytes) || 0);
+    let expertsOnHost = 0;
+    if (!cpu && expertBytes > 0 && ctxPerSlot < floor) {
+      const spillCap = Math.min(target, MOE_SPILL_CONTEXT_TOKENS);
+      const spillGoal = snapContextToLadder(Math.min(floor, spillCap)) || MIN_LADDER;
+      const spilled = pickCacheType(spillCap, expertBytes, spillGoal);
+      if (spilled.ctxPerSlot > ctxPerSlot) {
+        ({ cache_type, ctxPerSlot } = spilled);
+        // Only the experts that do not fit leave the card; --fit keeps the rest on the GPU.
+        const overflow = estimateAt(ctxPerSlot * contextSlots, cache_type, 0).fitBytes - effectiveBudget;
+        expertsOnHost = Math.min(expertBytes, Math.max(0, overflow));
+      }
+    }
+    return { offload, gpuUbatch, cache_type, ctxPerSlot, expertsOnHost, fits: ctxPerSlot >= MIN_LADDER };
   }
 
-  // MoE that does not fit the card: experts go to system RAM, attention and KV stay on the GPU.
-  const expertBytes = Math.max(0, Number(geometry.expertBytes) || 0);
-  let expertsOnHost = 0;
-  if (!cpu && expertBytes > 0 && ctxPerSlot < floor) {
-    const spillCap = Math.min(target, MOE_SPILL_CONTEXT_TOKENS);
-    const spillGoal = snapContextToLadder(Math.min(floor, spillCap)) || MIN_LADDER;
-    const spilled = pickCacheType(spillCap, expertBytes, spillGoal);
-    if (spilled.ctxPerSlot > ctxPerSlot) {
-      ({ cache_type, ctxPerSlot } = spilled);
-      // Only the experts that do not fit leave the card; --fit keeps the rest on the GPU.
-      const overflow = estimateAt(ctxPerSlot * contextSlots, cache_type, 0).fitBytes - effectiveBudget;
-      expertsOnHost = Math.min(expertBytes, Math.max(0, overflow));
+  let attempt = planAttempt(true);
+  if (!cpu && projectorBytes > 0 && (attempt.expertsOnHost > 0 || !attempt.fits)) {
+    const projectorInRam = planAttempt(false);
+    if (projectorInRam.fits && (!attempt.fits || projectorInRam.expertsOnHost <= 0)) {
+      attempt = projectorInRam;
     }
   }
+  projectorOffload = attempt.offload;
+  gpuUbatch = attempt.gpuUbatch;
+  let { cache_type, ctxPerSlot } = attempt;
+  const expertsOnHost = attempt.expertsOnHost;
 
   const fits = ctxPerSlot >= MIN_LADDER;
   if (!fits) {
@@ -379,13 +419,16 @@ export function planLlamaLaunch(input) {
   const contextLabel = input.kvUnified === true ? 'tokens shared across slots' : 'tokens/slot';
   const spillGb = budgetGbLabel(expertsOnHost);
   const fitLabel = `Fits ${ctxPerSlot} ${contextLabel} at ${cache_type} KV within ${gb} GB`;
-  const reason = !fits
+  const baseReason = !fits
     ? `Weights plus ${MIN_LADDER}-token KV exceed the ${gb} GB budget even with ${cache_type} cache.`
     : expertsOnHost > 0
       ? `${fitLabel} with ~${spillGb} GB of MoE experts in system RAM.`
       : ctxPerSlot < target
         ? `${fitLabel}; clamped from ${target}.`
         : `${fitLabel}.`;
+  const reason = projectorBytes > 0 && !cpu && !projectorOffload
+    ? `${baseReason} Vision projector (~${budgetGbLabel(projectorBytes)} GB) kept in system RAM so the model stays on the GPU.`
+    : baseReason;
 
   const mtp = fits && wantsMtp;
 
@@ -401,6 +444,8 @@ export function planLlamaLaunch(input) {
     expertsOnHostGb: spillGb,
     ubatch: !fits ? null : expertsOnHost > 0 ? SPILL_UBATCH : gpuUbatch ?? null,
     mtp,
+    // A CPU run has nowhere to offload the projector to, so it carries no placement.
+    ...(projectorBytes > 0 ? { projectorBytes, ...(cpu ? {} : { mmprojOffload: projectorOffload }) } : {}),
     reason,
     clampedFrom: Object.keys(clampedFrom).length ? clampedFrom : null,
   };

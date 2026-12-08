@@ -5,6 +5,10 @@ export declare const KV_TYPE_BYTES: Record<string, number>;
 export declare const WEIGHT_GIB_PER_BILLION: Record<string, number>;
 export declare const DEFAULT_WEIGHT_GIB_PER_BILLION: number;
 export declare const DEFAULT_UBATCH: number;
+/** Compute buffer a vision projector reserves on its device, on top of its weights. */
+export declare const MMPROJ_COMPUTE_BYTES: number;
+/** A projector's file size plus its compute buffer; 0 when there is none. */
+export declare function projectorBytesFor(fileBytes: number): number;
 
 /**
  * A KV cache quantization: one value for both caches, or a `--cache-type-k` /
@@ -36,6 +40,10 @@ export interface MemoryEstimateInput {
    * `true` also counts the draft context MTP runs in.
    */
   mtp?: boolean;
+  /** Vision projector (`--mmproj`) weights plus compute buffer; on the GPU whenever the model is. */
+  projectorBytes?: number;
+  /** `false`: `--no-mmproj-offload` keeps the projector in system RAM. */
+  projectorOffload?: boolean;
 }
 
 export interface MemoryEstimateBreakdown {
@@ -47,6 +55,10 @@ export interface MemoryEstimateBreakdown {
   kvRam: number;
   compute: number;
   overhead: number;
+  /** Vision projector bytes on the GPU. */
+  projectorVram: number;
+  /** Vision projector bytes in system RAM (`--no-mmproj-offload`, or a CPU run). */
+  projectorRam: number;
 }
 
 export interface MemoryEstimate {
