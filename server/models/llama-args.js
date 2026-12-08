@@ -2,7 +2,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { getMinnowHome } from '../config/home.js';
-import { estimateRunMemory, GIB } from '../../src/models/memory-model.mjs';
+import { estimateRunMemory, GIB, projectorBytesFor } from '../../src/models/memory-model.mjs';
 import { geometryFromGgufMetadata, resolveGeometry } from '../../src/models/model-geometry.mjs';
 import { normalizeExtraArgs } from '../../src/models/argv-tokenize.mjs';
 import { SPEC_TYPES } from '../../src/models/spec-decode.mjs';
@@ -397,6 +397,7 @@ function planOrPreferredFallback(opts, variant, parallel, kvUnified) {
     variant,
     parallel,
     kvUnified,
+    projectorBytes: Number(opts.projectorBytes) || 0,
   });
 }
 
@@ -462,6 +463,8 @@ function manualOverBudgetWarning(opts, variant, merged, plan) {
     draftWeightsBytes: Number(opts.draftWeightsBytes) || 0,
     nGpuLayers: merged.n_gpu_layers == null ? undefined : merged.n_gpu_layers,
     backend: typeof hardware.backend === 'string' ? hardware.backend : undefined,
+    projectorBytes: Number(opts.projectorBytes) || 0,
+    projectorOffload: opts.projectorOffload !== false,
   });
 
   if (estimate.totalBytes <= budgetBytes * FIT_PLANNER_OVERBUDGET_RATIO) return null;
@@ -482,6 +485,8 @@ function manualOverBudgetWarning(opts, variant, merged, plan) {
  * @param {LlamaServeSettings} [opts.defaults]
  * @param {LlamaVariant} [opts.variant]
  * @param {string} [opts.mmprojPath]
+ * @param {number} [opts.mmprojBytes] Size of `mmprojPath` on disk; the plan budgets it (plus its
+ *   compute buffer) on the GPU, or keeps it in RAM when that is what spills MoE experts.
  * @param {Record<string, unknown> | null} [opts.ggufMeta]
  * @param {number} [opts.weightsBytes]
  * @param {number} [opts.draftWeightsBytes]
@@ -553,7 +558,17 @@ export function buildLlamaServerLaunch(opts) {
 
   const fitMode = merged.fit_mode === 'manual' ? 'manual' : 'auto';
   const parallel = Math.max(1, Math.trunc(Number(merged.parallel) || 1));
-  const planOpts = { ...opts, hardware: launchHardware };
+  // Vision off: the sibling projector is never attached (`--no-mmproj` in extra_args counts too).
+  // A projector passed in extra_args is the user's own; its size is unknown, so it is not budgeted.
+  const skipMmproj = merged.no_mmproj === true || extraHasFlag('--no-mmproj');
+  const attachMmproj = Boolean(mmprojPath) && !skipMmproj && !extraHasFlag('--mmproj');
+  const userMmprojPlacement = extraHasFlag('--no-mmproj-offload') || extraHasFlag('--mmproj-offload');
+  const planOpts = {
+    ...opts,
+    hardware: launchHardware,
+    projectorBytes: attachMmproj ? projectorBytesFor(Number(opts.mmprojBytes) || 0) : 0,
+    projectorOffload: !extraHasFlag('--no-mmproj-offload'),
+  };
   const kvUnified = extraArgs.includes('--kv-unified') ||
     (!extraArgs.includes('--no-kv-unified') && merged.kv_unified === true);
   const plan = planOrPreferredFallback(planOpts, variant, parallel, kvUnified);
@@ -598,10 +613,12 @@ export function buildLlamaServerLaunch(opts) {
     args.push('--jinja');
   }
 
-  // Vision off: the sibling projector is never attached (`--no-mmproj` in extra_args counts too).
-  const skipMmproj = merged.no_mmproj === true || extraHasFlag('--no-mmproj');
-  if (mmprojPath && !skipMmproj && !extraHasFlag('--mmproj')) {
+  if (attachMmproj) {
     args.push('--mmproj', mmprojPath);
+    // The auto plan keeps the projector in RAM only when on the GPU it would spill MoE experts.
+    if (fitMode === 'auto' && plan.mmprojOffload === false && !userMmprojPlacement) {
+      args.push('--no-mmproj-offload');
+    }
   }
 
   if (merged.ctx != null) {
@@ -858,6 +875,10 @@ export function buildLlamaServerLaunch(opts) {
   plan.cache_type_k = cacheTypeK;
   plan.cache_type_v = cacheTypeV;
   if (merged.swa_full === true) plan.swa_full = true;
+  // Record where the projector actually went (a manual run or extra_args may differ from the plan).
+  if (Number(plan.projectorBytes) > 0 && !isCpuLlamaVariant(variant)) {
+    plan.mmprojOffload = !args.includes('--no-mmproj-offload');
+  }
   if (specType && specType !== 'none') {
     plan.spec_type = specType;
     if (merged.spec_draft_model) plan.spec_draft_model = merged.spec_draft_model;

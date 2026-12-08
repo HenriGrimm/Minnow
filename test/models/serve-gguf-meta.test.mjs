@@ -162,6 +162,33 @@ describe('startServe GGUF metadata', () => {
     await stopServe(serve.id);
   });
 
+  test('Unsloth Qwen4 finds the projector at the snapshot root for a hash-bearing library id', async () => {
+    // HF cache layout: snapshots/<sha>/UD-IQ4_XS/<shards>, with mmproj-F16.gguf at <sha>/.
+    const sha = '85a51187d937d87d799be9a10fa30732ee31432c';
+    const snapshot = path.join(homeDir, 'snapshots', sha);
+    const quantDir = path.join(snapshot, 'UD-IQ4_XS');
+    await fs.mkdir(quantDir, { recursive: true });
+    const prefix = 'Qwen4-35B-A3B-UD-IQ4_XS';
+    const shard = path.join(quantDir, `${prefix}-00001-of-00002.gguf`);
+    await fs.writeFile(shard, Buffer.alloc(128));
+    await fs.writeFile(path.join(quantDir, `${prefix}-00002-of-00002.gguf`), Buffer.alloc(256));
+    const projector = path.join(snapshot, 'mmproj-F16.gguf');
+    await fs.writeFile(projector, Buffer.alloc(96));
+
+    const libraryId = `gguf:unsloth/Qwen4-35B-A3B-GGUF:${sha}/UD-IQ4_XS/${prefix}-00001-of-00002.gguf`;
+    const serve = await startServe({ modelPath: shard, libraryId, async: true });
+    assert.equal(lastBuildOpts.mmprojPath, projector);
+    assert.equal(lastBuildOpts.mmprojBytes, 96);
+    assert.ok(serve.llamaSettings);
+    await stopServe(serve.id);
+
+    // Without the Unsloth id the root projector stays unattached: it may belong to another model.
+    const other = await startServe({ modelPath: shard, libraryId: `gguf:someone/other:${sha}/UD-IQ4_XS/x.gguf`, async: true });
+    assert.equal(lastBuildOpts.mmprojPath, undefined);
+    assert.equal(lastBuildOpts.mmprojBytes, 0);
+    await stopServe(other.id);
+  });
+
   test('Qwen4 budgets an explicit n-gram table in place of the default shard', async () => {
     const shard = path.join(homeDir, 'Qwen4-alt-00001-of-00002.gguf');
     const table = path.join(homeDir, 'Qwen4-engram-Q8_0.gguf_file');

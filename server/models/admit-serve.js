@@ -84,6 +84,8 @@ export function estimatePlanMemoryBytes(plan) {
       swaFull: plan.swa_full === true,
       draftWeightsBytes:
         (Number(plan.draftWeightsBytes) || 0) + (Number(plan.specContextBytes) || 0),
+      projectorBytes: Number(plan.projectorBytes) || 0,
+      projectorOffload: plan.mmprojOffload !== false,
     });
     return isCpu ? est.ramBytes : est.vramBytes;
   }

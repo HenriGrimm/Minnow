@@ -54,6 +54,8 @@ export interface LaunchPlanInput {
   /** Slots share one context pool instead of fixed partitions. */
   kvUnified?: boolean;
   requested?: LaunchRequested;
+  /** Attached vision projector, weights plus compute buffer; 0 or unset when vision is off. */
+  projectorBytes?: number;
 }
 
 export interface LaunchPlanClampedFrom {
@@ -96,6 +98,10 @@ export interface LlamaLaunchPlan {
   ubatch?: number | null;
   /** A dense model with MTP heads, wholly on the GPU: Auto runs `--spec-type draft-mtp`. */
   mtp?: boolean;
+  /** Vision projector bytes the plan counted. */
+  projectorBytes?: number;
+  /** `true`: projector on the GPU. `false`: in system RAM (`--no-mmproj-offload`). Unset: none. */
+  mmprojOffload?: boolean;
   reason: string;
   clampedFrom: LaunchPlanClampedFrom | null;
 }

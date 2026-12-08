@@ -27,6 +27,7 @@ const OOM_VRAM_BUDGET_SCALE = 0.85;
  * @property {number} [splitCount]
  * @property {string} [spec_type]
  * @property {string} [spec_draft_model]
+ * @property {number} [projectorBytes]
  */
 
 /**
@@ -117,6 +118,7 @@ function suggestedSettingsForOomVram(plan) {
       hardware: scaleHardware(hardware, OOM_VRAM_BUDGET_SCALE),
       variant: plan.variant,
       parallel: plan.parallel,
+      projectorBytes: Number(plan.projectorBytes) || 0,
     });
     /** @type {Record<string, unknown>} */
     const settings = {

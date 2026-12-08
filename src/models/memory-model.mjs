@@ -100,6 +100,24 @@ const HOST_OVERHEAD_GIB = 0.15;
 export const DEFAULT_UBATCH = 512;
 
 /**
+ * Compute buffer a vision projector (`--mmproj`) reserves on its device, on top of its weights.
+ * llama.cpp sizes it for the largest image the projector accepts: Qwen4-35B-A3B's mmproj-F16
+ * reserved 248 MiB on CUDA (warmup at 1472x1472, llama.cpp b12973), and llama.cpp's own
+ * worst-case figure for that projector was weights + 273 MiB of compute across GPU and host.
+ */
+export const MMPROJ_COMPUTE_BYTES = 256 * 1024 * 1024;
+
+/**
+ * Memory a vision projector needs once attached: its file plus its compute buffer.
+ * @param {number} fileBytes size of the `mmproj*.gguf` on disk
+ * @returns {number} 0 when there is no projector
+ */
+export function projectorBytesFor(fileBytes) {
+  const bytes = Math.max(0, Number(fileBytes) || 0);
+  return bytes > 0 ? bytes + MMPROJ_COMPUTE_BYTES : 0;
+}
+
+/**
  * Live `ubatch x n_embd` f32 tensors in a llama-family graph. The graph is reserved for the
  * worst case, so this counts concurrent scratch across attention and FFN, not the total.
  */
@@ -276,6 +294,10 @@ export function weightsBytesFor(paramsB, quant) {
  *   or what `--fit` spills). Capped at the experts actually on the GPU.
  * @property {boolean} [mtp] `false`: MTP is off, so llama.cpp never loads the MTP block(s)
  *   (`geometry.mtpLayerBytes`). Unset counts them, the safe side.
+ * @property {number} [projectorBytes] Vision projector (`--mmproj`) weights plus its compute
+ *   buffer (projectorBytesFor). It runs on the GPU whenever the model does.
+ * @property {boolean} [projectorOffload] `false`: `--no-mmproj-offload` keeps the projector in
+ *   system RAM, where it does not compete for VRAM.
  */
 
 /**
@@ -293,7 +315,7 @@ export function weightsBytesFor(paramsB, quant) {
  * @property {number} fitBytes What must fit the run's budget: on a GPU run, everything except
  *   the weights that live in host memory by design (n-gram embedding tables, spilled experts),
  *   which are not competing for VRAM. Equal to `totalBytes` on a CPU run.
- * @property {{ weightsVram: number, weightsRam: number, weightsHostOnly: number, kvVram: number, kvRam: number, compute: number, overhead: number }} breakdown Bytes.
+ * @property {{ weightsVram: number, weightsRam: number, weightsHostOnly: number, kvVram: number, kvRam: number, compute: number, overhead: number, projectorVram: number, projectorRam: number }} breakdown Bytes.
  *   `weightsHostOnly` is the part of `weightsRam` that stays in RAM at every `-ngl`.
  */
 
@@ -397,10 +419,16 @@ export function estimateRunMemory(input) {
   );
   const hostOverhead = HOST_OVERHEAD_GIB * GIB;
 
-  const vramBytes = onGpu ? weightsVram + kvVram + compute + backendOverhead : 0;
+  const projector = Math.max(0, input.projectorBytes || 0);
+  const projectorVram = onGpu && input.projectorOffload !== false ? projector : 0;
+  const projectorRam = projector - projectorVram;
+
+  const vramBytes = onGpu ? weightsVram + kvVram + compute + backendOverhead + projectorVram : 0;
   const ramBytes = onGpu
-    ? weightsRam + kvRam + hostOverhead
-    : weightsRam + kvRam + compute + backendOverhead + hostOverhead;
+    ? weightsRam + kvRam + hostOverhead + projectorRam
+    : weightsRam + kvRam + compute + backendOverhead + hostOverhead + projectorRam;
+  // A projector kept in RAM on a GPU run (`--no-mmproj-offload`) is not competing for VRAM.
+  const hostOnly = split.hostOnly + (onGpu ? projectorRam : 0);
 
   return {
     vramGb: toGb(vramBytes),
@@ -409,7 +437,7 @@ export function estimateRunMemory(input) {
     vramBytes,
     ramBytes,
     totalBytes: vramBytes + ramBytes,
-    fitBytes: vramBytes + ramBytes - split.hostOnly,
+    fitBytes: vramBytes + ramBytes - hostOnly,
     kvBytesPerToken: kvBytesPerToken(geometry, input.cacheType),
     gpuLayers,
     nLayers: geometry.nLayers,
@@ -422,6 +450,8 @@ export function estimateRunMemory(input) {
       kvRam,
       compute,
       overhead: backendOverhead + hostOverhead,
+      projectorVram,
+      projectorRam,
     },
   };
 }
