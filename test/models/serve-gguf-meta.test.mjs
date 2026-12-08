@@ -73,6 +73,24 @@ mock.module('../../server/models/llama-args.js', {
   },
 });
 
+const llamaRuntime = await import('../../server/models/llama-runtime.js');
+/** Installed variant the runtime reports; a CUDA build turns on the free-VRAM probe. */
+let installedVariant = null;
+/** Calls startServe made to measure free GPU memory. */
+let freeMemoryProbes = 0;
+
+mock.module('../../server/models/llama-runtime.js', {
+  namedExports: {
+    ...llamaRuntime,
+    getInstalledLlamaVariant: async () => installedVariant ?? llamaRuntime.getInstalledLlamaVariant(),
+    listLlamaGpuDevices: async () => [],
+    readLlamaGpuFreeMemory: async () => {
+      freeMemoryProbes += 1;
+      return installedVariant ? [{ id: 'CUDA0', totalMiB: 24563, freeMiB: 22528 }] : [];
+    },
+  },
+});
+
 const { resetMinnowHomeCache } = await import('../../server/config/home.js');
 const {
   resetServesForTests,
@@ -185,6 +203,37 @@ describe('startServe GGUF metadata', () => {
     assert.notEqual(serve.llamaSettings.n_gpu_layers, 999);
     assert.ok(serve.llamaSettings.ctx != null);
     await stopServe(serve.id);
+  });
+
+  test('a Load that sends a cached hardware snapshot still plans against free VRAM', async () => {
+    // The Models app posts its hardware snapshot, which knows total VRAM only. Skipping the
+    // probe sized Qwen4 for the whole card, so --fit spilled experts and decode fell ~15%.
+    installedVariant = 'cuda-13';
+    freeMemoryProbes = 0;
+    try {
+      const serve = await startServe({
+        modelPath,
+        runtime: 'llama-cpp',
+        async: true,
+        hardware: { gpuVramGb: 24, availableRamGb: 47, totalRamGb: 64, backend: 'cuda', hasGpu: true },
+      });
+      assert.equal(freeMemoryProbes, 1);
+      assert.equal(lastBuildOpts.hardware.freeVramGb, 22);
+      await stopServe(serve.id);
+
+      freeMemoryProbes = 0;
+      const measured = await startServe({
+        modelPath,
+        runtime: 'llama-cpp',
+        async: true,
+        hardware: { gpuVramGb: 24, freeVramGb: 20, availableRamGb: 47, totalRamGb: 64, backend: 'cuda', hasGpu: true },
+      });
+      assert.equal(freeMemoryProbes, 0, 'a caller that measured free VRAM is trusted');
+      assert.equal(lastBuildOpts.hardware.freeVramGb, 20);
+      await stopServe(measured.id);
+    } finally {
+      installedVariant = null;
+    }
   });
 
   test('manual over-budget startServe appends a fit planner warning to the serve log', async () => {

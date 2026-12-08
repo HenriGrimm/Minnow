@@ -484,10 +484,11 @@ describe('planLlamaLaunch Qwen4-style weights', () => {
     assert.ok(plan.vramGb <= launchBudgetBytes(cudaHw(24), 'cuda-13') / GIB);
   });
 
-  it('recommends MTP only for dense weights with heads, never for a MoE', () => {
-    // Measured: MTP slowed Qwen4-35B-A3B's decode and halved its prompt reading.
-    assert.equal(planQwen4(24).mtp, false);
-    assert.equal(planQwen4(48).mtp, false);
+  it('recommends MTP for any weights with heads on the GPU, MoE included', () => {
+    // Measured on a 4090: Qwen4-35B-A3B decodes 132 -> 167 tok/s with MTP (b12973).
+    assert.equal(planQwen4(24).mtp, true);
+    assert.equal(planQwen4(48).mtp, true);
+    assert.equal(planQwen4(24, { geometry: { ...QWEN4_35B_A3B, nextnPredictLayers: 0 } }).mtp, false);
     assert.equal(planCuda({ ...DENSE_8B, nextnPredictLayers: 1 }, WEIGHTS_8B_Q4_KM, 24).mtp, true);
     assert.equal(planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 24).mtp, false);
   });
@@ -498,7 +499,8 @@ describe('planLlamaLaunch Qwen4-style weights', () => {
     assert.ok(plan.expertsOnHostGb > 0);
     assert.ok(plan.ctxPerSlot >= PREFERRED_CONTEXT_TOKENS, `planned ${plan.ctxPerSlot}`);
     assert.ok(plan.ctxPerSlot <= MOE_SPILL_CONTEXT_TOKENS);
-    assert.equal(plan.mtp, false);
+    // Measured with eight layers of experts in RAM: MTP still lifts decode 95 -> 111 tok/s.
+    assert.equal(plan.mtp, true);
     assert.match(plan.reason, /MoE experts in system RAM/);
     // Experts in RAM are uploaded per micro-batch: 512 leaves prompt reading PCIe-bound.
     assert.equal(plan.ubatch, SPILL_UBATCH);
@@ -525,9 +527,18 @@ describe('planLlamaLaunch Qwen4-style weights', () => {
     assert.ok(plan.vramGb * GIB <= 21.5 * GIB);
   });
 
-  it('does not count the MTP block when the plan leaves MTP off', () => {
-    const withBlock = planQwen4(24, { geometry: { ...QWEN4_35B_A3B, mtpLayerBytes: 593886208 } });
-    assert.ok(withBlock.vramGb < planQwen4(24).vramGb || withBlock.ctxPerSlot > planQwen4(24).ctxPerSlot);
+  it('budgets the MTP block and its draft context only when the plan runs MTP', () => {
+    const block = { ...QWEN4_35B_A3B, mtpLayerBytes: 593886208 };
+    const measured = { gpuVramGb: 24, freeVramGb: 22.5, availableRamGb: 47, totalRamGb: 64, backend: 'cuda' };
+    const withMtp = planQwen4(24, { geometry: block, hardware: measured });
+    const without = planQwen4(24, { geometry: { ...block, nextnPredictLayers: 0 }, hardware: measured });
+    assert.equal(withMtp.mtp, true);
+    assert.equal(without.mtp, false);
+    assert.ok(
+      withMtp.vramGb > without.vramGb || withMtp.ctxPerSlot < without.ctxPerSlot,
+      `with MTP ${withMtp.vramGb} GB @ ${withMtp.ctxPerSlot}, without ${without.vramGb} GB @ ${without.ctxPerSlot}`,
+    );
+    assert.equal(withMtp.expertsOnHostGb, 0, 'MTP never pushes experts off a card that holds them');
   });
 
   it('does not spill experts into RAM the machine does not have', () => {

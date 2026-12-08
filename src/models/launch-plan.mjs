@@ -213,11 +213,12 @@ function budgetGbLabel(bytes) {
  *
  * Weights llama.cpp keeps on the host regardless (the n-gram embedding table) never count
  * against the card. `requested.ctx` is an upper cap only; `requested.cache_type` is a starting
- * KV type (still degrades under pressure). Multi-token prediction is recommended (`mtp`) when
- * a dense model carries MTP heads and sits wholly on the GPU. Measured on llama.cpp b12973
- * (RTX 4090, 8.6k-token prompt): Qwen3.5-9B decodes 123 → 154-198 tok/s with MTP for ~12%
- * slower prompt reading, but Qwen4-35B-A3B loses on both (decode 134 → 116-128, prompts read
- * at half speed): a 3B-active MoE already decodes fast, and verifying drafts wakes more experts.
+ * KV type (still degrades under pressure). Multi-token prediction is recommended (`mtp`)
+ * whenever the weights carry MTP heads, and its block and draft context are budgeted like any
+ * other weight. Measured on an RTX 4090 (2026-12-08 unless noted): Qwen3.5-9B decodes
+ * 123 → 154-198 tok/s (b12973, 2026-12-05); Qwen4-35B-A3B on the card decodes 132 → 167 on
+ * b12973 and 136 → 189 on b13069 for ~9% slower prompt reading at 11.7k tokens, and with eight
+ * layers of experts in system RAM still 95 → 111 with prompt reading unchanged.
  *
  * @param {LaunchPlanInput} input
  * @returns {LlamaLaunchPlan}
@@ -254,8 +255,8 @@ export function planLlamaLaunch(input) {
   const floor = snapContextToLadder(Math.min(PREFERRED_CONTEXT_TOKENS, target)) || MIN_LADDER;
 
   const moe = Number(geometry.expertBytes) > 0 || Number(geometry.nExperts) > 0;
-  // Auto runs MTP only on dense weights with heads; otherwise llama.cpp never loads the block.
-  const wantsMtp = !moe && Number(geometry.nextnPredictLayers) > 0;
+  // Auto runs MTP on any weights with heads; without them llama.cpp never loads the block.
+  const wantsMtp = Number(geometry.nextnPredictLayers) > 0;
   /** @type {number | undefined} micro-batch of the on-GPU plan; undefined = llama.cpp's 512 */
   let gpuUbatch;
 
@@ -386,7 +387,7 @@ export function planLlamaLaunch(input) {
         ? `${fitLabel}; clamped from ${target}.`
         : `${fitLabel}.`;
 
-  const mtp = fits && wantsMtp && expertsOnHost <= 0;
+  const mtp = fits && wantsMtp;
 
   return {
     ctx,

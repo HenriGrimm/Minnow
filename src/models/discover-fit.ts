@@ -81,8 +81,8 @@ export function discoverFit(input: {
     const scale = roles > 0 ? weightsBytes / roles : 1;
     const tableBytes = (geometry.hostResidentBytes ?? 0) * scale;
     const expertBytes = (geometry.expertBytes ?? 0) * scale;
-    // Matches the Load planner: MTP (and its block) only for dense weights with heads.
-    const mtp = !(expertBytes > 0 || Number(geometry.nExperts) > 0) && Number(geometry.nextnPredictLayers) > 0;
+    // Matches the Load planner: MTP (its block and draft context) for any weights with heads.
+    const mtp = Number(geometry.nextnPredictLayers) > 0;
     const run = (nGpuLayers: number | undefined, expertsOnHostBytes = 0) =>
       estimateRunMemory({ geometry, weightsBytes, ctx: input.context, backend: hw.backend, nGpuLayers, expertsOnHostBytes, mtp });
     const gb = (bytes: number) => (bytes * HEADROOM) / GIB;

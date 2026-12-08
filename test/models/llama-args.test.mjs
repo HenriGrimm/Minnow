@@ -773,7 +773,7 @@ describe('llama args', () => {
     assert.equal(flagValue(ngram.args, '--spec-type'), 'ngram-mod');
   });
 
-  test('auto mode leaves MTP off for a MoE, on the GPU or spilling, unless chosen', () => {
+  test('auto mode turns MTP on for a MoE with heads, on the GPU or spilling, unless set to none', () => {
     const ggufMeta = {
       arch: 'qwen4exp', nLayers: 41, nKvHeads: 2, headDim: 256, nEmbd: 2048, nVocab: 248320,
       nExperts: 256, nFullAttentionLayers: 11, trainCtx: 1048576, nextnPredictLayers: 1,
@@ -786,7 +786,8 @@ describe('llama args', () => {
       ggufMeta, weightsBytes: 32036540704,
     });
     assert.ok(launch.plan.expertsOnHostGb > 0);
-    assert.equal(launch.args.includes('--spec-type'), false);
+    assert.equal(flagValue(launch.args, '--spec-type'), 'draft-mtp');
+    assert.equal(flagValue(launch.args, '--spec-draft-n-max'), '2');
     const onCard = buildLlamaServerLaunch({
       modelPath: '/tmp/model.gguf', port: 8085, variant: 'cuda-13',
       hardware: { gpuVramGb: 48, availableRamGb: 47, totalRamGb: 64, backend: 'cuda' },
@@ -801,14 +802,16 @@ describe('llama args', () => {
     });
     assert.equal(flagValue(measured.args, '--fit-target'), '1024');
     assert.equal(measured.plan.expertsOnHostGb, 0);
-    assert.equal(onCard.args.includes('--spec-type'), false);
+    assert.equal(flagValue(measured.args, '--spec-type'), 'draft-mtp');
+    assert.equal(flagValue(onCard.args, '--spec-type'), 'draft-mtp');
     assert.equal(flagValue(onCard.args, '-ub'), '2048');
-    const chosen = buildLlamaServerLaunch({
+    const off = buildLlamaServerLaunch({
       modelPath: '/tmp/model.gguf', port: 8085, variant: 'cuda-13',
       hardware: { gpuVramGb: 48, availableRamGb: 47, totalRamGb: 64, backend: 'cuda' },
-      ggufMeta, weightsBytes: 32036540704, settings: { spec_type: 'draft-mtp' },
+      ggufMeta, weightsBytes: 32036540704, settings: { spec_type: 'none' },
     });
-    assert.equal(flagValue(chosen.args, '--spec-type'), 'draft-mtp');
+    assert.equal(off.args.includes('--spec-type'), false);
+    assert.equal(off.settings.spec_type, 'none');
     assert.equal(flagValue(launch.args, '--fit'), 'on');
     assert.ok(Number(flagValue(launch.args, '-c')) >= 32768);
     // Large micro-batches for the spilled experts, re-planned on every load rather than saved.

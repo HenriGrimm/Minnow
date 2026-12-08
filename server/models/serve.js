@@ -1212,8 +1212,9 @@ async function startServeWithFiles(body) {
   // llama.cpp's --fit sizes against free VRAM, and the desktop and other apps already hold some.
   // Re-plan against what is free now, after admission evicted what it had to; otherwise --fit
   // moves MoE experts off a card the plan thought had room. Only for a detected single NVIDIA
-  // GPU; a caller-supplied hardware snapshot is used as-is.
-  if (!body.hardware) {
+  // GPU. The Models app sends its cached hardware snapshot on every Load, which carries total
+  // VRAM only, so probe unless the caller already measured free VRAM itself.
+  if (!(Number(hardware?.freeVramGb) > 0)) {
     const freeVramGb = await freeVramBeforeLaunch(llamaServerPath, llamaVariant);
     if (freeVramGb != null) {
       launchOpts.hardware = { ...hardware, freeVramGb };

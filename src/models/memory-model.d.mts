@@ -31,7 +31,10 @@ export interface MemoryEstimateInput {
   draftWeightsBytes?: number;
   /** MoE expert bytes moved to system RAM (`--n-cpu-moe`, or what `--fit` spills). */
   expertsOnHostBytes?: number;
-  /** `false`: MTP is off, so the MTP block(s) (`geometry.mtpLayerBytes`) are never loaded. */
+  /**
+   * `false`: MTP is off, so the MTP block(s) (`geometry.mtpLayerBytes`) are never loaded.
+   * `true` also counts the draft context MTP runs in.
+   */
   mtp?: boolean;
 }
 
@@ -82,6 +85,8 @@ export declare function computeBufferBytes(
   geometry: ModelGeometry,
   opts?: { ubatch?: number },
 ): number;
+/** KV cache and compute graph of the draft context `--spec-type draft-mtp` creates. */
+export declare function mtpDraftContextBytes(geometry: ModelGeometry, ctx: number): number;
 export declare function backendOverheadBytes(
   backend?: string | null,
   deviceCount?: number,

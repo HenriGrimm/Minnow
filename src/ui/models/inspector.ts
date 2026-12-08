@@ -930,7 +930,7 @@ function speculativeSection(
       el(
         'p',
         'models-hint',
-        'These weights ship MTP heads — draft-mtp needs no second model and no extra weights in memory.',
+        'These weights ship MTP heads — draft-mtp needs no second model, and Auto turns it on when the card has room for it.',
       ),
     );
   }

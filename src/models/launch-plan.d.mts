@@ -94,7 +94,7 @@ export interface LlamaLaunchPlan {
   expertsOnHostGb?: number;
   /** `-b` / `-ub` for the run, when the plan needs more than llama.cpp's default (MoE spill). */
   ubatch?: number | null;
-  /** A dense model with MTP heads, wholly on the GPU: Auto runs `--spec-type draft-mtp`. */
+  /** Weights with MTP heads that fit: Auto runs `--spec-type draft-mtp`. */
   mtp?: boolean;
   reason: string;
   clampedFrom: LaunchPlanClampedFrom | null;

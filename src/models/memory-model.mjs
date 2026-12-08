@@ -238,6 +238,24 @@ export function computeBufferBytes(geometry, opts = {}) {
   return logits + scratch;
 }
 
+/** Draft-context compute buffer as a share of the target's at the default micro-batch. */
+const MTP_DRAFT_COMPUTE_SHARE = 0.56;
+
+/**
+ * The second llama.cpp context `--spec-type draft-mtp` creates: an f16 KV cache (plus indexer
+ * keys) for each MTP block at the full `-c`, and its own compute graph. Measured on Qwen4-35B-A3B
+ * at 37888 tokens: 74 + 18.5 MiB of KV and a 118 MiB compute buffer next to the target's 211.
+ * @param {ModelGeometry} geometry
+ * @param {number} ctx
+ */
+export function mtpDraftContextBytes(geometry, ctx) {
+  const heads = Math.max(0, Math.trunc(Number(geometry.nextnPredictLayers) || 0));
+  if (!heads) return 0;
+  const kvPerToken = 4 * geometry.nKvHeads * geometry.headDim +
+    (Number(geometry.indexerKeyLength) || 0) * INDEXER_ELEMENT_BYTES;
+  return heads * kvPerToken * Math.max(0, ctx) + computeBufferBytes(geometry) * MTP_DRAFT_COMPUTE_SHARE;
+}
+
 /**
  * @param {string | null | undefined} backend
  * @param {number} [deviceCount]
@@ -275,7 +293,8 @@ export function weightsBytesFor(paramsB, quant) {
  * @property {number} [expertsOnHostBytes] MoE expert bytes moved to system RAM (`--n-cpu-moe`,
  *   or what `--fit` spills). Capped at the experts actually on the GPU.
  * @property {boolean} [mtp] `false`: MTP is off, so llama.cpp never loads the MTP block(s)
- *   (`geometry.mtpLayerBytes`). Unset counts them, the safe side.
+ *   (`geometry.mtpLayerBytes`). Unset counts them, the safe side. `true` also counts the draft
+ *   context MTP runs in (`mtpDraftContextBytes`).
  */
 
 /**
@@ -397,10 +416,11 @@ export function estimateRunMemory(input) {
   );
   const hostOverhead = HOST_OVERHEAD_GIB * GIB;
 
-  const vramBytes = onGpu ? weightsVram + kvVram + compute + backendOverhead : 0;
+  const draftContext = input.mtp === true ? mtpDraftContextBytes(geometry, ctx) : 0;
+  const vramBytes = onGpu ? weightsVram + kvVram + compute + draftContext + backendOverhead : 0;
   const ramBytes = onGpu
     ? weightsRam + kvRam + hostOverhead
-    : weightsRam + kvRam + compute + backendOverhead + hostOverhead;
+    : weightsRam + kvRam + compute + draftContext + backendOverhead + hostOverhead;
 
   return {
     vramGb: toGb(vramBytes),
@@ -420,7 +440,7 @@ export function estimateRunMemory(input) {
       weightsHostOnly: split.hostOnly,
       kvVram,
       kvRam,
-      compute,
+      compute: compute + draftContext,
       overhead: backendOverhead + hostOverhead,
     },
   };

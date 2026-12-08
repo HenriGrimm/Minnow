@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import {
   computeBufferBytes,
+  mtpDraftContextBytes,
   estimateRunMemory,
   fullAttentionLayers,
   GIB,
@@ -276,5 +277,30 @@ describe('weightsBytesFor', () => {
       const error = Math.abs(estimate - realGib) / realGib;
       assert.ok(error < 0.05, `${paramsB}B ${quant}: ${estimate.toFixed(2)} vs ${realGib}`);
     }
+  });
+});
+
+describe('mtpDraftContextBytes', () => {
+  // Qwen4-35B-A3B's draft context at 37888 tokens, from llama-server's own log (b13069):
+  // 74 + 18.5 MiB of KV (f16 plus indexer keys) and a 117.8 MiB compute buffer.
+  const qwen4 = {
+    nFullAttentionLayers: 11, nLayers: 41, nKvHeads: 2, headDim: 256, nEmbd: 2048, nVocab: 248320,
+    nExperts: 256, swaWindow: 0, swaPeriod: 4, source: 'gguf', indexerKeyLength: 128,
+    nextnPredictLayers: 1,
+  };
+  const MiB = 1024 * 1024;
+
+  it('matches the measured draft KV and compute buffer within 10%', () => {
+    const measured = (74 + 18.5 + 117.84) * MiB;
+    const est = mtpDraftContextBytes(qwen4, 37888);
+    assert.ok(Math.abs(est - measured) / measured < 0.1, `estimated ${(est / MiB).toFixed(1)} MiB`);
+  });
+
+  it('is zero without MTP heads, and estimateRunMemory counts it only when MTP runs', () => {
+    assert.equal(mtpDraftContextBytes({ ...qwen4, nextnPredictLayers: 0 }, 37888), 0);
+    const base = { geometry: { ...qwen4, layerBytes: 18 * 1024 ** 3, fixedBytes: 1024 ** 3 }, weightsBytes: 19 * 1024 ** 3, ctx: 65536 };
+    const on = estimateRunMemory({ ...base, mtp: true });
+    const unset = estimateRunMemory(base);
+    assert.ok(Math.abs(on.vramBytes - unset.vramBytes - mtpDraftContextBytes(qwen4, 65536)) < 1);
   });
 });

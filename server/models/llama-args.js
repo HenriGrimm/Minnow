@@ -730,17 +730,16 @@ export function buildLlamaServerLaunch(opts) {
     args.push('--reasoning-budget-message', reasoningBudgetMessage);
   }
 
-  // MTP is on by default where it pays: the heads ship inside the weights, so it needs no
-  // second model. The plan says where (`plan.mtp`): dense weights wholly on the GPU. MoE
-  // models skip it — verifying drafts wakes more experts than the draft saves, and prompts
-  // read at half speed (see planLlamaLaunch). An explicit `spec_type`, including `none`, wins.
+  // MTP is on by default: the heads ship inside the weights, so it needs no second model, and
+  // it pays on dense and MoE weights alike (Qwen4-35B-A3B: 132 → 167 tok/s, see
+  // planLlamaLaunch). The plan says where (`plan.mtp`). An explicit `spec_type`, including
+  // `none`, wins.
   let defaultMtpOn = false;
   if (
     merged.spec_type == null &&
     opts.defaultMtp !== false &&
     !extraHasFlag('--spec-type') &&
     Number(ggufMeta?.nextnPredictLayers) > 0 &&
-    !(Number(ggufMeta?.expertBytes) > 0 || Number(ggufMeta?.nExperts) > 0) &&
     (fitMode === 'manual' || plan.mtp === true)
   ) {
     merged.spec_type = 'draft-mtp';
