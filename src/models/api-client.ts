@@ -185,6 +185,11 @@ export interface LlamaServeSettings {
   cache_type_pin?: string;
   /** `-ngl` pinned on top of Auto; turns `--fit` off. */
   n_gpu_layers_pin?: number;
+  /**
+   * `--lazy-mode`: where the n-gram / per-layer embedding table lives. `on` reads it from disk
+   * on demand, `off` holds it all in RAM; unset is llama.cpp's auto (on for a table over 4 GiB).
+   */
+  lazy_mode?: 'on' | 'off';
   /** `--mlock`; default off. */
   mlock?: boolean;
   /** llama-server `--chat-template` (may contain spaces). */

@@ -167,6 +167,10 @@ interface View {
   usedAfterLoadGb: number;
   offHostGb: number;
   fitPerSlot: number;
+  /** The n-gram / per-layer embedding table (Qwen4, Gemma 3n); 0 when the model has none. */
+  tableGb: number;
+  /** `true`: llama.cpp reads it from disk on demand; `false`: it is held in RAM. */
+  tableOnDisk: boolean;
 }
 
 function buildView(preview: LlamaLaunchPreview, draft: LlamaServeSettings): View {
@@ -215,6 +219,8 @@ function buildView(preview: LlamaLaunchPreview, draft: LlamaServeSettings): View
     usedAfterLoadGb: desktop + used,
     offHostGb,
     fitPerSlot: Number(plan.maxCtxPerSlot) || plan.ctxPerSlot,
+    tableGb: b ? gb(b.hostTable ?? 0) : 0,
+    tableOnDisk: b?.hostTableOnDisk === true,
   };
 }
 
@@ -448,6 +454,28 @@ const ROWS: RowDef[] = [
       ? { no_mmproj: true, fast_images: undefined }
       : { fast_images: true, no_mmproj: undefined }),
     visible: (c) => c.deps.model.hasProjector === true,
+  },
+  {
+    id: 'ngram', section: 'gpu', name: 'N-gram table', flag: '--lazy-mode',
+    desc: (c) => {
+      const size = c.view ? gbText(c.view.tableGb) : 'large';
+      const mapped = c.deps.getDraft()?.no_mmap === true
+        ? ' With memory-mapping off it is always held in RAM.'
+        : '';
+      return `The model's ${size} n-gram lookup table. "disk" reads the rows each reply needs from the file: a faster load and no RAM held. "RAM" reads it all at load so no reply waits on the disk.${mapped}`;
+    },
+    editor: {
+      kind: 'select',
+      options: [
+        { value: 'disk', label: 'disk' },
+        { value: 'RAM', label: 'RAM' },
+      ],
+    },
+    keys: ['lazy_mode'],
+    auto: (v) => (v.tableOnDisk ? 'disk' : 'RAM'),
+    value: (d) => (d.lazy_mode === 'on' ? 'disk' : d.lazy_mode === 'off' ? 'RAM' : ''),
+    patch: (raw) => ({ lazy_mode: raw === 'disk' ? 'on' : raw === 'RAM' ? 'off' : undefined }),
+    visible: (c, v) => (v?.tableGb ?? 0) > 0 || c.deps.getDraft()?.lazy_mode !== undefined,
   },
   {
     id: 'device', section: 'gpu', name: 'Devices', flag: '--device',
@@ -730,6 +758,7 @@ function specSet(c: LoadConsole): boolean {
 /** Which draft keys a launch flag comes from, for marking user-set lines in the command. */
 const FLAG_KEYS: Record<string, Array<keyof LlamaServeSettings>> = {
   '-c': ['ctx_pin'],
+  '--lazy-mode': ['lazy_mode'],
   '--cache-type-k': ['cache_type_pin', 'cache_type_k'],
   '--cache-type-v': ['cache_type_pin', 'cache_type_v'],
   '-ngl': ['n_gpu_layers_pin'],
@@ -778,7 +807,8 @@ const selectedSections = new Map<string, string>();
 class LoadConsole {
   readonly modelId: string;
   private state: LaunchPreviewState = { preview: null, pending: true, error: null };
-  private view: View | null = null;
+  /** The latest preview as drawn; rows read it for live descriptions. */
+  view: View | null = null;
   private readonly editing = new Set<string>();
   private query = '';
   // Basic
@@ -1010,6 +1040,18 @@ class LoadConsole {
       if (s.id === 'unused' && s.gb <= 0) continue;
       const item = el('span', 'lc-meter__item');
       item.append(el('span', `lc-meter__swatch lc-meter__swatch--${s.id}`), s.name, el('span', 'lc-mono lc-ink', s.note ?? gbText(s.gb)));
+      keys.push(item);
+    }
+    if (v.tableGb > 0) {
+      const item = el('span', 'lc-meter__item');
+      item.title = v.tableOnDisk
+        ? 'Read from disk as replies need it; holds no RAM. Change it in Advanced → GPU & placement.'
+        : 'Held in system RAM. Change it in Advanced → GPU & placement.';
+      item.append(
+        el('span', 'lc-meter__swatch lc-meter__swatch--table'),
+        'N-gram table',
+        el('span', 'lc-mono lc-ink', v.tableOnDisk ? 'on disk' : `${gbText(v.tableGb)} in RAM`),
+      );
       keys.push(item);
     }
     if (v.offHostGb > 0) {
@@ -1569,6 +1611,18 @@ class LoadConsole {
       const n = argText(v.preview.args, '2', '--spec-draft-n-max');
       const t = argText(v.preview.args, '', '--spec-draft-type-k');
       items.push([`MTP heads found: drafts ${n} tokens${t ? ` with a ${t} draft cache` : ''}.`]);
+    }
+    if (v.tableGb > 0) {
+      const table = strong(gbText(v.tableGb));
+      if (draft.lazy_mode === 'off' || (!v.tableOnDisk && !draft.no_mmap)) {
+        items.push(['The ', table, ' n-gram table is held in system RAM, so no reply waits on the disk.']);
+      } else if (!v.tableOnDisk) {
+        items.push(['With memory-mapping off, the ', table, ' n-gram table is held in system RAM.']);
+      } else if (draft.lazy_mode === 'on') {
+        items.push(['The ', table, ' n-gram table is read from disk as replies need it, so it holds no RAM.']);
+      } else {
+        items.push(['The ', table, ' n-gram table is over 4 GB, so llama.cpp reads it from disk as replies need it instead of holding it in RAM.']);
+      }
     }
     if (v.offHostGb > 0) {
       items.push([strong(gbText(v.offHostGb)), ' of the model runs from system RAM; llama.cpp --fit picks which layers.']);

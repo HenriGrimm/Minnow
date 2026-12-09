@@ -72,6 +72,24 @@ export const MOE_GPU_UBATCH = 2048;
 /** Share of available RAM a spilled-expert plan may claim. */
 const SPILL_RAM_FRACTION = 0.85;
 
+/** llama.cpp `--lazy-mode auto` reads a table from disk on demand once it is over 4 GiB. */
+export const LAZY_AUTO_MIN_BYTES = 4 * GIB;
+
+/**
+ * Whether the n-gram / per-layer embedding table is read from disk on demand rather than held
+ * in RAM. Lazy reads need the file mapped, so `--no-mmap` always keeps the table resident.
+ * @param {{ hostResidentBytes?: number }} geometry
+ * @param {'on' | 'off' | 'auto' | string | undefined} lazyMode
+ * @param {boolean} [mmap]
+ */
+export function hostTableOnDisk(geometry, lazyMode, mmap = true) {
+  const tableBytes = Math.max(0, Number(geometry?.hostResidentBytes) || 0);
+  if (tableBytes <= 0 || mmap === false) return false;
+  if (lazyMode === 'on') return true;
+  if (lazyMode === 'off') return false;
+  return tableBytes > LAZY_AUTO_MIN_BYTES;
+}
+
 /** Ceiling used when the GGUF header did not report trainCtx. */
 const MISSING_TRAIN_CTX = 8192;
 
@@ -338,6 +356,7 @@ export function planLlamaLaunch(input) {
   // Auto runs MTP on any weights with heads; without them llama.cpp never loads the block.
   const wantsMtp = Number(geometry.nextnPredictLayers) > 0;
   const projectorBytes = Math.max(0, Number(input.projectorBytes) || 0);
+  const tableOnDisk = hostTableOnDisk(geometry, input.lazyMode, input.mmap !== false);
   /** @type {number | undefined} micro-batch of the on-GPU plan; undefined = llama.cpp's 512 */
   let gpuUbatch;
   /** Projector on the GPU (llama.cpp's default) for the attempt being planned. */
@@ -363,6 +382,7 @@ export function planLlamaLaunch(input) {
       draftCacheType: cacheType,
       projectorBytes,
       projectorOffload,
+      hostTableOnDisk: tableOnDisk,
     });
 
   /** Auto context ≤ n: the ladder on CPU runs, CONTEXT_STEP_TOKENS steps on a GPU. */

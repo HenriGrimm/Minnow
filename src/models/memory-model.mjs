@@ -322,6 +322,8 @@ export function weightsBytesFor(paramsB, quant) {
  *   buffer (projectorBytesFor). It runs on the GPU whenever the model does.
  * @property {boolean} [projectorOffload] `false`: `--no-mmproj-offload` keeps the projector in
  *   system RAM, where it does not compete for VRAM.
+ * @property {boolean} [hostTableOnDisk] The n-gram / per-layer embedding table is read from the
+ *   mapped file on demand (`--lazy-mode on`, or auto on a table over 4 GiB): it costs no RAM.
  */
 
 /**
@@ -339,7 +341,7 @@ export function weightsBytesFor(paramsB, quant) {
  * @property {number} fitBytes What must fit the run's budget: on a GPU run, everything except
  *   the weights that live in host memory by design (n-gram embedding tables, spilled experts),
  *   which are not competing for VRAM. Equal to `totalBytes` on a CPU run.
- * @property {{ weightsVram: number, weightsRam: number, weightsHostOnly: number, kvVram: number, kvRam: number, compute: number, overhead: number, projectorVram: number, projectorRam: number }} breakdown Bytes.
+ * @property {{ weightsVram: number, weightsRam: number, weightsHostOnly: number, hostTable: number, hostTableOnDisk: boolean, kvVram: number, kvRam: number, compute: number, overhead: number, projectorVram: number, projectorRam: number }} breakdown Bytes.
  *   `weightsHostOnly` is the part of `weightsRam` that stays in RAM at every `-ngl`.
  */
 
@@ -396,7 +398,7 @@ function splitWeights(geometry, weightsBytes, gpuLayers, offloadOutput, expertsO
 
   const onGpu = repeatingOnGpu - spilled + (offloadOutput ? fixed - inputEmbd : 0);
   const hostOnly = gpuLayers > 0 ? hostResident + spilled + (offloadOutput ? inputEmbd : 0) : 0;
-  return { weightsVram: onGpu, weightsRam: weightsBytes - onGpu, hostOnly };
+  return { weightsVram: onGpu, weightsRam: weightsBytes - onGpu, hostOnly, hostTable: hostResident };
 }
 
 // ── Estimate ─────────────────────────────────────────────────────────────────
@@ -433,8 +435,10 @@ export function estimateRunMemory(input) {
     input.mtp === false ? geometry.mtpLayerBytes ?? 0 : 0,
   );
   const draftWeights = Math.max(0, input.draftWeightsBytes || 0);
+  // A table llama.cpp reads lazily (`--lazy-mode`) stays in the mapped file: page cache, not RAM.
+  const tableOnDisk = input.hostTableOnDisk === true ? split.hostTable : 0;
   const weightsVram = split.weightsVram + (onGpu ? draftWeights : 0);
-  const weightsRam = split.weightsRam + (onGpu ? 0 : draftWeights);
+  const weightsRam = split.weightsRam - tableOnDisk + (onGpu ? 0 : draftWeights);
 
   const compute = computeBufferBytes(geometry, { ubatch });
   const backendOverhead = backendOverheadBytes(
@@ -457,7 +461,7 @@ export function estimateRunMemory(input) {
     ? weightsRam + kvRam + hostOverhead + projectorRam
     : weightsRam + kvRam + compute + draftContext + backendOverhead + hostOverhead + projectorRam;
   // A projector kept in RAM on a GPU run (`--no-mmproj-offload`) is not competing for VRAM.
-  const hostOnly = split.hostOnly + (onGpu ? projectorRam : 0);
+  const hostOnly = split.hostOnly - (split.hostOnly > 0 ? tableOnDisk : 0) + (onGpu ? projectorRam : 0);
 
   return {
     vramGb: toGb(vramBytes),
@@ -474,7 +478,9 @@ export function estimateRunMemory(input) {
     breakdown: {
       weightsVram,
       weightsRam,
-      weightsHostOnly: split.hostOnly,
+      weightsHostOnly: split.hostOnly - (split.hostOnly > 0 ? tableOnDisk : 0),
+      hostTable: split.hostTable,
+      hostTableOnDisk: tableOnDisk > 0,
       kvVram,
       kvRam,
       compute: compute + draftContext,

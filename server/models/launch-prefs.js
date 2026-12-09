@@ -43,6 +43,7 @@ const LAUNCH_SETTING_KEYS = [
   'ctx_pin',
   'cache_type_pin',
   'n_gpu_layers_pin',
+  'lazy_mode',
   'mlock',
   'chat_template',
   'chat_template_file',
@@ -94,6 +95,7 @@ const LEGACY_OFFLOAD_ALL = 999;
  * @property {number} [ctx_pin] Total `-c` pinned on top of Auto.
  * @property {string} [cache_type_pin] KV type pinned on top of Auto.
  * @property {number} [n_gpu_layers_pin] `-ngl` pinned on top of Auto.
+ * @property {'on' | 'off'} [lazy_mode] `--lazy-mode`: n-gram table read from disk (`on`) or held in RAM (`off`).
  * @property {boolean} [mlock]
  * @property {string} [chat_template]
  * @property {string} [chat_template_file]
@@ -256,6 +258,7 @@ export function normalizeLaunchSettings(raw, opts = {}) {
   if (cacheTypePin) out.cache_type_pin = cacheTypePin;
   const nglPin = nonNegativeInt(src.n_gpu_layers_pin);
   if (nglPin != null) out.n_gpu_layers_pin = nglPin;
+  if (src.lazy_mode === 'on' || src.lazy_mode === 'off') out.lazy_mode = src.lazy_mode;
   if (typeof src.mlock === 'boolean') out.mlock = src.mlock;
 
   if (typeof src.chat_template === 'string' && src.chat_template.trim()) {

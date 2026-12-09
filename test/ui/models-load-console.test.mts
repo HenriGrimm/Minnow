@@ -61,7 +61,8 @@ function cudaHardware(): HardwareSnapshot {
 }
 
 /** A preview shaped like the server's: Auto fits 94k at q8_0; a pin past that spills. */
-function fakePreview(llama: Record<string, unknown>) {
+function fakePreview(llama: Record<string, unknown>, libraryId = '') {
+  const tableBytes = libraryId.includes('no-ngram') ? 0 : 10.7 * GIB;
   const ctx = Number(llama.ctx_pin) || AUTO_CTX;
   const cacheType = String(llama.cache_type_pin ?? 'q8_0');
   const overflowGb = ctx > AUTO_CTX ? 1.3 : 0;
@@ -77,6 +78,7 @@ function fakePreview(llama: Record<string, unknown>) {
       breakdown: {
         weightsVram: 18.8 * GIB, weightsRam: 0, weightsHostOnly: 0, kvVram: 1.6 * GIB, kvRam: 0,
         compute: 0.5 * GIB, overhead: 0.4 * GIB, projectorVram: 0, projectorRam: 1.1 * GIB,
+        hostTable: tableBytes, hostTableOnDisk: tableBytes > 0 && llama.lazy_mode !== 'off',
       },
       ...(llama.ctx_pin || llama.cache_type_pin
         ? { pinned: { ctx: Boolean(llama.ctx_pin), cache_type: Boolean(llama.cache_type_pin) } }
@@ -141,7 +143,7 @@ describe('models load console', () => {
       if (url.includes('/api/models/serve/preview')) {
         const body = JSON.parse(String(init?.body ?? '{}'));
         previewBodies.push(body);
-        return new Response(JSON.stringify({ preview: fakePreview(body.llama ?? {}) }), {
+        return new Response(JSON.stringify({ preview: fakePreview(body.llama ?? {}, String(body.libraryId ?? '')) }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -238,6 +240,39 @@ describe('models load console', () => {
     row().querySelector<HTMLButtonElement>('.lc-setting__action')!.click();
     await settle();
     assert.deepEqual(settingsFor(model), {});
+  });
+
+  test('the n-gram table shows where it lives and moves with the Advanced row', async () => {
+    const { settingsFor } = await import('../../src/ui/models/inspector.ts');
+    const model = ggufModel({ id: 'gguf:test/console-ngram:model.gguf' });
+    await open(model);
+    assert.match(document.querySelector('.lc-meter__key')!.textContent!, /N-gram tableon disk/);
+    document.getElementById('modelsLoadTab-advanced')!.click();
+    Array.from(document.querySelectorAll<HTMLButtonElement>('.lc-nav__item'))
+      .find((button) => button.textContent?.startsWith('GPU & placement'))!.click();
+    const row = () => document.querySelector<HTMLElement>('[data-setting="ngram"]')!;
+    assert.ok(row(), 'N-gram table row is listed for a model with a table');
+    assert.equal(row().querySelector('.lc-setting__display')!.textContent, 'disk');
+    assert.match(document.querySelector('.lc-reasons')!.textContent!, /over 4 GB, so llama\.cpp reads it from disk/);
+    row().querySelector<HTMLButtonElement>('.lc-setting__action')!.click();
+    const select = row().querySelector<HTMLSelectElement>('select')!;
+    select.value = 'RAM';
+    fire(select, 'change');
+    await settle();
+    assert.deepEqual(settingsFor(model), { lazy_mode: 'off' });
+    assert.deepEqual(previewBodies.at(-1)!.llama, { lazy_mode: 'off' });
+    assert.match(document.querySelector('.lc-meter__key')!.textContent!, /N-gram table10\.7 GB in RAM/);
+  });
+
+  test('a model without an n-gram table has no N-gram table row', async () => {
+    await open(ggufModel({ id: 'gguf:test/console-no-ngram:model.gguf' }));
+    assert.doesNotMatch(document.querySelector('.lc-meter__key')!.textContent!, /N-gram/);
+    document.getElementById('modelsLoadTab-advanced')!.click();
+    Array.from(document.querySelectorAll<HTMLButtonElement>('.lc-nav__item'))
+      .find((button) => button.textContent?.startsWith('GPU & placement'))!.click();
+    assert.ok(document.querySelector('[data-setting="encoder"]'), 'GPU section is showing');
+    assert.equal(document.querySelector('[data-setting="ngram"]'), null);
+    assert.doesNotMatch(document.querySelector('.lc-reasons')!.textContent!, /n-gram/);
   });
 
   test('a saved Manual row opens as Auto with its values pinned', async () => {

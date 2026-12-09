@@ -10,6 +10,7 @@ import {
   CONTEXT_LADDER,
   flashAttnForVariant,
   FIT_TARGET_MIB,
+  hostTableOnDisk,
   isCpuLlamaVariant,
   launchBudgetBytes,
   planLlamaLaunch,
@@ -93,6 +94,9 @@ function fullOffloadNGpuLayers(nGpuLayers, ggufMeta) {
  *   fit: what does not fit runs from system RAM.
  * @property {string} [cache_type_pin] KV type pinned on top of Auto; never degraded.
  * @property {number} [n_gpu_layers_pin] `-ngl` pinned on top of Auto; turns `--fit` off.
+ * @property {'on' | 'off'} [lazy_mode] `--lazy-mode`: where the n-gram / per-layer embedding table
+ *   lives. `on` reads its rows from disk on demand, `off` holds it all in RAM; unset is llama.cpp's
+ *   auto (on for a table over 4 GiB).
  * @property {boolean} [mlock]
  * @property {string} [chat_template]
  * @property {string} [chat_template_file]
@@ -239,6 +243,7 @@ function effectiveLlamaSettings(merged) {
   if (finiteInt(merged.n_gpu_layers_pin) != null && Number(merged.n_gpu_layers_pin) >= 0) {
     out.n_gpu_layers_pin = finiteInt(merged.n_gpu_layers_pin);
   }
+  if (merged.lazy_mode === 'on' || merged.lazy_mode === 'off') out.lazy_mode = merged.lazy_mode;
   if (merged.mlock === true) out.mlock = true;
   // A planned batch is re-planned on the next load; saving it would pin it as a user choice.
   if (!planBatched.has(merged)) {
@@ -416,6 +421,8 @@ function planOrPreferredFallback(opts, variant, parallel, kvUnified) {
     projectorBytes: Number(opts.projectorBytes) || 0,
     fastImages: opts.fastImages === true,
     pins: opts.pins,
+    lazyMode: opts.lazyMode,
+    mmap: opts.mmap,
   });
 }
 
@@ -440,6 +447,24 @@ function applyAutoPlan(merged, plan) {
     merged.ubatch_size = plan.ubatch;
     planBatched.add(merged);
   }
+}
+
+/**
+ * `--lazy-mode` for the launch: extra_args win over the setting; unset is llama.cpp's auto.
+ * @param {LlamaServeSettings} merged
+ * @param {string[]} extraArgs
+ * @returns {'on' | 'off' | 'auto'}
+ */
+function lazyModeFor(merged, extraArgs) {
+  for (let i = extraArgs.length - 1; i >= 0; i -= 1) {
+    const token = extraArgs[i];
+    const inline = /^(?:--lazy-mode|-lzm)=(on|off|auto)$/.exec(token);
+    if (inline) return /** @type {'on' | 'off' | 'auto'} */ (inline[1]);
+    if ((token === '--lazy-mode' || token === '-lzm') && /^(on|off|auto)$/.test(extraArgs[i + 1] ?? '')) {
+      return /** @type {'on' | 'off' | 'auto'} */ (extraArgs[i + 1]);
+    }
+  }
+  return merged.lazy_mode === 'on' || merged.lazy_mode === 'off' ? merged.lazy_mode : 'auto';
 }
 
 /**
@@ -483,6 +508,7 @@ function manualOverBudgetWarning(opts, variant, merged, plan) {
     backend: typeof hardware.backend === 'string' ? hardware.backend : undefined,
     projectorBytes: Number(opts.projectorBytes) || 0,
     projectorOffload: opts.projectorOffload !== false,
+    hostTableOnDisk: hostTableOnDisk(geometry, opts.lazyMode, opts.mmap !== false),
   });
 
   if (estimate.totalBytes <= budgetBytes * FIT_PLANNER_OVERBUDGET_RATIO) return null;
@@ -595,6 +621,8 @@ export function buildLlamaServerLaunch(opts) {
     projectorBytes: attachMmproj ? projectorBytesFor(Number(opts.mmprojBytes) || 0) : 0,
     projectorOffload: !extraHasFlag('--no-mmproj-offload'),
     fastImages: merged.fast_images === true,
+    lazyMode: lazyModeFor(merged, extraArgs),
+    mmap: merged.no_mmap !== true && !extraHasFlag('--no-mmap'),
     pins: {
       ...(pinCtx != null ? { ctxPerSlot: Math.max(1, Math.round(pinCtx / (kvUnified ? 1 : parallel))) } : {}),
       ...(pinCacheType ? { cache_type: pinCacheType } : {}),
@@ -896,6 +924,10 @@ export function buildLlamaServerLaunch(opts) {
 
   if (merged.no_mmap === true && !extraHasFlag('--no-mmap')) {
     args.push('--no-mmap');
+  }
+  if ((merged.lazy_mode === 'on' || merged.lazy_mode === 'off') &&
+    !extraHasFlag('--lazy-mode') && !extraHasFlag('-lzm')) {
+    args.push('--lazy-mode', merged.lazy_mode);
   }
   if (merged.mlock === true && !extraHasFlag('--mlock')) {
     args.push('--mlock');

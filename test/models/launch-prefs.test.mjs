@@ -218,6 +218,8 @@ describe('models launch prefs', () => {
       normalizeLaunchSettings({ ctx_pin: 32768, cache_type_pin: 'q4_0', n_gpu_layers_pin: 30, cache_type_pin_bad: 1 }),
       { ctx_pin: 32768, cache_type_pin: 'q4_0', n_gpu_layers_pin: 30 },
     );
+    assert.deepEqual(normalizeLaunchSettings({ lazy_mode: 'off' }), { lazy_mode: 'off' });
+    assert.deepEqual(normalizeLaunchSettings({ lazy_mode: 'sometimes' }), {});
     assert.equal(normalizeLaunchSettings({ cache_type_pin: 'f17' }).cache_type_pin, undefined);
   });
 

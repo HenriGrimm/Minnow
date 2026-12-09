@@ -46,6 +46,8 @@ export interface MemoryEstimateInput {
   projectorBytes?: number;
   /** `false`: `--no-mmproj-offload` keeps the projector in system RAM. */
   projectorOffload?: boolean;
+  /** The n-gram / per-layer embedding table is read from disk on demand, so it costs no RAM. */
+  hostTableOnDisk?: boolean;
 }
 
 export interface MemoryEstimateBreakdown {
@@ -53,6 +55,10 @@ export interface MemoryEstimateBreakdown {
   weightsRam: number;
   /** Part of `weightsRam` that stays in RAM at every `-ngl` (n-gram tables, spilled experts). */
   weightsHostOnly: number;
+  /** The n-gram / per-layer embedding table (file bytes); 0 when the model has none. */
+  hostTable: number;
+  /** `true`: that table is read from disk on demand and is not in `weightsRam`. */
+  hostTableOnDisk: boolean;
   kvVram: number;
   kvRam: number;
   compute: number;

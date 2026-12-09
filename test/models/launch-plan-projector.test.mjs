@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { buildLlamaServerLaunch } from '../../server/models/llama-args.js';
-import { planLlamaLaunch } from '../../src/models/launch-plan.mjs';
+import { hostTableOnDisk, planLlamaLaunch } from '../../src/models/launch-plan.mjs';
 import {
   estimateRunMemory,
   MMPROJ_COMPUTE_BYTES,
@@ -335,5 +335,43 @@ describe('pins on top of Auto', () => {
       settings: { fit_mode: 'manual', ctx: 8192, cache_type: 'q8_0', ctx_pin: 65536 },
     });
     assert.equal(argAfter(launch.args, '-c'), '8192');
+  });
+});
+
+describe('n-gram table placement (--lazy-mode)', () => {
+  const GIB = 1024 ** 3;
+
+  it('Auto reads a table over 4 GiB from disk, so it holds no RAM and costs no context', () => {
+    const auto = planQwen4(22.5, PROJECTOR);
+    const ram = planQwen4(22.5, PROJECTOR, 'cuda-13', { lazyMode: 'off' });
+    assert.equal(auto.breakdown.hostTableOnDisk, true);
+    assert.equal(ram.breakdown.hostTableOnDisk, false);
+    assert.ok(auto.breakdown.hostTable > 10 * GIB);
+    // The table never competes for VRAM: placement changes RAM, not context.
+    assert.equal(ram.ctx, auto.ctx);
+    assert.equal(ram.vramGb, auto.vramGb);
+    assert.ok(ram.breakdown.weightsRam - auto.breakdown.weightsRam > 10 * GIB);
+  });
+
+  it('a small table stays resident on auto, and --no-mmap always keeps it in RAM', () => {
+    assert.equal(hostTableOnDisk({ hostResidentBytes: 2 * GIB }, 'auto'), false);
+    assert.equal(hostTableOnDisk({ hostResidentBytes: 2 * GIB }, 'on'), true);
+    assert.equal(hostTableOnDisk({ hostResidentBytes: 11 * GIB }, 'on', false), false);
+    assert.equal(hostTableOnDisk({ hostResidentBytes: 0 }, 'on'), false);
+  });
+
+  it('lazy_mode becomes --lazy-mode, is saved, and extra_args win', () => {
+    const disk = launchQwen4(22.5, { settings: { lazy_mode: 'on' } });
+    assert.equal(argAfter(disk.args, '--lazy-mode'), 'on');
+    assert.equal(disk.settings.lazy_mode, 'on');
+    const ram = launchQwen4(22.5, { settings: { lazy_mode: 'off' } });
+    assert.equal(argAfter(ram.args, '--lazy-mode'), 'off');
+    assert.equal(ram.plan.breakdown.hostTableOnDisk, false);
+    const auto = launchQwen4(22.5);
+    assert.equal(auto.args.includes('--lazy-mode'), false);
+    const extra = launchQwen4(22.5, { settings: { lazy_mode: 'on', extra_args: ['--lazy-mode', 'off'] } });
+    assert.deepEqual(extra.args.filter((a) => a === '--lazy-mode').length, 1);
+    assert.equal(argAfter(extra.args, '--lazy-mode'), 'off');
+    assert.equal(extra.plan.breakdown.hostTableOnDisk, false);
   });
 });

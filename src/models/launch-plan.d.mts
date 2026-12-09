@@ -77,6 +77,10 @@ export interface LaunchPlanInput {
   fastImages?: boolean;
   /** Settings the user pinned on top of Auto; everything else is still planned. */
   pins?: LaunchPins;
+  /** `--lazy-mode`: where the n-gram table lives. Unset is llama.cpp's auto. */
+  lazyMode?: 'on' | 'off' | 'auto';
+  /** `false` under `--no-mmap`, which keeps the n-gram table in RAM whatever lazyMode says. */
+  mmap?: boolean;
 }
 
 /**
@@ -158,3 +162,12 @@ export declare function snapContextToLadder(n: number): number;
 /** Largest Auto context ≤ n: ladder rungs below 32k, 4096-token steps above. */
 export declare function snapAutoContext(n: number): number;
 export declare function planLlamaLaunch(input: LaunchPlanInput): LlamaLaunchPlan;
+
+/** llama.cpp `--lazy-mode auto` reads a table from disk on demand once it is over 4 GiB. */
+export declare const LAZY_AUTO_MIN_BYTES: number;
+/** Whether the n-gram table is read from disk on demand instead of held in RAM. */
+export declare function hostTableOnDisk(
+  geometry: { hostResidentBytes?: number },
+  lazyMode: string | undefined,
+  mmap?: boolean,
+): boolean;

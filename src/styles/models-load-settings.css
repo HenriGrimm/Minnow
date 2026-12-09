@@ -488,6 +488,11 @@
   box-shadow: inset 0 0 0 1px var(--mn-border);
 }
 
+.lc-meter__swatch--table {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--mn-fg-subtle);
+}
+
 .lc-meter__swatch--spill {
   background: repeating-linear-gradient(
     135deg,
