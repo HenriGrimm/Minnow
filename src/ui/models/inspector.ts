@@ -19,50 +19,17 @@ import {
   type LlamaServeSettings,
   type ServeRecord,
 } from '../../models/api-client';
-import {
-  joinDeviceList,
-  joinTensorSplit,
-  parseDeviceList,
-  parseTensorSplit,
-  resolveLlamaDeviceInventory,
-  tensorSplitPercents,
-  toggleDeviceSelection,
-  vramProportionalSplit,
-  type LlamaGpuDevice,
-} from '../../models/llama-devices.mjs';
+import { resolveLlamaDeviceInventory, type LlamaGpuDevice } from '../../models/llama-devices.mjs';
 import { mlxLoadedWithRows } from '../../models/mlx-loaded-with';
 import { mtplxHostLabel, mtplxLoadedWithRows } from '../../models/mtplx-loaded-with';
 import { applyModelSamplerPreset, recommendedSamplerFamily } from '../../models/sampler-presets';
 import type { SamplerPreset } from '../../agents/sampler-types';
 import { buildSamplerFieldInputs } from '../settings-sampler-fields';
-import {
-  estimateServeMemory,
-  estimateTransformerLayerCount,
-} from '../../models/serve-memory-estimate';
-import { renderLaunchMemoryMeter } from './launch-memory-meter';
-import { joinArgv, tokenizeArgv } from '../../models/argv-tokenize.mjs';
-import {
-  applyCacheTypeSideTouch,
-  applyCacheTypeTouch,
-  launchValidationError,
-  applyCtxPerSlotTouch,
-  applyGpuLayersAuto,
-  applyGpuLayersTouch,
-  applyPassThroughTouch,
-  CONTEXT_SLIDER_MIN,
-  CONTEXT_SLIDER_STEP,
-  contextSliderMax,
-  displayedLaunchFrom,
-  inspectorLaunchPlan,
-  isManualDraft,
-  settingsForDraft,
-  snapCtxPerSlot,
-  type DisplayedLaunch,
-} from './inspector-launch';
+import { launchValidationError, migrateManualDraft, settingsForDraft } from './inspector-launch';
+import { renderLoadConsole } from './load-console';
 import type { LibraryModel } from '../../models/library';
 import { defaultEngineFor, enginesForModel } from '../../models/engine-support';
 import { setStatus } from '../status';
-import { createSwitch } from '../components/switch';
 import {
   chip,
   el,
@@ -83,6 +50,7 @@ import {
   getModelsState,
   getSelectedModel,
   loadModel,
+  type LoadProgress,
   selectModel,
   selectServe,
   serveForModel,
@@ -124,10 +92,6 @@ let llamaEngineLabel = 'llama.cpp';
 let llamaAsymmetricKv = false;
 /** GPU inventory from `--list-devices` or hardware fallback. */
 let llamaDeviceInventory: LlamaGpuDevice[] = [];
-/** Which advanced Load-tab groups are open, kept across re-renders after a slider touch. */
-/** Memory and Sampling match the LM Studio default: open on first visit. */
-const loadSectionOpen = new Set<string>(['memory', 'sampling']);
-
 /** `--cache-type-k/v` values, ordered largest to smallest. */
 const KV_CACHE_TYPE_OPTIONS = [
   { value: 'f32', label: 'f32 — full float' },
@@ -140,37 +104,6 @@ const KV_CACHE_TYPE_OPTIONS = [
   { value: 'q4_0', label: 'q4_0 — smaller' },
   { value: 'iq4_nl', label: 'iq4_nl' },
 ];
-
-/** Extra KV types from the active fork, labelled with the engine that provides them. */
-function extraKvOptions(): Array<{ value: string; label: string }> {
-  return llamaExtraKvTypes.map((value) => ({ value, label: `${value} — ${llamaEngineLabel}` }));
-}
-
-/** Idle unload windows. `''` inherits the 20-minute default; `0` keeps it loaded. */
-const IDLE_TTL_OPTIONS = [
-  { value: '', label: 'Default (20 minutes)' },
-  { value: '0', label: 'Never — keep loaded' },
-  { value: String(5 * 60_000), label: '5 minutes' },
-  { value: String(10 * 60_000), label: '10 minutes' },
-  { value: String(30 * 60_000), label: '30 minutes' },
-  { value: String(60 * 60_000), label: '1 hour' },
-];
-
-/** `--spec-type` modes worth exposing. */
-const SPEC_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: 'auto', label: 'Auto — MTP for dense models with heads' },
-  { value: 'none', label: 'Off' },
-  { value: 'draft-mtp', label: 'MTP — heads inside these weights' },
-  { value: 'draft-simple', label: 'Draft model' },
-  { value: 'draft-eagle3', label: 'Draft model (EAGLE-3)' },
-  { value: 'ngram-simple', label: 'N-gram — from the prompt' },
-  { value: 'ngram-mod', label: 'N-gram (mod)' },
-];
-
-/** Selected option value for the idle-unload select — `''` when nothing is pinned. */
-function idleTtlValue(draft: LlamaServeSettings | undefined): string {
-  return draft?.idle_ttl_ms == null ? '' : String(draft.idle_ttl_ms);
-}
 
 const ggufGeometry = new Map<string, GgufGeometryFacts | null>();
 const ggufGeometryPending = new Set<string>();
@@ -224,19 +157,6 @@ function ensureGgufGeometry(model: LibraryModel): GgufGeometryFacts | null {
   return null;
 }
 
-/** Geometry hints for the estimator: exact header first, catalog fields as the fallback. */
-function memoryHints(model: LibraryModel): {
-  gguf: GgufGeometryFacts | null;
-  arch: string | null;
-  name: string | null;
-} {
-  return {
-    gguf: ensureGgufGeometry(model),
-    arch: model.arch || null,
-    name: model.name || null,
-  };
-}
-
 /** Whether these weights can drive `--spec-type draft-mtp`. */
 function mtpCapable(model: LibraryModel): boolean | null {
   const facts = ensureGgufGeometry(model);
@@ -271,15 +191,6 @@ function launchRangeHasFocus(): boolean {
   return Boolean(host && isLaunchRange(active) && host.contains(active));
 }
 
-/** Replace only the occupancy cluster. */
-function patchLaunchMemoryMeter(model: LibraryModel): void {
-  const host = root();
-  if (!host) return;
-  const existing = host.querySelector('.models-launch-memory');
-  if (!existing) return;
-  existing.replaceWith(launchMemoryHint(model, displayedFor(model)));
-}
-
 /** After a deferred full render, wait a frame so the click that blurred the slider still hits the existing tab or footer button. */
 function bindLaunchRangeLifecycle(range: HTMLInputElement): void {
   range.addEventListener('blur', () => {
@@ -301,226 +212,15 @@ function infoRow(label: string, value: Node | string): HTMLElement {
   return row;
 }
 
-function contextLengthField(
-  displayed: DisplayedLaunch,
-  onChange: (ctxPerSlot: number) => void,
-): HTMLElement {
-  const maxTokens = contextSliderMax(displayed.trainCtx);
-  const minTokens = Math.min(CONTEXT_SLIDER_MIN, maxTokens);
-  const ctxPerSlot = snapCtxPerSlot(displayed.ctxPerSlot, maxTokens);
-  const wrap = el('div', 'models-field');
-  const head = el('div', 'models-field__range-head');
-  head.append(el('span', 'models-field__label', 'Context length'));
-  const valueText =
-    displayed.kvUnified
-      ? `${ctxPerSlot.toLocaleString()} shared`
-      : displayed.parallel > 1 ? `${ctxPerSlot.toLocaleString()} / slot` : ctxPerSlot.toLocaleString();
-  const valueEl = el('span', 'models-field__range-value', valueText);
-  head.appendChild(valueEl);
-  wrap.appendChild(head);
-
-  const range = el('input', 'models-field__range') as HTMLInputElement;
-  range.type = 'range';
-  range.min = String(minTokens);
-  range.max = String(maxTokens);
-  range.step = String(CONTEXT_SLIDER_STEP);
-  range.value = String(ctxPerSlot);
-  range.setAttribute('aria-valuemin', range.min);
-  range.setAttribute('aria-valuemax', range.max);
-  range.setAttribute('aria-valuenow', range.value);
-  range.setAttribute(
-    'aria-label',
-    displayed.kvUnified ? 'Shared context length in tokens' : 'Context length in tokens per slot',
-  );
-  range.addEventListener('input', () => {
-    const next = snapCtxPerSlot(Number(range.value), maxTokens);
-    valueEl.textContent =
-      displayed.kvUnified
-        ? `${next.toLocaleString()} shared`
-        : displayed.parallel > 1 ? `${next.toLocaleString()} / slot` : next.toLocaleString();
-    const totalHint = wrap.querySelector('.models-field__context-total');
-    if (totalHint) totalHint.textContent = contextPoolHint(displayed, next);
-    wrap.querySelector('.models-field__saved-context-warning')?.remove();
-    range.setAttribute('aria-valuenow', String(next));
-    onChange(next);
-  });
-  bindLaunchRangeLifecycle(range);
-  wrap.appendChild(range);
-  const help = el('p', 'models-field__help', 'Room for conversation, code, and tool results. Larger contexts use more memory.');
-  help.id = 'modelsContextHelp';
-  range.setAttribute('aria-describedby', help.id);
-  wrap.appendChild(help);
-
-  if (displayed.trainCtx) {
-    wrap.appendChild(
-      el(
-        'p',
-        'models-hint',
-        `Trained context: ${displayed.trainCtx.toLocaleString()}`,
-      ),
-    );
-  }
-  if (displayed.parallel > 1) {
-    wrap.appendChild(
-      el(
-        'p',
-        'models-hint models-field__context-total',
-        contextPoolHint(displayed, displayed.kvUnified ? displayed.ctx : ctxPerSlot),
-      ),
-    );
-  }
-  if (displayed.kvUnified && displayed.ctx > maxTokens) {
-    wrap.appendChild(el('p', 'models-hint models-hint--warning models-field__saved-context-warning',
-      'Saved shared context exceeds the slider limit. Move the slider to update the launch setting.'));
-  }
-  return wrap;
-}
-
-function contextPoolHint(displayed: DisplayedLaunch, tokens: number): string {
-  if (displayed.kvUnified) {
-    return `${tokens.toLocaleString()} tokens shared across ${displayed.parallel} slots. Concurrent requests share this capacity.`;
-  }
-  return `Per slot. Total -c is ${(tokens * displayed.parallel).toLocaleString()} (${tokens.toLocaleString()} × ${displayed.parallel} slots).`;
-}
-
-function numberField(
-  label: string,
-  value: number | undefined,
-  hint: string,
-  onChange: (value: number | undefined) => void,
-): HTMLElement {
-  const wrap = el('label', 'models-field');
-  wrap.append(el('span', 'models-field__label', label));
-  const input = el('input', 'models-field__input') as HTMLInputElement;
-  input.type = 'number';
-  input.inputMode = 'numeric';
-  input.placeholder = hint;
-  if (value != null) input.value = String(value);
-  input.addEventListener('change', () => {
-    const next = Number(input.value);
-    onChange(input.value.trim() && Number.isFinite(next) ? next : undefined);
-  });
-  wrap.appendChild(input);
-  return wrap;
-}
-
-function selectField(
-  label: string,
-  options: Array<{ value: string; label: string }>,
-  value: string,
-  onChange: (value: string) => void,
-): HTMLElement {
-  const wrap = el('label', 'models-field');
-  wrap.append(el('span', 'models-field__label', label));
-  const select = el('select', 'models-field__input') as HTMLSelectElement;
-  for (const opt of options) {
-    const option = el('option', undefined, opt.label) as HTMLOptionElement;
-    option.value = opt.value;
-    if (opt.value === value) option.selected = true;
-    select.appendChild(option);
-  }
-  select.addEventListener('change', () => onChange(select.value));
-  wrap.appendChild(select);
-  return wrap;
-}
-
-/** Select whose empty option means "leave it to llama.cpp / the planner". */
-function optionalSelectField(
-  label: string,
-  options: Array<{ value: string; label: string }>,
-  value: string | undefined,
-  autoLabel: string,
-  onChange: (value: string | undefined) => void,
-): HTMLElement {
-  return selectField(
-    label,
-    [{ value: '', label: autoLabel }, ...options],
-    value ?? '',
-    (v) => onChange(v || undefined),
-  );
-}
-
-function checkboxField(
-  label: string,
-  checked: boolean,
-  onChange: (checked: boolean) => void,
-): HTMLElement {
-  const wrap = el('label', 'models-field models-field--check');
-  const input = el('input') as HTMLInputElement;
-  input.type = 'checkbox';
-  input.checked = checked;
-  input.addEventListener('change', () => onChange(input.checked));
-  wrap.append(input, el('span', undefined, label));
-  return wrap;
-}
-
-/** Auto's projector placement: on the GPU for fast images, or in RAM for more context. */
-function fastImagesField(checked: boolean, onChange: (checked: boolean) => void): HTMLElement {
-  const wrap = el('div', 'models-field models-field--switch');
-  const row = el('div', 'models-field__switch-row');
-  const label = el('span', 'models-field__switch-label', 'Fast images');
-  label.id = 'modelsFastImagesLabel';
-  const help = el(
-    'span',
-    'models-field__help',
-    'Keeps the image encoder on the GPU, so an image reads in under a second instead of 10–20 s. It takes about a gigabyte of VRAM from the context. Off, Auto moves the encoder to system RAM only when that buys context back.',
-  );
-  help.id = 'modelsFastImagesHelp';
-  const toggle = createSwitch({
-    checked,
-    labelledBy: label.id,
-    describedBy: help.id,
-    onChange,
-  });
-  row.append(label, toggle.root);
-  wrap.append(row, help);
-  return wrap;
-}
-
-function textField(
-  label: string,
-  value: string | undefined,
-  placeholder: string,
-  onChange: (value: string | undefined) => void,
-): HTMLElement {
-  const wrap = el('label', 'models-field');
-  wrap.append(el('span', 'models-field__label', label));
-  const input = el('input', 'models-field__input') as HTMLInputElement;
-  input.type = 'text';
-  input.placeholder = placeholder;
-  input.value = value ?? '';
-  input.addEventListener('change', () => {
-    const next = input.value.trim();
-    onChange(next || undefined);
-  });
-  wrap.appendChild(input);
-  return wrap;
-}
-
-/** One collapsible group in the Load tab's advanced area. */
-function advancedSection(key: string, title: string, ...children: Node[]): HTMLElement {
-  const section = el('details', 'models-advanced');
-  section.open = loadSectionOpen.has(key);
-  section.addEventListener('toggle', () => {
-    if ((section as HTMLDetailsElement).open) loadSectionOpen.add(key);
-    else loadSectionOpen.delete(key);
-  });
-  section.appendChild(el('summary', 'models-advanced__summary', title));
-  const body = el('div', 'models-advanced__body');
-  body.append(...children);
-  section.appendChild(body);
-  return section;
-}
-
 /** Launch payload for Load. */
 export function settingsFor(model: LibraryModel): LlamaServeSettings {
   return settingsForDraft(draftFor(model.id));
 }
 
-/** In-memory draft, or the saved row after a reload. */
+/** In-memory draft, or the saved row after a reload. Always Auto plus pins. */
 function draftFor(modelId: string): LlamaServeSettings | undefined {
   if (draftSettings.has(modelId)) return draftSettings.get(modelId);
-  const saved = llamaSettingsFromLaunchPrefs(getLibraryLaunchSettingsForId(modelId));
+  const saved = migrateManualDraft(llamaSettingsFromLaunchPrefs(getLibraryLaunchSettingsForId(modelId)));
   if (!saved) return undefined;
   draftSettings.set(modelId, saved);
   return saved;
@@ -532,189 +232,31 @@ function persistDraft(model: LibraryModel, next: LlamaServeSettings): void {
   const pending = launchSaveTimers.get(model.id);
   if (pending) clearTimeout(pending);
 
-  let toSave: LlamaServeSettings = payload;
-  if (Object.keys(payload).length === 0) {
-    const savedLlama = llamaSettingsFromLaunchPrefs(getLibraryLaunchSettingsForId(model.id));
-    if (!savedLlama) return;
-    toSave = { fit_mode: 'auto' };
-  }
-
   launchSaveTimers.set(
     model.id,
     setTimeout(() => {
       launchSaveTimers.delete(model.id);
+      // The whole row: llama settings plus the engine choice and load timing kept beside them.
+      const saved = getLibraryLaunchSettingsForId(model.id);
       void saveLibraryLaunchSettings({
         libraryId: model.id,
-        settings: toSave,
+        settings: {
+          engine: saved?.engine,
+          mtplx: saved?.mtplx,
+          lastLoadMs: saved?.lastLoadMs,
+          lastWeightsBytes: saved?.lastWeightsBytes,
+          ...payload,
+        },
       }).catch(() => undefined);
     }, LAUNCH_SAVE_DEBOUNCE_MS),
   );
 }
 
-function displayedFor(model: LibraryModel): DisplayedLaunch {
-  const draft = draftFor(model.id);
-  const parallel = Math.max(1, draft?.parallel ?? 1);
-  const gguf = ensureGgufGeometry(model);
-  const plan = inspectorLaunchPlan({
-    gguf,
-    arch: model.arch,
-    name: model.name,
-    paramsB: model.paramsB,
-    sizeBytes: model.sizeBytes,
-    hardware: getModelsState().hardware,
-    variant: ensureLlamaVariant(),
-    parallel,
-    kvUnified: draft?.kv_unified === true,
-  });
-  const trainCtx = Number(gguf?.trainCtx) > 0 ? Number(gguf?.trainCtx) : null;
-  return displayedLaunchFrom(draft, plan, trainCtx);
-}
-
-/** llama.cpp offload slots for a model with `nLayers` repeating blocks. */
-function offloadSlotCount(maxLayers: number): number {
-  return maxLayers + 1;
-}
-
-function sliderValueFromNGpu(nGpuLayers: number | null | undefined, slots: number): number {
-  if (nGpuLayers === 0) return 0;
-  if (nGpuLayers == null) return slots;
-  return Math.min(slots, Math.max(0, nGpuLayers));
-}
-
-function nGpuLayersFromSlider(sliderValue: number, slots: number): number {
-  if (sliderValue <= 0) return 0;
-  return Math.min(slots, sliderValue);
-}
-
-function formatGpuLayersSliderLabel(
-  sliderValue: number,
-  maxLayers: number,
-  auto: boolean,
-): string {
-  if (auto) return 'Auto';
-  if (sliderValue <= 0) return 'CPU only';
-  if (sliderValue >= offloadSlotCount(maxLayers)) return `All (${maxLayers})`;
-  return String(sliderValue);
-}
-
-/** Insert the Auto restore control without remounting the range (slider ticks must keep the thumb). */
-function ensureGpuAutoRestoreButton(meta: HTMLElement, onAuto: () => void): void {
-  if (meta.querySelector('.models-field__auto')) return;
-  const autoBtn = el('button', 'models-field__auto', 'Auto') as HTMLButtonElement;
-  autoBtn.type = 'button';
-  autoBtn.setAttribute('aria-label', 'Restore GPU layers to Auto');
-  autoBtn.addEventListener('click', () => {
-    const range = meta.closest('.models-field')?.querySelector<HTMLInputElement>('.models-field__range');
-    range?.blur();
-    onAuto();
-  });
-  meta.appendChild(autoBtn);
-}
-
-function gpuLayersSlider(
-  model: LibraryModel,
-  displayed: DisplayedLaunch,
-  onChange: (nGpuLayers: number | null) => void,
-): HTMLElement {
-  const maxLayers = estimateTransformerLayerCount(model.paramsB, memoryHints(model));
-  const slots = offloadSlotCount(maxLayers);
-  const auto = displayed.n_gpu_layers == null;
-  const sliderValue = sliderValueFromNGpu(displayed.n_gpu_layers, slots);
-  const wrap = el('div', 'models-field');
-  const head = el('div', 'models-field__range-head');
-  head.append(el('span', 'models-field__label', 'GPU layers'));
-  const meta = el('div', 'models-field__range-meta');
-  const valueEl = el(
-    'span',
-    'models-field__range-value',
-    formatGpuLayersSliderLabel(sliderValue, maxLayers, auto),
-  );
-  meta.appendChild(valueEl);
-  if (draftFor(model.id)?.n_gpu_layers != null) {
-    ensureGpuAutoRestoreButton(meta, () => onChange(null));
-  }
-  head.appendChild(meta);
-  wrap.appendChild(head);
-
-  const range = el('input', 'models-field__range') as HTMLInputElement;
-  range.type = 'range';
-  range.min = '0';
-  range.max = String(slots);
-  range.step = '1';
-  range.value = String(sliderValue);
-  range.setAttribute('aria-valuemin', range.min);
-  range.setAttribute('aria-valuemax', range.max);
-  range.setAttribute('aria-valuenow', range.value);
-  range.setAttribute(
-    'aria-valuetext',
-    auto ? 'Auto: llama.cpp sizes the GPU split' : formatGpuLayersSliderLabel(sliderValue, maxLayers, false),
-  );
-  range.setAttribute('aria-label', 'Transformer layers to offload to the GPU');
-  range.addEventListener('input', () => {
-    const nextSlider = Number(range.value);
-    valueEl.textContent = formatGpuLayersSliderLabel(nextSlider, maxLayers, false);
-    range.setAttribute('aria-valuenow', String(nextSlider));
-    range.setAttribute(
-      'aria-valuetext',
-      formatGpuLayersSliderLabel(nextSlider, maxLayers, false),
-    );
-    wrap.querySelector('.models-field__auto-hint')?.remove();
-    ensureGpuAutoRestoreButton(meta, () => onChange(null));
-    onChange(nGpuLayersFromSlider(nextSlider, slots));
-  });
-  bindLaunchRangeLifecycle(range);
-  wrap.appendChild(range);
-  if (auto) {
-    wrap.appendChild(
-      el('p', 'models-hint models-field__auto-hint', 'Auto: llama.cpp sizes the GPU split.'),
-    );
-  }
-  const help = el('p', 'models-field__help', 'Move more model layers to the GPU for faster generation. Auto chooses a split for your hardware.');
-  help.id = 'modelsGpuHelp';
-  range.setAttribute('aria-describedby', help.id);
-  wrap.appendChild(help);
-  return wrap;
-}
-
-/** Occupancy meters for the current launch settings vs measured hardware. */
-function launchMemoryHint(model: LibraryModel, displayed: DisplayedLaunch): HTMLElement {
-  const weightsGb = model.sizeBytes > 0 ? model.sizeBytes / 1024 ** 3 : 0;
-  const hw = getModelsState().hardware;
-  const draft = draftFor(model.id);
-  const estimate = estimateServeMemory({
-    weightsGb,
-    paramsB: model.paramsB,
-    ctx: displayed.ctx,
-    cacheType: {
-      k: draft?.cache_type_k ?? displayed.cache_type,
-      v: draft?.cache_type_v ?? displayed.cache_type,
-    },
-    swaFull: draft?.swa_full === true,
-    nGpuLayers: displayed.n_gpu_layers ?? undefined,
-    backend: hw?.backend ?? null,
-    deviceCount: Math.max(1, parseDeviceList(draft?.device).length || (hw?.gpuCount ?? 1)),
-    ...memoryHints(model),
-  });
-  return renderLaunchMemoryMeter({ estimate, hardware: hw });
-}
-
-/** Time-based estimate from the last successful load — not a fake percent. */
-function loadDurationHint(model: LibraryModel): HTMLElement | null {
-  const loading = getModelsState().loads.some((l) => l.modelId === model.id && !l.error);
-  if (loading) return null;
+/** Load time predicted from the last successful load, in ms; `null` before the first. */
+function loadDurationMs(model: LibraryModel): number | null {
   const saved = getLibraryLaunchSettingsForId(model.id);
   if (!saved) return null;
-  const lastLoadMs = Number(saved.lastLoadMs);
-  const lastWeightsBytes = Number(saved.lastWeightsBytes);
-  const ms = estimateLoadDurationMs(model.sizeBytes, lastLoadMs, lastWeightsBytes);
-  if (ms == null) return null;
-  const seconds = Math.max(1, Math.round(ms / 1000));
-  const label = seconds === 1 ? '1 second' : `${seconds} seconds`;
-  const sameSize = lastWeightsBytes === model.sizeBytes;
-  const text = sameSize
-    ? `Last load took about ${label}.`
-    : `About ${label} at the last observed rate.`;
-  return el('p', 'models-muted', text);
+  return estimateLoadDurationMs(model.sizeBytes, Number(saved.lastLoadMs), Number(saved.lastWeightsBytes));
 }
 
 /** Other GGUF weights on this machine that could act as a draft model. */
@@ -736,278 +278,15 @@ function draftModelOptions(model: LibraryModel): Array<{ value: string; label: s
     }));
 }
 
-function formatGpuDeviceLabel(device: LlamaGpuDevice): string {
-  const vramGb = device.memoryMiB > 0 ? Math.round((device.memoryMiB / 1024) * 10) / 10 : 0;
-  const vram = vramGb > 0 ? ` · ${vramGb} GB` : '';
-  return `${device.id} · ${device.name}${vram}`;
+interface LoadChrome {
+  tabsHost: HTMLElement;
+  engineHost: HTMLElement;
+  tabCount: HTMLElement;
+  footerNote: HTMLElement;
+  resetButton: HTMLButtonElement;
 }
 
-/** Saved --device order, or the first inventory row until the user opts in. */
-function selectedDeviceIds(draft: LlamaServeSettings | undefined, inventory: LlamaGpuDevice[]): string[] {
-  const saved = parseDeviceList(draft?.device);
-  if (saved.length) return saved.filter((id) => inventory.some((row) => row.id === id));
-  return inventory[0] ? [inventory[0].id] : [];
-}
-
-/** GPU fields stay auto-mode pass-through. Dropping to one card clears split flags. */
-function persistGpuSettings(
-  model: LibraryModel,
-  patch: LlamaServeSettings,
-  dropSplit = false,
-): void {
-  const displayed = displayedFor(model);
-  const next = applyPassThroughTouch(draftFor(model.id), displayed, patch);
-  if (dropSplit) {
-    delete next.split_mode;
-    delete next.tensor_split;
-  }
-  persistDraft(model, next);
-}
-
-function gpuRatioField(
-  deviceId: string,
-  value: number,
-  percent: number,
-  onChange: (value: number, remount: boolean) => void,
-): HTMLElement {
-  const wrap = el('div', 'models-field models-field--gpu-ratio');
-  const head = el('div', 'models-field__range-head');
-  head.append(el('span', 'models-field__label', deviceId));
-  const percentEl = el('span', 'models-field__range-value', `${percent}%`);
-  head.appendChild(percentEl);
-  wrap.appendChild(head);
-
-  const range = el('input', 'models-field__range') as HTMLInputElement;
-  range.type = 'range';
-  range.min = '1';
-  range.max = '100';
-  range.step = '1';
-  range.value = String(Math.max(1, Math.min(100, Math.round(percent))));
-  range.setAttribute('aria-label', `Tensor split share for ${deviceId}`);
-  range.addEventListener('input', () => {
-    percentEl.textContent = `${range.value}%`;
-    onChange(Number(range.value), false);
-  });
-  // Same as context/GPU-layer sliders: keep the inspector from remounting mid-drag.
-  bindLaunchRangeLifecycle(range);
-  wrap.appendChild(range);
-
-  const number = el('input', 'models-field__input') as HTMLInputElement;
-  number.type = 'number';
-  number.min = '0';
-  number.step = '1';
-  number.value = String(value);
-  number.setAttribute('aria-label', `Tensor split weight for ${deviceId}`);
-  number.addEventListener('change', () => {
-    const next = Number(number.value);
-    if (Number.isFinite(next) && next >= 0) onChange(next, true);
-  });
-  wrap.appendChild(number);
-  return wrap;
-}
-
-function gpusSection(model: LibraryModel, refresh: () => void): HTMLElement | null {
-  const variant = ensureLlamaVariant();
-  const hw = getModelsState().hardware;
-  const inventory = resolveLlamaDeviceInventory(
-    llamaDeviceInventory,
-    hw as unknown as Record<string, unknown>,
-    variant,
-  );
-  const cpuOnly = String(variant ?? '').toLowerCase().startsWith('cpu') && inventory.length === 0;
-  if (cpuOnly) return null;
-
-  const draft = draftFor(model.id);
-  const selected = selectedDeviceIds(draft, inventory);
-  const children: Node[] = [];
-
-  if (!inventory.length) {
-    children.push(
-      el(
-        'p',
-        'models-hint',
-        'No GPU devices reported. Use Extra llama-server args for --device until the runtime is installed.',
-      ),
-    );
-    return advancedSection('gpus', 'GPUs', ...children);
-  }
-
-  for (const device of inventory) {
-    const checked = selected.includes(device.id);
-    children.push(
-      checkboxField(formatGpuDeviceLabel(device), checked, (nextChecked) => {
-        const nextIds = toggleDeviceSelection(selected, device.id, nextChecked);
-        persistGpuSettings(model, { device: joinDeviceList(nextIds) }, nextIds.length < 2);
-        refresh();
-      }),
-    );
-  }
-
-  children.push(
-    el(
-      'p',
-      'models-hint',
-      selected.length
-        ? `First checked is first in --device. Currently ${joinDeviceList(selected)}. Leave a card unchecked to keep it free.`
-        : 'First checked is first in --device. Leave a card unchecked to keep it free.',
-    ),
-  );
-
-  if (selected.length >= 2) {
-    children.push(
-      selectField(
-        'Split mode',
-        [
-          { value: 'layer', label: 'Layer, pipeline (default)' },
-          { value: 'tensor', label: 'Tensor, experimental' },
-        ],
-        draft?.split_mode === 'tensor' ? 'tensor' : 'layer',
-        (v) => {
-          persistGpuSettings(model, { split_mode: v === 'tensor' ? 'tensor' : 'layer' });
-          refresh();
-        },
-      ),
-    );
-    if (draft?.split_mode === 'tensor') {
-      children.push(
-        el(
-          'p',
-          'models-hint models-hint--warning',
-          'Experimental. Auto-fit turns off. Keep KV cache at full precision.',
-        ),
-      );
-    }
-
-    const selectedRows = selected
-      .map((id) => inventory.find((row) => row.id === id))
-      .filter((row): row is LlamaGpuDevice => Boolean(row));
-    const customParts = parseTensorSplit(draft?.tensor_split);
-    const parts =
-      customParts.length === selectedRows.length ? customParts : vramProportionalSplit(selectedRows);
-    const percents = tensorSplitPercents(parts);
-
-    selectedRows.forEach((device, index) => {
-      children.push(
-        gpuRatioField(device.id, parts[index], percents[index] ?? 0, (value, remount) => {
-          const next = [...parts];
-          next[index] = value;
-          persistGpuSettings(model, { tensor_split: joinTensorSplit(next) });
-          if (remount) refresh();
-        }),
-      );
-    });
-    children.push(
-      el(
-        'p',
-        'models-hint',
-        `Share of the model: ${percents.map((p) => `${p}%`).join(' / ')}. Move a slider to send --tensor-split; until then llama.cpp splits by free VRAM. Values are proportions (5,5 is the same as 1,1).`,
-      ),
-    );
-  }
-
-  return advancedSection('gpus', 'GPUs', ...children);
-}
-
-/** Speculative decoding. */
-function speculativeSection(
-  model: LibraryModel,
-  touch: (patch: LlamaServeSettings) => void,
-  refresh: () => void,
-): HTMLElement {
-  const draft = draftFor(model.id);
-  const specType: string = draft?.spec_type ?? 'auto';
-  const mtp = mtpCapable(model);
-  const needsDraftModel = specType === 'draft-simple' || specType === 'draft-eagle3';
-
-  const options = SPEC_TYPE_OPTIONS.filter(
-    (opt) => opt.value !== 'draft-mtp' || mtp !== false || specType === 'draft-mtp',
-  );
-
-  const children: Node[] = [
-    selectField('Mode', options, specType, (v) => {
-      touch({ spec_type: v === 'auto' ? undefined : (v as LlamaServeSettings['spec_type']) });
-      refresh();
-    }),
-  ];
-
-  if (specType === 'auto' && mtp === true) {
-    children.push(
-      el(
-        'p',
-        'models-hint',
-        isMoeModel(model)
-          ? 'Auto leaves MTP off for this mixture-of-experts model: it already generates fast, and checking drafts wakes more experts and halves prompt reading speed. Choose MTP to try it anyway.'
-          : 'Auto runs MTP with the heads in these weights, drafting two tokens — no second model. Generation gets faster; long prompts read slightly slower.',
-      ),
-    );
-  } else if (specType === 'auto') {
-    children.push(el('p', 'models-hint', 'Auto turns MTP on for dense models that ship MTP heads.'));
-  } else if (mtp === false) {
-    children.push(
-      el(
-        'p',
-        'models-hint',
-        'These weights carry no multi-token-prediction heads, so MTP is not available for this model.',
-      ),
-    );
-  } else if (mtp === true) {
-    children.push(
-      el(
-        'p',
-        'models-hint',
-        'These weights ship MTP heads — draft-mtp needs no second model, and Auto turns it on when the card has room for it.',
-      ),
-    );
-  }
-
-  if (needsDraftModel) {
-    const drafts = draftModelOptions(model);
-    children.push(
-      drafts.length
-        ? optionalSelectField(
-            'Draft model',
-            drafts,
-            draft?.spec_draft_model,
-            'Choose a draft model…',
-            (v) => {
-              touch({ spec_draft_model: v });
-              refresh();
-            },
-          )
-        : el(
-            'p',
-            'models-hint models-hint--warning',
-            'No installed GGUF is smaller than this model, so there is nothing worth drafting with. Download a small model of the same family first.',
-          ),
-      numberField('Draft GPU layers', draft?.spec_draft_ngl, 'all', (v) => {
-        touch({ spec_draft_ngl: v });
-      }),
-    );
-  }
-
-  if (specType !== 'none' && specType !== 'auto') {
-    children.push(
-      numberField('Max draft tokens', draft?.spec_draft_n_max, '3', (v) => {
-        touch({ spec_draft_n_max: v });
-      }),
-      numberField('Min draft tokens', draft?.spec_draft_n_min, '0', (v) => {
-        touch({ spec_draft_n_min: v });
-      }),
-      numberField('Draft probability', draft?.spec_draft_p_min, '0', (v) => {
-        touch({ spec_draft_p_min: v });
-      }),
-    );
-  }
-
-  const blocked = launchValidationError(draft, mtp);
-  if (blocked) {
-    children.push(el('p', 'models-hint models-hint--warning', blocked));
-  }
-
-  return advancedSection('speculative', 'Speculative decoding', ...children);
-}
-
-function renderLoadTab(model: LibraryModel, body: HTMLElement): void {
+function renderLoadTab(model: LibraryModel, body: HTMLElement, chrome: LoadChrome): void {
   if (!model.servable) {
     body.appendChild(
       emptyState({
@@ -1032,285 +311,81 @@ function renderLoadTab(model: LibraryModel, body: HTMLElement): void {
     return;
   }
 
-  const { basic, advanced } = createLoadSettingsLayout(body, model.id);
-  if (renderModelEngineSettings(model, basic, render, advanced)) return;
-  const displayed = displayedFor(model);
-  const draft = draftFor(model.id);
-  const serve = serveForModel(model);
-
-  const configBlock = el('section', 'models-inspector__block');
-  configBlock.appendChild(el('h3', 'models-block__label', 'Memory & context'));
-
-  if (serve && (serve.status === 'error' || serve.status === 'crashed')) {
-    const failure = serveFailureBlock(serve);
-    if (failure) configBlock.appendChild(failure);
-  }
-
-  if (!displayed.plan.fits) {
-    configBlock.appendChild(el('p', 'models-hint models-hint--warning', displayed.plan.reason));
-  }
-
-  const memoryHint = launchMemoryHint(model, displayed);
-
-  const refreshAfterTouch = (): void => {
-    render();
-  };
-
-  configBlock.append(
-    memoryHint,
-    contextLengthField(displayed, (ctxPerSlot) => {
-      persistDraft(model, applyCtxPerSlotTouch(draftFor(model.id), displayed, ctxPerSlot));
-      patchLaunchMemoryMeter(model);
-    }),
-    gpuLayersSlider(model, displayed, (nGpuLayers) => {
-      persistDraft(
-        model,
-        nGpuLayers == null
-          ? applyGpuLayersAuto(draftFor(model.id), displayed)
-          : applyGpuLayersTouch(draftFor(model.id), displayed, nGpuLayers),
-      );
-      if (nGpuLayers == null) refreshAfterTouch();
-      else patchLaunchMemoryMeter(model);
-    }),
-  );
-  const kvField = selectField(
-      'KV cache',
-      [
-        { value: 'f16', label: 'f16 — full precision' },
-        { value: 'q8_0', label: 'q8_0 — balanced' },
-        { value: 'q4_0', label: 'q4_0 — smaller' },
-        ...extraKvOptions(),
-      ],
-      displayed.cache_type,
-      (v) => {
-        persistDraft(model, applyCacheTypeTouch(draftFor(model.id), displayed, v));
-        refreshAfterTouch();
-      },
-    );
-  const kvHelp = el('span', 'models-field__help', 'Conversation memory precision. A smaller cache saves memory; full precision preserves the most detail.');
-  kvHelp.id = 'modelsCacheHelp';
-  kvField.querySelector('select')?.setAttribute('aria-label', 'KV cache');
-  kvField.querySelector('select')?.setAttribute('aria-describedby', kvHelp.id);
-  kvField.appendChild(kvHelp);
-  configBlock.appendChild(kvField);
-  if (model.format === 'GGUF' && model.hasProjector) {
-    // One cell for vision and its placement, so the switch sits under its checkbox in the grid.
-    const visionGroup = el('div', 'models-vision-group');
-    configBlock.appendChild(visionGroup);
-    visionGroup.appendChild(
-      checkboxField('Vision (load image projector)', draft?.no_mmproj !== true, (checked) => {
-        persistDraft(
-          model,
-          applyPassThroughTouch(draftFor(model.id), displayed, {
-            no_mmproj: checked ? undefined : true,
-          }),
-        );
-        refreshAfterTouch();
-      }),
-    );
-    // Auto decides where the projector runs; a manual load leaves it on the GPU.
-    if (draft?.no_mmproj !== true && !isManualDraft(draft)) {
-      visionGroup.appendChild(
-        fastImagesField(draft?.fast_images === true, (checked) => {
-          persistDraft(
-            model,
-            applyPassThroughTouch(draftFor(model.id), displayed, {
-              fast_images: checked ? true : undefined,
-            }),
-          );
-        }),
-      );
-    }
-  }
-  const durationHint = loadDurationHint(model);
-  if (durationHint) configBlock.appendChild(durationHint);
-  basic.appendChild(configBlock);
-
-  /** Pass-through touch that never leaves auto. */
-  const touch = (patch: LlamaServeSettings): void => {
-    persistDraft(model, applyPassThroughTouch(draftFor(model.id), displayed, patch));
-  };
-
-  const advancedStack = el('div', 'models-advanced-stack');
-
-  const gpuBlock = gpusSection(model, refreshAfterTouch);
-  if (gpuBlock) advancedStack.appendChild(gpuBlock);
-
-  advancedStack.appendChild(
-    advancedSection(
-      'performance',
-      'Performance',
-      numberField('CPU thread pool size', draft?.threads, 'auto', (v) => {
-        touch({ threads: v });
-      }),
-      numberField('Batch size', draft?.batch_size, 'auto', (v) => {
-        touch({ batch_size: v });
-      }),
-      numberField('Micro-batch', draft?.ubatch_size, 'auto', (v) => {
-        touch({ ubatch_size: v });
-      }),
-      numberField('Parallel slots', draft?.parallel, '1', (v) => {
-        touch({ parallel: v });
-        refreshAfterTouch();
-      }),
-      numberField('Context checkpoints', draft?.ctx_checkpoints, '32', (v) => {
-        touch({ ctx_checkpoints: v });
-      }),
-      el(
-        'p',
-        'models-hint',
-        'Checkpoints let a slot rewind instead of reprocessing the prompt. They cost host memory that the estimate above does not model.',
-      ),
-    ),
-  );
-
-  const resolvedK = draft?.cache_type_k || displayed.cache_type;
-  const resolvedV = draft?.cache_type_v || displayed.cache_type;
-  const kvMismatch = resolvedK !== resolvedV;
-
-  const kvChildren: Node[] = [
-    checkboxField('Unified KV cache', draft?.kv_unified === true, (checked) => {
-      touch({ kv_unified: checked });
-      refreshAfterTouch();
-    }),
-    checkboxField('Offload KV cache to GPU memory', draft?.kv_offload !== false, (checked) => {
-      touch({ kv_offload: checked ? undefined : false });
-    }),
-    optionalSelectField('K cache type', [...KV_CACHE_TYPE_OPTIONS, ...extraKvOptions()], draft?.cache_type_k, 'Match KV cache', (v) => {
-      persistDraft(model, applyCacheTypeSideTouch(draftFor(model.id), displayed, 'k', v, llamaAsymmetricKv));
-      refreshAfterTouch();
-    }),
-    optionalSelectField('V cache type', [...KV_CACHE_TYPE_OPTIONS, ...extraKvOptions()], draft?.cache_type_v, 'Match KV cache', (v) => {
-      persistDraft(model, applyCacheTypeSideTouch(draftFor(model.id), displayed, 'v', v, llamaAsymmetricKv));
-      refreshAfterTouch();
-    }),
-    llamaAsymmetricKv
-      ? el(
-          'p',
-          'models-hint',
-          `${llamaEngineLabel} runs different K and V types natively. On small models, q8_0 K with a turbo V type is the safe pairing.`,
-        )
-      : el(
-          'p',
-          kvMismatch ? 'models-hint models-hint--warning' : 'models-hint',
-          kvMismatch
-            ? 'K and V cache types differ. Mixed types collapse prompt processing onto the CPU. Load will use one type for both; set them equal here, or use KV cache above.'
-            : 'K and V must use the same type. Mixed types (for example f16 K with q8_0 V) drop prompt processing onto the CPU on this llama.cpp build.',
-        ),
-    optionalSelectField(
-      'Flash attention',
-      [
-        { value: 'on', label: 'On' },
-        { value: 'off', label: 'Off' },
-        { value: 'auto', label: 'Let llama.cpp decide' },
-      ],
-      draft?.flash_attn,
-      `Minnow default (${displayed.plan.flash_attn})`,
-      (v) => {
-        touch({ flash_attn: v as LlamaServeSettings['flash_attn'] });
-        refreshAfterTouch();
-      },
-    ),
-    checkboxField('Full-size sliding-window cache', draft?.swa_full === true, (checked) => {
-      touch({ swa_full: checked ? true : undefined });
-      refreshAfterTouch();
-    }),
-  ];
-  if (draft?.flash_attn === 'off') {
-    kvChildren.push(
-      el(
-        'p',
-        'models-hint models-hint--warning',
-        'Without flash attention the compute buffer grows with context. The estimate above assumes it is on.',
-      ),
-    );
-  }
-  const kvSection = advancedSection('kv-cache', 'KV cache', ...kvChildren);
-  advancedStack.appendChild(kvSection);
-
-  advancedStack.appendChild(speculativeSection(model, touch, refreshAfterTouch));
-
-  advancedStack.appendChild(
-    advancedSection(
-      'memory',
-      'Memory',
-      checkboxField('Keep model in memory (mlock)', draft?.mlock === true, (checked) => {
-        touch({ mlock: checked ? true : undefined });
-      }),
-      checkboxField('Try mmap', draft?.no_mmap !== true, (checked) => {
-        touch({ no_mmap: checked ? undefined : true });
-      }),
-      numberField('MoE layers on CPU', draft?.n_cpu_moe, '0', (v) => {
-        touch({ n_cpu_moe: v });
-        refreshAfterTouch();
-      }),
-      selectField('Auto unload after idle', IDLE_TTL_OPTIONS, idleTtlValue(draft), (v) => {
-        touch({ idle_ttl_ms: v === '' ? undefined : Number(v) });
-      }),
-      checkboxField(
-        'CUDA unified memory',
-        Boolean(draft?.env?.GGML_CUDA_ENABLE_UNIFIED_MEMORY),
-        (checked) => {
-          touch({ env: checked ? { GGML_CUDA_ENABLE_UNIFIED_MEMORY: '1' } : undefined });
-        },
-      ),
-    ),
-  );
-
-  advancedStack.appendChild(
-    advancedSection(
-      'sampling',
-      'Sampling & template',
-      numberField('Seed', draft?.seed, 'random', (v) => {
-        touch({ seed: v });
-      }),
-      numberField('RoPE frequency base', draft?.rope_freq_base, 'from model', (v) => {
-        touch({ rope_freq_base: v });
-      }),
-      numberField('RoPE frequency scale', draft?.rope_freq_scale, '1', (v) => {
-        touch({ rope_freq_scale: v });
-      }),
-      checkboxField('Context shift on overflow', draft?.context_shift === true, (checked) => {
-        touch({ context_shift: checked ? true : undefined });
-      }),
-      textField(
-        'Reasoning budget message',
-        draft?.reasoning_budget_message,
-        'Injected when the thinking budget runs out',
-        (v) => {
-          touch({ reasoning_budget_message: v });
-        },
-      ),
-      textField('Chat template', draft?.chat_template, "Model's own template", (v) => {
-        touch({ chat_template: v });
-      }),
-      textField('Chat template file', draft?.chat_template_file, 'Path to a .jinja file', (v) => {
-        touch({ chat_template_file: v });
-      }),
-    ),
-  );
-
-  const extraWrap = el('label', 'models-field');
-  extraWrap.append(el('span', 'models-field__label', 'Extra llama-server args'));
-  const extraInput = el('input', 'models-field__input') as HTMLInputElement;
-  extraInput.placeholder = '--chat-template "..." --no-mmap';
-  extraInput.value = joinArgv(draft?.extra_args ?? []);
-  extraInput.addEventListener('change', () => {
-    const raw = extraInput.value.trim();
-    const tokens = raw ? tokenizeArgv(raw) : [];
-    touch({ extra_args: tokens.length ? tokens : undefined });
+  const { basic, advanced } = createLoadSettingsLayout(body, model.id, {
+    tabsHost: chrome.tabsHost,
+    advancedBadge: chrome.tabCount,
   });
-  extraWrap.appendChild(extraInput);
-  advancedStack.appendChild(
-    advancedSection(
-      'escape-hatch',
-      'Escape hatch',
-      extraWrap,
-      el('p', 'models-hint', 'Anything set here wins over every field above.'),
-    ),
-  );
+  if (renderModelEngineSettings(model, basic, render, advanced, chrome.engineHost)) return;
+  const serve = serveForModel(model);
+  const load = getModelsState().loads.find((l) => l.modelId === model.id && !l.error);
+  if (load) basic.appendChild(loadProgressBlock(load));
+  else if (serve && (serve.status === 'error' || serve.status === 'crashed')) {
+    const failure = serveFailureBlock(serve);
+    if (failure) basic.appendChild(failure);
+  }
 
-  advanced.appendChild(advancedStack);
+  ensureLlamaVariant();
+  const facts = ensureGgufGeometry(model);
+  renderLoadConsole(
+    {
+      model,
+      getDraft: () => draftFor(model.id),
+      setDraft: (next) => persistDraft(model, next),
+      hardware: getModelsState().hardware,
+      trainCtx: Number(facts?.trainCtx) > 0 ? Number(facts?.trainCtx) : null,
+      mtpCapable: mtpCapable(model),
+      isMoe: isMoeModel(model) || model.isMoe === true,
+      engine: {
+        label: llamaEngineLabel,
+        asymmetricKv: llamaAsymmetricKv,
+        extraKvTypes: llamaExtraKvTypes,
+        devices: resolveLlamaDeviceInventory(
+          llamaDeviceInventory,
+          getModelsState().hardware as unknown as Record<string, unknown>,
+          llamaVariant,
+        ),
+      },
+      draftModels: draftModelOptions(model),
+      loadDurationMs: loadDurationMs(model),
+      serve,
+      tabCount: chrome.tabCount,
+      footerNote: chrome.footerNote,
+      resetButton: chrome.resetButton,
+      onReload: serve?.status === 'running'
+        ? () => {
+            void (async () => {
+              try {
+                await unloadServe(serve.id);
+                await loadModel(model, { ...settingsFor(model) });
+              } catch (err) {
+                setStatus('err', err instanceof Error ? err.message : 'Reload failed');
+              }
+            })();
+          }
+        : undefined,
+    },
+    basic,
+    advanced,
+  );
+  const range = basic.querySelector<HTMLInputElement>('input[type="range"]');
+  if (range) bindLaunchRangeLifecycle(range);
+}
+
+/** A load in progress: its phase, a real percentage when the server reports one, and the ETA. */
+function loadProgressBlock(load: LoadProgress): HTMLElement {
+  const block = el('div', 'lc-progress');
+  block.setAttribute('role', 'status');
+  const head = el('div', 'lc-progress__head');
+  const percent = load.percent != null ? `${Math.round(load.percent)}%` : '';
+  const eta = load.etaMs != null && load.etaMs > 0 ? ` · about ${Math.max(1, Math.round(load.etaMs / 1000))} s left` : '';
+  head.append(el('span', 'lc-progress__phase', load.phase || 'Loading'), el('span', 'lc-mono lc-muted', `${percent}${eta}`));
+  const bar = el('div', 'lc-progress__bar');
+  const fill = el('div', 'lc-progress__fill');
+  if (load.percent != null) fill.style.width = `${Math.max(2, Math.min(100, load.percent))}%`;
+  else bar.classList.add('is-indeterminate');
+  bar.append(fill);
+  block.append(head, bar, el('p', 'lc-help lc-help--quiet', 'Changes you make now apply to the next load.'));
+  return block;
 }
 
 /** Flags the running (or failed) process was actually started with. */
@@ -1635,8 +710,6 @@ export function render(): void {
 
   if (launchRangeHasFocus()) {
     inspectorRenderDeferred = true;
-    const focusedModel = getSelectedModel();
-    if (focusedModel && activeTab === 'load') patchLaunchMemoryMeter(focusedModel);
     return;
   }
   inspectorRenderDeferred = false;
@@ -1658,16 +731,21 @@ export function render(): void {
     });
     host.classList.remove('is-empty');
     const head = el('header', 'models-load-popover__head');
-    const heading = el('div');
+    const top = el('div', 'models-load-popover__top');
+    const heading = el('div', 'models-load-popover__heading');
     const title = el('h2', 'models-load-popover__title', 'Load settings');
     title.id = 'modelsLoadSettingsTitle';
     heading.append(title, el('p', 'models-load-popover__model', `${model.name} · ${model.quant || model.format} · ${formatBytes(model.sizeBytes)}`));
-    head.append(heading, iconButton('cross-small', 'Close load settings', closeLoadSettingsPopover));
+    top.append(heading, iconButton('cross-small', 'Close load settings', closeLoadSettingsPopover));
+    const strip = el('div', 'models-load-popover__strip');
+    const engineHost = el('div', 'models-load-popover__engine');
+    strip.append(engineHost);
+    head.append(top, strip);
     const scrollTop = host.querySelector('.models-inspector__body')?.scrollTop ?? 0;
     const body = el('div', 'models-inspector__body');
-    renderLoadTab(model, body);
     const footer = el('footer', 'models-inspector__footer');
-    footer.appendChild(el('p', 'models-load-popover__save-note', 'Changes save automatically and apply on your next load.'));
+    const footerNote = el('p', 'models-load-popover__save-note', 'Changes save automatically and apply on your next load.');
+    footer.appendChild(footerNote);
     const defaults = textButton('Use defaults', () => {
       const timer = launchSaveTimers.get(model.id);
       if (timer) clearTimeout(timer);
@@ -1686,6 +764,15 @@ export function render(): void {
           defaults.disabled = false;
         });
     });
+    defaults.title = 'Put every setting back on Auto';
+    renderLoadTab(model, body, {
+      tabsHost: strip,
+      engineHost,
+      tabCount: el('span'),
+      footerNote,
+      resetButton: defaults,
+    });
+    strip.append(engineHost);
     footer.appendChild(defaults);
     renderFooter(model, footer);
     host.replaceChildren(head, body, footer);

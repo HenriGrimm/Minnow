@@ -72,10 +72,7 @@ describe('models inspector footer', () => {
     assert.ok(btn, 'footer should include a primary Load button');
     assert.equal(btn?.textContent, 'Load model');
     assert.ok(document.querySelector('.models-inspector__footer'));
-    assert.ok(
-      document.querySelector('.models-launch-memory.models-launch-memory-hint'),
-      'Load tab should show the launch memory occupancy cluster',
-    );
+    assert.ok(document.querySelector('.lc-meter'), 'Load tab should show the graphics memory bar');
   });
 
   test('shows Eject when the model is already running', async () => {
@@ -121,7 +118,7 @@ describe('models inspector footer', () => {
         ? { format: 'MLX', source: 'mtplx-cache', mtplxValidated: true } : {}) });
       state.library = [model];
       setLibraryLaunchPrefsForTests({ byLibraryId: { [model.id]: {
-        engine, ctx: 16384, n_gpu_layers: 5, mtplx: { context_window: 32768, depth: 2 }, lastLoadMs: 5000, lastWeightsBytes: 4e9,
+        engine, ctx_pin: 16384, n_gpu_layers_pin: 5, mtplx: { context_window: 32768, depth: 2 }, lastLoadMs: 5000, lastWeightsBytes: 4e9,
       } } });
       showModelInInspector(model.id, 'load');
       const defaults = Array.from(document.querySelectorAll<HTMLButtonElement>('.models-inspector__footer button'))
@@ -133,10 +130,10 @@ describe('models inspector footer', () => {
       assert.equal(saved.lastWeightsBytes, 4e9);
       if (engine === 'mtplx') {
         assert.equal(saved.mtplx, undefined);
-        assert.equal(saved.ctx, 16384);
+        assert.equal(saved.ctx_pin, 16384);
       } else {
-        assert.equal(saved.ctx, undefined);
-        assert.equal(saved.n_gpu_layers, undefined);
+        assert.equal(saved.ctx_pin, undefined);
+        assert.equal(saved.n_gpu_layers_pin, undefined);
         assert.equal(saved.mtplx?.depth, 2);
       }
       await new Promise((resolve) => setTimeout(resolve, 20));

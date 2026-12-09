@@ -6,10 +6,22 @@ Open **Models** from the command palette. To connect a provider for the first ti
 
 1. In **Discover**, pick a recommendation or search Hugging Face, then choose **View model**. Discover selects one GGUF download based on your hardware and context size. Choose **Show all quants** to compare variants. A checkmark means the variant fits the estimated memory budget. On Apple Silicon, you can also search for MLX snapshots.
 2. Download the variant and watch its progress in the download shelf. To use an existing model file, add its folder in **Storage** and check **My models**.
-3. In **My models**, open the model and its load settings. Start with a context that fits your hardware, then select **Load**.
+3. In **My models**, open the model's **Load settings**. Auto picks the context, memory detail and GPU placement for your hardware, so you can select **Load model** without changing anything.
 4. Open **Local server** to see whether the runtime is starting or ready and to inspect logs. Select the ready model in the composer. Use **Unload** to free its memory.
 
 If loading fails, keep the model selected in **Local server** while you read the log. Missing GGUF shards, an incompatible runtime, and memory exhaustion call for different fixes. For memory pressure, lower the context or load a smaller model. For a split GGUF, keep every shard together.
+
+### Load settings
+
+**Load settings** opens on **Basic**. The graphics memory bar shows what the model, its working memory, the image encoder and the conversation will take on your GPU, measured against the memory that is free right now. Minnow leaves a safety buffer so the desktop keeps running.
+
+- **Context length** starts on **Auto**. Drag it to set your own length. The **fits** marker shows the most that stays on the GPU; past it, part of the model moves to system RAM and replies slow down. Select **Back to Auto** to undo.
+- **Fast images** keeps the image encoder on the GPU when the model has vision.
+- **Memory detail** sets how precisely the conversation is stored. **Compact** fits the most context, **Exact** the least, and **Auto** chooses for you.
+
+Every change is saved as you make it and applies the next time the model loads. Anything you leave alone stays on Auto and adjusts to your hardware. **Use defaults** puts every setting back on Auto.
+
+**Advanced** lists every llama.cpp option by section, with a search box. Each row is marked **AUTO** or **SET**; select **Override** to set one and **Reset** to return it to Auto. Beside the list, Minnow shows the exact `llama-server` command it will run, which flags you set, and why Auto chose its values.
 
 ### Qwen4-35B-A3B
 

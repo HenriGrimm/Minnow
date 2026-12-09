@@ -40,6 +40,9 @@ const LAUNCH_SETTING_KEYS = [
   'no_mmap',
   'no_mmproj',
   'fast_images',
+  'ctx_pin',
+  'cache_type_pin',
+  'n_gpu_layers_pin',
   'mlock',
   'chat_template',
   'chat_template_file',
@@ -50,6 +53,8 @@ const LAUNCH_SETTING_KEYS = [
 ];
 
 const PROGRESS_KEYS = ['lastLoadMs', 'lastWeightsBytes'];
+/** `-ngl 999`, the old "everything on the GPU" sentinel; Auto already does that. */
+const LEGACY_OFFLOAD_ALL = 999;
 
 /**
  * @typedef {object} LibraryLaunchSettings
@@ -86,6 +91,9 @@ const PROGRESS_KEYS = ['lastLoadMs', 'lastWeightsBytes'];
  * @property {boolean} [no_mmap]
  * @property {boolean} [no_mmproj]
  * @property {boolean} [fast_images]
+ * @property {number} [ctx_pin] Total `-c` pinned on top of Auto.
+ * @property {string} [cache_type_pin] KV type pinned on top of Auto.
+ * @property {number} [n_gpu_layers_pin] `-ngl` pinned on top of Auto.
  * @property {boolean} [mlock]
  * @property {string} [chat_template]
  * @property {string} [chat_template_file]
@@ -159,18 +167,16 @@ export function normalizeLaunchSettings(raw, opts = {}) {
   if (ENGINE_IDS.includes(src.engine)) out.engine = src.engine;
   if (src.mtplx && typeof src.mtplx === 'object') out.mtplx = normalizeMtplxSettings(src.mtplx, opts.descriptor);
 
-  if (src.fit_mode === 'auto' || src.fit_mode === 'manual') {
-    out.fit_mode = src.fit_mode;
-  }
-
-  const ctx = finiteInt(src.ctx);
-  if (ctx != null && ctx > 0) out.ctx = ctx;
-
-  const ngl = finiteInt(src.n_gpu_layers);
-  if (ngl != null && ngl >= 0) out.n_gpu_layers = ngl;
-
-  if (typeof src.cache_type === 'string' && src.cache_type.trim()) {
-    out.cache_type = src.cache_type.trim();
+  // Saved launches are always Auto. A row from the old Manual mode keeps its context, KV type
+  // and GPU layers as pins on top of Auto; a bare ctx / cache_type / n_gpu_layers outside Manual
+  // was Auto's own plan echoed back, so it is dropped.
+  if (src.fit_mode === 'manual') {
+    const ctx = finiteInt(src.ctx);
+    if (ctx != null && ctx > 0 && src.ctx_pin == null) out.ctx_pin = ctx;
+    const cacheType = kvCacheType(src.cache_type);
+    if (cacheType && src.cache_type_pin == null) out.cache_type_pin = cacheType;
+    const ngl = nonNegativeInt(src.n_gpu_layers);
+    if (ngl != null && ngl !== LEGACY_OFFLOAD_ALL && src.n_gpu_layers_pin == null) out.n_gpu_layers_pin = ngl;
   }
 
   const parallel = finiteInt(src.parallel);
@@ -244,6 +250,12 @@ export function normalizeLaunchSettings(raw, opts = {}) {
   if (typeof src.no_mmap === 'boolean') out.no_mmap = src.no_mmap;
   if (typeof src.no_mmproj === 'boolean') out.no_mmproj = src.no_mmproj;
   if (typeof src.fast_images === 'boolean') out.fast_images = src.fast_images;
+  const ctxPin = finiteInt(src.ctx_pin);
+  if (ctxPin != null && ctxPin > 0) out.ctx_pin = ctxPin;
+  const cacheTypePin = kvCacheType(src.cache_type_pin);
+  if (cacheTypePin) out.cache_type_pin = cacheTypePin;
+  const nglPin = nonNegativeInt(src.n_gpu_layers_pin);
+  if (nglPin != null) out.n_gpu_layers_pin = nglPin;
   if (typeof src.mlock === 'boolean') out.mlock = src.mlock;
 
   if (typeof src.chat_template === 'string' && src.chat_template.trim()) {

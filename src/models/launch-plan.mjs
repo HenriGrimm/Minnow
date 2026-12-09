@@ -374,8 +374,14 @@ export function planLlamaLaunch(input) {
     typeof requested.cache_type === 'string' && /^turbo/i.test(requested.cache_type)
       ? requested.cache_type
       : null;
-  const startType = forkType ?? (CACHE_DEGRADE.includes(requested.cache_type) ? requested.cache_type : 'f16');
-  const typesToTry = forkType ? [forkType] : CACHE_DEGRADE.slice(CACHE_DEGRADE.indexOf(startType));
+  // A pinned KV type is the user's choice on top of Auto: plan it exactly, never degrade it.
+  const pins = input.pins ?? {};
+  const pinnedType = typeof pins.cache_type === 'string' && pins.cache_type.trim() ? pins.cache_type.trim() : null;
+  const startType = pinnedType ?? forkType ?? (CACHE_DEGRADE.includes(requested.cache_type) ? requested.cache_type : 'f16');
+  const typesToTry = pinnedType || forkType ? [startType] : CACHE_DEGRADE.slice(CACHE_DEGRADE.indexOf(startType));
+  const pinnedCtxPerSlot = Number(pins.ctxPerSlot) > 0
+    ? Math.min(trainCeiling, Math.max(MIN_LADDER, Math.trunc(Number(pins.ctxPerSlot))))
+    : 0;
 
   /**
    * Largest per-slot rung whose total `-c` (one shared pool, or per-slot × parallel) keeps the
@@ -465,8 +471,47 @@ export function planLlamaLaunch(input) {
     return { offload, gpuUbatch, cache_type, ctxPerSlot, expertsOnHost, fits: ctxPerSlot >= MIN_LADDER };
   }
 
-  let attempt = planAttempt(true);
-  if (!cpu && projectorBytes > 0) {
+  /**
+   * A pinned context is the user's size, so it wins over the fit. The KV type is the pin, else
+   * f16 when it fits, else q8_0 (never q4_0 unasked). What does not fit leaves the card: MoE
+   * experts go to system RAM, and on a dense model `--fit` moves layers.
+   * @param {boolean} offload projector on the GPU
+   */
+  function placePinned(offload) {
+    projectorOffload = offload;
+    gpuUbatch = !cpu && moe ? MOE_GPU_UBATCH : undefined;
+    const total = pinnedCtxPerSlot * contextSlots;
+    const candidates = pinnedType || forkType ? [startType] : ['f16', 'q8_0'];
+    const fitsAt = (/** @type {string} */ type) => estimateAt(total, type, 0).fitBytes <= effectiveBudget;
+    const type = cpu ? candidates[0] : candidates.find(fitsAt) ?? candidates[candidates.length - 1];
+    let overflow = cpu ? 0 : Math.max(0, estimateAt(total, type, 0).fitBytes - effectiveBudget);
+    const expertBytes = Math.max(0, Number(geometry.expertBytes) || 0);
+    let onHost = overflow > 0 ? Math.min(expertBytes, overflow) : 0;
+    // A spill runs the bigger SPILL_UBATCH, whose compute buffer pushes more experts off the card.
+    for (let i = 0; i < 3 && onHost > 0 && onHost < expertBytes; i += 1) {
+      const still = estimateAt(total, type, onHost).fitBytes - effectiveBudget;
+      if (still <= 0) break;
+      onHost = Math.min(expertBytes, onHost + still);
+    }
+    if (onHost > 0) {
+      gpuUbatch = undefined;
+      overflow = Math.max(onHost, overflow);
+    }
+    return { offload, gpuUbatch, cache_type: type, ctxPerSlot: pinnedCtxPerSlot, expertsOnHost: onHost, overflow, fits: true };
+  }
+
+  /** @type {{ offload: boolean, gpuUbatch: number | undefined, cache_type: string, ctxPerSlot: number, expertsOnHost: number, overflow?: number, fits: boolean }} */
+  let attempt;
+  if (pinnedCtxPerSlot > 0) {
+    attempt = placePinned(true);
+    // The projector stays on the card while it fits there; otherwise it makes room, unless Fast
+    // images keeps it.
+    if (!cpu && projectorBytes > 0 && !fastImages && Number(attempt.overflow) > 0) {
+      const inRam = placePinned(false);
+      if (Number(inRam.overflow) < Number(attempt.overflow)) attempt = inRam;
+    }
+  } else attempt = planAttempt(true);
+  if (!cpu && projectorBytes > 0 && pinnedCtxPerSlot <= 0) {
     // On the GPU the projector costs context; in RAM it costs every image. It moves when it
     // would spill experts or keep the model from starting, and, unless Fast images is on, when
     // it keeps the plan short of the goal and RAM placement buys that context back.
@@ -499,6 +544,10 @@ export function planLlamaLaunch(input) {
   const ctx = ctxPerSlot * contextSlots;
   const estimate = estimateAt(ctx, cache_type, expertsOnHost);
   const gb = budgetGbLabel(budgetBytes);
+  // The most context this KV type and placement hold with every weight on the card: the Load
+  // tab's "fits" marker. A plan that already spills experts has none.
+  const maxCtxPerSlot = !fits ? 0 : cpu ? ctxPerSlot : fitPerSlot(cache_type, trainCeiling, 0);
+  const overflowBytes = Math.max(0, Number(attempt.overflow) || 0);
 
   /** @type {LaunchPlanClampedFrom} */
   const clampedFrom = {};
@@ -510,6 +559,10 @@ export function planLlamaLaunch(input) {
   const fitLabel = `Fits ${ctxPerSlot} ${contextLabel} at ${cache_type} KV within ${gb} GB`;
   const baseReason = !fits
     ? `Weights plus ${MIN_LADDER}-token KV exceed the ${gb} GB budget even with ${cache_type} cache.`
+    : pinnedCtxPerSlot > 0
+      ? overflowBytes > 0
+        ? `Pinned ${ctxPerSlot} ${contextLabel} at ${cache_type} KV needs ~${budgetGbLabel(overflowBytes)} GB more than the ${gb} GB budget; that much of the model runs from system RAM.`
+        : `Pinned ${ctxPerSlot} ${contextLabel} at ${cache_type} KV within ${gb} GB.`
     : expertsOnHost > 0
       ? `${fitLabel} with ~${spillGb} GB of MoE experts in system RAM.`
       : ctxPerSlot < target
@@ -535,6 +588,12 @@ export function planLlamaLaunch(input) {
     mtp,
     // A CPU run has nowhere to offload the projector to, so it carries no placement.
     ...(projectorBytes > 0 ? { projectorBytes, ...(cpu ? {} : { mmprojOffload: projectorOffload }) } : {}),
+    maxCtxPerSlot,
+    budgetGb: budgetBytes / GIB,
+    overflowGb: overflowBytes / GIB,
+    kvBytesPerToken: estimate.kvBytesPerToken,
+    breakdown: estimate.breakdown,
+    ...(pinnedCtxPerSlot > 0 || pinnedType ? { pinned: { ctx: pinnedCtxPerSlot > 0, cache_type: Boolean(pinnedType) } } : {}),
     reason,
     clampedFrom: Object.keys(clampedFrom).length ? clampedFrom : null,
   };

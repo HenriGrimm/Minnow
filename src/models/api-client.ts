@@ -179,6 +179,12 @@ export interface LlamaServeSettings {
    * in under a second. Off (default): it moves to system RAM whenever that buys context back.
    */
   fast_images?: boolean;
+  /** Total `-c` pinned on top of Auto; used even past the fit (the rest runs from system RAM). */
+  ctx_pin?: number;
+  /** KV type pinned on top of Auto; never degraded. */
+  cache_type_pin?: string;
+  /** `-ngl` pinned on top of Auto; turns `--fit` off. */
+  n_gpu_layers_pin?: number;
   /** `--mlock`; default off. */
   mlock?: boolean;
   /** llama-server `--chat-template` (may contain spaces). */
@@ -753,6 +759,62 @@ export async function startModelServe(payload: {
   });
   const data = await parseJson<{ serve: ServeRecord }>(res);
   return data.serve;
+}
+
+/** What a llama.cpp Load would launch right now: `POST /api/models/serve/preview`. */
+export interface LlamaLaunchPreview {
+  plan: import('./launch-plan.mjs').LlamaLaunchPlan;
+  /** llama-server argv after the binary. */
+  args: string[];
+  settings: LlamaServeSettings;
+  warning: string | null;
+  variant: string;
+  engineId: string | null;
+  hardware: {
+    gpuName: string | null;
+    gpuVramGb: number;
+    ramGb: number;
+    /** Free VRAM llama.cpp reported just now; `null` when it could not be measured. */
+    freeVramGb: number | null;
+    /** VRAM a running copy of this model holds, counted as free. */
+    residentGb: number;
+  };
+  /** VRAM Auto leaves free for the desktop, in GB. */
+  marginGb: number;
+  alternatives: {
+    /** Context Auto would pick without the context pin. */
+    autoCtxPerSlot?: number;
+    autoCtx?: number;
+    /** Most per-slot context f16 holds, when Auto chose a smaller KV type. */
+    f16MaxCtxPerSlot?: number;
+    /** The other image-encoder placement. */
+    projector?: { mmprojOffload: boolean; ctxPerSlot: number; maxCtxPerSlot: number };
+  };
+}
+
+export async function previewModelLaunch(
+  payload: {
+    modelPath: string;
+    libraryId?: string;
+    modelLabel?: string;
+    quant?: string;
+    paramsB?: number;
+    isMoe?: boolean;
+    weightsGb?: number;
+    hardware?: Record<string, unknown>;
+    /** The whole draft: it replaces the saved settings for this preview. */
+    llama?: LlamaServeSettings;
+  },
+  signal?: AbortSignal,
+): Promise<LlamaLaunchPreview> {
+  const res = await fetch('/api/models/serve/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, runtime: 'llama-cpp' }),
+    signal,
+  });
+  const data = await parseJson<{ preview: LlamaLaunchPreview }>(res);
+  return data.preview;
 }
 
 export async function stopModelServe(serveId: string): Promise<ServeRecord> {

@@ -67,7 +67,7 @@ describe('startServe launch prefs merge', () => {
     await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   });
 
-  test('saved manual prefs apply ctx/ngl when body.llama is {}', async () => {
+  test('saved manual prefs load as Auto with their ctx/ngl/KV pinned when body.llama is {}', async () => {
     await setLibraryLaunchSettings(LIB_DEMO, {
       fit_mode: 'manual',
       ctx: 8192,
@@ -82,7 +82,7 @@ describe('startServe launch prefs merge', () => {
       llama: {},
       async: true,
     });
-    assert.equal(serve.llamaSettings.fit_mode, 'manual');
+    assert.equal(serve.llamaSettings.fit_mode, 'auto');
     assert.equal(serve.llamaSettings.ctx, 8192);
     assert.equal(serve.llamaSettings.n_gpu_layers, 12);
     assert.equal(serve.llamaSettings.cache_type, 'q8_0');
@@ -95,8 +95,8 @@ describe('startServe launch prefs merge', () => {
     assert.ok(prefs.byLibraryId[LIB_DEMO].lastLoadMs >= 0);
     // 4-byte GGUF stub used by this suite.
     assert.equal(prefs.byLibraryId[LIB_DEMO].lastWeightsBytes, 4);
-    // Slider fields must survive the prior write.
-    assert.equal(prefs.byLibraryId[LIB_DEMO].ctx, 8192);
+    // Pins must survive the prior write.
+    assert.equal(prefs.byLibraryId[LIB_DEMO].ctx_pin, 8192);
 
     await stopServe(serve.id);
   });

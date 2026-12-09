@@ -40,7 +40,7 @@ import {
 } from '../servers/mlx-lm.js';
 import { contextLengthFromTransformersConfig } from './mlx-context-length.js';
 import { detectHardware } from '../system/hardware.js';
-import { isCpuLlamaVariant } from '../../src/models/launch-plan.mjs';
+import { FREE_VRAM_MARGIN_MIB, isCpuLlamaVariant } from '../../src/models/launch-plan.mjs';
 import { detectRuntimes } from './runtime-detect.js';
 import {
   buildLlamaServerLaunch,
@@ -665,6 +665,108 @@ async function freeVramBeforeLaunch(binaryPath, variant) {
   return freeMiB > 0 ? freeMiB / 1024 : null;
 }
 
+/** A Load-tab preview re-plans on every edit; `--list-devices` costs a process spawn. */
+const PREVIEW_FREE_VRAM_TTL_MS = 4000;
+/** @type {{ key: string, at: number, freeVramGb: number | null } | null} */
+let previewFreeVram = null;
+
+/**
+ * What a Load would launch right now, without launching it: the plan against free VRAM measured
+ * now, its memory breakdown, the llama-server args, and the alternatives Auto weighed. Nothing is
+ * admitted, evicted or started. A model that is already running counts its own memory as free,
+ * since loading it again replaces it.
+ * @param {Record<string, any>} body `modelPath`, `libraryId`, `llama` (the whole draft) and the
+ *   catalog facts a Load sends.
+ */
+export async function previewLlamaLaunch(body) {
+  return withModelArtifactAccess([String(body.modelPath || '')], false, () => previewLlamaLaunchWithFiles(body));
+}
+
+/** @param {Record<string, any>} body */
+async function previewLlamaLaunchWithFiles(body) {
+  await loadServes();
+  const target = await validateServeModelTarget('llama-cpp', body.modelPath);
+  const resolvedLlama = await resolveLlamaServer();
+  if (!resolvedLlama.path) {
+    throw new Error(resolvedLlama.reason ?? 'llama-server is not installed — install it from Models → Engine');
+  }
+  const llamaVariant = (await getInstalledLlamaVariant()) ?? 'cpu';
+  const { launchOpts, hardware } = await llamaLaunchOptions(body, target, {
+    port: 0,
+    llamaServerPath: resolvedLlama.path,
+    llamaVariant,
+    llamaEngineId: resolvedLlama.engineId,
+    llamaAsymmetricKv: (await getActiveLlamaFork())?.asymmetricKv === true,
+    replaceSaved: true,
+  });
+
+  let measuredFreeGb = null;
+  let residentGb = 0;
+  if (!(Number(hardware?.freeVramGb) > 0) && !isCpuLlamaVariant(llamaVariant)) {
+    const key = `${resolvedLlama.path}|${llamaVariant}`;
+    if (!previewFreeVram || previewFreeVram.key !== key || Date.now() - previewFreeVram.at > PREVIEW_FREE_VRAM_TTL_MS) {
+      previewFreeVram = { key, at: Date.now(), freeVramGb: await freeVramBeforeLaunch(resolvedLlama.path, llamaVariant) };
+    }
+    measuredFreeGb = previewFreeVram.freeVramGb;
+    if (measuredFreeGb != null) {
+      const resident = servesCache.find(
+        (row) => row.runtime === 'llama-cpp' && row.modelPath === target.modelPath && isLiveServeStatus(row.status),
+      );
+      residentGb = Math.max(0, Number(resident?.launchPlan?.vramGb) || 0);
+      launchOpts.hardware = { ...hardware, freeVramGb: measuredFreeGb + residentGb };
+    }
+  }
+
+  const launch = buildLlamaServerLaunch(launchOpts);
+  const plan = launch.plan;
+  const settings = launchOpts.settings ?? {};
+  /** @param {Record<string, unknown>} patch */
+  const planWith = (patch) => buildLlamaServerLaunch({ ...launchOpts, settings: { ...settings, ...patch } }).plan;
+
+  // What Auto weighed: the context f16 would have held, and what the other projector placement
+  // would have cost or bought. Only for choices the user left to Auto.
+  /** @type {Record<string, unknown>} */
+  const alternatives = {};
+  if (settings.ctx_pin) {
+    const auto = planWith({ ctx_pin: undefined });
+    alternatives.autoCtxPerSlot = auto.ctxPerSlot;
+    alternatives.autoCtx = auto.ctx;
+  }
+  if (plan.fits && plan.cache_type !== 'f16' && !settings.cache_type_pin && settings.fit_mode !== 'manual') {
+    const f16 = planWith({ cache_type_pin: 'f16', ctx_pin: undefined });
+    alternatives.f16MaxCtxPerSlot = Number(f16.maxCtxPerSlot) || 0;
+  }
+  if (Number(plan.projectorBytes) > 0 && typeof plan.mmprojOffload === 'boolean' && settings.fit_mode !== 'manual') {
+    const flipped = planWith({ fast_images: plan.mmprojOffload ? undefined : true });
+    if (flipped.mmprojOffload !== plan.mmprojOffload) {
+      alternatives.projector = {
+        mmprojOffload: flipped.mmprojOffload,
+        ctxPerSlot: flipped.ctxPerSlot,
+        maxCtxPerSlot: Number(flipped.maxCtxPerSlot) || 0,
+      };
+    }
+  }
+
+  const gpuVramGb = Number(launchOpts.hardware?.selectedGpuVramGb) || Number(launchOpts.hardware?.gpuVramGb) || 0;
+  return {
+    plan,
+    args: launch.args.slice(),
+    settings: launch.settings,
+    warning: launch.warning,
+    variant: llamaVariant,
+    engineId: resolvedLlama.engineId ?? null,
+    hardware: {
+      gpuName: typeof hardware?.gpuName === 'string' ? hardware.gpuName : null,
+      gpuVramGb,
+      ramGb: Number(hardware?.totalRamGb) || 0,
+      freeVramGb: measuredFreeGb,
+      residentGb,
+    },
+    marginGb: measuredFreeGb != null ? FREE_VRAM_MARGIN_MIB / 1024 : 0,
+    alternatives,
+  };
+}
+
 export async function admitServe(plan, { waitTimeoutMs = MODEL_LOAD_TIMEOUT_MS } = {}) {
   await loadServes();
   const hardware = plan?.hardware && typeof plan.hardware === 'object' ? plan.hardware : {};
@@ -968,6 +1070,103 @@ async function registerServeProvider(opts) {
 /**
  * @param {{ modelPath: string, runtime?: string, port?: number, modelLabel?: string, profile?: string, hardware?: object, llama?: object, libraryId?: string, quant?: string, paramsB?: number, isMoe?: boolean, weightsGb?: number, async?: boolean, restartCount?: number }} body
  */
+/**
+ * Everything `buildLlamaServerLaunch` needs for one llama.cpp load: saved and requested settings,
+ * the split weights, the sibling projector, a draft model's size and the GPU inventory. A Load
+ * and its preview build the launch from the same inputs.
+ * @param {Record<string, any>} body
+ * @param {{ modelPath: string, ggufMeta?: Record<string, any> | null, fileSizeBytes?: number }} target
+ * @param {{ port: number, llamaServerPath: string, llamaVariant: string, llamaEngineId: string | null, llamaAsymmetricKv: boolean, replaceSaved?: boolean }} engine
+ */
+async function llamaLaunchOptions(body, target, engine) {
+  const { modelPath } = target;
+  const { port, llamaServerPath, llamaVariant, llamaEngineId, llamaAsymmetricKv } = engine;
+  const modelLabel =
+    typeof body.modelLabel === 'string' && body.modelLabel.trim()
+      ? body.modelLabel.trim()
+      : labelFromPath(modelPath);
+  const profileKey =
+    typeof body.profile === 'string' && body.profile.trim() ? body.profile.trim() : 'balanced';
+
+  const hardware =
+    body.hardware && typeof body.hardware === 'object'
+      ? body.hardware
+      : await detectHardware();
+
+  const llamaConfig = await readLlamaCppConfig();
+  const libraryId = typeof body.libraryId === 'string' ? body.libraryId.trim() : '';
+  const savedLaunch = libraryId
+    ? llamaSettingsFromLaunchRow((await getLaunchPrefs()).byLibraryId[libraryId])
+    : undefined;
+  const requestLlama =
+    body.llama && typeof body.llama === 'object' ? body.llama : undefined;
+  // A preview sends the whole draft, so a setting the user just cleared does not come back
+  // from the saved row before its save lands.
+  const userSettings = engine.replaceSaved ? mergeLaunchSettings(requestLlama) : mergeLaunchSettings(savedLaunch, requestLlama);
+  const { ggufMeta, fileSizeBytes } = await readLlamaSplitWeights(
+    modelPath, target.ggufMeta, target.fileSizeBytes,
+    userSettings?.extra_args ?? llamaConfig.defaults?.extra_args,
+    userSettings?.env?.LLAMA_ARG_SHARD ?? process.env.LLAMA_ARG_SHARD,
+    llamaServerSpawnCwd(llamaServerPath),
+  );
+  let mmprojPath = await findSiblingMmproj(modelPath);
+  // Library ids from the Hugging Face cache carry the snapshot hash before the quant folder:
+  // `gguf:unsloth/Qwen4-35B-A3B-GGUF:<sha>/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf`.
+  const unslothQwen4 = ggufMeta?.tokenizerPre === 'qwen4' &&
+    /^gguf:unsloth\/qwen4-35b-a3b-gguf:(?:[0-9a-f]{40}\/)?ud-[^/]+\//i.test(libraryId);
+  if (!mmprojPath && unslothQwen4 && /^ud-/i.test(path.basename(path.dirname(modelPath)))) {
+    // Unsloth publishes the projector at the repo root and the weights under the quant.
+    mmprojPath = await findSiblingMmproj(path.join(path.dirname(path.dirname(modelPath)), path.basename(modelPath)));
+  }
+  // The plan budgets the projector's weights (plus its compute buffer) once it is attached.
+  const mmprojBytes = mmprojPath ? await fsp.stat(mmprojPath).then((st) => st.size, () => 0) : 0;
+
+  const weightsBytes = ggufMeta?.tokenizerPre !== 'qwen4' && !(ggufMeta?.splitCount > 1) && Number(body.weightsGb) > 0
+    ? Number(body.weightsGb) * 1024 ** 3
+    : fileSizeBytes;
+
+  let draftWeightsBytes = 0;
+  const draftModelPath =
+    typeof userSettings?.spec_draft_model === 'string' ? userSettings.spec_draft_model.trim() : '';
+  if (draftModelPath) {
+    try {
+      draftWeightsBytes = (await fsp.stat(draftModelPath)).size;
+    } catch {
+      draftWeightsBytes = 0;
+    }
+  }
+
+  const modelMeta = {
+    name: modelLabel,
+    quantization: body.quant,
+    parameters_raw: body.paramsB,
+    is_moe: body.isMoe,
+    serveWeightsGb: weightsBytes / 1024 ** 3,
+    serveQuant: body.quant,
+  };
+  const launchOpts = {
+    modelPath,
+    port,
+    profileKey,
+    hardware,
+    modelMeta,
+    settings: userSettings,
+    defaults: llamaConfig.defaults,
+    variant: llamaVariant,
+    mmprojPath: mmprojPath ?? undefined,
+    mmprojBytes,
+    ggufMeta,
+    weightsBytes,
+    draftWeightsBytes,
+    libraryId: libraryId || undefined,
+    llamaDevices: await listLlamaGpuDevices(llamaServerPath, llamaVariant),
+    asymmetricKv: llamaAsymmetricKv,
+    // Forks pin older llama.cpp trees that may not know draft-mtp; only upstream defaults it on.
+    defaultMtp: !llamaEngineId || llamaEngineId === 'upstream',
+  };
+  return { launchOpts, hardware, libraryId, weightsBytes, draftWeightsBytes, ggufMeta };
+}
+
 export async function startServe(body) {
   return withModelArtifactAccess([String(body.modelPath || '')], false, () => startServeWithFiles(body));
 }
@@ -1121,83 +1320,15 @@ async function startServeWithFiles(body) {
   const baseUrl = `http://127.0.0.1:${port}`;
   const providerId = MINNOW_LIBRARY_PROVIDER_ID;
 
-  const profileKey =
-    typeof body.profile === 'string' && body.profile.trim() ? body.profile.trim() : 'balanced';
-
-  const hardware =
-    body.hardware && typeof body.hardware === 'object'
-      ? body.hardware
-      : await detectHardware();
-
-  const llamaConfig = await readLlamaCppConfig();
-  const libraryId = typeof body.libraryId === 'string' ? body.libraryId.trim() : '';
-  const savedLaunch = libraryId
-    ? llamaSettingsFromLaunchRow((await getLaunchPrefs()).byLibraryId[libraryId])
-    : undefined;
-  const requestLlama =
-    body.llama && typeof body.llama === 'object' ? body.llama : undefined;
-  const userSettings = mergeLaunchSettings(savedLaunch, requestLlama);
-  const { ggufMeta, fileSizeBytes } = await readLlamaSplitWeights(
-    modelPath, target.ggufMeta, target.fileSizeBytes,
-    userSettings?.extra_args ?? llamaConfig.defaults?.extra_args,
-    userSettings?.env?.LLAMA_ARG_SHARD ?? process.env.LLAMA_ARG_SHARD,
-    llamaServerSpawnCwd(llamaServerPath),
-  );
-  let mmprojPath = await findSiblingMmproj(modelPath);
-  // Library ids from the Hugging Face cache carry the snapshot hash before the quant folder:
-  // `gguf:unsloth/Qwen4-35B-A3B-GGUF:<sha>/UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf`.
-  const unslothQwen4 = ggufMeta?.tokenizerPre === 'qwen4' &&
-    /^gguf:unsloth\/qwen4-35b-a3b-gguf:(?:[0-9a-f]{40}\/)?ud-[^/]+\//i.test(libraryId);
-  if (!mmprojPath && unslothQwen4 && /^ud-/i.test(path.basename(path.dirname(modelPath)))) {
-    // Unsloth publishes the projector at the repo root and the weights under the quant.
-    mmprojPath = await findSiblingMmproj(path.join(path.dirname(path.dirname(modelPath)), path.basename(modelPath)));
-  }
-  // The plan budgets the projector's weights (plus its compute buffer) once it is attached.
-  const mmprojBytes = mmprojPath ? await fsp.stat(mmprojPath).then((st) => st.size, () => 0) : 0;
-
-  const weightsBytes = ggufMeta?.tokenizerPre !== 'qwen4' && !(ggufMeta?.splitCount > 1) && Number(body.weightsGb) > 0
-    ? Number(body.weightsGb) * 1024 ** 3
-    : fileSizeBytes;
-
-  let draftWeightsBytes = 0;
-  const draftModelPath =
-    typeof userSettings?.spec_draft_model === 'string' ? userSettings.spec_draft_model.trim() : '';
-  if (draftModelPath) {
-    try {
-      draftWeightsBytes = (await fsp.stat(draftModelPath)).size;
-    } catch {
-      draftWeightsBytes = 0;
-    }
-  }
-
-  const modelMeta = {
-    name: modelLabel,
-    quantization: body.quant,
-    parameters_raw: body.paramsB,
-    is_moe: body.isMoe,
-    serveWeightsGb: weightsBytes / 1024 ** 3,
-    serveQuant: body.quant,
-  };
-  const launchOpts = {
-    modelPath,
+  const { launchOpts, hardware, libraryId, weightsBytes, draftWeightsBytes, ggufMeta } = await llamaLaunchOptions(body, target, {
     port,
-    profileKey,
-    hardware,
-    modelMeta,
-    settings: userSettings,
-    defaults: llamaConfig.defaults,
-    variant: llamaVariant,
-    mmprojPath: mmprojPath ?? undefined,
-    mmprojBytes,
-    ggufMeta,
-    weightsBytes,
-    draftWeightsBytes,
-    libraryId: libraryId || undefined,
-    llamaDevices: await listLlamaGpuDevices(llamaServerPath, llamaVariant),
-    asymmetricKv: llamaAsymmetricKv,
-    // Forks pin older llama.cpp trees that may not know draft-mtp; only upstream defaults it on.
-    defaultMtp: !llamaEngineId || llamaEngineId === 'upstream',
-  };
+    llamaServerPath,
+    llamaVariant,
+    llamaEngineId,
+    llamaAsymmetricKv,
+  });
+  const userSettings = launchOpts.settings;
+  const llamaConfig = { defaults: launchOpts.defaults };
   let launch = buildLlamaServerLaunch(launchOpts);
 
   const ggufGeometry = ggufMeta ? geometryFromGgufMetadata(ggufMeta) : null;

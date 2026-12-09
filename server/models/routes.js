@@ -18,7 +18,7 @@ import { readHubGgufMetadata } from './hf-gguf-meta.js';
 import { listServeActivity, subscribeServeActivity } from './serve-activity.js';
 import { computeServeProfiles } from './profiles.js';
 import { detectRuntimes } from './runtime-detect.js';
-import { getServe, listServes, startServe, stopServe, subscribeServeEvents, shutdownAllModelServes } from './serve.js';
+import { getServe, listServes, previewLlamaLaunch, startServe, stopServe, subscribeServeEvents, shutdownAllModelServes } from './serve.js';
 import {
   readServeLogTailForServe,
   subscribeServeLogForServe,
@@ -654,6 +654,16 @@ export async function handleModelsRequest(req, res, pathname) {
 
   if (pathname === '/api/models/serve/activity' && req.method === 'GET') {
     sendJson(res, 200, { activity: listServeActivity() });
+    return true;
+  }
+
+  if (pathname === '/api/models/serve/preview' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      sendJson(res, 200, { preview: await previewLlamaLaunch(body) });
+    } catch (err) {
+      sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+    }
     return true;
   }
 

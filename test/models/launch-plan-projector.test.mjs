@@ -265,3 +265,75 @@ describe('buildLlamaServerLaunch projector placement', () => {
     assert.equal(manual.plan.mmprojOffload, true);
   });
 });
+
+/** Values of a flag in llama-server argv. */
+function argAfter(args, flag) {
+  const i = args.lastIndexOf(flag);
+  return i >= 0 ? args[i + 1] : undefined;
+}
+
+describe('pins on top of Auto', () => {
+  const GIB = 1024 ** 3;
+
+  it('reports the uncapped fit, budget and breakdown the Load tab draws', () => {
+    const plan = planQwen4(22.5, PROJECTOR);
+    assert.equal(plan.pinned, undefined);
+    assert.equal(plan.maxCtxPerSlot, plan.ctxPerSlot);
+    assert.ok(plan.budgetGb > 20 && plan.budgetGb < 22.5);
+    assert.equal(plan.overflowGb, 0);
+    assert.ok(plan.breakdown.weightsVram > 15 * GIB);
+    assert.ok(plan.kvBytesPerToken > 0);
+  });
+
+  it('a pinned context past the fit is used as set, and what does not fit leaves the card', () => {
+    const auto = planQwen4(22.5, PROJECTOR);
+    const pinned = planQwen4(22.5, PROJECTOR, 'cuda-13', { pins: { ctxPerSlot: 160_000 } });
+    assert.equal(pinned.ctx, 160_000);
+    assert.deepEqual(pinned.pinned, { ctx: true, cache_type: false });
+    assert.ok(pinned.overflowGb > 0);
+    assert.ok(pinned.expertsOnHostGb > 0);
+    // The spill batch's compute buffer is counted: VRAM stays inside the budget.
+    assert.ok(pinned.vramGb <= auto.budgetGb + 0.05, `${pinned.vramGb} GB within ${auto.budgetGb} GB`);
+    // The marker still shows where everything fits.
+    assert.equal(pinned.maxCtxPerSlot, auto.maxCtxPerSlot);
+  });
+
+  it('a pinned context that fits keeps the best KV type for it, never q4_0', () => {
+    const f16Fit = planQwen4(22.5, PROJECTOR, 'cuda-13', { pins: { cache_type: 'f16' } }).maxCtxPerSlot;
+    const ctx = Math.min(16384, f16Fit);
+    assert.ok(ctx >= 4096);
+    const pinned = planQwen4(22.5, PROJECTOR, 'cuda-13', { pins: { ctxPerSlot: ctx } });
+    assert.equal(pinned.ctx, ctx);
+    assert.equal(pinned.cache_type, 'f16');
+    assert.equal(pinned.overflowGb, 0);
+  });
+
+  it('a pinned KV type is planned exactly and never degraded', () => {
+    const f16 = planQwen4(22.5, PROJECTOR, 'cuda-13', { pins: { cache_type: 'f16' } });
+    assert.equal(f16.cache_type, 'f16');
+    assert.ok(f16.ctxPerSlot < planQwen4(22.5, PROJECTOR).ctxPerSlot);
+    const q4 = planQwen4(22.5, PROJECTOR, 'cuda-13', { pins: { cache_type: 'q4_0' } });
+    assert.equal(q4.cache_type, 'q4_0');
+  });
+
+  it('buildLlamaServerLaunch turns ctx_pin, cache_type_pin and n_gpu_layers_pin into flags', () => {
+    const launch = launchQwen4(22.5, {
+      settings: { ctx_pin: 65536, cache_type_pin: 'f16', n_gpu_layers_pin: 30 },
+    });
+    assert.equal(argAfter(launch.args, '-c'), '65536');
+    assert.equal(argAfter(launch.args, '--cache-type-k'), 'f16');
+    assert.equal(argAfter(launch.args, '-ngl'), '30');
+    assert.equal(argAfter(launch.args, '--fit'), 'off');
+    assert.equal(launch.settings.fit_mode, 'auto');
+    assert.equal(launch.settings.ctx_pin, 65536);
+    assert.equal(launch.settings.cache_type_pin, 'f16');
+    assert.equal(launch.settings.n_gpu_layers_pin, 30);
+  });
+
+  it('a Manual launch ignores pins', () => {
+    const launch = launchQwen4(22.5, {
+      settings: { fit_mode: 'manual', ctx: 8192, cache_type: 'q8_0', ctx_pin: 65536 },
+    });
+    assert.equal(argAfter(launch.args, '-c'), '8192');
+  });
+});

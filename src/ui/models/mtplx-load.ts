@@ -82,7 +82,7 @@ function savedMode(saved: MtplxServeSettings | undefined): string {
   return LEGACY_MODE_PAIRS[`${saved?.scheduler_mode}/${saved?.batching_preset}`] ?? '';
 }
 
-export function renderModelEngineSettings(model: LibraryModel, body: HTMLElement, redraw: () => void, advanced?: HTMLElement): boolean {
+export function renderModelEngineSettings(model: LibraryModel, body: HTMLElement, redraw: () => void, advanced?: HTMLElement, engineHost?: HTMLElement): boolean {
   const engines = enginesForModel(model);
   const saved = getLibraryLaunchSettingsForId(model.id);
   const engine = saved?.engine && engines.includes(saved.engine) ? saved.engine : defaultEngineFor(model);
@@ -103,7 +103,7 @@ export function renderModelEngineSettings(model: LibraryModel, body: HTMLElement
         label.append(el('p', 'models-hint models-error', err instanceof Error ? err.message : 'Could not save engine selection'));
       });
   });
-  label.append(select); body.append(label);
+  label.append(select); (engineHost ?? body).append(label);
   if (engine === 'mlx-lm') {
     body.append(el('p', 'models-muted', 'MLX loads this snapshot with its runtime defaults. No llama.cpp settings apply.'));
     advanced?.append(el('p', 'models-muted', 'This engine uses its runtime defaults.'));

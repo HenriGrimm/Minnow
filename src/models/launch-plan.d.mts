@@ -75,6 +75,18 @@ export interface LaunchPlanInput {
    * RAM whenever on the GPU it would keep the plan short of the context goal.
    */
   fastImages?: boolean;
+  /** Settings the user pinned on top of Auto; everything else is still planned. */
+  pins?: LaunchPins;
+}
+
+/**
+ * User pins. Unlike `requested`, a pinned context is used even when it does not fit (what does
+ * not fit runs from system RAM), and a pinned KV type is never degraded.
+ */
+export interface LaunchPins {
+  /** Per-slot context. */
+  ctxPerSlot?: number;
+  cache_type?: string;
 }
 
 export interface LaunchPlanClampedFrom {
@@ -121,6 +133,17 @@ export interface LlamaLaunchPlan {
   projectorBytes?: number;
   /** `true`: projector on the GPU. `false`: in system RAM (`--no-mmproj-offload`). Unset: none. */
   mmprojOffload?: boolean;
+  /** Most per-slot context this KV type and placement hold with every weight on the card. */
+  maxCtxPerSlot?: number;
+  /** VRAM (or RAM on CPU) budget the plan sized against, after the free-VRAM margin. */
+  budgetGb?: number;
+  /** How far a pinned context overshoots the budget; that much runs from system RAM. */
+  overflowGb?: number;
+  kvBytesPerToken?: number;
+  /** Where the estimate puts each part, in bytes. */
+  breakdown?: import('./memory-model.d.mts').MemoryEstimateBreakdown;
+  /** Which values came from the user's pins. */
+  pinned?: { ctx: boolean; cache_type: boolean };
   reason: string;
   clampedFrom: LaunchPlanClampedFrom | null;
 }

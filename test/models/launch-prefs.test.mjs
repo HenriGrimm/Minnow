@@ -13,6 +13,7 @@ import {
   llamaSettingsFromLaunchRow,
   mergeLaunchSettings,
   normalizeLaunchBlock,
+  normalizeLaunchSettings,
   recordLaunchLoadPrior,
   setLibraryLaunchSettings,
   LAUNCH_SETTING_KEYS,
@@ -55,10 +56,10 @@ describe('models launch prefs', () => {
         },
       },
     });
-    assert.equal(out.byLibraryId[LIB_DEMO].fit_mode, 'manual');
-    assert.equal(out.byLibraryId[LIB_DEMO].ctx, 8192);
-    assert.equal(out.byLibraryId[LIB_DEMO].n_gpu_layers, 12);
-    assert.equal(out.byLibraryId[LIB_DEMO].cache_type, 'q8_0');
+    assert.equal(out.byLibraryId[LIB_DEMO].fit_mode, undefined);
+    assert.equal(out.byLibraryId[LIB_DEMO].ctx_pin, 8192);
+    assert.equal(out.byLibraryId[LIB_DEMO].n_gpu_layers_pin, 12);
+    assert.equal(out.byLibraryId[LIB_DEMO].cache_type_pin, 'q8_0');
     assert.equal(out.byLibraryId[LIB_DEMO].unknownFlag, undefined);
     assert.equal(out.byLibraryId[LIB_DEMO].nested, undefined);
     assert.equal(LAUNCH_SETTING_KEYS.includes('fit_mode'), true);
@@ -80,12 +81,12 @@ describe('models launch prefs', () => {
       cache_type: 'f16',
       parallel: 2,
     });
-    assert.equal(prefs.byLibraryId[LIB_GGUF].ctx, 4096);
-    assert.equal(prefs.byLibraryId[LIB_GGUF].n_gpu_layers, 8);
+    assert.equal(prefs.byLibraryId[LIB_GGUF].ctx_pin, 4096);
+    assert.equal(prefs.byLibraryId[LIB_GGUF].n_gpu_layers_pin, 8);
     assert.equal(prefs.byLibraryId[LIB_GGUF].parallel, 2);
 
     prefs = await getLaunchPrefs();
-    assert.equal(prefs.byLibraryId[LIB_GGUF].fit_mode, 'manual');
+    assert.equal(prefs.byLibraryId[LIB_GGUF].fit_mode, undefined);
 
     prefs = await setLibraryLaunchSettings(LIB_GGUF, null);
     assert.equal(prefs.byLibraryId[LIB_GGUF], undefined);
@@ -122,8 +123,8 @@ describe('models launch prefs', () => {
       ctx: 16384,
       n_gpu_layers: 16,
     });
-    assert.equal(prefs.byLibraryId[LIB_DEMO].ctx, 16384);
-    assert.equal(prefs.byLibraryId[LIB_DEMO].n_gpu_layers, 16);
+    assert.equal(prefs.byLibraryId[LIB_DEMO].ctx_pin, 16384);
+    assert.equal(prefs.byLibraryId[LIB_DEMO].n_gpu_layers_pin, 16);
     assert.equal(prefs.byLibraryId[LIB_DEMO].lastLoadMs, 12000);
     assert.equal(prefs.byLibraryId[LIB_DEMO].lastWeightsBytes, 4_000_000_000);
   });
@@ -207,9 +208,22 @@ describe('models launch prefs', () => {
     assert.equal(row.n_cpu_moe, 4);
   });
 
+  test('a saved Manual row becomes Auto with pins; Auto echoes of ctx/cache_type are dropped', () => {
+    assert.deepEqual(
+      normalizeLaunchSettings({ fit_mode: 'manual', ctx: 101376, cache_type: 'f16', n_gpu_layers: 999, parallel: 1 }),
+      { ctx_pin: 101376, cache_type_pin: 'f16', parallel: 1 },
+    );
+    assert.deepEqual(normalizeLaunchSettings({ fit_mode: 'auto', ctx: 65536, cache_type: 'q8_0', n_gpu_layers: 20 }), {});
+    assert.deepEqual(
+      normalizeLaunchSettings({ ctx_pin: 32768, cache_type_pin: 'q4_0', n_gpu_layers_pin: 30, cache_type_pin_bad: 1 }),
+      { ctx_pin: 32768, cache_type_pin: 'q4_0', n_gpu_layers_pin: 30 },
+    );
+    assert.equal(normalizeLaunchSettings({ cache_type_pin: 'f17' }).cache_type_pin, undefined);
+  });
+
   test('out-of-range parity values are dropped rather than stored', async () => {
     const prefs = await setLibraryLaunchSettings('lib-parity-bad', {
-      ctx: 4096,
+      ctx_pin: 4096,
       threads: 0,
       seed: -5,
       rope_freq_base: -1,
@@ -219,7 +233,7 @@ describe('models launch prefs', () => {
       flash_attn: 'sometimes',
     });
     const row = prefs.byLibraryId['lib-parity-bad'];
-    assert.equal(row.ctx, 4096);
+    assert.equal(row.ctx_pin, 4096);
     assert.equal(row.threads, undefined);
     assert.equal(row.seed, undefined);
     assert.equal(row.rope_freq_base, undefined);

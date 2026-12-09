@@ -89,6 +89,10 @@ function fullOffloadNGpuLayers(nGpuLayers, ggufMeta) {
  * @property {boolean} [no_mmproj]
  * @property {boolean} [fast_images] Auto keeps the vision projector on the GPU even when it
  *   costs context; default off, which moves it to RAM whenever that buys context back.
+ * @property {number} [ctx_pin] Total `-c` the user pinned on top of Auto. Used even past the
+ *   fit: what does not fit runs from system RAM.
+ * @property {string} [cache_type_pin] KV type pinned on top of Auto; never degraded.
+ * @property {number} [n_gpu_layers_pin] `-ngl` pinned on top of Auto; turns `--fit` off.
  * @property {boolean} [mlock]
  * @property {string} [chat_template]
  * @property {string} [chat_template_file]
@@ -228,6 +232,13 @@ function effectiveLlamaSettings(merged) {
   if (merged.no_mmap === true) out.no_mmap = true;
   if (merged.no_mmproj === true) out.no_mmproj = true;
   if (merged.fast_images === true) out.fast_images = true;
+  if (positiveInt(merged.ctx_pin) != null) out.ctx_pin = positiveInt(merged.ctx_pin);
+  if (typeof merged.cache_type_pin === 'string' && merged.cache_type_pin.trim()) {
+    out.cache_type_pin = merged.cache_type_pin.trim();
+  }
+  if (finiteInt(merged.n_gpu_layers_pin) != null && Number(merged.n_gpu_layers_pin) >= 0) {
+    out.n_gpu_layers_pin = finiteInt(merged.n_gpu_layers_pin);
+  }
   if (merged.mlock === true) out.mlock = true;
   // A planned batch is re-planned on the next load; saving it would pin it as a user choice.
   if (!planBatched.has(merged)) {
@@ -379,11 +390,13 @@ function planOrPreferredFallback(opts, variant, parallel, kvUnified) {
   const budget = launchBudgetBytes(hardware, variant);
 
   if (!(budget > 0)) {
+    const pinnedPerSlot = Number(opts.pins?.ctxPerSlot) > 0 ? Math.trunc(Number(opts.pins.ctxPerSlot)) : 0;
+    const perSlot = pinnedPerSlot || PREFERRED_CONTEXT_TOKENS;
     return {
-      ctx: PREFERRED_CONTEXT_TOKENS,
-      ctxPerSlot: PREFERRED_CONTEXT_TOKENS,
+      ctx: pinnedPerSlot ? pinnedPerSlot * (kvUnified ? 1 : parallel) : PREFERRED_CONTEXT_TOKENS,
+      ctxPerSlot: perSlot,
       n_gpu_layers: isCpuLlamaVariant(variant) ? 0 : null,
-      cache_type: 'f16',
+      cache_type: opts.pins?.cache_type || 'f16',
       flash_attn: flashAttnForVariant(variant),
       fits: false,
       estimateGb: 0,
@@ -402,6 +415,7 @@ function planOrPreferredFallback(opts, variant, parallel, kvUnified) {
     kvUnified,
     projectorBytes: Number(opts.projectorBytes) || 0,
     fastImages: opts.fastImages === true,
+    pins: opts.pins,
   });
 }
 
@@ -567,15 +581,25 @@ export function buildLlamaServerLaunch(opts) {
   const skipMmproj = merged.no_mmproj === true || extraHasFlag('--no-mmproj');
   const attachMmproj = Boolean(mmprojPath) && !skipMmproj && !extraHasFlag('--mmproj');
   const userMmprojPlacement = extraHasFlag('--no-mmproj-offload') || extraHasFlag('--mmproj-offload');
+  const kvUnified = extraArgs.includes('--kv-unified') ||
+    (!extraArgs.includes('--no-kv-unified') && merged.kv_unified === true);
+  // Pins are the user's choices on top of Auto. A manual launch already owns ctx and cache_type.
+  const pinCtx = fitMode === 'auto' ? positiveInt(merged.ctx_pin) : undefined;
+  const pinCacheType = fitMode === 'auto' && typeof merged.cache_type_pin === 'string' && merged.cache_type_pin.trim()
+    ? merged.cache_type_pin.trim()
+    : undefined;
+  const pinNgl = fitMode === 'auto' ? finiteInt(merged.n_gpu_layers_pin) : undefined;
   const planOpts = {
     ...opts,
     hardware: launchHardware,
     projectorBytes: attachMmproj ? projectorBytesFor(Number(opts.mmprojBytes) || 0) : 0,
     projectorOffload: !extraHasFlag('--no-mmproj-offload'),
     fastImages: merged.fast_images === true,
+    pins: {
+      ...(pinCtx != null ? { ctxPerSlot: Math.max(1, Math.round(pinCtx / (kvUnified ? 1 : parallel))) } : {}),
+      ...(pinCacheType ? { cache_type: pinCacheType } : {}),
+    },
   };
-  const kvUnified = extraArgs.includes('--kv-unified') ||
-    (!extraArgs.includes('--no-kv-unified') && merged.kv_unified === true);
   const plan = planOrPreferredFallback(planOpts, variant, parallel, kvUnified);
 
   let warning = null;
@@ -588,6 +612,11 @@ export function buildLlamaServerLaunch(opts) {
     warning = manualOverBudgetWarning(planOpts, variant, merged, plan);
   } else {
     applyAutoPlan(merged, plan);
+    // Pinned GPU layers: the user's split, so --fit must not move it.
+    if (pinNgl != null && pinNgl >= 0) {
+      merged.n_gpu_layers = pinNgl;
+      merged.fit = false;
+    }
   }
   if (merged.split_mode === 'tensor') {
     merged.fit = false;
