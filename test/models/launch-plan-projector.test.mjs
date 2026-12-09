@@ -1,7 +1,7 @@
 /**
- * The vision projector (`--mmproj`) in the launch plan: llama.cpp puts it on the GPU and
- * `--fit` reserves room for it, so the plan budgets it there, and moves it to system RAM
- * (`--no-mmproj-offload`) only when on the GPU it would push MoE experts off the card.
+ * The vision projector (`--mmproj`) in the launch plan. Auto keeps it on the GPU when the plan
+ * still reaches its context goal with it there, or when Fast images asks for it; otherwise it
+ * runs from system RAM (`--no-mmproj-offload`). It never pushes MoE experts off the card.
  */
 
 import assert from 'node:assert/strict';
@@ -60,6 +60,8 @@ const QWEN4_GEOMETRY = {
   nextnPredictLayers: 1,
 };
 const QWEN4_WEIGHTS = 32036540704;
+/** The same weights with every field geometryFromGgufMetadata reads off the real header. */
+const QWEN4_REAL_GEOMETRY = { ...QWEN4_GEOMETRY, inputEmbdBytes: 349634560, mtpLayerBytes: 593886208 };
 /** unsloth/Qwen4-35B-A3B-GGUF mmproj-F16.gguf on disk. */
 const MMPROJ_FILE_BYTES = 899283200;
 const PROJECTOR = projectorBytesFor(MMPROJ_FILE_BYTES);
@@ -67,11 +69,11 @@ const PROJECTOR = projectorBytesFor(MMPROJ_FILE_BYTES);
 /** Free-VRAM readings on a 24 GB card, from a spilling plan to a roomy one. */
 const FREE_VRAM_STEPS = Array.from({ length: 21 }, (_, i) => 19 + i * 0.2);
 
-function hardware(freeVramGb) {
-  return { gpuVramGb: 24, freeVramGb, availableRamGb: 47, totalRamGb: 64, backend: 'cuda' };
+function hardware(freeVramGb, gpuVramGb = 24) {
+  return { gpuVramGb, freeVramGb, availableRamGb: 47, totalRamGb: 64, backend: 'cuda' };
 }
 
-function planQwen4(freeVramGb, projectorBytes = 0, variant = 'cuda-13') {
+function planQwen4(freeVramGb, projectorBytes = 0, variant = 'cuda-13', extra = {}) {
   return planLlamaLaunch({
     geometry: QWEN4_GEOMETRY,
     weightsBytes: QWEN4_WEIGHTS,
@@ -79,7 +81,13 @@ function planQwen4(freeVramGb, projectorBytes = 0, variant = 'cuda-13') {
     hardware: hardware(freeVramGb),
     variant,
     projectorBytes,
+    ...extra,
   });
+}
+
+/** Fast images on: the projector stays on the GPU unless it would spill experts. */
+function planFast(freeVramGb, projectorBytes = PROJECTOR) {
+  return planQwen4(freeVramGb, projectorBytes, 'cuda-13', { fastImages: true });
 }
 
 function launchQwen4(freeVramGb, extra = {}) {
@@ -96,9 +104,9 @@ function launchQwen4(freeVramGb, extra = {}) {
   });
 }
 
-/** First free-VRAM reading where the auto plan keeps the projector in RAM. */
+/** First free-VRAM reading where even Fast images has to keep the projector in RAM. */
 function tightFreeVram() {
-  const free = FREE_VRAM_STEPS.find((gb) => planQwen4(gb, PROJECTOR).mmprojOffload === false);
+  const free = FREE_VRAM_STEPS.find((gb) => planFast(gb).mmprojOffload === false);
   assert.ok(free != null, 'some reading on a 24 GB card is tight enough to move the projector');
   return free;
 }
@@ -135,32 +143,59 @@ describe('projector memory', () => {
 });
 
 describe('planLlamaLaunch with a vision projector', () => {
-  it('budgets the projector on the GPU when the card has room, at the cost of context', () => {
-    const roomy = planQwen4(23);
-    const withProjector = planQwen4(23, PROJECTOR);
-    assert.equal(withProjector.mmprojOffload, true);
-    assert.equal(withProjector.projectorBytes, PROJECTOR);
-    assert.equal(withProjector.expertsOnHostGb, 0);
-    assert.ok(withProjector.ctx < roomy.ctx, `${withProjector.ctx} vs ${roomy.ctx}`);
-    assert.equal(roomy.mmprojOffload, undefined);
-    assert.equal(roomy.projectorBytes, undefined);
+  it('moves the projector to RAM by default when that buys context toward the goal', () => {
+    // RTX 4090 with the desktop running: 23,036 MiB free. Measured: 94,208 tokens of q8_0 with
+    // the projector in RAM leave 1,555 MiB by llama.cpp's projection and decode at ~180 tok/s.
+    const real = { geometry: QWEN4_REAL_GEOMETRY };
+    const plan = planQwen4(22.496, PROJECTOR, 'cuda-13', real);
+    const without = planQwen4(22.496, 0, 'cuda-13', real);
+    assert.equal(plan.mmprojOffload, false);
+    assert.equal(plan.projectorBytes, PROJECTOR);
+    assert.equal(plan.expertsOnHostGb, 0);
+    assert.equal(plan.cache_type, 'q8_0');
+    assert.equal(plan.ctxPerSlot, 94208);
+    assert.equal(plan.ctx, without.ctx, 'in RAM the projector costs no context');
+    assert.match(plan.reason, /Vision projector .* kept in system RAM.*Fast images/);
   });
 
-  it('never lets the projector be what spills MoE experts', () => {
+  it('keeps the projector on the GPU with Fast images, at the cost of context', () => {
+    const real = { geometry: QWEN4_REAL_GEOMETRY };
+    const fast = planQwen4(22.496, PROJECTOR, 'cuda-13', { ...real, fastImages: true });
+    const roomy = planQwen4(22.496, PROJECTOR, 'cuda-13', real);
+    assert.equal(fast.mmprojOffload, true);
+    assert.equal(fast.expertsOnHostGb, 0);
+    assert.ok(fast.ctx < roomy.ctx, `${fast.ctx} vs ${roomy.ctx}`);
+    assert.ok(fast.ctx >= 32768, `planned ${fast.ctx}`);
+  });
+
+  it('keeps the projector on the GPU when the card reaches the goal with it there', () => {
+    const big = planLlamaLaunch({
+      geometry: QWEN4_GEOMETRY,
+      weightsBytes: QWEN4_WEIGHTS,
+      trainCtx: 1_048_576,
+      hardware: hardware(46, 48),
+      variant: 'cuda-13',
+      projectorBytes: PROJECTOR,
+    });
+    assert.equal(big.mmprojOffload, true);
+    assert.ok(big.ctxPerSlot >= 131072, `planned ${big.ctxPerSlot}`);
+  });
+
+  it('never lets the projector be what spills MoE experts, Fast images or not', () => {
     for (const gb of FREE_VRAM_STEPS) {
       const without = planQwen4(gb);
-      const withProjector = planQwen4(gb, PROJECTOR);
-      if (without.expertsOnHostGb === 0) {
-        assert.equal(withProjector.expertsOnHostGb, 0, `${gb} GB free`);
-        assert.ok(withProjector.ctx >= 32768, `${gb} GB free planned ${withProjector.ctx}`);
+      if (without.expertsOnHostGb !== 0) continue;
+      for (const plan of [planQwen4(gb, PROJECTOR), planFast(gb)]) {
+        assert.equal(plan.expertsOnHostGb, 0, `${gb} GB free`);
+        assert.ok(plan.ctx >= 32768, `${gb} GB free planned ${plan.ctx}`);
       }
     }
   });
 
-  it('moves the projector to RAM when on the GPU it would spill experts', () => {
+  it('moves the projector to RAM even with Fast images when on the GPU it would spill experts', () => {
     const free = tightFreeVram();
     const without = planQwen4(free);
-    const plan = planQwen4(free, PROJECTOR);
+    const plan = planFast(free);
     assert.equal(without.expertsOnHostGb, 0);
     assert.equal(plan.expertsOnHostGb, 0);
     assert.equal(plan.ctx, without.ctx);
@@ -168,9 +203,9 @@ describe('planLlamaLaunch with a vision projector', () => {
     assert.match(plan.reason, /Vision projector .* kept in system RAM/);
   });
 
-  it('keeps the projector on the GPU when experts spill either way', () => {
+  it('keeps the projector on the GPU with Fast images when experts spill either way', () => {
     // Already spilling: RAM would cost every image ~30x the encode time for ~1 GB of experts.
-    const plan = planQwen4(19, PROJECTOR);
+    const plan = planFast(19);
     assert.ok(planQwen4(19).expertsOnHostGb > 0);
     assert.ok(plan.expertsOnHostGb > 0);
     assert.equal(plan.mmprojOffload, true);
@@ -184,12 +219,19 @@ describe('planLlamaLaunch with a vision projector', () => {
 });
 
 describe('buildLlamaServerLaunch projector placement', () => {
-  it('attaches the projector on the GPU when there is room', () => {
+  it('attaches the projector in RAM by default on a 24 GB card, and on the GPU with Fast images', () => {
     const launch = launchQwen4(23);
     assert.equal(launch.args[launch.args.indexOf('--mmproj') + 1], '/models/mmproj-F16.gguf');
-    assert.equal(launch.args.includes('--no-mmproj-offload'), false);
-    assert.equal(launch.plan.mmprojOffload, true);
+    assert.equal(launch.args.includes('--no-mmproj-offload'), true);
+    assert.equal(launch.plan.mmprojOffload, false);
     assert.equal(launch.plan.projectorBytes, PROJECTOR);
+
+    const fast = launchQwen4(23, { settings: { fast_images: true } });
+    assert.equal(fast.args.includes('--no-mmproj-offload'), false);
+    assert.equal(fast.plan.mmprojOffload, true);
+    assert.ok(fast.plan.ctx < launch.plan.ctx);
+    assert.equal(fast.settings.fast_images, true, 'the switch is saved with the load settings');
+    assert.equal(launch.settings.fast_images, undefined);
   });
 
   it('passes --no-mmproj-offload when the plan keeps the projector in RAM', () => {
@@ -204,7 +246,7 @@ describe('buildLlamaServerLaunch projector placement', () => {
     assert.equal(forced.args.includes('--no-mmproj-offload'), false);
     assert.equal(forced.plan.mmprojOffload, true);
 
-    const kept = launchQwen4(23, { settings: { extra_args: ['--no-mmproj-offload'] } });
+    const kept = launchQwen4(23, { settings: { fast_images: true, extra_args: ['--no-mmproj-offload'] } });
     assert.equal(kept.args.filter((a) => a === '--no-mmproj-offload').length, 1);
     assert.equal(kept.plan.mmprojOffload, false);
   });

@@ -1938,6 +1938,29 @@ html:not(.minnow-os-enabled) .models-page.is-open {
   accent-color: var(--mn-accent);
 }
 
+.models-vision-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.models-field--switch {
+  gap: 0;
+}
+
+.models-field__switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--mn-fg);
+}
+
+.models-field--switch .models-field__help {
+  margin-top: 4px;
+}
+
 .models-field__label {
   font-size: 11px;
   font-weight: 600;

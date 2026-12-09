@@ -94,7 +94,7 @@ const BACKEND_OVERHEAD_GIB = {
 };
 
 /** Host-side allocations that exist for any run, GPU or not. */
-const HOST_OVERHEAD_GIB = 0.15;
+export const HOST_OVERHEAD_GIB = 0.15;
 
 /** llama.cpp's default micro-batch (`-ub`). */
 export const DEFAULT_UBATCH = 512;
@@ -260,16 +260,19 @@ export function computeBufferBytes(geometry, opts = {}) {
 const MTP_DRAFT_COMPUTE_SHARE = 0.56;
 
 /**
- * The second llama.cpp context `--spec-type draft-mtp` creates: an f16 KV cache (plus indexer
- * keys) for each MTP block at the full `-c`, and its own compute graph. Measured on Qwen4-35B-A3B
- * at 37888 tokens: 74 + 18.5 MiB of KV and a 118 MiB compute buffer next to the target's 211.
+ * The second llama.cpp context `--spec-type draft-mtp` creates: a KV cache (plus indexer keys)
+ * for each MTP block at the full `-c`, and its own compute graph. The cache is f16 unless
+ * `--spec-draft-type-k/v` set it; Auto sets it to the main KV type. Measured on Qwen4-35B-A3B
+ * at 37888 tokens: 74 + 18.5 MiB of f16 KV and a 118 MiB compute buffer next to the target's 211.
  * @param {ModelGeometry} geometry
  * @param {number} ctx
+ * @param {string | { k: string, v: string }} [cacheType] Draft KV type; default f16.
  */
-export function mtpDraftContextBytes(geometry, ctx) {
+export function mtpDraftContextBytes(geometry, ctx, cacheType = 'f16') {
   const heads = Math.max(0, Math.trunc(Number(geometry.nextnPredictLayers) || 0));
   if (!heads) return 0;
-  const kvPerToken = 4 * geometry.nKvHeads * geometry.headDim +
+  const { k, v } = kvElementBytesPair(cacheType);
+  const kvPerToken = (k + v) * geometry.nKvHeads * geometry.headDim +
     (Number(geometry.indexerKeyLength) || 0) * INDEXER_ELEMENT_BYTES;
   return heads * kvPerToken * Math.max(0, ctx) + computeBufferBytes(geometry) * MTP_DRAFT_COMPUTE_SHARE;
 }
@@ -313,6 +316,8 @@ export function weightsBytesFor(paramsB, quant) {
  * @property {boolean} [mtp] `false`: MTP is off, so llama.cpp never loads the MTP block(s)
  *   (`geometry.mtpLayerBytes`). Unset counts them, the safe side. `true` also counts the draft
  *   context MTP runs in (`mtpDraftContextBytes`).
+ * @property {KvCacheType} [draftCacheType] KV type of that draft context
+ *   (`--spec-draft-type-k/v`); default f16.
  * @property {number} [projectorBytes] Vision projector (`--mmproj`) weights plus its compute
  *   buffer (projectorBytesFor). It runs on the GPU whenever the model does.
  * @property {boolean} [projectorOffload] `false`: `--no-mmproj-offload` keeps the projector in
@@ -438,7 +443,9 @@ export function estimateRunMemory(input) {
   );
   const hostOverhead = HOST_OVERHEAD_GIB * GIB;
 
-  const draftContext = input.mtp === true ? mtpDraftContextBytes(geometry, ctx) : 0;
+  const draftContext = input.mtp === true
+    ? mtpDraftContextBytes(geometry, ctx, input.draftCacheType ?? 'f16')
+    : 0;
   const projector = Math.max(0, input.projectorBytes || 0);
   const projectorVram = onGpu && input.projectorOffload !== false ? projector : 0;
   const projectorRam = projector - projectorVram;

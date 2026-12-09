@@ -9,7 +9,7 @@ import { SPEC_TYPES } from '../../src/models/spec-decode.mjs';
 import {
   CONTEXT_LADDER,
   flashAttnForVariant,
-  FREE_VRAM_MARGIN_MIB,
+  FIT_TARGET_MIB,
   isCpuLlamaVariant,
   launchBudgetBytes,
   planLlamaLaunch,
@@ -87,6 +87,8 @@ function fullOffloadNGpuLayers(nGpuLayers, ggufMeta) {
  * @property {boolean} [skip_jinja]
  * @property {boolean} [no_mmap]
  * @property {boolean} [no_mmproj]
+ * @property {boolean} [fast_images] Auto keeps the vision projector on the GPU even when it
+ *   costs context; default off, which moves it to RAM whenever that buys context back.
  * @property {boolean} [mlock]
  * @property {string} [chat_template]
  * @property {string} [chat_template_file]
@@ -158,9 +160,9 @@ function fitTargetMib(hardware, variant) {
   const selected = Number(hardware?.selectedGpuVramGb) || 0;
   const gpuVramGb = selected > 0 ? selected : Number(hardware?.gpuVramGb) || 0;
   if (!isCpuLlamaVariant(variant) && gpuVramGb > 0) {
-    // With free VRAM measured, the plan already left FREE_VRAM_MARGIN_MIB of it; asking --fit
-    // for the card-sized reserve on top would make it spill experts the plan kept on the GPU.
-    if (Number(hardware?.freeVramGb) > 0) return FREE_VRAM_MARGIN_MIB;
+    // With free VRAM measured, the plan already left FREE_VRAM_MARGIN_MIB of it; --fit gets a
+    // smaller target so it moves experts only if the desktop grew since that reading.
+    if (Number(hardware?.freeVramGb) > 0) return FIT_TARGET_MIB;
     const reserveGib = Math.max(0.9, gpuVramGb * 0.08);
     return Math.max(1, Math.round(reserveGib * 1024));
   }
@@ -225,6 +227,7 @@ function effectiveLlamaSettings(merged) {
   }
   if (merged.no_mmap === true) out.no_mmap = true;
   if (merged.no_mmproj === true) out.no_mmproj = true;
+  if (merged.fast_images === true) out.fast_images = true;
   if (merged.mlock === true) out.mlock = true;
   // A planned batch is re-planned on the next load; saving it would pin it as a user choice.
   if (!planBatched.has(merged)) {
@@ -398,6 +401,7 @@ function planOrPreferredFallback(opts, variant, parallel, kvUnified) {
     parallel,
     kvUnified,
     projectorBytes: Number(opts.projectorBytes) || 0,
+    fastImages: opts.fastImages === true,
   });
 }
 
@@ -568,6 +572,7 @@ export function buildLlamaServerLaunch(opts) {
     hardware: launchHardware,
     projectorBytes: attachMmproj ? projectorBytesFor(Number(opts.mmprojBytes) || 0) : 0,
     projectorOffload: !extraHasFlag('--no-mmproj-offload'),
+    fastImages: merged.fast_images === true,
   };
   const kvUnified = extraArgs.includes('--kv-unified') ||
     (!extraArgs.includes('--no-kv-unified') && merged.kv_unified === true);
@@ -615,7 +620,8 @@ export function buildLlamaServerLaunch(opts) {
 
   if (attachMmproj) {
     args.push('--mmproj', mmprojPath);
-    // The auto plan keeps the projector in RAM only when on the GPU it would spill MoE experts.
+    // The auto plan keeps the projector in RAM when on the GPU it would cost context (unless
+    // Fast images is on) or spill MoE experts.
     if (fitMode === 'auto' && plan.mmprojOffload === false && !userMmprojPlacement) {
       args.push('--no-mmproj-offload');
     }
@@ -792,6 +798,19 @@ export function buildLlamaServerLaunch(opts) {
     const draftPMin = Number(merged.spec_draft_p_min);
     if (Number.isFinite(draftPMin) && draftPMin >= 0 && !extraHasFlag('--spec-draft-p-min')) {
       args.push('--spec-draft-p-min', String(draftPMin));
+    }
+    // The MTP draft context keeps its own KV cache at the full -c, f16 unless told otherwise.
+    // Auto matches it to the main cache: at q8_0 that frees ~100 MB at 112k on Qwen4-35B-A3B,
+    // with the same draft acceptance. Engines without draft-mtp by default may lack the flags.
+    if (
+      specType === 'draft-mtp' &&
+      fitMode === 'auto' &&
+      opts.defaultMtp !== false &&
+      (cacheTypeK !== 'f16' || cacheTypeV !== 'f16') &&
+      !extraHasFlag('--spec-draft-type-k') && !extraHasFlag('-ctkd') && !extraHasFlag('--cache-type-k-draft') &&
+      !extraHasFlag('--spec-draft-type-v') && !extraHasFlag('-ctvd') && !extraHasFlag('--cache-type-v-draft')
+    ) {
+      args.push('--spec-draft-type-k', cacheTypeK, '--spec-draft-type-v', cacheTypeV);
     }
   }
 

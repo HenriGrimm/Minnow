@@ -13,9 +13,11 @@ If loading fails, keep the model selected in **Local server** while you read the
 
 ### Qwen4-35B-A3B
 
-Select upstream **llama.cpp** in **Models → Engine**. If you have an older install, choose **Upgrade** to get Minnow’s Qwen4-capable build. In **Discover**, open **Qwen4-35B-A3B** or search for `unsloth/Qwen4-35B-A3B-GGUF`. **UD-IQ4_XS** uses about 32 GB of disk across two shards. Start with a 4,096-token context on a 24 GB GPU.
+Select upstream **llama.cpp** in **Models → Engine**. If you have an older install, choose **Upgrade** to get Minnow’s Qwen4-capable build. In **Discover**, open **Qwen4-35B-A3B** or search for `unsloth/Qwen4-35B-A3B-GGUF`. **UD-IQ4_XS** uses about 32 GB of disk across two shards. Leave the load settings on **Auto**: on a 24 GB GPU it keeps every weight on the card and plans about 94,000 tokens of context.
 
 For image input, enable vision in the load settings. Minnow can attach Unsloth's `mmproj-F16.gguf` from the repository root in the Hugging Face cache. For a standalone copy, place the projector beside both model shards and reload.
+
+With vision on, Auto runs the image encoder from system RAM whenever keeping it on the GPU would cost context. Images then take 10–20 seconds to read instead of under a second. Turn on **Fast images** to keep the encoder on the GPU; Auto plans less context to make room for it, about 32,000 tokens on a 24 GB GPU.
 
 Select **Low**, **High**, or **Extra high** for thinking. **High** is the model default. Turn thinking off for quick replies. Minnow uses Qwen's recommended sampler defaults for each mode and keeps customized values that differ from the shared sampler baseline.
 

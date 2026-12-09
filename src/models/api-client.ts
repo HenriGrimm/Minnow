@@ -174,6 +174,11 @@ export interface LlamaServeSettings {
   no_mmap?: boolean;
   /** Never attach the sibling `mmproj*.gguf` (vision off for this load). */
   no_mmproj?: boolean;
+  /**
+   * Auto keeps the vision projector on the GPU even when that costs context, so images encode
+   * in under a second. Off (default): it moves to system RAM whenever that buys context back.
+   */
+  fast_images?: boolean;
   /** `--mlock`; default off. */
   mlock?: boolean;
   /** llama-server `--chat-template` (may contain spaces). */

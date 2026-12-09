@@ -92,6 +92,8 @@ describe('inspector-launch draft helpers', () => {
     assert.deepEqual(settingsForDraft({ no_mmproj: true }), { no_mmproj: true });
     assert.equal(settingsForDraft({ fit_mode: 'manual', no_mmproj: true }).no_mmproj, true);
     assert.deepEqual(settingsForDraft({ no_mmproj: false }), {});
+    assert.deepEqual(settingsForDraft({ fast_images: true }), { fast_images: true });
+    assert.deepEqual(settingsForDraft({ fast_images: false }), {});
   });
 
   it('settingsForDraft(undefined) is {} so Load does not materialize 125k/999', () => {

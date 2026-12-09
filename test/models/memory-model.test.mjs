@@ -303,4 +303,15 @@ describe('mtpDraftContextBytes', () => {
     const unset = estimateRunMemory(base);
     assert.ok(Math.abs(on.vramBytes - unset.vramBytes - mtpDraftContextBytes(qwen4, 65536)) < 1);
   });
+
+  it('shrinks the draft KV with --spec-draft-type-k/v q8_0, and the estimate follows it', () => {
+    const f16 = mtpDraftContextBytes(qwen4, 114688);
+    const q8 = mtpDraftContextBytes(qwen4, 114688, 'q8_0');
+    // Indexer keys stay f32, so q8_0 saves the K/V share only: ~105 MiB at 112k.
+    assert.ok(f16 - q8 > 90 * MiB && f16 - q8 < 130 * MiB, `saved ${((f16 - q8) / MiB).toFixed(0)} MiB`);
+    const base = { geometry: { ...qwen4, layerBytes: 18 * 1024 ** 3, fixedBytes: 1024 ** 3 }, weightsBytes: 19 * 1024 ** 3, ctx: 114688, mtp: true };
+    const draftF16 = estimateRunMemory(base);
+    const draftQ8 = estimateRunMemory({ ...base, draftCacheType: 'q8_0' });
+    assert.ok(Math.abs(draftF16.vramBytes - draftQ8.vramBytes - (f16 - q8)) < 1);
+  });
 });

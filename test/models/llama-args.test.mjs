@@ -70,7 +70,7 @@ describe('llama args', () => {
     assert.equal(args[nglIdx + 1], '0');
   });
 
-  test('auto GPU with empty settings: --fit on, no -ngl, ladder -c, flash-attn on, fit-ctx, no swa-full', () => {
+  test('auto GPU with empty settings: --fit on, no -ngl, planned -c, flash-attn on, fit-ctx, no swa-full', () => {
     const args = buildLlamaServerArgs({
       modelPath: '/tmp/model.gguf',
       port: 8085,
@@ -84,13 +84,13 @@ describe('llama args', () => {
 
     assert.equal(flagValue(args, '--fit'), 'on');
     assert.equal(args.indexOf('-ngl'), -1);
-    assert.equal(flagValue(args, '-c'), '32768');
-    assert.equal(CONTEXT_LADDER.includes(Number(flagValue(args, '-c'))), true);
-    assert.ok(Number(flagValue(args, '-c')) <= 32768);
+    // 12 GB: f16 plans ~61k, so Auto steps to q8_0 for 90k on its way to the 128k goal.
+    assert.equal(flagValue(args, '-c'), '90112');
+    assert.equal(Number(flagValue(args, '-c')) % 4096, 0);
     assert.equal(flagValue(args, '--flash-attn'), 'on');
-    // Pin both sides including f16 so `--fit` cannot quantize only V.
-    assert.equal(flagValue(args, '--cache-type-k'), 'f16');
-    assert.equal(flagValue(args, '--cache-type-v'), 'f16');
+    // Pin both sides so `--fit` cannot quantize only V.
+    assert.equal(flagValue(args, '--cache-type-k'), 'q8_0');
+    assert.equal(flagValue(args, '--cache-type-v'), 'q8_0');
     assert.equal(flagValue(args, '--fit-ctx'), '4096');
     // 12 GB reserve is max(0.9 GiB, 8% of 12) = 0.96 GiB → 983 MiB (--fit-target units are MiB).
     assert.equal(flagValue(args, '--fit-target'), '983');
@@ -176,7 +176,7 @@ describe('llama args', () => {
     });
     assert.equal(flagValue(args, '--fit'), 'on');
     assert.equal(args.indexOf('-ngl'), -1);
-    assert.equal(flagValue(args, '-c'), '32768');
+    assert.equal(flagValue(args, '-c'), '90112');
   });
 
   test('GPU auto without hardware: --fit on, no -ngl, preferred -c (never ngl=999)', () => {
@@ -828,6 +828,37 @@ describe('llama args', () => {
     assert.equal(flagValue(userBatch.args, '-ub'), '1024');
     assert.equal(userBatch.args.includes('-b'), false);
     assert.equal(userBatch.settings.ubatch_size, 1024);
+  });
+
+  test('auto runs the MTP draft cache at the main KV type, and leaves forks and manual runs alone', () => {
+    const ggufMeta = {
+      arch: 'qwen4exp', nLayers: 41, nKvHeads: 2, headDim: 256, nEmbd: 2048, nVocab: 248320,
+      nExperts: 256, nFullAttentionLayers: 11, trainCtx: 1048576, nextnPredictLayers: 1,
+      layerBytes: 19733974528, fixedBytes: 771301376, hostResidentBytes: 11520258048,
+      expertBytes: 18001952768, indexerKeyLength: 128,
+    };
+    const base = {
+      modelPath: '/tmp/model.gguf', port: 8085, variant: 'cuda-13',
+      hardware: { gpuVramGb: 24, freeVramGb: 22.5, availableRamGb: 47, totalRamGb: 64, backend: 'cuda' },
+      ggufMeta, weightsBytes: 32036540704,
+    };
+    const auto = buildLlamaServerLaunch(base);
+    assert.equal(flagValue(auto.args, '--cache-type-k'), 'q8_0');
+    assert.equal(flagValue(auto.args, '--spec-draft-type-k'), 'q8_0');
+    assert.equal(flagValue(auto.args, '--spec-draft-type-v'), 'q8_0');
+
+    const fork = buildLlamaServerLaunch({ ...base, defaultMtp: false, settings: { spec_type: 'draft-mtp' } });
+    assert.equal(fork.args.includes('--spec-draft-type-k'), false, 'a fork may not know the flag');
+
+    const manual = buildLlamaServerLaunch({ ...base, settings: { fit_mode: 'manual', ctx: 65536, cache_type: 'q8_0' } });
+    assert.equal(manual.args.includes('--spec-draft-type-k'), false);
+
+    const own = buildLlamaServerLaunch({ ...base, settings: { extra_args: ['-ctkd', 'f16'] } });
+    assert.equal(own.args.includes('--spec-draft-type-k'), false);
+
+    const f16 = buildLlamaServerLaunch({ ...base, hardware: { ...base.hardware, gpuVramGb: 48, freeVramGb: 46 } });
+    assert.equal(flagValue(f16.args, '--cache-type-k'), 'f16');
+    assert.equal(f16.args.includes('--spec-draft-type-k'), false, 'f16 is already the draft default');
   });
 
   test('draft-mtp needs no draft model, and spec flags vanish when the mode is off', () => {

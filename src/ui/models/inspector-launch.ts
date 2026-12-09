@@ -94,6 +94,7 @@ export function settingsForDraft(draft: LlamaServeSettings | undefined): LlamaSe
     }
     if (draft.no_mmap === true) out.no_mmap = true;
     if (draft.no_mmproj === true) out.no_mmproj = true;
+    if (draft.fast_images === true) out.fast_images = true;
     if (draft.mlock === true) out.mlock = true;
     if (draft.chat_template) out.chat_template = draft.chat_template;
     if (draft.chat_template_file) out.chat_template_file = draft.chat_template_file;

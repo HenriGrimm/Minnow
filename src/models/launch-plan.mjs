@@ -1,15 +1,37 @@
 import {
   estimateRunMemory,
   GIB,
+  HOST_OVERHEAD_GIB,
   maxContextForBudget,
 } from './memory-model.mjs';
 import { GEOMETRY_UNCERTAINTY } from './model-geometry.mjs';
 
 /**
- * Context the auto plan reaches before it quantizes the KV cache. Above this the planner
- * keeps f16 and simply plans less context; below it, q8_0 / q4_0 buy back room.
+ * Context below which a MoE plan moves experts to system RAM to buy context back, and the
+ * context a CPU run stops at. Above it Auto never trades decode speed for more context.
  */
 export const PREFERRED_CONTEXT_TOKENS = 32_768;
+
+/**
+ * Context Auto works toward on a GPU: it steps the KV cache to q8_0 and moves the vision
+ * projector to system RAM (unless Fast images is on) until the plan reaches this, or runs out
+ * of card. f16 alone may plan past it, up to the trained window; quantized KV never does.
+ */
+export const AUTO_CONTEXT_GOAL_TOKENS = 131_072;
+
+/**
+ * q8_0 KV replaces f16 only when it plans at least this much more context. q8_0 decodes slower
+ * as the conversation deepens on upstream llama.cpp (Qwen4-35B-A3B on an RTX 4090, b13069:
+ * 193 → 123 tok/s from 2k to 95k tokens deep, against a flat ~175 at f16), so a small gain
+ * is not worth it.
+ */
+export const Q8_MIN_CONTEXT_GAIN = 1.25;
+
+/**
+ * Granularity of an Auto context: fine enough to hand the KV cache nearly all the free VRAM
+ * (one step is ~75 MB on Qwen4-35B-A3B at q8_0) instead of falling back to the next ladder rung.
+ */
+export const CONTEXT_STEP_TOKENS = 4096;
 
 /** Largest per-slot context the planner will emit (1M-token models such as Qwen4). */
 export const MAX_CONTEXT_TOKENS = 1_048_576;
@@ -22,8 +44,8 @@ export const MAX_CONTEXT_TOKENS = 1_048_576;
 export const MOE_SPILL_CONTEXT_TOKENS = 131_072;
 
 export const CONTEXT_LADDER = [
-  4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 98304, 131072, 196608, 262144,
-  393216, 524288, 786432, 1048576,
+  4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 81920, 98304, 114688, 131072,
+  196608, 262144, 393216, 524288, 786432, 1048576,
 ];
 
 /** KV types we will consider, in quality order. Quantized KV is a last resort. */
@@ -81,6 +103,9 @@ const MISSING_TRAIN_CTX = 8192;
  * @property {LaunchRequested} [requested]
  * @property {number} [projectorBytes] Attached vision projector, weights plus compute buffer
  *   (`projectorBytesFor`); 0 or unset when vision is off.
+ * @property {boolean} [fastImages] Keep the projector on the GPU even when it costs context
+ *   (images encode in well under a second instead of ~15 s). Default off: the projector moves
+ *   to system RAM whenever on the GPU it would keep the plan short of the context goal.
  */
 
 /**
@@ -150,12 +175,23 @@ function backendForVariant(variant) {
 }
 
 /**
- * Free VRAM llama.cpp `--fit` must leave when Minnow knows how much is free (`freeVramGb`).
- * `--fit` measures against free memory, not the card size: on a 24 GB card whose desktop held
- * 1.5 GB, a plan sized against the card left 286 MiB too little and `--fit` quietly moved MoE
- * experts to RAM (Qwen4 decode 134 → 114 tok/s).
+ * Free VRAM the plan leaves when Minnow knows how much is free (`freeVramGb`, llama.cpp's own
+ * reading). Sized for a Windows desktop: on an RTX 4090 with 23,036 MiB free, Qwen4-35B-A3B
+ * at 114,688 tokens left 1,098 MiB by llama.cpp's projection and decoded at 80-160 tok/s,
+ * erratically, while 98,304 tokens (1,458 MiB left) held 180-188 (2026-12-08, alternating runs).
+ * Other apps' VRAM moves around under the model, and WDDM shuffles memory once the card is that
+ * full. This margin plans 94,208 tokens there, leaving 1,555 MiB: 185 / 178 tok/s fresh.
  */
-export const FREE_VRAM_MARGIN_MIB = 1024;
+export const FREE_VRAM_MARGIN_MIB = 1408;
+
+/**
+ * `--fit-target` for a plan sized against measured free VRAM: below the plan's own margin, so
+ * `--fit` moves MoE experts to RAM only when the desktop grew by ~0.5 GB between the reading
+ * and the launch. `--fit` measures against free memory, not the card size: on a 24 GB card
+ * whose desktop held 1.5 GB, a plan sized against the card left 286 MiB too little and `--fit`
+ * quietly moved MoE experts to RAM (Qwen4 decode 134 → 114 tok/s).
+ */
+export const FIT_TARGET_MIB = 1024;
 
 /**
  * Bytes the run is allowed to consume. GPU cards keep a WDDM/UI reserve; CPU runs must
@@ -199,22 +235,54 @@ function lowerLadderRung(ctxPerSlot) {
   return CONTEXT_LADDER[idx - 1];
 }
 
+/**
+ * Largest Auto context ≤ n: the ladder below 32k, CONTEXT_STEP_TOKENS steps above it so a plan
+ * can use the whole card. 0 when n is below the first rung.
+ * @param {number} n
+ */
+export function snapAutoContext(n) {
+  const tokens = Math.trunc(Number(n) || 0);
+  if (tokens < PREFERRED_CONTEXT_TOKENS) return snapContextToLadder(tokens);
+  return Math.floor(tokens / CONTEXT_STEP_TOKENS) * CONTEXT_STEP_TOKENS;
+}
+
+/** Next lower Auto context, or 0. */
+function lowerAutoContext(ctxPerSlot) {
+  if (ctxPerSlot > PREFERRED_CONTEXT_TOKENS) {
+    return Math.max(PREFERRED_CONTEXT_TOKENS, ctxPerSlot - CONTEXT_STEP_TOKENS);
+  }
+  return lowerLadderRung(ctxPerSlot);
+}
+
 /** @param {number} bytes */
 function budgetGbLabel(bytes) {
   return Math.round((bytes / GIB) * 10) / 10;
 }
 
 /**
- * Auto-mode launch plan — "as much context as fits", the way llama.cpp's own auto context
- * works:
+ * Auto-mode launch plan: as much context as the card holds, toward AUTO_CONTEXT_GOAL_TOKENS,
+ * with every weight on the GPU.
  *
- * 1. Aim for the model's trained window (`trainCtx`, capped at 1M), at f16 KV, with every
- *    weight on the GPU. Plan the largest ladder rung that fits.
- * 2. Only when f16 cannot reach PREFERRED_CONTEXT_TOKENS, quantize the KV cache to q8_0 to buy
- *    room back (never past that floor). q4_0 is the last resort for a model that would not
- *    start otherwise. CPU runs stop at PREFERRED_CONTEXT_TOKENS.
- * 3. When even that fails and the model is a MoE, plan with its experts in system RAM
- *    (`--fit` moves them) and aim for MOE_SPILL_CONTEXT_TOKENS.
+ * 1. Budget: free VRAM as llama.cpp measures it, less FREE_VRAM_MARGIN_MIB so the desktop and
+ *    other apps keep room (`launchBudgetBytes`). Context is sized in CONTEXT_STEP_TOKENS steps,
+ *    so the KV cache gets nearly all of what is left after the weights.
+ * 2. KV type: f16 first, which may plan past the goal up to the trained window. When f16 falls
+ *    short of the goal, q8_0 takes over if it plans Q8_MIN_CONTEXT_GAIN more context (never
+ *    past the goal). q4_0 is only for a model that would not start otherwise. CPU runs stop at
+ *    PREFERRED_CONTEXT_TOKENS.
+ * 3. Vision projector (`projectorBytes`): on the GPU when the plan still reaches the goal (or
+ *    the trained window) with it there, or when `fastImages` asks for it; otherwise in system
+ *    RAM (`mmprojOffload: false`, `--no-mmproj-offload`). It also leaves the card whenever on the
+ *    GPU it would push MoE experts off it. Qwen4-35B-A3B's mmproj-F16 (~1.1 GB with its compute
+ *    buffer) encodes a 1920x1080 image in 0.5 s on an RTX 4090 and in 16 s on the CPU; on a
+ *    24 GB card it is worth ~60k tokens of q8_0 context (94,208 → 32,768).
+ * 4. A MoE whose best GPU plan stays under PREFERRED_CONTEXT_TOKENS moves experts to system RAM
+ *    (`--fit` moves them) and aims for MOE_SPILL_CONTEXT_TOKENS. Above that Auto keeps every
+ *    expert on the card: spilled experts cost ~15% of every token's decode.
+ *
+ * Unsloth Studio's Auto steps f16 → q8_0 toward 128k too, but plans from a lower free-VRAM
+ * reading and prices the projector at 8k context, so on the same RTX 4090 it planned 37,888
+ * tokens and left ~2.9 GB of the card idle; this plan reaches 94,208 with the projector in RAM.
  *
  * Weights llama.cpp keeps on the host regardless (the n-gram embedding table) never count
  * against the card. `requested.ctx` is an upper cap only; `requested.cache_type` is a starting
@@ -224,14 +292,6 @@ function budgetGbLabel(bytes) {
  * 123 → 154-198 tok/s (b12973, 2026-12-05); Qwen4-35B-A3B on the card decodes 132 → 167 on
  * b12973 and 136 → 189 on b13069 for ~9% slower prompt reading at 11.7k tokens, and with eight
  * layers of experts in system RAM still 95 → 111 with prompt reading unchanged.
- *
- * An attached vision projector is planned on the GPU (`projectorBytes`), since llama.cpp puts
- * it there and `--fit` reserves room for it. It moves to system RAM (`mmprojOffload: false`,
- * `--no-mmproj-offload`) only when it is what would push MoE experts off the card, or keep the
- * model from fitting at all. On the GPU the projector costs context; in RAM it costs every
- * image: Qwen4-35B-A3B's mmproj-F16 (~1.1 GB with its compute buffer) encodes a 1920x1080
- * image in 0.5 s on an RTX 4090 and in 16 s on the CPU, while spilled experts cost ~15% of
- * every token's decode.
  *
  * @param {LaunchPlanInput} input
  * @returns {LlamaLaunchPlan}
@@ -251,7 +311,11 @@ export function planLlamaLaunch(input) {
 
   const budgetBytes = launchBudgetBytes(hardware, variant);
   const uncertainty = GEOMETRY_UNCERTAINTY[geometry.source] ?? GEOMETRY_UNCERTAINTY.heuristic;
-  const effectiveBudget = budgetBytes / uncertainty;
+  // The estimate's fit figure carries the host-side overhead every run makes. Against a measured
+  // free-VRAM reading that only costs context: at 114,688 tokens of q8_0 Qwen4-35B-A3B the
+  // estimate less it is 21,992 MiB where llama.cpp projects 21,937 (RTX 4090, b13069).
+  const hostCredit = !cpu && Number(hardware.freeVramGb) > 0 ? HOST_OVERHEAD_GIB * GIB : 0;
+  const effectiveBudget = (budgetBytes + hostCredit) / uncertainty;
   const availableRam = (Number(hardware.availableRamGb) || 0) * GIB;
   const ramBudget = availableRam > 0 ? availableRam * SPILL_RAM_FRACTION : Infinity;
 
@@ -266,6 +330,9 @@ export function planLlamaLaunch(input) {
     target = Math.min(target, Math.trunc(Number(requested.ctx)));
   }
   const floor = snapContextToLadder(Math.min(PREFERRED_CONTEXT_TOKENS, target)) || MIN_LADDER;
+  // CPU runs keep their 32k ceiling; quantized KV never plans past what f16 is aiming for.
+  const goal = cpu ? floor : snapAutoContext(Math.min(AUTO_CONTEXT_GOAL_TOKENS, target)) || floor;
+  const fastImages = input.fastImages === true;
 
   const moe = Number(geometry.expertBytes) > 0 || Number(geometry.nExperts) > 0;
   // Auto runs MTP on any weights with heads; without them llama.cpp never loads the block.
@@ -292,9 +359,15 @@ export function planLlamaLaunch(input) {
       expertsOnHostBytes,
       ubatch: expertsOnHostBytes > 0 ? SPILL_UBATCH : gpuUbatch,
       mtp: wantsMtp,
+      // Auto runs the draft cache at the main KV type (`--spec-draft-type-k/v`).
+      draftCacheType: cacheType,
       projectorBytes,
       projectorOffload,
     });
+
+  /** Auto context ≤ n: the ladder on CPU runs, CONTEXT_STEP_TOKENS steps on a GPU. */
+  const snap = (/** @type {number} */ n) => (cpu ? snapContextToLadder(n) : snapAutoContext(n));
+  const lower = (/** @type {number} */ n) => (cpu ? lowerLadderRung(n) : lowerAutoContext(n));
 
   // A fork-only type (turbo3 …) is already the small end: plan it as-is, never swap it for q4_0.
   const forkType =
@@ -324,17 +397,18 @@ export function planLlamaLaunch(input) {
     });
     if (fittedTotal <= 0) return 0;
 
-    let ctxPerSlot = snapContextToLadder(Math.min(Math.floor(fittedTotal / contextSlots), cap));
+    let ctxPerSlot = snap(Math.min(Math.floor(fittedTotal / contextSlots), cap));
     while (ctxPerSlot >= MIN_LADDER && !fitsAt(ctxPerSlot * contextSlots)) {
-      ctxPerSlot = lowerLadderRung(ctxPerSlot);
+      ctxPerSlot = lower(ctxPerSlot);
     }
     return ctxPerSlot >= MIN_LADDER ? ctxPerSlot : 0;
   }
 
   /**
-   * First KV type that reaches `goal`; otherwise the type that fits the most context.
-   * A quantized type only buys context back up to `goal`: planning past it would hand a
-   * smaller card more (lower-quality) context than a bigger card gets at f16.
+   * The KV type and context for one placement. f16 wins when it reaches `goal`; otherwise a
+   * quantized type takes over when it plans Q8_MIN_CONTEXT_GAIN more context (capped at
+   * `goal`: past it a smaller card would get more, lower-quality context than a bigger card
+   * gets at f16). q4_0 is tried only when nothing else starts.
    * @param {number} cap
    * @param {number} spill
    * @param {number} goal
@@ -345,8 +419,10 @@ export function planLlamaLaunch(input) {
       // q4_0 KV costs real quality; it is only for getting a model to start at all.
       if (type === 'q4_0' && index > 0 && best.ctxPerSlot >= MIN_LADDER) break;
       const fitted = fitPerSlot(type, index === 0 ? cap : Math.min(cap, goal), spill);
-      if (fitted >= goal) return { cache_type: type, ctxPerSlot: fitted };
-      if (fitted > best.ctxPerSlot) best = { cache_type: type, ctxPerSlot: fitted };
+      if (index === 0 && fitted >= goal) return { cache_type: type, ctxPerSlot: fitted };
+      const worthIt = best.ctxPerSlot < MIN_LADDER || fitted >= best.ctxPerSlot * Q8_MIN_CONTEXT_GAIN;
+      if (fitted > best.ctxPerSlot && worthIt) best = { cache_type: type, ctxPerSlot: fitted };
+      if (best.ctxPerSlot >= goal) return best;
     }
     return best;
   }
@@ -359,15 +435,15 @@ export function planLlamaLaunch(input) {
   function planAttempt(offload) {
     projectorOffload = offload;
     gpuUbatch = undefined;
-    let { cache_type, ctxPerSlot } = pickCacheType(target, 0, floor);
+    let { cache_type, ctxPerSlot } = pickCacheType(target, 0, goal);
 
     // A MoE on the GPU reads prompts faster with a bigger micro-batch. Context comes first: take
-    // the bigger batch only when it costs no context, or the plan still reaches the spill goal.
+    // the bigger batch only when it costs no context, or the plan still reaches the goal.
     if (!cpu && moe && ctxPerSlot >= floor) {
       gpuUbatch = MOE_GPU_UBATCH;
-      const batched = pickCacheType(target, 0, floor);
+      const batched = pickCacheType(target, 0, goal);
       const keeps = batched.cache_type === cache_type &&
-        (batched.ctxPerSlot >= ctxPerSlot || batched.ctxPerSlot >= Math.min(target, MOE_SPILL_CONTEXT_TOKENS));
+        (batched.ctxPerSlot >= ctxPerSlot || batched.ctxPerSlot >= goal);
       if (keeps) ({ cache_type, ctxPerSlot } = batched);
       else gpuUbatch = undefined;
     }
@@ -390,10 +466,23 @@ export function planLlamaLaunch(input) {
   }
 
   let attempt = planAttempt(true);
-  if (!cpu && projectorBytes > 0 && (attempt.expertsOnHost > 0 || !attempt.fits)) {
-    const projectorInRam = planAttempt(false);
-    if (projectorInRam.fits && (!attempt.fits || projectorInRam.expertsOnHost <= 0)) {
-      attempt = projectorInRam;
+  if (!cpu && projectorBytes > 0) {
+    // On the GPU the projector costs context; in RAM it costs every image. It moves when it
+    // would spill experts or keep the model from starting, and, unless Fast images is on, when
+    // it keeps the plan short of the goal and RAM placement buys that context back.
+    const short = attempt.ctxPerSlot < goal;
+    if (attempt.expertsOnHost > 0 || !attempt.fits || (short && !fastImages)) {
+      const projectorInRam = planAttempt(false);
+      const keepsCard = projectorInRam.expertsOnHost <= attempt.expertsOnHost;
+      const moreContext = projectorInRam.ctxPerSlot > attempt.ctxPerSlot;
+      if (
+        projectorInRam.fits &&
+        (!attempt.fits ||
+          (attempt.expertsOnHost > 0 && projectorInRam.expertsOnHost <= 0) ||
+          (!fastImages && keepsCard && moreContext))
+      ) {
+        attempt = projectorInRam;
+      }
     }
   }
   projectorOffload = attempt.offload;
@@ -427,7 +516,7 @@ export function planLlamaLaunch(input) {
         ? `${fitLabel}; clamped from ${target}.`
         : `${fitLabel}.`;
   const reason = projectorBytes > 0 && !cpu && !projectorOffload
-    ? `${baseReason} Vision projector (~${budgetGbLabel(projectorBytes)} GB) kept in system RAM so the model stays on the GPU.`
+    ? `${baseReason} Vision projector (~${budgetGbLabel(projectorBytes)} GB) kept in system RAM to leave the card to the model and its context; turn on Fast images to keep it on the GPU.`
     : baseReason;
 
   const mtp = fits && wantsMtp;

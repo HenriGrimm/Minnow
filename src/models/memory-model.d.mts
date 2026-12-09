@@ -40,6 +40,8 @@ export interface MemoryEstimateInput {
    * `true` also counts the draft context MTP runs in.
    */
   mtp?: boolean;
+  /** KV type of the MTP draft context (`--spec-draft-type-k/v`); default f16. */
+  draftCacheType?: KvCacheType;
   /** Vision projector (`--mmproj`) weights plus compute buffer; on the GPU whenever the model is. */
   projectorBytes?: number;
   /** `false`: `--no-mmproj-offload` keeps the projector in system RAM. */
@@ -98,7 +100,13 @@ export declare function computeBufferBytes(
   opts?: { ubatch?: number },
 ): number;
 /** KV cache and compute graph of the draft context `--spec-type draft-mtp` creates. */
-export declare function mtpDraftContextBytes(geometry: ModelGeometry, ctx: number): number;
+/** Host-side allocations every run makes, GPU or not (GiB). */
+export declare const HOST_OVERHEAD_GIB: number;
+export declare function mtpDraftContextBytes(
+  geometry: ModelGeometry,
+  ctx: number,
+  cacheType?: KvCacheType,
+): number;
 export declare function backendOverheadBytes(
   backend?: string | null,
   deviceCount?: number,

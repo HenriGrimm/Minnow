@@ -39,6 +39,7 @@ const LAUNCH_SETTING_KEYS = [
   'env',
   'no_mmap',
   'no_mmproj',
+  'fast_images',
   'mlock',
   'chat_template',
   'chat_template_file',
@@ -84,6 +85,7 @@ const PROGRESS_KEYS = ['lastLoadMs', 'lastWeightsBytes'];
  * @property {Record<string, string>} [env]
  * @property {boolean} [no_mmap]
  * @property {boolean} [no_mmproj]
+ * @property {boolean} [fast_images]
  * @property {boolean} [mlock]
  * @property {string} [chat_template]
  * @property {string} [chat_template_file]
@@ -241,6 +243,7 @@ export function normalizeLaunchSettings(raw, opts = {}) {
 
   if (typeof src.no_mmap === 'boolean') out.no_mmap = src.no_mmap;
   if (typeof src.no_mmproj === 'boolean') out.no_mmproj = src.no_mmproj;
+  if (typeof src.fast_images === 'boolean') out.fast_images = src.fast_images;
   if (typeof src.mlock === 'boolean') out.mlock = src.mlock;
 
   if (typeof src.chat_template === 'string' && src.chat_template.trim()) {

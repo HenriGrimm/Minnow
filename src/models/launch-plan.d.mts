@@ -1,10 +1,19 @@
 import type { ModelGeometry } from './model-geometry.d.mts';
 
 /**
- * Context the auto plan reaches before it quantizes the KV cache; above it the plan keeps
- * f16 and simply plans less context.
+ * Context below which a MoE plan moves experts to system RAM for more context, and the
+ * ceiling of a CPU run.
  */
 export declare const PREFERRED_CONTEXT_TOKENS: 32768;
+
+/** Context Auto works toward on a GPU (q8_0 KV, projector in RAM) before settling for less. */
+export declare const AUTO_CONTEXT_GOAL_TOKENS: 131072;
+
+/** q8_0 KV replaces f16 only when it plans at least this much more context. */
+export declare const Q8_MIN_CONTEXT_GAIN: 1.25;
+
+/** Auto context granularity above 32k. */
+export declare const CONTEXT_STEP_TOKENS: 4096;
 
 /** Largest per-slot context the planner emits. */
 export declare const MAX_CONTEXT_TOKENS: 1048576;
@@ -13,7 +22,10 @@ export declare const MAX_CONTEXT_TOKENS: 1048576;
 export declare const MOE_SPILL_CONTEXT_TOKENS: 131072;
 export declare const SPILL_UBATCH: 4096;
 export declare const MOE_GPU_UBATCH: 2048;
-export declare const FREE_VRAM_MARGIN_MIB: 1024;
+/** Free VRAM a plan leaves against a measured free-VRAM reading. */
+export declare const FREE_VRAM_MARGIN_MIB: 1408;
+/** `--fit-target` for such a plan; below the margin so `--fit` only acts on a real squeeze. */
+export declare const FIT_TARGET_MIB: 1024;
 
 /**
  * Per-slot context sizes the planner will emit. Includes non-power-of-two rungs so a
@@ -29,6 +41,8 @@ export interface LaunchHardware {
   availableRamGb?: number | null;
   totalRamGb?: number | null;
   backend?: string | null;
+  /** Free VRAM measured just before launch; caps the budget at free minus the margin. */
+  freeVramGb?: number | null;
 }
 
 /**
@@ -56,6 +70,11 @@ export interface LaunchPlanInput {
   requested?: LaunchRequested;
   /** Attached vision projector, weights plus compute buffer; 0 or unset when vision is off. */
   projectorBytes?: number;
+  /**
+   * Keep the projector on the GPU even when it costs context. Default off: it moves to system
+   * RAM whenever on the GPU it would keep the plan short of the context goal.
+   */
+  fastImages?: boolean;
 }
 
 export interface LaunchPlanClampedFrom {
@@ -113,4 +132,6 @@ export declare function launchBudgetBytes(
   variant?: string | null,
 ): number;
 export declare function snapContextToLadder(n: number): number;
+/** Largest Auto context ≤ n: ladder rungs below 32k, 4096-token steps above. */
+export declare function snapAutoContext(n: number): number;
 export declare function planLlamaLaunch(input: LaunchPlanInput): LlamaLaunchPlan;

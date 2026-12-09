@@ -54,6 +54,7 @@ import {
   contextSliderMax,
   displayedLaunchFrom,
   inspectorLaunchPlan,
+  isManualDraft,
   settingsForDraft,
   snapCtxPerSlot,
   type DisplayedLaunch,
@@ -61,6 +62,7 @@ import {
 import type { LibraryModel } from '../../models/library';
 import { defaultEngineFor, enginesForModel } from '../../models/engine-support';
 import { setStatus } from '../status';
+import { createSwitch } from '../components/switch';
 import {
   chip,
   el,
@@ -449,6 +451,29 @@ function checkboxField(
   input.checked = checked;
   input.addEventListener('change', () => onChange(input.checked));
   wrap.append(input, el('span', undefined, label));
+  return wrap;
+}
+
+/** Auto's projector placement: on the GPU for fast images, or in RAM for more context. */
+function fastImagesField(checked: boolean, onChange: (checked: boolean) => void): HTMLElement {
+  const wrap = el('div', 'models-field models-field--switch');
+  const row = el('div', 'models-field__switch-row');
+  const label = el('span', 'models-field__switch-label', 'Fast images');
+  label.id = 'modelsFastImagesLabel';
+  const help = el(
+    'span',
+    'models-field__help',
+    'Keeps the image encoder on the GPU, so an image reads in under a second instead of 10–20 s. It takes about a gigabyte of VRAM from the context. Off, Auto moves the encoder to system RAM only when that buys context back.',
+  );
+  help.id = 'modelsFastImagesHelp';
+  const toggle = createSwitch({
+    checked,
+    labelledBy: label.id,
+    describedBy: help.id,
+    onChange,
+  });
+  row.append(label, toggle.root);
+  wrap.append(row, help);
   return wrap;
 }
 
@@ -1069,7 +1094,10 @@ function renderLoadTab(model: LibraryModel, body: HTMLElement): void {
   kvField.appendChild(kvHelp);
   configBlock.appendChild(kvField);
   if (model.format === 'GGUF' && model.hasProjector) {
-    configBlock.appendChild(
+    // One cell for vision and its placement, so the switch sits under its checkbox in the grid.
+    const visionGroup = el('div', 'models-vision-group');
+    configBlock.appendChild(visionGroup);
+    visionGroup.appendChild(
       checkboxField('Vision (load image projector)', draft?.no_mmproj !== true, (checked) => {
         persistDraft(
           model,
@@ -1077,8 +1105,22 @@ function renderLoadTab(model: LibraryModel, body: HTMLElement): void {
             no_mmproj: checked ? undefined : true,
           }),
         );
+        refreshAfterTouch();
       }),
     );
+    // Auto decides where the projector runs; a manual load leaves it on the GPU.
+    if (draft?.no_mmproj !== true && !isManualDraft(draft)) {
+      visionGroup.appendChild(
+        fastImagesField(draft?.fast_images === true, (checked) => {
+          persistDraft(
+            model,
+            applyPassThroughTouch(draftFor(model.id), displayed, {
+              fast_images: checked ? true : undefined,
+            }),
+          );
+        }),
+      );
+    }
   }
   const durationHint = loadDurationHint(model);
   if (durationHint) configBlock.appendChild(durationHint);

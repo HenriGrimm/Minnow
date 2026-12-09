@@ -10,7 +10,9 @@ import { describe, it } from 'node:test';
 
 import { DEFAULT_CONTEXT_TOKENS } from '../../server/models/default-context-tokens.js';
 import {
+  AUTO_CONTEXT_GOAL_TOKENS,
   CONTEXT_LADDER,
+  CONTEXT_STEP_TOKENS,
   launchBudgetBytes,
   MAX_CONTEXT_TOKENS,
   MOE_SPILL_CONTEXT_TOKENS,
@@ -19,6 +21,8 @@ import {
   FREE_VRAM_MARGIN_MIB,
   planLlamaLaunch,
   PREFERRED_CONTEXT_TOKENS,
+  Q8_MIN_CONTEXT_GAIN,
+  snapAutoContext,
   snapContextToLadder,
 } from '../../src/models/launch-plan.mjs';
 import { estimateRunMemory, GIB, weightsBytesFor } from '../../src/models/memory-model.mjs';
@@ -102,10 +106,19 @@ describe('launch-plan constants', () => {
 
   it('exports the locked context ladder including non-power-of-two rungs', () => {
     assert.deepEqual(CONTEXT_LADDER, [
-      4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 98304, 131072, 196608, 262144,
-      393216, 524288, 786432, 1048576,
+      4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536, 81920, 98304, 114688, 131072,
+      196608, 262144, 393216, 524288, 786432, 1048576,
     ]);
     assert.equal(MAX_CONTEXT_TOKENS, CONTEXT_LADDER[CONTEXT_LADDER.length - 1]);
+  });
+
+  it('aims Auto at 128k and sizes it in 4k steps above 32k', () => {
+    assert.equal(AUTO_CONTEXT_GOAL_TOKENS, 131072);
+    assert.equal(CONTEXT_STEP_TOKENS, 4096);
+    assert.equal(snapAutoContext(114000), 110592);
+    assert.equal(snapAutoContext(114688), 114688);
+    assert.equal(snapAutoContext(30000), 24576, 'the ladder still rules below 32k');
+    assert.equal(snapAutoContext(3000), 0);
   });
 });
 
@@ -151,17 +164,17 @@ describe('snapContextToLadder', () => {
 // ── planLlamaLaunch 8B dense ─────────────────────────────────────────────────
 
 describe('planLlamaLaunch 8B dense × VRAM', () => {
-  // Locked 2026-12-05 (auto context: as much as fits, up to trainCtx) from planLlamaLaunch +
-  // weightsBytesFor(8, 'Q4_K_M'). 8 GB trades f16 for q8_0 to get closer to the 32k floor.
+  // Locked 2026-12-08 (auto context: toward 128k, q8_0 when it plans 25% more than f16) from
+  // planLlamaLaunch + weightsBytesFor(8, 'Q4_K_M'). 12 GB trades f16 for q8_0 to pass 64k.
   const EXPECTED = {
     6: { ctxPerSlot: 4096, cache_type: 'q4_0', fits: false },
     8: { ctxPerSlot: 24576, cache_type: 'q8_0', fits: true },
-    12: { ctxPerSlot: 32768, cache_type: 'f16', fits: true },
+    12: { ctxPerSlot: 90112, cache_type: 'q8_0', fits: true },
     24: { ctxPerSlot: 131072, cache_type: 'f16', fits: true },
     96: { ctxPerSlot: 131072, cache_type: 'f16', fits: true },
   };
 
-  it('matches the locked ctx table and stays on the ladder', () => {
+  it('matches the locked ctx table and stays on the Auto grid', () => {
     for (const vram of VRAM_GBS) {
       const plan = planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, vram);
       const expected = EXPECTED[vram];
@@ -169,7 +182,7 @@ describe('planLlamaLaunch 8B dense × VRAM', () => {
       assert.equal(plan.ctx, expected.ctxPerSlot, `${vram}GB ctx at parallel=1`);
       assert.equal(plan.cache_type, expected.cache_type, `${vram}GB cache_type`);
       assert.equal(plan.fits, expected.fits, `${vram}GB fits`);
-      assert.equal(CONTEXT_LADDER.includes(plan.ctxPerSlot), true);
+      assert.equal(snapAutoContext(plan.ctxPerSlot), plan.ctxPerSlot);
       assert.equal(plan.ctx <= TRAIN_CTX, true);
       assert.equal(plan.ctxPerSlot <= TRAIN_CTX, true);
     }
@@ -190,21 +203,36 @@ describe('planLlamaLaunch 8B dense × VRAM', () => {
     assert.equal(planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 8).ctxPerSlot, 24576);
   });
 
-  it('quantizes KV only up to the 32k floor, so a smaller card never out-plans a bigger one', () => {
-    const small = planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 8);
+  it('quantizes KV only up to the 128k goal, so a smaller card never out-plans a bigger one', () => {
+    const small = planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 12);
     assert.equal(small.cache_type, 'q8_0');
-    assert.ok(small.ctxPerSlot <= PREFERRED_CONTEXT_TOKENS);
+    assert.ok(small.ctxPerSlot <= AUTO_CONTEXT_GOAL_TOKENS);
+    assert.ok(small.ctxPerSlot <= planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 24).ctxPerSlot);
   });
 
-  it('never reaches for q4_0 KV while q8_0 can start the model', () => {
-    for (const vram of [8, 12, 24, 96]) {
-      assert.notEqual(planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, vram).cache_type, 'q4_0', `${vram}GB`);
-    }
+  it('keeps f16 when q8_0 would not plan 25% more context', () => {
+    const withFree = (freeVramGb) =>
+      planLlamaLaunch({
+        geometry: DENSE_8B,
+        weightsBytes: WEIGHTS_8B_Q4_KM,
+        trainCtx: TRAIN_CTX,
+        hardware: { ...cudaHw(24), freeVramGb },
+        variant: 'cuda-12.4',
+      });
+    // 20 GB free: f16 plans 110,592; q8_0 could reach the 131,072 goal, only 18.5% more.
+    const near = withFree(20);
+    assert.equal(near.cache_type, 'f16');
+    assert.equal(near.ctxPerSlot, 110592);
+    // 18 GB free: f16 falls far enough short that q8_0 takes over and reaches the goal.
+    const short = withFree(18);
+    assert.equal(short.cache_type, 'q8_0');
+    assert.equal(short.ctxPerSlot, AUTO_CONTEXT_GOAL_TOKENS);
+    assert.ok(Q8_MIN_CONTEXT_GAIN > 1);
   });
 
-  it('defaults to f16 KV when the card has room', () => {
-    assert.equal(planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 12).cache_type, 'f16');
+  it('defaults to f16 KV when the card has room for the goal', () => {
     assert.equal(planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 24).cache_type, 'f16');
+    assert.equal(planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 96).cache_type, 'f16');
   });
 
   it('does not fit 6 GB even after KV degradation — estimate may exceed budget when fits is false', () => {
@@ -233,7 +261,7 @@ describe('planLlamaLaunch 30B-A3B MoE × VRAM', () => {
     6: { ctxPerSlot: 4096, cache_type: 'q4_0', fits: false },
     8: { ctxPerSlot: 4096, cache_type: 'q4_0', fits: false },
     12: { ctxPerSlot: 4096, cache_type: 'q4_0', fits: false },
-    24: { ctxPerSlot: 32768, cache_type: 'f16', fits: true },
+    24: { ctxPerSlot: 65536, cache_type: 'q8_0', fits: true },
     96: { ctxPerSlot: 131072, cache_type: 'f16', fits: true },
   };
 
@@ -245,7 +273,7 @@ describe('planLlamaLaunch 30B-A3B MoE × VRAM', () => {
       assert.equal(plan.ctxPerSlot, expected.ctxPerSlot, `${vram}GB`);
       assert.equal(plan.cache_type, expected.cache_type, `${vram}GB cache`);
       assert.equal(plan.fits, expected.fits, `${vram}GB fits`);
-      assert.equal(CONTEXT_LADDER.includes(plan.ctxPerSlot), true);
+      assert.equal(snapAutoContext(plan.ctxPerSlot), plan.ctxPerSlot);
       assert.ok(plan.ctx >= prev);
       assert.ok(plan.ctxPerSlot <= TRAIN_CTX);
       prev = plan.ctx;
@@ -259,8 +287,8 @@ describe('planLlamaLaunch Gemma-style SWA × VRAM', () => {
   // Same 8B Q4_K_M file size as the dense fixture so the extra context at 8 GB is SWA, not weights.
   const EXPECTED = {
     6: { ctxPerSlot: 4096, cache_type: 'q4_0', fits: false },
-    8: { ctxPerSlot: 32768, cache_type: 'q8_0', fits: true },
-    12: { ctxPerSlot: 65536, cache_type: 'f16', fits: true },
+    8: { ctxPerSlot: 49152, cache_type: 'q8_0', fits: true },
+    12: { ctxPerSlot: 131072, cache_type: 'q8_0', fits: true },
     24: { ctxPerSlot: 131072, cache_type: 'f16', fits: true },
     96: { ctxPerSlot: 131072, cache_type: 'f16', fits: true },
   };
@@ -369,8 +397,8 @@ describe('planLlamaLaunch ceilings and parallel', () => {
 
   it('emits ctx = ctxPerSlot * parallel so -c is the total cache, not one slot', () => {
     const plan = planCuda(DENSE_8B, WEIGHTS_8B_Q4_KM, 24, { parallel: 4 });
-    assert.equal(plan.ctxPerSlot, 32768);
-    assert.equal(plan.ctx, 131072);
+    assert.equal(plan.ctxPerSlot, 61440);
+    assert.equal(plan.ctx, 245760);
     assert.equal(plan.ctx, plan.ctxPerSlot * 4);
     assert.ok(plan.ctxPerSlot <= TRAIN_CTX);
     const est = estimatePlan(DENSE_8B, WEIGHTS_8B_Q4_KM, plan, 'cuda-12.4');
@@ -479,8 +507,8 @@ describe('planLlamaLaunch Qwen4-style weights', () => {
     const plan = planQwen4(24);
     assert.equal(plan.fits, true);
     assert.equal(plan.expertsOnHostGb, 0);
-    assert.equal(plan.cache_type, 'f16');
-    assert.ok(plan.ctxPerSlot >= PREFERRED_CONTEXT_TOKENS, `planned ${plan.ctxPerSlot}`);
+    assert.equal(plan.cache_type, 'q8_0');
+    assert.ok(plan.ctxPerSlot >= 65536, `planned ${plan.ctxPerSlot}`);
     assert.ok(plan.vramGb <= launchBudgetBytes(cudaHw(24), 'cuda-13') / GIB);
   });
 
