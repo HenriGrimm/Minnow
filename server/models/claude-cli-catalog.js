@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createJsonlDecoder } from '../generations/agent-cli/jsonl.js';
 import { resolveAgentCliBin, applyAgentCliCaptureEnv } from '../generations/agent-cli/resolve-bin.js';
-import { killProcessTreeAndWait } from '../terminal-runner.js';
+import { stopAgentCliGracefully } from '../generations/agent-cli/graceful-stop.js';
 import { tryAdmitAgentCliProbe } from '../generations/agent-cli/admission.js';
 
 const TTL_MS = 5 * 60 * 1000;
@@ -54,7 +54,9 @@ export async function readClaudeModelCatalog(invocation, timeoutMs = 15_000) {
     });
   } finally {
     clearTimeout(timer);
-    await killProcessTreeAndWait(child, { graceMs: 1500 });
+    // `initialize` can renew the OAuth login; a force-kill mid-renewal
+    // strands a rotated refresh token and signs the CLI out.
+    await stopAgentCliGracefully(child, { graceMs: 5000 });
     let closeTimer;
     try {
       await Promise.race([closed, new Promise((_, reject) => {
@@ -64,13 +66,34 @@ export async function readClaudeModelCatalog(invocation, timeoutMs = 15_000) {
   }
 }
 
+/**
+ * Which login a credentials file holds, without its tokens. Every OAuth
+ * renewal rewrites the file; keying on mtime re-probed after each one, and
+ * every probe is another process that may renew. Only the token-free
+ * remainder (account, plan, signed in or out) decides the catalog.
+ */
+async function claudeLoginStamp(file) {
+  const data = await fs.readFile(file, 'utf8').catch(() => null);
+  if (data == null) return null;
+  try {
+    const { mcpOAuth: _mcp, claudeAiOauth: oauth, ...rest } = JSON.parse(data);
+    const login = oauth && typeof oauth === 'object' ? {
+      accountUuid: oauth.accountUuid, organizationUuid: oauth.organizationUuid,
+      subscriptionType: oauth.subscriptionType, rateLimitTier: oauth.rateLimitTier,
+      scopes: oauth.scopes, signedIn: Boolean(oauth.accessToken || oauth.refreshToken),
+    } : null;
+    return createHash('sha256').update(JSON.stringify([rest, login])).digest('hex');
+  } catch { return createHash('sha256').update(data).digest('hex'); }
+}
+
 export async function fetchClaudeModelCatalog(options = {}) {
   const env = options.env ?? process.env;
   const bin = await resolveAgentCliBin({ kind: 'claude', ...options });
   const configRoot = env.CLAUDE_CONFIG_DIR || path.join(options.homeDir ?? os.homedir(), '.claude');
-  const stamps = await Promise.all([bin.display, path.join(configRoot, '.credentials.json'),
-    path.join(configRoot, 'credentials.json')].map(file => fs.stat(file)
-    .then(stat => [stat.mtimeMs, stat.size]).catch(() => null)));
+  const stamps = await Promise.all([
+    fs.stat(bin.display).then(stat => [stat.mtimeMs, stat.size]).catch(() => null),
+    ...[path.join(configRoot, '.credentials.json'), path.join(configRoot, 'credentials.json')].map(claudeLoginStamp),
+  ]);
   const key = createHash('sha256').update(JSON.stringify([bin.command, bin.argsPrefix,
     options.cliVersion, configRoot, stamps, options.cliToken,
     ...['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL',

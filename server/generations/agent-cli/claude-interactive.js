@@ -5,7 +5,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
-import { killProcessTree, killProcessTreeAndWait } from '../../terminal-runner.js';
+import { stopAgentCliGracefully } from './graceful-stop.js';
 import { cliHash } from './checkpoints.js';
 import { detectAgentCli } from '../../models/agent-cli-detect.js';
 import { prepareClaudeReasoningMod } from './claude-reasoning-mod.js';
@@ -333,9 +333,15 @@ export async function openClaudeInteractive(invocation, { bridge, nativeId, conf
       for (const socket of sockets) socket.destroy();
       await new Promise(resolve => server.close(resolve));
       if (terminal && child.exitCode == null && child.signalCode == null) {
-        killProcessTree(child);
+        // Double Ctrl+C is the TUI's own exit. Letting it exit keeps a login
+        // renewal from being cut off mid-write (see graceful-stop.js).
+        await stopAgentCliGracefully(child, { graceMs: 3000, request: () => {
+          terminal.write('\x03');
+          setTimeout(() => {
+            if (child.exitCode == null && child.signalCode == null) try { terminal.write('\x03'); } catch { /* Exited. */ }
+          }, 200).unref?.();
+        } });
         try { terminal.kill(); } catch { /* Already exited. */ }
-        await killProcessTreeAndWait(child, { graceMs: 1500 });
       }
       await fs.rm(settingsPath, { force: true });
       await fs.rm(reasoningMod, { recursive: true, force: true, maxRetries: 5 });

@@ -2,6 +2,7 @@
 
 import { spawn } from 'node:child_process';
 import { killProcessTreeAndWait } from '../../terminal-runner.js';
+import { stopAgentCliGracefully } from './graceful-stop.js';
 
 const MAX_STDERR_BYTES = 64 * 1024;
 
@@ -46,10 +47,14 @@ export function spawnAgentCli(invocation) {
     child,
     done,
     getStderr: () => stderr,
+    // Cancels force-kill at once. Idle closes pass { graceful: true } so an
+    // exiting CLI can finish saving a renewed login (see graceful-stop.js).
     stop: (() => {
       let stopPromise = null;
-      return () => {
-        stopPromise ??= killProcessTreeAndWait(child, { graceMs: 1500 });
+      return ({ graceful = false } = {}) => {
+        stopPromise ??= graceful && child.stdin?.writable
+          ? stopAgentCliGracefully(child)
+          : killProcessTreeAndWait(child, { graceMs: 1500 });
         return stopPromise;
       };
     })(),

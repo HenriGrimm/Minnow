@@ -391,7 +391,7 @@ async function closeSession(session, { forget = false } = {}) {
     // Disposal can arrive while a reserved session is still creating its
     // bridge or native process. Let preparation publish those resources first.
     await session.preparation;
-    await session.processRun?.stop().catch(() => {});
+    await session.processRun?.stop({ graceful: true }).catch(() => {});
     const child = session.processRun?.child;
     if (child?.pid && child.exitCode == null && child.signalCode == null) {
       // Preserve both the private files and process reservation until exit is

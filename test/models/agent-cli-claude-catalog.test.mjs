@@ -42,9 +42,18 @@ test('Claude discovery reads the installed catalog without a prompt, caches, and
     await listAgentCliModelsWithConfig('claude-code-cli', options);
     await fs.writeFile(path.join(root, '.credentials.json'), '{"fixture":"new-account"}');
     await listAgentCliModelsWithConfig('claude-code-cli', options);
+    const login = (accessToken, refreshToken) => JSON.stringify({ fixture: 'new-account', mcpOAuth: { server: { accessToken } },
+      claudeAiOauth: { accessToken, refreshToken, expiresAt: Date.now(), accountUuid: 'account-1', subscriptionType: 'max' } });
+    await fs.writeFile(path.join(root, '.credentials.json'), login('access-1', 'refresh-1'));
+    await listAgentCliModelsWithConfig('claude-code-cli', options);
+    // A renewal rewrites the file with new tokens for the same login. Probing
+    // again would start another process that may renew (and be cut off).
+    await fs.writeFile(path.join(root, '.credentials.json'), login('access-2', 'refresh-2'));
+    await listAgentCliModelsWithConfig('claude-code-cli', options);
+    assert.equal((await fs.readFile(trace, 'utf8')).trim().split('\n').length, 5, 'a token renewal does not re-probe');
     await listAgentCliModelsWithConfig('claude-code-cli', { ...options, cliVersion: '2.1.297' });
     const runs = (await fs.readFile(trace, 'utf8')).trim().split('\n').map(JSON.parse);
-    assert.equal(runs.length, 5);
+    assert.equal(runs.length, 6);
     for (const run of runs) {
       assert.equal(run.request.type, 'control_request');
       assert.equal(run.request.request.subtype, 'initialize');
