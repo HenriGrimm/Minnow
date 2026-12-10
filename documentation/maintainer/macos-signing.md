@@ -146,7 +146,7 @@ See also [`updating.md`](releasing.md) for the shared release flow.
 
 ## CI signing secrets
 
-The beta nightly workflow signs and notarizes on a GitHub macOS runner. Upload the five repository secrets it needs from a Mac where `npm run signing:check` passes:
+The beta and stable release workflows sign and notarize on a GitHub macOS runner. Upload the five shared repository secrets from a Mac where `npm run signing:check` passes:
 
 ```bash
 npm run signing:upload-secrets

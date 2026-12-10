@@ -27,7 +27,7 @@ Open **Actions → version release → Run workflow**:
 
 The [workflow](../../.github/workflows/version-release.yml) builds Windows NSIS, Linux
 AppImage, and signed Apple Silicon macOS DMG/ZIP packages using the same commands and
-macOS secrets as the nightly beta workflow below. Every job checks out the same commit.
+macOS secrets as the beta workflow below. Every job checks out the same commit.
 The entered version is applied to `package.json` and the lockfile in the build workspace;
 the workflow does not commit a version bump back to the source branch. To keep source
 builds aligned, also bump and commit the version with `npm version 0.1.7 --no-git-tag-version`.
@@ -124,15 +124,21 @@ The **pre-release** checkbox on the GitHub release is the channel switch:
 Beta rides GitHub pre-releases via `autoUpdater.allowPrerelease` — there's no separate
 beta feed to maintain.
 
-### Automated nightly beta builds
+### Automated beta releases on push
 
-[`beta nightly release`](../../.github/workflows/beta-nightly-release.yml) runs every day at
-03:30 UTC (and can be run manually). It packages Windows, Linux, and Apple Silicon macOS
-from `main`. It uses the package version when it is ahead of the latest stable tag;
-otherwise it advances to the next patch, then appends a unique
-`-beta.YYYYMMDD.RUN.ATTEMPT` suffix, and publishes it as a GitHub
-**pre-release** only after every installer and update feed has uploaded. Users on the Beta
-channel receive it through the existing updater; Stable users do not.
+[`beta release`](../../.github/workflows/beta-release.yml) runs once per push to `main`
+(including merges). There is no nightly schedule. Each run packages the pushed commit
+for Windows, Linux, and Apple Silicon macOS. Runs queue rather than replacing a pending
+build when pushes arrive close together (GitHub allows up to 100 pending runs).
+
+The release uses the package version when it is ahead of the highest stable tag;
+otherwise it advances to the next patch. It appends a unique
+`-beta.YYYYMMDD.RUN_ID.ATTEMPT` suffix and publishes a GitHub **pre-release** only
+after every installer and update feed has been verified and uploaded. Beta users
+receive it through the existing updater; the Latest Stable release does not change.
+
+For a manual build, run `gh workflow run beta-release.yml --ref main`. To retry a
+failed run against the same commit, use **Re-run all jobs** to get a fresh attempt tag.
 
 Before enabling its macOS job, add these repository Actions secrets:
 

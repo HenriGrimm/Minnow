@@ -1,22 +1,24 @@
 # Build and publish the rolling beta channel for all supported desktop platforms.
-name: beta nightly release
+name: beta release
 
 on:
-  schedule:
-    # 03:30 UTC every day. Scheduled workflows run from the default branch.
-    - cron: '30 3 * * *'
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: beta-nightly-release
-  cancel-in-progress: false
+  group: beta-release
+  # The default queue replaces the pending run when another push arrives.
+  queue: max
 
 jobs:
   prepare:
     name: prepare beta version
+    if: github.ref == 'refs/heads/main' && github.event.deleted != true
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -28,21 +30,15 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
       - id: version
         env:
-          RUN_NUMBER: ${{ github.run_number }}
+          RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
-        run: |
-          base_version="$(node -p "require('./package.json').version")"
-          base_version="${base_version%%-*}"
-          latest_version="$(git tag --list 'v[0-9]*' --sort=-version:refname | grep -Ev -- '-' | head -n 1 || true)"
-          latest_version="${latest_version#v}"
-          next_version="$(BASE_VERSION="$base_version" LATEST_VERSION="$latest_version" node -e "const parse=(value)=>{if(!/^\\d+\\.\\d+\\.\\d+$/.test(value)) throw new Error('Expected x.y.z version, got '+value); return value.split('.').map(Number)}; const base=parse(process.env.BASE_VERSION); const latest=process.env.LATEST_VERSION ? parse(process.env.LATEST_VERSION) : null; const compare=(a,b)=>{for(let i=0;i<3;i++){if(a[i]!==b[i]) return a[i]-b[i]} return 0}; const target=!latest||compare(base,latest)>0 ? base : [latest[0],latest[1],latest[2]+1]; process.stdout.write(target.join('.'))")"
-          date="$(date -u +%Y%m%d)"
-          version="${next_version}-beta.${date}.${RUN_NUMBER}.${RUN_ATTEMPT}"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${version}" >> "$GITHUB_OUTPUT"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: node scripts/prepare-beta-release.mjs
 
   sandbox-helper:
     name: build Linux sandbox helper
@@ -122,7 +118,7 @@ jobs:
           go-version-file: tools/minnow-tailnet/go.mod
           cache-dependency-path: tools/minnow-tailnet/go.sum
 
-      - name: Set nightly beta version
+      - name: Set beta version
         run: npm version "${{ needs.prepare.outputs.version }}" --no-git-tag-version
 
       - name: Download Linux sandbox helper for Windows package
@@ -167,6 +163,8 @@ jobs:
     needs: [prepare, package]
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -196,4 +194,4 @@ jobs:
         run: gh release upload "$TAG" release-assets/* --clobber
 
       - name: Publish prerelease
-        run: gh release edit "$TAG" --draft=false --prerelease
+        run: gh release edit "$TAG" --draft=false --prerelease --latest=false

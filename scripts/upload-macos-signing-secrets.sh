@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Upload macOS signing + notarization credentials to GitHub Actions secrets for
-# the beta nightly workflow. Exports only the Developer ID Application identity
+# the beta and stable release workflows. Exports only the Developer ID Application identity
 # from the login keychain, repackages it as a fresh .p12 with a random password,
 # and reads Apple notarization values from .env.signing. Nothing is printed.
 #
@@ -98,4 +98,4 @@ read_env APPLE_APP_SPECIFIC_PASSWORD | set_secret APPLE_APP_SPECIFIC_PASSWORD
 read_env APPLE_TEAM_ID | set_secret APPLE_TEAM_ID
 
 echo ""
-echo "Done. Trigger a nightly to verify: gh workflow run beta-nightly-release.yml"
+echo "Done. Trigger a beta release to verify: gh workflow run beta-release.yml --ref main"

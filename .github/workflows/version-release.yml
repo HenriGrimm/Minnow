@@ -1,4 +1,4 @@
-# Manually build a numbered stable release using the nightly packaging targets.
+# Manually build a numbered stable release using the same packaging targets as Beta.
 name: version release
 run-name: Release ${{ inputs.version }} from ${{ github.ref_name }}
 

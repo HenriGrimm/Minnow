@@ -12,7 +12,7 @@ import { PACKAGED_AGENT_CHECKS, PACKAGED_AGENT_RECEIPT, parsePackagedVerificatio
 const exec = promisify(execFile);
 
 test('release jobs verify the newly packaged runtime before artifacts can be uploaded', async () => {
-  for (const workflow of ['version-release', 'beta-nightly-release']) {
+  for (const workflow of ['version-release', 'beta-release']) {
     const yml = await fs.readFile(new URL(`../../.github/workflows/${workflow}.yml`, import.meta.url), 'utf8');
     const build = yml.indexOf('- name: Build package');
     const check = yml.indexOf('node scripts/verify-packaged-agent-conversations.mjs --app-dir', build);
@@ -52,7 +52,8 @@ test('packaged worker accepts a symlink home alias but rejects a different cwd',
     'chats/runtime.js': 'export function createProductionChatRuntime() {}',
     'chats/preparation.js': 'export function loadChatPreparationComposer() {} export function captureChatProfile() {}',
     'chats/archive.js': 'export function exportChatArchive() {}',
-    'config/sessions-db.js': 'export function closeSessionsDb() {}',
+    'config/sessions-db.js': 'export function initializeSessionsDb() {} export function closeSessionsDb() {}',
+    'config/sessions-integrity.js': 'export function checkMappedSessionsIntegrity() {}',
   };
   await fs.mkdir(app, { recursive: true });
   await fs.writeFile(path.join(app, 'package.json'), '{"type":"module"}');
