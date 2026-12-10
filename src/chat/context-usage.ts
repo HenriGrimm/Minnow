@@ -447,16 +447,23 @@ export async function getContextBudget(
   const lastNative = resolveNativeContext(chat, modelId);
   const nativeContext = lastNative && !hasNewerManualCheckpoint(chat, lastNative.historyLength)
     ? lastNative : undefined;
+  const lastTurn = resolveLastRequestMetrics(chat);
+  const requestPredatesCompaction = !nativeContext && hasNewerManualCheckpoint(chat);
+  const limit = lastNative?.limit ?? (modelId ? resolveContextLimit(budgetModelId(chat, modelId), chat) : null);
+  // The meter scales its core to measured usage whenever a provider reported one
+  // (see assembleContextBudget), so the estimate then only feeds the breakdown.
+  const measured = nativeContext?.used ??
+    (requestPredatesCompaction ? null : lastTurn?.total_tokens ?? lastTurn?.prompt_tokens ?? null);
   let estimate: OutboundPromptEstimate;
-  if (nativeContext && options?.includeBreakdown === false) {
-    // Native CLI context is authoritative. Predicting a compaction over the entire
-    // transcript every stream tick blocks input without changing the meter's value.
+  if (measured != null && options?.includeBreakdown === false) {
+    // Predicting a compaction over the entire transcript on every appended row
+    // blocks the main thread (≈7 ms per MB of history) without changing the meter.
     const config = resolveChatContextBudget(chat);
     estimate = {
-      total: nativeContext.used, history: nativeContext.used,
+      total: measured, history: measured,
       composedSystem: 0, userRules: 0, tools: 0,
       trimAtShare: config.enforcementPolicy === 'compact'
-        ? resolveCompactionConfig(config, nativeContext.limit ?? resolveContextLimit(modelId, chat)).highWater : 1,
+        ? resolveCompactionConfig(config, limit ?? resolveContextLimit(modelId, chat)).highWater : 1,
     };
   } else {
     const { resolveOutboundPromptEstimate } = await import('./prompts/token-estimate');
@@ -465,12 +472,10 @@ export async function getContextBudget(
   const composerTokens = estimateTokensFromText(options?.pendingComposerText?.trim() ?? '');
   const attachmentTokens = options?.pendingAttachmentTokens ?? 0;
 
-  const lastTurn = resolveLastRequestMetrics(chat);
-
   return assembleContextBudget({
     modelId,
     modelDisplayName: modelId ? resolveModelDisplayName(modelId) : 'No model',
-    limit: lastNative?.limit ?? (modelId ? resolveContextLimit(budgetModelId(chat, modelId), chat) : null),
+    limit,
     estimate,
     composerTokens,
     attachmentTokens,
@@ -478,7 +483,7 @@ export async function getContextBudget(
     lastTurnCompletionTokens: lastTurn?.completion_tokens ?? null,
     lastTurnTotalTokens: lastTurn?.total_tokens ?? null,
     nativeContext,
-    requestPredatesCompaction: !nativeContext && hasNewerManualCheckpoint(chat),
+    requestPredatesCompaction,
     sessionUsage: chat.tokenLedger?.totals ?? chat.tokenLedgerTotals,
   });
 }

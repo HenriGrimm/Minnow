@@ -77,3 +77,35 @@ test('manual compaction invalidates old native occupancy until a new reading arr
   assert.equal(refreshed.used, 1200);
   assert.equal(refreshed.isEstimate, false);
 });
+
+function apiChat(): Chat {
+  return { id: 'api-meter', providerId: 'lmstudio', modelId: 'fixture', modeId: 'general', history: [
+    { role: 'user', content: 'go' },
+    { role: 'assistant', content: '', usage: { prompt_tokens: 30_000, completion_tokens: 500, total_tokens: 30_500 } },
+    { role: 'tool', tool_call_id: 't1', content: 'x'.repeat(4000) },
+  ] } as unknown as Chat;
+}
+
+test('closed meter with provider-reported usage skips the transcript estimate', async () => {
+  const before = estimates;
+  const budget = await getContextBudget({ chat: apiChat(), includeBreakdown: false, pendingAttachmentTokens: 50 });
+  assert.equal(estimates, before);
+  assert.equal(budget.used, 30_550);
+  assert.equal(budget.isEstimate, false);
+  assert.equal(budget.lastTurnTotalTokens, 30_500);
+});
+
+test('provider-reported usage still estimates when details are open or a manual checkpoint is newer', async () => {
+  const before = estimates;
+  const open = await getContextBudget({ chat: apiChat(), includeBreakdown: true });
+  assert.equal(open.used, 30_500);
+  const chat = apiChat();
+  chat.history.push({
+    role: 'context', policy: 'compact', droppedTurns: 1, createdAt: 1,
+    compaction: { version: 1, trigger: 'manual', foldThroughIndex: 1, summary: 'Older context',
+      tokensBefore: 30_000, tokensAfter: 700 },
+  });
+  const rewound = await getContextBudget({ chat, includeBreakdown: false });
+  assert.equal(rewound.isEstimate, true);
+  assert.equal(estimates, before + 2);
+});

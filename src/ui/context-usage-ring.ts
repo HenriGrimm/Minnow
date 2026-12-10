@@ -5,6 +5,7 @@ import {
 } from '../chat/context-usage';
 import { TOKEN_ESTIMATE_TOOLTIP } from '../chat/prompts/token-estimate-core';
 import { formatStatCount } from '../usage/format-stat-count';
+import { createLeadingTrailingThrottle } from './leading-trailing-throttle';
 import { getPendingAttachments } from '../attachments/store';
 import { resolveEffectiveChatModelBinding } from './default-model';
 import { getActiveChat, sessionState } from '../state/sessions';
@@ -32,8 +33,6 @@ const COMPOSER_TYPING_QUIET_MS = 2000;
 let lastComposerInputAt = 0;
 
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-let streamThrottleLastFire = 0;
-let streamThrottleTrailingTimer: ReturnType<typeof setTimeout> | null = null;
 let inFlight: Promise<void> | null = null;
 let lastBudget: ContextBudget | null = null;
 /** Bumps on each refresh so slower async estimates cannot paint a prior chat. */
@@ -201,31 +200,24 @@ function composerTypingIsHot(): boolean {
   return lastComposerInputAt > 0 && Date.now() - lastComposerInputAt < COMPOSER_TYPING_QUIET_MS;
 }
 
-/** Debounced refresh (tool toggles). Streaming uses a leading+trailing throttle so the ring updates while tokens flow (MIN-584). */
+/**
+ * Transcript growth: a busy agent turn appends rows many times a second, and a
+ * refresh can walk the whole chat (MIN-584). The trailing refresh waits out
+ * composer typing but always lands, so the ring settles on the final transcript.
+ */
+const streamThrottle = createLeadingTrailingThrottle({
+  intervalMs: STREAMING_CONTEXT_REFRESH_MS,
+  holdMs: () => (composerTypingIsHot() ? COMPOSER_TYPING_QUIET_MS - (Date.now() - lastComposerInputAt) : 0),
+  run: () => refreshContextUsageRing(),
+});
+
+/** Debounced refresh (tool toggles), or throttled while the transcript grows. */
 export function scheduleContextUsageRefresh(options?: { duringStream?: boolean }): void {
-  if (composerTypingIsHot()) return;
   if (options?.duringStream) {
-    const now = Date.now();
-    const elapsed = streamThrottleLastFire === 0 ? STREAMING_CONTEXT_REFRESH_MS : now - streamThrottleLastFire;
-    if (elapsed >= STREAMING_CONTEXT_REFRESH_MS) {
-      streamThrottleLastFire = now;
-      if (streamThrottleTrailingTimer) {
-        clearTimeout(streamThrottleTrailingTimer);
-        streamThrottleTrailingTimer = null;
-      }
-      refreshContextUsageRing();
-      return;
-    }
-    if (streamThrottleTrailingTimer) return;
-    const remaining = STREAMING_CONTEXT_REFRESH_MS - elapsed;
-    streamThrottleTrailingTimer = setTimeout(() => {
-      streamThrottleTrailingTimer = null;
-      streamThrottleLastFire = Date.now();
-      if (composerTypingIsHot()) return;
-      refreshContextUsageRing();
-    }, remaining);
+    streamThrottle.request();
     return;
   }
+  if (composerTypingIsHot()) return;
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = setTimeout(() => {
     debounceTimer = null;
@@ -326,11 +318,7 @@ export function resetContextUsageRingForTests(): void {
     clearTimeout(debounceTimer);
     debounceTimer = null;
   }
-  if (streamThrottleTrailingTimer) {
-    clearTimeout(streamThrottleTrailingTimer);
-    streamThrottleTrailingTimer = null;
-  }
-  streamThrottleLastFire = 0;
+  streamThrottle.cancel();
   inFlight = null;
   lastBudget = null;
   refreshGeneration = 0;

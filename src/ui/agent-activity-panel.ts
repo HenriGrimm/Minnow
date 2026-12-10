@@ -151,7 +151,7 @@ async function loadDetails(): Promise<void> {
   await Promise.allSettled([
     ...chats.filter((chat) => liveChatIds.has(chat.id)).map(async (chat) => {
       const binding = resolveEffectiveChatModelBinding(chat);
-      const budget = await getContextBudget({ chat, modelId: binding.selectValue || chat.modelId || '' });
+      const budget = await getContextBudget({ chat, modelId: binding.selectValue || chat.modelId || '', includeBreakdown: false });
       if (version === lifetime) context.set(chat.id, { percent: budget.percent, isEstimate: budget.isEstimate });
     }),
     ...[...new Set(listActiveSubAgentRuns().map((run) => run.type))].map(async (type) => {

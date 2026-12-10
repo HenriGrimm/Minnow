@@ -91,7 +91,7 @@ import { closeSubAgentDrawer } from './sub-agent-drawer';
 import { closeDrawer } from './settings';
 import { appConfirm } from './app-dialog';
 import { refreshMetricsStripForChat } from './stats';
-import { refreshContextUsageRing } from './context-usage-ring';
+import { refreshContextUsageRing, scheduleContextUsageRefresh } from './context-usage-ring';
 import { resetCodeChangeTotals, recomputeWorkspaceCodeChangeTotals } from '../usage/code-change-ledger';
 import { normalizeUsageTotals } from '../usage/pricing';
 import { formatStatCount } from '../usage/format-stat-count';
@@ -891,7 +891,8 @@ export function renderChatFromHistory(chat: Chat, mount?: string | HTMLElement):
     if (root && chat.history.length > appendStart) getTranscriptScroller(root).preserve(area, update);
     else update();
     refreshMetricsStripForChat(chat);
-    refreshContextUsageRing();
+    // Throttled: tool rounds append rows many times a second on long chats.
+    scheduleContextUsageRefresh({ duringStream: true });
     return;
   }
   // Paint off-DOM and swap so the previous transcript stays until the new one is ready (MIN-584).
