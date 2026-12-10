@@ -10,7 +10,9 @@ import { describe, it } from 'node:test';
 
 import { DEFAULT_CONTEXT_TOKENS } from '../../server/models/default-context-tokens.js';
 import {
+  AUTO_CONTEXT_GOAL_LARGE_TOKENS,
   AUTO_CONTEXT_GOAL_TOKENS,
+  autoContextGoal,
   CONTEXT_LADDER,
   CONTEXT_STEP_TOKENS,
   launchBudgetBytes,
@@ -119,6 +121,17 @@ describe('launch-plan constants', () => {
     assert.equal(snapAutoContext(114688), 114688);
     assert.equal(snapAutoContext(30000), 24576, 'the ladder still rules below 32k');
     assert.equal(snapAutoContext(3000), 0);
+  });
+
+  it('aims for 256k on a 32 GB-class card and 128k below, by card size not free VRAM', () => {
+    assert.equal(AUTO_CONTEXT_GOAL_LARGE_TOKENS, 262144);
+    assert.equal(autoContextGoal({ gpuVramGb: 24, freeVramGb: 22 }), AUTO_CONTEXT_GOAL_TOKENS);
+    // An RTX 5090 reports 31.8 GiB; it is a 32 GB card.
+    assert.equal(autoContextGoal({ gpuVramGb: 31.84, freeVramGb: 12 }), AUTO_CONTEXT_GOAL_LARGE_TOKENS);
+    assert.equal(autoContextGoal({ gpuVramGb: 96 }), AUTO_CONTEXT_GOAL_LARGE_TOKENS);
+    // Under --device the smallest selected card decides.
+    assert.equal(autoContextGoal({ gpuVramGb: 48, selectedGpuVramGb: 24 }), AUTO_CONTEXT_GOAL_TOKENS);
+    assert.equal(autoContextGoal({}), AUTO_CONTEXT_GOAL_TOKENS);
   });
 });
 

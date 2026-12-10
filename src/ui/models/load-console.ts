@@ -9,8 +9,12 @@ import {
   applyDraftPatch,
   changedSettingKeys,
   CONTEXT_SLIDER_MIN,
-  CONTEXT_SLIDER_STEP,
+  CONTEXT_SLIDER_POSITIONS,
   contextSliderMax,
+  contextSliderTicks,
+  contextToSliderPosition,
+  sliderPositionToContext,
+  stepContext,
   settingsForDraft,
   snapCtxPerSlot,
 } from './inspector-launch';
@@ -104,6 +108,10 @@ function gbText(value: number): string {
 }
 
 function kText(tokens: number): string {
+  if (tokens >= 1_048_576) {
+    const m = tokens / 1_048_576;
+    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
+  }
   return tokens >= 1024 ? `${Math.round(tokens / 1024)}k` : String(tokens);
 }
 
@@ -309,8 +317,8 @@ function envText(env: Record<string, string> | undefined): string {
 const ROWS: RowDef[] = [
   {
     id: 'ctx', section: 'memory', name: 'Context length', flag: '--ctx-size',
-    desc: 'Tokens the model sees at once. Auto aims for 128k and stops where the card is full; a set length is used even past that.',
-    editor: { kind: 'number', min: CONTEXT_SLIDER_MIN, step: CONTEXT_SLIDER_STEP },
+    desc: (c) => `Tokens the model sees at once. Auto aims for ${kText(c.view?.preview.plan.goalCtxPerSlot ?? 131072)} on this card and stops where it is full; a set length is used even past that.`,
+    editor: { kind: 'number', min: CONTEXT_SLIDER_MIN, step: 1024 },
     keys: ['ctx_pin'],
     auto: (v) => tokensText(v.preview.plan.ctx),
     value: (d) => str(d.ctx_pin),
@@ -809,7 +817,6 @@ class LoadConsole {
   private state: LaunchPreviewState = { preview: null, pending: true, error: null };
   /** The latest preview as drawn; rows read it for live descriptions. */
   view: View | null = null;
-  private readonly editing = new Set<string>();
   private query = '';
   // Basic
   private readonly meterBar = el('div', 'lc-meter__bar');
@@ -910,17 +917,31 @@ class LoadConsole {
     this.ctxReadout.id = 'lcContextReadout';
     readout.append(this.ctxReadout, this.ctxUnit);
     this.ctxRange.type = 'range';
-    this.ctxRange.step = String(CONTEXT_SLIDER_STEP);
+    this.ctxRange.min = '0';
+    this.ctxRange.max = String(CONTEXT_SLIDER_POSITIONS);
+    this.ctxRange.step = '1';
     this.ctxRange.setAttribute('aria-label', 'Context length in tokens');
     this.ctxRange.setAttribute('aria-describedby', 'lcContextReadout');
     this.ctxRange.addEventListener('pointerdown', () => {
       this.ctxDragging = true;
     });
     this.ctxRange.addEventListener('input', () => {
-      const max = Number(this.ctxRange.max);
-      const perSlot = snapCtxPerSlot(Number(this.ctxRange.value), max);
-      this.paintContext(perSlot, true);
-      this.deps.setDraft(applyDraftPatch(this.deps.getDraft(), { ctx_pin: perSlot * (this.view?.slots ?? 1) }));
+      if (!this.view) return;
+      const { min, max } = this.sliderBounds();
+      this.pinContext(sliderPositionToContext(Number(this.ctxRange.value), min, max));
+    });
+    // One position is a fraction of a grid step near the top, so arrows move by the grid instead.
+    this.ctxRange.addEventListener('keydown', (event) => {
+      const dir = event.key === 'ArrowRight' || event.key === 'ArrowUp'
+        ? 1
+        : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? -1 : 0;
+      if (!dir || !this.view) return;
+      event.preventDefault();
+      const { min, max } = this.sliderBounds();
+      const next = stepContext(this.shownPerSlot, dir, min, max);
+      this.ctxRange.value = String(contextToSliderPosition(next, min, max));
+      this.pinContext(next);
+      this.update();
     });
     this.ctxRange.addEventListener('change', () => {
       this.ctxDragging = false;
@@ -1067,16 +1088,22 @@ class LoadConsole {
     this.meterKey.replaceChildren(...keys);
   }
 
-  private sliderBounds(v: View): { min: number; max: number } {
+  private sliderBounds(): { min: number; max: number } {
     const max = contextSliderMax(this.deps.trainCtx);
     return { min: Math.min(CONTEXT_SLIDER_MIN, max), max };
   }
 
+  /** Per-slot context the slider shows now: the pin while dragging, else the plan's. */
+  private shownPerSlot = 0;
+
+  private pinContext(perSlot: number): void {
+    this.paintContext(perSlot, true);
+    this.deps.setDraft(applyDraftPatch(this.deps.getDraft(), { ctx_pin: perSlot * (this.view?.slots ?? 1) }));
+  }
+
   private syncContext(v: View): void {
     const plan = v.preview.plan;
-    const { min, max } = this.sliderBounds(v);
-    this.ctxRange.min = String(min);
-    this.ctxRange.max = String(max);
+    const { min, max } = this.sliderBounds();
     const pinned = this.draft().ctx_pin != null;
     this.ctxBadge.replaceChildren();
     if (pinned) {
@@ -1088,13 +1115,12 @@ class LoadConsole {
     } else {
       this.ctxBadge.append(el('span', 'lc-badge', 'AUTO'));
     }
-    this.ctxRange.value = String(snapCtxPerSlot(plan.ctxPerSlot, max));
+    this.ctxRange.value = String(contextToSliderPosition(snapCtxPerSlot(plan.ctxPerSlot, max), min, max));
     this.paintContext(plan.ctxPerSlot, false);
-    // Round quarters of the slider (64k, 128k, …), placed where they fall on the track.
-    const values = [min, max / 4, max / 2, (max * 3) / 4, max].map((n) => Math.round(n / 1024) * 1024);
-    const ticks = values.map((tokens) => {
+    // 4k, 16k, 64k, 256k, 1M: even steps on the log track.
+    const ticks = contextSliderTicks(min, max).map((tokens) => {
       const tick = el('span', undefined, kText(tokens));
-      tick.style.left = `${((tokens - min) / Math.max(1, max - min)) * 100}%`;
+      tick.style.left = `${(contextToSliderPosition(tokens, min, max) / CONTEXT_SLIDER_POSITIONS) * 100}%`;
       return tick;
     });
     this.ctxTicks.replaceChildren(...ticks);
@@ -1104,8 +1130,10 @@ class LoadConsole {
   private paintContext(perSlot: number, live: boolean): void {
     const v = this.view;
     if (!v) return;
-    const { min, max } = this.sliderBounds(v);
-    const pct = (tokens: number): number => Math.max(0, Math.min(100, ((tokens - min) / Math.max(1, max - min)) * 100));
+    const { min, max } = this.sliderBounds();
+    const pct = (tokens: number): number =>
+      (contextToSliderPosition(Math.max(min, Math.min(max, tokens)), min, max) / CONTEXT_SLIDER_POSITIONS) * 100;
+    this.shownPerSlot = perSlot;
     const fit = v.fitPerSlot;
     const total = perSlot * v.slots;
     this.ctxReadout.textContent = tokensText(perSlot);
@@ -1215,7 +1243,7 @@ class LoadConsole {
       button.setAttribute('aria-pressed', String(on));
     }
     if (!pin) {
-      this.precisionHelp.textContent = `Exact when it fits 128k, otherwise Balanced if that buys at least a quarter more room. Now: ${KV_LABELS[plan.cache_type] ?? plan.cache_type}.`;
+      this.precisionHelp.textContent = `Exact when it fits ${kText(plan.goalCtxPerSlot ?? 131072)}, otherwise Balanced if that buys at least a quarter more room. Now: ${KV_LABELS[plan.cache_type] ?? plan.cache_type}.`;
     } else {
       this.precisionHelp.textContent = PRECISIONS.find((p) => p.id === pin)?.help ?? `Set in Advanced: ${pin}.`;
     }
@@ -1385,19 +1413,32 @@ class LoadConsole {
     const desc = el('p', 'lc-setting__desc');
     text.append(head, desc);
     const valueBox = el('div', 'lc-setting__value');
-    const action = el('button', 'lc-link lc-setting__action');
-    action.type = 'button';
-    row.append(text, valueBox, action);
+    const reset = el('button', 'lc-link lc-setting__action', 'Reset');
+    reset.type = 'button';
+    reset.setAttribute('aria-label', `Reset ${def.name} to Auto`);
+    row.append(text, valueBox, reset);
 
     const editorDef = (): Editor => (typeof def.editor === 'function' ? def.editor(this) : def.editor);
 
-    const openEditor = (): void => {
-      this.editing.add(def.id);
-      sync();
-      valueBox.querySelector<HTMLElement>('input, select')?.focus();
+    const clear = (): void => {
+      valueBox.classList.remove('is-invalid');
+      if (def.id === 'uma') {
+        this.change(def.patch('off', this) ?? {});
+        return;
+      }
+      const patch: LlamaServeSettings = {};
+      for (const key of def.keys) (patch as Record<string, unknown>)[key] = undefined;
+      this.change(patch);
     };
+    reset.addEventListener('click', clear);
 
+    // Every row is its own editor: typing or picking a value sets it, emptying it (or picking
+    // the auto entry) puts it back on Auto.
     const commit = (raw: string): void => {
+      if (!raw.trim()) {
+        if (this.isSet(def, this.draft())) clear();
+        return;
+      }
       const patch = def.patch(raw, this);
       if (!patch) {
         valueBox.classList.add('is-invalid');
@@ -1405,6 +1446,41 @@ class LoadConsole {
       }
       valueBox.classList.remove('is-invalid');
       this.change(patch);
+    };
+
+    let control: HTMLInputElement | HTMLSelectElement | null = null;
+    let controlKey = '';
+    const tag = el('span', 'lc-tag');
+
+    const build = (set: boolean, current: string, autoText: string): HTMLInputElement | HTMLSelectElement => {
+      const e = editorDef();
+      if (e.kind === 'select') {
+        const select = el('select', 'lc-setting__input lc-mono') as HTMLSelectElement;
+        const options = [{ value: '', label: `auto · ${autoText}` }, ...e.options];
+        if (current && !options.some((o) => o.value === current)) options.push({ value: current, label: current });
+        for (const option of options) {
+          const node = el('option', undefined, option.label) as HTMLOptionElement;
+          node.value = option.value;
+          select.append(node);
+        }
+        select.value = set ? current : '';
+        select.addEventListener('change', () => commit(select.value));
+        return select;
+      }
+      const input = el('input', 'lc-setting__input lc-mono') as HTMLInputElement;
+      input.type = e.kind === 'number' ? 'number' : 'text';
+      if (e.kind === 'number') {
+        if (e.min != null) input.min = String(e.min);
+        if (e.step != null) input.step = String(e.step);
+        input.inputMode = 'numeric';
+      }
+      input.placeholder = autoText || (e.kind === 'text' ? e.placeholder ?? '' : '');
+      input.value = set ? current : '';
+      input.addEventListener('change', () => commit(input.value));
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') input.blur();
+      });
+      return input;
     };
 
     const sync = (): void => {
@@ -1415,80 +1491,20 @@ class LoadConsole {
       row.classList.toggle('is-set', set);
       dot.classList.toggle('is-on', set);
       desc.textContent = typeof def.desc === 'function' ? def.desc(this) : def.desc;
-      action.textContent = set ? 'Reset' : 'Override';
-      action.onclick = set
-        ? () => {
-            this.editing.delete(def.id);
-            const clear: LlamaServeSettings = {};
-            for (const key of def.keys) (clear as Record<string, unknown>)[key] = undefined;
-            if (def.id === 'uma') this.change(def.patch('off', this) ?? {});
-            else this.change(clear);
-          }
-        : openEditor;
-      action.setAttribute('aria-label', `${set ? 'Reset' : 'Override'} ${def.name}`);
-      const editing = set || this.editing.has(def.id);
-      const focused = valueBox.contains(document.activeElement);
-      if (editing && focused) {
-        valueBox.querySelector('.lc-tag')!.textContent = set ? 'SET' : 'AUTO';
-        return;
-      }
-      const tag = el('span', 'lc-tag', set ? 'SET' : 'AUTO');
-      if (!editing) {
-        const display = el('button', 'lc-setting__display lc-mono', autoText);
-        display.type = 'button';
-        display.setAttribute('aria-label', `${def.name}: ${autoText}, on Auto. Override`);
-        display.addEventListener('click', openEditor);
-        valueBox.replaceChildren(display, tag);
-        return;
-      }
+      reset.hidden = !set;
+      tag.textContent = set ? 'SET' : 'AUTO';
       const current = set ? def.value(draft, this) : '';
-      const e = editorDef();
-      let control: HTMLInputElement | HTMLSelectElement;
-      if (e.kind === 'select') {
-        const select = el('select', 'lc-setting__input lc-mono') as HTMLSelectElement;
-        const options = e.options.slice();
-        if (!set) options.unshift({ value: '', label: `${autoText} (Auto)` });
-        if (current && !options.some((o) => o.value === current)) options.push({ value: current, label: current });
-        for (const option of options) {
-          const node = el('option', undefined, option.label) as HTMLOptionElement;
-          node.value = option.value;
-          select.append(node);
-        }
-        select.value = current;
-        select.addEventListener('change', () => {
-          if (select.value === '') return;
-          commit(select.value);
-        });
-        control = select;
-      } else {
-        const input = el('input', 'lc-setting__input lc-mono') as HTMLInputElement;
-        input.type = e.kind === 'number' ? 'number' : 'text';
-        if (e.kind === 'number') {
-          if (e.min != null) input.min = String(e.min);
-          if (e.step != null) input.step = String(e.step);
-          input.inputMode = 'numeric';
-        } else if (e.placeholder) input.placeholder = e.placeholder;
-        input.value = current || (e.kind === 'number' ? autoText.replace(/[,\s]/g, '').replace(/\D.*$/, '') : '');
-        input.addEventListener('change', () => commit(input.value));
-        input.addEventListener('keydown', (event) => {
-          if (event.key === 'Escape' && !this.isSet(def, this.draft())) {
-            event.stopPropagation();
-            this.editing.delete(def.id);
-            sync();
-            action.focus();
-          }
-        });
-        control = input;
+      // Leave the control alone while it has focus: rebuilding it would drop what is being typed.
+      if (control && valueBox.contains(document.activeElement)) {
+        if (control.tagName === 'INPUT') (control as HTMLInputElement).placeholder = autoText;
+        return;
       }
+      const key = `${set}|${current}|${autoText}`;
+      if (control && key === controlKey) return;
+      controlKey = key;
+      control = build(set, current, autoText);
       control.setAttribute('aria-labelledby', nameId);
-      control.addEventListener('blur', () => {
-        if (!this.isSet(def, this.draft())) {
-          this.editing.delete(def.id);
-          window.setTimeout(() => {
-            if (!valueBox.contains(document.activeElement)) sync();
-          }, 0);
-        }
-      });
+      control.setAttribute('aria-description', set ? 'Set by you' : `On Auto: ${autoText}`);
       valueBox.replaceChildren(control, tag);
     };
     return { row, sync };
@@ -1577,8 +1593,17 @@ class LoadConsole {
     } else {
       items.push(['Free graphics memory was not measured, so Auto plans against the card’s ', strong(gbText(v.totalGb)), '.']);
     }
+    const spilled = !draft.ctx_pin && Number(plan.expertsOnHostGb) > 0;
     if (draft.cache_type_pin) {
       items.push(['You set the KV cache to ', strong(plan.cache_type), '; Auto sizes the context around it.']);
+    } else if (spilled) {
+      items.push([
+        'With every expert on the card only ',
+        strong(kText(v.fitPerSlot)),
+        ` tokens fit, so Auto moves ${gbText(Number(plan.expertsOnHostGb))} of experts to system RAM and plans `,
+        strong(kText(plan.ctxPerSlot)),
+        ` at ${plan.cache_type}.`,
+      ]);
     } else if (alt.f16MaxCtxPerSlot && plan.cache_type !== 'f16') {
       const ratio = v.fitPerSlot / Math.max(1, alt.f16MaxCtxPerSlot);
       items.push([

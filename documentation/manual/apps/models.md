@@ -15,19 +15,19 @@ If loading fails, keep the model selected in **Local server** while you read the
 
 **Load settings** opens on **Basic**. The graphics memory bar shows what the model, its working memory, the image encoder and the conversation will take on your GPU, measured against the memory that is free right now. Minnow leaves a safety buffer so the desktop keeps running.
 
-- **Context length** starts on **Auto**. Drag it to set your own length. The **fits** marker shows the most that stays on the GPU; past it, part of the model moves to system RAM and replies slow down. Select **Back to Auto** to undo.
+- **Context length** starts on **Auto**, which aims for 128,000 tokens, or 256,000 on a GPU with 32 GB or more. Drag it to set your own length, up to what the model was trained for (as much as 1 million tokens). The **fits** marker shows the most that stays on the GPU; past it, part of the model moves to system RAM and replies slow down. Select **Back to Auto** to undo.
 - **Fast images** keeps the image encoder on the GPU when the model has vision.
 - **Memory detail** sets how precisely the conversation is stored. **Compact** fits the most context, **Exact** the least, and **Auto** chooses for you.
 
 Every change is saved as you make it and applies the next time the model loads. Anything you leave alone stays on Auto and adjusts to your hardware. **Use defaults** puts every setting back on Auto.
 
-**Advanced** lists every llama.cpp option by section, with a search box. Each row is marked **AUTO** or **SET**; select **Override** to set one and **Reset** to return it to Auto. Beside the list, Minnow shows the exact `llama-server` command it will run, which flags you set, and why Auto chose its values.
+**Advanced** lists every llama.cpp option by section, with a search box. Each row is marked **AUTO** or **SET**. Type or pick a value to set it; an empty field shows Auto's value. To return a row to Auto, clear it, pick its **auto** entry, or select **Reset**. Beside the list, Minnow shows the exact `llama-server` command it will run, which flags you set, and why Auto chose its values.
 
 Some models, such as Qwen4-35B-A3B, carry a large n-gram table that always runs on the CPU. **Advanced → GPU & placement → N-gram table** chooses where it lives. **disk** reads the parts each reply needs from the model file, so the model loads faster and holds no RAM; Auto picks it for tables over 4 GB. **RAM** reads the whole table at load, about 11 GB for Qwen4, so no reply waits on the disk. The memory key on **Basic** shows which one is in use.
 
 ### Qwen4-35B-A3B
 
-Select upstream **llama.cpp** in **Models → Engine**. If you have an older install, choose **Upgrade** to get Minnow’s Qwen4-capable build. In **Discover**, open **Qwen4-35B-A3B** or search for `unsloth/Qwen4-35B-A3B-GGUF`. **UD-IQ4_XS** uses about 32 GB of disk across two shards. Leave the load settings on **Auto**: on a 24 GB GPU it keeps every weight on the card and plans about 94,000 tokens of context.
+Select upstream **llama.cpp** in **Models → Engine**. If you have an older install, choose **Upgrade** to get Minnow’s Qwen4-capable build. In **Discover**, open **Qwen4-35B-A3B** or search for `unsloth/Qwen4-35B-A3B-GGUF`. **UD-IQ4_XS** uses about 32 GB of disk across two shards. Leave the load settings on **Auto**: on a 24 GB GPU it keeps every weight on the card and plans about 94,000 tokens of context, and on a 32 GB GPU about 260,000.
 
 For image input, enable vision in the load settings. Minnow can attach Unsloth's `mmproj-F16.gguf` from the repository root in the Hugging Face cache. For a standalone copy, place the projector beside both model shards and reload.
 

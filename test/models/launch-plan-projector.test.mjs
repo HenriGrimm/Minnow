@@ -211,6 +211,22 @@ describe('planLlamaLaunch with a vision projector', () => {
     assert.equal(plan.mmprojOffload, true);
   });
 
+  it('charges RAM only for the experts that leave the card, not all of them', () => {
+    // 21 GB free, 8 GB of RAM: ~6 GB of experts spill. Counting all ~18 GB refused the spill
+    // and left Auto at a few thousand tokens.
+    const plan = planLlamaLaunch({
+      geometry: QWEN4_GEOMETRY,
+      weightsBytes: QWEN4_WEIGHTS,
+      trainCtx: 1_048_576,
+      hardware: { ...hardware(20.9), availableRamGb: 8 },
+      variant: 'cuda-13',
+      projectorBytes: PROJECTOR,
+    });
+    assert.ok(plan.expertsOnHostGb > 0);
+    assert.ok(plan.ctxPerSlot >= 65_536, `planned ${plan.ctxPerSlot}`);
+    assert.ok(plan.vramGb <= plan.budgetGb + 0.05, `${plan.vramGb} GB over the ${plan.budgetGb} GB budget`);
+  });
+
   it('gives a CPU run no projector placement', () => {
     const plan = planQwen4(0, PROJECTOR, 'cpu');
     assert.equal(plan.projectorBytes, PROJECTOR);
@@ -373,5 +389,22 @@ describe('n-gram table placement (--lazy-mode)', () => {
     assert.deepEqual(extra.args.filter((a) => a === '--lazy-mode').length, 1);
     assert.equal(argAfter(extra.args, '--lazy-mode'), 'off');
     assert.equal(extra.plan.breakdown.hostTableOnDisk, false);
+  });
+});
+
+describe('Auto goal by card size', () => {
+  it('a 32 GB card plans 256k for Qwen4 where a 24 GB card plans 94k', () => {
+    const small = planQwen4(22.5, PROJECTOR);
+    assert.equal(small.goalCtxPerSlot, 131072);
+    const big = planLlamaLaunch({
+      geometry: QWEN4_GEOMETRY,
+      weightsBytes: QWEN4_WEIGHTS,
+      trainCtx: 1_048_576,
+      hardware: { gpuVramGb: 31.84, freeVramGb: 30.3, availableRamGb: 47, totalRamGb: 64, backend: 'cuda' },
+      variant: 'cuda-13',
+      projectorBytes: PROJECTOR,
+    });
+    assert.equal(big.goalCtxPerSlot, 262144);
+    assert.ok(big.ctxPerSlot >= 262144, `${big.ctxPerSlot}`);
   });
 });

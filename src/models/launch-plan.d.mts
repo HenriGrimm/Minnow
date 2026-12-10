@@ -8,6 +8,10 @@ export declare const PREFERRED_CONTEXT_TOKENS: 32768;
 
 /** Context Auto works toward on a GPU (q8_0 KV, projector in RAM) before settling for less. */
 export declare const AUTO_CONTEXT_GOAL_TOKENS: 131072;
+export declare const AUTO_CONTEXT_GOAL_LARGE_TOKENS: 262144;
+export declare const LARGE_CARD_VRAM_GB: 30;
+/** Context Auto aims for: 256k on a 32 GB-class card or bigger, 128k below. */
+export declare function autoContextGoal(hardware: LaunchHardware | null | undefined): number;
 
 /** q8_0 KV replaces f16 only when it plans at least this much more context. */
 export declare const Q8_MIN_CONTEXT_GAIN: 1.25;
@@ -139,6 +143,8 @@ export interface LlamaLaunchPlan {
   mmprojOffload?: boolean;
   /** Most per-slot context this KV type and placement hold with every weight on the card. */
   maxCtxPerSlot?: number;
+  /** Per-slot context Auto aims for on this hardware (`autoContextGoal`, capped by trainCtx). */
+  goalCtxPerSlot?: number;
   /** VRAM (or RAM on CPU) budget the plan sized against, after the free-VRAM margin. */
   budgetGb?: number;
   /** How far a pinned context overshoots the budget; that much runs from system RAM. */

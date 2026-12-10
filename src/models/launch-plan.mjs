@@ -19,6 +19,26 @@ export const PREFERRED_CONTEXT_TOKENS = 32_768;
  */
 export const AUTO_CONTEXT_GOAL_TOKENS = 131_072;
 
+/** The goal on a card of LARGE_CARD_VRAM_GB or more: 256k. */
+export const AUTO_CONTEXT_GOAL_LARGE_TOKENS = 262_144;
+
+/**
+ * Cards at least this big aim for AUTO_CONTEXT_GOAL_LARGE_TOKENS. Below the 32 GB marketing
+ * size on purpose: an RTX 5090 reports 32,607 MiB, 31.8 GiB.
+ */
+export const LARGE_CARD_VRAM_GB = 30;
+
+/**
+ * Context Auto works toward on this hardware: 256k on a 32 GB-class card or bigger, 128k below.
+ * Sized by the card (the smallest selected one under `--device`), not by free VRAM.
+ * @param {LaunchHardware | null | undefined} hardware
+ */
+export function autoContextGoal(hardware) {
+  const selected = Number(hardware?.selectedGpuVramGb) || 0;
+  const vram = selected > 0 ? selected : Number(hardware?.gpuVramGb) || 0;
+  return vram >= LARGE_CARD_VRAM_GB ? AUTO_CONTEXT_GOAL_LARGE_TOKENS : AUTO_CONTEXT_GOAL_TOKENS;
+}
+
 /**
  * q8_0 KV replaces f16 only when it plans at least this much more context. q8_0 decodes slower
  * as the conversation deepens on upstream llama.cpp (Qwen4-35B-A3B on an RTX 4090, b13069:
@@ -278,8 +298,8 @@ function budgetGbLabel(bytes) {
 }
 
 /**
- * Auto-mode launch plan: as much context as the card holds, toward AUTO_CONTEXT_GOAL_TOKENS,
- * with every weight on the GPU.
+ * Auto-mode launch plan: as much context as the card holds, toward `autoContextGoal` (128k, or
+ * 256k on a 32 GB-class card), with every weight on the GPU.
  *
  * 1. Budget: free VRAM as llama.cpp measures it, less FREE_VRAM_MARGIN_MIB so the desktop and
  *    other apps keep room (`launchBudgetBytes`). Context is sized in CONTEXT_STEP_TOKENS steps,
@@ -349,7 +369,7 @@ export function planLlamaLaunch(input) {
   }
   const floor = snapContextToLadder(Math.min(PREFERRED_CONTEXT_TOKENS, target)) || MIN_LADDER;
   // CPU runs keep their 32k ceiling; quantized KV never plans past what f16 is aiming for.
-  const goal = cpu ? floor : snapAutoContext(Math.min(AUTO_CONTEXT_GOAL_TOKENS, target)) || floor;
+  const goal = cpu ? floor : snapAutoContext(Math.min(autoContextGoal(hardware), target)) || floor;
   const fastImages = input.fastImages === true;
 
   const moe = Number(geometry.expertBytes) > 0 || Number(geometry.nExperts) > 0;
@@ -404,6 +424,23 @@ export function planLlamaLaunch(input) {
     : 0;
 
   /**
+   * Expert bytes `--fit` moves to system RAM at a total `-c`: only what does not fit, grown for
+   * the bigger compute buffer SPILL_UBATCH brings once anything spills.
+   * @param {number} total
+   * @param {string} cacheType
+   * @param {number} cap expert bytes that may leave the card
+   */
+  function spillAt(total, cacheType, cap) {
+    let onHost = Math.min(cap, Math.max(0, estimateAt(total, cacheType, 0).fitBytes - effectiveBudget));
+    for (let i = 0; i < 3 && onHost > 0 && onHost < cap; i += 1) {
+      const still = estimateAt(total, cacheType, onHost).fitBytes - effectiveBudget;
+      if (still <= 0) break;
+      onHost = Math.min(cap, onHost + still);
+    }
+    return onHost;
+  }
+
+  /**
    * Largest per-slot rung whose total `-c` (one shared pool, or per-slot × parallel) keeps the
    * estimate inside the budget. llama.cpp sizes the KV cache to `-c`, not to per-slot context.
    * @param {string} cacheType
@@ -413,7 +450,12 @@ export function planLlamaLaunch(input) {
   function fitPerSlot(cacheType, cap, spill) {
     const fitsAt = (/** @type {number} */ ctx) => {
       const est = estimateAt(ctx, cacheType, spill);
-      return est.fitBytes <= effectiveBudget && (spill <= 0 || est.ramBytes <= ramBudget);
+      if (est.fitBytes > effectiveBudget) return false;
+      if (spill <= 0) return true;
+      // VRAM is sized as if every expert could leave the card, but `--fit` moves only what does
+      // not fit: charge RAM for that, not for all of them. Counting all 18 GB of Qwen4's experts
+      // refused a ~5 GB spill on a machine with 10 GB free and left Auto at 4k tokens.
+      return estimateAt(ctx, cacheType, spillAt(ctx, cacheType, spill)).ramBytes <= ramBudget;
     };
     const kvBudget = effectiveBudget - estimateAt(0, cacheType, spill).fitBytes;
     const fittedTotal = maxContextForBudget(geometry, kvBudget, cacheType, {
@@ -484,8 +526,7 @@ export function planLlamaLaunch(input) {
       if (spilled.ctxPerSlot > ctxPerSlot) {
         ({ cache_type, ctxPerSlot } = spilled);
         // Only the experts that do not fit leave the card; --fit keeps the rest on the GPU.
-        const overflow = estimateAt(ctxPerSlot * contextSlots, cache_type, 0).fitBytes - effectiveBudget;
-        expertsOnHost = Math.min(expertBytes, Math.max(0, overflow));
+        expertsOnHost = spillAt(ctxPerSlot * contextSlots, cache_type, expertBytes);
       }
     }
     return { offload, gpuUbatch, cache_type, ctxPerSlot, expertsOnHost, fits: ctxPerSlot >= MIN_LADDER };
@@ -506,13 +547,7 @@ export function planLlamaLaunch(input) {
     const type = cpu ? candidates[0] : candidates.find(fitsAt) ?? candidates[candidates.length - 1];
     let overflow = cpu ? 0 : Math.max(0, estimateAt(total, type, 0).fitBytes - effectiveBudget);
     const expertBytes = Math.max(0, Number(geometry.expertBytes) || 0);
-    let onHost = overflow > 0 ? Math.min(expertBytes, overflow) : 0;
-    // A spill runs the bigger SPILL_UBATCH, whose compute buffer pushes more experts off the card.
-    for (let i = 0; i < 3 && onHost > 0 && onHost < expertBytes; i += 1) {
-      const still = estimateAt(total, type, onHost).fitBytes - effectiveBudget;
-      if (still <= 0) break;
-      onHost = Math.min(expertBytes, onHost + still);
-    }
+    const onHost = overflow > 0 ? spillAt(total, type, expertBytes) : 0;
     if (onHost > 0) {
       gpuUbatch = undefined;
       overflow = Math.max(onHost, overflow);
@@ -609,6 +644,7 @@ export function planLlamaLaunch(input) {
     // A CPU run has nowhere to offload the projector to, so it carries no placement.
     ...(projectorBytes > 0 ? { projectorBytes, ...(cpu ? {} : { mmprojOffload: projectorOffload }) } : {}),
     maxCtxPerSlot,
+    goalCtxPerSlot: goal,
     budgetGb: budgetBytes / GIB,
     overflowGb: overflowBytes / GIB,
     kvBytesPerToken: estimate.kvBytesPerToken,

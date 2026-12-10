@@ -1,6 +1,6 @@
 import type { LlamaServeSettings } from '../../models/api-client';
 import { specNeedsDraftModel } from '../../models/spec-decode.mjs';
-import { CONTEXT_LADDER } from '../../models/launch-plan.mjs';
+import { CONTEXT_LADDER, MAX_CONTEXT_TOKENS } from '../../models/launch-plan.mjs';
 
 /**
  * A Load-tab draft is Auto plus the user's changes. There is no Manual mode: context, KV type and
@@ -8,36 +8,77 @@ import { CONTEXT_LADDER } from '../../models/launch-plan.mjs';
  * and every other field is passed through as set. An empty draft is pure Auto.
  */
 
+/** Settings the old Manual mode owned. Auto plans them, so a draft never carries them. */
+const PLANNED_KEYS = ['fit_mode', 'ctx', 'cache_type', 'n_gpu_layers'] as const;
+
 /** Slider ceiling when the GGUF header did not say how long the model was trained for. */
 const UNKNOWN_TRAIN_CTX_MAX = 262_144;
-
-/** The Basic slider stops here; Advanced takes any context the model was trained for. */
-export const BASIC_CONTEXT_MAX = 262_144;
 
 /** Slider floor. Same as the planner's lowest rung. */
 export const CONTEXT_SLIDER_MIN = CONTEXT_LADDER[0];
 
-export const CONTEXT_SLIDER_STEP = 1024;
+/**
+ * The context slider is logarithmic (4k, 16k, 64k, 256k and 1M sit evenly apart), so its input
+ * holds a position in 0…CONTEXT_SLIDER_POSITIONS, not tokens. A linear 4k–1M track would put
+ * everything a 24 GB card holds in its first tenth.
+ */
+export const CONTEXT_SLIDER_POSITIONS = 1000;
 
-/** Settings the old Manual mode owned. Auto plans them, so a draft never carries them. */
-const PLANNED_KEYS = ['fit_mode', 'ctx', 'cache_type', 'n_gpu_layers'] as const;
-
-/** Slider ceiling: the trained context when the header has it, else 262144; never past 256k. */
+/** Slider ceiling: the model's trained context (up to the planner's 1M), else 262144. */
 export function contextSliderMax(trainCtx?: number | null): number {
   const trained = Number(trainCtx) > 0 ? Math.trunc(Number(trainCtx)) : UNKNOWN_TRAIN_CTX_MAX;
-  return Math.max(CONTEXT_SLIDER_MIN, Math.min(trained, BASIC_CONTEXT_MAX));
+  return Math.max(CONTEXT_SLIDER_MIN, Math.min(trained, MAX_CONTEXT_TOKENS));
 }
 
-/** Snap a per-slot context onto the slider grid. */
+/** Grid a context snaps to: 1k steps below 32k, 4k (Auto's own step) to 256k, 16k above. */
+export function contextGridStep(tokens: number): number {
+  if (tokens < 32_768) return 1024;
+  if (tokens < 262_144) return 4096;
+  return 16_384;
+}
+
+/** Snap a per-slot context onto the slider grid, within [CONTEXT_SLIDER_MIN, max]. */
 export function snapCtxPerSlot(tokens: number, maxTokens: number): number {
   const max = Math.max(1, Math.trunc(Number(maxTokens) || 0));
   const min = Math.min(CONTEXT_SLIDER_MIN, max);
   if (!Number.isFinite(tokens)) return min;
   if (tokens <= min) return min;
   if (tokens >= max) return max;
-  const stepped =
-    min + Math.round((tokens - min) / CONTEXT_SLIDER_STEP) * CONTEXT_SLIDER_STEP;
-  return Math.min(max, Math.max(min, stepped));
+  const step = contextGridStep(tokens);
+  return Math.min(max, Math.max(min, Math.round(tokens / step) * step));
+}
+
+/** Slider position (0…CONTEXT_SLIDER_POSITIONS) of a context on a log track from min to max. */
+export function contextToSliderPosition(tokens: number, min: number, max: number): number {
+  if (!(max > min) || !(tokens > min)) return 0;
+  if (tokens >= max) return CONTEXT_SLIDER_POSITIONS;
+  return Math.round((Math.log(tokens / min) / Math.log(max / min)) * CONTEXT_SLIDER_POSITIONS);
+}
+
+/** Context at a slider position, snapped to the grid. */
+export function sliderPositionToContext(position: number, min: number, max: number): number {
+  if (!(max > min)) return max;
+  const t = Math.max(0, Math.min(1, position / CONTEXT_SLIDER_POSITIONS));
+  return snapCtxPerSlot(min * (max / min) ** t, max);
+}
+
+/** The next grid value up (`dir` 1) or down (-1) from a context: what an arrow key moves to. */
+export function stepContext(tokens: number, dir: 1 | -1, min: number, max: number): number {
+  const current = snapCtxPerSlot(tokens, max);
+  const step = contextGridStep(dir > 0 ? current : current - 1);
+  return Math.max(min, Math.min(max, snapCtxPerSlot(current + dir * step, max)));
+}
+
+/**
+ * Tick values for a log track: powers of four from the floor (4k, 16k, 64k, 256k, 1M) and the
+ * ceiling, which replaces the last power when the two would crowd each other.
+ */
+export function contextSliderTicks(min: number, max: number): number[] {
+  const ticks: number[] = [];
+  for (let n = min; n < max; n *= 4) ticks.push(n);
+  if (ticks.length > 1 && max / ticks[ticks.length - 1] < 2) ticks.pop();
+  ticks.push(max);
+  return ticks;
 }
 
 /**

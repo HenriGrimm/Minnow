@@ -121,10 +121,10 @@ test('layering, bounded clamps, warning, argv tokens and fixed transcript flags'
   assert.throws(() => buildMtplxServeLaunch({ modelPath, port: 8088, settings: { extra_args: '--ho 0.0.0.0' } }), /full --host/);
 });
 test('engine preferences stay namespaced, preserve progress and never become llama flags', () => {
-  const normalized = normalizeLaunchSettings({ engine: 'mtplx', mtplx: { depth: 6, reasoning: 'invalid', env: { OK: 'yes', BAD: 3 } }, ctx: 8192, lastLoadMs: 100 }, { descriptor: descriptorFromInspect(inspection()) });
+  const normalized = normalizeLaunchSettings({ engine: 'mtplx', mtplx: { depth: 6, reasoning: 'invalid', env: { OK: 'yes', BAD: 3 } }, ctx_pin: 8192, lastLoadMs: 100 }, { descriptor: descriptorFromInspect(inspection()) });
   assert.equal(normalized.engine, 'mtplx'); assert.equal(normalized.mtplx.depth, 2);
   assert.deepEqual(normalized.mtplx.env, { OK: 'yes' }); assert.equal(normalized.lastLoadMs, 100);
-  assert.deepEqual(llamaSettingsFromLaunchRow(normalized), { ctx: 8192 });
+  assert.deepEqual(llamaSettingsFromLaunchRow(normalized), { ctx_pin: 8192 });
 });
 test('load defaults match descriptor and configured launch defaults without pinning engine policies', async () => {
   const captured = JSON.parse(await fs.readFile(new URL('../fixtures/mtplx/health-2.12.json', import.meta.url), 'utf8'));

@@ -184,8 +184,11 @@ describe('models load console', () => {
     const { settingsFor } = await import('../../src/ui/models/inspector.ts');
     const model = ggufModel({ id: 'gguf:test/console-pin:model.gguf' });
     await open(model);
+    const { contextToSliderPosition } = await import('../../src/ui/models/inspector-launch.ts');
     const range = document.querySelector<HTMLInputElement>('.lc-ctx__range')!;
-    range.value = '131072';
+    // A log track of 1000 positions; with no GGUF header it runs from 4k to 256k.
+    assert.equal(range.max, '1000');
+    range.value = String(contextToSliderPosition(131072, 4096, 262144));
     fire(range, 'input');
     fire(range, 'change');
     await settle();
@@ -218,16 +221,17 @@ describe('models load console', () => {
     assert.deepEqual(settingsFor(model), { cache_type_pin: 'f16', fast_images: true });
   });
 
-  test('a row in Advanced overrides on demand and resets to Auto', async () => {
+  test('a row in Advanced is edited in place and resets to Auto', async () => {
     const { settingsFor } = await import('../../src/ui/models/inspector.ts');
     const model = ggufModel({ id: 'gguf:test/console-advanced:model.gguf' });
     await open(model);
     document.getElementById('modelsLoadTab-advanced')!.click();
     const row = () => document.querySelector<HTMLElement>('[data-setting="parallel"]')!;
     assert.equal(row().querySelector('.lc-tag')!.textContent, 'AUTO');
-    assert.equal(row().querySelector('.lc-setting__display')!.textContent, '1');
-    row().querySelector<HTMLButtonElement>('.lc-setting__action')!.click();
     const input = row().querySelector<HTMLInputElement>('input')!;
+    assert.equal(input.value, '');
+    assert.equal(input.placeholder, '1');
+    assert.equal(row().querySelector<HTMLButtonElement>('.lc-setting__action')!.hidden, true);
     input.value = '2';
     fire(input, 'change');
     await settle();
@@ -237,7 +241,20 @@ describe('models load console', () => {
       .map((line) => line.textContent);
     assert.ok(userLine.some((text) => text?.startsWith('--parallel2')), userLine.join(' | '));
     assert.match(document.querySelector('.lc-reasons')!.textContent!, /f16 fits 56k tokens/);
-    row().querySelector<HTMLButtonElement>('.lc-setting__action')!.click();
+    const reset = row().querySelector<HTMLButtonElement>('.lc-setting__action')!;
+    assert.equal(reset.hidden, false);
+    reset.click();
+    await settle();
+    assert.deepEqual(settingsFor(model), {});
+    // Emptying the field is the other way back to Auto.
+    const again = row().querySelector<HTMLInputElement>('input')!;
+    again.value = '3';
+    fire(again, 'change');
+    await settle();
+    assert.deepEqual(settingsFor(model), { parallel: 3 });
+    const typed = row().querySelector<HTMLInputElement>('input')!;
+    typed.value = '';
+    fire(typed, 'change');
     await settle();
     assert.deepEqual(settingsFor(model), {});
   });
@@ -252,16 +269,22 @@ describe('models load console', () => {
       .find((button) => button.textContent?.startsWith('GPU & placement'))!.click();
     const row = () => document.querySelector<HTMLElement>('[data-setting="ngram"]')!;
     assert.ok(row(), 'N-gram table row is listed for a model with a table');
-    assert.equal(row().querySelector('.lc-setting__display')!.textContent, 'disk');
-    assert.match(document.querySelector('.lc-reasons')!.textContent!, /over 4 GB, so llama\.cpp reads it from disk/);
-    row().querySelector<HTMLButtonElement>('.lc-setting__action')!.click();
     const select = row().querySelector<HTMLSelectElement>('select')!;
+    assert.equal(select.value, '');
+    assert.equal(select.selectedOptions[0]!.textContent, 'auto · disk');
+    assert.match(document.querySelector('.lc-reasons')!.textContent!, /over 4 GB, so llama\.cpp reads it from disk/);
     select.value = 'RAM';
     fire(select, 'change');
     await settle();
     assert.deepEqual(settingsFor(model), { lazy_mode: 'off' });
     assert.deepEqual(previewBodies.at(-1)!.llama, { lazy_mode: 'off' });
     assert.match(document.querySelector('.lc-meter__key')!.textContent!, /N-gram table10\.7 GB in RAM/);
+    // Picking the auto entry clears the setting.
+    const back = row().querySelector<HTMLSelectElement>('select')!;
+    back.value = '';
+    fire(back, 'change');
+    await settle();
+    assert.deepEqual(settingsFor(model), {});
   });
 
   test('a model without an n-gram table has no N-gram table row', async () => {

@@ -16,6 +16,7 @@ import { focusAskQuestionModalForChat, isAskQuestionModalOpenForChat, showQuesti
 import { syncChatItemDotsInDom } from './chat-item-dot';
 import { markPreviewOccluder, unmarkPreviewOccluder } from './preview-occlusion';
 import { syncTurnFailureCard } from './turn-failure-card';
+import { loadToolSecurityMeta } from '../config/tool-security-meta';
 
 interface RequestPanel { request: ChatRequest; element: HTMLElement; form: HTMLFormElement; status: HTMLElement; busy: boolean; stale: boolean; error?: string; }
 interface ChatRequestsView { chatId: string; host: HTMLElement; mount?: HTMLElement; list: HTMLElement; notice: HTMLElement; pager: HTMLElement; panels: Map<string, RequestPanel>; pageIds: Set<string>; loaded: boolean; summaryKey: string; loading?: AbortController; cursor?: string; previous: (string | undefined)[]; nextCursor: string | null; pendingCount: number; question?: { panel: RequestPanel; controller: AbortController }; focusedRequestId?: string; }
@@ -90,6 +91,9 @@ function makePanel(view: ChatRequestsView, request: ChatRequest): RequestPanel {
     element.classList.add('managed-chat-request--approval');
     const action = readPresentedAction(request.presentation.action);
     if (action) element.dataset.risk = action.risk;
+    // The server asked under its saved level; make sure the composer pill shows
+    // that level too, not a stale value from before another surface changed it.
+    if (request.state === 'pending') void loadToolSecurityMeta({ refresh: true }).catch(() => undefined);
     const toolName = request.presentation.toolName ?? request.presentation.name;
     if (action?.detail) {
       const detail = document.createElement('pre'); detail.className = 'managed-chat-request__detail'; detail.textContent = action.detail;

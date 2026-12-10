@@ -71,6 +71,15 @@ export async function choosePermissionLevel(level: PermissionLevel): Promise<boo
   }
 }
 
+/**
+ * Re-read the saved level from the server and repaint every surface that shows
+ * it. Server chats decide approvals from the saved level alone, so a stale
+ * cached value here would show "Full access" while turns still ask.
+ */
+export function refreshPermissionLevelFromServer(): Promise<PermissionLevel> {
+  return loadToolSecurityMeta({ refresh: true }).then((meta) => meta.permissionLevel);
+}
+
 /** Next level for Shift+Tab: Manual → Auto → Full → Manual. */
 export function nextPermissionLevel(level: PermissionLevel): PermissionLevel {
   const i = PERMISSION_LEVELS.indexOf(level);
@@ -246,6 +255,12 @@ export function initComposerPermissionPill(): void {
   syncPill(getPermissionLevelCached());
   void loadToolSecurityMeta().then((meta) => syncPill(meta.permissionLevel));
   onToolSecurityMetaChange((meta) => syncPill(meta.permissionLevel));
+  // The level is global: another window, a phone or Settings elsewhere can
+  // change it without telling this one. Re-read it whenever the window comes
+  // back, so the pill never claims a level the server chat engine is not using.
+  const resync = (): void => { void refreshPermissionLevelFromServer(); };
+  window.addEventListener('focus', resync);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resync(); });
 
   const input = document.getElementById('msgInput');
   input?.addEventListener('keydown', (ev) => {

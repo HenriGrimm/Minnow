@@ -9,14 +9,18 @@ import { describe, it } from 'node:test';
 import { llamaSettingsFromLaunchPrefs, estimateLoadDurationMs } from '../../src/config/library-launch-meta.ts';
 import {
   applyDraftPatch,
-  BASIC_CONTEXT_MAX,
   changedSettingKeys,
   CONTEXT_SLIDER_MIN,
+  CONTEXT_SLIDER_POSITIONS,
   contextSliderMax,
+  contextSliderTicks,
+  contextToSliderPosition,
   launchValidationError,
   migrateManualDraft,
   settingsForDraft,
+  sliderPositionToContext,
   snapCtxPerSlot,
+  stepContext,
 } from '../../src/ui/models/inspector-launch.ts';
 
 describe('inspector launch drafts', () => {
@@ -127,13 +131,42 @@ describe('inspector launch drafts', () => {
     assert.equal(payload.cache_type_v, 'turbo3');
   });
 
-  it('the Basic slider stops at the trained context and at 256k', () => {
+  it('the slider reaches the trained context, up to 1M', () => {
     assert.equal(contextSliderMax(8192), 8192);
     assert.equal(contextSliderMax(131072), 131072);
-    assert.equal(contextSliderMax(1_048_576), BASIC_CONTEXT_MAX);
-    assert.equal(contextSliderMax(null), BASIC_CONTEXT_MAX);
+    assert.equal(contextSliderMax(1_048_576), 1_048_576);
+    assert.equal(contextSliderMax(4_194_304), 1_048_576);
+    assert.equal(contextSliderMax(null), 262_144);
     assert.equal(snapCtxPerSlot(500_000, contextSliderMax(131072)), 131072);
     assert.equal(snapCtxPerSlot(1, 131072), CONTEXT_SLIDER_MIN);
-    assert.equal(snapCtxPerSlot(70_000, 131072) % 1024, 0);
+  });
+
+  it('snaps to 1k below 32k, 4k (Auto steps) to 256k, and 16k above', () => {
+    assert.equal(snapCtxPerSlot(20_300, 1_048_576), 20_480);
+    assert.equal(snapCtxPerSlot(94_000, 1_048_576), 94_208);
+    assert.equal(snapCtxPerSlot(800_000, 1_048_576) % 16_384, 0);
+  });
+
+  it('the track is logarithmic: 4k, 16k, 64k, 256k and 1M sit evenly apart', () => {
+    const [min, max] = [4096, 1_048_576];
+    assert.deepEqual(contextSliderTicks(min, max), [4096, 16384, 65536, 262144, 1_048_576]);
+    assert.deepEqual(
+      [16384, 65536, 262144].map((n) => contextToSliderPosition(n, min, max)),
+      [250, 500, 750],
+    );
+    assert.equal(contextToSliderPosition(max, min, max), CONTEXT_SLIDER_POSITIONS);
+    assert.equal(sliderPositionToContext(500, min, max), 65536);
+    assert.equal(sliderPositionToContext(CONTEXT_SLIDER_POSITIONS, min, max), max);
+    // The ceiling replaces a power of four that would crowd it.
+    assert.deepEqual(contextSliderTicks(4096, 131072), [4096, 16384, 65536, 131072]);
+    assert.deepEqual(contextSliderTicks(4096, 98304), [4096, 16384, 98304]);
+  });
+
+  it('arrow steps move one grid step, even where a slider position is smaller', () => {
+    assert.equal(stepContext(94_208, 1, 4096, 1_048_576), 98_304);
+    assert.equal(stepContext(94_208, -1, 4096, 1_048_576), 90_112);
+    assert.equal(stepContext(262_144, 1, 4096, 1_048_576), 278_528);
+    assert.equal(stepContext(262_144, -1, 4096, 1_048_576), 258_048);
+    assert.equal(stepContext(1_048_576, 1, 4096, 1_048_576), 1_048_576);
   });
 });
