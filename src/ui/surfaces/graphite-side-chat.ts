@@ -1,6 +1,7 @@
 import { latestCompactionCheckpoint } from '../../../server/runner/compaction/index';
 import { apiMessageContentToText } from '../../api/message-content';
 import { isPairedDevice } from '../../api/session-token';
+import { claimEmbeddedManagedChatView, subscribeManagedChatMetadata } from '../../chat/managed-chat-view';
 import { hasChatWorkToStop, stopGeneration } from '../../chat/stop-generation';
 import { chatReadOnlyReason } from '../../state/chat-relationships';
 import { isHiddenTranscriptUserMessage } from '../../chat/hidden-transcript-user-messages';
@@ -66,7 +67,7 @@ export function sideChatContext(chat: Pick<Chat, 'name' | 'history'>, partialRep
   ].join('\n\n');
 }
 
-export function createGraphiteSideChat(parent: Chat): { root: HTMLElement; dispose: () => void } {
+export function createGraphiteSideChat(parent: Chat): { root: HTMLElement; dispose: () => void; setVisible: (visible: boolean) => void } {
   const root = document.createElement('section');
   root.className = 'graphite-side-chat';
   const header = document.createElement('div');
@@ -119,14 +120,28 @@ export function createGraphiteSideChat(parent: Chat): { root: HTMLElement; dispo
   root.append(header, scroller, status, form);
 
   let disposed = false;
+  let visible = false;
+  let claimedChatId = '';
+  let releaseClaim = () => {};
   let controller: AbortController | null = null;
   const view = createEmbeddedChatTranscript(transcript, scroller);
   let wave: ReturnType<typeof createComposerWave> | undefined;
   let previousStream: ChatStreamText | undefined;
   const current = () => findBackgroundChat(graphiteSideChatKey(parent.id));
 
+  // The side chat runs on the server like every chat. Its full live output only
+  // reaches this window while a surface claims it; otherwise it arrives at the end.
+  function syncLiveClaim(): void {
+    const next = visible && !disposed ? current()?.id ?? '' : '';
+    if (next === claimedChatId) return;
+    releaseClaim();
+    claimedChatId = next;
+    releaseClaim = claimEmbeddedManagedChatView(next);
+  }
+
   function render(): void {
     if (disposed) return;
+    syncLiveClaim();
     const child = current();
     const streaming = Boolean(child && isChatStreaming(child.id));
     const busy = Boolean(controller || streaming);
@@ -227,6 +242,9 @@ export function createGraphiteSideChat(parent: Chat): { root: HTMLElement; dispo
   const unsubscribeEnd = subscribeChatStreamEnd(chatId => {
     if (current()?.id === chatId) queueMicrotask(render);
   });
+  const unsubscribeMetadata = subscribeManagedChatMetadata(chatId => {
+    if (current()?.id === chatId) render();
+  });
   const saved = current();
   if (saved?.historyLoaded === false) {
     status.textContent = 'Loading side chat…';
@@ -238,10 +256,16 @@ export function createGraphiteSideChat(parent: Chat): { root: HTMLElement; dispo
   render();
   return {
     root,
+    setVisible(next) {
+      visible = next;
+      render();
+    },
     dispose: () => {
       disposed = true;
+      syncLiveClaim();
       unsubscribe();
       unsubscribeEnd();
+      unsubscribeMetadata();
       unbindResize();
       view.dispose();
       wave?.dispose();

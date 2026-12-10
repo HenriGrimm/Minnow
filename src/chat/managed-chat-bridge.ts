@@ -3,7 +3,7 @@ import { isCurrentWindowWorkspace, subscribeWorkspace } from '../state/workspace
 import { applySharedChatAttention, applySharedChatFrame, findChatById, getActiveChat, refreshSessionsFromServer, sessionState } from '../state/sessions';
 import { hasUnsettledAgentWork } from '../state/chat-relationships';
 import { setRemoteChatRunning } from './remote-turn-state';
-import { getEmbeddedManagedChatView, getManagedChatView, notifyManagedChatMetadata, subscribeEmbeddedManagedChatView, subscribeManagedChatView } from './managed-chat-view';
+import { getEmbeddedManagedChatViews, getManagedChatView, notifyManagedChatMetadata, subscribeEmbeddedManagedChatView, subscribeManagedChatView } from './managed-chat-view';
 import type { SharedChatFrame } from './shared-chat-protocol';
 
 type PresentationSource = Pick<StreamEventSource, 'onopen' | 'onmessage' | 'close' | 'pauseUntil'>;
@@ -17,9 +17,7 @@ export function startManagedChatBridge(observer: { receive(frame: SharedChatFram
   let connectionVersion = 0;
   const awaitingBaseline = new Set<string>();
   const pending = new Map<string, Promise<void>>();
-  let embeddedSource: PresentationSource | undefined;
-  let embeddedId = '';
-  let embeddedVersion = 0;
+  const embedded = new Map<string, { source: PresentationSource; version: number }>();
   // The socket tunnel pulls on demand. Bound decoded work while hydration is
   // slow, leaving unrelated subscriptions and command receipts free to run.
   function channelBudget(channel: PresentationSource) {
@@ -163,7 +161,7 @@ export function startManagedChatBridge(observer: { receive(frame: SharedChatFram
     const candidate = findChatById(mounted)?.chatCommandVersion === 1 ? mounted : '';
     connectEmbedded(candidate, force);
     if (!force && source && watched === candidate) return;
-    if (watched && watched !== candidate && watched !== embeddedId) observer.releaseManaged?.(watched);
+    if (watched && watched !== candidate && !embedded.has(watched)) observer.releaseManaged?.(watched);
     watched = candidate; source?.close(); reconciliation?.abort(); connection.abort(); connection = new AbortController();
     const url = `/api/chats/events${watched ? `?chatId=${encodeURIComponent(watched)}` : ''}`;
     source = options.createSource?.(url) ?? new StreamEventSource(url);
@@ -193,33 +191,38 @@ export function startManagedChatBridge(observer: { receive(frame: SharedChatFram
       } catch { /* A complete snapshot follows reconnect. */ }
     };
   }
-  // The Agents panel can inspect one child while the main thread stays mounted.
+  // Secondary surfaces (the Agents panel, side chats) watch their own chats
+  // while the main thread stays mounted: one frames-only stream per claim.
   function connectEmbedded(primary: string, force = false): void {
-    const id = getEmbeddedManagedChatView();
-    const candidate = id !== primary && findChatById(id)?.chatCommandVersion === 1 ? id : '';
-    if (!force && candidate === embeddedId) return;
-    if (embeddedId && embeddedId !== candidate && embeddedId !== primary) observer.releaseManaged?.(embeddedId);
-    embeddedId = candidate;
-    embeddedSource?.close();
-    embeddedSource = undefined;
-    if (!candidate) return;
-    const url = `/api/chats/events?chatId=${encodeURIComponent(candidate)}&framesOnly=1`;
+    const wanted = new Set(getEmbeddedManagedChatViews().filter(id => id !== primary && findChatById(id)?.chatCommandVersion === 1));
+    for (const [id, entry] of embedded) {
+      if (!force && wanted.has(id)) continue;
+      entry.source.close();
+      embedded.delete(id);
+      if (!wanted.has(id) && id !== primary) observer.releaseManaged?.(id);
+    }
+    for (const id of wanted) if (!embedded.has(id)) openEmbedded(id);
+  }
+  function openEmbedded(chatId: string): void {
+    const url = `/api/chats/events?chatId=${encodeURIComponent(chatId)}&framesOnly=1`;
     const connected = options.createSource?.(url) ?? new StreamEventSource(url);
-    embeddedSource = connected;
+    const entry = { source: connected, version: 0 };
+    embedded.set(chatId, entry);
     const account = channelBudget(connected);
+    const live = () => !disposed && embedded.get(chatId) === entry;
     connected.onopen = () => {
-      if (disposed || embeddedSource !== connected) return;
-      embeddedVersion++;
-      observer.reconnect(candidate);
+      if (!live()) return;
+      entry.version++;
+      observer.reconnect(chatId);
     };
     connected.onmessage = event => {
-      if (disposed || embeddedSource !== connected) return;
+      if (!live()) return;
       try {
         const message = JSON.parse(event.data);
-        if (message.kind === 'frame' && message.frame?.chatId === candidate) {
-          const version = embeddedVersion;
-          receive(message, () => !disposed && embeddedSource === connected && version === embeddedVersion);
-          account(candidate, event.data.length);
+        if (message.kind === 'frame' && message.frame?.chatId === chatId) {
+          const version = entry.version;
+          receive(message, () => live() && version === entry.version);
+          account(chatId, event.data.length);
         }
       } catch { /* The next snapshot restores the transcript. */ }
     };
@@ -238,5 +241,5 @@ export function startManagedChatBridge(observer: { receive(frame: SharedChatFram
   window.addEventListener('minnow:managed-chat-change', accepted);
   window.addEventListener('minnow:managed-chat-deleted', stopRemote);
   connect();
-  return () => { disposed = true; reconciliation?.abort(); connection.abort(); source?.close(); embeddedSource?.close(); unwatch(); unwatchEmbedded(); unworkspace(); window.removeEventListener('minnow:managed-chat-change', accepted); window.removeEventListener('minnow:managed-chat-deleted', stopRemote); };
+  return () => { disposed = true; reconciliation?.abort(); connection.abort(); source?.close(); for (const entry of embedded.values()) entry.source.close(); embedded.clear(); unwatch(); unwatchEmbedded(); unworkspace(); window.removeEventListener('minnow:managed-chat-change', accepted); window.removeEventListener('minnow:managed-chat-deleted', stopRemote); };
 }

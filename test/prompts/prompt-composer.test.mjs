@@ -57,6 +57,21 @@ describe('prompt-composer', () => {
     assert.ok(composeSystemPrompt({ ...context, enrichmentNotice: notice }).includes(notice));
   });
 
+  test('context documents compose as followable project instructions, even when replayed fenced', async () => {
+    registerPromptFilesFromRaw({ ...await loadFixtureMap(),
+      './context-documents/full.md': await fs.readFile(new URL('../../src/chat/prompts/context-documents/full.md', import.meta.url), 'utf8') });
+    const { wrapUntrusted } = await import('../../src/lib/untrusted.mjs');
+    const body = '### AGENTS.md\n\nAlways run npm test.';
+    for (const block of [body, wrapUntrusted(body, { source: 'context-documents' })]) {
+      const out = composeSystemPrompt({ cwd: '/test', modeId: 'build', expertId: null, workAgentId: null,
+        skillBody: null, memoryBlock: null, enabledToolIds: ['get_datetime'], infoPresetId: null,
+        contextDocumentsBlock: block, contextDocumentsInjectionEnabled: true });
+      assert.ok(out.includes(body));
+      assert.ok(!out.includes('UNTRUSTED_SOURCE_DATA'));
+      assert.match(out, /Follow the conventions/);
+    }
+  });
+
   test('PART_ORDER matches spec', () => {
     assert.deepEqual(PART_ORDER, [
       'base',

@@ -18,15 +18,36 @@ export function subscribeManagedChatView(listener: (chatId: string) => void): ()
   listeners.add(listener); return () => listeners.delete(listener);
 }
 
-let embeddedChatId = '';
+// Secondary surfaces (the Agents panel, side chats) each claim the chat they
+// show. Several can be open at once in different docks, so claims are counted.
+const embeddedClaims = new Map<string, number>();
 const embeddedListeners = new Set<() => void>();
-export function getEmbeddedManagedChatView(): string { return embeddedChatId; }
-export function setEmbeddedManagedChatView(chatId: string): void {
-  if (embeddedChatId === chatId) return;
-  embeddedChatId = chatId;
+function notifyEmbedded(): void {
   for (const listener of embeddedListeners) listener();
+}
+export function getEmbeddedManagedChatViews(): string[] { return [...embeddedClaims.keys()]; }
+/** Watch one chat's full live output while the main thread stays mounted. */
+export function claimEmbeddedManagedChatView(chatId: string): () => void {
+  if (!chatId) return () => {};
+  const count = embeddedClaims.get(chatId) ?? 0;
+  embeddedClaims.set(chatId, count + 1);
+  if (!count) notifyEmbedded();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const remaining = (embeddedClaims.get(chatId) ?? 1) - 1;
+    if (remaining > 0) { embeddedClaims.set(chatId, remaining); return; }
+    embeddedClaims.delete(chatId);
+    notifyEmbedded();
+  };
 }
 export function subscribeEmbeddedManagedChatView(listener: () => void): () => void {
   embeddedListeners.add(listener);
   return () => embeddedListeners.delete(listener);
+}
+export function resetEmbeddedManagedChatViewsForTests(): void {
+  if (!embeddedClaims.size) return;
+  embeddedClaims.clear();
+  notifyEmbedded();
 }

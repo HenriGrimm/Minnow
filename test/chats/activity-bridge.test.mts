@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { createEmptyChatObject, resetSessionPersistenceForTests, setSessionStateForTests, sessionState, applySharedChatFrame } from '../../src/state/sessions.ts';
 import { startManagedChatBridge } from '../../src/chat/managed-chat-bridge.ts';
-import { notifyManagedChatView, setEmbeddedManagedChatView, subscribeManagedChatMetadata } from '../../src/chat/managed-chat-view.ts';
+import { claimEmbeddedManagedChatView, notifyManagedChatView, resetEmbeddedManagedChatViewsForTests, subscribeManagedChatMetadata } from '../../src/chat/managed-chat-view.ts';
 import { createManagedChatNotificationProducer } from '../../src/notifications/managed-chat.ts';
 import type { PushNotificationInput } from '../../src/notifications/types.ts';
 import { isChatRunningRemotely, setRemoteChatTurns } from '../../src/chat/remote-turn-state.ts';
 
-afterEach(() => { notifyManagedChatView(''); setEmbeddedManagedChatView(''); setRemoteChatTurns([], 'managed'); resetSessionPersistenceForTests(); setSessionStateForTests(null); });
+afterEach(() => { notifyManagedChatView(''); resetEmbeddedManagedChatViewsForTests(); setRemoteChatTurns([], 'managed'); resetSessionPersistenceForTests(); setSessionStateForTests(null); });
 
 test('the Agents panel watches only its selected child without replacing the main transcript subscription', async t => {
   const parent = createEmptyChatObject('model'), child = createEmptyChatObject('model');
@@ -23,7 +23,7 @@ test('the Agents panel watches only its selected child without replacing the mai
       return source;
     },
   }));
-  setEmbeddedManagedChatView(child.id);
+  const release = claimEmbeddedManagedChatView(child.id);
   assert.deepEqual(sources.map(source => source.url), [`/api/chats/events?chatId=${parent.id}`, `/api/chats/events?chatId=${child.id}&framesOnly=1`]);
   const frame = (chatId: string) => ({ data: JSON.stringify({ kind: 'frame', frame: { chatId, running: true } }) });
   sources[1].onmessage(frame(parent.id));
@@ -32,12 +32,49 @@ test('the Agents panel watches only its selected child without replacing the mai
   assert.deepEqual(received, [child.id]);
   assert.equal(sessionState?.activeId, parent.id);
 
-  setEmbeddedManagedChatView('');
+  release();
   assert.equal(sources[1].closed, true);
   assert.equal(sources[0].closed, false);
   sources[1].onmessage(frame(child.id));
   await new Promise(done => setImmediate(done));
   assert.deepEqual(received, [child.id], 'a hidden panel ignores late output');
+});
+
+test('a side chat and the Agents panel each watch their own chat while both are open', async t => {
+  const parent = createEmptyChatObject('model'), side = createEmptyChatObject('model'), agent = createEmptyChatObject('model');
+  parent.chatCommandVersion = side.chatCommandVersion = agent.chatCommandVersion = 1;
+  setSessionStateForTests({ version: 6, activeId: parent.id, sidebarCollapsed: false, chats: [parent, side, agent] });
+  const sources: { url: string; onopen: any; onmessage: any; closed: boolean; close(): void }[] = [];
+  const received: string[] = [];
+  const released: string[] = [];
+  t.after(startManagedChatBridge({ receive: async frame => { received.push(frame.chatId); }, reconnect() {}, releaseManaged: id => { released.push(id); } }, () => {}, {
+    createSource: url => {
+      const source = { url, onopen: null, onmessage: null, closed: false, close() { this.closed = true; } };
+      sources.push(source);
+      return source;
+    },
+  }));
+  const releaseSide = claimEmbeddedManagedChatView(side.id);
+  const releaseAgent = claimEmbeddedManagedChatView(agent.id);
+  const releaseAgentAgain = claimEmbeddedManagedChatView(agent.id);
+  const urls = sources.map(source => source.url);
+  assert.deepEqual(urls, [`/api/chats/events?chatId=${parent.id}`,
+    `/api/chats/events?chatId=${side.id}&framesOnly=1`, `/api/chats/events?chatId=${agent.id}&framesOnly=1`]);
+  const frame = (chatId: string) => ({ data: JSON.stringify({ kind: 'frame', frame: { chatId, running: true } }) });
+  sources[1].onmessage(frame(side.id));
+  sources[2].onmessage(frame(agent.id));
+  await new Promise(done => setImmediate(done));
+  assert.deepEqual(received, [side.id, agent.id]);
+
+  releaseAgent();
+  assert.equal(sources[2].closed, false, 'another surface still shows this chat');
+  releaseSide();
+  assert.equal(sources[1].closed, true);
+  assert.deepEqual(released, [side.id]);
+  releaseAgentAgain();
+  assert.equal(sources[2].closed, true);
+  assert.equal(sources[0].closed, false);
+  assert.deepEqual(released, [side.id, agent.id]);
 });
 
 test('completion metadata listeners see settled remote activity before refreshing the composer', async t => {

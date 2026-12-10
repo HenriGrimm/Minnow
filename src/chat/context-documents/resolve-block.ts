@@ -1,4 +1,4 @@
-import { wrapUntrusted } from '../../lib/untrusted.mjs';
+import { GUARD_CLOSE, GUARD_OPEN_PREFIX, escapeGuardMarkers } from '../../lib/untrusted.mjs';
 import { CONTEXT_DOCUMENT_PRESETS } from './catalog';
 import type { ContextDocumentsConfig } from './config';
 
@@ -57,6 +57,24 @@ export async function resolveContextDocumentsBlock(documents: ContextDocumentsCo
       break;
     }
   }
-  const joined = parts.join('\n\n');
-  return joined.trim() ? wrapUntrusted(joined, { source: 'context-documents' }) : '';
+  // Not fenced as untrusted: the base prompt tells the model to ignore
+  // instructions inside that fence, and these files are the user's project
+  // instructions. Escape fence markers so a file cannot open or close one.
+  const joined = escapeGuardMarkers(parts.join('\n\n'));
+  return joined.trim() ? joined : '';
+}
+
+const LEGACY_OPEN = `${GUARD_OPEN_PREFIX} source="context-documents">>>\n`;
+const LEGACY_CLOSE = `\n${GUARD_CLOSE}`;
+
+/**
+ * Chats started before context documents stopped being fenced replay the
+ * stored, fenced block. Strip that one fence; its payload is already escaped.
+ */
+export function unfenceContextDocumentsBlock(block: string | null | undefined): string {
+  const text = block?.trim() ?? '';
+  if (text.startsWith(LEGACY_OPEN) && text.endsWith(LEGACY_CLOSE)) {
+    return text.slice(LEGACY_OPEN.length, -LEGACY_CLOSE.length).trim();
+  }
+  return text;
 }

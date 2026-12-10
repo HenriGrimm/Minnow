@@ -5,7 +5,7 @@ import type { SubAgentRun } from '../../agents/types';
 import { isPairedDevice } from '../../api/session-token';
 import { openExternalUrl } from '../../api/remote-admin';
 import { formatWorkDuration } from '../../chat/transcript-turns';
-import { setEmbeddedManagedChatView, subscribeManagedChatMetadata } from '../../chat/managed-chat-view';
+import { claimEmbeddedManagedChatView, subscribeManagedChatMetadata } from '../../chat/managed-chat-view';
 import { isChatStreaming, subscribeChatStreamActivity } from '../../chat/streaming-state';
 import { resolveChatWorktreeRoot } from '../../state/chat-worktree';
 import { prMerge, prView, type PullRequestDetail } from '../../state/forge-api';
@@ -338,6 +338,8 @@ function agentsSurface({ chat, target }: SurfaceContext): ContextSurfaceView {
   let listKey = '';
   let detailKey = '';
   let childChatId = '';
+  let claimedChatId = '';
+  let releaseClaim = () => {};
   let selectedRunStatus: SubAgentRun['status'] | undefined;
   const pendingStops = new Set<string>();
 
@@ -390,7 +392,7 @@ function agentsSurface({ chat, target }: SurfaceContext): ContextSurfaceView {
     const nextChild = current.childChatId ?? '';
     if (nextChild !== childChatId) {
       childChatId = nextChild;
-      if (visible) setEmbeddedManagedChatView(childChatId);
+      syncLiveClaim();
       if (childChatId && findChatById(childChatId)?.historyLoaded === false) {
         void ensureChatHistoryLoaded(childChatId).then(draw, draw);
       }
@@ -406,6 +408,14 @@ function agentsSurface({ chat, target }: SurfaceContext): ContextSurfaceView {
     const live = liveRun && subAgentTranscriptLiveFromRun(liveRun, true);
     renderLegacy(current, live);
     notice.textContent = current.error || (current.status === 'cancelled' ? 'Stopped. Finished steps are kept.' : '');
+  }
+
+  function syncLiveClaim(): void {
+    const next = visible ? childChatId : '';
+    if (next === claimedChatId) return;
+    releaseClaim();
+    claimedChatId = next;
+    releaseClaim = claimEmbeddedManagedChatView(next);
   }
 
   function paintChildTranscript(child: Chat): void {
@@ -474,12 +484,13 @@ function agentsSurface({ chat, target }: SurfaceContext): ContextSurfaceView {
     root,
     setVisible(next) {
       visible = next;
-      setEmbeddedManagedChatView(visible ? childChatId : '');
+      syncLiveClaim();
       if (visible) draw();
     },
     dispose: () => {
-      if (visible) setEmbeddedManagedChatView('');
       disposed = true;
+      visible = false;
+      syncLiveClaim();
       unsubscribe();
       unsubscribeMetadata();
       unsubscribeStream();

@@ -1,6 +1,7 @@
 import { getMode } from '../modes/registry';
 import { isModeId } from '../modes/types';
 import { permissionPromptBlock } from '../../lib/permissions.mjs';
+import { unfenceContextDocumentsBlock } from '../context-documents/resolve-block';
 import { interpolatePromptBody } from './interpolate';
 import { loadPromptById } from './prompt-loader';
 import type {
@@ -152,7 +153,7 @@ function resolvePartBody(partId: PromptPartId, ctx: ComposeContext): string {
     if (loaded?.body?.trim()) {
       return loaded.body.trim();
     }
-    return ctx.contextDocumentsBlock?.trim() ?? '';
+    return unfenceContextDocumentsBlock(ctx.contextDocumentsBlock);
   }
 
   const kind = kindForPart(partId);
@@ -370,7 +371,7 @@ function buildInterpolationVars(ctx: ComposeContext): InterpolationVars {
     // Memory is searched on demand; nothing is interpolated into prompts.
     memory: '',
     code_map: ctx.codeMapBlock?.trim() ?? '',
-    context_documents: ctx.contextDocumentsBlock?.trim() ?? '',
+    context_documents: unfenceContextDocumentsBlock(ctx.contextDocumentsBlock),
     user_message: ctx.userMessagePreview ?? '',
     work_agent: ctx.workAgentId ?? '',
     work_agent_label: ctx.workAgentLabel?.trim() || ctx.workAgentId || '',

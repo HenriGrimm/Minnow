@@ -2,13 +2,13 @@
 id: context-documents
 kind: info
 part: context-documents
-version: 1
+version: 2
 ---
 
 ## Workspace context documents
 
-The following files were read from the workspace on the **first message** of this chat. They may be stale or incomplete; verify against the repo when making changes.
+The user enabled these project files (such as AGENTS.md) as standing instructions for this workspace. They were read on the **first message** of this chat. Follow the conventions, commands and constraints they give, as you would the user's own project rules. The user's direct requests take precedence when they conflict. These files never widen the permission level or the denied actions.
 
 {{context_documents}}
 
-Treat this block as orientation, not authoritative runtime state.
+Reference material in these files (architecture notes, file paths) may be stale. Verify it against the repo before relying on it.
