@@ -13,7 +13,7 @@ For UI key bindings (composer, editor, file tree, terminal), see [Keyboard short
 | `npm run desktop` | Alias for `electron:dev`. |
 | `npm run electron:dev` | `concurrently` Vite (HMR, `MINNOW_ELECTRON=1`) + Electron via `scripts/electron-dev.mjs`. |
 | `npm run electron:build` | Compile the Electron main/preload (`electron/tsconfig.json`) + rename preload + write `electron/dist/package.json` version stub. |
-| `npm run headless:build` | Bundle `src/headless/cli-main.ts` into `dist-headless/minnow-run.mjs` — the `minnow run` entry an installed build spawns for Scheduler jobs. Every `package*` script runs it; run it by hand only to inspect the bundle. |
+| `npm run headless:build` | Bundle `src/headless/cli-main.ts` into `dist-headless/minnow-run.mjs` — the `minnow run` entry an installed build spawns for Automations jobs. Every `package*` script runs it; run it by hand only to inspect the bundle. |
 | `node scripts/verify-github-update-feed.mjs` | Compare GitHub `latest*.yml` sizes to attached installers (`v<package.json version>` or pass a tag). |
 | `npm run electron:prod` | Full build + Electron build, then run the packaged main against `dist/`. |
 | `npm run build` | `tsc && vite build` → `dist/`. `prebuild` regenerates `src/skills/builtin-manifest.json`. |
@@ -40,42 +40,54 @@ For UI key bindings (composer, editor, file tree, terminal), see [Keyboard short
 
 ## Headless CLI (`minnow run`)
 
-For an external agent connection, run `node bin/minnow.mjs mcp` as a stdio MCP server. Minnow must already be running. See [MCP hub setup](../manual/extend/mcp-hub.md) for client configuration and HTTP transport.
+`minnow` runs from a source checkout: [`bin/minnow.mjs`](../../bin/minnow.mjs), or `npm run minnow:run -- …` for `run`. An installed build has no `minnow` command; it carries a bundled copy of the `run` entry (`dist-headless/minnow-run.mjs`) that only Automations jobs spawn.
 
-Drives one agent turn without the SPA. Requires the tool server (`npm start`) or pass `--start-server`. Entry: [`bin/minnow.mjs`](../../bin/minnow.mjs) → `src/headless/cli-main.ts`. An installed build has no `minnow` command; it carries a bundled copy of this entry that only the Scheduler runs.
+| Command | What it does | Needs |
+|---------|--------------|-------|
+| `minnow run` | One agent turn through the server chat engine, without the SPA | A running Minnow (`npm start`) or `--start-server`; `tsx` from the checkout's dependencies |
+| `minnow backup` / `minnow restore` | The backup engine, run directly against the Minnow home | Plain Node and the checkout's dependencies; no server |
+| `minnow mcp` | A stdio MCP bridge for another agent | A running Minnow. See [MCP hub setup](../manual/extend/mcp-hub.md) |
+
+`minnow run` drives the same server engine, tools and session store as the app. Entry: `bin/minnow.mjs` → `src/headless/cli-main.ts` through `tsx`.
 
 ```bash
-minnow run --workspace . --agent builder --mode build \
-  --prompt "Summarize README.md" --json-out run.json
+minnow run --workspace . --prompt "Summarize README.md" --json-out run.json
+
+# Read-only investigation: put the workflow skill in the prompt
+minnow run --workspace . --prompt "/ask Where is the retry policy defined?"
 
 # or via npm
 npm run minnow:run -- --prompt "Reply OK" --json
 ```
 
-Flags (`minnow run --help` for the authoritative list):
+Flags (`minnow run --help` is authoritative):
 
 | Flag | Purpose |
 |------|---------|
-| `--prompt <text>` / `--stdin` | The user message (or read from stdin). |
-| `--workspace <dir>` | Workspace root (its main folder) for file/git tools. The workspace's added folders come with it. |
-| `--add-dir <dir>` | Add a folder to the workspace before the run. Repeatable; needs `--workspace`. The folder stays added afterwards. |
-| `--agent <id>` | Work agent to use. |
-| `--mode <id>` | `general` / `build` / `plan` / `debug`. |
-| `--model <id>` / `--provider <id>` | Override model / provider. |
-| `--base-url <url>` | Server origin (default detected; e.g. `http://127.0.0.1:9473`). |
-| `--start-server` | Start a tool server for the run. |
-| `--server-timeout <ms>` | Server readiness timeout. |
-| `--json` / `--json-out <file>` | Machine-readable result to stdout / file. |
-| `--max-tool-turns <n>` | Cap tool-call iterations. |
-| `--no-approval` / `--auto-reject-questions` | Non-interactive tool/question handling. |
-| `--persist-chat` / `--chat-id <id>` / `--chat-name <name>` | Save the transcript into `~/.minnow/sessions`. |
-| `--scheduler-run` | Marks a scheduler-originated run. |
-| `--minnow-home <dir>` | Override `~/.minnow`. |
-| `--quiet` | Suppress progress logs. |
+| `--prompt <text>` / `--stdin` | The user message, or read it from stdin. Start it with `/ask`, `/plan` or `/debug` for a workflow skill. |
+| `--workspace <dir>` | Workspace main folder for file and Git tools (absolute or cwd-relative). Its added folders come with it. |
+| `--add-dir <dir>` | Add a folder to the workspace before the run. Repeatable; needs `--workspace`. The folder stays added. |
+| `--model <id>` / `--provider <id>` | Override the model and provider. |
+| `--agent <id>` | Work agent to use, such as `builder` or `planner`. |
+| `--mode <id>` | Legacy chat mode id. Every value runs the same agent; `plan` also limits writes to `documentation/plans/`. Prefer `/plan` in the prompt. |
+| `--base-url <url>` | Server origin (default `http://localhost:9473`). |
+| `--start-server` | Spawn `node server.js` with `BROWSER=none` when the server does not answer. |
+| `--server-timeout <s>` | Seconds to wait for the server (default 30). |
+| `--token <token>` | Session token. Default: `MINNOW_TOKEN`, then `session-token` in the Minnow home. |
+| `--minnow-home <dir>` | `MINNOW_HOME` for the `--start-server` child. |
+| `--json` / `--json-out <file>` | Print the result JSON to stdout, or write it to a file. |
+| `--stream` / `--stream-json` | Stream agent text, reasoning and tool activity, or runner events as JSON lines. Neither combines with `--json`; use `--json-out` for the result. |
+| `--quiet` | Suppress the final reply on stdout (logs stay on stderr). |
+| `--persist-chat` + `--chat-id <id>` | Save the transcript in the Minnow home's sessions. `--chat-name <label>` sets the sidebar title (default `Headless run`). |
+| `--chat-action send\|queue\|steer` | Message an existing managed chat (`--chat-id`). `--client-request-id <id>` retries a receipt without duplicates; `--wait-timeout <s>` bounds the wait, and expiry keeps accepted work running. |
+| `--allow-chat-create` | Let the agent open new top-level chats without asking (used by Automations). |
+| `--scheduler-run` | Automations job context: skip routine `memory_save` calls. |
+| `--auto-reject-questions` | Answer `ask_question` with a non-interactive error (the default). |
+| `--no-approval` | Deprecated; accepted and ignored. |
 
-Use `--provider minnow-library --model "mtplx:<repo-id>"` for an MTPLX row in My Models (or its `gguf:` / `mlx:` library ID). The server reuses or loads the model with its saved engine preference. Explicit CLI choices override work-agent defaults; unavailable models and unknown providers fail clearly. Scheduler runs use the same binding behavior.
+The global permission level (Manual / Auto / Full access) applies to every run; nobody can answer an approval, so actions that would ask are refused. Use `--provider minnow-library --model "mtplx:<repo-id>"` for an MTPLX row in My Models (or its `gguf:` / `mlx:` library ID); the server reuses or loads the model with its saved engine preference. Explicit CLI choices override work-agent defaults, and unknown providers or unavailable models fail clearly. Automations runs use the same binding behaviour.
 
-UI-only tools (e.g. `ask_question`) fail with a clear error in headless mode unless you opt into unsafe automation (`MINNOW_I_UNDERSTAND_UNSAFE_AUTOMATION`).
+Exit codes: `0` success, `1` run failed, `2` usage, `3` server unavailable, `4` workspace invalid, `124` wait timeout, `130` interrupted.
 
 ## Concurrent chat regression checks
 
@@ -109,13 +121,13 @@ This performs real inference, kills its verified owned daemon to check restart, 
 
 ## Backup and restore CLI (`minnow backup`, `minnow restore`)
 
-The same engine as **Settings → General → Backup and restore**, run directly against the Minnow home. No server is needed, and it is plain Node — no `tsx`. Entry: [`bin/minnow.mjs`](../../bin/minnow.mjs) → [`server/backup/cli.js`](../../server/backup/cli.js). User-facing behaviour is in the manual: [Backup and restore](../manual/reference/backup-and-restore.md).
+The same engine as **Settings → Data and privacy → Backups**, run directly against the Minnow home (`MINNOW_HOME` or `~/.minnow`). No server is needed and it is plain Node, without `tsx`. Entry: [`bin/minnow.mjs`](../../bin/minnow.mjs) → [`server/backup/cli.js`](../../server/backup/cli.js). User-facing behaviour: [Backup and restore](../manual/reference/backup-and-restore.md). Test it with `MINNOW_HOME` pointing at a scratch folder, never the live profile.
 
 ```bash
 # Encrypted, with credentials; the passphrase comes from the environment, never argv
 MINNOW_BACKUP_PASSPHRASE='…' minnow backup --out /mnt/backups --passphrase-env MINNOW_BACKUP_PASSPHRASE
 
-# What would be backed up, with sizes
+# Categories and their sizes
 minnow backup --list
 
 # Preview a backup (changes nothing), then restore it
@@ -123,14 +135,33 @@ minnow restore /mnt/backups
 minnow restore /mnt/backups --yes --passphrase-env MINNOW_BACKUP_PASSPHRASE
 ```
 
-| Command | Flags |
-|---------|-------|
-| `minnow backup` | `--out <folder or .mnbak file>`, `--passphrase-env <VAR>`, `--include <ids>`, `--exclude <ids>`, `--list`, `--json` |
-| `minnow restore <file or folder>` | `--passphrase-env <VAR>`, `--only <ids>`, `--yes`, `--stage-only`, `--undo`, `--cancel`, `--json` |
+`minnow backup`:
 
-- `minnow backup` uses the category selection saved in `backup.json` unless `--include` is given. Without `--passphrase-env` the backup is unencrypted and leaves credentials out, and the command says so.
-- `minnow restore` without `--yes` only prints the preview. With `--yes` it stages the backup; if no Minnow host has the home open (see `run/host.json`, written by [`server/runtime/host-lock.js`](../../server/runtime/host-lock.js)) it applies at once, otherwise at the next start.
-- Set `MINNOW_HOME` to restore into a different profile.
+| Flag | Purpose |
+|------|---------|
+| `--out <path>` | Folder or `.mnbak` file to write. Default: `Documents/Minnow Backups` (or `~/Minnow Backups` without a Documents folder). |
+| `--passphrase-env <VAR>` | Encrypt with the passphrase in this environment variable. Required to include credentials and the encryption key. |
+| `--include <ids>` / `--exclude <ids>` | Comma-separated categories. `--include` replaces the selection saved in `backup.json`. |
+| `--list` | Show the categories and their sizes, then exit. |
+| `--json` | Print the result as JSON. |
+
+Without `--passphrase-env` the backup is unencrypted and leaves out credentials, the encryption key and Automations job prompts, and the command says so.
+
+`minnow restore <file or folder>`:
+
+| Flag | Purpose |
+|------|---------|
+| `--passphrase-env <VAR>` | Passphrase for an encrypted backup. |
+| `--only <ids>` | Comma-separated categories to restore (default: everything in the backup). |
+| `--yes` | Restore. Without it the command only prints the preview. |
+| `--stage-only` | Unpack and verify, but apply at the next Minnow start. |
+| `--undo` | Undo the last restore. |
+| `--cancel` | Drop a restore that is waiting for a restart. |
+| `--json` | Print the result as JSON. |
+
+- Given a folder, the newest backup in it is used.
+- The backup is unpacked and verified beside the current data first. Replaced data moves to `pre-restore/` in the Minnow home; nothing is overwritten in place.
+- If no Minnow host has the home open (see `run/host.json`, written by [`server/runtime/host-lock.js`](../../server/runtime/host-lock.js)) the restore applies at once; otherwise at the next start, through `applyPendingRestore()`.
 - Exit codes: `0` success, `1` failure (message on stderr), `2` usage.
 
 ## Tests

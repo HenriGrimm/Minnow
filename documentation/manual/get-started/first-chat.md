@@ -2,7 +2,7 @@
 
 Start with an open project folder and a [connected model](connect-a-model.md). Use a Git checkout if you want to follow the diff and commit steps. Pick a small, reversible task, such as correcting an instruction in the README. If you only want to look around, stop after the first prompt.
 
-1. In Code, select **New thread** at the top of the thread list. Pick a model from the selector in the composer.
+1. In Code, select **New chat** at the top of the chat list. Pick a model from the selector in the composer.
 2. Send this prompt, adjusting the filename if needed.
 
    > /ask Read README.md and the project's scripts. How do I run the project and its tests? Cite the files you used.
@@ -12,4 +12,4 @@ Start with an open project folder and a [connected model](connect-a-model.md). U
 4. If a tool approval appears, read the command or path and check the workspace. Choose **Allow once** for the intended action, or deny it and tell the agent what to do instead. See [Tools and permissions](../concepts/tools-and-permissions.md).
 5. Open the **Side panel**. Select **+** if the panel already has tabs, then choose **Diff**. Select the changed file to inspect its patch. If **Diff** is unavailable, choose **Open workspace diff** beside it and check the selected checkout. Open **Terminal** to run the relevant check yourself.
 
-For a change that needs a design decision first, start a turn with [**/plan**](../chat/skills-and-commands.md#workflow-skills). Keep distinct tasks in separate threads so their context and diffs are easy to find.
+For a change that needs a design decision first, start a turn with [**/plan**](../chat/skills-and-commands.md#workflow-skills). Keep distinct tasks in separate chats so their context and diffs are easy to find.

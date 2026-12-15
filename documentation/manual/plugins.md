@@ -11,7 +11,7 @@ Tool calls follow the global [permission level](concepts/tools-and-permissions.m
 
 ## Ask Minnow to build a plugin
 
-Start a thread with **/build-plugin** and give it a testable task, for example “Create a plugin that adds and searches local project notes. Store notes in the plugin's data directory and include a sample query.” Review the generated source in your workspace and test the installed copy. Use **Reload from source** to apply edits. To inspect the API from a thread, ask the agent to use `plugin_inspect` with `docs: true`.
+Start a chat with **/build-plugin** and give it a testable task, for example “Create a plugin that adds and searches local project notes. Store notes in the plugin's data directory and include a sample query.” Review the generated source in your workspace and test the installed copy. Use **Reload from source** to apply edits. To inspect the API from a chat, ask the agent to use `plugin_inspect` with `docs: true`.
 
 ## Package contract: API v1
 
@@ -107,7 +107,7 @@ try {
 }
 ```
 
-The bridge accepts only the owning plugin's declared tools, checks the current release, and dispatches through the global permission mode. It provides no arbitrary host API and never sends connection secrets to the frame. Results are strings; JSON results can be parsed by the panel. Set loading and error states, use labels and keyboard-accessible controls, and insert tool output with `textContent`. Tool errors may be returned as `Error:` text, following Minnow's tool-result convention.
+The bridge accepts only the owning plugin's declared tools, checks the current release, and dispatches through the global permission level. It provides no arbitrary host API and never sends connection secrets to the frame. Results are strings; JSON results can be parsed by the panel. Set loading and error states, use labels and keyboard-accessible controls, and insert tool output with `textContent`. Tool errors may be returned as `Error:` text, following Minnow's tool-result convention.
 
 ## Apps, menus and DOM extensions
 

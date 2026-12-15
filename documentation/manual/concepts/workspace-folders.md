@@ -2,14 +2,14 @@
 
 A workspace can cover more than one folder: a `web` app in one place, an `api` in another, shared `docs` on a second drive. The folders don't need a common parent. Files, search, the terminal, Source Control, Issues, Brain and the agent see all of them, while each folder keeps its own Git, issues, memories and dev servers.
 
-One folder is the **main folder**. It gives the workspace its place in the workspace list, and new threads, worktrees and issues start there unless you choose another folder. Relative paths such as `src/app.ts` mean files in the main folder.
+One folder is the **main folder**. It gives the workspace its place in the workspace list, and new chats, worktrees and issues start there unless you choose another folder. Relative paths such as `src/app.ts` mean files in the main folder.
 
 ## Make a workspace from several folders
 
 - **New workspace:** in the workspace picker, choose **New workspace**, give it a name and use **Add folder…** for each folder. The first folder you add is the main folder. To change that, choose another folder's **Make main** button before you create the workspace. Leave the list empty to start with a new folder in your projects folder.
 - **Add to an open workspace:** open the workspace menu at the top of the sidebar and choose **Add folder…**, or use **Add folder to workspace…** in the command palette.
 - **Drop a folder:** drop a folder from your file manager onto the file tree and choose **Add to workspace**. **Copy here** copies it into the workspace instead.
-- **When an agent needs a folder:** if a thread asks to edit a file outside the workspace, the approval card can offer **Add api to workspace…**. Adding it lets that edit go ahead. A command outside the workspace still needs its own answer.
+- **When an agent needs a folder:** if a chat asks to edit a file outside the workspace, the approval card can offer **Add api to workspace…**. Adding it lets that edit go ahead. A command outside the workspace still needs its own answer.
 
 Minnow checks a folder before adding it. It refuses Minnow's own data folder, a drive or home folder, a folder inside one that's already in the workspace, and a folder around one that is. Before adding a folder that holds many files or repositories, it shows what's inside.
 
@@ -50,13 +50,13 @@ Memory search covers every folder and says where a memory came from. A memory an
 
 When a workspace has added folders, the composer's worktree button opens a menu. Under **Give this chat its own copy of**, tick the folders the chat should change in its own copy. The main folder always gets one. A folder without its own copy is shared: the chat works in the live folder, and Minnow asks before changing it. A folder that can't be copied, such as one without Git or without commits, says why.
 
-All copies of a chat use one branch name. The thread card's **Folders** row sums up each copy, such as `web: 3 uncommitted · api: 2 new commits`. Open it to:
+All copies of a chat use one branch name. The chat card's **Folders** row sums up each copy, such as `web: 3 uncommitted · api: 2 new commits`. Open it to:
 
 - give a shared folder its own copy, or go back to **Use the shared folder**,
 - **Merge back** each repository to the branch its copy came from, or **Merge the rest** after one has merged,
 - **Remove worktree…** to delete the copies. Minnow asks before discarding uncommitted work and keeps every branch.
 
-If a copy is deleted outside Minnow, the chat stops instead of working in the live folder. Choose **Use the shared folders** on the thread card to carry on.
+If a copy is deleted outside Minnow, the chat stops instead of working in the live folder. Choose **Use the shared folders** on the chat card to carry on.
 
 ## Change the workspace's folders
 

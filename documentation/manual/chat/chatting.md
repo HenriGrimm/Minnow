@@ -1,4 +1,4 @@
-# Work in a thread
+# Work in a chat
 
 ## Give the agent enough to start
 
@@ -12,17 +12,17 @@ Start with **/ask** for read-only investigation, **/plan** for a saved plan, or 
 | --- | --- |
 | Change direction now | Enter a correction and press **Enter**. The agent receives it at its next step. |
 | Run a separate follow-up after the reply | Use **Ctrl+Enter** / **Cmd+Enter** to queue it. Edit or delete it from the queued row. |
-| Answer a question or approve an action | Open the card above the composer. **Activity → Needs you** can take you to the owning thread or agent. |
+| Answer a question or approve an action | Open the card above the composer. **Activity → Needs you** can take you to the owning chat or agent. |
 | Check a sub-agent | Open **Agents** in the surface launcher and pick the assignment. Use its conversation for a direct follow-up when supported. |
 | Stop execution | Select **Stop** in the composer. Check **Diff** or the terminal before continuing. Work that already ran can leave files or other effects. |
 
 ## See what the agent checked
 
-When the agent screenshots a page, the screenshot appears in the thread under that step, including when the step is collapsed. A finished turn lists its screenshots under the reply. Select one to open the viewer:
+When the agent screenshots a page, the screenshot appears in the chat under that step, including when the step is collapsed. A finished turn lists its screenshots under the reply. Select one to open the viewer:
 
 | You want to… | Do this |
 | --- | --- |
-| Move between screenshots | Use **←** / **→**, the side arrows, or the strip along the bottom. The viewer holds every screenshot in the thread. |
+| Move between screenshots | Use **←** / **→**, the side arrows, or the strip along the bottom. The viewer holds every screenshot in the chat. |
 | Zoom | Click the image to switch between fitted and actual size, use **+** / **−**, or pinch. **0** fits the image again. |
 | Copy or keep one | Use **Copy image**, or **Open in new tab** to save it. |
 | Close | Press **Esc** or click outside the image. |
@@ -44,4 +44,4 @@ The message menu offers **Edit**, **Replay**, **Remake**, **Replay in new chat**
 
 ## Return to earlier work
 
-Use the thread list to reopen a conversation. Use **Ctrl+F** / **Cmd+F** outside the editor to search threads, messages, and issues, or open **Archive** for an archived thread. Open the thread card to confirm the branch, model, and permission level before continuing. A conversation saved by an older version of Minnow that never ran on the current chat engine opens read-only; start a new chat, or fork it from the thread card, to keep working on it.
+Use the chat list to reopen a conversation. Use **Ctrl+F** / **Cmd+F** outside the editor to search chats, messages, and issues, or open **Archive** for an archived chat. Open the chat card to confirm the branch, model, and permission level before continuing. A conversation saved by an older version of Minnow that never ran on the current chat engine opens read-only; start a new chat, or fork it from the chat card, to keep working on it.

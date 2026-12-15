@@ -17,7 +17,7 @@ Local model hosting is a **capability of the workspace**, not a separate audienc
 
 **Growth direction:** depth in the build loop. Pick a repo root, work in Code, grow into plans, unattended builds, and Brain from there. Minnow Shell is the packaged Electron runtime, not a separate chat home. Primary references: the Code workspace (editor, terminal, git, chat rail), workspace picker (`#/workspaces`), and unattended delivery (`/factory`), not a standalone chat box or cloud dashboard.
 
-**Scope discipline:** the shipped surface is deliberately narrow: Code, Source Control, Models, Brain, Issues, Scheduler, Settings (released apps per `app-registry.ts`). Anything that is not finished stays behind a release gate rather than landing half-built on the app rail. Breadth is earned one surface at a time; depth in the build loop comes first.
+**Scope discipline:** the shipped surface is deliberately narrow: Code, Source Control, Models, Brain, Issues, Automations, Settings (released apps per `app-registry.ts`). Anything that is not finished stays behind a release gate rather than landing half-built on the app rail. Breadth is earned one surface at a time; depth in the build loop comes first.
 
 **Claims discipline:** everything written describes what ships today. No capability in the future tense outside `ROADMAP.md`. If a reader can't do it in the build they installed, it doesn't belong in the manual.
 
@@ -28,7 +28,7 @@ Two registers, and the difference matters:
 
 ## Product purpose
 
-**Minnow** is a free and open source, full agentic development workspace: editor, agents, terminal, git, issues, planning, knowledge, and local model hosting in one app, designed from the ground up so those surfaces work with each other and with AI. It runs on any model or provider you point it at (LM Studio, Ollama, llama.cpp, or any OpenAI-compatible API). Everything stays on your machine: keys, chats, files, Brain wiki, and encrypted secrets under `~/.minnow`.
+**Minnow** is a free and open source, full agentic development workspace: editor, agents, terminal, git, issues, planning, knowledge, and local model hosting in one app, designed from the ground up so those surfaces work with each other and with AI. It runs on any model or provider you point it at (LM Studio, Ollama, llama.cpp, or any OpenAI-compatible API). Everything stays on your machine: keys, chats, files, project memory, and encrypted secrets under `~/.minnow`.
 
 **The problem it solves is the seams.** The individual tools were already good; the gaps between them were not. An editor that can't see the issue tracker, a tracker that can't see the branches, a model runner in a third window neither can reach. Every gap is a place the agent loses the thread and the human does the work by hand. Minnow's value is not that it has these surfaces — it is that they share one chat engine, one tool set, one session store, and one workspace root, so what the agent learns in one is available in all of them. A feature that does not participate in that shared spine is a bundled app, and bundled apps are what we are replacing.
 
@@ -46,10 +46,10 @@ The reference point is **Blender**, not a SaaS product: one complete suite cover
 | **Code** | The product. File tree, CodeMirror + LSP, terminal, git, dev servers, preview, chat rail beside the repo, inline completion and Quick Edit. First on the app rail and the default after choosing a project. Existing sessions stay selected; empty chats show the build hub. |
 | **Source Control Center** | Dedicated Source Control app on the navigation rail: changes, history, branches, stashes, worktrees, plus pull requests and CI through the user's own `gh` CLI. No stored tokens. |
 | **Factory** | Build a plan in one chat and branch, one feature at a time. Frozen acceptance checks and project gates verify the finished work. |
-| **Issues** | Capture, triage, list and board, wired to `issue_*` tools and Debug mode. The agent files and tracks its own work. Single-player. |
-| **Brain** | Local knowledge engine: markdown wiki, semantic recall, code index (`repo_map`, symbols), memory adapter, archive policy for long threads. |
+| **Issues** | Capture, triage, list and board, wired to `issue_*` tools and the `/debug` skill. The agent files and tracks its own work. Single-player. |
+| **Brain** | Project memory, code index (`repo_map`, symbols) and skill proposals. Agents search and save memories with tools; nothing from memory is injected into prompts. |
 | **Models** | What the agents run on: hardware-fit recommendations, downloads, local serve, per-role provider routing, sampler and thinking defaults, usage and cost. |
-| **Scheduler** | Recurring agent jobs on an interval or cron, with run history. |
+| **Automations** | Recurring agent jobs on an interval or cron, with run history. |
 
 ### What each surface stands in for
 
@@ -61,16 +61,15 @@ The sanctioned mapping for positioning copy. Nothing outside this table may be c
 | **Issues** | Linear, Jira (single-player use) | List, board, triage, saved views, and `issue_*` tools the agent files to itself |
 | **Source Control Center** | GitHub Desktop, Tower | Changes, history, branches, stashes, worktrees, PRs and CI via the user's own `gh` |
 | **Models** | LM Studio | Hardware-fit scoring, HF downloads, `llama-server` serving, providers, per-role routing, usage and cost |
-| **Brain** | Notion or Obsidian, for project notes | Markdown wiki, semantic recall, code index, memories, agent read/write |
-| **Scheduler**, `/loop`, `/goal` | Ad-hoc cron and shell scripts | Recurring agent jobs with run history, scoped to the workspace |
+| **Automations**, `/loop`, `/goal` | Ad-hoc cron and shell scripts | Recurring agent jobs with run history, scoped to the workspace |
 | **Factory** | A hand-rolled CI or agent-runner pipeline | Build plans, checked features and a committed run report |
 
 The integration is the argument. Each row's second sentence in any copy should be what the shared spine buys — not price, not a feature count.
 
 ### Platform capabilities
 
-- **One agent** with workflow skills for questions, planning, debugging and unattended delivery.
-- **Agent layer**: built-in tools ([registry inventory](documentation/contributor/architecture-inventory.md)), sub-agents, work agents, skills (`/commands`), tool permissions (Full / Ask / Off), MCP and local plugins.
+- **One agent** with workflow skills: `/ask` (read-only), `/plan` (writes only under `documentation/plans/`), `/debug`, and `/factory` for unattended delivery.
+- **Agent layer**: built-in tools ([registry inventory](documentation/contributor/architecture-inventory.md)), sub-agents, work agents, skills (`/commands`), MCP and local plugins, under one permission level (Manual / Auto / Full access) for every tool, command, MCP server and plugin.
 - **Workspace tools**: memory synthesis, voice I/O, browser CDP automation (Electron), webhooks, semantic embeddings.
 
 **Success looks like:** a developer opens Minnow, opens a repo, and stays there — planning, building, reviewing, committing and tracking in one app, on models they control, without cloud lock-in or subscription gates.

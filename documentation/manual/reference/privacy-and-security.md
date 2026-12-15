@@ -2,7 +2,7 @@
 
 ## Before sending a prompt
 
-Check the model in the composer and the helper bindings in **Models → Routing**. A cloud model or cloud-connected CLI receives the prompt and the context needed for the request, which can include attached images, repository text, tool results, and retrieved Brain pages. A local model can still call a network tool when permitted.
+Check the model in the composer and the helper bindings in **Models → Routing**. A cloud model or cloud-connected CLI receives the prompt and the context needed for the request, which can include attached images, repository text, tool results, and project memories the agent reads. A local model can still call a network tool when permitted.
 
 Web search, MCP servers, plugins, webhooks, Git remotes, and external voice providers can send data to their configured destinations. Review the tool and its input before approving a call. For a local-only task, choose a local model and scope the prompt and permissions to local files.
 

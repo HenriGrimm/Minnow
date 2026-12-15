@@ -1,6 +1,6 @@
 # Connect a model
 
-Open the command palette with **Ctrl+K** / **Cmd+K** and select **Go to Models**. Use one of these paths, then choose the model in a Code thread's composer. Start with a chat model that supports tool calls if you want it to read files, edit, or run tests.
+Open the command palette with **Ctrl+K** / **Cmd+K** and select **Go to Models**. Use one of these paths, then choose the model in a Code chat's composer. Start with a chat model that supports tool calls if you want it to read files, edit, or run tests.
 
 ## LM Studio
 
@@ -19,7 +19,7 @@ Open the command palette with **Ctrl+K** / **Cmd+K** and select **Go to Models**
 1. Open **Models → Discover** and look at the memory fit for the context size you intend to use.
 2. Open a model, select the file or variant, and download it.
 3. Open **My models**, select the downloaded model, and use **Load**. Check **Local server** for startup status and logs.
-4. Return to the thread and select the model. If it fails to load, first try a smaller context or model.
+4. Return to the chat and select the model. If it fails to load, first try a smaller context or model.
 
 ## Cloud APIs
 

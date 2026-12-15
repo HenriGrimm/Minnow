@@ -1,12 +1,12 @@
 # Capture, assign, and review issues
 
-Open **Issues** from the command palette. Select the workspace you want to work in. To keep issues beside a Code thread, open the surface launcher and use **Open issues** beside **Issue**.
+Open **Issues** from the command palette. Select the workspace you want to work in. To keep issues beside a Code chat, open the surface launcher and use **Open issues** beside **Issue**.
 
 Minnow issue links in chat open the issue directly in **Issues**, not in a browser.
 
 ## Capture a bug in context
 
-1. Use **New issue** in Issues, or **Capture issue** in a Code thread. The thread capture can link the current conversation.
+1. Use **New issue** in Issues, or **Capture issue** in a Code chat. Capturing from a chat can link the current conversation.
 2. Give it a title that names the observed problem. Add steps, the expected result, the actual result, and a screenshot or log if it helps.
 3. Use **Expand with AI** to propose a clearer description and labels. It uses the model set in **Settings → Model routing → Utility tasks**. Read the result before applying it. Use **Create** or **Capture** to save.
 4. Use **Needs review** to triage incoming issues. Open an issue to edit its status, priority, labels, or project. On a saved issue, the sparkles **Expand** rewrites it in place and shows **Expanding** while it works. Select it again to cancel, or use **Undo** beside it afterwards to restore the previous values. Choose **Pipeline** if moving cards between statuses is easier for the task.
@@ -14,7 +14,7 @@ Minnow issue links in chat open the issue directly in **Issues**, not in a brows
 ## Hand it to an agent
 
 1. Open the issue and read the description and linked work. Add test or acceptance criteria before dispatching it.
-2. Choose **Start thread** and check the workspace and model. Enable **New worktree** if the repo is in Git and you want the new thread to work in a separate checkout.
+2. Choose **Start chat** and check the workspace and model. Enable **New worktree** if the repo is in Git and you want the new chat to work in a separate checkout.
 3. Use the issue's **Chat** tab or linked conversation list to follow the work. In Code, **Issue** opens the linked card beside the transcript.
 4. When the agent finishes, use **Review work** or the issue's **Work** tab. Read the changed files, check the tests, and inspect the checkout in [Source Control](code.md#source-control-center) before publishing or closing the issue.
 

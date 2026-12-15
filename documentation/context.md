@@ -589,7 +589,7 @@ Full directory map: [`manual/reference/configuration.md`](manual/reference/confi
 
 Restore and undo record each rename on disk before moving a live root. On restart, the boot path rolls back an unfinished swap or completes the housekeeping for a committed swap before opening any stores. If it cannot establish a coherent home, startup stops and preserves the recovery files.
 
-One-file backups of the home, scheduled snapshots, and a restore that never overwrites in place. Server: [`server/backup/`](../server/backup/). UI: **Settings → General → Backup and restore** ([`src/ui/settings-backup.ts`](../src/ui/settings-backup.ts)) and the shared restore flow ([`src/ui/backup-restore-panel.ts`](../src/ui/backup-restore-panel.ts)), which the setup dialog also mounts ("Restore from a backup"). CLI: `minnow backup` / `minnow restore` ([`cli.js`](../server/backup/cli.js)). User manual: [`manual/reference/backup-and-restore.md`](manual/reference/backup-and-restore.md).
+One-file backups of the home, scheduled snapshots, and a restore that never overwrites in place. Server: [`server/backup/`](../server/backup/). UI: **Settings → Data and privacy → Backups** ([`src/ui/settings-backup.ts`](../src/ui/settings-backup.ts)) and the shared restore flow ([`src/ui/backup-restore-panel.ts`](../src/ui/backup-restore-panel.ts)), which the setup dialog also mounts ("Restore from a backup"). CLI: `minnow backup` / `minnow restore` ([`cli.js`](../server/backup/cli.js)). User manual: [`manual/reference/backup-and-restore.md`](manual/reference/backup-and-restore.md).
 
 | Module | Role |
 |--------|------|

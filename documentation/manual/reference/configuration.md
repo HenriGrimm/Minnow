@@ -5,7 +5,7 @@ Minnow home is `%USERPROFILE%\.minnow` on Windows and `~/.minnow` on macOS and L
 | You need | Look in Minnow home |
 | --- | --- |
 | Chat history and database snapshots | `sessions/` |
-| Brain pages and indexes | `brain/` |
+| Project memory and code index | `memory/` and `brain/` |
 | Issues and attachments | `issues/` |
 | Preferences and appearance | `config.json` and `appearance.json` |
 | Provider connections and model files | `providers/` and `models/` |
@@ -13,7 +13,7 @@ Minnow home is `%USERPROFILE%\.minnow` on Windows and `~/.minnow` on macOS and L
 | Diagnostics | `logs/` |
 | Built-in Sandbox workspace | `workspace/` |
 
-Project folders you open live at their own paths. Use the thread card and Terminal to check the active path before recovering or moving files.
+Project folders you open live at their own paths. Use the chat card and Terminal to check the active path before recovering or moving files.
 
 Use [Backup and restore](backup-and-restore.md) to move your profile. Back up project repositories and uncommitted worktrees separately. Keep `.key` private and with its encrypted data. Deleting it makes saved credentials unreadable.
 

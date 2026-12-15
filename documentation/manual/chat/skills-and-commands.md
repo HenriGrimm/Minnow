@@ -16,7 +16,7 @@ A workflow skill applies to the turn. To build after reviewing a plan, send a no
 
 Use **/goal** with a testable outcome. Include the plan path when a plan defines completion. For example, `/goal Finish the editor in documentation/plans/editor.md and verify saving and reopening a design in the browser`.
 
-Open **Goal** in the thread header to inspect the checklist, findings and recent decisions. Minnow carries unfinished requirements into later rounds. When the evaluator proposes completion, the configured model starts a fresh review and gathers its own evidence. Interactive checks require an action followed by an observation in the browser.
+Open **Goal** in the chat header to inspect the checklist, findings and recent decisions. Minnow carries unfinished requirements into later rounds. When the evaluator proposes completion, the configured model starts a fresh review and gathers its own evidence. Interactive checks require an action followed by an observation in the browser.
 
 Minnow saves the latest 12 decision summaries. **View evaluator activity** shows the latest detailed session while it is available in memory.
 
@@ -26,10 +26,10 @@ Minnow saves the latest 12 decision summaries. **View evaluator activity** shows
 
 ## Run a loop or a follow-up
 
-- Use **/loop** to schedule a prompt in the current thread. Check the parsed interval and make sure the thread is available to run it. Use [Automations](../apps/scheduler.md) for a job with its own run history.
-- Use **/followup** to add next steps to the thread. Check the command menu for the available options.
+- Use **/loop** to schedule a prompt in the current chat. Check the parsed interval and make sure the chat is available to run it. Use [Automations](../apps/scheduler.md) for a job with its own run history.
+- Use **/followup** to add next steps to the chat. Check the command menu for the available options.
 - Long conversations are compacted automatically as they near the model's context limit. Restate critical details from earlier messages if you need their exact wording.
 
 ## Install or write a skill
 
-Open **Settings → Extensions → Skills Library** to install a collection or add a skill folder by GitHub URL. Open **Settings → Extensions → Skills** to manage installed skills. A custom skill is a folder with a `SKILL.md` file. Give it a description that says when to use it, clear steps, and the conditions for finishing. Test it in a fresh thread using a representative task.
+Open **Settings → Extensions → Skills Library** to install a collection or add a skill folder by GitHub URL. Open **Settings → Extensions → Skills** to manage installed skills. A custom skill is a folder with a `SKILL.md` file. Give it a description that says when to use it, clear steps, and the conditions for finishing. Test it in a fresh chat using a representative task.

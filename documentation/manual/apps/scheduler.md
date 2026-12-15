@@ -9,7 +9,7 @@ Open **Automations** from the command palette. Jobs run while Minnow is running,
 3. Choose **Only when I run it**, then select **Run once now** in setup. You can use **Run now** from the hub for later tests. Open the run and inspect the transcript. Use **Stop run** if it is acting on the wrong item or workspace.
 4. Edit the job to use **On a schedule**. Enter a schedule such as `weekdays at 9am` or a cron expression, then verify the displayed next run. The schedule uses the host's local timezone.
 
-Jobs use the current permission mode. They cannot answer interactive questions or grant tool approvals. If a run fails on permissions or lacks a required tool, simplify the prompt or change its inputs, then test it again.
+Jobs use the current permission level. They cannot answer interactive questions or grant tool approvals. If a run fails on permissions or lacks a required tool, simplify the prompt or change its inputs, then test it again.
 
 ## Let a job start new chats
 

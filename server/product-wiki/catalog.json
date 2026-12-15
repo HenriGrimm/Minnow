@@ -10,7 +10,7 @@
         "Find the steps for what you want to do"
       ],
       "section": "Overview",
-      "hash": "e1307b32753547323a00566bf944ab0914e3aae38ffafef9ea01495c2140f957"
+      "hash": "4f1d5dfabbae6cf88d3ed7bec546c2becdaf691b2ae70ab6833eaa6d2fd58afa"
     },
     {
       "path": "documentation/manual/get-started/install.md",
@@ -27,7 +27,7 @@
     {
       "path": "documentation/manual/get-started/connect-a-model.md",
       "title": "Connect a model",
-      "summary": "Open the command palette with Ctrl+K / Cmd+K and select Go to Models . Use one of these paths, then choose the model in a Code thread's composer. Start with a chat model that supports tool calls if you want it to read files, edit, or run tests. LM Studio 1. In LM Studio, download",
+      "summary": "Open the command palette with Ctrl+K / Cmd+K and select Go to Models . Use one of these paths, then choose the model in a Code chat's composer. Start with a chat model that supports tool calls if you want it to read files, edit, or run tests. LM Studio 1. In LM Studio, download a",
       "headings": [
         "LM Studio",
         "Ollama",
@@ -37,7 +37,7 @@
         "When the picker stays empty"
       ],
       "section": "Get started",
-      "hash": "079b80d4f4f99a984737387bf87dfce949c454ec2e4058f885e8a3d055350561"
+      "hash": "0d7b150441f3e7f125ee05d06fc5fd66fbcbc85932ccecd02172340a674baa85"
     },
     {
       "path": "documentation/manual/get-started/first-chat.md",
@@ -45,7 +45,7 @@
       "summary": "Start with an open project folder and a connected model. Use a Git checkout if you want to follow the diff and commit steps. Pick a small, reversible task, such as correcting an instruction in the README. If you only want to look around, stop after the first prompt. 1. In Code, s",
       "headings": [],
       "section": "Get started",
-      "hash": "ac080006be421b5764334607eb0af8782952fb1f6d7019d6c4bbec68cd9105de"
+      "hash": "7fa99be871cfde64b71527495ddcefa51641b28e35065b5049da9b7720da226a"
     },
     {
       "path": "documentation/manual/get-started/costs-and-providers.md",
@@ -60,10 +60,10 @@
     {
       "path": "documentation/manual/concepts/how-minnow-works.md",
       "title": "Choose where to work",
-      "summary": "When an instruction mentions a relative path like src/app.ts , the active workspace or thread checkout tells Minnow where to look. Check that location before the first edit. Situation What to open You want to try a prompt without giving it a real project Select Sandbox in the wor",
+      "summary": "When an instruction mentions a relative path like src/app.ts , the active workspace or chat checkout tells Minnow where to look. Check that location before the first edit. Situation What to open You want to try a prompt without giving it a real project Select Sandbox in the works",
       "headings": [],
       "section": "Core concepts",
-      "hash": "38e91a48e075bd60502f63eca4bcef54b0a184baa78657752a280808994f9790"
+      "hash": "84211065efb334fd161ed2a0ed05e6d7f9d097d3e1c01368e65b85ea546e1d50"
     },
     {
       "path": "documentation/manual/concepts/tools-and-permissions.md",
@@ -74,22 +74,22 @@
         "Decide on an approval"
       ],
       "section": "Core concepts",
-      "hash": "0d82afa9ea72d0ce3b032969c928f6d9300f2298b0d11887edd2660fc1570434"
+      "hash": "7a909d36923d1950221f2e65e144b332e8d4a55f4e2df0994b529ccf5ae8b152"
     },
     {
       "path": "documentation/manual/concepts/context-and-memory.md",
       "title": "Give Minnow the context it needs",
-      "summary": "Point to the evidence Put the goal, expected outcome, and relevant file or error in the same prompt. Attach an image for a visual bug and include the route or steps that reproduce it. Open the thread card if you are unsure which checkout the prompt will use. In src/search.ts , fi",
+      "summary": "Point to the evidence Put the goal, expected outcome, and relevant file or error in the same prompt. Attach an image for a visual bug and include the route or steps that reproduce it. Open the chat card if you are unsure which checkout the prompt will use. In src/search.ts , find",
       "headings": [
         "Point to the evidence",
-        "Keep decisions across threads"
+        "Keep decisions across chats"
       ],
       "section": "Core concepts",
-      "hash": "9b32792c512b7b568486e4dbadda46baea98300fb1b8e3612ef155c961013479"
+      "hash": "e0e63ff163b2777ea5ba0d97f806d4f43a39e35d97bcf05b988e284d7887a78c"
     },
     {
       "path": "documentation/manual/chat/chatting.md",
-      "title": "Work in a thread",
+      "title": "Work in a chat",
       "summary": "Give the agent enough to start Choose a model in the composer. Send the outcome, relevant path or error, and how to check the result. Use the attachment control or drop a file or screenshot onto the composer. For editor files, drag the file tab into the composer. For a second que",
       "headings": [
         "Give the agent enough to start",
@@ -99,19 +99,19 @@
         "Return to earlier work"
       ],
       "section": "Chat",
-      "hash": "5105aa30e48075cc226ec3600348c6c9d5b8edfc3653ab91748cea98d3ce0c6f"
+      "hash": "ef0ee7a9e97e52bc83cabd5241a751c380931110b3ee6c44972ef3346d5e690c"
     },
     {
       "path": "documentation/manual/chat/persistent-agent-chats.md",
       "title": "Follow delegated work in agent conversations",
-      "summary": "Ask the parent thread to delegate a well defined task, such as “Have a reviewer read the new CSV tests and report coverage gaps with file references.” The assignment returns a result to the parent. The child conversation keeps the transcript, tool results, and follow up messages.",
+      "summary": "Ask the parent chat to delegate a well defined task, such as “Have a reviewer read the new CSV tests and report coverage gaps with file references.” The assignment returns a result to the parent. The child conversation keeps the transcript, tool results, and follow up messages. F",
       "headings": [
         "Find and continue a child",
         "Change models or answer requests",
         "Recover and clean up"
       ],
       "section": "Chat",
-      "hash": "d3ada9be72eae36c28be95b6883dc4ae36d78cef6e4f65b669788922f03f297f"
+      "hash": "075110d22f77bc3cbc0b378ac38247848fe3ff14346554f9edf7b99a99dd3302"
     },
     {
       "path": "documentation/manual/chat/skills-and-commands.md",
@@ -124,7 +124,7 @@
         "Install or write a skill"
       ],
       "section": "Chat",
-      "hash": "e9e28394927be5ce07be7cebe3a6c443daf2e66ed3e05c2ddc25816b2f625677"
+      "hash": "cb29edf0b4932520bfa5c3b2c1921c0cd652cdcbd097aebfcd6d2bc13501c8f7"
     },
     {
       "path": "documentation/manual/chat/factory.md",
@@ -137,33 +137,33 @@
     {
       "path": "documentation/manual/apps/overview.md",
       "title": "Find your way around Minnow",
-      "summary": "Open a workspace from the picker. Code opens the project's threads. If there is no existing thread to resume, New thread shows the composer and any issues ready to pick up. Find a command or a conversation Press Ctrl+K / Cmd+K outside the editor to open the command palette. Searc",
+      "summary": "Open a workspace from the picker. Code opens the project's chats. If there is no existing chat to resume, New chat shows the composer and any issues ready to pick up. Find a command or a conversation Press Ctrl+K / Cmd+K outside the editor to open the command palette. Search by t",
       "headings": [
         "Find a command or a conversation",
-        "Put tools beside or below a thread",
+        "Put tools beside or below a chat",
         "Open a full app"
       ],
       "section": "Apps",
-      "hash": "c38c1362ba651665ad43a08da1f0414b921f608d0b855d0f3c779ff204c9effb"
+      "hash": "d9d06d03760edc483efa8e8b23ac61a989c0fd20e45231ce078f075858e8eba9"
     },
     {
       "path": "documentation/manual/apps/code.md",
       "title": "Edit, run, and review in Code",
-      "summary": "Start in an open workspace and choose a thread or New thread . The thread header opens the side and bottom panels. Use + in an open panel to add another surface. See Workspace navigation for the launcher and thread card. In desktop Code, opening a surface in a new thread keeps th",
+      "summary": "Start in an open workspace and choose a chat or New chat . The chat header opens the side and bottom panels. Use + in an open panel to add another surface. See Workspace navigation for the launcher and chat card. In desktop Code, opening a surface in a new chat keeps that chat in",
       "headings": [
-        "Ask the agent to open another thread",
+        "Ask the agent to open another chat",
         "Find and edit a file",
         "Local environments in worktrees",
         "Terminal",
         "Dev servers",
         "Browser preview",
-        "Review the thread's work",
+        "Review the chat's work",
         "Source Control Center",
         "Switch branches and pull requests",
         "Code map"
       ],
       "section": "Apps",
-      "hash": "8a0469b191ad1e746a4afb1f869b8a2cdc63859547c1b0536c56c3b5b08a1d4a"
+      "hash": "ce061ac4f06cac6befdfa6d30f11bd090e83c01294400923ad7b2d30d273fb59"
     },
     {
       "path": "documentation/manual/apps/models.md",
@@ -172,26 +172,26 @@
       "headings": [
         "Download, load, and unload a local model",
         "Load settings",
-        "Qwen4-35B-A3B",
+        "Recommended settings for a model family",
         "Providers and subscriptions",
         "Routing",
         "Model pools",
         "Usage and cost"
       ],
       "section": "Apps",
-      "hash": "d540ff83ac31e4be1d385ee2127650b4733cea2b14f59b8f63cd624a475efc1e"
+      "hash": "7dd598d9456446f483c8ab8f17b96bae400e5be5e26492cae9322a31aae73ffb"
     },
     {
       "path": "documentation/manual/apps/issues.md",
       "title": "Capture, assign, and review issues",
-      "summary": "Open Issues from the command palette. Select the workspace you want to work in. To keep issues beside a Code thread, open the surface launcher and use Open issues beside Issue . Minnow issue links in chat open the issue directly in Issues , not in a browser. Capture a bug in cont",
+      "summary": "Open Issues from the command palette. Select the workspace you want to work in. To keep issues beside a Code chat, open the surface launcher and use Open issues beside Issue . Minnow issue links in chat open the issue directly in Issues , not in a browser. Capture a bug in contex",
       "headings": [
         "Capture a bug in context",
         "Hand it to an agent",
         "Sync with GitHub"
       ],
       "section": "Apps",
-      "hash": "de648bd5be3653636c7edb80a68bfb2ef13bb8518258c34481c023752332b192"
+      "hash": "b14e713e5f9aee00e6575bba020335c8a22237f20087c6280cf326132f99b300"
     },
     {
       "path": "documentation/manual/apps/brain.md",
@@ -218,7 +218,7 @@
         "Diagnose a job"
       ],
       "section": "Apps",
-      "hash": "67376a937dd15fc098b68101b48c742775a660601f561b924ea72b44076a1620"
+      "hash": "345baf84dd2d3b9306be5640f12e2cb9e34eabc3ecec6cf4934372e41442116e"
     },
     {
       "path": "documentation/manual/apps/settings.md",
@@ -239,7 +239,7 @@
         "Web search and outbound webhooks"
       ],
       "section": "Extend Minnow",
-      "hash": "5cbb0ea27a160208baee3b848ceb7922a5a43fdae6566393e78282e2b5108f26"
+      "hash": "457ed76c5de38f9deef795d8b68c85a93b42e026c366f7c3aac9650c5ea9aa34"
     },
     {
       "path": "documentation/manual/extend/mcp-hub.md",
@@ -270,7 +270,7 @@
         "API and lifecycle"
       ],
       "section": "Extend Minnow",
-      "hash": "b16f794c4eea9647aa19b9efa0405b989fd9655f02e31aed4557cba89c77d040"
+      "hash": "aa20837776ce13f271c17e189efcdb3ff47b54e47e9e5b44ca85f6330ab75879"
     },
     {
       "path": "documentation/manual/extend/voice.md",
@@ -282,30 +282,37 @@
     },
     {
       "path": "documentation/manual/extend/companion.md",
-      "title": "Continue a thread on your phone",
+      "title": "Continue a chat on your phone",
       "summary": "Keep Minnow running on an awake computer. Start with home Wi Fi if you only need access nearby. Choose Anywhere to connect away from home through Minnow's Tailscale setup. Pair the phone 1. On the computer, open Settings → General → Devices → Connect a phone . 2. Choose On my Wi ",
       "headings": [
         "Pair the phone",
         "Reconnect or remove a device"
       ],
       "section": "Extend Minnow",
-      "hash": "dfe27c8269a425f83c4bcd28538ff80c66f28ab5edeebd4786f8eed179524cdf"
+      "hash": "8ebf3824599822699d5b657d8d93a67275a1ea471ccfe0c0975f708ce1ef69fb"
     },
     {
       "path": "documentation/manual/reference/keyboard-shortcuts.md",
       "title": "Keyboard shortcuts",
-      "summary": "Mod is Ctrl on Windows and Linux and Cmd on macOS. Press ? outside a text field for Minnow's shortcut sheet. Key Where to use it Action Mod+Shift+P Workspace Open the command palette. Mod+K Outside the editor Open the command palette, or focus search when Settings or the manual i",
-      "headings": [],
+      "summary": "Mod is Ctrl on Windows and Linux and Cmd on macOS. Keys written with Ctrl use Ctrl on every platform. Press ? outside a text field for Minnow's shortcut sheet, which also lists any bindings you changed. Everywhere Key Where to use it Action Mod+K Outside the editor Open the comma",
+      "headings": [
+        "Everywhere",
+        "Chats and the composer",
+        "Code",
+        "Editor",
+        "Issues",
+        "Change a shortcut"
+      ],
       "section": "Reference",
-      "hash": "a72564d094ae260652903e4131c4ca375d1e17933daf606c823154759b339fc3"
+      "hash": "f6f266b71eeb4f1760d78baa598c3a43f6ffa24ac0440dc691e61b03dd4539d7"
     },
     {
       "path": "documentation/manual/reference/configuration.md",
       "title": "Find your profile and project files",
-      "summary": "Minnow home is %USERPROFILE%\\.minnow on Windows and /.minnow on macOS and Linux. If you launch with MINNOW HOME , Minnow uses that directory. Use a new directory for a clean test profile. You need Look in Minnow home Chat history and database snapshots sessions/ Brain pages and i",
+      "summary": "Minnow home is %USERPROFILE%\\.minnow on Windows and /.minnow on macOS and Linux. If you launch with MINNOW HOME , Minnow uses that directory. Use a new directory for a clean test profile. You need Look in Minnow home Chat history and database snapshots sessions/ Project memory an",
       "headings": [],
       "section": "Reference",
-      "hash": "5fe6e4e56859c8dd8941399b6a8907f0096144998a11427e343722c3c94c7f56"
+      "hash": "0716d03ff1ebbee491efee109af88a98979e772ce19307db941592d0c707b1e0"
     },
     {
       "path": "documentation/manual/reference/backup-and-restore.md",
@@ -321,13 +328,13 @@
     {
       "path": "documentation/manual/reference/privacy-and-security.md",
       "title": "Check where your data goes",
-      "summary": "Before sending a prompt Check the model in the composer and the helper bindings in Models → Routing . A cloud model or cloud connected CLI receives the prompt and the context needed for the request, which can include attached images, repository text, tool results, and retrieved B",
+      "summary": "Before sending a prompt Check the model in the composer and the helper bindings in Models → Routing . A cloud model or cloud connected CLI receives the prompt and the context needed for the request, which can include attached images, repository text, tool results, and project mem",
       "headings": [
         "Before sending a prompt",
         "Protect access to your profile"
       ],
       "section": "Reference",
-      "hash": "7f91256a0d096a750984ae27d3659e2118b27e6a6619ee06259cc276277c3a1c"
+      "hash": "a3f39b4f1d65049ac08dcddfcccc3666f39cf2fa6f56784592a6a55f5e958012"
     },
     {
       "path": "documentation/manual/reference/troubleshooting.md",
@@ -337,18 +344,18 @@
         "No model, no response, or an incomplete reply",
         "Changes or files are missing",
         "The preview is blank",
-        "A thread or automation is waiting"
+        "A chat or automation is waiting"
       ],
       "section": "Reference",
-      "hash": "9ad7a81adefb18132e790bc9781d162e63316f2dcb9bea5965406ce1d9cb370a"
+      "hash": "8c700480082a6986312cc8c303f42dfd3b568f082e232a3b1a36da769d3fe8cf"
     },
     {
       "path": "documentation/manual/reference/glossary.md",
       "title": "Terms you see in Minnow",
-      "summary": "Term Meaning in the UI Workspace A project: one or more folders used together for files, Git, issues and agent context. Main folder The workspace folder that new threads, worktrees and issues start in. Relative paths mean files there. Thread A saved conversation inside a workspac",
+      "summary": "Term Meaning in the UI Workspace A project: one or more folders used together for files, Git, issues and agent context. Main folder The workspace folder that new chats, worktrees and issues start in. Relative paths mean files there. Chat A saved conversation inside a workspace. O",
       "headings": [],
       "section": "Reference",
-      "hash": "3cb786bfd895960563325bddb21b8b49ee419555fdb15bcad794f68ed3bc6633"
+      "hash": "ffeee5a8d4c9d9acf3b38f2ef111b67f68eca47c499ac64084d6fa3646aa43d9"
     },
     {
       "path": "documentation/manual/reference/wiki-and-brain.md",
@@ -393,16 +400,6 @@
       "hash": "3314f4b7526e771cc2abf670a78e01c1141f6e040b9570c4ea3440af4947df2f"
     },
     {
-      "path": "documentation/manual/keyboard-shortcuts.md",
-      "title": "Keyboard shortcuts",
-      "summary": "Open Settings → Keyboard shortcuts to search shortcuts by action, group or input. Select a binding button and press a replacement key or chord, click a mouse button, scroll the wheel, or activate a gamepad button or stick direction. Gamepads must be connected and activated while ",
-      "headings": [
-        "Input boundaries"
-      ],
-      "section": "Overview",
-      "hash": "0716fdeba0cfe6c954506f4719a217373677f3082833a5a4470627df0540723c"
-    },
-    {
       "path": "documentation/manual/concepts/multi-repo-workspaces.md",
       "title": "Workspaces with several repositories",
       "summary": "Some projects live in more than one git repository — a frontend/ and a backend/ , say, each with its own GitHub remote. You can open the folder that holds them as one Minnow workspace. Repositories in other places can be added as folders. The editor, file tree, terminal and chat ",
@@ -414,7 +411,7 @@
         "Limits"
       ],
       "section": "Core concepts",
-      "hash": "b3ca15c9fe288b5a075387c9dd3c596bd1f01a796b6423fda340589264674818"
+      "hash": "3153c6d8565be77ebf704349bcdf147ae2d2a0939a0739b39e98c9bd966ba8e4"
     },
     {
       "path": "documentation/manual/concepts/workspace-folders.md",
@@ -433,7 +430,7 @@
         "Limits"
       ],
       "section": "Core concepts",
-      "hash": "7f01410a5ee44cf2f60d150b5d04aef4099eb0faa1e00eb3850531f9af13dbb9"
+      "hash": "bbd065382e6c56caa7c50713e3b3502c5cdf63eb24c4288add4d0216fe614f12"
     }
   ]
 }

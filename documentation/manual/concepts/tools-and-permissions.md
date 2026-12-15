@@ -14,11 +14,11 @@ The limit captured for a running turn or delegated agent still applies. Send a n
 
 **Preparing** means the model is generating the tool arguments. When the provider streams them, the character count includes formatting and other arguments. The file can still be waiting to be written. **Pending** means the call is waiting to run, which can include an approval. **Running** means Minnow has dispatched it. Short calls and providers that deliver complete calls can skip visible stages.
 
-**Load tool schemas on demand** in **Settings → Integrations → Tools** keeps common tools available and lets the model discover others as needed. Subscription CLIs can show `call_deferred_tool` for these calls. The underlying tool keeps its normal permissions. If a model struggles with discovery, turn the setting off for subsequent turns. Subscription CLIs still discover external MCP tools separately.
+**Load tool schemas on demand** in **Settings → AI and agents → Tools** keeps common tools available and lets the model discover others as needed. Subscription CLIs can show `call_deferred_tool` for these calls. The underlying tool keeps its normal permissions. If a model struggles with discovery, turn the setting off for subsequent turns. Subscription CLIs still discover external MCP tools separately.
 
 ## Decide on an approval
 
-1. Read the requested action and reason. Expand **Review tool arguments** when available. Check the full command, path, URL, or integration and which checkout owns the request.
+1. Read the requested action and reason. Expand **Details** when available. Check the full command, path, URL, or integration and which checkout owns the request.
 2. Select **Allow once** for the immediate call or **Deny** if the request differs from what you asked. When offered, **Allow for this chat** grants the displayed scope for the rest of that conversation.
 3. To redirect the agent, use the feedback field on the card when available, or follow up with a narrower action. In a delegated run, **Activity → Needs you** opens the conversation that owns the request.
 

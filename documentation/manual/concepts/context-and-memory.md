@@ -2,13 +2,13 @@
 
 ## Point to the evidence
 
-Put the goal, expected outcome, and relevant file or error in the same prompt. Attach an image for a visual bug and include the route or steps that reproduce it. Open the thread card if you are unsure which checkout the prompt will use.
+Put the goal, expected outcome, and relevant file or error in the same prompt. Attach an image for a visual bug and include the route or steps that reproduce it. Open the chat card if you are unsure which checkout the prompt will use.
 
 > In `src/search.ts`, find why the empty query returns every note. The expected result is an empty list. Add or update the test for an empty query, then run that test.
 
-If the agent missed a constraint, send it again explicitly. The context indicator by the composer helps spot long threads. When old turns have been compacted, attach the precise file or quote the exact requirement you need preserved. For a clean start, open a new thread and hand over the goal, current status, and links.
+If the agent missed a constraint, send it again explicitly. The context indicator by the composer helps spot long chats. When old turns have been compacted, attach the precise file or quote the exact requirement you need preserved. For a clean start, open a new chat and hand over the goal, current status, and links.
 
-## Keep decisions across threads
+## Keep decisions across chats
 
 - Put project rules or build commands that teammates share into a versioned file such as `AGENTS.md`. Reference it in the prompt if the agent needs to act on a specific section.
 - Agents keep a small [project memory](../apps/brain.md) of decisions, constraints, your preferences and verified gotchas. Nothing from it is added to your prompt; the agent searches memory with `memory_search` when the task calls for it. To make sure an earlier decision is used, say so: “Check memory for how we chose the export format.”
