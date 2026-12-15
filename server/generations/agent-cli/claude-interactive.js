@@ -279,7 +279,8 @@ export async function openClaudeInteractive(invocation, { bridge, nativeId, conf
       url: `http://127.0.0.1:${server.address().port}/thinking`, token, sessionId: nativeId,
     });
     const hook = { type: 'http', url: `http://127.0.0.1:${server.address().port}/hook`, headers: { Authorization: `Bearer ${token}` }, timeout: 5 };
-    await fs.writeFile(settingsPath, JSON.stringify({ promptSuggestionEnabled: false,
+    // The only --settings Claude gets, so the invocation's own settings (Fast) merge in here.
+    await fs.writeFile(settingsPath, JSON.stringify({ ...invocation.claudeSettings, promptSuggestionEnabled: false,
       hooks: Object.fromEntries(['UserPromptSubmit', 'MessageDisplay', 'Stop', 'StopFailure', 'PreCompact'].map(name => [name, [{ hooks: [hook] }]])) }), { mode: 0o600 });
     const pty = spawnPty ?? (await import('@lydell/node-pty')).default.spawn;
     signal?.throwIfAborted();

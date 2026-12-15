@@ -9,20 +9,20 @@ import { openClaudeInteractive, createInteractiveTranscript, supportsClaudeInter
 import { createAgentCliBridge } from '../../server/generations/agent-cli/bridge.js';
 import { createAgentCliTranslator } from '../../server/generations/agent-cli/translate.js';
 
-async function fixture(t) {
+async function fixture(t, invocationExtra = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-interactive-test-'));
   const cwd = path.join(root, 'work'), config = path.join(root, 'config'), id = randomUUID();
   await fs.mkdir(cwd);
   const file = path.join(config, 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'), `${id}.jsonl`);
   await fs.mkdir(path.dirname(file), { recursive: true });
-  let exit, data, command, killed = false, run;
+  let exit, data, command, killed = false, run, spawnArgs;
   const events = [], commands = [];
   t.after(async () => { await run?.stop(); assert.equal(path.dirname(root), os.tmpdir()); await fs.rm(root, { recursive: true, force: true, maxRetries: 5 }); });
   let ready;
   const bridge = { ready: new Promise(resolve => { ready = resolve; }), queuePrompt: () => `/mcp__minnow__message ${'a'.repeat(32)}` };
-  run = await openClaudeInteractive({ command: 'fake-claude', args: [], cwd, env: {}, transport: 'claude-interactive' }, {
+  run = await openClaudeInteractive({ command: 'fake-claude', args: [], cwd, env: {}, transport: 'claude-interactive', ...invocationExtra }, {
     bridge, nativeId: id, configRoot: config,
-    spawnPty: () => ({ pid: 0, onData: fn => { data = fn; }, onExit: fn => { exit = fn; },
+    spawnPty: (_command, args) => (spawnArgs = args, { pid: 0, onData: fn => { data = fn; }, onExit: fn => { exit = fn; },
       write(value) { commands.push(value); if (value.startsWith('\x1b[200~')) command = value.slice(6, -6); },
       kill() { if (!killed) { killed = true; exit({ exitCode: 1 }); } },
     }),
@@ -48,8 +48,17 @@ async function fixture(t) {
     assert.ok(events.some(e => e.type === 'result'), 'completion must arrive');
     return events.find(e => e.type === 'result');
   };
-  return { root, cwd, file, run, events, commands, post, thinking, begin, row, append, waitResult, ready, exit: code => exit({ exitCode: code }), data: value => data(value), bridge };
+  return { root, cwd, file, run, events, commands, post, thinking, begin, row, append, waitResult, ready, exit: code => exit({ exitCode: code }), data: value => data(value), bridge, settings, spawnArgs };
 }
+
+test('Fast mode rides in the one settings file the interactive session passes', async t => {
+  const f = await fixture(t, { args: ['--model', 'opus'], claudeSettings: { fastMode: true } });
+  assert.equal(f.spawnArgs.filter(arg => arg === '--settings').length, 1);
+  assert.equal(f.spawnArgs[f.spawnArgs.indexOf('--settings') + 1], path.join(f.cwd, 'claude-interactive-settings.json'));
+  assert.equal(f.settings.fastMode, true);
+  assert.equal(f.settings.promptSuggestionEnabled, false);
+  assert.ok(f.settings.hooks.Stop, 'the hooks stay in the same file');
+});
 
 test('first-run display and security notice complete without accepting login or later model output', async t => {
   const f = await fixture(t);

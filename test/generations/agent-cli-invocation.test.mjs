@@ -87,7 +87,13 @@ test('native Fast settings are scoped to the invocation and independent of reaso
     for (const fastMode of [true, false]) {
       const claude = await prepareAgentCliInvocation({ ...common, kind: 'claude', interactive,
         body: { model: 'opus', reasoning_effort: 'high', minnow_cli_fast_mode: fastMode } });
-      assert.deepEqual(JSON.parse(claude.args[claude.args.indexOf('--settings') + 1]), { fastMode });
+      if (interactive) {
+        // The interactive session merges these into its one settings file.
+        assert.equal(claude.args.includes('--settings'), false);
+        assert.deepEqual(claude.claudeSettings, { fastMode });
+      } else {
+        assert.deepEqual(JSON.parse(claude.args[claude.args.indexOf('--settings') + 1]), { fastMode });
+      }
       assert.equal(claude.args[claude.args.indexOf('--effort') + 1], 'high');
     }
   }

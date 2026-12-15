@@ -162,6 +162,7 @@ export async function prepareAgentCliInvocation(input) {
   if (Buffer.byteLength(prompt) + Buffer.byteLength(systemPrompt) > MAX_TRANSCRIPT_BYTES) throw new Error('Agent CLI transcript exceeds 8 MB.');
   const args = [...bin.argsPrefix];
   let cleanup;
+  let claudeSettings;
   let stdin = '';
   let redactionSecrets = [];
   const model = safeString(input.body?.model ?? profile.modelId ?? '', 'model', 256);
@@ -187,7 +188,10 @@ export async function prepareAgentCliInvocation(input) {
     const native1m = /^claude-(?:sonnet-5|opus-(?:4-[789]|5)|haiku-5-5|fable-5)/i.test(model);
     const claudeModel = extended && !native1m && !model.endsWith('[1m]') ? `${model}[1m]` : model;
     if (claudeModel) args.push('--model', claudeModel);
-    args.push('--settings', JSON.stringify({ fastMode: input.body?.minnow_cli_fast_mode === true }));
+    claudeSettings = { fastMode: input.body?.minnow_cli_fast_mode === true };
+    // Claude reads one --settings. The interactive transport writes its own
+    // settings file (hooks), so it merges these in rather than adding a second.
+    if (!input.interactive) args.push('--settings', JSON.stringify(claudeSettings));
     if (effort) args.push('--effort', effort);
     const configuredBudgetUsd = Number(profile.maxBudgetUsd);
     const requestedBudgetUsd = Number(input.body?.max_budget_usd);
@@ -331,6 +335,7 @@ export async function prepareAgentCliInvocation(input) {
   return {
     kind, command: bin.command, args, env, cwd, stdin, redactionSecrets,
     transport: input.interactive ? 'claude-interactive' : input.acp ? 'acp' : 'stream-json',
+    ...(claudeSettings && input.interactive ? { claudeSettings } : {}),
     ...(input.acp ? { selectedModel: model, mcpServers: [{ name: 'minnow', ...bridgeParts(input.bridgeConfig ?? {}),
       env: Object.entries(input.bridgeConfig?.env ?? {}).map(([name, value]) => ({ name, value })) }] } : {}),
     keepStdinOpen: Boolean(input.acp) || kind === 'claude' && Boolean(input.sessionId || input.resumeId),
