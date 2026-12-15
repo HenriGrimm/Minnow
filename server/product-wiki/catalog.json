@@ -10,7 +10,7 @@
         "Find the steps for what you want to do"
       ],
       "section": "Overview",
-      "hash": "4f1d5dfabbae6cf88d3ed7bec546c2becdaf691b2ae70ab6833eaa6d2fd58afa"
+      "hash": "83976add771068777735dd37ab1fb991d4820aff16336095b8c26bfe15e329ac"
     },
     {
       "path": "documentation/manual/get-started/install.md",
@@ -383,7 +383,7 @@
         "How priorities are chosen"
       ],
       "section": "Roadmap",
-      "hash": "78631c8f4fefc4989df246f3f0ded91caa689e736fce4d32415ce8c9e21fa984"
+      "hash": "9e399fde1c43215d88bb510f84e830662b4bf489215d8cf4a8d2ada4222c35eb"
     },
     {
       "path": "documentation/THIRD_PARTY_NOTICES.md",
@@ -431,6 +431,20 @@
       ],
       "section": "Core concepts",
       "hash": "bbd065382e6c56caa7c50713e3b3502c5cdf63eb24c4288add4d0216fe614f12"
+    },
+    {
+      "path": "documentation/manual/chat/screen-recordings.md",
+      "title": "Show the agent your screen",
+      "summary": "Record a window, a screen, a region or a Minnow preview while you talk, and send it to the chat. The agent gets a storyboard of the recording: the sharp frames that matter, short contact sheets for movement, what you said with times, and where you clicked. Recording needs the des",
+      "headings": [
+        "Record",
+        "Review and send",
+        "Detail and length",
+        "When the agent looks closer",
+        "Where recordings are kept"
+      ],
+      "section": "Chat",
+      "hash": "2b23a64572b6445d906336e8c27e5853d7295a4ab5c8453a16b2358e2113d2a5"
     }
   ]
 }

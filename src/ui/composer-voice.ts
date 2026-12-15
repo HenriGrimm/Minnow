@@ -10,6 +10,7 @@ import { SttStreamClient } from '../voice/stt-stream-client';
 import { ensureVoiceWorker } from '../voice/api-client';
 import { fetchSttStatus } from './voice-controls';
 import { iconHtml } from './icon';
+import { initFluidComposerButton } from '../fluid/ui/button';
 
 export type MicState = 'idle' | 'starting' | 'recording' | 'transcribing';
 
@@ -614,6 +615,7 @@ export function initComposerVoice(): void {
   ensureMicButton('btnComposerMic', 'composerInsetActions');
   ensureMicButton('btnChatAppMic', 'btnChatAppAttach');
   ensureMicButton('btnDesktopMic', 'btnDesktopAttach');
+  initFluidComposerButton();
 
   void (async () => {
     try {

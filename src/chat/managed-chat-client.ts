@@ -229,6 +229,8 @@ export async function sendManagedChatAction(chatId: string, action: RemoteChatAc
       throw new Error('Attached images exceed this conversation\'s saved image limit. Remove an image and retry.');
     }
     if (images.length) payload.images = images;
+    // Fluid clips: the server appends each `[recording: …]` placeholder itself.
+    if (data.fluid?.length) payload.fluid = data.fluid.map(({ clipId, storyboard }) => ({ clipId, storyboard }));
     if (action === 'send') {
       if (usesCliReasoningFavorite(chat.providerId)) await waitForModelReasoningDefaultsSave();
       let selectedIntent = data.intent;

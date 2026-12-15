@@ -526,9 +526,96 @@ export interface MinnowViewContext {
   agentBrowserViewer?: boolean;
 }
 
+// ── Fluid (screen recordings for the composer) ───────────────────────────────
+
+/** What a recording points at. Desktop ids are not stable across restarts. */
+export type MinnowFluidSourceRef =
+  | { kind: 'preview'; instanceId: string; tabId: string }
+  | { kind: 'window'; id: string; name: string }
+  | { kind: 'screen'; id: string; displayId: string }
+  | { kind: 'region'; screenId: string; displayId: string; rect: { x: number; y: number; width: number; height: number } };
+
+export interface MinnowFluidSource {
+  ref: MinnowFluidSourceRef;
+  /** "Preview", the window's title, "Display 1". */
+  label: string;
+  /** Page URL without its query string, or the owning app's name. */
+  detail?: string;
+  thumbnailDataUrl?: string;
+  iconDataUrl?: string;
+}
+
+export interface MinnowFluidSourceList {
+  minnow: MinnowFluidSource[];
+  windows: MinnowFluidSource[];
+  screens: MinnowFluidSource[];
+  /** macOS screen recording permission; `granted` elsewhere. */
+  screenPermission: 'granted' | 'denied' | 'not-determined' | 'restricted' | 'unknown';
+}
+
+export type MinnowFluidArmResult =
+  | {
+    ok: true;
+    /** Source size in pixels (DIP × scale factor for screens and regions). */
+    width: number;
+    height: number;
+    /** For a region: the crop in captured-frame pixels the renderer applies. */
+    crop?: { x: number; y: number; width: number; height: number };
+  }
+  | { ok: false; reason: 'missing' | 'denied' | 'unsupported'; message: string };
+
+/** Context events, times in epoch milliseconds (`Date.now()` in main). */
+export type MinnowFluidContextEvent =
+  | { at: number; kind: 'click'; x: number; y: number; button: 'left' | 'right' | 'middle'; target?: { role?: string; name?: string; text?: string; selector?: string; tag?: string } }
+  | { at: number; kind: 'console'; level: 'error' | 'warning'; text: string; source?: string }
+  | { at: number; kind: 'exception'; text: string; source?: string }
+  | { at: number; kind: 'network'; method: string; url: string; status: number; error?: string }
+  | { at: number; kind: 'navigate'; url: string; title?: string }
+  /** Pointer position, 0–1 in source coordinates. Sampled, batched. */
+  | { at: number; kind: 'pointer'; x: number; y: number };
+
+export interface MinnowFluidSessionOptions {
+  /** Record clicks, console, network and navigation (preview sources). */
+  events: boolean;
+  /** Track the pointer (preview, screen and region sources). */
+  pointer: boolean;
+  /** Show the floating pill (window, screen and region sources). */
+  pill: boolean;
+  /** Accelerator registered globally while recording; it only stops. */
+  stopAccelerator?: string;
+  /** Pill colours read from the app's `--mn-*` tokens. */
+  theme?: { bg: string; fg: string; muted: string; accent: string; danger: string; border: string; font: string; mono: string };
+}
+
+export type MinnowFluidCommand = 'stop' | 'stop-send' | 'pause' | 'resume' | 'discard';
+
+export interface MinnowFluidApi {
+  listSources: (options?: { thumbnails?: boolean }) => Promise<MinnowFluidSourceList>;
+  /** Live thumbnail of one source (popover tiles, strip). */
+  thumbnail: (ref: MinnowFluidSourceRef, size?: { width: number; height: number }) => Promise<string | null>;
+  /** Drag a box on a display; null when cancelled. */
+  pickRegion: () => Promise<Extract<MinnowFluidSourceRef, { kind: 'region' }> | null>;
+  /**
+   * One-shot grant for this window's next getDisplayMedia call (expires in 5 s).
+   * Without it the shell denies every display-media request.
+   */
+  arm: (ref: MinnowFluidSourceRef, options?: { systemAudio?: boolean }) => Promise<MinnowFluidArmResult>;
+  startSession: (sessionId: string, ref: MinnowFluidSourceRef, options: MinnowFluidSessionOptions) => Promise<void>;
+  /** Feeds the pill and outline: elapsed time, paused, mic level 0–1. */
+  updateSession: (sessionId: string, state: { elapsedMs: number; paused: boolean; level?: number }) => void;
+  stopSession: (sessionId: string) => Promise<void>;
+  onEvents: (callback: (sessionId: string, events: MinnowFluidContextEvent[]) => void) => () => void;
+  /** Pill buttons and the global stop shortcut. */
+  onCommand: (callback: (sessionId: string, command: MinnowFluidCommand) => void) => () => void;
+  /** Open System Settings at Screen Recording (macOS). */
+  openScreenPermissionSettings: () => Promise<void>;
+}
+
 export interface MinnowElectronBridge {
   /** Optional: shells built before multi-workspace do not set it. */
   viewContext?: MinnowViewContext;
+  /** Optional: shells built before Fluid lack screen recording. */
+  fluid?: MinnowFluidApi;
   preview: MinnowPreviewApi;
   /** Optional: shells built before MIN-543 lack host reveal. */
   shell?: MinnowShellApi;

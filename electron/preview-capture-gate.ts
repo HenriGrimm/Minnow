@@ -46,8 +46,15 @@ export function createPreviewCaptureGate(): PreviewCaptureGate {
 /** Shared by the raw-copy producer and native surface lifecycle. Keys are WebContents. */
 export const previewCaptureGate = createPreviewCaptureGate();
 
+/**
+ * Long-lived holds on a guest's surface, such as a Fluid screen recording. A
+ * held guest may be hidden but keeps its size and stays attached until every
+ * hold ends. Separate from `previewCaptureGate`, so screenshots keep working.
+ */
+export const previewSurfaceHolds = createPreviewCaptureGate();
+
 /** Latest visibility intent wins, including over temporary capture reveals. */
-export function createPreviewCaptureVisibility(gate: PreviewCaptureGate) {
+export function createPreviewCaptureVisibility(gate: PreviewCaptureGate, holds?: PreviewCaptureGate) {
   const intents = new WeakMap<object, object>();
   const change = (key: object): object => {
     const token = {};
@@ -60,10 +67,15 @@ export function createPreviewCaptureVisibility(gate: PreviewCaptureGate) {
     isCurrent,
     hide(key: object, finish: () => void): void {
       const token = change(key);
-      if (gate.inFlight(key) === 0) { finish(); return; }
-      void gate.whenIdle(key).then(() => {
+      const busy = (): boolean => gate.inFlight(key) > 0 || (holds?.inFlight(key) ?? 0) > 0;
+      if (!busy()) { finish(); return; }
+      void (async () => {
+        while (busy()) {
+          await gate.whenIdle(key);
+          if (holds) await holds.whenIdle(key);
+        }
         if (isCurrent(key, token)) finish();
-      });
+      })();
     },
   };
 }

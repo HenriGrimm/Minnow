@@ -23,6 +23,7 @@ This is the one page that talks about work not yet shipped. The manual describes
 | Model runtime | Improve local model setup, routing, constrained tool use, and hardware-aware recommendations. |
 | Extensibility | Deepen skills, prompt packs, native tools, MCP, themes, and agent packs without closed services. |
 | Accessibility | Maintain keyboard coverage, reduced motion, readable themes, and WCAG 2.1 AA contrast. |
+| Fluid recordings | Send a recording as native video to models that accept video, and native audio to models that hear. Let an agent ask the user to show it something. Start a recording from anywhere with a global shortcut. Add clicks in other apps, and editor and terminal events, to the context track. |
 
 ## How priorities are chosen
 

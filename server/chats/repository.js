@@ -1010,7 +1010,8 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
           || !isManagedConversation(db, record.chatId)) fail('policy_denied', 'A trusted managed legacy result command is required');
         const messageId = commandId.length <= 154 ? 'input-' + commandId : 'input-' + createHash('sha256').update(commandId).digest('hex');
         const message = { role: 'user', content: command.message, commandId, provenance: command.provenance,
-          createdAt: command.requestedAt, ...(command.images?.length ? { images: command.images } : {}), messageId };
+          createdAt: command.requestedAt, ...(command.images?.length ? { images: command.images } : {}),
+          ...(command.fluid?.length ? { fluid: command.fluid } : {}), messageId };
         const inputHash = hashChatPayload(message);
         const prior = db.prepare('SELECT seq,input_hash FROM chat_message_identities WHERE chat_id=? AND message_id=?').get(record.chatId, messageId);
         if (prior) {

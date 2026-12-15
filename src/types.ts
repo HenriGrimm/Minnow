@@ -168,6 +168,8 @@ export interface UserMessage {
   workStatus?: 'completed' | 'failed' | 'stopped' | 'recovery_required';
   /** Attached image bytes (drag-drop, paste, Design Mode crop). Vision models only. */
   images?: UserImageAttachment[];
+  /** Fluid screen recordings sent with this row: clip id plus frozen storyboard hash. */
+  fluid?: import('./lib/fluid-storyboard.mjs').FluidMessageRef[];
   /** Issue ticket shown in place of the generated workflow prompt. */
   issue?: IssueMessageSnapshot;
   codeMap?: CodeMapMessageSnapshot;
@@ -1215,7 +1217,7 @@ export interface TurnRunRecord {
 export type ChatKind = 'expert' | 'expert-lab';
 
 /** Follow-up message queued while the agent turn is in progress (MIN-200). */
-export interface QueuedComposerMessage extends Pick<UserMessage, 'provenance' | 'images' | 'issue' | 'codeMap' | 'hiddenFromTranscript'> {
+export interface QueuedComposerMessage extends Pick<UserMessage, 'provenance' | 'images' | 'fluid' | 'issue' | 'codeMap' | 'hiddenFromTranscript'> {
   id: string;
   text: string;
   createdAt: number;

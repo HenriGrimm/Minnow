@@ -1,4 +1,5 @@
 import { ACTION_TOOL_HANDLERS } from '../git/action-tools.js';
+import { toolFluidEvents, toolFluidRewatch } from '../fluid/tools.js';
 import { toolGetDatetime, toolCalculate, parseWaitDuration, formatWaitDuration, waitWithSignal } from '../tools/utility-core.js';
 import { withWorktreeMutation, withCoordinatedWorktreeMutations } from '../git/action-run-lock.js';
 import { execFile } from 'node:child_process';
@@ -1626,6 +1627,8 @@ const SERVER_TOOL_HANDLERS = {
   minnow_docs_search: toolMinnowDocsSearch,
   minnow_docs_read: toolMinnowDocsRead,
   minnow_docs_list: toolMinnowDocsList,
+  fluid_rewatch: toolFluidRewatch,
+  fluid_events: toolFluidEvents,
   manage_brain: toolManageBrain,
   search_settings: toolSearchSettings,
   get_settings: toolGetSettings,

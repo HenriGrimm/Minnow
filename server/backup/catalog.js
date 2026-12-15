@@ -101,7 +101,7 @@ export const BACKUP_CATEGORIES = [
   {
     id: 'chats',
     label: 'Chats and usage history',
-    description: 'Every conversation, sub-agent transcripts, plan drafts and usage statistics.',
+    description: 'Every conversation, sub-agent transcripts, plan drafts, usage statistics and the screen recordings sent in chats (without their playback video).',
     defaultOn: true,
     roots: [
       // quarantine/: damaged stores kept for the user; a restore must not delete them.
@@ -109,6 +109,8 @@ export const BACKUP_CATEGORIES = [
       { path: 'agents' },
       { path: 'superplan' },
       { path: 'activity' },
+      // raw/: Fluid playback videos. Too large to archive; frames and storyboards travel.
+      { path: 'fluid', omit: ['raw'] },
     ],
   },
   {

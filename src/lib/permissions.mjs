@@ -103,6 +103,7 @@ const NO_EFFECT_TOOLS = new Set([
   'issue_get_state', 'issue_search', 'bug_get_state',
   'memory_search', 'memory_read',
   'minnow_docs_search', 'minnow_docs_read', 'minnow_docs_list',
+  'fluid_rewatch', 'fluid_events',
   'search_settings', 'get_settings', 'get_appearance', 'read_diagnostics',
   'load_impeccable_context', 'load_aesthetics_reference',
   'action_inspect', 'release_inspect',

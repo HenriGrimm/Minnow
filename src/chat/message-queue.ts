@@ -93,7 +93,8 @@ function normalizeQueueItem(raw: unknown): QueuedComposerMessage | null {
       : Date.now();
   return { id, text, createdAt, ...(row.kind === 'steer' ? { kind: 'steer' as const } : {}),
     ...(Array.isArray(row.images) ? { images: row.images.filter(image => typeof image?.name === 'string' &&
-      typeof image.dataUrl === 'string' && image.dataUrl.startsWith('data:image/')) } : {}) };
+      typeof image.dataUrl === 'string' && image.dataUrl.startsWith('data:image/')) } : {}),
+    ...(Array.isArray(row.fluid) ? { fluid: row.fluid.filter(ref => typeof ref?.clipId === 'string' && typeof ref.storyboard === 'string') } : {}) };
 }
 
 /** Validate persisted queue rows on session load. */

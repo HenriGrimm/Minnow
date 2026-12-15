@@ -321,6 +321,15 @@ export const SCOPED_SUITES = {
   backup: {
     patterns: ['test/backup/**/*.test.mjs', 'test/backup/**/*.test.mts'],
   },
+  fluid: {
+    patterns: [
+      'test/fluid/**/*.test.mjs',
+      'test/fluid/**/*.test.mts',
+      'test/lib/fluid-storyboard.test.mjs',
+      'test/electron/fluid-*.test.mts',
+      'test/electron/preview-capture-gate.test.mts',
+    ],
+  },
   remote: {
     patterns: [
       'test/remote/**/*.test.mjs',

@@ -1898,6 +1898,87 @@ export const BUILT_IN_TOOLS = [
     ),
   },
   {
+    id: 'fluid_rewatch',
+    label: 'Rewatch recording',
+    description: 'Look again at a screen recording the user sent in this chat. Requires Minnow running locally.',
+    category: 'utility',
+    serverRequired: true,
+    definition: toolSchema(
+      'fluid_rewatch',
+      'Look again at a screen recording the user sent in this chat. Times are m:ss from the start of the clip, as the recording header shows. With only `from`: the sharp frame showing that moment, with recent clicks ringed. Add `region` (or `around_click`) to zoom into part of it, enlarged so small text is readable; `detail: "high"` for a larger whole frame. With `from` and `to`: up to 12 frames across that stretch as one numbered contact sheet, for motion the message did not show; with `region`, each frame is cropped to it. Returns the transcript and events around it too.',
+      {
+        clip: {
+          type: 'string',
+          description: 'Recording id from the recording header, e.g. c_7f2a91b04e3d',
+        },
+        from: {
+          type: 'string',
+          description: 'Start time, "m:ss" or "m:ss.d" (e.g. "0:04.2")',
+        },
+        to: {
+          type: 'string',
+          description: 'End time for a stretch, "m:ss" or "m:ss.d". Omit for a single moment.',
+        },
+        region: {
+          type: 'object',
+          description: 'Zoom into this part of the frame: fractions of the frame from 0 to 1, from the top left (e.g. {"x":0.6,"y":0.7,"w":0.3,"h":0.15} for the lower right). Keyframe marks and click positions use the same coordinates.',
+          properties: {
+            x: { type: 'number', description: 'Left edge, 0–1' },
+            y: { type: 'number', description: 'Top edge, 0–1' },
+            w: { type: 'number', description: 'Width, 0–1' },
+            h: { type: 'number', description: 'Height, 0–1' },
+          },
+          required: ['x', 'y', 'w', 'h'],
+        },
+        around_click: {
+          type: 'boolean',
+          description: 'Zoom into a third of the screen around the click nearest to `from` (within 2 s). Ignored when region is given.',
+        },
+        detail: {
+          type: 'string',
+          enum: ['normal', 'high'],
+          description: 'Size of a whole frame: normal (1280 px long edge, default) or high (1920 px, about twice the tokens)',
+        },
+        fps: {
+          type: 'number',
+          description: 'Frames per second across a stretch (default 4, max 4); never more than 12 frames',
+        },
+        size: {
+          type: 'string',
+          enum: ['full', 'low'],
+          description: 'For a single moment: full (sharp frame, default) or low (448 px)',
+        },
+      },
+      ['clip', 'from'],
+    ),
+  },
+  {
+    id: 'fluid_events',
+    label: 'Recording events',
+    description: 'Read the full event log and transcript of a screen recording the user sent in this chat. Requires Minnow running locally.',
+    category: 'utility',
+    serverRequired: true,
+    definition: toolSchema(
+      'fluid_events',
+      'The full event log (clicks, console errors, network failures, navigation) and transcript of a screen recording the user sent in this chat, optionally for one stretch. Times are m:ss from the start of the clip, as the recording header shows. Use it when the message says events were left out.',
+      {
+        clip: {
+          type: 'string',
+          description: 'Recording id from the recording header, e.g. c_7f2a91b04e3d',
+        },
+        from: {
+          type: 'string',
+          description: 'Optional start, "m:ss" or "m:ss.d"',
+        },
+        to: {
+          type: 'string',
+          description: 'Optional end, "m:ss" or "m:ss.d"',
+        },
+      },
+      ['clip'],
+    ),
+  },
+  {
     id: 'manage_brain',
     label: 'Manage brain',
     description:

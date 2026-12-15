@@ -153,6 +153,7 @@ export interface ChatSendIntent {
   attachIssueMentions?: boolean;
 }
 export function validateChatSendIntent(value: unknown): ValidationResult<ChatSendIntent>;
+export function validateChatFluidRefs(value: unknown): ValidationResult<ChatFluidRef[]>;
 
 interface ChatCommandBase {
   version: 1;
@@ -169,13 +170,15 @@ interface ChatMessageCommandFields {
   profileReference?: AgentProfileReference;
 }
 export interface ChatUserImage { name: string; dataUrl: string }
+/** A Fluid recording on a user row: the clip and its frozen storyboard. `tokens` is what it costs a vision model. */
+export interface ChatFluidRef { clipId: string; storyboard: string; tokens?: number }
 interface ChatQueueControlFields {
   targetCommandId: string;
   expectedRevision: number;
 }
 export type ChatCommand = ChatCommandBase & (
-  | ({ kind: 'send'; mode: 'auto' | 'queue'; images?: ChatUserImage[] } & ChatMessageCommandFields)
-  | ({ kind: 'steer'; images?: ChatUserImage[] } & ChatMessageCommandFields)
+  | ({ kind: 'send'; mode: 'auto' | 'queue'; images?: ChatUserImage[]; fluid?: ChatFluidRef[] } & ChatMessageCommandFields)
+  | ({ kind: 'steer'; images?: ChatUserImage[]; fluid?: ChatFluidRef[] } & ChatMessageCommandFields)
   | { kind: 'stop'; scope: 'turn' | 'tree' | 'agents'; executionId?: string; runId?: string }
   | ({ kind: 'edit_queued'; message: string } & ChatQueueControlFields)
   | ({ kind: 'remove_queued' | 'push_queued' } & ChatQueueControlFields)

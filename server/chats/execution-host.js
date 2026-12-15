@@ -131,7 +131,8 @@ export function createServerChatExecutionHost({
           ...(command.intent?.issue ? { issue: command.intent.issue } : {}),
           ...(command.intent?.codeMap ? { codeMap: command.intent.codeMap } : {}),
           ...(command.intent?.suppressUserEcho ? { hiddenFromTranscript: true } : {}),
-          ...(command.images?.length ? { images: command.images } : {}) };
+          ...(command.images?.length ? { images: command.images } : {}),
+          ...(command.fluid?.length ? { fluid: command.fluid } : {}) };
         repository.appendMessage(chatId, input, { fence, commandId: command.commandId, messageId: inputId });
         if (combinedSignal.aborted) return crash(combinedSignal.reason ?? 'Stopped', { code: 'execution_stopped', stopped: true });
         const preparationStarted = timing.start();

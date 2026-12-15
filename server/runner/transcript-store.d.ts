@@ -6,6 +6,8 @@ export interface TranscriptMessage {
   commandId?: string;
   provenance?: import('../chats/contracts').MessageProvenance;
   images?: import('../chats/contracts').ChatUserImage[];
+  /** Fluid recordings: expanded from frozen storyboards by `projectUserContent`. */
+  fluid?: import('../chats/contracts').ChatFluidRef[];
 }
 
 /** Parent-chat fields the runner reads (thinking / reasoning). */

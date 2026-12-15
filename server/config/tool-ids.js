@@ -29,6 +29,9 @@ export const MINNOW_DOCS_TOOL_IDS = [
   'minnow_docs_list',
 ];
 
+/** Read-only second looks at screen recordings the user sent (Fluid). */
+export const FLUID_TOOL_IDS = ['fluid_rewatch', 'fluid_events'];
+
 export const MEMORY_TOOL_ID_SET = new Set(MEMORY_TOOL_IDS);
 export const BRAIN_CODE_TOOL_ID_SET = new Set(BRAIN_CODE_TOOL_IDS);
 export const BRAIN_FULL_PERMISSION_TOOL_ID_SET = new Set(BRAIN_FULL_PERMISSION_TOOL_IDS);
@@ -111,6 +114,7 @@ export const ALL_TOOL_IDS = [
   'godot_inspect',
   ...MEMORY_TOOL_IDS,
   ...MINNOW_DOCS_TOOL_IDS,
+  ...FLUID_TOOL_IDS,
   'manage_brain',
   'search_settings',
   'get_settings',

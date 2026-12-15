@@ -118,6 +118,8 @@ const TOOL_ICON: Record<string, IconName> = {
 
   memory_search: 'search',
   memory_read: 'brainMemories',
+  fluid_rewatch: 'eye',
+  fluid_events: 'timeline',
   brain_search: 'search',
   brain_read_page: 'appBrain',
   brain_list: 'appBrain',
@@ -242,6 +244,8 @@ const TOOL_ACTION: Record<string, string> = {
   minnow_docs_search: 'Search docs',
   minnow_docs_read: 'Read docs',
   minnow_docs_list: 'List docs',
+  fluid_rewatch: 'Rewatch recording',
+  fluid_events: 'Recording events',
   // Retired wiki tools still label older transcripts.
   brain_search: 'Brain search',
   brain_read_page: 'Read note',

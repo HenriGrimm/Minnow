@@ -27,6 +27,8 @@ import {
   isIssueAttachmentRouteUrl,
 } from '../state/issue-attachments-api';
 import { ATTACHMENT_SRC_ATTR, hydrateAttachmentImages } from '../issues/attachment-images';
+import type { FluidMessageRef } from '../lib/fluid-storyboard.mjs';
+import { mountFluidClips, stripFluidPlaceholders } from '../fluid/ui/history-mount';
 
 /** Optional live attachments when the bubble is painted at send time. */
 export interface UserBubbleRenderOptions {
@@ -37,6 +39,8 @@ export interface UserBubbleRenderOptions {
   /** Issue details captured at send time. */
   issue?: IssueMessageSnapshot;
   codeMap?: CodeMapMessageSnapshot;
+  /** Fluid recordings on the row (`storyboard: ''` while the first send is pending). */
+  fluid?: FluidMessageRef[];
 }
 
 function sentenceCase(value: string): string {
@@ -297,6 +301,19 @@ export function renderUserMessageBubble(
   historyContent: unknown,
   options?: UserBubbleRenderOptions,
 ): void {
+  bubble.classList.remove('msg-bubble--fluid');
+  const fluid = Array.isArray(options?.fluid) ? options.fluid.filter((ref) => typeof ref?.clipId === 'string') : [];
+  paintUserMessageParts(bubble, historyContent, options, fluid.length > 0);
+  // The clip card replaces its `[recording: …]` placeholder in the prose.
+  if (fluid.length && !options?.codeMap && !options?.issue) mountFluidClips(bubble, fluid);
+}
+
+function paintUserMessageParts(
+  bubble: HTMLDivElement,
+  historyContent: unknown,
+  options: UserBubbleRenderOptions | undefined,
+  hasFluid: boolean,
+): void {
   bubble.replaceChildren();
   bubble.classList.add('msg-bubble--user-parts');
 
@@ -311,7 +328,8 @@ export function renderUserMessageBubble(
 
   // Restore `/skill-id` that send stored only as a `[skill:]` footer.
   const tagged = parseSkillTagFromHistory(historyContent);
-  const displaySource = restoreLeadingSkillToken(tagged.displayText, tagged.skillId);
+  const restored = restoreLeadingSkillToken(tagged.displayText, tagged.skillId);
+  const displaySource = hasFluid ? stripFluidPlaceholders(restored) : restored;
   const parsed = parseHistoryUserContent(displaySource);
   const live = options?.liveAttachments;
   const extraSkillIds = tagged.skillId ? [tagged.skillId] : undefined;

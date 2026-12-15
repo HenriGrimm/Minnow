@@ -57,6 +57,7 @@ import { prepareServerChat } from './server-chat';
 import { beginFirstMessageSubmission, finishFirstMessageSubmission, getFirstMessageSubmission, isFirstMessageSubmissionPending } from './first-message-submission';
 import { renderChatFromHistory, syncPendingTranscriptMessages } from '../ui/messages';
 import { randomUUID } from '../lib/random-id';
+import { fluidPendingRefs, fluidStagedCount, freezeFluidForSend, markFluidSent } from '../fluid/ui/hooks';
 
 export {
   buildApiMessages,
@@ -209,7 +210,8 @@ export async function sendMessageWithTools(
     showToast(failedImage.error ?? 'Remove or replace the image before sending.');
     return;
   }
-  const firstSend = Boolean((text || attachments.length) && !chat.history.length && chat.historyLoaded !== false &&
+  const fluidCount = fluidStagedCount(chat.id);
+  const firstSend = Boolean((text || attachments.length || fluidCount) && !chat.history.length && chat.historyLoaded !== false &&
     !getFirstMessageSubmission(chat) && !chat.agentPendingCommand &&
     !chatReadOnlyReason(chat) && !isChatTurnInProgress(chat.id) && !isChatWorktreeSetupPending(chat.id) &&
     !attachments.some(attachment => attachment.pendingRead || attachment.kind === 'error') && !isPluginSlashCommand(text) &&
@@ -217,8 +219,10 @@ export async function sendMessageWithTools(
   const submissionId = firstSend ? randomUUID() : undefined;
   const draftSubmission = firstSend ? beginComposerSubmissionDraft(chat, input) : undefined;
   if (firstSend) {
+    const fluid = fluidCount ? fluidPendingRefs(chat.id) : [];
     beginFirstMessageSubmission(chat, { id: submissionId!, text: buildHistoryUserContent(text, attachments),
-      createdAt: Date.now(), images: persistableUserImages(attachments), ...(composer?.issue ? { issue: composer.issue } : {}) });
+      createdAt: Date.now(), images: persistableUserImages(attachments), ...(composer?.issue ? { issue: composer.issue } : {}),
+      ...(fluid.length ? { fluid } : {}) });
   }
   try {
     if (firstSend) {
@@ -257,7 +261,9 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
   const chat = getActiveChat();
   const readOnly = chatReadOnlyReason(chat);
   if (readOnly) { showToast(readOnly); return; }
-  if (rawTextEarly || attachmentsAtSend.length) {
+  // Clips staged when Send was pressed; one recorded during delivery waits for the next send.
+  const fluidAtSend = fluidStagedCount(chat.id);
+  if (rawTextEarly || attachmentsAtSend.length || fluidAtSend) {
     if (chat.chatCommandVersion !== 1) flushComposerDraftSessionSave();
     try { await prepareServerChat(chat); }
     catch (error) { setStatus('err', error instanceof Error ? error.message : String(error)); return; }
@@ -285,7 +291,7 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
   const managedGoal = goal === 'set';
   const managedText = managedGoal ? getActiveGoal(chat)?.conditionText ?? rawTextEarly : rawTextEarly;
   const attachments = await resolveWorkspaceReferences(attachmentsAtSend, chat);
-  if (!rawTextEarly && !attachments.length) return;
+  if (!rawTextEarly && !attachments.length && !fluidAtSend) return;
   let pendingDraft = draftSubmission;
   try {
     if (attachments.some(attachment => attachment.pendingRead || attachment.kind === 'error')) throw new Error('Could not read attached files. Fix or remove them before sending.');
@@ -297,11 +303,15 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
     const hasTurnContext = context.intent.skill || context.intent.context || context.intent.issue || context.intent.goalDriven;
     const action = isChatTurnInProgress(chat.id) && composer?.followupDelivery !== 'queue' && !hasTurnContext ? 'steer' : 'send';
     if (!pendingDraft && getActiveChat().id === chat.id && input.value.trim() === rawTextEarly) pendingDraft = beginComposerSubmissionDraft(chat, input);
+    // Render and upload each clip's frames; a failure keeps the clip and the draft.
+    const fluid = fluidAtSend ? (await freezeFluidForSend(chat.id)).slice(0, fluidAtSend) : [];
     const { sendManagedChatAction } = await import('./managed-chat-client');
     await sendManagedChatAction(chat.id, action, { text: withComposerChatReferences(context.text, attachments),
       ...(action === 'send' ? { composerSubmissionId: getFirstMessageSubmission(chat)?.id, intent: context.intent } : {}),
       ...(action === 'send' && composer?.followupDelivery === 'queue' ? { mode: 'queue' } : {}),
+      ...(fluid.length ? { fluid } : {}),
       attachments: attachments.filter(attachment => attachment.kind !== 'error' && attachment.kind !== 'chatRef') });
+    markFluidSent(chat.id, fluid.map(ref => ref.clipId));
     if (action === 'send' && chat.pinnedSkill === previousPin && context.nextPinned !== (previousPin ?? null)) {
       chat.pinnedSkill = context.nextPinned;
       touchChat(chat);

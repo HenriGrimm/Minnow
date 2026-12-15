@@ -1031,6 +1031,7 @@ function createTurnRunner(deps) {
           if (typeof row.tool_call_id === "string") next.tool_call_id = row.tool_call_id;
           if (Array.isArray(row.tool_calls)) next.tool_calls = row.tool_calls;
           if (Array.isArray(row.images)) next.images = row.images;
+          if (Array.isArray(row.fluid)) next.fluid = row.fluid;
           if (typeof row.messageId === 'string') next.messageId = row.messageId;
           if (typeof row.commandId === 'string') next.commandId = row.commandId;
           if (row.provenance && typeof row.provenance === 'object') next.provenance = row.provenance;

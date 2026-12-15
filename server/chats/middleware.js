@@ -281,8 +281,8 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
       if (operation === 'commands' && req.method === 'POST') {
         const body = await readBody(req);
         const inputFields = {
-          send: ['action', 'text', 'images', 'intent', 'mode', 'clientRequestId'],
-          steer: ['action', 'text', 'images', 'clientRequestId'],
+          send: ['action', 'text', 'images', 'fluid', 'intent', 'mode', 'clientRequestId'],
+          steer: ['action', 'text', 'images', 'fluid', 'clientRequestId'],
           stop: ['action', 'scope', 'executionId', 'runId', 'clientRequestId', 'expectedLegacyOwnerId'],
           edit: ['action', 'text', 'itemId', 'expectedRevision', 'clientRequestId'],
           remove: ['action', 'itemId', 'expectedRevision', 'clientRequestId'],
@@ -294,7 +294,7 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
         let receipt;
         if (body.action === 'send' || body.action === 'steer') {
           if (target.chat.agentConversation?.capabilities?.canSend === false) throw new ChatContractError('policy_denied', 'This conversation is inspect-only');
-          receipt = await service.send(caller, { ...base, message: body.text, mode: body.action === 'steer' ? 'steer' : body.mode ?? 'auto', ...(body.images ? { images: body.images } : {}), ...(body.intent !== undefined ? { intent: body.intent } : {}) });
+          receipt = await service.send(caller, { ...base, message: body.text, mode: body.action === 'steer' ? 'steer' : body.mode ?? 'auto', ...(body.images ? { images: body.images } : {}), ...(body.fluid !== undefined ? { fluid: body.fluid } : {}), ...(body.intent !== undefined ? { intent: body.intent } : {}) });
         } else if (body.action === 'stop') receipt = await service.stop(caller, { ...base, scope: body.scope ?? 'turn', ...(body.executionId ? { executionId: body.executionId } : {}), ...(body.runId ? { runId: body.runId } : {}),
           ...(body.expectedLegacyOwnerId !== undefined ? { expectedLegacyOwnerId: body.expectedLegacyOwnerId } : {}) });
         else {

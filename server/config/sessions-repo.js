@@ -668,6 +668,18 @@ function upsertChatWithOptionalHistory(db, chat, sortIndex, syncHistory, { repla
 }
 
 /**
+ * A deleted chat's screen recordings go with it. Loaded lazily and run after
+ * the surrounding transaction: the store deletes only once the row is gone,
+ * so a rolled-back delete keeps them.
+ * @param {string} chatId
+ */
+function scheduleFluidCleanup(chatId) {
+  void import('../fluid/store.js')
+    .then(store => store.scheduleClipCleanupForChat(chatId))
+    .catch(() => {});
+}
+
+/**
  * @param {import('better-sqlite3').Database} db
  * @param {string[]} chatIds
  * @returns {number}
@@ -691,6 +703,7 @@ function deleteChatRows(db, chatIds, { deferCleanup = false } = {}) {
     if (result.changes > 0) {
       removed += 1;
       if (!deferCleanup) void disposeCodexSessions(session => session.chatId === id, { forget: true, reason: 'The chat was deleted.' }).catch(() => {});
+      scheduleFluidCleanup(id);
     }
   }
   return removed;

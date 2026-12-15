@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createChatRepository, hashChatPayload } from './repository.js';
 import { assertCaller, assertCallerCanTarget } from './caller.js';
 import { createChatPolicy, intersectChatPolicies, assertChatPolicyWithinCeiling, assertChatToolAllowed } from './policy.js';
-import { ChatContractError, validateChatCommand, validateChatId, validateModelSelection, validateChatTaskResult, validateChatError, validateChatSendIntent } from './contracts.js';
+import { ChatContractError, validateChatCommand, validateChatId, validateModelSelection, validateChatTaskResult, validateChatError, validateChatSendIntent, validateChatFluidRefs } from './contracts.js';
+import { admitFluidRefs, messageWithFluid, noteFluidSent } from '../fluid/send.js';
 import { captureChatTurnIntent, withChatReadScope } from './preparation.js';
 import { getAgentConversationsFeature, getOrdinaryChatExecutionFeature } from './feature.js';
 import { resolveAgentModelSelection } from './model-selection.js';
@@ -264,12 +265,18 @@ export function createChatCommandService({
     };
     assertLegacyAdmission();
     if (legacyCompletion && (caller.actor !== 'system' || !input?.delivery)) failure('policy_denied', 'Legacy completions require the trusted task delivery ingress');
-    fields(input, ['chatId', 'message', 'mode', 'clientRequestId', 'images', 'intent', 'replyToCommandId', 'delivery', 'executionId']);
+    fields(input, ['chatId', 'message', 'mode', 'clientRequestId', 'images', 'fluid', 'intent', 'replyToCommandId', 'delivery', 'executionId']);
     if (input.intent !== undefined) {
       if (caller.actor !== 'human' || input.mode === 'steer') failure('policy_denied', 'Only human sends can select per-turn context');
       input = { ...input, intent: checked(validateChatSendIntent(input.intent)) };
     }
-    if (typeof input.message !== 'string' || !input.message.trim() || input.message.length > 120000) failure('invalid_request', 'Expected a nonempty message of at most 120000 characters');
+    if (input.fluid !== undefined) {
+      if (caller.actor !== 'human' || legacyCompletion) failure('policy_denied', 'Only a person can attach a screen recording');
+      input = { ...input, fluid: checked(validateChatFluidRefs(input.fluid)) };
+      if (!input.fluid.length) { const { fluid: _none, ...rest } = input; input = rest; }
+    }
+    // A recording is a message on its own: the text may be empty when one is attached.
+    if (typeof input.message !== 'string' || (!input.message.trim() && !input.fluid?.length) || input.message.length > 120000) failure('invalid_request', 'Expected a nonempty message of at most 120000 characters');
     if (input.delivery && caller.actor !== 'system') failure('policy_denied', 'Only task delivery can provide result provenance');
     if (input.delivery) {
       fields(input.delivery, ['runId', 'deliveryId', 'causalRootId', 'causalDepth', 'cancellationEpoch']);
@@ -338,14 +345,17 @@ export function createChatCommandService({
       assertLegacyAdmission();
       if (!legacyCompletion && epoch !== repository.getCancellationEpoch(input.chatId)) failure('ownership_conflict', 'Input setup was stopped before admission');
       const commandId = hashId('command', producer(caller) + ':' + key);
+      const fluid = input.fluid?.length ? admitFluidRefs(input.fluid, input.chatId) : null;
       const firstTitleSeed = !target.chat.agentConversation && target.chat.messageCount === 0
         ? input.intent?.titleSeed?.trim() || (String(target.chat.name ?? '').trim().toLowerCase() === 'new chat'
           ? firstTitleText(input.message) : '') : '';
       const command = checked(validateChatCommand({
         version: 1, commandId, chatId: input.chatId, kind: mode === 'steer' ? 'steer' : 'send',
-        requestedAt: now(), provenance: provenance(caller, commandId, input), message: input.message,
+        requestedAt: now(), provenance: provenance(caller, commandId, input),
+        message: fluid ? messageWithFluid(input.message, fluid.placeholders) : input.message,
         ...(mode === 'steer' ? {} : { mode }), clientRequestId: key,
-        ...(input.images ? { images: input.images } : {}), ...(input.intent ? { intent: input.intent } : {}), modelSelection,
+        ...(input.images ? { images: input.images } : {}), ...(fluid ? { fluid: fluid.refs } : {}),
+        ...(input.intent ? { intent: input.intent } : {}), modelSelection,
         ...(target.profile ? { profileReference: { profileId: target.profile.profileId, profileVersion: target.profile.profileVersion } } : {}),
       }));
       const record = repository.atomic(() => {
@@ -396,6 +406,7 @@ export function createChatCommandService({
         });
       });
       if (adopting) emit({ type: 'configuration', chatId: input.chatId });
+      if (fluid) noteFluidSent(fluid.refs);
       announce(record);
       if (mode !== 'steer' && record.state === 'queued') schedule(input.chatId);
       return receipt(record);
@@ -505,7 +516,8 @@ export function createChatCommandService({
         const commandId = hashId('command', receiptId);
         const command = checked(validateChatCommand({ version: 1, commandId, chatId, requestedAt: now(), kind: 'send', mode: 'auto',
           clientRequestId, provenance: provenance(caller, commandId, input), message, intent: editedIntent, modelSelection: selection,
-          ...(anchor.images?.length ? { images: anchor.images } : {}), ...(target.chat.profileReference ? { profileReference: target.chat.profileReference } : {}),
+          ...(anchor.images?.length ? { images: anchor.images } : {}), ...(anchor.fluid?.length ? { fluid: anchor.fluid } : {}),
+          ...(target.chat.profileReference ? { profileReference: target.chat.profileReference } : {}),
         }));
         const current = await authorize(caller, chatId, 'send');
         if (current.scope.projectId !== target.scope.projectId || current.scope.canonicalKey !== target.scope.canonicalKey ||
@@ -593,6 +605,7 @@ export function createChatCommandService({
         clientRequestId: input.clientRequestId, provenance: provenance(caller, commandId, input),
         message: input.message === undefined ? source.effectiveCommand.message : input.message,
         ...(source.effectiveCommand.images ? { images: source.effectiveCommand.images } : {}),
+        ...(source.effectiveCommand.fluid ? { fluid: source.effectiveCommand.fluid } : {}),
         ...(source.effectiveCommand.intent ? { intent: source.effectiveCommand.intent } : {}),
         modelSelection: selection, profileReference: { profileId: nextProfile.profileId, profileVersion: 1 } }));
       const receipt = repository.atomic(() => {
@@ -897,7 +910,7 @@ export function createChatCommandService({
         const createdAt = prior ? prior.createdAt : command.requestedAt;
         const message = { role: 'user', content: command.message, commandId: command.commandId,
           messageId, provenance: command.provenance, steer: true, ...(typeof createdAt === 'number' ? { createdAt } : {}),
-          ...(command.images?.length ? { images: command.images } : {}) };
+          ...(command.images?.length ? { images: command.images } : {}), ...(command.fluid?.length ? { fluid: command.fluid } : {}) };
         const appended = repository.appendMessage(command.chatId, message, { fence, messageId, commandId: command.commandId });
         const updated = repository.updateCommand(command.commandId, { state: 'settled', messageId, result: { disposition: 'steered', executionId } });
         updates.push(updated); messages.push(message); rowIds.push(appended.rowId);

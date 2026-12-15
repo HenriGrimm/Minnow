@@ -69,6 +69,7 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
       // Only the leading input can be presented as a sending transcript row.
       ...(index === 0 || row.effectiveCommand.kind === 'steer' ? {
         ...(row.effectiveCommand.images?.length ? { images: row.effectiveCommand.images } : {}),
+        ...(row.effectiveCommand.fluid?.length ? { fluid: row.effectiveCommand.fluid } : {}),
         ...(row.effectiveCommand.intent?.issue ? { issue: row.effectiveCommand.intent.issue } : {}),
         ...(row.effectiveCommand.intent?.codeMap ? { codeMap: row.effectiveCommand.intent.codeMap } : {}),
         ...(row.effectiveCommand.intent?.suppressUserEcho ? { hiddenFromTranscript: true } : {}),

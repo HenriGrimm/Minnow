@@ -10,6 +10,31 @@ export function validateAgentCliImageUrl(url, label = 'Agent CLI') {
   return { media_type: match[1], data: match[2] };
 }
 
+const IMAGE_LEFT_OUT = '[Earlier image left out: this provider takes at most 12 images per request.]';
+
+/**
+ * Keep the newest `max` images of a conversation and replace older ones with a
+ * short note. A screen recording alone can carry more than 12 images, and its
+ * labels stay with it, so the model still knows what each left-out image was.
+ */
+export function keepNewestImages(messages, max = MAX_IMAGES) {
+  if (!Array.isArray(messages)) return messages;
+  const isImage = part => part?.type === 'image_url';
+  let total = 0;
+  for (const message of messages) if (Array.isArray(message?.content)) total += message.content.filter(isImage).length;
+  let skip = total - max;
+  if (skip <= 0) return messages;
+  return messages.map(message => {
+    if (skip <= 0 || !Array.isArray(message?.content) || !message.content.some(isImage)) return message;
+    const content = message.content.map(part => {
+      if (!isImage(part) || skip <= 0) return part;
+      skip -= 1;
+      return { type: 'text', text: IMAGE_LEFT_OUT };
+    });
+    return { ...message, content };
+  });
+}
+
 export function escapeTranscriptText(value) {
   return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
@@ -17,11 +42,12 @@ export function escapeTranscriptText(value) {
 /** Replay caller-owned roles and tool results; private reasoning is never part of the prompt. */
 export function buildAgentCliPrompt(body, kind) {
   if (!Array.isArray(body.messages) || body.messages.length === 0) throw new Error('Agent CLI requires a conversation.');
+  const messages = kind === 'claude' ? keepNewestImages(body.messages) : body.messages;
   const systems = [];
   const transcript = [];
   const images = [];
   const toolNames = new Map();
-  for (const message of body.messages) {
+  for (const message of messages) {
     for (const call of message?.tool_calls ?? []) toolNames.set(call.id, call.function?.name ?? 'tool');
   }
   function contentText(content) {
@@ -39,7 +65,7 @@ export function buildAgentCliPrompt(body, kind) {
       return `[Attached image ${images.length}]`;
     }).join('\n');
   }
-  for (const message of body.messages) {
+  for (const message of messages) {
     if (!message || !['system', 'developer', 'user', 'assistant', 'tool'].includes(message.role)) throw new Error('Unsupported agent CLI message role.');
     const text = contentText(message.content);
     if (message.role === 'system' || message.role === 'developer') {

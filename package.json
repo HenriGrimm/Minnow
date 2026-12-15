@@ -81,6 +81,7 @@
     "test:issues": "node test/run-all.mjs --suite issues",
     "test:scheduler": "node test/run-all.mjs --suite scheduler",
     "test:backup": "node test/run-all.mjs --suite backup",
+    "test:fluid": "node test/run-all.mjs --suite fluid",
     "test:remote": "node test/run-all.mjs --suite remote",
     "test:voice": "node test/run-all.mjs --suite voice",
     "test:settings": "node test/run-all.mjs --suite settings",
@@ -170,6 +171,7 @@
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "recharts": "^3.10.1",
+    "sharp": "^0.35.3",
     "sirv": "^3.0.2",
     "tsserver-fallback": "npm:typescript@^5.8.3",
     "typescript": "^7.0.2",
@@ -212,7 +214,7 @@
     "brace-expansion": "^5.0.8",
     "minimatch": "^10.2.5",
     "protobufjs": "^7.6.3",
-    "sharp": "^0.35.3",
+    "sharp": "$sharp",
     "html-to-text": "^10.0.1",
     "deepmerge-ts": "^8.0.1"
   },
@@ -280,7 +282,9 @@
       "server/voice/python/**",
       "node_modules/@lydell/node-pty/**",
       "node_modules/@vscode/ripgrep/**",
-      "node_modules/@vscode/ripgrep-*/**"
+      "node_modules/@vscode/ripgrep-*/**",
+      "node_modules/sharp/**",
+      "node_modules/@img/**"
     ],
     "extraResources": [
       {
@@ -337,7 +341,10 @@
       "hardenedRuntime": true,
       "gatekeeperAssess": false,
       "entitlements": "build/entitlements.mac.plist",
-      "entitlementsInherit": "build/entitlements.mac.inherit.plist"
+      "entitlementsInherit": "build/entitlements.mac.inherit.plist",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Minnow uses the microphone for dictation and for the words you speak while recording your screen."
+      }
     },
     "dmg": {
       "artifactName": "${productName}-${version}-${arch}.${ext}"

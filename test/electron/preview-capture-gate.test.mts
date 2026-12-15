@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createPreviewCaptureGate } from '../../electron/preview-capture-gate.ts';
+import { createPreviewCaptureGate, createPreviewCaptureVisibility } from '../../electron/preview-capture-gate.ts';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -143,4 +143,41 @@ test('a hide during paint waits prevents the subsequent native copy', async () =
   } as unknown as WebContents;
   assert.equal(await previewCapturePageBase64(wc, { canCapture: () => visible }), '');
   assert.equal(copies, 0);
+});
+
+test('a surface hold (a screen recording) defers zero-size until it ends, without blocking screenshots', async () => {
+  const gate = createPreviewCaptureGate();
+  const holds = createPreviewCaptureGate();
+  const visibility = createPreviewCaptureVisibility(gate, holds);
+  const guest = {};
+  const recording = deferred<void>();
+  void holds.track(guest, recording.promise);
+  assert.equal(gate.inFlight(guest), 0, 'screenshots see no copy in flight');
+  let finished = 0;
+  visibility.hide(guest, () => { finished += 1; });
+  const copy = deferred<void>();
+  void gate.track(guest, copy.promise);
+  copy.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(finished, 0, 'still held by the recording');
+  recording.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(finished, 1);
+});
+
+test('a show during a held hide cancels the deferred zero-size', async () => {
+  const gate = createPreviewCaptureGate();
+  const holds = createPreviewCaptureGate();
+  const visibility = createPreviewCaptureVisibility(gate, holds);
+  const guest = {};
+  const recording = deferred<void>();
+  void holds.track(guest, recording.promise);
+  let finished = 0;
+  visibility.hide(guest, () => { finished += 1; });
+  visibility.change(guest);
+  recording.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(finished, 0);
 });

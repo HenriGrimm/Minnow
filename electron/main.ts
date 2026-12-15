@@ -92,6 +92,7 @@ import {
 } from './window-close-prompt.js';
 import { revealAbsolutePathInExplorer } from './shell-reveal.js';
 import { registerDesktopNotificationIpc } from './desktop-notifications.js';
+import { disposeFluidCapture, installFluidCapture } from './fluid-capture.js';
 import { resolveFileDragPaths } from './shell-file-drag-paths.js';
 import { startShellFileDrag } from './shell-file-drag.js';
 import { createChatPowerGuard, wireChatPowerGuard } from './chat-power-guard.js';
@@ -395,6 +396,7 @@ function wirePowerWakeNotifications(): void {
 
 function registerIpcHandlers(): void {
   registerPreviewHostIpc();
+  installFluidCapture();
   registerDesktopNotificationIpc(focusWindow, appIconPath());
   trustedIpc.handle(channels.APP_OPEN_EXTERNAL, async (_event, rawUrl: unknown) => {
     const url = allowedExternalUrl(rawUrl);
@@ -1890,6 +1892,7 @@ if (!gotSingleInstanceLock) {
 
   app.on('before-quit', (event) => {
     chatPowerGuard.dispose();
+    disposeFluidCapture();
     if (quitReady) return;
     event.preventDefault();
     if (quitInProgress) return;

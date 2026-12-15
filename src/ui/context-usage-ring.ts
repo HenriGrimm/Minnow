@@ -10,6 +10,7 @@ import { getPendingAttachments } from '../attachments/store';
 import { resolveEffectiveChatModelBinding } from './default-model';
 import { getActiveChat, sessionState } from '../state/sessions';
 import { getActiveComposerSurface } from './composer-surface';
+import { fluidStagedTokens } from '../fluid/ui/hooks';
 import {
   bindContextUsageBreakdownControls,
   closeContextUsageBreakdown,
@@ -163,7 +164,8 @@ async function runRefresh(generation: number): Promise<void> {
       chat,
       modelId,
       pendingComposerText: readPendingComposerText(),
-      pendingAttachmentTokens: estimateAttachmentTokens(getPendingAttachments()),
+      // Staged Fluid clips count as pending attachments at their card estimate.
+      pendingAttachmentTokens: estimateAttachmentTokens(getPendingAttachments()) + fluidStagedTokens(chat.id),
       includeBreakdown: isContextUsageBreakdownOpen(),
     });
     if (!shouldApplyRefreshResult(generation, chatIdAtStart)) return;

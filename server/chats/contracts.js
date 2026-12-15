@@ -345,6 +345,23 @@ function userImages(value, path) {
   return output;
 }
 
+/**
+ * Fluid recordings on a send or steer: the clip and its frozen storyboard. The
+ * service checks that both exist and belong to the chat, and adds `tokens`.
+ */
+function fluidRefs(value, path) {
+  const output = list(value, path, 3, (v, p) => {
+    const row = object(v, p, ['clipId', 'storyboard', 'tokens']);
+    if (typeof row.clipId !== 'string' || !/^c_[a-f0-9]{12}$/.test(row.clipId)) invalid(at(p, 'clipId'), 'Expected a recording id');
+    if (typeof row.storyboard !== 'string' || !/^[a-f0-9]{24}$/.test(row.storyboard)) invalid(at(p, 'storyboard'), 'Expected a storyboard hash');
+    const parsed = { clipId: row.clipId, storyboard: row.storyboard };
+    optional(row, 'tokens', p, integer, parsed);
+    return parsed;
+  });
+  if (new Set(output.map(ref => ref.clipId)).size !== output.length) invalid(path, 'A recording is attached twice');
+  return output;
+}
+
 /** User-supplied context is data, never a trusted prompt or an authority grant. */
 function sendIntent(value, path) {
   const row = object(value, path, ['version', 'skill', 'context', 'issue', 'codeMap', 'attachments',
@@ -404,12 +421,13 @@ function list(value, path, max, parse) {
 }
 
 export function validateChatSendIntent(value) { return result(sendIntent, value); }
+export function validateChatFluidRefs(value) { return result(fluidRefs, value); }
 
 function command(value, path) {
   const row = object(value, path, [
     'version', 'commandId', 'chatId', 'kind', 'requestedAt', 'provenance',
     'clientRequestId', 'message', 'mode', 'modelSelection', 'profileReference',
-    'scope', 'executionId', 'runId', 'targetCommandId', 'expectedRevision', 'images', 'intent',
+    'scope', 'executionId', 'runId', 'targetCommandId', 'expectedRevision', 'images', 'fluid', 'intent',
   ]);
   const output = {
     version: version(row, path),
@@ -425,8 +443,9 @@ function command(value, path) {
   }
   const allowed = new Set(['version', 'commandId', 'chatId', 'kind', 'requestedAt', 'provenance', 'clientRequestId']);
   if (output.kind === 'send' || output.kind === 'steer') {
-    allowed.add('message'); allowed.add('modelSelection'); allowed.add('profileReference'); allowed.add('images');
+    allowed.add('message'); allowed.add('modelSelection'); allowed.add('profileReference'); allowed.add('images'); allowed.add('fluid');
     optional(row, 'images', path, userImages, output);
+    optional(row, 'fluid', path, fluidRefs, output);
     output.message = text(row.message, at(path, 'message'), 120_000);
     optional(row, 'modelSelection', path, modelSelection, output);
     optional(row, 'profileReference', path, profileReference, output);

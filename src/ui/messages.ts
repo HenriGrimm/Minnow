@@ -391,7 +391,7 @@ function syncPendingUserMessages(chat: Chat, host: HTMLElement, messages: Queued
     label.textContent = pending.issue ? 'Issue' : 'You';
     const bubble = document.createElement('div');
     bubble.className = 'msg-bubble';
-    renderUserMessageBubble(bubble, pending.text, { persistedImages: pending.images, issue: pending.issue, codeMap: pending.codeMap });
+    renderUserMessageBubble(bubble, pending.text, { persistedImages: pending.images, fluid: pending.fluid, issue: pending.issue, codeMap: pending.codeMap });
     wrap.append(label, bubble);
     host.insertBefore(wrap, statusRow);
   }
@@ -567,7 +567,7 @@ function appendHistoryMessageRowAt(host: HTMLElement, ctx: HistoryRenderContext,
       turnKind: 'user',
       chatId: chat.id,
       modeId: chat.modeId,
-    }, { renderFromHistory: true, persistedImages: userMsg.images, issue: userMsg.issue, codeMap: userMsg.codeMap, steer: userMsg.steer });
+    }, { renderFromHistory: true, persistedImages: userMsg.images, fluid: userMsg.fluid, issue: userMsg.issue, codeMap: userMsg.codeMap, steer: userMsg.steer });
     if (userMsg.goalAchieved) {
       restoreGoalAchievedAffordance(wrap, userMsg);
     }

@@ -1,4 +1,5 @@
 import { USER_IMAGE_NO_VISION_HINT, stripUserImageNoVisionHint } from './tool-image-follow-up.js';
+import { appendFluidParts } from '../fluid/projection.js';
 
 const IMAGE_DATA = /^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
 
@@ -16,9 +17,18 @@ function withoutUserHintParts(parts) {
   return changed ? next : parts;
 }
 
-/** Project persisted image bytes into provider content without mutating history. */
+/**
+ * Project persisted image bytes and Fluid recordings into provider content
+ * without mutating history. A recording expands from its frozen storyboard into
+ * text and image parts in time order, after the row's own text and images.
+ */
 export function projectUserContent(message, { vision = true } = {}) {
   if (message?.role !== 'user') return message;
+  if (Object.hasOwn(message, 'fluid')) {
+    const { fluid, ...rest } = message;
+    const projected = projectUserContent(rest, { vision });
+    return { ...projected, content: appendFluidParts(projected.content, fluid, { vision }) };
+  }
   if (!Object.hasOwn(message, 'images')) {
     // A stored row may keep the hint from a turn a text-only model answered
     // (an image-bearing steer loses its pixels there). A model that can read

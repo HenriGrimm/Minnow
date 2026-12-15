@@ -396,9 +396,43 @@ ipcRenderer.on(channels.SHELL_NOTIFICATION_EVENT, (_event, id: string, kind: str
   if (kind === 'click') callback?.();
 });
 
+// ── Fluid (screen recordings for the composer) ───────────────────────────────
+
+/**
+ * Shapes are declared for the renderer in `src/electron.d.ts` (`MinnowFluidApi`);
+ * main validates every argument, so the preload passes them through untyped.
+ */
+const fluid = {
+  listSources: (options?: { thumbnails?: boolean }): Promise<unknown> =>
+    ipcRenderer.invoke(channels.FLUID_LIST_SOURCES, options ?? {}),
+  thumbnail: (ref: unknown, size?: { width: number; height: number }): Promise<string | null> =>
+    ipcRenderer.invoke(channels.FLUID_THUMBNAIL, ref, size),
+  pickRegion: (): Promise<unknown> => ipcRenderer.invoke(channels.FLUID_PICK_REGION),
+  arm: (ref: unknown, options?: { systemAudio?: boolean }): Promise<unknown> =>
+    ipcRenderer.invoke(channels.FLUID_ARM, ref, options ?? {}),
+  startSession: (sessionId: string, ref: unknown, options: unknown): Promise<void> =>
+    ipcRenderer.invoke(channels.FLUID_SESSION_START, sessionId, ref, options),
+  updateSession: (sessionId: string, state: { elapsedMs: number; paused: boolean; level?: number }): void => {
+    ipcRenderer.send(channels.FLUID_SESSION_UPDATE, sessionId, state);
+  },
+  stopSession: (sessionId: string): Promise<void> => ipcRenderer.invoke(channels.FLUID_SESSION_STOP, sessionId),
+  onEvents: (callback: (sessionId: string, events: unknown[]) => void): (() => void) => {
+    const handler = (_event: IpcRendererEvent, sessionId: string, events: unknown[]) => callback(sessionId, events);
+    ipcRenderer.on(channels.FLUID_EVENTS, handler);
+    return () => ipcRenderer.removeListener(channels.FLUID_EVENTS, handler);
+  },
+  onCommand: (callback: (sessionId: string, command: string) => void): (() => void) => {
+    const handler = (_event: IpcRendererEvent, sessionId: string, command: string) => callback(sessionId, command);
+    ipcRenderer.on(channels.FLUID_COMMAND, handler);
+    return () => ipcRenderer.removeListener(channels.FLUID_COMMAND, handler);
+  },
+  openScreenPermissionSettings: (): Promise<void> => ipcRenderer.invoke(channels.FLUID_OPEN_SCREEN_PERMISSION),
+};
+
 const minnowBridge = {
   viewContext,
   preview,
+  fluid,
   shell: {
     showNotification: async (
       input: { title: string; body: string; tag?: string },

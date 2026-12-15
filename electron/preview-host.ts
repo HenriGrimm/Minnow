@@ -26,7 +26,7 @@ import {
 } from './preview-guest-reveal.js';
 import { PREVIEW_SESSION_PARTITION } from './preview-session.js';
 import { wirePreviewScrollbars } from './preview-scrollbars.js';
-import { previewCaptureGate as captureGate, createPreviewCaptureVisibility } from './preview-capture-gate.js';
+import { previewCaptureGate as captureGate, previewSurfaceHolds, createPreviewCaptureVisibility } from './preview-capture-gate.js';
 import { enableCdpPicking, type CdpPickSession } from './preview-cdp-pick.js';
 import {
   handleGuestContextMenu,
@@ -87,7 +87,7 @@ const lastBoundsByInstance = new Map<string, PreviewBounds>();
 const devtoolsDockByWindow = new Map<number, DevToolsDockPosition>();
 const scrollbarAccentByWindow = new Map<number, string>();
 
-const captureVisibility = createPreviewCaptureVisibility(captureGate);
+const captureVisibility = createPreviewCaptureVisibility(captureGate, previewSurfaceHolds);
 
 const PLACEHOLDER_CAPTURE_TIMEOUT_MS = 250;
 
@@ -1344,6 +1344,72 @@ export function registerPreviewHostIpc(): void {
       await session.disable();
     },
   );
+}
+
+// ── Fluid lookups (read-only) ────────────────────────────────────────────────
+
+/** One live preview guest, for Fluid's source picker and capture broker. */
+export interface PreviewGuestRef {
+  instanceId: string;
+  tabId: string;
+  /** The instance's active tab. */
+  active: boolean;
+  webContents: WebContents;
+  /** Painting now (not hidden by a tab switch or an overlay). */
+  isVisible: () => boolean;
+  /** Guest view size in window DIP: its bounds, else its instance's last layout. Null before the first layout. */
+  viewSize: () => { width: number; height: number } | null;
+}
+
+function previewGuestRef(
+  win: BrowserWindow,
+  instanceId: string,
+  tabId: string,
+  entry: PreviewHostEntry,
+  active: boolean,
+): PreviewGuestRef {
+  return {
+    instanceId,
+    tabId,
+    active,
+    webContents: entry.view.webContents,
+    isVisible: () => entry.visible && !entry.view.webContents.isDestroyed(),
+    viewSize: () => {
+      if (entry.view.webContents.isDestroyed()) return null;
+      const bounds = entry.view.getBounds();
+      if (bounds.width > 0 && bounds.height > 0) return { width: bounds.width, height: bounds.height };
+      if (win.isDestroyed()) return null;
+      const last = lastBoundsByInstance.get(boundsKey(win.id, instanceId));
+      if (!isValidPreviewBounds(last)) return null;
+      const zoom = hostZoomFactor(win);
+      return { width: Math.round(last.width * zoom), height: Math.round(last.height * zoom) };
+    },
+  };
+}
+
+/** Every live guest of a shell window. Never creates an instance or a tab. */
+export function listPreviewGuests(win: BrowserWindow): PreviewGuestRef[] {
+  if (win.isDestroyed()) return [];
+  const out: PreviewGuestRef[] = [];
+  for (const instanceId of previewInstances.listInstanceIds(win.id)) {
+    const state = previewInstances.get(win.id, instanceId);
+    if (!state) continue;
+    for (const [tabId, entry] of state.tabs) {
+      if (entry.view.webContents.isDestroyed()) continue;
+      out.push(previewGuestRef(win, instanceId, tabId, entry, state.activeTabId === tabId));
+    }
+  }
+  return out;
+}
+
+/** One guest by instance and tab, or null when it is gone. Never creates one. */
+export function findPreviewGuest(win: BrowserWindow, instanceId: string, tabId: string): PreviewGuestRef | null {
+  if (win.isDestroyed()) return null;
+  const id = PreviewInstanceRegistry.resolveInstanceId(instanceId);
+  const state = previewInstances.get(win.id, id);
+  const entry = state?.tabs.get(tabId);
+  if (!state || !entry || entry.view.webContents.isDestroyed()) return null;
+  return previewGuestRef(win, id, tabId, entry, state.activeTabId === tabId);
 }
 
 export function destroyAllPreviewHosts(): void {

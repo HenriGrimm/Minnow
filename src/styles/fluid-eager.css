@@ -1,0 +1,114 @@
+/* Fluid: the eager part. The record button and the space a history clip
+   reserves before its chunk loads. Everything else is in fluid.css (lazy). */
+
+.fluid-btn {
+  position: relative;
+}
+
+.fluid-btn[hidden] {
+  display: none;
+}
+
+.fluid-btn svg {
+  pointer-events: none;
+}
+
+.fluid-btn__rec {
+  width: 16px;
+  height: 16px;
+}
+
+.fluid-btn__stop {
+  display: none;
+  width: 16px;
+  height: 16px;
+}
+
+.fluid-btn__ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  opacity: 0;
+  transition: opacity var(--duration-normal) var(--ease-out);
+}
+
+.fluid-btn__ring circle {
+  fill: none;
+  stroke-width: 2;
+}
+
+.fluid-btn__trk {
+  stroke: var(--mn-border-strong);
+}
+
+.fluid-btn__val {
+  stroke: var(--mn-accent);
+  stroke-linecap: round;
+  stroke-dasharray: 94.25;
+  stroke-dashoffset: calc(94.25 * (1 - var(--fluid-progress, 0)));
+  transition: stroke-dashoffset 0.25s linear;
+}
+
+.fluid-btn[data-ending] .fluid-btn__val {
+  stroke: var(--mn-warning);
+}
+
+.fluid-btn[data-state='ready']::after {
+  content: '';
+  position: absolute;
+  right: 5px;
+  bottom: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--mn-accent);
+  box-shadow: 0 0 0 2px var(--mn-surface-1);
+}
+
+.fluid-btn:is([data-state='recording'], [data-state='paused']) {
+  border-radius: var(--mn-radius-pill);
+  background: var(--mn-accent-soft);
+  color: var(--mn-accent-ink);
+}
+
+.fluid-btn:is([data-state='recording'], [data-state='paused']) .fluid-btn__ring {
+  opacity: 1;
+}
+
+.fluid-btn:is([data-state='recording'], [data-state='paused']) .fluid-btn__rec {
+  display: none;
+}
+
+.fluid-btn:is([data-state='recording'], [data-state='paused']) .fluid-btn__stop {
+  display: block;
+}
+
+.fluid-btn[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--mn-fg) 10%, transparent);
+  color: var(--mn-fg);
+}
+
+.fluid-btn[data-elsewhere] {
+  opacity: 0.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fluid-btn__ring,
+  .fluid-btn__val {
+    transition: none;
+  }
+}
+
+/* A sent clip holds its place while the history chunk loads. */
+.fluid-h-clips {
+  display: grid;
+  gap: 8px;
+}
+
+.fluid-h-clip--loading {
+  min-height: 92px;
+  border-radius: var(--mn-radius-md);
+  background: var(--mn-surface-1);
+}

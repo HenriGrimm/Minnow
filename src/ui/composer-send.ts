@@ -22,6 +22,7 @@ import { syncLoopActiveHint } from './loop-active-hint';
 import { syncFollowupActiveHint } from './followup-active-hint';
 import { syncTodoPanel } from './todo-panel';
 import { isFirstMessageSubmissionPending } from '../chat/first-message-submission';
+import { fluidStagedCount, isFluidRecording, runFluidPrimaryAction, syncFluidComposer } from '../fluid/ui/hooks';
 import {
   syncComposerFollowUpPlaceholder,
   syncComposerMessageQueue,
@@ -120,19 +121,26 @@ export function syncComposerReadOnlyState(): boolean {
   return true;
 }
 
-/** True when Send/Enter should run (send, steer, or stop) on the active composer. */
-export function shouldAllowComposerPrimaryAction(inputText: string): boolean {
-  return Boolean(withComposerChatReferences(inputText).trim()) || getPendingAttachments().length > 0 || Boolean(sessionState && hasChatWorkToStop(getActiveChat().id));
+/** A staged Fluid clip is content on its own; a recording sends once stopped. */
+function activeChatHasFluid(): boolean {
+  if (!sessionState) return false;
+  const chatId = getActiveChat().id;
+  return fluidStagedCount(chatId) > 0 || isFluidRecording(chatId);
 }
 
-/** Empty Enter is never Stop; images can also be sent during a run. */
+/** True when Send/Enter should run (send, steer, or stop) on the active composer. */
+export function shouldAllowComposerPrimaryAction(inputText: string): boolean {
+  return Boolean(withComposerChatReferences(inputText).trim()) || getPendingAttachments().length > 0 || activeChatHasFluid() || Boolean(sessionState && hasChatWorkToStop(getActiveChat().id));
+}
+
+/** Empty Enter is never Stop; images and recordings can also be sent during a run. */
 export function shouldSubmitComposerOnEnter(inputText: string): boolean {
   if (withComposerChatReferences(inputText).trim()) return true;
-  return getPendingAttachments().length > 0;
+  return getPendingAttachments().length > 0 || activeChatHasFluid();
 }
 
 function composerInputHasText(): boolean {
-  return Boolean(withComposerChatReferences(getActiveComposerSurface().inputEl?.value ?? '').trim()) || getPendingAttachments().length > 0;
+  return Boolean(withComposerChatReferences(getActiveComposerSurface().inputEl?.value ?? '').trim()) || getPendingAttachments().length > 0 || activeChatHasFluid();
 }
 
 // ── Streaming ────────────────────────────────────────────────────────────────
@@ -229,6 +237,7 @@ export function syncComposerFromStreamingState(): void {
   syncFollowupActiveHint();
   syncComposerFollowupSuggestion();
   syncTodoPanel();
+  syncFluidComposer();
   if (!sessionState) return;
   if (isFirstMessageSubmissionPending(getActiveChat())) {
     const { sendBtnEl } = getActiveComposerSurface();
@@ -256,9 +265,10 @@ export function syncComposerFromStreamingState(): void {
 
 export async function submitComposerFollowup(delivery: 'steer' | 'queue' = 'steer'): Promise<void> {
   if (sessionState && chatReadOnlyReason(getActiveChat())) { showToast(chatReadOnlyReason(getActiveChat())!); return; }
+  if (sessionState && runFluidPrimaryAction(getActiveChat().id)) return;
   const input = getActiveComposerSurface().inputEl;
   const text = withComposerChatReferences(input?.value ?? '').trim();
-  if (!text && !getPendingAttachments().length) return;
+  if (!text && !getPendingAttachments().length && !activeChatHasFluid()) return;
   // Steering and queueing belong to the server engine, which owns the turn.
   // A repeat keypress before the composer clears must not send the text twice.
   const chatId = getActiveChat().id;
@@ -274,6 +284,8 @@ let followupInFlight: { chatId: string; text: string } | null = null;
 export function handleComposerPrimaryAction(): void {
   if (sessionState && isFirstMessageSubmissionPending(getActiveChat())) return;
   if (sessionState && chatReadOnlyReason(getActiveChat())) { showToast(chatReadOnlyReason(getActiveChat())!); return; }
+  // While recording, Send (and Enter) stops into the card and sends it.
+  if (sessionState && runFluidPrimaryAction(getActiveChat().id)) return;
   if (sessionState && shouldRelayChat(getActiveChat().id)) {
     if (composerInputHasText() || !hasChatWorkToStop(getActiveChat().id)) void submitComposerFollowup();
     else stopGeneration();

@@ -126,3 +126,17 @@ export const WINDOW_CLOSE_PROMPT_RESULT = 'minnow:window:close-prompt-result';
 export const SHELL_GET_ZOOM_PERCENT = 'minnow:shell:get-zoom-percent';
 export const SHELL_SET_ZOOM_PERCENT = 'minnow:shell:set-zoom-percent';
 export const SHELL_ZOOM_PERCENT_CHANGED = 'minnow:shell:zoom-percent-changed';
+
+/** Fluid: screen recordings for the composer (`electron/fluid-capture.ts`). */
+export const FLUID_LIST_SOURCES = 'minnow:fluid:sources';
+export const FLUID_THUMBNAIL = 'minnow:fluid:thumbnail';
+export const FLUID_PICK_REGION = 'minnow:fluid:pick-region';
+export const FLUID_ARM = 'minnow:fluid:arm';
+export const FLUID_SESSION_START = 'minnow:fluid:session-start';
+export const FLUID_SESSION_UPDATE = 'minnow:fluid:session-update';
+export const FLUID_SESSION_STOP = 'minnow:fluid:session-stop';
+export const FLUID_OPEN_SCREEN_PERMISSION = 'minnow:fluid:open-screen-permission';
+/** Main → the recording renderer: batched context events. */
+export const FLUID_EVENTS = 'minnow:fluid:events';
+/** Main → the recording renderer: pill buttons and the global stop shortcut. */
+export const FLUID_COMMAND = 'minnow:fluid:command';

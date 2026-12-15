@@ -14,6 +14,8 @@ export interface RemoteChatCommand {
   mode?: 'auto' | 'queue';
   itemId?: string;
   attachments?: Attachment[];
+  /** Fluid recordings on a send or steer: clip id plus frozen storyboard hash. */
+  fluid?: import('../lib/fluid-storyboard.mjs').FluidMessageRef[];
   intent?: import('../../server/chats/contracts').ChatSendIntent;
   patch?: { cliFastMode?: { enabled: boolean; modelKey: string }; modelSelectValue?: string; modelSelection?: import('../../server/chats/contracts').ModelSelection; modeId?: string; name?: string; expectedName?: string; pinned?: boolean; archived?: boolean };
   /** Managed Stop pins the displayed execution before capturing its descendants. */

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { buildAgentCliToolCatalog } from '../agent-cli/bridge.js';
-import { MAX_TRANSCRIPT_BYTES, validateAgentCliImageUrl } from '../agent-cli/prompt.js';
+import { MAX_TRANSCRIPT_BYTES, keepNewestImages, validateAgentCliImageUrl } from '../agent-cli/prompt.js';
 import { segmentTurns } from '../../runner/compaction/segment.js';
 import { elideToolRow } from '../../runner/compaction/elide.js';
 import { codexReadBatchTool } from './read-batch.js';
@@ -64,9 +64,15 @@ function fitNativeSeed(rows) {
       bytes -= size(row); imageCount -= images(row); projected[i] = null;
     }
   }
-  if (imageCount > 12) throw new Error('Codex accepts at most 12 images in the current turn. Send fewer attachments.');
-  if (!fits()) throw new Error(`Codex transcript exceeds 8 MiB after compacting older history (${bytes} bytes remain). Reduce the current input, attachments or latest tool output.`);
-  return projected.filter(Boolean);
+  let kept = projected.filter(Boolean);
+  if (imageCount > 12) {
+    // The current turn alone has more than 12 (a screen recording can): keep its newest.
+    kept = keepNewestImages(kept, 12);
+    bytes = 1;
+    for (const row of kept) bytes += size(row);
+  }
+  if (bytes > MAX_TRANSCRIPT_BYTES) throw new Error(`Codex transcript exceeds 8 MiB after compacting older history (${bytes} bytes remain). Reduce the current input, attachments or latest tool output.`);
+  return kept;
 }
 
 export function prepareConversation(body, identity) {

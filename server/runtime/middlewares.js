@@ -75,6 +75,7 @@ import { createWorkspaceScopeMiddleware } from './workspace-scope-middleware.js'
 import { createAuthRoutesMiddleware } from '../auth/routes.js';
 import { createDiagnosticsMiddleware } from '../diagnostics/middleware.js';
 import { createIssueAttachmentsMiddleware } from '../issues/attachments-routes.js';
+import { createFluidMiddleware } from '../fluid/routes.js';
 import { installDiagnosticsProcessHandlers } from '../diagnostics/process-handlers.js';
 import { getEffectiveWorkspaceRoot } from './path-access.js';
 
@@ -172,6 +173,7 @@ export function applyMinnowMiddlewares(connectApp, { resolveSafePath, runWithPat
   connectApp.use(createDiagnosticsMiddleware());
   connectApp.use(createConfigMiddleware());
   connectApp.use(createIssueAttachmentsMiddleware());
+  connectApp.use(createFluidMiddleware());
   connectApp.use(createSettingsMiddleware());
   connectApp.use(createBenchmarksMiddleware());
   connectApp.use(createLegacyEvalResultsMiddleware());
