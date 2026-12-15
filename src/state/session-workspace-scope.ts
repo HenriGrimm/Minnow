@@ -79,9 +79,11 @@ export function isSidebarListedChat(chat: Chat): boolean {
   return isSidebarVisibleChat(chat) && chatHasListableContent(chat);
 }
 
-/** Sidebar label for draft-only chats (first line of unsent text, capped). */
+const LEADING_SLASH_COMMAND_RE = /^\/[a-z0-9][a-z0-9-]*(?=\s|$)/i;
+
+/** Sidebar label for draft-only chats (first line of unsent text, capped, without a leading `/command`). */
 export function formatDraftChatSidebarName(chat: Chat): string {
-  const draft = chat.composerDraft?.trim() ?? '';
+  const draft = (chat.composerDraft?.trim() ?? '').replace(LEADING_SLASH_COMMAND_RE, '').trim();
   if (!draft) return 'Draft';
   const firstLine = draft.split(/\r?\n/, 1)[0]?.trim() ?? '';
   const label = firstLine || 'Draft';

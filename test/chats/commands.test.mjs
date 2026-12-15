@@ -140,6 +140,16 @@ test('canonical first input assigns a bounded fallback title without waiting for
   assert.equal(f.repository.getChat('sender').name, 'Human title');
 });
 
+test('the first title leaves out the skill tag and a leading slash command', async t => {
+  const f = await fixture(t);
+  f.repository.configureChat('target', { name: 'New chat' });
+  await f.service.send(f.caller, { chatId: 'target', message: 'Why is the build slow\n\n[skill: ask]', clientRequestId: 'tagged-title' });
+  assert.equal(f.repository.getChat('target').name, 'Why is the build slow');
+  f.repository.configureChat('sender', { name: 'New chat' });
+  await f.service.send(f.caller, { chatId: 'sender', message: '/plan Split the settings page', clientRequestId: 'slash-title' });
+  assert.equal(f.repository.getChat('sender').name, 'Split the settings page');
+});
+
 test('native preferences are immutable command choices, not live queue grants', async t => {
   let enabled = false;
   const f = await fixture(t, { captureNativeSelection: selection => ({ version: 1,

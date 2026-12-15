@@ -15,6 +15,11 @@ const PENDING = ['accepted', 'queued', 'waiting_for_host'];
 const hashId = (prefix, value) => prefix + '-' + createHash('sha256').update(value).digest('hex').slice(0, 40);
 const same = (a, b) => hashChatPayload(a ?? null) === hashChatPayload(b ?? null);
 function failure(code, message) { throw new ChatContractError(code, message); }
+/** A first message's words for the chat title: no trailing `[skill: x]` tag, no leading `/command`. */
+function firstTitleText(message) {
+  return String(message ?? '').replace(/\n?\[skill:\s*[a-z0-9][a-z0-9-]*\s*\]\s*$/i, '').trim()
+    .replace(/^\/[a-z0-9][a-z0-9-]*(?=\s|$)/i, '').trim().replace(/\s+/g, ' ').slice(0, 40);
+}
 function checked(result) {
   if (!result.ok) throw new ChatContractError(result.error.code, result.error.message, result.error);
   return result.value;
@@ -335,7 +340,7 @@ export function createChatCommandService({
       const commandId = hashId('command', producer(caller) + ':' + key);
       const firstTitleSeed = !target.chat.agentConversation && target.chat.messageCount === 0
         ? input.intent?.titleSeed?.trim() || (String(target.chat.name ?? '').trim().toLowerCase() === 'new chat'
-          ? String(input.message ?? '').trim().replace(/\s+/g, ' ').slice(0, 40) : '') : '';
+          ? firstTitleText(input.message) : '') : '';
       const command = checked(validateChatCommand({
         version: 1, commandId, chatId: input.chatId, kind: mode === 'steer' ? 'steer' : 'send',
         requestedAt: now(), provenance: provenance(caller, commandId, input), message: input.message,

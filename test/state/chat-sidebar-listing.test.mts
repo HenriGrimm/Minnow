@@ -52,6 +52,15 @@ describe('chat sidebar listing', () => {
     assert.equal(getSidebarListedChatsForWorkspace(WS, state).length, 1);
   });
 
+  test('a draft that starts with a slash command is named by its text, not the command', () => {
+    const draft = createEmptyChatObject('', WS);
+    const name = (text: string) => { draft.composerDraft = text; return formatDraftChatSidebarName(draft); };
+    assert.equal(name('/plan Move auth into the server'), 'Move auth into the server');
+    assert.equal(name('/ask\nWhy does the build fail?'), 'Why does the build fail?');
+    assert.equal(name('/ask'), 'Draft');
+    assert.equal(name('/usr/bin/env node is missing'), '/usr/bin/env node is missing');
+  });
+
   test('lazy-unloaded chats with messageCount appear in sidebar lists', () => {
     // C.2: summaries inflate history:[] — rails must use denormalized messageCount.
     const unloaded = createEmptyChatObject('', WS);
