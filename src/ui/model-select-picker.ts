@@ -1069,7 +1069,7 @@ export function syncAuxiliaryModelSelectCombobox(select: HTMLSelectElement): voi
     syncComposerModelButtonLabel(picker.composerButton, select.value, selectedOpt);
   } else {
     picker.triggerText.textContent =
-      selectedOpt?.text?.trim() || selectedOpt?.label?.trim() || 'Select model';
+      selectedOpt?.text?.trim() || selectedOpt?.label?.trim() || 'Choose a model';
     const triggerTitle = selectedOpt?.title?.trim() || select.value.trim() || '';
     if (triggerTitle) picker.triggerText.title = triggerTitle;
     else picker.triggerText.removeAttribute('title');
@@ -1133,7 +1133,7 @@ export function mountAuxiliaryModelSelectCombobox(
   const triggerText = composerButton?.labelEl ?? document.createElement('span');
   if (!composerButton) {
     triggerText.className = 'model-select-trigger-text';
-    triggerText.textContent = 'Select model';
+    triggerText.textContent = 'Choose a model';
     trigger.appendChild(triggerText);
   }
 
@@ -1688,7 +1688,7 @@ export function syncModelSelectPicker(): void {
 
   const selectedValue = sel.value;
   const selectedOpt = sel.options[sel.selectedIndex];
-  const nextText = selectedOpt?.text?.trim() || selectedOpt?.label?.trim() || 'Select model';
+  const nextText = selectedOpt?.text?.trim() || selectedOpt?.label?.trim() || 'Choose a model';
   if (triggerText.textContent !== nextText) triggerText.textContent = nextText;
 
   const triggerTitle =

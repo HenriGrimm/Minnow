@@ -21,7 +21,7 @@ export function createComposerModelButton(ariaLabel: string) {
 
   const labelEl = document.createElement('span');
   labelEl.className = 'composer-model-trigger__label';
-  labelEl.textContent = 'Select model';
+  labelEl.textContent = 'Choose a model';
 
   const chevronEl = document.createElement('span');
   chevronEl.className = 'composer-model-trigger__chevron';
@@ -46,7 +46,7 @@ export function parseModelOptionLabels(opt?: HTMLOptionElement): {
       provider: text.slice(idx + sep.length).trim(),
     };
   }
-  return { model: text || 'Select model', provider: '' };
+  return { model: text || 'Choose a model', provider: '' };
 }
 
 export function applyModelProducerLogo(target: HTMLElement, modelId: string): void {

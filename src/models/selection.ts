@@ -80,9 +80,35 @@ export async function loadDefaultModelValue(): Promise<void> {
     serverValue = saved.value.trim();
     cacheDefaultModelValue(serverValue);
     notifySelection();
-  } else {
-    const legacy = readPersistedDefaultModelValue();
-    if (legacy) await persistDefaultModelValue(legacy);
+    return;
+  }
+  // This home has never saved a default. The browser cache is shared by every
+  // home served from this origin, so adopt it only when this home has that
+  // provider turned on; otherwise start with no default ("Choose a model").
+  const legacy = readCachedDefaultModelValue();
+  if (legacy && await legacyDefaultUsable(legacy)) {
+    if (revision === selectionRevision) await persistDefaultModelValue(legacy);
+    return;
+  }
+  if (revision !== selectionRevision) return;
+  serverValue = '';
+  cacheDefaultModelValue('');
+  notifySelection();
+}
+
+function readCachedDefaultModelValue(): string {
+  try { return localStorage.getItem(DEFAULT_MODEL_STORAGE_KEY)?.trim() || ''; } catch { return ''; }
+}
+
+async function legacyDefaultUsable(value: string): Promise<boolean> {
+  const providerId = decodeModelSelectKey(value)?.providerId;
+  if (!providerId) return false;
+  try {
+    const { listProviders } = await import('../providers/store');
+    const { providers } = await listProviders();
+    return providers.some(provider => provider.id === providerId && provider.enabled !== false);
+  } catch {
+    return false;
   }
 }
 

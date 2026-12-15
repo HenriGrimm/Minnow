@@ -232,7 +232,7 @@ function syncTrigger(trigger: ComposerModelTrigger): void {
   const modelId = selectValue ? canonicalModelIdFromSelectValue(selectValue) : '';
   const { model, provider } = selectedOpt
     ? parseModelOptionLabels(selectedOpt)
-    : { model: modelId || 'Select model', provider: decodeModelSelectKey(selectValue)?.providerId || '' };
+    : { model: modelId || 'Choose a model', provider: decodeModelSelectKey(selectValue)?.providerId || '' };
 
   const router = decodeModelSelectKey(selectValue)?.providerId === 'minnow-router'
     ? getRouterConfigSync().routers.find((r) => r.id === modelId)
@@ -263,7 +263,7 @@ function syncTrigger(trigger: ComposerModelTrigger): void {
     trigger.labelEl.textContent = model;
   } else {
     const label =
-      selectedOpt?.text?.trim() || selectedOpt?.label?.trim() || 'Select model';
+      selectedOpt?.text?.trim() || selectedOpt?.label?.trim() || 'Choose a model';
     trigger.labelEl.textContent = label;
   }
 
@@ -873,7 +873,7 @@ function buildMenubarStyleTrigger(variant: MenubarStyleVariant): ComposerModelTr
 
   const labelEl = document.createElement('span');
   labelEl.className = 'mn-os-mb-model-label';
-  labelEl.textContent = 'Select model';
+  labelEl.textContent = 'Choose a model';
 
   const providerEl = document.createElement('span');
   providerEl.className = 'mn-os-mb-model-provider';

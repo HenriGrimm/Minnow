@@ -1,7 +1,7 @@
 import { setModelCatalogEntries } from '../models/selection';
 import { modelCache, modelsFetchAbort, setModelsFetchAbort } from '../app-state';
 import { isServerStorageMode } from '../config/storage-mode';
-import { buildTopBarModelOptionHtml, escapeHtml } from '../lib/format-model-label';
+import { buildTopBarModelOptionHtml, escapeHtml, formatModelLabel } from '../lib/format-model-label';
 import { notifyModelInventory } from '../models/inventory-events';
 import {
   applyModelSelectValueToChat,
@@ -643,7 +643,9 @@ function restoreDefaultModelOption(select: HTMLSelectElement, pendingProviderId?
     option.value = value;
     const selected = decodeModelSelectKey(value);
     const pending = selected && selected.providerId === pendingProviderId;
-    option.textContent = `${selected?.modelId ?? value} (${pending ? 'checking availability' : 'unavailable'})`;
+    const name = formatModelLabel({ id: selected?.modelId ?? value }).primary;
+    option.textContent = `${name} · ${pending ? 'checking availability' : 'not connected'}`;
+    option.title = value;
     select.append(option);
   }
   select.value = value;
