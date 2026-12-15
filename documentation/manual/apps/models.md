@@ -54,7 +54,9 @@ You can also select Qwen4 from the **Unsloth Studio**, **Ollama**, or **LM Studi
 
 Use **Providers** to manage API endpoints, keys, and model discovery. Use the switch on a provider row to control whether its models are available. Choose **Edit** to open the connection editor and read the full result of a connection test. Changes save automatically. Use **Subscriptions** to manage sign-in and installation for supported agent CLIs. Verify the model appears on the expected provider before selecting it. Pick it in the composer or press **Ctrl+M** / **Cmd+M**. Your selection becomes the starting choice for new ordinary threads. Existing threads keep their saved model.
 
-Subscriptions also handle helper tasks such as chat titles and summaries, using the same account. To keep a subscription for chats only, open its **Advanced settings** and turn off **Allow helper tasks**.
+Subscriptions also handle helper tasks such as chat titles and summaries, using the same account. These count toward your plan. To keep a subscription for chats only, turn off **Chat titles and summaries** under its **Enable** switch. To keep using the subscription but spend less of your plan, choose a smaller model for helper tasks in **Routing**.
+
+If a subscription turns down a message because its sign-in expired or was revoked, the message fails at once with a **Sign in** button, and the subscription shows **Signed out** until you sign in again. If you signed in outside Minnow, select **Check sign-in**.
 
 If Minnow detects that you’re signed out of a previously verified, enabled subscription, it shows a toast once per session. Select **Open Subscriptions** in the toast to sign back in.
 
@@ -62,9 +64,9 @@ For models with reasoning levels, the model menu lists them under **Reasoning**.
 
 ## Routing
 
-Open **Routing** to assign a different model to utility tasks or sub-agents. Utility tasks include titles, prompt or issue expansion, and commit messages. Without a fixed utility binding, the originating model supplies that role. Sub-agents inherit the parent model unless the delegation, agent type, or routing sets an override.
+Open **Routing** to assign a different model to helper tasks or sub-agents. Helper tasks include titles, prompt or issue expansion, and commit messages. Without a fixed helper model, the originating model supplies that role. Sub-agents inherit the parent model unless the delegation, agent type, or routing sets an override.
 
-Under **Routing → Utility tasks → Options**, **Suggested follow-ups** defaults to **Chat model**. Choose **Utility model only** to send the latest exchange to the configured utility model for suggestions. Minnow skips suggestions if that model is unset. Choose **Off** to skip the request entirely. On a server that keeps just one conversation cached, turning off suggestions and automatic titles can speed up the next reply.
+Under **Routing → Helper tasks → Options**, **Suggested follow-ups** defaults to **Chat model**. Choose **Helper model only** to send the latest exchange to the configured helper model for suggestions. Minnow skips suggestions if that model is unset. Choose **Off** to skip the request entirely. On a server that keeps just one conversation cached, turning off suggestions and automatic titles can speed up the next reply.
 
 Use **Sampling and thinking** when you need to adjust inference settings. Change one setting and repeat the same test prompt so you can tell which adjustment helped.
 
