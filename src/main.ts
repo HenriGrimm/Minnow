@@ -91,7 +91,7 @@ import {
 } from './api/models';
 import { initWorkAgentSystem } from './agents/init-work-agents';
 import { initPromptSystem } from './chat/prompts/init-prompts';
-import { detectConfigServer, refreshConfigStorageBanner } from './config/storage-mode';
+import { detectConfigServer, isServerStorageMode, refreshConfigStorageBanner } from './config/storage-mode';
 import { runMigrationIfNeeded } from './config/migrate';
 import { detectLocalServer } from './tools/client';
 import { startSchedulerNotificationPoll } from './scheduler/notifications-poll';
@@ -428,6 +428,11 @@ export async function initApp(): Promise<void> {
   if (!isAppWindowRenderer()) {
     void import('./boot/legacy-brain-upgrade').then(({ offerLegacyBrainUpgrade }) => offerLegacyBrainUpgrade())
       .catch(error => console.error('[brain] Could not show the upgrade notice:', error));
+  }
+  if (!isAppWindowRenderer() && !isPairedDevice() && isServerStorageMode()) {
+    // Not held for setup: losing chats is news the user needs either way.
+    void import('./config/sessions-recovery-notice').then(({ showSessionsRecoveryNoticeIfNeeded }) => showSessionsRecoveryNoticeIfNeeded())
+      .catch(error => console.error('[sessions] Could not show the recovery notice:', error));
   }
 
   if (workspaceGatePending) {

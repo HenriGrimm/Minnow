@@ -4,7 +4,9 @@ import Database from 'better-sqlite3';
 import { getMinnowHome } from './home.js';
 import {
   sessionsDbPath,
+  sessionsJsonMigratedPath,
   sessionsRootDir,
+  sessionsSnapshotsDir,
 } from './sessions-paths.js';
 import {
   ensureColumn,
@@ -14,7 +16,15 @@ import {
   SESSIONS_DB_SCHEMA_VERSION,
 } from './sessions-schema.js';
 import { importJsonSessionsIfNeeded } from './sessions-import.js';
-import { restoreSessionsDbFromNewestSnapshot } from './sessions-snapshot.js';
+import { restoreSessionsDbFromNewestSnapshot, rotateSessionsSnapshots, verifySessionsSnapshot } from './sessions-snapshot.js';
+import {
+  acknowledgeSessionsQuarantines,
+  finishQuarantineManifest,
+  pruneSessionsQuarantines,
+  quarantineSessionsDbFiles,
+  sessionsQuarantineDir,
+  sessionsRecoveryMessage,
+} from './sessions-recovery.js';
 import { runSessionsMaintenance } from './sessions-maintenance.js';
 import { checkMappedSessionsIntegrity } from './sessions-integrity.js';
 
@@ -41,12 +51,65 @@ function openSessionsDatabase({ prepared = false } = {}) {
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');
     db.pragma('busy_timeout = 5000');
-    if (!prepared) initSessionsSchema(db);
+    if (!prepared) {
+      const stamp = schemaStamp();
+      const migrating = snapshotBeforeMigration(db, stamp);
+      initSessionsSchema(db);
+      if (migrating) writeSessionMeta(db, SCHEMA_STAMP_KEY, stamp);
+    }
     return db;
   } catch (error) {
     db.close();
     throw error;
   }
+}
+
+const SCHEMA_STAMP_KEY = 'schemaAppliedBy';
+let cachedSchemaStamp = null;
+
+/** App version plus table-layout version: a new build may migrate the store. */
+function schemaStamp() {
+  if (cachedSchemaStamp) return cachedSchemaStamp;
+  let version = 'unknown';
+  try {
+    version = String(JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version ?? 'unknown');
+  } catch {
+    /* an unreadable manifest still gets a stable stamp */
+  }
+  cachedSchemaStamp = `${version}+${SESSIONS_DB_SCHEMA_VERSION}`;
+  return cachedSchemaStamp;
+}
+
+/**
+ * Copy an existing store aside before a new build runs its schema code on it,
+ * so a bad migration can be undone from `snapshots/`. `VACUUM INTO` reads a
+ * consistent copy (WAL included) without the async backup API.
+ * @param {import('better-sqlite3').Database} db
+ * @param {string} stamp
+ * @returns {boolean} whether the schema code is about to run for a new stamp
+ */
+function snapshotBeforeMigration(db, stamp) {
+  const hasStore = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chats'").get();
+  if (!hasStore) return true;
+  let applied = null;
+  try { applied = readSessionMeta(db, SCHEMA_STAMP_KEY); } catch { /* pre-meta layout */ }
+  if (applied === stamp) return false;
+  const dir = sessionsSnapshotsDir();
+  const finalPath = path.join(dir, `sessions-${new Date().toISOString().replace(/[:.]/g, '-')}-before-update.db`);
+  const partialPath = `${finalPath}.partial`;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    db.prepare('VACUUM INTO ?').run(partialPath);
+    if (!verifySessionsSnapshot(partialPath)) throw new Error('the copy failed quick_check');
+    fs.renameSync(partialPath, finalPath);
+    rotateSessionsSnapshots();
+  } catch (error) {
+    if (isSessionsCorruption(error)) throw error;
+    console.warn('[sessions] Could not snapshot the store before updating it:', error.message);
+  } finally {
+    fs.rmSync(partialPath, { force: true });
+  }
+  return true;
 }
 
 /** Prepare and recover the store before synchronous repository consumers start. */
@@ -114,25 +177,84 @@ function isSessionsCorruption(error) {
   return error.code === 'SQLITE_NOTADB' || /^SQLITE_CORRUPT(?:_|$)/.test(error.code);
 }
 
+/** @param {string} filePath */
+function mtimeIso(filePath) {
+  try { return fs.statSync(filePath).mtime.toISOString(); } catch { return null; }
+}
+
 /**
- * @returns {string}
+ * Move a damaged store into quarantine and rebuild from the best copy:
+ * the newest verified snapshot (a whole DB: FTS index, runs, meta, revision),
+ * else the legacy JSON blob, else an empty store. Every step is recorded so
+ * the app can tell the user and keep the damaged file until they dismiss it.
+ * @param {string} quickCheck
  */
-function quarantineCorruptSessionsDb() {
-  const ts = Date.now();
-  const base = sessionsDbPath();
-  const moved = [];
-  try {
-    for (const suffix of ['-shm', '-wal', '']) {
-      const filePath = base + suffix;
-      if (!fs.existsSync(filePath)) continue;
-      fs.renameSync(filePath, filePath + '.corrupt-' + ts);
-      moved.push(filePath);
+function recoverCorruptSessionsDb(quickCheck) {
+  const detectedAt = new Date();
+  const quarantine = quarantineSessionsDbFiles({ quickCheck, detectedAt });
+  const restored = restoreSessionsDbFromNewestSnapshot();
+  const db = openSessionsDatabase();
+  /** @type {'snapshot' | 'legacy-json' | 'empty'} */
+  let source = 'empty';
+  let snapshotTakenAt = null;
+  if (restored) {
+    source = 'snapshot';
+    snapshotTakenAt = mtimeIso(restored.file);
+  } else {
+    const imported = importJsonSessionsIfNeeded(db, { recovery: true });
+    if (imported.migrated) {
+      source = 'legacy-json';
+      snapshotTakenAt = mtimeIso(sessionsJsonMigratedPath());
     }
-  } catch (error) {
-    for (const filePath of moved.reverse()) fs.renameSync(filePath + '.corrupt-' + ts, filePath);
-    throw error;
   }
-  return String(ts);
+  writeSessionMeta(db, 'dbCorruptRecoveredAt', detectedAt.toISOString());
+  writeSessionMeta(db, 'dbCorruptQuickCheck', String(quickCheck));
+  writeSessionMeta(db, 'dbCorruptQuarantineId', quarantine.id);
+  writeSessionMeta(db, 'dbCorruptRecoverySource', source);
+  writeSessionMeta(db, 'dbCorruptSnapshotTakenAt', snapshotTakenAt);
+  if (restored) {
+    writeSessionMeta(db, 'dbRestoredFromSnapshotAt', new Date().toISOString());
+    writeSessionMeta(db, 'dbRestoredFromSnapshotFile', path.basename(restored.file));
+  }
+  finishQuarantineManifest(quarantine.id, {
+    source,
+    snapshotFile: restored ? path.basename(restored.file) : null,
+    snapshotTakenAt,
+  });
+  pruneSessionsQuarantines({ acknowledgedBefore: readSessionMeta(db, 'dbCorruptAcknowledgedAt') });
+  console.warn(`[sessions] ${sessionsRecoveryMessage({ source, snapshotTakenAt })} (${path.join(sessionsQuarantineDir(), quarantine.id)})`);
+  return db;
+}
+
+/**
+ * The last recovery, while the user has not dismissed it. Recovery and
+ * acknowledgement are compared by time: a store restored from a snapshot
+ * carries that snapshot's older stamps, and a new recovery is always later.
+ * @param {import('better-sqlite3').Database} [db]
+ */
+export function readSessionsRecovery(db = getSessionsDb()) {
+  const recoveredAt = readSessionMeta(db, 'dbCorruptRecoveredAt');
+  if (!recoveredAt) return null;
+  const acknowledgedAt = readSessionMeta(db, 'dbCorruptAcknowledgedAt');
+  if (acknowledgedAt && Date.parse(acknowledgedAt) >= Date.parse(recoveredAt)) return null;
+  const source = readSessionMeta(db, 'dbCorruptRecoverySource')
+    ?? (readSessionMeta(db, 'dbRestoredFromSnapshotFile') ? 'snapshot' : 'empty');
+  const snapshotTakenAt = readSessionMeta(db, 'dbCorruptSnapshotTakenAt');
+  const quarantineId = readSessionMeta(db, 'dbCorruptQuarantineId');
+  return {
+    recoveredAt,
+    source,
+    snapshotTakenAt,
+    quarantinePath: quarantineId ? path.join(sessionsQuarantineDir(), quarantineId) : null,
+    message: sessionsRecoveryMessage({ source, snapshotTakenAt }),
+  };
+}
+
+/** Dismiss the recovery notice; older acknowledged quarantines may now be pruned. */
+export function acknowledgeSessionsRecovery(db = getSessionsDb(), at = new Date()) {
+  writeSessionMeta(db, 'dbCorruptAcknowledgedAt', at.toISOString());
+  acknowledgeSessionsQuarantines(at);
+  pruneSessionsQuarantines({ acknowledgedBefore: at.toISOString() });
 }
 
 /**
@@ -161,20 +283,7 @@ export function getSessionsDb() {
   }
   if (quickCheck !== 'ok') {
     db?.close();
-    const ts = quarantineCorruptSessionsDb();
-    // A verified snapshot is a whole DB (FTS index, runs, meta, revision), so it
-    // beats the legacy JSON blob; fall back to that only when none is usable.
-    const restored = restoreSessionsDbFromNewestSnapshot();
-    db = openSessionsDatabase();
-    writeSessionMeta(db, 'dbCorruptRecoveredAt', new Date().toISOString());
-    writeSessionMeta(db, 'dbCorruptQuickCheck', String(quickCheck));
-    writeSessionMeta(db, 'dbCorruptQuarantineTs', ts);
-    if (restored) {
-      writeSessionMeta(db, 'dbRestoredFromSnapshotAt', new Date().toISOString());
-      writeSessionMeta(db, 'dbRestoredFromSnapshotFile', path.basename(restored.file));
-    } else {
-      importJsonSessionsIfNeeded(db, { recovery: true });
-    }
+    db = recoverCorruptSessionsDb(String(quickCheck));
   } else {
     importJsonSessionsIfNeeded(db);
   }

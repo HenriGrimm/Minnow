@@ -150,7 +150,7 @@ function snapshotStamp(now = new Date()) {
  * Copy the live sessions DB into `snapshots/sessions-<ISO>.db`, verify it, rotate.
  *
  * @param {import('better-sqlite3').Database} db
- * @param {{ force?: boolean, keep?: number, minAgeMs?: number }} [options]
+ * @param {{ force?: boolean, keep?: number, minAgeMs?: number, onlyIfChanged?: boolean }} [options]
  * @returns {Promise<{ ok: boolean, reason?: string, file?: string, removed?: string[] }>}
  */
 export function snapshotSessionsDb(db, options = {}) {
@@ -163,7 +163,7 @@ export function snapshotSessionsDb(db, options = {}) {
 }
 
 async function writeSessionsSnapshot(db, dir, options) {
-  const { force = false, keep = KEEP_SNAPSHOTS, minAgeMs = SNAPSHOT_MIN_AGE_MS } = options;
+  const { force = false, keep = KEEP_SNAPSHOTS, minAgeMs = SNAPSHOT_MIN_AGE_MS, onlyIfChanged = false } = options;
 
   try {
     if (!force) {
@@ -173,6 +173,10 @@ async function writeSessionsSnapshot(db, dir, options) {
         try {
           mtimeMs = fs.statSync(newest).mtimeMs;
         } catch {
+        }
+        // The running loop must not rotate good copies out while nothing changes.
+        if (onlyIfChanged && lastStoreWriteMs() <= mtimeMs) {
+          return { ok: false, reason: 'unchanged' };
         }
         // A future mtime (clock skew, a restored profile) must not suppress
         // snapshots forever — an extra copy beats never backing up again.
@@ -231,6 +235,42 @@ async function writeSessionsSnapshot(db, dir, options) {
     console.warn('[sessions] snapshot failed:', err);
     return { ok: false, reason: 'error' };
   }
+}
+
+/** Newest write to the live store, WAL included. */
+function lastStoreWriteMs() {
+  let newest = 0;
+  for (const suffix of ['', '-wal']) {
+    try {
+      newest = Math.max(newest, fs.statSync(sessionsDbPath() + suffix).mtimeMs);
+    } catch {
+    }
+  }
+  return newest;
+}
+
+const RUNNING_SNAPSHOT_MS = 60 * 60 * 1000;
+let runningSnapshotTimer = null;
+
+/**
+ * Hourly snapshots while the app runs, so a damaged store loses at most about
+ * an hour of chats. Skipped while the store has not changed since the newest
+ * copy. The timer never keeps the process alive.
+ * @param {{ intervalMs?: number }} [options]
+ */
+export function startSessionsSnapshotLoop(options = {}) {
+  if (runningSnapshotTimer) return;
+  const intervalMs = options.intervalMs ?? RUNNING_SNAPSHOT_MS;
+  runningSnapshotTimer = setInterval(() => {
+    // A little under the interval, so timer drift never skips a whole hour.
+    void snapshotSessionsDbIfDue({ minAgeMs: Math.floor(intervalMs * 0.9), onlyIfChanged: true });
+  }, intervalMs);
+  runningSnapshotTimer.unref?.();
+}
+
+export function stopSessionsSnapshotLoop() {
+  if (runningSnapshotTimer) clearInterval(runningSnapshotTimer);
+  runningSnapshotTimer = null;
 }
 
 /**

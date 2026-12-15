@@ -21,6 +21,7 @@ import {
 import { runHeadless, serializeHeadlessRunResult, type ActiveHeadlessGeneration } from './runner';
 import { installHeadlessFetch, normalizeBaseUrl, resolveHeadlessToken } from './server-context';
 import { addHeadlessFolders } from './workspace-folders';
+import { warnAboutSessionsRecovery } from './sessions-recovery-warning';
 import { createHeadlessStreamWriter, createHeadlessJsonStreamWriter } from './stream-writer';
 import { readControlHeader, watchControlClose } from './control-stdin';
 
@@ -122,6 +123,7 @@ async function runCommand(cli: HeadlessRunCliOptions): Promise<number> {
     }
   }
   installHeadlessFetch(base, token, workspaceResolved.path || '');
+  await warnAboutSessionsRecovery(log);
   if (workspaceResolved.path && cli.addDirs?.length) {
     try {
       await addHeadlessFolders(workspaceResolved.path, cli.addDirs.map((dir) => path.resolve(process.cwd(), dir)));

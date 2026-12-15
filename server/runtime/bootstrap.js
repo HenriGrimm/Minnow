@@ -15,7 +15,7 @@ import { initServersApi } from '../servers/index.js';
 import { initMemoryApi } from '../memory/routes.js';
 import { initBrainApi } from '../brain/routes.js';
 import { ensureProviderRegistry } from '../providers/store.js';
-import { snapshotSessionsDbIfDue } from '../config/sessions-snapshot.js';
+import { snapshotSessionsDbIfDue, startSessionsSnapshotLoop } from '../config/sessions-snapshot.js';
 import { initializeSessionsDb } from '../config/sessions-db.js';
 import { initPluginsApi } from '../tools/middleware.js';
 import { initWorkspaceRoot, getAppRoot } from '../workspace/root.js';
@@ -78,6 +78,7 @@ export async function bootstrapMinnowRuntime() {
   setImmediate(() => {
     void snapshotSessionsDbIfDue();
   });
+  startSessionsSnapshotLoop();
   // This process owns the home and any staged restore is in place by now.
   setImmediate(() => {
     void sweepStaleTempFilesAtBoot();

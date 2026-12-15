@@ -36,7 +36,8 @@ import {
   readSessionTokenLedgers,
   searchSessionChats,
 } from './sessions-repo.js';
-import { getSessionsDb, readSessionMeta } from './sessions-db.js';
+import { acknowledgeSessionsRecovery, getSessionsDb, readSessionMeta, readSessionsRecovery } from './sessions-db.js';
+import { revealInSystemExplorer } from '../workspace/reveal-in-explorer.js';
 import { withFactoryActivity } from '../chats/factory-activity.js';
 import { jsonBodyErrorStatus, readJsonBody as readBoundedJsonBody } from '../runtime/json-body.js';
 import { sessionsDbPath } from './sessions-paths.js';
@@ -316,9 +317,34 @@ export async function handleConfigRequest(req, res, pathname) {
         const db = getSessionsDb();
         const failedAt = readSessionMeta(db, 'jsonImportFailedAt');
         if (failedAt) status.jsonImportFailedAt = failedAt;
+        const recovery = readSessionsRecovery(db);
+        if (recovery) status.sessionsRecovery = recovery;
       } catch {
       }
       sendJson(res, 200, status);
+      return true;
+    }
+
+    if (pathname === '/api/config/sessions/recovery/ack' && req.method === 'POST') {
+      acknowledgeSessionsRecovery(getSessionsDb());
+      sendJson(res, 200, { ok: true });
+      return true;
+    }
+
+    if (pathname === '/api/config/sessions/recovery/reveal' && req.method === 'POST') {
+      const body = await readJsonBody(req);
+      const recovery = readSessionsRecovery(getSessionsDb());
+      if (!recovery?.quarantinePath) {
+        sendJson(res, 404, { ok: false, error: 'There is no damaged chat history file to show.' });
+        return true;
+      }
+      try {
+        // The desktop shell opens it itself when asked; otherwise the server does.
+        const result = await revealInSystemExplorer(recovery.quarantinePath, { skipSpawn: body?.openViaHostShell === true });
+        sendJson(res, 200, result);
+      } catch (error) {
+        sendJson(res, 404, { ok: false, error: error instanceof Error ? error.message : String(error) });
+      }
       return true;
     }
 

@@ -35,6 +35,7 @@ import {
   snapshotSessionsDbIfDue,
   verifySessionsSnapshot,
 } from '../../server/config/sessions-snapshot.js';
+import { sessionsQuarantineDir } from '../../server/config/sessions-recovery.js';
 import { rmTestHome, setTestHome } from './test-helpers.js';
 
 const ALPHA = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -242,7 +243,7 @@ describe('sessions.db snapshots', () => {
     const db = getSessionsDb();
     assert.equal(readSessionMeta(db, 'dbRestoredFromSnapshotFile'), path.basename(snapshot.file));
     assert.equal(countRows(db, 'messages'), 3);
-    const parked = sessionsDbPath() + '.corrupt-' + readSessionMeta(db, 'dbCorruptQuarantineTs');
+    const parked = path.join(sessionsQuarantineDir(), readSessionMeta(db, 'dbCorruptQuarantineId'), 'sessions.db');
     assert.deepEqual(fs.readFileSync(parked).subarray(0, 16), Buffer.alloc(16, 0xee));
   });
 
@@ -301,10 +302,9 @@ describe('sessions.db snapshots', () => {
     assert.equal(countRows(db, 'chats'), 2, 'chats must survive the restore');
     assert.equal(countRows(db, 'messages'), 3, 'messages must survive the restore');
 
-    const quarantined = fs
-      .readdirSync(path.dirname(sessionsDbPath()))
-      .filter((name) => name.includes('.corrupt-'));
-    assert.ok(quarantined.length > 0, 'the corrupt file must be kept, not deleted');
+    const quarantined = fs.readdirSync(sessionsQuarantineDir());
+    assert.equal(quarantined.length, 1, 'the corrupt file must be kept, not deleted');
+    assert.ok(fs.existsSync(path.join(sessionsQuarantineDir(), quarantined[0], 'sessions.db')));
   });
 
   test('corrupt sessions.db with no snapshot falls back to state.json.migrated', () => {

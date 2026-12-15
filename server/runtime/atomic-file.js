@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 
@@ -59,6 +60,38 @@ export async function writeFileAtomic(target, data, options = {}) {
     await renameFileWithRetry(temp, target, options.rename ? { rename: options.rename } : {});
   } finally {
     await fs.rm(temp, { force: true }).catch(() => {});
+  }
+}
+
+/**
+ * Synchronous {@link writeFileAtomic} for boot and worker code that cannot
+ * await. Waits out a brief Windows sharing lock the same way.
+ * @param {string} target
+ * @param {string | Uint8Array} data
+ * @param {{ mode?: number }} [options]
+ */
+export function writeFileAtomicSync(target, data, options = {}) {
+  fsSync.mkdirSync(path.dirname(target), { recursive: true });
+  const temp = atomicTempPath(target);
+  try {
+    const fd = fsSync.openSync(temp, 'wx', options.mode ?? 0o666);
+    try {
+      fsSync.writeFileSync(fd, data, typeof data === 'string' ? 'utf8' : undefined);
+      fsSync.fsyncSync(fd);
+    } finally {
+      fsSync.closeSync(fd);
+    }
+    for (let attempt = 1; ; attempt++) {
+      try {
+        fsSync.renameSync(temp, target);
+        break;
+      } catch (error) {
+        if (!['EPERM', 'EBUSY', 'EACCES'].includes(error?.code) || attempt === 10) throw error;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(250, 25 * 2 ** (attempt - 1)));
+      }
+    }
+  } finally {
+    fsSync.rmSync(temp, { force: true });
   }
 }
 

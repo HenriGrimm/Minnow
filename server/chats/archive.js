@@ -179,6 +179,8 @@ export function importChatArchive(db, input, { now = Date.now } = {}) {
     }
     for (const row of archive.tables.session_meta) {
       if (['jsonImportedAt', 'jsonImportFailedAt', 'jsonImportFailedMessage', 'revision'].includes(row.key)) continue;
+      // Recovery stamps describe the exporting machine's store, not this one.
+      if (/^db(?:Corrupt|RestoredFrom)/.test(row.key)) continue;
       db.prepare('INSERT INTO session_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO ' + (hadChats ? 'NOTHING' : 'UPDATE SET value=excluded.value')).run(row.key, row.value);
     }
     const importedIds = archive.tables.chats.map(row => row.id);

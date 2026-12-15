@@ -104,7 +104,8 @@ export const BACKUP_CATEGORIES = [
     description: 'Every conversation, sub-agent transcripts, plan drafts and usage statistics.',
     defaultOn: true,
     roots: [
-      { path: 'sessions', omit: ['snapshots', 'state.json.backup', 'state.json.migrated'] },
+      // quarantine/: damaged stores kept for the user; a restore must not delete them.
+      { path: 'sessions', omit: ['snapshots', 'state.json.backup', 'state.json.migrated'], exclude: ['quarantine'] },
       { path: 'agents' },
       { path: 'superplan' },
       { path: 'activity' },
