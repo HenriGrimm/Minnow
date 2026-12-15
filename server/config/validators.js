@@ -2274,7 +2274,70 @@ export function mergeConfigMeta(existing, patch) {
     base.experts = normalizeExpertsConfigBlock(p.experts);
   }
 
+  // Model routing for the goal evaluator and the prompt expander, and Design
+  // mode's per-instance prefs. Without these the PUT dropped them, so the
+  // settings looked saved but reverted on the next load.
+  if (p.goalEval && typeof p.goalEval === 'object') {
+    base.goalEval = mergeModelRoutingBlock(base.goalEval, p.goalEval, {
+      maxTokens: { min: 64, max: 2048 },
+      temperature: { min: 0, max: 0.3 },
+    });
+  }
+  if (p.promptExpander && typeof p.promptExpander === 'object') {
+    base.promptExpander = mergeModelRoutingBlock(base.promptExpander, p.promptExpander, {});
+  }
+  if (p.design && typeof p.design === 'object' && !Array.isArray(p.design)) {
+    base.design = mergeDesignMetaBlock(base.design, p.design);
+  }
+
   return base;
+}
+
+/**
+ * @param {unknown} existing
+ * @param {object} patch
+ * @param {{ maxTokens?: { min: number, max: number }, temperature?: { min: number, max: number } }} limits
+ */
+function mergeModelRoutingBlock(existing, patch, limits) {
+  const out = existing && typeof existing === 'object' && !Array.isArray(existing)
+    ? { .../** @type {Record<string, unknown>} */ (existing) }
+    : { modelId: '', providerId: '' };
+  const block = /** @type {Record<string, unknown>} */ (patch);
+  if (typeof block.modelId === 'string') out.modelId = block.modelId.trim();
+  if (typeof block.providerId === 'string') out.providerId = block.providerId.trim();
+  for (const key of /** @type {const} */ (['maxTokens', 'temperature'])) {
+    const range = limits[key];
+    const value = block[key];
+    if (!range || typeof value !== 'number' || !Number.isFinite(value)) continue;
+    const clamped = Math.min(range.max, Math.max(range.min, value));
+    out[key] = key === 'maxTokens' ? Math.round(clamped) : clamped;
+  }
+  return out;
+}
+
+/**
+ * @param {unknown} existing
+ * @param {object} patch
+ */
+function mergeDesignMetaBlock(existing, patch) {
+  const out = existing && typeof existing === 'object' && !Array.isArray(existing)
+    ? { .../** @type {Record<string, unknown>} */ (existing) }
+    : {};
+  const block = /** @type {Record<string, unknown>} */ (patch);
+  if (block.instances && typeof block.instances === 'object' && !Array.isArray(block.instances)) {
+    /** @type {Record<string, unknown>} */
+    const instances = {};
+    for (const [id, value] of Object.entries(block.instances)) {
+      if (!id.trim() || !value || typeof value !== 'object' || Array.isArray(value)) continue;
+      // Plain JSON only; the client normalizes each instance when it reads the block.
+      instances[id] = JSON.parse(JSON.stringify(value));
+    }
+    out.instances = instances;
+  }
+  if (typeof block.diffHistoryLimit === 'number' && Number.isFinite(block.diffHistoryLimit) && block.diffHistoryLimit > 0) {
+    out.diffHistoryLimit = Math.min(1000, Math.floor(block.diffHistoryLimit));
+  }
+  return out;
 }
 
 function normalizeExpertsConfigBlock(raw) {
