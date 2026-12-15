@@ -1,0 +1,35 @@
+/*
+ * Setup's Subscriptions step mounts the Models CLI panel with variant 'setup'.
+ * Rows open with only what signing in needs; account usage, run settings and
+ * the on/off switch stay on the Models page (setup has its own "Use …" cards).
+ */
+.models-cli--setup .models-cli-row__usage,
+.models-cli--setup .models-cli-row__state,
+.models-cli--setup .models-cli-chevron,
+.models-cli--setup .models-cli-card-usage,
+.models-cli--setup .cli-account-usage,
+.models-cli--setup .models-cli-enable,
+.models-cli--setup .models-cli-path,
+.models-cli--setup .models-cli-settings__form,
+.models-cli--setup .models-cli-card-body > .models-cli-field__hint {
+  display: none;
+}
+
+.models-cli--setup .models-cli-row__head {
+  cursor: default;
+  /* Rows stay open in setup; the summary holds no controls of its own. */
+  pointer-events: none;
+}
+
+.mn-onboarding-cli-choice {
+  margin-top: 20px;
+}
+
+.mn-onboarding-cli-choice__list {
+  display: grid;
+  gap: 8px;
+}
+
+.mn-onboarding-cli-choice__list .mn-onboarding-muted {
+  margin: 0;
+}

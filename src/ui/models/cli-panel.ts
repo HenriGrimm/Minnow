@@ -125,6 +125,8 @@ let mounted = false;
 let mountTarget: HTMLElement | null = null;
 let statusListener: ((statuses: readonly AgentCliStatus[]) => void) | null = null;
 let showCommandInstructions = false;
+/** Setup mounts the panel under its own heading and intro. */
+let showHeading = true;
 let statuses: AgentCliStatus[] = [];
 let loadError = '';
 let notice = '';
@@ -576,10 +578,12 @@ function render(): void {
     mount.replaceChildren();
     const header = el('div', 'models-cli-header');
     const heading = el('div');
-    heading.append(
-      el('h2', undefined, 'Subscriptions'),
-      el('p', 'models-lead', 'Use your existing Claude Code, Codex, or Cursor account in Minnow.'),
-    );
+    if (showHeading) {
+      heading.append(
+        el('h2', undefined, 'Subscriptions'),
+        el('p', 'models-lead', 'Use your existing Claude Code, Codex, or Cursor account in Minnow.'),
+      );
+    }
     const scan = makeButton('Scan again');
     scan.addEventListener('click', () => void scanAll());
     header.append(heading, scan);
@@ -785,12 +789,21 @@ export async function mountCliPanel(options?: {
   container: HTMLElement;
   onStatusChange: (statuses: readonly AgentCliStatus[]) => void;
   showCommandInstructions?: boolean;
+  /** False when the host already shows its own heading and intro. */
+  heading?: boolean;
+  /** 'setup' opens every row and keeps only what signing in needs. */
+  variant?: 'setup';
 }): Promise<void> {
   if (options) {
     if (mounted) teardownCliPanel();
     mountTarget = options.container;
     statusListener = options.onStatusChange;
     showCommandInstructions = options.showCommandInstructions ?? false;
+    showHeading = options.heading ?? true;
+    // Setup's compact rows: open, keeping only sign-in and install (onboarding-cli.css).
+    const setup = options.variant === 'setup';
+    mountTarget.classList.toggle('models-cli--setup', setup);
+    if (setup) for (const kind of CLI_ORDER) openSettings.add(kind);
   }
   const mount = host();
   if (!mount) return;
@@ -826,12 +839,24 @@ export function teardownCliPanel(): void {
   openSettings.clear();
   views.clear();
   host()?.replaceChildren();
+  mountTarget?.classList.remove('models-cli--setup');
   mountTarget = null;
   statusListener = null;
   showCommandInstructions = false;
+  showHeading = true;
   statuses = [];
   notice = '';
   loadError = '';
+}
+
+/**
+ * Turn a CLI on for a host's own control (setup's "Use Claude Code"), through
+ * the same action as the row's switch so the panel stays in step.
+ * Resolves true once the CLI is on; a failure shows on its row.
+ */
+export async function enableCliFromHost(kind: AgentCliKind): Promise<boolean> {
+  await runAction(kind, 'Enabling', (signal) => deps.setEnabled(kind, true, signal), true);
+  return statuses.find((status) => status.kind === kind)?.enabled === true;
 }
 
 export function setCliPanelDepsForTests(overrides: Partial<CliPanelDeps> | null): void {
