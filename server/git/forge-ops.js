@@ -1,5 +1,6 @@
 import { runProcess } from '../process-runner.js';
 import { runGh } from './gh-cli.js';
+import { ghInstallHint } from './gh-install-hint.js';
 import { createGhRequests } from './gh-requests.js';
 import { isGitRepository } from '../tools/git-change-stats.js';
 import { getEffectiveWorkspaceRoot } from '../runtime/path-access.js';
@@ -136,6 +137,7 @@ async function probeForgeStatus(root) {
       return {
         ...withRemote,
         reason: 'The GitHub CLI (gh) is not installed. Install it to manage pull requests and CI.',
+        installHint: ghInstallHint(),
       };
     }
     version = (probe.stdout.split('\n')[0] ?? '').replace(/^gh version\s*/i, '').trim();
@@ -143,6 +145,7 @@ async function probeForgeStatus(root) {
     return {
       ...withRemote,
       reason: 'The GitHub CLI (gh) is not installed. Install it to manage pull requests and CI.',
+      installHint: ghInstallHint(),
     };
   }
 

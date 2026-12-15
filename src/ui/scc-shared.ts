@@ -320,13 +320,21 @@ export function forgeUnavailableCopy(status: ForgeStatus, feature: 'Pull request
   title: string;
   body: string;
   hint?: string;
+  link?: { label: string; href: string };
 } {
   if (status.ok && !status.remoteUrl && status.host === 'none') {
     return { title: 'No remote configured', body: `Add a GitHub remote to use ${feature === 'CI' ? 'Actions' : 'pull requests'} here.` };
   }
   const isGitHub = status.host === 'github' || status.host === 'github-enterprise';
   if (status.ok && isGitHub && !status.cliInstalled) {
-    return { title: 'GitHub CLI not found', body: status.reason, hint: 'winget install GitHub.cli' };
+    // The server names the install step for its own OS; a phone client is not the machine to install on.
+    const install = status.installHint ?? { url: 'https://cli.github.com' };
+    return {
+      title: 'GitHub CLI not found',
+      body: status.reason,
+      ...(install.command ? { hint: install.command } : {}),
+      ...(!install.command && install.url ? { link: { label: 'Install GitHub CLI', href: install.url } } : {}),
+    };
   }
   const hint = status.ok && isGitHub && !status.authenticated && status.reason.includes('gh auth login')
     ? 'gh auth login' : undefined;
@@ -338,12 +346,20 @@ export function unavailableState(options: {
   title: string;
   body: string;
   hint?: string;
+  link?: { label: string; href: string };
   action?: HTMLElement;
 }): HTMLElement {
   const wrap = el('div', 'scc-empty scc-empty--unavailable');
   wrap.appendChild(el('p', 'scc-empty__title', options.title));
   wrap.appendChild(el('p', 'scc-empty__body', options.body));
   if (options.hint) wrap.appendChild(el('code', 'scc-empty__hint', options.hint));
+  if (options.link) {
+    const link = el('a', 'scc-empty__link', options.link.label) as HTMLAnchorElement;
+    link.href = options.link.href;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    wrap.appendChild(link);
+  }
   if (options.action) {
     const actions = el('div', 'scc-empty__actions');
     actions.appendChild(options.action);

@@ -33,6 +33,8 @@ export interface ForgeStatus {
   authenticated: boolean;
   /** Plain-language explanation when `supported` is false. */
   reason: string;
+  /** When gh is missing: the install command for the machine running Minnow, or its download page. */
+  installHint?: { command?: string; url?: string };
 }
 
 export interface PullRequestSummary {
