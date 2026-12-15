@@ -415,11 +415,45 @@ export function stopSchedulerRun(runId) {
 }
 
 /**
+ * POSIX force-stop of a run: SIGTERM to the run's process group (it leads its
+ * own, see `detached` in executeJobRun), then SIGKILL to the group once the
+ * leader has had `termGraceMs` to go. Signalling the group, not only the
+ * leader, is what reaches the shells and model CLIs the run started. ESRCH
+ * (group already gone) is swallowed. Platform and kill are injectable for tests.
+ * @param {{ pid?: number; kill?: Function }} child
+ * @param {{ closed?: Promise<unknown>; termGraceMs?: number; platform?: string; kill?: (pid: number, signal: string | number) => void }} [options]
+ */
+export async function forceStopRunGroup(child, options = {}) {
+  const { closed = Promise.resolve(), termGraceMs = 1500, platform = process.platform, kill = process.kill.bind(process) } = options;
+  const pid = child?.pid;
+  if (!pid || platform === 'win32') return;
+  const signalGroup = (signal) => {
+    try { kill(-pid, signal); return true; } catch { return false; }
+  };
+  if (!signalGroup('SIGTERM')) {
+    // No such group (already gone, or not a group leader): try the leader alone.
+    try { child.kill?.('SIGTERM'); } catch { /* Already gone. */ }
+  }
+  let timer;
+  const exited = await Promise.race([
+    closed.then(() => true),
+    new Promise((resolve) => { timer = setTimeout(() => resolve(false), termGraceMs); }),
+  ]);
+  clearTimeout(timer);
+  // A leader that went on SIGTERM may leave descendants; signal 0 says whether the group lives.
+  if (exited && !signalGroup(0)) return;
+  if (!signalGroup('SIGKILL') && !exited) {
+    try { child.kill?.('SIGKILL'); } catch { /* Already gone. */ }
+  }
+}
+
+/**
  * Ask a runner to stop, then force it. Ending stdin makes the runner cancel
  * its own turn in Minnow and exit (src/headless/control-stdin.ts). Windows
  * cannot deliver SIGTERM — kill() there is TerminateProcess — and a runner
  * terminated that way leaves its turn running in this server. A runner still
- * alive after the grace is force-stopped with its process tree, and its turn
+ * alive after the grace is force-stopped with its process tree (taskkill /T on
+ * Windows; SIGTERM then SIGKILL to its process group elsewhere), and its turn
  * is then stopped here instead.
  * @param {string} runId
  * @param {{ graceMs?: number }} [options] defaults to the run's own grace
@@ -435,7 +469,8 @@ async function stopRunChild(runId, options = {}) {
   clearTimeout(timer);
   if (!forced || entry.forced) return;
   entry.forced = true;
-  if (child.pid) await killProcessTreeAndWait(child, { graceMs: 1500 });
+  if (child.pid && process.platform === 'win32') await killProcessTreeAndWait(child, { graceMs: 1500 });
+  else if (child.pid) await forceStopRunGroup(child, { closed });
   else { try { child.kill?.('SIGKILL'); } catch { /* Already gone. */ } }
   await entry.onForced().catch((error) => {
     console.warn('[scheduler] could not stop the turn of a force-stopped run:', error instanceof Error ? error.message : error);
