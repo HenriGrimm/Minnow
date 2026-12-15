@@ -12,6 +12,7 @@
  */
 
 import { parsePatch } from './apply-patch.mjs';
+import { categorizeUrl } from './network-target.mjs';
 
 // ── Levels ───────────────────────────────────────────────────────────────────
 
@@ -152,6 +153,16 @@ const NETWORK_READ_TOOLS = new Set([
   'web_search', 'web_search_ddg', 'web_search_tavily', 'web_search_searxng',
   'web_map', 'web_extract', 'wikipedia_search', 'fetch_web_content', 'rag_web_content', 'web_fetch',
 ]);
+
+/** Tools that fetch the URL from this computer, so the URL's network location matters. */
+const LOCAL_FETCH_TOOLS = new Set(['fetch_web_content', 'rag_web_content', 'web_fetch']);
+
+const NETWORK_TARGET_RISK = {
+  loopback: { risk: 'elevated', reason: 'Reaches a server on this computer' },
+  private: { risk: 'elevated', reason: 'Reaches your local network' },
+  'link-local': { risk: 'high', reason: 'Reaches a link-local address' },
+  metadata: { risk: 'high', reason: 'Reaches a cloud metadata service' },
+};
 
 /** Remote writes on a forge (GitHub Actions, releases). */
 const REMOTE_WRITE_TOOLS = new Set([
@@ -1316,6 +1327,15 @@ export function classifyToolCall(name, args = {}, options = {}) {
       action.detail = url;
       action.resources = [origin];
       action.grant = { key: `origin:${origin}`, label: hostOf(origin) };
+      if (LOCAL_FETCH_TOOLS.has(name)) {
+        // `networkTargets` carries DNS answers the server looked up before this call.
+        const target = categorizeUrl(url, options.networkTargets);
+        if (target) {
+          action.network = target;
+          const elevated = NETWORK_TARGET_RISK[target.category];
+          if (elevated) bump(elevated.risk, elevated.reason);
+        }
+      }
     } else {
       action.title = 'Search the web';
       action.detail = str(a.query);

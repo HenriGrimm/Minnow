@@ -51,24 +51,14 @@ describe('appendResultExcerpts', () => {
   });
 
   it('appends excerpts below the original listing', async () => {
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = async () => ({
-      ok: true,
-      status: 200,
-      headers: new Headers({ 'content-type': 'text/html' }),
-      text: async () =>
-        '<html><body><p>Chokidar exposes awaitWriteFinish to stabilise partial writes.</p></body></html>',
-    });
-
-    try {
-      const listing = 'SearXNG search results for "chokidar":\n\n1. chokidar - npm';
-      const text = await appendResultExcerpts('chokidar awaitWriteFinish', [RESULT], listing, {
-        pageLimit: 1,
-      });
-      assert.ok(text.startsWith(listing), 'original listing must be preserved');
-      assert.match(text, /Page excerpts for "chokidar awaitWriteFinish"/);
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
+    // Deep reads go through the egress guard and are public-only, so a result
+    // that points at this computer is listed as unreadable (and nothing here
+    // touches the real network).
+    const listing = 'SearXNG search results for "chokidar":\n\n1. chokidar - npm';
+    const text = await appendResultExcerpts('chokidar awaitWriteFinish',
+      [{ ...RESULT, url: 'http://127.0.0.1:9/package/chokidar' }], listing, { pageLimit: 1 });
+    assert.ok(text.startsWith(listing), 'original listing must be preserved');
+    assert.match(text, /Page excerpts for "chokidar awaitWriteFinish"/);
+    assert.match(text, /could not read page: Error: Refused/);
   });
 });

@@ -1,3 +1,4 @@
+import type { NetworkCategory } from './network-target.mjs';
 export type PermissionLevel = 'manual' | 'auto' | 'full';
 export type TurnClamp = 'read-only' | 'plans';
 export type ActionKind =
@@ -23,6 +24,8 @@ export interface ClassifiedAction {
   title: string;
   detail: string;
   grant: ActionGrant | null;
+  /** Where a URL fetched from this computer leads (fetch_web_content, rag_web_content). */
+  network?: { origin: string; hostname: string; category: NetworkCategory };
 }
 
 export interface PermissionDecision { decision: 'allow' | 'ask' | 'deny'; reason: string }
@@ -54,7 +57,7 @@ export function classifyShellCommand(
 export function classifyToolCall(
   name: string,
   args?: Record<string, unknown>,
-  options?: { workspaceRoots?: string[]; workspaceFolders?: readonly PermissionFolder[]; homeDir?: string; minnowHome?: string; envDirs?: Record<string, string>; toolHint?: 'read' | 'write' | 'destructive' | null },
+  options?: { workspaceRoots?: string[]; workspaceFolders?: readonly PermissionFolder[]; homeDir?: string; minnowHome?: string; envDirs?: Record<string, string>; networkTargets?: Record<string, NetworkCategory>; toolHint?: 'read' | 'write' | 'destructive' | null },
 ): ClassifiedAction;
 export function decidePermission(
   level: PermissionLevel,

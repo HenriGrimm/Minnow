@@ -19,6 +19,7 @@ import type { ToolExecutionResult } from '../types';
 import {
   maybeBlockHeadlessToolApproval,
   isHeadlessExternalCallApproved,
+  headlessApprovedNetworkFor,
   type HeadlessApprovalOptions,
 } from './approval';
 import { headlessApiUrl } from './server-context';
@@ -94,12 +95,14 @@ async function postServerTool(
   modeId: ModeId,
   signal?: AbortSignal,
 ): Promise<ToolExecutionResult> {
-  const payload: { name: string; args: Record<string, unknown>; modeId?: string; approvedOutsideWorkspace?: boolean } = {
+  const payload: { name: string; args: Record<string, unknown>; modeId?: string; approvedOutsideWorkspace?: boolean; approvedNetwork?: { origin: string; category: string } } = {
     name,
     args,
   };
   payload.modeId = modeId;
   if (isHeadlessExternalCallApproved(args)) payload.approvedOutsideWorkspace = true;
+  const approvedNetwork = headlessApprovedNetworkFor(args);
+  if (approvedNetwork) payload.approvedNetwork = approvedNetwork;
   let response: Response;
   try {
     response = await fetch(headlessApiUrl('/api/tools'), {

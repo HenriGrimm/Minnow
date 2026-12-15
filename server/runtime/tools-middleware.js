@@ -45,6 +45,7 @@ import { assessHostKillCommand } from '../tools/host-kill-guard.js';
 import { classifyToolCall, decidePermission, normalizeTurnClamp } from '../../src/lib/permissions.mjs';
 import { getMinnowHome } from '../config/home.js';
 import { shellEnvDirs } from '../security/permission-env.js';
+import { runWithNetworkApproval } from '../network/egress.js';
 import { assessHostPortBindCommand } from '../tools/host-port-bind-guard.js';
 import { assessUnixPipeOnWindows } from '../tools/windows-pipe-guard.js';
 import { resolveExecuteShellProfile } from '../terminal/shell-config.js';
@@ -1704,7 +1705,7 @@ export function isServerToolAvailable(name) {
 /**
  * @param {string} name
  * @param {Record<string, unknown>} [args]
- * @param {{ modeId?: string, turnClamp?: 'read-only'|'plans'|null, workspaceRoot?: string, runtimeOwner?: { chatId: string, runId: string, agentId: string }, agentActivity?: boolean, activityChatId?: string, abortSignal?: AbortSignal, pluginRelease?: string, filesystemAccessCeiling?: 'workspace'|'full', shellSandboxMode?: 'off'|'prefer'|'require', approvedOutsideWorkspace?: boolean }} [options]
+ * @param {{ modeId?: string, turnClamp?: 'read-only'|'plans'|null, workspaceRoot?: string, runtimeOwner?: { chatId: string, runId: string, agentId: string }, agentActivity?: boolean, activityChatId?: string, abortSignal?: AbortSignal, pluginRelease?: string, filesystemAccessCeiling?: 'workspace'|'full', shellSandboxMode?: 'off'|'prefer'|'require', approvedOutsideWorkspace?: boolean, approvedNetwork?: { origin: string, category: string } | null }} [options]
  */
 export async function executeServerTool(name, args, options = {}) {
   const fsAccess = await getFilesystemAccessFromConfig();
@@ -1715,7 +1716,9 @@ export async function executeServerTool(name, args, options = {}) {
   const toolsRaw = await readConfigJson('tools.json');
   const tools = normalizeToolConfig(toolsRaw);
   const outputPolicy = resolveOutputCapPolicy(tools.toolOutput, args ?? {});
-  return runWithToolContext(async () => {
+  // The fetch reaches a non-public address only when the permission gate
+  // approved that origin for this call; otherwise public addresses only.
+  return runWithNetworkApproval(parseNetworkApproval(options.approvedNetwork), () => runWithToolContext(async () => {
     return runWithOutputCapPolicy(outputPolicy, async () => {
     try {
       const workspaceRoot = getEffectiveWorkspaceRoot();
@@ -1796,7 +1799,25 @@ export async function executeServerTool(name, args, options = {}) {
     abortSignal: options.abortSignal,
     enforceWorkspace: options.filesystemAccessCeiling === 'workspace',
     shellSandboxMode: options.shellSandboxMode,
-  });
+  }));
+}
+
+const NETWORK_APPROVAL_CATEGORIES = new Set(['private', 'loopback', 'link-local', 'metadata']);
+
+/**
+ * A network approval from a gate (or a tool request body), or null.
+ * @param {unknown} value
+ * @returns {{ origin: string, category: import('../../src/lib/network-target.mjs').NetworkCategory } | null}
+ */
+function parseNetworkApproval(value) {
+  if (!value || typeof value !== 'object') return null;
+  const { origin, category } = /** @type {{ origin?: unknown, category?: unknown }} */ (value);
+  if (typeof origin !== 'string' || typeof category !== 'string' || !NETWORK_APPROVAL_CATEGORIES.has(category)) return null;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.origin !== origin) return null;
+  } catch { return null; }
+  return { origin, category: /** @type {any} */ (category) };
 }
 
 // ── Middleware ───────────────────────────────────────────────────────────────
@@ -1968,6 +1989,7 @@ export function createToolsMiddleware() {
             activityChatId: typeof body?.activityChatId === 'string' ? body.activityChatId : undefined,
             pluginRelease: typeof body?.pluginRelease === 'string' ? body.pluginRelease : undefined,
             approvedOutsideWorkspace: body?.approvedOutsideWorkspace === true,
+            approvedNetwork: parseNetworkApproval(body?.approvedNetwork),
             abortSignal: toolController?.signal,
           });
         } finally { res.removeListener('close', onDisconnected); }

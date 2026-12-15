@@ -2,6 +2,7 @@
  * fetch_web_content shared utilities and server handlers (BUG-011).
  */
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { describe, it } from 'node:test';
 import {
   dropNoiseSubtrees,
@@ -24,6 +25,27 @@ import {
   toolFetchWebContent,
   toolRagWebContent,
 } from '../../server/tools/fetch-web-content.js';
+import { runWithNetworkApproval } from '../../server/network/egress.js';
+
+/**
+ * The server tools fetch through the egress guard (node:http), not global
+ * fetch, so they are served a page by a local server the call is approved for.
+ * @param {string} html
+ * @param {(url: string) => Promise<void>} run
+ */
+async function withLocalPage(html, run) {
+  const server = http.createServer((_req, res) => {
+    res.setHeader('content-type', 'text/html');
+    res.end(html);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  try {
+    await runWithNetworkApproval({ origin, category: 'loopback' }, () => run(origin));
+  } finally {
+    server.close();
+  }
+}
 
 describe('validateHttpUrl', () => {
   it('accepts https URLs', () => {
@@ -238,44 +260,26 @@ describe('toolFetchWebContent', () => {
   });
 
   it('returns truncated plain text on success', async () => {
-    const original = globalThis.fetch;
-    globalThis.fetch = async () =>
-      new Response(`<html><body>${'word '.repeat(Math.ceil((WEB_TEXT_MAX_BYTES + 500) / 5))}</body></html>`, {
-        status: 200,
-        headers: { 'content-type': 'text/html' },
-      });
-
-    try {
-      const result = await toolFetchWebContent({ url: 'https://example.com/' });
+    await withLocalPage(`<html><body>${'word '.repeat(Math.ceil((WEB_TEXT_MAX_BYTES + 500) / 5))}</body></html>`, async (origin) => {
+      const result = await toolFetchWebContent({ url: `${origin}/` });
       assert.ok(!result.startsWith('Error:'));
-      assert.match(result, /<<<UNTRUSTED_SOURCE_DATA source="web:https:\/\/example\.com\/">>>/);
+      assert.ok(result.includes(`<<<UNTRUSTED_SOURCE_DATA source="web:${origin}/">>>`));
       assert.ok(result.includes(`[truncated to ${WEB_TEXT_DEFAULT_MAX_BYTES} bytes]`));
       assert.match(result, /use rag_web_content with a query/);
-    } finally {
-      globalThis.fetch = original;
-    }
+    });
   });
 
   it('honours max_bytes up to the hard ceiling', async () => {
-    const original = globalThis.fetch;
-    globalThis.fetch = async () =>
-      new Response(`<html><body>${'word '.repeat(20_000)}</body></html>`, {
-        status: 200,
-        headers: { 'content-type': 'text/html' },
-      });
-
-    try {
-      const result = await toolFetchWebContent({ url: 'https://example.com/', max_bytes: 4096 });
+    await withLocalPage(`<html><body>${'word '.repeat(20_000)}</body></html>`, async (origin) => {
+      const result = await toolFetchWebContent({ url: `${origin}/`, max_bytes: 4096 });
       assert.ok(result.includes('[truncated to 4096 bytes]'));
 
       const clamped = await toolFetchWebContent({
-        url: 'https://example.com/',
+        url: `${origin}/`,
         max_bytes: WEB_TEXT_MAX_BYTES * 4,
       });
       assert.ok(!clamped.includes('[truncated to'));
-    } finally {
-      globalThis.fetch = original;
-    }
+    });
   });
 });
 
@@ -286,24 +290,18 @@ describe('toolRagWebContent', () => {
   });
 
   it('returns ranked excerpts', async () => {
-    const original = globalThis.fetch;
-    globalThis.fetch = async () =>
-      new Response(
-        '<html><body><p>Minnow agents fetch pages for research.</p><p>Unrelated filler text here.</p></body></html>',
-        { status: 200, headers: { 'content-type': 'text/html' } },
-      );
-
-    try {
-      const result = await toolRagWebContent({
-        url: 'https://example.com/docs',
-        query: 'minnow research',
-      });
-      assert.match(result, /<<<UNTRUSTED_SOURCE_DATA source="web-rag:https:\/\/example\.com\/docs">>>/);
-      assert.match(result, /Relevant excerpts/);
-      assert.match(result, /1\./);
-      assert.match(result, /minnow/i);
-    } finally {
-      globalThis.fetch = original;
-    }
+    await withLocalPage(
+      '<html><body><p>Minnow agents fetch pages for research.</p><p>Unrelated filler text here.</p></body></html>',
+      async (origin) => {
+        const result = await toolRagWebContent({
+          url: `${origin}/docs`,
+          query: 'minnow research',
+        });
+        assert.ok(result.includes(`<<<UNTRUSTED_SOURCE_DATA source="web-rag:${origin}/docs">>>`));
+        assert.match(result, /Relevant excerpts/);
+        assert.match(result, /1\./);
+        assert.match(result, /minnow/i);
+      },
+    );
   });
 });

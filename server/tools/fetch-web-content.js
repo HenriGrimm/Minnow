@@ -11,6 +11,7 @@ import {
   WEB_TEXT_DEFAULT_MAX_BYTES,
   WEB_TEXT_MAX_BYTES,
 } from '../../src/lib/fetch-web-content.mjs';
+import { fetchGuarded } from '../network/egress.js';
 import { wrapUntrusted } from '../security/untrusted.js';
 import { getOutputCapPolicy } from './output-cap.js';
 
@@ -46,7 +47,7 @@ export async function toolFetchWebContent(args) {
     return 'Error: "url" is required';
   }
 
-  const fetchResult = await fetchUrlText(url);
+  const fetchResult = await fetchUrlText(url, { fetchImpl: fetchGuarded });
   if (fetchResult.startsWith('Error:')) {
     return fetchResult;
   }
@@ -74,7 +75,7 @@ export async function toolRagWebContent(args) {
     return 'Error: "query" is required';
   }
 
-  const fetchResult = await fetchUrlText(url);
+  const fetchResult = await fetchUrlText(url, { fetchImpl: fetchGuarded });
   if (fetchResult.startsWith('Error:')) {
     return fetchResult;
   }

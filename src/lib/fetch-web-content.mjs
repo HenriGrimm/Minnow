@@ -504,8 +504,10 @@ export function formatFetchNetworkError(url, err, options = {}) {
 
 /**
  * Fetches http(s) URL and returns stripped plain text or an error string.
+ * The server passes `fetchImpl` (its egress-checked fetch); the renderer uses
+ * the browser's own.
  * @param {string} urlString
- * @param {{ userAgent?: string, suggestNpmStart?: boolean }} [options]
+ * @param {{ userAgent?: string, suggestNpmStart?: boolean, fetchImpl?: (url: string, init: { headers: Record<string, string> }) => Promise<Response> }} [options]
  * @returns {Promise<string>}
  */
 export async function fetchUrlText(urlString, options = {}) {
@@ -516,16 +518,18 @@ export async function fetchUrlText(urlString, options = {}) {
 
   const { url } = validated;
   const userAgent = options.userAgent ?? DEFAULT_FETCH_USER_AGENT;
+  const fetchImpl = options.fetchImpl ?? fetch;
 
   let response;
   try {
-    response = await fetch(url.toString(), {
+    response = await fetchImpl(url.toString(), {
       headers: {
         'User-Agent': userAgent,
         Accept: 'text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.8',
       },
     });
   } catch (err) {
+    if (err instanceof Error && err.name === 'EgressRefusedError') return `Error: ${err.message}`;
     return formatFetchNetworkError(url.toString(), err, {
       suggestNpmStart: options.suggestNpmStart,
     });

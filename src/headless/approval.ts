@@ -34,6 +34,13 @@ export function isHeadlessExternalCallApproved(args: object): boolean {
   return approvedExternalCalls.has(args);
 }
 
+const approvedNetworkCalls = new WeakMap<object, { origin: string; category: string }>();
+
+/** A non-public fetch target this gate allowed (Full access, or a literal address the level allows). */
+export function headlessApprovedNetworkFor(args: object): { origin: string; category: string } | undefined {
+  return approvedNetworkCalls.get(args);
+}
+
 /**
  * Returns a tool result to short-circuit execution, or null to proceed.
  */
@@ -55,6 +62,9 @@ export function maybeBlockHeadlessToolApproval(
   const verdict = decidePermission(level, action, { clamp: context.turnClamp ?? null });
   if (verdict.decision === 'allow') {
     if (action.external) approvedExternalCalls.add(args);
+    if (action.network && action.network.category !== 'public') {
+      approvedNetworkCalls.set(args, { origin: action.network.origin, category: action.network.category });
+    }
     return null;
   }
   if (verdict.decision === 'deny') return { content: `Error: ${verdict.reason}` };

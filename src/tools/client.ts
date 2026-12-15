@@ -54,6 +54,7 @@ import { validateAskQuestionArgs, stringifyAskQuestionResult } from './ask-quest
 import {
   blockAfkInteractionAttempt,
   isExternalCallApproved,
+  approvedNetworkFor,
   maybeBlockToolForUserApproval,
 } from './permission-gate';
 import { setToolHintResolver } from './tool-hint-resolver';
@@ -848,9 +849,12 @@ async function executeServerTool(
     activityChatId?: string;
     pluginRelease?: string;
     approvedOutsideWorkspace?: boolean;
+    approvedNetwork?: { origin: string; category: string };
   } = { name, args };
   // The permission gate already decided this call may leave the workspace.
   if (isExternalCallApproved(args)) payload.approvedOutsideWorkspace = true;
+  const approvedNetwork = approvedNetworkFor(args);
+  if (approvedNetwork) payload.approvedNetwork = approvedNetwork;
   if (context?.pluginRelease) payload.pluginRelease = context.pluginRelease;
   if (context?.turnClamp) payload.turnClamp = context.turnClamp;
   if (modeId != null && String(modeId).trim()) {

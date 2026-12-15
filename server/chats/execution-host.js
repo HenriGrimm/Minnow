@@ -16,6 +16,7 @@ import { mutatesCheckout } from '../runtime/tools-middleware.js';
 import { registerAgentBrowserRuntime, formatAgentBrowserGuideForTranscript } from '../browser-agent-api.js';
 import { validateAskQuestionArgs } from '../../src/lib/ask-question.mjs';
 import { grantKeysFor } from '../../src/lib/permissions.mjs';
+import { networkTargetsForCall } from '../network/egress.js';
 
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 48);
 // Live policy resolves reuse one result for this long (a burst of calls in one
@@ -226,7 +227,9 @@ export function createServerChatExecutionHost({
         const checkTool = async (name, args, toolCallId, { fresh = false } = {}) => {
           repository.assertFence(chatId, fence);
           const approvalKey = digest([name, args]);
-          const gate = { workspaceRoot: prepared.cwd, workspaceFolders: liveFolders(), grants: getChatPermissionGrants(chatId) };
+          const gate = { workspaceRoot: prepared.cwd, workspaceFolders: liveFolders(), grants: getChatPermissionGrants(chatId),
+            // Where a fetched hostname really leads, so a name that resolves to this computer asks like localhost does.
+            networkTargets: await networkTargetsForCall(name, args) };
           // These paths enforce their own exact-action approval at canonical admission.
           const exactConsent = name === 'chat_create' || ['chat_send', 'chat_stop'].includes(name)
             && typeof args.chat_id === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(args.chat_id)

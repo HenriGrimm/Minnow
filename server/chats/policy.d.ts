@@ -73,6 +73,7 @@ export function assertChatToolAllowed(
     workspaceRoot?: string;
     workspaceFolders?: readonly PermissionFolder[];
     homeDir?: string;
+    networkTargets?: Record<string, import('../../src/lib/network-target.mjs').NetworkCategory>;
   },
 ): { readonly toolName: string; readonly permission: ChatToolPermission; readonly action: ClassifiedAction; readonly policy: ChatPolicySnapshot };
 export function chatFilesystemCeiling(policy: ChatPolicySnapshot, options?: { isolated?: boolean }): 'workspace' | 'full' | undefined;
@@ -80,5 +81,5 @@ export function classifyChatToolCall(
   policy: ChatPolicySnapshot,
   name: string,
   args?: Record<string, unknown>,
-  options?: { workspaceRoot?: string; workspaceFolders?: readonly PermissionFolder[]; homeDir?: string; minnowHome?: string; envDirs?: Record<string, string> },
+  options?: { workspaceRoot?: string; workspaceFolders?: readonly PermissionFolder[]; homeDir?: string; minnowHome?: string; envDirs?: Record<string, string>; networkTargets?: Record<string, import('../../src/lib/network-target.mjs').NetworkCategory> },
 ): ClassifiedAction;

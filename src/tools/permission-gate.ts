@@ -58,6 +58,13 @@ export function isExternalCallApproved(args: object): boolean {
   return approvedExternalCalls.has(args);
 }
 
+/** Non-public fetch targets the gate approved, so the server fetch may reach exactly that origin. */
+const approvedNetworkCalls = new WeakMap<object, { origin: string; category: string }>();
+
+export function approvedNetworkFor(args: object): { origin: string; category: string } | undefined {
+  return approvedNetworkCalls.get(args);
+}
+
 // ── AFK ──────────────────────────────────────────────────────────────────────
 
 export function blockAfkInteractionAttempt(
@@ -192,6 +199,9 @@ export async function maybeBlockToolForUserApproval(
   }
 
   if (action.external) approvedExternalCalls.add(args);
+  if (action.network && action.network.category !== 'public') {
+    approvedNetworkCalls.set(args, { origin: action.network.origin, category: action.network.category });
+  }
 
   if (SHELL_SANDBOX_TOOL_IDS.has(permissionToolId)) {
     const sandboxGate = await maybeEscalateShellSandbox(permissionToolId, args, context, execName, level);

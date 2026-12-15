@@ -275,6 +275,7 @@ export function classifyChatToolCall(policy, name, args = {}, options = {}) {
     homeDir: options.homeDir ?? homedir(),
     minnowHome: options.minnowHome ?? getMinnowHome(),
     envDirs: options.envDirs ?? shellEnvDirs(),
+    networkTargets: options.networkTargets,
     toolHint: toolHint(policy, name),
   });
 }

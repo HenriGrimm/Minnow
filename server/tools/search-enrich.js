@@ -5,6 +5,7 @@ import {
   WEB_TEXT_MAX_BYTES,
 } from '../../src/lib/fetch-web-content.mjs';
 
+import { fetchGuarded, runWithNetworkApproval } from '../network/egress.js';
 import { getOutputCapPolicy } from './output-cap.js';
 
 export const DEEP_READ_PAGE_LIMIT = 3;
@@ -31,7 +32,8 @@ export async function fetchResultExcerpts(query, results, opts = {}) {
     targets.map(async (result) => {
       let text;
       try {
-        text = await fetchUrlText(result.url);
+        // Result links come from a search engine, not from an approval: public addresses only.
+        text = await runWithNetworkApproval(null, () => fetchUrlText(result.url, { fetchImpl: fetchGuarded }));
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         return { result, excerpts: [], error: `fetch failed (${message})` };

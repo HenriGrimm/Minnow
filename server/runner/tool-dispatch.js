@@ -1,4 +1,5 @@
 import { executeServerTool } from '../runtime/tools-middleware.js';
+import { networkApprovalFor } from '../network/egress.js';
 import { captureAgentPermissionLevel, checkAgentToolPermission } from '../tools/permission-gate.js';
 import { validateAllowedWorkspaceRoot } from '../chats-workspace/paths.js';
 import {
@@ -192,6 +193,7 @@ export async function executeInProcessTool(name, args = {}, options) {
     // workspace ceilings still win, including isolated delegated checkouts.
     filesystemAccessCeiling: level === 'full' || action.external ? options.filesystemAccessCeiling : 'workspace',
     approvedOutsideWorkspace: action.external,
+    approvedNetwork: networkApprovalFor(action),
     shellSandboxMode: options.shellSandboxMode,
   });
   /** @type {{ content: string, attachments?: unknown, codeChange?: unknown }} */
