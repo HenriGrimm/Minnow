@@ -1,4 +1,4 @@
-import { readWorkspaceTextFile } from '../../attachments/workspace-text-read';
+import { readOptionalWorkspaceTextFile } from '../../attachments/workspace-text-read';
 import { parseListDirectoryResult } from '../../lib/list-directory-parse';
 import { executeTool } from '../../tools/client';
 import { resolveContextDocumentsBlock } from './resolve-block';
@@ -12,7 +12,7 @@ export interface RetrieveContextDocumentsBlockOptions {
 
 // The renderer only reads these to estimate the context ring, and every chat
 // switch re-estimates: remember a missing file briefly so it is not re-fetched
-// (and logged as a 404) several times per switch.
+// several times per switch.
 const MISS_TTL_MS = 30_000;
 const recentMisses = new Map<string, number>();
 
@@ -32,15 +32,16 @@ export async function retrieveContextDocumentsBlock(options: RetrieveContextDocu
       const missedAt = recentMisses.get(key);
       if (missedAt !== undefined && Date.now() - missedAt < MISS_TTL_MS) return null;
       try {
-        const text = await readWorkspaceTextFile(path, workspaceRoot, undefined, options.signal);
-        recentMisses.delete(key);
-        return text;
-      } catch (error) {
-        options.signal?.throwIfAborted();
-        if (error instanceof Error && /\(HTTP 404\)/.test(error.message)) {
+        const text = await readOptionalWorkspaceTextFile(path, workspaceRoot, options.signal);
+        if (text === null) {
           recentMisses.set(key, Date.now());
           if (recentMisses.size > 64) recentMisses.delete(recentMisses.keys().next().value!);
+        } else {
+          recentMisses.delete(key);
         }
+        return text;
+      } catch {
+        options.signal?.throwIfAborted();
         return null;
       }
     },

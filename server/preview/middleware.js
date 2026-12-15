@@ -262,10 +262,21 @@ export async function handlePreviewRequest(req, res, pathname, searchParams, dep
     }
   }
 
+  // Optional reads (AGENTS.md and other context documents) ask with ?ifExists=1:
+  // a missing file then answers 204 instead of a 404 the browser logs as an error.
+  const ifExists = searchParams?.get('ifExists') === '1';
+  const sendMissing = () => {
+    res.statusCode = 204;
+    res.setHeader('Cache-Control', 'no-store');
+    res.end();
+    return true;
+  };
+
   try {
     const absPath = await resolvePreviewPath(relativePath, workspaceRoot, deps, allowProjectConfig && !wantDownload);
     const stat = await fsp.stat(absPath);
     if (!stat.isFile()) {
+      if (ifExists) return sendMissing();
       sendJson(res, 404, { error: 'Not a file' });
       return true;
     }
@@ -332,8 +343,10 @@ export async function handlePreviewRequest(req, res, pathname, searchParams, dep
     stream.pipe(res);
     return true;
   } catch (err) {
+    const status = previewCatchStatus(err);
+    if (status === 404 && ifExists) return sendMissing();
     const message = err instanceof Error ? err.message : String(err);
-    sendJson(res, previewCatchStatus(err), { error: message });
+    sendJson(res, status, { error: message });
     return true;
   }
 }

@@ -193,6 +193,20 @@ describe('preview middleware', () => {
     assert.match(res.json.error, /ENOENT/);
   });
 
+  test('an ifExists read of a missing file answers 204, which the browser does not log as an error', async () => {
+    const missing = await httpRequest(baseUrl, 'GET', '/api/preview/file/no-such-file.md?raw=1&ifExists=1');
+    assert.equal(missing.status, 204);
+    assert.equal(missing.body, '');
+    const nested = await httpRequest(baseUrl, 'GET', '/api/preview/file/no-such-dir/context.md?raw=1&ifExists=1');
+    assert.equal(nested.status, 204);
+    const present = await httpRequest(baseUrl, 'GET', '/api/preview/file/style.css?raw=1&ifExists=1');
+    assert.equal(present.status, 200);
+    assert.match(present.body, /color: red/);
+    // Path errors keep their own status: ifExists never hides a refused path as missing.
+    const traversal = await httpRequest(baseUrl, 'GET', '/api/preview/file/..%2F..%2Fetc%2Fpasswd?ifExists=1');
+    assert.equal(traversal.status, 400);
+  });
+
   test('Download serves original HTML bytes without preview injection and uses an attachment filename', async () => {
     const res = await httpRequest(baseUrl, 'GET', '/api/preview/file/index.html?download=1');
     assert.equal(res.status, 200);

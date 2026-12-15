@@ -27,6 +27,25 @@ export async function readWorkspaceTextFile(
   return (await fetchWorkspaceFile(path, workspaceRoot, cacheBust, signal)).text();
 }
 
+/**
+ * Reads a workspace file that may not exist (AGENTS.md and other context
+ * documents): `null` when it is missing. Asks with `ifExists=1`, so the server
+ * answers 204 instead of a 404 the browser logs as an error on every probe.
+ * A 404 still means missing, from a server that predates the flag.
+ */
+export async function readOptionalWorkspaceTextFile(
+  path: string,
+  workspaceRoot?: string,
+  signal?: AbortSignal,
+): Promise<string | null> {
+  const url = new URL(resolvePreviewLoadUrl({ kind: 'workspace', path }, undefined, workspaceRoot, { raw: true }));
+  url.searchParams.set('ifExists', '1');
+  const res = await fetch(url.toString(), signal ? { signal } : undefined);
+  if (res.status === 204 || res.status === 404) return null;
+  if (!res.ok) throw new Error(`Could not read file (HTTP ${res.status})`);
+  return res.text();
+}
+
 /** A workspace file read for an editor that may save it back. */
 export interface EditableWorkspaceText {
   text: string;
