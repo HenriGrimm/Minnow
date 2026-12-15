@@ -2,7 +2,12 @@
 
 import { spawn } from 'node:child_process';
 import { killProcessTreeAndWait } from '../../terminal-runner.js';
-import { stopAgentCliGracefully } from './graceful-stop.js';
+import {
+  AGENT_CLI_CANCEL_GRACE_MS,
+  claudeCredentialsFile,
+  requestAgentCliExit,
+  stopAgentCliGracefully,
+} from './graceful-stop.js';
 
 const MAX_STDERR_BYTES = 64 * 1024;
 
@@ -23,9 +28,26 @@ export function spawnAgentCli(invocation) {
   });
   let stderr = '';
   let aborting = false;
+  // A Claude CLI force-killed mid login renewal signs the user out
+  // (graceful-stop.js), so idle closes and cancels let it exit on its own first.
+  const credentialsFile = invocation.kind === 'claude' ? claudeCredentialsFile(invocation.env ?? process.env) : undefined;
+  let stopPromise = null;
+  /**
+   * `{ graceful: true }`: an idle close — stdin EOF and the full grace.
+   * `{ cancel: true }`: the turn was cancelled — ask the CLI to stop, force it after a short grace.
+   * Neither: force at once, for a CLI blocked on a tool answer it will never get.
+   */
+  const stop = ({ graceful = false, cancel = false } = {}) => {
+    stopPromise ??= graceful && child.stdin?.writable
+      ? stopAgentCliGracefully(child, { credentialsFile })
+      : cancel
+        ? stopAgentCliGracefully(child, { graceMs: AGENT_CLI_CANCEL_GRACE_MS, request: () => requestAgentCliExit(child), credentialsFile })
+        : killProcessTreeAndWait(child, { graceMs: 1500 });
+    return stopPromise;
+  };
   const onAbort = () => {
     aborting = true;
-    void killProcessTreeAndWait(child, { graceMs: 1500 });
+    void stop({ cancel: true }).catch(() => {});
   };
   invocation.signal?.addEventListener('abort', onAbort, { once: true });
   child.stderr?.on('data', (chunk) => {
@@ -47,17 +69,7 @@ export function spawnAgentCli(invocation) {
     child,
     done,
     getStderr: () => stderr,
-    // Cancels force-kill at once. Idle closes pass { graceful: true } so an
-    // exiting CLI can finish saving a renewed login (see graceful-stop.js).
-    stop: (() => {
-      let stopPromise = null;
-      return ({ graceful = false } = {}) => {
-        stopPromise ??= graceful && child.stdin?.writable
-          ? stopAgentCliGracefully(child)
-          : killProcessTreeAndWait(child, { graceMs: 1500 });
-        return stopPromise;
-      };
-    })(),
+    stop,
   };
 }
 

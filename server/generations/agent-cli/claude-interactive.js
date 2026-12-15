@@ -5,7 +5,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
-import { stopAgentCliGracefully } from './graceful-stop.js';
+import { claudeCredentialsFile, stopAgentCliGracefully } from './graceful-stop.js';
 import { cliHash } from './checkpoints.js';
 import { AGENT_CLI_SIGNED_OUT_FAILURE } from './errors.js';
 import { detectAgentCli } from '../../models/agent-cli-detect.js';
@@ -345,7 +345,7 @@ export async function openClaudeInteractive(invocation, { bridge, nativeId, conf
       if (terminal && child.exitCode == null && child.signalCode == null) {
         // Double Ctrl+C is the TUI's own exit. Letting it exit keeps a login
         // renewal from being cut off mid-write (see graceful-stop.js).
-        await stopAgentCliGracefully(child, { graceMs: 3000, request: () => {
+        await stopAgentCliGracefully(child, { graceMs: 3000, credentialsFile: claudeCredentialsFile(invocation.env ?? process.env), request: () => {
           terminal.write('\x03');
           setTimeout(() => {
             if (child.exitCode == null && child.signalCode == null) try { terminal.write('\x03'); } catch { /* Exited. */ }

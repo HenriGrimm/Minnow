@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { runProcess } from '../process-runner.js';
+import { claudeCredentialsFile, stopAgentCliAfterTimeout } from '../generations/agent-cli/graceful-stop.js';
 import {
   applyAgentCliCaptureEnv,
   findAgentCliOnPath,
@@ -311,6 +312,8 @@ export async function verifyAgentCliAuth(kind, options = {}) {
         env,
         // Verification belongs to the installed CLI, including after an update.
         signal: null,
+        // A status check can be saving a renewed login: never force it mid-write.
+        killTree: stopAgentCliAfterTimeout(kind === 'claude' ? { credentialsFile: claudeCredentialsFile(env) } : {}),
       },
     );
     authStatus = parseAgentCliAuthStatus(`${result.stdout}\n${result.stderr}`);

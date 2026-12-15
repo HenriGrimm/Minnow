@@ -124,7 +124,11 @@ async function pumpAgentCliUpstreamOnce({ state, runtime, candidate, index, idle
     if (!stopping && processRun) stopping = processRun.stop();
     return stopping ?? Promise.resolve();
   };
-  const abort = () => { void stop().catch(() => {}); };
+  // A cancel (Stop, or the idle/max timeout) lets the CLI exit on its own first.
+  const abort = () => {
+    if (!stopping && processRun) stopping = processRun.stop({ cancel: true });
+    void stopping?.catch(() => {});
+  };
   controller.signal.addEventListener('abort', abort, { once: true });
   const rearmIdle = () => {
     clearTimeout(idleTimer);
