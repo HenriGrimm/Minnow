@@ -4,6 +4,19 @@
 2. On the setup screen, choose how to [connect a model](connect-a-model.md). Select **Restore from a backup** if you are moving an existing profile.
 3. In the workspace picker, open the folder that contains your project files. Select **Sandbox** if you want to try Minnow with an empty folder. Code opens after you choose a workspace. To work on folders from different places together, choose **New workspace**, name it and add each folder. See [Workspaces with several folders](../concepts/workspace-folders.md).
 
+## Setup screen
+
+- **Subscriptions** finds Claude Code, Codex and Cursor. Sign in to one, then select **Use Claude Code** (or the agent you signed in to) under **Use for new chats**.
+- **Run with Minnow** recommends one model that fits this computer. Select **Download and start** to download and run it, or open **Choose a different model** to pick another model that fits. To use model files you already have, open **Use existing model storage**.
+- **Cloud API**: choose a provider, paste its API key, then select **Test and save**. Choose **Custom** to enter the base URL of another OpenAI-compatible service.
+- **Local server** connects to LM Studio, Ollama or another server already running on this computer.
+
+Select **Set up later** or press **Escape** to close setup. Run it again from **Settings → General → Startup and setup**.
+
+## Open a folder
+
+**Open folder** browses the folders on this computer. To go straight to a folder, type or paste its path in **Folder path** and press **Enter**; a path that starts with `~` starts in your home folder. Folders whose names start with a dot stay hidden until you turn on **Show hidden folders**, and Minnow remembers that choice. While the workspace opens, the picker shows **Opening** and the folder name.
+
 To relocate an existing project, close it and select **Move project** on its row in the workspace picker. Choose an existing destination folder on the same drive, then confirm. Minnow moves the entire project folder, including uncommitted and ignored files, and keeps its chats, chat groups, issues, and project memory. Open the project again from its new location in the list.
 
 If you moved the folder yourself, its row shows **Locate…**. Choose the folder's new place to keep the project's chats and settings.

@@ -17,10 +17,12 @@
       "title": "Install and open a workspace",
       "summary": "1. Download Minnow from GitHub Releases. On Windows, run the Setup .exe . On macOS, choose the DMG for your Mac's architecture and drag Minnow into Applications. On Linux, download the AppImage for your architecture, make it executable, and launch it. 2. On the setup screen, choo",
       "headings": [
+        "Setup screen",
+        "Open a folder",
         "Keep work running or quit"
       ],
       "section": "Get started",
-      "hash": "432d7b25de1d4e9bcb099ac03a0bd3bfaad368d1e9ce2fd2ccc670d68bf6fd4a"
+      "hash": "a9f16a376f0fa02215c546624b9d4f8f8f32d85adb63bb418610606c1b5fb77f"
     },
     {
       "path": "documentation/manual/get-started/connect-a-model.md",
@@ -177,7 +179,7 @@
         "Usage and cost"
       ],
       "section": "Apps",
-      "hash": "89387f83d275a9bb311e28cd3a9165c747cf381bae5726211aaa08fe5e2455c8"
+      "hash": "8a3f3c7340a8cf07dc4c0a03ab4f0e78ba4540605725347ce5ca632545c5c14e"
     },
     {
       "path": "documentation/manual/apps/issues.md",
