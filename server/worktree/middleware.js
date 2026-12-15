@@ -8,13 +8,15 @@ import {
   refreshChatWorktreeDependencies,
   prepareChatWorktreeEnvironment,
 } from './worktree-ops.js';
-import { MIRROR_MANIFEST } from './multi-repo.js';
+import { copyFolder, folderCopiesStatus, removeCheckouts } from './folder-copies.js';
+import { describeFolders, readSharedChoice, saveSharedChoice } from './folder-plan.js';
+import { MIRROR_MANIFEST } from './worktree-manifest.js';
 import { validateAllowedWorkspaceRoot } from '../chats-workspace/paths.js';
-import { runWithToolContext } from '../runtime/path-access.js';
-import { mergeChatWorktree } from './merge-chat.js';
+import { getEffectiveWorkspaceRoot, runWithToolContext } from '../runtime/path-access.js';
+import { mergeChatWorktree, mergeCheckouts } from './merge-chat.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { getChatWorktreePath } from './paths.js';
+import { getChatWorktreePath, isPathUnderWorktreesRoot } from './paths.js';
 
 function sendJson(res, status, payload) {
   res.statusCode = status;
@@ -38,7 +40,40 @@ function readJsonBody(req) {
   });
 }
 
+const ids = (value) => {
+  if (!Array.isArray(value) || value.some((id) => typeof id !== 'string' || !id)) throw new Error('Choose folders from this workspace');
+  return value;
+};
+
+/** The main folder (`cwd`) and one of its checkouts, both allowed on their own. */
+async function checkoutOf(a) {
+  if (typeof a.checkout !== 'string' || !path.isAbsolute(a.checkout)) throw new Error('checkout is required');
+  const main = getEffectiveWorkspaceRoot();
+  // A checkout deleted outside Minnow can still have copies to clean up.
+  const exists = await fs.stat(a.checkout).then(() => true, () => false);
+  const checkout = exists || !isPathUnderWorktreesRoot(a.checkout) ? await validateAllowedWorkspaceRoot(a.checkout) : path.resolve(a.checkout);
+  return { main, checkout };
+}
+
 const OPS = {
+  // Which folders a new worktree chat copies, and the choice it starts with.
+  own_copies: async (a) => {
+    const main = getEffectiveWorkspaceRoot();
+    const facts = await describeFolders(main);
+    if (!facts.folders.length) return { ok: true, main: { branch: '' }, folders: [] };
+    const shared = new Set(await readSharedChoice(main, typeof a.chatId === 'string' ? a.chatId : ''));
+    return { ok: true, main: { branch: facts.main.repos.length === 1 ? facts.main.repos[0].branch : '', git: facts.main.repos.length > 0 },
+      folders: facts.folders.map(({ id, name, branch, canCopy, reason }) => ({ id, name, branch, canCopy, copy: canCopy && !shared.has(id), ...(reason ? { reason } : {}) })) };
+  },
+  set_own_copies: async (a) => {
+    await saveSharedChoice(getEffectiveWorkspaceRoot(), typeof a.chatId === 'string' ? a.chatId : '', ids(a.shared));
+    return { ok: true };
+  },
+  // A worktree chat's checkouts: one per repository, plus the folders it shares.
+  folder_copies: async (a) => { const { main, checkout } = await checkoutOf(a); return folderCopiesStatus(main, checkout); },
+  copy_folder: async (a) => copyFolder({ ...await checkoutOf(a), folderId: String(a.folderId ?? '') }),
+  merge_copies: async (a) => mergeCheckouts({ ...await checkoutOf(a), keepWorktree: true, ...(a.repos === undefined ? {} : { repos: ids(a.repos) }) }),
+  remove_copies: async (a) => removeCheckouts({ ...await checkoutOf(a), discard: a.discard === true, ...(a.folders === undefined ? {} : { folders: ids(a.folders) }) }),
   enable_chat: (a) => enableChatWorktree(a),
   prepare_chat: async (a) => {
     if (typeof a.chatId !== 'string' || !a.chatId.trim()) throw new Error('chatId is required');

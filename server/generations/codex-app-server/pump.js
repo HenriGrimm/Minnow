@@ -226,7 +226,13 @@ async function pumpCodexAppServerRound({ state, runtime, candidate, index, idleM
     release = await admitAgentCli(candidate.providerId, runtime.profile.agentCli.maxConcurrent, controller.signal);
     // Login can change while queued; bind to the credentials actually admitted.
     const identity = await codexIdentity(runtime, workspace);
-    if (nativePolicy) identity.nativePolicy = nativePolicy;
+    // A folder added to the workspace must not retire the saved conversation, so
+    // folders stay out of its signature. The sandbox does have to be rebuilt.
+    if (nativePolicy) { const { folders, ...policy } = nativePolicy; identity.nativePolicy = policy; }
+    if (session && !session.waiting && nativePolicy
+      && JSON.stringify(session.nativePolicy?.folders ?? []) !== JSON.stringify(nativePolicy.folders ?? [])) {
+      await closeCodexSession(session); session = null;
+    }
     const prepared = prepareConversation(body, identity);
     const admittedAt = performance.now();
     let resume = session && !session.rebuild && continuation(session, prepared);

@@ -1486,7 +1486,7 @@ function buildChatListEmptyState(view: SidebarChatView = 'working', searching = 
   hint.className = 'chat-list-empty__hint';
   hint.textContent = view === 'archive'
     ? (searching ? 'Try a different search.' : 'Hover a chat and choose Archive to keep it here.')
-    : 'Start a new chat to work on this folder.';
+    : 'Start a new chat to work in this workspace.';
   empty.append(title, hint);
   return empty;
 }

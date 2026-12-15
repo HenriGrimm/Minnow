@@ -119,6 +119,8 @@ export interface FilePanelState {
   previewDevToolsDock: PreviewDevToolsDock;
   splitRatio: number;
   expandedDirs: string[];
+  /** With several folders: the main folder's section is closed. Added ones are in `expandedDirs`. */
+  mainFolderCollapsed?: boolean;
   selectedPath: string | null;
   /** Workspace-relative paths open in the file viewer (attachments excluded). */
   openViewerTabs: string[];
@@ -214,7 +216,7 @@ function normalizeSlotContent(raw: unknown): SlotContent {
   if (row.kind === 'viewer') {
     const tabPath =
       typeof row.tabPath === 'string' && row.tabPath.trim()
-        ? row.tabPath.trim().replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\.\//, '')
+        ? row.tabPath.trim().replace(/\\/g, '/').replace(/(?!^)\/+/g, '/').replace(/^\.\//, '')
         : null;
     return { kind: 'viewer', tabPath };
   }
@@ -393,7 +395,7 @@ function normalizeViewerTabPaths(raw: unknown): string[] {
     if (typeof entry !== 'string') continue;
     const trimmed = entry.trim();
     if (!trimmed || trimmed.startsWith('.minnow/attachments/')) continue;
-    const norm = trimmed.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\.\//, '');
+    const norm = trimmed.replace(/\\/g, '/').replace(/(?!^)\/+/g, '/').replace(/^\.\//, '');
     if (!norm || seen.has(norm)) continue;
     seen.add(norm);
     paths.push(norm);
@@ -408,11 +410,11 @@ function normalizeActiveViewerTab(
   selectedPath: string | null,
 ): string | null {
   if (typeof raw === 'string' && raw.trim()) {
-    const norm = raw.trim().replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\.\//, '');
+    const norm = raw.trim().replace(/\\/g, '/').replace(/(?!^)\/+/g, '/').replace(/^\.\//, '');
     if (openTabs.includes(norm)) return norm;
   }
   if (selectedPath) {
-    const sel = selectedPath.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\.\//, '');
+    const sel = selectedPath.replace(/\\/g, '/').replace(/(?!^)\/+/g, '/').replace(/^\.\//, '');
     if (openTabs.includes(sel)) return sel;
   }
   return openTabs.length > 0 ? openTabs[openTabs.length - 1]! : null;
@@ -466,7 +468,7 @@ function normalizeRecentViewerFilesByWorkspace(raw: unknown): RecentViewerFilesB
       const path = row.path
         .trim()
         .replace(/\\/g, '/')
-        .replace(/\/+/g, '/')
+        .replace(/(?!^)\/+/g, '/')
         .replace(/^\.\//, '');
       if (!path || path.startsWith('.minnow/attachments/') || seen.has(path)) continue;
       const openedAt =
@@ -534,7 +536,7 @@ function normalizeFilePanelBlock(raw: unknown): FilePanelState {
     !selectedPath.startsWith('.minnow/attachments/') &&
     openViewerTabs.length === 0 &&
     rightPaneMode !== 'preview'
-      ? [selectedPath.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\.\//, '')]
+      ? [selectedPath.replace(/\\/g, '/').replace(/(?!^)\/+/g, '/').replace(/^\.\//, '')]
       : openViewerTabs;
   const tabs =
     legacySelected.length > openViewerTabs.length ? legacySelected.slice(0, MAX_OPEN_VIEWER_TABS) : openViewerTabs;
@@ -571,6 +573,7 @@ function normalizeFilePanelBlock(raw: unknown): FilePanelState {
       typeof row.splitRatio === 'number' ? row.splitRatio : DEFAULT_FILE_PANEL_STATE.splitRatio,
     ),
     expandedDirs,
+    ...(row.mainFolderCollapsed === true ? { mainFolderCollapsed: true } : {}),
     selectedPath: syncedSelected,
     openViewerTabs: tabs,
     activeViewerTab,

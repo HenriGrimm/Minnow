@@ -1,5 +1,6 @@
 import '../styles/thread-card.css';
 import { hasHostSessionToken } from '../api/session-token';
+import { reportBackgroundError } from '../boot/report-background-error';
 import { isChatTurnInProgress } from '../chat/chat-turn-guard';
 import { subscribeManagedChatMetadata } from '../chat/managed-chat-view';
 import { subscribeFirstMessageSubmission } from '../chat/first-message-submission';
@@ -12,6 +13,8 @@ import { gitStatus } from '../state/git-api';
 import { listIssues } from '../state/issues-store';
 import { clearActiveGoal, ensureChatHistoryLoaded, getActiveGoal, getChatMessageCount, sessionState } from '../state/sessions';
 import { getWorkspacePath, subscribeWorkspace } from '../state/workspace';
+import { hasSeveralFolders } from '../state/workspace-folders';
+import { readChatFolders } from '../state/worktree-service';
 import type { Chat, IssueCard, Message } from '../types';
 import { getChatCodeChangeTotals } from '../usage/code-change-ledger';
 import { createButton } from './components/button';
@@ -19,8 +22,9 @@ import { openPopover, type PopoverHandle } from './components/popover';
 import { mountGraphiteNewThread } from './graphite-new-thread';
 import { createIcon, type IconName } from './icon';
 import { createChatWithMode, renderSidebar, setChatsArchivedWithUndo, subscribeSidebarRender } from './sidebar';
-import { chatGitState, getWorkspaceGitSummary, refreshSidebarGitFacts, subscribeSidebarGitState } from './sidebar-git-state';
+import { chatGitState, getWorkspaceGitSummary, refreshSidebarGitFacts, subscribeSidebarGitState, workspaceBranchLabel } from './sidebar-git-state';
 import { otherChatsInCheckout } from './chat-checkout-guard';
+import { panelPathsEqual } from './panel-worktree-cwd';
 import { mountSurfacePanelToggles, openSurface } from './surfaces/surfaces-column';
 import { showToast } from './toast';
 
@@ -245,6 +249,7 @@ function buildThreadCard(chat: Chat, anchor: HTMLButtonElement): void {
   let statusRequest: AbortController | undefined;
   let currentBranch: string | undefined;
   let checkoutRow: HTMLButtonElement;
+  let foldersRow: HTMLButtonElement | undefined;
 
   function showSubview(title: string, returnFocus: () => HTMLButtonElement) {
     subview?.abort();
@@ -253,14 +258,15 @@ function buildThreadCard(chat: Chat, anchor: HTMLButtonElement): void {
     const section = el('section', 'graphite-thread-card__subview');
     section.setAttribute('aria-label', title);
     const toolbar = el('div', 'graphite-thread-card__subview-header');
-    const back = button('Back to thread menu', () => {
+    const close = () => {
       subview?.abort();
       subview = undefined;
       section.remove();
       overview.hidden = false;
       reposition();
       returnFocus().focus();
-    }, 'chevronLeft', true);
+    };
+    const back = button('Back to thread menu', close, 'chevronLeft', true);
     const heading = el('h2', '', title);
     const host = el('div', 'graphite-thread-card__subview-body');
     toolbar.append(back, heading);
@@ -269,7 +275,7 @@ function buildThreadCard(chat: Chat, anchor: HTMLButtonElement): void {
     content.append(section);
     reposition();
     back.focus();
-    return { host, toolbar, signal, isCurrent, reposition };
+    return { host, toolbar, signal, isCurrent, reposition, close };
   }
 
   function showLoadError(panel: ReturnType<typeof showSubview>, message: string): void {
@@ -329,6 +335,30 @@ function buildThreadCard(chat: Chat, anchor: HTMLButtonElement): void {
           });
         }).catch(() => showLoadError(panel, 'Could not load checkouts.'));
       }, true);
+    foldersRow = undefined;
+    const main = chat.workspacePath?.trim() || workspace;
+    if (worktree && hasSeveralFolders() && panelPathsEqual(main, workspace)) {
+      const folders = foldersRow = rowButton('folder', 'Folders', 'Checking…', () => {
+        const panel = showSubview('Folders', () => foldersRow ?? checkoutRow);
+        void import('./thread-folders').then(({ mountThreadFolders }) => {
+          if (panel.signal.aborted || !isCurrent()) return;
+          mountThreadFolders({
+            ...panel, chat, workspace: main,
+            onChanged: () => {
+              if (!content.isConnected) return;
+              renderOverview();
+              if (!resolveChatWorktreeRoot(chat) && !panel.signal.aborted) panel.close();
+            },
+          });
+        }).catch(() => showLoadError(panel, 'Could not load folders.'));
+      });
+      void Promise.all([readChatFolders({ cwd: main, checkout: worktree }), import('./thread-folders')]).then(([status, { summarizeChatFolders }]) => {
+        if (signal.aborted) return;
+        const detail = folders.querySelector('.graphite-thread-card__detail')!;
+        detail.textContent = summarizeChatFolders(status);
+        folders.title = detail.textContent;
+      }).catch(error => reportBackgroundError('thread-folders', error));
+    }
     const changes = rowButton('gitGraph', 'Changes', undefined, action(() => {
       if (!openSurface('changes', { force: true, target: { kind: 'changes' } })) {
         showToast('Could not open changes.', 'error');
@@ -354,7 +384,7 @@ function buildThreadCard(chat: Chat, anchor: HTMLButtonElement): void {
       }),
     });
     gitActions.append(pullRequest);
-    overview.append(checkoutRow, changes, gitActions, el('div', 'graphite-thread-card__divider'));
+    overview.append(checkoutRow, ...(foldersRow ? [foldersRow] : []), changes, gitActions, el('div', 'graphite-thread-card__divider'));
 
     function syncFileCount(count?: number): void {
       label.textContent = count === undefined ? 'Changes' : count === 0 ? 'No changed files'
@@ -503,7 +533,11 @@ export function mountGraphiteThreadHeader(): void {
     diff.hidden = !hasThread || !(totals?.additions || totals?.deletions);
     if (!chat) return;
     const checkout = checkoutFor(chat);
-    branchLabel.textContent = getWorkspaceGitSummary(checkout)?.branch || chat.gitBranch || 'This thread';
+    const summary = getWorkspaceGitSummary(checkout);
+    const label = summary ? workspaceBranchLabel(summary) : null;
+    branchLabel.textContent = label?.text || chat.gitBranch || 'This thread';
+    if (label?.title && label.title !== label.text) branchLabel.title = label.title;
+    else branchLabel.removeAttribute('title');
     if (!diff.hidden && totals) {
       diff.replaceChildren(createIcon('gitGraph', { size: 14 }));
       appendLineCounts(diff, totals);

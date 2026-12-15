@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { runProcess } from '../process-runner.js';
 import { getChatWorktreePath } from '../worktree/paths.js';
 import { multiRepoSources, readMirrorManifest } from '../worktree/multi-repo.js';
+import { checkoutInSlot } from '../worktree/worktree-manifest.js';
 import { ChatContractError } from './contracts.js';
 import { checkoutKey as key, directory, readChatCheckoutIdentity } from './checkout-identity.js';
 
@@ -82,12 +83,21 @@ export async function readMirroredSource(cwd) {
   return { path: canonical, checkoutIdentity: await readChatCheckoutIdentity(canonical), repos };
 }
 
+/**
+ * True when `checkout` is where this chat's managed checkout of the main folder
+ * belongs: its slot, or the main folder's place in it when copies sit beside it.
+ */
+export function isManagedCheckout(chatId, sourcePath, checkout) {
+  const slot = getChatWorktreePath(chatId, sourcePath);
+  return key(checkout) === key(slot) || key(checkout) === key(checkoutInSlot(slot));
+}
+
 /** Verify an owned allocation using the admitted roster and Git registrations. */
 export async function readMirroredBinding(intent, expected, { ready = false } = {}) {
   const { source, slotPath, chatId } = intent;
   if (await readChatCheckoutIdentity(source.path) !== source.checkoutIdentity) throw denied('The source workspace directory was replaced.');
   const canonical = await directory(slotPath);
-  if (key(canonical) !== key(getChatWorktreePath(chatId, source.path))) throw denied('The managed worktree storage location changed.');
+  if (!isManagedCheckout(chatId, source.path, canonical)) throw denied('The managed worktree storage location changed.');
   const manifest = await readMirrorManifest(canonical);
   if (!manifest || manifest.version !== 1 || manifest.workspaceRoot !== source.path ||
       typeof manifest.branch !== 'string' || manifest.repos.length !== source.repos.length) {

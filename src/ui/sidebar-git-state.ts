@@ -10,8 +10,13 @@ import { getChatCodeChangeTotals } from '../usage/code-change-ledger';
 import { gitBranchTree, gitStatus, type GitBranchTreeEntry } from '../state/git-api';
 import { prList, type CheckState, type PullRequestSummary } from '../state/forge-api';
 import { getWorkspacePath, subscribeWorkspace } from '../state/workspace';
+import { hasSeveralFolders, subscribeWorkspaceFolders } from '../state/workspace-folders';
+import { fetchWorkspaceRepos, type WorkspaceRepo } from '../state/workspace-repos';
+import { worktreePathsEqual } from '../lib/worktree-list-parse';
 import { GIT_CHECKOUT_CHANGED_EVENT } from '../state/git-checkout-events';
 import { createIcon, type IconName } from './icon';
+import { describeRepoStatus, getRepoStatus, refreshRepoStatuses } from './scc-repo-status';
+import { repoLabels } from './scc-repo-switcher';
 
 export type ChatGitStage = 'uncommitted' | 'committed' | 'pr-draft' | 'pr-open' | 'merged' | 'closed';
 
@@ -36,6 +41,8 @@ interface WorkspaceGitFacts {
   behind: number | null;
   /** Distinct paths with staged, unstaged or untracked changes. */
   changed: number;
+  /** Every repository of a workspace with several folders, this one included. */
+  repos: WorkspaceRepo[];
   fetchedAt: number;
   prsFetchedAt: number;
 }
@@ -45,6 +52,18 @@ export interface WorkspaceGitSummary {
   branch: string;
   ahead: number | null;
   behind: number | null;
+  /** Changed files, in every repository of the workspace. */
+  changed: number;
+  /** The workspace's other repositories. Left out when there are none. */
+  others?: WorkspaceRepoSummary[];
+}
+
+export interface WorkspaceRepoSummary {
+  id: string;
+  label: string;
+  /** `feat/rates · 3 changes` */
+  detail: string;
+  branch: string;
   changed: number;
 }
 
@@ -71,10 +90,13 @@ export function refreshSidebarGitFacts(cwd: string, force = false): void {
   void (async () => {
     try {
       const refreshPrs = force || !known || Date.now() - known.prsFetchedAt >= PR_STALE_MS;
-      const [tree, status, pulls] = await Promise.all([
+      // Only the workspace itself spans folders; a thread's worktree is one checkout.
+      const spans = hasSeveralFolders() && worktreePathsEqual(cwd, getWorkspacePath());
+      const [tree, status, pulls, repos] = await Promise.all([
         gitBranchTree(cwd).catch(() => null),
         gitStatus(cwd).catch(() => null),
         refreshPrs ? prList({ cwd, state: 'all', limit: 100 }).catch(() => null) : Promise.resolve(null),
+        spans ? fetchWorkspaceRepos({ workspacePath: cwd }).catch(() => []) : Promise.resolve([]),
       ]);
       const branches = new Map((tree?.ok ? tree.branches ?? [] : []).map(entry => [entry.name, entry] as const));
       // A branch can carry several PRs over time; the newest one is its state.
@@ -97,9 +119,15 @@ export function refreshSidebarGitFacts(cwd: string, force = false): void {
         ahead: status?.ok && upstream ? status.ahead ?? 0 : null,
         behind: status?.ok && upstream ? status.behind ?? 0 : null,
         changed: changedPaths.size,
+        repos,
         fetchedAt: Date.now(),
         prsFetchedAt: refreshPrs ? Date.now() : known?.prsFetchedAt ?? 0,
       });
+      for (const listener of listeners) listener();
+      // A slow repository must not hold back the facts above.
+      const others = repos.filter((repo) => !worktreePathsEqual(repo.absPath, cwd));
+      if (!others.length) return;
+      await refreshRepoStatuses(others, STALE_MS);
       for (const listener of listeners) listener();
     } finally {
       inflight.delete(cwd);
@@ -114,6 +142,12 @@ export function initSidebarGitState(): void {
   const refresh = (force = false) => refreshSidebarGitFacts(getWorkspacePath(), force);
   refresh();
   subscribeWorkspace(() => refresh());
+  let several = hasSeveralFolders();
+  subscribeWorkspaceFolders(() => {
+    // With one folder this is a plain workspace change, which is already followed above.
+    if (several || hasSeveralFolders()) refresh(true);
+    several = hasSeveralFolders();
+  });
   window.addEventListener('focus', () => refresh());
   // Any in-app switch re-reads the workspace HEAD at once instead of on the next poll.
   window.addEventListener(GIT_CHECKOUT_CHANGED_EVENT, () => refresh(true));
@@ -123,8 +157,32 @@ export function initSidebarGitState(): void {
 /** The checkout the header shows, once known. */
 export function getWorkspaceGitSummary(cwd: string): WorkspaceGitSummary | null {
   const known = facts.get(cwd);
-  if (!known?.current) return null;
-  return { branch: known.current, ahead: known.ahead, behind: known.behind, changed: known.changed };
+  if (!known) return null;
+  const labels = repoLabels(known.repos);
+  const others = known.repos.flatMap((repo): WorkspaceRepoSummary[] => {
+    const status = getRepoStatus(repo);
+    if (!status?.ok || worktreePathsEqual(repo.absPath, cwd)) return [];
+    return [{ id: repo.id, label: labels.get(repo.id)!, detail: describeRepoStatus(status), branch: status.branch, changed: status.changed }];
+  });
+  // The main folder may hold no repository while an added one does.
+  if (!known.current && !others.length) return null;
+  return {
+    branch: known.current ?? '', ahead: known.ahead, behind: known.behind,
+    changed: others.reduce((sum, repo) => sum + repo.changed, known.changed),
+    ...(others.length ? { others } : {}),
+  };
+}
+
+/** Text and tooltip for a branch chip: `main +2`, with the other repositories in the tooltip. */
+export function workspaceBranchLabel(summary: WorkspaceGitSummary): { text: string; title: string } {
+  const { others = [], branch } = summary;
+  if (!others.length) return { text: branch, title: branch };
+  const rest = branch ? others : others.slice(1);
+  const lead = branch || others[0]!.branch || 'detached HEAD';
+  return {
+    text: rest.length ? `${lead} +${rest.length}` : lead,
+    title: [...(branch ? [branch] : []), ...others.map((repo) => `${repo.label}: ${repo.detail}`)].join('\n'),
+  };
 }
 
 /**
@@ -136,7 +194,7 @@ export function getLiveCheckoutBranch(cwd: string | undefined): string | null {
   return cwd ? facts.get(cwd)?.current ?? null : null;
 }
 
-export function resetSidebarGitStateForTests(next?: { cwd: string; current?: string; trunk?: string; branches?: GitBranchTreeEntry[]; prs?: PullRequestSummary[]; ahead?: number | null; behind?: number | null; changed?: number }): void {
+export function resetSidebarGitStateForTests(next?: { cwd: string; current?: string; trunk?: string; branches?: GitBranchTreeEntry[]; prs?: PullRequestSummary[]; ahead?: number | null; behind?: number | null; changed?: number; repos?: WorkspaceRepo[] }): void {
   facts.clear();
   inflight.clear();
   if (next) {
@@ -148,6 +206,7 @@ export function resetSidebarGitStateForTests(next?: { cwd: string; current?: str
       ahead: next.ahead ?? null,
       behind: next.behind ?? null,
       changed: next.changed ?? 0,
+      repos: next.repos ?? [],
       fetchedAt: Date.now(),
       prsFetchedAt: Date.now(),
     });

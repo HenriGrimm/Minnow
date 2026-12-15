@@ -1,3 +1,4 @@
+import { describeWorkspacePath } from '../state/workspace-folders';
 import { expandGitmojiShortcodes } from '../lib/gitmoji-shortcodes.mjs';
 import type { CodeChangeDiffLine, CodeChangeStats, ToolImageAttachment } from '../types';
 import { BUILT_IN_TOOLS } from '../tools/definitions';
@@ -393,7 +394,7 @@ function mountFriendlyBodyElement(body: FriendlyToolBody): HTMLElement {
       li.appendChild(createIcon('fileText', { className: 'tool-call-entry__icon', size: 13 }));
       const label = document.createElement('span');
       label.className = 'tool-call-entry__name';
-      label.textContent = path;
+      label.textContent = describeWorkspacePath(path);
       li.appendChild(label);
       list.appendChild(li);
     }
@@ -408,7 +409,7 @@ function mountFriendlyBodyElement(body: FriendlyToolBody): HTMLElement {
       block.className = 'tool-call-match';
       const head = document.createElement('div');
       head.className = 'tool-call-match__path';
-      head.textContent = group.path;
+      head.textContent = describeWorkspacePath(group.path);
       block.appendChild(head);
       const pre = document.createElement('pre');
       pre.className = 'tool-call-pre tool-call-pre--output tool-call-match__lines';
@@ -458,7 +459,7 @@ function mountFriendlyBodyElement(body: FriendlyToolBody): HTMLElement {
       code.textContent = entry.code;
       const path = document.createElement('span');
       path.className = 'tool-call-entry__name';
-      path.textContent = entry.path;
+      path.textContent = describeWorkspacePath(entry.path);
       li.appendChild(code);
       li.appendChild(path);
       list.appendChild(li);
@@ -659,7 +660,7 @@ function appendCodeChangeDiffPanel(
   const header = document.createElement('button');
   header.type = 'button';
   header.className = 'tool-call-diff__header tool-call-diff__header--link';
-  header.textContent = `${pathLabel}${sourceHint}`;
+  header.textContent = `${describeWorkspacePath(pathLabel)}${sourceHint}`;
   header.title = pathLabel;
   header.setAttribute('aria-label', `Open ${pathLabel}`);
   if (workspacePath ?? codeChange.path) {
@@ -802,8 +803,8 @@ function applyFileCardTarget(wrap: HTMLElement, filePath: string): void {
   target.classList.add('tool-call-target--file-link');
   target.dataset.locked = 'true';
   target.textContent = pathBasename(filePath);
-  target.title = filePath;
-  target.setAttribute('aria-label', `Open ${filePath}`);
+  target.title = describeWorkspacePath(filePath);
+  target.setAttribute('aria-label', `Open ${describeWorkspacePath(filePath)}`);
   if (!target.dataset.linkBound) {
     bindOpenFileLink(target, filePath);
     target.dataset.linkBound = 'true';

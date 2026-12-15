@@ -13,6 +13,8 @@ import path from 'node:path';
 import { getEffectiveWorkspaceRoot } from '../runtime/path-access.js';
 import { discoverWorkspaceRepos, findRepoForPath, repoRemoteSlug } from '../workspace/repos.js';
 import { normalizePathForComparison } from '../workspace/safe-path.js';
+import { foldersForRoot } from '../workspace/checkout-folders.js';
+import { expandFolderAlias, folderForPath } from '../workspace/folders.js';
 
 /**
  * @typedef {import('../workspace/repos.js').WorkspaceRepo} WorkspaceRepo
@@ -42,7 +44,7 @@ export function findRepoById(repos, wanted) {
 
 /**
  * @param {{ cwd?: unknown, repo?: unknown, path?: unknown }} [input]
- * @param {{ strict?: boolean, workspaceRoot?: string }} [options]
+ * @param {{ strict?: boolean, workspaceRoot?: string, folders?: import('../workspace/folders.js').WorkspaceFolder[] }} [options]
  * @returns {Promise<ResolvedRepo>}
  */
 export async function resolveRepoCwd(input = {}, options = {}) {
@@ -50,10 +52,12 @@ export async function resolveRepoCwd(input = {}, options = {}) {
   const explicitCwd = typeof input.cwd === 'string' && input.cwd.trim() ? input.cwd.trim() : '';
   const base = path.resolve(explicitCwd || options.workspaceRoot || getEffectiveWorkspaceRoot());
   const wanted = typeof input.repo === 'string' ? input.repo.trim() : '';
-  const filePath = typeof input.path === 'string' ? input.path.trim() : '';
+  const folders = options.folders ?? foldersForRoot(base);
+  const namedPath = typeof input.path === 'string' ? input.path.trim() : '';
+  const filePath = expandFolderAlias(namedPath, [{ id: '.', name: '', path: base, isMain: true }, ...folders]) ?? namedPath;
 
   if (wanted) {
-    const repos = await discoverWorkspaceRepos(base);
+    const repos = await discoverWorkspaceRepos(base, { folders });
     const repo = findRepoById(repos, wanted);
     if (!repo) throw new RepoResolveError(`Unknown repo "${wanted}"; known: ${listIds(repos)}`);
     const out = { cwd: repo.absPath, repo };
@@ -64,11 +68,13 @@ export async function resolveRepoCwd(input = {}, options = {}) {
   // An explicit cwd (a worktree, an issue's workspace) is the caller's decision.
   if (explicitCwd && !filePath) return { cwd: base, repo: null };
 
-  const repos = await discoverWorkspaceRepos(base);
+  const repos = await discoverWorkspaceRepos(base, { folders });
   if (filePath) {
     const abs = path.resolve(base, filePath);
     const repo = findRepoForPath(abs, repos);
     if (repo) return { cwd: repo.absPath, repo, relPath: relativeToRepo(base, repo, filePath) };
+    const folder = folderForPath(abs, folders);
+    if (folder) throw new RepoResolveError(`${folder.name} is not a Git repository`);
   }
 
   const root = repos.find((r) => r.isRoot);
@@ -103,11 +109,11 @@ export async function isWorkspaceRepoRoot(cwd, workspaceRoot = getEffectiveWorks
     return process.platform === 'win32' ? norm.toLowerCase() : norm;
   };
   const target = fold(cwd.trim());
-  const repos = await discoverWorkspaceRepos(workspaceRoot);
+  const repos = await discoverWorkspaceRepos(workspaceRoot, { folders: foldersForRoot(workspaceRoot) });
   return repos.some((repo) => !repo.isRoot && fold(repo.absPath) === target);
 }
 
 /** The repo list for the active workspace, for error messages and prompts. */
 export async function listWorkspaceRepoIds(workspaceRoot) {
-  return (await discoverWorkspaceRepos(workspaceRoot)).map((r) => r.id);
+  return (await discoverWorkspaceRepos(workspaceRoot, { folders: foldersForRoot(workspaceRoot) })).map((r) => r.id);
 }

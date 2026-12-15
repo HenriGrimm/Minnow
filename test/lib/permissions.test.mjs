@@ -230,3 +230,12 @@ describe('browser_batch', () => {
     assert.equal(decidePermission('full', batch(flow), { clamp: 'read-only' }).decision, 'deny');
   });
 });
+
+test('an outside path is named so the approval card can offer its folder', () => {
+  const options = { workspaceRoots: ['C:/work/web'], workspaceFolders: [{ id: 'api', path: 'D:/code/api' }], homeDir: 'C:/Users/me' };
+  assert.equal(classifyToolCall('edit_file', { path: 'E:/other/src/a.ts' }, options).outsidePath, 'E:/other/src/a.ts');
+  assert.equal(classifyToolCall('execute_command', { command: 'ls', cwd: 'E:/other' }, options).outsidePath, 'E:/other');
+  for (const path of ['src/a.ts', '@api/src/a.ts', 'D:/code/api/src/a.ts']) {
+    assert.equal(classifyToolCall('edit_file', { path }, options).outsidePath, undefined, path);
+  }
+});

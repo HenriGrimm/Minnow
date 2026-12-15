@@ -21,6 +21,7 @@ import { formatAllowedIds } from '../issues/taxonomy.ts';
 import { parseKeyedIssueId } from '../issues/project-key.ts';
 import {
   projectIssuePage,
+  workspaceFolderLabel,
   resolveIncludeClosedIssues,
   resolveIssueFields,
   resolveIssueLimit,
@@ -28,7 +29,10 @@ import {
 } from './issue-fields.ts';
 import { getIssuesTaxonomySync } from '../state/issues-taxonomy-store.ts';
 import { getWorkspacePath } from '../state/workspace.ts';
+import { folderAtPath, getWorkspaceFolders, type WorkspaceFolder } from '../state/workspace-folders.ts';
 import { fetchWorkspaceRepos } from '../state/workspace-repos.ts';
+import { repoIdInFolder } from '../lib/issue-folder-repos.mjs';
+import { workspacePathsEqual } from '../lib/normalize-workspace-path.ts';
 import { normalizeIssueRepoIds } from '../issues/repo-scope.ts';
 import type {
   IssueCodeRef,
@@ -59,16 +63,33 @@ function parseRepoIdsArg(raw: unknown): string[] | undefined {
 }
 
 /**
- * Reject repo ids the workspace does not have. Accepts anything when the repo
- * list is unavailable (server off), so a slow lookup never blocks filing.
+ * Reject repo ids the issue's folder does not have. Accepts anything when the
+ * repo list is unavailable (server off), so a slow lookup never blocks filing,
+ * and keeps ids the issue already has when their folder has left the workspace.
  */
-async function unknownRepoError(ids: string[] | undefined): Promise<string | null> {
+async function unknownRepoError(
+  ids: string[] | undefined,
+  home?: Pick<WorkspaceFolder, 'isMain' | 'path'>,
+  kept: readonly string[] = [],
+): Promise<string | null> {
   if (!ids?.length) return null;
-  const repos = await fetchWorkspaceRepos();
+  const repos = await fetchWorkspaceRepos(home && !home.isMain ? { workspacePath: home.path } : undefined);
   if (!repos.length) return null;
-  const unknown = ids.filter((id) => !repos.some((repo) => repo.id === id));
+  const unknown = ids.filter((id) => !kept.includes(id) && !repos.some((repo) => repo.id === id));
   if (!unknown.length) return null;
   return `Error: unknown repo ${unknown.map((id) => `"${id}"`).join(', ')}; this workspace has: ${repos.map((repo) => repo.id).join(', ')}`;
+}
+
+/** The folder named by a tool's `folder` argument: `@api`, its id, name or path. Mirrors `server/brain/folders.js`. */
+function findFolderArg(raw: unknown): WorkspaceFolder | undefined {
+  const folders = getWorkspaceFolders();
+  const wanted = String(raw).trim();
+  const lower = wanted.replace(/^@/, '').toLowerCase();
+  return folders.find((folder) => !folder.isMain && folder.id.toLowerCase() === lower)
+    ?? folders.find((folder) => folder.isMain && (wanted === '.' || lower === folder.name.toLowerCase()))
+    ?? folders.find((folder) => folder.name.toLowerCase() === lower)
+    ?? folders.find((folder) => workspacePathsEqual(folder.path, wanted))
+    ?? (lower === 'main' ? folders.find((folder) => folder.isMain) : undefined);
 }
 
 // ── Add ──────────────────────────────────────────────────────────────────────
@@ -452,7 +473,13 @@ export async function executeIssueTool(
         : undefined;
     const parentId = typeof args.parent_id === 'string' ? args.parent_id.trim() : '';
     const projectId = typeof args.project_id === 'string' ? args.project_id.trim() : '';
-    const repoError = await unknownRepoError(validated.repos);
+    const named = args.folder != null && String(args.folder).trim() !== '';
+    const home = named ? findFolderArg(args.folder) : undefined;
+    if (named && !home) {
+      return `Error: unknown folder "${String(args.folder).trim()}"; this workspace has: ${getWorkspaceFolders().map(workspaceFolderLabel).join(', ')}`;
+    }
+    const repos = validated.repos.map((id) => repoIdInFolder(home?.id, id));
+    const repoError = await unknownRepoError(repos, home);
     if (repoError) return repoError;
     let card;
     try {
@@ -464,11 +491,11 @@ export async function executeIssueTool(
           priority: validated.priority,
           status: validated.status,
           labels: validated.labels,
-          workspacePath: getWorkspacePath(),
+          workspacePath: home && !home.isMain ? home.path : getWorkspacePath(),
           source: 'agent',
           ...(parentId ? { parentId } : {}),
           ...(projectId ? { projectId } : {}),
-          ...(validated.repos.length ? { repos: validated.repos } : {}),
+          ...(repos.length ? { repos } : {}),
         },
         issueId,
       );
@@ -481,7 +508,10 @@ export async function executeIssueTool(
   if (name === 'issue_update') {
     const validated = validateIssueUpdateArgs(args);
     if (validated.ok === false) return validated.error;
-    const repoError = await unknownRepoError(validated.patch.repos);
+    const existing = findIssueById(validated.issueId);
+    const home = folderAtPath(existing?.workspacePath);
+    if (validated.patch.repos) validated.patch.repos = validated.patch.repos.map((id) => repoIdInFolder(home?.id, id));
+    const repoError = await unknownRepoError(validated.patch.repos, home, existing?.repos);
     if (repoError) return repoError;
     const updated = updateIssue(validated.issueId, validated.patch);
     if (!updated) return `Error: unknown issue_id "${validated.issueId}"`;

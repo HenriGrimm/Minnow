@@ -216,6 +216,8 @@ export function showToolApprovalModal(request: ToolApprovalRequest): Promise<Too
     host.appendChild(panel);
 
     let settled = false;
+    /** The add-folder dialog is open and owns the keyboard. */
+    let adding = false;
     const onAbort = (): void => finish({ kind: 'deny' });
     function finish(value: ToolApprovalDecision): void {
       if (settled) return;
@@ -246,7 +248,7 @@ export function showToolApprovalModal(request: ToolApprovalRequest): Promise<Too
     };
 
     function onDocKeyDown(ev: KeyboardEvent): void {
-      if (host.hidden) return;
+      if (host.hidden || adding) return;
       // A permission menu opened from the footer handles its own keys.
       if (document.querySelector('.permission-menu')) return;
       if (ev.key === 'Escape') {
@@ -280,6 +282,16 @@ export function showToolApprovalModal(request: ToolApprovalRequest): Promise<Too
       else if (digit === 2 && btnChat) finish({ kind: 'allow-chat' });
       else deny();
     }
+
+    // Adding the folder answers this request and every later one like it.
+    if (action?.outsidePath) void import('./workspace-folder-actions').then((m) => m.createFolderOffer(action, (settles) => {
+      if (settles) finish({ kind: 'allow-once' });
+      else btnAllow.focus();
+    }, (open) => { adding = open; })).then((offer) => {
+      if (!offer || settled) return;
+      offer.className = 'tool-approval-action tool-approval-action--secondary tool-approval-action--folder';
+      btnDeny.before(offer);
+    });
 
     btnAllow.addEventListener('click', () => finish({ kind: 'allow-once' }));
     btnChat?.addEventListener('click', () => finish({ kind: 'allow-chat' }));

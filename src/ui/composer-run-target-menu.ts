@@ -17,7 +17,9 @@ import {
 } from '../state/chat-worktree.ts';
 import { listWorktrees } from '../state/worktree-service.ts';
 import { getWorkspaceLabel } from '../state/workspace.ts';
+import { getWorkspaceFolders } from '../state/workspace-folders.ts';
 import { placeFloating } from './components/position';
+import { createOwnCopiesSection, ownCopiesSaved } from './composer-own-copies.ts';
 import { createGitWorktreeIcon } from './git-worktree-icons.ts';
 import {
   closeGitPanelNamePopover,
@@ -36,6 +38,8 @@ export interface FillRunTargetMenuOptions {
   currentBranch?: string;
   onSelectBranch?: () => void;
   onReviewRepositories?: () => void;
+  /** The chat whose folder copies can still be chosen: its worktree does not exist yet. */
+  ownCopiesChatId?: string;
   isCurrent?: () => boolean;
   /** Repo root used for principal / extra-worktree filtering. */
   repoRoot?: string;
@@ -118,7 +122,12 @@ export async function fillRunTargetMenu(options: FillRunTargetMenuOptions): Prom
   menu.replaceChildren();
 
   const repoRoot = options.repoRoot?.trim() || composerGitRepoRoot();
-  const list = await listWorktrees(repoRoot);
+  const [list, ownCopies] = await Promise.all([
+    listWorktrees(repoRoot),
+    options.ownCopiesChatId
+      ? createOwnCopiesSection({ cwd: repoRoot, chatId: options.ownCopiesChatId, mainName: getWorkspaceFolders()[0]?.name || getWorkspaceLabel() })
+      : null,
+  ]);
   if (options.isCurrent && !options.isCurrent()) return;
   const parsed =
     list.ok && list.output ? parseWorktreeListPorcelain(list.output) : [];
@@ -181,9 +190,12 @@ export async function fillRunTargetMenu(options: FillRunTargetMenuOptions): Prom
   }
   menu.appendChild(runOn);
 
+  if (ownCopies) menu.appendChild(ownCopies);
+
   const wtSection = menuSection('Worktree');
   if (!options.currentPath) wtSection.appendChild(menuItem(options.automaticLabel || 'Enable worktree', () => {
-    void options.onPick({ kind: 'automatic' });
+    const pick = () => options.onPick({ kind: 'automatic' });
+    void (ownCopies ? ownCopiesSaved().then(pick) : pick());
   }, { icon: 'worktree', disabled: options.automaticDisabled }, options.closeMenu));
   const attachItem = menuItem(
     options.currentPath ? 'Change worktree…' : 'Worktree…',
@@ -250,6 +262,7 @@ export async function fillRunTargetMenu(options: FillRunTargetMenuOptions): Prom
         defaultPath: options.defaultPath || repoRoot,
         reserved: options.reserved,
         onSubmit: async (result) => {
+          if (ownCopies) await ownCopiesSaved();
           await options.onPick({
             kind: 'create',
             name: result.name,

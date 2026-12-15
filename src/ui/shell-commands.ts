@@ -1,5 +1,6 @@
 import { isAppAvailable, listAvailableApps } from '../os/app-preferences';
 import { getForegroundAppId } from '../os/instances';
+import { isPairedDevice } from '../api/session-token';
 import { isOsShellEnabled } from '../os/page-bridge';
 import type { AppId } from '../os/types';
 import { MODELS_SECTIONS, MODELS_SECTION_LABELS } from './models-section-ids';
@@ -74,6 +75,22 @@ export function destinationCommands(): Command[] {
       group: 'Workspace',
       keywords: 'workspace folder open recent',
       run: async () => (await import('../os/router')).navigateToWorkspaces(),
+    },
+    {
+      id: 'workspace.add-folder',
+      title: 'Add folder to workspace',
+      group: 'Workspace',
+      keywords: 'project multi root repository directory',
+      available: () => Boolean(getWorkspacePath()) && !isPairedDevice(),
+      run: async () => { await (await import('./workspace-folder-actions')).addFoldersToWorkspace(); },
+    },
+    {
+      id: 'workspace.rename',
+      title: 'Rename workspace',
+      group: 'Workspace',
+      keywords: 'project name label',
+      available: () => Boolean(getWorkspacePath()) && !isPairedDevice(),
+      run: async () => (await import('./workspace-folder-actions')).renameCurrentWorkspace(),
     },
     {
       id: 'issues.projects',

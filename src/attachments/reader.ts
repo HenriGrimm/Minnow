@@ -4,7 +4,7 @@
 
 import { getLocalServerAvailable } from '../tools/client';
 import { randomUUID } from '../lib/random-id.ts';
-import { wrapUntrusted } from '../lib/untrusted.mjs';
+import { escapeGuardMarkers, unwrapUntrusted } from '../lib/untrusted.mjs';
 import { isOfficeExtension, OFFICE_EXTENSIONS } from './document-extensions.mjs';
 import { MAX_PERSISTED_IMAGE_BYTES } from './attachment-image';
 import { fitScreenshot } from './fit-screenshot';
@@ -269,9 +269,8 @@ export async function processFile(file: File, options: { signal?: AbortSignal; i
     }
 
     if (isTextFile(file)) {
-      const text = wrapUntrusted(await readFileAsText(file, options.signal), {
-        source: `attachment:${file.name}`,
-      });
+      // The user attached it, so it is part of their message: not fenced.
+      const text = escapeGuardMarkers(await readFileAsText(file, options.signal));
       const largeTextWarning = text.length > LARGE_TEXT_WARN_BYTES;
       return { ...base, kind: 'text', text, largeTextWarning };
     }
@@ -284,7 +283,8 @@ export async function processFile(file: File, options: { signal?: AbortSignal; i
         );
       }
       const content = await readFileAsBase64(file, options.signal);
-      const text = await extractDocumentText(file.name, content, options.signal);
+      // read_document fences its output for the agent; a user attachment is first-party.
+      const text = unwrapUntrusted(await extractDocumentText(file.name, content, options.signal));
       const largeTextWarning = text.length > LARGE_TEXT_WARN_BYTES;
       const kind = isPdfFile(file) ? 'pdf' : 'text';
       return { ...base, kind, text, largeTextWarning };

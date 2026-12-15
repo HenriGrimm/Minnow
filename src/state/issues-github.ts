@@ -46,12 +46,14 @@ import { isLocalServerAvailable } from '../tools/config';
 import { getWorkspacePath } from './workspace';
 import { runGithubSyncQueue } from '../issues/github-sync-queue';
 import { normalizeWorkspacePath, relativeWorkspacePath } from '../lib/normalize-workspace-path';
-import { fetchWorkspaceRepos } from './workspace-repos';
+import { issueWorkspaceMatcher } from '../issues/workspace-scope';
+import { issueHomeRepos, loadGithubTrackers } from './issues-github-trackers';
 import {
   forgeScopeArgs,
   forgeScopeKey,
   githubLinkInScope,
   importScopes,
+  IssueRepoMissingError,
   resolveIssueForgeScope,
   resolveIssueForgeScopes,
   type IssueForgeScope,
@@ -245,7 +247,7 @@ export async function deleteIssueFromGithub(issueId: string): Promise<{
 export async function scopeForIssue(
   issue: Pick<NonNullable<ReturnType<typeof findIssueById>>, 'workspacePath' | 'repos' | 'github'>,
 ): Promise<IssueForgeScope> {
-  const repos = issue.workspacePath ? await fetchWorkspaceRepos({ workspacePath: issue.workspacePath }) : [];
+  const repos = await issueHomeRepos(issue.workspacePath);
   if (!repos.length && issue.repos?.some((id) => id !== '.')) {
     throw new Error('Could not find the issue’s repository in its workspace.');
   }
@@ -253,7 +255,7 @@ export async function scopeForIssue(
 }
 
 export async function scopesForIssue(issue: NonNullable<ReturnType<typeof findIssueById>>): Promise<IssueForgeScope[]> {
-  const repos = issue.workspacePath ? await fetchWorkspaceRepos({ workspacePath: issue.workspacePath }) : [];
+  const repos = await issueHomeRepos(issue.workspacePath);
   if (!repos.length && (issue.githubReplicas?.length || issue.repos?.some((id) => id !== '.'))) {
     throw new Error('Could not find the issue’s repository in its workspace.');
   }
@@ -365,6 +367,18 @@ export interface SyncOutcome {
   conflict?: SyncConflict;
   /** Set when a label did not exist on the remote and was dropped to save the push. */
   droppedLabels?: boolean;
+  /** The issue's repo is not in this workspace. Nothing was read or written. */
+  paused?: boolean;
+}
+
+/** A sync that could not start. A repo that left the workspace pauses the issue rather than failing it. */
+export function failedSyncOutcome(error: unknown): SyncOutcome {
+  return {
+    ok: false,
+    action: 'noop',
+    error: error instanceof Error ? error.message : String(error),
+    ...(error instanceof IssueRepoMissingError ? { paused: true } : {}),
+  };
 }
 
 async function withIssueGithubLock<T>(issueId: string, run: () => Promise<T>): Promise<T> {
@@ -427,11 +441,8 @@ export async function syncIssueWithGithub(issueId: string, batch?: GithubBatchSn
       return outcome;
     });
   } catch (err) {
-    return {
-      ok: false,
-      action: 'noop',
-      error: userFacingGithubError(err instanceof Error ? err.message : String(err)),
-    };
+    const outcome = failedSyncOutcome(err);
+    return outcome.paused ? outcome : { ...outcome, error: userFacingGithubError(outcome.error) };
   }
 }
 
@@ -770,6 +781,12 @@ function findLinkedGithubIssue(number: number, workspacePath: string, scope?: Is
     (scope ? githubLinkInScope(row, scope) : row.github)?.number === number);
 }
 
+/** Finds the card linked to one issue of a repo: in this folder, or anywhere in a workspace of several. */
+async function linkedIssueFinder(scope: IssueForgeScope): Promise<(number: number) => ReturnType<typeof findIssueById>> {
+  const trackers = await loadGithubTrackers(scope.cwd);
+  return (number) => trackers ? trackers.find(number, scope) : findLinkedGithubIssue(number, scope.cwd, scope);
+}
+
 /** Restore an identity only after its parent is available; never watermark a partial import. */
 function importRemoteIssue(remote: RemoteIssueSnapshot, scope: IssueForgeScope, parentId?: string) {
   const decoded = decodeGithubIssueBody(remote.body);
@@ -803,8 +820,12 @@ async function ensureRemoteParent(
 ): Promise<ReturnType<typeof findIssueById>> {
   if (!number) return;
   if (number === childNumber) throw new Error('An issue cannot be its own parent.');
-  const existing = findLinkedGithubIssue(number, scope.cwd, scope);
-  if (existing) return existing.parentId ? undefined : existing;
+  const findLinked = await linkedIssueFinder(scope);
+  // A parent kept in another folder's tracker stays there; GitHub keeps the relation.
+  const usable = (card: NonNullable<ReturnType<typeof findIssueById>>) =>
+    card.parentId || normalizeWorkspacePath(card.workspacePath) !== normalizeWorkspacePath(scope.cwd) ? undefined : card;
+  const existing = findLinked(number);
+  if (existing) return usable(existing);
   let parent = available.get(number);
   if (!parent) {
     const result = await forge('issueView', { number, ...forgeScopeArgs(scope) });
@@ -818,8 +839,8 @@ async function ensureRemoteParent(
   if (ancestor === number || ancestor === childNumber) throw new Error('The GitHub issue hierarchy contains a cycle.');
   if (ancestor) return;
   // Another worker may have imported this same parent while the read was pending.
-  const restored = findLinkedGithubIssue(number, scope.cwd, scope);
-  if (restored) return restored.parentId ? undefined : restored;
+  const restored = findLinked(number);
+  if (restored) return usable(restored);
   const card = importRemoteIssue(parent, scope);
   imported.add(card.id);
   return card;
@@ -869,12 +890,14 @@ export async function importGithubIssues(options?: {
     }
 
     // A folder of several repos imports from each repo's remote in turn.
-    const scopes = importScopes(workspacePath, workspacePath ? await fetchWorkspaceRepos({ workspacePath }) : []);
+    // With several folders, each repo goes to the one tracker it belongs to.
+    const trackers = await loadGithubTrackers(workspacePath);
+    const scopes = trackers?.scopes ?? importScopes(workspacePath, await issueHomeRepos(workspacePath));
     const imported = new Set<string>();
     const childUrls = new Set<string>();
     const childIdentities = new Set<string>();
     for (const issue of collectIssues({ workspacePath, includeSubWorkspaces: true, hideDone: false })) {
-      if (!issue.github || relativeWorkspacePath(workspacePath, issue.workspacePath) === '.') continue;
+      if (!issue.github || !trackers && relativeWorkspacePath(workspacePath, issue.workspacePath) === '.') continue;
       for (const github of [issue.github, ...(issue.githubReplicas ?? [])]) {
         if (github.url) childUrls.add(github.url.toLowerCase());
         else if (github.repo) childIdentities.add(`${issueGithubSlug({ github })}#${github.number}`);
@@ -884,7 +907,9 @@ export async function importGithubIssues(options?: {
     let skipped = 0;
     for (const scope of scopes) {
       if (options?.signal?.aborted) break;
-      const linked = new Set(
+      const findLinked = (number: number) => trackers
+        ? trackers.find(number, scope) : findLinkedGithubIssue(number, workspacePath, scope);
+      const linked = new Set(trackers ? [] :
         collectIssues({ scope: 'current_workspace', workspacePath, includeSubWorkspaces: true, hideDone: false })
           .filter((issue) => !workspacePath || relativeWorkspacePath(workspacePath, issue.workspacePath) === '.')
           .map((issue) => githubLinkInScope(issue, scope)?.number)
@@ -908,7 +933,7 @@ export async function importGithubIssues(options?: {
             if (options?.signal?.aborted) break;
             const linkedInChild = childUrls.has(remote.url.toLowerCase()) ||
               childIdentities.has(`${scope.slug?.toLowerCase()}#${remote.number}`);
-            if (linked.has(remote.number) || linkedInChild) {
+            if (linked.has(remote.number) || linkedInChild || trackers && findLinked(remote.number)) {
               skipped += 1;
               continue;
             }
@@ -917,7 +942,7 @@ export async function importGithubIssues(options?: {
                 remote.number, decodeGithubIssueBody(remote.body).metadata?.parent, scope, available, imported, options?.signal,
               );
               options?.signal?.throwIfAborted();
-              if (!findLinkedGithubIssue(remote.number, workspacePath, scope)) {
+              if (!findLinked(remote.number)) {
                 imported.add(importRemoteIssue(remote, scope, parent?.id).id);
                 linked.add(remote.number);
               }
@@ -983,9 +1008,11 @@ export async function syncAllIssuesWithGithub(options?: {
   });
 
   if (!options?.linkedOnly) {
+    // The open workspace's import already covers each of its folders.
+    const covered = issueWorkspaceMatcher(workspacePath);
     const workspaces = new Set([
       workspacePath,
-      ...(options?.scope === 'all' ? issues.map((issue) => normalizeWorkspacePath(issue.workspacePath)) : []),
+      ...(options?.scope === 'all' ? issues.map((issue) => normalizeWorkspacePath(issue.workspacePath)).filter((path) => !covered(path)) : []),
     ]);
     for (const path of workspaces) {
       if (signal?.aborted) return { synced, imported, conflicts, errors };
@@ -1013,7 +1040,7 @@ export async function syncAllIssuesWithGithub(options?: {
       if (scopes.length > 1) multi.add(issue.id);
       else singleScopes.set(issue.id, scopes[0]);
     } catch (err) {
-      outcomes.set(issue.id, { ok: false, action: 'noop', error: err instanceof Error ? err.message : String(err) });
+      outcomes.set(issue.id, failedSyncOutcome(err));
       continue;
     }
   }
@@ -1069,7 +1096,7 @@ export async function syncAllIssuesWithGithub(options?: {
     if (!outcome) continue;
     if (outcome.conflict) conflicts.push(outcome.conflict);
     else if (outcome.ok && outcome.action !== 'noop') synced += 1;
-    else if (!outcome.ok && outcome.error && !isLocalServerOfflineError(outcome.error)) {
+    else if (!outcome.ok && !outcome.paused && outcome.error && !isLocalServerOfflineError(outcome.error)) {
       errors.push(`${issue.id}: ${outcome.error}`);
     }
   }

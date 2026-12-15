@@ -6,7 +6,8 @@
 import { mergeIssuesState } from '../issues/state-merge.ts';
 import { parseHomeIssueRun } from '../home/flow-run.ts';
 import { maxIssueNumberForProjectKey, reconcileDuplicateIssueIds } from '../lib/issue-id-uniqueness.mjs';
-import { normalizeWorkspacePath, relativeWorkspacePath, workspacePathsEqual } from '../lib/normalize-workspace-path.ts';
+import { normalizeWorkspacePath } from '../lib/normalize-workspace-path.ts';
+import { isIssueInOpenWorkspace, issueWorkspaceMatcher } from '../issues/workspace-scope.ts';
 import {
   normalizeProjectKeyInput,
   parseKeyedIssueId,
@@ -38,7 +39,7 @@ import { deferGithubSyncedFieldWrites, notifyGithubSyncedFieldWrite } from './is
 import { getIssuesTaxonomySync } from './issues-taxonomy-store.ts';
 import { normalizeIssuePlanPath } from '../issues/plan-attach.ts';
 import { decodeGithubIssueBody } from '../issues/github-metadata.ts';
-import { getWorkspaceLabel, getWorkspacePath } from './workspace.ts';
+import { getMainFolderLabel, getWorkspacePath } from './workspace.ts';
 import { validateParentLink } from '../issues/hierarchy.ts';
 import {
   ISSUE_LABEL_SWATCH_IDS,
@@ -54,8 +55,7 @@ import {
   LOCAL_ASSIGNEE_ID,
 } from '../issues/saved-views.ts';
 import { isUnreviewedTriageIssue } from '../issues/triage.ts';
-import { issueInSubWorkspace, normalizeIssueGitLinkRepo, normalizeIssueRepoIds, sameLinkRepo } from '../issues/repo-scope.ts';
-import type { WorkspaceRepo } from './workspace-repos.ts';
+import { issueInSubWorkspace, type IssueLocationFilter, normalizeIssueGitLinkRepo, normalizeIssueRepoIds, sameLinkRepo } from '../issues/repo-scope.ts';
 import {
   ISSUE_ACTIVITY_CAP,
   ISSUES_COMPAT_VERSION,
@@ -193,7 +193,7 @@ function workspaceBasenameFromPath(workspacePath: string): string {
 function labelForWorkspacePath(workspacePath: string): string {
   const key = normalizeWorkspacePath(workspacePath);
   if (key && key === normalizeWorkspacePath(getWorkspacePath())) {
-    const label = getWorkspaceLabel().trim();
+    const label = getMainFolderLabel().trim();
     if (label) return label;
   }
   return workspaceBasenameFromPath(workspacePath);
@@ -1130,7 +1130,7 @@ function notifyMergedGithubWrites(previous: IssuesState, next: IssuesState): voi
   const taxonomy = getIssuesTaxonomySync();
   for (const issue of next.issues) {
     // Background refresh must not publish cards from unopened projects or Scratch.
-    if (!issue.workspacePath || !workspacePathsEqual(issue.workspacePath, getWorkspacePath())) continue;
+    if (!isIssueInOpenWorkspace(issue)) continue;
     if (issue.github && !issueNeedsGithubPush(issue)) continue;
     const old = before.get(issue.id);
     if (!old) {
@@ -2319,7 +2319,7 @@ export type CollectIssuesOptions = {
   workspacePath?: string;
   scope?: 'all' | 'current_workspace';
   includeSubWorkspaces?: boolean;
-  subWorkspace?: { path: string; exact?: boolean; repoWorkspacePath: string; repos: readonly WorkspaceRepo[] };
+  subWorkspace?: IssueLocationFilter;
   status?: IssueStatus | 'all';
   type?: IssueType | 'all';
   priority?: IssuePriority | 'all';
@@ -2387,13 +2387,11 @@ export function collectIssueLabelSuggestions(excludeIssueId?: string, workspaceP
   const state = requireIssuesState();
   // In All workspaces, the edited card still owns its label suggestions.
   // The shared catalog supplies colors, not membership in every workspace.
-  const workspaceKey = (path: string): string => {
-    const normalized = normalizeWorkspacePath(path);
-    return /^[a-z]:\//i.test(normalized) ? normalized.toLowerCase() : normalized;
-  };
-  const workspace = workspaceKey(workspacePath
+  const home = workspacePath
     ?? state.issues.find((issue) => issue.id === excludeIssueId)?.workspacePath
-    ?? getWorkspacePath());
+    ?? getWorkspacePath();
+  // The folders of one workspace share their label names.
+  const belongs = issueWorkspaceMatcher(isIssueInOpenWorkspace({ workspacePath: home }) ? getWorkspacePath() : home);
   const seen = new Set<string>();
   const out: string[] = [];
   const push = (raw: string): void => {
@@ -2405,7 +2403,7 @@ export function collectIssueLabelSuggestions(excludeIssueId?: string, workspaceP
     out.push(normalized);
   };
   for (const issue of state.issues) {
-    if (workspaceKey(issue.workspacePath ?? '') !== workspace) continue;
+    if (!belongs(issue.workspacePath)) continue;
     for (const label of issue.labels) {
       push(label);
     }
@@ -2423,16 +2421,14 @@ export function collectIssues(options: CollectIssuesOptions = {}): IssueCard[] {
   const priorityFilter = options.priority ?? 'all';
   const labelFilter = options.label?.trim().toLowerCase() ?? '';
   const search = options.search?.trim().toLowerCase() ?? '';
-  const workspaceKey =
+  const belongs =
     scope === 'current_workspace' && options.workspacePath != null
-      ? normalizeWorkspacePath(options.workspacePath)
+      ? issueWorkspaceMatcher(options.workspacePath, { nested: options.includeSubWorkspaces })
       : null;
 
   const out: IssueCard[] = [];
   for (const issue of requireIssuesState().issues) {
-    const issueWorkspace = normalizeWorkspacePath(issue.workspacePath ?? '');
-    if (workspaceKey !== null && issueWorkspace !== workspaceKey &&
-        (!options.includeSubWorkspaces || relativeWorkspacePath(workspaceKey, issueWorkspace) === null)) continue;
+    if (belongs && !belongs(issue.workspacePath)) continue;
     if (options.subWorkspace && !issueInSubWorkspace(issue, options.subWorkspace)) continue;
     if (hideDone && isClosedStatus(getIssuesTaxonomySync(), issue.status)) continue;
     if (statusFilter !== 'all' && issue.status !== statusFilter) continue;
@@ -2470,17 +2466,14 @@ export function countOpenIssues(
   options: Pick<CollectIssuesOptions, 'scope' | 'workspacePath'> = {},
 ): number {
   const scope = options.scope ?? 'current_workspace';
-  const workspaceKey =
+  const belongs =
     scope === 'current_workspace' && options.workspacePath != null
-      ? normalizeWorkspacePath(options.workspacePath)
+      ? issueWorkspaceMatcher(options.workspacePath)
       : null;
   let n = 0;
   for (const issue of requireIssuesState().issues) {
     if (!getOpenIssueStatuses().includes(issue.status)) continue;
-    if (workspaceKey !== null) {
-      const issueWorkspace = normalizeWorkspacePath(issue.workspacePath ?? '');
-      if (issueWorkspace !== workspaceKey) continue;
-    }
+    if (belongs && !belongs(issue.workspacePath)) continue;
     n += 1;
   }
   return n;

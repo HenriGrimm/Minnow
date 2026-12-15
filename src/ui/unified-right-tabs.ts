@@ -1,3 +1,4 @@
+import { describeWorkspacePath, addedFolderName } from '../state/workspace-folders';
 import {
   focusPaneSlot,
   isRightPaneSplitLayoutEnabled,
@@ -162,7 +163,7 @@ function appendFileTab(
   tabEl.setAttribute('role', 'tab');
   tabEl.setAttribute('aria-selected', isActive ? 'true' : 'false');
   tabEl.setAttribute('tabindex', isActive ? '0' : '-1');
-  tabEl.title = tab.path;
+  tabEl.title = describeWorkspacePath(tab.path);
   tabEl.dataset.path = tab.path;
   tabEl.dataset.tabKind = 'file';
   tabEl.draggable = true;
@@ -178,6 +179,15 @@ function appendFileTab(
   label.className = 'unified-tab__label file-viewer-tab__label';
   label.textContent = tab.isDirty ? `${tab.displayName} ●` : tab.displayName;
   tabEl.appendChild(label);
+
+  // Two folders can both hold an `index.ts`; the tab says which one this is.
+  const folder = addedFolderName(tab.path);
+  if (folder) {
+    const folderLabel = document.createElement('span');
+    folderLabel.className = 'unified-tab__folder';
+    folderLabel.textContent = folder;
+    tabEl.appendChild(folderLabel);
+  }
 
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';

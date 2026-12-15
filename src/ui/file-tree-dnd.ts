@@ -1,7 +1,9 @@
-import { collectDroppedTreeEntries } from '../attachments/directory-drop';
+import { isPairedDevice } from '../api/session-token';
+import { captureDroppedRootEntries, collectDroppedTreeEntries, droppedFolderPaths, expandFileSystemEntries } from '../attachments/directory-drop';
+import { appChoice } from './app-dialog';
 import { classifyFileDrag, readWorkspaceDragPaths } from '../attachments/external-file-drop';
 import { getActiveNativeWorkspaceDrag } from '../attachments/native-file-drag';
-import { computeMoveDestination, isAncestorPath } from './file-tree-path';
+import { basename, computeMoveDestination, isAncestorPath } from './file-tree-path';
 import { getLocalServerAvailable } from '../tools/client';
 import { expandDir } from './file-tree';
 import { importDroppedEntriesToWorkspace } from './import-external-files';
@@ -121,7 +123,26 @@ async function handleExternalTreeDrop(
   const dataTransfer = event.dataTransfer;
   if (!dataTransfer) return;
 
-  const { entries, error } = await collectDroppedTreeEntries(dataTransfer);
+  // Both must be read before anything is awaited: the drop's data goes away after it.
+  const roots = captureDroppedRootEntries(dataTransfer);
+  const folders = isPairedDevice() ? [] : droppedFolderPaths(dataTransfer, roots);
+  const collected = folders.length ? null : collectDroppedTreeEntries(dataTransfer);
+  if (folders.length) {
+    const what = folders.length === 1 ? `"${basename(folders[0]!)}"` : `${folders.length} folders`;
+    const target = destDir === '.' ? 'the main folder' : basename(destDir);
+    const { id } = await appChoice({
+      title: `Add ${what} to this workspace?`,
+      message: `Adding works on the folder where it is. Copying puts a separate copy in ${target}.`,
+      buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'copy', label: 'Copy here' }, { id: 'add', label: 'Add to workspace', primary: true }],
+    });
+    if (id === 'add') {
+      const { addFoldersToWorkspace } = await import('./workspace-folder-actions');
+      await addFoldersToWorkspace(folders);
+      return;
+    }
+    if (id !== 'copy') return;
+  }
+  const { entries, error } = await (collected ?? expandFileSystemEntries(roots));
   if (!entries.length) {
     setStatus('err', error ?? 'Nothing to import from this drop.');
     return;

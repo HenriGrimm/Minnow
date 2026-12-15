@@ -44,8 +44,7 @@ export function maybeBlockHeadlessToolApproval(
 ): ToolExecutionResult | null {
   const execName = displayToolName ?? permissionToolId;
   const level = resolveHeadlessPermissionLevel(options);
-  const roots = [context.workspaceRoot, ...(context.extraPathRoots ?? [])].filter((r): r is string => Boolean(r?.trim()));
-  const action = classifyToolCall(execName, args, { workspaceRoots: roots });
+  const action = classifyToolCall(execName, args, { workspaceRoots: context.workspaceRoot?.trim() ? [context.workspaceRoot] : [] });
   const verdict = decidePermission(level, action, { clamp: context.turnClamp ?? null });
   if (verdict.decision === 'allow') {
     if (action.external) approvedExternalCalls.add(args);

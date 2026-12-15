@@ -1,6 +1,7 @@
 import { fetchShellProfiles, type ShellProfile } from '../api/terminal-pty';
 import { randomUUID } from '../lib/random-id.ts';
-import { openContextMenu } from './context-menu';
+import { openContextMenu, type MenuItem } from './context-menu';
+import { getWorkspaceFolders, hasSeveralFolders } from '../state/workspace-folders';
 import {
   formatTerminalTabTitle,
   formatTerminalTabTooltip,
@@ -243,11 +244,14 @@ function renderTabBar(activeId: string | null): void {
       anchor: shellMenuBtn,
       restoreFocus: shellMenuBtn,
       label: 'New terminal tab with shell',
-      items: profiles.map((profile) => ({
-        id: profile.id,
-        label: profile.label,
-        onSelect: async () => { await addTab(profile.id); },
-      })),
+      items: [
+        ...profiles.map((profile) => ({
+          id: profile.id,
+          label: profile.label,
+          onSelect: async () => { await addTab(profile.id); },
+        })),
+        ...folderTerminalItems(),
+      ],
     });
   });
   newTab.appendChild(shellMenuBtn);
@@ -255,6 +259,20 @@ function renderTabBar(activeId: string | null): void {
   tabBarEl.appendChild(list);
   tabBarEl.appendChild(newTab);
   syncAgentTabActivityBadge();
+}
+
+/** With several folders, the menu also says where to start. */
+function folderTerminalItems(): MenuItem[] {
+  if (!hasSeveralFolders()) return [];
+  return [
+    { kind: 'separator' },
+    ...getWorkspaceFolders().map((folder): MenuItem => ({
+      id: `folder-${folder.id}`,
+      label: `In ${folder.name}`,
+      disabled: folder.exists === false,
+      onSelect: async () => { await addTab(undefined, { cwd: folder.path }); },
+    })),
+  ];
 }
 
 async function switchTab(tabId: string): Promise<void> {
@@ -290,7 +308,7 @@ export async function switchToAgentTab(): Promise<void> {
   await switchTab(AGENT_TAB_ID);
 }
 
-export async function addTab(shellProfileId?: string, { privateHistory }: { privateHistory?: boolean } = {}): Promise<string> {
+export async function addTab(shellProfileId?: string, { privateHistory, cwd: requestedCwd }: { privateHistory?: boolean; cwd?: string } = {}): Promise<string> {
   const meta = getTerminalMetaCached();
   const profileId =
     shellProfileId ??
@@ -299,7 +317,7 @@ export async function addTab(shellProfileId?: string, { privateHistory }: { priv
     profiles[0]?.id ??
     'powershell';
   const profile = profiles.find((p) => p.id === profileId) ?? profiles[0];
-  const { cwd } = resolveScopeForNewTab();
+  const cwd = requestedCwd ?? resolveScopeForNewTab().cwd;
   const tabId = randomTabId();
   const session: TerminalTabSession = {
     tabId,

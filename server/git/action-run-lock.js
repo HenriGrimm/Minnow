@@ -78,13 +78,32 @@ export async function withCoordinatedWorktreeMutation(cwd, operation, { signal }
     signal?.throwIfAborted();
     // Replaced symlinks/directories cannot move a queued operation to another lock.
     if (key(cwd) !== canonical) throw new Error('Checkout identity changed while waiting for its mutation boundary');
-    const id = `checkpoint-${randomUUID()}`;
+    // A second folder joins its caller's boundary, so work under both locks is
+    // recognised as one owner for either of them.
+    const id = parent?.id ?? `checkpoint-${randomUUID()}`;
     acquireActionWorktree(cwd, id);
-    try { return await mutationScope.run({ id, contended }, operation); }
+    try { return await mutationScope.run({ id, contended: contended || parent?.contended === true }, operation); }
     finally { if (owners.get(canonical) === id) owners.delete(canonical); }
   } finally {
     if (abort) signal.removeEventListener('abort', abort);
     release();
     if (queues.get(canonical) === tail) void tail.then(() => { if (queues.get(canonical) === tail) queues.delete(canonical); });
   }
+}
+
+/**
+ * Hold several checkouts' boundaries at once. They are always taken in one
+ * global order, so two chats that share folders can't deadlock. Anything that
+ * may nest inside must therefore ask for all of its folders up front.
+ * @template T
+ * @param {string[]} cwds
+ * @param {() => Promise<T>} operation
+ * @param {{ signal?: AbortSignal }} [options]
+ * @returns {Promise<T>}
+ */
+export function withCoordinatedWorktreeMutations(cwds, operation, options) {
+  const ordered = [...new Map(cwds.map((cwd) => [key(cwd), cwd])).entries()].sort(([a], [b]) => (a < b ? -1 : 1));
+  const take = (index) => index === ordered.length ? operation()
+    : withCoordinatedWorktreeMutation(ordered[index][1], () => take(index + 1), options);
+  return take(0);
 }

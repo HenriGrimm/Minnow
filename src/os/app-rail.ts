@@ -25,7 +25,7 @@ import {
 import { isClosedStatus } from '../issues/taxonomy';
 import { subscribeIssuesChanges } from '../state/issues-events';
 import { getWorkspacePath } from '../state/workspace';
-import { workspacePathsEqual } from '../lib/normalize-workspace-path';
+import { issueWorkspaceMatcher } from '../issues/workspace-scope';
 import { isCoarsePointer } from '../ui/mobile-layout';
 import { launchApp } from './router';
 import { bindShellOverlayTrigger, closeShellOverlay, isShellOverlayOpen } from '../ui/shell-overlay-state';
@@ -325,10 +325,10 @@ function bindIssuesDockBadge(btn: HTMLButtonElement, appLabel: string): () => vo
     let issues: IssueCard[] = [];
     try {
       if (issuesStore?.isIssuesStoreLoaded() === true) {
-        const workspacePath = getWorkspacePath();
+        const belongs = issueWorkspaceMatcher(getWorkspacePath());
         issues = issuesStore
           .listIssues()
-          .filter((issue) => workspacePathsEqual(issue.workspacePath ?? '', workspacePath));
+          .filter((issue) => belongs(issue.workspacePath));
       }
     } catch {}
     // No taxonomy yet means no status catalog to judge closed-ness by; the

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webFrame, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webFrame, webUtils, type IpcRendererEvent } from 'electron';
 import * as channels from './ipc-channels.js';
 import type { CodeWindowCommand } from './code-window-command.js';
 import type { CdpPickedElement } from './preview-cdp-adapt.js';
@@ -420,6 +420,13 @@ const minnowBridge = {
       kind: 'file' | 'dir',
     ): Promise<{ ok: true } | { ok: false; error: string }> =>
       ipcRenderer.invoke(channels.SHELL_REVEAL_IN_EXPLORER, absolutePath, kind),
+    pathForFile: (file: File): string => {
+      try {
+        return webUtils.getPathForFile(file);
+      } catch {
+        return '';
+      }
+    },
     startFileDrag: (root: string, paths: string[]): boolean => {
       try {
         return ipcRenderer.sendSync(channels.SHELL_START_FILE_DRAG, root, paths) === true;

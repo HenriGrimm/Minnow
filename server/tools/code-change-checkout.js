@@ -2,6 +2,50 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { runProcess } from '../process-runner.js';
 import { mayHaveGitRepository } from '../git/repository-probe.js';
+import { folderForPath } from '../workspace/folders.js';
+
+/**
+ * Give a change to the folder it happened in. Tools name files in an added folder
+ * by absolute path; the saved record is relative to that folder, like any other
+ * checkout's. A change spanning folders keeps the absolute names.
+ * @param {Record<string, any>} change
+ * @param {string} mainRoot
+ * @param {Array<{ path: string }>} added
+ */
+export function attributeCodeChange(change, mainRoot, added) {
+  if (!added.length || change.workspacePath) return { change, root: mainRoot };
+  const names = [change.path, ...(change.paths ?? []), ...(change.files ?? []).map(file => file.path)].filter(Boolean);
+  const folder = names.length ? folderForPath(path.resolve(mainRoot, names[0]), added) : null;
+  if (!folder || names.some(name => !path.isAbsolute(name) || folderForPath(name, added) !== folder)) return { change, root: mainRoot };
+  const local = name => path.relative(folder.path, name).replace(/\\/g, '/');
+  return { root: folder.path, change: { ...change,
+    ...(change.path ? { path: local(change.path) } : {}),
+    ...(change.paths ? { paths: change.paths.map(local) } : {}),
+    ...(change.files ? { files: change.files.map(file => ({ ...file, path: local(file.path) })) } : {}),
+  } };
+}
+
+/** One change from a command that touched several folders: main-folder names stay relative. */
+export function joinFolderCodeChanges(entries, mainRoot) {
+  const found = entries.filter(entry => entry.change);
+  if (found.length === 1 && found[0].root === mainRoot) return found[0].change;
+  if (!found.length) return undefined;
+  const changes = found.map(({ change, root }) => {
+    const named = name => root === mainRoot ? name : path.resolve(root, name).replace(/\\/g, '/');
+    return { ...change, ...(change.path ? { path: named(change.path) } : {}),
+      ...(change.paths ? { paths: change.paths.map(named) } : {}),
+      ...(change.files ? { files: change.files.map(file => ({ ...file, path: named(file.path) })) } : {}) };
+  });
+  if (changes.length === 1) return changes[0];
+  return {
+    additions: changes.reduce((n, change) => n + change.additions, 0),
+    deletions: changes.reduce((n, change) => n + change.deletions, 0),
+    source: changes[0].source,
+    paths: changes.flatMap(change => change.paths ?? [change.path]).filter(Boolean),
+    files: changes.flatMap(change => change.files ?? [{ path: change.path, additions: change.additions, deletions: change.deletions,
+      diffLines: change.diffLines, diffTruncated: change.diffTruncated }]),
+  };
+}
 
 /** Stamp the checkout at mutation time, never infer it from a chat's later branch. */
 export async function withCodeChangeCheckout(change, cwd) {

@@ -3,6 +3,7 @@
  */
 
 import { createIcon, type IconName } from '../icon';
+import { workspaceFolderCount, workspaceNameForPath } from '../../state/workspace';
 import { setActivityShimmerText } from '../activity-shimmer';
 import type { AutomationRunSummary, SchedulerRunStatus } from '../../scheduler/client';
 
@@ -146,11 +147,6 @@ export function renderTicks(target: HTMLElement, runs: AutomationRunSummary[], s
   target.setAttribute('aria-label', `Last ${ordered.length} runs: ${ordered.filter((r) => runTone(r) === 'fail').length} failed`);
 }
 
-export function workspaceBasename(absPath?: string | null): string {
-  const normalized = String(absPath ?? '').replace(/\\/g, '/').replace(/\/+$/, '');
-  return normalized.split('/').filter(Boolean).at(-1) ?? '';
-}
-
 /** Shorten a home-relative path for display. */
 export function displayPath(absPath?: string | null): string {
   const value = String(absPath ?? '');
@@ -167,4 +163,10 @@ export function enter(node: HTMLElement, delayMs = 0): HTMLElement {
     node.style.animationDelay = '';
   }, { once: true });
   return node;
+}
+
+/** A run's workspace: its path, or its name and size when it covers several folders. */
+export function describeWorkspace(path: string): string {
+  const count = workspaceFolderCount(path);
+  return count > 1 ? `${workspaceNameForPath(path)} (${count} folders, main: ${displayPath(path)})` : displayPath(path);
 }

@@ -13,7 +13,7 @@ import path from 'node:path';
 import { getEffectiveWorkspaceRoot } from '../../runtime/path-access.js';
 import { ensureIndexFreshForQuery } from './cascade.js';
 import { activeRepoKey } from './query.js';
-import { getCodeDb } from './schema.js';
+import { withCodeDb } from './schema.js';
 
 /** Folder names treated as test code (hidden from the architecture view by default). */
 const TEST_SEGMENT_RE = /^(test|tests|__tests__|__test__|spec|specs|e2e|testing|fixtures|__mocks__)$/i;
@@ -856,10 +856,18 @@ export async function loadFileDetail(db, repo, filePath) {
  * @param {URLSearchParams} params
  * @returns {Promise<unknown | undefined>} undefined for an unknown view
  */
-export async function runCodeMapQuery(view, params) {
+export function runCodeMapQuery(view, params) {
   const repo = activeRepoKey();
-  const db = getCodeDb(repo);
+  return withCodeDb(repo, (db) => codeMapView(db, repo, view, params));
+}
 
+/**
+ * @param {import('better-sqlite3').Database} db
+ * @param {string} repo
+ * @param {string} view
+ * @param {URLSearchParams} params
+ */
+async function codeMapView(db, repo, view, params) {
   if (view === 'architecture') {
     await ensureIndexFreshForQuery();
     const graph = loadFileGraph(db, repo);

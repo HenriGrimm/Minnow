@@ -7,6 +7,7 @@ import { getRequestWorkspaceRoot, resolveSafePath, runWithToolContext } from '..
 import { isRegisteredGitWorktreePath } from '../worktree/allowlist.js';
 import { buildRevealCommand } from './reveal-in-explorer.js';
 import { isResolvedPathUnderRoot } from './safe-path.js';
+import { foldersBeside } from './checkout-folders.js';
 
 const run = promisify(execFile);
 const EDITORS = new Map([
@@ -27,7 +28,7 @@ export async function resolveWorkspaceAppPath(userPath, checkout, workspace = ge
     throw new Error('The checkout does not belong to this workspace.');
   }
   const resolved = await runWithToolContext(() => resolveSafePath(userPath), {
-    workspaceRoot: root, enforceWorkspace: true,
+    workspaceRoot: root, workspaceFolders: foldersBeside(workspace, root), enforceWorkspace: true,
   });
   return fs.realpath(resolved);
 }

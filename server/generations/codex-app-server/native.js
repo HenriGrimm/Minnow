@@ -104,10 +104,12 @@ export async function nativeConfig(policy, home, runtime) {
   }
   const denied = [...new Set([home, getMinnowHome(), codexSourceHome(),
     runtime.secrets?.codexAuthPath].filter(Boolean).map(file => path.resolve(file)))];
+  const folders = policy.folders ?? [];
   for (const file of denied) {
-    if (workspace.toLowerCase() === file.toLowerCase()
-      || workspace.toLowerCase().startsWith(file.toLowerCase() + path.sep)) {
-      throw reject('Native workspace overlaps a private credential/configuration root.');
+    for (const root of [workspace, ...folders.map(folder => folder.path)]) {
+      if (root.toLowerCase() === file.toLowerCase() || root.toLowerCase().startsWith(file.toLowerCase() + path.sep)) {
+        throw reject('Native workspace overlaps a private credential/configuration root.');
+      }
     }
   }
   // Explicit allowlist: the provider process can authenticate, native children
@@ -123,6 +125,8 @@ export async function nativeConfig(policy, home, runtime) {
     '[windows]', 'sandbox = "mxc"',
     '[permissions.' + CODEX_NATIVE_PROFILE + '.filesystem]', '":minimal" = "read"',
     JSON.stringify(workspace) + ' = ' + JSON.stringify(policy.mode === 'read-only' ? 'read' : 'write'),
+    // Changes in a shared folder need approval, which native tools cannot ask for.
+    ...folders.map(folder => JSON.stringify(folder.path) + ' = ' + JSON.stringify(policy.mode === 'read-only' || folder.shared ? 'read' : 'write')),
     ...denied.map(file => JSON.stringify(file) + ' = "deny"'),
     '[permissions.' + CODEX_NATIVE_PROFILE + '.network]', 'enabled = false',
   ].join('\n');
@@ -158,6 +162,13 @@ export function queueNativeRecord(session, event) {
   return session.nativeRecords;
 }
 
+async function containedInWorkspace(policy, file) {
+  for (const root of [policy.workspace, ...(policy.folders ?? []).filter(folder => !folder.shared).map(folder => folder.path)]) {
+    if (await containedFile(root, file)) return true;
+  }
+  return false;
+}
+
 async function containedFile(workspace, file) {
   const resolved = path.resolve(file);
   const relative = path.relative(workspace, resolved);
@@ -181,8 +192,8 @@ export async function nativeApproval(session, request) {
   const item = row ? JSON.parse(row) : null;
   if (item?.type !== 'fileChange' || !item.changes?.length || item.changes.length > 100) return 'decline';
   for (const change of item.changes) {
-    if (typeof change.path !== 'string' || !await containedFile(session.nativePolicy.workspace, change.path)
-      || change.kind?.movePath && !await containedFile(session.nativePolicy.workspace, change.kind.movePath)) return 'decline';
+    if (typeof change.path !== 'string' || !await containedInWorkspace(session.nativePolicy, change.path)
+      || change.kind?.movePath && !await containedInWorkspace(session.nativePolicy, change.kind.movePath)) return 'decline';
   }
   session.nativeExecution.signal.throwIfAborted();
   await session.nativeExecution.assertCurrent(nativeMeta(session, { itemId: p.itemId }));

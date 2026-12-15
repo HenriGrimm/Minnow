@@ -62,6 +62,9 @@ mock.module('../../src/ui/import-external-files.ts', {
 mock.module('../../src/attachments/directory-drop.ts', {
   namedExports: {
     collectDroppedTreeEntries: async () => ({ entries: [], error: null }),
+    captureDroppedRootEntries: () => [],
+    droppedFolderPaths: () => [],
+    expandFileSystemEntries: async () => ({ entries: [], error: null }),
   },
 });
 

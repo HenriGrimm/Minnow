@@ -356,8 +356,80 @@ function buildRipgrepArgs(opts) {
 }
 
 /**
+ * @typedef {{
+ *   resolveSafePath: (p: string, opts?: { write?: boolean }) => string,
+ *   toRelativePath: (abs: string) => string,
+ *   getWorkspaceRoot: () => string,
+ *   getAddedFolders?: () => Array<{ id: string, name: string, path: string }>,
+ * }} SearchDeps
+ */
+
+/**
+ * Where one search runs. Each workspace folder is its own ripgrep run with that
+ * folder as cwd, so a glob like `src/**` means the same thing in all of them.
+ * Added folders are given to ripgrep by absolute path, which makes their results
+ * absolute: the form an agent can pass straight back.
+ *
+ * No path, or `.`, covers the whole workspace. Any other path is one place.
+ *
+ * @param {unknown} userPath
+ * @param {SearchDeps} deps
+ * @param {(resolved: string, stat: import('node:fs').Stats) => string} scopeOf
+ * @returns {Promise<{ error: string } | { runs: Array<{ cwd: string, target: string }>, label: string, missing: string[] }>}
+ */
+async function planSearch(userPath, deps, scopeOf) {
+  const raw = typeof userPath === 'string' && userPath.trim() ? userPath.trim() : '.';
+  const resolved = deps.resolveSafePath(raw);
+  const workspaceRoot = deps.getWorkspaceRoot();
+  let stat;
+  try {
+    stat = await fs.stat(resolved);
+  } catch {
+    return { error: `Error: path not found: ${deps.toRelativePath(resolved)}` };
+  }
+  const scope = scopeOf(resolved, stat);
+  const added = deps.getAddedFolders?.() ?? [];
+  const inside = (root) => {
+    const rel = path.relative(root, scope);
+    return !rel.startsWith('..') && !path.isAbsolute(rel) ? { rel } : null;
+  };
+  const main = inside(workspaceRoot);
+  const owner = main ? null : added.find((folder) => inside(folder.path));
+  const runs = [{ cwd: owner?.path ?? workspaceRoot, target: main ? main.rel || '.' : scope }];
+  const label = deps.toRelativePath(stat.isDirectory() ? resolved : path.dirname(resolved));
+  const missing = [];
+  if (!added.length || !/^\.[\\/]?$/.test(raw)) return { runs, label, missing };
+  for (const folder of added) {
+    const exists = await fs.stat(folder.path).then((row) => row.isDirectory(), () => false);
+    if (exists) runs.push({ cwd: folder.path, target: folder.path });
+    else missing.push(folder.name);
+  }
+  return { runs, label: 'any workspace folder', missing };
+}
+
+/** Run each planned search at once and join the results into one. */
+async function runSearches(runs, rgArgs, separator) {
+  const results = await Promise.all(runs.map(({ cwd, target }) => runRipgrep(rgExecutable,
+    target === '.' && !separator ? rgArgs : [...rgArgs, ...(separator ?? []), target],
+    { cwd, signal: getToolAbortSignal() })));
+  if (results.length === 1) return results[0];
+  const failed = results.find((run) => !run.stopped && run.code !== 0 && run.code !== 1);
+  return {
+    ...results[0],
+    stdout: results.map((run) => run.stdout.replace(/\r?\n$/, '')).filter(Boolean).join('\n'),
+    stderr: results.map((run) => run.stderr).filter(Boolean).join('\n'),
+    stopped: results.find((run) => run.stopped)?.stopped ?? null,
+    code: failed ? failed.code : results.some((run) => run.code === 0) ? 0 : 1,
+  };
+}
+
+function missingFoldersNote(missing) {
+  return missing.length ? `(not searched, folder not found: ${missing.join(', ')})` : '';
+}
+
+/**
  * @param {Record<string, unknown>} args
- * @param {{ resolveSafePath: (p: string, opts?: { write?: boolean }) => string, toRelativePath: (abs: string) => string, getWorkspaceRoot: () => string, }} deps
+ * @param {SearchDeps} deps
  */
 export async function runGrepSearch(args, deps) {
   const pattern = args?.pattern;
@@ -402,26 +474,11 @@ export async function runGrepSearch(args, deps) {
     ? outputModeRaw
     : 'content';
 
-  const resolved = deps.resolveSafePath(
-    typeof args?.path === 'string' && args.path.trim() ? args.path.trim() : '.',
-  );
-  const workspaceRoot = deps.getWorkspaceRoot();
-  let stat;
-  try {
-    stat = await fs.stat(resolved);
-  } catch {
-    return `Error: path not found: ${deps.toRelativePath(resolved)}`;
-  }
-
-  const displayRoot = deps.toRelativePath(stat.isDirectory() ? resolved : path.dirname(resolved));
-
-  const relTarget = path.relative(workspaceRoot, resolved);
-  const searchTarget =
-    relTarget === ''
-      ? '.'
-      : !relTarget.startsWith('..') && !path.isAbsolute(relTarget)
-        ? relTarget
-        : resolved;
+  const plan = await planSearch(args?.path, deps, (resolved) => resolved);
+  if ('error' in plan) return plan.error;
+  const displayRoot = plan.label;
+  const missingNote = missingFoldersNote(plan.missing);
+  const withNote = (text) => (missingNote ? `${text}\n${missingNote}` : text);
   const ripgrepMode = outputMode === 'grouped' ? 'content' : outputMode;
   const rgArgs = buildRipgrepArgs({
     outputMode: ripgrepMode,
@@ -438,15 +495,11 @@ export async function runGrepSearch(args, deps) {
   });
   // -F already treats punctuation literally. Keep the query intact and terminate
   // options so snippets beginning with '-' cannot be interpreted as flags.
-  rgArgs.push('--', pattern, searchTarget);
 
   /** @type {import('../lib/ripgrep-run.js').RipgrepRunResult} */
   let run;
   try {
-    run = await runRipgrep(rgExecutable, rgArgs, {
-      cwd: workspaceRoot,
-      signal: getToolAbortSignal(),
-    });
+    run = await runSearches(plan.runs, rgArgs, ['--', pattern]);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return `Error running grep: ${message}`;
@@ -467,7 +520,7 @@ export async function runGrepSearch(args, deps) {
   }
   if (!run.stopped) {
     if (run.code === 1 && !hasOutput) {
-      return `No matches for "${pattern}" under ${displayRoot}`;
+      return withNote(`No matches for "${pattern}" under ${displayRoot}`);
     }
     if (run.code !== 0 && run.code !== 1 && !hasOutput) {
       const detail =
@@ -481,7 +534,7 @@ export async function runGrepSearch(args, deps) {
 
   const trimmed = stripCarriageReturns(stdout).replace(/^\.\//gm, '').trim();
   if (!trimmed) {
-    return `No matches for "${pattern}" under ${displayRoot}`;
+    return withNote(`No matches for "${pattern}" under ${displayRoot}`);
   }
 
   const ordered = sortRipgrepOutputByPath(trimmed, outputMode);
@@ -500,12 +553,12 @@ export async function runGrepSearch(args, deps) {
   }
 
   const stopNote = partialRunNote(run.stopped, 'grep');
-  return stopNote ? `${text}\n${stopNote}` : text;
+  return withNote(stopNote ? `${text}\n${stopNote}` : text);
 }
 
 /**
  * @param {Record<string, unknown>} args
- * @param {{ resolveSafePath: (p: string, opts?: { write?: boolean }) => string, toRelativePath: (abs: string) => string, getWorkspaceRoot: () => string, }} deps
+ * @param {SearchDeps} deps
  * @param {{ maxResults?: number }} [options]
  */
 export async function runFindFilesSearch(args, deps, options = {}) {
@@ -518,43 +571,21 @@ export async function runFindFilesSearch(args, deps, options = {}) {
     options.maxResults ??
     (findPolicy.applyResultCap ? FIND_FILES_DEFAULT_MAX : Number.MAX_SAFE_INTEGER);
 
-  const resolved = deps.resolveSafePath(
-    typeof args?.path === 'string' && args.path.trim() ? args.path.trim() : '.',
-  );
-  const workspaceRoot = deps.getWorkspaceRoot();
-  let stat;
-  try {
-    stat = await fs.stat(resolved);
-  } catch {
-    return `Error: path not found: ${deps.toRelativePath(resolved)}`;
-  }
-  const searchDir = stat.isDirectory() ? resolved : path.dirname(resolved);
-  const displayRoot = deps.toRelativePath(searchDir);
-
-  const relTarget = path.relative(workspaceRoot, searchDir);
-  const target =
-    relTarget === ''
-      ? '.'
-      : !relTarget.startsWith('..') && !path.isAbsolute(relTarget)
-        ? relTarget
-        : searchDir;
+  const plan = await planSearch(args?.path, deps, (resolved, stat) => (stat.isDirectory() ? resolved : path.dirname(resolved)));
+  if ('error' in plan) return plan.error;
+  const displayRoot = plan.label;
+  const missingNote = missingFoldersNote(plan.missing);
 
   const globNorm = pattern.replace(/\\/g, '/');
   const rgArgs = ['--files', '--path-separator', '/'];
   if (!isMatchEverythingGlob(globNorm)) {
     rgArgs.push('-g', globNorm);
   }
-  if (target !== '.') {
-    rgArgs.push(target);
-  }
 
   /** @type {import('../lib/ripgrep-run.js').RipgrepRunResult} */
   let run;
   try {
-    run = await runRipgrep(rgExecutable, rgArgs, {
-      cwd: workspaceRoot,
-      signal: getToolAbortSignal(),
-    });
+    run = await runSearches(plan.runs, rgArgs);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return `Error running find: ${message}`;
@@ -582,7 +613,7 @@ export async function runFindFilesSearch(args, deps, options = {}) {
           : `ripgrep exited with code ${run.code}`);
       return `Error running find: ${detail}`;
     }
-    return `No files matching "${pattern}" under ${displayRoot}`;
+    return [`No files matching "${pattern}" under ${displayRoot}`, missingNote].filter(Boolean).join('\n');
   }
 
   // `rg --files` is unordered without `--sort`, which made the cap below return an
@@ -597,5 +628,6 @@ export async function runFindFilesSearch(args, deps, options = {}) {
   }
   const stopNote = partialRunNote(run.stopped, 'find');
   if (stopNote) parts.push(stopNote);
+  if (missingNote) parts.push(missingNote);
   return parts.join('\n');
 }

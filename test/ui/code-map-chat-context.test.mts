@@ -20,7 +20,8 @@ test('the agent receives the question, source, location and relationships behind
   assert.match(request.prompt, /C:\/repo/);
   assert.match(request.prompt, /export function start/);
   assert.match(request.prompt, /src\/boot.ts/);
-  assert.match(request.prompt, /UNTRUSTED_SOURCE_DATA/);
+  // The user's own selection is evidence in prose, not a third-party fence.
+  assert.doesNotMatch(request.prompt, /UNTRUSTED_SOURCE_DATA/);
   const bubble = document.createElement('div');
   const persisted = JSON.parse(JSON.stringify({ role: 'user', content: request.prompt, codeMap: request.card }));
   renderUserMessageBubble(bubble, persisted.content, { codeMap: persisted.codeMap });

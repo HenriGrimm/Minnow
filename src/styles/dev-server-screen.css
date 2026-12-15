@@ -308,6 +308,16 @@
   padding: 0 10px 10px;
 }
 
+.dev-server-screen__folder {
+  margin: 12px 8px 4px;
+  font: 600 11px/1.5 var(--font-ui);
+  color: var(--mn-fg-muted);
+}
+
+.dev-server-screen__folder:first-child {
+  margin-top: 4px;
+}
+
 .dev-server-screen__row {
   display: grid;
   grid-template-columns: 14px minmax(0, 1fr) auto;

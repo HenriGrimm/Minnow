@@ -18,6 +18,8 @@ export interface ClassifiedAction {
   planScoped?: boolean;
   clampedShellRead?: boolean;
   floor: boolean;
+  /** First path outside the workspace, for tools that name one. */
+  outsidePath?: string;
   title: string;
   detail: string;
   grant: ActionGrant | null;
@@ -38,16 +40,21 @@ export function normalizeTurnClamp(value: unknown): TurnClamp | null;
 export function permissionLevelPromptLine(level: unknown): string;
 export function turnClampPromptLine(clamp: unknown): string;
 export function permissionPromptBlock(level: unknown, clamp: unknown): string;
-export function resolveActionPath(userPath: string, workspaceRoot: string, homeDir?: string): string;
+/** A folder added to the workspace. `shared`: a worktree chat edits its live copy. */
+export interface PermissionFolder { id: string; path: string; name?: string; shared?: boolean }
+export const SHARED_FOLDER_REASON: string;
+export function resolveActionPath(
+  userPath: string, workspaceRoot: string, homeDir?: string, folders?: readonly PermissionFolder[],
+): string;
 export function splitShellSegments(command: string): Array<{ text: string; pipe: boolean }>;
 export function classifyShellCommand(
   command: string,
-  options?: { workspaceRoot?: string; homeDir?: string },
+  options?: { workspaceRoot?: string; workspaceRoots?: string[]; sharedRoots?: string[]; cwd?: string; homeDir?: string },
 ): { readOnly: boolean; risk: ActionRisk; reasons: string[]; external: boolean; prefix: string };
 export function classifyToolCall(
   name: string,
   args?: Record<string, unknown>,
-  options?: { workspaceRoots?: string[]; homeDir?: string; toolHint?: 'read' | 'write' | 'destructive' | null },
+  options?: { workspaceRoots?: string[]; workspaceFolders?: readonly PermissionFolder[]; homeDir?: string; toolHint?: 'read' | 'write' | 'destructive' | null },
 ): ClassifiedAction;
 export function decidePermission(
   level: PermissionLevel,

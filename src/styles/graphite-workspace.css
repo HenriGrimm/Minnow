@@ -833,8 +833,7 @@ html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:no
 }
 
 .welcome-page__intro,
-.welcome-page__recents-search,
-.welcome-page__recents-unavailable {
+.welcome-page__recents-search {
   display: none;
 }
 
@@ -1055,12 +1054,6 @@ html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:no
   border-color: var(--mn-graphite-line-2, var(--mn-border-strong));
   border-radius: 7px;
   background: var(--mn-graphite-raised-2, var(--mn-surface-2));
-}
-
-.mn-graphite-workspace .welcome-page__recents-unavailable {
-  display: inline;
-  color: var(--mn-warning);
-  font-size: 11.5px;
 }
 
 .mn-graphite-workspace .welcome-page__project-default {

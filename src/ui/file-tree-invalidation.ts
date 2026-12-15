@@ -1,8 +1,8 @@
 import { getFilePanelState, patchFilePanelState } from '../state/file-panel';
 import { extractPathLikeArgs } from '../tools/path-args';
+import { treePathFromTool } from './file-tree-folders';
 import {
   dirname,
-  normalizeTreePath,
   pruneExpandedDirs,
   remapExpandedDirs,
 } from './file-tree-path';
@@ -11,7 +11,7 @@ import {
 function pathArgFromTool(args: Record<string, unknown>, key: string): string | undefined {
   const value = args[key];
   if (typeof value !== 'string' || !value.trim()) return undefined;
-  return normalizeTreePath(value.trim());
+  return treePathFromTool(value.trim());
 }
 
 /** Map a mutating filesystem tool to the parent directory listing(s) that need refresh. */
@@ -21,7 +21,7 @@ export function affectedDirsFromTool(
 ): string[] | null {
   switch (toolName) {
     case 'apply_patch':
-      return [...new Set(extractPathLikeArgs(toolName, args).map(p => dirname(normalizeTreePath(p))))];
+      return [...new Set(extractPathLikeArgs(toolName, args).map(p => dirname(treePathFromTool(p))))];
     case 'save_file':
     case 'append_file':
     case 'insert_at_line':

@@ -1,5 +1,6 @@
 /**
- * Workspace picker for the new-issue form when Issues scope is "all workspaces".
+ * Where a new issue goes: a workspace when Issues scope is "all workspaces", or
+ * a folder when the open workspace has several. The main folder is the default.
  */
 
 import {
@@ -14,6 +15,7 @@ import {
   getWorkspaceRecentItems,
   setWorkspaceFromServer,
 } from '../state/workspace';
+import { getAddedWorkspaceFolders, getWorkspaceFolders, hasSeveralFolders } from '../state/workspace-folders';
 
 export type NewIssueWorkspaceOption = {
   path: string;
@@ -51,9 +53,15 @@ export function buildNewIssueWorkspaceOptions(
   const current = getWorkspacePath();
   if (current.trim()) {
     add(current, getWorkspaceLabel() || 'Current workspace');
+    for (const folder of getAddedWorkspaceFolders()) add(folder.path, folder.name);
   }
 
   return options;
+}
+
+/** The folders of the open workspace, main first. */
+export function buildNewIssueFolderOptions(): NewIssueWorkspaceOption[] {
+  return getWorkspaceFolders().map(({ path, name }) => ({ path: normalizeWorkspacePath(path), label: name }));
 }
 
 /** Insert the workspace field into an existing or new new-issue form. */
@@ -70,13 +78,19 @@ export function ensureNewIssueWorkspaceField(form: HTMLElement): void {
   wrap.hidden = true;
 
   const workspaceLabel = document.createElement('span');
+  workspaceLabel.id = 'issuesNewWorkspaceLabel';
   workspaceLabel.textContent = 'Workspace';
 
   const select = document.createElement('select');
   select.id = 'issuesNewWorkspace';
   select.setAttribute('aria-label', 'Workspace');
 
-  wrap.append(workspaceLabel, select);
+  const hint = document.createElement('span');
+  hint.id = 'issuesNewWorkspaceHint';
+  hint.className = 'issues-new-form__workspace-hint';
+  hint.hidden = true;
+
+  wrap.append(workspaceLabel, select, hint);
   title.insertAdjacentElement('afterend', wrap);
 }
 
@@ -105,9 +119,13 @@ function paintWorkspaceSelect(
   }
 }
 
-/** Show or hide the workspace field and refresh its options from the server MRU. */
+/**
+ * Show or hide the field and refresh its options. `folder` starts the folder
+ * choice afresh when the form opens; without it the current choice is kept.
+ */
 export async function refreshNewIssueWorkspaceField(
   scope: 'all' | 'current_workspace',
+  options: { folder?: string } = {},
 ): Promise<void> {
   const form = document.getElementById('issuesNewForm');
   if (!form) return;
@@ -117,9 +135,24 @@ export async function refreshNewIssueWorkspaceField(
   const select = document.getElementById('issuesNewWorkspace');
   if (!(wrap instanceof HTMLLabelElement) || !(select instanceof HTMLSelectElement)) return;
 
-  const show = scope === 'all';
+  const folders = scope !== 'all' && hasSeveralFolders();
+  const show = scope === 'all' || folders;
   wrap.hidden = !show;
+  const label = folders ? 'Folder' : 'Workspace';
+  const labelNode = document.getElementById('issuesNewWorkspaceLabel');
+  if (labelNode) labelNode.textContent = label;
+  select.setAttribute('aria-label', label);
+  const hint = document.getElementById('issuesNewWorkspaceHint');
+  if (hint) {
+    hint.hidden = !folders;
+    hint.textContent = folders ? 'Issues keep the numbers of the folder they are in.' : '';
+  }
   if (!show) return;
+  if (folders) {
+    if (options.folder !== undefined) select.replaceChildren();
+    paintWorkspaceSelect(select, buildNewIssueFolderOptions(), options.folder ?? getWorkspacePath());
+    return;
+  }
 
   const cached = getWorkspaceRecentItems();
   paintWorkspaceSelect(select, buildNewIssueWorkspaceOptions(null, cached), getWorkspacePath());
@@ -135,14 +168,17 @@ export async function refreshNewIssueWorkspaceField(
   }
 }
 
-/** Target workspace for a new issue — current folder unless all-workspaces scope picks another. */
-export function getNewIssueWorkspacePath(scope: 'all' | 'current_workspace'): string {
-  if (scope !== 'all') return getWorkspacePath();
+/** Target for a new issue: the open workspace unless the form's field picks another workspace or folder. */
+export function getNewIssueWorkspacePath(
+  scope: 'all' | 'current_workspace',
+  fallback = getWorkspacePath(),
+): string {
+  if (scope !== 'all' && !hasSeveralFolders()) return fallback;
 
   const wrap = document.getElementById('issuesNewWorkspaceWrap');
   const select = document.getElementById('issuesNewWorkspace');
   if (wrap?.hidden || !(select instanceof HTMLSelectElement) || !select.value.trim()) {
-    return getWorkspacePath();
+    return fallback;
   }
   return normalizeWorkspacePath(select.value);
 }

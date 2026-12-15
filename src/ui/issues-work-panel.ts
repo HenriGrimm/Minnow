@@ -1,5 +1,5 @@
 import { mountSharedChatHost } from './shared-chat-host';
-import type { IssueCard } from '../types';
+import type { Chat, IssueCard } from '../types';
 import { notifyAskQuestionDisplayContextChanged } from '../chat/ask-question-display';
 import { subscribeIssueChatQuestions } from '../chat/issue-chat-host';
 import { linkedIssueChats, issueWorkChat, issueAgentCaption, issueDelivery } from '../issues/work-state';
@@ -12,6 +12,12 @@ import { worktreePathsEqual } from '../lib/worktree-list-parse';
 import { resetRegisteredWorktreePathCache } from '../lib/worktree-allowlist-client';
 import { issueWorkOperation, type IssueWorkRequest, type IssueWorkSnapshot } from '../state/git-api';
 import { getChatMirrorBinding } from '../state/chat-worktree';
+import { getWorkspacePath } from '../state/workspace';
+import { hasSeveralFolders } from '../state/workspace-folders';
+import { issueAddedFolder, issueRunWorkspacePath } from '../issues/workspace-scope';
+import { repoIdInFolder } from '../lib/issue-folder-repos.mjs';
+import { workspacePathsEqual } from '../lib/normalize-workspace-path';
+import { repoDisplayLabel } from './issues-workspace-label';
 import { lookupWorkspaceRepos } from '../state/workspace-repos';
 import { getChatRunActivity, subscribeChatRunActivity } from '../state/chat-run-activity';
 import { isChatStreaming, subscribeChatStreamEnd } from '../chat/streaming-state';
@@ -38,6 +44,8 @@ interface MountOptions {
 const operations = new Set<string>();
 const planApprovals = new Set<string>();
 const commitDrafts = new Map<string, string>();
+/** `together`: one of several checkouts the chat uses, so merging it never removes it. */
+interface RepoChoice { id: string; label: string; request: IssueWorkRequest; together?: boolean }
 let mountSequence = 0;
 const text = (tag: string, value: string, className = ''): HTMLElement => {
   const node = document.createElement(tag);
@@ -56,7 +64,7 @@ export function mountIssueWorkspace(options: MountOptions): { dispose: () => voi
   let reviewed: IssueWorkSnapshot | undefined;
   let inspectedPath = '';
   let selectedRepoId = '';
-  let repoChoices: Array<{ id: string; label: string; request: IssueWorkRequest }> = [];
+  let repoChoices: RepoChoice[] = [];
   let loading = false;
   let generation = 0;
   let error = '';
@@ -66,9 +74,12 @@ export function mountIssueWorkspace(options: MountOptions): { dispose: () => voi
   const current = () => findIssueById(id) ?? options.issue;
   const chat = () => (selectedChat ? findChatById(selectedChat) : undefined) ?? issueWorkChat(current());
   const busy = () => operations.has(id);
+  /** Where the linked chat works. It runs in this workspace for an added folder's issue. */
+  const workRoot = () => chat()?.worktreeRoot ||
+    (issueAddedFolder(current()) && chat()?.workspacePath) || current().workspacePath;
   const sourceRunning = () => (sessionState?.chats ?? []).some((entry) => {
     const source = entry.worktreeRoot || entry.workspacePath;
-    return source && worktreePathsEqual(source, chat()?.worktreeRoot || current().workspacePath) && getChatRunActivity(entry.id, entry) === 'running';
+    return source && worktreePathsEqual(source, workRoot()) && getChatRunActivity(entry.id, entry) === 'running';
   });
 
   const summary = document.createElement('section');
@@ -95,17 +106,44 @@ export function mountIssueWorkspace(options: MountOptions): { dispose: () => voi
   function action(label: string, icon: 'appChat' | 'gitMerge' | 'gitCommit' | 'refresh' | 'arrowUp' | 'close' | 'gitWorktree', handler: () => void, primary = false, disabled = false): HTMLButtonElement {
     return createDetailTextButton({ label, icon, onClick: handler, primary, disabled });
   }
+  const selectedRepo = () => repoChoices.find(row => row.id === selectedRepoId);
   function request(): IssueWorkRequest {
     const issue = current();
     const linked = chat();
-    const repo = repoChoices.find(row => row.id === selectedRepoId);
+    const repo = selectedRepo();
     return { ...(repo?.request ?? { cwd: issue.workspacePath, worktreePath: linked?.worktreeRoot || issue.workspacePath }),
       sourceHead: reviewed?.sourceHead, targetHead: reviewed?.targetHead, sourceBranch: reviewed?.sourceBranch,
       targetBranch: reviewed?.targetBranch, fingerprint: reviewed?.fingerprint };
   }
-  async function loadRepoChoices() {
+  /**
+   * With several folders a worktree chat has its own checkout of some and shares
+   * the rest. Pair each repository with where the chat changes it. Null when the
+   * chat does not run in this workspace.
+   */
+  async function loadFolderChoices(issue: IssueCard, linked: Chat | undefined): Promise<RepoChoice[] | null> {
+    const main = getWorkspacePath();
+    const folder = issueAddedFolder(issue);
+    const home = linked?.workspacePath ?? issue.workspacePath;
+    if (!hasSeveralFolders() || !workspacePathsEqual(issueRunWorkspacePath(issue), main) ||
+        !workspacePathsEqual(home, main) && !(folder && !linked)) return null;
+    const live = await lookupWorkspaceRepos({ checkoutPath: main });
+    const used = linked?.worktreeRoot ? await lookupWorkspaceRepos({ checkoutPath: linked.worktreeRoot, refresh: true }) : live;
+    if (!live || !used) return [];
+    const rows = live.flatMap((repo) => {
+      const at = used.find((row) => row.id === repo.id);
+      return at ? [{ repo, at, own: !worktreePathsEqual(at.absPath, repo.absPath) }] : [];
+    });
+    const together = rows.filter((row) => row.own).length > 1;
+    const assigned = folder ? [] : issueAssignedRepoIds(issue, main, live);
+    return rows.filter(({ repo }) => folder ? repo.folderId === folder.id : !assigned.length || assigned.includes(repo.id))
+      .map(({ repo, at }) => ({ id: repo.id, label: repoDisplayLabel(repo.id), together,
+        request: { cwd: repo.absPath, worktreePath: at.absPath } }));
+  }
+  async function loadRepoChoices(): Promise<RepoChoice[]> {
     const issue = current();
     const linked = chat();
+    const inFolders = await loadFolderChoices(issue, linked);
+    if (inFolders) return inFolders;
     const mirror = getChatMirrorBinding(linked);
     if (!mirror && linked?.worktreeRoot) return [];
     const workspace = mirror && linked?.workspacePath ? linked.workspacePath : issue.workspacePath;
@@ -113,12 +151,12 @@ export function mountIssueWorkspace(options: MountOptions): { dispose: () => voi
     if (mirror && linked) {
       const child = mirror.repos.find(row => repos?.some(repo => repo.id === row.id && worktreePathsEqual(repo.absPath, issue.workspacePath)));
       const ids = child ? [child.id] : issueAssignedRepoIds(issue, workspace, repos ?? []);
-      return mirror.repos.filter(row => !ids.length || ids.includes(row.id)).map(row => ({ id: row.id, label: row.id,
+      return mirror.repos.filter(row => !ids.length || ids.includes(row.id)).map(row => ({ id: row.id, label: repoDisplayLabel(row.id),
         request: { cwd: workspace, worktreePath: mirror.path, mirror: { chatId: linked.id, repoId: row.id } } }));
     }
     if (!repos?.some(repo => !repo.isRoot)) return [];
     const ids = issueAssignedRepoIds(issue, workspace, repos);
-    return repos.filter(repo => !ids.length || ids.includes(repo.id)).map(repo => ({ id: repo.id, label: repo.id,
+    return repos.filter(repo => !ids.length || ids.includes(repo.id)).map(repo => ({ id: repo.id, label: repoDisplayLabel(repo.id),
       request: { cwd: repo.absPath, worktreePath: repo.absPath } }));
   }
   function paintSummary(): void {
@@ -165,17 +203,17 @@ export function mountIssueWorkspace(options: MountOptions): { dispose: () => voi
     paintFooter();
   }
   async function recordDelivery(result: IssueWorkSnapshot, operationInput: IssueWorkRequest, chatId: string,
-    siblings: readonly IssueWorkRequest[]): Promise<void> {
+    siblings: readonly IssueWorkRequest[], repoId: string | undefined): Promise<void> {
     const issue = current();
     if (!result.merged) return;
     if (result.worktreeRemoved) detachLinkedChats(operationInput.worktreePath || '');
-    appendIssueLinks(id, { gitLinks: [{ kind: 'commit', ref: result.sha!, title: `[${id}] ${issue.title}`, repo: result.repoId }] });
+    appendIssueLinks(id, { gitLinks: [{ kind: 'commit', ref: result.sha!, title: `[${id}] ${issue.title}`, repo: result.repoId ?? repoId }] });
     const remaining = await Promise.all(siblings.map(request => issueWorkOperation('Inspect', request)));
-    const complete = !operationInput.mirror || remaining.every(repo => repo.ok && !repo.dirty && !repo.ahead);
+    const complete = remaining.every(repo => repo.ok && !repo.dirty && !repo.ahead);
     appendIssueActivity(id, { kind: 'work-merged', actorKind: 'user', data: {
       chatId, sha: result.sha || '', mergeSha: result.mergeSha || '', sourceBranch: result.sourceBranch || '', targetBranch: result.targetBranch || '', worktreePath: operationInput.worktreePath || '',
-      repoId: result.repoId || '', worktreeRemoved: Boolean(result.worktreeRemoved), branchRemoved: Boolean(result.branchRemoved),
-      cleanupRequested: cleanup && !operationInput.mirror, cleanupError: result.cleanupError || '', complete,
+      repoId: result.repoId || repoId || '', worktreeRemoved: Boolean(result.worktreeRemoved), branchRemoved: Boolean(result.branchRemoved),
+      cleanupRequested: operationInput.cleanup === true, cleanupError: result.cleanupError || '', complete,
     } });
     if (!complete) return;
     const done = statusIdForRole(getIssuesTaxonomySync(), 'done');
@@ -196,17 +234,23 @@ export function mountIssueWorkspace(options: MountOptions): { dispose: () => voi
     if (busy() || loading || !reviewed?.ok || sourceRunning()) return;
     const operationChatId = chat()?.id || '';
     const target = request();
-    const siblings = target.mirror ? repoChoices.filter(row => row.id !== selectedRepoId).map(row => row.request) : [];
-    const input = { ...target, message: commitDrafts.get(id) ?? `[${id}] ${current().title}`, cleanup: cleanup && !target.mirror };
+    const choice = selectedRepo();
+    const together = Boolean(target.mirror || choice?.together);
+    // A folder the chat shares has changes of its own and does not hold the issue open.
+    const siblings = together ? repoChoices.filter(row => row.id !== selectedRepoId &&
+      (row.request.mirror || !worktreePathsEqual(row.request.cwd, row.request.worktreePath ?? ''))).map(row => row.request) : [];
+    // Links are stored relative to the issue's own folder.
+    const repoId = choice && hasSeveralFolders() ? repoIdInFolder(issueAddedFolder(current())?.id, choice.id) : target.mirror?.repoId;
+    const input = { ...target, message: commitDrafts.get(id) ?? `[${id}] ${current().title}`, cleanup: cleanup && !together };
     if (reviewed.dirty && !input.message.trim()) { error = 'Enter a commit message'; paintFooter(); return; }
     operations.add(id);
     error = '';
     paintFooter();
     const result = await issueWorkOperation(kind, input);
-    if (result.ok && kind === 'Merge') await recordDelivery(result, input, operationChatId, siblings);
+    if (result.ok && kind === 'Merge') await recordDelivery(result, input, operationChatId, siblings, repoId);
     operations.delete(id);
     if (result.ok && kind === 'Commit' && result.sha) {
-      appendIssueLinks(id, { gitLinks: [{ kind: 'commit', ref: result.sha, title: input.message, repo: input.mirror?.repoId }] });
+      appendIssueLinks(id, { gitLinks: [{ kind: 'commit', ref: result.sha, title: input.message, repo: repoId }] });
       appendIssueActivity(id, { kind: 'work-committed', actorKind: 'user', data: { sha: result.sha, chatId: operationChatId } });
     }
     confirming = false;
@@ -215,7 +259,7 @@ export function mountIssueWorkspace(options: MountOptions): { dispose: () => voi
     else if (result.cleanupError) error = `Merged successfully. Cleanup needs attention: ${result.cleanupError}`;
     reviewed = undefined;
     paintSummary();
-    if (result.merged && !input.mirror) { paintWork(); paintFooter(); }
+    if (result.merged && !together) { paintWork(); paintFooter(); }
     else {
       const message = error;
       await inspect();
@@ -250,7 +294,7 @@ export function mountIssueWorkspace(options: MountOptions): { dispose: () => voi
       if (issue.planPath) section.append(text('p', issue.planPath, 'issues-work-path'));
       const controls = document.createElement('div');
       controls.className = 'issues-work-actions';
-      if (issue.planPath && options.onOpenPlan) controls.append(action('Review plan', 'appChat', () => options.onOpenPlan?.(issue.planPath!, chat()?.worktreeRoot || issue.workspacePath)));
+      if (issue.planPath && options.onOpenPlan) controls.append(action('Review plan', 'appChat', () => options.onOpenPlan?.(issue.planPath!, workRoot())));
       controls.append(action(pending ? 'Approving…' : 'Approve plan', 'arrowUp', () => {
         if (planApprovals.has(plan.groupId)) return;
         planApprovals.add(plan.groupId);
@@ -351,7 +395,7 @@ export function mountIssueWorkspace(options: MountOptions): { dispose: () => voi
     tools.className = 'issues-work-actions';
     if (linked) tools.append(picker, action('Open in Code', 'appChat', () => {
       void import('../os/code-window-command').then(async ({ routeCodeWindowCommand }) => {
-        if (await routeCodeWindowCommand({ kind: 'chat', chatId: linked.id, workspacePath: current().workspacePath })) return;
+        if (await routeCodeWindowCommand({ kind: 'chat', chatId: linked.id, workspacePath: issueAddedFolder(current()) && linked.workspacePath || current().workspacePath })) return;
         const { launchCodeWithChat } = await import('../os/chat-launch');
         await launchCodeWithChat(linked.id);
       });
@@ -416,7 +460,7 @@ export function mountIssueWorkspace(options: MountOptions): { dispose: () => voi
     if (reviewed.dirty) footer.append(label, text('p', 'Commits all changes listed in this checkout, including staged and untracked files.', 'issues-work-note'));
     const choices = document.createElement('div');
     choices.className = 'issues-work-actions';
-    if (reviewed.isolated && !request().mirror) {
+    if (reviewed.isolated && !request().mirror && !selectedRepo()?.together) {
       const cleanupLabel = document.createElement('label');
       const checkbox = document.createElement('input');
       checkbox.type = 'checkbox';

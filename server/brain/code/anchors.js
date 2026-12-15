@@ -3,7 +3,7 @@
  */
 
 import fs from 'node:fs/promises';
-import { getEffectiveWorkspaceRoot } from '../../runtime/path-access.js';
+import { getEffectiveWorkspaceFolders, getEffectiveWorkspaceRoot, runWithToolContext } from '../../runtime/path-access.js';
 import { brainWorkspaceKeyFromPath, getBrainStatePath } from '../paths.js';
 import { getCodeDb } from './schema.js';
 
@@ -133,7 +133,12 @@ export async function resolveAnchorsToCode(anchorIds) {
   const anchors = Array.isArray(anchorIds) ? anchorIds : [];
   const resolved = [];
   for (const symbolId of anchors) {
-    const { symbol, text, error } = await readSymbol(String(symbolId));
+    // An anchor into an added folder is read from that folder's own index.
+    const { repo } = parseAnchorSymbolId(symbolId);
+    const owner = getEffectiveWorkspaceFolders().find((folder) => !folder.isMain && brainWorkspaceKeyFromPath(folder.path) === repo);
+    const read = () => readSymbol(String(symbolId));
+    const { symbol, text, error } = await (owner
+      ? runWithToolContext(read, { workspaceRoot: owner.path, workspaceFolders: [] }) : read());
     resolved.push({
       symbolId: String(symbolId),
       symbol,

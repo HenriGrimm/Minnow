@@ -1,3 +1,4 @@
+import { isPairedDevice } from '../api/session-token';
 import { isFileTreeServerAvailable } from './file-tree-server';
 import { getFileTreeClipboard } from './file-tree-clipboard';
 import { pasteTargetDirForPath } from './file-tree-path';
@@ -305,6 +306,10 @@ function buildBackgroundMenuItems(targetDir: string): MenuItemDef[] {
       disabled: offline,
       action: () => fileTreeOps.createFolderInDir(targetDir),
     },
+    ...(isPairedDevice() ? [] : [{
+      label: 'Add folder to workspace…',
+      action: () => void import('./workspace-folder-actions').then((m) => m.addFoldersToWorkspace()),
+    }]),
   ];
 }
 

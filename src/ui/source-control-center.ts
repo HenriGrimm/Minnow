@@ -15,7 +15,8 @@ import {
 import { forgeRefresh, forgeStatus, prList, type ForgeStatus } from '../state/forge-api';
 import { matchPrForBranch } from '../chat/review/pr-review-target';
 import { startPrReview } from '../chat/review/run-pr-review';
-import { getWorkspacePath } from '../state/workspace';
+import { getWorkspaceLabel, getWorkspacePath, loadWorkspaceFromServer } from '../state/workspace';
+import { hasSeveralFolders, subscribeWorkspaceFolders } from '../state/workspace-folders';
 import { normalizeWorkspacePath } from '../lib/normalize-workspace-path';
 import { filterUserFacingBranches, getPrincipalWorktree, parseWorktreeListPorcelain, worktreePathsEqual } from '../lib/worktree-list-parse';
 import { resolveTrunkBranchName } from '../lib/git-trunk-branch';
@@ -51,16 +52,33 @@ import { listWorktrees } from '../state/worktree-service';
 import { otherChatsUsingCheckout } from './chat-checkout-guard';
 import {
   buildRepoMenuItems,
+  missingWorkspaceFolders,
   pickDefaultRepo,
+  readAllRepositories,
   readRememberedRepo,
+  rememberAllRepositories,
   rememberRepo,
   repoForPanelCwd,
   repoLabel,
+  repoLabels,
   repoPanelCwd,
+  repoRowHint,
+  repoSharedFolders,
 } from './scc-repo-switcher';
 import { openContextMenu } from './context-menu';
 import { getActiveViewerTabPath } from './file-viewer-tab-store';
 import { createChangesView, focusCommitMessage } from './scc-changes';
+import { createAllChangesView } from './scc-changes-all';
+import { createAllPullsView } from './scc-pulls-all';
+import {
+  BACKGROUND_REPO_STATUS_MS,
+  clearRepoStatuses,
+  eachLimited,
+  getRepoStatus,
+  recordRepoStatus,
+  refreshRepoStatuses,
+  subscribeRepoStatuses,
+} from './scc-repo-status';
 import { pushWithPublishPrompt } from './git-publish-push';
 import { pullWithStrategyChoice } from './git-pull-choice';
 import { createActionsView } from './scc-actions';
@@ -68,7 +86,7 @@ import { createReleasesView } from './scc-releases';
 import { createHistoryView } from './scc-history';
 import { createPullsView, requestPullsSelection } from './scc-pulls';
 import { createBranchesView, createStashesView, createWorktreesView } from './scc-refs';
-import { refreshForgeRailBadges, refreshGitRailBadges } from './scc-rail-badges';
+import { countOpenPulls, refreshForgeRailBadges, refreshGitRailBadges } from './scc-rail-badges';
 import { isCommandPaletteOpen, openCommandPalette } from './command-palette';
 import { registerCommandSource, type Command } from './command-registry';
 import { loadUtilityModelConfig } from '../config/utility-model-meta';
@@ -78,7 +96,9 @@ import {
   emptyState,
   stateDot,
   type SccBadge,
+  type SccAllContext,
   type SccContext,
+  type SccRepoTarget,
   type SccSectionId,
   type SccView,
 } from './scc-shared';
@@ -88,6 +108,10 @@ let pendingOpenOptions: { section?: SccSectionId; cwd?: string } | undefined;
 
 const GIT_POLL_MS = 5_000;
 const FORGE_POLL_MS = 60_000;
+/** With every repository on screen, the header's one is off screen and read on every nth tick. */
+const HIDDEN_REPO_TICKS = 6;
+/** Counting pull requests asks GitHub once per repository, so it is done on every nth tick. */
+const PULL_COUNT_TICKS = 5;
 const syncActions = {
   Fetch: { run: gitFetch, progress: 'Fetching', completed: 'Fetched', success: 'Fetched remotes' },
   Pull: { run: pullWithStrategyChoice, progress: 'Pulling', completed: 'Pulled', success: 'Pulled changes' },
@@ -102,6 +126,8 @@ interface SectionDef {
   icon: IconName;
   group: 'Repository' | 'GitHub';
   create: (ctx: SccContext) => SccView;
+  /** The same section for every repository at once. */
+  createAll?: (ctx: SccAllContext) => SccView;
 }
 
 let root: HTMLElement | null = null;
@@ -123,6 +149,20 @@ const viewCache = new Map<SccSectionId, SccView>();
 function dropCachedViews(): void {
   for (const view of viewCache.values()) view.destroy();
   viewCache.clear();
+}
+/** Pages that show every repository. They outlive a change of the one behind History and Branches. */
+const allViews = new Map<SccSectionId, SccView>();
+/** Bumped when those pages are dropped, so a late action from one does nothing. */
+let allViewsVersion = 0;
+let allTargets: SccRepoTarget[] | null = null;
+/** A commit message typed on one Changes page, carried to the other when the choice of repositories changes. */
+let movedDraft = '';
+
+function dropAllViews(): void {
+  for (const view of allViews.values()) view.destroy();
+  allViews.clear();
+  allViewsVersion += 1;
+  allTargets = null;
 }
 const badges = new Map<SccSectionId, SccBadge>();
 
@@ -146,18 +186,25 @@ let keyHandler: ((event: KeyboardEvent) => void) | null = null;
 let busy = false;
 let forgePollInFlight = false;
 let gitPollInFlight = false;
-const viewRefreshes = new WeakMap<SccView, Promise<void>>();
+const viewRefreshes = new WeakMap<SccView, { promise: Promise<void>; timed: boolean }>();
+let gitTicks = 0;
+let forgeTicks = 0;
 
-function refreshActiveView(): Promise<void> {
+function refreshActiveView(onTimer = false): Promise<void> {
   const view = activeView;
   if (!view || !isSourceControlCenterOpen()) return Promise.resolve();
+  const timed = onTimer && Boolean(view.poll);
   const pending = viewRefreshes.get(view);
-  if (pending) return pending;
-  const refresh = Promise.resolve().then(() => {
-    if (activeView === view && isSourceControlCenterOpen()) return view.refresh();
-  }).finally(() => viewRefreshes.delete(view));
+  // A timer's partial refresh can't stand in for a full one.
+  if (pending && (timed || !pending.timed)) return pending.promise;
+  const refresh = {
+    timed,
+    promise: Promise.resolve().then(() => {
+      if (activeView === view && isSourceControlCenterOpen()) return timed ? view.poll!() : view.refresh();
+    }).finally(() => { if (viewRefreshes.get(view) === refresh) viewRefreshes.delete(view); }),
+  };
   viewRefreshes.set(view, refresh);
-  return refresh;
+  return refresh.promise;
 }
 
 // Header elements, rebuilt only on open.
@@ -172,6 +219,9 @@ let fetchBtn: HTMLButtonElement | null = null;
 let pullBtn: HTMLButtonElement | null = null;
 let pushBtn: HTMLButtonElement | null = null;
 let syncEl: HTMLElement | null = null;
+let railReposEl: HTMLElement | null = null;
+/** Commits to pull and push in the repository behind the header. */
+const syncCounts = { Pull: 0, Push: 0 };
 
 // ── Open state ───────────────────────────────────────────────────────────────
 
@@ -211,6 +261,7 @@ function sections(): SectionDef[] {
       icon: 'gitCommit',
       group: 'Repository',
       create: (ctx) => createChangesView(ctx),
+      createAll: (ctx) => createAllChangesView(ctx),
     },
     {
       id: 'history',
@@ -249,6 +300,7 @@ function sections(): SectionDef[] {
       icon: 'gitPullRequest',
       group: 'GitHub',
       create: (ctx) => createPullsView(ctx, { getForgeStatus: () => forge }),
+      createAll: (ctx) => createAllPullsView(ctx),
     },
     {
       id: 'checks',
@@ -299,6 +351,145 @@ function sectionContext(): SccContext {
     openWorktree: async (path) => { if (current()) await showCheckoutScope(path, false, repo?.id); },
   };
 }
+
+// ── Every repository at once ─────────────────────────────────────────────────
+
+const coversAllRepositories = (section: SccSectionId): boolean => section === 'changes' || section === 'pulls';
+
+/** Changes and Pull requests cover every repository, unless a linked worktree is being viewed. */
+function allScope(): boolean {
+  return workspaceRepos.length > 1 && readAllRepositories(getWorkspacePath())
+    && Boolean(repoForPanelCwd(panelCwd ?? repoScopePath, workspaceRepos, repoScopePath));
+}
+
+function allRepositoriesShown(): boolean {
+  return coversAllRepositories(activeSection) && allScope();
+}
+
+function repositoryTargets(): SccRepoTarget[] {
+  if (allTargets) return allTargets;
+  const labels = repoLabels(workspaceRepos);
+  allTargets = workspaceRepos.map((repo) => ({
+    id: repo.id,
+    label: labels.get(repo.id)!,
+    absPath: repo.absPath,
+    sharedFolders: repoSharedFolders(repo),
+    ctx: targetContext(repo),
+  }));
+  return allTargets;
+}
+
+/** What a page for `repo` alone would get. Every call names that repository's own folder. */
+function targetContext(repo: WorkspaceRepo): SccContext {
+  const workspace = getWorkspacePath().trim();
+  const version = allViewsVersion;
+  const current = () => version === allViewsVersion && workspace === getWorkspacePath().trim();
+  return {
+    getCwd: () => repo.absPath,
+    getBranch: () => getRepoStatus(repo)?.branch ?? '',
+    repoKey: `${workspace}\0${repo.id}`,
+    sharedCheckout: () => (current() ? sharedCheckout(repo.absPath, workspace) : undefined),
+    refreshAll: async () => { if (current()) await refreshAll(); },
+    refreshSection: async () => { if (current()) await activeView?.refresh(); },
+    goTo: (section) => { if (current()) void showSection(section); },
+    setBadge: () => undefined,
+    openWorktree: async (path) => { if (current()) await showCheckoutScope(path, false, repo.id); },
+  };
+}
+
+function allContext(): SccAllContext {
+  const version = allViewsVersion;
+  const current = () => version === allViewsVersion;
+  return {
+    repos: repositoryTargets,
+    missing: missingWorkspaceFolders,
+    setBadge: (section, badge) => { if (current() && allScope()) applyRailBadge(section, badge); },
+    showRepository: (id) => {
+      const repo = workspaceRepos.find((row) => row.id === id);
+      if (current() && repo) void selectRepo(repo);
+    },
+  };
+}
+
+const commitDraft = (view: SccView | undefined) => view?.root.querySelector<HTMLTextAreaElement>('.scc-commit__input');
+
+/** Switch Changes and Pull requests between every repository and one. */
+function setAllRepositories(all: boolean): void {
+  const workspace = getWorkspacePath();
+  if (readAllRepositories(workspace) === all) return;
+  const input = commitDraft((all ? viewCache : allViews).get('changes'));
+  if (input?.value) {
+    movedDraft = input.value;
+    input.value = '';
+    input.dispatchEvent(new Event('input'));
+  }
+  rememberAllRepositories(workspace, all);
+}
+
+function placeMovedDraft(view: SccView): void {
+  const input = movedDraft ? commitDraft(view) : undefined;
+  if (!input) return;
+  if (!input.value) {
+    input.value = movedDraft;
+    input.dispatchEvent(new Event('input'));
+  }
+  movedDraft = '';
+}
+
+async function showAllRepositories(): Promise<void> {
+  setAllRepositories(true);
+  if (!coversAllRepositories(activeSection)) {
+    await showSection('changes');
+    return;
+  }
+  // A linked worktree belongs to one repository, so go back to the workspace's own checkouts.
+  if (!allScope()) await showCheckoutScope(undefined, false, selectedRepoId);
+  else {
+    await showSection(activeSection);
+    await refreshForgeState();
+  }
+}
+
+/** The rail's counts for every repository, from whatever has been read so far. */
+function paintAllChangesBadge(): void {
+  const total = workspaceRepos.reduce((sum, repo) => sum + (getRepoStatus(repo)?.changed ?? 0), 0);
+  applyRailBadge('changes', total ? { kind: 'count', value: total } : null);
+}
+
+async function refreshAllPullsBadge(): Promise<void> {
+  // The page itself keeps the count right while it is open.
+  const due = () => allScope() && activeSection !== 'pulls' && isSourceControlCenterOpen();
+  if (!due()) return;
+  const version = allViewsVersion;
+  const count = await countOpenPulls(workspaceRepos.map((repo) => repo.absPath));
+  if (version !== allViewsVersion || !due()) return;
+  applyRailBadge('pulls', count ? { kind: 'count', value: count } : null);
+}
+
+/** Keep the rows of repositories that are not on screen roughly current. */
+async function refreshOtherRepositories(): Promise<void> {
+  if (workspaceRepos.length > 1 && (hasSeveralFolders() || allScope())) {
+    await refreshRepoStatuses(workspaceRepos, BACKGROUND_REPO_STATUS_MS);
+    if (allScope() && activeSection !== 'changes') paintAllChangesBadge();
+  }
+}
+
+// The branches, counts and sync numbers of every repository come from one shared cache.
+subscribeRepoStatuses(() => {
+  if (!root || !isSourceControlCenterOpen()) return;
+  paintRailRepositories();
+  if (!allScope()) return;
+  paintAllChangesBadge();
+  if (allRepositoriesShown()) paintSyncMode();
+});
+
+// A folder was added, removed, renamed or went missing.
+subscribeWorkspaceFolders(() => {
+  clearRepoStatuses();
+  allTargets = null;
+  if (!root || !isSourceControlCenterOpen() || checkoutWorkspace !== getWorkspacePath()) return;
+  void showCheckoutScope(viewingCheckout(), true, selectedRepoId);
+});
 
 function buildShell(): HTMLElement {
   const shell = el('div', 'scc-root');
@@ -442,6 +633,7 @@ function syncPreferenceKey(): string {
 
 function mainButtonsSyncAll(): boolean {
   if (workspaceRepos.length < 2) return false;
+  if (allRepositoriesShown()) return true;
   const key = syncPreferenceKey();
   const remembered = syncAllByWorkspace.get(key);
   if (remembered !== undefined) return remembered;
@@ -459,10 +651,11 @@ function setMainButtonsSyncAll(enabled: boolean): void {
 }
 
 function syncTargets(): { label: string; cwd: string }[] {
-  const selected = currentRepository();
+  const selected = allRepositoriesShown() ? null : currentRepository();
   const checkout = effectiveCwd() ?? getWorkspacePath();
+  const labels = repoLabels(workspaceRepos);
   return workspaceRepos.map(repo => ({
-    label: repoLabel(repo).label,
+    label: labels.get(repo.id)!,
     cwd: repo.id === selected?.id ? checkout : repo.absPath,
   }));
 }
@@ -523,6 +716,10 @@ function buildBody(): HTMLElement {
     railEl.appendChild(item);
   }
 
+  railReposEl = el('div', 'scc-rail__repos');
+  railReposEl.hidden = true;
+  railEl.appendChild(railReposEl);
+
   const footnote = el('p', 'scc-rail__footnote');
   const footnoteText = el('span', undefined, 'Commit messages and summaries use your utility model.');
   footnote.append(createIcon('sparkles', { size: 13 }), footnoteText);
@@ -553,15 +750,19 @@ async function showSection(id: SccSectionId): Promise<void> {
   const def = sections().find((section) => section.id === id);
   if (!def) return;
 
-  if (activeSection === id && activeView) {
+  const all = def.createAll && allScope() ? def.createAll : undefined;
+  const cache = all ? allViews : viewCache;
+  const cached = cache.get(id);
+  if (activeSection === id && activeView && activeView === cached) {
     activeView.activate?.();
     return;
   }
 
   activeSection = id;
-  const cached = viewCache.get(id);
-  activeView = cached ?? def.create(sectionContext());
-  if (!cached) viewCache.set(id, activeView);
+  activeView = cached ?? (all ? all(allContext()) : def.create(sectionContext()));
+  if (!cached) cache.set(id, activeView);
+  if (id === 'changes') placeMovedDraft(activeView);
+  if (workspaceRepos.length > 1) paintHeader();
 
   paneEl.replaceChildren(activeView.root);
   paneEl.setAttribute('aria-label', def.label);
@@ -615,8 +816,15 @@ const gitStatePoll = createPollingTask(async signal => {
   const current = () => !signal.aborted && isSourceControlCenterOpen() && version === checkoutVersion;
   const status = await gitStatus(cwd, signal);
   if (!current()) return;
+  const repo = currentRepository();
+  if (repo && worktreePathsEqual(cwd ?? getWorkspacePath(), repo.absPath)) recordRepoStatus(repo, status);
 
   if (!status.ok) {
+    // One repository that can't be read must not hide the others.
+    if (allRepositoriesShown()) {
+      setNoRepo(false);
+      return;
+    }
     if (discoveryFailed || isMissingGitRepositoryError(status.error)) {
       setNoRepo(true);
       return;
@@ -636,10 +844,13 @@ const gitStatePoll = createPollingTask(async signal => {
   }
 
   paintHeader();
-  paintSyncCount(pullBtn, 'Pull', status.behind ?? 0);
-  paintSyncCount(pushBtn, 'Push', status.ahead ?? 0);
+  syncCounts.Pull = status.behind ?? 0;
+  syncCounts.Push = status.ahead ?? 0;
+  paintSyncMode();
 
-  await refreshGitRailBadges((section, badge) => { if (current()) applyRailBadge(section, badge); }, {
+  await refreshGitRailBadges((section, badge) => {
+    if (current() && !(section === 'changes' && allScope())) applyRailBadge(section, badge);
+  }, {
     cwd,
     status,
     branchCount: localBranches.length + new Set(remoteBranches.filter((ref) => !isSkippedRemoteRef(ref)).map(displayRemoteRef)).size,
@@ -671,6 +882,7 @@ async function refreshForgeStateInner(): Promise<void> {
     cwd,
     branch: currentBranch,
     forge,
+    pulls: !allScope(),
   });
 }
 
@@ -705,11 +917,13 @@ function sharedCheckout(cwd: string, workspace: string) {
 
 function paintHeader(): void {
   const workspace = getWorkspacePath().trim();
-  syncEl?.toggleAttribute('data-multi-repo', workspaceRepos.length > 1);
+  const everyRepo = allRepositoriesShown();
+  // With every repository on screen the main buttons already cover them all.
+  syncEl?.toggleAttribute('data-multi-repo', workspaceRepos.length > 1 && !everyRepo);
   paintSyncMode();
 
   if (repoNameEl) {
-    const name = workspace.split(/[\\/]/).filter(Boolean).pop() ?? 'Repository';
+    const name = (hasSeveralFolders() && getWorkspaceLabel()) || workspace.split(/[\\/]/).filter(Boolean).pop() || 'Repository';
     repoNameEl.textContent = name;
     repoNameEl.title = workspace;
   }
@@ -721,21 +935,25 @@ function paintHeader(): void {
   }
 
   const currentRepo = currentRepository();
-  const repositoryLabel = currentRepo ? repoLabel(currentRepo).label : 'Choose repository';
+  const repositoryLabel = everyRepo ? 'All repositories'
+    : currentRepo ? repoLabels(workspaceRepos).get(currentRepo.id)! : 'Choose repository';
   if (repoBtn) {
-    repoBtn.hidden = workspaceRepos.length < 2;
+    repoBtn.hidden = !hasRepositoryChoice();
     const label = repoBtn.querySelector('.scc-btn__label');
     if (label) label.textContent = repositoryLabel;
     repoBtn.title = currentRepo ? `Switch repository · ${repositoryLabel}` : 'Switch repository';
     repoBtn.setAttribute('aria-haspopup', 'menu');
   }
   if (repoLabelEl) {
-    repoLabelEl.hidden = !currentRepo || currentRepo.isRoot || workspaceRepos.length > 1;
+    repoLabelEl.hidden = !currentRepo || currentRepo.isRoot || hasRepositoryChoice();
     repoLabelEl.textContent = repositoryLabel;
   }
 
   const viewing = viewingCheckout();
+  // A branch or worktree belongs to one repository; each group names its own.
+  if (branchBtn) branchBtn.hidden = everyRepo;
   if (worktreeBtn) {
+    worktreeBtn.hidden = everyRepo && !viewing;
     const label = worktreeBtn.querySelector('.scc-btn__label');
     const name = viewing ? displayWorktreeTitle({ path: viewing, branch: currentBranch || undefined }) : 'Local';
     if (label) label.textContent = name;
@@ -758,6 +976,57 @@ function paintHeader(): void {
       worktreeBtn.title = `${worktreeBtn.title}\n${chatName} uses ${where}, not this checkout.`;
     }
   }
+  paintRailRepositories();
+  paintForgeChip();
+}
+
+/** Something to pick between: several repositories, or one beside a folder that can't be found. */
+function hasRepositoryChoice(): boolean {
+  return workspaceRepos.length > 1 || (workspaceRepos.length === 1 && missingWorkspaceFolders().length > 0);
+}
+
+/** Repositories of a workspace with several folders, with their branch and changes. */
+function paintRailRepositories(): void {
+  if (!railReposEl) return;
+  const shown = hasSeveralFolders() && hasRepositoryChoice();
+  railReposEl.hidden = !shown;
+  if (!shown) {
+    railReposEl.replaceChildren();
+    return;
+  }
+  const focused = railReposEl.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.repo : undefined;
+  const labels = repoLabels(workspaceRepos);
+  const everyRepo = allRepositoriesShown();
+  const row = (id: string, label: string, branch: string, count: string, onClick?: () => void): HTMLButtonElement => {
+    const item = el('button', 'scc-railrepo');
+    item.type = 'button';
+    item.dataset.repo = id;
+    item.disabled = !onClick;
+    item.append(el('span', 'scc-repogroup__name', label), el('span', 'scc-repogroup__branch', branch), el('span', 'scc-railrepo__count', count));
+    item.title = [label, branch].filter(Boolean).join(' · ');
+    if (onClick) item.addEventListener('click', onClick);
+    return item;
+  };
+  const rows: HTMLElement[] = [el('p', 'scc-rail__group', 'Repositories')];
+  if (workspaceRepos.length > 1) {
+    const all = row('*', 'All repositories', '', '', () => void showAllRepositories());
+    all.setAttribute('aria-current', String(everyRepo));
+    rows.push(all);
+  }
+  for (const repo of workspaceRepos) {
+    const status = getRepoStatus(repo);
+    const item = row(repo.id, labels.get(repo.id)!, status?.branch ?? '', status?.changed ? String(status.changed) : '', () => void selectRepo(repo));
+    item.setAttribute('aria-current', String(!everyRepo && repo.id === selectedRepoId));
+    item.setAttribute('aria-label', [labels.get(repo.id), repoRowHint(repo)].filter(Boolean).join(', '));
+    rows.push(item);
+  }
+  for (const folder of missingWorkspaceFolders()) {
+    const item = row(`missing:${folder.id}`, folder.name, '', 'Not found');
+    item.title = folder.path;
+    rows.push(item);
+  }
+  railReposEl.replaceChildren(...rows);
+  if (focused) rows.find((item) => item.dataset.repo === focused)?.focus();
 }
 
 /** Checkout the active chat runs in: undefined for the workspace, null without a chat. */
@@ -769,17 +1038,42 @@ function activeChatCheckout(): string | undefined | null {
 }
 
 function openRepoSwitcher(): void {
-  if (!repoBtn || workspaceRepos.length < 2) return;
-  openContextMenu({
+  if (!repoBtn || !hasRepositoryChoice()) return;
+  const repos = workspaceRepos;
+  const { root: menu } = openContextMenu({
     anchor: repoBtn,
     restoreFocus: repoBtn,
     label: 'Switch repository',
-    items: buildRepoMenuItems(workspaceRepos, selectedRepoId ?? null, (repo) => void selectRepo(repo)),
+    items: buildRepoMenuItems(repos, selectedRepoId ?? null, (repo) => void selectRepo(repo),
+      repos.length > 1 && coversAllRepositories(activeSection)
+        ? { selected: allRepositoriesShown(), onPick: () => void showAllRepositories() } : undefined),
   });
+  // Open at once with what is known, then fill in branches and counts as they arrive.
+  const paint = () => {
+    for (const repo of repos) {
+      const item = [...menu.querySelectorAll<HTMLElement>('.mn-menu__item')].find((row) => row.dataset.id === `repo:${repo.id}`);
+      const text = item?.querySelector('.mn-menu__text');
+      const hint = repoRowHint(repo);
+      if (!text || !hint) continue;
+      const node = text.querySelector('.mn-menu__hint') ?? text.appendChild(el('span', 'mn-menu__hint'));
+      if (node.textContent !== hint) node.textContent = hint;
+    }
+  };
+  const unsubscribe = subscribeRepoStatuses(() => (menu.isConnected ? paint() : unsubscribe()));
+  void refreshRepoStatuses(repos, GIT_POLL_MS).then(() => { unsubscribe(); if (menu.isConnected) paint(); });
 }
 
 async function selectRepo(repo: WorkspaceRepo): Promise<void> {
-  if (repo.id === selectedRepoId) return;
+  const narrowed = allRepositoriesShown();
+  if (narrowed) setAllRepositories(false);
+  if (repo.id === selectedRepoId) {
+    if (!narrowed) return;
+    rememberRepo(getWorkspacePath(), repo.id);
+    await showSection(activeSection);
+    await refreshAll();
+    await refreshForgeState();
+    return;
+  }
   rememberRepo(getWorkspacePath(), repo.id);
   await setCwd(repoPanelCwd(repo) ?? repoScopePath, repo.id);
 }
@@ -815,8 +1109,10 @@ async function loadWorkspaceRepos(cwd: string | undefined, refresh = false, pref
     }
   }
   if (request !== scopeRequest || workspace !== getWorkspacePath()) return null;
+  if (checkoutWorkspace !== workspace || repoScopePath !== scope) dropAllViews();
   workspaceRepos = repos;
   repoScopePath = scope;
+  allTargets = null;
   discoveryFailed = checkoutDiscoveryFailed || discovered === null;
   if (checkout && scope === workspace) return { cwd: checkout, repoId: repo?.id };
   const pick = pickDefaultRepo(repos, {
@@ -831,11 +1127,12 @@ function paintSyncCount(action: HTMLButtonElement | null, label: 'Pull' | 'Push'
   if (!action) return;
   const badge = action.querySelector<HTMLElement>('.scc-head__sync-count')!;
   const text = count > 0 ? String(count) : '';
+  const everyRepo = allRepositoriesShown();
   const all = mainButtonsSyncAll();
   const commits = `${count} commit${count === 1 ? '' : 's'}`;
   if (badge.textContent !== text) badge.textContent = text;
-  badge.hidden = all || !text;
-  action.setAttribute('aria-label', all ? `${label} all repositories` : text ? `${label}, ${commits}` : label);
+  badge.hidden = (all && !everyRepo) || !text;
+  action.setAttribute('aria-label', all ? `${label} all repositories${everyRepo && text ? `, ${commits}` : ''}` : text ? `${label}, ${commits}` : label);
   const direction = label === 'Pull' ? 'from' : 'to';
   action.title = all ? `${label} all repositories` : text ? `${commits} to ${label.toLowerCase()}` : `${label} ${direction} upstream`;
 }
@@ -851,14 +1148,18 @@ function paintSyncMode(): void {
     fetchBtn.title = all ? 'Fetch all repositories' : 'Fetch from every remote';
     fetchBtn.setAttribute('aria-label', all ? 'Fetch all repositories' : 'Fetch');
   }
-  paintSyncCount(pullBtn, 'Pull', Number(pullBtn?.querySelector('.scc-head__sync-count')?.textContent ?? 0));
-  paintSyncCount(pushBtn, 'Push', Number(pushBtn?.querySelector('.scc-head__sync-count')?.textContent ?? 0));
+  const counts = allRepositoriesShown() ? workspaceRepos.reduce((sum, repo) => {
+    const status = getRepoStatus(repo);
+    return status?.ok ? { Pull: sum.Pull + status.behind, Push: sum.Push + status.ahead } : sum;
+  }, { Pull: 0, Push: 0 }) : syncCounts;
+  paintSyncCount(pullBtn, 'Pull', counts.Pull);
+  paintSyncCount(pushBtn, 'Push', counts.Push);
 }
 
 function paintForgeChip(): void {
   if (!forgeChipEl) return;
 
-  if (!forge || forge.host === 'none') {
+  if (!forge || forge.host === 'none' || allRepositoriesShown()) {
     forgeChipEl.hidden = true;
     return;
   }
@@ -896,15 +1197,22 @@ function setNoRepo(active: boolean): void {
 
 async function refreshAll(): Promise<void> {
   const version = checkoutVersion;
+  // A folder that was missing may be back.
+  if (missingWorkspaceFolders().length) void loadWorkspaceFromServer();
   await refreshGitState();
   if (version !== checkoutVersion) return;
   if (activeSection === 'pulls' || activeSection === 'checks') {
-    const status = await forgeRefresh(effectiveCwd());
+    if (allRepositoriesShown()) await eachLimited(workspaceRepos, (repo) => forgeRefresh(repo.absPath));
+    else {
+      const status = await forgeRefresh(effectiveCwd());
+      if (version !== checkoutVersion) return;
+      forge = status;
+      paintForgeChip();
+    }
     if (version !== checkoutVersion) return;
-    forge = status;
-    paintForgeChip();
   }
   await refreshActiveView();
+  void refreshOtherRepositories();
 }
 
 async function runOp(
@@ -986,14 +1294,15 @@ function changeCwd(next: string | undefined, repoId?: string): void {
   localBranches = [];
   remoteBranches = [];
   lockedLocalBranches = [];
-  for (const section of badges.keys()) applyRailBadge(section, null);
+  for (const section of badges.keys()) {
+    if (!(coversAllRepositories(section) && allScope())) applyRailBadge(section, null);
+  }
   dropCachedViews();
   activeView = null;
+  syncCounts.Pull = syncCounts.Push = 0;
   setNoRepo(false);
   paintHeader();
   paintForgeChip();
-  paintSyncCount(pullBtn, 'Pull', 0);
-  paintSyncCount(pushBtn, 'Push', 0);
 }
 
 async function setCwd(path: string | undefined, repoId?: string): Promise<void> {
@@ -1103,6 +1412,8 @@ async function reviewCurrentBranchPr(): Promise<void> {
 function buildCommands(): Command[] {
   const onGitHub = (): boolean => Boolean(forge?.supported);
   const conflictHost = paneEl ?? document.createElement('div');
+  const everyRepo = allRepositoriesShown();
+  const labels = repoLabels(workspaceRepos);
 
   const jump = (id: SccSectionId, title: string, shortcut: string): Command => ({
     id: `go.${id}`,
@@ -1114,7 +1425,7 @@ function buildCommands(): Command[] {
     run: () => void showSection(id),
   });
 
-  return [
+  const commands: Command[] = [
     jump('changes', 'Changes', modKeyLabel('1')),
     jump('history', 'History', modKeyLabel('2')),
     jump('branches', 'Branches', modKeyLabel('3')),
@@ -1135,9 +1446,17 @@ function buildCommands(): Command[] {
       },
     },
 
+    {
+      id: 'repos.all',
+      title: 'Show all repositories',
+      group: 'Repository',
+      keywords: 'repo repository every combined changes pull requests',
+      available: () => workspaceRepos.length > 1 && !allRepositoriesShown(),
+      run: () => void showAllRepositories(),
+    },
     ...(workspaceRepos.length > 1 ? workspaceRepos.map((repo): Command => ({
       id: `repo.${repo.id}`,
-      title: `Switch to repository ${repoLabel(repo).label}`,
+      title: `Switch to repository ${labels.get(repo.id)}`,
       group: 'Repository',
       keywords: `repo repository ${repo.id} ${repoLabel(repo).hint ?? ''}`,
       run: () => void selectRepo(repo),
@@ -1145,27 +1464,28 @@ function buildCommands(): Command[] {
 
     {
       id: 'sync.fetch',
-      title: 'Fetch all remotes',
+      title: everyRepo ? 'Fetch all repositories' : 'Fetch all remotes',
       group: 'Sync',
       keywords: 'remote update download',
-      run: () => void runOp(() => gitFetch(effectiveCwd()), 'Fetched remotes'),
+      run: () => void (everyRepo ? runPrimarySync('Fetch') : runOp(() => gitFetch(effectiveCwd()), 'Fetched remotes')),
     },
     {
       id: 'sync.pull',
-      title: 'Pull',
+      title: everyRepo ? 'Pull all repositories' : 'Pull',
       group: 'Sync',
       keywords: 'download upstream merge remote',
       run: () => {
+        if (everyRepo) return void runPrimarySync('Pull');
         const isCurrent = captureSyncScope();
         void runOp(() => pullWithStrategyChoice(effectiveCwd(), undefined, isCurrent), 'Pulled changes');
       },
     },
     {
       id: 'sync.push',
-      title: 'Push',
+      title: everyRepo ? 'Push all repositories' : 'Push',
       group: 'Sync',
       keywords: 'upload upstream publish',
-      run: () => void runOp(() => pushWithPublishPrompt(effectiveCwd()), 'Pushed changes'),
+      run: () => void (everyRepo ? runPrimarySync('Push') : runOp(() => pushWithPublishPrompt(effectiveCwd()), 'Pushed changes')),
     },
     {
       id: 'sync.pushUpstream',
@@ -1351,6 +1671,8 @@ function buildCommands(): Command[] {
       run: () => closeSourceControlCenter(),
     },
   ];
+  // These act on one repository, and with all of them on screen nothing says which.
+  return everyRepo ? commands.filter(({ id }) => !/^(branch|stash|tag|pr|checkout)\.|^sync\.pushUpstream$/.test(id)) : commands;
 }
 
 function trunkName(): string {
@@ -1423,8 +1745,10 @@ function startPolling(): void {
     gitPollInFlight = true;
     void (async () => {
       try {
-        await refreshGitState();
-        if (activeSection !== 'pulls' && activeSection !== 'checks') await refreshActiveView();
+        gitTicks += 1;
+        if (!allRepositoriesShown() || gitTicks % HIDDEN_REPO_TICKS === 0) await refreshGitState();
+        if (activeSection !== 'pulls' && activeSection !== 'checks') await refreshActiveView(true);
+        await refreshOtherRepositories();
       } finally { gitPollInFlight = false; }
     })().catch(() => {});
   }, GIT_POLL_MS);
@@ -1434,7 +1758,9 @@ function startPolling(): void {
     forgePollInFlight = true;
     void (async () => {
       try {
+        forgeTicks += 1;
         await refreshForgeState();
+        if (forgeTicks % PULL_COUNT_TICKS === 0) await refreshAllPullsBadge();
         if (isSourceControlCenterOpen() && (activeSection === 'pulls' || activeSection === 'checks')) {
           await refreshActiveView();
         }
@@ -1501,8 +1827,10 @@ export async function mountSourceControlCenter(): Promise<void> {
   await refreshGitState();
   startPolling();
 
+  void refreshOtherRepositories();
   void refreshForgeState().then(async () => {
-    if (activeSection === 'pulls' || activeSection === 'checks') await refreshActiveView();
+    if ((activeSection === 'pulls' && !allScope()) || activeSection === 'checks') await refreshActiveView();
+    await refreshAllPullsBadge();
   }).catch(() => {});
 
   const { notifyAskQuestionDisplayContextChanged } = await import('../chat/ask-question-display');
@@ -1532,10 +1860,16 @@ export function resetSourceControlCenterForTests(): void {
   unregisterGlobalCommands?.();
   unregisterGlobalCommands = null;
   dropCachedViews();
+  dropAllViews();
+  clearRepoStatuses();
+  movedDraft = '';
+  gitTicks = forgeTicks = 0;
+  syncCounts.Pull = syncCounts.Push = 0;
   activeView = null;
   document.getElementById(ROOT_ID)?.remove();
   root = null;
   railEl = null;
+  railReposEl = null;
   paneEl = null;
   noRepoEl = null;
   pendingOpenOptions = undefined;

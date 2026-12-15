@@ -1,6 +1,7 @@
 import { getFilterQuery } from './file-tree-filter';
 import { getFilePanelState } from '../state/file-panel';
 import { setStatus } from './status';
+import { getTreeFolders, pathInTreeFolder } from './file-tree-folders';
 import { normalizeTreePath } from './file-tree-path';
 import {
   dirRowPaddingLeftPx,
@@ -23,7 +24,8 @@ export function isFileTreeCreateActive(): boolean {
 
 function childDepth(parentDir: string): number {
   const norm = normalizeTreePath(parentDir);
-  return norm === '.' ? 0 : norm.split('/').filter(Boolean).length;
+  const inFolder = pathInTreeFolder(norm);
+  return (getTreeFolders().length ? 1 : 0) + (inFolder === '.' ? 0 : inFolder.split('/').filter(Boolean).length);
 }
 
 function removeCreateRow(): void {
@@ -81,7 +83,7 @@ function findChildrenHost(parentDir: string): HTMLElement | null {
 
   const root = normalizeTreePath(getFilePanelState().treeRoot || '.');
   if (norm === '.' || norm === root) {
-    return treeHost;
+    return getTreeFolders().length ? treeHost.querySelector<HTMLElement>('[data-tree-dir="."]') : treeHost;
   }
 
   const row = treeHost.querySelector<HTMLElement>(
@@ -132,8 +134,9 @@ export async function startInlineCreate(
   }
 
   const { expandDir } = await import('./file-tree');
-  if (normParent !== '.') {
-    const expanded = getFilePanelState().expandedDirs.includes(normParent);
+  if (normParent !== '.' || getTreeFolders().length) {
+    const expanded = normParent === '.' ? !getFilePanelState().mainFolderCollapsed
+      : getFilePanelState().expandedDirs.includes(normParent);
     if (!expanded) {
       await expandDir(normParent);
     }

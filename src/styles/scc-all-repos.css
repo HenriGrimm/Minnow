@@ -1,0 +1,396 @@
+/*
+ * Source Control pages that cover every repository of a workspace: grouped
+ * Changes, per-repository commit results, and the repository list in the rail.
+ * Everything else comes from source-control-center.css.
+ */
+
+/* ─── Repository group ───────────────────────────────────────────────────── */
+
+.scc-repogroup + .scc-repogroup {
+  margin-top: var(--mn-space-1);
+}
+
+.scc-repogroup__head {
+  position: sticky;
+  top: -4px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--mn-space-1);
+  min-height: var(--scc-row-h);
+  padding-inline: 6px 2px;
+  background: var(--mn-surface-0);
+}
+
+.scc-repogroup__include {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--mn-accent);
+  cursor: pointer;
+}
+
+.scc-repogroup__include:focus-visible,
+.scc-repogroup__toggle:focus-visible,
+.scc-railrepo:focus-visible {
+  outline: 2px solid var(--mn-focus-ring);
+  outline-offset: -2px;
+}
+
+/* Keeps names aligned whether or not a repository has anything to commit. */
+.scc-repogroup__include[hidden] {
+  display: inline-block;
+  visibility: hidden;
+}
+
+.scc-repogroup__toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  align-self: stretch;
+  gap: 7px;
+  min-width: 0;
+  padding: 0 4px 0 0;
+  border: 0;
+  border-radius: var(--scc-radius);
+  background: transparent;
+  color: var(--scc-ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.scc-repogroup__toggle:disabled {
+  color: var(--scc-muted);
+  cursor: default;
+}
+
+.scc-repogroup__chevron {
+  flex: none;
+  color: var(--scc-subtle);
+  transition: transform 120ms var(--ease-out, ease-out);
+}
+
+.scc-repogroup.is-open .scc-repogroup__chevron {
+  transform: rotate(90deg);
+}
+
+.scc-repogroup__toggle:disabled .scc-repogroup__chevron {
+  visibility: hidden;
+}
+
+.scc-repogroup__name {
+  flex: 0 1 auto;
+  min-width: 3ch;
+  overflow: hidden;
+  font-weight: var(--mn-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scc-repogroup__branch {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--scc-subtle);
+  font-family: var(--font-mono);
+  font-size: var(--scc-text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scc-repogroup__summary {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--scc-muted);
+  font-size: var(--scc-text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.scc-repogroup__head .scc-btn {
+  flex: none;
+  gap: 3px;
+  height: 24px;
+  padding-inline: 5px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--scc-muted);
+  font-size: var(--scc-text-xs);
+}
+
+.scc-repogroup__head .scc-btn--icon-only {
+  width: 24px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .scc-repogroup__head .scc-btn:hover:not(:disabled) {
+    background: var(--scc-hover);
+    color: var(--scc-ink);
+  }
+}
+
+.scc-repogroup__head .scc-btn[hidden],
+.scc-repogroup__body[hidden],
+.scc-repomissing[hidden],
+.scc-commit-results[hidden] {
+  display: none;
+}
+
+.scc-repogroup__body {
+  padding-inline-start: var(--mn-space-3);
+}
+
+.scc-repogroup__body .scc-filegroup {
+  margin-top: 0;
+}
+
+.scc-repomissing__row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: var(--scc-row-h);
+  padding-inline: 26px 8px;
+  color: var(--scc-muted);
+}
+
+.scc-repomissing__row .icon-svg,
+.scc-repomissing__state {
+  color: var(--mn-warning);
+}
+
+.scc-repomissing__state {
+  margin-inline-start: auto;
+  font-size: var(--scc-text-xs);
+}
+
+.scc-changes__diff-repo {
+  margin-inline-end: var(--mn-space-1-5);
+  color: var(--scc-muted);
+  font-size: var(--scc-text-sm);
+}
+
+/* ─── Commit results ─────────────────────────────────────────────────────── */
+
+.scc-commit-results {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--mn-space-1);
+  max-height: 180px;
+  overflow-y: auto;
+  font-size: var(--scc-text-sm);
+}
+
+.scc-commit-results__list {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.scc-commit-results__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 7px;
+  min-height: 26px;
+}
+
+.scc-commit-results__icon {
+  flex: none;
+  color: var(--mn-success);
+}
+
+.is-failed > .scc-commit-results__icon {
+  color: var(--mn-danger);
+}
+
+.scc-commit-results__repo {
+  font-weight: var(--mn-weight-semibold);
+}
+
+.scc-commit-results__text {
+  flex: 1 1 14ch;
+  min-width: 0;
+  color: var(--scc-muted);
+  overflow-wrap: anywhere;
+}
+
+.scc-commit-results__details {
+  flex-basis: 100%;
+  padding-inline-start: 21px;
+  color: var(--scc-muted);
+}
+
+.scc-commit-results__details > summary {
+  cursor: pointer;
+}
+
+.scc-commit-results__details > pre {
+  max-height: 120px;
+  margin: 4px 0;
+  overflow: auto;
+  font: var(--scc-text-xs) / var(--mn-leading-normal) var(--font-mono);
+  white-space: pre-wrap;
+}
+
+.scc-commit-results .scc-btn {
+  flex: none;
+  height: 24px;
+}
+
+.scc-commit-results__close {
+  width: 24px;
+}
+
+/* A long repository list in the button must not push the push button away. */
+.scc-changes--all .scc-commit__actions > .scc-btn--primary {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.scc-changes--all .scc-commit__actions > .scc-btn--primary .scc-btn__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* What goes into each repository gets its own line, so it is not cut short. */
+.scc-changes--all .scc-commit__actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.scc-changes--all .scc-commit__hint {
+  flex: 1 0 100%;
+  order: -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scc-changes--all .scc-commit__hint:empty {
+  display: none;
+}
+
+.scc-changes--all .scc-commit__actions > :first-child {
+  margin-inline-end: auto;
+}
+
+/* ─── Pull requests of every repository ──────────────────────────────────── */
+
+.scc-pulls__notes:empty {
+  display: none;
+}
+
+.scc-pulls__notes {
+  flex: none;
+  padding: var(--mn-space-2) var(--mn-space-3) 0;
+}
+
+.scc-pulls__note {
+  margin: 0;
+  color: var(--scc-subtle);
+  font-size: var(--scc-text-sm);
+}
+
+.scc-prrow__repo {
+  flex: none;
+}
+
+/* ─── Repositories in the rail ───────────────────────────────────────────── */
+
+.scc-rail__repos > .scc-rail__group {
+  margin-top: var(--mn-space-5);
+}
+
+.scc-railrepo {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: var(--scc-row-h);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--scc-radius);
+  background: transparent;
+  color: var(--scc-muted);
+  font: inherit;
+  font-size: var(--scc-text-sm);
+  text-align: start;
+  cursor: pointer;
+}
+
+.scc-railrepo .scc-repogroup__name {
+  font-weight: var(--mn-weight-medium);
+}
+
+.scc-railrepo[aria-current='true'] {
+  color: var(--scc-ink);
+}
+
+.scc-railrepo[aria-current='true'] .scc-repogroup__name {
+  font-weight: var(--mn-weight-semibold);
+}
+
+.scc-railrepo:disabled {
+  cursor: default;
+}
+
+.scc-railrepo__count {
+  flex: none;
+  margin-inline-start: auto;
+  font-family: var(--font-mono);
+  font-size: var(--scc-text-xs);
+}
+
+.scc-railrepo:disabled .scc-railrepo__count {
+  color: var(--mn-warning);
+  font-family: inherit;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .scc-railrepo:hover:not(:disabled) {
+    background: var(--scc-hover);
+  }
+}
+
+@media (pointer: coarse) {
+  .scc-repogroup__include {
+    width: 20px;
+    height: 20px;
+  }
+
+  .scc-repogroup__head,
+  .scc-railrepo {
+    min-height: var(--touch-min);
+  }
+
+  .scc-repogroup__head .scc-btn {
+    height: var(--touch-min);
+  }
+
+  .scc-repogroup__head .scc-btn--icon-only {
+    width: var(--touch-min);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scc-repogroup__chevron {
+    transition: none;
+  }
+}
+
+/* The rail becomes one scrolling strip here; the header's switcher covers repositories. */
+@container scc-root (max-width: 720px) {
+  .scc-rail__repos {
+    display: none;
+  }
+
+  /* Several lists and one commit box need more of a stacked page than one list does. */
+  html:not(.mn-phone) .scc-changes--all .scc-changes__list-col {
+    width: 100%;
+    max-height: 66%;
+  }
+}

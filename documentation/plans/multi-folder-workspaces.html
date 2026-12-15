@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-folder workspaces: screens</title>
+<style>
+:root{--ground:#0b0e10;--sheet:#121517;--raised:#1a1e21;--sel:#202829;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.13);--fg:#e4e8ea;--muted:#929ba0;--subtle:#69727a;--accent:#55d3b0;--soft:rgba(85,211,176,.13);--warn:#d9a866;--add:#62c987;--del:#e5776c;--mono:"Geist Mono","JetBrains Mono",ui-monospace,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--fg);font:14px/1.5 Geist,system-ui,"Segoe UI",sans-serif}
+main{max-width:1180px;margin:0 auto;padding:40px 24px 80px}
+h1{font-size:24px;line-height:1.2;margin:0 0 8px;font-weight:600;letter-spacing:-.02em;text-wrap:balance}
+h2{font-size:18px;line-height:1.25;margin:0 0 6px;font-weight:600;letter-spacing:-.01em}
+p{margin:0 0 12px;max-width:70ch;color:var(--muted)}
+p b,li b{color:var(--fg);font-weight:500}
+section{margin-top:56px}
+.row{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap}
+.row>*{min-width:0}
+.sheet{background:var(--sheet);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.pop{background:var(--raised);border:1px solid var(--line2);border-radius:14px;padding:6px;box-shadow:0 12px 32px -8px rgba(0,0,0,.6)}
+.mi{display:flex;align-items:center;gap:10px;min-height:34px;padding:6px 10px;border-radius:10px;font-size:13px}
+.mi.on{background:var(--sel)}
+.hd{font-size:12px;color:var(--subtle);padding:8px 10px 4px}
+.sep{height:1px;background:var(--line);margin:6px 4px}
+.r{margin-left:auto}.mut{color:var(--muted)}.sub{color:var(--subtle)}.mono{font-family:var(--mono);font-size:12px}
+.el{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag{font-size:11px;color:var(--muted);border:1px solid var(--line2);border-radius:5px;padding:0 6px;line-height:18px;white-space:nowrap}
+.tag.a{color:var(--accent);border-color:rgba(85,211,176,.3)}
+.tag.w{color:var(--warn);border-color:rgba(217,168,102,.35)}
+.btn{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-radius:7px;border:1px solid var(--line2);background:transparent;color:var(--fg);font:500 13px/1 inherit;font-family:inherit;white-space:nowrap}
+.btn.p{background:var(--accent);border-color:var(--accent);color:#06201a}
+svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+svg.s{width:13px;height:13px}
+.side{width:280px;padding:14px;background:var(--ground)}
+.ws{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;background:var(--sel)}
+.ws b{font-weight:600}
+.tree{width:290px;padding:10px 8px;font-size:13px}
+.root{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;font-weight:600}
+.root:not(:first-child){margin-top:8px}
+.f{display:flex;align-items:center;gap:8px;padding:3px 8px 3px 26px;border-radius:6px;color:#c9d0d3}
+.f.d2{padding-left:44px}.f.on{background:var(--soft);color:var(--fg)}
+.M{color:var(--warn);font:600 11px var(--mono);margin-left:auto}.A{color:var(--add);font:600 11px var(--mono);margin-left:auto}
+.g{color:var(--add)}.x{color:var(--del)}
+.dlg{width:min(540px,100%);padding:20px;background:var(--sheet);border:1px solid var(--line2);border-radius:14px;box-shadow:0 12px 32px -8px rgba(0,0,0,.6)}
+.dlg h3{margin:0 0 2px;font-size:16px;font-weight:600}
+.field{display:flex;align-items:center;gap:10px;height:38px;padding:0 10px;border:1px solid var(--line2);border-radius:8px;background:var(--ground)}
+.facts{margin:14px 0;border-top:1px solid var(--line)}
+.facts div{display:grid;grid-template-columns:120px 1fr;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
+.facts div>span:first-child{color:var(--muted)}
+.acts{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+.scc{display:grid;grid-template-columns:210px minmax(0,1fr) minmax(0,1fr)}
+.scc>div+div{border-left:1px solid var(--line)}
+.nav{padding:10px}
+.bar{display:flex;align-items:center;gap:10px;min-height:52px;padding:0 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.grp{display:flex;align-items:center;gap:8px;padding:10px 12px 4px;font-size:13px}
+.cf{display:flex;align-items:center;gap:8px;padding:5px 12px;font-family:var(--mono);font-size:12px}
+.cf.on{background:var(--soft)}
+.diff{font:12px/1.75 var(--mono);padding:8px 0;overflow-x:auto}
+.diff div{padding:0 14px;white-space:pre}
+.diff .p{background:rgba(98,201,135,.1)}.diff .m{background:rgba(229,119,108,.12)}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl td{padding:9px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td.w{width:100%;max-width:0;overflow:hidden;text-overflow:ellipsis}
+.msg{padding:16px;font-size:14px}
+.card{border:1px solid var(--line2);border-radius:10px;padding:14px;background:var(--raised)}
+.comp{margin:0 16px 16px;border:1px solid var(--line2);border-radius:16px;padding:12px 14px;background:var(--raised)}
+.chips{display:flex;gap:6px;margin-top:22px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:7px;font-size:12px;color:var(--muted);border:1px solid var(--line)}
+.note{font-size:13px;color:var(--muted);max-width:44ch;flex:1 1 260px}
+.note ul{margin:0;padding-left:18px}.note li{margin-bottom:8px}
+.ck{width:15px;height:15px;border-radius:4px;border:1px solid var(--line2);display:grid;place-items:center;flex:none}
+.ck.y{background:var(--accent);border-color:var(--accent);color:#06201a}
+@media (max-width:820px){.scc{grid-template-columns:1fr}.scc>div+div{border-left:0;border-top:1px solid var(--line)}.scc .diff{display:none}.hide{display:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="fo" viewBox="0 0 16 16"><path d="M1.8 12.5v-9h4l1.5 1.8h6.9v7.2z"/></symbol>
+<symbol id="br" viewBox="0 0 16 16"><circle cx="4" cy="3.3" r="1.6"/><circle cx="4" cy="12.7" r="1.6"/><circle cx="12" cy="4.8" r="1.6"/><path d="M4 5v6M12 6.4c0 3-8 1.600-8 4.200"/></symbol>
+<symbol id="ch" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></symbol>
+<symbol id="cr" viewBox="0 0 16 16"><path d="m6 4 4 4-4 4"/></symbol>
+<symbol id="pl" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+<symbol id="ok" viewBox="0 0 16 16"><path d="m3.500 8.500 3 3 6-7"/></symbol>
+<symbol id="do" viewBox="0 0 16 16"><path d="M3.500 8h.01M8 8h.01M12.500 8h.01" stroke-width="2.400"/></symbol>
+<symbol id="fi" viewBox="0 0 16 16"><path d="M4 1.800h5l3 3v9.400H4z"/></symbol>
+<symbol id="al" viewBox="0 0 16 16"><path d="M8 2 14.500 13.500h-13zM8 6.500v3M8 11.500h.01"/></symbol>
+</defs></svg>
+<main>
+<h1>Multi-folder workspaces: screens</h1>
+<p>Companion to <span class="mono">multi-folder-workspaces.md</span>. The example workspace, Fieldnotes, has a main folder (web) and two more (api, mobile) from different places on disk. A workspace with one folder looks exactly as it does today.</p>
+
+<section>
+<h2>1. The workspace menu is where folders live</h2>
+<p>The name is the workspace's own. The folder list sits above recents, so adding one is a single click from anywhere in Minnow.</p>
+<div class="row">
+ <div class="sheet side">
+  <div class="ws"><svg><use href="#fo"/></svg><b>Fieldnotes</b><span class="mut">3 folders</span><svg class="s r"><use href="#ch"/></svg></div>
+  <div class="mi" style="margin-top:8px;border:1px solid var(--line)">New thread<span class="r mono sub">Ctrl+N</span></div>
+  <div class="mi mut">Issues</div><div class="mi mut">Source control<span class="r mono">5</span></div><div class="mi mut">Brain</div>
+ </div>
+ <div class="pop" style="width:370px">
+  <div class="hd">Folders in Fieldnotes</div>
+  <div class="mi"><svg><use href="#fo"/></svg><span>web</span><span class="tag">Main</span><span class="r mono sub el">C:\Projects\fieldnotes-web</span></div>
+  <div class="mi on"><svg><use href="#fo"/></svg><span>api</span><span class="r mono sub el">D:\work\fieldnotes-api</span><svg class="s"><use href="#do"/></svg></div>
+  <div class="mi"><svg style="color:var(--warn)"><use href="#al"/></svg><span>mobile</span><span class="r" style="color:var(--warn)">Not found</span><span class="btn" style="height:26px">Locate…</span></div>
+  <div class="mi"><svg><use href="#pl"/></svg>Add folder…</div>
+  <div class="sep"></div>
+  <div class="mi">Rename workspace…</div>
+  <div class="hd">Recent workspaces</div>
+  <div class="mi"><svg><use href="#fo"/></svg>Minnow<span class="r mono sub">C:\Dev\Minnow</span></div>
+  <div class="mi"><svg><use href="#fo"/></svg>Shop<span class="mut">2 folders</span><span class="r mono sub">C:\Dev\shop</span></div>
+  <div class="sep"></div>
+  <div class="mi">Open new workspace…</div>
+ </div>
+ <div class="note"><ul>
+  <li><b>A missing folder never blocks the workspace.</b> The others keep working, and Locate points it at its new place.</li>
+  <li><b>The ⋯ menu on a folder:</b> Rename, New terminal here, Open as its own workspace, Show in Explorer, Make main folder, Remove from workspace.</li>
+ </ul></div>
+</div>
+</section>
+
+<section>
+<h2>2. Adding a folder says what comes with it</h2>
+<p>You can also drop a folder from Explorer onto the file tree. Nothing on disk moves or changes.</p>
+<div class="row">
+ <div class="dlg">
+  <h3>Add a folder to Fieldnotes</h3>
+  <p style="font-size:13px">Agents, search and source control will cover it straight away.</p>
+  <div class="field"><svg><use href="#fo"/></svg><span class="mono">D:\work\fieldnotes-api</span><span class="r mut">Change</span></div>
+  <div class="facts">
+   <div><span>Name</span><span>api</span></div>
+   <div><span>Repository</span><span>henri/fieldnotes-api on <span class="mono">main</span></span></div>
+   <div><span>Issues</span><span>14 open issues show up here and keep their API- numbers</span></div>
+   <div><span>Memory</span><span>32 project memories become available to agents</span></div>
+   <div><span>Chats</span><span>6 chats stay in api's own workspace</span></div>
+   <div><span>Instructions</span><span>Agents will follow its <span class="mono">AGENTS.md</span> for work in this folder</span></div>
+  </div>
+  <div class="acts"><span class="btn">Cancel</span><span class="btn p">Add folder</span></div>
+ </div>
+ <div class="note"><ul>
+  <li><b>Removing is the exact reverse.</b> Its issues and memories go back to showing only in their own workspace. Nothing is deleted, and there is an Undo.</li>
+  <li><b>Refused, with a reason:</b> a folder already inside one you have, a drive root, or Minnow's own data folder.</li>
+  <li><b>Running chats</b> get the new folder on their next message. Removing it cuts access at the next tool call.</li>
+ </ul></div>
+</div>
+</section>
+
+<section>
+<h2>3. Files, tabs and chat</h2>
+<p>Each folder is a section in one tree. A tab only names its folder when the file is outside the main one.</p>
+<div class="sheet" style="display:flex;flex-wrap:wrap">
+ <div style="flex:1 1 480px;min-width:0;border-right:1px solid var(--line)">
+  <div class="bar" style="min-height:44px"><span class="tag a" style="line-height:24px">Thread</span><span class="mut el">rates.ts <span class="sub">api</span></span><span class="mut el">RateCard.tsx</span></div>
+  <div class="msg">
+   <div class="mut" style="margin-bottom:10px">Read <span class="mono">api › src/routes/rates.ts</span> and 3 more</div>
+   <div style="margin-bottom:12px">The endpoint returns <span class="mono">temp_c</span>, but the card reads <span class="mono">temperature</span>. I'll fix both sides.</div>
+   <div class="card">
+    <div style="font-weight:600">Edit a file outside this workspace?</div>
+    <div class="mono mut" style="margin:4px 0 12px">D:\work\shared-types\src\forecast.ts</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="btn p">Allow once</span><span class="btn">Add shared-types to workspace…</span><span class="btn">Deny</span></div>
+   </div>
+   <div class="mut" style="margin-top:14px;font-size:13px">4 files in 2 folders <span class="g mono">+61</span> <span class="x mono">−12</span></div>
+  </div>
+  <div class="comp"><span class="sub">Ask for changes across web and api</span>
+   <div class="chips"><span class="chip">Local</span><span class="chip"><svg class="s"><use href="#br"/></svg>web: main, api: feat/rates</span><span class="chip">Auto</span></div></div>
+ </div>
+ <div class="tree">
+  <div class="root"><svg class="s"><use href="#ch"/></svg>web<span class="mono sub">main</span><svg class="s r mut"><use href="#do"/></svg></div>
+  <div class="f"><svg class="s"><use href="#ch"/></svg>src</div>
+  <div class="f d2"><svg class="s"><use href="#fi"/></svg>RateCard.tsx<span class="M">M</span></div>
+  <div class="f"><svg class="s"><use href="#fi"/></svg>package.json</div>
+  <div class="root"><svg class="s"><use href="#ch"/></svg>api<span class="mono sub">feat/rates</span><svg class="s r mut"><use href="#do"/></svg></div>
+  <div class="f"><svg class="s"><use href="#ch"/></svg>src/routes</div>
+  <div class="f d2 on"><svg class="s"><use href="#fi"/></svg>rates.ts<span class="M">M</span></div>
+  <div class="f d2"><svg class="s"><use href="#fi"/></svg>rates.test.ts<span class="A">A</span></div>
+  <div class="root mut"><svg class="s"><use href="#cr"/></svg>mobile<span class="r" style="color:var(--warn);font-weight:400">Not found</span></div>
+  <div class="f mut" style="padding-left:8px;margin-top:8px"><svg class="s"><use href="#pl"/></svg>Add folder…</div>
+ </div>
+</div>
+</section>
+
+<section>
+<h2>4. Source control covers every repository</h2>
+<p>All repositories is the default when more than one folder has changes. One message can commit to several repos, and each repo still gets its own commit.</p>
+<div class="sheet">
+ <div class="bar"><b style="font-size:15px">Fieldnotes</b><span class="mi on" style="min-height:30px;border-radius:8px">All repositories<svg class="s"><use href="#ch"/></svg></span><span class="r" style="display:flex;gap:8px"><span class="btn">Fetch all</span><span class="btn">Push 2</span></span></div>
+ <div class="scc">
+  <div class="nav"><div class="mi on">Changes<span class="r mono">5</span></div><div class="mi mut">Pull requests<span class="r mono">3</span></div><div class="mi mut">History</div><div class="mi mut">Branches</div><div class="mi mut">Worktrees</div><div class="mi mut">Actions</div>
+   <div class="sep"></div><div class="hd">Repositories</div>
+   <div class="mi">web<span class="mono sub">main</span><span class="r mono">2</span></div><div class="mi">api<span class="mono sub el">feat/rates</span><span class="r mono">3</span></div></div>
+  <div>
+   <div class="grp"><b>web</b><span class="mono sub">main</span><span class="r mut">2 staged</span></div>
+   <div class="cf"><span class="ck y"><svg class="s"><use href="#ok"/></svg></span>src/RateCard.tsx<span class="r g">+18</span><span class="x">−4</span></div>
+   <div class="cf"><span class="ck y"><svg class="s"><use href="#ok"/></svg></span>src/rates.css<span class="r g">+6</span></div>
+   <div class="grp"><b>api</b><span class="mono sub">feat/rates</span><span class="r mut">2 of 3 staged</span></div>
+   <div class="cf on"><span class="ck y"><svg class="s"><use href="#ok"/></svg></span>src/routes/rates.ts<span class="r g">+9</span><span class="x">−3</span></div>
+   <div class="cf"><span class="ck y"><svg class="s"><use href="#ok"/></svg></span>src/routes/rates.test.ts<span class="r g">+28</span></div>
+   <div class="cf"><span class="ck"></span>.env.example<span class="r g">+1</span></div>
+   <div style="padding:14px 12px;margin-top:8px;border-top:1px solid var(--line)"><div class="field" style="height:56px;align-items:flex-start;padding-top:8px">Return temperature in the rates payload</div>
+   <div class="acts" style="margin-top:10px"><span class="btn">Commit and push</span><span class="btn p">Commit to web and api</span></div></div>
+  </div>
+  <div class="diff"><div class="sub">api › src/routes/rates.ts</div><div class="sub">@@ -12,5 +12,11 @@</div><div>   const row = await load(id);</div><div class="m">-  return { temp_c: row.t };</div><div class="p">+  return {</div><div class="p">+    temperature: row.t,</div><div class="p">+    unit: 'celsius',</div><div class="p">+  };</div><div> }</div></div>
+ </div>
+</div>
+</section>
+
+<section>
+<h2>5. Issues keep their home and show together</h2>
+<p>New issues use the main folder's numbers unless you choose otherwise. An issue can target one folder or several.</p>
+<div class="sheet">
+ <div class="bar"><b style="font-size:15px">Issues</b><span class="mi on" style="min-height:30px;border-radius:8px">All folders<svg class="s"><use href="#ch"/></svg></span><span class="r btn p">New issue</span></div>
+ <table class="tbl">
+  <tr><td class="mono mut">WEB-42</td><td class="w">Show the unit beside every temperature</td><td><span class="tag">web</span> <span class="tag">api</span></td><td class="mut hide">In progress</td></tr>
+  <tr><td class="mono mut">API-9</td><td class="w">Cache rate lookups for five minutes</td><td><span class="tag">api</span></td><td class="mut hide">Todo</td></tr>
+  <tr><td class="mono mut">WEB-40</td><td class="w">Rate card overflows at narrow widths</td><td><span class="tag">web</span></td><td class="mut hide">Todo</td></tr>
+  <tr><td class="mono mut">API-7</td><td class="w">Reject requests without a station id</td><td><span class="tag">api</span></td><td class="mut hide">Done</td></tr>
+ </table>
+</div>
+</section>
+
+<section>
+<h2>6. Isolated chats cover the folders you choose</h2>
+<p>A worktree chat gets one checkout per repository, on one shared branch name.</p>
+<div class="row">
+ <div class="pop" style="width:370px">
+  <div class="hd">Where this chat works</div>
+  <div class="mi">Local<span class="r sub">Your files, shared</span></div>
+  <div class="mi on"><svg class="s" style="color:var(--accent)"><use href="#ok"/></svg>New worktree<span class="r mono sub">minnow/rates-unit</span></div>
+  <div class="sep"></div>
+  <div class="hd">Give this chat its own copy of</div>
+  <div class="mi"><span class="ck y"><svg class="s"><use href="#ok"/></svg></span>web<span class="r mono sub">from main</span></div>
+  <div class="mi"><span class="ck y"><svg class="s"><use href="#ok"/></svg></span>api<span class="r mono sub">from feat/rates</span></div>
+  <div class="mi mut"><span class="ck"></span>design-assets<span class="r">Shared, no Git</span></div>
+ </div>
+ <div class="note"><ul>
+  <li><b>Shared folders are marked.</b> In Manual and Auto, a worktree chat asks before it edits files in a folder it has no copy of. Full access doesn't ask.</li>
+  <li><b>Merge reports per repository.</b> If api conflicts, web still lands and the card says which one needs you.</li>
+ </ul></div>
+</div>
+</section>
+</main>
+</body>
+</html>

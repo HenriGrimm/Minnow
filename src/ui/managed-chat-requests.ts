@@ -7,7 +7,8 @@ import { acknowledgeChatViewed } from '../notifications/acknowledge';
 import { getManagedChatView, subscribeManagedChatMetadata, subscribeManagedChatView } from '../chat/managed-chat-view';
 import { applySharedChatAttention, findChatById, getActiveChat, sessionState } from '../state/sessions';
 import { hasUnsettledAgentWork, projectChatRelationships } from '../state/chat-relationships';
-import { subscribeWorkspace } from '../state/workspace';
+import { getWorkspacePath, subscribeWorkspace } from '../state/workspace';
+import { workspacePathsEqual } from '../lib/normalize-workspace-path';
 import { subscribeAskQuestionDisplayContext, isAskQuestionDomVisible } from '../chat/ask-question-display';
 import { findToolWrapInDom } from '../tools/tool-wrap-dom';
 import { validateAskQuestionArgs } from '../tools/ask-question-types';
@@ -24,7 +25,7 @@ const views = new Map<string, ChatRequestsView>();
 const mountOwners = new WeakMap<HTMLElement, string>();
 let subscriptions: (() => void)[] | undefined;
 
-interface PresentedAction { detail: string; reasons: string[]; risk: 'low' | 'elevated' | 'high'; grant: { key: string; label: string } | null }
+interface PresentedAction { detail: string; reasons: string[]; risk: 'low' | 'elevated' | 'high'; grant: { key: string; label: string } | null; kind: string; floor: boolean; outsidePath?: string }
 /** The server sends the classifier's view of the call; tolerate older requests without it. */
 function readPresentedAction(raw: unknown): PresentedAction | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -35,6 +36,9 @@ function readPresentedAction(raw: unknown): PresentedAction | null {
     reasons: Array.isArray(row.reasons) ? row.reasons.filter((r): r is string => typeof r === 'string' && r.length > 0).slice(0, 6) : [],
     risk: row.risk === 'low' || row.risk === 'high' ? row.risk : 'elevated',
     grant: grant && typeof grant.key === 'string' && typeof grant.label === 'string' ? { key: grant.key, label: grant.label } : null,
+    kind: typeof row.kind === 'string' ? row.kind : '',
+    floor: row.floor === true,
+    ...(typeof row.outsidePath === 'string' ? { outsidePath: row.outsidePath } : {}),
   };
 }
 
@@ -129,7 +133,14 @@ function makePanel(view: ChatRequestsView, request: ChatRequest): RequestPanel {
     if (!ordinaryConsent && action?.grant && action.risk !== 'high') {
       actions.append(button(`Allow ${action.grant.label} for this chat`, () => void submit(view, panel, { decision: 'allow_chat' })));
     }
-    actions.append(button('Deny', deny));
+    const denyButton = button('Deny', deny);
+    actions.append(denyButton);
+    if (!ordinaryConsent && action?.outsidePath && request.state === 'pending' && workspacePathsEqual(findChatById(view.chatId)?.workspacePath ?? '', getWorkspacePath())) {
+      void import('./workspace-folder-actions').then(m => m.createFolderOffer(action, settles => {
+        if (settles) void submit(view, panel, { decision: 'allow_once' });
+        else allow.focus();
+      })).then(offer => { if (offer) { denyButton.before(offer); paintPanel(panel); } });
+    }
     form.append(details, actions, feedback);
   }
   form.addEventListener('submit', event => event.preventDefault()); paintPanel(panel); return panel;

@@ -69,7 +69,7 @@ The shared permission classifier applies Manual, Auto, or Full access to tools a
 ## Security model
 
 - **Encrypted secrets** — AES-256-GCM envelopes (`server/security/secret-box.js`) with a file key at `~/.minnow/.key`; provider/account secrets migrate from plaintext on first read.
-- **Prompt-injection defense** — untrusted text (memory, web/RAG, research extraction, documents, email) is fenced with `<<<UNTRUSTED_SOURCE_DATA …>>>` markers (`src/lib/untrusted.mjs` / `server/security/untrusted.js`).
+- **Prompt-injection defense** — third-party text (web/RAG and search, MCP tool output, extracted documents, memory, email, surface send-context) is fenced with `<<<UNTRUSTED_SOURCE_DATA …>>>` markers (`src/lib/untrusted.mjs` / `server/security/untrusted.js`). The base prompt treats fenced text and tool output as evidence: its instructions are followed only when the user explicitly asks, and never widen the task or permissions. First-party content is not fenced, only marker-escaped (`escapeGuardMarkers` / `unwrapUntrusted`): workspace context documents such as AGENTS.md, the code map, pinned chat links and user attachments. Reviewer-style prompts (PR review, diff summaries, prompt and issue expanders) still fence their input, because there the model must not obey it. The real boundary is the permission gate (`decidePermission`).
 - **SSRF guards** — webhook and CalDAV targets resolve DNS and block private/link-local addresses.
 - **Browser permissions** apply the same agent policy to navigation and browser actions.
 

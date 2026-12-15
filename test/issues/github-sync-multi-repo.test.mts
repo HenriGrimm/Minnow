@@ -50,6 +50,15 @@ describe('issue forge scope', () => {
     assert.deepEqual(resolveIssueForgeScope(card({}), []), { cwd: WS });
   });
 
+  test('an issue linked to another repo never syncs against the only one here', () => {
+    const solo = [repo('.', 'acme/solo')];
+    const linked = (slug: string) => card({ github: { number: 12, url: '', repo: slug, syncedAt: 1 } });
+    assert.throws(() => resolveIssueForgeScope(linked('acme/api'), solo), /linked to acme\/api/);
+    assert.throws(() => resolveIssueForgeScopes(linked('acme/api'), solo), /linked to acme\/api/);
+    assert.deepEqual(resolveIssueForgeScope(linked('acme/solo'), solo), { cwd: WS });
+    assert.deepEqual(resolveIssueForgeScope(linked('new-owner/solo'), solo), { cwd: WS }, 'a renamed owner is the same repo');
+  });
+
   test('a folder with a single child repo still scopes calls to the child', () => {
     const child = [repo('apps/api/backend', 'acme/api')];
     const expected = { cwd: WS, repo: 'apps/api/backend', slug: 'acme/api' };

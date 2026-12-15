@@ -3,6 +3,7 @@
  * Mounted into the Scheduler app's page (app id `scheduler`, shown as Automations).
  */
 
+import { workspaceNameForPath } from '../../state/workspace';
 import {
   fetchAutomationsOverview,
   retryPrReviewPull,
@@ -18,7 +19,7 @@ import { AUTOMATION_PRESETS, getAutomationPreset, type AutomationPreset } from '
 import { describeAnySchedule } from '../../lib/natural-schedule.mjs';
 import { isLocalServerAvailable } from '../../tools/config';
 import {
-  button, clockTime, el, elapsedText, enter, icon, liveDot, renderTicks, setStreamingText, streamingText, toggleSwitch, untilText, workspaceBasename,
+  button, clockTime, el, elapsedText, enter, icon, liveDot, renderTicks, setStreamingText, streamingText, toggleSwitch, untilText,
 } from './dom';
 import { renderJobView, type JobViewHandle } from './job-view';
 import { renderSetupView, type SetupDraft } from './setup-view';
@@ -59,7 +60,7 @@ export function jobSubtitle(job: AutomationJob): string {
   const repo = job.preset?.config?.repository || job.githubWatch?.repository;
   if (repo && job.githubWatch) return `${repo} · label: minnow`;
   if (repo) return repo;
-  return job.workspacePath ? workspaceBasename(job.workspacePath) : 'Scheduler workspace';
+  return job.workspacePath ? workspaceNameForPath(job.workspacePath) : 'Scheduler workspace';
 }
 
 export function triggerText(job: Pick<AutomationJob, 'schedule' | 'preset' | 'githubWatch'>): string {

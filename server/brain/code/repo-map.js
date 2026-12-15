@@ -28,12 +28,15 @@ export function normalizeFocusTerms(focus) {
 }
 
 /**
- * True when a symbol matches any focus term (id, path, or signature).
- * @param {{ id: string, file: string, signature?: string }} sym
+ * True when a symbol matches any focus term (id, path, or signature). A symbol of
+ * an added folder matches on its path inside that folder (`relFile`), so the
+ * folder's own name doesn't match everything in it.
+ * @param {{ id: string, file: string, relFile?: string, signature?: string }} sym
  * @param {string[]} terms
  */
 function matchesFocus(sym, terms) {
-  const hay = `${sym.id} ${sym.file} ${sym.signature ?? ''}`.toLowerCase();
+  const id = sym.relFile ? sym.id.slice(sym.id.indexOf(':') + 1) : sym.id;
+  const hay = `${id} ${sym.relFile ?? sym.file} ${sym.signature ?? ''}`.toLowerCase();
   for (const term of terms) {
     if (hay.includes(term)) return true;
   }

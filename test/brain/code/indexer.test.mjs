@@ -14,6 +14,7 @@ import {
   flattenDocumentSymbols,
   hashSymbolSpan,
   listIndexableFiles,
+  resolveCallItemToSymbolId,
   symbolKindName,
 } from '../../../server/brain/code/indexer.js';
 
@@ -21,6 +22,16 @@ describe('code indexer helpers', () => {
   it('buildSymbolId uses repo:qualified.name without line numbers', () => {
     assert.equal(buildSymbolId('minnow', 'retrieveMemoryBlock'), 'minnow:retrieveMemoryBlock');
     assert.equal(buildSymbolId('minnow', 'Outer.Inner'), 'minnow:Outer.Inner');
+  });
+
+  it('a call into code outside the root is not linked to a same-named local symbol', () => {
+    const local = new Map([['src/a.ts:3', { id: 'web:load', line_start: 3, line_end: 5 }]]);
+    const call = (target, line = 0) => resolveCallItemToSymbolId(local, 'web', { name: 'load', path: target, range: { start: { line } } });
+    assert.equal(call('src/a.ts', 2), 'web:load');
+    assert.equal(call('src/b.ts'), 'web:load', 'a file not indexed yet still resolves by name');
+    assert.equal(call('file:///D:/work/api/src/a.ts', 2), null);
+    assert.equal(call('/work/api/src/a.ts', 2), null);
+    assert.equal(call(''), null);
   });
 
   it('flattenDocumentSymbols produces hierarchical ids and content hashes', () => {

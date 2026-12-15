@@ -42,6 +42,8 @@ export interface ContentTabLabel {
   title?: string;
   dirty?: boolean;
   loading?: boolean;
+  /** The added workspace folder a file is in, to tell same-named tabs apart. */
+  folder?: string;
 }
 
 export interface ContentTabPlacement extends SurfaceContext {

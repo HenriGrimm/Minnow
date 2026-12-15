@@ -57,7 +57,8 @@ Flags (`minnow run --help` for the authoritative list):
 | Flag | Purpose |
 |------|---------|
 | `--prompt <text>` / `--stdin` | The user message (or read from stdin). |
-| `--workspace <dir>` | Workspace root for file/git tools. |
+| `--workspace <dir>` | Workspace root (its main folder) for file/git tools. The workspace's added folders come with it. |
+| `--add-dir <dir>` | Add a folder to the workspace before the run. Repeatable; needs `--workspace`. The folder stays added afterwards. |
 | `--agent <id>` | Work agent to use. |
 | `--mode <id>` | `general` / `build` / `plan` / `debug`. |
 | `--model <id>` / `--provider <id>` | Override model / provider. |

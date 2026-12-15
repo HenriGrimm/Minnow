@@ -39,6 +39,8 @@ export interface DevServerListItem {
   /** Active or configured worktree root for this server. */
   worktreeRoot?: string | null;
   error: string | null;
+  /** Set for a server in an added folder; its id already names that folder. */
+  folder?: { id: string; name: string; path: string };
 }
 
 export interface ListeningPortRow {
@@ -63,7 +65,7 @@ export async function fetchDevServers(signal?: AbortSignal): Promise<DevServerLi
 
 /** Create a user-defined server row. */
 export async function createDevServerApi(
-  input: Partial<DevServerDefinition> & { name: string; command: string },
+  input: Partial<DevServerDefinition> & { name: string; command: string; folder?: string },
 ): Promise<DevServerDefinition> {
   const res = await fetch('/api/workspace/dev-servers', {
     method: 'POST',

@@ -11,10 +11,10 @@ import { isServerStorageMode } from '../config/storage-mode';
 import { getChatsWorkspacePath } from '../lib/chats-workspace';
 import { isMinnowSandboxWorkspacePath } from '../lib/workspace-sandbox';
 import { findChatById, sessionState } from '../state/sessions';
-import { getWorkspacePath } from '../state/workspace';
+import { getWorkspacePath, workspaceNameForPath } from '../state/workspace';
 import { isChatArchived } from '../state/chat-archive';
 import { listIssues } from '../state/issues-store';
-import { normalizeWorkspacePath } from '../lib/normalize-workspace-path';
+import { issueWorkspaceMatcher } from '../issues/workspace-scope';
 import type { Chat, IssueCard } from '../types';
 import { createIcon } from './icon';
 import { createSettingsToggleRow } from './settings-switch';
@@ -187,12 +187,6 @@ function openSearchResult(result: SearchResult): void {
   });
 }
 
-function workspaceBasename(workspacePath: string): string {
-  const normalized = workspacePath.replace(/\\/g, '/').replace(/\/+$/, '');
-  const slash = normalized.lastIndexOf('/');
-  return slash >= 0 ? normalized.slice(slash + 1) : normalized;
-}
-
 function setActiveIndex(next: number): void {
   if (!resultsEl) return;
   const rows = resultsEl.querySelectorAll<HTMLElement>('.chat-search-result');
@@ -311,7 +305,7 @@ function paintResults(query: string, next: SearchResult[]): void {
     if (!isDesktop && chat.workspacePath && searchAllWorkspaces) {
       const ws = document.createElement('span');
       ws.className = 'chat-search-result__workspace';
-      ws.textContent = workspaceBasename(chat.workspacePath);
+      ws.textContent = workspaceNameForPath(chat.workspacePath);
       ws.title = chat.workspacePath;
       head.appendChild(ws);
     }
@@ -346,9 +340,10 @@ function renderResults(query: string): void {
 
   const match = filter === 'title' || filter === 'message' ? filter : undefined;
   const workspace = searchAllWorkspaces || searchContext === 'desktop' ? undefined : getWorkspacePath();
+  const belongs = workspace ? issueWorkspaceMatcher(workspace) : null;
   const issues: SearchResult[] = filter === 'all' || filter === 'issue'
     ? listIssues().filter(issue => {
-      if (workspace && normalizeWorkspacePath(issue.workspacePath) !== normalizeWorkspacePath(workspace)) return false;
+      if (belongs && !belongs(issue.workspacePath)) return false;
       const haystack = `${issue.id} ${issue.title} ${issue.description}`.toLowerCase();
       return trimmed.toLowerCase().split(/\s+/).every(term => haystack.includes(term));
     }).slice(0, 20).map(issue => ({ issue }))

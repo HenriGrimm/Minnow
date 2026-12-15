@@ -96,6 +96,11 @@
   white-space: nowrap;
 }
 
+.workspace-menu__path--end {
+  direction: rtl;
+  text-align: left;
+}
+
 /*
  * Opens this folder in its own window (or focuses the one that already has it).
  * Shares the grid slot with `__remove`; the two never appear on the same row —
@@ -257,4 +262,92 @@
   .workspace-menu__action:hover {
     background: var(--mn-surface-0);
   }
+}
+
+/* ── Folders of the open workspace ───────────────────────────────────────── */
+
+.workspace-menu__folder .workspace-menu__label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.workspace-menu__folder .workspace-menu__label > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.workspace-menu .workspace-menu__folder .workspace-menu__check {
+  display: grid;
+  place-items: center;
+  color: var(--mn-fg-muted);
+}
+
+.workspace-menu__tag {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--mn-border);
+  border-radius: 999px;
+  font: 400 10px/1.6 var(--font-ui);
+  color: var(--mn-fg-muted);
+}
+
+.workspace-menu__branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  font: 400 11px/1.4 var(--font-mono);
+  color: var(--mn-fg-muted);
+  text-overflow: ellipsis;
+}
+
+.workspace-menu__folder--missing .workspace-menu__label > span:first-child {
+  color: var(--mn-fg-muted);
+}
+
+.workspace-menu__folder--missing .workspace-menu__path {
+  color: var(--mn-warning);
+}
+
+.workspace-menu__locate {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  padding: 2px 8px;
+  border: 1px solid var(--mn-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--mn-fg);
+  font: 500 12px/1.5 var(--font-ui);
+  cursor: pointer;
+}
+
+.workspace-menu__more {
+  display: grid;
+  grid-column: 4;
+  grid-row: 1 / span 2;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--mn-fg-muted);
+  cursor: pointer;
+}
+
+.workspace-menu__more:hover,
+.workspace-menu__locate:hover {
+  border-color: var(--mn-border);
+  background: var(--mn-bg);
+  color: var(--mn-fg);
+}
+
+.workspace-menu__more:focus-visible,
+.workspace-menu__locate:focus-visible {
+  outline: 2px solid var(--mn-accent);
+  outline-offset: 1px;
 }

@@ -135,6 +135,8 @@
 }
 
 .git-checkout__item > .icon-svg { flex-shrink: 0; }
+/* How many other repositories the menu can switch to. */
+.git-checkout__more { flex-shrink: 0; color: var(--mn-fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .git-checkout__tag { max-width: 85px; font-size: 11px; color: var(--mn-fg-muted); }
 .git-checkout__footer { display: flex; flex-direction: column; flex-shrink: 0; gap: 2px; border-top: 1px solid var(--mn-border); margin-top: 6px; padding-top: 6px; }
 .git-checkout__footer > .git-checkout__detail { padding: 6px 8px; }

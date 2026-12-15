@@ -318,6 +318,16 @@
   min-width: 0;
 }
 
+.unified-tab__folder {
+  flex: none;
+  max-width: 90px;
+  overflow: hidden;
+  color: var(--mn-fg-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .unified-tab__close {
   display: inline-flex;
   align-items: center;
@@ -1722,6 +1732,92 @@
   outline: 2px dashed var(--mn-accent);
   outline-offset: -2px;
   background: var(--mn-accent-soft);
+}
+
+/* A workspace folder: one section per folder when there are several. */
+.file-tree-row--folder {
+  font-weight: 600;
+}
+
+.file-tree-children + .file-tree-row--folder,
+.file-tree-row--folder + .file-tree-row--folder {
+  margin-top: 4px;
+}
+
+.file-tree-row--folder .file-tree-label {
+  flex: 0 1 auto;
+}
+
+.file-tree-folder-note {
+  flex: 1;
+  min-width: 0;
+  margin-left: 4px;
+  overflow: hidden;
+  font: 400 11px/1.4 var(--font-mono);
+  color: var(--mn-fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-tree-row--missing {
+  cursor: default;
+}
+
+.file-tree-row--missing .file-tree-label {
+  color: var(--mn-fg-muted);
+}
+
+.file-tree-folder-missing,
+.file-tree-row--missing .file-tree-folder-note {
+  color: var(--mn-warning);
+}
+
+.file-tree-folder-locate {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--mn-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--mn-fg);
+  font: 500 11px/1.6 var(--font-ui);
+  cursor: pointer;
+}
+
+.file-tree-folder-locate:hover {
+  background: var(--mn-surface-elevated);
+}
+
+.file-tree-folder-locate:focus-visible,
+.file-tree-add-folder:focus-visible {
+  outline: 2px solid var(--mn-accent);
+  outline-offset: 1px;
+}
+
+.file-tree-add-folder {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: calc(100% - 8px);
+  margin: 6px 4px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--mn-fg-muted);
+  font: 400 12px/1.5 var(--font-ui);
+  text-align: start;
+  cursor: pointer;
+}
+
+.file-tree-add-folder:hover {
+  background: var(--mn-surface-elevated);
+  color: var(--mn-fg);
+}
+
+.file-tree-results-folder {
+  margin: 8px 12px 2px;
+  font: 600 11px/1.5 var(--font-ui);
+  color: var(--mn-fg-muted);
 }
 
 /* Move confirm strip (internal tree DnD) — inline in file sidebar, not a native dialog */

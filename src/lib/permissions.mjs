@@ -189,10 +189,19 @@ function collapse(p) {
   return `${drive}${abs || drive ? '/' : ''}${out.join('/')}`;
 }
 
+/** Drive-letter paths name the same file in any letter case; POSIX paths may not. */
+function pathKey(p) {
+  return /^[a-zA-Z]:(\/|$)/.test(p) ? p.toLowerCase() : p;
+}
+
 /** Resolve a tool path argument the way the server does (relative to the workspace). */
-export function resolveActionPath(userPath, workspaceRoot, homeDir = '') {
+export function resolveActionPath(userPath, workspaceRoot, homeDir = '', folders = []) {
   let raw = String(userPath ?? '').trim();
   if (!raw) return '';
+  // `@id/…` names a folder added to the workspace (server/workspace/folders.js).
+  const alias = folders.length ? /^@([^\\/]+)(?:[\\/]+(.*))?$/s.exec(raw) : null;
+  const folder = alias && folders.find((f) => f.id && f.id.toLowerCase() === alias[1].toLowerCase());
+  if (folder) return collapse(normSlashes(`${folder.path}/${alias[2] ?? ''}`));
   if ((raw === '~' || raw.startsWith('~/')) && homeDir) raw = `${homeDir}${raw.slice(1)}`;
   const slashed = normSlashes(raw);
   if (isAbsolutePath(slashed)) return collapse(slashed);
@@ -201,9 +210,10 @@ export function resolveActionPath(userPath, workspaceRoot, homeDir = '') {
 }
 
 function isUnder(resolved, root) {
-  const r = normSlashes(root);
+  const r = pathKey(normSlashes(root));
   if (!r) return false;
-  return resolved === r || resolved.startsWith(`${r}/`);
+  const p = pathKey(resolved);
+  return p === r || p.startsWith(r.endsWith('/') ? r : `${r}/`);
 }
 
 const SECRET_PATH_PATTERNS = [
@@ -227,7 +237,7 @@ function isSecretPath(resolved) {
 function isFloorPath(resolved, homeDir) {
   const minnowHome = homeDir ? normSlashes(`${homeDir}/.minnow`) : '';
   if (!minnowHome) return /(^|\/)\.minnow\/\.key$/.test(resolved);
-  return resolved === `${minnowHome}/.key` || isUnder(resolved, `${minnowHome}/secrets`);
+  return pathKey(resolved) === pathKey(`${minnowHome}/.key`) || isUnder(resolved, `${minnowHome}/secrets`);
 }
 
 function toolPathArgs(name, args) {
@@ -301,6 +311,12 @@ function isVersionProbe(tokens) {
   return tokens.length === 2 && /^(--version|-v|-V|version|--help|-h)$/.test(tokens[1]);
 }
 
+/** Where a dev server's `cwd` starts: its folder, named by `folder` or by an id such as `web@api`. */
+function devServerRoot(args, workspaceRoot, folders) {
+  const id = str(args.folder).replace(/^@/, '') || str(args.id).split('@')[1];
+  return (id && folders.find((f) => f.id === id.toLowerCase())?.path) || workspaceRoot;
+}
+
 /** Split on command separators outside quotes. Good enough for classification, not execution. */
 export function splitShellSegments(command) {
   const segments = [];
@@ -365,22 +381,33 @@ const NETWORK_SHELL = [
   { re: /\b(scp|rsync|sftp)\b[^|;&]*:/, reason: 'Copies files to another machine' },
 ];
 
-function rmTargetsAreScoped(tokens, workspaceRoot, homeDir) {
+export const SHARED_FOLDER_REASON = 'Changes a folder other chats share';
+
+function rmTargetsAreScoped(tokens, { roots, cwd, homeDir }) {
   const targets = tokens.slice(1).filter((t) => !t.startsWith('-'));
   if (!targets.length) return false;
   return targets.every((t) => {
     if (/[$*?`]/.test(t) || t === '.' || t === '..' || t === '/' || t === '~') return false;
-    const resolved = resolveActionPath(t, workspaceRoot, homeDir);
-    return Boolean(workspaceRoot) && isUnder(resolved, workspaceRoot) && resolved !== normSlashes(workspaceRoot);
+    const resolved = resolveActionPath(t, cwd, homeDir);
+    // Inside one workspace folder, and never a workspace folder itself.
+    return roots.some((r) => isUnder(resolved, r)) && !roots.some((r) => isUnder(r, resolved));
   });
 }
 
 /**
  * Classify one shell command line.
+ *
+ * `workspaceRoots` are all the folders the workspace covers (`workspaceRoot` is
+ * the single-folder form). `cwd` is where relative paths start: the command's
+ * own cwd when it has one, else the first root. `sharedRoots` are folders a
+ * worktree chat shares with the live copy, where changes are worth a question.
  * @returns {{ readOnly: boolean, risk: 'low'|'elevated'|'high', reasons: string[], external: boolean, prefix: string }}
  */
-export function classifyShellCommand(command, { workspaceRoot = '', homeDir = '' } = {}) {
+export function classifyShellCommand(command, { workspaceRoot = '', workspaceRoots, sharedRoots = [], cwd = '', homeDir = '' } = {}) {
   const text = String(command ?? '').trim();
+  const roots = (workspaceRoots?.length ? workspaceRoots : [workspaceRoot]).map(normSlashes).filter(Boolean);
+  const start = cwd ? resolveActionPath(cwd, roots[0], homeDir) : roots[0] ?? '';
+  const sharedAt = (p) => sharedRoots.some((r) => isUnder(p, r));
   const reasons = [];
   let risk = 'low';
   let readOnly = Boolean(text);
@@ -405,7 +432,7 @@ export function classifyShellCommand(command, { workspaceRoot = '', homeDir = ''
     if (bin === 'rm' || bin === 'rmdir' || bin === 'del' || bin === 'rd' || bin === 'unlink') {
       readOnly = false;
       const recursive = tokens.some((t) => /^-[a-zA-Z]*[rR]/.test(t) || t === '--recursive');
-      if (!rmTargetsAreScoped(tokens, workspaceRoot, homeDir)) bump('high', recursive ? 'Deletes recursively outside a specific project path' : 'Deletes files outside a specific project path');
+      if (!rmTargetsAreScoped(tokens, { roots, cwd: start, homeDir })) bump('high', recursive ? 'Deletes recursively outside a specific project path' : 'Deletes files outside a specific project path');
       else bump('low', '');
       continue;
     }
@@ -429,13 +456,18 @@ export function classifyShellCommand(command, { workspaceRoot = '', homeDir = ''
       if (t.startsWith('-') || t.startsWith('http')) continue;
       if (!(isAbsolutePath(t) || t.startsWith('~') || t.startsWith('../'))) continue;
       if (/^\/dev\/(null|stdout|stderr|tty)$/.test(t) || /^\/tmp(\/|$)/.test(t)) continue;
-      const resolved = resolveActionPath(t, workspaceRoot, homeDir);
-      if (workspaceRoot && isUnder(resolved, workspaceRoot)) continue;
+      const resolved = resolveActionPath(t, start, homeDir);
+      if (roots.some((r) => isUnder(resolved, r))) {
+        if (!segmentReadOnly && sharedAt(resolved)) bump('elevated', SHARED_FOLDER_REASON);
+        continue;
+      }
       external = true;
       if (isSecretPath(resolved)) bump('high', 'Touches credentials or secrets');
       else if (!segmentReadOnly) bump('elevated', 'Works outside this project');
     }
   }
+
+  if (!readOnly && sharedAt(start)) bump('elevated', SHARED_FOLDER_REASON);
 
   return { readOnly, risk, reasons, external, prefix: prefix || text.split(/\s+/)[0] || '' };
 }
@@ -472,10 +504,13 @@ function plural(n, one, many) {
   return n === 1 ? one : many;
 }
 
-function displayPath(resolved, workspaceRoot) {
+function displayPath(resolved, workspaceRoot, folders = []) {
   const root = normSlashes(workspaceRoot || '');
   if (root && isUnder(resolved, root)) return resolved.slice(root.length + 1) || '.';
-  return resolved;
+  const folder = folders.find((f) => isUnder(resolved, f.path));
+  if (!folder) return resolved;
+  const rel = resolved.slice(folder.path.length + 1);
+  return rel ? `${folder.name || folder.id} › ${rel}` : folder.name || folder.id;
 }
 
 /**
@@ -483,12 +518,21 @@ function displayPath(resolved, workspaceRoot) {
  *
  * @param {string} name tool function name (built-in, `mcp__server__tool`, or `plugin__id__tool`)
  * @param {Record<string, unknown>} args
- * @param {{ workspaceRoots?: string[], homeDir?: string, toolHint?: 'read'|'write'|'destructive'|null }} [options]
+ * @param {{
+ *   workspaceRoots?: string[],
+ *   workspaceFolders?: Array<{ id: string, path: string, name?: string, shared?: boolean }>,
+ *   homeDir?: string,
+ *   toolHint?: 'read'|'write'|'destructive'|null,
+ * }} [options] `workspaceRoots[0]` is where relative paths start. `workspaceFolders` are
+ *   folders added to the workspace; `shared` marks one a worktree chat shares with the live copy.
  */
 export function classifyToolCall(name, args = {}, options = {}) {
   const a = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
-  const roots = (options.workspaceRoots ?? []).map((r) => normSlashes(r)).filter(Boolean);
-  const workspaceRoot = roots[0] ?? '';
+  const folders = (options.workspaceFolders ?? []).filter((f) => f?.path).map((f) => ({ ...f, path: normSlashes(f.path) }));
+  const ownRoots = (options.workspaceRoots ?? []).map((r) => normSlashes(r)).filter(Boolean);
+  const roots = [...ownRoots, ...folders.map((f) => f.path)];
+  const workspaceRoot = ownRoots[0] ?? '';
+  const sharedRoots = folders.filter((f) => f.shared).map((f) => f.path);
   const homeDir = options.homeDir ? normSlashes(options.homeDir) : '';
   const inWorkspace = (resolved) => roots.length === 0 || roots.some((r) => isUnder(resolved, r));
 
@@ -547,7 +591,7 @@ export function classifyToolCall(name, args = {}, options = {}) {
     const edit = EDIT_PATH_TOOLS.has(name);
     const raw = toolPathArgs(name, a);
     const paths = raw.length ? raw : ['.'];
-    const resolved = paths.map((p) => resolveActionPath(p, workspaceRoot, homeDir));
+    const resolved = paths.map((p) => resolveActionPath(p, workspaceRoot, homeDir, folders));
     action.kind = edit ? 'edit' : 'read';
     action.mutates = edit;
     action.resources = resolved;
@@ -559,17 +603,19 @@ export function classifyToolCall(name, args = {}, options = {}) {
     const outside = resolved.filter((p) => !inWorkspace(p));
     if (outside.length) {
       action.external = true;
+      action.outsidePath = outside[0];
       // Auto reads anywhere on disk; edits outside the project always pause.
       if (edit) bump('elevated', 'Edits files outside this project');
       else action.reasons.push('Reads outside this project');
     }
+    if (edit && resolved.some((p) => sharedRoots.some((r) => isUnder(p, r)))) bump('elevated', SHARED_FOLDER_REASON);
     if (resolved.some(isSecretPath)) bump('high', 'Touches credentials or secrets');
     if (resolved.some((p) => isFloorPath(p, homeDir))) {
       action.floor = true;
       bump('high', "Agents can't read or change Minnow's encryption key or secret stores");
     }
     if (name === 'delete_path') bump(outside.length ? 'high' : 'low', outside.length ? 'Deletes outside this project' : '');
-    const shown = resolved.map((p) => displayPath(p, workspaceRoot));
+    const shown = resolved.map((p) => displayPath(p, workspaceRoot, folders));
     const count = new Set(shown).size;
     if (edit) {
       action.title = name === 'delete_path' ? `Delete ${shown[0]}` :
@@ -606,7 +652,7 @@ export function classifyToolCall(name, args = {}, options = {}) {
       action.detail = [str(a.name) || str(a.id), cmd].filter(Boolean).join(' · ');
       if (a.network === 'lan') bump('elevated', 'Exposes a server to your network');
       if (cmd) {
-        const shell = classifyShellCommand(cmd, { workspaceRoot, homeDir });
+        const shell = classifyShellCommand(cmd, { workspaceRoots: roots, sharedRoots, cwd: resolveActionPath(str(a.cwd), devServerRoot(a, workspaceRoot, folders), homeDir, folders), homeDir });
         for (const r of shell.reasons) bump(shell.risk, r);
       }
       action.grant = { key: 'shell:dev-server', label: 'dev server changes' };
@@ -627,10 +673,10 @@ export function classifyToolCall(name, args = {}, options = {}) {
     const command = str(a.command);
     const cwd = str(a.cwd);
     if (cwd) {
-      const resolved = resolveActionPath(cwd, workspaceRoot, homeDir);
-      if (!inWorkspace(resolved)) { action.external = true; bump('elevated', 'Runs outside this project'); }
+      const resolved = resolveActionPath(cwd, workspaceRoot, homeDir, folders);
+      if (!inWorkspace(resolved)) { action.external = true; action.outsidePath = resolved; bump('elevated', 'Runs outside this project'); }
     }
-    const shell = classifyShellCommand(command, { workspaceRoot, homeDir });
+    const shell = classifyShellCommand(command, { workspaceRoots: roots, sharedRoots, cwd: resolveActionPath(cwd, workspaceRoot, homeDir, folders), homeDir });
     if (shell.readOnly) { action.kind = 'read'; action.mutates = false; }
     if (shell.external) action.external = true;
     for (const r of shell.reasons) bump(shell.risk, r);
@@ -656,6 +702,9 @@ export function classifyToolCall(name, args = {}, options = {}) {
       if (deleting) bump('elevated', 'Deletes a branch');
     }
     if (name === 'git_checkout' && (a.force === true || a.discard === true)) bump('high', 'Discards uncommitted work');
+    const gitTargets = [str(a.repo), str(a.path), ...(Array.isArray(a.paths) ? a.paths.map(str) : [])].filter(Boolean)
+      .map((p) => resolveActionPath(p, workspaceRoot, homeDir, folders));
+    if (gitTargets.some((p) => sharedRoots.some((r) => isUnder(p, r)))) bump('elevated', SHARED_FOLDER_REASON);
     action.title = name === 'git_commit' ? 'Commit changes' : name === 'git_add' ? 'Stage changes' :
       name === 'git_checkout' ? `Check out ${str(a.branch) || str(a.ref) || 'a branch'}` : 'Change branches';
     action.detail = name === 'git_commit' ? str(a.message) : shortArgs(a);

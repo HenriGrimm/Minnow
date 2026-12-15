@@ -8,8 +8,7 @@ import {
   scheduleSaveIssues,
   updateIssue,
 } from '../state/issues-store';
-import { workspacePathsEqual } from '../lib/normalize-workspace-path';
-import { getWorkspacePath } from '../state/workspace';
+import { isIssueInOpenWorkspace } from '../issues/workspace-scope';
 import { subscribeIssuesChanges } from '../state/issues-events';
 import { getIssuesTaxonomySync } from '../state/issues-taxonomy-store';
 import { findPriority, findStatus, findType, isClosedStatus, sortedPriorities, sortedStatuses, sortedTypes } from '../issues/taxonomy';
@@ -71,7 +70,7 @@ export function createIssueScreen(issueId: string, deps: IssueScreenDeps): Mobil
   function currentIssue(): IssueCard | undefined {
     if (disposed) return;
     const issue = findIssueById(issueId);
-    return issue && workspacePathsEqual(issue.workspacePath, getWorkspacePath()) ? issue : undefined;
+    return issue && isIssueInOpenWorkspace(issue) ? issue : undefined;
   }
 
   function save(patch: Parameters<typeof updateIssue>[1]): void {

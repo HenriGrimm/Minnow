@@ -18,8 +18,6 @@ export interface ToolApprovalContext {
   turnClamp?: 'read-only' | 'plans' | null;
   /** Override workspace for path checks (benchmark sandbox, worktree, etc.). */
   workspaceRoot?: string;
-  /** Additional allowed roots (board worktrees under ~/.minnow/worktrees). */
-  extraPathRoots?: string[];
   /** @deprecated Compatibility marker; never bypasses the global permission mode. */
   benchmarkAutonomous?: boolean;
   /** Cancels this approval (and dismisses the card if it is showing). */

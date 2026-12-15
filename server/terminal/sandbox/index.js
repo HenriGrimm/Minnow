@@ -225,6 +225,8 @@ export function wrapSandbox(spawnTarget, policy, { platform = process.platform, 
  * @param {boolean} [params.allowUnsandboxed]
  * @param {string} params.cwd
  * @param {string} [params.workspaceRoot]
+ * @param {Array<{ path: string, shared?: boolean }>} [params.workspaceFolders]
+ * @param {boolean} [params.allowSharedFolders]
  * @param {string} [params.worktreeRoot]
  * @param {NodeJS.ProcessEnv} [params.env]
  * @param {string} [params.platform]
@@ -266,6 +268,8 @@ export function applyAgentShellSandbox(spawnTarget, params) {
 
   const policy = buildWorkspacePolicy({
     workspaceRoot: params.workspaceRoot,
+    workspaceFolders: params.workspaceFolders,
+    allowSharedFolders: params.allowSharedFolders,
     cwd: params.cwd,
     worktreeRoot: params.worktreeRoot,
     platform: params.platform,

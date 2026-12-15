@@ -5,6 +5,7 @@
  */
 
 import path from 'node:path';
+import { getAddedFolders } from '../workspace/folders.js';
 import { normalizeWorkspacePathKey } from '../workspace/root.js';
 import { isResolvedPathUnderRoot } from '../workspace/safe-path.js';
 import { listWorktrees } from './worktree-ops.js';
@@ -90,7 +91,7 @@ export async function isRegisteredGitWorktreePath(resolvedPath) {
   if (registered.has(key) || isResolvedPathUnderRoot(resolved, getRepoLocalWorktreesDir(workspaceRoot))) return true;
 
   const { discoverWorkspaceRepos } = await import('../workspace/repos.js');
-  const repos = await discoverWorkspaceRepos(workspaceRoot);
+  const repos = await discoverWorkspaceRepos(workspaceRoot, { folders: getAddedFolders(workspaceRoot) });
   const childWorktrees = await Promise.all(repos.filter(repo => !repo.isRoot).map(repo => loadRegisteredWorktreePaths(repo.absPath)));
   return childWorktrees.some(paths => paths.has(key));
 }

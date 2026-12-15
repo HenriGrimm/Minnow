@@ -133,7 +133,7 @@ async function containedPath(workspace, file) {
  */
 export async function createChatNativeExecution({
   repository, checkpoint, capturedPolicy, resolveCurrentPolicy, subscribePolicyChanges,
-  chatId, executionId, fence, cwd, workspaceId, providerId, modelId, cliVersion,
+  chatId, executionId, fence, cwd, resolveFolders = () => [], workspaceId, providerId, modelId, cliVersion,
   platform = process.platform, signal, waitForApproval, redactionSecrets = [], requestedNative = false,
 } = {}) {
   if (!repository || !checkpoint?.baseline || typeof checkpoint.effect !== 'function'
@@ -152,6 +152,11 @@ export async function createChatNativeExecution({
   const combined = AbortSignal.any([signal, stop.signal]);
   const workspace = await fs.realpath(cwd);
   const checkoutIdentity = await readChatCheckoutIdentity(workspace);
+  // Native writers can change any folder their sandbox may write to.
+  const writable = async file => {
+    for (const root of [workspace, ...folders.filter(folder => !folder.shared).map(folder => folder.path)]) if (await containedPath(root, file)) return true;
+    return false;
+  };
   const executionFence = Object.freeze({ ...fence });
   // Native histories already contain these exact actions. Keep their canonical
   // observational rows for other adapters/UI, but do not inject duplicate prose
@@ -167,6 +172,10 @@ export async function createChatNativeExecution({
   const capturedSelectionHash = hash(selection);
   let active = null, disposed = false, unsubscribe;
   const cancelledAtAdmission = repository.getCancellationEpoch(chatId);
+  // The sandbox takes its folders at the start of a turn. One added later is
+  // picked up by the next turn; one removed ends this one.
+  const folders = Object.freeze(await Promise.all(resolveFolders().map(async folder =>
+    Object.freeze({ path: await fs.realpath(folder.path), shared: folder.shared === true, source: key(folder.path) }))));
   const policyInput = { capturedPolicy, workspaceId, workspace, platform, cliVersion, modelId };
   let policy;
   const revoke = error => { if (!stop.signal.aborted) stop.abort(error); };
@@ -184,6 +193,10 @@ export async function createChatNativeExecution({
     }
     const current = deriveChatNativePolicy({ ...policyInput, currentPolicy: await resolveCurrentPolicy() });
     if (policy && current.fingerprint !== policy.fingerprint) throw denied('Native policy changed; a new admission is required.');
+    if (folders.length) {
+      const live = new Map(resolveFolders().map(folder => [key(folder.path), folder.shared === true]));
+      if (folders.some(folder => live.get(folder.source) !== folder.shared)) throw denied('A folder was removed from this workspace during the turn.');
+    }
     // Fence once more after asynchronous policy/filesystem reads.
     repository.assertFence(chatId, executionFence);
     combined.throwIfAborted();
@@ -195,7 +208,7 @@ export async function createChatNativeExecution({
     // retain a native grant. Ordinary new admissions may use the new policy.
     unsubscribe = subscribePolicyChanges(() => revoke(denied('Native policy invalidated; stop and reconcile this turn.')));
     if (typeof unsubscribe !== 'function') throw unavailable('Native policy invalidation has no lifecycle disposer.');
-    policy = await check();
+    policy = Object.freeze({ ...await check(), ...(folders.length ? { folders } : {}) });
     if (observationContents.size) {
       const saved = await readCliCheckpoint(providerId, chatId);
       if (!saved?.nativeCoding || saved.nativeRecoveryRequired || saved.nativePolicyFingerprint !== policy.fingerprint) {
@@ -273,7 +286,7 @@ export async function createChatNativeExecution({
             throw uncertain('Native pause/checkpoint quiescence was not verified before releasing the checkout boundary.');
           }
           return result;
-        });
+        }, { folders: folders.filter(folder => !folder.shared).map(folder => folder.path) });
       } catch (error) { revoke(error); throw error; }
       finally { active = null; }
     },
@@ -305,7 +318,7 @@ export async function createChatNativeExecution({
       if (item.type === 'fileChange') {
         if (!Array.isArray(item.changes) || !item.changes.length || item.changes.length > 100) throw uncertain('Invalid native file change observation.');
         for (const change of item.changes) {
-          if (!await containedPath(workspace, change.path) || change.kind?.movePath && !await containedPath(workspace, change.kind.movePath)) {
+          if (!await writable(change.path) || change.kind?.movePath && !await writable(change.kind.movePath)) {
             throw uncertain('Native observed a file change outside its admitted paths.');
           }
         }
@@ -349,7 +362,7 @@ export async function createChatNativeExecution({
       const requestKey = String(request.requestId);
       if (region.approvals.has(requestKey)) throw uncertain('A native approval request cannot be repeated.');
       for (const change of request.changes) {
-        if (!await containedPath(workspace, change.path) || change.kind?.movePath && !await containedPath(workspace, change.kind.movePath)) return 'decline';
+        if (!await writable(change.path) || change.kind?.movePath && !await writable(change.kind.movePath)) return 'decline';
         // Never ask approval for a hidden/truncated sensitive path. Guarded
         // Minnow tools can present any unsupported case separately.
         if (clean(change.path) !== change.path || change.kind?.movePath && clean(change.kind.movePath) !== change.kind.movePath) return 'decline';
@@ -361,7 +374,7 @@ export async function createChatNativeExecution({
           paths: request.changes.map(change => change.path) } }, combined);
       await authority.assertCurrent(request);
       for (const change of request.changes) {
-        if (!await containedPath(workspace, change.path) || change.kind?.movePath && !await containedPath(workspace, change.kind.movePath)) return 'decline';
+        if (!await writable(change.path) || change.kind?.movePath && !await writable(change.kind.movePath)) return 'decline';
       }
       return ['allow_once', 'allow_chat'].includes(typeof answer === 'string' ? answer : answer?.decision) ? 'accept' : answer === 'cancel' ? 'cancel' : 'decline';
       } catch (error) { revoke(error); throw error; }

@@ -84,7 +84,7 @@ export async function configFileExists(relativeKey) {
   }
 }
 
-const SERIALIZED_CONFIG_KEYS = new Set(['config.json', 'skills.json', 'default-model.json', 'sub-agents.json']);
+const SERIALIZED_CONFIG_KEYS = new Set(['config.json', 'skills.json', 'default-model.json', 'sub-agents.json', 'workspaces.json']);
 
 /** @type {Map<string, Promise<void>>} */
 const configJsonQueues = new Map();

@@ -1,3 +1,5 @@
+import { WORKSPACES_CHANGED_EVENT } from '../state/workspace-folders';
+import { isPairedDevice } from '../api/session-token';
 import { showToast } from './toast';
 import { runSettingsAction } from './settings-controls';
 import { appAlert, appConfirm } from './app-dialog';
@@ -23,10 +25,11 @@ import {
   type OpenWorkspaceMap,
 } from '../lib/open-workspace-windows';
 import { openWorkspaceFolderPicker } from './workspace-folder-picker';
+import { addSetupFolder, getSetupFolders, resetSetupFolders, saveSetup, setupFolderName } from './welcome-folders';
 import { setStatus } from './status';
 import { MINNOW_GLYPH_HEADER_HTML } from './minnow-glyph';
 import { createIcon } from './icon';
-import { getWorkspaceGitSummary } from './sidebar-git-state';
+import { getWorkspaceGitSummary, workspaceBranchLabel } from './sidebar-git-state';
 import { parseRemoteRepository, validateRemoteFolderName } from '../lib/remote-repository.mjs';
 
 /** Session-only parent for the create-project wizard (Change location). */
@@ -121,7 +124,8 @@ function syncServerAvailabilityUi(): void {
   if (banner) {
     banner.classList.toggle('hidden', available);
   }
-  for (const btn of [openBtn, createBtn, remoteBtn, submitBtn, changeParentBtn]) {
+  const addFolderBtn = document.getElementById('btnWelcomeAddFolder') as HTMLButtonElement | null;
+  for (const btn of [openBtn, createBtn, remoteBtn, submitBtn, changeParentBtn, addFolderBtn]) {
     if (btn) {
       btn.disabled = !available || createBusy;
     }
@@ -213,13 +217,15 @@ function showCreatePanel(show: boolean, fromRemote = false): void {
   const actions = document.querySelector('.welcome-page__actions');
   if (panel) {
     panel.classList.toggle('hidden', !show);
-    panel.setAttribute('aria-label', fromRemote ? 'Clone repository' : 'Create new project');
+    panel.setAttribute('aria-label', fromRemote ? 'Clone repository' : 'New workspace');
   }
   document.getElementById('welcomeRemoteFields')?.classList.toggle('hidden', !createRemoteMode);
   const nameLabel = document.getElementById('welcomeProjectNameLabel');
-  if (nameLabel) nameLabel.textContent = createRemoteMode ? 'Folder name' : 'Project name';
+  if (nameLabel) nameLabel.textContent = createRemoteMode ? 'Folder name' : 'Name';
+  document.getElementById('welcomeFolderFields')?.classList.toggle('hidden', createRemoteMode);
+  resetSetupFolders(syncSetupFolders);
   const submit = document.getElementById('btnWelcomeCreateSubmit');
-  if (submit) submit.textContent = createRemoteMode ? 'Clone and open' : 'Create';
+  if (submit) submit.textContent = createRemoteMode ? 'Clone and open' : 'Create workspace';
   const remoteInput = document.getElementById('welcomeRemoteUrl') as HTMLInputElement | null;
   if (remoteInput) remoteInput.value = '';
   if (actions instanceof HTMLElement) {
@@ -234,6 +240,30 @@ function showCreatePanel(show: boolean, fromRemote = false): void {
       input.value = '';
       (createRemoteMode ? remoteInput : input)?.focus();
     }
+  }
+}
+
+/** Without folders, Minnow makes one named after the workspace; with them, nothing new is created. */
+function syncSetupFolders(): void {
+  const picked = getSetupFolders().length > 0;
+  document.getElementById('welcomeLocationHint')?.classList.toggle('hidden', picked);
+  const label = document.getElementById('welcomeLocationLabel');
+  if (label) label.textContent = createRemoteMode ? 'Location:' : 'Or leave this empty to start with a new folder in';
+  const input = document.getElementById('welcomeProjectName') as HTMLInputElement | null;
+  if (input) input.placeholder = setupFolderName() || 'my-app';
+}
+
+async function onAddSetupFolder(): Promise<void> {
+  if (createBusy || !getLocalServerAvailable()) return;
+  const result = await openWorkspaceFolderPicker({
+    title: 'Add a folder', confirmVerb: 'Choose', elevated: true, initialPath: wizardParentPath || undefined,
+  });
+  if (result.cancelled || !result.path) return;
+  showCreateError(null);
+  try {
+    await addSetupFolder(result.path);
+  } catch (error) {
+    showCreateError(error instanceof Error ? error.message : String(error));
   }
 }
 
@@ -317,6 +347,15 @@ async function onMoveRecentProject(item: WorkspaceRecentItem, button: HTMLButton
   }
 }
 
+async function onLocateRecentProject(item: WorkspaceRecentItem): Promise<void> {
+  const { locateWorkspace } = await import('./workspace-folder-actions');
+  const path = await locateWorkspace(item.path, item.label);
+  if (!path) return;
+  await renderRecentsList();
+  Array.from(document.querySelectorAll<HTMLButtonElement>('#welcomeRecentsList button.welcome-page__recents-row'))
+    .find(row => normalizeWorkspacePath(row.title) === normalizeWorkspacePath(path))?.focus();
+}
+
 function appendTrailingActions(li: HTMLLIElement, item: WorkspaceRecentItem, pinned: boolean): void {
   const actions = document.createElement('div');
   actions.className = 'welcome-page__recents-actions';
@@ -378,7 +417,7 @@ function createRecentRow(item: WorkspaceRecentItem, options: RecentRowOptions = 
   const li = document.createElement('li');
   li.setAttribute('role', 'listitem');
   li.className = 'welcome-page__recents-item';
-  li.dataset.workspaceSearch = `${item.label} ${item.path}`.toLocaleLowerCase();
+  li.dataset.workspaceSearch = [item.label, item.path, ...(item.folderPaths ?? [])].join(' ').toLocaleLowerCase();
   if (options.pinned) li.dataset.pinned = 'true';
   const glyph = document.createElement('span');
   glyph.className = 'welcome-page__recents-glyph';
@@ -412,12 +451,13 @@ function createRecentRow(item: WorkspaceRecentItem, options: RecentRowOptions = 
   const identity = document.createElement('span');
   identity.className = 'welcome-page__recents-identity';
   identity.append(label);
-  const branch = item.exists && !options.pinned ? getWorkspaceGitSummary(item.path)?.branch : '';
-  if (branch) {
+  const summary = item.exists && !options.pinned ? getWorkspaceGitSummary(item.path) : null;
+  const branch = summary ? workspaceBranchLabel(summary) : null;
+  if (branch?.text) {
     const badge = document.createElement('span');
     badge.className = 'welcome-page__recents-branch';
-    badge.title = branch;
-    badge.append(createIcon('gitBranch', { size: 12 }), branch);
+    badge.title = branch.title;
+    badge.append(createIcon('gitBranch', { size: 12 }), branch.text);
     identity.append(badge);
   }
   copy.appendChild(identity);
@@ -430,8 +470,10 @@ function createRecentRow(item: WorkspaceRecentItem, options: RecentRowOptions = 
   } else {
     const pathLine = document.createElement('span');
     pathLine.className = 'welcome-page__recents-path';
-    pathLine.textContent = item.path;
-    pathLine.title = item.path;
+    const folderCount = item.folderCount ?? 1;
+    pathLine.textContent = !item.exists ? `Not found · ${item.path}`
+      : folderCount > 1 ? `${folderCount} folders · ${item.path}` : item.path;
+    pathLine.title = (item.folderPaths ?? [item.path]).join('\n');
     copy.appendChild(pathLine);
   }
 
@@ -439,11 +481,17 @@ function createRecentRow(item: WorkspaceRecentItem, options: RecentRowOptions = 
     const row = document.createElement('div');
     row.className = 'welcome-page__recents-row welcome-page__recents-row--missing';
     row.appendChild(glyph);
-    const unavailable = document.createElement('span');
-    unavailable.className = 'welcome-page__recents-unavailable';
-    unavailable.textContent = 'Workspace folder no longer exists';
-    copy.appendChild(unavailable);
     row.appendChild(copy);
+    if (!options.pinned && !isPairedDevice()) {
+      const locate = document.createElement('button');
+      locate.type = 'button';
+      locate.className = 'welcome-page__recents-open';
+      locate.textContent = 'Locate…';
+      locate.setAttribute('aria-label', `Locate ${item.label}`);
+      locate.disabled = !getLocalServerAvailable();
+      locate.addEventListener('click', () => void onLocateRecentProject(item));
+      row.appendChild(locate);
+    }
     li.appendChild(row);
     appendTrailingActions(li, item, Boolean(options.pinned));
     return li;
@@ -724,7 +772,8 @@ async function onCreateProjectSubmit(): Promise<void> {
       return;
     }
   }
-  const validationError = createRemoteMode ? validateRemoteFolderName(name) : validateProjectFolderName(name);
+  const withFolders = !createRemoteMode && getSetupFolders().length > 0;
+  const validationError = withFolders ? null : createRemoteMode ? validateRemoteFolderName(name) : validateProjectFolderName(name);
   if (validationError) {
     showCreateError(validationError);
     input?.focus();
@@ -732,7 +781,7 @@ async function onCreateProjectSubmit(): Promise<void> {
   }
 
   const parent = wizardParentPath.trim();
-  if (!parent) {
+  if (!parent && !withFolders) {
     showCreateError('Choose a parent folder first');
     return;
   }
@@ -741,15 +790,15 @@ async function onCreateProjectSubmit(): Promise<void> {
   showCreateError(null);
   const progress = document.getElementById('welcomeCreateProgress');
   if (progress) {
-    progress.textContent = createRemoteMode ? (clonedProjectPath ? 'Opening workspace…' : 'Cloning repository… This may take a few minutes.') : 'Creating project…';
+    progress.textContent = createRemoteMode ? (clonedProjectPath ? 'Opening workspace…' : 'Cloning repository… This may take a few minutes.') : 'Creating workspace…';
     progress.classList.remove('hidden');
   }
-  setStatus('spin', createRemoteMode ? (clonedProjectPath ? 'Opening workspace…' : 'Cloning repository…') : 'Creating project…');
+  setStatus('spin', createRemoteMode ? (clonedProjectPath ? 'Opening workspace…' : 'Cloning repository…') : 'Creating workspace…');
 
   try {
     const created = createRemoteMode
       ? { path: clonedProjectPath || (await cloneWorkspaceRepository(parent, name.trim(), remote)).path }
-      : await createWorkspaceSubfolder(parent, name.trim());
+      : withFolders ? { path: await saveSetup(name.trim()) } : await createWorkspaceSubfolder(parent, name.trim());
     if (createRemoteMode) clonedProjectPath = created.path;
     const info = await executeWorkspaceSwitch(created.path);
     if (!info) {
@@ -923,7 +972,7 @@ function mountGraphiteWelcomeDetails(): void {
   if (!root || !title || !actions || !recent || !heading) return;
   const introduction = document.createElement('p');
   introduction.className = 'welcome-page__intro';
-  introduction.textContent = 'Pick up where you left off, or start something new. Every chat, issue and board belongs to one workspace.';
+  introduction.textContent = 'Pick up where you left off, or start something new. A workspace can cover one folder or several.';
   title.after(introduction);
   const recentHeader = document.createElement('div');
   recentHeader.className = 'welcome-page__recents-header';
@@ -952,6 +1001,10 @@ function bindStaticControls(): void {
   }
   staticBindingsDone = true;
   mountGraphiteWelcomeDetails();
+  // Another window renamed, moved or located a workspace.
+  window.addEventListener(WORKSPACES_CHANGED_EVENT, () => {
+    if (document.getElementById('welcomeRecentsList')) void renderRecentsList().catch(() => {});
+  });
 
   document.getElementById('btnWelcomeProjectSettings')?.addEventListener('click', () => {
     void import('./settings-page').then(({ navigateToSettingsField }) => {
@@ -995,6 +1048,8 @@ function bindStaticControls(): void {
       void onCreateProjectSubmit();
     }
   });
+
+  document.getElementById('btnWelcomeAddFolder')?.addEventListener('click', () => void onAddSetupFolder());
 
   document.getElementById('btnWelcomeCreateCancel')?.addEventListener('click', () => {
     showCreatePanel(false);

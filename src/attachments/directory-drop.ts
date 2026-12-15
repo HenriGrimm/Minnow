@@ -108,6 +108,17 @@ export function captureDroppedRootEntries(dataTransfer: DataTransfer): FileSyste
 }
 
 /**
+ * Where the dropped folders are on disk, when the drop is folders and nothing
+ * else. Empty outside the desktop app, which cannot see paths. Call before any await.
+ */
+export function droppedFolderPaths(dataTransfer: DataTransfer, roots: FileSystemEntry[]): string[] {
+  const pathForFile = window.minnow?.shell?.pathForFile;
+  if (!pathForFile || roots.length === 0 || roots.some((root) => !root.isDirectory)) return [];
+  const paths = filesFromDataTransfer(dataTransfer).map((file) => pathForFile(file)).filter(Boolean);
+  return paths.length === roots.length ? paths : [];
+}
+
+/**
  * Recursively expand directory/file entries into a flat import list.
  * Over-cap drops return no entries so we never write a partial tree.
  */

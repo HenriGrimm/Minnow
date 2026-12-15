@@ -2,7 +2,7 @@
  * Fetch token-budgeted repo map text for system prompt injection.
  */
 
-import { wrapUntrusted } from '../lib/untrusted.mjs';
+import { escapeGuardMarkers } from '../lib/untrusted.mjs';
 import { fetchBrainCodeConfig, fetchBrainCodeRepoMap } from './client';
 
 export interface RetrieveCodeMapBlockOptions {
@@ -16,7 +16,7 @@ export interface RetrieveCodeMapBlockOptions {
   profile?: 'default' | 'injection';
 }
 
-/** Ranked repo map wrapped for untrusted prompt injection; empty when unavailable. */
+/** Ranked repo map of the user's own workspace (not fenced as untrusted); empty when unavailable. */
 export async function retrieveCodeMapBlock(
   options: RetrieveCodeMapBlockOptions,
 ): Promise<string> {
@@ -42,5 +42,5 @@ export async function retrieveCodeMapBlock(
 
   const text = map?.text?.trim() ?? '';
   if (!text) return '';
-  return wrapUntrusted(text, { source: 'code-map' });
+  return escapeGuardMarkers(text);
 }

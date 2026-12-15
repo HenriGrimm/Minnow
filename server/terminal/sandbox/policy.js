@@ -117,6 +117,8 @@ export function detectWorktreeRoot(cwd, worktreesRoot = getWorktreesRoot()) {
  * @param {object} [params]
  * @param {SandboxProfileName} [params.profile]
  * @param {string} [params.workspaceRoot]
+ * @param {Array<{ path: string, shared?: boolean }>} [params.workspaceFolders] Folders added to the workspace.
+ * @param {boolean} [params.allowSharedFolders] Let this command write to folders a worktree chat shares with the live copy.
  * @param {string} [params.cwd]
  * @param {string} [params.worktreeRoot]
  * @param {string} [params.home]
@@ -128,6 +130,8 @@ export function detectWorktreeRoot(cwd, worktreesRoot = getWorktreesRoot()) {
 export function buildPolicy({
   profile = 'workspace',
   workspaceRoot = getEffectiveWorkspaceRoot(),
+  workspaceFolders = [],
+  allowSharedFolders = false,
   cwd = null,
   worktreeRoot = null,
   home = os.homedir(),
@@ -149,6 +153,9 @@ export function buildPolicy({
   const writeRoots = new Set();
   writeRoots.add(primaryWrite);
   writeRoots.add(workspaceAbs);
+  for (const folder of workspaceFolders) {
+    if (!folder.shared || allowSharedFolders) writeRoots.add(resolvePolicyPath(folder.path));
+  }
 
   for (const t of tempWriteRoots()) writeRoots.add(t);
 
@@ -167,6 +174,11 @@ export function buildPolicy({
   const allowReadExceptions = [];
   if (worktreeAbs) {
     allowReadExceptions.push(worktreeAbs);
+  }
+  // A worktree chat's own copies of added folders live beside its checkout, under Minnow's data.
+  for (const folder of workspaceFolders) {
+    const folderAbs = resolvePolicyPath(folder.path);
+    if (!folder.shared && isUnderRoot(folderAbs, minnowAbs)) allowReadExceptions.push(folderAbs);
   }
   allowReadExceptions.push(resolvePolicyPath(path.join(minnowAbs, 'logs', 'terminal')));
 

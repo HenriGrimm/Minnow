@@ -52,3 +52,12 @@ describe('parseRunArgs', () => {
     assert.throws(() => parseRunArgs(['--prompt', 'x', '--profile', 'lite']), { code: 'ERR_PARSE_ARGS_UNKNOWN_OPTION' });
   });
 });
+
+it('--add-dir repeats and needs a workspace to add to', () => {
+  const parsed = parseRunArgs(['--prompt', 'x', '--workspace', '.', '--add-dir', '../api', '--add-dir', '../docs']);
+  assert.deepEqual(parsed.ok && parsed.options.addDirs, ['../api', '../docs']);
+  const alone = parseRunArgs(['--prompt', 'x', '--add-dir', '../api']);
+  assert.equal(alone.ok, false);
+  const plain = parseRunArgs(['--prompt', 'x', '--workspace', '.']);
+  assert.equal(plain.ok && 'addDirs' in plain.options, false);
+});

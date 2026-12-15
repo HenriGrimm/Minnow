@@ -2,7 +2,8 @@
 
 | Term | Meaning in the UI |
 | --- | --- |
-| **Workspace** | The project folder used for files, Git, and workspace context. |
+| **Workspace** | A project: one or more folders used together for files, Git, issues and agent context. |
+| **Main folder** | The workspace folder that new threads, worktrees and issues start in. Relative paths mean files there. |
 | **Thread** | A saved conversation inside a workspace. Open the thread card to check which checkout and model it uses. |
 | **Surface** | A tab you can open beside or below a thread, such as Files, Terminal, Diff, or Agents. |
 | **Worktree** | A separate checkout of a Git repository. Use it to isolate concurrent changes and review its branch before committing. |

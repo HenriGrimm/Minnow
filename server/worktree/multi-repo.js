@@ -10,6 +10,9 @@
  *
  * Git never runs in the parent folder — every command runs in a repo or one
  * of its worktrees.
+ *
+ * The same create, merge and remove steps serve a workspace of several folders,
+ * whose container and manifest are described in worktree-manifest.js.
  */
 
 import fs from 'node:fs/promises';
@@ -19,16 +22,21 @@ import { discoverWorkspaceRepos } from '../workspace/repos.js';
 import { isGitRepository } from '../tools/git-change-stats.js';
 import { normalizeWorkspacePathKey } from '../workspace/root.js';
 import { getChatWorktreesDir, isPathUnderWorktreesRoot } from './paths.js';
+import { removeCheckoutTree, unlinkTreeLinks } from './remove-tree.js';
+import { FOLDER_SET_VERSION, MIRROR_MANIFEST, chatSlotOf, mountPath, parseManifest } from './worktree-manifest.js';
 
-export const MIRROR_MANIFEST = '.minnow-worktree.json';
+export { MIRROR_MANIFEST };
 const MANIFEST_VERSION = 1;
 
 const out = (result) => `${result?.stderr || ''}\n${result?.stdout || ''}`.trim();
-const git = (cwd, args, options = {}) => runProcess('git', args, { cwd, timeout: 120_000, ...options });
+// Managed checkouts add several directories to otherwise valid project paths.
+const longPaths = process.platform === 'win32' ? ['-c', 'core.longpaths=true'] : [];
+const git = (cwd, args, options = {}) => runProcess('git', [...longPaths, ...args], { cwd, timeout: 120_000, ...options });
 
 /**
- * @typedef {{ id: string, relPath: string, source: string, worktreePath: string, baseSha: string, baseBranch: string }} MirrorRepo
- * @typedef {{ version: number, kind: 'multi-repo', workspaceRoot: string, branch: string, repos: MirrorRepo[], createdAt: number }} MirrorManifest
+ * @typedef {import('./worktree-manifest.js').MirrorRepo} MirrorRepo
+ * @typedef {import('./worktree-manifest.js').MirrorManifest} MirrorManifest
+ * @typedef {{ id: string, absPath: string, mount: string, folderId?: string, baseRef?: string, baseBranch?: string, branch?: string }} CheckoutInput
  */
 
 /**
@@ -45,9 +53,7 @@ export async function multiRepoSources(workspaceRoot, options) {
 /** @param {string} wtPath @returns {Promise<MirrorManifest | null>} */
 export async function readMirrorManifest(wtPath) {
   try {
-    const raw = JSON.parse(await fs.readFile(path.join(wtPath, MIRROR_MANIFEST), 'utf8'));
-    if (raw?.kind !== 'multi-repo' || !Array.isArray(raw.repos)) return null;
-    return raw;
+    return parseManifest(JSON.parse(await fs.readFile(path.join(wtPath, MIRROR_MANIFEST), 'utf8')), wtPath);
   } catch {
     return null;
   }
@@ -60,14 +66,19 @@ export async function mirrorBranchForCheckout(cwd) {
   for (let parent = path.dirname(cwd); isPathUnderWorktreesRoot(parent); parent = path.dirname(parent)) {
     const manifest = await readMirrorManifest(parent);
     if (typeof manifest?.workspaceRoot !== 'string' || typeof manifest.branch !== 'string' ||
-        key(path.dirname(parent)) !== key(getChatWorktreesDir(manifest.workspaceRoot))) continue;
-    if (manifest.repos.some(repo => typeof repo?.worktreePath === 'string' && key(repo.worktreePath) === key(cwd))) return manifest.branch;
+        (manifest.version === FOLDER_SET_VERSION ? !chatSlotOf(parent)?.isSlot
+          : key(path.dirname(parent)) !== key(getChatWorktreesDir(manifest.workspaceRoot)))) continue;
+    const row = manifest.repos.find(repo => typeof repo?.worktreePath === 'string' && key(repo.worktreePath) === key(cwd));
+    if (row) return row.branch ?? manifest.branch;
   }
   return null;
 }
 
 /** Resolve a manifest row through source discovery and Git's live registration. */
 export async function verifyMirrorRepo(wtPath, workspaceRoot, row) {
+  if (row && (await readMirrorManifest(wtPath))?.version === FOLDER_SET_VERSION) {
+    return { ...row, ...await verifyCheckout(row.source, mountPath(wtPath, row.mount), row.id) };
+  }
   const repos = await multiRepoSources(workspaceRoot);
   const original = repos?.find(repo => repo.id === row?.id);
   if (!original || row.relPath !== original.relPath || typeof row.source !== 'string' ||
@@ -75,10 +86,23 @@ export async function verifyMirrorRepo(wtPath, workspaceRoot, row) {
       !/^[a-f0-9]{40,64}$/i.test(row.baseSha ?? '')) throw new Error('The worktree repository no longer matches the workspace.');
   const source = await fs.realpath(original.absPath);
   const target = path.join(wtPath, original.relPath);
+  if (!samePath(source, original.absPath) || !samePath(source, row.source) || !samePath(target, row.worktreePath)) {
+    throw new Error(`The worktree path for ${row.id} changed.`);
+  }
+  return { ...row, ...await verifyCheckout(source, target, row.id) };
+}
+
+const samePath = (a, b) => {
   const key = value => process.platform === 'win32' ? path.resolve(value).toLowerCase() : path.resolve(value);
-  const same = (a, b) => typeof a === 'string' && typeof b === 'string' && key(a) === key(b);
-  if (!same(source, original.absPath) || !same(source, row.source) || !same(target, row.worktreePath) ||
-      !same(target, await fs.realpath(target))) throw new Error(`The worktree path for ${row.id} changed.`);
+  return typeof a === 'string' && typeof b === 'string' && key(a) === key(b);
+};
+
+/** Ask Git whether `target` is still a worktree of the repository at `source`. */
+export async function verifyCheckout(source, target, id) {
+  const same = samePath;
+  if (!same(target, await fs.realpath(target)) || !same(source, await fs.realpath(source))) {
+    throw new Error(`The worktree path for ${id} changed.`);
+  }
   const [listed, targetGit, sourceGit] = await Promise.all([
     git(source, ['worktree', 'list', '--porcelain', '-z']),
     git(target, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir']),
@@ -89,16 +113,24 @@ export async function verifyMirrorRepo(wtPath, workspaceRoot, row) {
   if ([listed, targetGit, sourceGit].some(result => result.code !== 0 || result.accumulationTruncated) ||
       !same(targetTop, target) || !same(sourceTop, source) || !same(targetCommon, sourceCommon) ||
       !listed.stdout.split('\0').some(entry => entry.startsWith('worktree ') && same(entry.slice(9), target))) {
-    throw new Error(`The worktree for ${row.id} is no longer registered in its original repository.`);
+    throw new Error(`The worktree for ${id} is no longer registered in its original repository.`);
   }
-  return { ...row, source, worktreePath: target };
+  return { source, worktreePath: target };
 }
 
-async function writeManifest(wtPath, manifest) {
-  await fs.writeFile(path.join(wtPath, MIRROR_MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+/** Replace the manifest in one step: a half-written one would strand the copies it names. */
+export async function writeManifest(wtPath, manifest) {
+  // `mount` is a version 2 field; a version 1 row already has it as `relPath`.
+  const repos = manifest.version === FOLDER_SET_VERSION
+    ? manifest.repos.map(({ relPath: _relPath, ...row }) => row) : manifest.repos.map(({ mount: _mount, ...row }) => row);
+  const file = path.join(wtPath, MIRROR_MANIFEST);
+  const pending = `${file}.${process.pid}.tmp`;
+  await fs.writeFile(pending, `${JSON.stringify({ ...manifest, repos }, null, 2)}\n`, 'utf8');
+  try { await fs.rename(pending, file); }
+  catch (error) { await fs.rm(pending, { force: true }).catch(() => {}); throw error; }
 }
 
-async function currentBranch(cwd) {
+export async function currentBranch(cwd) {
   const head = await git(cwd, ['symbolic-ref', '--short', 'HEAD']);
   return head.code === 0 ? head.stdout.trim() : '';
 }
@@ -112,6 +144,71 @@ export async function branchExistsInAny(repos, branch) {
 }
 
 /**
+ * Add one worktree per repo inside `container`, all or nothing. A failure takes
+ * back every worktree and branch this call made, and nothing else.
+ * @param {{ container: string, repos: CheckoutInput[], branch: string, signal?: AbortSignal, requireNewBranch?: boolean }} input
+ */
+export async function addWorktrees({ container, repos, branch, signal, requireNewBranch = false }) {
+  /** @type {MirrorRepo[]} */
+  const added = [];
+  const rollback = async () => {
+    const left = [];
+    for (const repo of [...added].reverse()) {
+      await unlinkTreeLinks(repo.worktreePath).catch(() => {});
+      await git(repo.source, ['worktree', 'remove', '--force', repo.worktreePath]);
+      await removeCheckoutTree(repo.worktreePath).catch(() => left.push(repo.worktreePath));
+      await git(repo.source, ['worktree', 'prune']);
+      // Only while it still points at the commit it was created from.
+      if (repo.createdBranch) await git(repo.source, ['update-ref', '-d', `refs/heads/${repo.branch}`, repo.baseSha]);
+    }
+    return left.length ? ` Minnow could not remove ${left.join(', ')}. Close the programs using it, then delete it.` : '';
+  };
+  const stop = async (message) => ({ ok: false, error: `${message}${await rollback()}` });
+  try {
+    for (const repo of repos) {
+      signal?.throwIfAborted();
+      const own = repo.branch ?? branch;
+      const head = await git(repo.absPath, ['rev-parse', '--verify', '--end-of-options', `${repo.baseRef ?? 'HEAD'}^{commit}`]);
+      if (head.code !== 0) {
+        return await stop(repo.baseRef && repo.baseRef !== 'HEAD' ? `${repo.baseRef} was not found in ${repo.id}.`
+          : `Repository ${repo.id} has no commits yet. Create its first commit, then retry.`);
+      }
+      const baseSha = head.stdout.trim();
+      const baseBranch = repo.baseBranch ?? await currentBranch(repo.absPath);
+      const worktreePath = mountPath(container, repo.mount);
+      // Not ours, so the rollback must never see it.
+      if (await fs.lstat(worktreePath).catch(() => null)) return await stop(`Could not create a worktree for ${repo.id}: ${worktreePath} already exists.`);
+      await fs.mkdir(path.dirname(worktreePath), { recursive: true });
+      const exists = (await git(repo.absPath, ['rev-parse', '--verify', '--quiet', `refs/heads/${own}`])).code === 0;
+      if (exists && requireNewBranch) return await stop(`Could not create a worktree for ${repo.id}: the branch ${own} already exists there.`);
+      // Recorded first: a failed `worktree add` can leave a registration and files behind.
+      const row = { id: repo.id, mount: repo.mount, relPath: repo.mount, source: repo.absPath, worktreePath, baseSha, baseBranch,
+        ...(repo.folderId ? { folderId: repo.folderId } : {}), branch: own, createdBranch: !exists };
+      added.push(row);
+      const result = exists
+        ? await git(repo.absPath, ['worktree', 'add', worktreePath, own])
+        : await git(repo.absPath, ['worktree', 'add', '-b', own, worktreePath, baseSha]);
+      if (result.code !== 0) return await stop(`Could not create a worktree for ${repo.id}: ${out(result)}`);
+    }
+    return { ok: true, added, rollback };
+  } catch (error) {
+    await rollback();
+    throw error;
+  }
+}
+
+/** Install dependencies per repo. A failure keeps the worktree, so setup can be retried. */
+export async function prepareRepos(base, added, prepare) {
+  if (!prepare) return base;
+  const deps = [];
+  for (const repo of added) deps.push({ repo: repo.id, ...(await prepare(repo.source, repo.worktreePath)) });
+  const failed = deps.filter((row) => row.ok === false);
+  if (!failed.length) return { ...base, deps };
+  const reasons = failed.flatMap((row) => (row.failed ?? []).map((item) => `${row.repo}: ${item.reason ?? item.dir ?? item}`));
+  return { ...base, ok: false, deps, error: `Worktree kept. Setup failed: ${reasons.join(' ') || failed.map((row) => row.repo).join(', ')}` };
+}
+
+/**
  * Create one worktree per repo inside `wtPath`, all on `branch`. All or
  * nothing: a failure removes the worktrees already added.
  * Setup failures (`prepare` returning `ok: false`) keep the worktree for retry.
@@ -122,68 +219,39 @@ export async function createMirroredWorktree({ wtPath, workspaceRoot, repos, bra
   if (requireNewBranch && await branchExistsInAny(repos, branch)) {
     return { ok: false, error: 'The owned worktree branch already exists in a workspace repository.' };
   }
-  /** @type {MirrorRepo[]} */
-  const added = [];
-  const rollback = async () => {
-    for (const repo of added.reverse()) await git(repo.source, ['worktree', 'remove', '--force', repo.worktreePath]);
-    await fs.rm(wtPath, { recursive: true, force: true }).catch(() => {});
-  };
   await fs.mkdir(wtPath, { recursive: !requireNewBranch });
   try {
-    for (const repo of repos) {
-      signal?.throwIfAborted();
-      const head = await git(repo.absPath, ['rev-parse', '--verify', 'HEAD']);
-      if (head.code !== 0) {
-        await rollback();
-        return { ok: false, error: `Repository ${repo.id} has no commits yet. Create its first commit, then retry.` };
-      }
-      const baseSha = head.stdout.trim();
-      const baseBranch = await currentBranch(repo.absPath);
-      const worktreePath = path.join(wtPath, ...repo.relPath.split('/'));
-      await fs.mkdir(path.dirname(worktreePath), { recursive: true });
-      const exists = !requireNewBranch && (await git(repo.absPath, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`])).code === 0;
-      const result = exists
-        ? await git(repo.absPath, ['worktree', 'add', worktreePath, branch])
-        : await git(repo.absPath, ['worktree', 'add', '-b', branch, worktreePath, baseSha]);
-      if (result.code !== 0) {
-        await rollback();
-        return { ok: false, error: `Could not create a worktree for ${repo.id}: ${out(result)}` };
-      }
-      added.push({ id: repo.id, relPath: repo.relPath, source: repo.absPath, worktreePath, baseSha, baseBranch });
+    const result = await addWorktrees({ container: wtPath, branch, signal, requireNewBranch,
+      repos: repos.map((repo) => ({ id: repo.id, absPath: repo.absPath, mount: repo.relPath })) });
+    if (!result.ok) {
+      await removeEmptyTree(wtPath);
+      return result;
     }
-    /** @type {MirrorManifest} */
-    const manifest = { version: MANIFEST_VERSION, kind: 'multi-repo', workspaceRoot, branch, repos: added, createdAt: Date.now() };
-    await writeManifest(wtPath, manifest);
-    const repoRows = added.map(({ id, worktreePath }) => ({ id, path: worktreePath }));
-    if (prepare) {
-      const deps = [];
-      for (const repo of added) deps.push({ repo: repo.id, ...(await prepare(repo.source, repo.worktreePath)) });
-      const failed = deps.filter((row) => row.ok === false);
-      if (failed.length) {
-        const reasons = failed.flatMap((row) => (row.failed ?? []).map((item) => `${row.repo}: ${item.reason ?? item.dir ?? item}`));
-        return { ok: false, path: wtPath, branch, created: true, repos: repoRows, deps,
-          error: `Worktree kept. Setup failed: ${reasons.join(' ') || failed.map((row) => row.repo).join(', ')}` };
-      }
-      return { ok: true, path: wtPath, branch, created: true, repos: repoRows, deps };
+    try {
+      await writeManifest(wtPath, mirrorManifest(workspaceRoot, branch, result.added));
+    } catch (error) {
+      await result.rollback();
+      throw error;
     }
-    return { ok: true, path: wtPath, branch, created: true, repos: repoRows };
-  } catch (err) {
-    await rollback();
-    throw err;
+    const base = { ok: true, path: wtPath, branch, created: true, repos: result.added.map(({ id, worktreePath }) => ({ id, path: worktreePath })) };
+    return await prepareRepos(base, result.added, prepare);
+  } catch (error) {
+    if (!(await readMirrorManifest(wtPath))) await removeEmptyTree(wtPath);
+    throw error;
   }
 }
 
-/** Remove every child worktree, then the mirrored folder. */
-export async function removeMirroredWorktree(wtPath) {
-  const manifest = await readMirrorManifest(wtPath);
-  const results = [];
-  for (const repo of manifest?.repos ?? []) {
-    const removed = await git(repo.source, ['worktree', 'remove', '--force', repo.worktreePath]);
-    await git(repo.source, ['worktree', 'prune']);
-    results.push({ repo: repo.id, ok: removed.code === 0, output: out(removed) });
-  }
-  await fs.rm(wtPath, { recursive: true, force: true }).catch(() => {});
-  return { ok: true, path: wtPath, removed: true, repos: results };
+/** The version 1 record of a folder of repositories. */
+export function mirrorManifest(workspaceRoot, branch, repos) {
+  return { version: MANIFEST_VERSION, kind: 'multi-repo', workspaceRoot, branch, createdAt: Date.now(),
+    repos: repos.map(({ id, relPath, source, worktreePath, baseSha, baseBranch }) => ({ id, relPath, source, worktreePath, baseSha, baseBranch })) };
+}
+
+/** Remove a directory we made only as far as it is empty. Anything else in it stays. */
+export async function removeEmptyTree(dir) {
+  const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) if (entry.isDirectory()) await removeEmptyTree(path.join(dir, entry.name));
+  await fs.rmdir(dir).catch(() => {});
 }
 
 /**

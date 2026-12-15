@@ -718,8 +718,8 @@
           <i class="fi fi-rr-plus icon-svg" aria-hidden="true"></i>
         </span>
         <span class="welcome-page__action-copy">
-          <span class="welcome-page__action-label">Create project</span>
-          <span class="welcome-page__action-desc">New folder in your default project location</span>
+          <span class="welcome-page__action-label">New workspace</span>
+          <span class="welcome-page__action-desc">Name it, then add folders or start an empty one</span>
         </span>
       </button>
       <button type="button" class="welcome-page__action" id="btnWelcomeCreateRemote">
@@ -738,16 +738,21 @@
         <span>Change default folder</span><i class="fi fi-rr-arrow-small-right icon-svg" aria-hidden="true"></i>
       </button>
     </div>
-    <section id="welcomeCreatePanel" class="welcome-page__create-panel hidden" aria-label="Create new project">
+    <section id="welcomeCreatePanel" class="welcome-page__create-panel hidden" aria-label="New workspace">
       <div id="welcomeRemoteFields" class="hidden">
         <label class="welcome-page__field" for="welcomeRemoteUrl">Repository link</label>
         <input type="text" id="welcomeRemoteUrl" class="welcome-page__input" autocomplete="off" spellcheck="false" placeholder="https://github.com/owner/repository.git" aria-describedby="welcomeRemoteHint">
         <p id="welcomeRemoteHint" class="welcome-page__parent-hint">HTTPS or SSH. Private repositories use your existing Git access on this device.</p>
       </div>
-      <label id="welcomeProjectNameLabel" class="welcome-page__field" for="welcomeProjectName">Project name</label>
+      <label id="welcomeProjectNameLabel" class="welcome-page__field" for="welcomeProjectName">Name</label>
       <input type="text" id="welcomeProjectName" class="welcome-page__input" autocomplete="off" spellcheck="false" placeholder="my-app">
-      <p class="welcome-page__parent-hint">
-        Location: <code id="welcomeParentPath"></code>
+      <div id="welcomeFolderFields" class="welcome-page__folders">
+        <p class="welcome-page__field" id="welcomeFoldersLabel">Folders</p>
+        <ul id="welcomeFolderList" class="welcome-page__folder-list" aria-labelledby="welcomeFoldersLabel"></ul>
+        <button type="button" class="welcome-page__btn welcome-page__btn--secondary" id="btnWelcomeAddFolder">Add folder…</button>
+      </div>
+      <p id="welcomeLocationHint" class="welcome-page__parent-hint">
+        <span id="welcomeLocationLabel">Location:</span> <code id="welcomeParentPath"></code>
         <button type="button" class="welcome-page__link-btn" id="btnWelcomeChangeParent">Change location</button>
       </p>
       <p id="welcomeCreateError" class="welcome-page__error hidden" role="alert"></p>

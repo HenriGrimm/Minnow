@@ -1,6 +1,6 @@
 import { ACTION_TOOL_HANDLERS } from '../git/action-tools.js';
 import { toolGetDatetime, toolCalculate, parseWaitDuration, formatWaitDuration, waitWithSignal } from '../tools/utility-core.js';
-import { withWorktreeMutation, withCoordinatedWorktreeMutation } from '../git/action-run-lock.js';
+import { withWorktreeMutation, withCoordinatedWorktreeMutations } from '../git/action-run-lock.js';
 import { execFile } from 'node:child_process';
 import { toolApplyPatch } from '../tools/apply-patch.js';
 import { createHash } from 'node:crypto';
@@ -122,7 +122,7 @@ import {
   countLinesInText,
 } from '../tools/line-diff-stats.js';
 import { codeChangeForGitCommit } from '../tools/git-change-stats.js';
-import { withCodeChangeCheckout } from '../tools/code-change-checkout.js';
+import { attributeCodeChange, joinFolderCodeChanges, withCodeChangeCheckout } from '../tools/code-change-checkout.js';
 import {
   captureWorkspaceSnapshot,
   readHeuristicFileSnapshot,
@@ -131,16 +131,21 @@ import {
 import { runFindFilesSearch, runGrepSearch } from '../tools/grep.js';
 import { validateAllowedWorkspaceRoot } from '../chats-workspace/paths.js';
 import { getAppRoot } from '../workspace/root.js';
-import { isResolvedPathUnderRoot } from '../workspace/safe-path.js';
 import { moveExclusive } from '../workspace/move-exclusive.js';
 import { withFileWriteLocks } from '../workspace/file-write-lock.js';
 import { wrapServerToolResult, wrapUntrusted } from '../security/untrusted.js';
 import {
+  getEffectiveAddedFolders,
   getEffectiveWorkspaceRoot,
   getRequestWorkspaceRoot,
   resolveSafePath,
   runWithToolContext,
+  toWorkspacePath,
+  workspaceFolderOf,
 } from './path-access.js';
+import { getAddedFolders, isInsideFolder } from '../workspace/folders.js';
+import { mutationRoots } from '../workspace/mutation-roots.js';
+import { foldersBeside } from '../workspace/checkout-folders.js';
 import {
   toolStartBackgroundCommand,
   toolStopBackgroundCommand,
@@ -178,9 +183,19 @@ async function isGuardCdEnabled() {
   return true;
 }
 
-function toRelativePath(absPath) {
-  const rel = path.relative(getEffectiveWorkspaceRoot(), absPath);
-  return rel === '' ? '.' : rel.replace(/\\/g, '/');
+const toRelativePath = toWorkspacePath;
+
+/** The folder a path lives in and its path there. Indexes are kept per folder. */
+function folderLocation(absPath) {
+  const root = workspaceFolderOf(absPath)?.path ?? getEffectiveWorkspaceRoot();
+  return { root, rel: path.relative(root, absPath).replace(/\\/g, '/') || '.' };
+}
+
+/** Refuse to move or delete a workspace folder itself, or anything holding one. */
+function holdsWorkspaceFolder(target) {
+  return [getEffectiveWorkspaceRoot(), getRequestWorkspaceRoot(),
+    ...getEffectiveAddedFolders().map(folder => folder.path), ...getAddedFolders(getRequestWorkspaceRoot()).map(folder => folder.path),
+  ].some(root => isInsideFolder(root, target));
 }
 
 async function runGit(args, target) {
@@ -315,16 +330,16 @@ const READ_FILE_OUTLINE_MAX_ROWS = 80;
  * has no symbols for it, or was built from different content (stale line
  * numbers are worse than none).
  *
- * @param {string} relPath
+ * @param {string} absPath
  * @param {string} text
  */
-async function indexedFileOutline(relPath, text) {
+async function indexedFileOutline(absPath, text) {
   try {
     const code = await loadBrainCodeConfig();
     if (!code.enabled) return '';
-    const repo = brainWorkspaceKeyFromPath(getEffectiveWorkspaceRoot()) || 'workspace';
+    const { root, rel: file } = folderLocation(absPath);
+    const repo = brainWorkspaceKeyFromPath(root) || 'workspace';
     const db = getCodeDb(repo);
-    const file = relPath.replace(/\\/g, '/');
     const indexed = db
       .prepare('SELECT sha256 FROM file_hashes WHERE repo = ? AND file = ?')
       .get(repo, file);
@@ -356,10 +371,10 @@ async function toolReadFile(args) {
   let stat;
   try { stat = await fs.stat(filePath); }
   catch (error) {
-    const root = getEffectiveWorkspaceRoot();
-    if (error.code !== 'ENOENT' || !isResolvedPathUnderRoot(filePath, root)) throw error;
+    const folder = workspaceFolderOf(filePath);
+    if (error.code !== 'ENOENT' || !folder) throw error;
     const parent = path.dirname(filePath);
-    const relative = path.relative(root, parent);
+    const relative = folder.isMain ? path.relative(folder.path, parent) : toRelativePath(parent);
     const hint = relative && relative.length <= 500 && (await fs.stat(parent).catch(() => null))?.isDirectory() ? relative : '.';
     const similar = await similarWorkspacePaths(filePath);
     if (similar.length) return `Error: ENOENT: file not found. Did you mean: ${similar.join(', ')}?`;
@@ -395,7 +410,7 @@ async function toolReadFile(args) {
     ...(Number.isFinite(perCallChars) && perCallChars > 0 ? { maxChars: perCallChars } : {}) };
   let rendered = renderReadFileWindow(decoded.text, windowOptions);
   if (rendered.truncated && offset.value == null && limit.value == null) {
-    const outline = await indexedFileOutline(rel, decoded.text);
+    const outline = await indexedFileOutline(filePath, decoded.text);
     if (outline) rendered = renderReadFileWindow(decoded.text, { ...windowOptions, outline });
   }
   return decoded.note ? `[${decoded.note}]\n${rendered.text}` : rendered.text;
@@ -413,7 +428,7 @@ async function similarWorkspacePaths(filePath) {
   if (!base || /[*?[\]{}]/.test(base)) return [];
   try {
     const out = await runFindFilesSearch({ pattern: `**/${base}`, path: '.' }, {
-      resolveSafePath, toRelativePath, getWorkspaceRoot: getEffectiveWorkspaceRoot,
+      resolveSafePath, toRelativePath, getWorkspaceRoot: getEffectiveWorkspaceRoot, getAddedFolders: getEffectiveAddedFolders,
     }, { maxResults: 5 });
     if (typeof out !== 'string' || out.startsWith('Error')) return [];
     return out.split('\n').map(line => line.trim())
@@ -452,11 +467,9 @@ function withCodeChange(message, codeChange) {
   return message;
 }
 
-function purgeBrainCodeIndexAfterDelete(relPath, isDirectory) {
+function purgeBrainCodeIndexAfterDelete(absPath, isDirectory) {
   try {
-    const normalized = String(relPath ?? '').trim().replace(/\\/g, '/');
-    if (!normalized) return;
-    const root = getEffectiveWorkspaceRoot();
+    const { root, rel: normalized } = folderLocation(absPath);
     const repo = brainWorkspaceKeyFromPath(root) || 'workspace';
     const db = getCodeDb(repo);
     if (isDirectory) {
@@ -729,7 +742,7 @@ async function toolSearchInFile(args) {
     {
       resolveSafePath,
       toRelativePath,
-      getWorkspaceRoot: getEffectiveWorkspaceRoot,
+      getWorkspaceRoot: getEffectiveWorkspaceRoot, getAddedFolders: getEffectiveAddedFolders,
     },
   );
 }
@@ -738,7 +751,7 @@ async function toolGrep(args) {
   return runGrepSearch(args, {
     resolveSafePath,
     toRelativePath,
-    getWorkspaceRoot: getEffectiveWorkspaceRoot,
+    getWorkspaceRoot: getEffectiveWorkspaceRoot, getAddedFolders: getEffectiveAddedFolders,
   });
 }
 
@@ -750,6 +763,7 @@ async function toolMakeDirectory(args) {
 
 async function toolMoveFile(args) {
   const source = resolveSafePath(args?.source);
+  if (holdsWorkspaceFolder(source)) return 'Error: Cannot move a workspace folder or a directory containing one.';
   const destination = resolveSafePath(args?.destination, { write: true });
   const destRel = toRelativePath(destination);
 
@@ -860,23 +874,23 @@ async function toolDeletePath(args) {
   const rel = toRelativePath(target);
   const stat = await fs.stat(target);
   if (stat.isDirectory()) {
-    if ([getEffectiveWorkspaceRoot(), getRequestWorkspaceRoot()].some(root => isResolvedPathUnderRoot(root, target))) {
+    if (holdsWorkspaceFolder(target)) {
       return 'Error: Cannot delete the workspace root or a directory containing it.';
     }
     await fs.rm(target, { recursive: true, force: true });
-    purgeBrainCodeIndexAfterDelete(rel, true);
+    purgeBrainCodeIndexAfterDelete(target, true);
     return `Deleted ${rel}`;
   }
   if (stat.size > MAX_DIFF_STAT_BYTES) {
     await fs.unlink(target);
-    purgeBrainCodeIndexAfterDelete(rel, false);
+    purgeBrainCodeIndexAfterDelete(target, false);
     return `Deleted ${rel}`;
   }
   const content = await fs.readFile(target, 'utf8');
   const deletions = countLinesInText(content);
   const { lines, truncated } = buildRemoveOnlyDiffLines(content);
   await fs.unlink(target);
-  purgeBrainCodeIndexAfterDelete(rel, false);
+  purgeBrainCodeIndexAfterDelete(target, false);
   const message = `Deleted ${rel}`;
   if (deletions === 0) return message;
   return withCodeChange(
@@ -901,7 +915,7 @@ async function toolFindFiles(args) {
   return runFindFilesSearch(args, {
     resolveSafePath,
     toRelativePath,
-    getWorkspaceRoot: getEffectiveWorkspaceRoot,
+    getWorkspaceRoot: getEffectiveWorkspaceRoot, getAddedFolders: getEffectiveAddedFolders,
   });
 }
 
@@ -1284,8 +1298,11 @@ async function toolExecuteCommand(args, options) {
   }
   const spawnEnv = await resolveBoardSpawnEnv(args, cwd, chatId);
 
-  const workspaceRoot = getEffectiveWorkspaceRoot();
-  const beforeSnapshot = await captureWorkspaceSnapshot(workspaceRoot);
+  // Relative paths in the command start at its cwd's folder; other folders are
+  // tracked only when the command names them.
+  const roots = mutationRoots('execute_command', { command, cwd }, getEffectiveWorkspaceRoot(), getEffectiveAddedFolders());
+  const workspaceRoot = roots[0];
+  const snapshots = await Promise.all(roots.map(root => captureWorkspaceSnapshot(root)));
   const beforeFileContents = new Map();
   const heuristicRel = String(command).match(
     /\bsed\s+(?:-[^\s]+\s+)*['"]?([^'"\s|>]+)['"]?/i,
@@ -1316,12 +1333,11 @@ async function toolExecuteCommand(args, options) {
     if (String(output).trimStart().startsWith('Error')) {
       return `${output}\nOne-shot interpreter: ${interpreter}`;
     }
-    const codeChange = await resolveExecuteCommandCodeChange({
-      cwd: workspaceRoot,
-      command,
-      beforeSnapshot,
-      beforeFileContents,
-    });
+    const changes = await Promise.all(roots.map((root, index) => resolveExecuteCommandCodeChange({
+      cwd: root, command, beforeSnapshot: snapshots[index],
+      beforeFileContents: index === 0 ? beforeFileContents : new Map(),
+    })));
+    const codeChange = joinFolderCodeChanges(changes.map((change, index) => ({ change, root: roots[index] })), getEffectiveWorkspaceRoot());
     return withCodeChange(`${output}\nOne-shot interpreter: ${interpreter}`, codeChange);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -1552,8 +1568,8 @@ const SERVER_TOOL_HANDLERS = {
   load_aesthetics_reference: () => toolLoadAestheticsReference(getAppRoot()),
   load_skill: (args) => toolLoadSkill(args, getAppRoot()),
   get_lsp_diagnostics: async (args) => {
-    const { getLspDiagnostics } = await import('../lsp/manager.js');
-    return getLspDiagnostics(String(args?.path ?? ''));
+    const { getLspDiagnostics, withLspFile } = await import('../lsp/manager.js');
+    return withLspFile(String(args?.path ?? ''), (file, label) => getLspDiagnostics(file, { label }));
   },
   memory_search: toolMemorySearch,
   memory_read: toolMemoryRead,
@@ -1627,6 +1643,16 @@ const CHECKOUT_MUTATING_TOOLS = new Set([
   'execute_command', 'run_javascript', 'run_python',
 ]);
 
+/** Folders to lock for one call, for the server tool context it runs in. */
+function toolMutationRoots(name, args) {
+  return mutationRoots(name, args ?? {}, getEffectiveWorkspaceRoot(), getEffectiveAddedFolders());
+}
+
+/** Whether `name` takes the checkout lock, so a chat can take the same locks around its own journal. */
+export function mutatesCheckout(name) {
+  return CHECKOUT_MUTATING_TOOLS.has(name);
+}
+
 /** Exact handler availability for execution hosts; it does not grant permission. */
 export function isServerToolAvailable(name) {
   return Object.hasOwn(SERVER_TOOL_HANDLERS, name) || isPluginToolName(name) || isMcpToolName(name) || isAgentBrowserTool(name);
@@ -1651,7 +1677,7 @@ export async function executeServerTool(name, args, options = {}) {
     try {
       const workspaceRoot = getEffectiveWorkspaceRoot();
       if (options.turnClamp) {
-        const action = classifyToolCall(name, args, { workspaceRoots: [workspaceRoot], toolHint: getMcpToolHint(name) });
+        const action = classifyToolCall(name, args, { workspaceRoots: [workspaceRoot], workspaceFolders: getEffectiveAddedFolders(), toolHint: getMcpToolHint(name) });
         const verdict = decidePermission('full', action, { clamp: options.turnClamp });
         if (verdict.decision === 'deny') return { result: `Error: ${verdict.reason}` };
         if (action.planScoped && options.turnClamp === 'plans') {
@@ -1689,17 +1715,18 @@ export async function executeServerTool(name, args, options = {}) {
         // Record provenance before releasing the boundary: a queued chat can
         // switch branches as soon as the mutation completes.
         if (out?.codeChange) {
-          out.codeChange = await withCodeChangeCheckout(out.codeChange, getEffectiveWorkspaceRoot());
+          const { change, root } = attributeCodeChange(out.codeChange, getEffectiveWorkspaceRoot(), getEffectiveAddedFolders());
+          out.codeChange = await withCodeChangeCheckout(change, root);
         }
         return out;
       };
       const out = CHECKOUT_MUTATING_TOOLS.has(name)
-        ? await withCoordinatedWorktreeMutation(getEffectiveWorkspaceRoot(), execute, { signal: options.abortSignal })
+        ? await withCoordinatedWorktreeMutations(toolMutationRoots(name, args), execute, { signal: options.abortSignal })
         : await execute();
       if (out?.codeChange?.source === 'file-tool' && (options.agentActivity || options.runtimeOwner)) {
         try {
           const { recordCodeActivity } = await import('../activity/store.js');
-          recordCodeActivity(getEffectiveWorkspaceRoot(), {
+          recordCodeActivity(out.codeChange.workspacePath ?? getEffectiveWorkspaceRoot(), {
             ...out.codeChange, source: 'agent',
             paths: out.codeChange.paths ?? [out.codeChange.path].filter(Boolean),
             // runtimeOwner.chatId is a browser-runtime key (a board id for board runs), not always a chat.
@@ -1722,6 +1749,7 @@ export async function executeServerTool(name, args, options = {}) {
   }, {
     allowOutsideWorkspace,
     workspaceRoot: options.workspaceRoot,
+    workspaceFolders: options.workspaceFolders,
     abortSignal: options.abortSignal,
     enforceWorkspace: options.filesystemAccessCeiling === 'workspace',
     shellSandboxMode: options.shellSandboxMode,
@@ -1866,6 +1894,7 @@ export function createToolsMiddleware() {
         if (workspaceFileAction) {
           const action = classifyToolCall(name, args, {
             workspaceRoots: [workspaceRoot ?? getEffectiveWorkspaceRoot()],
+            workspaceFolders: foldersBeside(getRequestWorkspaceRoot(), workspaceRoot),
             homeDir: homedir(),
           });
           if (action.floor) {
@@ -1885,6 +1914,8 @@ export function createToolsMiddleware() {
         try {
           out = await executeServerTool(name, args, workspaceFileAction ? {
             workspaceRoot,
+            // A view on another checkout still shows its workspace's other folders.
+            workspaceFolders: foldersBeside(getRequestWorkspaceRoot(), workspaceRoot),
             filesystemAccessCeiling: 'workspace',
             abortSignal: toolController?.signal,
           } : {

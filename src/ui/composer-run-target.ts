@@ -3,6 +3,7 @@ import {
   branchesLockedToOtherWorktrees,
   filterUserFacingBranches,
   parseWorktreeListPorcelain,
+  worktreePathsEqual,
 } from '../lib/worktree-list-parse.ts';
 import {
   applyChatRunTargetChoice,
@@ -21,6 +22,7 @@ import { worktreeBranchDetail } from '../lib/worktree-title.ts';
 import { getActiveChat, isExpertChat, scheduleSaveSessions, sessionState, touchChat } from '../state/sessions.ts';
 import { isLocalServerAvailable } from '../tools/config.ts';
 import { listWorktrees } from '../state/worktree-service.ts';
+import { hasSeveralFolders } from '../state/workspace-folders.ts';
 import type { Chat } from '../types.ts';
 import { isComposerRecoveryBlocked } from './composer-send.ts';
 import { runCheckoutFlow } from './git-checkout-confirm.ts';
@@ -57,6 +59,12 @@ let displayedChatId: string | undefined;
 
 function controlsDisabled(): boolean {
   return isActiveChatStreaming() || isComposerRecoveryBlocked() || busyChats.has(getActiveChat().id) || isChatWorktreeSetupPending(getActiveChat().id);
+}
+
+/** With several folders the button opens the menu, where the user picks which ones to copy. */
+function choosesFolders(chat: Chat): boolean {
+  return hasSeveralFolders() && !isChatWorktreeMode(chat) && !chat.worktreeSetupRequired &&
+    worktreePathsEqual(chat.workspacePath?.trim() || composerGitRepoRoot(), composerGitRepoRoot());
 }
 
 function shouldShowForChat(chat: Chat): boolean {
@@ -213,7 +221,7 @@ function ensureControls(): HTMLDivElement {
     }
     closeMenus();
     const chat = getActiveChat();
-    if (!isChatWorktreeMode(chat) && !chat.worktreeEnabled && !chat.worktreeSetupRequired) {
+    if (!isChatWorktreeMode(chat) && !chat.worktreeEnabled && !chat.worktreeSetupRequired && !choosesFolders(chat)) {
       void applyChoice({ kind: 'automatic' }, chat);
       return;
     }
@@ -384,6 +392,7 @@ async function rebuildRunTargetMenu(): Promise<void> {
         if (runTargetOpen) reopenRunTargetMenu();
       });
     },
+    ownCopiesChatId: choosesFolders(chat) ? chat.id : undefined,
     isCurrent: () => runTargetOpen && menuGeneration === generation && getActiveChat().id === chat.id,
     repoRoot: chat.workspacePath?.trim() || composerGitRepoRoot(),
     localDisabled: !isChatWorktreeMode(chat) && !chat.worktreeEnabled && !chat.worktreeSetupRequired,
@@ -475,7 +484,7 @@ function updateButtonLabels(chat: Chat): void {
   const label = runTargetBtn?.querySelector('.composer-run-target__label');
   if (label) label.textContent = busy ? 'Setting up…' : chat.worktreeSetupRequired ? 'Retry worktree' : active ? name : enabled ? 'Worktree' : '';
   runTargetBtn?.classList.toggle('composer-run-target-btn--local', !active && !enabled && !busy && !chat.worktreeSetupRequired);
-  runTargetBtn?.setAttribute('aria-label', busy ? 'Setting up worktree' : chat.worktreeSetupRequired ? 'Retry worktree setup' : active ? `Worktree: ${name}. Branch: ${branch || 'detached'}` : enabled ? 'Worktree enabled. Creates when you send a message' : 'Enable worktree');
+  runTargetBtn?.setAttribute('aria-label', busy ? 'Setting up worktree' : chat.worktreeSetupRequired ? 'Retry worktree setup' : active ? `Worktree: ${name}. Branch: ${branch || 'detached'}` : enabled ? 'Worktree enabled. Creates when you send a message' : choosesFolders(chat) ? 'Worktree options' : 'Enable worktree');
   if (!active && !busy) runTargetBtn?.setAttribute('aria-description', localWhere);
   else runTargetBtn?.removeAttribute('aria-description');
   runTargetBtn?.setAttribute('aria-busy', String(busy));
@@ -483,7 +492,7 @@ function updateButtonLabels(chat: Chat): void {
   runTargetBtn?.setAttribute('title', active
     ? `Worktree: ${chat.worktreeRoot}\nBranch: ${branch || 'detached'}\nChange branch, switch worktree, or return to Local`
     : enabled ? `Worktree enabled · Your next message creates and sets up an isolated checkout. Click for options.\nNow: ${localWhere}`
-    : `Enable worktree · Set up an isolated checkout when you send a message\nNow: ${localWhere}`);
+    : `${choosesFolders(chat) ? 'Worktree options · Pick the folders this chat gets its own copy of' : 'Enable worktree · Set up an isolated checkout when you send a message'}\nNow: ${localWhere}`);
   refreshModeSelectorLayout();
 }
 

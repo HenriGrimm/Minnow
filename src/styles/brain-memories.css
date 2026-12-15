@@ -625,6 +625,16 @@
   white-space: nowrap;
 }
 
+.bm-row__folder {
+  flex-shrink: 0;
+  max-inline-size: 14ch;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--mn-fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .bm-row__meta {
   flex-shrink: 0;
   font-family: var(--font-mono, ui-monospace, monospace);
@@ -933,6 +943,14 @@
   color: var(--mn-fg);
   font: inherit;
   font-size: 13px;
+}
+
+/* Folder menu in the toolbar; shown only when the workspace has several folders. */
+.bm-folder {
+  inline-size: auto;
+  max-inline-size: 20ch;
+  min-block-size: 30px;
+  padding-block: 0;
 }
 
 .bm-input:focus {

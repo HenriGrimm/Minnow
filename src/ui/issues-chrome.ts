@@ -236,8 +236,9 @@ export function buildNewForm(): HTMLElement {
     class: 'issues-new-form__workspace',
     hidden: '',
   }, [
-    document.createTextNode('Workspace'),
+    el('span', { id: 'issuesNewWorkspaceLabel', text: 'Workspace' }),
     el('select', { id: 'issuesNewWorkspace', 'aria-label': 'Workspace' }),
+    el('span', { id: 'issuesNewWorkspaceHint', class: 'issues-new-form__workspace-hint', hidden: '' }),
   ]);
   const type = el('label', { class: 'issues-new-form__prop' }, [
     el('span', { class: 'issues-new-form__field-label', text: 'Type' }),

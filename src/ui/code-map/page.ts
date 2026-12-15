@@ -2,6 +2,8 @@
  * Code map page: a pannable map of the workspace at three depths — architecture (layers
  * and modules), files (one folder) and calls (one symbol) — with an inspector, search,
  * and index controls. Hosted by the Brain "Code" section and the Code app overlay.
+ * Shows one workspace folder at a time: each has its own index, and calls never
+ * cross between them.
  */
 
 import '../../styles/code-map.css';
@@ -30,6 +32,9 @@ import type {
   CodeMapFolder,
 } from '../../brain/types';
 import { getWorkspacePath } from '../../state/workspace';
+import {
+  folderAtPath, getWorkspaceFolders, hasSeveralFolders, subscribeWorkspaceFolders, toWorkspaceFilePath,
+} from '../../state/workspace-folders';
 import { openCodeRefInViewer } from '../code-ref-link';
 import { sceneToPng } from './export';
 import {
@@ -89,7 +94,10 @@ interface CurrentScene {
 const state = {
   view: 'architecture' as View,
   repoKey: '',
+  /** Folder the loaded map belongs to. */
   workspacePath: '',
+  /** Folder picked in the switcher; '' for the main one. */
+  folderRoot: '',
   arch: null as CodeMapArchitecture | null,
   archModel: null as ArchModel | null,
   folderPath: null as string | null,
@@ -122,9 +130,14 @@ let statusPoll: ReturnType<typeof setTimeout> | null = null;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T | null;
 
-/** Workspace scope for code index calls (matches the tool workspace). */
+/** The picked folder while it is still in the workspace, else the main one. */
+function mapRoot(): string {
+  return folderAtPath(state.folderRoot)?.path ?? getWorkspacePath().trim();
+}
+
+/** Workspace scope for code index calls (the folder on the map). */
 function ctx(): { workspaceRoot?: string } {
-  const workspaceRoot = getWorkspacePath().trim();
+  const workspaceRoot = mapRoot();
   if (!workspaceRoot) return {};
   return { workspaceRoot };
 }
@@ -133,7 +146,48 @@ function ctx(): { workspaceRoot?: string } {
 function currentCommitReview(): GitCommitReview | null {
   if (!$('chatArea')?.classList.contains('chat-area--code-brain-map')) return null;
   const review = getGitCommitReview();
-  return review && commitReviewMatchesWorkspace(review, getWorkspacePath()) ? review : null;
+  return review && commitReviewMatchesWorkspace(review, mapRoot()) ? review : null;
+}
+
+/** Put the folder of the commit under review on the map. */
+function followReviewFolder(): boolean {
+  if (!hasSeveralFolders() || !$('chatArea')?.classList.contains('chat-area--code-brain-map')) return false;
+  const folder = folderAtPath(getGitCommitReview()?.cwd);
+  if (!folder || folder.path === mapRoot()) return false;
+  state.folderRoot = folder.path;
+  return true;
+}
+
+/** Folder menu beside the title; only while the workspace has several folders. */
+function renderFolderSwitch(): void {
+  let label = $('codeMapFolder');
+  if (!hasSeveralFolders()) {
+    label?.remove();
+    return;
+  }
+  if (!label) {
+    label = document.createElement('label');
+    label.id = 'codeMapFolder';
+    label.className = 'code-map-btn code-map-select code-map-folder';
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', 'Folder');
+    select.addEventListener('change', () => {
+      state.folderRoot = select.value;
+      void loadMap();
+    });
+    label.append(select);
+    $('codeMapCrumbs')?.after(label);
+  }
+  const select = label.querySelector('select')!;
+  select.replaceChildren(...getWorkspaceFolders().map((folder) =>
+    Object.assign(document.createElement('option'), { textContent: folder.name, value: folder.path })));
+  select.value = folderAtPath(mapRoot())?.path ?? '';
+}
+
+/** A file on the map as the editor and chats name it: absolute outside the main folder. */
+function editorPath(path: string): string {
+  const folder = folderAtPath(mapRoot());
+  return folder && !folder.isMain ? toWorkspaceFilePath(`${folder.path}/${path}`) : path;
 }
 
 function renderCommitContext(): void {
@@ -551,7 +605,7 @@ function openInEditor(path: string, line?: number, endLine?: number): void {
     return;
   }
   openCodeRefInViewer({
-    workspacePath: path,
+    workspacePath: editorPath(path),
     ...(line ? { startLine: line, endLine: endLine ?? line } : {}),
   });
 }
@@ -647,6 +701,12 @@ async function askInChat(subject: string, question: string): Promise<void> {
   }
   // Index requests can outlive a workspace change or leaving the map.
   if (!map.isCodeBrainMapOpen() || scope.workspaceRoot !== ctx().workspaceRoot) return;
+  const folder = folderAtPath(scope.workspaceRoot);
+  if (folder && !folder.isMain) {
+    // The chat runs in the main folder, where the map's relative paths mean other files.
+    context.pathsAreRelativeTo = folder.path;
+    if (card.path) card.path = editorPath(card.path);
+  }
   await map.openCodeMapChat(buildCodeMapChatRequest(card, context));
 }
 
@@ -1327,8 +1387,18 @@ function bind(): void {
   if (bound) return;
   bound = true;
 
+  subscribeWorkspaceFolders(() => {
+    renderFolderSwitch();
+    // The folder on the map was removed or moved.
+    if (isMapVisible() && mapRoot() !== state.workspacePath) void loadMap();
+  });
+
   subscribeGitCommitReview((next, previous) => {
     if (!$('chatArea')?.classList.contains('chat-area--code-brain-map')) return;
+    if (followReviewFolder()) {
+      void loadMap();
+      return;
+    }
     const review = currentCommitReview();
     renderCommitContext();
     if (review?.selectedPath) {
@@ -1465,10 +1535,17 @@ function bind(): void {
   });
 }
 
-/** Load (or refresh) the code map for the active workspace. */
+/** Load (or refresh) the code map. */
 export async function renderCodeMapPage(): Promise<void> {
   bind();
   ensureViewport();
+  followReviewFolder();
+  await loadMap();
+}
+
+/** Load the map of the picked folder. */
+async function loadMap(): Promise<void> {
+  renderFolderSwitch();
   const workspacePath = ctx().workspaceRoot ?? '';
   if (workspacePath !== state.workspacePath) {
     state.workspacePath = workspacePath;

@@ -253,6 +253,20 @@ html.is-electron-shell .graphite-thread-header__actions {
   padding: 0 var(--mn-space-1) var(--mn-space-1);
 }
 
+.graphite-thread-card__git-actions[hidden] {
+  display: none;
+}
+
+.graphite-thread-card__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.graphite-thread-card__detail--wrap {
+  white-space: normal;
+}
+
 .graphite-thread-card__key {
   margin-inline-start: auto;
   padding: 1px 5px;

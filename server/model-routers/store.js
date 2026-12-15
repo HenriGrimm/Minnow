@@ -73,6 +73,7 @@ async function openStore(home) {
     return writes;
   };
   store.flush = () => writes;
+  store.persist = persist;
   store.scheduler = new RouterScheduler({ assignments: saved.assignments || {}, decisions: saved.decisions || {}, onAssignment: () => { void persist().catch((error) => console.error('[model-pools] save:', error.message)); } });
   store.scheduler.capacityLimit = (entry) => {
     const limits = store.routers.filter((router) => router.enabled).flatMap((router) => router.entries.filter((candidate) => candidate.enabled && entryKey(candidate) === entryKey(entry)).map((candidate) => candidate.concurrencyLimit));
@@ -116,6 +117,20 @@ export async function getRouterWorkspace() {
 
 export function routerWorkspaceDigest(root = getEffectiveWorkspaceRoot()) {
   return digest(normalizeWorkspacePathKey(path.resolve(root)));
+}
+
+/** A workspace has a new path: pool ids its old chats use keep resolving there. Safe to repeat. */
+export async function copyRouterAliases(from, to) {
+  const source = routerWorkspaceDigest(from), target = routerWorkspaceDigest(to);
+  const saved = await fs.readFile(path.join(getMinnowHome(), 'model-routers', 'global-v2.json'), 'utf8')
+    .catch((error) => { if (error.code === 'ENOENT') return ''; throw error; });
+  if (source === target || !saved.includes(source)) return;
+  const store = await getRouterWorkspace();
+  for (const [key, id] of Object.entries(store.aliases)) {
+    if (key.startsWith(`${source}:`)) store.aliases[target + key.slice(source.length)] ??= id;
+  }
+  if (store.legacyDefaults[source]) store.legacyDefaults[target] ??= store.legacyDefaults[source];
+  await store.persist();
 }
 
 /** Resolve old journal bindings using their originating workspace, never by name. */

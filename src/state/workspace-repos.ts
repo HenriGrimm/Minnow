@@ -7,6 +7,7 @@
  */
 
 import { getWorkspacePath } from './workspace';
+import { subscribeWorkspaceFolders } from './workspace-folders';
 
 export interface WorkspaceRepoRemote {
   url: string;
@@ -23,10 +24,17 @@ export interface WorkspaceRepo {
   absPath: string;
   isRoot: boolean;
   remote: WorkspaceRepoRemote | null;
+  /** Set for a repo in an added folder: which one, and its name. */
+  folderId?: string;
+  folderName?: string;
+  /** Other workspace folders inside this same repo. */
+  alsoAt?: string[];
 }
 
 const CACHE_TTL_MS = 30_000;
 const cache = new Map<string, { at: number; promise: Promise<WorkspaceRepo[] | null> }>();
+/** Last list that arrived, per workspace. Read by surfaces that must not cause a request of their own. */
+const known = new Map<string, WorkspaceRepo[]>();
 type RepositoryLookupOptions = { refresh?: boolean; workspacePath?: string; checkoutPath?: string };
 
 function workspaceKey(workspacePath?: string): string {
@@ -56,7 +64,11 @@ export function lookupWorkspaceRepos(options: RepositoryLookupOptions = {}): Pro
     }
   })();
   cache.set(key, { at: Date.now(), promise });
-  void promise.then((repos) => { if (!repos?.length && cache.get(key)?.promise === promise) cache.delete(key); });
+  void promise.then((repos) => {
+    if (cache.get(key)?.promise !== promise) return;
+    if (repos) known.set(key, repos);
+    if (!repos?.length) cache.delete(key);
+  });
   return promise;
 }
 
@@ -64,11 +76,24 @@ export async function fetchWorkspaceRepos(options?: RepositoryLookupOptions): Pr
   return await lookupWorkspaceRepos(options) ?? [];
 }
 
+/** The repos already read for a workspace, without asking the server. Empty until something has. */
+export function peekWorkspaceRepos(workspacePath?: string): readonly WorkspaceRepo[] {
+  return known.get(workspaceKey(workspacePath)) ?? [];
+}
+
 /** Forget cached repos (all workspaces when omitted). */
 export function invalidateWorkspaceReposCache(workspacePath?: string): void {
-  if (workspacePath === undefined) cache.clear();
-  else cache.delete(workspaceKey(workspacePath));
+  if (workspacePath === undefined) {
+    cache.clear();
+    known.clear();
+  } else {
+    cache.delete(workspaceKey(workspacePath));
+    known.delete(workspaceKey(workspacePath));
+  }
 }
+
+// A folder that was added, removed, renamed or went missing changes the list.
+subscribeWorkspaceFolders(() => invalidateWorkspaceReposCache());
 
 function comparable(p: string): string {
   return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
@@ -81,9 +106,12 @@ export function resolveRepoForPath(path: string, repos: readonly WorkspaceRepo[]
   const isAbs = /^([a-zA-Z]:[\\/]|[\\/])/.test(path);
   const abs = comparable(isAbs ? path : `${workspacePath.replace(/[\\/]+$/, '')}/${path}`);
   let best: WorkspaceRepo | null = null;
+  let bestLength = -1;
   for (const repo of repos) {
-    const base = comparable(repo.absPath);
-    if ((abs === base || abs.startsWith(`${base}/`)) && (!best || base.length > comparable(best.absPath).length)) best = repo;
+    for (const at of [repo.absPath, ...(repo.alsoAt ?? [])]) {
+      const base = comparable(at);
+      if ((abs === base || abs.startsWith(`${base}/`)) && base.length > bestLength) { best = repo; bestLength = base.length; }
+    }
   }
   return best;
 }

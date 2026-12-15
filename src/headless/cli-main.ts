@@ -20,6 +20,7 @@ import {
 } from './preflight';
 import { runHeadless, serializeHeadlessRunResult, type ActiveHeadlessGeneration } from './runner';
 import { installHeadlessFetch, normalizeBaseUrl, resolveHeadlessToken } from './server-context';
+import { addHeadlessFolders } from './workspace-folders';
 import { createHeadlessStreamWriter, createHeadlessJsonStreamWriter } from './stream-writer';
 
 function log(line: string): void {
@@ -104,6 +105,15 @@ async function runCommand(cli: HeadlessRunCliOptions): Promise<number> {
     }
   }
   installHeadlessFetch(base, token, workspaceResolved.path || '');
+  if (workspaceResolved.path && cli.addDirs?.length) {
+    try {
+      await addHeadlessFolders(workspaceResolved.path, cli.addDirs.map((dir) => path.resolve(process.cwd(), dir)));
+    } catch (err) {
+      log(err instanceof Error ? err.message : String(err));
+      await closeWorkspace(base, workspaceResolved.path);
+      return 4;
+    }
+  }
 
   const controller = new AbortController();
   let activeGeneration: ActiveHeadlessGeneration | null = null;

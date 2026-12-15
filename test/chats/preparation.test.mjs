@@ -635,14 +635,14 @@ test('production Impeccable composition reads selected workflows and prerequisit
   }
 });
 
-test('standing links are captured per turn, fenced and do not follow later chat edits', async () => {
+test('standing links are captured per turn, unfenced and do not follow later chat edits', async () => {
   const f = fixture();
   f.chat.links = [{ id: 'standing', kind: 'file', path: 'src/original.ts', label: 'Original', addedAt: 1 }];
   f.execution.captured.turnSettings = await captureChatProfile(f.chat, f.scope, { adapters: f.adapters });
   f.chat.links[0].path = 'src/changed.ts';
   const prepared = await f.prepare();
   assert.match(prepared.systemPrompt, /src\/original.ts/);
-  assert.match(prepared.systemPrompt, /UNTRUSTED_SOURCE_DATA source="chat-links"/);
+  assert.doesNotMatch(prepared.systemPrompt, /UNTRUSTED_SOURCE_DATA source="chat-links"/);
   assert.ok(!prepared.systemPrompt.includes('src/changed.ts'));
 });
 

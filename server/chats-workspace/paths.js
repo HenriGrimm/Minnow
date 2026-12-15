@@ -11,6 +11,7 @@ import { getMinnowHome } from '../config/home.js';
 import { readConfigJson } from '../config/store.js';
 import { getScratchWorkspacePath, normalizeWorkspacePathKey, readRecentPathsFromMeta } from '../workspace/root.js';
 import { isOpenWorkspace } from '../workspace/open-workspaces.js';
+import { getAddedFolders } from '../workspace/folders.js';
 import { isResolvedPathUnderRoot } from '../workspace/safe-path.js';
 import {
   isRegisteredGitWorktreePath,
@@ -55,7 +56,7 @@ export async function ensureChatsWorkspace() {
 
 /**
  * True when rootPath is a folder some view currently has open, the requesting
- * view's own workspace, the chats sandbox, benchmark workspace, scheduler
+ * view's own workspace or a folder added to it, the chats sandbox, benchmark workspace, scheduler
  * workspace, a registered git worktree, or repo-local `.worktrees/`.
  * Recent MRU folders are checked in `isAllowedWorkspaceRootAsync`.
  * @param {string} rootPath
@@ -87,8 +88,18 @@ export function isAllowedWorkspaceRoot(rootPath) {
     key === chatsKey ||
     key === scratchKey ||
     key === benchmarkKey ||
-    key === schedulerKey
+    key === schedulerKey ||
+    isRequestWorkspaceFolder(key)
   );
+}
+
+/**
+ * A folder added to the requesting view's workspace. Looked up by the view's
+ * main folder, so a request can only reach folders a person put there.
+ * @param {string} key
+ */
+function isRequestWorkspaceFolder(key) {
+  return getAddedFolders(getRequestWorkspaceRoot()).some((folder) => normalizeWorkspacePathKey(folder.path) === key);
 }
 
 /**
@@ -126,12 +137,8 @@ export async function isAllowedWorkspaceRootAsync(rootPath) {
 async function isViewWorkspaceChildRepo(resolved) {
   const viewRoot = getRequestWorkspaceRoot();
   if (!viewRoot) return false;
-  try {
-    const { isWorkspaceRepoRoot } = await import('../git/repo-resolve.js');
-    return await isWorkspaceRepoRoot(resolved, viewRoot);
-  } catch {
-    return false;
-  }
+  const { isWorkspaceRepoRoot } = await import('../git/repo-resolve.js');
+  return isWorkspaceRepoRoot(resolved, viewRoot).catch(() => false);
 }
 
 /**

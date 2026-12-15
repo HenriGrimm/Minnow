@@ -18,7 +18,7 @@ import {
   listIndexableFiles,
   normalizeIndexableRelPath,
 } from './indexer.js';
-import { getCodeDb, refreshFileMtimes } from './schema.js';
+import { getCodeDb, refreshFileMtimes, withCodeDb } from './schema.js';
 import { runBrainCodeReindex } from './index-host.js';
 import { runBoundedPool } from './indexer.js';
 import { getIndexProgress, getIndexRun, recordIndexRun, reportIndexProgress } from './index-progress.js';
@@ -155,12 +155,22 @@ async function readStoredMerkleRoot(repo) {
   return cascade[repo]?.merkleRoot ?? null;
 }
 
+/** The last queued Merkle-root write. */
+let merkleWrites = Promise.resolve();
+
 /**
  * Persist Merkle root after a successful index pass.
  * @param {string} repo
  * @param {string} merkleRoot
  */
-async function persistMerkleRoot(repo, merkleRoot) {
+function persistMerkleRoot(repo, merkleRoot) {
+  // Read-modify-write of one shared file: folders refreshed together take turns.
+  const write = merkleWrites.then(() => writeMerkleRoot(repo, merkleRoot));
+  merkleWrites = write.catch(() => {});
+  return write;
+}
+
+async function writeMerkleRoot(repo, merkleRoot) {
   const state = await readBrainState();
   const cascade =
     state.cascade && typeof state.cascade === 'object'
@@ -196,12 +206,21 @@ async function hashFileOnDisk(root, relFile) {
  * Uses mtime fast-path, then content hashes, then Merkle comparison.
  * @param {{ codeConfig?: ReturnType<typeof normalizeBrainCodeConfig>, repo?: string, discoverNewFiles?: boolean }} [opts]
  */
-export async function detectStaleFiles(opts = {}) {
+export function detectStaleFiles(opts = {}) {
   const root = getEffectiveWorkspaceRoot();
   const repo = opts.repo ?? (brainWorkspaceKeyFromPath(root) || 'workspace');
+  return withCodeDb(repo, (db) => detectStaleFilesIn(db, root, repo, opts));
+}
+
+/**
+ * @param {import('better-sqlite3').Database} db
+ * @param {string} root
+ * @param {string} repo
+ * @param {Parameters<typeof detectStaleFiles>[0]} opts
+ */
+async function detectStaleFilesIn(db, root, repo, opts) {
   const codeConfig = opts.codeConfig ?? normalizeBrainCodeConfig(null);
   const discoverNewFiles = opts.discoverNewFiles === true;
-  const db = getCodeDb(repo);
 
   const indexed = db
     .prepare('SELECT file, sha256, mtime_ms FROM file_hashes WHERE repo = ? ORDER BY file')
@@ -541,6 +560,11 @@ export function startReindexJob(opts = {}) {
 
   reindexJobByRepo.set(repo, job);
   return { started: true, repo, startedAt };
+}
+
+/** True while any folder's index is being rebuilt in the background. */
+export function isReindexJobRunning() {
+  return reindexJobByRepo.size > 0;
 }
 
 /** Test helper — await the detached job for a repo, if one is running. */

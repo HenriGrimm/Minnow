@@ -13,6 +13,7 @@ import { getCodeDb, getIndexStats } from './schema.js';
 import { renderRepoMap } from './repo-map.js';
 import { prepareRepoMapSymbols, prepareRepoMapSymbolsForInjection } from './repo-map-symbols.js';
 import { ensureIndexFreshForQuery, startReindexJob } from './cascade.js';
+import { addedFolderSymbols } from './folders.js';
 import { getIndexProgress, getIndexRun } from './index-progress.js';
 import { ensureBrainLspProjectReady } from './project-scaffold.js';
 
@@ -191,10 +192,11 @@ function normalizeFileRef(ref) {
  * FTS5 + cold-index LSP fallback symbol search.
  * @param {string} query
  * @param {number} [limit]
+ * @param {{ skipStalenessCheck?: boolean, lsp?: boolean }} [opts] `lsp: false` answers from the index alone
  * @returns {Promise<{ matches: object[], indexCold: boolean, lspError?: string, error?: string }>}
  */
-export async function findSymbol(query, limit = 20) {
-  await ensureIndexFreshForQuery();
+export async function findSymbol(query, limit = 20, opts = {}) {
+  if (!opts.skipStalenessCheck) await ensureIndexFreshForQuery();
   const q = String(query ?? '').trim();
   if (!q) return { matches: [], indexCold: false, error: 'query is required' };
   const repo = activeRepoKey();
@@ -221,8 +223,8 @@ export async function findSymbol(query, limit = 20) {
     }
   }
 
-  if (!indexCold) {
-    return { matches, indexCold: false };
+  if (!indexCold || opts.lsp === false) {
+    return { matches, indexCold };
   }
 
   let lspError;
@@ -261,9 +263,10 @@ export async function findSymbol(query, limit = 20) {
 /**
  * Incoming call edges for a symbol id or bare name.
  * @param {string} symbolRef
+ * @param {{ skipStalenessCheck?: boolean }} [opts]
  */
-export async function whoCalls(symbolRef) {
-  await ensureIndexFreshForQuery();
+export async function whoCalls(symbolRef, opts = {}) {
+  if (!opts.skipStalenessCheck) await ensureIndexFreshForQuery();
   const repo = activeRepoKey();
   const db = getCodeDb(repo);
   const id = resolveSymbolId(db, repo, symbolRef);
@@ -331,9 +334,10 @@ export async function callsOf(symbolRef) {
 /**
  * Read the current source span for a symbol from disk (not cached body).
  * @param {string} symbolRef
+ * @param {{ skipStalenessCheck?: boolean }} [opts]
  */
-export async function readSymbol(symbolRef) {
-  await ensureIndexFreshForQuery();
+export async function readSymbol(symbolRef, opts = {}) {
+  if (!opts.skipStalenessCheck) await ensureIndexFreshForQuery();
   const repo = activeRepoKey();
   const db = getCodeDb(repo);
   const id = resolveSymbolId(db, repo, symbolRef);
@@ -393,6 +397,9 @@ export function docCommentAbove(lines, lineStart) {
  * into every later unfocused query. `focus` filters (or, for injection, boosts)
  * on already-ranked rows instead — same intent, no compute and no side effect.
  *
+ * The injection profile covers the workspace's added folders too: the main folder's
+ * symbols come first and the others use what is left of the same budget.
+ *
  * @param {{
  *   repo?: string,
  *   focus?: string | string[],
@@ -430,7 +437,7 @@ export async function repoMap(opts = {}) {
 
   /** @type {typeof rows} */
   let symbolRows = rows;
-  if (symbolRows.length === 0) {
+  if (symbolRows.length === 0 && !opts.repoOnly) {
     const total = db.prepare('SELECT COUNT(*) AS n FROM symbols').get()?.n ?? 0;
     if (total > 0) {
       symbolRows = db
@@ -445,7 +452,7 @@ export async function repoMap(opts = {}) {
 
   const symbols =
     profile === 'injection'
-      ? prepareRepoMapSymbolsForInjection(symbolRows)
+      ? [...prepareRepoMapSymbolsForInjection(symbolRows), ...(repo === activeRepoKey() ? await addedFolderSymbols(sqlLimit) : [])]
       : prepareRepoMapSymbols(symbolRows);
   return renderRepoMap(symbols, budget, { focus: opts.focus, profile });
 }

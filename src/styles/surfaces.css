@@ -243,6 +243,16 @@ html:not(.mn-narrow) .mn-os-code-layer:has(.graphite-surfaces) > #codeStatusBar 
   text-overflow: ellipsis;
 }
 
+.graphite-surface-tab-folder {
+  flex: 0 1 auto;
+  max-width: 88px;
+  overflow: hidden;
+  color: var(--mn-fg-muted);
+  font-size: 11px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+}
+
 .graphite-surface-tab-dirty {
   flex: none;
   width: 6px;

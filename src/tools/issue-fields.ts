@@ -8,6 +8,7 @@
 
 import { isClosedStatus } from '../issues/taxonomy.ts';
 import { getIssuesTaxonomySync } from '../state/issues-taxonomy-store.ts';
+import { folderAtPath, hasSeveralFolders } from '../state/workspace-folders.ts';
 import type { IssueCard } from '../types.ts';
 
 /**
@@ -120,6 +121,11 @@ function withAttachmentPaths(issue: IssueCard, out: Record<string, unknown>): vo
   }));
 }
 
+/** What agents call a folder: `@id`, or the main folder's name (mirrors `server/brain/folders.js`). */
+export function workspaceFolderLabel(folder: { id: string; name: string; isMain: boolean }): string {
+  return folder.isMain ? folder.name : `@${folder.id}`;
+}
+
 /** Project one issue down to the requested fields. */
 export function projectIssueFields(
   issue: IssueCard,
@@ -134,10 +140,15 @@ export function projectIssueFields(
   return out;
 }
 
-/** Project a page of issues. */
+/** Project a page of issues. With several folders, rows also say which one each issue is stored in. */
 export function projectIssuePage(
   issues: readonly IssueCard[],
   fields: readonly string[],
 ): Record<string, unknown>[] {
-  return issues.map((issue) => projectIssueFields(issue, fields));
+  if (!hasSeveralFolders()) return issues.map((issue) => projectIssueFields(issue, fields));
+  return issues.map((issue) => {
+    const folder = folderAtPath(issue.workspacePath);
+    const row = projectIssueFields(issue, fields);
+    return folder ? { ...row, folder: workspaceFolderLabel(folder) } : row;
+  });
 }

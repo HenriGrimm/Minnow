@@ -16,6 +16,8 @@ export interface InitialWorkspaceSource {
 export interface ChatWorkspaceIntent {
   version: 1; kind: 'automatic'; id: string; chatId: string; projectId: string;
   source: CheckoutBinding | MirrorSource | InitialWorkspaceSource; sourceWorkspaceId: string; slotPath: string; title: string;
+  /** Copies of the workspace's other folders, beside the main folder's checkout at `slotPath`. */
+  folderSet?: import('../worktree/folder-plan.js').FolderSetPlan;
   manual?: { branch: string; baseRef: string; checkoutExisting: boolean };
   external?: true;
 }
@@ -37,7 +39,7 @@ export function rebindChatWorkspacePolicy(policy: import('./policy.js').ChatPoli
   binding: { sourceWorkspaceId: string; workspaceId: string }): import('./policy.js').ChatPolicySnapshot;
 export function createChatWorkspacePreparation(options: {
   repository: ChatRepository; context: Pick<ChatContext, 'project' | 'resolveTarget' | 'verifyMirroredSlot'>;
-  enableWorktree?: (input: { chatId: string; title: string; signal?: AbortSignal;
+  enableWorktree?: (input: { chatId: string; title: string; signal?: AbortSignal; folderSet?: ChatWorkspaceIntent['folderSet'] | null;
     manual?: ChatWorkspaceIntent['manual']; onCheckout: (result: { path: string; branch: string }) => Promise<void> }) => Promise<{ ok: boolean; path?: string; branch?: string; error?: string }>;
   onChange?: (chatId: string) => unknown; id?: () => string;
 }): {

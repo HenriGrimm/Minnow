@@ -1840,6 +1840,7 @@ export function mergeConfigMeta(existing, patch) {
     if (typeof fp.fileSidebarWidth === 'number' && Number.isFinite(fp.fileSidebarWidth)) {
       existingPanel.fileSidebarWidth = Math.min(560, Math.max(220, Math.round(fp.fileSidebarWidth)));
     }
+    if (typeof fp.mainFolderCollapsed === 'boolean') existingPanel.mainFolderCollapsed = fp.mainFolderCollapsed;
     if (Array.isArray(fp.expandedDirs)) {
       existingPanel.expandedDirs = fp.expandedDirs.filter((d) => typeof d === 'string');
     }

@@ -9,6 +9,7 @@ import { guardCdOutsideWorktree } from '../tools/cwd-guard.js';
 import { isPluginToolName } from '../tools/loader.js';
 import { validatePluginId } from '../tools/validate.js';
 import { parsePluginNamespacedName } from '../tools/bridge.js';
+import { foldersForRoot } from '../workspace/checkout-folders.js';
 import { executeToolCallBatch } from './tool-batch.js';
 
 const PLAN_SETTINGS_BLOCK =
@@ -76,13 +77,13 @@ function httpLayerGuardResult(name, args, modeId) {
 /**
  * @param {string} name
  * @param {Record<string, unknown>} args
- * @param {string} cwd
+ * @param {string[]} roots the attempt root first, then the folders it may use
  * @returns {Record<string, unknown>}
  */
-function applyCwdGuard(name, args, cwd) {
+function applyCwdGuard(name, args, roots) {
   if (name !== 'execute_command') return args;
   if (typeof args.command !== 'string') return args;
-  const guarded = guardCdOutsideWorktree(args.command, cwd);
+  const guarded = guardCdOutsideWorktree(args.command, roots);
   if (!guarded.redirected) return args;
   return { ...args, command: guarded.command };
 }
@@ -92,6 +93,7 @@ function applyCwdGuard(name, args, cwd) {
  * @param {Record<string, unknown>} [args]
  * @param {{
  *   cwd: string,
+ *   workspaceFolders?: import('../workspace/folders.js').WorkspaceFolder[] | (() => import('../workspace/folders.js').WorkspaceFolder[]),
  *   modeId?: string | null,
  *   allowedToolNames?: Iterable<string> | Set<string> | null,
  *   toolCallId?: string,
@@ -149,8 +151,13 @@ export async function executeInProcessTool(name, args = {}, options) {
   }
 
   const turnClamp = options.turnClamp ?? (normalizeModeId(modeId) === 'plan' ? 'plans' : null);
+  // Folders beside `cwd` that this attempt may use. An ordinary checkout reads
+  // them from the workspace record; a worktree chat passes its own mapping.
+  const workspaceFolders = typeof options.workspaceFolders === 'function' ? options.workspaceFolders()
+    : options.workspaceFolders ?? foldersForRoot(workspaceRoot);
   const { level, action, verdict } = await checkAgentToolPermission(toolName, toolArgs, {
     workspaceRoot,
+    workspaceFolders,
     permissionLevel: options.permissionLevel,
     chatId: options.activityChatId ?? options.runtimeOwner?.chatId,
     clamp: turnClamp,
@@ -160,7 +167,7 @@ export async function executeInProcessTool(name, args = {}, options) {
     return { content: `Error: "${action.title}" needs approval, and this non-interactive run cannot ask. Change the global permission mode in Settings → Permissions or approve this action in its chat.` };
   }
 
-  const guardedArgs = applyCwdGuard(toolName, toolArgs, workspaceRoot);
+  const guardedArgs = applyCwdGuard(toolName, toolArgs, [workspaceRoot, ...workspaceFolders.map((folder) => folder.path)]);
   if (
     toolName === 'execute_command' &&
     typeof options.toolCallId === 'string' &&
@@ -175,6 +182,7 @@ export async function executeInProcessTool(name, args = {}, options) {
     turnClamp,
     agentActivity: true,
     workspaceRoot,
+    workspaceFolders,
     runtimeOwner: options.runtimeOwner,
     activityChatId: options.activityChatId,
     // Lets a tool that spawns a child process kill it on stop, instead of the batch
@@ -200,6 +208,7 @@ export async function executeInProcessTool(name, args = {}, options) {
 /**
  * @param {{
  *   cwd: string,
+ *   workspaceFolders?: import('../workspace/folders.js').WorkspaceFolder[] | (() => import('../workspace/folders.js').WorkspaceFolder[]),
  *   modeId?: string | null,
  *   allowedToolNames?: Iterable<string> | Set<string> | null,
  *   runtimeOwner?: { chatId: string, runId: string, agentId: string },
@@ -231,6 +240,7 @@ export function createInProcessToolDispatch(options) {
       args && typeof args === 'object' ? args : {},
       {
         cwd,
+        workspaceFolders: options.workspaceFolders,
         modeId,
         allowedToolNames,
         toolCallId: ctx?.toolCallId,

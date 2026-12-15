@@ -2,9 +2,11 @@
 
 1. Download Minnow from [GitHub Releases](https://github.com/HenriGrimm/Minnow/releases). On Windows, run the Setup `.exe`. On macOS, choose the DMG for your Mac's architecture and drag Minnow into Applications. On Linux, download the AppImage for your architecture, make it executable, and launch it.
 2. On the setup screen, choose how to [connect a model](connect-a-model.md). Select **Restore from a backup** if you are moving an existing profile.
-3. In the workspace picker, open the folder that contains your project files. Select **Sandbox** if you want to try Minnow with an empty folder. Code opens after you choose a workspace.
+3. In the workspace picker, open the folder that contains your project files. Select **Sandbox** if you want to try Minnow with an empty folder. Code opens after you choose a workspace. To work on folders from different places together, choose **New workspace**, name it and add each folder. See [Workspaces with several folders](../concepts/workspace-folders.md).
 
 To relocate an existing project, close it and select **Move project** on its row in the workspace picker. Choose an existing destination folder on the same drive, then confirm. Minnow moves the entire project folder, including uncommitted and ignored files, and keeps its chats, chat groups, issues, and project memory. Open the project again from its new location in the list.
+
+If you moved the folder yourself, its row shows **Locate…**. Choose the folder's new place to keep the project's chats and settings.
 
 Minnow does not replace an existing folder. Stop running work before moving. Projects with linked Git worktrees or automations that still point at the project cannot be moved with this action.
 

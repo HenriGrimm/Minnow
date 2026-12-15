@@ -1,6 +1,7 @@
 import {
   getFilePanelState, patchFilePanelState, type PaneSlotId, type SlotContent, type SlotPaneTabs,
 } from '../../state/file-panel';
+import { addedFolderName, describeWorkspacePath } from '../../state/workspace-folders';
 import { setPreviewTabDragData, setViewerTabDragData } from '../../attachments/tab-drag';
 import { WORKSPACE_FILE_MIME } from '../../attachments/workspace-ref';
 import { createFileTypeIconElement } from '../file-type-icons';
@@ -119,7 +120,7 @@ export function createWorkbenchContent(stage: HTMLElement): SurfaceContent {
       if (tab.kind === 'file') {
         const file = getViewerTab(tab.key);
         return file && {
-          label: file.displayName, title: file.path, dirty: file.isDirty,
+          label: file.displayName, title: describeWorkspacePath(file.path), dirty: file.isDirty, folder: addedFolderName(file.path),
           icon: () => createFileTypeIconElement(file.path, 'tab'),
         };
       }

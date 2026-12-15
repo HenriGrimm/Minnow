@@ -63,17 +63,61 @@ export function requestPullsSelection(number: number, repoKey?: string): void {
 
 // ── Pulls view ───────────────────────────────────────────────────────────────
 
-type PrFilter = 'open' | 'merged' | 'closed' | 'all';
+export type PrFilter = 'open' | 'merged' | 'closed' | 'all';
+
+export const PR_FILTERS: readonly { value: PrFilter; label: string }[] = [
+  { value: 'open', label: 'Open' },
+  { value: 'merged', label: 'Merged' },
+  { value: 'closed', label: 'Closed' },
+  { value: 'all', label: 'All' },
+];
+
+/**
+ * The page that lists several repositories together (scc-pulls-all.ts). Each
+ * repository keeps its own view for details, actions and drafts, and lends its
+ * rows to that page, so a number like #12 always belongs to one repository.
+ */
+export interface PullsGroup {
+  id: string;
+  label: () => string;
+  drill: ReturnType<typeof drillIn>;
+  filter: () => PrFilter;
+  /** Go back to open pull requests, after one was created. */
+  showOpen: () => void;
+  /** This repository's detail is the one on screen. */
+  isShown: () => boolean;
+  show: () => void;
+  /** Its list or selection changed. */
+  changed: () => void;
+}
+
+export interface RepoPullsView extends SccView {
+  detail: HTMLElement;
+  pulls: () => readonly PullRequestSummary[];
+  /** Why there is no list, when reading it failed. */
+  error: () => string | null;
+  selected: () => number | null;
+  isCreating: () => boolean;
+  buildRow: (pr: PullRequestSummary) => HTMLElement;
+  select: (number: number) => Promise<void>;
+  openCreateForm: () => Promise<void>;
+}
+
+export function matchesPullSearch(pr: PullRequestSummary, query: string): boolean {
+  return !query || [pr.title, `#${pr.number}`, pr.author, pr.headRef, pr.baseRef, ...pr.labels.map((label) => label.name)]
+    .some((value) => value.toLowerCase().includes(query));
+}
 
 export function createPullsView(
   ctx: SccContext,
-  options: { getForgeStatus: () => ForgeStatus | null },
-): SccView {
+  options: { getForgeStatus: () => ForgeStatus | null; group?: PullsGroup },
+): RepoPullsView {
+  const { group } = options;
   const root = el('div', 'scc-page scc-pulls');
   const bar = pageBar('Pull requests');
   const toolbar = bar.controls;
   const split = el('div', 'scc-split');
-  const drill = drillIn(split);
+  const drill = group?.drill ?? drillIn(split);
 
   const listCol = el('div', 'scc-split__list');
   const listBody = el('div', 'scc-split__list-body');
@@ -87,6 +131,7 @@ export function createPullsView(
   let filter: PrFilter = 'open';
   let selectedNumber: number | null = null;
   let cache: PullRequestSummary[] = [];
+  let failure: string | null = null;
   /** Linked worktrees at the last list load, to say where each PR lives. */
   let worktrees: ParsedWorktree[] = [];
 
@@ -112,7 +157,7 @@ export function createPullsView(
   let activeTab: PrDetailTab = 'overview';
   let creating = false;
   let formHead: string | undefined;
-  let restoreDraft = true;
+  let restoreDraft = !group;
   const repoKey = ctx.repoKey ?? ctx.getCwd() ?? getWorkspacePath();
   const draftKey = (branch: string) => `${repoKey}\0${branch}`;
   let listRequest = 0;
@@ -140,12 +185,7 @@ export function createPullsView(
   search.addEventListener('input', () => renderList());
   const filters = segmented<PrFilter>({
     label: 'Pull request state',
-    items: [
-      { value: 'open', label: 'Open' },
-      { value: 'merged', label: 'Merged' },
-      { value: 'closed', label: 'Closed' },
-      { value: 'all', label: 'All' },
-    ],
+    items: PR_FILTERS,
     value: filter,
     onChange: (state) => {
       filter = state;
@@ -168,10 +208,14 @@ export function createPullsView(
     if (destroyed) return;
     const request = ++listRequest;
     const cwd = ctx.getCwd();
+    if (group) filter = group.filter();
 
     const status = options.getForgeStatus();
     if (status && !status.supported) {
+      cache = [];
+      failure = null;
       renderUnavailable(status);
+      group?.changed();
       ctx.setBadge('pulls', null);
       return;
     }
@@ -192,13 +236,15 @@ export function createPullsView(
     worktrees = listed?.ok ? listed.worktrees ?? parseWorktreeListPorcelain(listed.output ?? '') : [];
 
     if (!result.ok) {
-      listBody.replaceChildren(
-        errorStrip(result.error ?? 'Could not list pull requests', () => void refresh()),
-      );
+      failure = result.error ?? 'Could not list pull requests';
+      if (group) cache = [];
+      listBody.replaceChildren(errorStrip(failure, () => void refresh()));
       ctx.setBadge('pulls', null);
+      group?.changed();
       return;
     }
 
+    failure = null;
     cache = result.prs ?? [];
     const openCount = cache.filter((pr) => pr.state === 'open').length;
     if (filter === 'open' || filter === 'all') {
@@ -220,7 +266,8 @@ export function createPullsView(
         pendingSelections.delete(repoKey);
         restoreDraft = false;
       } else if (!cache.some((pr) => pr.number === selectedNumber)) {
-        selectedNumber = matchPrForBranch(cache, branch)?.number ?? cache[0]?.number ?? null;
+        // Several repositories share one detail, so the page that lists them picks.
+        selectedNumber = group ? null : matchPrForBranch(cache, branch)?.number ?? cache[0]?.number ?? null;
       }
       if (previous !== selectedNumber) {
         clearDetail();
@@ -230,8 +277,8 @@ export function createPullsView(
 
     renderList();
 
-    if (creating) return;
-    if (restoreDraft && branch && prDrafts.has(draftKey(branch))) {
+    if (creating || (group && !group.isShown())) return;
+    if (!group && restoreDraft && branch && prDrafts.has(draftKey(branch))) {
       await openCreateForm();
       return;
     }
@@ -279,8 +326,12 @@ export function createPullsView(
   }
 
   function renderList(): void {
+    if (group) {
+      group.changed();
+      return;
+    }
     const query = search.value.trim().toLowerCase();
-    const visible = cache.filter((pr) => !query || [pr.title, `#${pr.number}`, pr.author, pr.headRef, pr.baseRef, ...pr.labels.map((label) => label.name)].some((value) => value.toLowerCase().includes(query)));
+    const visible = cache.filter((pr) => matchesPullSearch(pr, query));
     listCount.textContent = query ? `${visible.length} of ${cache.length}` : String(cache.length);
     if (query && !visible.length) {
       listBody.replaceChildren(emptyState({ title: 'No matching pull requests', body: 'Try a title, number, branch, author, or label.', action: button({ label: 'Clear search', variant: 'ghost', onClick: () => { search.value = ''; renderList(); search.focus(); } }) }));
@@ -313,8 +364,9 @@ export function createPullsView(
     const row = el('button', 'scc-row scc-row--wrap scc-prrow');
     row.type = 'button';
     row.dataset.number = String(pr.number);
-    row.setAttribute('aria-pressed', String(pr.number === selectedNumber));
-    if (pr.number === selectedNumber) row.classList.add('is-selected');
+    const selected = pr.number === selectedNumber && (!group || group.isShown());
+    row.setAttribute('aria-pressed', String(selected));
+    if (selected) row.classList.add('is-selected');
 
     const lead = el('span', 'scc-row__lead');
     lead.dataset.tone = prTone(pr);
@@ -328,6 +380,10 @@ export function createPullsView(
     aside.title = new Date(pr.updatedAt).toLocaleString();
 
     const meta = el('span', 'scc-row__meta');
+    if (group) {
+      row.dataset.repo = group.id;
+      meta.append(el('span', 'scc-tag scc-prrow__repo', group.label()));
+    }
     meta.append(el('span', 'scc-fact scc-mono', `#${pr.number}`), el('span', 'scc-fact scc-prrow__branch', pr.headRef));
     if (pr.state === 'open' && pr.draft) meta.appendChild(el('span', 'scc-tag', 'Draft'));
     const where = prLocation(pr);
@@ -350,7 +406,7 @@ export function createPullsView(
     meta.appendChild(end);
 
     row.append(lead, el('span', 'scc-row__title scc-prrow__title', pr.title), aside, meta);
-    row.title = `#${pr.number} ${pr.title}\n${pr.author} · ${pr.headRef} → ${pr.baseRef}`;
+    row.title = `${group ? `${group.label()} ` : ''}#${pr.number} ${pr.title}\n${pr.author} · ${pr.headRef} → ${pr.baseRef}`;
     row.addEventListener('click', () => {
       drill.open();
       void select(pr.number);
@@ -367,6 +423,8 @@ export function createPullsView(
       detailCol.replaceChildren(skeletonRows(8));
     }
     selectedNumber = number;
+    group?.show();
+    group?.changed();
     for (const row of listBody.querySelectorAll('.scc-prrow')) {
       row.classList.toggle('is-selected', (row as HTMLElement).dataset.number === String(number));
       row.setAttribute('aria-pressed', String((row as HTMLElement).dataset.number === String(number)));
@@ -419,6 +477,7 @@ export function createPullsView(
       mergeActions: buildMergeActions(result.pr),
       reviewHost,
       activeTab,
+      repo: group?.label(),
       onTab: (tab) => { activeTab = tab; },
       onBack: () => drill.close(),
     }));
@@ -732,6 +791,7 @@ export function createPullsView(
     creating = true;
     formHead = undefined;
     restoreDraft = false;
+    group?.show();
     clearDetail();
     const request = detailRequest;
     detailCol.replaceChildren(skeletonRows(5));
@@ -755,6 +815,7 @@ export function createPullsView(
     const headEntry = tree?.ok ? tree.branches?.find((entry) => entry.name === head) : undefined;
 
     selectedNumber = null;
+    group?.changed();
     for (const row of listBody.querySelectorAll('.scc-prrow')) {
       row.classList.remove('is-selected');
       row.setAttribute('aria-pressed', 'false');
@@ -800,7 +861,7 @@ export function createPullsView(
     facts.push(ahead);
 
     const header = detailHead({
-      title: 'New pull request',
+      title: group ? `New pull request in ${group.label()}` : 'New pull request',
       titleClass: 'scc-prform__title',
       facts,
       onBack: cancel,
@@ -978,6 +1039,7 @@ export function createPullsView(
       filter = 'open';
       search.value = '';
       filters.setValue('open');
+      group?.showOpen();
       const number = Number(result.url?.match(/\/pull\/(\d+)/)?.[1]);
       if (number) requestPullsSelection(number, repoKey);
       await refresh();
@@ -993,11 +1055,19 @@ export function createPullsView(
     getRows: () => [...listBody.querySelectorAll<HTMLElement>('.scc-prrow')],
   });
 
-  void refresh();
+  if (!group) void refresh();
 
   return {
     root,
     refresh,
+    detail: detailCol,
+    pulls: () => cache,
+    error: () => failure,
+    selected: () => selectedNumber,
+    isCreating: () => creating,
+    buildRow,
+    select,
+    openCreateForm,
     onKey: (event) => {
       const target = event.target;
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || (target instanceof HTMLElement && detailCol.contains(target))) return false;

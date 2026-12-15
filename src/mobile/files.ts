@@ -5,6 +5,7 @@ import { parseListDirectoryResult } from '../lib/list-directory-parse';
 import { createFileTypeIconElement, createFolderTypeIconElement } from '../ui/file-type-icons';
 import { fetchSharedFileIndex } from '../ui/file-tree-index-client';
 import { listRecentViewerFiles } from '../state/recent-viewer-files';
+import { describeWorkspacePath, folderTreeKey, getAddedWorkspaceFolders, getWorkspaceFolders, subscribeWorkspaceFolders } from '../state/workspace-folders';
 import { getWorkspaceLabel, getWorkspacePath, subscribeWorkspace } from '../state/workspace';
 import { attachPullToRefresh, screenHeader, searchField } from './chrome';
 import { el, emptyState, icon, shortTime } from './dom';
@@ -28,8 +29,16 @@ function baseName(path: string): string {
 }
 
 function dirName(path: string): string {
-  const index = path.lastIndexOf('/');
-  return index > 0 ? path.slice(0, index) : '';
+  const shown = describeWorkspacePath(path);
+  const index = shown.lastIndexOf('/');
+  if (index > 0) return shown.slice(0, index);
+  return shown.includes(' › ') ? shown.slice(0, shown.indexOf(' › ')) : '';
+}
+
+/** A workspace folder goes by its name there, which may differ from the folder's on disk. */
+function folderTitle(path: string): string {
+  const folder = getAddedWorkspaceFolders().find((candidate) => folderTreeKey(candidate) === path);
+  return folder?.name ?? baseName(path);
 }
 
 function entryRow(options: { name: string; path: string; kind: 'dir' | 'file'; meta?: string; onClick: () => void }): HTMLElement {
@@ -60,9 +69,13 @@ function workspaceIndex(options: { fresh?: boolean } = {}): Promise<string[] | {
   if (!options.fresh && indexCache && indexCache.workspace === workspace && Date.now() - indexCache.at < 30_000) {
     return indexCache.files;
   }
-  const files = fetchSharedFileIndex('.', workspace, new AbortController().signal).then((result) => {
-    if ('error' in result) indexCache = null;
-    return result;
+  const files = Promise.all(getWorkspaceFolders().filter((folder) => folder.isMain || folder.exists !== false).map(async (folder) => {
+    const result = await fetchSharedFileIndex('.', folder.isMain ? workspace : folder.path, new AbortController().signal);
+    return 'error' in result || folder.isMain ? result : result.map((file) => `${folderTreeKey(folder)}/${file}`);
+  })).then((results) => {
+    const lists = results.filter((result): result is string[] => Array.isArray(result));
+    if (lists.length < results.length) indexCache = null;
+    return lists.length ? lists.flat() : results[0] ?? [];
   });
   indexCache = { workspace, at: Date.now(), files };
   return files;
@@ -88,7 +101,7 @@ async function listDir(path: string): Promise<{ dirs: string[]; files: string[] 
 export function createDirScreen(path: string, deps: FilesDeps): MobileScreen {
   const isRoot = path === '.';
   const header = screenHeader({
-    title: isRoot ? 'Files' : baseName(path),
+    title: isRoot ? 'Files' : folderTitle(path),
     subtitle: isRoot ? getWorkspaceLabel() : dirName(path) || getWorkspaceLabel(),
     back: true,
     large: isRoot,
@@ -99,6 +112,7 @@ export function createDirScreen(path: string, deps: FilesDeps): MobileScreen {
   const recents = el('div', { className: 'm-recent-files' });
   let index: Promise<string[] | { error: string }> | null = null;
   let query = '';
+  let loaded = false;
 
   const search = isRoot
     ? searchField('Go to file', (text) => {
@@ -174,7 +188,13 @@ export function createDirScreen(path: string, deps: FilesDeps): MobileScreen {
         return;
       }
       const dirs = listing.dirs.filter((name) => !HIDDEN_DIRS.has(name));
+      // Added folders come first at the top level, so they are not lost below a long listing.
+      const added = isRoot ? getAddedWorkspaceFolders() : [];
       const rows = [
+        ...added.map((folder) => folder.exists === false
+          ? el('div', { className: 'm-file-row', attrs: { role: 'listitem' } }, el('span', { className: 'm-file-row__icon' }, icon('fi-rr-folder-times', 18)),
+            el('span', { className: 'm-file-row__main' }, el('span', { className: 'm-file-row__name', text: folder.name }), el('span', { className: 'm-file-row__meta', text: 'Not found' })))
+          : entryRow({ name: folder.name, path: folderTreeKey(folder), kind: 'dir', meta: 'Workspace folder', onClick: () => deps.openDir(folderTreeKey(folder)) })),
         ...dirs.map((name) => entryRow({ name, path: joinPath(path, name), kind: 'dir', onClick: () => deps.openDir(joinPath(path, name)) })),
         ...listing.files.map((name) => entryRow({ name, path: joinPath(path, name), kind: 'file', onClick: () => deps.openFile(joinPath(path, name)) })),
       ];
@@ -191,8 +211,8 @@ export function createDirScreen(path: string, deps: FilesDeps): MobileScreen {
   });
 
   const unsubWorkspace = isRoot ? subscribeWorkspace(() => header.setSubtitle(getWorkspaceLabel())) : () => {};
+  const unsubFolders = isRoot ? subscribeWorkspaceFolders(() => { index = null; indexCache = null; if (loaded) void load(); }) : () => {};
 
-  let loaded = false;
   return {
     key: `dir:${path}`,
     el: root,
@@ -205,6 +225,7 @@ export function createDirScreen(path: string, deps: FilesDeps): MobileScreen {
     },
     dispose() {
       unsubWorkspace();
+      unsubFolders();
     },
   };
 }

@@ -6,8 +6,11 @@ import { runWithToolContext } from '../runtime/path-access.js';
 import { withFileWriteLocks } from '../workspace/file-write-lock.js';
 import { initializeWorkspaceGit } from '../workspace/initialize-git.js';
 import { enableChatWorktree } from '../worktree/worktree-ops.js';
+import { planChatFolders } from '../worktree/folder-plan.js';
+import { verifyFolderCopies } from '../worktree/folder-copies.js';
 import { getChatWorktreePath } from '../worktree/paths.js';
-import { readGitBinding, readWorktreeSource } from './worktree-binding.js';
+import { mountPath } from '../worktree/worktree-manifest.js';
+import { isManagedCheckout, readGitBinding, readWorktreeSource } from './worktree-binding.js';
 import { readChatCheckoutIdentity } from './checkout-identity.js';
 import { assertCaller, assertCallerCanTarget, resolveProjectScope } from './caller.js';
 import { ChatContractError } from './contracts.js';
@@ -83,9 +86,12 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
     if (source.checkoutIdentity !== target.checkoutIdentity || key(source.path) !== target.scope.canonicalKey) {
       fail('workspace_denied', 'The source checkout changed before worktree admission');
     }
+    // With copies of other folders, the slot holds them all side by side and the
+    // main folder's checkout is one directory in it.
+    const folderSet = await planChatFolders(chat.workspacePath, chat.id), slot = getChatWorktreePath(chat.id, source.path);
     return { version: 1, kind: 'automatic', id: id(), chatId: chat.id, projectId: target.scope.projectId,
-      source, sourceWorkspaceId: target.scope.workspaceId,
-      slotPath: getChatWorktreePath(chat.id, source.path), title: String(chat.name || 'worktree').slice(0, 512) };
+      source, sourceWorkspaceId: target.scope.workspaceId, ...(folderSet ? { folderSet } : {}),
+      slotPath: folderSet ? mountPath(slot, folderSet.main) : slot, title: String(chat.name || 'worktree').slice(0, 512) };
   }
   function admit(chatId, intent) {
     if (!intent) return;
@@ -129,9 +135,14 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
     if (current?.intent?.id !== intent.id || current.status === 'local') fail('workspace_denied', 'The selected worktree setup changed');
     return current;
   }
-  async function verifiedSlot(intent, expected, { ready = false } = {}) {
+  async function verifiedSlot(intent, expected, options) {
+    const verified = await verifiedMain(intent, expected, options);
+    await verifyFolderCopies(repository.getChat(intent.chatId).workspacePath, intent.slotPath).catch(error => fail('workspace_denied', error.message));
+    return verified;
+  }
+  async function verifiedMain(intent, expected, { ready = false } = {}) {
     if (intent.source.repos) return context.verifyMirroredSlot(intent, expected, { ready });
-    if (key(getChatWorktreePath(intent.chatId, intent.source.path)) !== key(intent.slotPath)) {
+    if (!isManagedCheckout(intent.chatId, intent.source.path, intent.slotPath)) {
       fail('workspace_denied', 'The managed worktree storage location changed');
     }
     const current = await readGitBinding(intent.slotPath, { registered: true });
@@ -198,7 +209,7 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
       else {
         // A crash may leave an allocated folder without a durable binding. Never
         // adopt it automatically: an unrelated replacement must not inherit it.
-        if (await fs.lstat(intent.slotPath).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) {
+        if (await fs.lstat(getChatWorktreePath(intent.chatId, intent.source.path)).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; })) {
           fail('recovery_required', 'An unconfirmed worktree allocation exists. Inspect it in Source Control before retrying; it will not be replaced.');
         }
       }
@@ -206,7 +217,7 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
         repository.atomic(() => { current = assertOwner(input, intent); write(command.chatId, { ...current, status: 'preparing', error: null }); });
         changed(command.chatId);
         let bound = false;
-        const result = await runWithToolContext(() => enableWorktree({ chatId: command.chatId, title: intent.title, signal,
+        const result = await runWithToolContext(() => enableWorktree({ chatId: command.chatId, title: intent.title, signal, folderSet: intent.folderSet ?? null,
           ...(intent.manual && !current.binding ? { manual: intent.manual } : {}),
           onCheckout: async result => {
             assertOwner(input, intent);

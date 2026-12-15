@@ -51,7 +51,8 @@ describe('retrieveCodeMapBlock', () => {
       repoPath: 'C:/Users/dev/my-app',
       focus: 'bar',
     });
-    assert.match(block, /<<<UNTRUSTED_SOURCE_DATA source="code-map">>>/);
+    // The user's own workspace is not fenced as third-party content.
+    assert.doesNotMatch(block, /UNTRUSTED_SOURCE_DATA/);
     assert.match(block, /function bar/);
   });
 });

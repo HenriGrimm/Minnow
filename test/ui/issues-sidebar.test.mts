@@ -479,3 +479,35 @@ test('workspace Issues side panel shows child issues and filters and sorts by re
   assert.equal(sort.hidden, true);
   assert.equal(host.querySelector('.issues-sidebar__workspace'), null);
 });
+
+test('the side panel lists and filters the issues of every folder', async (t) => {
+  const web = 'C:/Projects/shop-web';
+  const api = 'D:/Projects/shop-api';
+  const baselineFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (!String(url).startsWith('/api/workspace/repos')) return baselineFetch(url, init);
+    const repo = (id: string, absPath: string) => ({ id, relPath: id, absPath, isRoot: id === '.', remote: null, ...(id === '@api' ? { folderId: 'api', folderName: 'shop-api' } : {}) });
+    return Response.json({ repos: [repo('.', web), repo('@api', api)] });
+  });
+  const folders = [{ id: '.', name: 'shop-web', path: web, isMain: true }, { id: 'api', name: 'shop-api', path: api, isMain: false }];
+  setWorkspaceFromServer({ path: web, label: 'shop-web', isDefault: false, folders });
+  const main = store.addIssue({ title: 'Web card', workspacePath: web });
+  const added = store.addIssue({ title: 'Api card', workspacePath: api });
+  const host = document.createElement('div');
+  host.className = 'issues-sidebar graphite-issues-panel';
+  document.body.append(host);
+  await showWorkspaceIssues(host);
+  const rows = () => [...host.querySelectorAll<HTMLElement>('[data-issue-id]')].map((row) => row.dataset.issueId).sort();
+  assert.deepEqual(rows(), [main.id, added.id].sort());
+  host.querySelector<HTMLButtonElement>('[data-add-filter]')!.click();
+  document.querySelector<HTMLButtonElement>('.mn-menu__item[data-id="workspace"]')!.click();
+  assert.ok([...document.querySelectorAll('.mn-menu__label')].some((node) => node.textContent === 'All folders'));
+  assert.equal(document.querySelector('.mn-menu__item[data-id="repo:@api"]') === null, true, 'a folder is listed once');
+  document.querySelector<HTMLButtonElement>(`.mn-menu__item[data-id="folder:${api}"]`)!.click();
+  assert.deepEqual(rows(), [added.id]);
+
+  setWorkspaceFromServer({ path: web, label: 'shop-web', isDefault: false, folders: folders.slice(0, 1) });
+  await showWorkspaceIssues(host);
+  assert.deepEqual(rows(), [main.id]);
+  host.remove();
+});

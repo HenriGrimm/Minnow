@@ -9,6 +9,7 @@ import { ensureSessionsReady, scheduleSaveSessions, touchChat } from '../../stat
 import { isChatStreaming } from '../streaming-state';
 import { canRunIssueWorkflow, buildIssueForegroundModeSeed, type IssueForegroundChatMode } from './workflow-seeds';
 import { getChatRunActivity, setChatRunActivity } from '../../state/chat-run-activity';
+import { issueFilePath, issueRunWorkspacePath } from '../../issues/workspace-scope';
 import { randomUUID } from '../../lib/random-id';
 import { workflowSkillForMode } from '../modes/types';
 
@@ -31,7 +32,7 @@ export async function runIssueWorkspaceChat(
     const key = runTarget?.kind === 'automatic'
       ? `issue-chat-setup:${issue.workspacePath}:${issue.id}:${modeId}`
       : `issue-chat:${issue.id}:${randomUUID()}`;
-    const chat = ensureBackgroundChat({ key, name: `${issue.id}: ${issue.title}`, workspacePath: issue.workspacePath, modeId, ...binding });
+    const chat = ensureBackgroundChat({ key, name: `${issue.id}: ${issue.title}`, workspacePath: issueRunWorkspacePath(issue), modeId, ...binding });
     if (!chat) return { ok: false, error: 'Chats are not ready yet' };
     if (isChatWorktreeSetupPending(chat.id)) return { ok: false, error: 'Worktree setup is already running', chatId: chat.id };
     if (isChatStreaming(chat.id) || getChatRunActivity(chat.id, chat) === 'running') return { ok: false, error: 'This issue chat is already running', chatId: chat.id };
@@ -55,7 +56,7 @@ export async function runIssueWorkspaceChat(
     if (modeId === 'plan') updateIssue(issue.id, { planPath: issue.planPath || defaultIssuePlanPath(issue.id), status: requireIssueStatusForRole('planned') });
     touchChat(chat);
     scheduleSaveSessions();
-    appendIssueActivity(issue.id, { kind: 'chat-started', actorKind: 'user', data: { chatId: chat.id, modeId, worktreePath: chat.worktreeRoot || issue.workspacePath } });
+    appendIssueActivity(issue.id, { kind: 'chat-started', actorKind: 'user', data: { chatId: chat.id, modeId, worktreePath: chat.worktreeRoot || issueRunWorkspacePath(issue) } });
     const seed = [buildIssueForegroundModeSeed(issue, modeId), ...(instruction?.trim() ? [
       '', 'Instructions for this thread:', instruction.trim(),
     ] : []), ...(modeId === 'build' || modeId === 'debug' ? [
@@ -65,8 +66,8 @@ export async function runIssueWorkspaceChat(
     ] : [])].join('\n');
     const snapshot = { id: issue.id, title: issue.title, type: issue.type, description: issue.description, status: issue.status, priority: issue.priority, labels: [...issue.labels], workspacePath: issue.workspacePath };
     const attachments: Attachment[] = (issue.codeRefs ?? []).map((ref, index) => ({
-      id: `issue-ref-${chat.id}-${index}`, name: formatCodeRefLabel(ref.path, ref.startLine ?? 1, ref.endLine ?? ref.startLine ?? 1), kind: 'codeRef', mimeType: 'text/plain', size: ref.snippet?.length || 0,
-      text: ref.snippet || `(code reference: ${ref.path})`, workspacePath: ref.path, lineStart: ref.startLine ?? 1, lineEnd: ref.endLine ?? ref.startLine ?? 1,
+      id: `issue-ref-${chat.id}-${index}`, name: formatCodeRefLabel(issueFilePath(issue, ref.path), ref.startLine ?? 1, ref.endLine ?? ref.startLine ?? 1), kind: 'codeRef', mimeType: 'text/plain', size: ref.snippet?.length || 0,
+      text: ref.snippet || `(code reference: ${issueFilePath(issue, ref.path)})`, workspacePath: issueFilePath(issue, ref.path), lineStart: ref.startLine ?? 1, lineEnd: ref.endLine ?? ref.startLine ?? 1,
     }));
     const { sendProgrammaticChatText } = await import('../messaging');
     void sendProgrammaticChatText(chat, seed, { issue: snapshot, validAttachments: attachments, parseSlash: false, requiredSkillId: workflowSkillForMode(modeId), ownsGlobalStreaming: false, requireCompletedTurn: true }).catch(async (error: unknown) => {

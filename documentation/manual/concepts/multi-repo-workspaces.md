@@ -1,6 +1,6 @@
 # Workspaces with several repositories
 
-Some projects live in more than one git repository — a `frontend/` and a `backend/`, say, each with its own GitHub remote. You can open the folder that holds them as one Minnow workspace. The editor, file tree, terminal and chat see the whole folder, so one agent can change both sides of a feature, while git work stays per repository.
+Some projects live in more than one git repository — a `frontend/` and a `backend/`, say, each with its own GitHub remote. You can open the folder that holds them as one Minnow workspace. Repositories in other places can be [added as folders](workspace-folders.md). The editor, file tree, terminal and chat see the whole folder, so one agent can change both sides of a feature, while git work stays per repository.
 
 Minnow searches the workspace folder and its subfolders for repositories. Folders such as `node_modules`, `dist` and hidden folders are skipped. Inside a Git repository, nested checkouts that it ignores or tracks as submodules are not treated as separate workspace repositories, so their GitHub issues are not imported.
 
@@ -51,4 +51,4 @@ For a linked issue, use **Work → Repository** to review, commit, or merge one 
 ## Limits
 
 - Minnow will not run **Initialize git** on a folder that already holds repositories, because the parent repository would swallow them.
-- Git **submodules** are not treated as separate repositories, and repositories outside the workspace folder cannot be added to it.
+- Git **submodules** are not treated as separate repositories. To work with a repository somewhere else on disk, [add its folder to the workspace](workspace-folders.md).

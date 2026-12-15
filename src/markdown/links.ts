@@ -7,6 +7,7 @@
  * intercepts clicks in capture phase.
  */
 
+import { folderForPath, folderTreeKey, getAddedWorkspaceFolders, toWorkspaceFilePath } from '../state/workspace-folders';
 import { isMarkdownFilePath } from '../ui/file-markdown-path';
 import { chatIdFromLink } from '../state/chat-relationships';
 import { chatIdFromHref, decorateChatReference } from '../ui/chat-reference-chip';
@@ -215,6 +216,10 @@ export function resolveMarkdownWorkspacePath(
   const absolute = pathPart.startsWith('/') || WINDOWS_ABSOLUTE_PATH_RE.test(pathPart);
   const withinWorkspace = absolute && workspaceRoot ? relativeWorkspacePath(workspaceRoot, pathPart) : null;
   if (withinWorkspace !== null) pathPart = withinWorkspace;
+  else if (absolute && !pathPart.split('/').includes('..') && folderForPath(pathPart)) {
+    // A file in one of the workspace's other folders.
+    return toWorkspaceFilePath(pathPart);
+  }
   if (/^[a-zA-Z]:/.test(pathPart)) return null;
 
   const fromRoot = absolute;
@@ -428,6 +433,12 @@ async function resolveChatFilename(path: string, workspaceRoot: string, signal: 
   if ('error' in files) return path;
   if (files.includes(path)) return path;
   const matches = files.filter(file => file.endsWith('/' + path));
+  // The other folders are looked at only when the chat's own checkout has no such file.
+  if (matches.length === 0) for (const folder of getAddedWorkspaceFolders()) {
+    if (folder.exists === false) continue;
+    const others = await fetchSharedFileIndex('.', folder.path, signal);
+    if (Array.isArray(others)) matches.push(...others.filter(file => file === path || file.endsWith('/' + path)).map(file => `${folderTreeKey(folder)}/${file}`));
+  }
   if (matches.length > 1) {
     throw new Error(`More than one file is named "${path}" in this checkout. Ask for the full project-relative path.`);
   }

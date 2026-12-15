@@ -1,9 +1,12 @@
 import type { RunHeadlessToolBatch } from './adapters';
 import type { ToolCallOutcome } from './tool-batch';
+import type { PermissionFolder } from '../../src/lib/permissions.mjs';
 
 export interface ExecuteInProcessToolOptions {
   /** Attempt root. Required — never defaults to the Code workspace. */
   cwd: string;
+  /** Added workspace folders this attempt may use; defaults to the record for `cwd`. A function is read on every call. */
+  workspaceFolders?: PermissionFolder[] | (() => PermissionFolder[]);
   /** Forwarded to the HTTP-layer plan-write guard. */
   modeId?: string | null;
   /** When set, names outside this set are rejected before the registry. */
@@ -40,6 +43,7 @@ export function executeInProcessTool(
 
 export interface CreateInProcessToolDispatchOptions {
   cwd: string;
+  workspaceFolders?: PermissionFolder[] | (() => PermissionFolder[]);
   modeId?: string | null;
   allowedToolNames?: Iterable<string> | Set<string> | null;
   runtimeOwner?: { chatId: string; runId: string; agentId: string };

@@ -2,12 +2,12 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { runProcess } from '../process-runner.js';
-import { createWorktreeSetupQueue, runWorktreeSetupProcess } from './setup-process.js';
+import { runWorktreeSetupProcess } from './setup-process.js';
 import { invalidateRegisteredWorktreeCache } from './allowlist.js';
 import { slugifyGitRefName } from '../../src/lib/git-branch-slug.mjs';
 import { refreshDependencies } from './dep-install.js';
 import { ECOSYSTEM_ENTRIES } from './dep-symlinks.js';
-import { prepareWorktreeDependencies } from './prepare-dependencies.js';
+import { prepareWorktreeDependencies, queueChatInstall } from './prepare-dependencies.js';
 import { prepareWorktreeEnvironment } from './local-environment.js';
 import {
   getChatWorktreePath,
@@ -21,13 +21,12 @@ import {
   createMirroredWorktree,
   multiRepoSources,
   readMirrorManifest,
-  removeMirroredWorktree,
 } from './multi-repo.js';
+import { createFolderSet, removeCheckouts } from './folder-copies.js';
+import { planChatFolders } from './folder-plan.js';
+import { checkoutInSlot, locateFolderCopies } from './worktree-manifest.js';
 
 const GIT_TIMEOUT_MS = 120_000;
-// Large batches of automatic chats otherwise start one disk-heavy install per
-// checkout at once. Keep the installations isolated, but bound the fan-out.
-const queueAutomaticChatInstall = createWorktreeSetupQueue(2);
 
 async function git(args, cwd = getEffectiveWorkspaceRoot(), options = {}) {
   // Managed checkouts add several directories to otherwise valid project paths.
@@ -123,8 +122,14 @@ export async function prepareChatWorktreeEnvironment(wtPath, options = {}) {
   return { ok: failed.length === 0, copied, skipped, failed };
 }
 
-/** One-click setup. Coalesce repeated clicks and retain failed slots for retry. */
-export function enableChatWorktree({ chatId, title, signal, onCheckout, manual }) {
+/**
+ * One-click setup. Coalesce repeated clicks and retain failed slots for retry.
+ *
+ * `folderSet` is where the workspace's other folders go (folder-plan.js), or null
+ * for the main folder alone. `path` in the result is always the main folder's
+ * checkout, which is the slot itself unless the chat has copies beside it.
+ */
+export function enableChatWorktree({ chatId, title, signal, onCheckout, manual, folderSet }) {
   signal?.throwIfAborted();
   if (typeof chatId !== 'string' || !chatId.trim()) {
     return Promise.resolve({ ok: false, error: 'chatId is required' });
@@ -135,20 +140,22 @@ export function enableChatWorktree({ chatId, title, signal, onCheckout, manual }
     let branch;
     const sources = await multiRepoSources(getEffectiveWorkspaceRoot());
     const mirror = await readMirrorManifest(wtPath);
+    let plan = folderSet;
     if (manual) {
-      const created = await createChatWorktree({ chatId, ...manual,
+      const created = await createChatWorktree({ chatId, ...manual, folderSet,
         requireNewBranch: !manual.checkoutExisting, requireVacantSlot: true, signal, prepareDependencies: false });
       if (!created.ok) return { ...created, error: created.error || created.output || 'Could not create worktree' };
       branch = created.branch;
     } else if (mirror) {
       branch = mirror.branch;
-    } else if (sources && !(await pathExists(wtPath))) {
+    } else if (!(await pathExists(wtPath)) && (sources || (plan = folderSet === undefined ? await planChatFolders(getEffectiveWorkspaceRoot(), chatId.trim()) : folderSet))) {
       const slug = slugifyGitRefName(typeof title === 'string' ? title : '', 'worktree').slice(0, 48).replace(/[./-]+$/, '') || 'worktree';
       const suffix = createHash('sha256').update(chatId).digest('hex').slice(0, 10);
       const stem = `minnow/${slug}-${suffix}`;
       branch = stem;
-      for (let i = 2; await branchExistsInAny(sources, branch); i++) branch = `${stem}-${i}`;
-      const created = await createChatWorktree({ chatId, branch, baseRef: 'HEAD', requireNewBranch: true, signal, prepareDependencies: false });
+      const all = [...(sources ?? [{ absPath: getEffectiveWorkspaceRoot() }]), ...(plan?.repos ?? []).map(repo => ({ absPath: repo.source }))];
+      for (let i = 2; await branchExistsInAny(all, branch); i++) branch = `${stem}-${i}`;
+      const created = await createChatWorktree({ chatId, branch, baseRef: 'HEAD', folderSet: plan, requireNewBranch: true, signal, prepareDependencies: false });
       if (!created.ok) return { ...created, error: created.error || created.output || 'Could not create worktree' };
     } else if (await pathExists(wtPath)) {
       const registered = await git(['worktree', 'list', '--porcelain'], undefined, { signal });
@@ -176,28 +183,29 @@ export function enableChatWorktree({ chatId, title, signal, onCheckout, manual }
       if (!created.ok) return { ...created, error: created.error || created.output || 'Could not create worktree' };
     }
     signal?.throwIfAborted();
+    const checkout = checkoutInSlot(wtPath);
     // Canonical chats durably bind the allocated checkout before installers run.
-    await onCheckout?.({ path: wtPath, branch });
+    await onCheckout?.({ path: checkout, branch });
     signal?.throwIfAborted();
     const environment = await prepareChatWorktreeEnvironment(wtPath, { signal });
-    if (!environment.ok) return { ok: false, path: wtPath, branch, environment,
+    if (!environment.ok) return { ok: false, path: checkout, branch, environment,
       error: `Worktree kept. Local environment setup failed: ${environment.failed.map(item => item.reason).join(' ')} Retry setup after repair.` };
-    const preparation = await queueAutomaticChatInstall(
+    const preparation = await queueChatInstall(
       () => refreshChatWorktreeDependencies(wtPath, { signal, preferCachedNpm: true }), signal);
     signal?.throwIfAborted();
     if (preparation.failed.length) {
-      return { ok: false, path: wtPath, branch, ...preparation, error: `Worktree kept. Setup failed: ${preparation.failed.join(', ')}. Retry Enable worktree after fixing the dependency error.` };
+      return { ok: false, path: checkout, branch, ...preparation, error: `Worktree kept. Setup failed: ${preparation.failed.join(', ')}. Retry Enable worktree after fixing the dependency error.` };
     }
-    return { ok: true, path: wtPath, branch, ...preparation };
+    return { ok: true, path: checkout, branch, ...preparation };
   })().finally(() => automaticChatSetups.delete(wtPath));
   automaticChatSetups.set(wtPath, pending);
   return pending;
 }
 
 /**
- * @param {{ chatId: string, branch: string, baseRef?: string, checkoutExisting?: boolean, requireNewBranch?: boolean, requireVacantSlot?: boolean, signal?: AbortSignal, prepareDependencies?: boolean }} input
+ * @param {{ chatId: string, branch: string, baseRef?: string, checkoutExisting?: boolean, requireNewBranch?: boolean, requireVacantSlot?: boolean, signal?: AbortSignal, prepareDependencies?: boolean, folderSet?: import('./folder-plan.js').FolderSetPlan | null }} input
  */
-export async function createChatWorktree({ chatId, branch, baseRef, checkoutExisting, requireNewBranch = false, requireVacantSlot = false, signal, prepareDependencies = true }) {
+export async function createChatWorktree({ chatId, branch, baseRef, checkoutExisting, folderSet, requireNewBranch = false, requireVacantSlot = false, signal, prepareDependencies = true }) {
   signal?.throwIfAborted();
   if (!chatId || typeof chatId !== 'string' || !chatId.trim()) {
     return { ok: false, error: 'chatId is required' };
@@ -227,10 +235,10 @@ export async function createChatWorktree({ chatId, branch, baseRef, checkoutExis
       const repos = mirror.repos.map(({ id, worktreePath }) => ({ id, path: worktreePath }));
       if (prepareDependencies) {
         const environment = await prepareChatWorktreeEnvironment(wtPath, { signal });
-        if (!environment.ok) return { ok: false, path: wtPath, branch: mirror.branch, repos, environment,
+        if (!environment.ok) return { ok: false, path: checkoutInSlot(wtPath), branch: mirror.branch, repos, environment,
           error: `Worktree kept. ${environment.failed.map(item => item.reason).join(' ')}` };
       }
-      return { ok: true, path: wtPath, branch: mirror.branch, created: false, repos };
+      return { ok: true, path: checkoutInSlot(wtPath), branch: mirror.branch, created: false, repos };
     }
     if (!(await isWorktreeCheckout(wtPath))) return { ok: false, error: 'The managed worktree folder is not a valid checkout. Inspect it in Source Control.' };
     const head = await git(['symbolic-ref', '--short', 'HEAD'], wtPath);
@@ -248,6 +256,12 @@ export async function createChatWorktree({ chatId, branch, baseRef, checkoutExis
   // A folder of repos gets one worktree per repo, laid out like the workspace.
   // Each repo branches from its own HEAD; git never runs in the parent folder.
   const sources = await multiRepoSources(depSource, { refresh: requireNewBranch });
+  const plan = folderSet === undefined ? await planChatFolders(depSource, chatId.trim()) : folderSet;
+  if (plan) {
+    return createFolderSet({ container: wtPath, plan, workspaceRoot: depSource, mainRepos: sources, branch: branchName, baseRef: base,
+      checkoutExisting: checkout, requireNewBranch, signal,
+      prepare: prepareDependencies ? (source, worktree) => prepareWorktreeDependencies(source, worktree, { signal }) : undefined });
+  }
   if (sources) {
     return createMirroredWorktree({
       wtPath,
@@ -317,9 +331,11 @@ export async function createChatWorktree({ chatId, branch, baseRef, checkoutExis
 }
 
 /**
- * @param {{ chatId: string }} input
+ * A checkout of several repositories is refused while it has uncommitted work,
+ * unless `discard` is true.
+ * @param {{ chatId: string, discard?: boolean }} input
  */
-export async function removeChatWorktree({ chatId }) {
+export async function removeChatWorktree({ chatId, discard = false }) {
   if (!chatId || typeof chatId !== 'string' || !chatId.trim()) {
     return { ok: false, error: 'chatId is required' };
   }
@@ -327,15 +343,13 @@ export async function removeChatWorktree({ chatId }) {
   if (!isPathUnderWorktreesRoot(wtPath)) {
     return { ok: false, error: 'refusing to remove path outside the worktrees root' };
   }
+  const main = getEffectiveWorkspaceRoot(), checkout = checkoutInSlot(wtPath);
+  const copies = locateFolderCopies(main, checkout);
+  if (copies.manifest || copies.damaged || await readMirrorManifest(wtPath)) return removeCheckouts({ main, checkout, discard: discard === true });
   try {
     await fs.access(wtPath);
   } catch {
     return { ok: true, path: wtPath, removed: false };
-  }
-  if (await readMirrorManifest(wtPath)) {
-    const removed = await removeMirroredWorktree(wtPath);
-    invalidateRegisteredWorktreeCache();
-    return removed;
   }
   const r = await git(['worktree', 'remove', '--force', wtPath]);
   await git(['worktree', 'prune']);

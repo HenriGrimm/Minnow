@@ -1,4 +1,5 @@
 import { setStatus } from './status';
+import { pathInTreeFolder } from './file-tree-folders';
 import { basename, normalizeTreePath } from './file-tree-path';
 import type { FileTreeEntryKind } from './file-tree-ops';
 import { commitRename } from './file-tree-ops';
@@ -22,7 +23,7 @@ function buildLabelElement(
 ): HTMLSpanElement {
   const label = document.createElement('span');
   label.className = restoreLabelClass(row);
-  const norm = normalizeTreePath(path);
+  const norm = pathInTreeFolder(normalizeTreePath(path));
   if (row.classList.contains('file-tree-row--flat') && norm.includes('/')) {
     const parentPath = norm.slice(0, norm.length - displayName.length - 1);
     const parentSpan = document.createElement('span');

@@ -24,7 +24,8 @@ const cache = new Map();
 
 const identity = value => (process.platform === 'win32' ? value.toLowerCase() : value);
 
-function projectKey(label, canonical) {
+/** The key for a Git common directory or folder. Exported to name a project whose old folder is gone. */
+export function projectKey(label, canonical) {
   const digest = createHash('sha256').update(identity(canonical)).digest('hex').slice(0, 32);
   return `${legacyBrainWorkspaceSlug(label).slice(0, 60)}--${digest}`;
 }

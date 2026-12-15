@@ -275,3 +275,76 @@ test('the Workspace column is hidden for a single repo and available across work
   assert.equal(header.hidden, false);
   assert.equal(header.dataset.sortDirection, 'descending');
 });
+
+test('a workspace with several folders filters by folder and files new issues in the main one', async (t) => {
+  const { setWorkspaceFromServer } = await import('../../src/state/workspace.ts');
+  const { invalidateWorkspaceReposCache, fetchWorkspaceRepos } = await import('../../src/state/workspace-repos.ts');
+  const { getNewIssueWorkspacePath } = await import('../../src/ui/issues-new-workspace-field.ts');
+  const web = 'C:/shop-web';
+  const api = 'D:/shop-api';
+  const repo = (id: string, absPath: string) => ({ id, relPath: id, absPath, isRoot: id === '.', remote: null, ...(id === '@api' ? { folderId: 'api', folderName: 'shop-api' } : {}) });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ ok: true, repos: several ? [repo('.', web), repo('@api', api)] : [repo('.', web)] }));
+  let several = false;
+  const folders = [{ id: '.', name: 'shop-web', path: web, isMain: true }, { id: 'api', name: 'shop-api', path: api, isMain: false }];
+  const openWith = (list: typeof folders) => {
+    several = list.length > 1;
+    setWorkspaceFromServer({ path: web, label: 'shop-web', isDefault: false, folders: list });
+    invalidateWorkspaceReposCache();
+  };
+  store.setIssuesStateForTests({ version: 2, nextId: 4, issues: [
+    { ...issue('WEB-1', 'todo'), workspacePath: web },
+    { ...issue('API-1', 'todo'), workspacePath: api },
+    { ...issue('WEB-2', 'todo'), workspacePath: web, repos: ['@api'] },
+  ], workspaces: { [web]: { projectKey: 'WEB', nextId: 3 }, [api]: { projectKey: 'API', nextId: 2 } } });
+
+  const subWorkspace = document.querySelector<HTMLButtonElement>('#btnIssuesSubWorkspace')!;
+  const rows = () => [...mount().querySelectorAll<HTMLElement>('.issues-row')].map((row) => row.dataset.issueId).sort();
+  const label = (id: string) => mount().querySelector(`[data-issue-id="${id}"] .issues-workspace-label`)?.textContent;
+  const field = document.getElementById('issuesNewWorkspaceWrap')!;
+
+  openWith(folders.slice(0, 1));
+  document.getElementById('issuesViewList')!.click();
+  const scope = document.querySelector<HTMLSelectElement>('#issuesScope')!;
+  scope.value = 'current_workspace';
+  scope.dispatchEvent(new dom.Event('change', { bubbles: true }));
+  await openIssues({ screen: 'issues' });
+  assert.deepEqual(rows(), ['WEB-1', 'WEB-2']);
+  document.getElementById('btnIssuesNew')!.click();
+  assert.equal(field.hidden, true, 'one folder: no Folder field');
+  document.getElementById('btnIssuesNewCancel')!.click();
+
+  openWith(folders);
+  await openIssues({ screen: 'issues' });
+  await fetchWorkspaceRepos({ workspacePath: web });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(rows(), ['API-1', 'WEB-1', 'WEB-2']);
+  assert.deepEqual(['WEB-1', 'API-1', 'WEB-2'].map(label), ['shop-web', 'shop-api', 'shop-api']);
+  assert.equal(subWorkspace.textContent?.trim(), 'All folders');
+  subWorkspace.click();
+  item(`folder:${api}`).click();
+  assert.deepEqual(rows(), ['API-1', 'WEB-2']);
+  assert.equal(subWorkspace.textContent?.trim(), 'shop-api');
+
+  document.getElementById('btnIssuesNew')!.click();
+  assert.equal(field.hidden, false);
+  assert.match(field.textContent ?? '', /^Folder/);
+  const select = document.querySelector<HTMLSelectElement>('#issuesNewWorkspace')!;
+  assert.deepEqual([...select.options].map((option) => option.textContent), ['shop-web', 'shop-api']);
+  assert.equal(getNewIssueWorkspacePath('current_workspace'), web, 'the main folder is the default');
+  select.value = api;
+  assert.equal(getNewIssueWorkspacePath('current_workspace'), api);
+  document.getElementById('btnIssuesNewCancel')!.click();
+  document.getElementById('btnIssuesNew')!.click();
+  assert.equal(getNewIssueWorkspacePath('current_workspace'), web, 'the next issue starts on the main folder again');
+  document.getElementById('btnIssuesNewCancel')!.click();
+
+  openWith(folders.slice(0, 1));
+  await openIssues({ screen: 'issues' });
+  assert.deepEqual(rows(), ['WEB-1', 'WEB-2'], 'the filter for a folder that left is dropped');
+  assert.equal(getNewIssueWorkspacePath('current_workspace'), web);
+  scope.value = 'all';
+  scope.dispatchEvent(new dom.Event('change', { bubbles: true }));
+  await fetchWorkspaceRepos({ workspacePath: web });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.match(label('WEB-2') ?? '', /api \(not in this workspace\)/);
+});

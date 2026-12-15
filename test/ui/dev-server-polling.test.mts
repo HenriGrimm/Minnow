@@ -11,7 +11,10 @@ mock.module('../../src/chat/ask-question-display.ts', { namedExports: { notifyAs
 mock.module('../../src/os/router.ts', { namedExports: { navigateToCodeChat: noop, navigateToCodeDevServers: noop } });
 mock.module('../../src/state/sessions.ts', { namedExports: { sessionState: null } });
 mock.module('../../src/tools/config.ts', { namedExports: { isLocalServerAvailable: () => true } });
-mock.module('../../src/state/workspace.ts', { namedExports: { getWorkspacePath: () => '/project' } });
+mock.module('../../src/state/workspace.ts', { namedExports: {
+  getWorkspacePath: () => '/project', getWorkspaceLabel: () => 'project', getLoadedWorkspaceFolders: () => [],
+  loadWorkspaceFromServer: async () => null, applyWorkspaceFolders: () => {}, subscribeWorkspace: () => () => {},
+} });
 mock.module('../../src/state/worktree-service.ts', { namedExports: { listWorktrees: async () => ({ ok: false }) } });
 mock.module('../../src/ui/main-column-overlay.ts', { namedExports: {
   notifyCodeStageViewChanged: noop, stripMainColumnOverlayClasses: noop, closeOtherCodeStageViews: async () => {},

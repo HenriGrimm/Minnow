@@ -5,7 +5,8 @@ import { getChatItemDotContext, resolveChatItemDotState } from '../ui/chat-item-
 import { listIssues } from '../state/issues-store';
 import { sessionState } from '../state/sessions';
 import { getWorkspaceLabel, getWorkspacePath, subscribeWorkspace } from '../state/workspace';
-import { normalizeWorkspacePath, workspacePathsEqual } from '../lib/normalize-workspace-path';
+import { isIssueInOpenWorkspace } from '../issues/workspace-scope';
+import { workspacePathsEqual } from '../lib/normalize-workspace-path';
 import type { NotificationRecord } from '../notifications/types';
 import { createChatThreadScreen } from './chat-thread';
 import { createChatsScreen, createMobileModelCard, listedMobileChats } from './chats';
@@ -177,9 +178,8 @@ export async function openMobileNotificationTarget(record: NotificationRecord): 
 
 function countIssuesNeedingInput(): number {
   try {
-    const workspace = normalizeWorkspacePath(getWorkspacePath());
     return listIssues().filter(
-      (issue) => issue.agent?.phase === 'awaiting_input' && normalizeWorkspacePath(issue.workspacePath) === workspace,
+      (issue) => issue.agent?.phase === 'awaiting_input' && isIssueInOpenWorkspace(issue),
     ).length;
   } catch {
     return 0;

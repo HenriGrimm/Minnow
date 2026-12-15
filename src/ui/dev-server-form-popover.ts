@@ -3,14 +3,19 @@ import { DEFAULT_DEV_SERVER_PORT } from '../config/startup-api';
 import { iconHtml } from './icon';
 import { markPreviewOccluder } from './preview-occlusion';
 
-type ServerInput = Partial<DevServerDefinition> & { name: string; command: string };
+type ServerInput = Partial<DevServerDefinition> & { name: string; command: string; folder?: string };
+type WorktreeOption = { value: string; label: string };
+
+export interface DevServerFormFolder { id: string; name: string; path: string; worktrees: WorktreeOption[] }
 
 interface DevServerFormOptions {
   anchor: HTMLElement;
   inline?: { host: HTMLElement; worktreeRoot: string; reposition(): void };
   existing?: DevServerListItem;
   workspacePath: string;
-  worktrees: { value: string; label: string }[];
+  worktrees: WorktreeOption[];
+  /** Offered for a new server when the workspace has several; the first is the default. */
+  folders?: DevServerFormFolder[];
   getPorts: () => ListeningPortRow[];
   nextFreePort: (base: number) => Promise<number>;
   onSave: (input: ServerInput) => Promise<unknown>;
@@ -28,7 +33,11 @@ function pathKey(value: string): string {
 
 /** Anchored add/edit form. Advanced values stay mounted when their disclosure closes. */
 export function openDevServerFormPopover(options: DevServerFormOptions): () => void {
-  const { anchor, existing, inline, workspacePath } = options;
+  const { anchor, existing, inline } = options;
+  let { workspacePath } = options;
+  const folders = existing || (options.folders?.length ?? 0) < 2 ? [] : options.folders!;
+  const worktreeOptions = (list: WorktreeOption[], selected: string) => list.map((wt) =>
+    `<option value="${escapeAttr(wt.value)}" ${pathKey(wt.value) === pathKey(selected) ? 'selected' : ''}>${escapeAttr(wt.label)}</option>`).join('');
   const def = existing?.def;
   const lockedCmd = def?.source === 'startup.md';
   const selectedWorktree = def?.worktreeRoot || existing?.worktreeRoot || (existing ? workspacePath : inline?.worktreeRoot || workspacePath);
@@ -53,6 +62,9 @@ export function openDevServerFormPopover(options: DevServerFormOptions): () => v
         <button type="button" class="dev-server-screen__icon-btn" data-form-action="close" aria-label="Close server form">${iconHtml('close', { size: 16 })}</button>
       </header>
       <div class="dev-server-screen__form-body">
+        ${folders.length ? `<label>Folder
+          <select name="folder">${folders.map((folder) => `<option value="${escapeAttr(folder.id)}">${escapeAttr(folder.name)}</option>`).join('')}</select>
+        </label>` : ''}
         <label>Start command
           <input name="command" class="mono" placeholder="npm run dev" value="${escapeAttr(def?.command ?? existing?.command ?? '')}" required ${lockedCmd ? 'disabled' : ''} aria-describedby="devServerCommandHint" />
           <span id="devServerCommandHint" class="dev-server-screen__field-hint">${lockedCmd ? 'Edit startup.md to change this command.' : 'The same command you would enter in a terminal.'}</span>
@@ -78,7 +90,7 @@ export function openDevServerFormPopover(options: DevServerFormOptions): () => v
               <span class="dev-server-screen__field-hint">Relative to the selected worktree. Use . for its root.</span>
             </label>
             <label>Worktree
-              <select name="worktreeRoot">${worktrees.map((wt) => `<option value="${escapeAttr(wt.value)}" ${pathKey(wt.value) === pathKey(selectedWorktree) ? 'selected' : ''}>${escapeAttr(wt.label)}</option>`).join('')}</select>
+              <select name="worktreeRoot">${worktreeOptions(worktrees, selectedWorktree)}</select>
             </label>
             <label>Available to
               <select name="network">
@@ -195,6 +207,12 @@ export function openDevServerFormPopover(options: DevServerFormOptions): () => v
     }
   });
   input('port').addEventListener('input', syncPortWarning);
+  form.querySelector<HTMLSelectElement>('select[name="folder"]')?.addEventListener('change', (event) => {
+    const folder = folders.find((candidate) => candidate.id === (event.currentTarget as HTMLSelectElement).value);
+    if (!folder) return;
+    workspacePath = folder.path;
+    select('worktreeRoot').innerHTML = worktreeOptions(folder.worktrees, folder.path);
+  });
   advanced.addEventListener('toggle', position);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -218,6 +236,7 @@ export function openDevServerFormPopover(options: DevServerFormOptions): () => v
       healthUrl: input('healthUrl').value.trim(),
       autoStart: input('autoStart').checked,
       worktreeRoot: pathKey(worktreeRoot) === pathKey(workspacePath) ? '' : worktreeRoot,
+      ...(folders.length ? { folder: select('folder').value } : {}),
     };
     if (lockedCmd) {
       delete values.cwd;

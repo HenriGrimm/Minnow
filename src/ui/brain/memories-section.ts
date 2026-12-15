@@ -2,7 +2,8 @@
  * Brain app — Memories. The graph is the home view: one hub for this project and one
  * for you across projects, a cluster per memory kind, and each memory hanging off its
  * cluster. A list view shows the same memories grouped. Both share one inspector for
- * reading, adding, editing and forgetting.
+ * reading, adding, editing and forgetting. When the workspace has several folders, a
+ * folder menu narrows everything on the page to one of them.
  */
 
 import {
@@ -17,6 +18,8 @@ import {
 } from '../../brain/client';
 import type { MemoryKind, MemoryListing, MemoryRecord, MemoryScope } from '../../brain/types';
 import { fetchMemoryEnabled } from '../../memory/client';
+import { getWorkspaceLabel } from '../../state/workspace';
+import { subscribeWorkspaceFolders } from '../../state/workspace-folders';
 import { appConfirm } from '../app-dialog';
 import { createForceGraph, type ForceGraphApi } from './graph/force-graph';
 import {
@@ -84,7 +87,12 @@ export function groupMemories(listing: MemoryListing, memories: MemoryRecord[] =
 
 let bindingsDone = false;
 let refreshGen = 0;
+/** What the server returned for the workspace. */
+let loaded: MemoryListing | null = null;
+/** What the page shows: `loaded`, narrowed to the chosen folder. */
 let listing: MemoryListing | null = null;
+/** Chosen folder id; '' for all of them. */
+let folderFilter = '';
 let view: ViewMode = 'graph';
 let query = '';
 const hiddenScopes = new Set<MemoryScope>();
@@ -115,8 +123,19 @@ function setStatus(kind: StatusKind, message: string): void {
   }
 }
 
+/** The listing for one folder, or for all of them. Cross-project memories are always in it. */
+export function listingForFolder(all: MemoryListing, folder: string): MemoryListing {
+  if (!all.folders) return all;
+  const name = all.folders.find(({ id }) => id === folder)?.name;
+  return {
+    ...all,
+    project: { key: folder, label: name ?? (getWorkspaceLabel() || all.project?.label || 'This workspace') },
+    memories: name ? all.memories.filter((memory) => memory.scope === 'user' || memory.folder === folder) : all.memories,
+  };
+}
+
 function findMemory(id: string | null): MemoryRecord | undefined {
-  return id ? listing?.memories.find((memory) => memory.id === id) : undefined;
+  return id ? loaded?.memories.find((memory) => memory.id === id) : undefined;
 }
 
 function selectedMemoryId(): string | null {
@@ -141,6 +160,10 @@ function button(label: string, className: string, data?: Record<string, string>)
   return btn;
 }
 
+function option(label: string, value: string): HTMLOptionElement {
+  return Object.assign(el('option', undefined, label), { value });
+}
+
 function kindDot(kind: MemoryKind | undefined, extra = ''): HTMLSpanElement {
   const dot = el('span', `bm-dot${extra ? ` ${extra}` : ''}`);
   dot.dataset.kind = kind ?? 'hub';
@@ -156,6 +179,11 @@ function formatTimestamp(iso: string): string {
 
 function scopeLabel(scope: MemoryScope): string {
   return scope === 'user' ? 'All projects' : listing?.project?.label ?? 'This project';
+}
+
+/** Where one memory applies: its own folder when the workspace has several. */
+function memoryScopeLabel(memory: MemoryRecord): string {
+  return loaded?.folders?.find(({ id }) => id === memory.folder)?.name ?? scopeLabel(memory.scope);
 }
 
 function visibleMemories(): MemoryRecord[] {
@@ -184,8 +212,9 @@ function memoryRow(memory: MemoryRecord): HTMLElement {
   row.setAttribute('role', 'listitem');
   const btn = button('', 'bm-row__btn', { memorySelect: memory.id });
   btn.setAttribute('aria-selected', selectedMemoryId() === memory.id ? 'true' : 'false');
-  btn.append(kindDot(memory.kind), el('span', 'bm-row__title', memory.title || 'Untitled'),
-    el('span', 'bm-row__meta', String(memory.updatedAt ?? '').slice(0, 10)));
+  btn.append(kindDot(memory.kind), el('span', 'bm-row__title', memory.title || 'Untitled'));
+  if (memory.folder && !folderFilter) btn.append(el('span', 'bm-row__folder', memoryScopeLabel(memory)));
+  btn.append(el('span', 'bm-row__meta', String(memory.updatedAt ?? '').slice(0, 10)));
   row.append(btn);
   return row;
 }
@@ -243,7 +272,7 @@ function renderMemoryDetail(memory: MemoryRecord): void {
   const head = el('header', 'bm-detail__head');
   const kind = el('p', 'bm-detail__kind');
   kind.append(kindDot(memory.kind), el('span', '', KIND_SINGULAR[memory.kind] ?? memory.kind));
-  kind.append(el('span', 'bm-detail__scope', scopeLabel(memory.scope)));
+  kind.append(el('span', 'bm-detail__scope', memoryScopeLabel(memory)));
   head.append(kind, el('h2', 'bm-detail__title', memory.title || 'Untitled'));
 
   const body = el('pre', 'brain-memory-detail__body bm-detail__body', memory.body?.trim() ? memory.body : '(empty)');
@@ -257,7 +286,7 @@ function renderMemoryDetail(memory: MemoryRecord): void {
   fact('Updated', formatTimestamp(memory.updatedAt));
   const replaced = (memory.supersedes ?? []).map((id) => findMemory(id)?.title).filter(Boolean) as string[];
   if (replaced.length) fact('Replaces', replaced.join(', '));
-  const replacedBy = listing?.memories.filter((m) => m.supersedes?.includes(memory.id)).map((m) => m.title) ?? [];
+  const replacedBy = loaded?.memories.filter((m) => m.supersedes?.includes(memory.id)).map((m) => m.title) ?? [];
   if (replacedBy.length) fact('Replaced by', replacedBy.join(', '));
 
   const actions = el('div', 'bm-detail__actions');
@@ -286,7 +315,7 @@ function renderGroupDetail(nodeId: string): void {
 
   const head = el('header', 'bm-detail__head');
   const eyebrow = el('p', 'bm-detail__kind');
-  eyebrow.append(kindDot(kind), el('span', '', kind ? scopeLabel(scopeId) : scopeId === 'user' ? 'Across all projects' : 'This project'));
+  eyebrow.append(kindDot(kind), el('span', '', kind ? scopeLabel(scopeId) : scopeId === 'user' ? 'Across all projects' : loaded?.folders ? 'This workspace' : 'This project'));
   head.append(eyebrow, el('h2', 'bm-detail__title', kind ? MEMORY_KIND_PLURAL[kind] : scopeId === 'user' ? 'Your preferences' : listing.project?.label ?? 'Project'));
   if (kind) head.append(el('p', 'bm-detail__lead', KIND_HINT[kind]));
 
@@ -365,11 +394,20 @@ function openForm(mode: 'edit' | 'add', memory?: MemoryRecord, preset?: { scope?
   scopeField?.classList.toggle('hidden', mode === 'edit');
   scopeField?.toggleAttribute('hidden', mode === 'edit');
   const projectOption = document.querySelector<HTMLOptionElement>('#brainMemoryAddScope option[value="project"]');
+  document.querySelectorAll('#brainMemoryAddScope option[data-folder]').forEach((item) => item.remove());
   if (projectOption) {
-    projectOption.disabled = !listing?.project;
-    projectOption.textContent = listing?.project ? `This project · ${listing.project.label}` : 'This project (none open)';
+    const [main, ...others] = loaded?.folders ?? [];
+    projectOption.disabled = !loaded?.project;
+    projectOption.textContent = main?.name ?? (loaded?.project ? `This project · ${loaded.project.label}` : 'This project (none open)');
+    projectOption.after(...others.map((folder) => {
+      const item = option(folder.name, folder.id);
+      item.dataset.folder = folder.id;
+      return item;
+    }));
   }
-  setField('brainMemoryAddScope', preset?.scope ?? (listing?.project ? 'project' : 'user'));
+  const scope = preset?.scope ?? (loaded?.project ? 'project' : 'user');
+  const folder = loaded?.folders?.findIndex(({ id }) => id === folderFilter) ?? -1;
+  setField('brainMemoryAddScope', scope === 'project' && folder > 0 ? folderFilter : scope);
   const submit = $('brainMemoryAddSubmit');
   if (submit) submit.textContent = mode === 'edit' ? 'Save changes' : 'Add memory';
   showFormError('');
@@ -401,8 +439,11 @@ async function submitForm(): Promise<void> {
     result = await updateMemoryRecord(memory.id, { expectedRevision: memory.revision, title, body, kind, evidence });
   } else {
     setStatus('spin', 'Adding…');
-    const scope = readField('brainMemoryAddScope') === 'user' ? 'user' : 'project';
-    result = await createMemoryRecord({ scope, title, body, kind, evidence });
+    const appliesTo = readField('brainMemoryAddScope');
+    result = await createMemoryRecord({
+      scope: appliesTo === 'user' ? 'user' : 'project', title, body, kind, evidence,
+      ...(appliesTo === 'user' || appliesTo === 'project' ? {} : { folder: appliesTo }),
+    });
   }
   if (submit) submit.disabled = false;
   if (!result.ok) {
@@ -442,7 +483,31 @@ async function forget(id: string): Promise<void> {
   await refreshMemories();
 }
 
-// ── Toolbar: scopes and legend ───────────────────────────────────────────────
+// ── Toolbar: folder, scopes and legend ───────────────────────────────────────
+
+/** The folder menu. Absent while the workspace has one memory project. */
+function renderFolderFilter(): void {
+  const scopes = $('brainMemoryScopes');
+  let select = $<HTMLSelectElement>('brainMemoryFolder');
+  if (!scopes || !loaded?.folders) {
+    select?.remove();
+    return;
+  }
+  if (!select) {
+    select = el('select', 'bm-input bm-folder');
+    select.id = 'brainMemoryFolder';
+    select.setAttribute('aria-label', 'Folder');
+    select.addEventListener('change', () => {
+      folderFilter = $<HTMLSelectElement>('brainMemoryFolder')?.value ?? '';
+      listing = loaded && listingForFolder(loaded, folderFilter);
+      renderAll();
+      selectNode(selectedNode);
+    });
+    scopes.before(select);
+  }
+  select.replaceChildren(option('All folders', ''), ...loaded.folders.map(({ id, name }) => option(name, id)));
+  select.value = folderFilter;
+}
 
 function renderScopeChips(): void {
   const mount = $('brainMemoryScopes');
@@ -558,6 +623,7 @@ function setView(next: ViewMode): void {
 }
 
 function renderAll(): void {
+  renderFolderFilter();
   renderScopeChips();
   renderLegend();
   renderList();
@@ -588,9 +654,12 @@ async function refreshMemories(): Promise<void> {
   if (gen !== refreshGen) return;
   $('brainMemoryOffline')?.toggleAttribute('hidden', next !== null);
   $('brainMemoryOffline')?.classList.toggle('hidden', next !== null);
-  listing = next;
+  loaded = next;
+  if (!next?.folders?.some(({ id }) => id === folderFilter)) folderFilter = '';
+  listing = next && listingForFolder(next, folderFilter);
   if (!next) {
     $('brainMemoryList')?.replaceChildren();
+    renderFolderFilter();
     renderScopeChips();
     selectNode(null);
     return;
@@ -722,6 +791,10 @@ function bindMemoriesSection(): void {
     }
   });
 
+  subscribeWorkspaceFolders(() => {
+    if (!editingId && !composing && $('brainSection-memories')?.classList.contains('is-active')) void refreshMemories();
+  });
+
   const enableEl = $<HTMLInputElement>('brainMemoryEnabled');
   enableEl?.addEventListener('change', async () => {
     const config = await readConfigFile({ fresh: true });
@@ -761,7 +834,9 @@ export function teardownMemoriesSection(): void {
 export function resetMemoriesSectionForTests(): void {
   teardownMemoriesSection();
   bindingsDone = false;
+  loaded = null;
   listing = null;
+  folderFilter = '';
   view = 'graph';
   query = '';
   hiddenScopes.clear();

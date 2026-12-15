@@ -26,6 +26,29 @@ export interface SccContext {
   openWorktree?: (path: string) => Promise<void>;
 }
 
+/** One repository on a page that shows them all. */
+export interface SccRepoTarget {
+  id: string;
+  label: string;
+  /** Its root. Every Git call for this repository names it. */
+  absPath: string;
+  /** Other workspace folders inside this same repository. */
+  sharedFolders: string[];
+  /** The context a page for this repository alone would get. */
+  ctx: SccContext;
+}
+
+/** What a page covering every repository needs from the shell. */
+export interface SccAllContext {
+  /** Read on every refresh: folders can be added, renamed or removed while the page is open. */
+  repos: () => SccRepoTarget[];
+  /** Workspace folders that can't be found right now. */
+  missing: () => { id: string; name: string; path: string }[];
+  setBadge: (section: SccSectionId, badge: SccBadge | null) => void;
+  /** Show one repository instead of all of them. */
+  showRepository: (id: string) => void;
+}
+
 export type SccSectionId =
   | 'changes'
   | 'history'
@@ -45,6 +68,8 @@ export type SccBadge =
 export interface SccView {
   root: HTMLElement;
   refresh: () => Promise<void>;
+  /** A cheaper refresh for the timer, when a page has one. */
+  poll?: () => Promise<void>;
   destroy: () => void;
   /** Section-local keys. Return true when the key was handled. */
   onKey?: (event: KeyboardEvent) => boolean;

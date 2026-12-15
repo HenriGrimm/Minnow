@@ -908,6 +908,8 @@ export function openWorkspaceFolderPicker(options?: {
     escapeHandler = (event: KeyboardEvent) => {
       if (event.key === 'Tab' && dialogEl && !overlayEl?.hidden) {
         trapTabKey(dialogEl, event);
+        // A dialog that opened the picker must not pull focus back to itself.
+        event.stopPropagation();
         return;
       }
       if (event.key !== 'Escape') {

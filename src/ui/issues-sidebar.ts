@@ -18,7 +18,8 @@ import { releaseGithubSyncedFieldWrites } from '../state/issues-github-notify';
 import { getIssuesTaxonomySync, loadIssuesTaxonomyFromStorage } from '../state/issues-taxonomy-store';
 import { subscribeIssuesChanges } from '../state/issues-events';
 import { subscribeIssuesTaxonomyChanges } from '../state/issues-taxonomy-events';
-import { getWorkspaceLabel, getWorkspacePath } from '../state/workspace';
+import { getMainFolderLabel, getWorkspaceLabel, getWorkspacePath } from '../state/workspace';
+import { hasSeveralFolders, subscribeWorkspaceFolders } from '../state/workspace-folders';
 import { fetchWorkspaceRepos, type WorkspaceRepo } from '../state/workspace-repos';
 import { patchFilePanelState } from '../state/file-panel';
 import { applyFileSidebarVisuals, isMobileLayout, openMobileFileSidebar } from './file-layout';
@@ -27,7 +28,7 @@ import { closeGitSidePanel } from './git-panel';
 import { openIssuesContextMenu, type IssuesContextMenuItem } from './issues-context-menu';
 import { sortIssuesForList, type IssuesSortDirection } from './issues-list-sort';
 import {
-  createIssueWorkspaceLabel, issueWorkspaceTargets, issueWorkspaceSortLabel,
+  createIssueWorkspaceLabel, issueFilterStillApplies, issueFolderFilters, issueWorkspaceTargets, issueWorkspaceSortLabel, repoDisplayLabel,
   type IssueWorkspaceContext, type IssueWorkspaceFilter,
 } from './issues-workspace-label';
 import { rememberIssueMenuAnchor } from './issues-chat-run-target';
@@ -256,7 +257,7 @@ function filterOptions() {
 function workspaceContext(): IssueWorkspaceContext {
   return {
     workspacePath: getWorkspacePath(),
-    workspaceLabel: getWorkspaceLabel(),
+    workspaceLabel: getMainFolderLabel(),
     repos: repoSnapshot.workspace === currentWorkspace ? repoSnapshot.repos : [],
   };
 }
@@ -280,13 +281,20 @@ function openFilterMenu(anchor: HTMLElement): void {
       },
     })),
   }));
-  if (repos.length > 1) {
+  const folders = issueFolderFilters();
+  if (folders.length || repos.length > 1) {
     items.unshift({
-      id: 'workspace', label: 'Workspace',
+      id: 'workspace', label: folders.length ? 'Folder' : 'Workspace',
       submenu: [
-        { id: 'whole-workspace', label: 'Whole workspace', checked: !value.workspaceFilter, onSelect: () => setWorkspaceFilter(value) },
-        ...repos.map((repo) => {
-          const filter = { path: repo.absPath, label: repo.isRoot ? workspaceLabel || 'Workspace root' : repo.id, exact: true };
+        { id: 'whole-workspace', label: folders.length ? 'All folders' : 'Whole workspace', checked: !value.workspaceFilter, onSelect: () => setWorkspaceFilter(value) },
+        ...folders.map((filter) => ({
+          id: `folder:${filter.path}`, label: filter.label,
+          checked: Boolean(value.workspaceFilter && workspacePathsEqual(value.workspaceFilter.path, filter.path)),
+          onSelect: () => setWorkspaceFilter(value, filter),
+        })),
+        // With several folders, a folder's own repo is the folder itself.
+        ...repos.filter((repo) => !folders.some((folder) => workspacePathsEqual(folder.path, repo.absPath))).map((repo) => {
+          const filter = { path: repo.absPath, label: repo.isRoot ? workspaceLabel || 'Workspace root' : repoDisplayLabel(repo.id), exact: true };
           return {
             id: `repo:${repo.id}`, label: filter.label,
             checked: Boolean(value.workspaceFilter && workspacePathsEqual(value.workspaceFilter.path, filter.path)),
@@ -352,7 +360,8 @@ function render(): void {
   if (isIssuesLabelsFieldFocused()) return;
   const taxonomy = getIssuesTaxonomySync();
   const context = workspaceContext();
-  const showRepoControls = context.repos.length > 1;
+  const showRepoControls = context.repos.length > 1 || hasSeveralFolders();
+  if (!issueFilterStillApplies(value.workspaceFilter)) value.workspaceFilter = undefined;
   const sortControl = root.querySelector<HTMLSelectElement>('[data-workspace-sort]')!;
   sortControl.hidden = !showRepoControls;
   sortControl.value = value.workspaceSort ?? 'newest';
@@ -591,6 +600,11 @@ function mount(host: HTMLElement): void {
     const refresh = () => { if (isIssuesViewActive()) render(); };
     subscribeIssuesChanges(refresh);
     subscribeIssuesTaxonomyChanges(refresh);
+    subscribeWorkspaceFolders(() => {
+      refresh();
+      const workspacePath = getWorkspacePath();
+      if (workspacePath && isIssuesViewActive() && currentWorkspace === sidebarWorkspaceKey(workspacePath)) void loadRepos(workspacePath);
+    });
   }
 }
 
@@ -672,8 +686,13 @@ async function showIssues(host: HTMLElement, showAll = false): Promise<void> {
   }
   render();
   if (!workspacePath) return;
+  await loadRepos(workspacePath, isCurrent);
+}
+
+async function loadRepos(workspacePath: string, isCurrent = () => currentWorkspace === sidebarWorkspaceKey(getWorkspacePath())): Promise<void> {
+  const workspace = sidebarWorkspaceKey(workspacePath);
   const repos = await fetchWorkspaceRepos({ workspacePath });
-  if (!isCurrent() || (repoSnapshot.workspace === workspace && repoSnapshot.repos === repos)) return;
+  if (!isCurrent() || currentWorkspace !== workspace || (repoSnapshot.workspace === workspace && repoSnapshot.repos === repos)) return;
   repoSnapshot = { workspace, repos };
   render();
 }

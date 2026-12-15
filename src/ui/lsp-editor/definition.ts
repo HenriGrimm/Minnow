@@ -4,15 +4,13 @@ import {
   fetchLspDefinition,
   type LspLocation,
 } from '../../lsp/completion-client';
-import { getWorkspacePath } from '../../state/workspace';
+import { workspacePathsEqual } from '../../lib/normalize-workspace-path';
+import { toWorkspaceFilePath } from '../../state/workspace-folders';
 import { openFileInViewer } from '../file-viewer';
 import { offsetToLspPosition } from './lsp-positions';
 
-function normalizeFsPath(p: string): string {
-  return p.replace(/\\/g, '/').replace(/\/+$/, '');
-}
-
-function fileUriToRelativePath(uri: string): string | null {
+/** The tab key for a file URI: relative in the main folder, absolute anywhere else. */
+function fileUriToTabPath(uri: string): string | null {
   try {
     const url = new URL(uri);
     if (url.protocol !== 'file:') return null;
@@ -20,15 +18,7 @@ function fileUriToRelativePath(uri: string): string | null {
     if (/^\/[A-Za-z]:/.test(pathname)) {
       pathname = pathname.slice(1);
     }
-    const abs = normalizeFsPath(pathname);
-    const root = normalizeFsPath(getWorkspacePath());
-    if (!root) return abs;
-    const rootPrefix = `${root}/`;
-    if (abs === root) return '';
-    if (abs.startsWith(rootPrefix)) {
-      return abs.slice(rootPrefix.length);
-    }
-    return abs;
+    return toWorkspaceFilePath(pathname);
   } catch {
     return null;
   }
@@ -49,13 +39,13 @@ async function goToDefinitionAt(view: EditorView, filePath: string): Promise<boo
   if (targets.length === 0) return false;
 
   const target = targets[0];
-  const rel = fileUriToRelativePath(target.uri);
+  const rel = fileUriToTabPath(target.uri);
   if (!rel) return false;
 
   const line = target.range?.start?.line ?? 0;
   const character = target.range?.start?.character ?? 0;
 
-  if (rel === filePath) {
+  if (workspacePathsEqual(rel, filePath)) {
     const doc = view.state.doc;
     const lineNumber = Math.min(line + 1, doc.lines);
     const lineInfo = doc.line(lineNumber);

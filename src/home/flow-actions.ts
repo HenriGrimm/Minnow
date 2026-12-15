@@ -19,6 +19,12 @@ import { listMainTurnActivity } from '../chat/main-turn-activity';
 import { subscribeChatStreamEnd } from '../chat/streaming-state';
 import { batchIssues, blockers, flowColumn, issueChat } from './flow-model';
 
+/**
+ * Batch runs isolate, rebase and merge the main repository, so they only take
+ * the main folder's issues. An added folder's issue starts from its own page.
+ */
+const inMainFolder = (issue: IssueCard) => workspacePathsEqual(issue.workspacePath, getWorkspacePath());
+
 const activeGroups = new Set<string>();
 const activeTurns = new Set<string>();
 let initialized = false, pumping = false;
@@ -87,7 +93,7 @@ export async function sendHomeIssues(groups: IssueCard[][], options: { modelId: 
     const groupId = crypto.randomUUID();
     for (const source of group) {
       const issue = findIssueById(source.id);
-      if (!issue || issue.agent?.home || issue.agent?.chatId || !workspacePathsEqual(issue.workspacePath, getWorkspacePath()) || !['triage', 'ready'].includes(flowColumn(issue, getIssuesTaxonomySync()) ?? '')) continue;
+      if (!issue || issue.agent?.home || issue.agent?.chatId || !inMainFolder(issue) || !['triage', 'ready'].includes(flowColumn(issue, getIssuesTaxonomySync()) ?? '')) continue;
       const home: HomeIssueRun = { ...options, groupId, state: 'waitslot' };
       updateIssue(issue.id, { agent: { agentId: 'builder', phase: 'queued', startedAt: Date.now(), updatedAt: Date.now(), home } });
       ids.push(issue.id);
@@ -103,7 +109,7 @@ export async function pumpHomeQueue(): Promise<void> {
   pumping = true;
   try {
     const all = collectIssues({ workspacePath: getWorkspacePath(), scope: 'current_workspace' });
-    const groups = batchIssues(all.filter(i => i.agent?.home));
+    const groups = batchIssues(all.filter(i => i.agent?.home && inMainFolder(i)));
     const busyChats = new Set([...streamingChatIds, ...listMainTurnActivity().map(t => t.chatId)]);
     const occupied = new Set(groups.filter(g => ['working', 'rebasing'].includes(g[0].agent!.home!.state) || activeGroups.has(g[0].agent!.home!.groupId)).map(g => g[0].agent?.chatId || g[0].agent!.home!.groupId));
     for (const chatId of busyChats) occupied.add(chatId);
@@ -196,7 +202,7 @@ export function pauseHomeIssue(issue: IssueCard): void {
 export function reconcileHomeFlow(): void {
   if (!sessionState || !isIssuesStoreLoaded()) return;
   const all = collectIssues({ workspacePath: getWorkspacePath(), scope: 'current_workspace' });
-  for (const group of batchIssues(all.filter(i => i.agent?.home))) {
+  for (const group of batchIssues(all.filter(i => i.agent?.home && inMainFolder(i)))) {
     const issue = group[0], home = issue.agent!.home!, chat = sessionState.chats.find(c => c.id === issue.agent?.chatId);
     if (home.boardId) continue;
     if (activeGroups.has(home.groupId) || activeTurns.has(chat?.id || '')) continue;
@@ -239,7 +245,7 @@ export async function approveHomePlan(issue: IssueCard): Promise<void> {
   const home = issue.agent?.home;
   const chat = issueChat(issue, sessionState?.chats ?? []);
   if (!home || home.mode !== 'plan' || !chat || !['planned', 'ready'].includes(home.state)) throw new Error('Finish planning before approving the plan.');
-  if (!workspacePathsEqual(issue.workspacePath, getWorkspacePath())) throw new Error('Open this issue’s project before approving the plan.');
+  if (!inMainFolder(issue)) throw new Error('Open this issue’s project before approving the plan.');
   if (home.boardId) throw new Error('This plan ran on an Orchestrate board, which Minnow no longer runs. Retry the issue to build it in a chat.');
   if (streamingChatIds.has(chat.id)) throw new Error('Wait for the planning turn to finish.');
   const plan = await readSavedIssuePlan(issue);
@@ -257,7 +263,7 @@ export async function drainHomeMerges(): Promise<void> {
   if (mergeBusy) return;
   mergeBusy = true;
   try {
-    const queued = batchIssues(collectIssues({ workspacePath: getWorkspacePath(), scope: 'current_workspace' }).filter(i => i.agent?.home?.state === 'mergequeued'));
+    const queued = batchIssues(collectIssues({ workspacePath: getWorkspacePath(), scope: 'current_workspace' }).filter(i => i.agent?.home?.state === 'mergequeued' && inMainFolder(i)));
     for (const group of queued) {
       const issue = group[0], agent = issue.agent!, home = agent.home!;
       patchGroup(issue, 'merging');

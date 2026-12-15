@@ -18,7 +18,7 @@ export async function switchWorkspaceFromSheet(): Promise<void> {
       ...rows.map((item) => ({
         value: item.path,
         label: item.label,
-        description: item.path,
+        description: (item.folderCount ?? 1) > 1 ? `${item.folderCount} folders · ${item.path}` : item.path,
         glyph: 'fi-rr-folder',
         selected: item.path === getWorkspacePath(),
       })),

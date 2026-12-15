@@ -113,14 +113,17 @@ function treeHost(): HTMLElement | null {
   return document.getElementById('fileTreeHost');
 }
 
-/** Rendered rows top to bottom — the order Shift-click ranges run in. */
-export function visibleTreeRowEntries(): FileTreeSelectionEntry[] {
+/**
+ * Rendered rows top to bottom — the order Shift-click ranges run in. Workspace
+ * folder sections are left out: a batch delete or move must never reach one.
+ */
+export function visibleTreeRowEntries({ folders = false } = {}): FileTreeSelectionEntry[] {
   const host = treeHost();
   if (!host) return [];
   const out: FileTreeSelectionEntry[] = [];
   for (const el of host.querySelectorAll<HTMLElement>('.file-tree-row[data-path]')) {
     const path = el.dataset.path?.trim();
-    if (!path) continue;
+    if (!path || (!folders && el.classList.contains('file-tree-row--folder'))) continue;
     out.push({
       path: normalizeTreePath(path),
       kind: el.classList.contains('file-tree-row--dir') ? 'dir' : 'file',

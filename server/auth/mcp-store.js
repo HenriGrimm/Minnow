@@ -37,6 +37,19 @@ function writeStore(store) {
   } finally { try { fs.unlinkSync(temp); } catch {} }
 }
 
+/** A project moved: its connections keep working at the new path. `rebase` returns a path it does not know unchanged. */
+export function rebindMcpWorkspaces(rebase) {
+  const store = readStore();
+  let changed = false;
+  for (const row of store.connections) {
+    const moved = row.workspace && rebase(row.workspace);
+    if (!moved || moved === row.workspace) continue;
+    row.workspace = normalizeWorkspacePathKey(moved);
+    changed = true;
+  }
+  if (changed) writeStore(store);
+}
+
 export function listMcpConnections(workspace) {
   const key = workspace ? mcpWorkspaceKey(workspace) : null;
   return readStore().connections.filter(row => row.workspace === null || row.workspace === key).map(publicRecord);

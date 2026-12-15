@@ -3,8 +3,10 @@ import path from 'node:path';
 import { runProcess } from '../process-runner.js';
 import { getEffectiveWorkspaceRoot } from '../runtime/path-access.js';
 import { getChatWorktreePath, getRepoWorktreesDir } from './paths.js';
+import { chatCheckouts, checkoutStatus, removeCheckouts } from './folder-copies.js';
+import { checkoutInSlot, locateFolderCopies } from './worktree-manifest.js';
 import { invalidateRegisteredWorktreeCache } from './allowlist.js';
-import { mergeMirroredWorktree, readMirrorManifest, verifyMirrorRepo } from './multi-repo.js';
+import { mergeMirroredWorktree, readMirrorManifest, verifyCheckout, verifyMirrorRepo } from './multi-repo.js';
 import { normalizeWorkspacePathKey } from '../workspace/root.js';
 import { withWorktreeMutation } from '../git/action-run-lock.js';
 
@@ -31,6 +33,8 @@ export async function mergeChatWorktree(input) {
   if (invalid) return invalid;
   // A folder of repos has a mirrored worktree: merge each repo on its own queue.
   const mirrorPath = typeof input?.chatId === 'string' ? getChatWorktreePath(input.chatId, root) : '';
+  const checkout = checkoutInSlot(mirrorPath), copies = locateFolderCopies(root, checkout);
+  if (copies.manifest || copies.damaged) return mergeCheckouts({ ...input, main: root, checkout });
   const manifest = mirrorPath ? await readMirrorManifest(mirrorPath) : null;
   if (manifest) {
     const same = (a, b) => normalizeWorkspacePathKey(a) === normalizeWorkspacePathKey(b);
@@ -41,14 +45,64 @@ export async function mergeChatWorktree(input) {
     const repos = [];
     for (const row of manifest.repos) repos.push(await verifyMirrorRepo(mirrorPath, root, row));
     const result = await mergeMirroredWorktree(mirrorPath, { ...manifest, repos }, input, (repoRoot, worktree, branch, targetBranch) =>
-      withRepoQueue(repoRoot, async () => {
-        try { return await withWorktreeMutation(worktree, () => mergeWorktreeIntoTarget(repoRoot, worktree, { branch, targetBranch, removeWorktree: false })); }
-        catch (error) { return { ok: false, error: error.message }; }
-      }));
+      mergeOne(repoRoot, worktree, branch, targetBranch));
     invalidateRegisteredWorktreeCache();
     return result;
   }
   return withRepoQueue(root, () => merge(root, input));
+}
+
+const mergeOne = (repoRoot, worktree, branch, targetBranch) => withRepoQueue(repoRoot, async () => {
+  try { return await withWorktreeMutation(worktree, () => mergeWorktreeIntoTarget(repoRoot, worktree, { branch, targetBranch, removeWorktree: false })); }
+  catch (error) { return { ok: false, error: error.message }; }
+});
+
+/**
+ * Merge a chat's checkouts back, one repository at a time. A conflict in one
+ * leaves the others merged and itself untouched, so calling again merges only
+ * what is left: a repository whose target has its commits is reported as done.
+ *
+ * `targetBranch` is for the main folder's repositories. Every other repository
+ * goes back to the branch its copy was made from, unless `targets` names one.
+ * @param {{ main: string, checkout: string, branch?: string, targetBranch?: string, targets?: Record<string, string>, repos?: string[], keepWorktree?: boolean }} input
+ */
+export async function mergeCheckouts({ main, checkout, branch, targetBranch, targets = {}, repos: only, keepWorktree = false }) {
+  const { rows } = await chatCheckouts(main, checkout);
+  const chosen = only ? rows.filter((row) => only.includes(row.id)) : rows;
+  if (!chosen.length) return { ok: false, error: 'Choose a repository to merge.' };
+  if (branch && rows.some((row) => !row.folderId && row.branch && row.branch !== branch)) {
+    return { ok: false, error: 'The worktree does not match the requested workspace and branch.' };
+  }
+  const plans = [];
+  for (const row of chosen) {
+    try { await verifyCheckout(row.source, row.worktreePath, row.name); }
+    catch { return { ok: false, error: `Could not verify ${row.name}. Every worktree has been kept.` }; }
+    const wanted = targets[row.id] ?? (row.folderId ? '' : targetBranch?.trim());
+    const hasWanted = wanted && (await git(row.source, ['rev-parse', '--verify', '--quiet', `refs/heads/${wanted}`])).code === 0;
+    const target = hasWanted ? wanted : row.baseBranch;
+    plans.push({ row, target, status: await checkoutStatus(row, target) });
+  }
+  const dirty = plans.filter(({ status }) => status.state !== 'ready' || status.changes).map(({ row }) => row.name);
+  if (dirty.length) return { ok: false, code: 'dirty', error: `Commit the changes in ${dirty.join(', ')} before merging. Every worktree has been kept.` };
+  const repos = [];
+  for (const { row, target, status } of plans) {
+    const base = { repo: row.id, name: row.name, target };
+    const moved = row.branch && status.branch !== row.branch;
+    // Nothing of its own to merge, whatever branch the live folder was on.
+    if (status.merged || row.baseSha && status.head === row.baseSha) repos.push({ ...base, ok: true, unchanged: true });
+    else if (moved) repos.push({ ...base, ok: false, error: `This copy is no longer on ${row.branch}. Switch it back, then merge again.` });
+    else if (!target) repos.push({ ...base, ok: false, error: 'The shared folder was not on a branch when this copy was made. Merge it in Source Control.' });
+    else if (!status.branch) repos.push({ ...base, ok: false, error: 'This copy is not on a branch. Finish its rebase or check out a branch, then merge again.' });
+    else repos.push({ ...base, ...await mergeOne(row.source, row.worktreePath, status.branch, target) });
+  }
+  invalidateRegisteredWorktreeCache();
+  const failed = repos.filter((row) => !row.ok);
+  if (failed.length) {
+    return { ok: false, conflict: failed.some((row) => row.conflict), error: failed.map((row) => `${row.name}: ${row.error}`).join('\n'), path: checkout, repos };
+  }
+  if (keepWorktree || chosen.length < rows.length) return { ok: true, removed: false, path: checkout, repos };
+  const removed = await removeCheckouts({ main, checkout });
+  return { ok: true, removed: removed.removed === true, path: checkout, repos, ...(removed.ok ? {} : { cleanupError: removed.error }) };
 }
 
 function validateInput({ chatId, branch, targetBranch = 'main' } = {}) {

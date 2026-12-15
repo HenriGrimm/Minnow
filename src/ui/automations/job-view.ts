@@ -36,6 +36,7 @@ import { applyWorkspaceScopedSession, switchChat } from '../sidebar';
 import type { Chat, Message } from '../../types';
 import {
   button, chip, clockTime, displayPath, el, elapsedText, enter, icon, liveDot, runTone, statusWord, streamingText, untilText,
+  describeWorkspace,
 } from './dom';
 import { jobIcon, jobSubtitle, presetFor, triggerText } from './app';
 
@@ -598,7 +599,7 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
       ['Next', job.live ? 'After this run' : !job.enabled ? 'Paused' : job.schedule.kind === 'manual' ? 'When you start it' : untilText(job.nextRunAt) || '—'],
       ['Recent', recentSummary()],
       ['Model', job.modelId ? formatModelLabel({ id: job.modelId }).optionText : 'Menubar default'],
-      ['Workspace', job.workspacePath ? displayPath(job.workspacePath) : 'Scheduler workspace'],
+      ['Workspace', job.workspacePath ? describeWorkspace(job.workspacePath) : 'Scheduler workspace'],
       ['Can', can],
     ]));
     rail.append(about);

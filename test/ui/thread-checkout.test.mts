@@ -85,6 +85,55 @@ test('thread checkout switches a canonical chat Local and back through the serve
   }
 });
 
+test('with added folders, the main repository still switches the whole chat between checkouts', async () => {
+  const dom = new Window();
+  const originalFetch = globalThis.fetch;
+  const chat = createEmptyChatObject('model', '/web');
+  const added = { id: '@api', relPath: '@api', absPath: '/api', isRoot: false, remote: null, folderId: 'api', folderName: 'api' };
+  const read: string[] = [];
+  installHappyDomGlobals(dom, { fetch: (async (url, init) => {
+    if (String(url).startsWith('/api/workspace/repos')) {
+      const root = new URL(String(url), 'http://local').searchParams.get('checkout') ?? '/web';
+      read.push(root);
+      return Response.json({ ok: true, repos: [{ id: '.', relPath: '.', absPath: root, isRoot: true, remote: null }, added] });
+    }
+    const body = JSON.parse(String(init?.body || '{}'));
+    return Response.json({ ok: true, current: body.cwd === '/feature' ? 'feature' : 'main', local: ['main', 'feature'], savedChanges: [],
+      worktrees: [{ path: '/web', branch: 'main', head: 'abc', detached: false }, { path: '/feature', branch: 'feature', head: 'def', detached: false }] });
+  }) as typeof fetch });
+  setStorageModeForTests('localStorage');
+  setLocalServerAvailableForTests(true);
+  setWorkspaceFromServer({ path: '/web', label: 'web', isDefault: false });
+  invalidateWorkspaceReposCache();
+  setSessionStateForTests({ chats: [chat], activeId: chat.id });
+  const controller = new AbortController();
+  const host = document.createElement('div');
+  document.body.append(host);
+  const pick = async (text: string, ready: () => boolean) => {
+    for (const label of ['Worktrees', text]) {
+      const button = [...host.querySelectorAll('button')].find(node => node.textContent?.includes(label));
+      assert.ok(button, `Missing ${label}: ${host.textContent}`);
+      button.click();
+    }
+    for (let i = 0; i < 100 && !ready(); i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(ready(), host.textContent ?? '');
+  };
+  try {
+    await import('../../src/ui/git-panel.ts');
+    await mountThreadCheckout({ host, chat, workspace: '/web', signal: controller.signal, isCurrent: () => true, onChanged() {}, reposition() {} });
+    await pick('feature', () => chat.worktreeRoot === '/feature' && read.includes('/feature'));
+    assert.doesNotMatch(host.textContent!, /full workspace checkout/);
+  } finally {
+    controller.abort();
+    invalidateWorkspaceReposCache();
+    setSessionStateForTests(null);
+    flushScheduledSessionSaveForTests();
+    setLocalServerAvailableForTests(false);
+    await teardownHappyDomAsync(dom);
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('thread checkout lists PRs and switches branches in the selected repository', async () => {
   const dom = new Window();
   const originalFetch = globalThis.fetch;

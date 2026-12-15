@@ -68,18 +68,18 @@ export function mountThreadDevServers(options: ThreadDevServersOptions): void {
       ? (document.activeElement as HTMLElement).dataset.serverAction : undefined;
     list.replaceChildren();
     const rows = managing ? servers : servers.filter(server =>
-      inCheckout(server.def?.worktreeRoot) || (server.runId && inCheckout(server.worktreeRoot)));
+      server.folder || inCheckout(server.def?.worktreeRoot) || (server.runId && inCheckout(server.worktreeRoot)));
     for (const server of rows) {
-      const view = deriveDevServerRowView(true, server, workspace, (path) => displayWorktreeTitle({ path }));
+      const view = deriveDevServerRowView(true, server, server.folder?.path ?? workspace, (path) => displayWorktreeTitle({ path }));
       const row = document.createElement('div');
       row.className = 'graphite-thread-card__row';
       const identity = document.createElement('span');
       identity.className = 'graphite-thread-card__row-body';
       const title = document.createElement('span');
-      title.textContent = server.name;
+      title.textContent = server.folder ? `${server.name} · ${server.folder.name}` : server.name;
       const detail = document.createElement('span');
       detail.className = 'graphite-thread-card__detail';
-      const runningElsewhere = view.canStop && !inCheckout(server.worktreeRoot);
+      const runningElsewhere = view.canStop && !server.folder && !inCheckout(server.worktreeRoot);
       detail.textContent = managing ? view.command : runningElsewhere ? 'Running in another checkout' : view.meta;
       detail.title = server.error || detail.textContent;
       identity.append(title, detail);
@@ -183,13 +183,13 @@ export function mountThreadDevServers(options: ThreadDevServersOptions): void {
       if (!isCurrent()) return;
       const stop = live?.status === 'running' || live?.status === 'starting';
       if (!live || live.status !== server.status || live.runId !== server.runId ||
-        !inCheckout(stop ? live.worktreeRoot : live.def?.worktreeRoot)) {
+        (!live.folder && !inCheckout(stop ? live.worktreeRoot : live.def?.worktreeRoot))) {
         throw new Error('The dev server changed. Check its status and try again.');
       }
       if (stop) {
         if (!(await postDevServerStopById(live.id)).ok) throw new Error('Could not stop the dev server.');
       } else {
-        const result = await postDevServerStartById(live.id, { worktreeRoot: checkout });
+        const result = await postDevServerStartById(live.id, live.folder ? {} : { worktreeRoot: checkout });
         if (!result.ok) throw new Error(result.error || 'Could not start the dev server.');
       }
     });
@@ -200,8 +200,9 @@ export function mountThreadDevServers(options: ThreadDevServersOptions): void {
     busy = true;
     gear.disabled = true;
     anchor.disabled = true;
+    const root = existing?.folder?.path ?? workspace;
     const [worktrees, ports] = await Promise.all([
-      listWorktrees(workspace).then(result => result.worktrees ?? parseWorktreeListPorcelain(result.output ?? '')).catch(() => []),
+      listWorktrees(root).then(result => result.worktrees ?? parseWorktreeListPorcelain(result.output ?? '')).catch(() => []),
       fetchListeningPorts(signal).catch(() => []),
     ]);
     if (!isCurrent()) return;
@@ -209,11 +210,11 @@ export function mountThreadDevServers(options: ThreadDevServersOptions): void {
     anchor.disabled = false;
     const principal = getPrincipalWorktree(worktrees);
     closeForm = openDevServerFormPopover({
-      anchor, existing, workspacePath: workspace,
+      anchor, existing, workspacePath: root,
       inline: { host: form, worktreeRoot: checkout, reposition },
       worktrees: worktrees.length ? worktrees.map(wt => ({
-        value: wt.path, label: formatWorktreeOptionLabel(wt, workspace, { principalPath: principal?.path, chatTitleFor: worktreeChatTitle }),
-      })) : [{ value: workspace, label: 'Workspace' }],
+        value: wt.path, label: formatWorktreeOptionLabel(wt, root, { principalPath: principal?.path, chatTitleFor: worktreeChatTitle }),
+      })) : [{ value: root, label: 'Workspace' }],
       getPorts: () => ports,
       nextFreePort: fetchNextFreePort,
       onSave: values => {

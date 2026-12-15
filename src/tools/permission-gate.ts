@@ -6,6 +6,8 @@
  * shared classifier in `src/lib/permissions.mjs`. The level and turn clamp decide whether an available call may run.
  */
 
+import { getAddedWorkspaceFolders } from '../state/workspace-folders';
+import { workspacePathsEqual } from '../lib/normalize-workspace-path';
 import { getWorkspaceLabel, getWorkspacePath } from '../state/workspace';
 import { findChatById, scheduleSaveSessions } from '../state/sessions';
 import { isServerStorageMode } from '../config/storage-mode';
@@ -97,7 +99,7 @@ export function clearChatPermissionGrants(chatId: string): void {
 
 function workspaceRootsFor(context: ToolApprovalContext): string[] {
   const root = context.workspaceRoot?.trim() || getWorkspacePath();
-  return [root, ...(context.extraPathRoots ?? []), ...getCachedRegisteredWorktreePaths()]
+  return [root, ...getCachedRegisteredWorktreePaths()]
     .map((r) => r?.trim())
     .filter((r): r is string => Boolean(r));
 }
@@ -108,8 +110,11 @@ export function classifyForGate(
   args: Record<string, unknown>,
   context: ToolApprovalContext,
 ): ClassifiedAction {
+  const root = context.workspaceRoot?.trim() || getWorkspacePath();
   return classifyToolCall(toolName, args, {
     workspaceRoots: workspaceRootsFor(context),
+    // A worktree shares these folders with every other chat, so changes there ask first.
+    workspaceFolders: getAddedWorkspaceFolders().map((folder) => ({ ...folder, shared: !workspacePathsEqual(root, getWorkspacePath()) })),
     toolHint: resolveToolHint(toolName),
   });
 }

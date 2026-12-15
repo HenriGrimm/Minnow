@@ -16,7 +16,7 @@ import { sharedFolderGuard } from './chat-checkout-guard';
 import { panelPathsEqual } from './panel-worktree-cwd';
 import { refreshSidebarGitFacts } from './sidebar-git-state';
 import { getActiveViewerTabPath } from './file-viewer-tab-store';
-import { pickDefaultRepo, readRememberedRepo, rememberRepo, repoLabel } from './scc-repo-switcher';
+import { pickDefaultRepo, readRememberedRepo, rememberRepo, repoLabels } from './scc-repo-switcher';
 
 interface ThreadCheckoutOptions {
   host: HTMLElement;
@@ -28,12 +28,26 @@ interface ThreadCheckoutOptions {
   reposition(): void;
 }
 
+/** Point the composer, file tree and Git panel at the active chat's checkout again. */
+export function followChatCheckout(isCurrent: () => boolean): void {
+  syncComposerRunTargetFromActiveChat();
+  void import('./git-panel').then(git => {
+    if (!isCurrent()) return;
+    git.clearPanelCwdUserOverride();
+    git.syncPanelFromActiveChat({ forceFileTree: true });
+    return git.refreshGitPanel();
+  }).catch(error => reportBackgroundError('thread-checkout-refresh', error));
+}
+
 export async function mountThreadCheckout(options: ThreadCheckoutOptions): Promise<void> {
   const { host, chat, workspace, signal, reposition } = options;
   const checkoutRoot = () => resolveChatWorktreeRoot(chat) ?? workspace;
-  const base = checkoutRoot();
+  let base = checkoutRoot();
+  let repos: WorkspaceRepo[] = [];
   let selectedRepo: WorkspaceRepo | null = null;
-  const cwd = () => selectedRepo?.absPath ?? checkoutRoot();
+  // The main folder's own repository is the chat's checkout; any other is one part of it.
+  const part = () => selectedRepo && !selectedRepo.isRoot ? selectedRepo : null;
+  const cwd = () => part()?.absPath ?? checkoutRoot();
   const isCurrent = () => !signal.aborted && options.isCurrent();
   const notice = document.createElement('p');
   notice.className = 'graphite-thread-card__notice';
@@ -45,7 +59,7 @@ export async function mountThreadCheckout(options: ThreadCheckoutOptions): Promi
     chat.workspacePreparation.status !== 'local';
 
   function check(expectedCwd: string, changeBranch = false): void {
-    if (!isCurrent() || !panelPathsEqual(cwd(), expectedCwd) || (selectedRepo && !panelPathsEqual(base, checkoutRoot()))) {
+    if (!isCurrent() || !panelPathsEqual(cwd(), expectedCwd) || (part() && !panelPathsEqual(base, checkoutRoot()))) {
       throw new Error('The active checkout changed.');
     }
     if (isChatTurnInProgress(chat.id) || isChatWorktreeSetupPending(chat.id) || isComposerRecoveryBlocked()) {
@@ -77,9 +91,10 @@ export async function mountThreadCheckout(options: ThreadCheckoutOptions): Promi
     };
   }
 
-  const repos = await fetchWorkspaceRepos(panelPathsEqual(base, workspace)
+  const readRepos = (root: string) => fetchWorkspaceRepos(panelPathsEqual(root, workspace)
     ? { workspacePath: workspace }
-    : { checkoutPath: base });
+    : { checkoutPath: root });
+  repos = await readRepos(base);
   if (!isCurrent() || !panelPathsEqual(base, checkoutRoot())) return;
   if (repos.some(repo => !repo.isRoot)) {
     selectedRepo = pickDefaultRepo(repos, {
@@ -116,7 +131,7 @@ export async function mountThreadCheckout(options: ThreadCheckoutOptions): Promi
       if (!input.dirtyHandling) {
         const guard = sharedFolderGuard(chat, checkoutRoot(), workspace, input, changed);
         if (guard) {
-          const gate = await confirmSharedFolder(input, selectedRepo ? { otherChats: guard.otherChats } : guard, isCurrent);
+          const gate = await confirmSharedFolder(input, part() ? { otherChats: guard.otherChats } : guard, isCurrent);
           if (gate !== 'proceed') {
             if (gate.ok && isCurrent()) update(await load(cwd()).catch(() => state));
             return gate;
@@ -127,7 +142,7 @@ export async function mountThreadCheckout(options: ThreadCheckoutOptions): Promi
       const result = await gitCheckoutSwitch(input);
       if (result.ok || (input.pullRequest && result.branch && !result.needsChoice)) {
         const branch = result.branch ?? input.branch;
-        if (panelPathsEqual(cwd(), input.cwd ?? state.cwd) && chat.chatCommandVersion !== 1 && !selectedRepo) {
+        if (panelPathsEqual(cwd(), input.cwd ?? state.cwd) && chat.chatCommandVersion !== 1 && !part()) {
           chat.gitBranch = branch;
           touchChat(chat);
           scheduleSaveSessions();
@@ -146,7 +161,7 @@ export async function mountThreadCheckout(options: ThreadCheckoutOptions): Promi
     onWorktree: async path => {
       if (panelPathsEqual(path, state.cwd)) return;
       check(state.cwd);
-      if (selectedRepo) throw new Error('Open this repository’s worktree in Source Control. This chat uses the full workspace checkout.');
+      if (part()) throw new Error('Open this repository’s worktree in Source Control. This chat uses the full workspace checkout.');
       const local = panelPathsEqual(path, workspace);
       const next = await load(path);
       check(state.cwd);
@@ -156,6 +171,13 @@ export async function mountThreadCheckout(options: ThreadCheckoutOptions): Promi
       touchChat(chat);
       scheduleSaveSessions();
       changed(path, next.branch);
+      if (selectedRepo) {
+        const moved = await readRepos(path);
+        if (!panelPathsEqual(path, checkoutRoot())) return;
+        base = path;
+        repos = moved;
+        selectedRepo = repos.find(repo => repo.isRoot) ?? selectedRepo;
+      }
       update(next);
     },
     onRestore: async input => {
@@ -180,8 +202,8 @@ export async function mountThreadCheckout(options: ThreadCheckoutOptions): Promi
     state = next;
     picker.update(selectedRepo ? {
       ...state,
-      workspace: selectedRepo.absPath,
-      repositories: repos.map(repo => ({ id: repo.id, label: repoLabel(repo).label })),
+      workspace: part()?.absPath ?? workspace,
+      repositories: [...repoLabels(repos)].map(([id, label]) => ({ id, label })),
       repoId: selectedRepo.id,
     } : state);
     reposition();
@@ -191,13 +213,7 @@ export async function mountThreadCheckout(options: ThreadCheckoutOptions): Promi
     refreshSidebarGitFacts(path, true);
     // Sync the active chat's composer and file tree even if the picker was dismissed mid-request.
     if (options.isCurrent() && panelPathsEqual(cwd(), path)) {
-      syncComposerRunTargetFromActiveChat();
-      void import('./git-panel').then(git => {
-        if (!options.isCurrent()) return;
-        git.clearPanelCwdUserOverride();
-        git.syncPanelFromActiveChat({ forceFileTree: true });
-        return git.refreshGitPanel();
-      }).catch(error => reportBackgroundError('thread-checkout-refresh', error));
+      followChatCheckout(options.isCurrent);
       options.onChanged(branch);
     }
   }

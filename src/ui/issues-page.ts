@@ -61,13 +61,13 @@ import {
   type CollectIssuesOptions,
 } from '../state/issues-store';
 import { sessionState } from '../state/sessions';
-import { getWorkspaceLabel, getWorkspacePath, subscribeWorkspace } from '../state/workspace';
+import { getMainFolderLabel, getWorkspaceLabel, getWorkspacePath, subscribeWorkspace } from '../state/workspace';
 import { fetchWorkspaceRepos, type WorkspaceRepo } from '../state/workspace-repos';
+import { hasSeveralFolders } from '../state/workspace-folders';
 import { relativeWorkspacePath, workspacePathsEqual } from '../lib/normalize-workspace-path';
-import { issueRepoPath } from '../issues/repo-scope';
 import {
-  createIssueWorkspaceLabel, issueWorkspaceTargets, issueWorkspaceSortLabel,
-  type IssueWorkspaceContext, type IssueWorkspaceFilter,
+  createIssueWorkspaceLabel, issueFilterStillApplies, issueFolderFilters, issueWorkspaceTargets, issueWorkspaceSortLabel,
+  repoDisplayLabel, repoIdPath, type IssueWorkspaceContext, type IssueWorkspaceFilter,
 } from './issues-workspace-label';
 import type {
   IssueCard,
@@ -516,7 +516,7 @@ function issueWorkspaceOptions(): CollectIssuesOptions {
     workspacePath,
     includeSubWorkspaces: true,
     ...(filter ? {
-      subWorkspace: { path: filter.path, exact: filter.exact, repoWorkspacePath: repoFilters.workspacePath, repos: repoFilters.repos },
+      subWorkspace: { path: filter.path, exact: filter.exact, folder: filter.folder, repoWorkspacePath: repoFilters.workspacePath, repos: repoFilters.repos },
     } : {}),
   };
 }
@@ -536,7 +536,8 @@ function subWorkspaceFilterPaths(): string[] {
   const add = (relative: string) => {
     if (relative === '.') return;
     const parts = relative.split('/');
-    for (let count = 1; count <= parts.length; count += 1) paths.add(parts.slice(0, count).join('/'));
+    // `@api` itself is in the menu as a folder.
+    for (let count = parts[0].startsWith('@') ? 2 : 1; count <= parts.length; count += 1) paths.add(parts.slice(0, count).join('/'));
   };
   if (repoFilters.workspacePath === root) {
     for (const repo of repoFilters.repos) add(repo.id);
@@ -561,19 +562,27 @@ async function refreshSubWorkspaceRepos(): Promise<void> {
 function subWorkspaceMenuItems(paths = subWorkspaceFilterPaths()): IssuesContextMenuItem[] {
   const root = getWorkspacePath();
   const selected = subWorkspaceByRoot.get(root);
+  const folders = issueFolderFilters();
   return [
     {
       id: 'all-workspaces', label: 'All workspaces', checked: !selected && filters.scope === 'all',
       onSelect: () => setSubWorkspaceFilter(undefined, 'all'),
     },
     {
-      id: 'all-sub-workspaces', label: 'Whole workspace', checked: !selected && filters.scope === 'current_workspace',
+      id: 'all-sub-workspaces', label: folders.length ? 'All folders' : 'Whole workspace', checked: !selected && filters.scope === 'current_workspace',
       onSelect: () => setSubWorkspaceFilter(undefined, 'current_workspace'),
     },
-    ...paths.map((label) => {
-      const path = issueRepoPath(root, label);
+    ...folders.map((folder) => ({
+      id: `folder:${folder.path}`,
+      label: folder.label,
+      checked: Boolean(selected && workspacePathsEqual(folder.path, selected.path)),
+      onSelect: () => setSubWorkspaceFilter(folder, 'current_workspace'),
+    })),
+    ...paths.map((id) => {
+      const path = repoIdPath(root, id);
+      const label = repoDisplayLabel(id);
       return {
-        id: `sub-workspace:${label}`,
+        id: `sub-workspace:${id}`,
         label,
         checked: Boolean(selected && workspacePathsEqual(path, selected.path)),
         onSelect: () => setSubWorkspaceFilter({ path, label }, 'current_workspace'),
@@ -586,10 +595,11 @@ function syncSubWorkspaceControl(): void {
   const button = document.querySelector<HTMLButtonElement>('#btnIssuesSubWorkspace');
   if (!button) return;
   const selected = subWorkspaceByRoot.get(getWorkspacePath());
-  button.hidden = currentScreen !== 'issues' || (!selected && !subWorkspaceFilterPaths().length);
-  const label = selected?.label ?? (filters.scope === 'all' ? 'All workspaces' : 'Whole workspace');
+  const several = hasSeveralFolders();
+  button.hidden = currentScreen !== 'issues' || (!selected && !several && !subWorkspaceFilterPaths().length);
+  const label = selected?.label ?? (filters.scope === 'all' ? 'All workspaces' : several ? 'All folders' : 'Whole workspace');
   button.title = label;
-  button.setAttribute('aria-label', `Filter by sub-workspace, ${label}`);
+  button.setAttribute('aria-label', `Filter by ${several ? 'folder' : 'sub-workspace'}, ${label}`);
   setButtonLabel(button, label);
 }
 
@@ -639,7 +649,7 @@ function visibleIssueOrder(): IssueCard[] {
 }
 
 function showsIssueWorkspaceColumn(): boolean {
-  return filters.scope === 'all' ||
+  return filters.scope === 'all' || hasSeveralFolders() ||
     (repoFilters.workspacePath === getWorkspacePath() && repoFilters.repos.length > 1);
 }
 
@@ -1129,7 +1139,7 @@ function issueWorkspaceContext(): IssueWorkspaceContext {
   const workspacePath = getWorkspacePath();
   return {
     workspacePath,
-    workspaceLabel: getWorkspaceLabel(),
+    workspaceLabel: getMainFolderLabel(),
     repos: repoFilters.workspacePath === workspacePath ? repoFilters.repos : [],
     qualifyLabels: filters.scope === 'all',
   };
@@ -1778,7 +1788,7 @@ function orderedFirstId(issues: IssueCard[]): string | undefined {
 
 function emptyStateCopy(matchCount: number): string {
   if (!matchCount && issueWorkspaceOptions().subWorkspace) {
-    return 'No issues match your filters in this sub-workspace.';
+    return `No issues match your filters in this ${hasSeveralFolders() ? 'folder' : 'sub-workspace'}.`;
   }
   if (activeViewId === BUILTIN_VIEW_TRIAGE && matchCount === 0) {
     return countUnreviewedTriageIssues() === 0
@@ -1894,10 +1904,11 @@ function renderFilterChips(): void {
 function buildFilterMenuItems(): IssuesContextMenuItem[] {
   const taxonomy = getIssuesTaxonomySync();
   const subWorkspaces = subWorkspaceFilterPaths();
+  const several = hasSeveralFolders();
   return [
-    ...(subWorkspaces.length ? [{
+    ...(several || subWorkspaces.length ? [{
       id: 'sub-workspace',
-      label: 'Sub-workspace',
+      label: several ? 'Folder' : 'Sub-workspace',
       submenu: subWorkspaceMenuItems(subWorkspaces),
     }] : []),
     {
@@ -2206,7 +2217,10 @@ function onFiltersChanged(): void {
 function ensureSubscriptions(): void {
   if (!workspaceUnsub) {
     workspaceUnsub = subscribeWorkspace(() => {
+      const root = getWorkspacePath();
+      if (!issueFilterStillApplies(subWorkspaceByRoot.get(root))) subWorkspaceByRoot.delete(root);
       if (!isIssuesPageOpen()) return;
+      if (isNewFormOpen()) void refreshNewIssueWorkspaceField(quickIssuePayload ? 'current_workspace' : filters.scope);
       renderIssuesPanel();
       void refreshSubWorkspaceRepos();
     });
@@ -2290,8 +2304,9 @@ export function openQuickIssueForm(payload: CapturePayload, restoreFocus: HTMLEl
 }
 
 function newIssueWorkspacePath(): string {
+  // Quick capture stays in this workspace, where the Folder field still applies.
   return quickIssuePayload
-    ? quickIssuePayload.workspacePath ?? getWorkspacePath()
+    ? getNewIssueWorkspacePath('current_workspace', quickIssuePayload.workspacePath ?? getWorkspacePath())
     : getNewIssueWorkspacePath(filters.scope);
 }
 
@@ -2721,7 +2736,9 @@ function setNewFormOpen(open: boolean): void {
   ensureNewIssueDescriptionEditor();
   ensureNewIssueLabelsField();
   syncNewIssuePropertyFields();
-  void refreshNewIssueWorkspaceField(quickIssuePayload ? 'current_workspace' : filters.scope);
+  void refreshNewIssueWorkspaceField(quickIssuePayload ? 'current_workspace' : filters.scope, {
+    folder: quickIssuePayload?.workspacePath ?? getWorkspacePath(),
+  });
   if (quickIssuePayload) openShellOverlay('capture', () => setNewFormOpen(false));
   setNewIssuePanelOpen(true, form, backdrop);
   anchor?.setAttribute('aria-expanded', 'true');
@@ -3110,7 +3127,7 @@ function bindStaticControls(): void {
       openIssuesContextMenu({
         anchor: subWorkspaceButton,
         restoreFocus: subWorkspaceButton,
-        label: 'Filter by sub-workspace',
+        label: hasSeveralFolders() ? 'Filter by folder' : 'Filter by sub-workspace',
         items: subWorkspaceMenuItems(),
       });
       return;

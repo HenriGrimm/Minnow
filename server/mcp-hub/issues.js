@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { readResource, updateIssuesResource } from '../config/store.js';
 import { validateIssuesState, normalizeWorkspacePath, normalizeIssueRepoIds } from '../config/validators.js';
 import { discoverWorkspaceRepos } from '../workspace/repos.js';
+import { getAddedFolders, getWorkspaceFolders } from '../workspace/folders.js';
+import { findFolder, folderLabel, unknownFolderMessage } from '../brain/folders.js';
+import { issueMatchesRepo, repoIdInFolder } from '../../src/lib/issue-folder-repos.mjs';
 
 const text = { type: 'string', minLength: 1 };
 const fields = {
@@ -11,12 +14,17 @@ const fields = {
   repos: { type: 'array', items: text, description: 'Repo ids this issue targets when the workspace folder holds several repos; [] clears.' },
 };
 
-/** Reject repo ids the workspace does not have (any id passes when discovery finds none). */
-async function validateRepoIds(ids, workspace) {
-  if (!ids.length) return;
-  const known = (await discoverWorkspaceRepos(workspace)).map(repo => repo.id);
+const folderField = { ...text, description: 'Added workspace folder to file it in, e.g. "@api" (default: the main folder). Its repos ids are then relative to that folder.' };
+
+/**
+ * Reject repo ids the issue's folder does not have (any id passes when discovery
+ * finds none). Ids the issue already has stay valid after their folder is gone.
+ */
+async function validateRepoIds(ids, workspace, kept = []) {
+  if (ids.every(id => kept.includes(id))) return;
+  const known = (await discoverWorkspaceRepos(workspace, { folders: getAddedFolders(workspace) })).map(repo => repo.id);
   if (!known.length) return;
-  const unknown = ids.filter(id => !known.includes(id));
+  const unknown = ids.filter(id => !known.includes(id) && !kept.includes(id));
   if (unknown.length) throw new Error(`Unknown repo ${unknown.join(', ')}; this workspace has: ${known.join(', ')}`);
 }
 function tool(name, description, properties = {}, required = [], readOnly = true) {
@@ -30,7 +38,7 @@ export const issueHubTools = [
     limit: { type: 'integer', minimum: 1, maximum: 100 }, offset: { type: 'integer', minimum: 0 },
   }),
   tool('issue_get', 'Read one workspace issue, including description, comments and links.', { issue_id: text }, ['issue_id']),
-  tool('issue_create', 'Create an issue in the connected workspace. Read issue_taxonomy for valid type/status/priority ids.', fields, ['title'], false),
+  tool('issue_create', 'Create an issue in the connected workspace. Read issue_taxonomy for valid type/status/priority ids.', { ...fields, folder: folderField }, ['title'], false),
   tool('issue_edit', 'Edit a workspace issue. Optional expected_updated_at rejects stale edits. project_id:null clears its project.', {
     issue_id: text, ...fields, expected_updated_at: { type: 'number' },
   }, ['issue_id'], false),
@@ -54,7 +62,12 @@ function markSyncedChange(issue) {
 
 export async function callIssueHubTool(name, args, workspace) {
   const taxonomy = await readResource('issues-taxonomy');
-  const belongs = row => normalize(row.workspacePath) === normalize(workspace);
+  // Issues stay in their own folder; the workspace shows those of all its folders.
+  const folders = getWorkspaceFolders(workspace);
+  const homes = new Map([[normalize(workspace), folders.find(folder => folder.isMain)],
+    ...folders.filter(folder => !folder.isMain).map(folder => [normalize(folder.path), folder])]);
+  const homeOf = row => homes.get(normalize(row.workspacePath));
+  const belongs = row => homes.has(normalize(row.workspacePath));
   const find = state => {
     const issue = state.issues.find(row => row.id === args.issue_id && belongs(row));
     if (!issue) throw new Error('Issue not found in the connected workspace.');
@@ -70,17 +83,31 @@ export async function callIssueHubTool(name, args, workspace) {
     const rows = state.issues.filter(row => belongs(row)
       && (!args.status || row.status === args.status)
       && (!args.project_id || row.projectId === args.project_id)
-      && (!args.repo || !row.repos?.length || row.repos.includes(args.repo))
+      && (!args.repo || issueMatchesRepo(row.repos, homeOf(row)?.id, args.repo))
       && (args.include_closed || args.status || !closed.has(row.status))
       && (!query || `${row.id} ${row.title} ${row.description}`.toLowerCase().includes(query)))
       .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
     const offset = args.offset ?? 0, limit = args.limit ?? 30;
     return { total: rows.length, offset, limit, issues: rows.slice(offset, offset + limit).map(
-      ({ id, title, status, type, priority, labels, projectId, repos, updatedAt }) => ({ id, title, status, type, priority, labels, projectId, ...(repos?.length ? { repos } : {}), updatedAt }),
+      ({ id, title, status, type, priority, labels, projectId, repos, updatedAt, workspacePath }) => ({ id, title, status, type, priority, labels, projectId, ...(repos?.length ? { repos } : {}),
+        ...(folders.length > 1 ? { folder: folderLabel(homeOf({ workspacePath })) } : {}), updatedAt }),
     ) };
   }
-  const repoIds = args.repos === undefined ? undefined : normalizeIssueRepoIds(args.repos);
-  if (repoIds) await validateRepoIds(repoIds, workspace);
+  let home = folders.find(folder => folder.isMain);
+  if (args.folder !== undefined) {
+    home = findFolder(args.folder, folders);
+    if (!home) throw new Error(unknownFolderMessage(args.folder, folders));
+  }
+  let kept;
+  if (name === 'issue_edit' && args.repos !== undefined) {
+    const issue = find(validateIssuesState(await readResource('issues')));
+    home = homeOf(issue);
+    kept = issue.repos;
+  }
+  const homePath = !home || home.isMain ? workspace : home.path;
+  const repoIds = args.repos === undefined ? undefined
+    : normalizeIssueRepoIds(args.repos).map(id => repoIdInFolder(home?.id, id));
+  if (repoIds) await validateRepoIds(repoIds, homePath, kept);
   let result;
   await updateIssuesResource(state => {
     const now = Date.now();
@@ -113,9 +140,9 @@ export async function callIssueHubTool(name, args, workspace) {
     }
     if (repoIds) patch.repos = repoIds.length ? repoIds : undefined;
     if (name === 'issue_create') {
-      const key = normalizeWorkspacePath(workspace);
+      const key = normalizeWorkspacePath(homePath);
       const existingKey = Object.keys(state.workspaces).find(value => normalize(value) === normalize(key)) ?? key;
-      const segments = path.basename(workspace).replace(/([a-z])([A-Z])/g, '$1 $2').split(/[-_.\s]+/).filter(Boolean);
+      const segments = path.basename(homePath).replace(/([a-z])([A-Z])/g, '$1 $2').split(/[-_.\s]+/).filter(Boolean);
       const suggested = (segments.length > 1
         ? segments.map(segment => segment.replace(/[^a-z0-9]/gi, '')[0] ?? '').join('')
         : (segments[0] ?? '').replace(/[^a-z0-9]/gi, '').slice(0, 3)).toUpperCase().slice(0, 10);
@@ -127,7 +154,7 @@ export async function callIssueHubTool(name, args, workspace) {
       if (!status && !patch.status) throw new Error('Configure a backlog status in Settings → Issues.');
       result = { id, title: args.title.trim(), description: '', type: taxonomy.types.find(row => row.id === 'task')?.id ?? taxonomy.types[0].id,
         priority: taxonomy.priorities.find(row => row.id === 'none')?.id ?? taxonomy.priorities[0].id,
-        status, labels: [], workspacePath: workspace, source: 'agent', createdAt: now, updatedAt: now, ...patch };
+        status, labels: [], workspacePath: homePath, source: 'agent', createdAt: now, updatedAt: now, ...patch };
       state.issues.push(result);
     } else if (name === 'issue_edit') {
       const issue = find(state);

@@ -4,6 +4,7 @@ import { forgeStatus, prCreate } from '../../state/forge-api.ts';
 import { getWorkspacePath } from '../../state/workspace.ts';
 import { lookupWorkspaceRepos, repoRemoteSlug } from '../../state/workspace-repos.ts';
 import { issueGithubSlug } from '../../issues/repo-scope.ts';
+import { issueAddedFolder } from '../../issues/workspace-scope.ts';
 import { issueWorkChat } from '../../issues/work-state.ts';
 import { getChatMirrorBinding } from '../../state/chat-worktree.ts';
 import { worktreePathsEqual } from '../../lib/worktree-list-parse.ts';
@@ -256,7 +257,7 @@ export interface ResolvedIssuePr {
 export async function resolveIssuePrNumber(issue: IssueCard): Promise<ResolvedIssuePr | null> {
   const stored = resolveIssuePrRef(issue);
   if (stored) {
-    const repo = repoFromPrUrl(stored.url) || (await forgeRepo());
+    const repo = repoFromPrUrl(stored.url) || (await forgeRepo(issue));
     if (!repo) return null;
     return { number: stored.number, url: stored.url, repo };
   }
@@ -268,7 +269,8 @@ export async function resolveIssuePrNumber(issue: IssueCard): Promise<ResolvedIs
   const cmd = `gh pr list --head ${JSON.stringify(branch)} --json number,url --limit 1`;
   let content: string;
   try {
-    const result = await executeTool('execute_command', { command: cmd });
+    const cwd = issueAddedFolder(issue)?.path;
+    const result = await executeTool('execute_command', { command: cmd, ...(cwd ? { cwd } : {}) });
     content = result.content;
   } catch {
     return null;
@@ -278,7 +280,7 @@ export async function resolveIssuePrNumber(issue: IssueCard): Promise<ResolvedIs
   const parsed = parseGhPrListJson(content);
   if (!parsed) return null;
 
-  const repo = repoFromPrUrl(parsed.url) || (await forgeRepo());
+  const repo = repoFromPrUrl(parsed.url) || (await forgeRepo(issue));
   if (!repo) return null;
   const { repoIdForRemoteSlug } = await import('../../state/workspace-repos.ts');
   const repoId = await repoIdForRemoteSlug(repo, issue.workspacePath);
@@ -302,9 +304,9 @@ function repoFromPrUrl(url: string | undefined): string {
   return match?.[1] ?? '';
 }
 
-async function forgeRepo(): Promise<string> {
+async function forgeRepo(issue: IssueCard): Promise<string> {
   try {
-    const status = await forgeStatus();
+    const status = await forgeStatus(issueAddedFolder(issue)?.path);
     return status.repo?.trim() ?? '';
   } catch {
     return '';

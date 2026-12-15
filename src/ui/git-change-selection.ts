@@ -15,6 +15,8 @@ interface Options {
   getCwd: () => string;
   run: (fn: () => Promise<GitOpResult>, message: string) => Promise<unknown>;
   onOpen: (entry: GitChangeSelectionEntry) => void;
+  /** Repository name, when several lists share a page. Read each time, because a folder can be renamed. */
+  repo?: () => string;
 }
 
 const key = (entry: GitChangeSelectionEntry): string => JSON.stringify([entry.bucket, entry.path]);
@@ -38,7 +40,7 @@ export function createGitChangeSelection(options: Options) {
       row.classList.toggle('is-selected', selected.has(id));
       trigger.setAttribute('aria-pressed', String(selected.has(id)));
     }
-    options.root.setAttribute('aria-label', `Changes, ${selected.size} selected. Shift-click for a range; Command or Control-click to select multiple.`);
+    options.root.setAttribute('aria-label', `${options.repo ? `${options.repo()} changes` : 'Changes'}, ${selected.size} selected. Shift-click for a range; Command or Control-click to select multiple.`);
   }
 
   function choose(entry: GitChangeSelectionEntry, event?: Pick<MouseEvent, 'shiftKey' | 'metaKey' | 'ctrlKey'>, preview = true): void {
@@ -74,7 +76,7 @@ export function createGitChangeSelection(options: Options) {
     const paths = [...new Set(changes.map((entry) => entry.path))];
     if (!current() || !paths.length || busy) return;
     const confirmed = await appConfirm(
-      `Discard ${paths.length === 1 ? `changes to ${paths[0]}` : `${paths.length} selected changes`}? Untracked files will be deleted. This cannot be undone.`,
+      `Discard ${paths.length === 1 ? `changes to ${paths[0]}` : `${paths.length} selected changes`}${options.repo ? ` in ${options.repo()}` : ''}? Untracked files will be deleted. This cannot be undone.`,
       { title: 'Discard changes', confirmLabel: 'Discard', danger: true },
     );
     if (!confirmed || capturedRevision !== revision) return;

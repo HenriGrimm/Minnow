@@ -81,7 +81,8 @@ export function rankMemories(entries, opts) {
 
 /**
  * Search the current project's memory plus the user's cross-project preferences.
- * @param {{ query: string, limit?: number, kind?: string, project: { key: string } | null, signal?: AbortSignal }} opts
+ * `project` is a list when the workspace has several folders.
+ * @param {{ query: string, limit?: number, kind?: string, project: { key: string } | { key: string }[] | null, signal?: AbortSignal }} opts
  * @param {object} [deps] — embedding overrides for tests
  */
 export async function searchMemories(opts, deps = {}) {

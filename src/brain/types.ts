@@ -497,11 +497,15 @@ export interface MemoryRecord {
   createdAt: string;
   updatedAt: string;
   revision: string;
+  /** Workspace folder it belongs to; only set when the listing has `folders`. */
+  folder?: string;
 }
 
-/** Memories agents can see for one project, plus the user's cross-project memories. */
+/** Memories agents can see for one workspace, plus the user's cross-project memories. */
 export interface MemoryListing {
   project: { key: string; label: string } | null;
+  /** Folders with a memory project of their own, the main one first. Absent when there is only one. */
+  folders?: { id: string; name: string }[];
   kinds: MemoryKind[];
   limits: { title: number; body: number; evidence: number };
   memories: MemoryRecord[];

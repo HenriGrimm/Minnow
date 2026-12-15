@@ -1,3 +1,4 @@
+import { describeWorkspacePath } from '../state/workspace-folders';
 import { normalizePlanPath } from '../chat/plans/plan-path';
 import type { Chat } from '../types';
 import { getPerFileChangeSummary } from '../usage/code-change-ledger';
@@ -121,15 +122,16 @@ export function createTurnChanges(
     const path = document.createElement('button');
     path.type = 'button';
     path.className = 'chat-turn-changes__path';
-    const slash = file.path.replace(/\\/g, '/').lastIndexOf('/');
+    const shown = describeWorkspacePath(file.path);
+    const slash = shown.lastIndexOf('/');
     const dir = document.createElement('span');
     dir.className = 'chat-turn-changes__dir';
-    dir.textContent = slash >= 0 ? file.path.slice(0, slash + 1) : '';
+    dir.textContent = slash >= 0 ? shown.slice(0, slash + 1) : '';
     const base = document.createElement('span');
     base.className = 'chat-turn-changes__base';
-    base.textContent = slash >= 0 ? file.path.slice(slash + 1) : file.path;
+    base.textContent = slash >= 0 ? shown.slice(slash + 1) : shown;
     path.append(dir, base);
-    path.title = `Open ${file.path}`;
+    path.title = `Open ${shown}`;
     path.addEventListener('click', async () => {
       path.disabled = true;
       try {

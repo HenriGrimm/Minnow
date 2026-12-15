@@ -137,7 +137,8 @@ export function isManagedChatWorktreePath(
   const slot = sanitizeRefFragment(chatId);
   const wt = worktreePath.trim().replace(/\\/g, '/');
   if (!slot || !wt) return false;
-  return wt.includes('/worktrees/') && wt.endsWith(`/chat/${slot}`);
+  // With copies of other folders beside it, the checkout is one level inside the slot.
+  return wt.includes('/worktrees/') && `${wt}/`.includes(`/chat/${slot}/`);
 }
 
 /** Detach without deleting work. Cleanup is an explicit Source Control action. */

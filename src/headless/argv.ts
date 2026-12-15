@@ -18,6 +18,8 @@ export interface HeadlessRunCliOptions {
   providerId: string | null;
   modelId: string | null;
   workspace: string | null;
+  /** Folders to add to the workspace before the run. */
+  addDirs?: string[];
   minnowHome: string | null;
   noApproval: boolean;
   json: boolean;
@@ -62,6 +64,7 @@ Agent / model:
 
 Environment:
   --workspace <path>    PUT /api/workspace before run (absolute or cwd-relative)
+  --add-dir <path>      Add a folder to the workspace; it stays added (repeatable)
   --minnow-home <path>  MINNOW_HOME for --start-server child (tests)
 
 Safety:
@@ -131,6 +134,7 @@ export function parseRunArgs(argv: string[]): { ok: true; options: HeadlessRunCl
       provider: { type: 'string' },
       model: { type: 'string' },
       workspace: { type: 'string' },
+      'add-dir': { type: 'string', multiple: true },
       'minnow-home': { type: 'string' },
       'no-approval': { type: 'boolean', default: false },
       'auto-reject-questions': { type: 'boolean', default: true },
@@ -177,6 +181,8 @@ export function parseRunArgs(argv: string[]): { ok: true; options: HeadlessRunCl
     };
   }
 
+  const addDirs = (values['add-dir'] ?? []).map((dir) => dir.trim()).filter(Boolean);
+  if (addDirs.length && !values.workspace?.trim()) return { ok: false, message: '--add-dir requires --workspace' };
   const persistChat = Boolean(values['persist-chat']);
   if (values.stream && values.json) return { ok: false, message: '--stream cannot be combined with --json; use --json-out for the result artifact' };
   if (values['stream-json'] && (values.json || values.stream)) return { ok: false, message: '--stream-json cannot be combined with --json or --stream; use --json-out for the result artifact' };
@@ -206,6 +212,7 @@ export function parseRunArgs(argv: string[]): { ok: true; options: HeadlessRunCl
       providerId: values.provider ? String(values.provider).trim() : null,
       modelId: values.model ? String(values.model).trim() : null,
       workspace: values.workspace ? String(values.workspace).trim() : null,
+      ...(addDirs.length ? { addDirs } : {}),
       minnowHome: values['minnow-home'] ? String(values['minnow-home']).trim() : null,
       noApproval: Boolean(values['no-approval']),
       json: Boolean(values.json),

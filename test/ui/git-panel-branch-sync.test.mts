@@ -30,7 +30,7 @@ mock.module('../../src/state/worktree-service.ts', { namedExports: {
   cleanupBoardWorktrees: unused, cleanupBoardBranches: unused, integrationStats: unused,
   workspaceLandingStats: unused, mergeIntegrationIntoWorkspace: unused,
   openWorkspacePr: unused, commitIntegration: unused, pushIntegration: unused,
-  openIntegrationPr: unused, createChatWorktree: unused, enableChatWorktree: unused, removeChatWorktree: unused,
+  openIntegrationPr: unused, createChatWorktree: unused, enableChatWorktree: unused, removeChatWorktree: unused, readOwnCopies: unused, saveOwnCopies: unused,
   listWorktrees: async () => ({ ok: true, output:
     `worktree /workspace\nHEAD abc\nbranch refs/heads/${workspaceBranch}\n\n` +
     (featureWorktreeExists ? 'worktree /selected-worktree\nHEAD def\nbranch refs/heads/feature\n\n' : ''),

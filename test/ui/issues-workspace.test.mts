@@ -17,6 +17,7 @@ import { streamingChatIds } from '../../src/app-state.ts';
 import { notifyChatStreamActivity, notifyChatStreamEnded, registerChatStreamText } from '../../src/chat/streaming-state.ts';
 import { launchInstance, resetInstancesForTests } from '../../src/os/instances.ts';
 import { renderSidebar } from '../../src/ui/sidebar.ts';
+import { invalidateWorkspaceReposCache } from '../../src/state/workspace-repos.ts';
 import { resetWorkspaceStateForTests, setWorkspaceFromServer } from '../../src/state/workspace.ts';
 
 let calls: Array<{ action: string; input: any }> = [];
@@ -361,4 +362,54 @@ test('returning to an archived issue chat restores the composer without switchin
     resetInstancesForTests();
     resetWorkspaceStateForTests();
   }
+});
+
+/** The open workspace is C:/repo + C:/api; the chat has its own copy of `owned` folders. */
+function openWithFolders(owned: string[]): void {
+  const gitFetch = globalThis.fetch;
+  const row = (id: string, absPath: string) => ({ id, relPath: id, absPath, isRoot: id === '.', remote: null, ...(id === '@api' ? { folderId: 'api', folderName: 'api' } : {}) });
+  globalThis.fetch = async (url, init) => {
+    if (!String(url).startsWith('/api/workspace/repos')) return gitFetch(url, init);
+    const worktree = new URL(String(url), 'http://x').searchParams.get('checkout') === 'C:/worktree';
+    return Response.json({ ok: true, repos: [
+      row('.', worktree ? 'C:/worktree' : 'C:/repo'),
+      row('@api', worktree && owned.includes('api') ? 'C:/copies/api' : 'C:/api'),
+    ] });
+  };
+  setWorkspaceFromServer({ path: 'C:/repo', label: 'repo', isDefault: false, folders: [
+    { id: '.', name: 'repo', path: 'C:/repo', isMain: true }, { id: 'api', name: 'api', path: 'C:/api', isMain: false },
+  ] });
+  invalidateWorkspaceReposCache();
+}
+
+test('work on an added folder’s issue reviews and merges that folder, never the main one', async () => {
+  openWithFolders(['api']);
+  const issue = { ...findIssueById('MIN-1')!, workspacePath: 'C:/api' };
+  setIssuesStateForTests({ version: 2, nextId: 2, issues: [issue], workspaces: {} });
+  try {
+    click('Work'); await flush();
+    assert.deepEqual(calls.filter(({ action }) => action === 'Inspect').map(({ input }) => [input.cwd, input.worktreePath]), [['C:/api', 'C:/copies/api']]);
+    assert.equal(calls.find(({ action }) => action === 'Inspect')?.input.mirror, undefined);
+    click('Commit & merge'); await flush();
+    assert.doesNotMatch(document.body.textContent ?? '', /Remove worktree and branch after merge/, 'the chat’s checkouts stay together');
+    result = { ...result, worktreeRemoved: false, branchRemoved: false };
+    click('Merge into main'); await flush();
+    const merge = calls.find(({ action }) => action === 'Merge')!;
+    assert.equal(merge.input.cwd, 'C:/api');
+    assert.equal(merge.input.cleanup, false);
+    assert.equal(findIssueById('MIN-1')?.gitLinks?.[0]?.repo, '.', 'stored relative to the issue’s folder');
+    assert.equal(sessionState!.chats[0].worktreeRoot, 'C:/worktree');
+  } finally { resetWorkspaceStateForTests(); }
+});
+
+test('a folder the chat shares is offered in place, beside the checkout of the main one', async () => {
+  openWithFolders([]);
+  try {
+    click('Work'); await flush();
+    assert.deepEqual(calls.filter(({ action }) => action === 'Inspect').map(({ input }) => [input.cwd, input.worktreePath]), [['C:/repo', 'C:/worktree']]);
+    const options = [...document.querySelectorAll<HTMLOptionElement>('.issues-work-content select option')].map((option) => option.textContent);
+    assert.deepEqual(options, ['repo', 'api']);
+    click('Commit & merge'); await flush();
+    assert.match(document.body.textContent ?? '', /Remove worktree and branch after merge/, 'the only checkout can still go');
+  } finally { resetWorkspaceStateForTests(); }
 });

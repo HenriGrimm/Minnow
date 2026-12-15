@@ -320,6 +320,8 @@ export interface MinnowShellApi {
    * Optional: absent on a preload from an older build.
    */
   startFileDrag?(root: string, paths: string[]): boolean;
+  /** Where a dropped file or folder is on disk; empty when it has no path. Absent on an older build's preload. */
+  pathForFile?(file: File): string;
   /** Fires when Windows/Linux finish a native file drag (macOS never sends it). */
   onFileDragEnded?(callback: () => void): () => void;
 }

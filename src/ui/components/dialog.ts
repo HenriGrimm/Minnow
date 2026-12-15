@@ -53,7 +53,7 @@ export interface DialogHandle {
   close(result?: string | null): void;
   /** Resolves with the action id, or `null` when dismissed. */
   closed: Promise<string | null>;
-  /** Disable every action and the close button while work runs. */
+  /** Disable every action, the close button and the scrim while work runs. */
   setBusy(busy: boolean): void;
 }
 
@@ -216,7 +216,7 @@ export function openDialog(options: DialogOptions): DialogHandle {
     pressStartedOnScrim = event.target === overlay;
   });
   overlay.addEventListener('click', (event) => {
-    if (dismissible && pressStartedOnScrim && event.target === overlay) close(null);
+    if (dismissible && !busy && pressStartedOnScrim && event.target === overlay) close(null);
     pressStartedOnScrim = false;
   });
 

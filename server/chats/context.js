@@ -9,6 +9,7 @@ import { createChatPolicy, intersectChatPolicies, withOrdinaryWorktreeRetry } fr
 import { createChatCaller, createChatProjectRegistry, resolveProjectScope } from './caller.js';
 import { checkoutKey as key, directory, identity, readChatCheckoutIdentity } from './checkout-identity.js';
 import { readGitBinding, readMirroredBinding } from './worktree-binding.js';
+import { hasFolderCopies, resolveChatFolders, verifyChatFolders } from './workspace-folders.js';
 
 export { readChatCheckoutIdentity } from './checkout-identity.js';
 const activeStates = new Set(['running', 'waiting', 'waiting_for_model', 'loading_model', 'waiting_for_agents', 'waiting_for_input', 'waiting_for_approval']);
@@ -263,6 +264,8 @@ export function createChatContext({ repository, resolvePolicyInput, validateRoot
     try { checkout = await fs.realpath(chat.worktreeRoot); }
     catch (error) {
       if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+      // Copies of other folders may still hold work. Say so instead of moving on without them.
+      if (hasFolderCopies(chat)) return null;
       return chat;
     }
     // Git registers a mirror's individual repositories, not its parent folder.
@@ -283,6 +286,7 @@ export function createChatContext({ repository, resolvePolicyInput, validateRoot
     const prepared = sharedMirror ? { ...sharedMirror, status: 'ready' } : chat.workspacePreparation;
     const mirrored = Boolean(!options.workspaceRecovery && chat.worktreeRoot && prepared?.intent?.source?.repos);
     const canonical = await directory(checkout);
+    if (!options.workspaceRecovery) await verifyChatFolders(chat);
     if (!options.workspaceRecovery && chat.worktreeRoot && prepared?.intent?.external) {
       const binding = await readGitBinding(canonical, { exactRoot: true, registered: true, rebasingBranch: prepared.binding?.branch });
       const saved = prepared.binding;
@@ -349,7 +353,8 @@ export function createChatContext({ repository, resolvePolicyInput, validateRoot
       captured = { ...captured, workspaceIds: captured.workspaceIds.map(id => id === prepared.intent.sourceWorkspaceId ? scope.workspaceId : id) };
     }
     const policy = captured ? intersectChatPolicies(createChatPolicy(captured), currentPolicy) : currentPolicy;
-    return { chat, scope, policy, currentPolicy, profile, registry: root.registry, project: root, checkoutIdentity };
+    return { chat, scope, policy, currentPolicy, profile, registry: root.registry, project: root, checkoutIdentity,
+      workspaceFolders: resolveChatFolders(chat) };
   }
   async function verifyMirroredSlot(intent, expected, options) {
     const binding = await readMirroredBinding(intent, expected, options);

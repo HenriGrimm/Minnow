@@ -1,6 +1,7 @@
 import { getEffectiveWorkspaceRoot } from '../runtime/path-access.js';
 import { validateAllowedWorkspaceRoot } from '../chats-workspace/paths.js';
-import { readCodeActivity, recordCodeActivity } from './store.js';
+import { foldersForRoot } from '../workspace/checkout-folders.js';
+import { readWorkspaceActivity, recordCodeActivity } from './store.js';
 
 export function createActivityMiddleware() {
   return async (req, res, next) => {
@@ -12,7 +13,7 @@ export function createActivityMiddleware() {
         ? await validateAllowedWorkspaceRoot(url.searchParams.get('workspace'))
         : getEffectiveWorkspaceRoot();
       if (req.method === 'GET') {
-        res.end(JSON.stringify(readCodeActivity(root, {
+        res.end(JSON.stringify(readWorkspaceActivity(root, foldersForRoot(root), {
           source: url.searchParams.get('source') ?? 'all', day: url.searchParams.get('day') ?? undefined,
           timeZone: url.searchParams.get('tz') || undefined,
         })));

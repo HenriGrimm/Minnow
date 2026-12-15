@@ -50,6 +50,7 @@ export const BACKUP_CATEGORIES = [
     defaultOn: true,
     roots: [
       { path: 'config.json', secrets: true },
+      { path: 'workspaces.json' },
       { path: 'appearance.json' },
       { path: 'default-model.json' },
       { path: 'model-reasoning-defaults.json' },

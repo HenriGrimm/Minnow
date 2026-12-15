@@ -12,6 +12,7 @@ import { getIssuesTaxonomySync } from '../state/issues-taxonomy-store';
 import { getWorkspacePath } from '../state/workspace';
 import { gitBranches } from '../state/git-api';
 import { workspacePathsEqual } from '../lib/normalize-workspace-path';
+import { isIssueInOpenWorkspace } from '../issues/workspace-scope';
 import { flowColumn, groupIssues } from '../home/flow-model';
 import { createIssueStatusChip } from '../issues/type-icons';
 import type { IssueCard, IssueProject } from '../types';
@@ -196,10 +197,14 @@ function graphiteProjectDetail(project: IssueProject, issues: IssueCard[], optio
     titleRow.append(more);
 
     const workspace = getWorkspacePath();
-    const ready = issues.filter((issue) => workspacePathsEqual(issue.workspacePath, workspace)
+    const waiting = issues.filter((issue) => isIssueInOpenWorkspace(issue)
       && flowColumn(issue, taxonomy) === 'ready' && !issue.agent?.home && !issue.agent?.chatId);
+    // Batch runs work in the main repository (see home/flow-actions.ts).
+    const ready = waiting.filter((issue) => workspacePathsEqual(issue.workspacePath, workspace));
     const start = button(`Start ${ready.length} ready`, () => void startProjectIssues(ready, 'build'));
-    start.title = 'Review these ready issues before starting chats';
+    start.title = waiting.length > ready.length
+      ? 'Review these ready issues before starting chats. Issues in added folders start from their own page.'
+      : 'Review these ready issues before starting chats';
     const plan = button('Plan on a board', () => void startProjectIssues(ready, 'plan'), 'issues-btn issues-btn--primary');
     plan.prepend(createIcon('grid', { size: 14 }));
     plan.title = 'Review these ready issues and start a planning chat';

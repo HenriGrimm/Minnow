@@ -10,8 +10,9 @@ import {
   removeRecentWorkspacePath,
   setDefaultWorkspaceRoot,
   validateWorkspacePath,
-  workspaceLabel,
 } from './root.js';
+import { foldersForRoot } from './checkout-folders.js';
+import { describeWorkspace, getWorkspaceName } from './folders.js';
 import {
   closeWorkspace,
   listOpenWorkspaces,
@@ -25,11 +26,10 @@ import {
 } from './browse.js';
 import { pickWorkspaceFolder } from './pick-folder.js';
 import { cloneWorkspaceRepository } from './clone.js';
-import { moveRecentProject, projectMoveBlocks } from './project-move.js';
+import { moveRecentProject, projectMoveBlocks, relocateMissingProject } from './project-move.js';
 import { countWorkspaceLoc } from './loc.js';
 import {
   getDevServerStatus,
-  listDevServerStatuses,
   readStartupGuide,
   restartDevServerById,
   startDevServer,
@@ -42,6 +42,7 @@ import {
   deleteDevServer,
   updateDevServer,
 } from '../dev-server/registry.js';
+import { devServerRef, listWorkspaceDevServers, resolveDevServerFolder, resolveDevServerRef } from '../dev-server/folders.js';
 import { findFreePort, killPortOwner, listListeningPorts } from '../dev-server/ports.js';
 import { readDevServerSettings, writeDevServerSettings } from '../dev-server/settings.js';
 import { getWorkspaceGitStatus } from './git-status.js';
@@ -51,6 +52,7 @@ import { ensureBaselineGitignore } from './baseline-gitignore.js';
 import { initializeWorkspaceGit } from './initialize-git.js';
 import { revealInSystemExplorer } from './reveal-in-explorer.js';
 import { getRequestIngress } from '../network/ingress.js';
+import { handleWorkspaceFoldersRequest, streamWorkspaceChanges, withWorkspaceNames } from './folders-routes.js';
 import { isWorkspaceApp, openWorkspaceApp, resolveWorkspaceAppPath } from './open-in-app.js';
 import { validateAllowedWorkspaceRoot } from '../chats-workspace/paths.js';
 import { resolveSafePath, runWithPathAccess, runWithToolContext } from '../runtime/path-access.js';
@@ -148,6 +150,7 @@ export async function handleWorkspaceRequest(req, res, pathname, searchParams = 
       const checkout = searchParams.get('checkout')?.trim();
       const root = checkout ? await validateAllowedWorkspaceRoot(checkout) : getEffectiveWorkspaceRoot();
       const repos = await discoverWorkspaceRepos(root, {
+        folders: foldersForRoot(root),
         refresh: searchParams.get('refresh') === '1',
       });
       sendJson(res, 200, { ok: true, repos });
@@ -225,7 +228,7 @@ export async function handleWorkspaceRequest(req, res, pathname, searchParams = 
       const absolutePath = workspaceRootOverride
         ? await runWithToolContext(
             async () => resolveSafePath(userPath.trim()),
-            { workspaceRoot: await validateAllowedWorkspaceRoot(workspaceRootOverride) },
+            await validateAllowedWorkspaceRoot(workspaceRootOverride).then((workspaceRoot) => ({ workspaceRoot, workspaceFolders: foldersForRoot(workspaceRoot) })),
           )
         : await runWithPathAccess(async () => resolveSafePath(userPath.trim()));
 
@@ -309,7 +312,7 @@ export async function handleWorkspaceRequest(req, res, pathname, searchParams = 
     }
 
     if (pathname === '/api/workspace/dev-servers' && req.method === 'GET') {
-      const listed = await listDevServerStatuses();
+      const listed = await listWorkspaceDevServers();
       sendJson(res, 200, { ok: true, ...listed });
       return true;
     }
@@ -317,7 +320,8 @@ export async function handleWorkspaceRequest(req, res, pathname, searchParams = 
     if (pathname === '/api/workspace/dev-servers' && req.method === 'POST') {
       const body = await readJsonBody(req);
       try {
-        const created = await createDevServer(getEffectiveWorkspaceRoot(), {
+        const { root, folder } = resolveDevServerFolder(body?.folder);
+        const created = await createDevServer(root, {
           name: typeof body?.name === 'string' ? body.name : 'server',
           command: typeof body?.command === 'string' ? body.command : '',
           cwd: typeof body?.cwd === 'string' ? body.cwd : undefined,
@@ -328,7 +332,7 @@ export async function handleWorkspaceRequest(req, res, pathname, searchParams = 
           worktreeRoot:
             typeof body?.worktreeRoot === 'string' ? body.worktreeRoot : undefined,
         });
-        sendJson(res, 201, { ok: true, server: created });
+        sendJson(res, 201, { ok: true, server: { ...created, id: devServerRef(created.id, folder) } });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         sendJson(res, 400, { ok: false, error: message });
@@ -361,12 +365,12 @@ export async function handleWorkspaceRequest(req, res, pathname, searchParams = 
     {
       const matched = matchDevServerIdRoute(pathname);
       if (matched) {
-        const root = getEffectiveWorkspaceRoot();
+        const { root, id, folder } = await resolveDevServerRef(matched.id);
         if (matched.action == null && req.method === 'PUT') {
           const body = await readJsonBody(req);
           try {
-            const updated = await updateDevServer(root, matched.id, body ?? {});
-            sendJson(res, 200, { ok: true, server: updated });
+            const updated = await updateDevServer(root, id, body ?? {});
+            sendJson(res, 200, { ok: true, server: { ...updated, id: devServerRef(updated.id, folder) } });
           } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             sendJson(res, 400, { ok: false, error: message });
@@ -375,8 +379,8 @@ export async function handleWorkspaceRequest(req, res, pathname, searchParams = 
         }
         if (matched.action == null && req.method === 'DELETE') {
           try {
-            await stopDevServerById(root, matched.id).catch(() => undefined);
-            const result = await deleteDevServer(root, matched.id);
+            await stopDevServerById(root, id).catch(() => undefined);
+            const result = await deleteDevServer(root, id);
             sendJson(res, 200, { ok: true, ...result });
           } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
@@ -390,12 +394,12 @@ export async function handleWorkspaceRequest(req, res, pathname, searchParams = 
             typeof body?.worktreeRoot === 'string' && body.worktreeRoot.trim()
               ? body.worktreeRoot.trim()
               : undefined;
-          const result = await startDevServerById(root, matched.id, { worktreeRoot });
+          const result = await startDevServerById(root, id, { worktreeRoot });
           sendJson(res, result.ok ? 200 : 400, result);
           return true;
         }
         if (matched.action === 'stop' && req.method === 'POST') {
-          const result = await stopDevServerById(root, matched.id);
+          const result = await stopDevServerById(root, id);
           sendJson(res, 200, result);
           return true;
         }
@@ -405,7 +409,7 @@ export async function handleWorkspaceRequest(req, res, pathname, searchParams = 
             typeof body?.worktreeRoot === 'string' && body.worktreeRoot.trim()
               ? body.worktreeRoot.trim()
               : undefined;
-          const result = await restartDevServerById(root, matched.id, { worktreeRoot });
+          const result = await restartDevServerById(root, id, { worktreeRoot });
           sendJson(res, result.ok ? 200 : 400, result);
           return true;
         }
@@ -435,15 +439,39 @@ export async function handleWorkspaceRequest(req, res, pathname, searchParams = 
       return true;
     }
 
+    if (pathname === '/api/workspace/locate' && req.method === 'POST') {
+      if (getRequestIngress(req) !== 'loopback' || req.minnowAuth?.kind !== 'host') {
+        sendJson(res, 403, { error: 'Projects can only be located on the computer running Minnow.', code: 'host-only' });
+        return true;
+      }
+      const body = await readJsonBody(req);
+      sendJson(res, 200, { ok: true, ...await relocateMissingProject(body?.path, body?.newPath) });
+      return true;
+    }
+
+    if (pathname === '/api/workspace/events' && req.method === 'GET') {
+      streamWorkspaceChanges(res);
+      return true;
+    }
+
+    if (pathname === '/api/workspace/folders' || pathname.startsWith('/api/workspace/folders/') ||
+        pathname === '/api/workspace/name' || pathname === '/api/workspace/main') {
+      return handleWorkspaceFoldersRequest(req, res, pathname, searchParams, { readJsonBody, sendJson });
+    }
+
     if (pathname === '/api/workspace' && req.method === 'GET') {
       const viewRoot = getEffectiveWorkspaceRoot();
-      const recent = await buildRecentWorkspaceList(viewRoot);
+      const recent = withWorkspaceNames(await buildRecentWorkspaceList(viewRoot));
+      const workspace = await describeWorkspace(viewRoot);
       const sandbox = await buildSandboxWorkspaceItem(viewRoot);
       const newProjectParent = await ensureDefaultProjectsParent();
       const includeIcons = searchParams.get('includeIcons') === '1';
       sendJson(res, 200, {
         ok: true,
         ...getWorkspaceInfo(viewRoot),
+        label: workspace.name,
+        customName: workspace.customName,
+        folders: workspace.folders,
         recent: includeIcons ? await Promise.all(recent.map(async (item) => ({
           ...item,
           iconDataUrl: item.exists ? await readWorkspaceProjectIcon(item.path) : undefined,
@@ -452,7 +480,7 @@ export async function handleWorkspaceRequest(req, res, pathname, searchParams = 
         newProjectParent,
         open: listOpenWorkspaces().map((entry) => ({
           path: entry.path,
-          label: workspaceLabel(entry.path),
+          label: getWorkspaceName(entry.path),
         })),
       });
       return true;
@@ -474,7 +502,7 @@ export async function handleWorkspaceRequest(req, res, pathname, searchParams = 
       sendJson(res, 200, {
         ok: true,
         path: resolved,
-        label: workspaceLabel(resolved),
+        label: getWorkspaceName(resolved),
         open: listOpenWorkspaces().map((entry) => entry.path),
       });
       return true;
@@ -504,7 +532,7 @@ export async function handleWorkspaceRequest(req, res, pathname, searchParams = 
         return true;
       }
       await removeRecentWorkspacePath(userPath);
-      const recent = await buildRecentWorkspaceList();
+      const recent = withWorkspaceNames(await buildRecentWorkspaceList());
       const sandbox = await buildSandboxWorkspaceItem();
       sendJson(res, 200, { ok: true, recent, sandbox });
       return true;
@@ -526,7 +554,8 @@ export async function handleWorkspaceRequest(req, res, pathname, searchParams = 
       sendJson(res, 200, {
         ok: true,
         path: resolved,
-        label: info.label,
+        label: getWorkspaceName(resolved),
+        folders: (await describeWorkspace(resolved)).folders,
         isDefault: info.isDefault,
       });
       return true;
@@ -550,7 +579,8 @@ export async function handleWorkspaceRequest(req, res, pathname, searchParams = 
         ok: true,
         cancelled: false,
         path: resolved,
-        label: info.label,
+        label: getWorkspaceName(resolved),
+        folders: (await describeWorkspace(resolved)).folders,
         isDefault: info.isDefault,
       });
       return true;

@@ -134,8 +134,12 @@ import {
   setIssueDetailSheetExpanded,
 } from './issues-detail-layout';
 import { openIssuesContextMenu, type IssuesContextMenuItem } from './issues-context-menu';
-import { fetchWorkspaceRepos, repoRemoteSlug } from '../state/workspace-repos';
-import { issueAssignedRepoIds, issueRepoIds, repoQualifiedRef, toggleIssueRepo } from '../issues/repo-scope';
+import { lookupWorkspaceRepos, repoRemoteSlug } from '../state/workspace-repos';
+import { hasSeveralFolders } from '../state/workspace-folders';
+import { issueAddedFolder, issueFilePath, issueFolderLabel } from '../issues/workspace-scope';
+import { issuePlanLocation } from '../issues/saved-plan';
+import { repoDisplayLabel } from './issues-workspace-label';
+import { issueAssignedRepoIds, issueRepoIds, missingIssueRepoIds, repoQualifiedRef, toggleIssueRepo } from '../issues/repo-scope';
 import type {
   IssueCard,
   IssueCodeRef,
@@ -928,6 +932,8 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
     if (planPath) rail.appendChild(buildPlanSection(issue, planPath));
     rail.appendChild(buildCodeLinksSection(issue, planPath));
     rail.appendChild(buildAttachmentsSection(issue));
+    const folderRow = buildFolderSection(issue);
+    if (folderRow) rail.appendChild(folderRow);
     rail.appendChild(buildReposSection(issue));
     rail.appendChild(buildGitSection(issue));
 
@@ -1077,7 +1083,7 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
         main.className = 'issues-detail__code-row-main';
         main.appendChild(
           createCodeRefLinkButton({
-            workspacePath: ref.path,
+            workspacePath: issueFilePath(issue, ref.path),
             startLine: ref.startLine ?? 1,
             endLine: ref.endLine ?? ref.startLine ?? 1,
           }),
@@ -1125,6 +1131,10 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
   function buildPlanSection(issue: IssueCard, planPath: string): HTMLElement {
     const workflowOk = canRunIssueWorkflow(issue);
     const workflowBusy = workflowBusyIds.has(issue.id) || expandingIds.has(issue.id);
+    const openPlan = (): void => {
+      const location = issuePlanLocation(issue, planPath);
+      void openIssuePlanInEditor(location.path, location.workspacePath);
+    };
 
     const sec = createDetailRow({
       key: 'plan',
@@ -1145,7 +1155,7 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
               hint: planPath,
               iconClass: 'fi-rr-arrow-up-right-from-square',
               onSelect: () => {
-                void openIssuePlanInEditor(planPath, issue.workspacePath);
+                openPlan();
               },
             },
             {
@@ -1163,7 +1173,7 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
 
     // The row itself opens the plan; the menu carries everything else.
     sec.row.addEventListener('click', () => {
-      void openIssuePlanInEditor(planPath, issue.workspacePath);
+      openPlan();
     });
     sec.row.title = `Open ${planPath}`;
     return sec.section;
@@ -1306,29 +1316,46 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
 
   // ── Repositories ─────────────────────────────────────────────────────────────
 
+  /** The folder the issue is stored in, when the workspace has several. Its number belongs to that folder. */
+  function buildFolderSection(issue: IssueCard): HTMLElement | null {
+    const name = issueFolderLabel(issue);
+    if (!name) return null;
+    const row = createDetailRow({ key: 'folder', icon: 'folder', label: 'Folder', summary: [{ text: name }] });
+    row.section.title = issue.workspacePath;
+    return row.section;
+  }
+
   /**
-   * Which repos the issue targets — only in a workspace folder that holds
-   * several. The repo list loads async, so this starts as an empty placeholder
+   * Which repos the issue targets — only in a workspace that holds several, or
+   * when a targeted one has left it. The repo list loads async, so this starts as an empty placeholder
    * and swaps itself for the row once the workspace turns out to be multi-repo.
    */
   function buildReposSection(issue: IssueCard): HTMLElement {
     const placeholder = document.createElement('div');
     placeholder.hidden = true;
-    void fetchWorkspaceRepos({ workspacePath: issue.workspacePath }).then((repos) => {
-      if (!repos.some((repo) => !repo.isRoot) || !placeholder.isConnected) return;
+    void lookupWorkspaceRepos({ workspacePath: issue.workspacePath }).then((repos) => {
+      if (!repos || !placeholder.isConnected) return;
       const selected = issue.repos ?? [];
+      const missing = repos.length ? missingIssueRepoIds(issue, repos) : [];
+      if (!missing.length && !repos.some((repo) => !repo.isRoot)) return;
       const implicit = issue.github
         ? issueAssignedRepoIds(issue, issue.workspacePath, repos)
         : issueRepoIds(issue, repos);
-      const order = repos.map((repo) => repo.id);
+      const order = [...repos.map((repo) => repo.id), ...missing];
+      const name = (id: string): string => repoDisplayLabel(id, issueAddedFolder(issue)?.id);
       const row = createDetailRow({
         key: 'repos',
         icon: 'folder',
         label: 'Repositories',
         summary: selected.length
-          ? selected.map((id) => ({ text: id, mono: true }))
+          ? [
+            ...selected.map((id): DetailRowSummaryPart => missing.includes(id)
+              ? { text: `${name(id)} is not in this workspace`, tone: 'warning' }
+              : { text: name(id), mono: true }),
+            ...(missing.length && issue.github ? [{ text: 'Sync paused', tone: 'warning' as const }] : []),
+          ]
           : implicit.map((id) => ({
-            text: `${id === '.' ? 'Workspace' : id} (${issue.github ? 'linked' : 'default'})`,
+            text: `${id === '.' && !hasSeveralFolders() ? 'Workspace' : name(id)} (${issue.github ? 'linked' : 'default'})`,
           })),
         addLabel: 'Choose repositories',
         addIcon: selected.length ? 'more' : 'plus',
@@ -1337,9 +1364,9 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
             anchor,
             restoreFocus: anchor,
             label: 'Repositories',
-            items: repos.map((repo) => ({
+            items: [...repos, ...missing.map((id) => ({ id, remote: null }))].map((repo) => ({
               id: `repo:${repo.id}`,
-              label: repo.id,
+              label: `${name(repo.id)}${missing.includes(repo.id) ? ' (not in this workspace)' : ''}`,
               hint: repo.remote?.owner && repo.remote.name ? `${repo.remote.owner}/${repo.remote.name}` : undefined,
               checked: selected.includes(repo.id),
               onSelect: () => {
@@ -1579,7 +1606,7 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
         label: action === 'branch' ? 'Choose repository for branch' : 'Choose repository for pull request',
         items: repos.map((repo) => ({
           id: repo.id,
-          label: repo.isRoot ? 'Workspace root' : repo.id,
+          label: repo.isRoot && !hasSeveralFolders() ? 'Workspace root' : repoDisplayLabel(repo.id, issueAddedFolder(issue)?.id),
           hint: repoRemoteSlug(repo) || undefined,
           onSelect: () => runGitAction(issueId, action, repo.id),
         })),

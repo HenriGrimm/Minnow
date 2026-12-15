@@ -175,8 +175,6 @@ export interface ExecuteToolContext {
   workAgentId?: string | null;
   /** Override server workspace root (chats sandbox, benchmark workspace, etc.). */
   workspaceRoot?: string;
-  /** Additional allowed path roots (board worktrees under ~/.minnow/worktrees). */
-  extraPathRoots?: string[];
   /** @deprecated Compatibility marker; the global permission mode still applies. */
   benchmarkAutonomous?: boolean;
   /** Turn clamp from the turn's skill (`/ask` read-only, `/plan` plans). */

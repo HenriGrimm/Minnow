@@ -32,7 +32,7 @@ import {
   recordRunStart,
   updateRunIndexEntry,
 } from './terminal/run-index.js';
-import { getEffectiveWorkspaceRoot } from './runtime/path-access.js';
+import { getEffectiveAddedFolders, getEffectiveWorkspaceRoot, isOutsideAccessAllowed } from './runtime/path-access.js';
 
 export const MAX_TERMINAL_BUFFER_BYTES = 2 * 1024 * 1024;
 
@@ -41,6 +41,11 @@ const MAX_TERMINAL_HISTORY = 50;
 const RUN_EVICTION_MS = 60_000;
 
 const STOP_SETTLE_TIMEOUT_MS = 3_000;
+
+/** Folders the sandbox may write to. A shared one only once this call was approved. */
+const sandboxFolders = () => ({
+  workspaceFolders: getEffectiveAddedFolders(), allowSharedFolders: isOutsideAccessAllowed(),
+});
 
 /** @typedef {'user' | 'agent'} TerminalSource */
 
@@ -334,6 +339,7 @@ export async function createRun({
         allowUnsandboxed: resolvedMode.allowUnsandboxed,
         cwd,
         workspaceRoot: getEffectiveWorkspaceRoot(),
+        ...sandboxFolders(),
         worktreeRoot,
         runtime: describeShellProfileRuntime(shellProfile).runtime,
       });
@@ -513,6 +519,7 @@ export async function createBackgroundRun({
     allowUnsandboxed: resolvedMode.allowUnsandboxed,
     cwd,
     workspaceRoot: getEffectiveWorkspaceRoot(),
+    ...sandboxFolders(),
     worktreeRoot,
     runtime: describeShellProfileRuntime(shellProfile).runtime,
   });

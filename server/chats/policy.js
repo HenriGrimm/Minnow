@@ -238,6 +238,18 @@ export function assertChatPolicyWithinCeiling(target, ceiling) {
   return target;
 }
 
+/**
+ * The hard filesystem limit for a turn's tool dispatcher, or undefined when an
+ * approved call may reach outside the project. Below Full access the policy's
+ * `workspace` value only means "ask first": treating it as a hard limit made the
+ * approval card's answer useless. It stays hard where asking can't lift it: a
+ * delegated chat in its own checkout, and a policy narrowed under Full access.
+ */
+export function chatFilesystemCeiling(policy, { isolated = false } = {}) {
+  if (policy.filesystemAccess === 'full') return 'full';
+  return isolated || policy.permissionLevel === 'full' ? 'workspace' : undefined;
+}
+
 /** MCP/plugin annotation hint derived from the catalog effect row. */
 function toolHint(policy, name) {
   const value = policy.toolEffects[name];
@@ -252,8 +264,8 @@ function toolHint(policy, name) {
  */
 export function classifyChatToolCall(policy, name, args = {}, options = {}) {
   assertChatPolicy(policy);
-  const roots = [options.workspaceRoot, ...(options.extraRoots ?? [])].filter((r) => typeof r === 'string' && r);
-  return classifyToolCall(name, args, { workspaceRoots: roots, homeDir: options.homeDir, toolHint: toolHint(policy, name) });
+  const roots = [options.workspaceRoot].filter((r) => typeof r === 'string' && r);
+  return classifyToolCall(name, args, { workspaceRoots: roots, workspaceFolders: options.workspaceFolders, homeDir: options.homeDir, toolHint: toolHint(policy, name) });
 }
 
 /**
@@ -262,7 +274,7 @@ export function classifyChatToolCall(policy, name, args = {}, options = {}) {
  * policy is an error, so a saved grant cannot silently bypass revocation.
  *
  * options.grants are the chat's "Allow for this chat" keys; options.workspaceRoot
- * lets the classifier tell in-project from outside-project paths.
+ * and options.workspaceFolders let the classifier tell in-project from outside-project paths.
  */
 export function assertChatToolAllowed(capturedPolicy, name, args = {}, options = {}) {
   toolName(name);

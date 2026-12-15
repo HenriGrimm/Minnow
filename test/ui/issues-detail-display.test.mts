@@ -133,6 +133,36 @@ describe('issues detail display', () => {
     assert.equal(findIssueById('GET-3')?.repos, undefined);
   });
 
+  test('several folders: the detail names the folder and keeps a target that left', async (t) => {
+    setupDom();
+    const { resetWorkspaceStateForTests, setWorkspaceFromServer } = await import('../../src/state/workspace.ts');
+    const repo = (id: string, absPath: string) => ({ id, relPath: id, absPath, isRoot: id === '.', remote: null });
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) =>
+      String(input).startsWith('/api/workspace/repos') ? Response.json({ ok: true, repos: [repo('.', '/shop/web')] }) : Response.json({}));
+    t.after(() => resetWorkspaceStateForTests());
+    const folders = [{ id: '.', name: 'web', path: '/shop/web', isMain: true }, { id: 'api', name: 'api', path: '/shop/api', isMain: false }];
+    const base = { description: '', type: 'task', status: 'todo', priority: 'none', labels: [], source: 'user', createdAt: FIXED_NOW, updatedAt: FIXED_NOW } as const;
+    seedIssues([
+      { ...base, id: 'API-1', title: 'In api', workspacePath: '/shop/api', labels: [] },
+      { ...base, id: 'WEB-1', title: 'Lost target', workspacePath: '/shop/web', labels: [], repos: ['@ops'],
+        github: { number: 5, url: 'https://github.com/acme/ops/issues/5', repo: 'acme/ops', syncedAt: 1 } },
+    ]);
+    setWorkspaceFromServer({ path: '/shop/web', label: 'web', isDefault: false, folders });
+    openIssueDetail('API-1');
+    assert.equal(sectionCount(document.body, 'folder'), 'api');
+
+    setWorkspaceFromServer({ path: '/shop/web', label: 'web', isDefault: false, folders: folders.slice(0, 1) });
+    openIssueDetail('WEB-1');
+    assert.equal(sectionCount(document.body, 'folder'), undefined, 'one folder: no Folder row');
+    const row = () => document.querySelector('[data-section="repos"]')?.textContent ?? '';
+    for (let i = 0; i < 20 && !document.body.textContent?.includes('not in this workspace'); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.match(row() || document.body.textContent!, /ops is not in this workspace/);
+    assert.match(document.body.textContent!, /Sync paused/);
+    assert.deepEqual(findIssueById('WEB-1')?.repos, ['@ops']);
+  });
+
   test('Git actions let a multi-repo issue choose the checkout, push, and PR destination', async (t) => {
     setupDom();
     setLocalServerAvailableForTests(true);

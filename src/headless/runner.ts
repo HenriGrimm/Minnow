@@ -47,6 +47,7 @@ import {
   type HeadlessTurnRecord,
 } from './result';
 import { installHeadlessFetch, installHeadlessLocalStorage, resolveHeadlessToken } from './server-context';
+import { loadHeadlessFolders } from './workspace-folders';
 import { persistHeadlessChat } from './persist-chat';
 import { createHeadlessRunnerDeps } from './runner-deps';
 import { runHeadlessSharedTurn } from './shared-turn';
@@ -268,6 +269,7 @@ export async function runHeadless(options: RunHeadlessOptions): Promise<Headless
   }
 
   const workspacePath = options.workspaceAbs ?? '';
+  await loadHeadlessFolders(workspacePath);
   const chat = buildHeadlessChat(options.cli, workspacePath);
 
   if (options.cli.agentId) {

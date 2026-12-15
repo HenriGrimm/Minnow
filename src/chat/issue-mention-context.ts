@@ -3,7 +3,8 @@
  * issues store and attach their `<issue-ref>` blocks to an outgoing message.
  */
 
-import { normalizeWorkspacePath } from '../lib/normalize-workspace-path.ts';
+import { issueWorkspaceMatcher } from '../issues/workspace-scope.ts';
+import { workspacePathsEqual } from '../lib/normalize-workspace-path.ts';
 import { isIssuesStoreLoaded, listIssues } from '../state/issues-store.ts';
 import { getWorkspacePath } from '../state/workspace.ts';
 import type { IssueCard } from '../types';
@@ -11,15 +12,15 @@ import { appendIssueRefBlocks, findIssueIdTokens } from './issue-mentions.ts';
 
 /**
  * Two workspaces can share a project key, so prefer the issue in the chat's
- * workspace and fall back to any workspace.
+ * own folder, then its workspace's other folders, then any workspace.
  */
 function resolveIssueForMention(id: string, workspacePath: string): IssueCard | undefined {
-  const wsKey = normalizeWorkspacePath(workspacePath);
+  const belongs = issueWorkspaceMatcher(workspacePath);
   let fallback: IssueCard | undefined;
   for (const issue of listIssues()) {
     if (issue.id !== id) continue;
-    if (normalizeWorkspacePath(issue.workspacePath) === wsKey) return issue;
-    fallback ??= issue;
+    if (workspacePathsEqual(issue.workspacePath, workspacePath)) return issue;
+    if (!fallback || !belongs(fallback.workspacePath) && belongs(issue.workspacePath)) fallback = issue;
   }
   return fallback;
 }

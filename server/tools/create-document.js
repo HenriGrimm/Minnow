@@ -5,7 +5,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileExtension as extensionOf } from '../../src/attachments/document-extensions.mjs';
-import { getEffectiveWorkspaceRoot, resolveSafePath } from '../runtime/path-access.js';
+import { toWorkspacePath, resolveSafePath } from '../runtime/path-access.js';
 import {
   drawVisualLine,
   embedLayoutFonts,
@@ -27,10 +27,7 @@ const MAX_WORD_SECTIONS = 500;
  * @param {string} absPath
  * @returns {string}
  */
-function toRelativePath(absPath) {
-  const rel = path.relative(getEffectiveWorkspaceRoot(), absPath);
-  return rel === '' ? '.' : rel.replace(/\\/g, '/');
-}
+const toRelativePath = toWorkspacePath;
 
 /**
  * @param {unknown} value

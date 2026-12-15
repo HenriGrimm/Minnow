@@ -51,6 +51,33 @@ function database(root) {
   return entry.db;
 }
 
+const ledgerFile = key => path.join(getMinnowHome(), 'activity', `${createHash('sha256').update(key).digest('hex')}.sqlite`);
+
+/**
+ * A project moved: carry its ledger to the new path. Both arguments are
+ * `activityWorkspaceKey` values; `rebase` renames the checkout each edit was made in.
+ * Safe to repeat.
+ */
+export function moveActivityLedger(fromKey, toKey, rebase = root => root) {
+  const from = ledgerFile(fromKey), to = ledgerFile(toKey);
+  if (from === to || !fs.existsSync(from)) return;
+  closeActivityDatabases();
+  const db = openDatabase(path.dirname(to), to);
+  try {
+    db.prepare('ATTACH ? AS old').run(from);
+    db.transaction(() => {
+      db.prepare('INSERT OR IGNORE INTO edits SELECT * FROM old.edits').run();
+      db.exec(`UPDATE metadata SET value = min(value, coalesce((SELECT value FROM old.metadata WHERE key = 'trackingSince'), value))
+        WHERE key = 'trackingSince'`);
+      for (const { workspace } of db.prepare('SELECT DISTINCT workspace FROM edits').all()) {
+        db.prepare('UPDATE edits SET workspace = ? WHERE workspace = ?').run(rebase(workspace), workspace);
+      }
+    })();
+    db.exec('DETACH old');
+  } finally { db.close(); }
+  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(`${from}${suffix}`, { force: true });
+}
+
 function openDatabase(dir, file) {
   fs.mkdirSync(dir, { recursive: true });
   const db = new Database(file);
@@ -124,4 +151,37 @@ ${row.source}`;
     }
     return { trackingSince, days, events };
   }
+}
+
+/**
+ * One workspace's activity: its main folder's and its added folders' together.
+ * Folders that are checkouts of one repository share a ledger and count once.
+ * @param {string} root
+ * @param {Array<{ path: string, name?: string }>} folders
+ */
+export function readWorkspaceActivity(root, folders, options = {}) {
+  const main = readCodeActivity(root, options);
+  const seen = new Set([activityWorkspaceKey(root)]);
+  const totals = new Map(main.days.map(row => [`${row.day}\n${row.source}`, row]));
+  for (const folder of folders) {
+    const key = activityWorkspaceKey(folder.path);
+    // A folder with no ledger has nothing to add; reading it would create one.
+    if (seen.has(key) || !fs.existsSync(ledgerFile(key))) continue;
+    seen.add(key);
+    const own = readCodeActivity(folder.path, options);
+    if (own.trackingSince < main.trackingSince) main.trackingSince = own.trackingSince;
+    for (const row of own.days) {
+      const total = totals.get(`${row.day}\n${row.source}`);
+      if (total) { total.additions += row.additions; total.deletions += row.deletions; }
+      else totals.set(`${row.day}\n${row.source}`, row);
+    }
+    const base = folder.path.replace(/\\/g, '/').replace(/\/+$/, '');
+    main.events.push(...own.events.map(event => ({ ...event,
+      paths: event.paths.map(file => path.isAbsolute(file) ? file : `${base}/${file}`) })));
+  }
+  if (seen.size > 1) {
+    main.days = [...totals.values()].sort((a, b) => a.day.localeCompare(b.day));
+    main.events = main.events.sort((a, b) => b.at.localeCompare(a.at)).slice(0, 100);
+  }
+  return main;
 }

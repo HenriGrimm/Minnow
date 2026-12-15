@@ -8,7 +8,8 @@
 
 import { userFacingGithubError, isLocalServerOfflineError } from '../issues/github-error';
 import { isLocalServerAvailable } from '../tools/config';
-import { relativeWorkspacePath, workspacePathsEqual } from '../lib/normalize-workspace-path';
+import { workspacePathsEqual } from '../lib/normalize-workspace-path';
+import { issueWorkspaceMatcher } from '../issues/workspace-scope';
 import { forgeScopeKey, type IssueForgeScope } from '../issues/github-repo-scope';
 import { getWorkspacePath } from './workspace';
 import { findIssueById, listIssues } from './issues-store';
@@ -23,6 +24,7 @@ import {
   syncIssueWithGithub,
   readGithubIssueBatch,
   scopesForIssue,
+  failedSyncOutcome,
   localIsClosed,
   type GithubBatchSnapshot,
   type SyncOutcome,
@@ -121,7 +123,8 @@ async function toastError(message: string): Promise<void> {
 }
 
 async function handleAutoOutcome(outcome: SyncOutcome): Promise<void> {
-  if (outcome.ok) return;
+  // A paused issue says so on its own page; the background loop stays quiet.
+  if (outcome.ok || outcome.paused) return;
   const message = userFacingGithubError(outcome.error);
   pollerCooldownUntil = Math.max(pollerCooldownUntil, githubRetryAt(message));
   if (isAuthOrGhError(outcome.error ?? '') || isLocalServerOfflineError(message)) {
@@ -214,8 +217,9 @@ export async function runGithubAutoSyncLinkedPass(): Promise<void> {
   pollerInFlight = true;
   try {
     const cwd = getWorkspacePath();
+    const belongs = issueWorkspaceMatcher(cwd, { nested: true });
     const issues = listIssues().filter((issue) => issue.github &&
-      relativeWorkspacePath(cwd, issue.workspacePath) !== null && !isGithubAutoSyncBusy(issue.id) &&
+      belongs(issue.workspacePath) && !isGithubAutoSyncBusy(issue.id) &&
       (!localIsClosed(issue.status) || issueNeedsGithubPush(issue) ||
         nowMs() - issue.github.syncedAt >= GITHUB_CLOSED_POLL_MS))
       .map((issue) => ({ ...issue, github: { ...issue.github! } }))
@@ -238,7 +242,7 @@ export async function runGithubAutoSyncLinkedPass(): Promise<void> {
         if (existing) existing.issues.push(issue);
         else groups.set(key, { scope, issues: [issue] });
       } catch (error) {
-        await handleAutoOutcome({ ok: false, action: 'noop', error: error instanceof Error ? error.message : String(error) });
+        await handleAutoOutcome(failedSyncOutcome(error));
       }
     }
     for (const { scope, issues: scoped } of groups.values()) {

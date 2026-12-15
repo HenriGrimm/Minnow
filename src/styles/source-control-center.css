@@ -156,7 +156,7 @@
 }
 
 /* `.scc-btn` sets display, which beats the UA [hidden] rule. */
-.scc-head :is(.scc-head__repo-switch, .scc-head__repo-label, .scc-head__follow, .scc-head__forge)[hidden] {
+.scc-head :is(.scc-head__repo-switch, .scc-head__repo-label, .scc-head__branch, .scc-head__worktree, .scc-head__follow, .scc-head__forge)[hidden] {
   display: none;
 }
 

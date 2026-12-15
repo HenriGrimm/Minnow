@@ -11,6 +11,8 @@ import {
   getChatsForWorkspace,
   sessionState,
 } from '../state/sessions';
+import { issueAddedFolder } from '../issues/workspace-scope';
+import { getWorkspacePath } from '../state/workspace';
 import type { Chat, IssueCard } from '../types';
 import { createDetailIconButton } from './issues-detail-section';
 import { openIssuesContextMenu, type IssuesContextMenuItem } from './issues-context-menu';
@@ -47,7 +49,9 @@ export function eligibleIssuePeekChats(issue: IssueCard): Chat[] {
   if (issue.boardChatId?.trim()) linked.add(issue.boardChatId.trim());
   if (!sessionState) return [];
   try {
-    return getChatsForWorkspace(issue.workspacePath).filter((chat) => !linked.has(chat.id));
+    // An added folder's issue can be worked on here and in the folder's own workspace.
+    const workspaces = issueAddedFolder(issue) ? [getWorkspacePath(), issue.workspacePath] : [issue.workspacePath];
+    return workspaces.flatMap((path) => getChatsForWorkspace(path)).filter((chat) => !linked.has(chat.id));
   } catch {
     return [];
   }

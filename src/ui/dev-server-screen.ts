@@ -48,7 +48,8 @@ import {
   parseWorktreeListPorcelain,
 } from '../lib/worktree-list-parse';
 import { listWorktrees } from '../state/worktree-service';
-import { getWorkspacePath } from '../state/workspace';
+import { getWorkspaceLabel, getWorkspacePath } from '../state/workspace';
+import { getWorkspaceFolders, MAIN_FOLDER_ID } from '../state/workspace-folders';
 import type { ParsedWorktree } from '../lib/worktree-list-parse';
 import { formatWorktreeOptionLabel } from '../lib/worktree-title';
 import { displayWorktreeTitle, worktreeChatTitle } from './worktree-display';
@@ -95,8 +96,8 @@ let portsScopeFilter: PortsScopeFilter = 'all';
 let portsSort: PortsListSort = { ...DEFAULT_PORTS_LIST_SORT };
 let logsCollapsed = false;
 let portsCollapsed = false;
-/** Git worktrees available for dev-server spawn (refreshed on screen open). */
-let knownWorktrees: ParsedWorktree[] = [];
+/** Git worktrees available for dev-server spawn, by folder path (refreshed on screen open). */
+const knownWorktrees = new Map<string, ParsedWorktree[]>();
 /** Per-server worktree pick when starting (falls back to def.worktreeRoot). */
 const pendingWorktreeById = new Map<string, string>();
 
@@ -145,9 +146,7 @@ function buildShell(useAppTitlebar: boolean): HTMLElement {
   root.id = ROOT_ID;
   root.className = 'dev-server-screen is-open';
   const workspacePath = getWorkspacePath().trim();
-  const workspaceLabel = workspacePath
-    ? workspacePath.replace(/\\/g, '/').replace(/\/+$/, '').split('/').pop() || 'workspace'
-    : 'workspace';
+  const workspaceLabel = getWorkspaceLabel() || 'this workspace';
   root.innerHTML = `
     <header class="dev-server-screen__toolbar"${useAppTitlebar ? ' data-app-titlebar' : ''}>
       <div class="dev-server-screen__heading">
@@ -258,30 +257,29 @@ function resolveWorktreePathForServer(item: DevServerListItem): string {
   if (pending) return pending;
   const configured = item.def?.worktreeRoot?.trim() || item.worktreeRoot?.trim();
   if (configured) return configured;
-  return ws;
+  return item.folder?.path ?? ws;
 }
 
 async function refreshWorktreeOptions(): Promise<void> {
   const ws = getWorkspacePath().trim();
-  if (!ws) {
-    knownWorktrees = [];
-    return;
-  }
-  const list = await listWorktrees();
-  if (list.ok && list.output) {
-    knownWorktrees = filterUserFacingWorktrees(parseWorktreeListPorcelain(list.output), ws);
-    return;
-  }
-  knownWorktrees = [{ path: ws, head: '', detached: false }];
+  const found = new Map<string, ParsedWorktree[]>();
+  if (ws) await Promise.all(getWorkspaceFolders().map(async (folder) => {
+    const list = await (folder.isMain ? listWorktrees() : listWorktrees(folder.path)).catch(() => null);
+    found.set(normalizePathKey(folder.path), list?.ok && list.output
+      ? filterUserFacingWorktrees(parseWorktreeListPorcelain(list.output), folder.path)
+      : [{ path: folder.path, head: '', detached: false }]);
+  }));
+  knownWorktrees.clear();
+  for (const [key, list] of found) knownWorktrees.set(key, list);
 }
 
-function buildWorktreeSelectOptions(): Array<{ value: string; label: string }> {
-  const ws = getWorkspacePath().trim();
-  if (!knownWorktrees.length && ws) {
+function buildWorktreeSelectOptions(ws = getWorkspacePath().trim()): Array<{ value: string; label: string }> {
+  const worktrees = knownWorktrees.get(normalizePathKey(ws)) ?? [];
+  if (!worktrees.length && ws) {
     return [{ value: ws, label: 'workspace' }];
   }
-  const principal = getPrincipalWorktree(knownWorktrees);
-  return knownWorktrees.map((wt) => ({
+  const principal = getPrincipalWorktree(worktrees);
+  return worktrees.map((wt) => ({
     value: wt.path,
     label: formatWorktreeOptionLabel(wt, ws, { principalPath: principal?.path, chatTitleFor: worktreeChatTitle }),
   }));
@@ -298,7 +296,7 @@ function renderWorktreeSelect(
   select.disabled = disabled;
 
   const selected = resolveWorktreePathForServer(item);
-  const options = buildWorktreeSelectOptions();
+  const options = buildWorktreeSelectOptions(item.folder?.path);
   for (const opt of options) {
     const el = document.createElement('option');
     el.value = opt.value;
@@ -345,8 +343,19 @@ function renderServerList(): void {
     return;
   }
 
+  const groups = new Set(visible.map((item) => item.folder?.id ?? MAIN_FOLDER_ID));
+  let group = '';
   for (const item of visible) {
-    const view = deriveDevServerRowView(online, item, getWorkspacePath(), (path) => displayWorktreeTitle({ path }));
+    const folderId = item.folder?.id ?? MAIN_FOLDER_ID;
+    if (folderId !== group && (groups.size > 1 || item.folder)) {
+      const heading = document.createElement('h2');
+      heading.className = 'dev-server-screen__folder';
+      heading.textContent = item.folder?.name ?? getWorkspaceFolders()[0]?.name ?? 'workspace';
+      heading.title = item.folder?.path ?? getWorkspacePath();
+      list.appendChild(heading);
+    }
+    group = folderId;
+    const view = deriveDevServerRowView(online, item, item.folder?.path ?? getWorkspacePath(), (path) => displayWorktreeTitle({ path }));
     const row = document.createElement('div');
     row.className = 'dev-server-screen__row';
     row.classList.toggle('is-selected', item.id === selectedId);
@@ -432,8 +441,10 @@ function openEditForm(id: string | 'new'): void {
   closeEditForm = openDevServerFormPopover({
     anchor,
     existing,
-    workspacePath: getWorkspacePath().trim(),
-    worktrees: buildWorktreeSelectOptions(),
+    workspacePath: existing?.folder?.path ?? getWorkspacePath().trim(),
+    worktrees: buildWorktreeSelectOptions(existing?.folder?.path),
+    folders: getWorkspaceFolders().filter((folder) => folder.exists !== false)
+      .map((folder) => ({ id: folder.id, name: folder.name, path: folder.path, worktrees: buildWorktreeSelectOptions(folder.path) })),
     getPorts: () => ports,
     nextFreePort: fetchNextFreePort,
     onSave: (values) => existing
@@ -680,6 +691,16 @@ async function onKill(pid: number, port: number): Promise<void> {
   await refreshAll();
 }
 
+/** With several folders the agent looks in each and says which one a server belongs to. */
+function setupTask(): string {
+  const folders = getWorkspaceFolders();
+  if (folders.length < 2) return SETUP_TASK;
+  return `${SETUP_TASK}
+
+This workspace has several folders. Check each one, and pass its id as \`folder\` when creating a server outside the main folder:
+${folders.map((folder) => `- ${folder.id}: ${folder.path}`).join('\n')}`;
+}
+
 async function onDetect(): Promise<void> {
   const { createChatWithMode } = await import('./sidebar');
   const created = await createChatWithMode({ modeId: 'build' });
@@ -696,7 +717,7 @@ async function onDetect(): Promise<void> {
     const { sendProgrammaticChatText } = await import('../chat/messaging');
     await sendProgrammaticChatText(chat, DETECT_USER_MESSAGE, {
       parseSlash: false,
-      ephemeralContext: SETUP_TASK,
+      ephemeralContext: setupTask(),
       titleSeed: 'Detect dev servers',
       ownsGlobalStreaming: true,
     });
@@ -838,7 +859,7 @@ export function closeDevServerScreen(options?: {
   portsFilterQuery = '';
   portsScopeFilter = 'all';
   portsSort = { ...DEFAULT_PORTS_LIST_SORT };
-  knownWorktrees = [];
+  knownWorktrees.clear();
   pendingWorktreeById.clear();
   syncRailButton();
 

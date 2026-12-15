@@ -7,7 +7,10 @@ import { assertCaller, assertCallerCanTarget, assertExecutionCaller, createChatP
 import { intersectChatPolicies } from './policy.js';
 import { createChatWorkspaceRepository } from './workspace-repository.js';
 import { getAgentConversationsFeature } from './feature.js';
+import { getAddedFolders } from '../workspace/folders.js';
+import { describeFolders, planFolderSet, readSharedChoice } from '../worktree/folder-plan.js';
 import { getChatWorktreePath } from '../worktree/paths.js';
+import { mountPath, readManifestSync } from '../worktree/worktree-manifest.js';
 import { createChatWorktree } from '../worktree/worktree-ops.js';
 import { prepareWorktreeDependencies } from '../worktree/prepare-dependencies.js';
 import { runWorktreeSetupProcess } from '../worktree/setup-process.js';
@@ -64,14 +67,28 @@ export function createChatWorkspaceAdapters(overrides = {}) {
     },
     slotPath: (slotId, source) => getChatWorktreePath(slotId, source),
     async exists(full) { try { await fs.lstat(full); return true; } catch (error) { if (error.code === 'ENOENT') return false; throw error; } },
-    async create({ slotId, source, branch, baseSha, signal }) {
+    async create({ slotId, source, branch, baseSha, folderSet, signal }) {
       const parent = pathAccessStore.getStore();
       return pathAccessStore.run({ ...parent, workspaceRootOverride: source, abortSignal: signal }, () =>
-        createChatWorktree({ chatId: slotId, branch, baseRef: baseSha, requireNewBranch: true, signal, prepareDependencies: false }));
+        createChatWorktree({ chatId: slotId, branch, baseRef: baseSha, folderSet: folderSet ?? null, requireNewBranch: true, signal, prepareDependencies: false }));
     },
     prepareDependencies: (source, target, { signal } = {}) => prepareWorktreeDependencies(source, target, { signal }),
     ...overrides,
   };
+}
+
+/**
+ * Copies for a sub-agent's new worktree. It gets its own copy of what its parent
+ * has a copy of, made from that copy; folders the parent shares stay shared.
+ * A parent on the workspace's own checkout follows the workspace's last choice.
+ */
+async function planChildFolders(target, source) {
+  const main = target.chat.workspacePath?.trim();
+  const folders = (target.workspaceFolders ?? []).filter(folder => !folder.shared);
+  if (!main || !folders.length) return null;
+  const shared = target.chat.worktreeRoot?.trim() ? [] : await readSharedChoice(main, target.chat.id);
+  return planFolderSet(main, await describeFolders(source, folders),
+    { shared, livePaths: new Map(getAddedFolders(main).map(folder => [folder.id, folder.path])) });
 }
 
 function attach(error, binding) {
@@ -132,6 +149,18 @@ export function createChatWorkspaceResolver({ workspaceRepository = createChatWo
     return { scope, destination };
   }
   async function prepareDependencies(binding, signal) {
+    const result = await prepareMain(binding, signal);
+    const copies = result?.ok === false ? [] : readManifestSync(adapters.slotPath(binding.slotId, binding.sourceCanonicalPath)).manifest?.repos.filter(repo => repo.folderId) ?? [];
+    if (!copies.length) return result;
+    const folders = [];
+    for (const repo of copies) {
+      const copy = await adapters.prepareDependencies(repo.source, repo.worktreePath, { signal });
+      folders.push({ id: repo.id, result: copy });
+      if (copy?.ok === false) return { ...result, ok: false, folders };
+    }
+    return { ...result, ok: true, folders };
+  }
+  async function prepareMain(binding, signal) {
     if (!binding.mirrorBinding) return adapters.prepareDependencies(binding.sourceCanonicalPath, binding.targetPath, { signal });
     const repos = [];
     for (const original of binding.mirrorSource.repos) {
@@ -174,7 +203,7 @@ export function createChatWorkspaceResolver({ workspaceRepository = createChatWo
       target = resolveProjectScope(source.project.registry, { projectId: entry.projectId, workspaceKey: entry.canonicalKey });
       if (!probe.commonDir) fail('Existing worktree selection requires a Git project');
     }
-    let mirrorSource = binding?.mirrorSource;
+    let mirrorSource = binding?.mirrorSource, folderSet = null;
     if (strategy.kind === 'new_worktree') {
       if (typeof refreshSourceTarget !== 'function') throw new ChatContractError('capability_unavailable', 'Owned checkout setup requires a live source authority callback');
       if (!binding && !probe.commonDir) mirrorSource = await readMirroredSource(probe.canonicalPath);
@@ -184,12 +213,14 @@ export function createChatWorkspaceResolver({ workspaceRepository = createChatWo
     }
     if (!binding) {
       let sourceDirty = probe.dirty;
-      for (const repo of mirrorSource?.repos ?? []) {
+      if (strategy.kind === 'new_worktree') folderSet = await planChildFolders(source.target, probe.canonicalPath);
+      for (const repo of [...(mirrorSource?.repos ?? []), ...(folderSet?.repos ?? []).map(row => ({ path: row.source }))]) {
         if ((await adapters.probeCheckout(repo.path, signal)).dirty) { sourceDirty = true; break; }
       }
       const suffix = shortHash(JSON.stringify([input.allocationId, input.childChatId]));
       const slotId = strategy.kind === 'new_worktree' ? `agent-${suffix}` : null;
-      const targetPath = slotId ? adapters.slotPath(slotId, source.scope.canonicalKey) : target.canonicalKey;
+      const slot = slotId ? adapters.slotPath(slotId, source.scope.canonicalKey) : null;
+      const targetPath = folderSet ? mountPath(slot, folderSet.main) : slot ?? target.canonicalKey;
       if (!path.isAbsolute(targetPath)) fail('The managed checkout path is not absolute');
       const destination = strategy.kind === 'existing_worktree' ? await adapters.probeCheckout(targetPath, signal) : probe;
       binding = workspaceRepository.reserve({ allocationId: input.allocationId, childChatId: input.childChatId,
@@ -213,7 +244,7 @@ export function createChatWorkspaceResolver({ workspaceRepository = createChatWo
         } else {
           if (mirrorSource && !isDeepStrictEqual(await readMirroredSource(mirrorSource.path), mirrorSource)) fail('The source workspace repositories changed before setup');
           const created = await adapters.create({ slotId: binding.slotId, source: mirrorSource?.path ?? binding.sourceCanonicalPath,
-            branch: binding.branch, baseSha: binding.baseSha, signal });
+            branch: binding.branch, baseSha: binding.baseSha, ...(folderSet ? { folderSet } : {}), signal });
           if (!created?.ok || created.created === false || !same(created.path, binding.targetPath) || created.branch !== binding.branch) {
             fail(created?.error || created?.output || 'The requested new checkout was not created');
           }

@@ -2,12 +2,26 @@
  * Workspace folder API — directory where AI tools operate.
  */
 
+/** One folder of a workspace. The main folder's id is `.` and its path is the workspace's identity. */
+export interface WorkspaceFolder {
+  id: string;
+  name: string;
+  path: string;
+  isMain: boolean;
+  /** False while the folder is missing or its drive is unplugged. */
+  exists?: boolean;
+}
+
 export interface WorkspaceRecentItem {
   path: string;
   label: string;
   exists: boolean;
   isCurrent: boolean;
   iconDataUrl?: string;
+  /** How many folders the workspace covers, its main one included. */
+  folderCount?: number;
+  /** Every folder's path, so a filter can match any of them. */
+  folderPaths?: string[];
 }
 
 export interface WorkspaceInfo {
@@ -15,6 +29,9 @@ export interface WorkspaceInfo {
   path: string;
   label: string;
   isDefault: boolean;
+  /** True when the workspace has a name of its own rather than its main folder's. */
+  customName?: boolean;
+  folders?: WorkspaceFolder[];
   recent?: WorkspaceRecentItem[];
   /** Pinned Sandbox home; not stored in the recents MRU. */
   sandbox?: WorkspaceRecentItem;
@@ -76,6 +93,67 @@ export async function saveProjectLocation(path: string): Promise<string> {
   if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
   return json.newProjectParent;
 }
+
+// ── Folders ──────────────────────────────────────────────────────────────────
+
+export interface WorkspaceFoldersResult {
+  path: string;
+  name: string;
+  customName: boolean;
+  folders: WorkspaceFolder[];
+  /** The folder this change was about. */
+  folder?: WorkspaceFolder;
+}
+
+/** What a folder brings with it when it joins. */
+export interface WorkspaceFolderSummary {
+  repositories: Array<{ name: string; branch: string }>;
+  issues: { open: number; total: number; prefix?: string };
+  memories: number;
+  chats: number;
+  instructions: string[];
+}
+
+/** A folder change the server refused, with a message written for the person. */
+export class WorkspaceFolderApiError extends Error {
+  constructor(message: string, readonly code: string, readonly details: Record<string, unknown> = {}) {
+    super(message);
+    this.name = 'WorkspaceFolderApiError';
+  }
+}
+
+async function sendFolderChange<T = WorkspaceFoldersResult>(method: string, route: string, body: Record<string, unknown>): Promise<T> {
+  const res = await fetch(`/api/workspace/${route}`, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const json = await res.json() as T & { error?: string; code?: string; details?: Record<string, unknown> };
+  if (!res.ok) throw new WorkspaceFolderApiError(json.error ?? `HTTP ${res.status}`, json.code ?? 'failed', json.details);
+  return json;
+}
+
+/** `workspace` is the main folder to change; this window's workspace when left out. */
+export const addWorkspaceFolder = (path: string, options: { replace?: boolean; workspace?: string } = {}) =>
+  sendFolderChange('POST', 'folders', { path, ...options });
+export const removeWorkspaceFolder = (id: string, workspace?: string) =>
+  sendFolderChange('DELETE', 'folders', { id, workspace });
+export const renameWorkspaceFolder = (id: string, name: string, workspace?: string) =>
+  sendFolderChange('PATCH', 'folders', { id, name, workspace });
+export const relocateWorkspaceFolder = (id: string, path: string, workspace?: string) =>
+  sendFolderChange('PATCH', 'folders', { id, path, workspace });
+export const renameWorkspace = (name: string, workspace?: string) =>
+  sendFolderChange('PUT', 'name', { name, workspace });
+/**
+ * Swap the main folder for an added one. `path` in the result is the new main
+ * folder: switch this window to it. Other windows hear `movedTo` on the event stream.
+ */
+export const makeWorkspaceMainFolder = (id: string, workspace?: string) =>
+  sendFolderChange('PUT', 'main', { id, workspace });
+/** Would this folder be accepted? Saves nothing. `others` are folders picked but not added yet. */
+export const checkWorkspaceFolder = (
+  path: string, options: { workspace?: string; others?: string[]; summary?: boolean; replace?: boolean; enclosing?: boolean } = {},
+) => sendFolderChange<{ path: string; summary?: WorkspaceFolderSummary }>('POST', 'folders/check', { path, ...options });
 
 /** List directories for the in-app workspace folder picker. */
 export async function browseWorkspaceFolders(
@@ -184,4 +262,22 @@ export async function moveRecentWorkspace(path: string, parentPath: string): Pro
   const json = await res.json() as { path?: string; error?: string };
   if (!res.ok || !json.path) throw new Error(json.error ?? `HTTP ${res.status}`);
   return json.path;
+}
+
+/** What could not be carried over to the new location, as sentences to show. */
+export interface RelocatedWorkspace {
+  path: string;
+  warnings: string[];
+}
+
+/** Point a project whose main folder is gone at where it is now. Nothing on disk moves. */
+export async function relocateWorkspace(path: string, newPath: string): Promise<RelocatedWorkspace> {
+  const res = await fetch('/api/workspace/locate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ path, newPath }),
+  });
+  const json = await res.json() as { path?: string; warnings?: string[]; error?: string };
+  if (!res.ok || !json.path) throw new Error(json.error ?? `HTTP ${res.status}`);
+  return { path: json.path, warnings: json.warnings ?? [] };
 }

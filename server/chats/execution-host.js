@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { runTurn } from '../runner/run-turn.js';
 import { createInProcessToolDispatch } from '../runner/tool-dispatch.js';
 import { ChatContractError, validateChatCommand } from './contracts.js';
-import { assertChatPolicy, assertChatToolAllowed, ChatPolicyError, classifyChatToolCall, isChatToolDenial } from './policy.js';
+import { assertChatPolicy, assertChatToolAllowed, chatFilesystemCeiling, ChatPolicyError, classifyChatToolCall, isChatToolDenial } from './policy.js';
 import { addChatPermissionGrant, getChatPermissionGrants } from './permission-grants.js';
 import { createChatTranscriptStore } from './transcript-store.js';
 import { createChatRequestService } from './requests.js';
@@ -10,6 +10,9 @@ import { isHostToolNotStartedError } from './host-capabilities.js';
 import { createChatUsage } from './usage.js';
 import { createRunnerTiming, createRunnerTimingJournal } from '../runner/timing.js';
 import { CHECKPOINT_COORDINATION_TOOLS } from './checkpoints.js';
+import { resolveChatFolders } from './workspace-folders.js';
+import { mutationRoots } from '../workspace/mutation-roots.js';
+import { mutatesCheckout } from '../runtime/tools-middleware.js';
 import { registerAgentBrowserRuntime, formatAgentBrowserGuideForTranscript } from '../browser-agent-api.js';
 import { validateAskQuestionArgs } from '../../src/lib/ask-question.mjs';
 import { grantKeysFor } from '../../src/lib/permissions.mjs';
@@ -156,11 +159,14 @@ export function createServerChatExecutionHost({
             currentPolicy: typeof resolveCurrentPolicy === 'function' ? await resolveCurrentPolicy({ ...dispatchContext, prepared }) : policy, approvalGranted: true,
           }) });
         if (beforeInference) await beforeInference({ execution, signal: combinedSignal });
+        // Read again for every call: a folder removed mid-turn loses access at the
+        // next one, and one added from an approval card works straight away.
+        const liveFolders = () => resolveChatFolders(repository.getChat(chatId));
         const dispatch = createToolDispatch
           ? await createToolDispatch(prepared, dispatchContext)
-          : createInProcessToolDispatch({ cwd: prepared.cwd, modeId: policy.modeId,
+          : createInProcessToolDispatch({ cwd: prepared.cwd, workspaceFolders: liveFolders, modeId: policy.modeId,
             permissionLevel: policy.permissionLevel, turnClamp: policy.turnClamp,
-            filesystemAccessCeiling: policy.filesystemAccess, shellSandboxMode: policy.shellSandboxMode,
+            filesystemAccessCeiling: chatFilesystemCeiling(policy), shellSandboxMode: policy.shellSandboxMode,
             allowedToolNames: Object.keys(policy.toolPermissions).filter(name => policy.toolPermissions[name] !== 'off'),
             runtimeOwner, activityChatId: chatId });
         if (typeof dispatch?.execute !== 'function' || typeof dispatch.runHeadlessToolBatch !== 'function') {
@@ -220,7 +226,7 @@ export function createServerChatExecutionHost({
         const checkTool = async (name, args, toolCallId, { fresh = false } = {}) => {
           repository.assertFence(chatId, fence);
           const approvalKey = digest([name, args]);
-          const gate = { workspaceRoot: prepared.cwd, grants: getChatPermissionGrants(chatId) };
+          const gate = { workspaceRoot: prepared.cwd, workspaceFolders: liveFolders(), grants: getChatPermissionGrants(chatId) };
           // These paths enforce their own exact-action approval at canonical admission.
           const exactConsent = name === 'chat_create' || ['chat_send', 'chat_stop'].includes(name)
             && typeof args.chat_id === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(args.chat_id)
@@ -320,7 +326,9 @@ export function createServerChatExecutionHost({
           pendingEffects.set(executionId, (pendingEffects.get(executionId) ?? 0) + 1);
           try {
             if (!checkpoint || CHECKPOINT_COORDINATION_TOOLS.has(name)) return await invoke();
-            return await (detached ? checkpoint.detached(ctx.toolCallId, invoke) : checkpoint.effect(ctx.toolCallId, invoke));
+            const folders = mutatesCheckout(name) || detached
+              ? mutationRoots(name, args, prepared.cwd, liveFolders()).filter(root => root !== prepared.cwd) : [];
+            return await (detached ? checkpoint.detached(ctx.toolCallId, invoke, { folders }) : checkpoint.effect(ctx.toolCallId, invoke, { folders }));
           } catch (error) {
             throw error?.checkpointUncertain ? recovery(error) : error;
           } finally {

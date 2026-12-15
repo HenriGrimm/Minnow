@@ -12,7 +12,19 @@ import {
   invalidateCachedDirectoryListingsForCurrentWorkspace,
 } from '../tools/result-cache';
 import { getFilePanelState, patchFilePanelState } from '../state/file-panel';
-import { getWorkspacePath } from '../state/workspace';
+import { getWorkspacePath, loadWorkspaceFromServer } from '../state/workspace';
+import { openContextMenu } from './context-menu';
+import { createIcon } from './icon';
+import {
+  getTreeFolders,
+  isInTree,
+  isTreeFolderRoot,
+  loadTreeFolders,
+  pathInTreeFolder,
+  treeFolderOf,
+  type TreeFolder,
+} from './file-tree-folders';
+import { gitBranchForPath } from './workspace-folder-branches';
 import { lookupWorkspaceRepos } from '../state/workspace-repos';
 import {
   buildFileTreeToolContext,
@@ -209,7 +221,8 @@ async function pollFileTreeGitStatus(): Promise<void> {
     const cwd = gitStatusPollCwd;
     const repos = await lookupWorkspaceRepos(cwd ? { checkoutPath: cwd } : { workspacePath: ws });
     const targets = repos?.some(repo => !repo.isRoot)
-      ? repos.map(repo => ({ cwd: repo.absPath, prefix: repo.isRoot ? '' : `${repo.relPath}/` }))
+      ? repos.map(repo => ({ cwd: repo.absPath,
+        prefix: repo.folderId ? `${normalizeTreePath(repo.absPath)}/` : repo.isRoot ? '' : `${repo.relPath}/` }))
       : [{ cwd, prefix: '' }];
     const statuses = await Promise.all(targets.map(async target => ({ ...target,
       result: await gitStatus(target.cwd, AbortSignal.timeout(10_000)),
@@ -260,6 +273,7 @@ let focusedTreeKind: FileTreeEntryKind | null = null;
 // ── Cache ────────────────────────────────────────────────────────────────────
 
 function isExpanded(path: string): boolean {
+  if (path === '.') return !getFilePanelState().mainFolderCollapsed;
   return getFilePanelState().expandedDirs.includes(path);
 }
 
@@ -298,11 +312,12 @@ async function pollFileTreeListings(): Promise<void> {
   const treeInUse = () => host.contains(document.activeElement) || host.matches(':active');
   if (treeInUse()) return;
   const root = getFilePanelState().treeRoot || '.';
-  if (!listingCache.has(root)) return;
+  recheckMissingFolders();
+  if (!listingCache.has(root) && !getTreeFolders().length) return;
   const workspace = getWorkspacePath();
   const context = buildFileTreeToolContext();
   const expanded = [...host.querySelectorAll<HTMLElement>('[data-tree-dir]')]
-    .map((group) => group.dataset.treeDir!);
+    .map((group) => group.dataset.treeDir!).filter((dir) => dir !== root);
   // Check the root every pass and rotate through expanded folders to bound request volume.
   const count = Math.min(expanded.length, 7);
   const dirs = [root, ...Array.from({ length: count }, (_, i) => expanded[(listingPollOffset + i) % expanded.length])];
@@ -339,6 +354,10 @@ async function pollFileTreeListings(): Promise<void> {
 
 function setExpanded(path: string, open: boolean): void {
   const state = getFilePanelState();
+  if (path === '.') {
+    if (Boolean(state.mainFolderCollapsed) === open) patchFilePanelState({ mainFolderCollapsed: !open });
+    return;
+  }
   let next = [...state.expandedDirs];
   if (open && !next.includes(path)) {
     next.push(path);
@@ -384,6 +403,10 @@ export function invalidateListingCacheForDirs(dirs: string[]): void {
 
 /** Depth of a directory relative to the tree root (0 = root listing). */
 function treeDepthForDir(dir: string, treeRoot: string): number {
+  if (getTreeFolders().length) {
+    const inFolder = pathInTreeFolder(normalizeTreePath(dir));
+    return 1 + (inFolder === '.' ? 0 : inFolder.split('/').length);
+  }
   const normalizedDir = normalizeTreePath(dir);
   const normalizedRoot = normalizeTreePath(treeRoot);
   if (normalizedDir === normalizedRoot || normalizedDir === '.') return 0;
@@ -478,11 +501,12 @@ export async function refreshDirectories(dirs: string[]): Promise<void> {
     return;
   }
 
-  const uniqueDirs = [...new Set(dirs.map((d) => normalizeTreePath(d)))];
-  if (uniqueDirs.length === 0) {
+  if (dirs.length === 0) {
     await refreshFileTree();
     return;
   }
+  const uniqueDirs = [...new Set(dirs.map((d) => normalizeTreePath(d)))].filter(isInTree);
+  if (uniqueDirs.length === 0) return;
 
   const scrollTop = captureFileTreeScrollTop();
   invalidateListingCacheForDirs(uniqueDirs);
@@ -521,6 +545,8 @@ async function refreshFileTreeForListingRootChange(
   const { leaveFileViewerCheckout } = await import('./file-viewer');
   if (scope !== listingScopeVersion) return;
   leaveFileViewerCheckout(prevRoot ?? getWorkspacePath());
+  await loadTreeFolders();
+  if (scope !== listingScopeVersion) return;
 
   await refreshFileTree();
 }
@@ -560,7 +586,9 @@ export async function expandDir(path: string): Promise<void> {
   setExpanded(path, true);
   loadingDirs.add(path);
   renderFileTree();
-  await fetchListing(path);
+  const listing = await fetchListing(path);
+  if ('error' in listing && isTreeFolderRoot(path)) folderErrors.set(path, listing.error);
+  else folderErrors.delete(path);
   loadingDirs.delete(path);
   renderFileTree();
 }
@@ -662,6 +690,142 @@ function wireRowContextMenu(
   });
 
   row.addEventListener('focus', () => setFocusedRow(path, kind, row));
+}
+
+// ── Folder sections ──────────────────────────────────────────────────────────
+
+/** Listing failures per section, so one unreadable folder never blanks the others. */
+const folderErrors = new Map<string, string>();
+let missingFoldersCheckedAt = 0;
+
+/** A drive that was unplugged may be back: ask again now and then, only while one is missing. */
+function recheckMissingFolders(): void {
+  if (!getTreeFolders().some((folder) => folder.exists === false || folderErrors.has(folder.key))) return;
+  if (Date.now() - missingFoldersCheckedAt < 20_000) return;
+  missingFoldersCheckedAt = Date.now();
+  const retry = [...folderErrors.keys()];
+  void loadWorkspaceFromServer().then(() => { if (retry.length) void refreshFileTree(); });
+}
+
+/** Redraw after folders were added, removed, renamed or came back. */
+export async function syncFileTreeFolders(): Promise<void> {
+  await loadTreeFolders();
+  folderErrors.clear();
+  const { expandedDirs } = getFilePanelState();
+  const kept = expandedDirs.filter(isInTree);
+  if (kept.length !== expandedDirs.length) patchFilePanelState({ expandedDirs: kept });
+  if (listingCache.size > 0 || document.getElementById('fileTreeHost')?.childElementCount) await refreshFileTree();
+}
+
+function showFolderMenu(folder: TreeFolder, at: { clientX: number; clientY: number } | HTMLElement): void {
+  void import('./workspace-folder-actions').then(({ folderMenuItems }) => {
+    const create = folder.exists === false ? [] : [
+      { id: 'new-file', label: 'New File…', onSelect: () => fileTreeOps.createFileInDir(folder.key) },
+      { id: 'new-folder', label: 'New Folder…', onSelect: () => fileTreeOps.createFolderInDir(folder.key) },
+      ...(getFileTreeClipboard()?.paths.length
+        ? [{ id: 'paste', label: 'Paste', onSelect: () => { void fileTreeOps.pasteInto(folder.key); } }] : []),
+      { kind: 'separator' as const },
+    ];
+    const items = [...create, ...folderMenuItems(folder)];
+    if (!items.length) return;
+    openContextMenu({ label: `Actions for ${folder.name}`, items,
+      ...(at instanceof HTMLElement ? { anchor: at, restoreFocus: at } : { clientX: at.clientX, clientY: at.clientY }) });
+  });
+}
+
+function appendFolderSection(host: HTMLElement, folder: TreeFolder): void {
+  const missing = folder.exists === false;
+  const expanded = !missing && isExpanded(folder.key);
+  const row = document.createElement('div');
+  row.className = `file-tree-row file-tree-row--dir file-tree-row--folder${missing ? ' file-tree-row--missing' : ''}`;
+  row.setAttribute('role', 'treeitem');
+  row.setAttribute('aria-level', '1');
+  row.setAttribute('aria-label', `${folder.name}${folder.isMain ? ', main folder' : ''}${missing ? ', not found' : ''}`);
+  if (!missing) row.setAttribute('aria-expanded', String(expanded));
+  row.dataset.path = folder.key;
+  row.dataset.entryKind = 'dir';
+  row.title = folder.path;
+  row.tabIndex = -1;
+  if (missing) row.append(createIcon('warning', { size: 14, className: 'file-tree-folder-missing' }));
+  else row.append(createExpandHit(row, folder.key, expanded));
+
+  const label = document.createElement('span');
+  label.className = 'file-tree-label';
+  label.textContent = loadingDirs.has(folder.key) ? `${folder.name} …` : folder.name;
+  row.append(label);
+  const note = document.createElement('span');
+  note.className = 'file-tree-folder-note';
+  row.append(note);
+  if (missing) {
+    note.textContent = 'Not found';
+    if (!folder.isMain) {
+      const locate = document.createElement('button');
+      locate.type = 'button';
+      locate.className = 'file-tree-folder-locate';
+      locate.textContent = 'Locate…';
+      locate.setAttribute('aria-label', `Locate ${folder.name}`);
+      locate.addEventListener('click', (event) => {
+        event.stopPropagation();
+        void import('./workspace-folder-actions').then((m) => m.locateFolder(folder));
+      });
+      row.append(locate);
+    }
+  } else if (folder.shared) {
+    note.textContent = 'Shared';
+    note.title = 'This worktree has no copy of this folder. Changes reach the folder other chats use.';
+  } else {
+    void gitBranchForPath(folder.path).then((branch) => { if (branch && note.isConnected) note.textContent = branch; });
+  }
+
+  const toggle = () => {
+    if (missing) return;
+    if (expanded) collapseDir(folder.key);
+    else void expandDir(folder.key);
+  };
+  row.addEventListener('click', () => {
+    setFocusedRow(folder.key, 'dir', row);
+    clearTreeSelection();
+    toggle();
+  });
+  row.addEventListener('keydown', (event) => {
+    if (event.target !== row) return;
+    if (event.key === 'Enter') { event.preventDefault(); toggle(); }
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) { event.preventDefault(); showFolderMenu(folder, row); }
+  });
+  row.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    setFocusedRow(folder.key, 'dir', row);
+    hideFileTreeContextMenu();
+    showFolderMenu(folder, event);
+  });
+  row.addEventListener('focus', () => setFocusedRow(folder.key, 'dir', row));
+  host.append(row);
+  if (!expanded) return;
+
+  const group = document.createElement('div');
+  group.className = 'file-tree-children';
+  group.id = `file-tree-children-${encodeURIComponent(folder.key)}`;
+  group.setAttribute('role', 'group');
+  group.dataset.treeDir = folder.key;
+  row.setAttribute('aria-owns', group.id);
+  host.append(group);
+  const failure = folderErrors.get(folder.key);
+  if (failure && !listingCache.has(folder.key)) {
+    const text = document.createElement('p');
+    text.className = 'file-tree-empty file-tree-error';
+    text.textContent = friendlyListingError(failure);
+    group.append(text);
+  } else renderSubtree(group, folder.key, 1);
+}
+
+function appendAddFolderRow(host: HTMLElement): void {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'file-tree-add-folder';
+  button.append(createIcon('addFolder', { size: 14 }), 'Add folder…');
+  button.addEventListener('click', () => { void import('./workspace-folder-actions').then((m) => m.addFoldersToWorkspace()); });
+  host.append(button);
 }
 
 // ── Render ───────────────────────────────────────────────────────────────────
@@ -827,8 +991,9 @@ function appendFileRow(
 function appendFlatFileRow(host: HTMLElement, fullPath: string, contentMatch?: FileContentMatch): void {
   const selected = getFilePanelState().selectedPath === fullPath;
   const base = basenameOf(fullPath);
+  const shown = pathInTreeFolder(fullPath);
   const parent =
-    fullPath.includes('/') ? fullPath.slice(0, fullPath.length - base.length - 1) : '';
+    shown.includes('/') ? shown.slice(0, shown.length - base.length - 1) : '';
 
   const row = document.createElement('div');
   row.className =
@@ -892,6 +1057,37 @@ function appendFlatFileRow(host: HTMLElement, fullPath: string, contentMatch?: F
   host.appendChild(row);
 }
 
+/** File names from every section, each in its own tree spelling. */
+async function fetchTreeFileIndex(root: string, workspaceRoot: string, signal: AbortSignal): Promise<string[] | { error: string }> {
+  const folders = root === '.' ? getTreeFolders().filter((folder) => folder.exists !== false) : [];
+  if (folders.length < 2) return fetchSharedFileIndex(root, workspaceRoot, signal);
+  const results = await Promise.all(folders.map(async (folder) => {
+    const files = await fetchSharedFileIndex('.', folder.isMain ? workspaceRoot : folder.path, signal);
+    return 'error' in files || folder.isMain ? files : files.map((file) => joinTreePath(folder.key, file));
+  }));
+  const lists = results.filter((result): result is string[] => Array.isArray(result));
+  return lists.length ? lists.flat() : results[0]!;
+}
+
+/** Search hits, under a heading per folder when there are several. */
+function appendFlatResults(host: HTMLElement, items: Array<{ path: string; match?: FileContentMatch }>): void {
+  const folders = getTreeFolders();
+  if (!folders.length) {
+    for (const item of items) appendFlatFileRow(host, item.path, item.match);
+    return;
+  }
+  for (const folder of folders) {
+    const own = items.filter((item) => treeFolderOf(item.path)?.key === folder.key);
+    if (!own.length) continue;
+    const heading = document.createElement('p');
+    heading.className = 'file-tree-results-folder';
+    heading.setAttribute('role', 'presentation');
+    heading.textContent = `${folder.name} · ${own.length}`;
+    host.append(heading);
+    for (const item of own) appendFlatFileRow(host, item.path, item.match);
+  }
+}
+
 async function renderFlatResults(host: HTMLElement, root: string, query: string): Promise<void> {
   const generation = ++filterRenderGeneration;
   filterAbort?.abort();
@@ -919,14 +1115,14 @@ async function renderFlatResults(host: HTMLElement, root: string, query: string)
     head_limit: 200,
   }, context)).then((result) => result.content).catch(() => '');
   const result = await resolveFileTreeSearch(
-    fetchSharedFileIndex(root, context.workspaceRoot ?? getWorkspacePath(), controller.signal),
+    fetchTreeFileIndex(root, context.workspaceRoot ?? getWorkspacePath(), controller.signal),
     contentResult,
     isCurrent,
     (paths) => {
       const restoreFocus = host.contains(document.activeElement);
       host.innerHTML = '';
       const names = sortFilteredPaths(filterPaths(paths, query), query);
-      for (const filePath of names.slice(0, 200)) appendFlatFileRow(host, filePath);
+      appendFlatResults(host, names.slice(0, 200).map((path) => ({ path })));
       const contentWait = document.createElement('p');
       contentWait.className = 'file-tree-loading';
       contentWait.textContent = 'Searching file contents…';
@@ -968,12 +1164,10 @@ async function renderFlatResults(host: HTMLElement, root: string, query: string)
     return;
   }
 
-  for (const filePath of nameMatches.slice(0, 200)) {
-    appendFlatFileRow(host, filePath, contentByPath.get(filePath));
-  }
-  for (const match of contentOnlyMatches.slice(0, Math.max(0, 200 - nameMatches.length))) {
-    appendFlatFileRow(host, match.path, match);
-  }
+  appendFlatResults(host, [
+    ...nameMatches.slice(0, 200).map((path) => ({ path, match: contentByPath.get(path) })),
+    ...contentOnlyMatches.slice(0, Math.max(0, 200 - nameMatches.length)).map((match) => ({ path: match.path, match })),
+  ]);
   syncSelectionAfterRender();
   restoreFocusedTreeRow(host, restoreResultsFocus);
   if (nameMatches.length + contentOnlyMatches.length > 200) {
@@ -1037,6 +1231,21 @@ export function renderFileTree(): void {
 
   const root = getFilePanelState().treeRoot || '.';
   const rootListing = listingCache.get(root);
+  const folders = root === '.' ? getTreeFolders() : [];
+
+  if (folders.length) {
+    host.innerHTML = '';
+    host.setAttribute('role', 'tree');
+    host.setAttribute('aria-label', 'Workspace files');
+    host.setAttribute('aria-multiselectable', 'true');
+    for (const folder of folders) appendFolderSection(host, folder);
+    appendAddFolderRow(host);
+    syncSelectionAfterRender();
+    restoreFocusedTreeRow(host, restoreFocus);
+    restoreFileTreeScrollTop(scrollTop);
+    if (listingCache.size === 0 && folderErrors.size === 0 && rootRefreshesInFlight === 0 && loadingDirs.size === 0) void refreshFileTree();
+    return;
+  }
 
   if (!rootListing) {
     host.innerHTML = '';
@@ -1101,13 +1310,22 @@ async function refreshFileTreeInner(): Promise<void> {
   }
 
   if (scope !== listingScopeVersion || workspace !== getWorkspacePath()) return;
+  const sections = getTreeFolders();
+  folderErrors.clear();
   if ('error' in rootResult) {
-    const host = document.getElementById('fileTreeHost');
-    if (host) renderTreeError(host, rootResult.error);
-    return;
+    if (!sections.length) {
+      const host = document.getElementById('fileTreeHost');
+      if (host) renderTreeError(host, rootResult.error);
+      return;
+    }
+    folderErrors.set(root, rootResult.error);
   }
 
-  const expanded = [...getFilePanelState().expandedDirs];
+  const missing = new Set(sections.filter((folder) => folder.exists === false).map((folder) => folder.key));
+  const expanded = getFilePanelState().expandedDirs.filter((dir) => {
+    const section = treeFolderOf(dir);
+    return isInTree(dir) && !(section && missing.has(section.key));
+  });
   if (expanded.length > 0) {
     for (const dir of expanded) {
       loadingDirs.add(dir);
@@ -1115,7 +1333,8 @@ async function refreshFileTreeInner(): Promise<void> {
     await Promise.all(
       expanded.map(async (dir) => {
         try {
-          await fetchListing(dir);
+          const listing = await fetchListing(dir);
+          if ('error' in listing && isTreeFolderRoot(dir)) folderErrors.set(dir, listing.error);
         } finally {
           if (scope === listingScopeVersion) loadingDirs.delete(dir);
         }
@@ -1143,12 +1362,21 @@ export async function initFileTreeIfNeeded(): Promise<void> {
 
 // ── Keys ─────────────────────────────────────────────────────────────────────
 
+/** F2 on a section renames it in this workspace; the main folder goes by the workspace's name. */
+function renameFolderSection(path: string): boolean {
+  const folder = getTreeFolders().find((candidate) => candidate.key === path);
+  if (!folder) return false;
+  if (!folder.isMain) void import('./workspace-folder-actions').then((m) => m.renameFolder(folder));
+  return true;
+}
+
 /** F2 rename — tree row focus or open file while CodeMirror is focused (BUG-018). */
 function handleRenameShortcut(e: KeyboardEvent): void {
   if (e.key !== 'F2' || e.defaultPrevented || !isFileTreeServerAvailable()) return;
 
   if (focusedTreePath && focusedTreeKind && document.activeElement?.matches('#fileTreeHost .file-tree-row')) {
     e.preventDefault();
+    if (renameFolderSection(focusedTreePath)) return;
     fileTreeOps.renamePath(focusedTreePath, focusedTreeKind);
     return;
   }
@@ -1180,7 +1408,7 @@ function focusTreeRow(path: string, kind: FileTreeEntryKind): void {
  * toggle it without losing what they already picked.
  */
 function handleArrowNavigation(e: KeyboardEvent): void {
-  const rows = visibleTreeRowEntries();
+  const rows = visibleTreeRowEntries({ folders: true });
   if (rows.length === 0) return;
 
   const focused = focusedTreePath ? normalizeTreePath(focusedTreePath) : null;
@@ -1200,8 +1428,9 @@ function handleArrowNavigation(e: KeyboardEvent): void {
     const range = rangeTreeSelection(anchor, next.path);
     if (range.length > 0) replaceTreeSelection(range);
   } else if (!e.ctrlKey && !e.metaKey) {
-    replaceTreeSelection([next]);
-    setTreeSelectionAnchor(next.path);
+    const section = isTreeFolderRoot(next.path);
+    replaceTreeSelection(section ? [] : [next]);
+    setTreeSelectionAnchor(section ? null : next.path);
   }
 
   focusTreeRow(next.path, next.kind);
@@ -1218,8 +1447,7 @@ function handleFolderNavigation(e: KeyboardEvent, row: HTMLElement, path: string
   } else if (expanded === 'true') {
     collapseDir(path);
   } else {
-    const parent = dirname(path);
-    if (parent !== '.') focusTreeRow(parent, 'dir');
+    if (!isTreeFolderRoot(path)) focusTreeRow(dirname(path), 'dir');
   }
   e.preventDefault();
 }
@@ -1261,6 +1489,13 @@ function handleTreeKeydown(e: KeyboardEvent): void {
   }
 
   if (!focusedTreePath || !focusedTreeKind) return;
+  if (isTreeFolderRoot(focusedTreePath)) {
+    if (mod && e.key.toLowerCase() === 'v') {
+      e.preventDefault();
+      void fileTreeOps.pasteInto(focusedTreePath);
+    }
+    return;
+  }
   if (e.key === ' ' && row.getAttribute('role') === 'treeitem') {
     e.preventDefault();
     toggleTreeSelection({ path: focusedTreePath, kind: focusedTreeKind });

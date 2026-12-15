@@ -4,6 +4,7 @@
  * GET /api/preview/file/* — stream a workspace file with safe path resolution
  */
 
+import { foldersForRoot } from '../workspace/checkout-folders.js';
 import fsp from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import path from 'node:path';
@@ -69,7 +70,7 @@ async function resolvePreviewPath(filePath, workspaceRoot, deps, allowProjectCon
     }, { workspaceRoot: root, enforceWorkspace: true });
   }
   return workspaceRoot
-    ? runWithToolContext(async () => deps.resolveSafePath(filePath), { workspaceRoot })
+    ? runWithToolContext(async () => deps.resolveSafePath(filePath), { workspaceRoot, workspaceFolders: foldersForRoot(workspaceRoot) })
     : deps.runWithPathAccess(async () => deps.resolveSafePath(filePath));
 }
 

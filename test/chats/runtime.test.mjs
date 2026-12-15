@@ -607,3 +607,32 @@ test('permission revoked after the host check is denied again by ordinary dispat
   assert.equal(result.failure.code, 'recovery_required');
   assert.equal(f.calls.length, 1);
 });
+
+test('an approved action outside the project runs, once, in Auto', { timeout: 15000 }, async t => {
+  let outside;
+  const f = await fixture(t, input => {
+    const settled = id => input.messages.some(row => row.role === 'tool' && row.tool_call_id === id);
+    if (!settled('outside-read')) return [toolCall('read_file', { path: path.join(path.dirname(outside), 'neighbour.txt') }, 'outside-read')];
+    return settled('outside-write') ? 'Written.' : [toolCall('save_file', { path: outside, content: 'Approved' }, 'outside-write')];
+  });
+  const other = await fs.mkdtemp(path.join(root, 'neighbour-'));
+  outside = path.join(other, 'approved.txt');
+  await fs.writeFile(path.join(other, 'neighbour.txt'), 'From next door');
+  f.settings.meta.toolSecurity = { permissionLevel: 'auto' };
+  const accepted = await f.request('/api/chats/chat/commands', { action: 'send', text: 'Write outside', clientRequestId: 'approved-outside' });
+  let pending;
+  for (let i = 0; i < 200 && !pending; i++) {
+    pending = f.repository.listRequests('chat').find(row => row.kind === 'approval');
+    if (!pending) await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.ok(pending, 'the outside write asks');
+  await assert.rejects(fs.access(outside));
+  const answered = await f.request(`/api/chats/chat/requests/${pending.requestId}/respond`, { clientRequestId: 'answer-outside', answer: 'allow_once' });
+  assert.equal(answered.status, 200, JSON.stringify(answered.body));
+  await f.runtime.service.idle('chat');
+  const results = f.repository.readTranscript('chat').messages.filter(row => row.role === 'tool');
+  assert.match(results[0].content, /From next door/, 'Auto reads outside the project without asking');
+  assert.equal(await fs.readFile(outside, 'utf8'), 'Approved', results[1]?.content);
+  const { executionId } = f.repository.getCommand(accepted.body.receipt.commandId);
+  assert.equal(f.repository.listUnsettledToolInvocations(executionId).length, 0);
+});

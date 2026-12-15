@@ -569,6 +569,8 @@ export async function createMemoryRecord(input: {
   kind: MemoryKind;
   evidence?: string;
   workspaceRoot?: string;
+  /** Workspace folder id; the main folder when omitted. */
+  folder?: string;
 }): Promise<MemoryWriteResult> {
   if (!isLocalServerAvailable()) return { ok: false, error: 'Offline — open Minnow.' };
   try {

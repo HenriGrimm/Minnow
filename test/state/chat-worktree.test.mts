@@ -175,6 +175,9 @@ describe('chat-worktree helpers', () => {
     const chatId = 'chat-abc-123';
     const path = `/home/user/.minnow/worktrees/repo-hash/chat/${chatId}`;
     assert.equal(isManagedChatWorktreePath(chatId, path), true);
+    // With copies of other folders beside it, the checkout is inside the slot.
+    assert.equal(isManagedChatWorktreePath(chatId, `${path}/web`), true);
+    assert.equal(isManagedChatWorktreePath(chatId, `${path}-other`), false);
     assert.equal(isManagedChatWorktreePath(chatId, '/other/path'), false);
   });
 

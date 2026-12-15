@@ -5,6 +5,8 @@ import type { ContextDocumentsConfig } from './config';
 export interface ContextDocumentReaders {
   readText(path: string): Promise<string | null>;
   listFiles(path: string): Promise<string[]>;
+  /** How a document is named in the prompt; its own path by default. */
+  label?(path: string): string;
 }
 
 /** Shared selection, ordering and budgeting for browser and server preparation. */
@@ -41,7 +43,7 @@ export async function resolveContextDocumentsBlock(documents: ContextDocumentsCo
   const requiredPaths = new Set(documents.customPaths.map(value => value.trim().replace(/\\/g, '/').toLowerCase()));
   let used = 0;
   for (const [index, { path, body }] of sections.entries()) {
-    const chunk = `### ${path}\n\n${body}`;
+    const chunk = `### ${io.label?.(path) ?? path}\n\n${body}`;
     const remaining = documents.maxTotalChars - used;
     if (chunk.length > remaining && sections.slice(index).some(row => requiredPaths.has(row.path.toLowerCase()))) {
       throw new Error('Required context documents exceed the configured character budget. Increase the Context documents budget or remove a custom path before retrying.');

@@ -16,11 +16,12 @@ import { runWithDeadline } from '../../src/lib/async-deadline.mjs';
 import { readChatCheckoutIdentity } from './context.js';
 import { rebindChatWorkspacePolicy } from './workspace-preparation.js';
 import { validateChatSendIntent } from './contracts.js';
-import { wrapUntrusted } from '../../src/lib/untrusted.mjs';
+import { escapeGuardMarkers, wrapUntrusted } from '../../src/lib/untrusted.mjs';
 import { isLanProviderBaseUrl } from '../../src/lib/lan-provider-host.mjs';
 import { SUB_AGENT_COMPLETION_GUIDANCE } from '../sub-agents/reporting.js';
 import { withSubAgentReportTool } from './sub-agent-report-tool.js';
 import { MTPLX_LOCAL_ID } from '../../src/models/engine-ids.mjs';
+import { foldersPromptBlock } from '../workspace/folders-prompt.js';
 
 const appRoot = fileURLToPath(new URL('../../', import.meta.url));
 let composerPromise;
@@ -235,22 +236,23 @@ function createUnscopedPreparationAdapters(overrides) {
       const { createChatRepository } = await import('./repository.js');
       return createChatRepository().getProfile(reference.profileId, reference.profileVersion);
     },
-    async retrieveCodeMap({ cwd, query, composer, signal }) {
+    async retrieveCodeMap({ cwd, query, composer, signal, workspaceFolders = [] }) {
       const { loadBrainCodeConfig, repoMap } = await import('../brain/code/query.js');
       const { getCodeDb } = await import('../brain/code/schema.js');
       const { brainWorkspaceKeyFromPath } = await import('../brain/paths.js');
       const { pathAccessStore } = await import('../runtime/path-access.js');
-      const { wrapUntrusted } = await import('../../src/lib/untrusted.mjs');
       const code = await loadBrainCodeConfig();
       if (!code.enabled) return '';
       const repo = brainWorkspaceKeyFromPath(cwd);
-      // repoMap's legacy empty-repo fallback is intentionally avoided here.
-      if (!getCodeDb(repo).prepare('SELECT COUNT(*) AS n FROM symbols WHERE repo=?').get(repo)?.n) return '';
+      // repoMap's legacy empty-repo fallback is intentionally avoided here. Added folders
+      // may have an index when the main one has none yet.
+      if (!workspaceFolders.length && !getCodeDb(repo).prepare('SELECT COUNT(*) AS n FROM symbols WHERE repo=?').get(repo)?.n) return '';
       const focus = composer.extractCodeMapFocusHints(query).focus;
-      const map = await pathAccessStore.run({ workspaceRootOverride: cwd, abortSignal: signal }, () =>
-        repoMap({ repo, focus: focus.length ? focus : undefined, profile: 'injection',
+      const map = await pathAccessStore.run({ workspaceRootOverride: cwd, workspaceFolders, abortSignal: signal }, () =>
+        repoMap({ repo, repoOnly: true, focus: focus.length ? focus : undefined, profile: 'injection',
           tokenBudget: code.repoMapInjectionTokenBudget, skipStalenessCheck: true }));
-      return map?.text?.trim() ? wrapUntrusted(map.text.trim(), { source: 'code-map' }) : '';
+      // The user's own workspace: escaped, not fenced as third-party content.
+      return map?.entries.some(entry => entry.type === 'symbol') ? escapeGuardMarkers(map.text.trim()) : '';
     },
     ...overrides,
   };
@@ -297,7 +299,7 @@ function standingChatLinks(links) {
     return typeof value === 'string' && value.trim() && value.length <= 2048 ? [{ kind: link.kind, value }] : [];
   });
   return values.length ? 'The user pinned these links as standing context. Read files or open URLs when relevant:\n' +
-    wrapUntrusted(JSON.stringify(values), { source: 'chat-links' }) : null;
+    escapeGuardMarkers(JSON.stringify(values)) : null;
 }
 
 async function policySnapshot(chat, scope, options = {}) {
@@ -461,11 +463,11 @@ function nonempty(value) { return typeof value === 'string' && value.trim() ? va
 
 /** Repo map for a multi-repo workspace folder; '' for a single repo or none. Never fails a turn. */
 /** The multi-repo prompt block, and whether the workspace holds any git repository. */
-async function workspaceRepos(cwd) {
+async function workspaceRepos(cwd, folders = []) {
   if (typeof cwd !== 'string' || !cwd.trim()) return { block: '', hasGitRepo: false };
   try {
     const { discoverWorkspaceRepos, renderWorkspaceReposBlock } = await import('../workspace/repos.js');
-    const repos = await discoverWorkspaceRepos(path.resolve(cwd));
+    const repos = await discoverWorkspaceRepos(path.resolve(cwd), { folders });
     return { block: renderWorkspaceReposBlock(repos), hasGitRepo: repos.length > 0 };
   } catch {
     return { block: '', hasGitRepo: false };
@@ -495,7 +497,55 @@ async function executionProfile(command, execution, adapters) {
   return profile;
 }
 
-async function contextDocuments(composer, meta, cwd, filesystemAccess, signal) {
+const INSTRUCTION_FILES = ['AGENTS.md', 'CLAUDE.md'];
+const slashes = value => value.split(path.sep).join('/');
+
+/**
+ * The folders this chat can use besides its working directory. Empty for an
+ * ordinary workspace, so its prompt is unchanged. Read on every turn: a folder
+ * added later appears here, with a pointer to instructions the chat has not seen.
+ */
+async function workspaceFoldersBlock(cwd, folders, documentsBlock) {
+  if (!folders.length) return '';
+  const rows = await Promise.all(folders.map(async folder => {
+    const at = slashes(folder.path);
+    if (!await fs.stat(folder.path).then(stat => stat.isDirectory(), () => false)) return { ...folder, note: ' (not available right now)' };
+    let note = folder.shared ? '. Shared with other chats: changes there need approval' : '';
+    for (const name of INSTRUCTION_FILES) {
+      if (documentsBlock?.includes(`### ${at}/${name}\n`)) break;
+      if (await fs.stat(path.join(folder.path, name)).then(stat => stat.isFile(), () => false)) {
+        note += `. Read ${name} there before changing it`;
+        break;
+      }
+    }
+    return { ...folder, note };
+  }));
+  return foldersPromptBlock(path.resolve(cwd), rows);
+}
+
+/** Instruction files from every folder: the main one first, then the others in what is left of the budget. */
+async function contextDocuments(composer, meta, cwd, filesystemAccess, signal, folders = []) {
+  const main = await folderDocuments(composer, meta, cwd, filesystemAccess, signal);
+  if (!folders.length) return main;
+  const parts = [main].filter(Boolean);
+  let left = (Number.isFinite(meta.contextDocuments?.maxTotalChars) && meta.contextDocuments.maxTotalChars > 0
+    ? Math.floor(meta.contextDocuments.maxTotalChars) : 48_000) - main.length;
+  for (const folder of folders) {
+    if (left < 400) break;
+    const at = slashes(folder.path);
+    // Custom paths name files in the main folder. Reading them here would either
+    // repeat them or fail a turn over a file this folder was never meant to have.
+    const block = await folderDocuments(composer, { ...meta, contextDocuments: { ...meta.contextDocuments, customPaths: [], maxTotalChars: left } },
+      folder.path, 'workspace', signal, relative => `${at}/${relative}`).catch(error => { signal?.throwIfAborted(); console.warn(`[chats] instructions in ${folder.name} were not read:`, error.message); return ''; });
+    if (!block) continue;
+    const section = `The files below are the instructions for ${at}. They apply to work in that folder.\n\n${block}`;
+    parts.push(section);
+    left -= section.length;
+  }
+  return parts.join('\n\n');
+}
+
+async function folderDocuments(composer, meta, cwd, filesystemAccess, signal, label) {
   const raw = meta.contextDocuments ?? {};
   const documents = {
     enabledPresets: Array.isArray(raw.enabledPresets) ? raw.enabledPresets.filter(value => typeof value === 'string') : composer.defaultEnabledPresetIds(),
@@ -512,6 +562,7 @@ async function contextDocuments(composer, meta, cwd, filesystemAccess, signal) {
     } catch { return null; }
   }
   return composer.resolveContextDocumentsBlock(documents, {
+    ...(label ? { label } : {}),
     async readText(relative) {
       signal?.throwIfAborted();
       const full = await safePath(relative);
@@ -534,7 +585,7 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   if (typeof options.resolveTarget !== 'function') throw new TypeError('Chat preparation requires a trusted target resolver');
   signal?.throwIfAborted();
   const target = await options.resolveTarget(execution.chatId);
-  const { chat, scope } = target;
+  const { chat, scope, workspaceFolders = [] } = target;
   const adapters = createChatPreparationAdapters(options.adapters);
   const [profileSnapshot, live, transcript] = await Promise.all([
     executionProfile(command, execution, adapters),
@@ -620,7 +671,7 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   };
   const requiredDocuments = async () => {
     try {
-      return await runWithDeadline(documentSignal => contextDocuments(live.composer, meta, cwd, policy.filesystemAccess, documentSignal), { timeoutMs, signal });
+      return await runWithDeadline(documentSignal => contextDocuments(live.composer, meta, cwd, policy.filesystemAccess, documentSignal, workspaceFolders), { timeoutMs, signal });
     } catch (error) {
       signal?.throwIfAborted();
       if (error?.name === 'TimeoutError') throw new ChatContractError('capability_unavailable', 'Context document preparation exceeded its deadline. Check Context documents settings and the project files before retrying.');
@@ -630,19 +681,20 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   const customDocumentPaths = meta.contextDocuments?.customPaths;
   const readDocuments = Array.isArray(customDocumentPaths) && customDocumentPaths.some(value => typeof value === 'string' && value.trim())
     ? requiredDocuments
-    : () => optional('context-documents', documentSignal => contextDocuments(live.composer, meta, cwd, policy.filesystemAccess, documentSignal));
+    : () => optional('context-documents', documentSignal => contextDocuments(live.composer, meta, cwd, policy.filesystemAccess, documentSignal, workspaceFolders));
   // Historical variants may have captured an incomplete set of canonical sources.
   const capturedPrompt = snapshot.prompt;
   const capturedPromptProfile = capturedPrompt?.meta?.activePromptProfile;
   const useCapturedSources = capturedPrompt?.sources && (!capturedPromptProfile || capturedPromptProfile === 'full');
   const [codeMapBlock, contextDocumentsBlock, role, { block: workspaceReposBlock, hasGitRepo }] = await Promise.all([
-    codeMapEnabled ? firstTurn ? optional('code-map', enrichmentSignal => live.adapters.retrieveCodeMap({ cwd, query, composer: live.composer, signal: enrichmentSignal })) : replay.codeMapBlock : null,
+    codeMapEnabled ? firstTurn ? optional('code-map', enrichmentSignal => live.adapters.retrieveCodeMap({ cwd, query, composer: live.composer, signal: enrichmentSignal, workspaceFolders })) : replay.codeMapBlock : null,
     documentsEnabled ? firstTurn ? readDocuments() : replay.contextDocumentsBlock : null,
     useCapturedSources ? { sources: capturedPrompt.sources, workAgent: capturedPrompt.workAgent ?? null }
       : rolePromptSnapshot(live, effectiveChat),
-    workspaceRepos(cwd),
+    workspaceRepos(cwd, workspaceFolders),
   ]);
   enrichmentOmissions.sort((a, b) => a.kind.localeCompare(b.kind));
+  const foldersBlock = await workspaceFoldersBlock(cwd, workspaceFolders, documentsEnabled ? contextDocumentsBlock : '');
   signal?.throwIfAborted();
   const cli = inspection?.provider?.apiKind === 'agent-cli-v1';
   // The system prompt is the cached prefix of every request in a chat. Fix its
@@ -660,7 +712,7 @@ export async function prepareChatExecution({ command, execution, fence, signal }
       workAgentId: null, skillBody: turn?.skillBody ?? snapshot.prompt?.skillBody ?? null,
       memoryBlock: null, memoryEnabled: false, codeMapBlock: nonempty(codeMapBlock), codeMapInjectionEnabled: codeMapEnabled,
       contextDocumentsBlock: nonempty(contextDocumentsBlock), contextDocumentsInjectionEnabled: documentsEnabled,
-      chatLinksBlock: snapshot.prompt?.chatLinksBlock ?? null, workspaceReposBlock: nonempty(workspaceReposBlock), enabledToolIds: tools.map(row => row.function.name),
+      chatLinksBlock: snapshot.prompt?.chatLinksBlock ?? null, workspaceReposBlock: nonempty([foldersBlock, workspaceReposBlock].filter(Boolean).join('\n\n')), enabledToolIds: tools.map(row => row.function.name),
       skillIndexBlock: snapshot.prompt?.skillIndexBlock ?? null,
       preferStringEdits: !isPatchTrainedModel(model, inspection?.provider),
       infoPresetId: meta.activeInfoPresetId ?? 'general-assistant', planGranularity: meta.planning?.granularity ?? 'medium',

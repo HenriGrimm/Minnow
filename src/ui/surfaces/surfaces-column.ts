@@ -493,7 +493,7 @@ function renderPanelChrome(panel: SurfacePanel, view: PanelElements, chat: Chat)
   }
   const labels = tabs.map(id => contentTab(id) ? content?.describe(id as ContentTabId) : undefined);
   const signature = JSON.stringify([tabs, active, maximized, isPhone, split, Array.from(counts),
-    labels.map(label => label && [label.label, label.title, label.dirty, label.loading])]);
+    labels.map(label => label && [label.label, label.title, label.dirty, label.loading, label.folder])]);
   if (view.signature !== signature) {
     view.signature = signature;
     const focusId = view.strip.contains(document.activeElement) ? document.activeElement?.id : undefined;
@@ -516,6 +516,11 @@ function renderPanelChrome(panel: SurfacePanel, view: PanelElements, chat: Chat)
       const name = element('span', 'graphite-surface-tab-label');
       name.textContent = label;
       tab.append(details?.icon() ?? createIcon(item?.icon ?? 'fileText', { size: 14 }), name);
+      if (details?.folder) {
+        const folder = element('span', 'graphite-surface-tab-folder');
+        folder.textContent = details.folder;
+        tab.append(folder);
+      }
       if (details?.dirty) {
         const dot = element('span', 'graphite-surface-tab-dirty');
         dot.setAttribute('aria-hidden', 'true');
@@ -530,7 +535,7 @@ function renderPanelChrome(panel: SurfacePanel, view: PanelElements, chat: Chat)
         tab.append(badge);
       }
       tab.addEventListener('click', () => setActiveTab(panel, id));
-      const close = control(`Close ${label}`, 'close', () => void closeTab(panel, id));
+      const close = control(`Close ${label}${details?.folder ? ` in ${details.folder}` : ''}`, 'close', () => void closeTab(panel, id));
       close.id = `${tab.id}-close`;
       tabWrap.addEventListener('auxclick', event => {
         if (event.button !== 1) return;

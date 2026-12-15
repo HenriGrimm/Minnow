@@ -4,6 +4,7 @@ import {
   isInProgressStatus,
   isReviewStatus,
 } from '../../issues/taxonomy.ts';
+import { issueAddedFolder, issueFilePath } from '../../issues/workspace-scope.ts';
 import { getIssuesTaxonomySync } from '../../state/issues-taxonomy-store.ts';
 
 // ── Paths ────────────────────────────────────────────────────────────────────
@@ -38,9 +39,9 @@ export function issueCodeRefsToLaunch(issue: IssueCard): IssueLaunchCodeRef[] {
   const refs = issue.codeRefs ?? [];
   const out: IssueLaunchCodeRef[] = [];
   for (const ref of refs) {
-    const path = ref.path?.trim().replace(/\\/g, '/');
+    const path = issueFilePath(issue, ref.path ?? '');
     if (!path) continue;
-    const label = formatIssueCodeRefLine(ref) || path;
+    const label = formatIssueCodeRefLine({ ...ref, path }) || path;
     const text = ref.snippet?.trim() || `(code reference: ${label})`;
     out.push({
       path,
@@ -52,6 +53,12 @@ export function issueCodeRefsToLaunch(issue: IssueCard): IssueLaunchCodeRef[] {
   return out;
 }
 
+/** Where the work is, for an issue of an added folder. */
+function issueFolderLine(issue: IssueCard): string[] {
+  const folder = issueAddedFolder(issue);
+  return folder ? [`Folder: @${folder.id} (${folder.path.replace(/\\/g, '/')})`] : [];
+}
+
 /** Shared issue context block for Plan / Debug / Investigate seeds. */
 export function buildIssueContextBlock(issue: IssueCard): string {
   const lines = [
@@ -60,6 +67,7 @@ export function buildIssueContextBlock(issue: IssueCard): string {
     `Priority: ${issue.priority}`,
     `Status: ${issue.status}`,
     `Title: ${issue.title}`,
+    ...issueFolderLine(issue),
     '',
     'Description:',
     issue.description?.trim() || '(none)',
@@ -68,7 +76,7 @@ export function buildIssueContextBlock(issue: IssueCard): string {
     lines.push('', 'Notes:', issue.notes.trim());
   }
   const refs = (issue.codeRefs ?? [])
-    .map((r) => formatIssueCodeRefLine(r))
+    .map((r) => formatIssueCodeRefLine({ ...r, path: issueFilePath(issue, r.path) }))
     .filter(Boolean);
   if (refs.length) {
     lines.push('', 'Code links:', ...refs.map((r) => `- ${r}`));

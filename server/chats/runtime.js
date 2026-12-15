@@ -12,6 +12,7 @@ import { createChatCausality } from './causality.js';
 import { createChatQuestionRecovery } from './question-recovery.js';
 import { createChatCheckpointCoordinator } from './checkpoints.js';
 import { createChatNativeExecution } from './native-execution.js';
+import { resolveChatFolders } from './workspace-folders.js';
 import { subscribeNativePolicyChanges } from './native-policy-monitor.js';
 import { getMinnowHome } from '../config/home.js';
 import { readConfigJson } from '../config/store.js';
@@ -25,7 +26,7 @@ import { createChatRunnerDeps } from './runner-deps.js';
 import { resolveAgentModelSelection } from './model-selection.js';
 import { executeConversationTool } from './conversation-tools.js';
 import { createInProcessToolDispatch } from '../runner/tool-dispatch.js';
-import { createChatPolicy, intersectChatPolicies, assertChatToolAllowed, ChatPolicyError, isChatToolDenial } from './policy.js';
+import { createChatPolicy, intersectChatPolicies, assertChatToolAllowed, chatFilesystemCeiling, ChatPolicyError, isChatToolDenial } from './policy.js';
 import { getChatPermissionGrants } from './permission-grants.js';
 import { assertCallerCanTarget, assertExecutionCaller, createChatCaller } from './caller.js';
 import { ChatContractError } from './contracts.js';
@@ -230,6 +231,7 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
       return createChatNativeExecution({ repository, checkpoint, capturedPolicy: prepared.policy, resolveCurrentPolicy,
         subscribePolicyChanges: onInvalidate => subscribeNativePolicyChanges({ home: getMinnowHome(), cwd: prepared.cwd, providerId: prepared.model.providerId, onInvalidate }),
         chatId: execution.chatId, executionId: execution.executionId, fence, cwd: prepared.cwd, workspaceId: target.scope.workspaceId,
+        resolveFolders: () => resolveChatFolders(repository.getChat(execution.chatId)),
         providerId: prepared.model.providerId, modelId: prepared.model.id, cliVersion: selection.cliVersion,
         requestedNative: true, signal });
     },
@@ -254,17 +256,17 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
     onStatus: event => { service.notifyExecution(event); presentation.changed(event.chatId); },
     createToolDispatch: async (prepared, executionContext) => {
       const { command, execution, fence, signal, runtimeOwner } = executionContext;
-      const base = createInProcessToolDispatch({ cwd: prepared.cwd, modeId: prepared.policy.modeId,
+      const base = createInProcessToolDispatch({ cwd: prepared.cwd, workspaceFolders: () => resolveChatFolders(repository.getChat(command.chatId)), modeId: prepared.policy.modeId,
         permissionLevel: prepared.policy.permissionLevel, turnClamp: prepared.policy.turnClamp,
         allowedToolNames: Object.keys(prepared.policy.toolPermissions), runtimeOwner, activityChatId: command.chatId,
-        filesystemAccessCeiling: prepared.policy.filesystemAccess, shellSandboxMode: prepared.policy.shellSandboxMode });
+        filesystemAccessCeiling: chatFilesystemCeiling(prepared.policy, { isolated: true }), shellSandboxMode: prepared.policy.shellSandboxMode });
       return { ...base, execute: async (name, args, toolContext) => {
         if (toolHandlers.has(name)) return toolHandlers.get(name)({ name, args, toolContext, ...executionContext, prepared, context, service, repository });
         const target = assertExecutionScope(execution, await context.resolveTarget(command.chatId), prepared);
         const policy = intersectChatPolicies(prepared.policy, target.policy);
         try {
           assertChatToolAllowed(prepared.policy, name, args ?? {}, { currentPolicy: target.policy, approvalGranted: toolContext?.approvalGranted === true,
-            workspaceRoot: prepared.cwd, grants: getChatPermissionGrants(command.chatId) });
+            workspaceRoot: prepared.cwd, workspaceFolders: target.workspaceFolders, grants: getChatPermissionGrants(command.chatId) });
         } catch (error) {
           if (isChatToolDenial(error) || (error instanceof ChatPolicyError && error.reason === 'approval_required')) {
             return { content: `Error: ${error.message}`, isError: true };
@@ -275,10 +277,11 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
           repository, requests, execution, fence, prepared, signal, toolCallId: toolContext?.toolCallId,
           currentPolicy: policy, onChange: chatId => presentation.changed(chatId), onStatus: event => service.notifyExecution(event),
         });
-        const dispatch = createInProcessToolDispatch({ cwd: prepared.cwd, modeId: policy.modeId,
+        const dispatch = createInProcessToolDispatch({ cwd: prepared.cwd, workspaceFolders: target.workspaceFolders, modeId: policy.modeId,
           permissionLevel: policy.permissionLevel, turnClamp: policy.turnClamp,
           allowedToolNames: Object.keys(policy.toolPermissions), runtimeOwner, activityChatId: command.chatId,
-          filesystemAccessCeiling: policy.filesystemAccess, shellSandboxMode: policy.shellSandboxMode,
+          // A delegated chat in its own checkout must never edit its parent's, whatever is approved.
+          filesystemAccessCeiling: chatFilesystemCeiling(policy, { isolated: target.chat.agentConversation?.origin === 'delegated' && Boolean(target.chat.worktreeRoot) }), shellSandboxMode: policy.shellSandboxMode,
           interactiveApproval: toolContext?.approvalGranted === true });
         if (terminalTools.has(name)) {
           return dispatch.execute(name, { ...args, chatId: command.chatId, toolCallId: toolContext.toolCallId }, { ...toolContext, signal });

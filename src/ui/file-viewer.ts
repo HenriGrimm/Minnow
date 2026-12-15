@@ -21,6 +21,7 @@ import { resolveDocumentHtmlLoadUrl, resolvePreviewLoadUrl } from './preview-loa
 import { diagnoseImagePreviewFailure, filePreviewHttpError } from './file-preview-error';
 import { fileTreeListingRootsEqual, getFileTreeListingWorkspaceRoot } from './file-tree-listing-root';
 import { getCurrentWorkspaceInfo, getWorkspacePath } from '../state/workspace';
+import { addedFolderRootFor, treePathFromTool } from './file-tree-folders';
 import { getActivePreviewTabId, listPreviewTabs } from './preview-tab-store';
 import { fetchLspConfig } from '../lsp/config-client';
 import { notifyLspDocument } from '../lsp/completion-client';
@@ -1131,16 +1132,20 @@ export function renderActiveViewerTab(): void {
 // ── Tabs ─────────────────────────────────────────────────────────────────────
 
 /** Keep drafts in their tabs until the shell has actually replaced this renderer. */
-export async function confirmWorkspaceDrafts(): Promise<boolean> {
+/** Offer to save unsaved files before the workspace (or one folder of it, `within`) goes away. */
+export async function confirmWorkspaceDrafts(
+  { title = 'Switch workspace?', reason = 'switching', within }: { title?: string; reason?: string; within?: string } = {},
+): Promise<boolean> {
   const discarded = new Map<ViewerTabState, number>();
   for (;;) {
     snapshotOutgoingEditorTab();
-    const tab = listViewerTabs().find((item) => item.isDirty && discarded.get(item) !== item.revision);
+    const tab = listViewerTabs().find((item) => item.isDirty && discarded.get(item) !== item.revision &&
+      (!within || item.path.startsWith(`${within}/`)));
     if (!tab) return true;
     const revision = tab.revision;
     const { id } = await appChoice({
-      title: 'Switch workspace?',
-      message: `Save changes to "${tab.path}" before switching?`,
+      title,
+      message: `Save changes to "${tab.path}" before ${reason}?`,
       buttons: [
         { id: 'cancel', label: 'Cancel' },
         { id: 'discard', label: 'Discard' },
@@ -1688,7 +1693,12 @@ export interface OpenFileInViewerOptions {
 
 /** Give files from a second checkout distinct tab keys even when their relative paths match. */
 export function checkoutFileTabPath(path: string, checkout = getFileTreeListingWorkspaceRoot() || getCurrentWorkspaceInfo().path): string {
-  if (!checkout || /^(?:[A-Za-z]:[\\/]|[\\/])/.test(path)) return path;
+  if (/^(?:[A-Za-z]:[\\/]|[\\/]|@)/.test(path)) {
+    // One file, one tab: absolute and `@folder` paths take the tree's spelling when the tree shows the same checkout.
+    const shown = treePathFromTool(path);
+    return fileTreeListingRootsEqual(checkout, getFileTreeListingWorkspaceRoot()) || addedFolderRootFor(shown) ? shown : path;
+  }
+  if (!checkout) return path;
   const absolute = checkout.replace(/\\/g, '/').replace(/\/+$/, '') + '/' + path;
   const existingRoot = getViewerTab(path)?.workspaceRoot;
   if (!fileTreeListingRootsEqual(checkout, getFileTreeListingWorkspaceRoot()) ||
@@ -1843,7 +1853,8 @@ export async function openFileInViewer(
     if (await routeCodeWindowCommand({ kind: 'file', path: relativePath, workspacePath: workspace, checkoutPath: checkout })) return;
   }
   relativePath = checkoutFileTabPath(relativePath, checkout);
-  options = { ...options, workspaceRoot: checkout };
+  // A file in an added folder belongs to that folder: its links, preview and diff resolve there.
+  options = { ...options, workspaceRoot: addedFolderRootFor(relativePath) ?? checkout };
   requestEditorFocus(relativePath);
   if (isImageFilePath(relativePath)) {
     await openWorkspaceImageInViewer(relativePath, options);

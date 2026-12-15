@@ -43,11 +43,19 @@ mock.module('../../src/state/git-api.ts', { namedExports: {
   gitShow: async () => nextShow ? nextShow() : ({ ok: true, patch: PATCH }),
   gitDiff: async () => ({ ok: true, patch: PATCH }),
 }});
-mock.module('../../src/state/workspace.ts', { namedExports: { getWorkspacePath: () => workspace } });
+let folders: Array<{ id: string; name: string; path: string; isMain: boolean }> = [];
+let foldersChanged = () => {};
+const asked: Array<string | undefined> = [];
+const opened: string[] = [];
+mock.module('../../src/state/workspace.ts', { namedExports: {
+  getWorkspacePath: () => workspace, getLoadedWorkspaceFolders: () => folders,
+  subscribeWorkspace: (listener: () => void) => { foldersChanged = listener; return () => {}; },
+  loadWorkspaceFromServer: async () => {},
+} });
 mock.module('../../src/ui/file-layout.ts', { namedExports: { showViewerSplit() {}, hideViewerSplit() {} } });
 mock.module('../../src/ui/file-viewer.ts', { namedExports: { dismissFileViewerForPreview: async () => true } });
 mock.module('../../src/ui/app-dialog.ts', { namedExports: { appConfirm: async () => false } });
-mock.module('../../src/ui/code-ref-link.ts', { namedExports: { openCodeRefInViewer: () => { editorOpens++; } } });
+mock.module('../../src/ui/code-ref-link.ts', { namedExports: { openCodeRefInViewer: (ref: { workspacePath: string }) => { editorOpens++; opened.push(ref.workspacePath); } } });
 mock.module('../../src/ui/code-map/export.ts', { namedExports: { sceneToPng: async () => null } });
 mock.module('../../src/ui/code-map/viewport.ts', { namedExports: {
   createViewport: () => ({
@@ -57,7 +65,7 @@ mock.module('../../src/ui/code-map/viewport.ts', { namedExports: {
 }});
 mock.module('../../src/brain/client.ts', { namedExports: {
   fetchBrainCodeStatus: async () => ({ enabled: true, fileCount: 2, symbolCount: 2 }),
-  fetchCodeMapArchitecture: async () => ({
+  fetchCodeMapArchitecture: async (options?: { workspaceRoot?: string }) => (asked.push(options?.workspaceRoot), {
     repo: 'demo', base: 'src', fileCount: 2, symbolCount: 2, edges: [], externals: [],
     groups: [{ id: 'src', path: 'src', name: 'src', test: false, files: 2, symbols: 2 }],
     modules: [{ id: 'src', group: 'src', path: 'src', name: 'src', loose: true, test: false, files: 2, symbols: 2, lines: 20 }],
@@ -82,7 +90,7 @@ before(() => {
   }
   document.body.innerHTML = `
     <div id="chatArea" class="chat-area--code-brain-map">
-      <div id="codeMap"><div class="code-map-bar"></div>
+      <div id="codeMap"><div class="code-map-bar"><nav id="codeMapCrumbs"></nav></div>
         <div id="codeMapTabs"><button data-view="architecture">Architecture</button><button data-view="files">Files</button></div>
         <div id="codeMapStage"><div id="codeMapViewport"><div id="codeMapScene">
           <svg id="codeMapEdges"></svg><div id="codeMapNodes"></div>
@@ -221,6 +229,41 @@ test('late commit loads and closing a pending load cannot restore stale review',
   finish({ ok: true, patch: PATCH });
   assert.deepEqual(await pending, { ok: false, cancelled: true });
   assert.equal(getGitCommitReview(), null);
+});
+
+test('with several folders the map shows one at a time, and opens its files by absolute path', async () => {
+  assert.equal(document.getElementById('codeMapFolder'), null);
+  const main = workspace;
+  folders = [{ id: '.', name: 'web', path: main, isMain: true }, { id: 'api', name: 'api', path: 'C:/code/api', isMain: false }];
+  foldersChanged();
+  await settle();
+  try {
+    const select = document.querySelector<HTMLSelectElement>('#codeMapFolder select')!;
+    assert.deepEqual([...select.options].map(option => option.textContent), ['web', 'api']);
+    assert.equal(select.value, main);
+    select.value = 'C:/code/api';
+    select.dispatchEvent(new win.Event('change') as unknown as Event);
+    await settle();
+    assert.equal(asked.at(-1), 'C:/code/api');
+    card('src')!.dispatchEvent(new win.MouseEvent('dblclick', { bubbles: true }) as unknown as Event);
+    await settle();
+    card('src/a.ts')!.dispatchEvent(new win.MouseEvent('dblclick', { bubbles: true }) as unknown as Event);
+    assert.equal(opened.at(-1), 'C:/code/api/src/a.ts');
+    // A commit in the main folder brings its own map back; removing the folder does too.
+    await openCommit();
+    assert.equal(select.value, main);
+    assert.equal(card('src/a.ts')?.getAttribute('aria-pressed'), 'true');
+    closeGitCommitDiffPanel();
+    select.value = 'C:/code/api';
+    select.dispatchEvent(new win.Event('change') as unknown as Event);
+    await settle();
+  } finally {
+    folders = [];
+    foldersChanged();
+    await settle();
+  }
+  assert.equal(document.getElementById('codeMapFolder'), null);
+  assert.equal(asked.at(-1), main);
 });
 
 test('default workspace scope is captured and an empty commit has an explicit empty diff', async () => {

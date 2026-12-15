@@ -3,7 +3,7 @@ import {
   removeRecentWorkspace,
   type WorkspaceRecentItem,
 } from '../config/workspace-api';
-import { getWorkspaceRecentItems, setWorkspaceFromServer } from '../state/workspace';
+import { getWorkspaceLabel, getWorkspacePath, getWorkspaceRecentItems, setWorkspaceFromServer } from '../state/workspace';
 import { normalizeWorkspacePath } from '../lib/normalize-workspace-path';
 import {
   closeOpenWorkspace,
@@ -14,6 +14,10 @@ import { markPreviewOccluder, unmarkPreviewOccluder } from './preview-occlusion'
 import { openShellOverlay, shellOverlayClosed } from './shell-overlay-state';
 import { createIcon } from './icon';
 import { placeFloating } from './components/position';
+import { isContextMenuOpen, openContextMenu } from './context-menu';
+import { getWorkspaceFolders, type WorkspaceFolder } from '../state/workspace-folders';
+import { isPairedDevice } from '../api/session-token';
+import { gitBranchForPath } from './workspace-folder-branches';
 export type WorkspaceMenuStatusState = 'ok' | 'err' | 'spin';
 
 /** Injectable deps so tests avoid importing tools/config or status chains. */
@@ -158,13 +162,14 @@ function attachGlobalListeners(): void {
     if (!menuEl || !anchorBtn) return;
     // The folder-name label toggles the menu too; let its click close it instead.
     const control = anchorBtn.closest('.workspace-control') ?? anchorBtn;
-    if (menuEl.contains(target) || control.contains(target)) return;
+    // A folder's own action menu opens outside this one.
+    if (menuEl.contains(target) || control.contains(target) || isContextMenuOpen()) return;
     closeWorkspaceMenu();
   };
   document.addEventListener('pointerdown', outsidePointerHandler, true);
 
   escapeHandler = (e: KeyboardEvent) => {
-    if (e.key !== 'Escape') return;
+    if (e.key !== 'Escape' || isContextMenuOpen()) return;
     e.preventDefault();
     closeWorkspaceMenu();
     anchorBtn?.focus({ preventScroll: true });
@@ -222,8 +227,8 @@ function createRecentRow(item: WorkspaceRecentItem): HTMLLIElement {
 
   const pathLine = document.createElement('span');
   pathLine.className = 'workspace-menu__path';
-  pathLine.textContent = item.path;
-  li.title = item.path;
+  pathLine.textContent = (item.folderCount ?? 1) > 1 ? `${item.folderCount} folders · ${item.path}` : item.path;
+  li.title = (item.folderPaths ?? [item.path]).join('\n');
 
   li.appendChild(check);
   li.appendChild(mark);
@@ -246,6 +251,19 @@ function createRecentRow(item: WorkspaceRecentItem): HTMLLIElement {
   }
 
   if (!item.exists) {
+    if (!isPairedDevice()) {
+      const locate = document.createElement('button');
+      locate.type = 'button';
+      locate.className = 'workspace-menu__locate';
+      locate.textContent = 'Locate…';
+      locate.setAttribute('aria-label', `Locate ${item.label}`);
+      locate.addEventListener('click', (event) => {
+        event.stopPropagation();
+        closeWorkspaceMenu();
+        void folderActions().then((actions) => actions.locateWorkspace(item.path, item.label));
+      });
+      li.appendChild(locate);
+    }
     const removeBtn = document.createElement('button');
     removeBtn.type = 'button';
     removeBtn.className = 'workspace-menu__remove';
@@ -335,26 +353,151 @@ async function selectRecentWorkspace(absPath: string): Promise<void> {
   }
 }
 
+const folderActions = () => import('./workspace-folder-actions');
+
+/** One folder of the open workspace: name, branch and path, with its actions behind ⋯. */
+function createFolderRow(folder: WorkspaceFolder): HTMLLIElement {
+  const li = document.createElement('li');
+  li.className = 'workspace-menu__item workspace-menu__folder';
+  li.dataset.workspacePath = folder.path;
+  li.setAttribute('role', 'menuitem');
+  li.setAttribute('aria-haspopup', 'menu');
+  li.tabIndex = -1;
+  li.title = folder.path;
+  const missing = folder.exists === false;
+  if (missing) li.classList.add('workspace-menu__folder--missing');
+
+  const mark = document.createElement('span');
+  mark.className = 'workspace-menu__check';
+  mark.setAttribute('aria-hidden', 'true');
+  mark.append(createIcon('folder', { size: 14 }));
+  const label = document.createElement('span');
+  label.className = 'workspace-menu__label';
+  const name = document.createElement('span');
+  name.textContent = folder.name;
+  label.append(name);
+  if (folder.isMain) {
+    const tag = document.createElement('span');
+    tag.className = 'workspace-menu__tag';
+    tag.textContent = 'Main';
+    label.append(tag);
+  }
+  if (!missing) {
+    const branch = document.createElement('span');
+    branch.className = 'workspace-menu__branch';
+    label.append(branch);
+    void gitBranchForPath(folder.path).then((value) => {
+      if (!value || !branch.isConnected) return;
+      branch.replaceChildren(createIcon('gitBranch', { size: 12 }), value);
+    });
+  }
+  const pathLine = document.createElement('span');
+  pathLine.className = 'workspace-menu__path';
+  if (missing) pathLine.textContent = `Not found · ${folder.path}`;
+  else {
+    // Folders of one workspace often share a long start, so the end is what must stay visible.
+    pathLine.classList.add('workspace-menu__path--end');
+    const text = document.createElement('bdi');
+    text.dir = 'ltr';
+    text.textContent = folder.path;
+    pathLine.append(text);
+  }
+  li.append(mark, label, pathLine);
+
+  const openActions = (anchor: HTMLElement) => void folderActions().then(({ folderMenuItems }) => {
+    openContextMenu({ anchor, restoreFocus: anchor, label: `Actions for ${folder.name}`,
+      items: folderMenuItems(folder).map((item) => ('onSelect' in item
+        ? { ...item, onSelect: () => { closeWorkspaceMenu(); return item.onSelect(); } } : item)) });
+  });
+  if (missing && !isPairedDevice()) {
+    const locate = document.createElement('button');
+    locate.type = 'button';
+    locate.className = 'workspace-menu__locate';
+    locate.textContent = 'Locate…';
+    locate.setAttribute('aria-label', `Locate ${folder.name}`);
+    locate.addEventListener('click', (event) => {
+      event.stopPropagation();
+      closeWorkspaceMenu();
+      void folderActions().then(async (actions) => {
+        await (folder.isMain ? actions.locateWorkspace(folder.path, getWorkspaceLabel()) : actions.locateFolder(folder));
+      });
+    });
+    li.append(locate);
+  }
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'workspace-menu__more';
+  more.append(createIcon('more', { size: 14 }));
+  more.setAttribute('aria-label', `Actions for ${folder.name}`);
+  more.title = 'Folder actions';
+  more.addEventListener('click', (event) => { event.stopPropagation(); openActions(more); });
+  li.append(more);
+  li.addEventListener('click', () => openActions(li));
+  li.addEventListener('contextmenu', (event) => { event.preventDefault(); openActions(more); });
+  return li;
+}
+
+function createActionRow(label: string, icon: Parameters<typeof createIcon>[0], run: () => void): HTMLLIElement {
+  const li = document.createElement('li');
+  li.setAttribute('role', 'none');
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'workspace-menu__action';
+  button.setAttribute('role', 'menuitem');
+  button.append(createIcon(icon, { size: 14 }), label);
+  button.addEventListener('click', () => { closeWorkspaceMenu(); run(); });
+  li.append(button);
+  return li;
+}
+
+function createHeading(text: string): HTMLLIElement {
+  const li = document.createElement('li');
+  li.className = 'workspace-menu__heading';
+  li.setAttribute('role', 'presentation');
+  li.textContent = text;
+  return li;
+}
+
+function createDivider(): HTMLLIElement {
+  const li = document.createElement('li');
+  li.className = 'workspace-menu__divider';
+  li.setAttribute('role', 'separator');
+  return li;
+}
+
+/**
+ * The open workspace: its folders and what can be done to it. With one folder
+ * there is nothing to list, so only the actions show.
+ */
+function paintCurrentWorkspace(menu: HTMLUListElement): void {
+  const folders = getWorkspaceFolders();
+  if (!getWorkspacePath() || folders.length === 0) return;
+  if (folders.length > 1) {
+    menu.append(createHeading(`Folders in ${getWorkspaceLabel()}`), ...folders.map(createFolderRow));
+  }
+  if (!isPairedDevice()) {
+    menu.append(
+      createActionRow('Add folder…', 'addFolder', () => void folderActions().then((m) => m.addFoldersToWorkspace())),
+      createActionRow('Rename workspace…', 'edit', () => void folderActions().then((m) => m.renameCurrentWorkspace())),
+    );
+  }
+  if (menu.childElementCount) menu.append(createDivider());
+}
+
 /** Paint MRU rows plus footer actions into the menu element. */
 function paintWorkspaceMenuList(menu: HTMLUListElement, recent: WorkspaceRecentItem[]): void {
   const focused = menu.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
   const workspace = focused?.closest<HTMLElement>('[data-workspace-path]')?.dataset.workspacePath;
   const action = focused?.className;
   menu.innerHTML = '';
-  const title = document.createElement('li');
-  title.className = 'workspace-menu__heading';
-  title.setAttribute('role', 'presentation');
-  title.textContent = 'Recent workspaces';
-  menu.appendChild(title);
+  paintCurrentWorkspace(menu);
+  menu.appendChild(createHeading('Recent workspaces'));
 
   for (const item of recent) {
     menu.appendChild(createRecentRow(item));
   }
 
-  const divider = document.createElement('li');
-  divider.className = 'workspace-menu__divider';
-  divider.setAttribute('role', 'separator');
-  menu.appendChild(divider);
+  menu.appendChild(createDivider());
 
   const openLi = document.createElement('li');
   openLi.setAttribute('role', 'none');

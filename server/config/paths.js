@@ -19,6 +19,7 @@ export const ALLOWED_CONFIG_FILES = new Set([
   'appearance.json',
   'default-model.json',
   'model-reasoning-defaults.json',
+  'workspaces.json',
 ]);
 
 /**

@@ -323,6 +323,58 @@ describe('welcome-page', { concurrency: false }, () => {
     setLocalServerAvailable(false);
   });
 
+  test('a workspace made from several folders keeps the first as its main one', async () => {
+    setupWelcomeDom();
+    resetWelcomeStateForTests();
+    resetWorkspaceStateForTests();
+    setLocalServerAvailable(true);
+    const html = await fs.readFile(new URL('../../index.html', import.meta.url), 'utf8');
+    document.body.innerHTML = html.match(/<main id="welcomeView"[\s\S]*?<\/main>/)[0] + '<span id="sDot"></span><span id="sText"></span>';
+    const originalFetch = globalThis.fetch;
+    const changes = [];
+    const reply = (body, status = 200) => new Response(JSON.stringify(body), { status });
+    globalThis.fetch = async (url, init) => {
+      const body = init?.body ? JSON.parse(init.body) : {};
+      if (String(url) === '/api/workspace/folders/check') {
+        return body.path === '/code/web/inner'
+          ? reply({ error: 'inner is already covered: it is inside web.', code: 'inside-folder' }, 409) : reply({ ok: true, path: body.path });
+      }
+      if (init?.method && init.method !== 'GET') {
+        changes.push([init.method, String(url).replace('/api/workspace', ''), body]);
+        return String(url) === '/api/workspace' ? reply({ error: 'Opening failed' }, 400) : reply({ ok: true, path: body.workspace, folders: [] });
+      }
+      return originalFetch(url, init);
+    };
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+    initWelcomePage();
+    document.getElementById('btnWelcomeCreateProject').click();
+    await tick();
+    assert.equal(document.getElementById('welcomeLocationHint').classList.contains('hidden'), false);
+    const { addSetupFolder } = await import('../../src/ui/welcome-folders.ts');
+    await addSetupFolder('/code/web');
+    await addSetupFolder('/code/api');
+    await addSetupFolder('/code/api');
+    await assert.rejects(addSetupFolder('/code/web/inner'), /already covered/);
+    const names = () => [...document.querySelectorAll('#welcomeFolderList .ws-folder-pick__name')].map((node) => node.textContent);
+    assert.deepEqual(names(), ['web Main', 'api']);
+    assert.equal(document.getElementById('welcomeLocationHint').classList.contains('hidden'), true);
+    document.querySelector('[aria-label="Make api the main folder"]').click();
+    assert.deepEqual(names(), ['api Main', 'web']);
+
+    document.getElementById('welcomeProjectName').value = 'My: shop';
+    document.getElementById('btnWelcomeCreateSubmit').click();
+    for (let i = 0; i < 20 && changes.length < 3; i += 1) await tick();
+    assert.deepEqual(changes, [
+      ['POST', '/folders', { path: '/code/web', workspace: '/code/api' }],
+      ['PUT', '/name', { name: 'My: shop', workspace: '/code/api' }],
+      ['PUT', '', { path: '/code/api' }],
+    ]);
+    await tick();
+    document.getElementById('btnWelcomeCreateCancel').click();
+    globalThis.fetch = originalFetch;
+    setLocalServerAvailable(false);
+  });
+
   test('validateProjectFolderName rejects invalid names', () => {
     assert.equal(validateProjectFolderName(''), 'Enter a project name');
     assert.equal(validateProjectFolderName('bad/name'), 'Name contains invalid characters');

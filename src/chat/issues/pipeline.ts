@@ -15,6 +15,7 @@ import { findChatById } from '../../state/sessions.ts';
 import type { ChatRunTargetChoice } from '../../state/chat-worktree.ts';
 import { routeCodeWindowCommand } from '../../os/code-window-command.ts';
 import type { Chat, IssueCard, IssueMessageSnapshot } from '../../types.ts';
+import { issueAddedFolder, issueRunWorkspacePath } from '../../issues/workspace-scope.ts';
 import { isTriageStatus } from '../../issues/taxonomy.ts';
 import { getIssuesTaxonomySync } from '../../state/issues-taxonomy-store.ts';
 import { buildIssueExpandTask, canExpandIssueWithAgent } from './expand-task.ts';
@@ -119,6 +120,13 @@ export function resolveIssueSubAgentChatId(
 
 // ── Activity ─────────────────────────────────────────────────────────────────
 
+/** An added folder's issue can have chats in this workspace and in the folder's own. */
+function issueChatWorkspacePath(issue: IssueCard, chatId: string): string {
+  return issueAddedFolder(issue)
+    ? findChatById(chatId)?.workspacePath || issueRunWorkspacePath(issue)
+    : issue.workspacePath;
+}
+
 /** Open the sub-agent drawer or board chat behind the workflow activity chip. */
 export async function openIssueActivity(issue: IssueCard): Promise<boolean> {
   const target = issueActivityTarget(issue);
@@ -127,14 +135,14 @@ export async function openIssueActivity(issue: IssueCard): Promise<boolean> {
   const { switchChat } = await import('../../ui/sidebar.ts');
 
   if (target.kind === 'chat') {
-    if (await routeCodeWindowCommand({ kind: 'chat', chatId: target.chatId, workspacePath: issue.workspacePath })) return true;
+    if (await routeCodeWindowCommand({ kind: 'chat', chatId: target.chatId, workspacePath: issueChatWorkspacePath(issue, target.chatId) })) return true;
     switchChat(target.chatId);
     return true;
   }
 
   const chatId = resolveIssueSubAgentChatId(issue, target.runId);
   if (!chatId) return false;
-  if (await routeCodeWindowCommand({ kind: 'activity', chatId, runId: target.runId, workspacePath: issue.workspacePath })) return true;
+  if (await routeCodeWindowCommand({ kind: 'activity', chatId, runId: target.runId, workspacePath: issueChatWorkspacePath(issue, chatId) })) return true;
 
   switchChat(chatId);
   const { openSubAgentDrawer } = await import('../../ui/sub-agent-drawer.ts');
@@ -154,7 +162,7 @@ function ensureIssueWorkflowChat(issue: IssueCard, namePrefix: string): Chat | n
   const chat = ensureBackgroundChat({
     key: issueBackgroundChatKey(issue),
     name: `${namePrefix}: ${issue.title.slice(0, 48)}`,
-    workspacePath: issue.workspacePath,
+    workspacePath: issueRunWorkspacePath(issue),
     modeId: 'build',
   });
   if (!chat) return null;
@@ -218,7 +226,7 @@ export async function runIssuePlanChat(
       issue: issueMessageSnapshot(issue),
       modeId: 'plan',
       seed,
-      workspacePath: issue.workspacePath,
+      workspacePath: issueRunWorkspacePath(issue),
       codeRefs,
       runTarget,
     });
@@ -274,7 +282,7 @@ export async function runIssueForegroundChat(
       issue: issueMessageSnapshot(issue),
       modeId,
       seed,
-      workspacePath: issue.workspacePath,
+      workspacePath: issueRunWorkspacePath(issue),
       codeRefs,
       runTarget,
     });

@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { describe, test } from 'node:test';
+import { describe, test, type TestContext } from 'node:test';
 import { Window } from 'happy-dom';
 import { resolveBrainMemoryRoute } from '../../src/ui/brain-memory-routing.ts';
 import { groupMemories, renderMemoriesSection, resetMemoriesSectionForTests } from '../../src/ui/brain/memories-section.ts';
@@ -33,6 +33,25 @@ function memory(partial: Partial<MemoryRecord>): MemoryRecord {
 }
 
 const limits = { title: 100, body: 1200, evidence: 300 };
+
+/** The real section markup in a fresh window. */
+function mountMemories(t: TestContext): Window {
+  const win = new Window();
+  const previous = { window: globalThis.window, document: globalThis.document,
+    HTMLElement: globalThis.HTMLElement, fetch: globalThis.fetch, available: isLocalServerAvailable() };
+  Object.assign(globalThis, { window: win, document: win.document, HTMLElement: win.HTMLElement });
+  setLocalServerAvailableForTests(true);
+  t.after(() => {
+    Object.assign(globalThis, { window: previous.window, document: previous.document,
+      HTMLElement: previous.HTMLElement, fetch: previous.fetch });
+    setLocalServerAvailableForTests(previous.available);
+    win.happyDOM.abort();
+  });
+  resetMemoriesSectionForTests();
+  document.body.innerHTML = html.match(/<section id="brainSection-memories"[\s\S]*?<\/section>/)![0];
+  document.getElementById('brainSection-memories')!.classList.add('is-active');
+  return win;
+}
 
 describe('brain memories section', () => {
   test('memories rail and panel exist in index.html', () => {
@@ -159,20 +178,7 @@ describe('brain memories section', () => {
   });
 
   test('live changes refresh the list without replacing a draft; edits send the loaded revision', async t => {
-    const win = new Window();
-    const previous = { window: globalThis.window, document: globalThis.document,
-      HTMLElement: globalThis.HTMLElement, fetch: globalThis.fetch, available: isLocalServerAvailable() };
-    Object.assign(globalThis, { window: win, document: win.document, HTMLElement: win.HTMLElement });
-    setLocalServerAvailableForTests(true);
-    t.after(() => {
-      Object.assign(globalThis, { window: previous.window, document: previous.document,
-        HTMLElement: previous.HTMLElement, fetch: previous.fetch });
-      setLocalServerAvailableForTests(previous.available);
-      win.happyDOM.abort();
-    });
-    resetMemoriesSectionForTests();
-    document.body.innerHTML = html.match(/<section id="brainSection-memories"[\s\S]*?<\/section>/)![0];
-    document.getElementById('brainSection-memories')!.classList.add('is-active');
+    const win = mountMemories(t);
     let rows = [memory({ id: 'initial', title: 'Original decision', revision: 'r1' })];
     const submitted: Record<string, unknown>[] = [];
     globalThis.fetch = async (input, init) => {
@@ -208,5 +214,51 @@ describe('brain memories section', () => {
     win.dispatchEvent(new win.Event('minnow:memory-changed'));
     await new Promise(resolve => setTimeout(resolve, 10));
     assert.ok(document.querySelector('[data-memory-select="next-save"]'));
+  });
+
+  test('several folders: a menu narrows the page to one, and new memories can go to it', async t => {
+    const win = mountMemories(t);
+    const submitted: Record<string, unknown>[] = [];
+    let several = true;
+    globalThis.fetch = async (input, init) => {
+      if (init?.method === 'POST') {
+        submitted.push(JSON.parse(String(init.body)));
+        return Response.json(memory({ id: 'new' }), { status: 201 });
+      }
+      if (!String(input).includes('/api/brain/memories')) return Response.json({ enabled: true });
+      return Response.json({
+        project: { key: 'web--1', label: 'web' }, kinds: ['decision'], limits,
+        ...(several ? { folders: [{ id: '.', name: 'web' }, { id: 'api', name: 'api' }] } : {}),
+        memories: [memory({ id: 'w', title: 'Web one', folder: several ? '.' : undefined }),
+          ...(several ? [memory({ id: 'a', title: 'Api one', folder: 'api' })] : []),
+          memory({ id: 'u', title: 'Mine', scope: 'user', kind: 'preference' })],
+      });
+    };
+    const shown = () => [...document.querySelectorAll<HTMLElement>('#brainMemoryList [data-memory-select]')].map(row => row.dataset.memorySelect);
+    await renderMemoriesSection();
+    const menu = document.getElementById('brainMemoryFolder') as HTMLSelectElement;
+    assert.deepEqual([...menu.options].map(option => option.textContent), ['All folders', 'web', 'api']);
+    assert.deepEqual(shown(), ['w', 'a', 'u']);
+    assert.deepEqual([...document.querySelectorAll('#brainMemoryList .bm-row__folder')].map(tag => tag.textContent), ['web', 'api']);
+
+    menu.value = 'api';
+    menu.dispatchEvent(new win.Event('change') as unknown as Event);
+    assert.deepEqual(shown(), ['a', 'u']);
+    assert.match(document.querySelector('.bm-group__title')!.textContent!, /Project · api/);
+
+    (document.getElementById('brainMemoryAdd') as HTMLButtonElement).click();
+    const scope = document.getElementById('brainMemoryAddScope') as HTMLSelectElement;
+    assert.deepEqual([...scope.options].map(option => option.textContent), ['web', 'api', 'All projects']);
+    assert.equal(scope.value, 'api');
+    (document.getElementById('brainMemoryAddTitle') as HTMLInputElement).value = 'T';
+    (document.getElementById('brainMemoryAddBody') as HTMLTextAreaElement).value = 'B';
+    several = false;
+    (document.getElementById('brainMemoryAddSubmit') as HTMLButtonElement).click();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual([submitted[0].scope, submitted[0].folder], ['project', 'api']);
+    // The folder was removed meanwhile: the page is back to how it looks with one.
+    assert.equal(document.getElementById('brainMemoryFolder'), null);
+    assert.deepEqual(shown(), ['w', 'u']);
+    assert.equal(document.querySelector('.bm-row__folder'), null);
   });
 });

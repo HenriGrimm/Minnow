@@ -10,13 +10,12 @@ import {
   updateDevServer,
 } from './registry.js';
 import {
-  listDevServerStatuses,
   restartDevServerById,
   startDevServerById,
   stopDevServerById,
 } from './manager.js';
+import { devServerRef, listWorkspaceDevServers, resolveDevServerFolder, resolveDevServerRef } from './folders.js';
 import { validateAllowedWorkspaceRoot } from '../chats-workspace/paths.js';
-import { getEffectiveWorkspaceRoot } from '../runtime/path-access.js';
 
 /**
  * @param {unknown} value
@@ -66,7 +65,7 @@ async function resolveWorktreeRoot(value) {
 }
 
 /**
- * @param {Awaited<ReturnType<typeof listDevServerStatuses>>['servers'][number]} item
+ * @param {Awaited<ReturnType<typeof listWorkspaceDevServers>>['servers'][number]} item
  */
 function formatListRow(item) {
   const source = item.def?.source ?? 'user';
@@ -75,7 +74,8 @@ function formatListRow(item) {
   const auto = item.def?.autoStart ? ' autoStart' : '';
   const cmd = item.command ? ` cmd="${item.command}"` : '';
   const err = item.error ? ` error="${item.error}"` : '';
-  return `- ${item.name} (id=${item.id}, status=${item.status}, source=${source}${port}${network}${auto}${cmd}${err})`;
+  const folder = item.folder ? ` folder=${item.folder.name}` : '';
+  return `- ${item.name} (id=${item.id}, status=${item.status}, source=${source}${port}${network}${auto}${cmd}${folder}${err})`;
 }
 
 /**
@@ -106,10 +106,9 @@ function formatDefinition(def) {
  */
 export async function toolManageDevServers(args) {
   const action = String(args.action ?? 'list').trim().toLowerCase();
-  const root = getEffectiveWorkspaceRoot();
 
   if (action === 'list') {
-    const { servers } = await listDevServerStatuses(root);
+    const { servers } = await listWorkspaceDevServers();
     if (servers.length === 0) {
       return 'No dev servers registered. Use action=create or write startup.md at the workspace root.';
     }
@@ -124,7 +123,10 @@ export async function toolManageDevServers(args) {
     if (!command) return 'Error: command is required for create';
 
     let worktreeRoot;
+    let root;
+    let folder;
     try {
+      ({ root, folder } = resolveDevServerFolder(args.folder));
       worktreeRoot = await resolveWorktreeRoot(args.worktreeRoot);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -144,7 +146,7 @@ export async function toolManageDevServers(args) {
         order: optionalNumber(args.order),
         worktreeRoot,
       });
-      return `Created dev server "${created.name}" (id=${created.id}).\n${formatDefinition(created)}`;
+      return `Created dev server "${created.name}" (id=${devServerRef(created.id, folder)}).\n${formatDefinition({ ...created, id: devServerRef(created.id, folder) })}`;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       return `Error: ${message}`;
@@ -152,11 +154,12 @@ export async function toolManageDevServers(args) {
   }
 
   if (action === 'update') {
-    const id = optionalString(args.id);
-    if (!id) return 'Error: id is required for update';
+    const ref = optionalString(args.id);
+    if (!ref) return 'Error: id is required for update';
+    const { root, id, folder } = await resolveDevServerRef(ref);
 
     const existing = await getDevServerDefinition(root, id);
-    if (!existing) return `Error: dev server not found (${id})`;
+    if (!existing) return `Error: dev server not found (${ref})`;
 
     let worktreeRoot;
     if (args.worktreeRoot !== undefined) {
@@ -197,7 +200,7 @@ export async function toolManageDevServers(args) {
         updated.source === 'startup.md'
           ? ' Command/cwd/healthUrl remain authoritative from startup.md.'
           : '';
-      return `Updated dev server "${updated.name}" (id=${updated.id}).${note}\n${formatDefinition(updated)}`;
+      return `Updated dev server "${updated.name}" (id=${ref}).${note}\n${formatDefinition({ ...updated, id: devServerRef(updated.id, folder) })}`;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       return `Error: ${message}`;
@@ -205,15 +208,16 @@ export async function toolManageDevServers(args) {
   }
 
   if (action === 'delete') {
-    const id = optionalString(args.id);
+    const ref = optionalString(args.id);
     const confirmed = args.confirmed === true || args.confirm === true;
-    if (!id) return 'Error: id is required for delete';
+    if (!ref) return 'Error: id is required for delete';
     if (!confirmed) {
       return 'Deletion requires confirmation. Re-run with confirmed: true after user approval.';
     }
+    const { root, id } = await resolveDevServerRef(ref);
 
     const existing = await getDevServerDefinition(root, id);
-    if (!existing) return `Error: dev server not found (${id})`;
+    if (!existing) return `Error: dev server not found (${ref})`;
     if (existing.source === 'startup.md') {
       return 'Error: cannot delete startup.md-linked servers. Remove or edit startup.md instead.';
     }
@@ -221,7 +225,7 @@ export async function toolManageDevServers(args) {
     try {
       await stopDevServerById(root, id).catch(() => undefined);
       await deleteDevServer(root, id);
-      return `Deleted dev server "${existing.name}" (${id}).`;
+      return `Deleted dev server "${existing.name}" (${ref}).`;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       return `Error: ${message}`;
@@ -229,7 +233,8 @@ export async function toolManageDevServers(args) {
   }
 
   if (action === 'start' || action === 'stop' || action === 'restart') {
-    const id = optionalString(args.id) ?? 'primary';
+    const ref = optionalString(args.id) ?? 'primary';
+    const { root, id } = await resolveDevServerRef(ref);
 
     let worktreeRoot;
     try {
@@ -243,7 +248,7 @@ export async function toolManageDevServers(args) {
     if (!existing && id !== 'primary') {
       const all = await readDevServers(root);
       if (!all.some((s) => s.id === id)) {
-        return `Error: dev server not found (${id})`;
+        return `Error: dev server not found (${ref})`;
       }
     }
 
@@ -263,7 +268,7 @@ export async function toolManageDevServers(args) {
         {
           ok: true,
           action,
-          id,
+          id: ref,
           status: result.status,
           runId: result.runId ?? null,
           pid: result.pid ?? null,

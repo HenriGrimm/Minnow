@@ -92,6 +92,8 @@ export function buildPrDetail(
     reviewHost: HTMLElement;
     activeTab: PrDetailTab;
     onTab: (tab: PrDetailTab) => void;
+    /** Repository name, when the list covers several. */
+    repo?: string;
     /** Narrow panes: return to the list. */
     onBack?: () => void;
   },
@@ -100,6 +102,7 @@ export function buildPrDetail(
   wrap.setAttribute('aria-label', `Pull request #${pr.number}`);
   const tone: PillTone = pr.state === 'merged' ? 'merged' : pr.state === 'closed' ? 'closed' : pr.draft ? 'draft' : 'open';
   const eyebrow: HTMLElement[] = [statePill(prStateLabel(pr), tone), el('span', 'scc-prdetail__number', `#${pr.number}`)];
+  if (options.repo) eyebrow.unshift(el('span', 'scc-tag', options.repo));
   if (pr.author) eyebrow.push(el('span', 'scc-prdetail__author', pr.author));
   const age = relativeTime(pr.updatedAt);
   if (age) {

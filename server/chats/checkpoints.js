@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { snapshotCreateForCheckpoint } from '../git/git-ops.js';
-import { canonicalWorktreeMutationKey, coordinatedMutationWaited, withCoordinatedWorktreeMutation } from '../git/action-run-lock.js';
+import { canonicalWorktreeMutationKey, coordinatedMutationWaited, withCoordinatedWorktreeMutation, withCoordinatedWorktreeMutations } from '../git/action-run-lock.js';
 import { readChatCheckoutIdentity } from './context.js';
 import { ChatContractError } from './contracts.js';
 
@@ -51,10 +51,12 @@ export function createChatCheckpointCoordinator({ repository, capture = snapshot
         repository.assertFence(chatId, fence);
         if (await readChatCheckoutIdentity(cwd) !== identity) throw new ChatContractError('workspace_denied', 'The checkpoint checkout changed identity');
       };
-      const assertCurrent = async (activeId = '') => {
+      const assertCurrent = async (activeId = '', folders = []) => {
         await assertIdentity();
-        const uncertain = db.prepare("SELECT execution_id,chat_id FROM chat_workspace_checkpoints WHERE workspace_key=? AND state IN ('executing','uncertain') AND NOT (execution_id=? AND checkpoint_id=? AND state='executing') LIMIT 1")
-          .get(workspaceKey, executionId, activeId);
+        const unsettled = db.prepare("SELECT execution_id,chat_id FROM chat_workspace_checkpoints WHERE workspace_key=? AND state IN ('executing','uncertain') AND NOT (execution_id=? AND checkpoint_id=? AND state='executing') LIMIT 1");
+        // A chat whose main folder is one of ours may have left work unresolved there.
+        const uncertain = [workspaceKey, ...folders.map(canonicalWorktreeMutationKey)]
+          .map(key => unsettled.get(key, executionId, activeId)).find(Boolean);
         // Whoever holds the checkout must be moving toward release; nudge its
         // reconciler so a blocked edit never depends on a timer that is gone.
         if (uncertain && uncertain.execution_id !== executionId) { try { onInterruptedWork?.(uncertain.chat_id); } catch { /* best effort */ } }
@@ -79,16 +81,18 @@ export function createChatCheckpointCoordinator({ repository, capture = snapshot
         } finally { try { onTiming?.(stage, performance.now() - started); } catch { /* diagnostics */ } }
       };
       if (!snapshots) {
-        const admit = async (toolCallId, state) => {
+        const admit = async (toolCallId, state, folders) => {
           signal?.throwIfAborted();
-          await assertCurrent();
+          await assertCurrent('', folders);
           if (read(executionId, toolCallId)) throw new ChatContractError('recovery_required', 'A checkpointed mutation cannot be automatically repeated');
           write(toolCallId, state, {});
         };
         return {
           baseline: Promise.resolve({ skipped: 'no_snapshots' }),
-          effect: (toolCallId, operation) => withCoordinatedWorktreeMutation(cwd, async () => {
-            await admit(toolCallId, 'executing');
+          // `folders` are the added workspace folders this call may change. The main
+          // checkout is always held too: it keys the journal row.
+          effect: (toolCallId, operation, { folders = [] } = {}) => withCoordinatedWorktreeMutations([cwd, ...folders], async () => {
+            await admit(toolCallId, 'executing', folders);
             let result;
             // The operation learns whether admission waited, so it re-checks
             // live policy only when a stale grant was actually possible.
@@ -102,8 +106,8 @@ export function createChatCheckpointCoordinator({ repository, capture = snapshot
             write(toolCallId, 'settled', {});
             return result;
           }, { signal }),
-          detached: (toolCallId, operation) => withCoordinatedWorktreeMutation(cwd, async () => {
-            await admit(toolCallId, 'detached');
+          detached: (toolCallId, operation, { folders = [] } = {}) => withCoordinatedWorktreeMutations([cwd, ...folders], async () => {
+            await admit(toolCallId, 'detached', folders);
             return operation(coordinatedMutationWaited());
           }, { signal }),
           async finalize() {
@@ -130,11 +134,11 @@ export function createChatCheckpointCoordinator({ repository, capture = snapshot
       baseline.then(() => { baselineSettled = true; }, () => {});
       return {
         baseline,
-        async effect(toolCallId, operation) {
+        async effect(toolCallId, operation, { folders = [] } = {}) {
           if (!deferred) await waitForCapture(baseline, signal);
-          return withCoordinatedWorktreeMutation(cwd, async () => {
+          return withCoordinatedWorktreeMutations([cwd, ...folders], async () => {
             signal?.throwIfAborted();
-            await assertCurrent();
+            await assertCurrent('', folders);
             if (read(executionId, toolCallId)) throw new ChatContractError('recovery_required', 'A checkpointed mutation cannot be automatically repeated');
             const pre = await snapshot('pre_effect');
             signal?.throwIfAborted();
@@ -167,11 +171,11 @@ export function createChatCheckpointCoordinator({ repository, capture = snapshot
         // its launch returns, so no post snapshot can describe its effect. Record
         // only the launch point: its later writes show up as drift before the
         // next effect's own pre capture, never as a settled segment.
-        async detached(toolCallId, operation) {
+        async detached(toolCallId, operation, { folders = [] } = {}) {
           if (!deferred) await waitForCapture(baseline, signal);
-          return withCoordinatedWorktreeMutation(cwd, async () => {
+          return withCoordinatedWorktreeMutations([cwd, ...folders], async () => {
             signal?.throwIfAborted();
-            await assertCurrent();
+            await assertCurrent('', folders);
             if (read(executionId, toolCallId)) throw new ChatContractError('recovery_required', 'A checkpointed mutation cannot be automatically repeated');
             const pre = await snapshot('pre_detached');
             signal?.throwIfAborted();

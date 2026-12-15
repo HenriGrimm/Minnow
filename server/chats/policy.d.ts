@@ -1,5 +1,5 @@
 import { ChatContractError } from './contracts.js';
-import type { ClassifiedAction, PermissionLevel, TurnClamp } from '../../src/lib/permissions.mjs';
+import type { PermissionFolder, ClassifiedAction, PermissionLevel, TurnClamp } from '../../src/lib/permissions.mjs';
 
 export const CHAT_POLICY_VERSION: 1;
 export type ChatPolicyMode = 'general' | 'build' | 'plan' | 'debug' | 'orchestrate' | 'onboarding';
@@ -71,13 +71,14 @@ export function assertChatToolAllowed(
     /** The chat's "Allow for this chat" grant keys. */
     grants?: readonly string[];
     workspaceRoot?: string;
-    extraRoots?: readonly string[];
+    workspaceFolders?: readonly PermissionFolder[];
     homeDir?: string;
   },
 ): { readonly toolName: string; readonly permission: ChatToolPermission; readonly action: ClassifiedAction; readonly policy: ChatPolicySnapshot };
+export function chatFilesystemCeiling(policy: ChatPolicySnapshot, options?: { isolated?: boolean }): 'workspace' | 'full' | undefined;
 export function classifyChatToolCall(
   policy: ChatPolicySnapshot,
   name: string,
   args?: Record<string, unknown>,
-  options?: { workspaceRoot?: string; extraRoots?: readonly string[]; homeDir?: string },
+  options?: { workspaceRoot?: string; workspaceFolders?: readonly PermissionFolder[]; homeDir?: string },
 ): ClassifiedAction;

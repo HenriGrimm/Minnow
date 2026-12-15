@@ -1,43 +1,51 @@
+/**
+ * Give a project another main folder path: move it, locate it after it was moved
+ * without Minnow, or let an added folder become the main one.
+ *
+ * A main folder's path is the key for chats, settings, memory and more, spread
+ * over sessions.db, config.json, workspaces.json and several files. Each of the
+ * three writes a marker first. If Minnow stops half-way, the next start reads
+ * the marker and runs the steps again; every step can be repeated.
+ */
+
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { brainWorkspaceKeyFromPath } from '../brain/paths.js';
-import { resolveMemoryProject } from '../brain/memory/scope.js';
 import { checkoutKey, identity } from '../chats/checkout-identity.js';
-import { createChatRepository } from '../chats/repository.js';
+import { loadChatProjectRegistry } from '../chats/context.js';
 import { getMinnowHome } from '../config/home.js';
 import { getSessionsDb } from '../config/sessions-db.js';
 import { readSessionMeta, writeSessionMeta } from '../config/sessions-schema.js';
 import { readConfigJson, readResource, updateConfigJson, updateIssuesResource } from '../config/store.js';
 import { normalizeWorkspacePath } from '../config/validators.js';
 import { listDevServerStatuses } from '../dev-server/manager.js';
+import { actionWorktreeOwner } from '../git/action-run-lock.js';
 import { listBoards, readBoardIdentity } from './legacy-board-journals.js';
 import { runProcess } from '../process-runner.js';
 import { hasJobsForWorkspace } from '../scheduler/store.js';
 import { listKnownActiveRuns } from '../terminal-runner.js';
+import {
+  assertFoldersCanRebind, assertRecordsCanRebase, claimChatPages, inside, overlaps, readMovedFolders, readMovingFolders,
+  rebaseRecords, rebasePath, rebindFolders, recordsNaming,
+} from './folder-rebind.js';
+import {
+  getWorkspaceFolders, listWorkspaceRecords, MAIN_FOLDER_ID, readRecordsForChange, updateRecords, WorkspaceFolderError,
+} from './folders.js';
+import { assertChatsCanSwap, finishSwap, swapChats } from './make-main.js';
 import { listOpenWorkspaces } from './open-workspaces.js';
+import { rebasePanel } from './panel-paths.js';
+import { chatBusy, hasLiveCopy, hasOwnCopy, isBoardRow, keepsNothing, readWorkspaceChats, rebindChats } from './project-chats.js';
 import { discoverWorkspaceRepos, invalidateWorkspaceRepos } from './repos.js';
 import {
-  dedupeRecentPaths, getAppRoot, getScratchWorkspacePath, isEligibleRecentWorkspacePath,
+  dedupeRecentPaths, getAppRoot, getScratchWorkspacePath, isEligibleRecentWorkspacePath, isScratchWorkspacePath,
   normalizeWorkspacePathKey, readRecentPathsFromMeta, repointDefaultAfterMove,
 } from './root.js';
 
 const MOVE_KEY = 'pendingProjectMove';
+const IN_PROGRESS = 'A project move is already in progress. If it did not finish, restart Minnow to recover it.';
+const UNREADABLE_REPOSITORY = 'Minnow could not read the Git repository in this folder. Check that Git works there, then try again.';
+/** The marker being worked on. Both folders are locked until it is cleared. */
 let moving = null;
-
-function inside(root, value) {
-  const rel = path.relative(checkoutKey(root), checkoutKey(value));
-  return rel === '' || (!path.isAbsolute(rel) && rel !== '..' && !rel.startsWith('..' + path.sep));
-}
-
-function overlaps(a, b) {
-  return inside(a, b) || inside(b, a);
-}
-
-function rebasePath({ source, destination }, value) {
-  return typeof value === 'string' && path.isAbsolute(value) && inside(source, value)
-    ? path.join(destination, path.relative(source, value)) : value;
-}
 
 export function projectMoveBlocks(value) {
   if (!moving || !value) return false;
@@ -63,13 +71,23 @@ function absolute(value) {
   return path.resolve(value);
 }
 
-function assertClosed(source, destination) {
-  if (listOpenWorkspaces().some(({ path: root }) => {
-    let real = root;
-    try { real = fs.realpathSync.native(root); }
+/** An open workspace is in the way when any of its folders is, not only its main one. */
+function isOpen(...roots) {
+  return listOpenWorkspaces().some(({ path: main }) => getWorkspaceFolders(main).some(folder => {
+    let real = folder.path;
+    try { real = fs.realpathSync.native(real); }
     catch (error) { if (error.code !== 'ENOENT') throw error; }
-    return overlaps(real, source) || overlaps(real, destination);
-  })) throw new Error('Close the project and any overlapping workspace windows before moving it.');
+    return roots.some(root => overlaps(real, root));
+  }));
+}
+
+function assertClosed(source, destination) {
+  if (isOpen(source, destination)) throw new Error('Close the project and any open workspace that includes its folder before moving it.');
+}
+
+function isReserved(folder) {
+  return [getAppRoot(), getScratchWorkspacePath(), path.join(getMinnowHome(), 'worktrees')].some(root => overlaps(folder, root)) ||
+    inside(folder, getMinnowHome()) || !isEligibleRecentWorkspacePath(folder);
 }
 
 async function assertGitCanMove(source, parent) {
@@ -94,6 +112,7 @@ async function assertGitCanMove(source, parent) {
     // A custom worktree path or a relocated .git directory is not portable.
     const worktree = await runProcess('git', ['config', '--local', '--get', 'core.worktree'], { cwd: repo.absPath, timeout: 5000 });
     if (worktree.code !== 1) throw new Error('A repository in this project has a custom Git worktree or unreadable Git configuration.');
+    if (actionWorktreeOwner(repo.absPath)) throw new Error('Wait for this project’s running action to finish, or stop it, before moving the project.');
   }
   if (!repos.some(repo => repo.isRoot)) {
     const result = await runProcess('git', ['rev-parse', '--is-inside-work-tree'], { cwd: parent, timeout: 5000 });
@@ -101,138 +120,120 @@ async function assertGitCanMove(source, parent) {
   }
 }
 
-function readRows(db, move, preflight) {
-  const belongs = (root, candidate) => candidate && path.isAbsolute(candidate) && inside(root, candidate);
-  const chats = db.prepare(`SELECT c.id,c.workspace_path,c.worktree_root,c.board_group_id,
-    c.meta_json,s.project_id,s.meta_json AS managed_meta
-    FROM chats c LEFT JOIN chat_conversation_state s ON s.chat_id=c.id WHERE c.workspace_path!=''`).all();
-  const groups = db.prepare("SELECT id,workspace_path,orchestrate_plan_path,view_mode FROM groups WHERE workspace_path!=''").all();
-  if (preflight && [...chats, ...groups].some(row => belongs(move.destination, row.workspace_path))) {
-    throw new Error('Minnow already has chats at the destination. Choose another folder.');
+async function assertNoBoards(source) {
+  for (const id of await listBoards()) {
+    const board = await readBoardIdentity(id).catch(error => {
+      if (error.code === 'ENOENT' || error.message === 'board has no creation event') return null;
+      throw error;
+    });
+    if (board?.workspacePath && overlaps(source, board.workspacePath)) {
+      throw new Error('This project has saved boards. Board relocation is not supported.');
+    }
   }
-  const selected = {
-    chats: chats.filter(row => belongs(move.source, row.workspace_path)),
-    groups: groups.filter(row => belongs(move.source, row.workspace_path)),
-  };
-  if (!preflight) return selected;
-  if ([...selected.chats, ...selected.groups].some(row => checkoutKey(row.workspace_path) !== checkoutKey(move.source))) {
+}
+
+async function assertNoAutomations(source, destination) {
+  if (await hasJobsForWorkspace(root => overlaps(source, root) || overlaps(destination, root))) {
+    throw new Error('Reassign automations that use this project before moving it.');
+  }
+}
+
+/** A linked checkout keeps its repository's project: `projects` then holds the id, by old workspace path. */
+const projectAfter = move => root => move.projects?.[checkoutKey(root)] ?? identity('project', checkoutKey(rebasePath(move, root)));
+
+/** Nothing may be running, and no chat may depend on the old path. */
+function assertChatsCanMove(db, move) {
+  const located = move.kind === 'locate';
+  const { chats, groups } = readWorkspaceChats(db, root => inside(move.source, root));
+  const there = readWorkspaceChats(db, root => inside(move.destination, root));
+  if (there.groups.length || there.chats.some(row => !located || !keepsNothing(db, row))) {
+    throw new Error(located ? 'This folder already has chats of its own, and they can’t be mixed with the project’s. Delete those chats first, or choose another folder.'
+      : 'Minnow already has chats at the destination. Choose another folder.');
+  }
+  if (!located && [...chats, ...groups].some(row => checkoutKey(row.workspace_path) !== checkoutKey(move.source))) {
     throw new Error('This project contains another workspace with saved chats.');
   }
-  const busy = db.prepare(`SELECT 1 WHERE
-    EXISTS (SELECT 1 FROM chat_executions WHERE chat_id=@id AND status NOT IN ('completed','failed','stopped','cancelled')) OR
-    EXISTS (SELECT 1 FROM chat_commands WHERE chat_id=@id AND state IN ('accepted','queued','running','waiting_for_host')) OR
-    EXISTS (SELECT 1 FROM chat_requests WHERE chat_id=@id AND state='pending') OR
-    EXISTS (SELECT 1 FROM chat_workspace_checkpoints WHERE chat_id=@id AND state IN ('executing','uncertain')) OR
-    EXISTS (SELECT 1 FROM chat_loops WHERE chat_id=@id AND paused=0) OR
-    EXISTS (SELECT 1 FROM chat_outbox WHERE chat_id=@id AND state IN ('pending','claimed')) OR
-    EXISTS (SELECT 1 FROM chat_task_subscriptions WHERE recipient_chat_id=@id AND state IN ('active','inline_hold','inline_returned'))`);
-  for (const row of selected.chats) {
-    const meta = JSON.parse(row.managed_meta || row.meta_json);
-    if (row.board_group_id || meta.workspacePreparation || (row.worktree_root && checkoutKey(row.worktree_root) !== checkoutKey(move.source))) {
+  const busy = chatBusy(db);
+  for (const row of chats) {
+    if (isBoardRow(row) || (!located && hasOwnCopy(row))) {
       throw new Error('A saved chat has a board or worktree binding. Project relocation does not support those bindings.');
     }
-    if (row.project_id && row.project_id !== identity('project', checkoutKey(move.source)) &&
-        checkoutKey(row.project_id) !== checkoutKey(move.source)) {
+    if (hasLiveCopy(row)) {
+      throw new Error(`A chat works in its own copy of this project, and Git ties that copy to the old location. Put the project back at ${move.source} and merge or discard the copy, or delete the chat. Then try again.`);
+    }
+    const before = [identity('project', checkoutKey(row.workspace_path)), projectAfter(move)(row.workspace_path)];
+    if (row.project_id && !before.includes(row.project_id) && checkoutKey(row.project_id) !== checkoutKey(row.workspace_path)) {
       throw new Error('A saved chat belongs to a different Git project.');
     }
-    if (busy.get({ id: row.id })) throw new Error('Stop chats, resolve pending requests, and pause chat loops before moving the project.');
+    if (busy(row)) throw new Error('Stop chats, resolve pending requests, and pause chat loops before moving the project.');
   }
-  if (selected.groups.some(row => row.orchestrate_plan_path || row.view_mode === 'orchestrate')) {
-    throw new Error('This project has saved boards. Board relocation is not supported.');
-  }
-  return selected;
+  if (groups.some(isBoardRow)) throw new Error('This project has saved boards. Board relocation is not supported.');
 }
 
-function migrateSessions(db, move) {
-  const from = checkoutKey(move.source);
-  const to = checkoutKey(move.destination);
-  const newPath = normalizeWorkspacePath(move.destination);
-  const newProjectId = identity('project', to);
-  const oldWorkspaceId = identity('workspace', from);
-  const newWorkspaceId = identity('workspace', to);
-  const repository = createChatRepository({ db });
-  db.transaction(() => {
-    const rows = readRows(db, move, false);
-    for (const row of rows.chats) {
-      const profile = repository.getLatestProfile(row.id);
-      const policy = profile?.snapshot?.policy;
-      if (policy?.workspaceIds?.includes(oldWorkspaceId)) {
-        // New admissions use the new profile. Already captured executions and
-        // checkout identities remain immutable and cannot be replayed as new authority.
-        repository.saveProfile(row.id, {
-          ...profile, profileVersion: profile.profileVersion + 1,
-          snapshot: { ...profile.snapshot, policy: {
-            ...policy, workspaceIds: policy.workspaceIds.map(id => id === oldWorkspaceId ? newWorkspaceId : id),
-          } },
-        });
-      }
-      db.prepare('UPDATE chats SET workspace_path=?, worktree_root=? WHERE id=?')
-        .run(newPath, row.worktree_root ? newPath : '', row.id);
-      db.prepare('UPDATE chat_conversation_state SET project_id=? WHERE chat_id=?').run(newProjectId, row.id);
-      db.prepare('UPDATE chat_relations SET project_id=? WHERE chat_id=?').run(newProjectId, row.id);
-    }
-    for (const { id } of rows.groups) db.prepare('UPDATE groups SET workspace_path=? WHERE id=?').run(newPath, id);
-    const lastActive = readSessionMeta(db, 'lastActiveChatIdByWorkspace', {});
-    let selectionMoved = false;
-    for (const [key, chatId] of Object.entries(lastActive)) {
-      if (!path.isAbsolute(key) || checkoutKey(key) !== from) continue;
-      delete lastActive[key];
-      lastActive[newPath] = chatId;
-      selectionMoved = true;
-    }
-    if (selectionMoved) writeSessionMeta(db, 'lastActiveChatIdByWorkspace', lastActive);
-    if (rows.chats.length || rows.groups.length || selectionMoved) {
-      writeSessionMeta(db, 'revision', Number(readSessionMeta(db, 'revision', 0)) + 1);
-    }
-  }).immediate();
-}
+const PATH_MAPS = ['devServerSettingsByPath', 'filePanelByPath', 'terminalByPath', 'devServersByPath', 'devServerByPath'];
+/** Opening a folder writes these by itself, so locating a project may replace them. */
+const REPLACEABLE = {
+  filePanelByPath: () => true, terminalByPath: () => true, devServerByPath: () => true,
+  // Servers from the project's own startup guide are found again at any path.
+  devServersByPath: row => !row?.servers?.some?.(server => server?.source !== 'startup.md'),
+};
 
-function configAfterMove(meta, move) {
-  const { source, destination, sourceKey } = move;
-  const isSource = value => typeof value === 'string' && path.isAbsolute(value) &&
-    (checkoutKey(value) === checkoutKey(source) || normalizeWorkspacePathKey(value) === sourceKey);
-  const ws = { ...meta?.workspace };
-  ws.recentPaths = dedupeRecentPaths(readRecentPathsFromMeta(meta).map(p => isSource(p) ? destination : p));
-  if (isSource(ws.path)) ws.path = destination;
-  const destinationKey = normalizeWorkspacePathKey(destination);
+/** `check` refuses to replace settings at the destination. Once the folder has moved, the project's own settings win. */
+function configAfterMove(meta, move, { check = false } = {}) {
   const rebase = value => rebasePath(move, value);
-  const withCheckout = row => row && typeof row === 'object' && row.worktreeRoot
-    ? { ...row, worktreeRoot: rebase(row.worktreeRoot) } : row;
-  const moveKey = (map, transform = value => value) => {
-    if (!map || !Object.hasOwn(map, sourceKey)) return map;
-    if (Object.hasOwn(map, destinationKey)) throw new Error('Minnow already has project settings at the destination.');
-    const next = { ...map, [destinationKey]: transform(map[sourceKey]) };
-    delete next[sourceKey];
+  // A saved path may be spelled another way than the real one the move works with.
+  const follow = value => typeof value === 'string' && path.isAbsolute(value) && normalizeWorkspacePathKey(value) === move.sourceKey
+    ? move.destination : rebase(value);
+  const moveKeys = (map, field, keyOf = normalizeWorkspacePathKey) => {
+    let next = map;
+    for (const [key, value] of Object.entries(map ?? {})) {
+      const moved = follow(key);
+      if (moved === key) continue;
+      const target = keyOf(moved);
+      if (check && Object.hasOwn(map, target) && !(move.kind === 'locate' && REPLACEABLE[field]?.(map[target]))) {
+        throw new Error('Minnow already has project settings at the destination.');
+      }
+      if (next === map) next = { ...map };
+      delete next[key];
+      next[target] = value;
+    }
     return next;
   };
-  for (const field of ['devServerSettingsByPath', 'filePanelByPath']) {
-    if (ws[field]) ws[field] = moveKey(ws[field]);
-  }
-  if (ws.terminalByPath) ws.terminalByPath = moveKey(ws.terminalByPath, row => Array.isArray(row?.tabs)
-    ? { ...row, tabs: row.tabs.map(tab => ({ ...tab, boundCwd: rebase(tab.boundCwd) })) } : row);
-  if (ws.devServersByPath) {
-    ws.devServersByPath = moveKey(ws.devServersByPath, row => Array.isArray(row?.servers) ? {
-      ...row, servers: row.servers.map(server => {
-        const moved = withCheckout(server);
-        return moved?.cwd ? { ...moved, cwd: rebase(moved.cwd) } : moved;
-      }),
-    } : row);
-  }
-  if (ws.devServerByPath) {
-    ws.devServerByPath = moveKey(ws.devServerByPath, row => row?.servers && typeof row.servers === 'object' ? {
-      ...row, servers: Object.fromEntries(Object.entries(row.servers).map(([id, server]) => [id, withCheckout(server)])),
-    } : withCheckout(row));
+  const withCheckout = row => row?.worktreeRoot ? { ...row, worktreeRoot: rebase(row.worktreeRoot) } : row;
+  const withCwd = row => row?.cwd ? { ...row, cwd: rebase(row.cwd) } : row;
+  const ws = { ...meta?.workspace };
+  ws.recentPaths = dedupeRecentPaths(readRecentPathsFromMeta(meta).map(follow));
+  if (ws.path) ws.path = follow(ws.path);
+  // Other workspaces can have a tab, terminal or server in the moved folder too, so every row is read.
+  const rows = {
+    filePanelByPath: row => rebasePanel(row, move),
+    terminalByPath: row => Array.isArray(row.tabs)
+      ? { ...row, tabs: row.tabs.map(tab => tab?.boundCwd ? { ...tab, boundCwd: rebase(tab.boundCwd) } : tab) } : row,
+    devServersByPath: row => Array.isArray(row.servers) ? { ...row, servers: row.servers.map(server => withCwd(withCheckout(server))) } : row,
+    devServerByPath: row => row.servers && typeof row.servers === 'object'
+      ? { ...row, servers: Object.fromEntries(Object.entries(row.servers).map(([id, server]) => [id, withCheckout(server)])) } : withCheckout(row),
+  };
+  for (const field of PATH_MAPS) {
+    if (!ws[field]) continue;
+    ws[field] = moveKeys(ws[field], field);
+    if (rows[field]) {
+      ws[field] = Object.fromEntries(Object.entries(ws[field]).map(([key, row]) => [key, row && typeof row === 'object' ? rows[field](row) : row]));
+    }
   }
   const next = { ...meta, workspace: ws };
-  if (isSource(meta?.desktopWorkspace?.path)) next.desktopWorkspace = { ...meta.desktopWorkspace, path: destination };
-  if (meta?.workspaceProfiles) next.workspaceProfiles = moveKey(meta.workspaceProfiles);
+  if (meta?.desktopWorkspace?.path) next.desktopWorkspace = { ...meta.desktopWorkspace, path: follow(meta.desktopWorkspace.path) };
+  if (meta?.filePanel) next.filePanel = rebasePanel(meta.filePanel, move);
+  // Profiles keep the path's case and use forward slashes, unlike the maps above.
+  if (meta?.workspaceProfiles) next.workspaceProfiles = moveKeys(meta.workspaceProfiles, 'workspaceProfiles', normalizeWorkspacePath);
   if (meta?.terminal?.workspaceShellProfiles) {
-    next.terminal = { ...meta.terminal, workspaceShellProfiles: moveKey(meta.terminal.workspaceShellProfiles) };
+    next.terminal = { ...meta.terminal, workspaceShellProfiles: moveKeys(meta.terminal.workspaceShellProfiles, 'workspaceShellProfiles') };
   }
   return next;
 }
 
-function issuesAfterMove(state, move) {
+function issuesAfterMove(state, move, { check = false } = {}) {
+  const there = value => typeof value === 'string' && path.isAbsolute(value) && inside(move.destination, value);
+  if (check && state.issues?.some(issue => there(issue.workspacePath))) throw new Error('Minnow already has issues at the destination.');
   let changed = false;
   const issues = state.issues?.map(issue => {
     const workspacePath = rebasePath(move, issue.workspacePath);
@@ -248,7 +249,9 @@ function issuesAfterMove(state, move) {
     const moved = rebasePath(move, key);
     if (key === moved) continue;
     const target = normalizeWorkspacePath(moved);
-    if (Object.hasOwn(workspaces, target)) throw new Error('Minnow already has an issue tracker at the destination.');
+    // Opening a folder names its tracker. One that never had an issue gives way to the project's.
+    const unused = move.kind === 'locate' && !(workspaces[target]?.nextId > 1);
+    if (check && Object.hasOwn(workspaces, target) && !unused) throw new Error('Minnow already has an issue tracker at the destination.');
     changed = true;
     delete workspaces[key];
     workspaces[target] = config;
@@ -256,61 +259,55 @@ function issuesAfterMove(state, move) {
   return changed ? { ...state, issues, workspaces } : state;
 }
 
-async function reassignBrainPages(move) {
-  const { assignBrainPage, listPages, readPage } = await import('../brain/store.js');
-  const from = move.brainKey ?? brainWorkspaceKeyFromPath(move.source);
-  const to = brainWorkspaceKeyFromPath(move.destination);
-  for (const page of await listPages()) {
-    if ((page.assignedWorkspace ?? page.path.split('/')[1]) !== from || !page.path.startsWith('workspaces/')) continue;
-    const { revision, meta } = await readPage(page.path);
-    if ((meta.assignedWorkspace ?? page.path.split('/')[1]) === from) {
-      await assignBrainPage(page.path, to, revision);
-    }
-  }
+async function assertSettingsCanMove(meta, move) {
+  configAfterMove(meta, move, { check: true });
+  const issues = await readResource('issues');
+  if (issues) issuesAfterMove(issues, move, { check: true });
+  assertRecordsCanRebase(await readRecordsForChange(), move);
 }
 
-/** Project memory is keyed by the Git common directory, which moves with the folder. */
-async function rebindProjectMemory(move) {
-  if (!move.memoryKey) return;
-  const { clearMemoryProjectCache } = await import('../brain/memory/scope.js');
-  const { rebindProjectMemories } = await import('../brain/memory/store.js');
-  clearMemoryProjectCache(move.source);
-  clearMemoryProjectCache(move.destination);
-  const to = await resolveMemoryProject(move.destination);
-  if (to) await rebindProjectMemories(move.memoryKey, to);
-}
-
+/** Everything after the folder is at its new path. Returns how many chats lost their own copy of the project. */
 async function finishMove(db, move) {
-  if (lstat(move.source) || stamp(lstat(move.destination)) !== move.stamp) {
+  if (move.kind === 'locate') {
+    await claimChatPages(move.source, move.folders[0].to.brain);
+  } else if (lstat(move.source) || stamp(lstat(move.destination)) !== move.stamp) {
     throw new Error('Cannot verify the moved folder. Restore the project to the move destination before restarting Minnow.');
   }
-  migrateSessions(db, move);
+  const detached = rebindChats(db, root => rebasePath(move, root), projectAfter(move));
   const issues = await readResource('issues');
   if (issues && issuesAfterMove(issues, move) !== issues) {
     await updateIssuesResource(state => issuesAfterMove(state, move));
   }
-  await reassignBrainPages(move);
-  await rebindProjectMemory(move);
+  const named = recordsNaming(move.source, (await readRecordsForChange()).values());
+  if (named.length) {
+    await updateRecords(workspaces => rebaseRecords(workspaces, move), named.map(({ main }) => {
+      const movedTo = rebasePath(move, main);
+      return movedTo === main ? { main } : { main, movedTo };
+    }));
+  }
+  await rebindFolders(move);
   await updateConfigJson('config.json', meta => configAfterMove(meta, move));
   repointDefaultAfterMove(move.source, move.destination);
   invalidateWorkspaceRepos(move.source);
   invalidateWorkspaceRepos(move.destination);
   writeSessionMeta(db, MOVE_KEY, null);
+  return detached;
 }
 
-/** Finish metadata publication after a process exit between the rename and the config write. */
+/** Finish what a process exit interrupted: a move, a locate or a change of main folder. */
 export async function recoverProjectMove() {
   const db = getSessionsDb();
   const move = readSessionMeta(db, MOVE_KEY);
   if (!move) return;
   moving = move;
-  if (stamp(lstat(move.source)) !== move.stamp) await finishMove(db, move);
-  else writeSessionMeta(db, MOVE_KEY, null);
+  if (move.kind === 'make-main') await finishSwap(db, move);
+  else if (move.kind === 'locate' || stamp(lstat(move.source)) !== move.stamp) await finishMove(db, move);
+  writeSessionMeta(db, MOVE_KEY, null);
   moving = null;
 }
 
 export async function moveRecentProject(sourcePath, parentPath) {
-  if (moving) throw new Error('A project move is already in progress. If it did not finish, restart Minnow to recover it.');
+  if (moving) throw new Error(IN_PROGRESS);
   const requested = absolute(sourcePath);
   const source = await fsp.realpath(requested);
   const parent = await fsp.realpath(absolute(parentPath));
@@ -319,16 +316,11 @@ export async function moveRecentProject(sourcePath, parentPath) {
   const stat = lstat(source);
   const parentStat = lstat(parent);
   const move = { source, destination, sourceKey, stamp: stamp(stat) };
-  if (moving) throw new Error('A project move is already in progress.');
+  if (moving) throw new Error(IN_PROGRESS);
   if (!move.stamp || checkoutKey(requested) !== checkoutKey(source) || !stamp(parentStat)) {
     throw new Error('Choose a regular project folder and destination, not a project shortcut.');
   }
-  if ([getAppRoot(), getScratchWorkspacePath(), path.join(getMinnowHome(), 'worktrees')].some(root =>
-    overlaps(source, root) || overlaps(destination, root)) ||
-    inside(source, getMinnowHome()) || inside(destination, getMinnowHome()) ||
-    !isEligibleRecentWorkspacePath(source) || !isEligibleRecentWorkspacePath(destination)) {
-    throw new Error('This project or destination is reserved.');
-  }
+  if (isReserved(source) || isReserved(destination)) throw new Error('This project or destination is reserved.');
   if (inside(source, parent)) throw new Error('Choose a destination outside this project.');
   if (lstat(destination)) throw new Error('A file or folder with this project name already exists there.');
   if (stat.dev !== parentStat.dev) throw new Error('Choose a destination on the same drive. Minnow does not copy and delete project folders.');
@@ -346,21 +338,9 @@ export async function moveRecentProject(sourcePath, parentPath) {
         (checkoutKey(p) !== checkoutKey(source) && overlaps(p, source)))) {
       throw new Error('The project overlaps another recent workspace or the destination is already registered.');
     }
-    configAfterMove(meta, move); // Check settings collisions before touching the filesystem.
-    const issues = await readResource('issues');
-    if (issues) issuesAfterMove(issues, move);
-    if (await hasJobsForWorkspace(root => overlaps(source, root) || overlaps(destination, root))) {
-      throw new Error('Reassign automations that use this project before moving it.');
-    }
-    for (const id of await listBoards()) {
-      const board = await readBoardIdentity(id).catch(error => {
-        if (error.code === 'ENOENT' || error.message === 'board has no creation event') return null;
-        throw error;
-      });
-      if (board?.workspacePath && overlaps(source, board.workspacePath)) {
-        throw new Error('This project has saved boards. Board relocation is not supported.');
-      }
-    }
+    await assertSettingsCanMove(meta, move); // Before touching the filesystem.
+    await assertNoAutomations(source, destination);
+    await assertNoBoards(source);
     const { servers } = await listDevServerStatuses(source);
     if (servers.some(row => row.runId || ['starting', 'running', 'stopping'].includes(row.status))) {
       throw new Error('Stop this project’s dev servers before moving it.');
@@ -369,13 +349,13 @@ export async function moveRecentProject(sourcePath, parentPath) {
     if ((await listKnownActiveRuns()).some(run => run.cwd && overlaps(source, run.cwd))) {
       throw new Error('Stop running project commands before moving the project.');
     }
+    const folders = await readMovingFolders(source);
     assertClosed(source, destination);
     if (stamp(lstat(source)) !== move.stamp || stamp(lstat(parent)) !== stamp(parentStat)) {
       throw new Error('The project folder or destination changed during setup. Try again.');
     }
-    readRows(db, move, true);
-    move.brainKey = brainWorkspaceKeyFromPath(source);
-    move.memoryKey = (await resolveMemoryProject(source).catch(() => null))?.key ?? null;
+    assertChatsCanMove(db, move);
+    move.folders = folders;
     writeSessionMeta(db, MOVE_KEY, move);
     // Reserve an empty destination on POSIX where rename could otherwise
     // overwrite an empty directory. Never copy or recursively remove folders.
@@ -400,5 +380,151 @@ export async function moveRecentProject(sourcePath, parentPath) {
     throw error;
   } finally {
     if (!renamed || !readSessionMeta(db, MOVE_KEY)) moving = null;
+  }
+}
+
+/** Project ids at the new path, for every workspace with chats inside the old one. */
+async function readMovedProjects(db, move) {
+  const projects = {};
+  for (const { workspace_path: root } of readWorkspaceChats(db, value => inside(move.source, value)).chats) {
+    const key = checkoutKey(root), at = rebasePath(move, root);
+    if (Object.hasOwn(projects, key)) continue;
+    const project = await loadChatProjectRegistry(at, { validateRoot: async () => {} }).catch(() => null);
+    if (!project && lstat(path.join(at, '.git'))) throw new Error(UNREADABLE_REPOSITORY);
+    projects[key] = project?.projectId;
+  }
+  return projects;
+}
+
+/** Only "not there" counts: a folder that can't be read right now is not a missing one. */
+function assertGone(source) {
+  let found;
+  try { found = fs.lstatSync(source, { throwIfNoEntry: false }); }
+  catch (error) { if (error.code !== 'ENOTDIR') throw new Error(`Minnow can’t tell whether the project is still at ${source}. Try again when that location can be read.`); }
+  if (found) throw new Error('This project is still at its old location. Use Move project to move it.');
+}
+
+/**
+ * Point a project whose main folder is gone at where it is now. Nothing on disk moves.
+ * @param {string} sourcePath the recorded main folder
+ * @param {string} newPath where the person says it is
+ * @returns {Promise<{ path: string, warnings: string[] }>} `warnings` says what could not be carried over
+ */
+export async function relocateMissingProject(sourcePath, newPath) {
+  if (moving) throw new Error(IN_PROGRESS);
+  const source = absolute(sourcePath);
+  const requested = absolute(newPath);
+  assertGone(source);
+  const stat = await fsp.stat(requested).catch(() => null);
+  if (!stat) throw new Error(`${requested} could not be found.`);
+  if (!stat.isDirectory()) throw new Error('Choose a folder, not a file.');
+  const destination = await fsp.realpath(requested);
+  if (checkoutKey(requested) !== checkoutKey(destination)) throw new Error('Choose the project folder itself, not a shortcut to it.');
+  if (path.dirname(destination) === destination || isReserved(destination)) throw new Error('This folder is reserved. Choose the project’s own folder.');
+  if (overlaps(source, destination)) throw new Error('Choose the project’s own folder, not the one around it.');
+  if (moving) throw new Error(IN_PROGRESS);
+
+  const move = { kind: 'locate', source, destination, sourceKey: normalizeWorkspacePathKey(source) };
+  const db = getSessionsDb();
+  moving = move;
+  let started = false;
+  try {
+    const meta = await readConfigJson('config.json');
+    const known = [...readRecentPathsFromMeta(meta), ...listWorkspaceRecords().map(record => record.main)];
+    if (!known.some(folder => checkoutKey(folder) === checkoutKey(source))) throw new Error('Minnow doesn’t know a project at the old location.');
+    if (isOpen(destination)) throw new Error('Close the window that has this folder open, then try again.');
+    await assertSettingsCanMove(meta, move);
+    await assertNoAutomations(source, destination);
+    await assertNoBoards(source);
+    const hasGit = Boolean(lstat(path.join(destination, '.git')));
+    const repos = await discoverWorkspaceRepos(destination, { refresh: true });
+    if (hasGit && !repos.some(repo => repo.isRoot)) throw new Error(UNREADABLE_REPOSITORY);
+    // Every key is worked out now, so a restart can finish this without reading either folder.
+    move.folders = await readMovedFolders(move);
+    move.projects = await readMovedProjects(db, move);
+    await assertFoldersCanRebind(move.folders);
+    const warnings = [];
+    if (!move.folders[0].from.memory && !hasGit) {
+      warnings.push('Project memories were not carried over. They belong to a Git repository around this folder, and Minnow can’t tell where that was before.');
+    }
+    assertGone(source);
+    assertChatsCanMove(db, move);
+    writeSessionMeta(db, MOVE_KEY, move);
+    started = true;
+    const detached = await finishMove(db, move);
+    if (detached) {
+      warnings.push(detached === 1 ? 'One chat worked in its own copy of the project, which no longer exists. It now works in the project folder.'
+        : `${detached} chats worked in their own copies of the project, which no longer exist. They now work in the project folder.`);
+    }
+    return { path: destination, warnings };
+  } catch (error) {
+    if (started) throw new Error('Minnow could not finish updating the project. Restart Minnow to finish it.', { cause: error });
+    throw error;
+  } finally {
+    if (!started || !readSessionMeta(db, MOVE_KEY)) moving = null;
+  }
+}
+
+/**
+ * Make an added folder the main one; the old main folder becomes an added one.
+ * Nothing on disk changes. See make-main.js for what follows and what stays.
+ * @param {string} main
+ * @param {string} folderId
+ * @returns {Promise<{ path: string }>} the new main folder
+ */
+export async function makeMainFolder(main, folderId) {
+  const refuse = (code, message, details) => { throw new WorkspaceFolderError(code, message, details); };
+  const assertFree = () => { if (moving) refuse('moving', 'A project is being moved. Try again when the move finishes, or restart Minnow if it did not.'); };
+  assertFree();
+  if (isScratchWorkspacePath(main)) refuse('sandbox', 'The Sandbox always keeps its own main folder. Open a project to change its main folder.');
+  const id = String(folderId ?? '').trim().toLowerCase();
+  const [from, ...added] = getWorkspaceFolders(main);
+  if (id === MAIN_FOLDER_ID) refuse('already-main', `${from.name} is already the main folder.`);
+  const to = added.find(folder => folder.id.toLowerCase() === id);
+  if (!to) refuse('unknown-folder', 'That folder is no longer in this workspace.', { folderId });
+  const details = { folderId: to.id, path: to.path };
+  if (!(await fsp.stat(to.path).then(stat => stat.isDirectory(), () => false))) {
+    refuse('folder-missing', `${to.name} can't be found at ${to.path}. Locate it first, then make it the main folder.`, details);
+  }
+  assertFree();
+
+  const swap = { kind: 'make-main', source: from.path, destination: to.path, sourceKey: normalizeWorkspacePathKey(from.path) };
+  const db = getSessionsDb();
+  moving = swap;
+  let started = false;
+  try {
+    const toKey = normalizeWorkspacePathKey(to.path);
+    const records = await readRecordsForChange();
+    if (!records.get(swap.sourceKey)?.folders.some(folder => normalizeWorkspacePathKey(folder.path) === toKey)) {
+      refuse('unknown-folder', 'That folder is no longer in this workspace.', { folderId });
+    }
+    const own = records.get(toKey);
+    if (own?.name || own?.folders.length) {
+      refuse('folder-has-workspace', `${to.name} is already the main folder of another workspace. Remove that workspace's added folders and its custom name first, then try again.`, details);
+    }
+    if (await hasJobsForWorkspace(root => checkoutKey(root) === checkoutKey(from.path))) {
+      refuse('automation', `An automation runs in ${from.name}. Point it at another project or delete it first, then try again.`, details);
+    }
+    const project = await loadChatProjectRegistry(to.path, { validateRoot: async () => {} }).catch(() => null);
+    if (!project) {
+      refuse('not-a-project', `Chats can't run in ${to.name}. It is inside a Git repository but isn't its top folder, or Git can't read it. Add the repository's own folder and make that the main folder.`, details);
+    }
+    swap.projectId = project.projectId;
+    await claimChatPages(from.path);
+    // The checks, the marker and the chats change together or not at all.
+    db.transaction(() => {
+      assertChatsCanSwap(db, swap, from.name, to.name);
+      writeSessionMeta(db, MOVE_KEY, swap);
+      swapChats(db, swap);
+    }).immediate();
+    started = true;
+    await finishSwap(db, swap);
+    writeSessionMeta(db, MOVE_KEY, null);
+    return { path: to.path };
+  } catch (error) {
+    if (!started) throw error;
+    throw new WorkspaceFolderError('unfinished', `Minnow could not finish making ${to.name} the main folder. Restart Minnow to finish it.`, details);
+  } finally {
+    if (!started || !readSessionMeta(db, MOVE_KEY)) moving = null;
   }
 }

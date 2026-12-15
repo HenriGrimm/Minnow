@@ -21,7 +21,8 @@ import {
   serverSupportsWorkspaceSymbols,
 } from '../../src/lsp/merge-config.mjs';
 import { formatDiagnostics } from '../../src/lsp/format-diagnostics.mjs';
-import { getEffectiveWorkspaceRoot } from '../runtime/path-access.js';
+import { getEffectiveWorkspaceFolders, getEffectiveWorkspaceRoot, runWithToolContext, workspaceFolderOf } from '../runtime/path-access.js';
+import { expandFolderAlias } from '../workspace/folders.js';
 import { isResolvedPathUnderRoot } from '../workspace/safe-path.js';
 import { normalizeFileUri } from './file-uri.js';
 import { hashTypeScriptProjectFingerprint } from './project-fingerprint.js';
@@ -134,6 +135,23 @@ function evictLspProcessesLru(scope, store, keepProcessKey) {
     if (state) discardLspState(scope, oldestKey, state);
     else store.processes.delete(oldestKey);
   }
+}
+
+/**
+ * Run a request for a file in an added workspace folder as that folder's own
+ * project, with its own language server. Any file in the workspace's main folder
+ * runs exactly as it did before folders could be added.
+ * @template T
+ * @param {string} userPath
+ * @param {(relativePath: string, label: string) => Promise<T>} request
+ * @returns {Promise<T>}
+ */
+export function withLspFile(userPath, request) {
+  const abs = path.resolve(lspWorkspaceRoot(), expandFolderAlias(userPath, getEffectiveWorkspaceFolders()) ?? userPath);
+  const folder = workspaceFolderOf(abs);
+  if (!folder || folder.isMain) return request(userPath, userPath);
+  const relative = path.relative(folder.path, abs).replace(/\\/g, '/');
+  return runWithToolContext(() => request(relative, abs.replace(/\\/g, '/')), { workspaceRoot: folder.path, workspaceFolders: [] });
 }
 
 function workspaceRootUri(workspaceRoot = lspWorkspaceRoot()) {
@@ -1355,7 +1373,7 @@ export async function getLspCompletions(relativePath, line, character, options =
   };
 }
 
-export async function getLspDiagnostics(relativePath) {
+export async function getLspDiagnostics(relativePath, { label = relativePath } = {}) {
   const merged = await loadMergedLspConfig();
   if (merged.enabled === false) {
     return 'Error: LSP is disabled in settings.';
@@ -1385,7 +1403,7 @@ export async function getLspDiagnostics(relativePath) {
     const suffix = available.length
       ? ` Configured and enabled: ${available.join(', ')}.`
       : ' No language server is enabled — add one in Settings → LSP.';
-    return `No LSP server configured for ${relativePath}.${suffix}`;
+    return `No LSP server configured for ${label}.${suffix}`;
   }
 
   const fs = await import('node:fs/promises');
@@ -1395,7 +1413,7 @@ export async function getLspDiagnostics(relativePath) {
   } catch (err) {
     const code = err && typeof err === 'object' && 'code' in err ? err.code : null;
     if (code === 'ENOENT') {
-      return `Error: File not found: ${relativePath}`;
+      return `Error: File not found: ${label}`;
     }
     const message = err instanceof Error ? err.message : String(err);
     return `Error: ${message}`;
@@ -1412,7 +1430,8 @@ export async function getLspDiagnostics(relativePath) {
   if (
     cached &&
     cached.revision === revision &&
-    cached.projectRevision === projectRevision
+    cached.projectRevision === projectRevision &&
+    cached.label === label
   ) {
     return cached.formatted;
   }
@@ -1460,9 +1479,9 @@ export async function getLspDiagnostics(relativePath) {
           ? settled.diagnostics
           : (liveState.diagnostics.get(fileUri) ?? []);
       if (diags.length === 0) {
-        parts.push(`No LSP diagnostics for ${relativePath} (${id}).`);
+        parts.push(`No LSP diagnostics for ${label} (${id}).`);
       } else {
-        parts.push(formatDiagnostics(`${relativePath} (${id})`, diags));
+        parts.push(formatDiagnostics(`${label} (${id})`, diags));
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -1474,6 +1493,7 @@ export async function getLspDiagnostics(relativePath) {
   agentStore.diagnosticSnapshots.set(fileUri, {
     revision,
     projectRevision,
+    label,
     formatted,
   });
   trimDiagnosticSnapshotsLru(agentStore);

@@ -602,8 +602,15 @@
   grid-column: 1 / -1;
 }
 
-.issues-new-form__workspace[hidden] {
+.issues-new-form__workspace[hidden],
+.issues-new-form__workspace-hint[hidden] {
   display: none;
+}
+
+.issues-new-form__workspace-hint {
+  font-weight: 400;
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .issues-new-form__labels {

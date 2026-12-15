@@ -16,8 +16,15 @@ const dbByWorkspaceKey = new Map();
 /** LRU order for open handles — oldest at index 0. */
 const dbCacheLru = [];
 
-/** Cap in-memory SQLite handles so many MRU workspaces do not leak file descriptors. */
+/**
+ * Cap in-memory SQLite handles so many MRU workspaces do not leak file descriptors.
+ * Handles in use don't count as closable, so a query over more folders than this
+ * goes over the cap for as long as it runs.
+ */
 export const MAX_OPEN_CODE_DBS = 8;
+
+/** Cache key → how many callers hold the handle across an await. */
+const pinnedCodeDbs = new Map();
 
 /** Bump when schema migrations require FTS rebuild or similar (stored in PRAGMA user_version). */
 export const CODE_SCHEMA_VERSION = 2;
@@ -204,21 +211,46 @@ function touchCodeDbCache(cacheKey) {
   dbCacheLru.push(cacheKey);
 }
 
-/** Close the least-recently-used handle when the cache is full. */
-function evictOldestCodeDbIfNeeded() {
-  while (dbCacheLru.length >= MAX_OPEN_CODE_DBS) {
-    const oldest = dbCacheLru.shift();
-    if (!oldest) break;
-    const db = dbByWorkspaceKey.get(oldest);
-    if (db) {
-      db.close();
-      dbByWorkspaceKey.delete(oldest);
+/** Close least-recently-used handles nobody holds until at most `limit` are open. */
+function trimCodeDbCache(limit) {
+  for (let i = 0; dbCacheLru.length > limit && i < dbCacheLru.length;) {
+    const cacheKey = dbCacheLru[i];
+    if (pinnedCodeDbs.has(cacheKey)) {
+      i += 1;
+      continue;
     }
+    dbCacheLru.splice(i, 1);
+    dbByWorkspaceKey.get(cacheKey)?.close();
+    dbByWorkspaceKey.delete(cacheKey);
   }
 }
 
 /**
- * Open (or reuse) the code index DB for a workspace key.
+ * Run `fn` with a code index that stays open until it settles. Anything that uses
+ * a handle after an await must get it here: another folder's query can evict one
+ * from `getCodeDb` in between.
+ * @template T
+ * @param {string} workspaceKey
+ * @param {(db: import('better-sqlite3').Database) => T | Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+export async function withCodeDb(workspaceKey, fn) {
+  const db = getCodeDb(workspaceKey);
+  const cacheKey = codeDbCacheKey(workspaceKey);
+  pinnedCodeDbs.set(cacheKey, (pinnedCodeDbs.get(cacheKey) ?? 0) + 1);
+  try {
+    return await fn(db);
+  } finally {
+    const left = (pinnedCodeDbs.get(cacheKey) ?? 1) - 1;
+    if (left > 0) pinnedCodeDbs.set(cacheKey, left);
+    else pinnedCodeDbs.delete(cacheKey);
+    trimCodeDbCache(MAX_OPEN_CODE_DBS);
+  }
+}
+
+/**
+ * Open (or reuse) the code index DB for a workspace key. Use the handle before the
+ * next await, or take it from `withCodeDb`.
  * @param {string} [workspaceKey]
  * @returns {import('better-sqlite3').Database}
  */
@@ -234,7 +266,7 @@ export function getCodeDb(workspaceKey) {
     return existing;
   }
 
-  evictOldestCodeDbIfNeeded();
+  trimCodeDbCache(MAX_OPEN_CODE_DBS - 1);
 
   const dir = getBrainCodeDir();
   fs.mkdirSync(dir, { recursive: true });
@@ -311,6 +343,42 @@ export function clearCodeIndex(opts = {}) {
   closeCodeDbForKey(key);
   const removed = removeCodeDbFiles(key);
   return { removed: removed ? 1 : 0, workspaceKeys: removed ? [key] : [] };
+}
+
+/**
+ * Give a moved folder's index its new key, keeping its symbols and anchors. Pages
+ * of other workspaces may anchor into the folder: `alsoIn` names their indexes.
+ * The file is renamed last, so a crash half-way is finished by running it again.
+ * @param {string} fromKey
+ * @param {string} toKey
+ * @param {string[]} [alsoIn]
+ */
+export function rebindCodeIndex(fromKey, toKey, alsoIn = []) {
+  if (!fromKey || !toKey || fromKey === toKey) return;
+  const renamed = (column) => `@to || substr(${column}, length(@from) + 1)`;
+  const owned = (column) => `substr(${column}, 1, length(@from) + 1) = @from || ':'`;
+  const anchors = `UPDATE OR REPLACE anchors SET symbol_id = ${renamed('symbol_id')}, repo = @to WHERE ${owned('symbol_id')}`;
+  const keys = { from: fromKey, to: toKey };
+  for (const key of new Set(alsoIn)) {
+    if (key !== fromKey && fs.existsSync(codeDbPath(key))) getCodeDb(key).prepare(anchors).run(keys);
+  }
+  if (!fs.existsSync(codeDbPath(fromKey))) return;
+  const db = getCodeDb(fromKey);
+  db.transaction(() => {
+    db.prepare(`UPDATE OR REPLACE symbols SET id = ${renamed('id')}, repo = @to WHERE repo = @from AND ${owned('id')}`).run(keys);
+    for (const column of ['src_symbol', 'dst_symbol']) {
+      db.prepare(`UPDATE OR REPLACE edges SET ${column} = ${renamed(column)} WHERE ${owned(column)}`).run(keys);
+    }
+    db.prepare('UPDATE OR REPLACE file_hashes SET repo = @to WHERE repo = @from').run(keys);
+    db.prepare(anchors).run(keys);
+    // The file list names the old path; it is read again on the next query.
+    db.exec('DELETE FROM workspace_files_meta');
+  })();
+  db.pragma('wal_checkpoint(TRUNCATE)');
+  clearCodeIndex({ workspaceKey: toKey });
+  closeCodeDbForKey(fromKey);
+  fs.renameSync(codeDbPath(fromKey), codeDbPath(toKey));
+  for (const suffix of ['-wal', '-shm']) fs.rmSync(`${codeDbPath(fromKey)}${suffix}`, { force: true });
 }
 
 /** Test helper — count of open in-memory code-index handles. */

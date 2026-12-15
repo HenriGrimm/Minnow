@@ -1,7 +1,9 @@
 import { createGitChangeSelection } from './git-change-selection';
-import { createGitCheckoutPicker } from './git-checkout-picker';
+import { createGitCheckoutPicker, type CheckoutPickerState } from './git-checkout-picker';
 import { fetchWorkspaceRepos, type WorkspaceRepo } from '../state/workspace-repos';
-import { pickDefaultRepo, readRememberedRepo, rememberRepo, repoLabel } from './scc-repo-switcher';
+import { hasSeveralFolders } from '../state/workspace-folders';
+import { pickDefaultRepo, readRememberedRepo, rememberRepo, repoLabels } from './scc-repo-switcher';
+import { BACKGROUND_REPO_STATUS_MS, getRepoStatus, recordRepoStatus, refreshRepoStatuses } from './scc-repo-status';
 import { getActiveViewerTabPath } from './file-viewer-tab-store';
 import { wrapWithCommitGenerationOverlay, type CommitGenerationOverlay } from './commit-generation-status';
 import { gitStatusRenderKey } from './git-status-render-key';
@@ -1316,6 +1318,24 @@ async function switchPanelBranch(input: GitCheckoutSwitchInput): Promise<GitOpRe
   return result;
 }
 
+/** The picker's repositories. With several folders they also say where each one is. */
+function panelRepositories(): CheckoutPickerState['repositories'] {
+  const labels = repoLabels(panelRepos);
+  return panelRepos.map((repo) => {
+    const label = labels.get(repo.id)!;
+    const status = hasSeveralFolders() ? getRepoStatus(repo) : undefined;
+    return status?.ok ? { id: repo.id, label, branch: status.branch, changed: status.changed } : { id: repo.id, label };
+  });
+}
+
+/** The repositories the panel is not showing, read far less often than the one it is. */
+async function refreshOtherPanelRepos(): Promise<void> {
+  if (panelRepos.length < 2 || !hasSeveralFolders()) return;
+  const generation = cwdGeneration;
+  await refreshRepoStatuses(panelRepos.filter((repo) => repo.absPath !== panelRepo?.absPath), BACKGROUND_REPO_STATUS_MS);
+  if (panelOpen && generation === cwdGeneration) syncCheckoutPicker();
+}
+
 function syncCheckoutPicker(): void {
   const ws = getWorkspacePath().trim();
   checkoutPicker?.update({
@@ -1323,7 +1343,7 @@ function syncCheckoutPicker(): void {
     branches: [...new Set([...cachedMergeBranchLists.local, ...cachedMergeBranchLists.lockedLocal, currentBranchName].filter(Boolean))],
     remoteBranches: cachedMergeBranchLists.remote,
     worktrees: knownWorktrees, savedChanges: savedCheckoutChanges,
-    repositories: panelRepos.map(repo => ({ id: repo.id, label: repoLabel(repo).label })),
+    repositories: panelRepositories(),
     repoId: panelRepo?.id,
   });
   paintFollowBar();
@@ -2288,6 +2308,7 @@ export async function refreshGitPanel(): Promise<void> {
     setStatus('');
     latestGitStatus = status;
     currentBranchName = status.branch ?? currentBranchName;
+    if (panelRepo && pathsEqual(cwd ?? getWorkspacePath(), panelRepo.absPath)) recordRepoStatus(panelRepo, status);
     recovery?.sync(status, gitErrorChatContext());
     syncCommitConflictState();
 
@@ -2297,6 +2318,7 @@ export async function refreshGitPanel(): Promise<void> {
 
     await refreshBranchSelect();
     if (superseded()) return;
+    void refreshOtherPanelRepos();
 
     applyPendingGraphiteCheckoutTarget();
     if (graphiteGitActive()) {

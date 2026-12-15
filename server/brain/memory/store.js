@@ -6,6 +6,8 @@
  *   memory/user/<slug>.md                  — preferences the user applies everywhere
  *
  * Every read and write is confined to the caller's project and the user scope.
+ * A workspace of several folders passes one project per folder: reads cover them
+ * all, and each write goes to exactly one.
  * Limits fail loudly; nothing is evicted silently.
  */
 
@@ -69,12 +71,21 @@ function slugFor(title, id) {
   return `${base}-${id.slice(0, 8)}`;
 }
 
+/** One project or a list of them. @param {object | object[] | null | undefined} project */
+const projectList = project => (Array.isArray(project) ? project : [project]).filter(row => row?.key);
+
 /** Visible-scope check for a catalog/page path. */
 function visibleScope(relPath, project) {
   const scope = memoryScopeOfPath(relPath);
   if (!scope) return null;
   if (scope.scope === 'user') return scope;
-  return project?.key && scope.projectKey === project.key ? scope : null;
+  return projectList(project).some(row => row.key === scope.projectKey) ? scope : null;
+}
+
+/** The project a stored memory belongs to, out of the ones the caller can see. */
+export function projectOfMemory(relPath, project) {
+  const key = memoryScopeOfPath(relPath)?.projectKey;
+  return key ? projectList(project).find(row => row.key === key) ?? null : null;
 }
 
 /** Catalog rows for memories visible to `project` (user scope always included). */
@@ -94,7 +105,7 @@ export async function loadMemoryEntries(project, scope = 'all') {
   for (const row of rows) {
     try {
       const page = await readPage(row.path);
-      entries.push({ meta: { ...page.meta, scope: row.scope }, body: page.body, revision: page.revision });
+      entries.push({ path: row.path, meta: { ...page.meta, scope: row.scope }, body: page.body, revision: page.revision });
     } catch {
       /* skip unreadable pages */
     }
@@ -111,6 +122,7 @@ export function memoryHit(entry) {
     scope: entry.meta.scope ?? memoryScopeOfPath(entry.meta.path)?.scope ?? 'project',
     updated: String(entry.meta.updatedAt ?? '').slice(0, 10),
     summary: summarize(entry.body),
+    path: entry.path,
   };
 }
 
@@ -208,8 +220,9 @@ async function assertNotDuplicate(fields, scope, project, { excludeId, deps }) {
 }
 
 /**
- * Create a memory in the project (default) or user scope.
- * @param {{ project: { key: string, label?: string } | null, scope?: string, title: string, body: string, kind: string, evidence?: string, supersedes?: string[], sourceChatId?: string, source?: string }} input
+ * Create a memory in the project (default) or user scope. `visible` lists every
+ * project `supersedes` may name; it defaults to the one being written.
+ * @param {{ visible?: object[], project: { key: string, label?: string } | null, scope?: string, title: string, body: string, kind: string, evidence?: string, supersedes?: string[], sourceChatId?: string, source?: string }} input
  * @param {object} [deps]
  */
 export function createMemory(input, deps = {}) {
@@ -218,7 +231,7 @@ export function createMemory(input, deps = {}) {
     const scope = normalizeScope(input.scope);
     const fields = validateFields(input);
     const folder = folderFor(scope, input.project);
-    const supersedes = await assertSupersedes(input.supersedes, input.project);
+    const supersedes = await assertSupersedes(input.supersedes, input.visible ?? input.project);
     await assertNotDuplicate(fields, scope, input.project, { deps });
     const id = randomUUID();
     const relPath = `${folder}/${slugFor(fields.title, id)}.md`;
@@ -243,8 +256,8 @@ export function createMemory(input, deps = {}) {
 }
 
 /**
- * Update a memory; requires the revision from memory_read.
- * @param {{ project: object | null, id: string, expectedRevision: string, title?: string, body?: string, kind?: string, evidence?: string, supersedes?: string[], scope?: string, source?: string }} input
+ * Update a memory where it is stored; requires the revision from memory_read.
+ * @param {{ project: object | object[] | null, id: string, expectedRevision: string, title?: string, body?: string, kind?: string, evidence?: string, supersedes?: string[], scope?: string, source?: string }} input
  */
 export function updateMemory(input, deps = {}) {
   return serial(async () => {
@@ -269,7 +282,7 @@ export function updateMemory(input, deps = {}) {
     const supersedes = input.supersedes !== undefined
       ? (await assertSupersedes(input.supersedes, input.project)).filter(id => id !== current.meta.id)
       : undefined;
-    await assertNotDuplicate(fields, current.scope, input.project, { excludeId: current.meta.id, deps });
+    await assertNotDuplicate(fields, current.scope, projectOfMemory(current.path, input.project), { excludeId: current.meta.id, deps });
     deps.signal?.throwIfAborted();
     const page = await updatePage(current.path, {
       expectedRevision: current.revision,

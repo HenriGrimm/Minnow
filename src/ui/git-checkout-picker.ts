@@ -41,7 +41,8 @@ export interface CheckoutPickerState {
   remoteBranches?: string[];
   worktrees: ParsedWorktree[];
   savedChanges: GitSavedCheckoutChanges[];
-  repositories?: { id: string; label: string }[];
+  /** `branch` and `changed` are shown once known. */
+  repositories?: { id: string; label: string; branch?: string; changed?: number }[];
   repoId?: string;
 }
 
@@ -62,6 +63,12 @@ type PickerOptions = PickerActions & (
       onRemoveWorktree(): void;
     }
 );
+
+/** `main`, or `main, 3 changes`. */
+function repoState(repo: { branch?: string; changed?: number }): string {
+  const branch = repo.branch || 'detached HEAD';
+  return repo.changed ? `${branch}, ${repo.changed} ${repo.changed === 1 ? 'change' : 'changes'}` : branch;
+}
 
 export function createGitCheckoutPicker(options: PickerOptions) {
   const root = document.createElement('div');
@@ -489,8 +496,18 @@ export function createGitCheckoutPicker(options: PickerOptions) {
     const repo = state.repositories?.find(row => row.id === state.repoId);
     const location = repo?.label ?? worktreeName(currentWt);
     identity.append(text(state.branch || 'Loading checkout…', 'git-checkout__branch'), text(busy ? 'Working…' : location, 'git-checkout__detail'));
-    trigger.append(identity, createIcon('chevronDown', { size: 14 }));
-    trigger.setAttribute('aria-label', `Choose checkout, ${state.branch || 'loading'}, ${location}`);
+    trigger.append(identity);
+    // The other repositories stay a hint here; the menu switches between them.
+    const others = (state.repositories ?? []).filter((row) => row.id !== state.repoId && row.branch !== undefined);
+    if (others.length) {
+      const more = text(`+${others.length}`, 'git-checkout__more');
+      more.setAttribute('aria-hidden', 'true');
+      trigger.append(more);
+    }
+    trigger.title = others.map((row) => `${row.label}: ${repoState(row)}`).join('\n');
+    trigger.append(createIcon('chevronDown', { size: 14 }));
+    trigger.setAttribute('aria-label', `Choose checkout, ${state.branch || 'loading'}, ${location}${others.length
+      ? `, and ${others.length} more ${others.length === 1 ? 'repository' : 'repositories'}` : ''}`);
     trigger.setAttribute('aria-expanded', String(open));
     trigger.disabled = busy || (!state.branch && (state.repositories?.length ?? 0) < 2);
     root.setAttribute('aria-busy', String(busy));
@@ -531,7 +548,7 @@ export function createGitCheckoutPicker(options: PickerOptions) {
       for (const repo of state.repositories) {
         const item = document.createElement('option');
         item.value = repo.id;
-        item.textContent = repo.label;
+        item.textContent = repo.branch === undefined ? repo.label : `${repo.label} (${repoState(repo)})`;
         select.append(item);
       }
       select.value = state.repoId ?? '';

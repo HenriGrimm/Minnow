@@ -894,6 +894,16 @@
   outline: none;
 }
 
+/* Folder menu in the bar; shown only when the workspace has several folders. */
+.code-map-folder {
+  flex-shrink: 0;
+}
+
+.code-map-folder select {
+  max-width: 16ch;
+  text-overflow: ellipsis;
+}
+
 .code-map-select select option {
   background: var(--mn-surface-1);
   color: var(--mn-fg);

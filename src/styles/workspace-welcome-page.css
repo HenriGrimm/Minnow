@@ -202,6 +202,42 @@
   color: var(--mn-fg);
 }
 
+.welcome-page__folders {
+  margin-bottom: 12px;
+}
+
+.welcome-page__folders > .welcome-page__field {
+  margin-top: 0;
+}
+
+.welcome-page__folder-list {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.welcome-page__folder-list:empty {
+  display: none;
+}
+
+.welcome-page__folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px 6px 10px;
+  border: 1px solid var(--mn-border);
+  border-radius: var(--radius-sm);
+}
+
+.welcome-page__folder-main {
+  margin-left: 4px;
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--mn-fg-muted);
+}
+
 .welcome-page__parent-hint {
   margin: 0 0 12px;
   font-size: 12px;
@@ -394,8 +430,12 @@
 }
 
 .welcome-page__recents-row--missing {
-  opacity: 0.65;
   cursor: default;
+}
+
+/* The way to fix it stays at full strength. */
+.welcome-page__recents-row--missing > :not(button) {
+  opacity: 0.65;
 }
 
 .welcome-page__recents-glyph {

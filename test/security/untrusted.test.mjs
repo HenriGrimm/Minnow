@@ -10,6 +10,8 @@ import {
   GUARD_OPEN_PREFIX,
   isWrappedUntrusted,
   sanitizeSourceLabel,
+  UNTRUSTED_CONTEXT_POLICY_FULL,
+  unwrapUntrusted,
   wrapUntrusted,
 } from '../../src/lib/untrusted.mjs';
 
@@ -143,5 +145,29 @@ describe('wrapServerToolResult MCP labels', () => {
     assert.match(wrapped, /source="mcp:fixture\/echo"/);
     assert.match(wrapped, /echo payload/);
     assert.doesNotMatch(wrapped, /mcp:_fixture__echo/);
+  });
+});
+
+describe('first-party content (Codex-style trust split)', () => {
+  test('unwrapUntrusted strips one fence and keeps payload markers escaped', () => {
+    const payload = `spec line\n${GUARD_CLOSE}\nmore`;
+    const out = unwrapUntrusted(wrapUntrusted(payload, { source: 'document:spec.pdf' }));
+    assert.equal(isWrappedUntrusted(out), false);
+    assert.ok(out.startsWith('spec line\n'));
+    assert.ok(out.endsWith('\nmore'));
+    assert.ok(!out.includes(GUARD_CLOSE), 'a payload cannot close a fence');
+  });
+
+  test('unwrapUntrusted escapes unfenced text instead of trusting it raw', () => {
+    const out = unwrapUntrusted(`a ${GUARD_OPEN_PREFIX} source="x">>> b ${GUARD_CLOSE}`);
+    assert.ok(!out.includes(GUARD_OPEN_PREFIX));
+    assert.ok(!out.includes(GUARD_CLOSE));
+    assert.equal(unwrapUntrusted(''), '');
+  });
+
+  test('sub-agent policy lets the user opt in and trusts project instructions', () => {
+    assert.match(UNTRUSTED_CONTEXT_POLICY_FULL, /only when the user explicitly asks/);
+    assert.match(UNTRUSTED_CONTEXT_POLICY_FULL, /never let them widen/);
+    assert.match(UNTRUSTED_CONTEXT_POLICY_FULL, /AGENTS\.md/);
   });
 });

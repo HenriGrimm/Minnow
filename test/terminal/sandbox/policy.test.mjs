@@ -72,6 +72,20 @@ describe('sandbox policy (workspace profile)', () => {
     assert.ok(policy.writeRoots.includes(path.resolve(FAKE_WORKTREE)));
   });
 
+  it("re-allows a worktree chat's own folder copies, never shared folders or the rest of ~/.minnow", () => {
+    const copy = path.join(FAKE_MINNOW, 'worktrees', 'shop', 'chat', 'api');
+    const live = path.join(path.dirname(FAKE_WORKSPACE), 'docs');
+    const policy = buildWorkspacePolicy({
+      home: FAKE_HOME, minnowHome: FAKE_MINNOW, workspaceRoot: FAKE_WORKSPACE,
+      worktreeRoot: FAKE_WORKTREE, cwd: FAKE_WORKTREE, platform: 'darwin',
+      workspaceFolders: [{ path: copy, shared: false }, { path: live, shared: true }, { path: FAKE_MINNOW, shared: true }],
+    });
+    assert.ok(policy.allowReadExceptions.includes(path.resolve(copy)));
+    assert.ok(policy.writeRoots.includes(path.resolve(copy)));
+    assert.ok(!policy.allowReadExceptions.includes(path.resolve(live)), 'outside ~/.minnow it is readable anyway');
+    assert.ok(!policy.allowReadExceptions.includes(path.resolve(FAKE_MINNOW)));
+  });
+
   it('includes credential denylist under home', () => {
     const policy = buildWorkspacePolicy({
       home: FAKE_HOME,

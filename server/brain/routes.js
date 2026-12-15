@@ -14,7 +14,8 @@ import { createVectorStore } from '../engine/vector-store.js';
 import { getEnginePaths } from './engine-paths.js';
 import { validateAllowedWorkspaceRoot } from '../chats-workspace/paths.js';
 import { isValidPageId } from './paths.js';
-import { memoryScopeOfPath, resolveMemoryProject } from './memory/scope.js';
+import { findFolder, resolveFolderProjects, unknownFolderMessage } from './folders.js';
+import { memoryScopeOfPath } from './memory/scope.js';
 import {
   MEMORY_KINDS,
   MEMORY_LIMITS,
@@ -22,9 +23,11 @@ import {
   createMemory,
   forgetMemory,
   loadMemoryEntries,
+  projectOfMemory,
   updateMemory,
 } from './memory/store.js';
 import { getRequestWorkspaceRoot } from '../runtime/path-access.js';
+import { getWorkspaceFolders } from '../workspace/folders.js';
 import {
   listPages,
   loadBrainConfig,
@@ -61,13 +64,22 @@ function readJsonBody(req) {
   });
 }
 
-/** Memory project for a request: explicit workspaceRoot, else the requesting view's workspace. */
-async function requestMemoryProject(workspaceRoot) {
+/**
+ * The folders of a request's workspace (explicit workspaceRoot, else the requesting
+ * view's) and the memory project of each, the main folder's first.
+ */
+async function requestMemoryProjects(workspaceRoot) {
   const root = workspaceRoot
     ? await validateAllowedWorkspaceRoot(workspaceRoot)
     : getRequestWorkspaceRoot();
-  return root ? resolveMemoryProject(root).catch(() => null) : null;
+  if (!root) return { folders: [], projects: [], main: null };
+  const folders = getWorkspaceFolders(root);
+  const projects = await resolveFolderProjects(folders);
+  return { folders, projects, main: projects.find((project) => project.folders.includes(folders[0])) ?? null };
 }
+
+/** The folder a memory is listed under; folders of one repository share an entry. */
+const folderOfProject = (project) => project.folders[0].id;
 
 function memoryErrorStatus(error) {
   if (error.code === 'not_found') return 404;
@@ -75,7 +87,8 @@ function memoryErrorStatus(error) {
   return 400;
 }
 
-function memoryRecord(entry) {
+function memoryRecord(entry, projects = []) {
+  const owner = projects.length > 1 ? projectOfMemory(entry.path, projects) : null;
   return {
     id: entry.meta.id,
     title: entry.meta.title,
@@ -89,21 +102,25 @@ function memoryRecord(entry) {
     createdAt: entry.meta.createdAt,
     updatedAt: entry.meta.updatedAt,
     revision: entry.revision,
+    ...(owner ? { folder: folderOfProject(owner) } : {}),
   };
 }
 
-/** /api/brain/memories — the memories agents can see for one project, plus user memories. */
+/** /api/brain/memories — the memories agents can see for one workspace, plus user memories. */
 async function handleMemoryRequest(req, res, pathname) {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
   if (pathname === '/api/brain/memories' && req.method === 'GET') {
-    const project = await requestMemoryProject(url.searchParams.get('workspaceRoot'));
-    const entries = await loadMemoryEntries(project);
+    const { projects, main: project } = await requestMemoryProjects(url.searchParams.get('workspaceRoot'));
+    const entries = await loadMemoryEntries(projects);
     entries.sort((a, b) => String(b.meta.updatedAt).localeCompare(String(a.meta.updatedAt)));
     sendJson(res, 200, {
       project: project ? { key: project.key, label: project.label } : null,
+      ...(projects.length > 1 ? {
+        folders: projects.map((row) => ({ id: folderOfProject(row), name: row.folders.map((folder) => folder.name).join(', ') })),
+      } : {}),
       kinds: MEMORY_KINDS,
       limits: MEMORY_LIMITS,
-      memories: entries.map(memoryRecord),
+      memories: entries.map((entry) => memoryRecord(entry, projects)),
     });
     return true;
   }
@@ -111,7 +128,13 @@ async function handleMemoryRequest(req, res, pathname) {
     // Memories you add yourself go through the same caps, duplicate and secret checks as agent saves.
     try {
       const body = await readJsonBody(req);
-      const project = await requestMemoryProject(body.workspaceRoot);
+      const { folders, projects, main } = await requestMemoryProjects(body.workspaceRoot);
+      const folder = body.folder ? findFolder(body.folder, folders) : null;
+      if (body.folder && !folder) {
+        sendJson(res, 400, { error: `${unknownFolderMessage(body.folder, folders)}.`, code: 'unknown_folder' });
+        return true;
+      }
+      const project = folder ? projects.find((row) => row.folders.includes(folder)) ?? null : main;
       const scope = body.scope === 'user' ? 'user' : 'project';
       if (scope === 'project' && !project) {
         sendJson(res, 400, { error: 'Open a project to add a project memory.', code: 'no_project' });
@@ -120,7 +143,7 @@ async function handleMemoryRequest(req, res, pathname) {
       const created = await createMemory({
         project, scope, title: body.title, body: body.body, kind: body.kind, evidence: body.evidence, source: 'user',
       });
-      sendJson(res, 201, memoryRecord({ meta: { ...created.meta, scope: created.scope }, body: created.body, revision: created.revision }));
+      sendJson(res, 201, memoryRecord({ path: created.path, meta: { ...created.meta, scope: created.scope }, body: created.body, revision: created.revision }, projects));
     } catch (error) {
       if (!(error instanceof MemoryError)) throw error;
       sendJson(res, memoryErrorStatus(error), { error: error.message, code: error.code, conflictId: error.conflictId });
@@ -133,18 +156,18 @@ async function handleMemoryRequest(req, res, pathname) {
   try {
     if (req.method === 'PUT') {
       const body = await readJsonBody(req);
-      const project = await requestMemoryProject(body.workspaceRoot);
+      const { projects } = await requestMemoryProjects(body.workspaceRoot);
       const updated = await updateMemory({
-        project, id, expectedRevision: body.expectedRevision,
+        project: projects, id, expectedRevision: body.expectedRevision,
         title: body.title, body: body.body, kind: body.kind, evidence: body.evidence, source: 'user',
       });
-      sendJson(res, 200, memoryRecord({ meta: { ...updated.meta, scope: updated.scope }, body: updated.body, revision: updated.revision }));
+      sendJson(res, 200, memoryRecord({ path: updated.path, meta: { ...updated.meta, scope: updated.scope }, body: updated.body, revision: updated.revision }, projects));
       return true;
     }
     if (req.method === 'DELETE') {
-      const project = await requestMemoryProject(url.searchParams.get('workspaceRoot'));
+      const { projects } = await requestMemoryProjects(url.searchParams.get('workspaceRoot'));
       const expected = url.searchParams.get('expectedRevision') ?? undefined;
-      sendJson(res, 200, { ok: true, ...(await forgetMemory({ project, id, expectedRevision: expected })) });
+      sendJson(res, 200, { ok: true, ...(await forgetMemory({ project: projects, id, expectedRevision: expected })) });
       return true;
     }
   } catch (error) {

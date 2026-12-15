@@ -10,6 +10,7 @@ import { isLocalProvider } from '../providers/provider-host';
 import { resolveProvider } from '../providers/store';
 import type { Chat } from '../types';
 import { headlessApiUrl } from './server-context';
+import { headlessFoldersBlock } from './workspace-folders';
 
 /** Compose with the same prompt files and workspace settings used by Code. */
 export async function resolveHeadlessOutboundSystemMessages(
@@ -54,6 +55,7 @@ export async function resolveHeadlessOutboundSystemMessages(
     memoryBlock: null,
     codeMapBlock: null,
     contextDocumentsBlock: null,
+    workspaceReposBlock: headlessFoldersBlock(cwd),
     enabledToolIds,
     infoPresetId: meta.activeInfoPresetId,
     planGranularity: meta.planGranularity,

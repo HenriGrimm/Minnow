@@ -5,6 +5,7 @@
  * blocks and links the ids instead.
  */
 
+import { issueAddedFolder, issueFilePath } from '../issues/workspace-scope';
 import type { IssueCard } from '../types';
 
 /** Most issues injected for one message — a pasted changelog shouldn't flood context. */
@@ -68,9 +69,11 @@ export function issueRefHistoryBlock(issue: IssueCard): string {
   if (issue.issueRefs?.length) {
     lines.push(`Related: ${issue.issueRefs.map((r) => `${r.kind} ${r.issueId}`).join(', ')}`);
   }
+  const folder = issueAddedFolder(issue);
+  if (folder) lines.push(`Folder: @${folder.id}`);
   if (issue.planPath) lines.push(`Plan: ${issue.planPath}`);
   if (issue.codeRefs?.length) {
-    const refs = issue.codeRefs.map((r) =>
+    const refs = issue.codeRefs.map((r) => ({ ...r, path: issueFilePath(issue, r.path) })).map((r) =>
       r.startLine != null
         ? `${r.path}:${r.startLine}${r.endLine != null && r.endLine !== r.startLine ? `-${r.endLine}` : ''}`
         : r.path,

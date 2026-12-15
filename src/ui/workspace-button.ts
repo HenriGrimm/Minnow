@@ -2,10 +2,12 @@ import { isOsShellEnabled } from '../os/page-bridge';
 import type { WorkspaceInfo } from '../config/workspace-api';
 import { executeWorkspaceSwitch } from './workspace-switch-guard';
 import {
+  getWorkspaceLabel,
   getWorkspacePath,
   loadWorkspaceFromServer,
   setWorkspaceFromServer,
 } from '../state/workspace';
+import { followWorkspaceFolderChanges, getWorkspaceFolders, subscribeWorkspaceFolders } from '../state/workspace-folders';
 import { getLocalServerAvailable } from '../tools/client';
 import { clearCachesForWorkspace } from '../tools/result-cache';
 import { setStatus } from './status';
@@ -39,14 +41,15 @@ export function updateWorkspaceButtonLabel(label: string, fullPath: string): voi
   if (!btn) return;
   const short = label.trim() || 'Workspace';
   const path = fullPath.trim();
-  const pathTooltip = path || 'Choose workspace folder';
+  const pathTooltip = getWorkspaceFolders().map((folder) => folder.path).join('\n') || path || 'Choose workspace folder';
   btn.title = pathTooltip;
   btn.setAttribute('aria-label', `Workspace: ${short}. Click to open recent workspaces.`);
   btn.setAttribute('aria-haspopup', isOsShellEnabled() && !isGraphiteWorkspaceTrigger(btn) ? 'dialog' : 'menu');
   const parent = btn.querySelector('.mn-graphite-workspace-parent');
   if (parent) {
     const nameStart = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-    parent.textContent = nameStart > 0 ? path.slice(0, nameStart) : '';
+    const folders = getWorkspaceFolders().length;
+    parent.textContent = folders > 1 ? `${folders} folders` : nameStart > 0 ? path.slice(0, nameStart) : '';
   }
 
   const pathLabel = getWorkspacePathLabel();
@@ -54,10 +57,10 @@ export function updateWorkspaceButtonLabel(label: string, fullPath: string): voi
   if (!pathLabel) return;
   if (path) {
     pathLabel.textContent = short;
-    pathLabel.title = path;
+    pathLabel.title = pathTooltip;
     pathLabel.hidden = false;
     btn.setAttribute('aria-describedby', 'workspacePathLabel');
-    if (control) control.title = path;
+    if (control) control.title = pathTooltip;
   } else {
     pathLabel.textContent = '';
     pathLabel.removeAttribute('title');
@@ -164,11 +167,28 @@ async function onOpenNewWorkspace(): Promise<void> {
   }
 }
 
+let followingFolders = false;
+
+/** Keep every folder-aware surface current, whichever window made the change. */
+function followFolders(): void {
+  if (followingFolders) return;
+  followingFolders = true;
+  subscribeWorkspaceFolders(() => {
+    updateWorkspaceButtonLabel(getWorkspaceLabel(), getWorkspacePath());
+    // A switch refreshes the tree itself.
+    void import('./file-tree').then((tree) => tree.syncFileTreeFolders());
+  });
+  followWorkspaceFolderChanges((path) => {
+    void import('./workspace-folder-actions').then(({ openAtNewMainFolder }) => openAtNewMainFolder(path));
+  });
+}
+
 /** Wire top bar workspace folder control. */
 export function initWorkspaceButton(): void {
   const btn = getWorkspaceButton();
   if (!btn) return;
 
+  followFolders();
   bindShellOverlayTrigger(btn, 'workspace');
   btn.setAttribute('aria-controls', isGraphiteWorkspaceTrigger(btn) ? 'workspaceMenu' : 'osWorkspaceGate');
   const parent = document.createElement('span');

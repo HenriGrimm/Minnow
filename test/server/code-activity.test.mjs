@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { recordCodeActivity, readCodeActivity, activityWorkspaceKey } from '../../server/activity/store.js';
+import { recordCodeActivity, readCodeActivity, readWorkspaceActivity, activityWorkspaceKey, closeActivityDatabases } from '../../server/activity/store.js';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
 import { countLineChangeStats, buildDiffLines } from '../../server/tools/line-diff-stats.js';
 
@@ -79,5 +79,29 @@ test('agent edits link only a real chat, never the runtime owner key', async () 
   } finally {
     if (previous === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previous;
     resetMinnowHomeCache(); fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('a workspace adds up its folders without creating ledgers for quiet ones', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'minnow-activity-folders-'));
+  const previous = process.env.MINNOW_HOME;
+  process.env.MINNOW_HOME = home; resetMinnowHomeCache();
+  try {
+    const [web, api, docs] = ['web', 'api', 'docs'].map(name => { const dir = path.join(home, name); fs.mkdirSync(dir); return dir; });
+    const event = { source: 'agent', additions: 10, deletions: 4, paths: ['src/a.ts'] };
+    recordCodeActivity(web, { ...event, id: 'w' });
+    recordCodeActivity(api, { ...event, id: 'a', additions: 5 });
+    const before = fs.readdirSync(path.join(home, 'activity')).filter(name => name.endsWith('.sqlite')).length;
+    const day = new Date().toISOString().slice(0, 10);
+    const all = readWorkspaceActivity(web, [{ path: api }, { path: docs }, { path: api }], { day });
+    assert.deepEqual([all.days.length, all.days[0].additions, all.days[0].deletions], [1, 15, 8]);
+    assert.deepEqual(all.events.map(row => row.paths[0]).sort(), [`${api.replace(/\\/g, '/')}/src/a.ts`, 'src/a.ts'].sort());
+    assert.equal(fs.readdirSync(path.join(home, 'activity')).filter(name => name.endsWith('.sqlite')).length, before);
+    assert.equal(readWorkspaceActivity(web, []).days[0].additions, 10);
+  } finally {
+    closeActivityDatabases();
+    if (previous === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previous;
+    resetMinnowHomeCache();
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });

@@ -8,6 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { getMinnowHome } from '../config/home.js';
 import { isResolvedPathUnderRoot } from '../workspace/safe-path.js';
+import { workspaceFolderOf } from '../runtime/path-access.js';
 import {
   loadMergedLspConfig,
   invalidateLspConfigCache,
@@ -29,6 +30,7 @@ import {
   notifyLspDocument,
   resolveLspCompletion,
   shutdownAllLsp,
+  withLspFile,
 } from './manager.js';
 import {
   getBundleJob,
@@ -52,7 +54,7 @@ function validateProjectRelativePath(body, projectRoot) {
   }
   const abs = path.resolve(projectRoot, rel);
   try {
-    if (isResolvedPathUnderRoot(abs, projectRoot)) {
+    if (isResolvedPathUnderRoot(abs, projectRoot) || workspaceFolderOf(abs)) {
       return { ok: true, rel };
     }
   } catch {
@@ -133,7 +135,7 @@ export function createLspMiddleware(resolveProjectRoot) {
             sendJson(res, pathCheck.status, { error: pathCheck.error });
             return;
           }
-          const result = await getLspDiagnostics(pathCheck.rel);
+          const result = await withLspFile(pathCheck.rel, (file) => getLspDiagnostics(file));
           sendJson(res, 200, { result });
           return;
         }
@@ -150,11 +152,11 @@ export function createLspMiddleware(resolveProjectRoot) {
             sendJson(res, 400, { error: 'Invalid event' });
             return;
           }
-          const result = await notifyLspDocument(
-            pathCheck.rel,
+          const result = await withLspFile(pathCheck.rel, (file) => notifyLspDocument(
+            file,
             event,
             typeof body.text === 'string' ? body.text : undefined,
-          );
+          ));
           if (!result.ok) {
             sendJson(res, 400, result);
             return;
@@ -179,12 +181,12 @@ export function createLspMiddleware(resolveProjectRoot) {
             typeof body.text === 'string' ? body.text : undefined;
           const lspContext =
             body.context && typeof body.context === 'object' ? body.context : undefined;
-          const { items, error, isIncomplete, triggerCharacters } = await getLspCompletions(
-            pathCheck.rel,
+          const { items, error, isIncomplete, triggerCharacters } = await withLspFile(pathCheck.rel, (file) => getLspCompletions(
+            file,
             posCheck.line,
             posCheck.character,
             { text: editorText, context: lspContext },
-          );
+          ));
           sendJson(res, 200, {
             items,
             isIncomplete,
@@ -206,11 +208,11 @@ export function createLspMiddleware(resolveProjectRoot) {
             sendJson(res, posCheck.status, { error: posCheck.error });
             return;
           }
-          const { hover, error } = await getLspHover(
-            pathCheck.rel,
+          const { hover, error } = await withLspFile(pathCheck.rel, (file) => getLspHover(
+            file,
             posCheck.line,
             posCheck.character,
-          );
+          ));
           sendJson(res, 200, { hover, ...(error ? { error } : {}) });
           return;
         }
@@ -227,11 +229,11 @@ export function createLspMiddleware(resolveProjectRoot) {
             sendJson(res, posCheck.status, { error: posCheck.error });
             return;
           }
-          const { locations, error } = await getLspDefinition(
-            pathCheck.rel,
+          const { locations, error } = await withLspFile(pathCheck.rel, (file) => getLspDefinition(
+            file,
             posCheck.line,
             posCheck.character,
-          );
+          ));
           sendJson(res, 200, { locations, ...(error ? { error } : {}) });
           return;
         }
@@ -248,11 +250,11 @@ export function createLspMiddleware(resolveProjectRoot) {
             sendJson(res, posCheck.status, { error: posCheck.error });
             return;
           }
-          const { signatureHelp, error } = await getLspSignatureHelp(
-            pathCheck.rel,
+          const { signatureHelp, error } = await withLspFile(pathCheck.rel, (file) => getLspSignatureHelp(
+            file,
             posCheck.line,
             posCheck.character,
-          );
+          ));
           sendJson(res, 200, { signatureHelp, ...(error ? { error } : {}) });
           return;
         }
@@ -267,11 +269,11 @@ export function createLspMiddleware(resolveProjectRoot) {
           const editorText = typeof body.text === 'string' ? body.text : undefined;
           const tabSize = Number(body.tabSize);
           const insertSpaces = body.insertSpaces !== false;
-          const { edits, error, serverId } = await getLspDocumentFormatting(pathCheck.rel, {
+          const { edits, error, serverId } = await withLspFile(pathCheck.rel, (file) => getLspDocumentFormatting(file, {
             editorText,
             ...(Number.isFinite(tabSize) ? { tabSize } : {}),
             insertSpaces,
-          });
+          }));
           sendJson(res, 200, { edits, ...(serverId ? { serverId } : {}), ...(error ? { error } : {}) });
           return;
         }
@@ -291,15 +293,15 @@ export function createLspMiddleware(resolveProjectRoot) {
           const editorText = typeof body.text === 'string' ? body.text : undefined;
           const tabSize = Number(body.tabSize);
           const insertSpaces = body.insertSpaces !== false;
-          const { edits, error, serverId } = await getLspRangeFormatting(
-            pathCheck.rel,
+          const { edits, error, serverId } = await withLspFile(pathCheck.rel, (file) => getLspRangeFormatting(
+            file,
             rangeCheck.range,
             {
               editorText,
               ...(Number.isFinite(tabSize) ? { tabSize } : {}),
               insertSpaces,
             },
-          );
+          ));
           sendJson(res, 200, { edits, ...(serverId ? { serverId } : {}), ...(error ? { error } : {}) });
           return;
         }
@@ -313,10 +315,10 @@ export function createLspMiddleware(resolveProjectRoot) {
           }
           const editorText =
             typeof body.text === 'string' ? body.text : undefined;
-          const { diagnostics, error } = await getLspStructuredDiagnostics(
-            pathCheck.rel,
+          const { diagnostics, error } = await withLspFile(pathCheck.rel, (file) => getLspStructuredDiagnostics(
+            file,
             editorText,
-          );
+          ));
           sendJson(res, 200, { diagnostics, ...(error ? { error } : {}) });
           return;
         }
@@ -336,7 +338,7 @@ export function createLspMiddleware(resolveProjectRoot) {
             sendJson(res, pathCheck.status, { error: pathCheck.error });
             return;
           }
-          const { symbols, error } = await getLspDocumentSymbols(pathCheck.rel);
+          const { symbols, error } = await withLspFile(pathCheck.rel, (file) => getLspDocumentSymbols(file));
           sendJson(res, 200, { symbols, ...(error ? { error } : {}) });
           return;
         }
@@ -366,11 +368,11 @@ export function createLspMiddleware(resolveProjectRoot) {
             sendJson(res, posCheck.status, { error: posCheck.error });
             return;
           }
-          const { item, incomingCalls, outgoingCalls, error } = await getLspCallHierarchy(
-            pathCheck.rel,
+          const { item, incomingCalls, outgoingCalls, error } = await withLspFile(pathCheck.rel, (file) => getLspCallHierarchy(
+            file,
             posCheck.line,
             posCheck.character,
-          );
+          ));
           sendJson(res, 200, {
             item,
             incomingCalls,
@@ -392,7 +394,7 @@ export function createLspMiddleware(resolveProjectRoot) {
             sendJson(res, 400, { error: 'Invalid completion item' });
             return;
           }
-          const { item: resolved, error } = await resolveLspCompletion(pathCheck.rel, item);
+          const { item: resolved, error } = await withLspFile(pathCheck.rel, (file) => resolveLspCompletion(file, item));
           sendJson(res, 200, { item: resolved, ...(error ? { error } : {}) });
           return;
         }

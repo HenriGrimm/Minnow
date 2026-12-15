@@ -95,7 +95,7 @@ function labelsSortValue(issue: IssueCard): string {
 }
 
 function workspaceSortValue(issue: IssueCard): string {
-  return issue.repos?.map((repo) => issueRepoPath(issue.workspacePath, repo)).join(', ') || issue.workspacePath;
+  return issue.repos?.map((repo) => issueRepoPath(issue.workspacePath, repo) || repo).join(', ') || issue.workspacePath;
 }
 
 function compareStrings(a: string, b: string): number {

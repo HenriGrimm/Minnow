@@ -766,6 +766,42 @@
   cursor: default;
 }
 
+.composer-run-target-menu__item--check[aria-checked='false'] .composer-run-target-menu__name { color: var(--mn-fg-muted); }
+
+.composer-run-target-menu__check {
+  --mn-icon-size: 10px;
+  display: inline-grid;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--mn-border-strong);
+  border-radius: 4px;
+  color: transparent;
+}
+
+[aria-checked='true'] > .composer-run-target-menu__check {
+  border-color: var(--mn-accent);
+  background: var(--mn-accent-soft);
+  color: var(--mn-accent-ink);
+}
+
+.composer-run-target-menu__name,
+.composer-run-target-menu__detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-run-target-menu__name { min-width: 0; flex: 1 1 auto; }
+
+.composer-run-target-menu__detail {
+  max-width: 60%;
+  flex: 0 1 auto;
+  font-size: 0.75rem;
+  color: var(--mn-fg-subtle);
+}
+
 .composer-run-target-menu__note {
   margin: 0;
   padding: 6px 8px;

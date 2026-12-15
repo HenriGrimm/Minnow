@@ -1,5 +1,6 @@
 export function normalizeTreePath(p: string): string {
-  return p.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\.\//, '') || '.';
+  // A leading `//` is a network share (an added folder can live on one).
+  return p.replace(/\\/g, '/').replace(/(?!^)\/+/g, '/').replace(/^\.\//, '') || '.';
 }
 
 /** Join parent directory and entry name. */

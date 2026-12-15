@@ -30,7 +30,7 @@ import { decodeModelSelectKey } from '../../lib/model-select-key';
 import { mountAuxiliaryModelSelectCombobox, syncAuxiliaryModelSelectCombobox, unmountAuxiliaryModelSelectCombobox } from '../model-select-picker';
 import { openWorkspaceFolderPicker } from '../workspace-folder-picker';
 import { getWorkspacePath } from '../../state/workspace';
-import { button, displayPath, el, enter, icon, toggleSwitch } from './dom';
+import { button, describeWorkspace, el, enter, icon, toggleSwitch } from './dom';
 
 export interface SetupDraft {
   label?: string;
@@ -155,7 +155,7 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
     if (!opts.required) node.append(useDefault);
 
     const paint = () => {
-      path.replaceChildren(icon('folder', 14), el('span', state.workspacePath ? 'auto-mono' : 'auto-muted', state.workspacePath ? displayPath(state.workspacePath) : opts.required ? 'Choose the local checkout' : 'Scheduler workspace (default)'));
+      path.replaceChildren(icon('folder', 14), el('span', state.workspacePath ? 'auto-mono' : 'auto-muted', state.workspacePath ? describeWorkspace(state.workspacePath) : opts.required ? 'Choose the local checkout' : 'Scheduler workspace (default)'));
       useDefault.hidden = !state.workspacePath;
     };
     const detect = async () => {
@@ -562,7 +562,7 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
       }));
       const parsed = parseNaturalSchedule(state.scheduleText);
       const when = state.manual ? 'When you run it' : parsed.ok ? parsed.description : 'On a schedule you still need to set';
-      summary.textContent = `${when}, an agent in ${state.workspacePath ? displayPath(state.workspacePath) : 'the Scheduler workspace'} follows these instructions${state.prompt.trim() ? '' : ' (not written yet)'}.`;
+      summary.textContent = `${when}, an agent in ${state.workspacePath ? describeWorkspace(state.workspacePath) : 'the Scheduler workspace'} follows these instructions${state.prompt.trim() ? '' : ' (not written yet)'}.`;
     });
   }
 

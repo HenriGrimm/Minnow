@@ -95,7 +95,7 @@ describe('memory search', () => {
 
   test('results are compact, filterable by kind and capped', async () => {
     const [hit] = await searchMemories({ query: 'longpaths windows', project: minnow }, deps);
-    assert.deepEqual(Object.keys(hit).sort(), ['id', 'kind', 'scope', 'summary', 'title', 'updated']);
+    assert.deepEqual(Object.keys(hit).sort(), ['id', 'kind', 'path', 'scope', 'summary', 'title', 'updated']);
     assert.equal(hit.id, ids.worktrees);
     assert.equal(hit.kind, 'gotcha');
     assert.match(hit.updated, /^\d{4}-\d{2}-\d{2}$/);

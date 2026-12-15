@@ -8,8 +8,10 @@
  * repo with id `.`.
  *
  * Repo ids are workspace-relative paths with forward slashes (`.`, `frontend`,
- * `apps/web`). They are what issues, links and board records store — never an
- * absolute path.
+ * `apps/web`), or `@folder` and `@folder/path` in a folder added to the
+ * workspace. They are what issues, links and board records store — never an
+ * absolute path. Added folders are listed only when a caller passes them: moving
+ * a project or building a worktree is about the main folder alone.
  */
 
 import fs from 'node:fs/promises';
@@ -27,7 +29,7 @@ const cache = new Map();
 
 /**
  * @typedef {{ url: string, host: string, hostname: string, owner: string, name: string, slug: string }} RepoRemote
- * @typedef {{ id: string, relPath: string, absPath: string, isRoot: boolean, remote: RepoRemote | null }} WorkspaceRepo
+ * @typedef {{ id: string, relPath: string, absPath: string, isRoot: boolean, remote: RepoRemote | null, folderId?: string, folderName?: string, alsoAt?: string[] }} WorkspaceRepo
  */
 
 async function git(args, cwd) {
@@ -144,21 +146,54 @@ async function scan(root) {
   return repos.sort((a, b) => (a.isRoot ? -1 : b.isRoot ? 1 : a.id.localeCompare(b.id)));
 }
 
-/**
- * Discover the repos in a workspace. Cached per root for 30 s.
- * @param {string} [workspaceRoot]
- * @param {{ refresh?: boolean }} [options]
- * @returns {Promise<WorkspaceRepo[]>}
- */
-export async function discoverWorkspaceRepos(workspaceRoot = getEffectiveWorkspaceRoot(), options = {}) {
-  const root = path.resolve(workspaceRoot);
+function scanCached(root, refresh) {
   const key = comparable(root);
   const hit = cache.get(key);
-  if (!options.refresh && hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.promise;
+  if (!refresh && hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.promise;
   const promise = scan(root);
   cache.set(key, { at: Date.now(), promise });
   promise.catch(() => cache.delete(key));
   return promise;
+}
+
+/** Where a folder's own repo starts; a folder may be a directory inside a larger one. */
+async function repoTop(cwd) {
+  const result = await git(['rev-parse', '--show-toplevel'], cwd);
+  return result.code === 0 ? comparable(result.stdout.trim()) : '';
+}
+
+/**
+ * Discover the repos in a workspace. Cached per folder for 30 s.
+ * @param {string} [workspaceRoot]
+ * @param {{ refresh?: boolean, folders?: Array<{ id: string, name: string, path: string }> }} [options]
+ * @returns {Promise<WorkspaceRepo[]>}
+ */
+export async function discoverWorkspaceRepos(workspaceRoot = getEffectiveWorkspaceRoot(), options = {}) {
+  const main = path.resolve(workspaceRoot);
+  const folders = options.folders ?? [];
+  if (!folders.length) return scanCached(main, options.refresh);
+  const lists = await Promise.all([main, ...folders.map((folder) => folder.path)].map((root) => scanCached(root, options.refresh)));
+  /** @type {WorkspaceRepo[]} */
+  const repos = [...lists[0]];
+  const tops = new Map();
+  for (const repo of repos) if (repo.isRoot) tops.set(await repoTop(repo.absPath), 0);
+  for (const [index, folder] of folders.entries()) {
+    for (const repo of lists[index + 1]) {
+      if (repo.isRoot) {
+        // Two folders of one repo share its branch, index and history: list it once.
+        const top = await repoTop(repo.absPath);
+        const first = tops.get(top);
+        if (first !== undefined) {
+          repos[first] = { ...repos[first], alsoAt: [...(repos[first].alsoAt ?? []), repo.absPath] };
+          continue;
+        }
+        tops.set(top, repos.length);
+      }
+      const id = repo.isRoot ? `@${folder.id}` : `@${folder.id}/${repo.id}`;
+      repos.push({ ...repo, id, relPath: id, isRoot: false, folderId: folder.id, folderName: folder.name });
+    }
+  }
+  return repos;
 }
 
 /** Drop the cached repo list for one workspace (or all when omitted). */
@@ -180,11 +215,13 @@ export function findRepoForPath(absPath, repos) {
   let best = null;
   let bestLen = -1;
   for (const repo of repos) {
-    const base = comparable(repo.absPath).replace(/\/+$/, '');
-    const inside = target === base || target.startsWith(`${base}/`);
-    if (inside && base.length > bestLen) {
-      best = repo;
-      bestLen = base.length;
+    for (const at of [repo.absPath, ...(repo.alsoAt ?? [])]) {
+      const base = comparable(at).replace(/\/+$/, '');
+      const inside = target === base || target.startsWith(`${base}/`);
+      if (inside && base.length > bestLen) {
+        best = repo;
+        bestLen = base.length;
+      }
     }
   }
   return best;
@@ -205,12 +242,13 @@ export function renderWorkspaceReposBlock(repos) {
   if (!Array.isArray(repos) || repos.length < 2) return '';
   const lines = repos.map((repo) => {
     const remote = repo.remote ? `${repo.remote.hostname || repo.remote.host}/${repo.remote.slug}` : 'no remote';
-    return `- \`${repo.id}\` — ${remote}`;
+    return `- \`${repo.id}\` — ${remote}${repo.folderId ? `, at ${repo.absPath.split(path.sep).join('/')}` : ''}`;
   });
+  const spansFolders = repos.some((repo) => repo.folderId);
   return [
     '## Workspace repositories',
-    'This workspace folder holds several independent git repositories. Each has its own branches, history and remote.',
+    `This workspace ${spansFolders ? '' : 'folder '}holds several independent git repositories. Each has its own branches, history and remote.`,
     ...lines,
-    'Pass `repo` (the id above) to git tools when no file path identifies the repo. Commit, push and open PRs once per repo. Run `gh` and other repo-scoped commands from inside the repo directory, e.g. `cd backend && gh pr create`.',
+    `Pass \`repo\` (the id above) to git tools when no file path identifies the repo. Commit, push and open PRs once per repo. Run \`gh\` and other repo-scoped commands from inside the repo directory, ${spansFolders ? 'with `cwd` set to it' : 'e.g. `cd backend && gh pr create`'}.`,
   ].join('\n');
 }

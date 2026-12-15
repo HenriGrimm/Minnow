@@ -10,7 +10,7 @@
         "Find the steps for what you want to do"
       ],
       "section": "Overview",
-      "hash": "55ff6df7150ba0cbc070faee1b03fec96b49c847cc092ead647d2279af5c6203"
+      "hash": "e1307b32753547323a00566bf944ab0914e3aae38ffafef9ea01495c2140f957"
     },
     {
       "path": "documentation/manual/get-started/install.md",
@@ -20,7 +20,7 @@
         "Keep work running or quit"
       ],
       "section": "Get started",
-      "hash": "f4d13ab1d50bdd9b903d166471a75c148ebe232fbc509437ac18a561d97cc697"
+      "hash": "432d7b25de1d4e9bcb099ac03a0bd3bfaad368d1e9ce2fd2ccc670d68bf6fd4a"
     },
     {
       "path": "documentation/manual/get-started/connect-a-model.md",
@@ -343,10 +343,10 @@
     {
       "path": "documentation/manual/reference/glossary.md",
       "title": "Terms you see in Minnow",
-      "summary": "Term Meaning in the UI Workspace The project folder used for files, Git, and workspace context. Thread A saved conversation inside a workspace. Open the thread card to check which checkout and model it uses. Surface A tab you can open beside or below a thread, such as Files, Term",
+      "summary": "Term Meaning in the UI Workspace A project: one or more folders used together for files, Git, issues and agent context. Main folder The workspace folder that new threads, worktrees and issues start in. Relative paths mean files there. Thread A saved conversation inside a workspac",
       "headings": [],
       "section": "Reference",
-      "hash": "10122e50d3c6a41a22ac228d5645596de8eee55dd768da1db013d7182637252d"
+      "hash": "3cb786bfd895960563325bddb21b8b49ee419555fdb15bcad794f68ed3bc6633"
     },
     {
       "path": "documentation/manual/reference/wiki-and-brain.md",
@@ -403,7 +403,7 @@
     {
       "path": "documentation/manual/concepts/multi-repo-workspaces.md",
       "title": "Workspaces with several repositories",
-      "summary": "Some projects live in more than one git repository — a frontend/ and a backend/ , say, each with its own GitHub remote. You can open the folder that holds them as one Minnow workspace. The editor, file tree, terminal and chat see the whole folder, so one agent can change both sid",
+      "summary": "Some projects live in more than one git repository — a frontend/ and a backend/ , say, each with its own GitHub remote. You can open the folder that holds them as one Minnow workspace. Repositories in other places can be added as folders. The editor, file tree, terminal and chat ",
       "headings": [
         "Source Control",
         "Agents",
@@ -412,7 +412,26 @@
         "Limits"
       ],
       "section": "Core concepts",
-      "hash": "5c6d3a3eab2c75ed7cb138e10b1f52a8b66750c46fd0d9ff23794aa64ff89d2c"
+      "hash": "b3ca15c9fe288b5a075387c9dd3c596bd1f01a796b6423fda340589264674818"
+    },
+    {
+      "path": "documentation/manual/concepts/workspace-folders.md",
+      "title": "Workspaces with several folders",
+      "summary": "A workspace can cover more than one folder: a web app in one place, an api in another, shared docs on a second drive. The folders don't need a common parent. Files, search, the terminal, Source Control, Issues, Brain and the agent see all of them, while each folder keeps its own ",
+      "headings": [
+        "Make a workspace from several folders",
+        "Work across folders",
+        "Agents",
+        "Source Control",
+        "Issues",
+        "Brain",
+        "Isolated chats",
+        "Change the workspace's folders",
+        "When a folder moves",
+        "Limits"
+      ],
+      "section": "Core concepts",
+      "hash": "7f01410a5ee44cf2f60d150b5d04aef4099eb0faa1e00eb3850531f9af13dbb9"
     }
   ]
 }

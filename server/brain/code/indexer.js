@@ -15,7 +15,7 @@ import { getEffectiveWorkspaceRoot } from '../../runtime/path-access.js';
 import { normalizeBrainCodeConfig, DEFAULT_BRAIN_CODE_CONFIG } from './config.js';
 import {
   deleteSymbolsForFile,
-  getCodeDb,
+  withCodeDb,
   purgeFileFromIndex,
   upsertEdge,
   upsertFileHash,
@@ -225,8 +225,11 @@ export async function listIndexableFiles(root, includeGlobs, excludeGlobs) {
  * @param {string} repo
  * @param {{ name?: string, path?: string, range?: { start?: { line?: number } } }} item
  */
-function resolveCallItemToSymbolId(byFileLine, repo, item) {
+export function resolveCallItemToSymbolId(byFileLine, repo, item) {
   const file = String(item.path ?? '').replace(/\\/g, '/');
+  // The language server leaves the URI in place for code outside this root (a
+  // dependency, another folder). A local symbol of the same name is not it.
+  if (!file || /^[a-z][a-z0-9+.-]*:/i.test(file) || path.isAbsolute(file)) return null;
   const line = (item.range?.start?.line ?? 0) + 1;
   const key = `${file}:${line}`;
   const hit = byFileLine.get(key);
@@ -458,11 +461,20 @@ export function recomputePageRank(db, focusFiles = new Set()) {
 /**
  * @param {{ files?: string[], focusFiles?: string[], force?: boolean, codeConfig?: ReturnType<typeof normalizeBrainCodeConfig> }} [opts]
  */
-export async function reindexCode(opts = {}) {
+export function reindexCode(opts = {}) {
   const root = getEffectiveWorkspaceRoot();
   const repo = brainWorkspaceKeyFromPath(root) || 'workspace';
+  return withCodeDb(repo, (db) => reindexCodeIn(db, root, repo, opts));
+}
+
+/**
+ * @param {import('better-sqlite3').Database} db
+ * @param {string} root
+ * @param {string} repo
+ * @param {Parameters<typeof reindexCode>[0]} opts
+ */
+async function reindexCodeIn(db, root, repo, opts) {
   const codeConfig = opts.codeConfig ?? normalizeBrainCodeConfig(null);
-  const db = getCodeDb(repo);
 
   const scaffold = await ensureBrainLspProjectReady(root, {
     enabled: codeConfig.autoScaffoldIndexConfig !== false,
