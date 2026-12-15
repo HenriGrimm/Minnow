@@ -133,6 +133,8 @@ export interface GitOpResult {
   branch?: string;
   ahead?: number;
   behind?: number;
+  /** `status`: the repository root its paths are relative to. */
+  root?: string;
   staged?: GitFileEntry[];
   unstaged?: GitFileEntry[];
   untracked?: GitFileEntry[];

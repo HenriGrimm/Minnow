@@ -370,15 +370,21 @@ export async function status({ cwd, lineStats = false } = {}) {
 
   const status = parsePorcelainStatus(result.stdout, true);
   const parsed = lineStats === true ? await withStatusLineStats(repo.cwd, status) : status;
-  const active = await readGitOperation(repo.cwd);
+  // One rev-parse gives both: the root porcelain paths are relative to, and the git dir.
+  const located = await git(['rev-parse', '--show-toplevel', '--absolute-git-dir'], repo.cwd);
+  const [root, gitDir] = located.code === 0 ? located.stdout.trim().split(/\r?\n/) : [];
+  const active = gitDir ? await gitOperationIn(gitDir) : await readGitOperation(repo.cwd);
   const operation = active === 'revert' || active === 'sequencer' ? undefined : active;
-  return { ok: true, ...parsed, ...(operation ? { operation } : {}) };
+  return { ok: true, ...parsed, ...(root ? { root } : {}), ...(operation ? { operation } : {}) };
 }
 
 export async function readGitOperation(cwd) {
   const result = await git(['rev-parse', '--absolute-git-dir'], cwd);
   if (result.code !== 0) return undefined;
-  const dir = result.stdout.trim();
+  return gitOperationIn(result.stdout.trim());
+}
+
+async function gitOperationIn(dir) {
   const [rebaseMerge, rebaseApply, merge, pick, revert, sequencer] = await Promise.all(
     ['rebase-merge', 'rebase-apply', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'sequencer'].map(
       (name) => fs.access(path.join(dir, name)).then(() => true, () => false),

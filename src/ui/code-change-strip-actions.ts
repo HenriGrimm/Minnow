@@ -6,18 +6,31 @@ import { isWorkspaceGitRepo } from '../state/git-workspace';
 import { getActiveChat, saveSessionsNow, sessionState, touchChat } from '../state/sessions';
 import { getWorkspacePath } from '../state/workspace';
 import { resolveEffectiveChatModelBinding } from '../models/selection';
-import type { Chat, ToolResultMessage, AssistantToolCallMessage } from '../types';
-import { getPerFileChangeSummary } from '../usage/code-change-ledger';
+import type { Chat } from '../types';
+import { getPerFileChangeSummary, type FileChangeSummary } from '../usage/code-change-ledger';
+import { forgeStatus } from '../state/forge-api';
 import { setStatus } from './status';
 import { runSettingsAction } from './settings-controls';
 import { findPrimaryTurnChangesCard } from './chat-turn-changes';
 import { fetchGitCommitMessage } from './git-commit-message-client';
+import { chatShipFacts, refreshSidebarGitFacts, subscribeSidebarGitState } from './sidebar-git-state';
+import { createIcon } from './icon';
+import {
+  deriveShipState,
+  describePullRequestState,
+  findCreatedPullRequest,
+  type ShipPullRequest,
+  type ShipState,
+} from './code-change-ship-state';
 
 const CREATE_PR_SKILL_ID = 'create-pr';
 const ACTIONS_HOST_ID = 'codeChangeStripActions';
 const BTN_COMMIT_ID = 'btnCodeChangeCommit';
 const BTN_PR_ID = 'btnCodeChangeCreatePr';
+const SHIP_STATUS_ID = 'codeChangeShipStatus';
 const GIT_CACHE_MS = 8_000;
+const FORGE_CACHE_MS = 60_000;
+const COMMIT_TITLE = 'Stage and commit files changed in this chat';
 
 let actionsHost: HTMLElement | null = null;
 let commitBtn: HTMLButtonElement | null = null;
@@ -25,6 +38,7 @@ let prBtn: HTMLButtonElement | null = null;
 let initialized = false;
 let busy = false;
 let gitCache: { path: string; isRepo: boolean; at: number } | null = null;
+const forgeCache = new Map<string, { at: number; supported: boolean; reason: string }>();
 let syncGen = 0;
 
 /** Git cwd for the active chat (worktree when set). */
@@ -48,6 +62,90 @@ async function workspaceHasGitRepo(chat: Chat): Promise<boolean> {
 
 export function invalidateCodeChangeStripActionsGitCache(): void {
   gitCache = null;
+  forgeCache.clear();
+}
+
+/** Create PR needs a forge the gh CLI can reach; the reason is shown when it cannot. */
+async function forgeSupport(cwd: string | undefined): Promise<{ supported: boolean; reason: string }> {
+  const key = cwd ?? '';
+  const known = forgeCache.get(key);
+  if (known && Date.now() - known.at < FORGE_CACHE_MS) return known;
+  let next: { at: number; supported: boolean; reason: string };
+  try {
+    const status = await forgeStatus(cwd);
+    next = { at: Date.now(), supported: status.supported, reason: status.reason };
+  } catch (error) {
+    next = { at: Date.now(), supported: false, reason: error instanceof Error ? error.message : 'GitHub is not reachable' };
+  }
+  forgeCache.set(key, next);
+  return next;
+}
+
+/** The chat's changed files and where they stand in Git right now. */
+function shipStateFor(chat: Chat): { rows: FileChangeSummary[]; state: ShipState; cwd: string | undefined } {
+  const rows = getPerFileChangeSummary(chat);
+  const cwd = gitCwdForChat(chat);
+  const facts = cwd && rows.length ? chatShipFacts(chat, cwd, rows, true) : null;
+  return { rows, cwd, state: deriveShipState({ chat, rows, cwd: cwd ?? '', facts }) };
+}
+
+/** Keep the pull request `gh pr create` printed, whether the card or the agent ran it. */
+function rememberCreatedPullRequest(chat: Chat, fromIndex = 0): boolean {
+  if (chat.historyLoaded === false) return false;
+  const created = findCreatedPullRequest(chat.history.slice(fromIndex));
+  if (!created) return false;
+  const stored = chat.codeChangePullRequest;
+  if (stored?.number === created.number && stored.url === created.url) return true;
+  chat.codeChangePullRequest = created;
+  touchChat(chat);
+  saveSessionsNow();
+  return true;
+}
+
+async function openPullRequestInBrowser(url: string): Promise<void> {
+  const { openExternalGitUrl } = await import('../chat/issues/git-actions');
+  openExternalGitUrl(url);
+}
+
+/** `PR #42 · Open`: open and draft PRs open in Source Control; the arrow always opens the browser. */
+function paintShipStatus(host: HTMLElement, state: ShipState, cwd: string | undefined, unavailable?: string): void {
+  const pr: ShipPullRequest | undefined = state.kind === 'pr' || state.kind === 'uncommitted' ? state.pr : undefined;
+  if (pr) {
+    const status = describePullRequestState(pr.state);
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'chat-turn-changes__action chat-turn-changes__pr';
+    link.dataset.prState = pr.state;
+    link.append(createIcon(pr.state === 'merged' ? 'gitMerge' : pr.state === 'closed' ? 'gitPullRequestClosed' : pr.state === 'draft' ? 'gitPullRequestDraft' : 'gitPullRequest', { size: 13 }),
+      `PR #${pr.number}${status ? ` · ${status}` : ''}`);
+    const inApp = pr.state === 'open' || pr.state === 'draft';
+    link.title = inApp ? `Open pull request #${pr.number} in Source Control` : `Open pull request #${pr.number} in the browser`;
+    link.addEventListener('click', () => {
+      if (inApp) void import('./source-control-center').then((m) => m.openSourceControlCenter({ section: 'pulls', cwd, pr: pr.number }));
+      else void openPullRequestInBrowser(pr.url);
+    });
+    const external = document.createElement('button');
+    external.type = 'button';
+    external.className = 'chat-turn-changes__action chat-turn-changes__pr-external';
+    external.append(createIcon('externalLink', { size: 12 }));
+    external.title = `Open pull request #${pr.number} in the browser`;
+    external.setAttribute('aria-label', external.title);
+    external.addEventListener('click', () => void openPullRequestInBrowser(pr.url));
+    host.replaceChildren(link, external);
+    host.hidden = false;
+    return;
+  }
+  if (state.kind === 'committed') {
+    const label = document.createElement('span');
+    label.className = 'chat-turn-changes__committed';
+    label.append(createIcon('check', { size: 13 }), state.branch ? `Committed to ${state.branch}` : 'Committed');
+    if (unavailable) label.title = unavailable;
+    host.replaceChildren(label);
+    host.hidden = false;
+    return;
+  }
+  host.replaceChildren();
+  host.hidden = true;
 }
 
 function gitWritesAllowed(chat: Chat): boolean {
@@ -59,13 +157,14 @@ function ensureActionButtons(): {
   host: HTMLElement | null;
   commit: HTMLButtonElement | null;
   pr: HTMLButtonElement | null;
+  ship: HTMLElement | null;
 } {
   const card = findPrimaryTurnChangesCard();
   if (!card) {
     actionsHost = null;
     commitBtn = null;
     prBtn = null;
-    return { host: null, commit: null, pr: null };
+    return { host: null, commit: null, pr: null, ship: null };
   }
 
   const existingHost = card.querySelector(`#${ACTIONS_HOST_ID}`) as HTMLElement | null;
@@ -75,10 +174,10 @@ function ensureActionButtons(): {
     actionsHost = existingHost;
     commitBtn = existingCommit;
     prBtn = existingPr;
-    return { host: actionsHost, commit: commitBtn, pr: prBtn };
+    return { host: actionsHost, commit: commitBtn, pr: prBtn, ship: card.querySelector<HTMLElement>(`#${SHIP_STATUS_ID}`) };
   }
 
-  return { host: null, commit: null, pr: null };
+  return { host: null, commit: null, pr: null, ship: null };
 }
 
 function setButtonsBusy(on: boolean): void {
@@ -102,75 +201,6 @@ function markShipHandled(chat: Chat): void {
   syncCodeChangeStripActionsVisibility();
 }
 
-const GITHUB_PR_URL_RE = /github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/i;
-
-function toolResultLooksFailed(content: string): boolean {
-  const trimmed = content.trimStart();
-  const lower = trimmed.toLowerCase();
-  return lower.startsWith('error') || lower.startsWith('failed');
-}
-
-function toolNameForResult(chat: Chat, toolMsg: ToolResultMessage): string | null {
-  const history = chat.history;
-  const idx = history.indexOf(toolMsg);
-  if (idx < 0) return null;
-  for (let i = idx - 1; i >= 0; i--) {
-    const msg = history[i];
-    if (msg.role === 'user') break;
-    if (msg.role === 'assistant' && 'tool_calls' in msg && msg.tool_calls?.length) {
-      const assistant = msg as AssistantToolCallMessage;
-      const match = assistant.tool_calls.find((tc) => tc.id === toolMsg.tool_call_id);
-      if (match) return match.function.name;
-    }
-  }
-  return null;
-}
-
-/** Messages belonging to one strip-initiated skill turn (includes the kickoff user row). */
-function forEachTurnMessage(
-  chat: Chat,
-  fromIndex: number,
-  visit: (msg: Chat['history'][number], index: number) => void,
-): void {
-  for (let i = fromIndex; i < chat.history.length; i++) {
-    const msg = chat.history[i];
-    if (msg.role === 'user' && i > fromIndex) break;
-    visit(msg, i);
-  }
-}
-
-function turnTextHasPrUrl(chat: Chat, fromIndex: number): boolean {
-  let found = false;
-  forEachTurnMessage(chat, fromIndex, (msg) => {
-    if (found) return;
-    if (msg.role === 'assistant') {
-      const text = typeof msg.content === 'string' ? msg.content : '';
-      if (GITHUB_PR_URL_RE.test(text)) found = true;
-    }
-    if (msg.role === 'tool') {
-      const content = (msg as ToolResultMessage).content ?? '';
-      if (GITHUB_PR_URL_RE.test(content) && !toolResultLooksFailed(content)) found = true;
-    }
-  });
-  return found;
-}
-
-/** Scan the turn for gh output or a pull request URL. */
-function historyHasSuccessfulPr(chat: Chat, fromIndex: number): boolean {
-  if (turnTextHasPrUrl(chat, fromIndex)) return true;
-  let found = false;
-  forEachTurnMessage(chat, fromIndex, (msg) => {
-    if (found || msg.role !== 'tool') return;
-    const toolMsg = msg as ToolResultMessage;
-    const name = toolNameForResult(chat, toolMsg) ?? '';
-    if (name !== 'execute_command' && name !== 'start_background_command') return;
-    const text = toolMsg.content ?? '';
-    if (toolResultLooksFailed(text)) return;
-    if (/gh\s+pr\s+/i.test(text) || GITHUB_PR_URL_RE.test(text)) found = true;
-  });
-  return found;
-}
-
 async function runSkillTurn(
   chat: Chat,
   skillId: string,
@@ -190,12 +220,13 @@ async function onCommitClick(control: HTMLButtonElement): Promise<void> {
     showToast('Wait for the current turn to finish');
     return;
   }
-  if (chat.codeChangeShipHandled) return;
   if (!gitWritesAllowed(chat)) {
     setStatus('err', 'Commit is not available in Plan mode');
     return;
   }
-  const paths = getPerFileChangeSummary(chat).map((row) => row.path);
+  // Only files Git still shows as changed; all of them while that is unknown.
+  const { rows, state } = shipStateFor(chat);
+  const paths = (state.kind === 'uncommitted' ? state.pending : rows).map((row) => row.path);
   if (paths.length === 0) {
     setStatus('err', 'No file paths recorded for this chat');
     return;
@@ -260,10 +291,10 @@ async function onCommitClick(control: HTMLButtonElement): Promise<void> {
     if (committed.ok) {
       if (chat.history.length === historyLength && !isChatStreaming(chat.id)) markShipHandled(chat);
       showToast('Committed chat changes');
-      void Promise.all([
-        import('./git-panel').then((panel) => panel.refreshGitPanel()),
-        import('./sidebar-git-state').then((sidebar) => sidebar.refreshSidebarGitFacts(workspace, true)),
-      ]).catch((error) => reportBackgroundError('chat-commit-refresh', error));
+      refreshSidebarGitFacts(workspace, true);
+      if (cwd && cwd !== workspace) refreshSidebarGitFacts(cwd, true, false);
+      void import('./git-panel').then((panel) => panel.refreshGitPanel())
+        .catch((error) => reportBackgroundError('chat-commit-refresh', error));
     } else {
       setStatus('err', committed.error ?? 'Commit failed');
     }
@@ -281,7 +312,6 @@ async function onCreatePrClick(): Promise<void> {
     showToast('Wait for the current turn to finish');
     return;
   }
-  if (chat.codeChangeShipHandled) return;
   if (!gitWritesAllowed(chat)) {
     setStatus('err', 'Create PR is not available in Plan mode');
     return;
@@ -296,10 +326,11 @@ async function onCreatePrClick(): Promise<void> {
   setStatus('spin', 'Creating pull request…');
   const userText =
     'Push the current branch if needed, then open a GitHub pull request for the work in this chat. Summarize why in the PR body.';
+  const cwd = gitCwdForChat(chat);
   try {
     const { historyStart } = await runSkillTurn(chat, CREATE_PR_SKILL_ID, userText);
-    if (historyHasSuccessfulPr(chat, historyStart)) {
-      markShipHandled(chat);
+    // Only gh's own output of `gh pr create` proves a PR was opened.
+    if (rememberCreatedPullRequest(chat, historyStart)) {
       showToast('Pull request created');
     } else {
       setStatus('err', 'PR was not created — check the assistant reply');
@@ -307,6 +338,8 @@ async function onCreatePrClick(): Promise<void> {
   } catch (err) {
     setStatus('err', err instanceof Error ? err.message : 'Create PR failed');
   } finally {
+    // The new PR's state comes from the forge list, so read it now.
+    if (cwd) refreshSidebarGitFacts(cwd, true);
     setButtonsBusy(false);
     syncCodeChangeStripActionsVisibility(chat);
   }
@@ -322,7 +355,11 @@ function wireActionButtons(): void {
   pr.addEventListener('click', () => void runSettingsAction(pr, 'Creating PR…', onCreatePrClick));
 }
 
-/** Show Commit / Create PR when the primary turn card exists, git is available, and not yet shipped. */
+/**
+ * Paint the primary card's Git controls from where the chat's files stand now:
+ * uncommitted → [Create PR] [Commit]; committed to trunk → "Committed to main";
+ * committed on a branch → that plus [Create PR]; a pull request → its link.
+ */
 export function syncCodeChangeStripActionsVisibility(chat?: Chat | null): void {
   if (!sessionState) return;
   const active = getActiveChat();
@@ -330,22 +367,29 @@ export function syncCodeChangeStripActionsVisibility(chat?: Chat | null): void {
   if (chat && chat.id !== active?.id) return;
   const gen = ++syncGen;
   wireActionButtons();
-  const { host, commit, pr } = ensureActionButtons();
+  const { host, commit, pr, ship } = ensureActionButtons();
   if (!host || !commit || !pr) return;
 
-  const showStats = active && getPerFileChangeSummary(active).length > 0;
+  if (active) rememberCreatedPullRequest(active);
+  const { state, cwd } = active ? shipStateFor(active) : { state: { kind: 'none' } as ShipState, cwd: undefined };
 
   void (async () => {
-    const hasGit = active ? await workspaceHasGitRepo(active) : false;
+    const hasGit = active && state.kind !== 'none' ? await workspaceHasGitRepo(active) : false;
+    const forge = hasGit && !(state.kind === 'pr' || (state.kind === 'committed' && state.onTrunk) || (state.kind === 'uncommitted' && state.pr))
+      ? await forgeSupport(cwd) : null;
     if (!sessionState || gen !== syncGen || getActiveChat()?.id !== active?.id) return;
 
     const allowed = active ? gitWritesAllowed(active) : false;
-    const handled = Boolean(active?.codeChangeShipHandled);
-    const visible = Boolean(showStats && hasGit && allowed && !handled);
+    const visible = Boolean(hasGit && allowed && state.kind !== 'none');
+    const showCommit = visible && state.kind === 'uncommitted';
+    const prOffered = visible && !!forge && (state.kind === 'uncommitted' || (state.kind === 'committed' && !state.onTrunk));
+    const unavailable = forge && !forge.supported ? `Create PR is unavailable: ${forge.reason}` : undefined;
 
     host.hidden = !visible;
-    commit.hidden = !visible;
-    pr.hidden = !visible;
+    commit.hidden = !showCommit;
+    pr.hidden = !(prOffered && forge?.supported);
+    commit.title = showCommit && prOffered && unavailable ? `${COMMIT_TITLE}. ${unavailable}` : COMMIT_TITLE;
+    if (ship) paintShipStatus(ship, visible ? state : { kind: 'none' }, cwd, prOffered ? unavailable : undefined);
     if (!visible) {
       commit.disabled = true;
       pr.disabled = true;
@@ -366,5 +410,7 @@ export function initCodeChangeStripActions(): void {
   }
   initialized = true;
   wireActionButtons();
+  // Fresh Git facts (status, branches, PRs) can change what the card offers.
+  subscribeSidebarGitState(() => syncCodeChangeStripActionsVisibility());
   syncCodeChangeStripActionsVisibility();
 }

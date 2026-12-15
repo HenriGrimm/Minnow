@@ -49,6 +49,8 @@ const CHAT_PASSTHROUGH_KEYS = new Set([
   'runnerTiming',
   'codeChangeTotals',
   'codeChangeBackfillAt',
+  'codeChangeShipHandled',
+  'codeChangePullRequest',
   'lastContextTrim',
   'composerDraft',
   'pinnedSkill',

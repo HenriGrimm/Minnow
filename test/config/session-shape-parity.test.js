@@ -62,4 +62,13 @@ describe('session shape parity (kitchen-sink)', () => {
     assert.ok(out.codeChangeTotalsByWorkspace);
     assert.equal(out.codeChangeTotalsByWorkspace['C:/demo/KitchenSink'].additions, 12);
   });
+
+  test('the pull request a chat opened and its card Commit survive a save on both sides', () => {
+    const raw = JSON.parse(readFileSync(FIXTURE_PATH, 'utf8'));
+    Object.assign(raw.chats[0], { codeChangeShipHandled: true, codeChangePullRequest: { url: 'https://github.com/o/r/pull/42', number: 42 } });
+    for (const out of [validateSessionState(structuredClone(raw)), parseSessionStateFromJson(structuredClone(raw))]) {
+      assert.deepEqual(out.chats[0].codeChangePullRequest, { url: 'https://github.com/o/r/pull/42', number: 42 });
+      assert.equal(out.chats[0].codeChangeShipHandled, true);
+    }
+  });
 });

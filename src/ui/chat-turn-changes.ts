@@ -84,7 +84,13 @@ export function createTurnChanges(
     pr.title = 'Push and open a pull request for this branch';
     pr.hidden = true;
 
-    actions.append(pr, commit);
+    // Where the work stands once it left the working tree: committed, or its pull request.
+    const ship = document.createElement('span');
+    ship.id = 'codeChangeShipStatus';
+    ship.className = 'chat-turn-changes__ship';
+    ship.hidden = true;
+
+    actions.append(ship, pr, commit);
   }
 
   const planPath = findTurnPlanPath(files.map((file) => file.path));

@@ -13,6 +13,10 @@ let commitResult: GitOpResult;
 let streaming: boolean;
 let beforeStage: () => Promise<void>;
 let emit: (handlers: any) => void;
+let shipFacts: any;
+let forge: { supported: boolean; reason: string };
+let turn: () => void;
+const opened: any[] = [];
 const calls: { op: string; input?: any }[] = [];
 const requests: { providerId: string; body: any; options: any }[] = [];
 const errors: string[] = [];
@@ -23,7 +27,7 @@ mock.module('../../src/ui/status.ts', { namedExports: { setStatus: (state: strin
 mock.module('../../src/chat/streaming-state.ts', { namedExports: { isChatStreaming: () => streaming } });
 mock.module('../../src/skills/parse-slash.ts', { namedExports: { formatHistoryWithSkillTag: (text: string) => text } });
 mock.module('../../src/chat/build-api-messages.ts', { namedExports: { buildHistoryUserContent: (text: string) => text } });
-mock.module('../../src/chat/messaging.ts', { namedExports: { sendProgrammaticChatText: async () => { calls.push({ op: 'chat-turn' }); } } });
+mock.module('../../src/chat/messaging.ts', { namedExports: { sendProgrammaticChatText: async () => { calls.push({ op: 'chat-turn' }); turn(); } } });
 mock.module('../../src/state/sessions.ts', { namedExports: {
   sessionState: {},
   getActiveChat: () => active, touchChat: (chat: Chat) => calls.push({ op: 'touch', input: chat.id }), saveSessionsNow: () => {},
@@ -44,7 +48,14 @@ mock.module('../../src/usage/code-change-ledger.ts', { namedExports: {
 } });
 mock.module('../../src/ui/chat-turn-changes.ts', { namedExports: { findPrimaryTurnChangesCard: () => document.querySelector('section') } });
 mock.module('../../src/ui/git-panel.ts', { namedExports: { refreshGitPanel: async () => { calls.push({ op: 'refresh-panel' }); } } });
-mock.module('../../src/ui/sidebar-git-state.ts', { namedExports: { refreshSidebarGitFacts: () => { calls.push({ op: 'refresh-sidebar' }); } } });
+mock.module('../../src/ui/sidebar-git-state.ts', { namedExports: {
+  refreshSidebarGitFacts: (cwd: string, force?: boolean, prs?: boolean) => { calls.push({ op: 'refresh-sidebar', input: { cwd, force, prs: prs ?? force } }); },
+  chatShipFacts: () => shipFacts,
+  subscribeSidebarGitState: () => () => {},
+} });
+mock.module('../../src/state/forge-api.ts', { namedExports: { forgeStatus: async () => forge } });
+mock.module('../../src/ui/source-control-center.ts', { namedExports: { openSourceControlCenter: async (options: any) => { opened.push(options); } } });
+mock.module('../../src/chat/issues/git-actions.ts', { namedExports: { openExternalGitUrl: (url: string) => { opened.push({ url }); } } });
 mock.module('../../src/app-state.ts', { namedExports: { modelCache: new Map() } });
 mock.module('../../src/config/editor-ai-completion.ts', { namedExports: {
   loadEditorAiCompletionConfig: async () => ({ enabled: false, useChatModel: true, temperature: 0.2, maxTokens: 1024 }),
@@ -82,7 +93,7 @@ const settle = () => win.happyDOM.whenAsyncComplete();
 beforeEach(async () => {
   win = new Window();
   Object.assign(globalThis, { window: win, document: win.document, HTMLElement: win.HTMLElement });
-  document.body.innerHTML = '<section><div id="codeChangeStripActions"><button id="btnCodeChangeCommit">Commit</button><button id="btnCodeChangeCreatePr">Create PR</button></div></section>';
+  document.body.innerHTML = '<section><div id="codeChangeStripActions"><span id="codeChangeShipStatus" hidden></span><button id="btnCodeChangeCreatePr">Create PR</button><button id="btnCodeChangeCommit">Commit</button></div></section>';
   active = chat('source');
   utility = { providerId: 'utility-provider', modelId: 'utility-model' };
   recordedPaths = ['chat.txt'];
@@ -91,6 +102,10 @@ beforeEach(async () => {
   commitResult = { ok: true, sha: 'c'.repeat(40) };
   streaming = false;
   beforeStage = async () => {};
+  shipFacts = null;
+  forge = { supported: true, reason: '' };
+  turn = () => {};
+  opened.length = 0;
   emit = handlers => {
     handlers.onChunk({ choices: [{ delta: { content: 'fix(chat): commit staged changes' } }] });
     handlers.onEnd({ status: 'complete' });
@@ -249,3 +264,79 @@ for (const modeId of ['plan', 'super-plan']) {
     assert.equal(calls.some(call => ['stage', 'diff', 'commit', 'chat-turn'].includes(call.op)), false);
   });
 }
+
+const prButton = () => document.querySelector<HTMLButtonElement>('#btnCodeChangeCreatePr')!;
+const ship = () => document.querySelector<HTMLElement>('#codeChangeShipStatus')!;
+const facts = (changed: string[], extra: Record<string, unknown> = {}) => ({
+  changedPaths: new Set(changed), branch: 'main', trunk: 'main', branchAhead: 0, pullRequests: [], ...extra,
+});
+const ghCall = (id: string, command: string, stdout: string): Chat['history'] => [
+  { role: 'assistant', content: null, tool_calls: [{ id, type: 'function', function: { name: 'execute_command', arguments: JSON.stringify({ command }) } }] },
+  { role: 'tool', tool_call_id: id, content: `${command} (exit 0)\n\nstdout:\n${stdout}` },
+];
+
+test('files Git shows as committed are not offered again; on trunk the card says where they went', async () => {
+  shipFacts = facts([]);
+  active.history = [{ role: 'tool', tool_call_id: 'c', content: 'ok', codeChange: { additions: 1, deletions: 0, paths: ['chat.txt'], source: 'git-commit' } }];
+  actions.syncCodeChangeStripActionsVisibility(active);
+  await settle();
+  assert.equal(button().hidden, true);
+  assert.equal(prButton().hidden, true);
+  assert.equal(ship().hidden, false);
+  assert.equal(ship().textContent, 'Committed to main');
+});
+
+test('a Commit pressed earlier does not hide files that changed again', async () => {
+  active.codeChangeShipHandled = true;
+  shipFacts = facts(['/source-worktree/chat.txt']);
+  actions.syncCodeChangeStripActionsVisibility(active);
+  await settle();
+  assert.equal(button().hidden, false);
+  button().click();
+  await settle();
+  assert.deepEqual(calls.find(call => call.op === 'stage')?.input.paths, ['chat.txt']);
+});
+
+test('Create PR sits beside Commit only when GitHub is reachable, and says why when not', async () => {
+  shipFacts = facts(['/source-worktree/chat.txt'], { branch: 'feat' });
+  actions.syncCodeChangeStripActionsVisibility(active);
+  await settle();
+  assert.equal(prButton().hidden, false);
+  forge = { supported: false, reason: 'The GitHub CLI (gh) is not installed.' };
+  actions.invalidateCodeChangeStripActionsGitCache();
+  actions.syncCodeChangeStripActionsVisibility(active);
+  await settle();
+  assert.equal(button().hidden, false);
+  assert.equal(prButton().hidden, true);
+  assert.match(button().title, /Create PR is unavailable: The GitHub CLI \(gh\) is not installed/);
+});
+
+test('the PR gh pr create printed shows its number and state and opens in Source Control', async () => {
+  const url = 'https://github.com/o/r/pull/42';
+  active.history = ghCall('pr', 'gh pr create --fill', `${url}\n`);
+  shipFacts = facts([], { branch: 'feat', pullRequests: [{ number: 42, url, state: 'OPEN', draft: false, headRef: 'feat' }] });
+  actions.syncCodeChangeStripActionsVisibility(active);
+  await settle();
+  assert.deepEqual(active.codeChangePullRequest, { url, number: 42 });
+  assert.equal(button().hidden, true);
+  assert.equal(prButton().hidden, true);
+  const [link, external] = [...ship().querySelectorAll('button')];
+  assert.equal(link?.textContent, 'PR #42 · Open');
+  link!.click();
+  external!.click();
+  await settle();
+  assert.deepEqual(opened, [{ section: 'pulls', cwd: '/source-worktree', pr: 42 }, { url }]);
+});
+
+test('Create PR only counts gh pr create output, and refreshes the PR list afterwards', async () => {
+  shipFacts = facts(['/source-worktree/chat.txt'], { branch: 'feat' });
+  turn = () => { active.history.push(...ghCall('view', 'gh pr view 42', 'https://github.com/o/r/pull/42\n')); };
+  actions.syncCodeChangeStripActionsVisibility(active);
+  await settle();
+  prButton().click();
+  await settle();
+  assert.equal(active.codeChangePullRequest, undefined);
+  assert.equal(active.codeChangeShipHandled, undefined);
+  assert.match(errors[0] ?? '', /PR was not created/);
+  assert.deepEqual(calls.filter(call => call.op === 'refresh-sidebar').map(call => call.input), [{ cwd: '/source-worktree', force: true, prs: true }]);
+});

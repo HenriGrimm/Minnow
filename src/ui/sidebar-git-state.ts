@@ -6,7 +6,7 @@
  * render only ever reads what is already known.
  */
 import type { Chat } from '../types';
-import { getChatCodeChangeTotals } from '../usage/code-change-ledger';
+import { summarizeChatChanges, type FileChangeSummary } from '../usage/code-change-ledger';
 import { gitBranchTree, gitStatus, type GitBranchTreeEntry } from '../state/git-api';
 import { prList, type CheckState, type PullRequestSummary } from '../state/forge-api';
 import { getWorkspacePath, subscribeWorkspace } from '../state/workspace';
@@ -17,6 +17,7 @@ import { GIT_CHECKOUT_CHANGED_EVENT } from '../state/git-checkout-events';
 import { createIcon, type IconName } from './icon';
 import { describeRepoStatus, getRepoStatus, refreshRepoStatuses } from './scc-repo-status';
 import { repoLabels } from './scc-repo-switcher';
+import { absoluteChangePath, absoluteStatusPaths, comparablePath, type ShipGitFacts } from './code-change-ship-state';
 
 export type ChatGitStage = 'uncommitted' | 'committed' | 'pr-draft' | 'pr-open' | 'merged' | 'closed';
 
@@ -41,6 +42,8 @@ interface WorkspaceGitFacts {
   behind: number | null;
   /** Distinct paths with staged, unstaged or untracked changes. */
   changed: number;
+  /** The same paths, absolute and comparable (`comparablePath`); null when status gave no root. */
+  changedPaths: Set<string> | null;
   /** Every repository of a workspace with several folders, this one included. */
   repos: WorkspaceRepo[];
   fetchedAt: number;
@@ -81,15 +84,20 @@ export function subscribeSidebarGitState(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Fetch branch and PR facts for a workspace unless they are still fresh. */
-export function refreshSidebarGitFacts(cwd: string, force = false): void {
+/**
+ * Fetch branch and PR facts for a workspace unless they are still fresh. `withPrs`
+ * false re-reads only the cheap git facts, for a chat that just changed files.
+ */
+export function refreshSidebarGitFacts(cwd: string, force = false, withPrs = force): void {
   if (!cwd || inflight.has(cwd)) return;
   const known = facts.get(cwd);
   if (!force && known && Date.now() - known.fetchedAt < STALE_MS) return;
   inflight.add(cwd);
+  // Facts describe the tree as it was when the read started.
+  const startedAt = Date.now();
   void (async () => {
     try {
-      const refreshPrs = force || !known || Date.now() - known.prsFetchedAt >= PR_STALE_MS;
+      const refreshPrs = withPrs || !known || Date.now() - known.prsFetchedAt >= PR_STALE_MS;
       // Only the workspace itself spans folders; a thread's worktree is one checkout.
       const spans = hasSeveralFolders() && worktreePathsEqual(cwd, getWorkspacePath());
       const [tree, status, pulls, repos] = await Promise.all([
@@ -109,6 +117,7 @@ export function refreshSidebarGitFacts(cwd: string, force = false): void {
         }
       }
       const changedPaths = new Set(status?.ok ? [...status.staged ?? [], ...status.unstaged ?? [], ...status.untracked ?? []].map(file => file.path) : []);
+      const root = status?.ok ? status.root?.trim() : undefined;
       const current = tree?.ok ? tree.current ?? null : null;
       const upstream = current ? branches.get(current)?.upstream : null;
       facts.set(cwd, {
@@ -119,8 +128,9 @@ export function refreshSidebarGitFacts(cwd: string, force = false): void {
         ahead: status?.ok && upstream ? status.ahead ?? 0 : null,
         behind: status?.ok && upstream ? status.behind ?? 0 : null,
         changed: changedPaths.size,
+        changedPaths: root ? absoluteStatusPaths(root, [...changedPaths]) : null,
         repos,
-        fetchedAt: Date.now(),
+        fetchedAt: startedAt,
         prsFetchedAt: refreshPrs ? Date.now() : known?.prsFetchedAt ?? 0,
       });
       for (const listener of listeners) listener();
@@ -194,9 +204,10 @@ export function getLiveCheckoutBranch(cwd: string | undefined): string | null {
   return cwd ? facts.get(cwd)?.current ?? null : null;
 }
 
-export function resetSidebarGitStateForTests(next?: { cwd: string; current?: string; trunk?: string; branches?: GitBranchTreeEntry[]; prs?: PullRequestSummary[]; ahead?: number | null; behind?: number | null; changed?: number; repos?: WorkspaceRepo[] }): void {
+export function resetSidebarGitStateForTests(next?: { cwd: string; current?: string; trunk?: string; branches?: GitBranchTreeEntry[]; prs?: PullRequestSummary[]; ahead?: number | null; behind?: number | null; changed?: number; changedPaths?: string[]; repos?: WorkspaceRepo[] }): void {
   facts.clear();
   inflight.clear();
+  changeSeen.clear();
   if (next) {
     facts.set(next.cwd, {
       current: next.current ?? null,
@@ -205,12 +216,49 @@ export function resetSidebarGitStateForTests(next?: { cwd: string; current?: str
       prs: new Map((next.prs ?? []).map(pr => [pr.headRef, pr] as const)),
       ahead: next.ahead ?? null,
       behind: next.behind ?? null,
-      changed: next.changed ?? 0,
+      changed: next.changed ?? next.changedPaths?.length ?? 0,
+      changedPaths: next.changedPaths ? new Set(next.changedPaths.map(comparablePath)) : null,
       repos: next.repos ?? [],
-      fetchedAt: Date.now(),
+      // Test facts never go stale, so reads do not start real git calls.
+      fetchedAt: Number.MAX_SAFE_INTEGER,
       prsFetchedAt: Date.now(),
     });
   }
+}
+
+/** When each chat's recorded files last changed, so facts read before that are not trusted. */
+const changeSeen = new Map<string, { signature: string; at: number }>();
+
+/**
+ * Git facts to judge one chat's files by. `changedPaths` is null until a status
+ * read that started after the chat's latest recorded change lands. With
+ * `refresh`, that read is requested here (cheap git only, no gh); sidebar
+ * renders leave it to the background refresh.
+ */
+export function chatShipFacts(chat: Chat, cwd: string, rows: readonly FileChangeSummary[], refresh = false): ShipGitFacts | null {
+  const signature = rows.map((row) => `${absoluteChangePath(row, cwd)}\0${row.additions}\0${row.deletions}`).join('\n');
+  let seen = changeSeen.get(chat.id);
+  if (!seen || seen.signature !== signature) {
+    seen = { signature, at: Date.now() };
+    changeSeen.set(chat.id, seen);
+    if (changeSeen.size > 500) changeSeen.delete(changeSeen.keys().next().value!);
+  }
+  const known = facts.get(cwd);
+  if (!known) {
+    if (refresh) refreshSidebarGitFacts(cwd);
+    return null;
+  }
+  const fresh = known.fetchedAt >= seen.at;
+  if (!fresh && refresh) refreshSidebarGitFacts(cwd, true, false);
+  const branch = known.current;
+  const entry = branch ? known.branches.get(branch) : undefined;
+  return {
+    changedPaths: fresh ? known.changedPaths : null,
+    branch,
+    trunk: known.trunk,
+    branchAhead: entry?.ahead ?? 0,
+    pullRequests: [...known.prs.values()],
+  };
 }
 
 /**
@@ -219,7 +267,7 @@ export function resetSidebarGitStateForTests(next?: { cwd: string; current?: str
  * counts as merged once the chat shipped, so a fresh branch never reads as done.
  */
 export function chatGitState(chat: Chat, cwd: string): ChatGitState {
-  const { additions, deletions } = getChatCodeChangeTotals(chat);
+  const { rows, totals: { additions, deletions } } = summarizeChatChanges(chat);
   const state: ChatGitState = { worktree: Boolean(chat.worktreeRoot), stage: null, additions, deletions, unpushed: 0, checks: 'none' };
   const repo = facts.get(cwd);
   const branch = chat.gitBranch?.trim();
@@ -232,7 +280,7 @@ export function chatGitState(chat: Chat, cwd: string): ChatGitState {
     return state;
   }
   const entry = !onTrunk ? repo?.branches.get(branch!) : undefined;
-  if ((additions || deletions) && !chat.codeChangeShipHandled) {
+  if (hasUncommittedChatFiles(chat, cwd, rows, additions + deletions > 0)) {
     state.stage = 'uncommitted';
     return state;
   }
@@ -247,6 +295,20 @@ export function chatGitState(chat: Chat, cwd: string): ChatGitState {
     state.stage = 'committed';
   }
   return state;
+}
+
+/**
+ * The edited-files card's rule: a file this chat changed still shows as changed
+ * in Git. Without fresh facts (or history), the chat's own record decides, and a
+ * clean checkout still rules it out.
+ */
+function hasUncommittedChatFiles(chat: Chat, cwd: string, rows: readonly FileChangeSummary[], recorded: boolean): boolean {
+  const known = facts.get(cwd);
+  if (rows.length) {
+    const changed = chatShipFacts(chat, cwd, rows)?.changedPaths;
+    if (changed) return rows.some((row) => changed.has(absoluteChangePath(row, cwd)));
+  }
+  return recorded && !chat.codeChangeShipHandled && (!known || known.changed > 0);
 }
 
 /** Work that is finished as far as Git can tell: the PR merged or was closed. */

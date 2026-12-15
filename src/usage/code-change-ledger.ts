@@ -142,12 +142,12 @@ export function hasCodeChangeTotals(totals: ChatCodeChangeTotals | undefined): b
  * Derive display counts from recorded results without dirtying the chat or
  * estimating edits from tool arguments. Lazy sidebar shells must stay lazy.
  */
-export function getChatCodeChangeTotals(chat: Chat): ChatCodeChangeTotals {
+export function getChatCodeChangeTotals(chat: Chat, derived?: ChatCodeChangeTotals): ChatCodeChangeTotals {
   if (!isChatHistoryReady(chat) || (!(chat.chatCommandVersion === 1 || chat.agentConversation) && chat.codeChangeTotals)) {
     return chat.codeChangeTotals ?? { ...EMPTY_CODE_CHANGE_TOTALS };
   }
   // The same rows the edited-files card lists: no temporary files, no commit re-counts.
-  return summarizeChanges(chat.history, 0).totals;
+  return derived ?? summarizeChanges(chat.history, 0).totals;
 }
 
 /** Resolve file paths from a single codeChange payload. */
@@ -172,6 +172,13 @@ function isChatHistoryReady(chat: Chat): boolean {
 export function getPerFileChangeSummary(chat: Chat, start = 0, end?: number): FileChangeSummary[] {
   if (!isChatHistoryReady(chat)) return [];
   return getPerFileChangeSummaryForMessages(chat.history, start, end);
+}
+
+/** A chat's file rows and display totals in one pass (sidebar rows need both). */
+export function summarizeChatChanges(chat: Chat): { rows: FileChangeSummary[]; totals: ChatCodeChangeTotals } {
+  if (!isChatHistoryReady(chat)) return { rows: [], totals: getChatCodeChangeTotals(chat) };
+  const summary = summarizeChanges(chat.history, 0);
+  return { rows: summary.rows, totals: getChatCodeChangeTotals(chat, summary.totals) };
 }
 
 /** {@link getPerFileChangeSummary} over a bare transcript, such as a sub-agent run's messages. */

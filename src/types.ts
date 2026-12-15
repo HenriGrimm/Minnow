@@ -1495,8 +1495,14 @@ export interface Chat {
   codeChangeTotals?: ChatCodeChangeTotals;
   /** Epoch ms when history backfill last rebuilt codeChangeTotals. */
   codeChangeBackfillAt?: number;
-  /** Hide Commit / Create PR strip actions after a successful ship from this chat. */
+  /**
+   * The edited-files card's Commit succeeded in this chat. Only evidence that the
+   * chat's files were committed when Git shows none of them changed; never hides
+   * files that are still uncommitted.
+   */
   codeChangeShipHandled?: boolean;
+  /** The pull request a successful `gh pr create` in this chat printed. */
+  codeChangePullRequest?: { url: string; number: number };
   /** Last context trim / compress stats. */
   lastContextTrim?: {
     archived?: number;

@@ -105,7 +105,7 @@ import {
 } from './scc-shared';
 
 const ROOT_ID = 'sourceControlCenterRoot';
-let pendingOpenOptions: { section?: SccSectionId; cwd?: string } | undefined;
+let pendingOpenOptions: { section?: SccSectionId; cwd?: string; pr?: number } | undefined;
 
 const GIT_POLL_MS = 5_000;
 const FORGE_POLL_MS = 60_000;
@@ -1783,6 +1783,8 @@ function stopPolling(): void {
 export async function openSourceControlCenter(options?: {
   section?: SccSectionId;
   cwd?: string;
+  /** Select this open pull request in Pull requests (implies that section). */
+  pr?: number;
 }): Promise<void> {
   pendingOpenOptions = options;
   if (isSourceControlCenterOpen()) {
@@ -1801,16 +1803,19 @@ export async function mountSourceControlCenter(): Promise<void> {
   const next = await loadWorkspaceRepos(options?.cwd ?? currentCheckout);
   if (!next) return;
   changeCwd(next.cwd, next.repoId);
+  // The list's repository key exists only once the checkout is chosen.
+  if (options?.pr) requestPullsSelection(options.pr, sectionContext().repoKey);
+  const section = options?.pr ? 'pulls' : options?.section;
   if (root) {
     paintHeader();
-    await showSection(options?.section ?? activeSection);
+    await showSection(section ?? activeSection);
     await refreshAll();
     return;
   }
   const area = document.getElementById('sourceControlView');
   if (!area) return;
 
-  activeSection = options?.section ?? 'changes';
+  activeSection = section ?? 'changes';
   badges.clear();
 
   root = buildShell();

@@ -58,7 +58,7 @@ afterEach(() => {
 
 test('git state: a PR outranks edits, unshipped edits outrank commits, and a fresh branch never reads as merged', () => {
   resetSidebarGitStateForTests({ cwd: WS, branches: [branch('feat/a', { ahead: 3, upstream: 'origin/feat/a', upstreamAhead: 2 }), branch('fresh', { merged: true })],
-    prs: [pr('feat/pr', 'open', { checks: 'failure' }), pr('feat/done', 'merged')] });
+    prs: [pr('feat/pr', 'open', { checks: 'failure' }), pr('feat/done', 'merged')], changed: 2 });
   assert.equal(chatGitState(chat('a', 1, { codeChangeTotals: { additions: 5, deletions: 1 } }), WS).stage, 'uncommitted');
   const committed = chatGitState(chat('b', 1, { gitBranch: 'feat/a', codeChangeShipHandled: true, codeChangeTotals: { additions: 5, deletions: 0 } }), WS);
   assert.deepEqual([committed.stage, committed.unpushed], ['committed', 2]);
@@ -73,6 +73,18 @@ test('git state: a PR outranks edits, unshipped edits outrank commits, and a fre
   syncChatGitState(host, open);
   assert.equal(host.children.length, 2, 'checks take the worktree slot: two marks at most');
   assert.equal(host.getAttribute('aria-label'), 'worktree, pull request open #7, checks failed');
+});
+
+test('uncommitted means a file the chat changed is still changed in Git, not a stored flag', () => {
+  const edited = (id: string, extra: Partial<Chat> = {}) => chat(id, 1, { chatCommandVersion: 1, historyLoaded: true, ...extra,
+    history: [{ role: 'tool', tool_call_id: id, content: '', codeChange: { path: 'src/a.ts', workspacePath: WS, additions: 4, deletions: 1 } }] });
+  resetSidebarGitStateForTests({ cwd: WS, current: 'main', changedPaths: [`${WS}/src/other.ts`] });
+  assert.equal(chatGitState(edited('clean'), WS).stage, null, 'its file is committed even though the chat never pressed Commit');
+  resetSidebarGitStateForTests({ cwd: WS, current: 'main', changedPaths: [`${WS}/src/a.ts`] });
+  assert.equal(chatGitState(edited('dirty', { codeChangeShipHandled: true }), WS).stage, 'uncommitted', 'an old Commit does not hide new edits');
+  // A legacy chat whose history is not loaded falls back to its record, bounded by a clean checkout.
+  resetSidebarGitStateForTests({ cwd: WS, current: 'main', changed: 0 });
+  assert.equal(chatGitState(chat('unloaded', 1, { historyLoaded: false, codeChangeTotals: { additions: 3, deletions: 0 } }), WS).stage, null);
 });
 
 test('loaded canonical chats expose their own diff counts without a legacy accumulator', () => {
