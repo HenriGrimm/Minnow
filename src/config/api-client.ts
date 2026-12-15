@@ -246,12 +246,13 @@ export async function getBugs(): Promise<BugsState> {
 
 /**
  * GET /api/config/issues
- * Returns null when the issues file has never been written (triggers migration).
+ * Returns null when the issues file has never been written (triggers migration);
+ * the server answers 200 with `null` then (older servers answered 404).
  */
 export async function getIssues(): Promise<IssuesState | null> {
   const res = await fetch('/api/config/issues', { cache: 'no-store' });
   if (res.status === 404) return null;
-  return parseJsonResponse<IssuesState>(res);
+  return parseJsonResponse<IssuesState | null>(res);
 }
 
 /**
@@ -267,7 +268,7 @@ export async function getIssuesIfChanged(etag: string | null): Promise<
   });
   if (etag && res.status === 304) return { unchanged: true };
   if (res.status === 404) return { unchanged: false, state: null, etag: null };
-  const state = await parseJsonResponse<IssuesState>(res);
+  const state = await parseJsonResponse<IssuesState | null>(res);
   return { unchanged: false, state, etag: res.headers.get('ETag') };
 }
 

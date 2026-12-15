@@ -50,3 +50,12 @@ test('local-only setup claim, progress and completion remain functional without 
   await releaseOnboardingOverlayClaim(complete);
   assert.equal((await loadOnboardingState()).completedAt, complete.completedAt);
 });
+
+test('a setup file the server has not written yet starts a fresh setup, not a stale mirror', async () => {
+  setStorageModeForTests('server');
+  entries.clear();
+  const stale = { ...createDefaultOnboardingState(), lastStep: 'provider-choice' as const };
+  entries.set('minnow.onboarding.v1', JSON.stringify(stale));
+  globalThis.fetch = async () => Response.json(null);
+  assert.deepEqual(await loadOnboardingState(), createDefaultOnboardingState());
+});

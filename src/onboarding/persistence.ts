@@ -68,6 +68,8 @@ export async function loadOnboardingState(): Promise<OnboardingPersistedState> {
     if (response.status === 404) return createDefaultOnboardingState();
     if (!response.ok) throw new Error('Setup storage is unavailable.');
     const state = await response.json();
+    // The server answers null until setup is first saved.
+    if (state === null) return createDefaultOnboardingState();
     if (state?.version !== 1) throw new Error('Invalid setup state.');
     return state;
   } catch (error) {

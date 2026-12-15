@@ -407,11 +407,8 @@ export async function handleConfigRequest(req, res, pathname) {
 
       if (req.method === 'GET') {
         const data = await readResource(resource);
-        if (resource === 'issues' && data === null) {
-          sendJson(res, 404, { error: 'Not found' });
-          return true;
-        }
-        if (resource === 'issues') {
+        // A board that was never saved is an empty answer, not a 404 for devtools to log.
+        if (resource === 'issues' && data !== null) {
           // Every open window polls this; an unchanged board answers 304 instead of ~1 MB.
           const body = JSON.stringify(data);
           const etag = `"${createHash('sha1').update(body).digest('base64url')}"`;
@@ -501,12 +498,8 @@ export async function handleConfigRequest(req, res, pathname) {
           sendJson(res, 400, { error: 'Invalid config path' });
           return true;
         }
-        const data = await readConfigJson(key);
-        if (data === null) {
-          sendJson(res, 404, { error: 'Not found' });
-          return true;
-        }
-        sendJson(res, 200, data);
+        // A file that has not been written yet reads as null: first runs are not errors.
+        sendJson(res, 200, await readConfigJson(key));
         return true;
       }
 
