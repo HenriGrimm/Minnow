@@ -61,6 +61,18 @@ describe('onboarding state-core', () => {
     );
   });
 
+  test('hasExistingChatMessageHistory counts unloaded chats without reading their history', () => {
+    let reads = 0;
+    const placeholder = (messageCount) => {
+      const chat = { historyLoaded: false, messageCount };
+      Object.defineProperty(chat, 'history', { get() { reads += 1; return []; } });
+      return chat;
+    };
+    assert.equal(hasExistingChatMessageHistory([placeholder(0), placeholder(3)]), true);
+    assert.equal(hasExistingChatMessageHistory([placeholder(0)]), false);
+    assert.equal(reads, 0);
+  });
+
   test('buildOnboardingContext reads provider path from step data', () => {
     const base = recordStepProgress(createDefaultOnboardingState(), 'provider-choice', {
       data: { path: 'cloud' },

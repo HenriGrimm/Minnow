@@ -43,12 +43,18 @@ export function listConfiguredOnboardingCloudPresetIds(
   return configured;
 }
 
-/** True when persisted chats contain real messages (not just model binding). */
+/**
+ * True when persisted chats contain real messages (not just model binding).
+ * A chat whose transcript has not been fetched yet answers from its summary's
+ * `messageCount`; reading its `history` would see an empty placeholder.
+ */
 export function hasExistingChatMessageHistory(
-  chats: ReadonlyArray<{ history?: readonly unknown[] }> | undefined,
+  chats: ReadonlyArray<{ history?: readonly unknown[]; historyLoaded?: boolean; messageCount?: number }> | undefined,
 ): boolean {
   if (!chats?.length) return false;
-  return chats.some((chat) => (chat.history?.length ?? 0) > 0);
+  return chats.some((chat) => chat.historyLoaded === false
+    ? (chat.messageCount ?? 0) > 0
+    : (chat.history?.length ?? 0) > 0);
 }
 
 /** Empty wizard state for first launch. */
