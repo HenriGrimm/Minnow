@@ -517,7 +517,7 @@ On first use, each process writes its candidate encryption key to a private temp
 
 Startup and `/api/config/ping` share `ensureMinnowLayoutInitialized()`: concurrent calls coalesce, successful initialization is cached for the resolved home, and failures remain retryable. `resetMinnowHomeCache()` invalidates it. Regular `ensureMinnowLayout()` callers still repair missing layout files; health probes avoid repeating that filesystem and Brain initialization sweep.
 
-**Override:** `MINNOW_HOME` for tests/CI.
+**Override:** `MINNOW_HOME` for tests/CI. A process started by `node --test` (Node sets `NODE_TEST_CONTEXT` in every test child) that has no override never resolves the real profile: `getMinnowHome()` gives it a per-process scratch folder under the OS temp directory, removed when it exits. Many tests delete `MINNOW_HOME` in teardown, and before this guard a later write landed in the live `~/.minnow` (one run recreated the user's `config.json` from defaults, wiping recent workspaces and settings). Coverage: `test/config/home-test-fallback.test.mjs`.
 
 | Platform | Path |
 |----------|------|
