@@ -17,7 +17,7 @@ import { GIT_CHECKOUT_CHANGED_EVENT } from '../state/git-checkout-events';
 import { createIcon, type IconName } from './icon';
 import { describeRepoStatus, getRepoStatus, refreshRepoStatuses } from './scc-repo-status';
 import { repoLabels } from './scc-repo-switcher';
-import { absoluteChangePath, absoluteStatusPaths, comparablePath, type ShipGitFacts } from './code-change-ship-state';
+import { absoluteChangePath, absoluteStatusPaths, comparablePath, pendingChangeRows, rowsInCheckout, type ShipGitFacts } from './code-change-ship-state';
 
 export type ChatGitStage = 'uncommitted' | 'committed' | 'pr-draft' | 'pr-open' | 'merged' | 'closed';
 
@@ -304,11 +304,10 @@ export function chatGitState(chat: Chat, cwd: string): ChatGitState {
  */
 function hasUncommittedChatFiles(chat: Chat, cwd: string, rows: readonly FileChangeSummary[], recorded: boolean): boolean {
   const known = facts.get(cwd);
-  if (rows.length) {
-    const changed = chatShipFacts(chat, cwd, rows)?.changedPaths;
-    if (changed) return rows.some((row) => changed.has(absoluteChangePath(row, cwd)));
-  }
-  return recorded && !chat.codeChangeShipHandled && (!known || known.changed > 0);
+  // A worktree chat's files are in its own checkout, which this workspace's status does not cover.
+  const changed = rowsInCheckout(rows, cwd).length ? chatShipFacts(chat, cwd, rows)?.changedPaths : null;
+  if (changed) return pendingChangeRows(chat, rows, cwd, changed).length > 0;
+  return recorded && !chat.codeChangeShipHandled && (!known || known.changed > 0 || Boolean(chat.worktreeRoot));
 }
 
 /** Work that is finished as far as Git can tell: the PR merged or was closed. */

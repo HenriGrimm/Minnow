@@ -82,6 +82,11 @@ test('uncommitted means a file the chat changed is still changed in Git, not a s
   assert.equal(chatGitState(edited('clean'), WS).stage, null, 'its file is committed even though the chat never pressed Commit');
   resetSidebarGitStateForTests({ cwd: WS, current: 'main', changedPaths: [`${WS}/src/a.ts`] });
   assert.equal(chatGitState(edited('dirty', { codeChangeShipHandled: true }), WS).stage, 'uncommitted', 'an old Commit does not hide new edits');
+  // A worktree chat's files live in its own checkout: a clean workspace says nothing about them.
+  resetSidebarGitStateForTests({ cwd: WS, current: 'main', changedPaths: [] });
+  const worktree = chat('tree', 1, { chatCommandVersion: 1, historyLoaded: true, worktreeRoot: '/trees/tree',
+    history: [{ role: 'tool', tool_call_id: 't', content: '', codeChange: { path: 'src/a.ts', workspacePath: '/trees/tree', additions: 2, deletions: 0 } }] });
+  assert.equal(chatGitState(worktree, WS).stage, 'uncommitted');
   // A legacy chat whose history is not loaded falls back to its record, bounded by a clean checkout.
   resetSidebarGitStateForTests({ cwd: WS, current: 'main', changed: 0 });
   assert.equal(chatGitState(chat('unloaded', 1, { historyLoaded: false, codeChangeTotals: { additions: 3, deletions: 0 } }), WS).stage, null);

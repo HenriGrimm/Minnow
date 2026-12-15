@@ -58,6 +58,25 @@ export function absoluteChangePath(row: FileChangeSummary, fallbackRoot: string)
   return comparablePath(root ? `${root}/${row.path}` : row.path);
 }
 
+/**
+ * Rows a checkout's status can speak for: recorded in that checkout. A row from
+ * another worktree, or an added folder (absolute path), is another repository's.
+ */
+export function rowsInCheckout(rows: readonly FileChangeSummary[], cwd: string): FileChangeSummary[] {
+  const here = comparablePath(cwd);
+  return rows.filter((row) => !isAbsolutePath(row.path) && comparablePath(row.workspacePath || cwd) === here);
+}
+
+/**
+ * Rows whose files Git still shows as changed. Without facts for this checkout,
+ * every recorded file counts unless the chat committed it with the card.
+ */
+export function pendingChangeRows(chat: Chat, rows: readonly FileChangeSummary[], cwd: string, changedPaths: ReadonlySet<string> | null | undefined): FileChangeSummary[] {
+  const judged = changedPaths ? rowsInCheckout(rows, cwd) : [];
+  if (!judged.length) return chat.codeChangeShipHandled ? [] : [...rows];
+  return judged.filter((row) => changedPaths!.has(absoluteChangePath(row, cwd)));
+}
+
 /** Git status paths are relative to the repository root. */
 export function absoluteStatusPaths(root: string, paths: readonly string[]): Set<string> {
   const base = root.replace(/[\\/]+$/, '');
@@ -143,10 +162,7 @@ export function deriveShipState({ chat, rows, cwd, facts }: ShipStateInput): Shi
     if (fact) pr = { number: fact.number, url: fact.url, state: prState(fact) };
   }
 
-  // Without fresh Git facts, every recorded file counts as pending unless this chat committed it.
-  const pending = facts?.changedPaths
-    ? rows.filter((row) => facts.changedPaths!.has(absoluteChangePath(row, cwd)))
-    : chat.codeChangeShipHandled ? [] : [...rows];
+  const pending = pendingChangeRows(chat, rows, cwd, facts?.changedPaths);
   if (pending.length) return { kind: 'uncommitted', pending, ...(pr ? { pr } : {}) };
   if (pr) return { kind: 'pr', pr };
 
