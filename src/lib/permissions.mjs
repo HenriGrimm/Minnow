@@ -468,14 +468,131 @@ function gitOverridesConfig(globals) {
 const COMMAND_WRAPPERS = new Set(['env', 'command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'timeout', 'stdbuf', 'xargs']);
 
 /** Environment assignments that cannot make a read-only command run anything else. */
-const SAFE_ENV_NAMES = new Set(['NO_COLOR', 'FORCE_COLOR', 'CLICOLOR', 'CLICOLOR_FORCE', 'TERM', 'COLUMNS', 'LINES', 'LANG', 'LANGUAGE', 'TZ', 'CI', 'GIT_TERMINAL_PROMPT']);
+const SAFE_ENV_NAMES = new Set(['NO_COLOR', 'FORCE_COLOR', 'CLICOLOR', 'CLICOLOR_FORCE', 'TERM', 'COLUMNS', 'LINES', 'LANG', 'LANGUAGE', 'TZ', 'CI', 'GIT_TERMINAL_PROMPT',
+  'GH_PROMPT_DISABLED', 'GH_NO_UPDATE_NOTIFIER', 'GH_REPO', 'GH_HOST', 'NO_PROMPT']);
+const PAGER_ENV_NAMES = new Set(['PAGER', 'GIT_PAGER', 'GH_PAGER', 'GLAB_PAGER']);
 
 function isSafeEnvAssignment(token) {
   const eq = token.indexOf('=');
   const name = token.slice(0, eq);
   const value = token.slice(eq + 1);
   if (SAFE_ENV_NAMES.has(name) || /^LC_[A-Z]+$/.test(name)) return true;
-  return (name === 'PAGER' || name === 'GIT_PAGER') && (value === '' || value === 'cat');
+  return PAGER_ENV_NAMES.has(name) && (value === '' || value === 'cat');
+}
+
+// ── Forge CLIs (gh, glab) ────────────────────────────────────────────────────
+
+/**
+ * Listing and viewing forms of `gh` and `glab`: they read the forge and change
+ * nothing, so they run where read-only git runs (Manual, /ask, /plan). `null`
+ * is a command with no verb (`gh status`). Not here on purpose: `glab variable`
+ * (GitLab CI variables often hold secrets) and `glab ci view` (an interactive
+ * screen that can run jobs).
+ */
+const FORGE_READS = {
+  gh: {
+    pr: ['list', 'view', 'diff', 'checks', 'status'],
+    issue: ['list', 'view', 'status'],
+    run: ['list', 'view', 'watch'],
+    workflow: ['list', 'view'],
+    release: ['list', 'view'],
+    repo: ['list', 'view'],
+    search: ['repos', 'issues', 'prs', 'code', 'commits'],
+    label: ['list'],
+    cache: ['list'],
+    secret: ['list'],
+    ruleset: ['list', 'view', 'check'],
+    org: ['list'],
+    extension: ['list'],
+    gist: ['list', 'view'],
+    project: ['list', 'view', 'item-list', 'field-list'],
+    auth: ['status'],
+    alias: ['list'],
+    status: null,
+    help: null,
+    version: null,
+  },
+  glab: {
+    mr: ['list', 'view', 'diff'],
+    issue: ['list', 'view'],
+    ci: ['list', 'status', 'get', 'trace'],
+    release: ['list', 'view'],
+    repo: ['view'],
+    label: ['list'],
+    auth: ['status'],
+    help: null,
+    version: null,
+  },
+};
+
+/** Forms that change only this computer (a checkout, a download, a browser tab): not read-only, but nothing is sent. */
+const FORGE_LOCAL = {
+  gh: { pr: ['checkout'], repo: ['clone'], run: ['download'], release: ['download'], gist: ['clone'], config: ['get', 'list'], browse: null, completion: null },
+  glab: { mr: ['checkout'], repo: ['clone'], config: ['get'], completion: null },
+};
+
+/** `--web` / `-w` (alone or in a short-flag cluster such as `-cw`) opens a browser. */
+function forgeOpensBrowser(args) {
+  return args.some((a) => a === '--web' || /^-[A-Za-z]*w[A-Za-z]*$/.test(a));
+}
+
+/**
+ * `gh api` / `glab api` reads only as a GET: no method other than GET/HEAD,
+ * fields only with an explicit GET (they become query parameters), no
+ * `--input`, no method-override header, and never `graphql` (always a POST,
+ * and a mutation cannot be told from a query by shape).
+ */
+function forgeApiIsRead(args) {
+  let method = '';
+  let fields = false;
+  let endpoint = '';
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i];
+    if (a === '-X' || a === '--method') { method = String(args[i + 1] ?? '').toUpperCase(); i += 1; continue; }
+    const inline = /^(?:-X|--method=)(.+)$/.exec(a);
+    if (inline) { method = inline[1].toUpperCase(); continue; }
+    if (/^(?:-f|-F|--field|--raw-field)$/.test(a)) { fields = true; i += 1; continue; }
+    if (/^(?:-[fF].|--(?:raw-)?field=)/.test(a)) { fields = true; continue; }
+    if (a === '--input' || a.startsWith('--input=')) return false;
+    if (a === '-H' || a === '--header') {
+      if (/method-override/i.test(String(args[i + 1] ?? ''))) return false;
+      i += 1;
+      continue;
+    }
+    if (/^(?:-H|--header=)/.test(a)) { if (/method-override/i.test(a)) return false; continue; }
+    if (/^(?:-q|--jq|-t|--template|--hostname|-p|--preview|--cache)$/.test(a)) { i += 1; continue; }
+    if (a.startsWith('-')) continue;
+    if (!endpoint) endpoint = a;
+  }
+  if (!endpoint || /^\/?graphql$/i.test(endpoint)) return false;
+  if (method) return method === 'GET' || method === 'HEAD';
+  return !fields;
+}
+
+/**
+ * Classify a `gh` / `glab` invocation: `readOnly` for the listing and viewing
+ * forms, `writes` for anything that may change the forge (every other verb,
+ * which keeps new gh commands asking until they are listed here).
+ * @param {string[]} tokens with tokens[0] = gh | glab
+ */
+function classifyForgeCommand(tokens) {
+  const cli = tokens[0].replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
+  const args = tokens.slice(1);
+  const reads = FORGE_READS[cli];
+  if (!reads) return { readOnly: false, writes: false };
+  if (args.length === 0 || args.every((a) => a === '--help' || a === '--version')) return { readOnly: true, writes: false };
+  const [group, verb] = args;
+  if (args.includes('--help')) return { readOnly: true, writes: false };
+  if (group === 'api') {
+    const read = forgeApiIsRead(args.slice(1));
+    return { readOnly: read, writes: !read };
+  }
+  const local = FORGE_LOCAL[cli][group];
+  const isLocal = local === null || (Array.isArray(local) && local.includes(verb));
+  const listed = Object.hasOwn(reads, group) && (reads[group] === null || reads[group].includes(verb));
+  if (listed && !forgeOpensBrowser(args)) return { readOnly: true, writes: false };
+  if (listed || isLocal) return { readOnly: false, writes: false };
+  return { readOnly: false, writes: true };
 }
 
 /**
@@ -630,6 +747,7 @@ function isClampedShellRead(command) {
       return READ_ONLY_GIT.has(sub) && !args.some(arg => gitArgRunsOrWrites(sub, arg));
     }
     if (bin === 'env') return sub === undefined;
+    if (bin === 'gh' || bin === 'glab') return classifyForgeCommand([bin, sub, ...args].filter((t) => t !== undefined)).readOnly;
     if (bin === 'find') return !/(?:^|\s)-(?:delete|exec|ok|fprint|fls)/.test(text);
     if (bin === 'sort') return ![sub, ...args].some(arg => /^-(?:[A-Za-z]*o|-[Oo]utput)/.test(arg ?? ''));
     if (bin === 'yq' || bin === 'less' || bin === 'more' || bin === 'date') return false;
@@ -710,6 +828,8 @@ const CREDENTIAL_SHELL = [
   /\bgh\s+auth\s+token\b/,
   /\bgh\s+auth\s+status\b[^|;&]*\s(--show-token|-t)\b/,
   /\bglab\s+auth\s+status\b[^|;&]*\s(--show-token|-t)\b/,
+  /\bgh\s+config\s+get\b[^|;&]*\boauth_token\b/,
+  /\bglab\s+config\s+get\b[^|;&]*\btoken\b/,
   /\bgit\s+credential(-manager(-core)?)?\s+(fill|get)\b/,
   /\bsecurity\s+find-(generic|internet)-password\b[^|;&]*\s-[a-z]*w/,
   /\b(op\s+read|op\s+item\s+get\b[^|;&]*--reveal)/,
@@ -874,6 +994,13 @@ export function classifyShellCommand(command, { workspaceRoot = '', workspaceRoo
       segmentReadOnly = !tokens.slice(1).some((t) => !t.startsWith('-'));
     } else if (bin === 'npm' || bin === 'pnpm' || bin === 'yarn') {
       segmentReadOnly = ['ls', 'list', 'view', 'outdated', 'why', 'info', '--version', '-v'].includes(tokens[1] ?? '');
+    } else if (/^(gh|glab)(\.exe)?$/i.test(bin)) {
+      const forge = classifyForgeCommand(tokens);
+      segmentReadOnly = forge.readOnly;
+      if (forge.writes) {
+        external = true;
+        bump('elevated', /^glab/i.test(bin) ? 'Writes to GitLab' : 'Writes to GitHub');
+      }
     }
     // `PAGER=…`, `GIT_EXTERNAL_DIFF=…`, `LESSOPEN=…` can make a reader run a program.
     if (segmentReadOnly && assignments.some((a) => !isSafeEnvAssignment(a))) segmentReadOnly = false;
