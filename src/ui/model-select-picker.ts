@@ -97,7 +97,7 @@ function listModelMenuOptions(menu: HTMLUListElement): HTMLElement[] {
   return [...menu.querySelectorAll<HTMLElement>('.model-select-option[role="option"]')];
 }
 
-function syncModelMenuActiveOption(menu: HTMLUListElement, index: number): void {
+function syncModelMenuActiveOption(menu: HTMLUListElement, index: number, scroll = true): void {
   const options = listModelMenuOptions(menu);
   if (options.length === 0) {
     modelMenuActiveIndex = -1;
@@ -114,7 +114,12 @@ function syncModelMenuActiveOption(menu: HTMLUListElement, index: number): void 
     }
   }
   menu.setAttribute('aria-activedescendant', options[clamped].id);
-  options[clamped].scrollIntoView({ block: 'nearest' });
+  if (scroll) options[clamped].scrollIntoView({ block: 'nearest' });
+}
+
+/** Index of the highlighted row in a rendered model menu, or -1. */
+export function activeModelMenuRowIndex(menu: HTMLElement): number {
+  return listModelMenuOptions(menu as HTMLUListElement).findIndex(row => row.classList.contains('model-select-option--active'));
 }
 
 function handleTopBarModelMenuKeydown(event: KeyboardEvent): void {
@@ -140,7 +145,8 @@ function handleTopBarModelMenuKeydown(event: KeyboardEvent): void {
     syncModelMenuActiveOption(menu, start);
     return;
   }
-  if (event.key === 'Enter' || event.key === ' ') {
+  // Space types into the search field; it only picks from the list itself.
+  if (event.key === 'Enter' || (event.key === ' ' && !(event.target instanceof HTMLInputElement))) {
     if (modelMenuActiveIndex < 0) return;
     event.preventDefault();
     const opt = options[modelMenuActiveIndex];
@@ -1282,6 +1288,8 @@ export function mountAuxiliaryModelSelectCombobox(
     if ((event.target as HTMLElement).closest('button, select')) return;
     const rows = listModelMenuOptions(menu);
     if (!rows.length) return;
+    // A search highlights its first match when it renders, so Enter picks it.
+    if (activeIndex < 0) activeIndex = activeModelMenuRowIndex(menu);
     if ((event.key === 'Enter' || (event.key === ' ' && event.target === menu)) && activeIndex >= 0) {
       event.preventDefault(); picker.pick(rows[activeIndex]?.dataset.value || ''); return;
     }
@@ -1617,6 +1625,7 @@ export function renderModelSelectMenuRows(
     menu.appendChild(resetWrap);
   }
 
+  if (menu === getElements().menu) modelMenuActiveIndex = -1;
   const allOptions = collectSelectOptions(sel, selectedValue);
   if (allOptions.length === 0) {
     resetModelProviderBrowser(menu);
@@ -1682,6 +1691,12 @@ export function renderModelSelectMenuRows(
       selectedOption && providerIdForOption(selectedOption));
   }
   menu.scrollTop = scrollTop;
+  // Command-palette convention: while searching, the first match is highlighted so Enter picks it.
+  if (searchQuery.trim()) {
+    const first = listModelMenuOptions(menu).findIndex(row => Boolean(row.dataset.value?.trim()));
+    if (first >= 0) syncModelMenuActiveOption(menu, first, false);
+  }
+  if (menu !== getElements().menu) modelMenuActiveIndex = -1;
   void import('../api/models').then((m) => m.updateModelLoadUnloadButtons());
 }
 

@@ -26,6 +26,7 @@ import {
   mountModelMenuActions,
   registerModelSelectExternalCloser,
   renderModelSelectMenuRows,
+  activeModelMenuRowIndex,
   selectModelInPicker,
   shouldKeepModelMenuOpenAfterSelect,
   syncAllModelMenuReasoningDefaults,
@@ -497,6 +498,8 @@ function rebuildOpenMenu(): void {
     },
     selectedValue,
   );
+  // A search highlights its first match (command-palette convention), so Enter picks it.
+  activeOptionIndex = activeModelMenuRowIndex(openTrigger.menu);
   syncAllModelMenuReasoningDefaults();
   syncChatReasoningMenu(openTrigger);
   syncChatSpeedMenu(openTrigger);
