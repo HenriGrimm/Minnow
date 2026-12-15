@@ -3,7 +3,7 @@
  * One-time migration from bugs/state.json + localStorage minnow-bugs-v1.
  */
 
-import { mergeIssuesState } from '../issues/state-merge.ts';
+import { mergeIssuesState, trimIssuesSaveToChanges } from '../issues/state-merge.ts';
 import { parseHomeIssueRun } from '../home/flow-run.ts';
 import { maxIssueNumberForProjectKey, reconcileDuplicateIssueIds } from '../lib/issue-id-uniqueness.mjs';
 import { normalizeWorkspacePath } from '../lib/normalize-workspace-path.ts';
@@ -1179,6 +1179,76 @@ export async function refreshIssuesFromStorage(): Promise<void> {
   });
 }
 
+// ── Save failures ────────────────────────────────────────────────────────────
+
+/** Why a save failed, in words for the notice, and whether trying again can help. */
+export interface IssuesSaveFailure {
+  reason: string;
+  /** Raw error text behind the notice's Details toggle. */
+  detail?: string;
+  retry: boolean;
+}
+
+/** Turn a save error into notice copy. Exported for tests. */
+export function describeIssuesSaveFailure(error: unknown): IssuesSaveFailure {
+  const message = error instanceof Error ? error.message.trim() : String(error ?? '').trim();
+  const status = typeof (error as { status?: unknown } | null)?.status === 'number'
+    ? (error as { status: number }).status : 0;
+  if (status === 413) return { reason: 'the board is larger than 64 MB', detail: message, retry: false };
+  if (message.startsWith('Issue ID ')) {
+    return { reason: 'an issue ID was also used in another window', detail: message, retry: false };
+  }
+  if (error instanceof DOMException && error.name === 'QuotaExceededError') {
+    return { reason: 'browser storage is full', detail: message, retry: false };
+  }
+  // fetch() rejects with a TypeError when nothing answered at all.
+  if (error instanceof TypeError) return { reason: 'the Minnow server is not reachable', detail: message, retry: true };
+  return { reason: message.replace(/\.$/, '') || (status ? `HTTP ${status}` : 'unknown error'), retry: true };
+}
+
+const SAVE_RETRY_FIRST_MS = 2_000;
+const SAVE_RETRY_MAX_MS = 60_000;
+let saveFailureCount = 0;
+let saveRetryTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearSaveRetry(): void {
+  if (saveRetryTimer) clearTimeout(saveRetryTimer);
+  saveRetryTimer = null;
+}
+
+/** Say why the save failed, keep a Retry on screen, and retry transient failures with backoff. */
+function reportIssuesSaveFailure(error: unknown): void {
+  const failure = describeIssuesSaveFailure(error);
+  saveFailureCount += 1;
+  clearSaveRetry();
+  if (failure.retry) {
+    const delay = Math.min(SAVE_RETRY_MAX_MS, SAVE_RETRY_FIRST_MS * 2 ** (saveFailureCount - 1));
+    saveRetryTimer = setTimeout(() => {
+      saveRetryTimer = null;
+      void saveIssuesNow().catch(() => {});
+    }, delay);
+  }
+  if (typeof document === 'undefined') return;
+  void import('../ui/issues-save-notice.ts').then((m) => m.showIssuesSaveFailure({
+    ...failure,
+    onRetry: () => { void saveIssuesNow().catch(() => {}); },
+  })).catch(() => {});
+}
+
+function reportIssuesSaveRecovered(): void {
+  clearSaveRetry();
+  if (saveFailureCount === 0) return;
+  saveFailureCount = 0;
+  if (typeof document === 'undefined') return;
+  void import('../ui/issues-save-notice.ts').then((m) => m.clearIssuesSaveFailure()).catch(() => {});
+}
+
+/** Reset failure/backoff state (tests). */
+export function resetIssuesSaveFailuresForTests(): void {
+  clearSaveRetry();
+  saveFailureCount = 0;
+}
+
 /** Immediate persist, retaining edits made by other windows or during the request. */
 export async function saveIssuesNow(): Promise<void> {
   if (!issuesState) return;
@@ -1190,8 +1260,12 @@ export async function saveIssuesNow(): Promise<void> {
       const before = cloneState(issuesState);
       const baseline = unavailableIssuesBase ?? persistedIssuesBase;
       let merged = baseline ? mergeIssuesState(baseline, before, remote ?? defaultIssuesState()) : before;
-      if (isServerStorageMode()) merged = parseIssuesState(await putIssues(merged, remote));
-      else localStorage.setItem(ISSUES_STORAGE_KEY, JSON.stringify(merged));
+      if (isServerStorageMode()) {
+        // Only the cards that differ from what was just read travel; the server
+        // merges the rest from its own copy. See trimIssuesSaveToChanges.
+        const trimmed = remote ? trimIssuesSaveToChanges(remote, merged) : null;
+        merged = parseIssuesState(await putIssues(trimmed?.local ?? merged, trimmed ? trimmed.base : remote));
+      } else localStorage.setItem(ISSUES_STORAGE_KEY, JSON.stringify(merged));
       // The UI may have changed while PUT was pending. Keep that delta pending.
       const current = issuesState;
       const next = mergeIssuesState(before, current, merged);
@@ -1202,12 +1276,14 @@ export async function saveIssuesNow(): Promise<void> {
       unavailableIssuesBase = null;
       try { localStorage.setItem(ISSUES_CHANGED_KEY, `${Date.now()}:${Math.random()}`); } catch {}
       if (changed) emitIssuesChange();
+      reportIssuesSaveRecovered();
     } catch (error) {
       const message = error instanceof Error && error.message.startsWith('Issue ID ')
         ? error.message : 'Could not save issues to ~/.minnow';
       if (typeof document !== 'undefined') {
         void import('../ui/status.ts').then((m) => m.setStatus('err', message));
       }
+      reportIssuesSaveFailure(error);
       throw error;
     }
   });

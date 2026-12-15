@@ -271,14 +271,23 @@ export async function getIssuesIfChanged(etag: string | null): Promise<
   return { unchanged: false, state, etag: res.headers.get('ETag') };
 }
 
-/** PUT /api/config/issues */
+/**
+ * PUT /api/config/issues
+ *
+ * A failed write rejects with an Error whose `status` is the HTTP status, so
+ * the caller can tell an oversized board (413) from a server that is down.
+ */
 export async function putIssues(state: IssuesState, base?: IssuesState | null): Promise<IssuesState> {
   const res = await fetch('/api/config/issues', {
     method: 'PUT',
     headers: JSON_HEADERS,
     body: JSON.stringify(base === undefined ? state : { state, base }),
   });
-  return (await parseJsonResponse<{ ok: boolean; data: IssuesState }>(res)).data;
+  try {
+    return (await parseJsonResponse<{ ok: boolean; data: IssuesState }>(res)).data;
+  } catch (error) {
+    throw Object.assign(error instanceof Error ? error : new Error(String(error)), { status: res.status });
+  }
 }
 
 /**

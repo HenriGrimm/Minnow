@@ -25,6 +25,58 @@ function record(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** Ids a card points at, so a rekey of one of them still reaches the pointer. */
+function referencedIssueIds(issue) {
+  const ids = [];
+  if (typeof issue.parentId === 'string') ids.push(issue.parentId);
+  for (const ref of Array.isArray(issue.issueRefs) ? issue.issueRefs : []) {
+    if (ref && typeof ref.issueId === 'string') ids.push(ref.issueId);
+  }
+  return ids;
+}
+
+/**
+ * Drop every card the caller did not touch from both sides of a save.
+ *
+ * `mergeIssuesState` returns the remote card for an id that is absent from
+ * both `base` and `local`, which is exactly what it returns for an id whose
+ * card is equal on both sides. So sending only the cards that differ (plus the
+ * cards those point at, which a rekey may rewrite) merges to the same result,
+ * and a one-field edit on a large board sends kilobytes instead of twice the
+ * board. Every non-issue field is kept whole.
+ *
+ * Returns null when either side has duplicate ids; that repair needs the whole
+ * list, so the caller sends everything.
+ */
+export function trimIssuesSaveToChanges(base, local) {
+  const baseById = new Map();
+  for (const issue of base.issues) {
+    if (baseById.has(issue.id)) return null;
+    baseById.set(issue.id, issue);
+  }
+  const localById = new Map();
+  for (const issue of local.issues) {
+    if (localById.has(issue.id)) return null;
+    localById.set(issue.id, issue);
+  }
+  const touched = new Set();
+  for (const [id, issue] of localById) {
+    if (!equal(issue, baseById.get(id))) touched.add(id);
+  }
+  for (const id of baseById.keys()) {
+    if (!localById.has(id)) touched.add(id);
+  }
+  for (const id of [...touched]) {
+    for (const issue of [baseById.get(id), localById.get(id)]) {
+      if (issue) for (const ref of referencedIssueIds(issue)) touched.add(ref);
+    }
+  }
+  return {
+    base: { ...base, issues: base.issues.filter((issue) => touched.has(issue.id)) },
+    local: { ...local, issues: local.issues.filter((issue) => touched.has(issue.id)) },
+  };
+}
+
 /** Merge only the caller's edits onto the newest persisted state. */
 export function mergeIssuesState(base, local, remote) {
   // Older files may already contain duplicate IDs; repair them before the

@@ -38,12 +38,15 @@ import {
 } from './sessions-repo.js';
 import { getSessionsDb, readSessionMeta } from './sessions-db.js';
 import { withFactoryActivity } from '../chats/factory-activity.js';
+import { jsonBodyErrorStatus, readJsonBody as readBoundedJsonBody } from '../runtime/json-body.js';
 import { sessionsDbPath } from './sessions-paths.js';
 import { updateOnboarding } from './onboarding.js';
 import { getTavilyUsage } from '../tools/tavily-usage.js';
 import { loadSearchSettings } from '../tools/search-settings.js';
 
 const MAX_MIGRATE_BYTES = 10 * 1024 * 1024;
+/** Largest PUT /api/config/issues body. Saves send changed cards only, so this is headroom, not a budget. */
+export const ISSUES_PUT_MAX_BYTES = 64 * 1024 * 1024;
 // Polls and bulk issue sync can encounter the same damaged file repeatedly.
 // Keep returning the error to every caller, but log each damaged version once.
 const reportedConfigCorruption = new Map();
@@ -445,7 +448,18 @@ export async function handleConfigRequest(req, res, pathname) {
       }
 
       if (req.method === 'PUT') {
-        const body = await readJsonBody(req);
+        // Issues saves are bounded on purpose: the cap is far above any real
+        // board (saves send only changed cards), and a body past it is a 413
+        // the client can name, not an unbounded buffer.
+        const body = resource === 'issues'
+          ? await readBoundedJsonBody(req, ISSUES_PUT_MAX_BYTES).catch((error) => {
+            if (jsonBodyErrorStatus(error) !== 413) throw error;
+            throw Object.assign(
+              new Error(`Issues save exceeds ${ISSUES_PUT_MAX_BYTES / (1024 * 1024)} MB`),
+              { statusCode: 413 },
+            );
+          })
+          : await readJsonBody(req);
         const sessionReceipt = resource === 'sessions';
         const saved = resource === 'issues' && body?.state && Object.hasOwn(body, 'base')
           ? await mergeIssuesResource(body.base, body.state)
