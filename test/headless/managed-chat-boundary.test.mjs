@@ -87,7 +87,11 @@ test('packaged CLI and scheduler resume managed chats through server commands wi
     assert.equal(commands[0].headers['x-minnow-chat-client'], ingress);
     assert.equal(commands[0].body.action, 'send');
     assert.equal(commands[0].body.text, 'Managed boundary');
-    assert.ok(calls.every(row => row.path.endsWith('/ping') || row.path.startsWith('/api/chats/child') || row.path.startsWith('/api/chat-commands/')));
+    // The one read outside the chat routes: the chat-history recovery notice, repeated on stderr.
+    const statusReads = calls.filter(row => row.path.startsWith('/api/config/status'));
+    assert.ok(statusReads.every(row => row.method === 'GET'));
+    assert.ok(calls.every(row => row.path.endsWith('/ping') || row.path.startsWith('/api/chats/child')
+      || row.path.startsWith('/api/chat-commands/') || row.path.startsWith('/api/config/status')), JSON.stringify(calls.map(row => `${row.method} ${row.path}`)));
     assert.ok(calls.every(row => !row.path.includes('/generations') && !row.path.includes('/sessions')));
   }
 });
