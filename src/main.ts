@@ -57,7 +57,6 @@ import './styles/git-activity-overlay.css';
 import './styles/minnowos-shell.css';
 import './styles/minnowos-responsive.css';
 import './styles/chat-app.css';
-import './styles/app-picker.css';
 import './styles/app-dialog.css';
 import './styles/mobile.css';
 import './styles/dropdowns.css';
