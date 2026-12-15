@@ -92,7 +92,7 @@ async function startNewIssueChat(issueId: string): Promise<void> {
     toast(result.error || 'Send to chat failed', 'error');
     return;
   }
-  toast('General chat started in Code', 'success');
+  toast('Chat started in Code', 'success');
   refreshOpenPeek();
 }
 
@@ -166,7 +166,7 @@ export function issueChatsMenuItems(issue: IssueCard): IssuesContextMenuItem[] {
     {
       id: 'new-issue-chat',
       label: 'New chat',
-      hint: canRun ? 'Start a General chat from this issue' : 'Closed issues cannot start a chat',
+      hint: canRun ? 'Start a chat from this issue' : 'Closed issues cannot start a chat',
       disabled: !canRun,
       iconClass: 'fi-rr-comment',
       onSelect: () => {

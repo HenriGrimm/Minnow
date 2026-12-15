@@ -400,7 +400,7 @@ export function mountIssueWorkspace(options: MountOptions): { dispose: () => voi
         await launchCodeWithChat(linked.id);
       });
     }));
-    else tools.append(text('p', 'No chat attached yet.'), action('Set up a thread', 'appChat', options.onStartChat, true));
+    else tools.append(text('p', 'No chat attached yet.'), action('Set up a chat', 'appChat', options.onStartChat, true));
     content.append(tools);
     if (linked && !disposed && tab === 'Chat' && canBorrowComposer()) sharedChat = mountSharedChatHost(content, linked, 'issues', {
       openPlan: options.onOpenPlan ? path => { select('Issue'); options.onOpenPlan?.(path, linked.worktreeRoot || linked.workspacePath); } : undefined,
