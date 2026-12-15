@@ -492,7 +492,7 @@
   gap: 4px;
   max-width: 100%;
 }
-.chat-turn-changes__controls:not(:has(button:not([hidden]), .chat-turn-changes__ship:not([hidden])))) { display: none; }
+.chat-turn-changes__controls:not(:has(button:not([hidden]), .chat-turn-changes__ship:not([hidden]))) { display: none; }
 .chat-turn-changes__actions { display: contents; }
 .chat-turn-changes__actions[hidden] { display: none; }
 /* Where committed work went: "Committed to main", or the PR link and its browser arrow. */
