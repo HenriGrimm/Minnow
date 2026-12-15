@@ -20,11 +20,7 @@ import {
   type FallbackChainCandidate,
   type FallbackChainsConfig,
 } from '../config/fallback-chains-meta';
-import {
-  detectConfigServer,
-  isConfigServerMode,
-  refreshConfigStorageBanner,
-} from '../config/storage-mode';
+import { detectConfigServer, isConfigServerMode, refreshConfigStorageBanner, getStorageMode } from '../config/storage-mode';
 import {
   loadModelRoutingCatalog,
   type ModelRoutingGroup,
@@ -1051,7 +1047,8 @@ export async function mountStandaloneRoutingEditor(
   panel.dataset.settingsSearchKey = `models.routing.${rowId}`;
   container.appendChild(panel);
 
-  const storageMode = await detectConfigServer();
+  await detectConfigServer();
+  const storageMode = getStorageMode();
   if (!isConfigServerMode(storageMode)) {
     appendSettingsOfflineHint(
       panel,

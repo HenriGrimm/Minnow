@@ -27,7 +27,7 @@ import { loadGoalEvalConfig } from '../config/goal-eval-meta';
 import { loadUtilityModelConfig } from '../config/utility-model-meta';
 import { loadEditorAiCompletionConfig } from '../config/editor-ai-completion';
 import { loadSamplerMeta } from '../config/sampler-meta';
-import { detectConfigServer, isConfigServerMode } from '../config/storage-mode';
+import { detectConfigServer, isConfigServerMode, isServerStorageMode } from '../config/storage-mode';
 import WORK_AGENT_THINKING_DEFAULTS from '../agents/defaults/work-agent-thinking.json';
 import { getUserWorkAgentOverride } from '../agents/work-agent-registry';
 import { getActiveChat } from '../state/sessions';
@@ -135,7 +135,8 @@ function rowFromWorkAgent(
 export async function loadModelRoutingCatalog(
   defaults: import('./model-routing-effective').ChatBindingContext,
 ): Promise<ModelRoutingCatalog> {
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   const activeChat = getActiveChat();
   const chatCtx: import('./model-routing-effective').ChatBindingContext = {
     providerId: activeChat.providerId ?? defaults.providerId,
@@ -143,7 +144,7 @@ export async function loadModelRoutingCatalog(
   };
   const activeChatName = activeChat.name?.trim() || 'Untitled chat';
 
-  if (!isConfigServerMode(serverUp)) {
+  if (!serverUp) {
     return { rows: [], offline: true, activeChat, activeChatName };
   }
 

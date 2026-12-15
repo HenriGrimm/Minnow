@@ -1,4 +1,4 @@
-import { detectConfigServer } from '../config/storage-mode';
+import { detectConfigServer, isServerStorageMode } from '../config/storage-mode';
 import {
   loadToolSecurityMeta,
   saveToolSecurityMeta,
@@ -46,8 +46,9 @@ function setActiveSegment(group: HTMLElement, mode: ShellSandboxMode): void {
 
 /** Render agent shell sandbox controls into the General settings mount. */
 export async function renderShellSandboxSettings(mount: HTMLElement): Promise<void> {
-  const serverUp = await detectConfigServer();
-  if (serverUp !== 'server') {
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
+  if (!serverUp) {
     appendSettingsOfflineHint(
       mount,
       'Agent shell sandbox settings are saved on this device. Open Minnow, then reopen Settings.',

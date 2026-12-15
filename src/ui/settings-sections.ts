@@ -10,7 +10,7 @@ import {
   loadPromptMetaSettings,
   savePromptMetaSettings,
 } from '../config/prompt-meta';
-import { detectConfigServer } from '../config/storage-mode';
+import { detectConfigServer, isServerStorageMode } from '../config/storage-mode';
 import { listProviders } from '../providers/store';
 import { renderProvidersSettingsSection } from './settings-providers';
 import { renderUsageSettingsSection } from './settings-usage';
@@ -403,7 +403,8 @@ async function renderGeneralSection(area: 'general' | 'terminal' | 'backups' | '
     shell.appendChild(links);
   }
 
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   if (isAsyncSectionRenderStale(area, generation)) return;
   if (!serverUp) {
     appendSettingsOfflineHint(

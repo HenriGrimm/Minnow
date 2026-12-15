@@ -38,6 +38,28 @@ export function isConfigServerMode(mode: StorageMode): boolean {
   return mode === 'server';
 }
 
+const serverDetectedListeners = new Set<() => void>();
+
+/**
+ * Settings caches are tagged with where they came from by registering here:
+ * a value read while the app was in localStorage mode is dropped and reloaded
+ * from ~/.minnow the moment the config server is first detected. The mode
+ * only ever moves from localStorage to server, so every cache that exists at
+ * that moment came from localStorage.
+ */
+export function onConfigServerDetected(listener: () => void): () => void {
+  serverDetectedListeners.add(listener);
+  return () => { serverDetectedListeners.delete(listener); };
+}
+
+function setDetectedMode(next: StorageMode): void {
+  if (storageMode === 'server' || next !== 'server') return;
+  storageMode = 'server';
+  for (const listener of [...serverDetectedListeners]) {
+    try { listener(); } catch (error) { console.error('[config] settings reload failed:', error); }
+  }
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -76,20 +98,22 @@ async function probeConfigServer(): Promise<StorageMode> {
   return 'localStorage';
 }
 
-/**
- * Ping /api/config/ping; authoritative for Step 02 persistence.
- * Successful server mode is cached; localStorage is re-probed on later calls.
- */
-export async function detectConfigServer(): Promise<StorageMode> {
-  if (storageModePinnedForTests) {
-    return storageMode;
-  }
-  if (storageMode === 'server') {
-    return storageMode;
-  }
+let probeInFlight: Promise<void> | null = null;
 
-  storageMode = await probeConfigServer();
-  return storageMode;
+/**
+ * Ping /api/config/ping; authoritative for Step 02 persistence. Read the
+ * result with `isServerStorageMode()` — this deliberately returns nothing,
+ * because both modes are truthy strings and `if (await detect())` once sent
+ * localStorage-mode reads to a server that was not there.
+ * Server mode is cached and never downgraded; localStorage is re-probed on
+ * later calls, and concurrent callers share one probe.
+ */
+export async function detectConfigServer(): Promise<void> {
+  if (storageModePinnedForTests || storageMode === 'server') return;
+  probeInFlight ??= probeConfigServer()
+    .then(setDetectedMode)
+    .finally(() => { probeInFlight = null; });
+  await probeInFlight;
 }
 
 let configMetaRequest: Promise<Record<string, unknown> | null> | undefined;

@@ -6,7 +6,7 @@ import { appConfirm } from './app-dialog';
 
 import '../styles/settings-general.css';
 import '../styles/settings-about.css';
-import { detectConfigServer } from '../config/storage-mode';
+import { detectConfigServer, isServerStorageMode } from '../config/storage-mode';
 import {
   loadDiagnosticsPrefs,
   saveDiagnosticsPref,
@@ -226,7 +226,8 @@ export async function renderDiagnosticsSettingsSection(): Promise<void> {
   const shell = el('div', 'settings-general');
   mount.appendChild(shell);
 
-  const serverUp = (await detectConfigServer()) === 'server';
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   if (!serverUp) {
     appendSettingsOfflineHint(
       shell,

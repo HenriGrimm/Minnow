@@ -13,7 +13,7 @@ import {
   type UserRuleItem,
   type UserRulesSettings,
 } from '../config/user-rules';
-import { detectConfigServer } from '../config/storage-mode';
+import { detectConfigServer, getStorageMode, isServerStorageMode } from '../config/storage-mode';
 import { appendSettingsGroup } from './settings-layout';
 import { appendSettingsOfflineHint } from './settings-controls';
 import { createSettingsSwitch, createSettingsToggleRow } from './settings-switch';
@@ -52,7 +52,8 @@ async function persistRules(
 ): Promise<boolean> {
   try {
     await saveUserRules(settings);
-    const mode = await detectConfigServer();
+    await detectConfigServer();
+    const mode = getStorageMode();
     if (mode !== 'server') showToast('Saved locally — open Minnow to persist to disk');
     return true;
   } catch (err) {
@@ -393,7 +394,8 @@ export async function renderRulesSettingsSection(
   mount.replaceChildren();
   closeUserRulePopover();
 
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   if (!serverUp) {
     appendSettingsOfflineHint(
       mount,

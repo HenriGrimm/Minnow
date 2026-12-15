@@ -8,7 +8,7 @@ import {
   type SearchFallbackProvider,
   type SearchProvider,
 } from '../config/search-config';
-import { detectConfigServer } from '../config/storage-mode';
+import { detectConfigServer, isServerStorageMode } from '../config/storage-mode';
 import {
   fetchManagedServers,
   getManagedSearxngActiveUrl,
@@ -116,7 +116,8 @@ export async function renderSearchSettingsSection(mount: HTMLElement): Promise<v
   );
   shell.appendChild(lead);
 
-  const serverUp = (await detectConfigServer()) === 'server';
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   if (!serverUp) {
     appendSettingsOfflineHint(
       shell,

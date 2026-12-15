@@ -9,7 +9,7 @@ import type { MtplxServeSettings } from '../models/mtplx-settings';
  * died on reload (Phase 1d).
  */
 
-import { detectConfigServer } from './storage-mode';
+import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 import type { LlamaServeSettings } from '../models/api-client';
 
 /** Spawn settings plus the optional time-based load-progress prior. */
@@ -85,7 +85,8 @@ async function fetchFromServer(): Promise<LibraryLaunchPrefs> {
 /** Load launch prefs (cached until reset). */
 export async function loadLibraryLaunchPrefs(): Promise<LibraryLaunchPrefs> {
   if (cached) return normalizePrefs(cached);
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   cached = serverUp ? await fetchFromServer() : readLocal();
   writeLocal(cached);
   return cached;
@@ -184,3 +185,10 @@ export async function saveLibraryLaunchSettings(payload: {
   saveQueue = pending;
   return pending;
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cached === null) return;
+  cached = null;
+  void loadLibraryLaunchPrefs().catch(() => undefined);
+});

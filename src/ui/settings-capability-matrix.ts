@@ -2,7 +2,7 @@ import { runSettingsAction } from './settings-controls';
 import { showToast } from './toast';
 import '../styles/settings-general.css';
 import '../styles/settings-capability-matrix.css';
-import { detectConfigServer } from '../config/storage-mode';
+import { detectConfigServer, isServerStorageMode } from '../config/storage-mode';
 import { loadCampaign } from '../benchmark/campaign-persistence.ts';
 import {
   clearManualVerdicts,
@@ -179,7 +179,8 @@ export async function renderCapabilityMatrixSettingsSection(): Promise<void> {
   commandBar.append(commandCopy, headerActions);
   shell.appendChild(commandBar);
 
-  const serverUp = (await detectConfigServer()) === 'server';
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   if (isAsyncSectionRenderStale('capability-matrix', generation)) return;
 
   if (!serverUp) {

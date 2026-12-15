@@ -1,4 +1,4 @@
-import { detectConfigServer } from './storage-mode';
+import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 import { DEFAULT_EXPERTS_CONFIG } from '../chat/experts/types';
 import {
   normalizeExpertsConfig,
@@ -33,7 +33,8 @@ async function fetchExpertsFromServer(): Promise<ExpertsConfig> {
 
 export async function loadExpertsConfig(): Promise<ExpertsConfig> {
   if (cachedConfig) return cachedConfig;
-  cachedConfig = (await detectConfigServer())
+  await detectConfigServer();
+  cachedConfig = isServerStorageMode()
     ? await fetchExpertsFromServer()
     : readLocalExpertsConfig();
   return cachedConfig;
@@ -51,7 +52,8 @@ export async function saveExpertsConfig(partial: Partial<ExpertsConfig>): Promis
   };
   cachedConfig = next;
   writeLocalExpertsConfig(next);
-  if (await detectConfigServer()) {
+  await detectConfigServer();
+  if (isServerStorageMode()) {
     await fetch('/api/config/meta', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -80,3 +82,10 @@ export async function saveExpertRuntimeProfile(
 export function resetExpertsConfigCache(): void {
   cachedConfig = null;
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cachedConfig === null) return;
+  cachedConfig = null;
+  void loadExpertsConfig().catch(() => undefined);
+});

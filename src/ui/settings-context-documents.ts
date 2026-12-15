@@ -9,7 +9,7 @@ import {
   saveContextDocumentsInjectionDefault,
   type ContextDocumentsConfig,
 } from '../chat/context-documents/config';
-import { detectConfigServer } from '../config/storage-mode';
+import { detectConfigServer, getStorageMode, isServerStorageMode } from '../config/storage-mode';
 import { appendSettingsGroup } from './settings-layout';
 import { appendSettingsOfflineHint } from './settings-controls';
 import { createSettingsToggleRow } from './settings-switch';
@@ -38,7 +38,8 @@ async function persistDocuments(
       setStatus('err', 'Could not save context documents settings');
       return false;
     }
-    const mode = await detectConfigServer();
+    await detectConfigServer();
+    const mode = getStorageMode();
     if (mode !== 'server') showToast('Saved locally — open Minnow to persist to disk');
     return true;
   } catch (err) {
@@ -176,7 +177,8 @@ export async function renderContextDocumentsInjectionSection(
   mount: HTMLElement,
   setStatus: StatusFn,
 ): Promise<void> {
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   if (!serverUp) {
     appendSettingsOfflineHint(
       mount,

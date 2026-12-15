@@ -2,7 +2,7 @@
  * Composer prompt expander model settings from config.json meta.
  */
 
-import { detectConfigServer } from './storage-mode';
+import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 
 export interface PromptExpanderConfig {
   modelId: string;
@@ -54,7 +54,8 @@ async function fetchPromptExpanderFromServer(): Promise<PromptExpanderConfig> {
 export async function loadPromptExpanderConfig(): Promise<PromptExpanderConfig> {
   if (cachedPromptExpander) return cachedPromptExpander;
 
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   cachedPromptExpander = serverUp
     ? await fetchPromptExpanderFromServer()
     : readLocalPromptExpanderConfig();
@@ -94,3 +95,10 @@ export async function savePromptExpanderConfig(
     body: JSON.stringify({ promptExpander: next }),
   });
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cachedPromptExpander === null) return;
+  cachedPromptExpander = null;
+  void loadPromptExpanderConfig().catch(() => undefined);
+});

@@ -2,7 +2,7 @@
  * Editor AI inline completion settings from config.json meta (POLISH-006).
  */
 
-import { detectConfigServer } from './storage-mode';
+import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 
 export interface EditorAiCompletionConfig {
   enabled: boolean;
@@ -158,7 +158,8 @@ async function fetchFromServer(): Promise<EditorAiCompletionConfig> {
 /** Load editor AI completion config (cached until reset). */
 export async function loadEditorAiCompletionConfig(): Promise<EditorAiCompletionConfig> {
   if (cached) return cached;
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   cached = serverUp ? await fetchFromServer() : readLocal();
   writeLocal(cached);
   return cached;
@@ -259,3 +260,10 @@ export async function saveEditorAiCompletionConfig(
     window.dispatchEvent(new CustomEvent(EDITOR_AI_CONFIG_CHANGED_EVENT));
   }
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cached === null) return;
+  cached = null;
+  void loadEditorAiCompletionConfig().catch(() => undefined);
+});

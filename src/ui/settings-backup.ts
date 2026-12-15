@@ -29,7 +29,7 @@ import {
   type BackupStatus,
   type SnapshotFrequency,
 } from '../backup/client';
-import { detectConfigServer } from '../config/storage-mode';
+import { detectConfigServer, isServerStorageMode } from '../config/storage-mode';
 import { appConfirm } from './app-dialog';
 import { createIcon } from './icon';
 import { backupNote, createBackupProgress, mountRestorePanel, type RestorePanelHandle } from './backup-restore-panel';
@@ -112,8 +112,9 @@ function createFolderRow(
 
 /** Render the Backup and restore group body. */
 export async function renderBackupSettings(mount: HTMLElement): Promise<void> {
-  const serverUp = await detectConfigServer();
-  if (serverUp !== 'server') {
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
+  if (!serverUp) {
     appendSettingsOfflineHint(mount, 'Backups need Minnow running on this computer. Open Minnow, then reopen Settings.');
     return;
   }

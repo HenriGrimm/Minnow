@@ -7,7 +7,7 @@ import {
   normalizeThinkingGlobalDefault,
   type ThinkingGlobalDefault,
 } from '../agents/thinking-types';
-import { detectConfigServer, readConfigMeta } from './storage-mode';
+import { detectConfigServer, readConfigMeta, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 
 export interface ThinkingGlobalMeta {
   defaultMode: ThinkingGlobalDefault;
@@ -62,7 +62,8 @@ async function fetchThinkingFromServer(): Promise<ThinkingGlobalMeta> {
 /** Load global thinking meta (cached until reset). */
 export async function loadThinkingMeta(): Promise<ThinkingGlobalMeta> {
   if (cachedThinking) return cachedThinking;
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   cachedThinking = serverUp ? await fetchThinkingFromServer() : readLocalThinkingMeta();
   writeLocalThinkingMeta(cachedThinking);
   return cachedThinking;
@@ -105,3 +106,10 @@ export async function saveThinkingMeta(
   });
   return merged;
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cachedThinking === null) return;
+  cachedThinking = null;
+  void loadThinkingMeta().catch(() => undefined);
+});

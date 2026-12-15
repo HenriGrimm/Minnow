@@ -2,7 +2,7 @@
  * Git commit message generation preferences from config.json meta (MIN-412).
  */
 
-import { detectConfigServer } from './storage-mode';
+import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 
 export interface GitCommitMessageConfig {
   /** Prefix subjects with gitmoji (✨ feat, 🐛 fix, …). */
@@ -52,7 +52,8 @@ async function fetchFromServer(): Promise<GitCommitMessageConfig> {
 /** Load git commit message config (cached until reset). */
 export async function loadGitCommitMessageConfig(): Promise<GitCommitMessageConfig> {
   if (cached) return cached;
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   cached = serverUp ? await fetchFromServer() : readLocal();
   writeLocal(cached);
   return cached;
@@ -74,3 +75,10 @@ export function setGitCommitMessageConfigForTests(
 ): void {
   cached = config;
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cached === null) return;
+  cached = null;
+  void loadGitCommitMessageConfig().catch(() => undefined);
+});

@@ -1,6 +1,6 @@
 import '../styles/settings-general.css';
 
-import { detectConfigServer, isServerStorageMode } from '../config/storage-mode';
+import { detectConfigServer, isServerStorageMode, getStorageMode } from '../config/storage-mode';
 import {
   getBrowserMetaCached,
   loadBrowserMeta,
@@ -60,7 +60,8 @@ export async function renderBrowserSettingsSection(mount: HTMLElement): Promise<
     return;
   }
 
-  const mode = await detectConfigServer();
+  await detectConfigServer();
+  const mode = getStorageMode();
   if (mode !== 'server') {
     appendSettingsOfflineHint(
       shell,

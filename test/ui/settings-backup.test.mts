@@ -16,7 +16,7 @@ let confirmPrompts: string[] = [];
 let pickedFolder: string | null = null;
 
 mock.module('../../src/config/storage-mode.ts', {
-  namedExports: { detectConfigServer: async () => 'server' },
+  namedExports: { detectConfigServer: async () => {}, isServerStorageMode: () => true },
 });
 mock.module('../../src/ui/status.ts', {
   namedExports: {

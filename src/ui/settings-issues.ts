@@ -3,7 +3,7 @@ import '../styles/settings-general.css';
 import '../styles/settings-issues.css';
 
 import { appAlert, appConfirm, appPrompt } from './app-dialog';
-import { detectConfigServer, isServerStorageMode } from '../config/storage-mode';
+import { detectConfigServer, isServerStorageMode, getStorageMode } from '../config/storage-mode';
 import {
   countIssuesUsingTaxonomyId,
   createDefaultIssuesTaxonomy,
@@ -98,7 +98,8 @@ async function persistTaxonomy(
   try {
     setIssuesTaxonomy(next);
     await saveIssuesTaxonomyNow();
-    const mode = await detectConfigServer();
+    await detectConfigServer();
+    const mode = getStorageMode();
     if (mode !== 'server') showToast('Saved locally — open Minnow to persist to ~/.minnow');
     return true;
   } catch (err) {
@@ -668,7 +669,8 @@ function renderIssueIdsPanel(mount: HTMLElement, onChange: () => void): void {
       }
       try {
         await saveIssuesNow();
-        const mode = await detectConfigServer();
+        await detectConfigServer();
+        const mode = getStorageMode();
         if (mode !== 'server') showToast('Saved locally — open Minnow to persist to ~/.minnow');
         refreshPreviewFromStore();
         onChange();

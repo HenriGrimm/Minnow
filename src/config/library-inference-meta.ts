@@ -7,7 +7,7 @@ import {
   mergeSamplerLayers,
   type SamplerPreset,
 } from '../agents/sampler-types';
-import { detectConfigServer } from './storage-mode';
+import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 import type { GlobalSamplerForSend } from './sampler-meta';
 
 export interface LibraryInferencePrefs {
@@ -62,7 +62,8 @@ async function fetchFromServer(): Promise<LibraryInferencePrefs> {
 /** Load inference prefs (cached until reset). */
 export async function loadLibraryInferencePrefs(): Promise<LibraryInferencePrefs> {
   if (cached) return normalizePrefs(cached);
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   cached = serverUp ? await fetchFromServer() : readLocal();
   writeLocal(cached);
   return cached;
@@ -148,3 +149,10 @@ async function persistLibraryInferenceSampler(payload: {
   writeLocal(data);
   return data;
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cached === null) return;
+  cached = null;
+  void loadLibraryInferencePrefs().catch(() => undefined);
+});

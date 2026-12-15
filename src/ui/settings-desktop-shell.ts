@@ -1,5 +1,5 @@
 import { showToast } from './toast';
-import { detectConfigServer } from '../config/storage-mode';
+import { detectConfigServer, isServerStorageMode } from '../config/storage-mode';
 import { appConfirm } from './app-dialog';
 import { setStatus } from './status';
 import { appendSettingsOfflineHint, createSettingsSelectRow } from './settings-controls';
@@ -42,8 +42,9 @@ export async function renderDesktopShellSettings(mount: HTMLElement): Promise<vo
     return;
   }
 
-  const serverUp = await detectConfigServer();
-  if (serverUp !== 'server') {
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
+  if (!serverUp) {
     appendSettingsOfflineHint(
       mount,
       'Close-to-tray requires Minnow running locally so preferences can be saved to config.json.',
@@ -65,7 +66,7 @@ export async function renderDesktopShellSettings(mount: HTMLElement): Promise<vo
     {
       searchKey: 'general.desktop.closeToTray',
       checked: closeToTray,
-      disabled: serverUp !== 'server',
+      disabled: !serverUp,
       description:
         'When enabled, closing the window hides Minnow in the system tray so chats and agents keep running.',
     },
@@ -85,7 +86,7 @@ export async function renderDesktopShellSettings(mount: HTMLElement): Promise<vo
             { value: 'background', label: 'Keep it running in the background' },
           ],
           value: windowCloseAction,
-          disabled: serverUp !== 'server',
+          disabled: !serverUp,
         })
       : null;
 

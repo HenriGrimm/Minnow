@@ -1,5 +1,5 @@
 import { runSettingsAction } from './settings-controls';
-import { detectConfigServer } from '../config/storage-mode';
+import { detectConfigServer, isServerStorageMode } from '../config/storage-mode';
 import { loadVoiceMeta, saveVoiceMeta } from '../config/voice-meta';
 import { appendSettingsGroup } from './settings-layout';
 import {
@@ -75,7 +75,8 @@ export async function renderAudioSettingsSection(
 ): Promise<void> {
   mount.replaceChildren();
 
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   if (!serverUp) {
     appendSettingsOfflineHint(
       mount,

@@ -8,7 +8,7 @@
 import {
   foldAutopilotDefaultStatus,
 } from '../lib/leftover-autonomy.mjs';
-import { detectConfigServer, readConfigMeta } from './storage-mode';
+import { detectConfigServer, readConfigMeta, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 
 /** Stored isolation sentinel `auto` means derive from board concurrency at resolve time. */
 export type AutopilotIsolationMode = 'auto' | 'off' | 'per-task' | 'per-wave' | 'per-board';
@@ -240,7 +240,8 @@ export async function loadAutopilotMeta(): Promise<AutopilotMeta> {
     return parseAutopilotMeta(cachedAutopilot);
   }
 
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   cachedAutopilot = serverUp
     ? await fetchAutopilotFromServer()
     : readLocalAutopilotMeta();
@@ -329,3 +330,10 @@ export async function saveAutopilotMeta(
 
   return merged;
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cachedAutopilot === null) return;
+  cachedAutopilot = null;
+  void loadAutopilotMeta().catch(() => undefined);
+});

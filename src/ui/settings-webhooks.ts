@@ -4,7 +4,7 @@ import { appAlert, appConfirm, appPrompt } from './app-dialog';
  * Settings → Webhooks — outgoing HMAC-signed event subscriptions.
  */
 
-import { detectConfigServer, isServerStorageMode } from '../config/storage-mode';
+import { detectConfigServer, isServerStorageMode, getStorageMode } from '../config/storage-mode';
 import { appendSettingsGroup } from './settings-layout';
 import { appendSettingsOfflineHint } from './settings-controls';
 import { createSettingsToggleRow } from './settings-switch';
@@ -91,7 +91,8 @@ export async function renderWebhooksSettingsSection(mount: HTMLElement): Promise
     return;
   }
 
-  const mode = await detectConfigServer();
+  await detectConfigServer();
+  const mode = getStorageMode();
   if (mode !== 'server') {
     appendSettingsOfflineHint(
       mount,

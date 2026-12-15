@@ -1,6 +1,6 @@
 import '../styles/settings-general.css';
 import '../styles/settings-about.css';
-import { detectConfigServer } from '../config/storage-mode';
+import { detectConfigServer, isServerStorageMode } from '../config/storage-mode';
 import {
   appendSettingsGroup,
   linkToProductWiki,
@@ -83,7 +83,8 @@ export async function renderAboutSettingsSection(): Promise<void> {
   const content = el('div', 'settings-general__content');
   shell.appendChild(content);
 
-  const serverUp = (await detectConfigServer()) === 'server';
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   const health = serverUp ? await fetchDiagnosticsHealth() : null;
 
   const hero = el('div', 'about-build__hero');

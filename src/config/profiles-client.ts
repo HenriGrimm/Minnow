@@ -7,7 +7,7 @@ import type {
   MinnowProfileBundle,
   ProfileListItem,
 } from './profile-types';
-import { detectConfigServer } from './storage-mode';
+import { detectConfigServer, getStorageMode } from './storage-mode';
 import { resetPromptMetaCache } from './prompt-meta';
 
 async function parseApiError(res: Response): Promise<string> {
@@ -20,7 +20,8 @@ async function parseApiError(res: Response): Promise<string> {
 
 /** Whether profile APIs are available (npm start). */
 export async function isProfilesServerAvailable(): Promise<boolean> {
-  const mode = await detectConfigServer();
+  await detectConfigServer();
+  const mode = getStorageMode();
   return mode === 'server';
 }
 

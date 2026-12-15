@@ -2,7 +2,7 @@
  * Constrained tool-call settings in ~/.minnow/config.json (`toolCalls` block).
  */
 
-import { detectConfigServer } from './storage-mode';
+import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 
 export interface ToolCallsMeta {
   /** Global default for constrained decoding (per-provider can override). */
@@ -51,7 +51,8 @@ async function fetchFromServer(): Promise<ToolCallsMeta> {
 /** Load toolCalls meta (cached). */
 export async function loadToolCallsMeta(): Promise<ToolCallsMeta> {
   if (cached) return cached;
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   cached = serverUp ? await fetchFromServer() : readLocal();
   writeLocal(cached);
   return cached;
@@ -101,3 +102,10 @@ export function isConstrainedDecodingEnabledForProvider(
   if (provider.constrainedToolCalls === false) return false;
   return global.useConstrainedDecoding;
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cached === null) return;
+  cached = null;
+  void loadToolCallsMeta().catch(() => undefined);
+});

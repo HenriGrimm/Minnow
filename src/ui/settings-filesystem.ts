@@ -6,7 +6,7 @@
  * Workspace/Full-disk switch, which is now implied by the level.)
  */
 
-import { detectConfigServer } from '../config/storage-mode';
+import { detectConfigServer, isServerStorageMode } from '../config/storage-mode';
 import {
   loadToolSecurityMeta,
   onToolSecurityMetaChange,
@@ -29,8 +29,9 @@ export async function renderPermissionSettings(
   mount: HTMLElement,
   options: { searchKey?: string; showRules?: boolean } = {},
 ): Promise<void> {
-  const serverUp = await detectConfigServer();
-  if (serverUp !== 'server') {
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
+  if (!serverUp) {
     appendSettingsOfflineHint(
       mount,
       'Permission settings are saved by the Minnow server. Open Minnow, then reopen Settings.',

@@ -2,7 +2,7 @@
  * File panel UI state and persistence via config.json `filePanel` (Step 02 meta API).
  */
 
-import { detectConfigServer } from '../config/storage-mode';
+import { detectConfigServer, isServerStorageMode } from '../config/storage-mode';
 import { normalizeWorkspacePath } from '../lib/normalize-workspace-path';
 import { readWorkspaceMapRow } from '../lib/workspace-scoped-map';
 import { getWorkspacePath } from './workspace';
@@ -763,7 +763,8 @@ function scheduleSaveFilePanelPrefs(): void {
 
 /** Load prefs from ~/.minnow/config.json when config server is up. */
 export async function loadFilePanelPrefs(): Promise<FilePanelState> {
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   if (serverUp) {
     panelState = await fetchFilePanelFromMeta();
   } else {
@@ -774,7 +775,8 @@ export async function loadFilePanelPrefs(): Promise<FilePanelState> {
 
 /** Persist current state to meta API (scoped to the active workspace). */
 export async function saveFilePanelPrefs(): Promise<void> {
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   if (!serverUp) return;
 
   const key = panelWorkspaceKey || workspacePanelKey();
@@ -792,7 +794,8 @@ export async function saveFilePanelPrefs(): Promise<void> {
 
 /** Save panel state under a specific workspace key (used before workspace switches). */
 export async function persistFilePanelForWorkspace(workspacePath: string): Promise<void> {
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   if (!serverUp) return;
   const key = workspacePanelKey(workspacePath);
   if (!key) return;
@@ -809,7 +812,8 @@ export async function persistFilePanelForWorkspace(workspacePath: string): Promi
 export async function reloadFilePanelForWorkspace(workspacePath: string): Promise<FilePanelState> {
   const key = workspacePanelKey(workspacePath);
   panelWorkspaceKey = key;
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   if (serverUp) {
     panelState = await fetchFilePanelFromMeta(key);
   } else {

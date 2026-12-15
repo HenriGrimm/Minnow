@@ -2,7 +2,7 @@
  * Voice I/O settings persisted in ~/.minnow/config.json (`voice` block).
  */
 
-import { detectConfigServer } from './storage-mode';
+import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 
 /** Settings → Audio device and capture constraints. */
 export interface VoiceAudioConfig {
@@ -769,7 +769,8 @@ async function fetchVoiceFromServer(): Promise<VoiceConfig> {
 /** Load voice config (cached until reset). */
 export async function loadVoiceMeta(): Promise<VoiceConfig> {
   if (cachedVoice) return cachedVoice;
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   cachedVoice = serverUp ? await fetchVoiceFromServer() : readLocalVoiceMeta();
   writeLocalVoiceMeta(cachedVoice);
   return cachedVoice;
@@ -847,7 +848,8 @@ function mergeVoiceConfig(current: VoiceConfig, patch: VoiceMetaPatch): VoiceCon
 
 /** Persist partial voice config via PUT /api/config/meta. */
 export async function saveVoiceMeta(patch: VoiceMetaPatch): Promise<VoiceConfig | null> {
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   if (!serverUp) return null;
 
   const current = await loadVoiceMeta();
@@ -862,3 +864,10 @@ export async function saveVoiceMeta(patch: VoiceMetaPatch): Promise<VoiceConfig 
   writeLocalVoiceMeta(cachedVoice);
   return cachedVoice;
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cachedVoice === null) return;
+  cachedVoice = null;
+  void loadVoiceMeta().catch(() => undefined);
+});

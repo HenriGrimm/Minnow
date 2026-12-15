@@ -2,7 +2,7 @@
  * System prompt settings (config.json meta + localStorage fallback).
  */
 
-import { detectConfigServer } from './storage-mode';
+import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 import { bumpPromptConfigEpoch } from '../chat/outbound-estimate-epochs';
 
 export type PlanGranularity = 'large' | 'medium' | 'small';
@@ -89,7 +89,8 @@ async function fetchPromptMetaFromServer(): Promise<PromptMetaSettings> {
 export async function loadPromptMetaSettings(): Promise<PromptMetaSettings> {
   if (cachedMeta) return cachedMeta;
 
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   cachedMeta = serverUp ? await fetchPromptMetaFromServer() : readLocalPromptMeta();
   return cachedMeta;
 }
@@ -109,7 +110,8 @@ export async function savePromptMetaSettings(
   writeLocalPromptMeta(next);
   bumpPromptConfigEpoch();
 
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   if (serverUp) {
     const res = await fetch('/api/config/meta', {
       method: 'PUT',
@@ -143,3 +145,10 @@ export function setPromptMetaCacheForTests(settings: PromptMetaSettings): void {
 }
 
 export { DEFAULT_PROMPT_META };
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cachedMeta === null) return;
+  cachedMeta = null;
+  void loadPromptMetaSettings().catch(() => undefined);
+});

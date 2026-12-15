@@ -2,7 +2,7 @@
  * Title generation settings from config.json meta (Step 07).
  */
 
-import { detectConfigServer } from './storage-mode';
+import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 
 export interface TitlesConfig {
   enabled: boolean;
@@ -75,7 +75,8 @@ async function fetchTitlesFromServer(): Promise<TitlesConfig> {
 export async function loadTitlesConfig(): Promise<TitlesConfig> {
   if (cachedTitles) return cachedTitles;
 
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   cachedTitles = serverUp ? await fetchTitlesFromServer() : readLocalTitlesConfig();
   writeLocalTitlesConfig(cachedTitles);
   return cachedTitles;
@@ -118,3 +119,10 @@ export async function saveTitlesConfig(patch: Partial<TitlesConfig>): Promise<vo
     body: JSON.stringify({ titles: next }),
   });
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cachedTitles === null) return;
+  cachedTitles = null;
+  void loadTitlesConfig().catch(() => undefined);
+});

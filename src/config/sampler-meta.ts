@@ -8,7 +8,7 @@ import {
   SAMPLER_NEUTRAL,
   type SamplerPreset,
 } from '../agents/sampler-types';
-import { detectConfigServer, readConfigMeta } from './storage-mode';
+import { detectConfigServer, readConfigMeta, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 
 /** Persisted global sampler defaults (main chat baseline). */
 export interface SamplerGlobalMeta extends SamplerPreset {
@@ -92,7 +92,8 @@ export async function loadSamplerMeta(): Promise<SamplerGlobalMeta> {
     return parseSamplerGlobalBlock(cachedSampler);
   }
 
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   cachedSampler = serverUp ? await fetchSamplerFromServer() : readLocalSamplerMeta();
   writeLocalSamplerMeta(cachedSampler);
   return cachedSampler;
@@ -202,3 +203,10 @@ export async function saveSamplerMeta(
 
   return merged;
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cachedSampler === null) return;
+  cachedSampler = null;
+  void loadSamplerMeta().catch(() => undefined);
+});

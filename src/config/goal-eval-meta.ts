@@ -2,7 +2,7 @@
  * Goal evaluator model settings from config.json meta (/goal loop judge).
  */
 
-import { detectConfigServer } from './storage-mode';
+import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 
 export interface GoalEvalConfig {
   modelId: string;
@@ -72,7 +72,8 @@ async function fetchGoalEvalFromServer(): Promise<GoalEvalConfig> {
 export async function loadGoalEvalConfig(): Promise<GoalEvalConfig> {
   if (cachedGoalEval) return cachedGoalEval;
 
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   cachedGoalEval = serverUp ? await fetchGoalEvalFromServer() : readLocalGoalEvalConfig();
   writeLocalGoalEvalConfig(cachedGoalEval);
   return cachedGoalEval;
@@ -114,3 +115,10 @@ export async function saveGoalEvalConfig(patch: Partial<GoalEvalConfig>): Promis
     body: JSON.stringify({ goalEval: next }),
   });
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cachedGoalEval === null) return;
+  cachedGoalEval = null;
+  void loadGoalEvalConfig().catch(() => undefined);
+});

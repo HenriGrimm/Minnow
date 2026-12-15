@@ -6,7 +6,7 @@
  * issue expansion, suggested chat follow-ups, and git commit message generation.
  */
 
-import { detectConfigServer, isConfigServerMode } from './storage-mode';
+import { detectConfigServer, isConfigServerMode, getStorageMode, onConfigServerDetected } from './storage-mode';
 
 export interface UtilityModelConfig {
   modelId: string;
@@ -60,7 +60,8 @@ async function fetchFromServer(): Promise<UtilityModelConfig> {
 
 export async function loadUtilityModelConfig(): Promise<UtilityModelConfig> {
   if (cached) return cached;
-  const storageMode = await detectConfigServer();
+  await detectConfigServer();
+  const storageMode = getStorageMode();
   cached = isConfigServerMode(storageMode) ? await fetchFromServer() : readLocal();
   writeLocal(cached);
   return cached;
@@ -100,3 +101,10 @@ export function utilityModelOverride(
     ? { providerId: config.providerId.trim(), modelId: config.modelId.trim() }
     : null;
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cached === null) return;
+  cached = null;
+  void loadUtilityModelConfig().catch(() => undefined);
+});

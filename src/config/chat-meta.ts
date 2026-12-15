@@ -3,7 +3,7 @@
  * Tool-loop caps and server-side generation upstream timeouts.
  */
 
-import { detectConfigServer, readConfigMeta } from './storage-mode';
+import { detectConfigServer, readConfigMeta, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 
 export interface ChatMeta {
   /** Abort when no upstream SSE bytes arrive for this long (resets per chunk). */
@@ -92,7 +92,8 @@ async function fetchChatMetaFromServer(): Promise<ChatMeta> {
 export async function loadChatMeta(): Promise<ChatMeta> {
   if (cachedChat) return cachedChat;
 
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   cachedChat = serverUp ? await fetchChatMetaFromServer() : readLocalChatMeta();
   writeLocalChatMeta(cachedChat);
   return cachedChat;
@@ -140,3 +141,10 @@ export function resetChatMetaCache(): void {
 export function setChatMetaForTests(patch: Partial<ChatMeta>): void {
   cachedChat = mergeChatMeta(cachedChat ?? { ...DEFAULT_CHAT_META }, patch);
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cachedChat === null) return;
+  cachedChat = null;
+  void loadChatMeta().catch(() => undefined);
+});

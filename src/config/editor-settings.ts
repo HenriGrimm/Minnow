@@ -2,7 +2,7 @@
  * File editor display settings from config.json meta (word wrap, tab size, font).
  */
 
-import { detectConfigServer } from './storage-mode';
+import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 
 export interface EditorSettings {
   fontSize: number;
@@ -66,7 +66,8 @@ async function fetchFromServer(): Promise<EditorSettings> {
 /** Load editor settings (cached until reset). */
 export async function loadEditorSettings(): Promise<EditorSettings> {
   if (cached) return cached;
-  const serverUp = await detectConfigServer();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
   cached = serverUp ? await fetchFromServer() : readLocal();
   writeLocal(cached);
   return cached;
@@ -111,3 +112,10 @@ export async function saveEditorSettings(patch: Partial<EditorSettings>): Promis
     body: JSON.stringify({ editorSettings: next }),
   });
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cached === null) return;
+  cached = null;
+  void loadEditorSettings().catch(() => undefined);
+});

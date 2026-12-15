@@ -4,7 +4,7 @@ import { randomUUID } from '../lib/random-id';
  */
 
 import { bumpPromptConfigEpoch } from '../chat/outbound-estimate-epochs';
-import { detectConfigServer, isConfigServerMode } from './storage-mode';
+import { detectConfigServer, isConfigServerMode, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 import { getRules, putRules } from './api-client';
 import { defaultUserRulesSettings } from './defaults';
 import { composeUserRulesPayload } from './user-rules-compose';
@@ -225,8 +225,9 @@ function writeLocalUserRules(settings: UserRulesSettings): void {
 export async function loadUserRules(): Promise<UserRulesSettings> {
   if (cachedRules) return cachedRules;
 
-  const serverUp = await detectConfigServer();
-  if (isConfigServerMode(serverUp)) {
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
+  if (serverUp) {
     try {
       cachedRules = normalizeUserRules(await getRules());
       writeLocalUserRules(cachedRules);
@@ -258,8 +259,9 @@ export async function saveUserRules(settings: UserRulesSettings): Promise<void> 
   cachedRules = normalized;
   bumpPromptConfigEpoch();
 
-  const serverUp = await detectConfigServer();
-  if (!isConfigServerMode(serverUp)) return;
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
+  if (!serverUp) return;
 
   await putRules(normalized);
 }
@@ -268,3 +270,10 @@ export async function saveUserRules(settings: UserRulesSettings): Promise<void> 
 export function resetUserRulesCache(): void {
   cachedRules = null;
 }
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cachedRules === null) return;
+  cachedRules = null;
+  void loadUserRules().catch(() => undefined);
+});

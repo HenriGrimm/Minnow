@@ -2,7 +2,7 @@
  * Fallback chain settings from config.json meta.
  */
 
-import { detectConfigServer, isConfigServerMode } from './storage-mode';
+import { detectConfigServer, isConfigServerMode, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 
 /** Legacy coarse roles still accepted at API boundaries for backward compatibility. */
 export type FallbackRole = 'default' | 'utility' | 'vision' | 'research';
@@ -162,8 +162,9 @@ async function fetchFromServer(): Promise<FallbackChainsConfig> {
 /** Load fallback chain config (cached until reset). */
 export async function loadFallbackChainsConfig(): Promise<FallbackChainsConfig> {
   if (cached) return cached;
-  const serverUp = await detectConfigServer();
-  cached = isConfigServerMode(serverUp) ? await fetchFromServer() : readLocalConfig();
+  await detectConfigServer();
+  const serverUp = isServerStorageMode();
+  cached = serverUp ? await fetchFromServer() : readLocalConfig();
   writeLocalConfig(cached);
   return cached;
 }
@@ -200,3 +201,10 @@ export async function saveFallbackChainsConfig(
 }
 
 export { ROLE_KEYS as FALLBACK_ROLE_KEYS };
+
+// A value read from localStorage before ~/.minnow answered is reloaded from there.
+onConfigServerDetected(() => {
+  if (cached === null) return;
+  cached = null;
+  void loadFallbackChainsConfig().catch(() => undefined);
+});
