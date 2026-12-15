@@ -235,9 +235,23 @@ export async function getActiveProviderId() {
 }
 
 /**
- * @param {string} id
+ * Whether the user picked the active provider themselves. The seeded LM Studio
+ * default, a serve's side effect and the missing-provider fallback are not a
+ * choice, so the client stays quiet when such a provider cannot be reached.
+ * @returns {Promise<boolean>}
  */
-export async function setActiveProviderId(id) {
+export async function isActiveProviderChosen() {
+  const meta = (await readConfigJson('config.json')) ?? {};
+  return meta.activeProviderChosen === true
+    && typeof meta.activeProviderId === 'string'
+    && meta.activeProviderId === (await getActiveProviderId());
+}
+
+/**
+ * @param {string} id
+ * @param {{ chosen?: boolean }} [options] `chosen` only for an explicit user pick
+ */
+export async function setActiveProviderId(id, options = {}) {
   validateProviderId(id);
   const ids = await listProviderIds();
   if (!ids.includes(id)) {
@@ -247,6 +261,7 @@ export async function setActiveProviderId(id) {
   await writeConfigJson('config.json', {
     ...meta,
     activeProviderId: id,
+    activeProviderChosen: options.chosen === true,
   });
 }
 
@@ -443,7 +458,7 @@ export async function listProviders() {
     activeProviderId = providers[0].id;
     await setActiveProviderId(activeProviderId);
   }
-  return { providers, activeProviderId };
+  return { providers, activeProviderId, activeProviderChosen: await isActiveProviderChosen() };
 }
 
 /**

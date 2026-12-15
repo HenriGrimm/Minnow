@@ -72,6 +72,8 @@ export interface ProviderPublic {
 export interface ProviderListResponse {
   providers: ProviderPublic[];
   activeProviderId: string;
+  /** True only when the user picked the active provider (not the seeded default). */
+  activeProviderChosen?: boolean;
 }
 
 /** Resolved URLs for models (and load/unload) via Minnow server proxy. */

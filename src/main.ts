@@ -189,6 +189,7 @@ import { getWorkspacePath } from './state/workspace.ts';
 import { bindWorkspacePathForToolCache } from './tools/result-cache.ts';
 import { isPageReload } from './boot/page-navigation';
 import { holdAppReveal, markChromeReady, scheduleMarkAppReady } from './boot/app-ready';
+import { holdNoticesForSetup } from './onboarding/notice-hold';
 import { installRendererDiagnostics } from './boot/diagnostics';
 import { installLongTaskObserver } from './boot/long-task-observer';
 import { initNotificationAudioUnlock } from './notifications/sound';
@@ -214,12 +215,26 @@ function registerServiceWorker(): void {
 
 let bootPrerequisitesLoaded = false;
 
+/**
+ * Taken before the shell can raise background notices (the update pill polls
+ * two seconds after it mounts); initApp lets go once onboarding is settled.
+ */
+let bootSetupNoticeHold: (() => void) | null = null;
+
+function takeBootSetupNoticeHold(): () => void {
+  const release = bootSetupNoticeHold ?? holdNoticesForSetup();
+  bootSetupNoticeHold = null;
+  return release;
+}
+
 /** Boot app: sessions, settings, sidebar, models, first paint. */
 export async function initApp(): Promise<void> {
   // Issues windows also host the shared chat composer; other app windows only share data/config.
   const hasChatSurface = !isAppWindowRenderer();
   const hasComposerSurface = hasChatSurface || window.minnow?.viewContext?.appId === 'issues';
   const releaseFirstRunReveal = hasChatSurface ? holdAppReveal() : () => {};
+  // Background notices wait until boot knows whether first-run setup shows.
+  const releaseSetupNotices = hasChatSurface ? takeBootSetupNoticeHold() : () => {};
   let workspaceGatePending: Promise<void> | null = null;
   let workspaceGateModule: typeof import('./os/workspace-gate') | null = null;
   if (isOsShellEnabled()) {
@@ -415,6 +430,7 @@ export async function initApp(): Promise<void> {
     }
   } finally {
     releaseFirstRunReveal();
+    releaseSetupNotices();
   }
 
   if (!isAppWindowRenderer()) {
@@ -549,6 +565,9 @@ export async function initApp(): Promise<void> {
 /** Start init once the document is ready (module scripts often run after `load`). */
 async function startApp(): Promise<void> {
   installFocusInputTracking();
+  if (!isAppWindowRenderer() && !window.minnow?.viewContext?.agentBrowserViewer) {
+    bootSetupNoticeHold ??= holdNoticesForSetup();
+  }
   if (window.minnow?.viewContext?.agentBrowserViewer || window.location.hash === '#/agent-browser') {
     const { initAgentBrowserViewer } = await import('./agent-browser/viewer');
     initTheme();
@@ -643,6 +662,8 @@ async function startApp(): Promise<void> {
 
 function startAppWithRecovery(): void {
   void startApp().catch((error) => {
+    bootSetupNoticeHold?.();
+    bootSetupNoticeHold = null;
     console.error('[boot] Minnow startup failed', error);
     window.dispatchEvent(new Event('minnow-boot-failed'));
   });

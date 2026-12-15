@@ -7,6 +7,7 @@ import { iconHtml } from '../ui/icon';
 import { openPopover, type PopoverHandle } from '../ui/components/popover';
 import { openShellOverlay, shellOverlayClosed, bindShellOverlayTrigger } from '../ui/shell-overlay-state';
 import { createUpdateRows, el, updateButton, updateSummary } from '../ui/update-rows';
+import { noticesHeldForSetup, onSetupNoticesReleased } from '../onboarding/notice-hold';
 
 const announced = new Set<string>();
 
@@ -107,9 +108,10 @@ export function initUpdateMenubarPill(slot: HTMLElement, center: UpdateCenter = 
     badge.textContent = String(count);
     trigger.classList.toggle('has-updates', count > 0);
     renderPanel?.();
-    if (!canAnchor() || document.hidden || !keys.some(key => !announced.has(key))) return;
+    // The badge counts during first-run setup; the card waits until setup is done.
+    if (!canAnchor() || document.hidden || noticesHeldForSetup() || !keys.some(key => !announced.has(key))) return;
     void import('../ui/toast').then(({ notify }) => {
-      if (!canAnchor() || document.hidden) return;
+      if (!canAnchor() || document.hidden || noticesHeldForSetup()) return;
       const pending = center.pendingUpdates();
       if (!pending.some(key => !announced.has(key))) return;
       for (const key of pending) announced.add(key);
@@ -129,6 +131,7 @@ export function initUpdateMenubarPill(slot: HTMLElement, center: UpdateCenter = 
   window.addEventListener('minnow:workspace-gate-changed', sync);
   window.addEventListener('resize', sync);
   document.addEventListener('visibilitychange', sync);
+  const stopSetupWatch = onSetupNoticesReleased(sync);
   const stop = center.subscribe(sync);
 
   return () => {
@@ -136,6 +139,7 @@ export function initUpdateMenubarPill(slot: HTMLElement, center: UpdateCenter = 
     window.removeEventListener('minnow:workspace-gate-changed', sync);
     window.removeEventListener('resize', sync);
     document.removeEventListener('visibilitychange', sync);
+    stopSetupWatch();
     stop();
     panel?.close();
     unbind();

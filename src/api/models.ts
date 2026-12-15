@@ -16,7 +16,13 @@ import {
   type ProviderModelsResult,
 } from '../providers/fetch-all-models';
 import { fetchModelsForProvider, ModelCatalogPendingError } from '../providers/fetch-models';
-import type { ProviderPublic } from '../providers/types';
+import type { ProviderListResponse, ProviderPublic } from '../providers/types';
+import {
+  providerIdsForModelSelectValues,
+  takeUnreachableProvidersToReport,
+  unreachableProvidersMessage,
+} from '../providers/reachability-notice';
+import { noticesHeldForSetup } from '../onboarding/notice-hold';
 import { providerSupportsModelLoadUnload } from '../providers/capabilities';
 import { resolveProviderEndpoints } from '../providers/resolve';
 import { listProviders } from '../providers/store';
@@ -660,6 +666,36 @@ async function retryPendingModelCatalog(provider: ProviderPublic, delay: number,
   }
 }
 
+/**
+ * Error card for providers the user relies on that did not answer. Seeded,
+ * unused local providers stay quiet (Models → Providers shows their state),
+ * and an outage is named once until that provider answers again.
+ */
+function reportUnreachableProviders(
+  results: ProviderModelsResult[],
+  list: ProviderListResponse,
+  select: HTMLSelectElement,
+): void {
+  const chat = sessionState ? getActiveChat() : null;
+  const chatPid = chat?.providerId?.trim();
+  const chatMid = chat?.modelId?.trim();
+  const selectedProviderIds = providerIdsForModelSelectValues([
+    select.value,
+    readPersistedDefaultModelValue(),
+    chatPid && chatMid ? encodeModelSelectKey(chatPid, chatMid) : '',
+  ]);
+  const unreachable = takeUnreachableProvidersToReport(
+    results,
+    {
+      activeProviderId: list.activeProviderId,
+      activeProviderChosen: list.activeProviderChosen === true,
+      selectedProviderIds,
+    },
+    noticesHeldForSetup(),
+  );
+  if (unreachable.length > 0) setStatus('err', unreachableProvidersMessage(unreachable));
+}
+
 /** Load models from every enabled provider and populate the model select. */
 export async function fetchModels(options: { refresh?: boolean } = {}): Promise<void> {
   const sel = document.getElementById('modelSelect') as HTMLSelectElement;
@@ -684,9 +720,9 @@ export async function fetchModels(options: { refresh?: boolean } = {}): Promise<
       loadModelReasoningDefaults().catch(() => undefined),
     ]);
     if (signal.aborted) return;
-    const { providers } = await listProviders();
+    const providerList = await listProviders();
     if (signal.aborted) return;
-    const enabled = providers.filter((p) => p.enabled !== false);
+    const enabled = providerList.providers.filter((p) => p.enabled !== false);
 
     if (enabled.length === 0) {
       sel.innerHTML = '<option value="">No providers enabled</option>';
@@ -725,16 +761,11 @@ export async function fetchModels(options: { refresh?: boolean } = {}): Promise<
     restoreDefaultModelOption(sel, pending?.provider.id);
     const failures = results.filter((r) => r.error);
     const catalogCount = [...sel.options].filter((o) => o.value.trim()).length;
+    reportUnreachableProviders(results, providerList, sel);
 
     if (catalogCount === 0) {
       if (pendingCatalog && failures.length === 0) return;
-      const names = failures.map((f) => f.provider.label).join(', ');
-      setStatus(
-        'err',
-        failures.length === results.length
-          ? `Cannot reach providers (${names || 'unknown'}). Check Models → Providers.`
-          : 'No models returned from any provider.',
-      );
+      if (failures.length < results.length) setStatus('err', 'No models returned from any provider.');
       updateModelLoadUnloadButtons();
       return;
     }
@@ -746,11 +777,6 @@ export async function fetchModels(options: { refresh?: boolean } = {}): Promise<
       sel.value = savedDefault;
     } else {
       sel.value = '';
-    }
-
-    if (failures.length > 0) {
-      const failedLabels = failures.map((f) => f.provider.label).join(', ');
-      setStatus('err', `Cannot reach providers (${failedLabels}). Check Models → Providers.`);
     }
 
     updateModelStateDot(sel.value);

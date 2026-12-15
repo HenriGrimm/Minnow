@@ -21,6 +21,7 @@ import {
 } from './state';
 import type { OnboardingContext, OnboardingStepActions } from './types';
 import { el } from './ui-helpers';
+import { holdNoticesForSetup } from './notice-hold';
 
 let rootEl: HTMLElement | null = null;
 let dialogEl: HTMLElement | null = null;
@@ -43,6 +44,7 @@ let renewalTimer: ReturnType<typeof setInterval> | null = null;
 let renderGeneration = 0;
 let returnFocus: HTMLElement | null = null;
 let releaseBackground: (() => void) | null = null;
+let releaseNotices: (() => void) | null = null;
 
 export async function mountOnboarding(options?: { force?: boolean }): Promise<void> {
   if (mounting) return mounting;
@@ -73,6 +75,7 @@ async function mountOverlay(force: boolean): Promise<void> {
   warmProviderProbes();
 
   rootEl = el('div', 'mn-onboarding');
+  releaseNotices = holdNoticesForSetup();
   dialogEl = el('section', 'mn-onboarding__dialog');
   dialogEl.setAttribute('role', 'dialog');
   dialogEl.setAttribute('aria-modal', 'true');
@@ -144,6 +147,8 @@ export async function unmountOnboarding(complete = false): Promise<void> {
   rootEl.remove();
   releaseBackground?.();
   releaseBackground = null;
+  releaseNotices?.();
+  releaseNotices = null;
   if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
   returnFocus = null;
   document.removeEventListener('keydown', onKeyDown);

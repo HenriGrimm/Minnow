@@ -165,7 +165,7 @@ export async function handleProviderRequest(req, res, pathname) {
         sendJson(res, 400, { error: 'Invalid provider id' });
         return true;
       }
-      await setActiveProviderId(id);
+      await setActiveProviderId(id, { chosen: true });
       sendJson(res, 200, { ok: true, activeProviderId: id });
       return true;
     }
