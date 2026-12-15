@@ -149,10 +149,12 @@ describe('recovery from a damaged store', () => {
 });
 
 describe('copies to restore from', () => {
-  test('a new build copies the store aside before running its schema code', async () => {
+  test('a new build copies the store aside before its schema code changes it', async () => {
     seed();
     const store = db.getSessionsDb();
     db.writeSessionMeta(store, 'schemaAppliedBy', '0.0.1+0');
+    // An index the new build's schema code adds back: a real migration.
+    store.exec('DROP INDEX idx_chats_group_id');
     db.closeSessionsDb();
     const before = snap.listSessionsSnapshots().length;
     db.getSessionsDb();
@@ -164,6 +166,20 @@ describe('copies to restore from', () => {
     db.closeSessionsDb();
     db.getSessionsDb();
     assert.equal(snap.listSessionsSnapshots().length, before + 1);
+  });
+
+  test('a new build whose schema code changes nothing takes no copy', async () => {
+    seed();
+    const store = db.getSessionsDb();
+    db.writeSessionMeta(store, 'schemaAppliedBy', '0.0.1+0');
+    const rows = store.prepare('SELECT COUNT(*) FROM chats').pluck().get();
+    db.closeSessionsDb();
+    const before = snap.listSessionsSnapshots().length;
+    const reopened = db.getSessionsDb();
+    assert.equal(snap.listSessionsSnapshots().length, before, 'no whole-store copy');
+    assert.notEqual(db.readSessionMeta(reopened, 'schemaAppliedBy'), '0.0.1+0', 'the new stamp is recorded');
+    assert.equal(reopened.prepare('SELECT COUNT(*) FROM chats').pluck().get(), rows);
+    assert.equal(reopened.inTransaction, false);
   });
 
   test('the running snapshot skips a store that has not changed since the newest copy', async () => {

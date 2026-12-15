@@ -81,9 +81,35 @@ function schemaStamp() {
 }
 
 /**
+ * Whether this build's schema code would change the store. It runs inside a
+ * transaction that is always rolled back; any table, index or row change
+ * counts. Most app updates change no schema code, so their first launch
+ * skips the whole-store copy.
+ * @param {import('better-sqlite3').Database} db
+ */
+export function schemaCodeWouldChangeStore(db) {
+  const schemaVersion = () => db.pragma('schema_version', { simple: true });
+  const userVersion = () => db.pragma('user_version', { simple: true });
+  const totalChanges = () => db.prepare('SELECT total_changes()').pluck().get();
+  const before = [schemaVersion(), userVersion(), totalChanges()];
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    initSessionsSchema(db);
+    const after = [schemaVersion(), userVersion(), totalChanges()];
+    return after.some((value, index) => value !== before[index]);
+  } catch (error) {
+    if (isSessionsCorruption(error)) throw error;
+    return true;
+  } finally {
+    if (db.inTransaction) db.exec('ROLLBACK');
+  }
+}
+
+/**
  * Copy an existing store aside before a new build runs its schema code on it,
  * so a bad migration can be undone from `snapshots/`. `VACUUM INTO` reads a
- * consistent copy (WAL included) without the async backup API.
+ * consistent copy (WAL included) without the async backup API. A new build
+ * whose schema code would change nothing takes no copy.
  * @param {import('better-sqlite3').Database} db
  * @param {string} stamp
  * @returns {boolean} whether the schema code is about to run for a new stamp
@@ -94,6 +120,7 @@ function snapshotBeforeMigration(db, stamp) {
   let applied = null;
   try { applied = readSessionMeta(db, SCHEMA_STAMP_KEY); } catch { /* pre-meta layout */ }
   if (applied === stamp) return false;
+  if (!schemaCodeWouldChangeStore(db)) return true;
   const dir = sessionsSnapshotsDir();
   const finalPath = path.join(dir, `sessions-${new Date().toISOString().replace(/[:.]/g, '-')}-before-update.db`);
   const partialPath = `${finalPath}.partial`;
