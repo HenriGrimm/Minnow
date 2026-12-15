@@ -137,6 +137,7 @@ mock.module('../../src/ui/model-select-picker.ts', {
     syncModelSelectPicker: () => undefined,
     initModelSelectPicker: () => undefined,
     syncAllModelMenuReasoningDefaults: () => undefined,
+    activeModelMenuRowIndex: () => -1,
   },
 });
 
