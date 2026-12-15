@@ -96,7 +96,7 @@ export function createChatThreadScreen(chatId: string, deps: {
     const opened = surfaces.openSurface(id, { force: id === 'changes' });
     if (!opened) {
       const { showToast } = await import('../ui/toast');
-      if (visible && !disposed) showToast(id === 'agents' ? 'This thread has no agents yet' : 'Changes are unavailable');
+      if (visible && !disposed) showToast(id === 'agents' ? 'This chat has no agents yet' : 'Changes are unavailable');
     }
   }
 

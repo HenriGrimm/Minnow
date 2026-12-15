@@ -58,7 +58,7 @@ export async function runIssueWorkspaceChat(
     scheduleSaveSessions();
     appendIssueActivity(issue.id, { kind: 'chat-started', actorKind: 'user', data: { chatId: chat.id, modeId, worktreePath: chat.worktreeRoot || issueRunWorkspacePath(issue) } });
     const seed = [buildIssueForegroundModeSeed(issue, modeId), ...(instruction?.trim() ? [
-      '', 'Instructions for this thread:', instruction.trim(),
+      '', 'Instructions for this chat:', instruction.trim(),
     ] : []), ...(modeId === 'build' || modeId === 'debug' ? [
       '',
       'Work in this chat\'s assigned checkout. Run relevant verification and summarize the changes, results, and remaining concerns.',

@@ -36,6 +36,7 @@ const CHAT_SHORTCUTS: ShortcutDoc[] = [
   { section: 'Chat', keys: 'Ctrl/Cmd + N', label: 'Start a new chat' },
   { section: 'Chat', keys: 'Enter', label: 'Send message (composer focused)' },
   { section: 'Chat', keys: 'Shift + Enter', label: 'New line in composer' },
+  { section: 'Chat', keys: 'Shift + Tab', label: 'Change the permission level (composer focused)' },
   { section: 'Chat', keys: '/', label: 'Open skill picker in composer' },
   {
     section: 'Chat',
@@ -43,15 +44,15 @@ const CHAT_SHORTCUTS: ShortcutDoc[] = [
     label: 'Open per-chat model picker (focuses search)',
   },
   { section: 'Chat', keys: 'Arrow keys', label: 'Navigate model list when picker is open' },
-  { section: 'Chat', keys: '1 / 2 / 3', label: 'Tool approval: allow once, always allow, cancel' },
+  { section: 'Chat', keys: '1 / 2 / 3', label: 'Tool approval: Allow once, Allow for this chat, Deny' },
 ];
 
 // Ctrl/Cmd+P is omitted: there is no fuzzy file switcher, only the palette.
 const CODE_SHORTCUTS: ShortcutDoc[] = [
-  { section: 'Code', keys: 'Ctrl/Cmd + .', label: 'Open the thread card' },
+  { section: 'Code', keys: 'Ctrl/Cmd + .', label: 'Open the chat card' },
   { section: 'Code', keys: 'Ctrl/Cmd + J', label: 'Toggle the side panel' },
   { section: 'Code', keys: 'Ctrl + `', label: 'Toggle Terminal in its current panel' },
-  { section: 'Code', keys: 'D / T / F / B / A / P / I / S / N / M', label: 'Open a surface from the focused launcher' },
+  { section: 'Code', keys: 'D / T / F / B / A / P / I / S', label: 'Open a surface from the focused launcher' },
   {
     section: 'Code',
     keys: 'Ctrl/Cmd + K',
@@ -99,7 +100,7 @@ export function getVisibleKeyboardShortcuts(): ShortcutDoc[] {
 }
 
 function keyboardHelpIntro(): string {
-  return 'Customize inputs in Settings → Keyboard shortcuts. The list below documents defaults; your overrides appear first. Unmodified shortcuts are suppressed while typing unless enabled.';
+  return 'Customize inputs in Settings → General → Keyboard shortcuts. The list below documents defaults; your overrides appear first. Unmodified shortcuts are suppressed while typing unless enabled.';
 }
 
 let sheetOpen = false;

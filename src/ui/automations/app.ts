@@ -61,7 +61,7 @@ export function jobSubtitle(job: AutomationJob): string {
   const repo = job.preset?.config?.repository || job.githubWatch?.repository;
   if (repo && job.githubWatch) return `${repo} · label: minnow`;
   if (repo) return repo;
-  return job.workspacePath ? workspaceNameForPath(job.workspacePath) : 'Scheduler workspace';
+  return job.workspacePath ? workspaceNameForPath(job.workspacePath) : 'Automations workspace';
 }
 
 export function triggerText(job: Pick<AutomationJob, 'schedule' | 'preset' | 'githubWatch'>): string {

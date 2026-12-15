@@ -79,7 +79,7 @@ export const SURFACE_GROUPS: ReadonlyArray<{
     ],
   },
   {
-    id: 'thread', label: 'This thread', items: [
+    id: 'thread', label: 'This chat', items: [
       { id: 'agents', label: 'Agents', description: 'Track subagents', icon: 'appAgentActivity', key: 'A' },
       { id: 'pr', label: 'Pull request', description: 'Review the linked PR', icon: 'pullRequest', key: 'P' },
       { id: 'issue', label: 'Issue', description: 'View the linked issue', icon: 'appIssues', key: 'I',

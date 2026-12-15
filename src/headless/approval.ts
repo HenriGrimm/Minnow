@@ -1,7 +1,7 @@
 /**
  * Headless CLI / Scheduler tool approval. Same level and classifier as the
  * desktop gate; there is no one to ask, so an "ask" verdict is a denial the
- * agent can read. Legacy automation flags never override the global mode.
+ * agent can read. Legacy automation flags never override the global level.
  */
 
 import os from 'node:os';
@@ -28,7 +28,7 @@ function headlessServerPorts(): number[] | undefined {
 import type { ToolExecutionResult } from '../types';
 
 export interface HeadlessApprovalOptions {
-  /** @deprecated Accepted for CLI compatibility; never raises the global mode. */
+  /** @deprecated Accepted for CLI compatibility; never raises the global level. */
   noApproval: boolean;
   /** Optional captured caller ceiling; cannot raise the saved global level. */
   permissionLevel?: PermissionLevel;
@@ -83,6 +83,6 @@ export function maybeBlockHeadlessToolApproval(
   return {
     content:
       `Error: "${action.title}" needs approval, and this non-interactive run cannot ask. ` +
-      'Change the global permission mode in Settings → Permissions before running unattended work.',
+      'Change the global permission level in Settings → Data and privacy → Access before running unattended work.',
   };
 }

@@ -74,7 +74,7 @@ export function createGraphiteSideChat(parent: Chat): { root: HTMLElement; dispo
   header.className = 'graphite-side-chat__context';
   const skill = document.createElement('code');
   skill.textContent = '/ask';
-  header.append(skill, 'Read-only · About this thread');
+  header.append(skill, 'Read-only · About this chat');
 
   const scroller = document.createElement('div');
   scroller.className = 'graphite-chat-panel__scroll';
@@ -99,8 +99,8 @@ export function createGraphiteSideChat(parent: Chat): { root: HTMLElement; dispo
   input.className = 'composer-textarea';
   input.rows = 1;
   input.maxLength = SIDE_CONTEXT_CHARS;
-  input.placeholder = 'Ask about this thread';
-  input.setAttribute('aria-label', 'Ask about this thread');
+  input.placeholder = 'Ask about this chat';
+  input.setAttribute('aria-label', 'Ask about this chat');
   input.spellcheck = false;
   input.autocomplete = 'off';
   input.autocapitalize = 'off';
@@ -183,7 +183,7 @@ export function createGraphiteSideChat(parent: Chat): { root: HTMLElement; dispo
     input.value = '';
     autoResize(input);
     input.focus();
-    status.textContent = 'Reading this thread…';
+    status.textContent = 'Reading this chat…';
     render();
     let submitted = false;
     void (async () => {

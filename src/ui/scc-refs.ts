@@ -1251,8 +1251,8 @@ export function createWorktreesView(
       }
       if (removable && !bound.some(chat => getChatMirrorBinding(chat)?.repos.some(repo => worktreePathsEqual(repo.path, worktree.path)))) {
         if (!missing && ctx.newThreadInCheckout) actions.push(button({
-          label: 'New thread here',
-          title: 'New thread in this checkout',
+          label: 'New chat here',
+          title: 'New chat in this checkout',
           variant: 'ghost',
           onClick: () => void ctx.newThreadInCheckout?.(worktree.path, worktree.branch),
         }));

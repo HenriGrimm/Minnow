@@ -342,7 +342,7 @@ function sectionContext(): SccContext {
         modeId: 'general', workspacePath: workspace, forceNewChat: true,
         ...(!worktreePathsEqual(checkout, workspace) ? { checkoutTarget: { cwd: checkout, branch } } : {}),
       });
-      if (!result.ok) showToast(result.error ?? 'Could not start a thread in this checkout', 'error');
+      if (!result.ok) showToast(result.error ?? 'Could not start a chat in this checkout', 'error');
       else navigateToCodeChat();
     },
     refreshAll: async () => { if (current()) await refreshAll(); },
@@ -1440,7 +1440,7 @@ function buildCommands(): Command[] {
 
     {
       id: 'checkout.new-thread',
-      title: 'New thread in this checkout',
+      title: 'New chat in this checkout',
       group: 'Worktrees',
       available: () => Boolean(viewingCheckout()),
       run: () => {

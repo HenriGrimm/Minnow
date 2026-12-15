@@ -52,7 +52,7 @@ export function initGraphiteWorkspace(rail: HTMLElement, menubar: HTMLElement): 
   create.setAttribute('aria-keyshortcuts', 'Control+N Meta+N');
   create.append(createIcon('edit', { size: 14 }));
   const label = document.createElement('span');
-  label.textContent = 'New thread';
+  label.textContent = 'New chat';
   const shortcut = document.createElement('kbd');
   shortcut.textContent = /Mac|iPhone|iPad/i.test(navigator.platform) ? '⌘N' : 'Ctrl+N';
   shortcut.setAttribute('aria-hidden', 'true');

@@ -61,5 +61,5 @@ export function searchOptions(args, defaultCount = 8) {
 export function unsupportedSearchOptions(args, provider) {
   if (provider === 'tavily') return '';
   const requested = Object.keys(TAVILY_SEARCH_PROPERTIES).filter((key) => args[key] !== undefined);
-  return requested.length ? `Error: ${requested.join(', ')} require Tavily. Select Tavily in Settings → Integrations → Search.` : '';
+  return requested.length ? `Error: ${requested.join(', ')} require Tavily. Select Tavily in Settings → Extensions → Web search.` : '';
 }

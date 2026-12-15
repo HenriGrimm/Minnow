@@ -613,7 +613,7 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
       ['Next', job.live ? 'After this run' : !job.enabled ? 'Paused' : job.schedule.kind === 'manual' ? 'When you start it' : untilText(job.nextRunAt) || '—'],
       ['Recent', recentSummary()],
       ['Model', job.modelId ? formatModelLabel({ id: job.modelId }).optionText : 'Menubar default'],
-      ['Workspace', job.workspacePath ? describeWorkspace(job.workspacePath) : 'Scheduler workspace'],
+      ['Workspace', job.workspacePath ? describeWorkspace(job.workspacePath) : 'Automations workspace'],
       ['Can', can],
     ]));
     rail.append(about);

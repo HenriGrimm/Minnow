@@ -799,7 +799,7 @@ async function renderToolsSection(): Promise<void> {
   mount.appendChild(shell);
 
   const lead = el('p', 'settings-section-lead');
-  lead.textContent = 'Configure tool loading, caching, and result size. Agent actions follow the global permission mode.';
+  lead.textContent = 'Configure tool loading, caching, and result size. Agent actions follow the global permission level.';
   shell.appendChild(lead);
 
   appendSettingsOfflineHint(shell, 'Some tools need Minnow running locally. Open or restart the app.', {
@@ -946,7 +946,7 @@ async function renderToolsSection(): Promise<void> {
   );
 
   appendSettingsCrosslinks(content, [
-    { label: 'Global permission mode', sectionId: 'access' },
+    { label: 'Global permission level', sectionId: 'access' },
     { label: 'MCP servers', sectionId: 'mcp' },
     { label: 'Browser automation', sectionId: 'browser' },
     { label: 'Skills catalog', sectionId: 'skills' },

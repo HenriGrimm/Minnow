@@ -1,6 +1,6 @@
 /**
- * `minnow backup` and `minnow restore` — the same engine as Settings → General →
- * Backup and restore, run directly against the Minnow home with no server.
+ * `minnow backup` and `minnow restore` — the same engine as Settings → Data and privacy →
+ * Backups, run directly against the Minnow home with no server.
  */
 
 import fsp from 'node:fs/promises';

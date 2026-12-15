@@ -48,11 +48,12 @@ export interface HeadlessRunCliOptions {
 const RUN_HELP = `minnow run — execute one agent turn without the SPA
 
 Required:
-  --prompt <text>       User task (or --stdin to read from stdin)
+  --prompt <text>       User task (or --stdin to read from stdin). Start it with
+                        /ask, /plan or /debug for a workflow skill
   --control-stdin       Read {"prompt":…} as the first stdin line and stop the run when stdin ends
 
 Server:
-  --base-url <url>      Dev server origin (default ${DEFAULT_BASE_URL})
+  --base-url <url>      Minnow server origin (default ${DEFAULT_BASE_URL})
   --start-server        Spawn "node server.js" with BROWSER=none if ping fails
   --server-timeout <s>  Preflight wait in seconds (default 30)
 
@@ -61,7 +62,8 @@ Auth:
 
 Agent / model:
   --agent <id>          Work agent id (e.g. builder, planner)
-  --mode <id>           general | build | plan | debug (default build)
+  --mode <id>           Legacy mode id. Every value runs the same agent; plan also
+                        limits writes to documentation/plans/ (default build)
   --provider <id>       Override provider id
   --model <id>          Override model id
 
@@ -71,7 +73,7 @@ Environment:
   --minnow-home <path>  MINNOW_HOME for --start-server child (tests)
 
 Safety:
-  --no-approval         Deprecated compatibility flag; the global permission mode applies
+  --no-approval         Deprecated compatibility flag; the global permission level applies
   --auto-reject-questions  Return non-interactive error for ask_question (default)
 
 Output:
@@ -88,7 +90,7 @@ Session:
   --client-request-id <id>  Retry an existing managed message receipt without duplicates
   --wait-timeout <s>      Managed command wait deadline; expiry keeps accepted work running
   --chat-name <label>     Sidebar title for the persisted chat (default: Headless run)
-  --scheduler-run         Scheduled-job context (suppress routine memory_save)
+  --scheduler-run         Automations job context (suppress routine memory_save)
   --allow-chat-create     Let the agent open new top-level chats without asking (automations)
 
 Env:

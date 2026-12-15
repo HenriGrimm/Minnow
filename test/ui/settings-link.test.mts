@@ -28,6 +28,15 @@ describe('findSettingsLink', () => {
     assert.equal(findSettingsLink('Settings → General → Filesystem access (dangerous)')?.section, 'access');
   });
 
+  it('resolves the current group → section paths used in runtime errors', () => {
+    assert.deepEqual(
+      findSettingsLink('Change the global permission level in Settings → Data and privacy → Access before running unattended work.'),
+      { section: 'access', label: 'Settings → Data and privacy → Access' },
+    );
+    assert.equal(findSettingsLink('Add one in Settings → Extensions → Web search.')?.section, 'search');
+    assert.equal(findSettingsLink('Use Settings → Data and privacy → Backups.')?.section, 'backups');
+  });
+
   it('ignores trailing prose and falls back to a known parent', () => {
     assert.deepEqual(
       findSettingsLink('Select Tavily in Settings → Tools for headless mode.'),

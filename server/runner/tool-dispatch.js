@@ -165,7 +165,7 @@ export async function executeInProcessTool(name, args = {}, options) {
   });
   if (verdict.decision === 'deny') return { content: `Error: ${verdict.reason}` };
   if (verdict.decision === 'ask' && options.interactiveApproval !== true) {
-    return { content: `Error: "${action.title}" needs approval, and this non-interactive run cannot ask. Change the global permission mode in Settings → Permissions or approve this action in its chat.` };
+    return { content: `Error: "${action.title}" needs approval, and this non-interactive run cannot ask. Change the global permission level in Settings → Data and privacy → Access or approve this action in its chat.` };
   }
 
   const guardedArgs = applyCwdGuard(toolName, toolArgs, [workspaceRoot, ...workspaceFolders.map((folder) => folder.path)]);

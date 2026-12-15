@@ -161,7 +161,7 @@ export function codeCommands(inCode = getForegroundAppId() === 'code'): Command[
       run: async () => {
         const { openSurface } = await import('./surfaces/surfaces-column');
         if (!openSurface(id, id === 'changes' ? { force: true } : undefined)) {
-          (await import('./toast')).showToast(`${label} is unavailable for this thread`);
+          (await import('./toast')).showToast(`${label} is unavailable for this chat`);
         }
       },
     })),
@@ -181,7 +181,7 @@ export function codeCommands(inCode = getForegroundAppId() === 'code'): Command[
       run: async () => (await import('./surfaces/surfaces-column')).toggleSurfaceMaximize(),
     },
     {
-      id: 'chat.thread-card', title: 'Thread card', group: 'Chat', keywords: 'thread branch worktree model changes',
+      id: 'chat.thread-card', title: 'Chat card', group: 'Chat', keywords: 'thread branch worktree model changes',
       shortcut: 'Ctrl/Cmd+.',
       run: async () => (await import('./thread-card')).toggleThreadCard(),
     },

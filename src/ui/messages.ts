@@ -758,7 +758,7 @@ function showGraphiteThreadSummary(area: HTMLElement, chat: Chat): void {
     area.firstElementChild?.classList.contains('graphite-thread-summary')) return;
   const summary = document.createElement('div');
   summary.className = 'graphite-thread-summary';
-  summary.setAttribute('aria-label', 'Thread details');
+  summary.setAttribute('aria-label', 'Chat details');
   const add = (icon: IconName, label: string, description?: string): void => {
     const detail = document.createElement('span');
     if (description) detail.title = description;

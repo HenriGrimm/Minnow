@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Window } from 'happy-dom';
 
-test('files and browser pages retain their content across panel changes on New thread', async () => {
+test('files and browser pages retain their content across panel changes on New chat', async () => {
   const win = new Window({ url: 'http://localhost' });
   Object.assign(globalThis, {
     window: win,

@@ -122,7 +122,7 @@ export async function forkThreadWithModel(chat: Chat): Promise<void> {
     });
     if (!result.ok) throw new Error(result.error || 'Could not create the fork');
   } catch (error) {
-    showToast(error instanceof Error ? error.message : 'Could not fork this thread', 'error');
+    showToast(error instanceof Error ? error.message : 'Could not fork this chat', 'error');
   }
 }
 
@@ -266,7 +266,7 @@ function buildThreadCard(chat: Chat, anchor: HTMLButtonElement): void {
       reposition();
       returnFocus().focus();
     };
-    const back = button('Back to thread menu', close, 'chevronLeft', true);
+    const back = button('Back to chat menu', close, 'chevronLeft', true);
     const heading = el('h2', '', title);
     const host = el('div', 'graphite-thread-card__subview-body');
     toolbar.append(back, heading);
@@ -447,7 +447,7 @@ function buildThreadCard(chat: Chat, anchor: HTMLButtonElement): void {
     anchor,
     content,
     className: 'graphite-thread-card-popover',
-    ariaLabel: 'This thread',
+    ariaLabel: 'This chat',
     offset: 9,
     onClose: reason => {
       subview?.abort();
@@ -477,14 +477,14 @@ export function mountGraphiteThreadHeader(): void {
   const header = document.getElementById('graphiteThreadHeader');
   if (!header || header.dataset.mounted) return;
   header.dataset.mounted = 'true';
-  const title = el('h1', 'graphite-thread-title', 'New thread');
+  const title = el('h1', 'graphite-thread-title', 'New chat');
   const branchLabel = el('span', 'graphite-thread-mono');
   const branch = button('', toggleThreadCard);
   branch.classList.add('graphite-thread-branch');
   branch.setAttribute('aria-haspopup', 'dialog');
   branch.setAttribute('aria-expanded', 'false');
-  branch.setAttribute('aria-label', 'This thread');
-  branch.title = 'This thread';
+  branch.setAttribute('aria-label', 'This chat');
+  branch.title = 'This chat';
   branch.replaceChildren(createIcon('gitBranch', { size: 12 }), branchLabel, createIcon('chevronDown', { size: 12 }));
   branchButton = branch;
 
@@ -524,7 +524,7 @@ export function mountGraphiteThreadHeader(): void {
     const hasThread = !!chat && (getChatMessageCount(chat) > 0 || getPendingTranscriptMessages(chat).length > 0);
     header!.hidden = !isThreadView;
     syncNewThread(isThreadView && !hasThread);
-    title.textContent = hasThread ? chat.name : 'New thread';
+    title.textContent = hasThread ? chat.name : 'New chat';
     if (currentCardChat && (currentCardChat !== chat || !isThreadView)) currentCard?.close();
     branch.hidden = !chat;
     goal.hidden = !hasThread || !getActiveGoal(chat!);
@@ -535,7 +535,7 @@ export function mountGraphiteThreadHeader(): void {
     const checkout = checkoutFor(chat);
     const summary = getWorkspaceGitSummary(checkout);
     const label = summary ? workspaceBranchLabel(summary) : null;
-    branchLabel.textContent = label?.text || chat.gitBranch || 'This thread';
+    branchLabel.textContent = label?.text || chat.gitBranch || 'This chat';
     if (label?.title && label.title !== label.text) branchLabel.title = label.title;
     else branchLabel.removeAttribute('title');
     if (!diff.hidden && totals) {

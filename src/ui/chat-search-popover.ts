@@ -73,7 +73,7 @@ function chatsForCurrentScope(): Chat[] {
 }
 
 function searchPlaceholder(): string {
-  if (searchContext === 'code') return 'Search every thread and message';
+  if (searchContext === 'code') return 'Search every chat and message';
   if (searchContext === 'desktop') return 'Search desktop chats…';
   return 'Search this workspace…';
 }
@@ -447,7 +447,7 @@ function buildPopover(): HTMLDivElement {
     filters.className = 'chat-search-filters';
     filters.setAttribute('role', 'group');
     filters.setAttribute('aria-label', 'Search in');
-    for (const [id, label] of [['all', 'All'], ['title', 'Threads'], ['message', 'Messages'], ['issue', 'Issues']] as const) {
+    for (const [id, label] of [['all', 'All'], ['title', 'Chats'], ['message', 'Messages'], ['issue', 'Issues']] as const) {
       const option = document.createElement('button');
       option.type = 'button';
       option.textContent = label;

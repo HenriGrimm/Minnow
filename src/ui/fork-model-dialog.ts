@@ -56,7 +56,7 @@ export function openForkModelDialog(
     title.textContent = 'Fork with different model';
     const subtitle = document.createElement('p');
     subtitle.className = 'fork-model-dialog__subtitle';
-    if (thread) subtitle.textContent = `Start a new thread from “${thread.title}”. The original stays as it is.`;
+    if (thread) subtitle.textContent = `Start a new chat from “${thread.title}”. The original stays as it is.`;
 
     const modelField = document.createElement('div');
     modelField.className = 'settings-field fork-model-dialog__model-field';

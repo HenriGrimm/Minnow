@@ -3,9 +3,9 @@ import type { NotificationRecord } from './types';
 
 export const PHONE_ALERTS = [
   { id: 'approvals', label: 'Approvals', description: 'An agent is waiting on you', defaultEnabled: true },
-  { id: 'finished', label: 'Finished runs', description: 'A thread reported back', defaultEnabled: true },
+  { id: 'finished', label: 'Finished runs', description: 'A chat reported back', defaultEnabled: true },
   { id: 'boards', label: 'Board gates', description: 'A wave passed or failed', defaultEnabled: true },
-  { id: 'scheduler', label: 'Scheduler failures', description: 'A job failed or timed out', defaultEnabled: false },
+  { id: 'scheduler', label: 'Automation failures', description: 'A job failed or timed out', defaultEnabled: false },
 ] as const;
 
 export type PhoneAlertId = typeof PHONE_ALERTS[number]['id'];

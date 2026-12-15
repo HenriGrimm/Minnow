@@ -372,7 +372,7 @@ export async function makeMainFolder(folder: WorkspaceFolder): Promise<boolean> 
   const main = getWorkspaceFolders()[0];
   if (!main || changingMain) return false;
   const confirmed = await appConfirm(
-    `New threads, worktrees and issues will start in ${folder.name}, and relative paths will mean files there. Chats stay in this workspace. Each folder keeps its own issues, memories and dev servers, and nothing on disk changes. This window reloads.`,
+    `New chats, worktrees and issues will start in ${folder.name}, and relative paths will mean files there. Chats stay in this workspace. Each folder keeps its own issues, memories and dev servers, and nothing on disk changes. This window reloads.`,
     { title: `Make ${folder.name} the main folder?`, confirmLabel: 'Make main folder' },
   );
   if (!confirmed) return false;

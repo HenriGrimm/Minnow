@@ -222,7 +222,7 @@ test('the stop rim follows the stream without amplifying or replaying fast burst
   assert.deepEqual(short.path, fresh.path);
 });
 
-test('Graphite New thread keeps the wired composer outside the hidden transcript', () => {
+test('Graphite New chat keeps the wired composer outside the hidden transcript', () => {
   const chat = setup();
   chat.history = [];
   document.body.innerHTML = `<div id="mainColumn">

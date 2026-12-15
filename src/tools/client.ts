@@ -508,7 +508,7 @@ async function executeToolInner(
 
   if (name === 'web_map' || name === 'web_extract') {
     await loadSearchConfig();
-    if (!hasConfiguredTavilyKey(config)) return { content: 'Error: Add a Tavily API key in Settings → Integrations → Search.' };
+    if (!hasConfiguredTavilyKey(config)) return { content: 'Error: Add a Tavily API key in Settings → Extensions → Web search.' };
   }
   return executeWithResultCache(name, name === 'web_map' || name === 'web_extract'
     ? { ...enrichedArgs, _searchRevision: getSearchConfigRevision() } : enrichedArgs, context, () =>

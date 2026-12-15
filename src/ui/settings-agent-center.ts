@@ -470,7 +470,7 @@ export async function renderAgentCenterPanel(
   const safeguards = el('div', 'settings-permissions__safeguards');
   const safeguardsText = el('span');
   safeguardsText.append(
-    'The same level covers chats and Scheduler runs. ',
+    'The same level covers chats and automation runs. ',
     el('code', '', '~/.minnow/.key'),
     ' and secret stores stay protected at every level.',
   );

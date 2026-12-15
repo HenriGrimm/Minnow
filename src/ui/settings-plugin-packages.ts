@@ -45,7 +45,7 @@ export async function renderPluginPackagesSection(mount: HTMLElement): Promise<v
   const header = el('div', undefined, 'plugin-settings__header');
   const build = el('button', undefined, 'settings-action-btn settings-action-btn--primary');
   build.type = 'button';
-  build.title = 'Open a new thread with /build-plugin';
+  build.title = 'Open a new chat with /build-plugin';
   build.append(createIcon('sparkles', { size: 14 }), 'Build a plugin');
   header.append(linkToRepositoryDoc('Authoring guide', 'documentation/manual/plugins.md'), build);
   const status = el('p', 'Loading plugins…', 'plugin-settings__status');
@@ -103,7 +103,7 @@ export async function renderPluginPackagesSection(mount: HTMLElement): Promise<v
     ]);
     const result = await sidebar.createChatWithMode({ modeId: 'general' });
     const chat = result.ok && result.chatId ? sessions.findChatById(result.chatId) : undefined;
-    if (!chat) throw new Error(result.error || 'Could not create a plugin thread');
+    if (!chat) throw new Error(result.error || 'Could not create a plugin chat');
     draft.persistComposerDraftOnChat(chat, '/build-plugin');
     sessions.scheduleSaveSessions({ chatId: chat.id });
     status.textContent = '';

@@ -1,5 +1,5 @@
 /**
- * Settings → Permissions: the one system-wide level (Manual / Auto / Full
+ * Settings → Data and privacy → Access: the one system-wide level (Manual / Auto / Full
  * access). Same level the composer pill and Shift+Tab change.
  *
  * (File keeps its historical name; it replaced the old "Filesystem access"

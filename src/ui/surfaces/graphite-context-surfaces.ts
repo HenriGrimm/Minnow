@@ -451,7 +451,7 @@ function agentsSurface({ chat, target }: SurfaceContext): ContextSurfaceView {
     }
     if (current.childChatId) {
       const child = current.childChatId;
-      footer.append(action('Open as thread', () => {
+      footer.append(action('Open as chat', () => {
         void import('../../os/chat-launch').then(({ launchCodeWithChat }) => launchCodeWithChat(child));
       }));
     }

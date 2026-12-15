@@ -48,12 +48,12 @@ async function newChat(prompt?: string): Promise<boolean> {
     const lastMode = normalizeModeId(getActiveChat()?.modeId);
     const result = await createChatWithMode({ modeId: lastMode === 'orchestrate' ? 'general' : lastMode, forceNewChat: true });
     if (scope !== getMobileWorkspaceScope()) return false;
-    if (!result.ok || !result.chatId) throw new Error(result.error ?? 'Could not start a thread');
+    if (!result.ok || !result.chatId) throw new Error(result.error ?? 'Could not start a chat');
     openChat(result.chatId, { initialPrompt: prompt, focus: true });
     return true;
   } catch (error) {
     const { showToast } = await import('../ui/toast');
-    showToast(error instanceof Error ? error.message : 'Could not start a thread', 'error');
+    showToast(error instanceof Error ? error.message : 'Could not start a chat', 'error');
     return false;
   } finally {
     creatingThread = false;
@@ -116,11 +116,11 @@ function openDrawer(): void {
     className: 'm-drawer__new',
     attrs: { type: 'button' },
     on: { click: () => run(() => void newChat()) },
-  }, icon('fi-rr-pencil', 14), el('span', { text: 'New thread' }));
+  }, icon('fi-rr-pencil', 14), el('span', { text: 'New chat' }));
 
   const applications = el('nav', { className: 'm-drawer__apps', attrs: { 'aria-label': 'Workspace apps' } });
   applications.append(
-    navRow('Threads', 'fi-rr-comment', () => { selectTab('chats'); popToRoot('chats'); }, { tab: 'chats', count: chats.length, selected: current === 'chats' }),
+    navRow('Chats', 'fi-rr-comment', () => { selectTab('chats'); popToRoot('chats'); }, { tab: 'chats', count: chats.length, selected: current === 'chats' }),
     navRow('Issues', 'fi-rr-ticket', () => selectTab('issues'), { tab: 'issues', count: countIssuesNeedingInput(), selected: current === 'issues' }),
     navRow('Files', 'fi-rr-folder', () => selectTab('files'), { tab: 'files', selected: current === 'files' }),
     navRow('Brain', 'fi-rr-book-alt', () => openPhoneApp('brain')),
@@ -128,10 +128,10 @@ function openDrawer(): void {
     navRow('Models', 'fi-rr-microchip', () => openPhoneApp('models')),
     navRow('Settings', 'fi-rr-settings-sliders', () => openPhoneApp('settings')),
   );
-  if (chats.length) applications.append(el('h2', { className: 'm-drawer__label', text: 'Recent threads' }));
+  if (chats.length) applications.append(el('h2', { className: 'm-drawer__label', text: 'Recent chats' }));
   for (const chat of chats.slice(0, 5)) {
     const status = resolveChatItemDotState(chat, ctx);
-    const title = chat.name?.trim() || 'New thread';
+    const title = chat.name?.trim() || 'New chat';
     applications.append(el('button', {
       className: 'm-drawer__nav m-drawer__thread',
       attrs: { type: 'button' },

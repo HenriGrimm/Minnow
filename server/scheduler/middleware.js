@@ -134,7 +134,7 @@ export function createSchedulerMiddleware() {
         sendJson(res, 200, {
           ok: true,
           path: getSchedulerWorkspacePath(),
-          label: 'Scheduler',
+          label: 'Automations',
         });
         return;
       }

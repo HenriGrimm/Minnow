@@ -11,6 +11,7 @@ const SECTION_ALIASES: Array<[string, SettingsSectionId]> = [
   ['health & diagnostics', 'diagnostics'],
   ['diagnostics', 'diagnostics'],
   ['filesystem access', 'access'],
+  ['access', 'access'],
   ['permissions', 'access'],
   ['backup and restore', 'backups'],
   ['backups', 'backups'],
@@ -57,6 +58,7 @@ const SECTION_ALIASES: Array<[string, SettingsSectionId]> = [
   ['plugins', 'plugins'],
   ['webhooks', 'webhooks'],
   ['data & privacy', 'data'],
+  ['data and privacy', 'data'],
 ];
 
 export interface SettingsLink {

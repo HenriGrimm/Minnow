@@ -296,7 +296,7 @@ export function initAgentActivityMenubar(button: HTMLButtonElement, options?: Ac
       if (!record?.jobId) return;
       const { runSchedulerJobNow } = await import('../scheduler/client');
       const result = await runSchedulerJobNow(record.jobId);
-      if (result && typeof result === 'object' && 'started' in result && result.started === false) throw new Error('The scheduler could not start this job. Open Scheduler to inspect it.');
+      if (result && typeof result === 'object' && 'started' in result && result.started === false) throw new Error('Automations could not start this job. Open Automations to inspect it.');
       resolveActivityNotifications(item.notifications.map((notice) => notice.id));
       refreshScheduled();
     },

@@ -15,7 +15,7 @@ const SUMMARIES: Partial<Record<SettingsSectionId, string>> = {
   'external-connections': 'Connect service accounts through their CLIs. Agents can use the same sign-ins through the workspace shell.',
   issues: 'Where issues live and how they move.',
   'agent-center': 'One level for every tool, command, URL, MCP server and plugin.',
-  injection: 'What every thread can see.',
+  injection: 'What every chat can see.',
   rules: 'Instructions every agent reads.',
   tools: 'Tool families and limits.',
   watchdog: 'Stalls, retries and crash recovery.',

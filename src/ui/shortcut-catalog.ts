@@ -25,7 +25,7 @@ export function shortcutCatalog(): ShortcutEntry[] {
   add('Chat', 'New line in composer', ['Shift+Enter']);
   add('Chat', 'Skill picker', ['/']);
   add('Chat', 'Tool approval choices', ['1', '2', '3']);
-  add('Code', 'Thread card', ['Mod+.']);
+  add('Code', 'Chat card', ['Mod+.']);
   add('Code', 'Toggle side panel', ['Mod+j']);
   add('Code', 'Toggle terminal', ['Ctrl+`']);
   add('Code', 'Save current file', ['Mod+s']);

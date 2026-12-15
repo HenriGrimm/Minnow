@@ -67,7 +67,7 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
         <div class="graphite-chat-panel__scroll"></div>
         <form class="input-bar">
           <div class="input-bar-composer"><div class="input-row"><div class="input-wrap input-wrap--inset-actions">
-            <textarea class="composer-textarea" rows="1" placeholder="Ask about this thread"></textarea>
+            <textarea class="composer-textarea" rows="1" placeholder="Ask about this chat"></textarea>
           </div></div></div>
           <div class="input-bar-send-stack"><button class="send-btn" aria-label="Send message"></button></div>
         </form>

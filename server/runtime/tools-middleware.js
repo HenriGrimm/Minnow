@@ -285,7 +285,7 @@ async function toolWebSearchTavily(args, options) {
   const settings = await loadSearchSettings();
   const apiKey = settings.tavilyApiKey;
   if (!apiKey) {
-    return 'Error: Tavily API key not configured. Add one in Settings → Integrations → Search.';
+    return 'Error: Tavily API key not configured. Add one in Settings → Extensions → Web search.';
   }
 
   const outcome = await searchTavilyStructured(query, apiKey, settings.resultCount, args, options?.abortSignal);

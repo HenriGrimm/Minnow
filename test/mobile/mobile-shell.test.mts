@@ -396,7 +396,7 @@ test('chat previews strip markdown and fall back to the summary preview', async 
   assert.equal(chatPreview(chat([], { historyLoaded: false, messageCount: 4 }), '`done` now'), 'done now');
 });
 
-test('phone Threads opens on Active and can browse and search Archive', async (t) => {
+test('phone Chats opens on Active and can browse and search Archive', async (t) => {
   const { createChatsScreen, listedMobileChats } = await import('../../src/mobile/chats.ts');
   const { defaultSessionState } = await import('../../src/config/defaults.ts');
   const { createEmptyChatObject, setSessionStateForTests } = await import('../../src/state/sessions.ts');
@@ -427,7 +427,7 @@ test('phone Threads opens on Active and can browse and search Archive', async (t
     const [activeButton, archiveButton] = screen.el.querySelectorAll<HTMLButtonElement>('.m-segment');
     assert.equal(activeButton.getAttribute('aria-pressed'), 'true');
     assert.deepEqual(ids(), [active.id]);
-    assert.deepEqual(listedMobileChats().map(chat => chat.id), [active.id], 'drawer uses active threads');
+    assert.deepEqual(listedMobileChats().map(chat => chat.id), [active.id], 'drawer uses active chats');
 
     archiveButton.click();
     assert.equal(archiveButton.getAttribute('aria-pressed'), 'true');
@@ -435,12 +435,12 @@ test('phone Threads opens on Active and can browse and search Archive', async (t
     rows().find(row => row.dataset.chatId === archived.id)!.click();
     assert.deepEqual(opened, [archived.id]);
 
-    screen.el.querySelector<HTMLButtonElement>('button[aria-label="Search threads"]')!.click();
+    screen.el.querySelector<HTMLButtonElement>('button[aria-label="Search chats"]')!.click();
     const search = screen.el.querySelector<HTMLInputElement>('input[type="search"]')!;
     search.value = 'Active thread';
     search.dispatchEvent(new Event('input'));
     assert.deepEqual(ids(), []);
-    assert.equal(screen.el.querySelector('.m-empty__title')?.textContent, 'No matching threads');
+    assert.equal(screen.el.querySelector('.m-empty__title')?.textContent, 'No matching chats');
     activeButton.click();
     assert.deepEqual(ids(), [active.id]);
   } finally {

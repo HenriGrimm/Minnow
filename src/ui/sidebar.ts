@@ -2058,13 +2058,13 @@ export async function createChatWithMode(
   const explicitCheckout = options.checkoutTarget ?? options.gitRecoveryTarget;
   if (explicitCheckout && originWorkspace !== getWorkspacePath()) return { ok: false, error: 'The workspace changed. Reopen Source Control and try again.' };
   if (options.fork && (originWorkspace !== getWorkspacePath() || options.fork.sourceChatId !== sessionState?.activeId)) {
-    return { ok: false, error: 'The source thread changed. Open Fork again.' };
+    return { ok: false, error: 'The source chat changed. Open Fork again.' };
   }
   if (!options.workspacePath && (originWorkspace !== getWorkspacePath() || originChatId !== sessionState?.activeId)) return { ok: false, error: 'The chat context changed. Try New chat again.' };
   const requestedWorkspace = options.workspacePath?.trim();
   const workspacePath = requestedWorkspace || getWorkspacePath();
   if (options.checkoutTarget && normalizeWorkspacePath(workspacePath) !== normalizeWorkspacePath(originWorkspace)) {
-    return { ok: false, error: 'Open the workspace that owns this checkout before starting a thread there.' };
+    return { ok: false, error: 'Open the workspace that owns this checkout before starting a chat there.' };
   }
   if (document.getElementById('codeMapChatSidebar')) {
     teardownCodeBrainMapBeforeChatPaint();

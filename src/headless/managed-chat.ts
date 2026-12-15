@@ -163,7 +163,7 @@ export async function runManagedChatIfPresent(options: RunHeadlessOptions, adapt
       }
     }
     knownManaged = true;
-    if (cli.noApproval) throw new ManagedChatError('Managed conversations use the global permission mode. The legacy --no-approval flag is unsupported.');
+    if (cli.noApproval) throw new ManagedChatError('Managed conversations use the global permission level. The legacy --no-approval flag is unsupported.');
     if ((cli.providerId && cli.providerId !== snapshot.chat.providerId) || (cli.modelId && cli.modelId !== snapshot.chat.modelId) ||
       cli.agentId || (cli.managedModeExplicit && cli.modeId !== snapshot.chat.modeId)) {
       throw new ManagedChatError('This conversation uses its saved agent, model, and mode. Configure it in Minnow before sending this message.');

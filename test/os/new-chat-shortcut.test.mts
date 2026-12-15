@@ -5,7 +5,7 @@ import { installHappyDomGlobals } from './dom-helpers.mts';
 import { launchInstance, resetInstancesForTests } from '../../src/os/instances.ts';
 import { CHAT_SIDEBAR_CHANGED_EVENT } from '../../src/ui/layout-events.ts';
 
-test('new-chat shortcut activates New thread and follows the workspace lifecycle', async () => {
+test('new-chat shortcut activates New chat and follows the workspace lifecycle', async () => {
   const win = new Window();
   installHappyDomGlobals(win);
   win.document.body.innerHTML = `

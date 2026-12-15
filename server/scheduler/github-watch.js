@@ -125,7 +125,7 @@ export async function pollGithubWatch(job, deps) {
       row.phase = 'blocked';
       row.error = String(error.message ?? error).slice(0, 2000);
       // Do not copy local paths, CLI output, or possible credentials to GitHub.
-      row.pendingComment = { stage: 'blocked', body: `Minnow needs attention while processing this issue (stage: ${row.failedPhase}). See Scheduler and board \`${row.boardId}\` for details. No automatic retry is scheduled.` };
+      row.pendingComment = { stage: 'blocked', body: `Minnow needs attention while processing this issue (stage: ${row.failedPhase}). See Automations in Minnow and board \`${row.boardId}\` for details. No automatic retry is scheduled.` };
       await save();
       changed = true;
     }

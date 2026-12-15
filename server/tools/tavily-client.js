@@ -2,7 +2,7 @@ const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 
 /** Bounded, single-attempt requests. Never retry an ambiguously charged request. */
 export async function requestTavily(endpoint, apiKey, body, signal) {
-  if (!apiKey?.trim()) throw new Error('Tavily API key not configured. Add one in Settings → Integrations → Search.');
+  if (!apiKey?.trim()) throw new Error('Tavily API key not configured. Add one in Settings → Extensions → Web search.');
   const deadline = AbortSignal.timeout(((body?.timeout ?? 30) + 5) * 1000);
   const requestSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
   try {

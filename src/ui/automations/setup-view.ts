@@ -151,11 +151,11 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
     row.append(path, browse);
     node.append(row);
     if (opts.detectRepo) node.append(repo);
-    const useDefault = button('Use the Scheduler workspace', { variant: 'ghost', small: true });
+    const useDefault = button('Use the Automations workspace', { variant: 'ghost', small: true });
     if (!opts.required) node.append(useDefault);
 
     const paint = () => {
-      path.replaceChildren(icon('folder', 14), el('span', state.workspacePath ? 'auto-mono' : 'auto-muted', state.workspacePath ? describeWorkspace(state.workspacePath) : opts.required ? 'Choose the local checkout' : 'Scheduler workspace (default)'));
+      path.replaceChildren(icon('folder', 14), el('span', state.workspacePath ? 'auto-mono' : 'auto-muted', state.workspacePath ? describeWorkspace(state.workspacePath) : opts.required ? 'Choose the local checkout' : 'Automations workspace (default)'));
       useDefault.hidden = !state.workspacePath;
     };
     const detect = async () => {
@@ -553,7 +553,7 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
         [text.trim().length > 20, 'Describes the job in a sentence or more'],
         [/\b(brain|file|write|append|save|issue|comment|report|summar|post|pull request|\bpr\b|log)/i.test(text), 'Says what to produce and where it goes'],
         [!/\b(ask me|confirm with me|check with me|wait for me|let me know before)\b/i.test(text), 'Doesn’t need answers from you mid-run'],
-        [null, 'Uses your permission mode. Runs can’t stop to ask questions.'],
+        [null, 'Uses your permission level. Runs can’t stop to ask questions.'],
       ];
       checks.replaceChildren(...items.map(([ok, label]) => {
         const li = el('li', ok === null ? 'is-info' : ok ? 'is-ok' : 'is-warn');
@@ -562,7 +562,7 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
       }));
       const parsed = parseNaturalSchedule(state.scheduleText);
       const when = state.manual ? 'When you run it' : parsed.ok ? parsed.description : 'On a schedule you still need to set';
-      summary.textContent = `${when}, an agent in ${state.workspacePath ? describeWorkspace(state.workspacePath) : 'the Scheduler workspace'} follows these instructions${state.prompt.trim() ? '' : ' (not written yet)'}.`;
+      summary.textContent = `${when}, an agent in ${state.workspacePath ? describeWorkspace(state.workspacePath) : 'the Automations workspace'} follows these instructions${state.prompt.trim() ? '' : ' (not written yet)'}.`;
     });
   }
 

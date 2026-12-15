@@ -106,13 +106,13 @@ export function createChatsScreen(deps: ChatsScreenDeps): MobileScreen {
     className: 'm-icon-btn m-phone-activity-trigger',
     attrs: { type: 'button', 'aria-label': 'Activity', disabled: true },
   }, icon('fi-rr-bell', 16));
-  const search = searchField('Search threads', (text) => {
+  const search = searchField('Search chats', (text) => {
     query = text.toLowerCase();
     render();
   });
   search.el.id = 'mobileThreadSearch';
   search.el.hidden = true;
-  const searchToggle = iconButton('fi-rr-search', 'Search threads', () => {
+  const searchToggle = iconButton('fi-rr-search', 'Search chats', () => {
     search.el.hidden = !search.el.hidden;
     searchToggle.setAttribute('aria-expanded', String(!search.el.hidden));
     if (search.el.hidden) {
@@ -123,10 +123,10 @@ export function createChatsScreen(deps: ChatsScreenDeps): MobileScreen {
   });
   searchToggle.setAttribute('aria-expanded', 'false');
   searchToggle.setAttribute('aria-controls', search.el.id);
-  const header = screenHeader({ title: 'Threads', large: true, leading: menu, actions: [searchToggle, notifications] });
+  const header = screenHeader({ title: 'Chats', large: true, leading: menu, actions: [searchToggle, notifications] });
   const list = el('div', { className: 'm-list', attrs: { role: 'list' } });
   const body = el('div', { className: 'm-screen__body' }, list);
-  const filters = segmented<ThreadFilter>('Thread filter', [
+  const filters = segmented<ThreadFilter>('Chat filter', [
     { value: 'active', label: 'Active' },
     { value: 'archive', label: 'Archive' },
   ], filter, (value) => {
@@ -136,7 +136,7 @@ export function createChatsScreen(deps: ChatsScreenDeps): MobileScreen {
   });
   const modelCard = createMobileModelCard(deps.openModels);
   const prompt = el('textarea', {
-    attrs: { rows: 1, placeholder: 'Start a thread…', 'aria-label': 'Start a thread', spellcheck: 'false' },
+    attrs: { rows: 1, placeholder: 'Start a chat…', 'aria-label': 'Start a chat', spellcheck: 'false' },
   });
   const send = el('button', {
     className: 'm-thread-starter__send',
@@ -146,7 +146,7 @@ export function createChatsScreen(deps: ChatsScreenDeps): MobileScreen {
     className: 'm-thread-starter__new',
     attrs: { type: 'button' },
     on: { click: () => void deps.newChat() },
-  }, icon('fi-rr-edit', 15), 'New thread');
+  }, icon('fi-rr-edit', 15), 'New chat');
   const form = el('form', { className: 'm-thread-starter' }, prompt,
     el('div', { className: 'm-thread-starter__controls' }, newThread, send));
   prompt.addEventListener('input', () => { send.disabled = !prompt.value.trim(); });
@@ -206,7 +206,7 @@ export function createChatsScreen(deps: ChatsScreenDeps): MobileScreen {
     const label = getWorkspaceLabel() || 'Minnow';
     header.setSubtitle(getWorkspaceLabel());
     const all = listedMobileChats(filter);
-    list.setAttribute('aria-label', filter === 'archive' ? 'Archived threads' : 'Active threads');
+    list.setAttribute('aria-label', filter === 'archive' ? 'Archived chats' : 'Active chats');
     const chats = query
       ? all.filter((chat) => `${chatTitle(chat)} ${chatPreview(chat, getChatSummaryPreview(chat.id))}`.toLowerCase().includes(query))
       : all;
@@ -228,11 +228,11 @@ export function createChatsScreen(deps: ChatsScreenDeps): MobileScreen {
         el('span', { text: title }), el('span', { className: 'm-mono', text: String(rows.length) })), ...rows);
     }
     if (!nodes.length) {
-      if (query) nodes.push(emptyState({ glyph: 'fi-rr-search', title: 'No matching threads' }));
-      else if (filter === 'archive') nodes.push(emptyState({ glyph: 'fi-rr-box', title: 'No archived threads' }));
+      if (query) nodes.push(emptyState({ glyph: 'fi-rr-search', title: 'No matching chats' }));
+      else if (filter === 'archive') nodes.push(emptyState({ glyph: 'fi-rr-box', title: 'No archived chats' }));
       else nodes.push(emptyState({
         glyph: 'fi-rr-comment',
-        title: 'No active threads',
+        title: 'No active chats',
         body: `Start a conversation in ${label}.`,
       }));
     }

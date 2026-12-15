@@ -110,7 +110,7 @@ describe('createChatWithMode workspace option', () => {
     assert.equal(created.worktreeRoot, undefined);
   });
 
-  test('New Thread starts Local and retains a previously configured empty checkout', async () => {
+  test('New chat starts Local and retains a previously configured empty checkout', async () => {
     setup();
     setWorkspaceFromServer(workspaceInfo(WS_A));
     const active = seedActiveChat(WS_A);
@@ -129,7 +129,7 @@ describe('createChatWithMode workspace option', () => {
     assert.equal(findChatById(active.id)?.worktreeRoot, active.worktreeRoot);
   });
 
-  test('an explicit checkout action starts a thread in that checkout', async () => {
+  test('an explicit checkout action starts a chat in that checkout', async () => {
     setup();
     setWorkspaceFromServer(workspaceInfo(WS_A));
     seedActiveChat(WS_A);
@@ -188,7 +188,7 @@ describe('createChatWithMode workspace option', () => {
   });
 });
 
-test('dropping the active chat onto New thread opens a separate unsent draft', async () => {
+test('dropping the active chat onto New chat opens a separate unsent draft', async () => {
   setup();
   setWorkspaceFromServer(workspaceInfo(WS_A));
   const source = seedActiveChat(WS_A);

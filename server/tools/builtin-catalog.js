@@ -169,7 +169,7 @@ export const BUILT_IN_TOOLS = [
   {
     id: 'web_map',
     label: 'Map website',
-    description: 'Discover pages within a website using Tavily. Requires a saved Tavily API key in Settings → Integrations → Search.',
+    description: 'Discover pages within a website using Tavily. Requires a saved Tavily API key in Settings → Extensions → Web search.',
     category: 'web',
     serverRequired: true,
     requiresKey: true,
@@ -179,7 +179,7 @@ export const BUILT_IN_TOOLS = [
   {
     id: 'web_extract',
     label: 'Extract web pages',
-    description: 'Read up to ten selected public URLs using Tavily, optionally focused on a query. Requires a saved Tavily API key in Settings → Integrations → Search.',
+    description: 'Read up to ten selected public URLs using Tavily, optionally focused on a query. Requires a saved Tavily API key in Settings → Extensions → Web search.',
     category: 'web',
     serverRequired: true,
     requiresKey: true,
@@ -294,12 +294,12 @@ export const BUILT_IN_TOOLS = [
     id: 'launch_minnow_app',
     label: 'Launch Minnow app',
     description:
-      'Open or foreground a Minnow app (Code, Chat, Research, Issues, Models, Brain, Scheduler, Settings).',
+      'Open or foreground a Minnow app: Code, a Code chat, Issues or Settings.',
     category: 'utility',
     serverRequired: false,
     definition: toolSchema(
       'launch_minnow_app',
-      'Launch or foreground a Minnow app. Use for repo work (code), research (research), issues (issues), models, brain, scheduler, settings, or chat. Pass seed to prefill input. Bench/experts only when enabled in Settings → Apps.',
+      'Launch or foreground a Minnow app: code for repo work, chat for a Code chat, issues, or settings. Pass seed to prefill input.',
       {
         app_id: {
           type: 'string',
