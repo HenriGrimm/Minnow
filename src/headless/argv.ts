@@ -10,6 +10,8 @@ const DEFAULT_BASE_URL = defaultMinnowLocalOrigin();
 export interface HeadlessRunCliOptions {
   prompt: string;
   stdin: boolean;
+  /** Prompt as the first stdin line (`{"prompt":…}`); stdin ending stops the run. */
+  controlStdin?: boolean;
   baseUrl: string;
   startServer: boolean;
   serverTimeoutSec: number;
@@ -47,6 +49,7 @@ const RUN_HELP = `minnow run — execute one agent turn without the SPA
 
 Required:
   --prompt <text>       User task (or --stdin to read from stdin)
+  --control-stdin       Read {"prompt":…} as the first stdin line and stop the run when stdin ends
 
 Server:
   --base-url <url>      Dev server origin (default ${DEFAULT_BASE_URL})
@@ -125,6 +128,7 @@ export function parseRunArgs(argv: string[]): { ok: true; options: HeadlessRunCl
     options: {
       prompt: { type: 'string' },
       stdin: { type: 'boolean', default: false },
+      'control-stdin': { type: 'boolean', default: false },
       'base-url': { type: 'string', default: DEFAULT_BASE_URL },
       'start-server': { type: 'boolean', default: false },
       'server-timeout': { type: 'string', default: '30' },
@@ -161,10 +165,14 @@ export function parseRunArgs(argv: string[]): { ok: true; options: HeadlessRunCl
   }
 
   let prompt = typeof values.prompt === 'string' ? values.prompt.trim() : '';
+  const controlStdin = Boolean(values['control-stdin']);
+  if (controlStdin && (values.stdin || values.prompt !== undefined)) {
+    return { ok: false, message: '--control-stdin carries the prompt; do not combine it with --prompt or --stdin' };
+  }
   if (values.stdin) {
     prompt = prompt || '__STDIN__';
   }
-  if (!prompt || prompt === '__STDIN__') {
+  if (!controlStdin && (!prompt || prompt === '__STDIN__')) {
     if (!values.stdin && !values.prompt) {
       return { ok: false, message: 'Missing required --prompt or --stdin' };
     }
@@ -204,6 +212,7 @@ export function parseRunArgs(argv: string[]): { ok: true; options: HeadlessRunCl
     options: {
       prompt,
       stdin: Boolean(values.stdin),
+      ...(controlStdin ? { controlStdin } : {}),
       baseUrl: String(values['base-url'] ?? DEFAULT_BASE_URL).trim(),
       startServer: Boolean(values['start-server']),
       serverTimeoutSec,

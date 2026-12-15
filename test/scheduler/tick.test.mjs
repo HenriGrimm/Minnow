@@ -39,7 +39,8 @@ function heldChildren() {
     child.stdout = new EventEmitter();
     child.stderr = new EventEmitter();
     child.kill = () => child.emit('close', 1);
-    child.prompt = args[args.indexOf('--prompt') + 1];
+    // The prompt arrives as the first stdin line (--control-stdin).
+    child.stdin = { on() {}, end() {}, write: (line) => { child.prompt = JSON.parse(line).prompt; } };
     child.finish = (code = 0) => {
       child.stdout.emit('data', Buffer.from('{"ok":true}\n'));
       child.emit('close', code);

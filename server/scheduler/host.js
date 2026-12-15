@@ -22,8 +22,11 @@ export async function startSchedulerForHost(baseUrl) {
   await startSchedulerTickLoop({ baseUrl: origin || undefined });
 }
 
-/** Stop dispatching and end runs in flight. Safe to call more than once. */
-export function stopSchedulerForHost() {
+/**
+ * Stop dispatching and end runs in flight, giving each a short grace to
+ * cancel its turn first. Safe to call more than once.
+ */
+export async function stopSchedulerForHost() {
   stopSchedulerTickLoop();
-  shutdownSchedulerRuns();
+  await shutdownSchedulerRuns();
 }

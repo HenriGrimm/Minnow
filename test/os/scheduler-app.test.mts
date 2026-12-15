@@ -232,6 +232,23 @@ describe('scheduler workspace shell', () => {
     overview = { jobs: [], activity: [], now: new Date().toISOString() };
   });
 
+  test('a run asked to stop reads Stopping until it ends', async () => {
+    const now = Date.now();
+    overview = {
+      now: new Date(now).toISOString(),
+      activity: [],
+      jobs: [{
+        id: 'digest', label: 'Standup digest', enabled: true, running: true, schedule: { kind: 'manual', value: '' }, modeId: 'build', channels: ['in_app'],
+        createdAt: '', updatedAt: '', recentRuns: [], attention: null,
+        live: { runId: 'run-stopping', jobId: 'digest', label: 'Standup digest', startedAt: new Date(now - 5000).toISOString(), status: 'running',
+          stopping: true, step: 'Reading files', stats: { rounds: 0, toolCalls: 0, filesRead: 0, filesEdited: 0, commands: 0 }, live: null, children: [] },
+      }],
+    };
+    const mount = await mountApp();
+    assert.equal(mount.querySelector('.auto-run__step')?.textContent, 'Stopping…');
+    overview = { jobs: [], activity: [], now: new Date().toISOString() };
+  });
+
   test('custom setup keeps the draft when saving fails, then creates the automation', async () => {
     const previousFetch = globalThis.fetch;
     let attempts = 0;

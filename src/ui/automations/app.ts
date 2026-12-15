@@ -349,7 +349,8 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
         }));
         agents.hidden = nextRun.children.length === 0;
         const activeChild = nextRun.children.find((child) => child.status === 'running');
-        const stepText = activeChild ? `${(activeChild.roleLabel ?? '').toLowerCase()} › ${activeChild.step}` : nextRun.step || 'Starting';
+        const stepText = nextRun.stopping ? 'Stopping…'
+          : activeChild ? `${(activeChild.roleLabel ?? '').toLowerCase()} › ${activeChild.step}` : nextRun.step || 'Starting';
         setStreamingText(step, stepText);
         node.setAttribute('aria-label', `${nextJob.label}, running for ${elapsed.textContent}. ${stepText}`);
       };

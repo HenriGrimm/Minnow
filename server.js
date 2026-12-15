@@ -229,7 +229,7 @@ async function main() {
     await shutdownAgentCliLogins();
     await shutdownLocalActions();
     clearDevHostState();
-    stopSchedulerForHost();
+    await stopSchedulerForHost();
     await shutdownAllServers();
     await shutdownAllModelServes();
     await shutdownAgentBrowserService();
@@ -243,7 +243,8 @@ async function main() {
     remoteBundle?.stop();
     void shutdownAgentCliLogins();
     clearDevHostState();
-    stopSchedulerForHost();
+    // Runners see their stdin close when this process exits and cancel on their own.
+    void stopSchedulerForHost();
     shutdownAllServersNow();
     void shutdownAllModelServes();
     void shutdownAgentBrowserService();

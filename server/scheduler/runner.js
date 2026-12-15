@@ -38,9 +38,11 @@ import {
   persistRunTranscript,
   pruneRunTranscripts,
   setLiveRunOpening,
+  setLiveRunStopping,
 } from './live-runs.js';
 import { recordActivity } from './activity.js';
 import { NOTHING_TO_DO } from '../../src/lib/automation-presets.mjs';
+import { killProcessTreeAndWait } from '../terminal-runner.js';
 
 /** Default subprocess timeout per job run. */
 export const DEFAULT_RUN_TIMEOUT_MS = 10 * 60_000;
@@ -50,6 +52,15 @@ export const MAX_RUNS_PER_JOB = 20;
 
 /** Global concurrent scheduled runs. */
 export const MAX_CONCURRENT_RUNS = 2;
+
+/**
+ * How long a run asked to stop (Stop run, or its timeout) gets to cancel its
+ * turn in Minnow and exit before it is force-stopped.
+ */
+export const RUN_STOP_GRACE_MS = 15_000;
+
+/** The same, when Minnow itself is quitting. */
+export const RUN_SHUTDOWN_GRACE_MS = 3_000;
 
 /** Maximum output retained in each persisted run field. */
 const MAX_OUTPUT_CHARS = 16_000;
@@ -73,7 +84,10 @@ export function isNothingToDoReply(text) {
 /** @type {Set<string>} */
 const activeJobIds = new Set();
 
-/** @type {Map<string, import('node:child_process').ChildProcess>} */
+/**
+ * Runner processes by run id, with how to stop each one.
+ * @type {Map<string, { child: import('node:child_process').ChildProcess, closed: Promise<void>, graceMs: number, onForced: () => Promise<void> }>}
+ */
 const activeChildren = new Map();
 
 /** Reviewer sub-run ids by parent run id. @type {Map<string, Set<string>>} */
@@ -191,15 +205,18 @@ function parseResultFromStdout(stdout) {
  * uniform preparation failure.
  * @param {{ storedJob: object; runId: string; baseUrl: string; timeoutMs: number; spawnImpl: typeof import('node:child_process').spawn; liveRunId?: string; persistChat?: boolean; chatName?: string }} params
  */
-async function executeJobRun({ storedJob, runId, baseUrl, timeoutMs, spawnImpl, liveRunId = runId, persistChat = true, chatName }) {
+async function executeJobRun({ storedJob, runId, baseUrl, timeoutMs, spawnImpl, liveRunId = runId, persistChat = true, chatName,
+  stopGraceMs = RUN_STOP_GRACE_MS, stopChatTurn = stopRunChatTurn }) {
   const entry = resolveHeadlessRunEntry();
   const prompt = await decryptSecretPayload(storedJob.promptEnc);
   // The result is written to --json-out below; stdout carries --stream-json events.
+  // The prompt goes over stdin (see src/headless/control-stdin.ts): a Windows
+  // command line ends at 32,767 characters, and ending stdin is how this host
+  // asks the run to stop.
   const args = [
     entry.script,
     'run',
-    '--prompt',
-    prompt,
+    '--control-stdin',
     '--mode',
     storedJob.modeId ?? 'build',
     '--base-url',
@@ -272,12 +289,25 @@ async function executeJobRun({ storedJob, runId, baseUrl, timeoutMs, spawnImpl, 
         // Packaged Electron: run the script as Node, not as a second app instance.
         env: applyNodeRuntimeEnv(env, process.execPath),
         windowsHide: true,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        // Its own process group on POSIX, so a forced stop reaches the whole runner.
+        detached: process.platform !== 'win32',
       });
-      activeChildren.set(runId, child);
+      let markClosed = () => {};
+      const closed = new Promise((resolveClosed) => { markClosed = resolveClosed; });
+      // Persisted chat runs use the run id as their chat id.
+      activeChildren.set(runId, {
+        child, closed, graceMs: stopGraceMs,
+        onForced: async () => {
+          if (persistChat) await stopChatTurn({ chatId: runId, workspacePath });
+        },
+      });
+      child.stdin?.on?.('error', () => { /* The runner exited; close reports it. */ });
+      child.stdin?.write?.(`${JSON.stringify({ prompt })}\n`);
 
       const timer = setTimeout(() => {
         timedOut = true;
-        child.kill('SIGTERM');
+        void stopRunChild(runId);
       }, timeoutMs);
 
       child.stdout?.on('data', (chunk) => {
@@ -289,10 +319,12 @@ async function executeJobRun({ storedJob, runId, baseUrl, timeoutMs, spawnImpl, 
       });
       child.on('error', (err) => {
         clearTimeout(timer);
+        markClosed();
         reject(err);
       });
       child.on('close', (code) => {
         clearTimeout(timer);
+        markClosed();
         exitCode = code ?? 1;
         resolve({ code: exitCode, stdout, stderr, timedOut });
       });
@@ -372,14 +404,56 @@ export function stopSchedulerRun(runId) {
   const isActive = activeChildren.has(runId) || [...activeRunIdByJob.values()].includes(runId);
   if (!isActive) return { ok: false, reason: 'not_running' };
   cancelledRunIds.add(runId);
-  const kill = (id) => {
-    const child = activeChildren.get(id);
-    if (!child) return;
-    try { child.kill('SIGTERM'); } catch { /* already gone */ }
-  };
-  kill(runId);
-  for (const childId of childRunsByParent.get(runId) ?? []) kill(childId);
+  setLiveRunStopping(runId);
+  void stopRunChild(runId);
+  for (const childId of childRunsByParent.get(runId) ?? []) {
+    setLiveRunStopping(childId);
+    void stopRunChild(childId);
+  }
   return { ok: true };
+}
+
+/**
+ * Ask a runner to stop, then force it. Ending stdin makes the runner cancel
+ * its own turn in Minnow and exit (src/headless/control-stdin.ts). Windows
+ * cannot deliver SIGTERM — kill() there is TerminateProcess — and a runner
+ * terminated that way leaves its turn running in this server. A runner still
+ * alive after the grace is force-stopped with its process tree, and its turn
+ * is then stopped here instead.
+ * @param {string} runId
+ * @param {{ graceMs?: number }} [options] defaults to the run's own grace
+ */
+async function stopRunChild(runId, options = {}) {
+  const entry = activeChildren.get(runId);
+  if (!entry) return;
+  const { child, closed } = entry;
+  try { child.stdin?.end?.(); } catch { /* Pipe already closed. */ }
+  let timer;
+  const graceOver = new Promise((resolve) => { timer = setTimeout(() => resolve(true), options.graceMs ?? entry.graceMs); });
+  const forced = await Promise.race([closed.then(() => false), graceOver]);
+  clearTimeout(timer);
+  if (!forced || entry.forced) return;
+  entry.forced = true;
+  if (child.pid) await killProcessTreeAndWait(child, { graceMs: 1500 });
+  else { try { child.kill?.('SIGKILL'); } catch { /* Already gone. */ } }
+  await entry.onForced().catch((error) => {
+    console.warn('[scheduler] could not stop the turn of a force-stopped run:', error instanceof Error ? error.message : error);
+  });
+}
+
+/**
+ * Stop the turn a force-stopped runner left going in its chat, as the runner
+ * itself would have through `POST /api/chats/:id/commands`.
+ * @param {{ chatId: string, workspacePath?: string }} input
+ */
+async function stopRunChatTurn({ chatId, workspacePath }) {
+  const { peekProductionChatRuntime } = await import('../chats/runtime.js');
+  const runtime = peekProductionChatRuntime();
+  if (!runtime) return;
+  const lease = runtime.repository.getLease(chatId);
+  if (!lease?.executionId || lease.state === 'released') return;
+  const { caller } = await runtime.context.humanCaller(chatId, { ingress: 'scheduler', ...(workspacePath ? { workspacePath } : {}) });
+  await runtime.service.stop(caller, { chatId, scope: 'turn', executionId: lease.executionId, clientRequestId: `scheduler-stop-${chatId}` });
 }
 
 /** Whether a person asked this run to stop (engines check between steps). */
@@ -476,6 +550,10 @@ async function completeStoredJob(storedJob, options) {
   const spawnImpl = options.spawn ?? spawn;
   const trigger = options.trigger === 'manual' ? 'manual' : 'schedule';
   const engine = engineFor(storedJob);
+  const stopOptions = {
+    ...(options.stopGraceMs != null ? { stopGraceMs: options.stopGraceMs } : {}),
+    ...(options.stopChatTurn ? { stopChatTurn: options.stopChatTurn } : {}),
+  };
 
   let completedAt = startedAt;
   // Registered synchronously so Run now can return the run id immediately.
@@ -511,7 +589,7 @@ async function completeStoredJob(storedJob, options) {
         ? await executeGithubWatch({ storedJob, runId, baseUrl, timeoutMs, spawnImpl })
         : engine === 'pr-review'
           ? await executePrReview({ storedJob, runId, baseUrl, timeoutMs, spawnImpl })
-          : await executeJobRun({ storedJob, runId, baseUrl, timeoutMs, spawnImpl });
+          : await executeJobRun({ storedJob, runId, baseUrl, timeoutMs, spawnImpl, ...stopOptions });
       stdout = result.stdout;
       stderr = result.stderr;
       exitCode = result.exitCode;
@@ -715,17 +793,16 @@ export function getActiveRunCount() {
   return activeJobIds.size;
 }
 
-/** Stop scheduler children on server shutdown. */
-export function shutdownSchedulerRuns() {
+/**
+ * Stop scheduler runs on server shutdown: each runner gets a short grace to
+ * cancel its turn and exit before it is forced.
+ * @param {{ graceMs?: number }} [options]
+ */
+export async function shutdownSchedulerRuns({ graceMs = RUN_SHUTDOWN_GRACE_MS } = {}) {
+  const runIds = [...activeChildren.keys()];
+  await Promise.all(runIds.map((runId) => stopRunChild(runId, { graceMs })));
   activeRunIdByJob.clear();
   childRunsByParent.clear();
-  for (const child of activeChildren.values()) {
-    try {
-      child.kill('SIGTERM');
-    } catch {
-      /* ignore */
-    }
-  }
   activeChildren.clear();
   activeJobIds.clear();
 }

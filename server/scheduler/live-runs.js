@@ -179,6 +179,8 @@ export function beginLiveRun(input) {
     focus: undefined,
     result: undefined,
     finishedAt: undefined,
+    /** A stop was asked for; the run is cancelling its turn. */
+    stopping: false,
   };
   liveRuns.set(input.runId, entry);
   return entry;
@@ -196,6 +198,12 @@ export function setLiveRunOpening(runId, prompt) {
   entry.builder.setOpening(prompt);
   const first = String(prompt ?? '').trim().split(/(?<=[.!?])\s|\n/)[0]?.trim() ?? '';
   entry.brief = first.length > 120 ? `${first.slice(0, 117).trim()}…` : first;
+}
+
+/** A stop was asked for: the hub shows "Stopping…" until the run ends. @param {string} runId */
+export function setLiveRunStopping(runId) {
+  const entry = liveRuns.get(runId);
+  if (entry && entry.status === 'running') entry.stopping = true;
 }
 
 /** @param {string} runId @param {{ headline?: string; focus?: any }} patch */
@@ -239,6 +247,7 @@ function project(entry, options = {}) {
     startedAt: entry.startedAt,
     finishedAt: entry.finishedAt,
     status: entry.status,
+    ...(entry.stopping && entry.status === 'running' ? { stopping: true } : {}),
     step: entry.builder.step(),
     headline: entry.headline,
     brief: entry.brief,

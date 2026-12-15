@@ -267,6 +267,8 @@ export interface AutomationLiveRun {
   startedAt: string;
   finishedAt?: string;
   status: SchedulerRunStatus;
+  /** Stop was pressed (or the run timed out); it is cancelling its turn. */
+  stopping?: boolean;
   step: string;
   headline?: string;
   /** First sentence of a prompt run's instructions. */

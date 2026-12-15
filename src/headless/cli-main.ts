@@ -22,6 +22,7 @@ import { runHeadless, serializeHeadlessRunResult, type ActiveHeadlessGeneration 
 import { installHeadlessFetch, normalizeBaseUrl, resolveHeadlessToken } from './server-context';
 import { addHeadlessFolders } from './workspace-folders';
 import { createHeadlessStreamWriter, createHeadlessJsonStreamWriter } from './stream-writer';
+import { readControlHeader, watchControlClose } from './control-stdin';
 
 function log(line: string): void {
   process.stderr.write(`${line}\n`);
@@ -73,6 +74,22 @@ export async function ensureServer(cli: Pick<HeadlessRunCliOptions, 'baseUrl' | 
 }
 
 async function runCommand(cli: HeadlessRunCliOptions): Promise<number> {
+  // A stop can arrive before the turn starts (preflight, workspace); the
+  // handler installed around the turn picks it up from here.
+  let stopRequested = false;
+  let onStop: (() => void) | null = null;
+  if (cli.controlStdin) {
+    const header = await readControlHeader(process.stdin);
+    if (header.ok === false) {
+      log(header.message);
+      return 2;
+    }
+    cli.prompt = header.prompt;
+    watchControlClose(process.stdin, () => {
+      stopRequested = true;
+      onStop?.();
+    });
+  }
   if (cli.stdin && (cli.prompt === '__STDIN__' || !cli.prompt)) {
     cli.prompt = await readStdinPrompt();
     if (!cli.prompt) {
@@ -115,6 +132,12 @@ async function runCommand(cli: HeadlessRunCliOptions): Promise<number> {
     }
   }
 
+  if (stopRequested) {
+    log('Stopped before the run started');
+    if (workspaceResolved.path) await closeWorkspace(base, workspaceResolved.path);
+    return 130;
+  }
+
   const controller = new AbortController();
   let activeGeneration: ActiveHeadlessGeneration | null = null;
   let shuttingDown = false;
@@ -126,6 +149,7 @@ async function runCommand(cli: HeadlessRunCliOptions): Promise<number> {
   };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
+  onStop = onSignal;
 
   let result: Awaited<ReturnType<typeof runHeadless>>;
   try {
@@ -141,6 +165,7 @@ async function runCommand(cli: HeadlessRunCliOptions): Promise<number> {
   } finally {
     process.off('SIGINT', onSignal);
     process.off('SIGTERM', onSignal);
+    onStop = null;
   }
 
   const jsonText = serializeHeadlessRunResult(result);

@@ -85,7 +85,7 @@ export async function startInProcessServer(): Promise<InProcessServerHandle> {
     }>('preview/isolated-host.js'),
     importServerModule<{
       startSchedulerForHost: (baseUrl: string) => Promise<void>;
-      stopSchedulerForHost: () => void;
+      stopSchedulerForHost: () => Promise<void>;
     }>('scheduler/host.js'),
   ]);
 
@@ -153,7 +153,7 @@ export async function startInProcessServer(): Promise<InProcessServerHandle> {
   return {
     url,
     async close(): Promise<void> {
-      stopSchedulerForHost();
+      await stopSchedulerForHost();
       flushDeviceActivity();
       try {
         await shutdownRemoteIngress();

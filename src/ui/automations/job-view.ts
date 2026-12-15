@@ -224,7 +224,10 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
     repoChip.textContent = jobSubtitle(job);
     const live = job.live;
     status.replaceChildren();
-    if (live) {
+    if (live?.stopping) {
+      status.append(liveDot('run'), el('span', undefined, 'Stopping…'));
+      status.className = 'auto-job__status is-run';
+    } else if (live) {
       status.append(liveDot('run'), el('span', undefined, live.focus ? `${PHASE_LABEL[live.focus.phase ?? ''] ?? 'Working on'} #${live.focus.number}` : 'Running'));
       status.className = 'auto-job__status is-run';
     } else if (!job.enabled) {
@@ -235,8 +238,9 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
       status.className = 'auto-job__status';
     }
     stats.textContent = recentSummary();
-    runBtn.replaceChildren(icon(live ? 'stop' : 'forward', 14), el('span', undefined, live ? 'Stop run' : 'Run now'));
+    runBtn.replaceChildren(icon(live ? 'stop' : 'forward', 14), el('span', undefined, live?.stopping ? 'Stopping…' : live ? 'Stop run' : 'Run now'));
     runBtn.classList.toggle('auto-btn--danger', Boolean(live));
+    runBtn.disabled = Boolean(live?.stopping);
     pauseBtn.replaceChildren(icon(job.enabled ? 'pause' : 'forward', 14), el('span', undefined, job.enabled ? 'Pause' : 'Resume'));
   }
 
@@ -509,14 +513,19 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
 
     // Footer actions.
     if (live) {
-      const stop = button('Stop run', { variant: 'danger', icon: 'stop' });
+      const stop = button(live.stopping ? 'Stopping…' : 'Stop run', { variant: 'danger', icon: 'stop' });
+      stop.disabled = Boolean(live.stopping);
       stop.addEventListener('click', () => {
-        void stopAutomationRun(live.runId).then(() => options.notify('ok', 'Stopping the run')).catch((error) => options.notify('err', String(error)));
+        stop.disabled = true;
+        void stopAutomationRun(live.runId).then(() => options.notify('ok', 'Stopping the run')).catch((error) => {
+          stop.disabled = false;
+          options.notify('err', String(error));
+        });
       });
       const working = el('span', 'auto-runfoot__live');
       const elapsed = el('span', 'auto-elapsed auto-mono', elapsedText(live.startedAt));
       elapsed.dataset.since = live.startedAt;
-      working.append(el('span', 'auto-spin'), el('span', undefined, 'Working for '), elapsed);
+      working.append(el('span', 'auto-spin'), ...(live.stopping ? [el('span', undefined, 'Stopping…')] : [el('span', undefined, 'Working for '), elapsed]));
       const counts = live.stats;
       if (counts.toolCalls) working.append(el('span', 'auto-muted', ` · ${counts.filesRead} read · ${counts.filesEdited} edited · ${counts.commands} commands`));
       footer.append(working, el('span', 'auto-spacer'), stop);
