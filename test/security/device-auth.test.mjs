@@ -226,9 +226,11 @@ describe('connect sessions', () => {
   test('throttles repeated attempts per source without consuming valid sessions', () => {
     const now = () => 10_000;
     const session = createConnectSession({ now });
+    // Wrong tickets are throttled per source; wrong codes also spend the shared
+    // code budget (test/security/pairing-code-budget.test.mjs).
     for (let i = 0; i < 10; i += 1) {
       assert.throws(
-        () => claimConnectSession({ code: String(i).padStart(6, '0'), ingress: 'lan', source: '192.168.1.50' }, { now }),
+        () => claimConnectSession({ ticket: `bogus${String(i).padStart(17, '0')}`, ingress: 'lan', source: '192.168.1.50' }, { now }),
         (err) => err instanceof PairingError && err.code === 'invalid_ticket',
       );
     }

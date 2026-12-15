@@ -13,6 +13,7 @@ import {
   notifyDevicesChanged,
   setAnywhere,
   setLanEnabled,
+  type ConnectCodeStatus,
   type ConnectSession,
   type RemoteStatus,
 } from '../api/remote-admin.ts';
@@ -33,6 +34,17 @@ function actionButton(label: string, primary = false): HTMLButtonElement {
   const node = el('button', primary ? 'settings-action-btn settings-action-btn--primary' : 'settings-action-btn', label);
   node.type = 'button';
   return node;
+}
+
+/** Sheet copy for a typed code that no longer works. */
+export function codeRetiredCopy(status: ConnectCodeStatus, locked: boolean): string {
+  if (status === 'burned') {
+    return locked
+      ? 'Too many wrong codes were tried, so typed codes are paused for 15 minutes. Scan the QR code instead.'
+      : 'Too many wrong codes were tried, so this code stopped working. Scan the QR code or make a new code.';
+  }
+  if (status === 'replaced') return 'A newer code replaced this one. Make a new code to see it.';
+  return 'This code expired. The QR code still works.';
 }
 
 export interface ConnectSheetOptions {
@@ -197,12 +209,14 @@ export function openConnectSheet(opts: ConnectSheetOptions = {}): Promise<void> 
     const fallback = el('details', 'devices-fallback');
     fallback.append(el('summary', '', "Can't scan?"));
     const fallbackBody = el('div', 'devices-fallback__body');
+    let codeNode: HTMLElement | null = null;
     if (lanTarget && session.code) {
+      codeNode = el('code', 'devices-code', session.code.replace(/(\d{3})(\d{3})/, '$1 $2'));
       fallbackBody.append(
         el('p', '', 'On a phone on this Wi-Fi, open:'),
         el('code', 'devices-address__url', lanTarget.baseUrl),
         el('p', '', 'Then choose Enter a code instead and type:'),
-        el('code', 'devices-code', session.code.replace(/(\d{3})(\d{3})/, '$1 $2')),
+        codeNode,
       );
     } else {
       fallbackBody.append(
@@ -238,6 +252,14 @@ export function openConnectSheet(opts: ConnectSheetOptions = {}): Promise<void> 
           again.addEventListener('click', () => void showQr());
           status.after(again);
           return;
+        }
+        // The QR stays valid; only the typed code stopped working.
+        if (codeNode && result.codeStatus && result.codeStatus !== 'active') {
+          const note = el('p', 'devices-sheet__status', codeRetiredCopy(result.codeStatus, result.codeEntryLocked === true));
+          const again = actionButton('Make a new code');
+          again.addEventListener('click', () => void showQr());
+          codeNode.replaceWith(note, again);
+          codeNode = null;
         }
       } catch {
         /* keep polling */

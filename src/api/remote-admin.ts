@@ -52,13 +52,20 @@ export interface ConnectSession {
   id: string;
   expiresAt: string;
   code?: string;
+  codeExpiresAt?: string;
   targets: { kind: 'anywhere' | 'lan'; url: string; baseUrl: string }[];
 }
+
+/** Why a typed code stopped working: it timed out, was burned by wrong guesses, or a newer code replaced it. */
+export type ConnectCodeStatus = 'active' | 'expired' | 'burned' | 'replaced' | 'used';
 
 export interface ConnectSessionStatus {
   id: string;
   status: 'waiting' | 'claimed' | 'expired';
   device?: { id: string; name: string };
+  codeStatus?: ConnectCodeStatus;
+  codeExpiresAt?: string;
+  codeEntryLocked?: boolean;
 }
 
 export interface PendingAccessRequest {

@@ -218,6 +218,30 @@ describe('Connect a phone sheet', () => {
     assert.equal(document.getElementById('devicesConnectSheet'), null);
   });
 
+  test('a code burned by wrong guesses is withdrawn while the QR stays up', async () => {
+    routes.set('GET /api/remote/status', () => ({ lan: lanOn, anywhere: anywhereOff }));
+    routes.set('POST /api/auth/connect-sessions', () => ({
+      id: 'f'.repeat(24),
+      expiresAt: '',
+      code: '654321',
+      targets: [{ kind: 'lan', url: 'http://studio.local:9480/connect#t=TICKETTICKETTICKETTICK', baseUrl: 'http://studio.local:9480/' }],
+    }));
+    routes.set(`GET /api/auth/connect-sessions/${'f'.repeat(24)}`, () => ({
+      id: 'f'.repeat(24), status: 'waiting', codeStatus: 'burned', codeEntryLocked: false,
+    }));
+    const { openConnectSheet } = await import('../../src/ui/settings-devices-connect.ts');
+    void openConnectSheet();
+    await flush();
+    assert.match(document.querySelector('.devices-fallback')!.textContent!, /654 321/);
+    await new Promise<void>((resolve) => setTimeout(resolve, 1_700));
+    const fallback = document.querySelector('.devices-fallback')!.textContent!;
+    assert.doesNotMatch(fallback, /654 321/);
+    assert.match(fallback, /Too many wrong codes/);
+    assert.ok([...document.querySelectorAll<HTMLButtonElement>('.devices-fallback button')].some((b) => b.textContent === 'Make a new code'));
+    assert.equal(document.getElementById('devicesSheetTitle')!.textContent, 'Scan with your phone');
+    document.getElementById('devicesConnectSheet')?.querySelector<HTMLButtonElement>('.devices-sheet__close')!.click();
+  });
+
   test('with Anywhere ready the QR points at the HTTPS address and offers no code', async () => {
     routes.set('GET /api/remote/status', () => ({ lan: lanOff, anywhere: { state: 'ready', url: 'https://minnow-studio.tail1.ts.net/' } }));
     routes.set('POST /api/auth/connect-sessions', () => ({

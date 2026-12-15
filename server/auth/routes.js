@@ -279,7 +279,7 @@ export function createAuthRoutesMiddleware(deps = {}) {
         sendJson(res, 201, {
           id: session.id,
           expiresAt: new Date(session.expiresAt).toISOString(),
-          ...(hasLan ? { code: session.code } : {}),
+          ...(hasLan ? { code: session.code, codeExpiresAt: new Date(session.codeExpiresAt).toISOString() } : {}),
           targets: targets.map((target) => ({ kind: target.kind, url: connectUrl(target.url, session.ticket), baseUrl: target.url })),
         });
         return;
@@ -292,6 +292,7 @@ export function createAuthRoutesMiddleware(deps = {}) {
         sendJson(res, 200, {
           ...session,
           ...('expiresAt' in session && session.expiresAt ? { expiresAt: new Date(session.expiresAt).toISOString() } : {}),
+          ...('codeExpiresAt' in session && session.codeExpiresAt ? { codeExpiresAt: new Date(session.codeExpiresAt).toISOString() } : {}),
         });
         return;
       }
@@ -351,6 +352,7 @@ export function createAuthRoutesMiddleware(deps = {}) {
       sendJson(res, 404, { error: 'Not found' });
     } catch (err) {
       if (err instanceof PairingError) {
+        if (typeof err.retryAfterMs === 'number') res.setHeader('Retry-After', String(Math.max(1, Math.ceil(err.retryAfterMs / 1000))));
         sendJson(res, err.statusCode, { error: err.message, code: err.code });
         return;
       }
