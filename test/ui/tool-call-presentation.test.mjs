@@ -196,6 +196,80 @@ describe('getToolIcon / getToolAction', () => {
   });
 });
 
+describe('step labels never show raw ids', () => {
+  const UUID = '3f2a9b1c-7d4e-4f6a-9b2c-1e5d8a7f6c3b';
+  const TAB = '9c1e4b2a-1111-4222-8333-944455556666';
+
+  test('no catalog tool turns an id or surface argument into its label', async () => {
+    const { BUILT_IN_TOOLS } = await import('../../server/tools/builtin-catalog.js');
+    const leaks = [];
+    for (const tool of BUILT_IN_TOOLS) {
+      const props = tool.definition?.function?.parameters?.properties ?? {};
+      const args = {};
+      for (const [key, schema] of Object.entries(props)) {
+        if (schema?.type !== 'string') continue;
+        if (key === 'surface') args[key] = 'agent';
+        else if (/(^|_)id$|Id$|^uid$/.test(key)) args[key] = UUID;
+      }
+      if (!Object.keys(args).length) continue;
+      for (const phase of ['running', 'done']) {
+        const row = buildToolRow(tool.id, args, phase, phase === 'done' ? 'ok' : undefined);
+        if (row.target && (row.target.includes('3f2a') || row.target === 'agent')) leaks.push(`${tool.id}: ${row.action} ${row.target}`);
+      }
+    }
+    assert.deepEqual(leaks, []);
+  });
+
+  test('a stop names the command it stopped, or says "Stop command"', () => {
+    const unknown = buildToolRow('stop_background_command', { run_id: UUID }, 'done', 'Stopped');
+    assert.equal(unknown.action, 'Stop command');
+    assert.equal(unknown.target, undefined);
+    const resolve = (kind, id) => (kind === 'run' && id === UUID ? 'npm run dev' : undefined);
+    const known = buildToolRow('stop_command', { run_id: UUID }, 'done', 'Stopped', resolve);
+    assert.equal(known.action, 'Stop');
+    assert.equal(known.target, 'npm run dev');
+    assert.equal(known.targetKind, 'code');
+    assert.equal(buildToolRow('read_command_log', { run_id: UUID }, 'done', 'log', resolve).target, 'npm run dev');
+  });
+
+  test('execute_command with stop says Stop, not Run', () => {
+    const resolve = (kind) => (kind === 'run' ? 'npm run dev' : undefined);
+    const row = buildToolRow('execute_command', { stop: true, run_id: UUID }, 'done', 'Stopped', resolve);
+    assert.equal(row.action, 'Stop');
+    assert.equal(row.target, 'npm run dev');
+    assert.equal(buildToolRow('execute_command', { stop: true, run_id: UUID }, 'running').action, 'Stop command');
+  });
+
+  test('browser steps name the page or selector, never the tab id or surface', () => {
+    const resolve = (kind, id) => (kind === 'tab' && id === TAB ? 'localhost:5173/settings' : undefined);
+    assert.equal(buildToolRow('browser_screenshot', { surface: 'agent', tab_id: TAB }, 'done', 'ok', resolve).target, 'localhost:5173/settings');
+    assert.equal(buildToolRow('browser_screenshot', { surface: 'agent', tab_id: TAB }, 'done', 'ok').target, undefined);
+    assert.equal(buildToolRow('browser_click', { surface: 'agent', tab_id: TAB, selector: '#submit' }, 'done', 'ok', resolve).target, '#submit');
+    assert.equal(buildToolRow('browser_navigate', { surface: 'agent', tab_id: TAB, url: 'http://localhost:5173/' }, 'running').target, 'http://localhost:5173/');
+  });
+
+  test('sub-agent and chat handles resolve to their titles', () => {
+    const resolve = (kind) => (kind === 'agent' ? 'Fix login tests' : kind === 'chat' ? 'Review auth' : undefined);
+    assert.equal(buildToolRow('cancel_sub_agent', { run_id: UUID }, 'done', 'ok', resolve).target, 'Fix login tests');
+    assert.equal(buildToolRow('chat_wait', { chat_id: UUID }, 'done', 'ok', resolve).target, 'Review auth');
+  });
+
+  test('id-shaped values are dropped, readable ids are kept', () => {
+    assert.equal(buildToolRow('memory_read', { id: UUID }, 'done', 'ok').target, undefined);
+    assert.equal(buildToolRow('memory_read', { id: 'run_01hx7k2m9q4f8z3c' }, 'done', 'ok').target, undefined);
+    assert.equal(buildToolRow('load_skill', { id: 'git-commit' }, 'done', 'ok').target, 'git-commit');
+    assert.equal(buildToolRow('issue_update', { issue_id: 'ISS-12', status: 'done' }, 'done', 'ok').target, 'ISS-12');
+  });
+
+  test('tools without a hand-written verb still read as verbs', () => {
+    assert.equal(getToolAction('browser_reserve_tab'), 'Reserve tab');
+    assert.equal(getToolAction('browser_release_tab'), 'Release tab');
+    assert.equal(getToolAction('issue_search'), 'Search issues');
+    assert.equal(getToolAction('issue_comment'), 'Comment on issue');
+    assert.equal(getToolAction('chat_create'), 'New chat');
+  });
+});
+
 describe('describeToolFailure', () => {
   test('translates ENOENT into words a user can act on', () => {
     const { short, sentence } = describeToolFailure(

@@ -4,6 +4,7 @@ import { parseImpeccableDetectFindingsCount } from '../lib/impeccable-detect-res
 import { BUILT_IN_TOOLS, type ToolCategory } from '../tools/definitions';
 import { parsePatch } from '../lib/apply-patch.mjs';
 import type { IconName } from './icon';
+import type { ToolHandleKind, ToolHandleResolver } from './tool-handle-labels';
 
 const TOOL_CATEGORY_BY_ID = new Map(BUILT_IN_TOOLS.map((t) => [t.id, t.category]));
 
@@ -140,6 +141,8 @@ const TOOL_ACTION: Record<string, string> = {
   set_chat_mode: 'Switch mode',
   propose_mode_switch: 'Suggest mode',
   create_chat_with_mode: 'New chat',
+  chat_create: 'New chat',
+  chat_retry_worktree: 'Retry worktree setup',
   launch_minnow_app: 'Open app',
   read_clipboard: 'Read clipboard',
   write_clipboard: 'Write clipboard',
@@ -211,9 +214,16 @@ const TOOL_ACTION: Record<string, string> = {
   issue_add: 'File issue',
   issue_update: 'Update issue',
   issue_get_state: 'Read issues',
+  issue_search: 'Search issues',
+  issue_comment: 'Comment on issue',
+  issue_assign: 'Assign issue',
+  issue_unlink: 'Unlink issue',
+  issue_move: 'Move issue',
   issue_link: 'Link issue',
   issue_delete: 'Delete issue',
 
+  browser_reserve_tab: 'Reserve tab',
+  browser_release_tab: 'Release tab',
   browser_list: 'Browser tabs',
   browser_navigate: 'Browse',
   request_browser_origin_access: 'Request site access',
@@ -229,6 +239,9 @@ const TOOL_ACTION: Record<string, string> = {
 
   memory_search: 'Search memory',
   memory_read: 'Read memory',
+  minnow_docs_search: 'Search docs',
+  minnow_docs_read: 'Read docs',
+  minnow_docs_list: 'List docs',
   // Retired wiki tools still label older transcripts.
   brain_search: 'Brain search',
   brain_read_page: 'Read note',
@@ -548,15 +561,73 @@ export function describeToolFailure(result: string): { short: string; sentence: 
   return { short: 'failed', sentence: truncate(firstLine || 'The tool run failed', 160) };
 }
 
+/** Arguments that carry opaque handles. They are never a step's label on their own. */
+const HANDLE_ARG_KEYS = new Set([
+  'run_id', 'runId', 'tab_id', 'tabId', 'chat_id', 'chatId', 'execution_id', 'executionId',
+  'command_id', 'commandId', 'intent_id', 'client_request_id', 'workspace_id', 'surface', 'uid',
+]);
+
+const STOP_COMMAND_TOOLS = new Set(['stop_command', 'stop_background_command']);
+const RUN_HANDLE_TOOLS = new Set([...STOP_COMMAND_TOOLS, 'read_command_log']);
+const AGENT_HANDLE_TOOLS = new Set(['cancel_sub_agent', 'get_sub_agent_status']);
+const CHAT_HANDLE_TOOLS = new Set(['chat_read', 'chat_send', 'chat_wait', 'chat_stop', 'chat_retry_worktree']);
+
+/** Machine ids: UUIDs, long hex, ULID-like runs and `run_01hx…` style tokens. */
+export function looksLikeOpaqueId(value: string): boolean {
+  const v = value.trim();
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)) return true;
+  if (/^[0-9a-f]{16,}$/i.test(v)) return true;
+  if (/^[0-9a-z]{20,}$/i.test(v) && /\d/.test(v) && /[a-z]/i.test(v)) return true;
+  const prefixed = /^[a-z]{2,16}[_:-]([0-9a-z]{10,})$/i.exec(v);
+  return Boolean(prefixed && /\d/.test(prefixed[1]));
+}
+
+type ToolTarget = { text: string; kind: ToolTargetKind; key?: string };
+
+/** The words an id stands for (a command, a page, a title), when an earlier row told us. */
+function handleTarget(
+  kind: ToolHandleKind,
+  args: Record<string, unknown>,
+  keys: readonly string[],
+  resolve: ToolHandleResolver | undefined,
+): ToolTarget | undefined {
+  if (!resolve) return undefined;
+  for (const key of keys) {
+    const id = stringArg(args, key);
+    const label = id ? resolve(kind, id) : undefined;
+    if (label) return { text: truncate(label, 90), kind: kind === 'run' ? 'code' : 'text' };
+  }
+  return undefined;
+}
+
 /** Target zone: what this tool is acting on. */
 function buildToolTarget(
   toolName: string,
   args: Record<string, unknown>,
-): { text: string; kind: ToolTargetKind; key?: string } | undefined {
+  resolve?: ToolHandleResolver,
+): ToolTarget | undefined {
   const path = (kind: ToolTargetKind = 'path') => {
     const p = stringArg(args, 'path');
     return p ? { text: normalizePathLabel(p), kind } : undefined;
   };
+
+  if (RUN_HANDLE_TOOLS.has(toolName) || (toolName === 'execute_command' && args.stop === true)) {
+    return handleTarget('run', args, ['run_id', 'runId'], resolve);
+  }
+  if (AGENT_HANDLE_TOOLS.has(toolName)) return handleTarget('agent', args, ['run_id', 'runId'], resolve);
+  if (CHAT_HANDLE_TOOLS.has(toolName)) {
+    const chat = handleTarget('chat', args, ['chat_id'], resolve);
+    if (chat || toolName !== 'chat_send') return chat;
+  }
+  if (toolName.startsWith('browser_') && toolName !== 'browser_eval') {
+    const url = stringArg(args, 'url');
+    if (url) return { text: truncate(url, 90), kind: 'code', key: 'url' };
+    if (toolName === 'browser_click' || toolName === 'browser_fill') {
+      const selector = stringArg(args, 'selector');
+      if (selector) return { text: truncate(selector, 90), kind: 'code', key: 'selector' };
+    }
+    return handleTarget('tab', args, ['tab_id', 'tabId'], resolve);
+  }
 
   if (toolName === 'apply_patch') {
     try {
@@ -660,7 +731,7 @@ function buildToolTarget(
   ];
   for (const key of preferred) {
     const v = stringArg(args, key);
-    if (v) {
+    if (v && !looksLikeOpaqueId(v)) {
       const kind: ToolTargetKind =
         key === 'url' || key === 'pattern' || key === 'symbol' ? 'code' : 'text';
       return { text: truncate(v, 90), kind, key };
@@ -668,6 +739,7 @@ function buildToolTarget(
   }
   for (const [key, value] of Object.entries(args)) {
     if (typeof value !== 'string' || !value.trim()) continue;
+    if (HANDLE_ARG_KEYS.has(key) || looksLikeOpaqueId(value)) continue;
     if (key === 'path') return { text: normalizePathLabel(value), kind: 'path', key };
     return { text: truncate(value, 90), kind: 'text', key };
   }
@@ -756,9 +828,12 @@ export function buildToolRow(
   args: Record<string, unknown>,
   phase: 'running' | 'done' | 'failed',
   result?: string,
+  resolve?: ToolHandleResolver,
 ): ToolRow {
-  const action = getToolAction(toolName);
-  const target = buildToolTarget(toolName, args);
+  const target = buildToolTarget(toolName, args, resolve);
+  const stopping = STOP_COMMAND_TOOLS.has(toolName) || (toolName === 'execute_command' && args.stop === true);
+  // A bare "Stop" says nothing; name what was stopped, or say it was a command.
+  const action = stopping ? (target ? 'Stop' : 'Stop command') : getToolAction(toolName);
 
   const row: ToolRow = { action };
   if (target) {

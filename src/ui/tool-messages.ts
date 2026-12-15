@@ -24,6 +24,7 @@ import {
   type FriendlyToolBody,
   type ToolRow,
 } from './tool-call-presentation';
+import { recordToolHandles, resolveToolHandle } from './tool-handle-labels';
 
 /** Human-readable labels for built-in tools (fallback: snake_case → spaces). */
 const TOOL_LABEL_MAP = new Map(BUILT_IN_TOOLS.map((t) => [t.id, t.label]));
@@ -763,7 +764,7 @@ export function renderToolCall(
 
   details.appendChild(summary);
   wrap.appendChild(details);
-  paintRow(wrap, buildToolRow(name, argsRecord, 'running'), 'running');
+  paintRow(wrap, buildToolRow(name, argsRecord, 'running', undefined, resolveToolHandle), 'running');
 
   if (isFileLink) {
     wrap.dataset.filePath = pathArg;
@@ -850,7 +851,7 @@ export function renderToolInterruption(wrap: HTMLElement, status: 'paused' | 'st
     createIcon(getToolIcon(name), { className: 'tool-call-icon', size: 15 }),
   );
   paintRow(wrap, {
-    ...buildToolRow(name, argsRecordFromUnknown(tryParseArgsFromToolWrap(wrap)), 'running'),
+    ...buildToolRow(name, argsRecordFromUnknown(tryParseArgsFromToolWrap(wrap)), 'running', undefined, resolveToolHandle),
     outcome: status === 'paused' ? 'Paused' : 'Stopped',
   }, status);
   syncToolCallBatchForRow(wrap);
@@ -922,9 +923,11 @@ export function renderToolResult(
     applyFileCardTarget(wrap, displayPath);
   }
 
+  // Later rows name this call's ids (a run, a tab) in words.
+  if (!failed) recordToolHandles(toolName, argsRecord, result);
   paintRow(
     wrap,
-    buildToolRow(toolName, argsRecord, failed ? 'failed' : 'done', displayResult),
+    buildToolRow(toolName, argsRecord, failed ? 'failed' : 'done', displayResult, resolveToolHandle),
     failed ? 'failed' : 'succeeded',
   );
 
