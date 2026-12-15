@@ -2,7 +2,11 @@
  * Normalize server / persisted codeChange payloads for ledger and UI.
  */
 
-import type { CodeChangeDiffLine, CodeChangeSource, CodeChangeStats } from '../types';
+import type { CodeChangeDiffLine, CodeChangeFileStatus, CodeChangeSource, CodeChangeStats } from '../types';
+
+function normalizeFileStatus(raw: unknown): CodeChangeFileStatus | undefined {
+  return raw === 'added' || raw === 'modified' || raw === 'deleted' ? raw : undefined;
+}
 
 const CODE_CHANGE_SOURCES = new Set<CodeChangeSource>([
   'file-tool',
@@ -43,8 +47,10 @@ export function normalizeCodeChangePayload(raw: unknown): CodeChangeStats | unde
       if (!file || typeof file.path !== 'string' || !file.path.trim() ||
         !Number.isFinite(file.additions) || !Number.isFinite(file.deletions)) return [];
       const diffLines = normalizeDiffLines(file.diffLines);
+      const status = normalizeFileStatus(file.status);
       return [{ path: file.path, additions: file.additions, deletions: file.deletions,
         ...(diffLines ? { diffLines, diffTruncated: Boolean(file.diffTruncated) } : {}),
+        ...(status ? { status } : {}),
       }];
     });
   }
@@ -69,6 +75,8 @@ export function normalizeCodeChangePayload(raw: unknown): CodeChangeStats | unde
     out.diffLines = diffLines;
     out.diffTruncated = Boolean(row.diffTruncated);
   }
+  const status = normalizeFileStatus(row.status);
+  if (status) out.status = status;
 
   return out;
 }

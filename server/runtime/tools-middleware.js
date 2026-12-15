@@ -462,7 +462,7 @@ async function readTextForEdit(filePath, { missingOk = false } = {}) {
   try {
     bytes = await fs.readFile(filePath);
   } catch (err) {
-    if (missingOk && err?.code === 'ENOENT') return { text: '' };
+    if (missingOk && err?.code === 'ENOENT') return { text: '', missing: true };
     throw err;
   }
   const decoded = decodeUtf8Strict(bytes);
@@ -491,9 +491,10 @@ function isDiffableSize(size) {
   return size === null || size <= MAX_DIFF_STAT_BYTES;
 }
 
-function withCodeChange(message, codeChange) {
+function withCodeChange(message, codeChange, status) {
   if (codeChange && (codeChange.additions > 0 || codeChange.deletions > 0)) {
-    return { result: message, codeChange };
+    // added/deleted lets the chat drop a file it created and removed again.
+    return { result: message, codeChange: status ? { ...codeChange, status } : codeChange };
   }
   return message;
 }
@@ -583,7 +584,7 @@ async function toolSaveFile(args, filePath) {
   const rel = toRelativePath(filePath);
   const nextContent = String(args.content);
   const createOnly = args?.create_only === true;
-  const existing = createOnly ? { text: '' } : await readTextForEdit(filePath, { missingOk: true });
+  const existing = createOnly ? { text: '', missing: true } : await readTextForEdit(filePath, { missingOk: true });
   if (existing.refusal) return existing.refusal;
   const before = existing.text;
   let preserveBom = false;
@@ -615,7 +616,7 @@ async function toolSaveFile(args, filePath) {
     ? `, overwrote ${countLinesInText(before)} existing line(s)`
     : '';
   const message = `Saved ${rel} (${normalizedContent.length} bytes${eolNote}${overwriteNote})`;
-  return withCodeChange(message, codeChangeFromDiff(before, normalizedContent, rel));
+  return withCodeChange(message, codeChangeFromDiff(before, normalizedContent, rel), existing.missing ? 'added' : 'modified');
 }
 
 async function toolAppendFile(args, filePath) {
@@ -646,6 +647,7 @@ async function toolAppendFile(args, filePath) {
       diffLines: lines,
       diffTruncated: truncated,
     }),
+    existing.missing ? 'added' : 'modified',
   );
 }
 
@@ -713,6 +715,7 @@ async function toolInsertAtLine(args, filePath) {
       diffLines,
       diffTruncated: truncated,
     }),
+    'modified',
   );
 }
 
@@ -941,6 +944,7 @@ async function toolDeletePath(args) {
       diffLines: lines,
       diffTruncated: truncated,
     }),
+    'deleted',
   );
 }
 

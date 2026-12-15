@@ -43,7 +43,7 @@ export function joinFolderCodeChanges(entries, mainRoot) {
     source: changes[0].source,
     paths: changes.flatMap(change => change.paths ?? [change.path]).filter(Boolean),
     files: changes.flatMap(change => change.files ?? [{ path: change.path, additions: change.additions, deletions: change.deletions,
-      diffLines: change.diffLines, diffTruncated: change.diffTruncated }]),
+      diffLines: change.diffLines, diffTruncated: change.diffTruncated, ...(change.status ? { status: change.status } : {}) }]),
   };
 }
 

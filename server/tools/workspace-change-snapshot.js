@@ -87,10 +87,13 @@ export async function codeChangeFromCommandSnapshot(cwd, before) {
     let inHunk = false;
     const lines = [];
     for (const line of patch.stdout.split('\n')) {
+      if (!inHunk && line.startsWith('new file mode')) file.status = 'added';
+      else if (!inHunk && line.startsWith('deleted file mode')) file.status = 'deleted';
       if (line.startsWith('@@ ')) { inHunk = true; continue; }
       if (!inHunk || !/^[ +\-]/.test(line)) continue;
       lines.push({ type: line[0] === '+' ? 'add' : line[0] === '-' ? 'remove' : 'unchanged', text: line.slice(1) });
     }
+    file.status ??= 'modified';
     file.diffLines = lines.slice(0, budget);
     file.diffTruncated = Boolean(patch.accumulationTruncated) || lines.length > budget;
     budget -= file.diffLines.length;

@@ -20,6 +20,8 @@ export interface FileChangeSummary {
   additions: number;
   deletions: number;
   countsKnown?: boolean;
+  /** added: the chat created the file in this range; deleted: the range ends with it removed. */
+  status?: 'added' | 'deleted';
   diffChunks: Array<{ lines: CodeChangeDiffLine[]; truncated: boolean }>;
 }
 
@@ -144,14 +146,8 @@ export function getChatCodeChangeTotals(chat: Chat): ChatCodeChangeTotals {
   if (!isChatHistoryReady(chat) || (!(chat.chatCommandVersion === 1 || chat.agentConversation) && chat.codeChangeTotals)) {
     return chat.codeChangeTotals ?? { ...EMPTY_CODE_CHANGE_TOTALS };
   }
-  const totals = { ...EMPTY_CODE_CHANGE_TOTALS };
-  for (const message of chat.history) {
-    if (message.role !== 'tool' || !message.codeChange) continue;
-    const { additions, deletions } = message.codeChange;
-    if (Number.isFinite(additions) && additions > 0) totals.additions += additions;
-    if (Number.isFinite(deletions) && deletions > 0) totals.deletions += deletions;
-  }
-  return totals;
+  // The same rows the edited-files card lists: no temporary files, no commit re-counts.
+  return summarizeChanges(chat.history, 0).totals;
 }
 
 /** Resolve file paths from a single codeChange payload. */
@@ -180,48 +176,136 @@ export function getPerFileChangeSummary(chat: Chat, start = 0, end?: number): Fi
 
 /** {@link getPerFileChangeSummary} over a bare transcript, such as a sub-agent run's messages. */
 export function getPerFileChangeSummaryForMessages(messages: readonly unknown[], start = 0, end?: number): FileChangeSummary[] {
-  const byPath = new Map<string, FileChangeSummary>();
+  return summarizeChanges(messages, start, end).rows;
+}
 
-  for (let i = start; i <= (end ?? messages.length - 1); i++) {
+/** +/− for a range: its listed rows, plus multi-file changes recorded without a per-file split. */
+export function getChangeTotalsForMessages(messages: readonly unknown[], start = 0, end?: number): ChatCodeChangeTotals {
+  return summarizeChanges(messages, start, end).totals;
+}
+
+type ChangeCounts = NonNullable<CodeChangeStats['files']>[number] | CodeChangeStats;
+
+/**
+ * Created / deleted for one recorded change to one file. The server stamps it;
+ * older rows are read from the diff (only additions with no context lines is a
+ * new file, only removals is a deleted one).
+ */
+function chunkLifecycle(counts: ChangeCounts | undefined): 'added' | 'deleted' | 'modified' | undefined {
+  if (!counts) return undefined;
+  if (counts.status) return counts.status;
+  const lines = counts.diffLines;
+  if (!lines?.length) return undefined;
+  if (counts.deletions === 0 && lines.every((line) => line.type === 'add')) return 'added';
+  if (counts.additions === 0 && lines.every((line) => line.type === 'remove')) return 'deleted';
+  return 'modified';
+}
+
+interface FileLifecycle {
+  createdByChat: boolean;
+  endsDeleted: boolean;
+}
+
+function summarizeChanges(
+  messages: readonly unknown[],
+  start: number,
+  end?: number,
+): { rows: FileChangeSummary[]; totals: ChatCodeChangeTotals } {
+  const last = end ?? messages.length - 1;
+  const changes: Array<{ index: number; change: CodeChangeStats; paths: string[] }> = [];
+  for (let i = 0; i < messages.length; i++) {
     const msg = messages[i] as Chat['history'][number] | undefined;
-    if (!msg) continue;
-    if (msg.role !== 'tool') continue;
-    const toolMsg = msg as ToolResultMessage;
-    const codeChange = toolMsg.codeChange;
-    if (!codeChange) continue;
+    if (msg?.role !== 'tool') continue;
+    const change = (msg as ToolResultMessage).codeChange;
+    if (!change) continue;
+    const paths = pathsFromCodeChange(change);
+    if (paths.length) changes.push({ index: i, change, paths });
+  }
 
-    const paths = pathsFromCodeChange(codeChange);
-    if (paths.length === 0) continue;
-
+  // A file the chat created and later removed (a scratch PR body) never reached
+  // the repository: judged over the whole transcript so every card agrees.
+  const lifecycle = new Map<string, FileLifecycle>();
+  for (const { change, paths } of changes) {
     for (const path of paths) {
-      const key = JSON.stringify([path, normalizeWorkspacePath(codeChange.workspacePath ?? ''), codeChange.gitBranch ?? '']);
-      let row = byPath.get(key);
-      if (!row) {
-        row = { path, additions: 0, deletions: 0, diffChunks: [] };
-        if (codeChange.workspacePath) row.workspacePath = codeChange.workspacePath;
-        if (codeChange.gitBranch) row.gitBranch = codeChange.gitBranch;
-        byPath.set(key, row);
+      const key = fileKey(path, change);
+      if (change.source === 'git-commit') {
+        // Committed: deleting it afterwards is a real change.
+        lifecycle.set(key, { createdByChat: false, endsDeleted: false });
+        continue;
       }
-      const counts = codeChange.files?.find((file) => file.path === path)
-        ?? (paths.length === 1 ? codeChange : undefined);
-      row.countsKnown = (row.countsKnown ?? true) && Boolean(counts);
-      row.additions += counts?.additions ?? 0;
-      row.deletions += counts?.deletions ?? 0;
-      // Multi-file mutations must not copy one file's diff into every row.
-      const diff = counts;
-      if (diff?.diffLines?.length) {
-        row.diffChunks.push({
-          lines: diff.diffLines,
-          truncated: Boolean(diff.diffTruncated),
-        });
-      }
+      const state = chunkLifecycle(countsFor(change, path, paths));
+      const seen = lifecycle.get(key);
+      lifecycle.set(key, {
+        createdByChat: seen ? seen.createdByChat : state === 'added',
+        endsDeleted: state === 'deleted',
+      });
     }
   }
 
-  return [...byPath.values()].sort((a, b) => {
+  const byPath = new Map<string, FileChangeSummary>();
+  const rowEnds = new Map<FileChangeSummary, { first?: string; last?: string }>();
+  const edited = new Set<string>();
+  const totals = { ...EMPTY_CODE_CHANGE_TOTALS };
+  for (const { index, change, paths } of changes) {
+    if (index > last) break;
+    const commit = change.source === 'git-commit';
+    const inRange = index >= start;
+    let unattributed = false;
+    for (const path of paths) {
+      const key = fileKey(path, change);
+      // A commit of the chat's own edits is the same lines a second time.
+      if (commit && edited.has(key)) continue;
+      if (!commit) edited.add(key);
+      const life = lifecycle.get(key);
+      if (!inRange || (life?.createdByChat && life.endsDeleted)) continue;
+      const rowKey = JSON.stringify([path, normalizeWorkspacePath(change.workspacePath ?? ''), change.gitBranch ?? '']);
+      let row = byPath.get(rowKey);
+      if (!row) {
+        row = { path, additions: 0, deletions: 0, diffChunks: [] };
+        if (change.workspacePath) row.workspacePath = change.workspacePath;
+        if (change.gitBranch) row.gitBranch = change.gitBranch;
+        byPath.set(rowKey, row);
+      }
+      const counts = countsFor(change, path, paths);
+      const state = commit ? 'modified' : chunkLifecycle(counts);
+      const ends = rowEnds.get(row);
+      if (ends) ends.last = state;
+      else rowEnds.set(row, { first: state, last: state });
+      row.countsKnown = (row.countsKnown ?? true) && Boolean(counts);
+      row.additions += counts?.additions ?? 0;
+      row.deletions += counts?.deletions ?? 0;
+      if (!counts) unattributed = true;
+      // Multi-file mutations must not copy one file's diff into every row.
+      if (counts?.diffLines?.length) {
+        row.diffChunks.push({ lines: counts.diffLines, truncated: Boolean(counts.diffTruncated) });
+      }
+    }
+    if (unattributed) {
+      totals.additions += Math.max(0, change.additions);
+      totals.deletions += Math.max(0, change.deletions);
+    }
+  }
+
+  const rows = [...byPath.values()].sort((a, b) => {
     const totalA = a.additions + a.deletions;
     const totalB = b.additions + b.deletions;
     if (totalB !== totalA) return totalB - totalA;
     return a.path.localeCompare(b.path);
   });
+  for (const row of rows) {
+    const ends = rowEnds.get(row);
+    if (ends?.last === 'deleted') row.status = 'deleted';
+    else if (ends?.first === 'added') row.status = 'added';
+    totals.additions += row.additions;
+    totals.deletions += row.deletions;
+  }
+  return { rows, totals };
+}
+
+function fileKey(path: string, change: CodeChangeStats): string {
+  return JSON.stringify([path, normalizeWorkspacePath(change.workspacePath ?? '')]);
+}
+
+function countsFor(change: CodeChangeStats, path: string, paths: string[]): ChangeCounts | undefined {
+  return change.files?.find((file) => file.path === path) ?? (paths.length === 1 ? change : undefined);
 }

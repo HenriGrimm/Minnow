@@ -103,7 +103,11 @@ async function applyLockedPatch(files) {
     }
     throw new Error(`${error.message}${failures.length ? `; rollback errors: ${failures.join('; ')}` : ''}`);
   }
-  const stats = plans.filter(p => !p.binary).map(p => codeChangeFromDiff(p.before ?? '', p.after ?? '', p.file.move ?? p.file.path)).filter(Boolean);
+  const stats = plans.filter(p => !p.binary).flatMap(p => {
+    const change = codeChangeFromDiff(p.before ?? '', p.after ?? '', p.file.move ?? p.file.path);
+    if (!change) return [];
+    return [{ ...change, status: p.before === null ? 'added' : p.after === null ? 'deleted' : 'modified' }];
+  });
   let budget = MAX_CODE_CHANGE_DIFF_LINES;
   for (const file of stats) {
     file.diffTruncated ||= file.diffLines.length > budget;

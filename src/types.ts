@@ -362,6 +362,9 @@ export interface CodeChangeDiffLine {
 }
 
 /** Per mutation tool: line adds/deletes (GitHub-style) plus optional diff body. */
+/** Whether a recorded change created, edited or deleted its file. Absent on older rows. */
+export type CodeChangeFileStatus = 'added' | 'modified' | 'deleted';
+
 export interface CodeChangeStats {
   additions: number;
   deletions: number;
@@ -370,6 +373,7 @@ export interface CodeChangeStats {
   source?: CodeChangeSource;
   diffLines?: CodeChangeDiffLine[];
   diffTruncated?: boolean;
+  status?: CodeChangeFileStatus;
   commitSha?: string;
   files?: Array<{
     path: string;
@@ -377,6 +381,7 @@ export interface CodeChangeStats {
     deletions: number;
     diffLines?: CodeChangeDiffLine[];
     diffTruncated?: boolean;
+    status?: CodeChangeFileStatus;
   }>;
   /** Checkout and branch when this mutation was recorded. Absent on legacy rows. */
   workspacePath?: string;
