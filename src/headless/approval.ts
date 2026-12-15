@@ -4,6 +4,7 @@
  * agent can read. Legacy automation flags never override the global mode.
  */
 
+import os from 'node:os';
 import { getToolSecurityMetaCached } from '../config/tool-security-meta';
 import {
   classifyToolCall,
@@ -12,6 +13,7 @@ import {
   type PermissionLevel,
 } from '../lib/permissions.mjs';
 import type { ToolApprovalContext } from '../tools/permission-gate';
+import { resolveMinnowHome } from './server-context';
 import type { ToolExecutionResult } from '../types';
 
 export interface HeadlessApprovalOptions {
@@ -44,7 +46,12 @@ export function maybeBlockHeadlessToolApproval(
 ): ToolExecutionResult | null {
   const execName = displayToolName ?? permissionToolId;
   const level = resolveHeadlessPermissionLevel(options);
-  const action = classifyToolCall(execName, args, { workspaceRoots: context.workspaceRoot?.trim() ? [context.workspaceRoot] : [] });
+  const action = classifyToolCall(execName, args, {
+    workspaceRoots: context.workspaceRoot?.trim() ? [context.workspaceRoot] : [],
+    // The floor (encryption key, secret stores) is matched against the real homes.
+    homeDir: os.homedir(),
+    minnowHome: resolveMinnowHome(),
+  });
   const verdict = decidePermission(level, action, { clamp: context.turnClamp ?? null });
   if (verdict.decision === 'allow') {
     if (action.external) approvedExternalCalls.add(args);

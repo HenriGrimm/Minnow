@@ -2582,6 +2582,10 @@ html:not(.minnow-os-enabled) .models-page.is-open {
   transition: background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
 }
 
+.models-inline-btn[hidden] {
+  display: none;
+}
+
 .models-inline-btn.is-primary {
   color: var(--mn-accent-ink);
   background: var(--mn-accent-soft);

@@ -49,6 +49,24 @@
   max-width: 18rem;
 }
 
+/* safe.directory fix for Git's dubious-ownership refusal */
+.git-no-repo__command {
+  display: block;
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--mn-border);
+  border-radius: var(--radius-sm);
+  background: var(--mn-bg);
+  color: var(--mn-fg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
 .git-no-repo__btn {
   margin-top: 8px;
   min-height: 32px;

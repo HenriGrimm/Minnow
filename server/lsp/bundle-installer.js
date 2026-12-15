@@ -549,6 +549,18 @@ export function buildTarExtractArgs(archivePath, destDir, excludePatterns = []) 
 }
 
 /**
+ * Windows' own bsdtar reads zip and `C:\` paths; a GNU tar earlier on PATH
+ * (Git for Windows, MSYS) reads `C:` as a remote host and fails.
+ */
+function tarCommand() {
+  if (process.platform === 'win32') {
+    const systemTar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+    if (fs.existsSync(systemTar)) return systemTar;
+  }
+  return 'tar';
+}
+
+/**
  * @param {string} archivePath
  * @param {string} destDir
  * @param {{ exclude?: string[] }} [options]
@@ -560,7 +572,7 @@ export async function extractArchive(archivePath, destDir, options = {}) {
     if (process.platform === 'win32') {
       excludePatterns.push(...WIN_ZIP_TAR_EXCLUDES);
     }
-    await runProcess('tar', buildTarExtractArgs(archivePath, destDir, excludePatterns), {
+    await runProcess(tarCommand(), buildTarExtractArgs(archivePath, destDir, excludePatterns), {
       cwd: destDir,
     });
     return;
@@ -574,7 +586,7 @@ export async function extractArchive(archivePath, destDir, options = {}) {
     );
     return;
   }
-  await runProcess('tar', ['-xf', archivePath, '-C', destDir]);
+  await runProcess(tarCommand(), ['-xf', archivePath, '-C', destDir]);
 }
 
 async function findExtractedBinary(searchDir, binaryName) {

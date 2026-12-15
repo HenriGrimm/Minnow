@@ -15,6 +15,7 @@ import {
   escapeHtml,
   htmlToInline,
   inlineToHtml,
+  safeIssueLinkHref,
 } from '../../src/issues/markdown-inline.ts';
 
 const windows: Window[] = [];
@@ -142,6 +143,110 @@ describe('htmlToInline', () => {
     const source = '![shot](/api/issues/attachments?key=MIN-1%2Fscreen.png)';
     assert.equal(htmlToInline(host(inlineToHtml(source))), source);
     delete globalAny.window;
+  });
+});
+
+describe('link safety', () => {
+  const hostile = [
+    'javascript:alert(1)',
+    'JaVaScRiPt:alert(1)',
+    'java&#x09;script:alert(1)',
+    'javascript&#58;alert(1)',
+    '&#106;avascript:alert(1)',
+    '\u0001javascript:alert(1)',
+    'java\u007fscript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'vbscript:msgbox(1)',
+    'file:///C:/Windows/win.ini',
+    '//evil.test/x',
+    '/api/config',
+    '/api/issues/attachments/../../api/config',
+    '/api/issues/attachments/%2e%2e/%2e%2e/api/config',
+    '/api/issues/attachments\\..\\..\\api\\config',
+    '/api/issues/attachmentsX?key=a%2Fb.png',
+    'https://',
+    '#/app/settings',
+  ];
+
+  test('the allowlist rejects every non-web scheme and every non-attachment relative link', () => {
+    for (const href of hostile) {
+      assert.equal(safeIssueLinkHref(href), null, href);
+    }
+    // Whitespace and NUL never reach it from inlineToHtml, but other callers may pass them.
+    assert.equal(safeIssueLinkHref(' javascript:alert(1)'), null);
+    assert.equal(safeIssueLinkHref('java\tscript:alert(1)'), null);
+    assert.equal(safeIssueLinkHref('java\nscript:alert(1)'), null);
+    assert.equal(safeIssueLinkHref('java\u0000script:alert(1)'), null);
+  });
+
+  test('a whitespace-prefixed scheme is not a link at all', () => {
+    const source = '[logs]( javascript:alert(1))';
+    const html = inlineToHtml(source);
+    assert.ok(!html.includes('<a'));
+    assert.equal(htmlToInline(host(html)), source);
+  });
+
+  test('the allowlist keeps web, mail and attachment links', () => {
+    assert.equal(safeIssueLinkHref('https://x.test/a?b=1#c'), 'https://x.test/a?b=1#c');
+    assert.equal(safeIssueLinkHref('HTTP://x.test'), 'HTTP://x.test');
+    assert.equal(safeIssueLinkHref('mailto:dev@x.test'), 'mailto:dev@x.test');
+    assert.equal(
+      safeIssueLinkHref('/api/issues/attachments?key=MIN-1%2Flog.txt'),
+      '/api/issues/attachments?key=MIN-1%2Flog.txt',
+    );
+  });
+
+  test('a hostile link renders as its own text, with no anchor, and round-trips', () => {
+    for (const href of hostile) {
+      const source = `see [logs](${href}) now`;
+      const html = inlineToHtml(source);
+      assert.ok(!html.includes('<a'), `${href} rendered ${html}`);
+      assert.ok(!/href=/i.test(html), `${href} rendered ${html}`);
+      const rendered = host(html);
+      assert.equal(rendered.querySelector('a'), null);
+      assert.equal(htmlToInline(rendered), source, href);
+    }
+  });
+
+  test('a hostile link is not reread as emphasis or mentions', () => {
+    const source = '[x](javascript:_a_*b*#MIN-1)';
+    const html = inlineToHtml(source);
+    assert.ok(!html.includes('<em>'));
+    assert.ok(!html.includes('mn-mention'));
+    assert.equal(htmlToInline(host(html)), source);
+  });
+
+  test('attachment links render without the session token', () => {
+    const globalAny = globalThis as { window?: { __MINNOW_SESSION_TOKEN__?: string } };
+    globalAny.window = { __MINNOW_SESSION_TOKEN__: 'test-session-token' };
+    try {
+      const source = '[log](/api/issues/attachments?key=MIN-1%2Flog.txt)';
+      const html = inlineToHtml(source);
+      assert.equal(html, '<a href="/api/issues/attachments?key=MIN-1%2Flog.txt">log</a>');
+      assert.equal(htmlToInline(host(html)), source);
+      // A token that leaked into stored text is dropped rather than re-rendered.
+      assert.ok(
+        !inlineToHtml('[log](/api/issues/attachments?key=MIN-1%2Flog.txt&token=old)').includes('token'),
+      );
+    } finally {
+      delete globalAny.window;
+    }
+  });
+
+  test('a traversing image path never gets the session token', () => {
+    const globalAny = globalThis as { window?: { __MINNOW_SESSION_TOKEN__?: string } };
+    globalAny.window = { __MINNOW_SESSION_TOKEN__: 'test-session-token' };
+    try {
+      for (const src of [
+        '/api/issues/attachments/../../api/config',
+        '/api/issues/attachments/%2e%2e/%2e%2e/api/config',
+        '/api/issues/attachments\\..\\..\\api\\config',
+      ]) {
+        assert.ok(!inlineToHtml(`![x](${src})`).includes('test-session-token'), src);
+      }
+    } finally {
+      delete globalAny.window;
+    }
   });
 });
 

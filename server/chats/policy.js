@@ -1,3 +1,5 @@
+import { homedir } from 'node:os';
+import { getMinnowHome } from '../config/home.js';
 import { blockPlanModeWrite } from '../tools/plan-write-guard.js';
 import { isParallelSafeTool } from '../runner/parallel-tool-policy.js';
 import { ChatContractError } from './contracts.js';
@@ -265,7 +267,14 @@ function toolHint(policy, name) {
 export function classifyChatToolCall(policy, name, args = {}, options = {}) {
   assertChatPolicy(policy);
   const roots = [options.workspaceRoot].filter((r) => typeof r === 'string' && r);
-  return classifyToolCall(name, args, { workspaceRoots: roots, workspaceFolders: options.workspaceFolders, homeDir: options.homeDir, toolHint: toolHint(policy, name) });
+  return classifyToolCall(name, args, {
+    workspaceRoots: roots,
+    workspaceFolders: options.workspaceFolders,
+    // The floor (encryption key, secret stores) is matched against the real homes.
+    homeDir: options.homeDir ?? homedir(),
+    minnowHome: options.minnowHome ?? getMinnowHome(),
+    toolHint: toolHint(policy, name),
+  });
 }
 
 /**

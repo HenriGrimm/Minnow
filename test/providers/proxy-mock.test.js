@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
-import { createProvider, deleteProvider, getProvider, updateProvider } from '../../server/providers/store.js';
+import { createProvider, deleteProvider, getProvider, getProviderRuntime, updateProvider } from '../../server/providers/store.js';
 import {
   setTestHome,
   rmTestHome,
@@ -25,6 +25,7 @@ let server;
 let mockServer;
 /** @type {Record<string, string>} */
 let lastMockHeaders = {};
+let lastMockUrl = '';
 
 before(async () => {
   homeDir = setTestHome(process.env, 'minnow-test-step03');
@@ -37,6 +38,12 @@ before(async () => {
 
   mockServer = http.createServer((req, res) => {
     lastMockHeaders = { ...req.headers };
+    lastMockUrl = req.url ?? '';
+    if (req.method === 'GET' && req.url === '/v1/models') {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-openai-model', object: 'model' }] }));
+      return;
+    }
     if (req.method === 'GET' && req.url === '/api/v0/models') {
       res.setHeader('Content-Type', 'application/json');
       res.end(
@@ -250,6 +257,62 @@ describe('provider CRUD + proxy', () => {
     assert.equal(models.status, 200);
     assert.deepEqual(models.json.data, []);
     assert.equal(models.json.unreachable, true);
+  });
+
+  it('saves a /v1 base URL without the /v1 its paths add again, on create and edit', async () => {
+    const id = 'v1-suffix-fixed';
+    await createProvider({ id, label: 'Local OpenAI', baseUrl: 'http://localhost:1234/v1/', apiKind: 'openai-v1' });
+    try {
+      assert.equal((await getProvider(id)).baseUrl, 'http://localhost:1234');
+      const stored = JSON.parse(await fs.readFile(path.join(homeDir, 'providers', id, 'profile.json'), 'utf8'));
+      assert.equal(stored.baseUrl, 'http://localhost:1234');
+      await updateProvider(id, { baseUrl: 'http://localhost:11434/v1' });
+      assert.equal((await getProvider(id)).baseUrl, 'http://localhost:11434');
+      await updateProvider(id, { baseUrl: 'https://api.anthropic.com/v1', apiKind: 'anthropic-v1' });
+      assert.equal((await getProvider(id)).baseUrl, 'https://api.anthropic.com');
+      // LM Studio's native API does not start with /v1: the base is kept as typed.
+      await updateProvider(id, { baseUrl: 'http://localhost:1234/v1', apiKind: 'lm-studio-v0' });
+      assert.equal((await getProvider(id)).baseUrl, 'http://localhost:1234/v1');
+      // Paths written for a /v1 base keep it too.
+      await updateProvider(id, {
+        baseUrl: 'https://gateway.example/v1',
+        apiKind: 'openai-v1',
+        modelsPath: '/models',
+        chatCompletionsPath: '/chat/completions',
+      });
+      assert.equal((await getProvider(id)).baseUrl, 'https://gateway.example/v1');
+    } finally {
+      await deleteProvider(id);
+    }
+  });
+
+  it('serves a profile saved earlier with a /v1 base URL as if it were re-saved', async () => {
+    const id = 'legacy-v1-fixed';
+    const dir = path.join(homeDir, 'providers', id);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'profile.json'), JSON.stringify({
+      id,
+      label: 'Legacy /v1',
+      baseUrl: `${mockBaseUrl}/v1`,
+      apiKind: 'openai-v1',
+      enabled: true,
+      authStyle: 'bearer',
+      modelsPath: '/v1/models',
+      chatCompletionsPath: '/v1/chat/completions',
+      supportsModelLoadUnload: false,
+      customHeaders: {},
+    }));
+    try {
+      assert.equal((await getProviderRuntime(id)).profile.baseUrl, mockBaseUrl);
+      assert.equal((await getProvider(id)).baseUrl, mockBaseUrl);
+      lastMockUrl = '';
+      const models = await httpRequest(baseUrl, 'GET', `/api/providers/${id}/models`);
+      assert.equal(models.status, 200);
+      assert.equal(lastMockUrl, '/v1/models');
+      assert.ok(models.json.data.some((m) => m.id === 'mock-openai-model'));
+    } finally {
+      await deleteProvider(id);
+    }
   });
 
   it('rejects deleting last provider', async () => {

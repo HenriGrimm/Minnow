@@ -42,10 +42,41 @@ const MIME_BY_EXT = {
   '.pdf': 'application/pdf',
 };
 
+/**
+ * Types a browser can render inline without running anything. SVG is an image
+ * but also a scriptable document, so it is deliberately not on this list.
+ */
+const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+
+/**
+ * Attachments are bytes someone else may have chosen (a GitHub import, an agent,
+ * an MCP client) served from the app's own origin, which holds the session
+ * token. If one is ever opened as a document, it must get an opaque origin and
+ * no scripts. Mirrors the non-isolated branch of `server/preview/middleware.js`.
+ * @param {import('http').ServerResponse} res
+ */
+function setContentSecurityHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader(
+    'Content-Security-Policy',
+    "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
+  );
+}
+
+/** `attachment; filename*=…` with RFC 5987 encoding. */
+function attachmentDisposition(fileName) {
+  const encoded = encodeURIComponent(fileName || 'attachment').replace(
+    /['()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename*=UTF-8''${encoded}`;
+}
+
 function sendJson(res, status, payload) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
+  setContentSecurityHeaders(res);
   res.end(JSON.stringify(payload));
 }
 
@@ -173,12 +204,17 @@ async function handleGet(req, res, key) {
     sendJson(res, 404, { error: 'Attachment not found' });
     return;
   }
+  const contentType = MIME_BY_EXT[path.extname(absolute).toLowerCase()] ?? 'application/octet-stream';
   res.statusCode = 200;
-  res.setHeader(
-    'Content-Type',
-    MIME_BY_EXT[path.extname(absolute).toLowerCase()] ?? 'application/octet-stream',
-  );
+  res.setHeader('Content-Type', contentType);
   res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+  setContentSecurityHeaders(res);
+  // Raster images stay inline so a thumbnail opened on its own still shows.
+  // Anything else downloads on navigation; <img> and fetch() ignore this
+  // header, so an SVG still renders as a thumbnail, where it cannot run script.
+  if (!INLINE_TYPES.has(contentType)) {
+    res.setHeader('Content-Disposition', attachmentDisposition(path.basename(absolute)));
+  }
   res.end(bytes);
 }
 

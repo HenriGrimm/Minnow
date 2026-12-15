@@ -45,7 +45,7 @@ export function renderShortcutSettings(mount: HTMLElement): void {
   };
   const save = (action: () => void) => {
     try { action(); status.textContent = 'Shortcuts saved.'; renderRows(); }
-    catch (error) { status.textContent = `Not saved: ${String(error)}`; }
+    catch (error) { status.textContent = `Not saved: ${error instanceof Error ? error.message : String(error)}`; }
   };
   const configure = async (entry: ShortcutEntry, input: ShortcutInput | null, inText: boolean) => {
     const id = inputId(entry.target);

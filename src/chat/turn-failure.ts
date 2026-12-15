@@ -180,7 +180,7 @@ export function classifyTurnFailure(input: TurnFailureInput): TurnFailureView {
     return {
       kind: 'context_limit',
       title: 'This conversation is too long for the model',
-      body: 'The model can’t fit the whole conversation. Run /compact or start a new chat, then retry.',
+      body: 'The model can’t fit the whole conversation, even after compacting. Start a new chat, or switch to a model with a larger context window.',
       detail,
     };
   }

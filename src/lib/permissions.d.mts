@@ -49,12 +49,12 @@ export function resolveActionPath(
 export function splitShellSegments(command: string): Array<{ text: string; pipe: boolean }>;
 export function classifyShellCommand(
   command: string,
-  options?: { workspaceRoot?: string; workspaceRoots?: string[]; sharedRoots?: string[]; cwd?: string; homeDir?: string },
-): { readOnly: boolean; risk: ActionRisk; reasons: string[]; external: boolean; prefix: string };
+  options?: { workspaceRoot?: string; workspaceRoots?: string[]; sharedRoots?: string[]; cwd?: string; homeDir?: string; minnowHome?: string },
+): { readOnly: boolean; risk: ActionRisk; reasons: string[]; external: boolean; floor: boolean; prefix: string };
 export function classifyToolCall(
   name: string,
   args?: Record<string, unknown>,
-  options?: { workspaceRoots?: string[]; workspaceFolders?: readonly PermissionFolder[]; homeDir?: string; toolHint?: 'read' | 'write' | 'destructive' | null },
+  options?: { workspaceRoots?: string[]; workspaceFolders?: readonly PermissionFolder[]; homeDir?: string; minnowHome?: string; toolHint?: 'read' | 'write' | 'destructive' | null },
 ): ClassifiedAction;
 export function decidePermission(
   level: PermissionLevel,

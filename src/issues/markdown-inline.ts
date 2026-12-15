@@ -15,7 +15,11 @@
  * Phase 3 of `documentation/plans/issues-app-v2.md`.
  */
 
-import { displayIssueAttachmentSrc, canonicalIssueAttachmentSrc } from '../state/issue-attachments-api';
+import {
+  canonicalIssueAttachmentSrc,
+  displayIssueAttachmentSrc,
+  isIssueAttachmentRouteUrl,
+} from '../state/issue-attachments-api';
 
 // ── Patterns ─────────────────────────────────────────────────────────────────
 
@@ -62,6 +66,42 @@ function unstash(text: string, vault: Vault): string {
   return text.replace(pattern, (_all, index) => vault.slots[Number(index)] ?? '');
 }
 
+// ── Link safety ──────────────────────────────────────────────────────────────
+
+/** Mirrors `prContentUrl` in `ui/scc-pr-detail.ts`, plus mail links. */
+const SAFE_LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:']);
+const URL_SCHEME_RE = /^[a-z][a-z\d+.-]*:/i;
+
+/**
+ * The href an issue link may render with, or null to leave it as text.
+ *
+ * Issue bodies arrive from GitHub imports, MCP clients and agents, and render
+ * in the page that holds the session token, so this is an allowlist: web and
+ * mail links, plus relative links to the attachment route. Attachment links
+ * come back canonical — without the token — because a link can be opened in
+ * the system browser, and the token must never travel there.
+ *
+ * Browsers strip C0 controls and spaces around a URL and tabs or newlines
+ * inside one, which is how ` javascript:` and `java\tscript:` get past a naive
+ * scheme check; such hrefs are refused outright. Entity-encoded schemes never
+ * parse as schemes here, and the output is attribute-escaped, so they stay
+ * inert relative text that the allowlist then rejects.
+ */
+export function safeIssueLinkHref(raw: string): string | null {
+  const href = typeof raw === 'string' ? raw : '';
+  if (!href || /[\u0000- \u007f]/.test(href)) return null;
+  if (isIssueAttachmentRouteUrl(href)) return canonicalIssueAttachmentSrc(href);
+  if (!URL_SCHEME_RE.test(href)) return null;
+  try {
+    const url = new URL(href);
+    if (!SAFE_LINK_PROTOCOLS.has(url.protocol)) return null;
+    if (url.protocol !== 'mailto:' && !url.hostname) return null;
+    return href;
+  } catch {
+    return null;
+  }
+}
+
 // ── To HTML ──────────────────────────────────────────────────────────────────
 
 /**
@@ -93,11 +133,13 @@ export function inlineToHtml(markdown: string): string {
   );
   text = text.replace(
     /\[([^\]]+)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g,
-    (_all, label: string, href: string, title?: string) => {
-      const displayHref = displayIssueAttachmentSrc(href);
+    (all: string, label: string, href: string, title?: string) => {
+      const safeHref = safeIssueLinkHref(href);
+      // Kept as its own characters, so it round-trips and no later pass sees it.
+      if (!safeHref) return stash(vault, escapeHtml(all));
       return stash(
         vault,
-        `<a href="${escapeHtml(displayHref)}"${title ? ` title="${escapeHtml(title)}"` : ''}>${escapeHtml(
+        `<a href="${escapeHtml(safeHref)}"${title ? ` title="${escapeHtml(title)}"` : ''}>${escapeHtml(
           label,
         )}</a>`,
       );

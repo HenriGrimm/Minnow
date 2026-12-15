@@ -226,6 +226,14 @@ const SECRET_PATH_PATTERNS = [
   /(^|\/)id_(rsa|ed25519|ecdsa)(\.pub)?$/,
   /\.(pem|p12|pfx|key)$/i,
   /(^|\/)Library\/Keychains(\/|$)/,
+  // Sign-ins other tools keep in plain files.
+  /(^|\/)\.git-credentials$/,
+  /(^|\/)(gh|GitHub CLI)\/hosts\.yml$/i,
+  /(^|\/)\.claude\/\.credentials\.json$/,
+  /(^|\/)\.codex\/auth\.json$/,
+  /(^|\/)\.docker\/config\.json$/,
+  /(^|\/)\.kube\/config$/,
+  /(^|\/)\.pypirc$/,
 ];
 
 function isSecretPath(resolved) {
@@ -233,11 +241,83 @@ function isSecretPath(resolved) {
   return SECRET_PATH_PATTERNS.some((re) => re.test(resolved));
 }
 
-/** Minnow's encryption key and decrypted secret stores: never writable by an agent. */
-function isFloorPath(resolved, homeDir) {
-  const minnowHome = homeDir ? normSlashes(`${homeDir}/.minnow`) : '';
-  if (!minnowHome) return /(^|\/)\.minnow\/\.key$/.test(resolved);
-  return pathKey(resolved) === pathKey(`${minnowHome}/.key`) || isUnder(resolved, `${minnowHome}/secrets`);
+/**
+ * Paths inside a Minnow home that hold the encryption key, the API session
+ * token or a secret store, relative to that home.
+ */
+const FLOOR_ENTRIES = [
+  '.key', 'session-token', 'secrets', 'auth', 'providers/*/secrets.json', 'mcp/secrets.json', 'mcp/oauth',
+  'webhooks/secrets', 'webhooks/secrets.json',
+];
+const FLOOR_RELATIVE = /^(?:\.key|session-token|secrets(?:\/.*)?|auth(?:\/.*)?|providers\/[^/]+\/secrets\.json(?:\.[^/]*)?|mcp\/secrets\.json(?:\.[^/]*)?|mcp\/oauth(?:\/.*)?|webhooks\/secrets(?:\.json)?(?:\/.*)?)$/i;
+
+function minnowHomesFor(homeDir, minnowHome) {
+  return [minnowHome, homeDir ? `${homeDir}/.minnow` : ''].filter(Boolean).map(normSlashes);
+}
+
+/**
+ * `resolved` relative to the Minnow home holding it, compared in any letter
+ * case (Windows and macOS file systems ignore it). With no home known, any
+ * `.minnow` folder counts.
+ */
+function relativeToMinnowHome(resolved, homeDir, minnowHome) {
+  const homes = minnowHomesFor(homeDir, minnowHome);
+  const lower = resolved.toLowerCase();
+  for (const home of homes) {
+    const h = home.toLowerCase();
+    if (lower === h) return '';
+    if (lower.startsWith(`${h}/`)) return resolved.slice(home.length + 1);
+  }
+  if (homes.length) return null;
+  const m = /(?:^|\/)\.minnow(?:\/(.*))?$/i.exec(resolved);
+  return m ? m[1] ?? '' : null;
+}
+
+/**
+ * Minnow's encryption key, session token and secret stores: never readable or
+ * writable by an agent, at any permission level.
+ */
+function isFloorPath(resolved, homeDir, minnowHome) {
+  const rel = relativeToMinnowHome(resolved, homeDir, minnowHome);
+  return rel !== null && rel !== '' && FLOOR_RELATIVE.test(rel);
+}
+
+/**
+ * File tools also refuse a `.minnow/.key` in any folder: no project keeps a
+ * file there, so the backstop costs nothing. Shell text is not held to this,
+ * because `grep ".minnow/.key"` names the string, not the file.
+ */
+function isFloorFile(resolved, homeDir, minnowHome) {
+  return isFloorPath(resolved, homeDir, minnowHome) || /(^|\/)\.minnow\/\.key$/i.test(resolved);
+}
+
+/** A shell path that is the Minnow home, or a folder on the way to a secret store (`ls ~/.minnow/providers`). */
+function isFloorAncestor(resolved, homeDir, minnowHome) {
+  const rel = relativeToMinnowHome(resolved, homeDir, minnowHome);
+  if (rel === null) return false;
+  if (rel === '') return true;
+  const parts = rel.split('/');
+  return FLOOR_ENTRIES.some((entry) => {
+    const want = entry.split('/');
+    return want.length > parts.length &&
+      parts.every((p, i) => want[i] === '*' || want[i].toLowerCase() === p.toLowerCase());
+  });
+}
+
+/** A glob (`~/.minnow/.k*`, `~/.minnow/providers/*\/secrets.*`) that could name a floor path or its folders. */
+function globMayHitFloor(resolved, homeDir, minnowHome) {
+  if (!/[*?[]/.test(resolved)) return false;
+  const pattern = resolved.replace(/\[[^\]/]*\]/g, '?');
+  const body = pattern.split('').map((ch) => (ch === '*' ? '[^/]*' : ch === '?' ? '[^/]'
+    : /[\\^$.|+(){}[\]]/.test(ch) ? `\\${ch}` : ch)).join('');
+  const re = new RegExp(`^${body}$`, 'i');
+  const homes = minnowHomesFor(homeDir, minnowHome);
+  const literal = homes.length ? null : /^(.*?\/\.minnow)(?=\/|$)/i.exec(pattern);
+  if (literal) homes.push(literal[1]);
+  return homes.some((home) => re.test(home) || FLOOR_ENTRIES.some((entry) => {
+    const parts = entry.replace('*', 'p').split('/');
+    return parts.some((_, i) => re.test(`${home}/${parts.slice(0, i + 1).join('/')}`));
+  }));
 }
 
 function toolPathArgs(name, args) {
@@ -279,8 +359,159 @@ const READ_ONLY_GIT = new Set([
   'shortlog', 'grep', 'reflog', 'cat-file', 'merge-base', 'name-rev', 'whatchanged',
 ]);
 
+/** `git branch` / `git tag` options that only filter or format a listing; the value-taking ones may consume the next token. */
+const GIT_LIST_FLAGS = /^(-a|--all|-r|--remotes|-v+|--verbose|-l|--list|-i|--ignore-case|--show-current|--(no-)?color(=.*)?|--(no-)?column(=.*)?|--abbrev(=.*)?|--no-abbrev|-n\d*|--sort=.*|--format=.*|--(no-)?contains(=.*)?|--(no-)?merged(=.*)?|--points-at(=.*)?)$/;
+const GIT_LIST_VALUE_FLAGS = new Set(['--contains', '--no-contains', '--merged', '--no-merged', '--points-at', '--sort', '--format']);
+
+/**
+ * True only for the listing forms of subcommands that can also write:
+ * `git branch -f main origin/main`, `git branch new`, `git tag v1` and
+ * `git reflog expire` all change refs, while `git branch -a` does not.
+ */
+function isReadOnlyGitSubcommand(sub, args) {
+  if (sub === 'branch' || sub === 'tag') {
+    // A bare name creates a branch or tag; with --list it is a pattern.
+    const listing = args.some((a) => a === '-l' || a === '--list') || (sub === 'branch' && args.includes('--show-current'));
+    for (let i = 0; i < args.length; i += 1) {
+      const arg = args[i];
+      if (GIT_LIST_VALUE_FLAGS.has(arg)) { i += 1; continue; }
+      if (GIT_LIST_FLAGS.test(arg)) continue;
+      if (!arg.startsWith('-') && listing) continue;
+      return false;
+    }
+    return true;
+  }
+  if (sub === 'reflog') return !['expire', 'delete', 'drop'].includes(args[0]);
+  if (sub === 'remote') return args.length === 0 || (args.length === 1 && (args[0] === '-v' || args[0] === '--verbose'));
+  if (sub === 'config') return args.includes('--get') || args.includes('--get-all');
+  if (sub === 'stash') return args[0] === 'list' || args[0] === 'show';
+  if (sub === 'worktree') return args[0] === 'list';
+  return READ_ONLY_GIT.has(sub);
+}
+
 function isGitVersionProbe(args) {
   return args.length === 1 && ['--version', '-v', 'version'].includes(args[0]);
+}
+
+/**
+ * Arguments that turn a read-only git subcommand into one that writes a file
+ * (`--output`) or runs a program (`grep -O<cmd>`, `--ext-diff`, `--textconv`).
+ */
+function gitArgRunsOrWrites(sub, arg) {
+  if (/^--(?:output|ext-diff|textconv)(?:=|$)/.test(arg)) return true;
+  return sub === 'grep' && (/^-O/.test(arg) || /^--open-files-in-pager(?:=|$)/.test(arg));
+}
+
+/** `git [global options] <sub> [args]`, skipping global options that take a value. */
+function parseGitInvocation(tokens) {
+  const globals = [];
+  let i = 1;
+  while (i < tokens.length && tokens[i].startsWith('-')) {
+    globals.push(tokens[i]);
+    if (/^(?:-c|-C|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--config-env|--list-cmds)$/.test(tokens[i])) {
+      globals.push(tokens[i + 1] ?? '');
+      i++;
+    }
+    i++;
+  }
+  return { globals, sub: tokens[i] ?? '', args: tokens.slice(i + 1) };
+}
+
+/** Global options that change git's configuration, which can name programs to run. */
+function gitOverridesConfig(globals) {
+  return globals.some((t) => t === '-c' || /^--config-env(?:=|$)/.test(t) || /^--exec-path(?:=|$)/.test(t));
+}
+
+/** Commands that run another command named in their arguments. */
+const COMMAND_WRAPPERS = new Set(['env', 'command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'timeout', 'stdbuf', 'xargs']);
+
+/** Environment assignments that cannot make a read-only command run anything else. */
+const SAFE_ENV_NAMES = new Set(['NO_COLOR', 'FORCE_COLOR', 'CLICOLOR', 'CLICOLOR_FORCE', 'TERM', 'COLUMNS', 'LINES', 'LANG', 'LANGUAGE', 'TZ', 'CI', 'GIT_TERMINAL_PROMPT']);
+
+function isSafeEnvAssignment(token) {
+  const eq = token.indexOf('=');
+  const name = token.slice(0, eq);
+  const value = token.slice(eq + 1);
+  if (SAFE_ENV_NAMES.has(name) || /^LC_[A-Z]+$/.test(name)) return true;
+  return (name === 'PAGER' || name === 'GIT_PAGER') && (value === '' || value === 'cat');
+}
+
+/**
+ * Strip wrappers such as `env FOO=1 cmd`, `nice -n 5 cmd`, `timeout 10 cmd` or
+ * `xargs cmd` so the command that actually runs is the one classified.
+ * `env -S "cmd args"` is split the way env splits it.
+ */
+function unwrapCommand(tokens) {
+  let t = tokens;
+  let viaXargs = false;
+  let assignments = [];
+  for (let guard = 0; guard < 8 && t.length; guard++) {
+    const bin = t[0].replace(/^.*[\\/]/, '').replace(/\.exe$/i, '');
+    if (!COMMAND_WRAPPERS.has(bin)) break;
+    let i = 1;
+    let split = null;
+    if (bin === 'env') {
+      while (i < t.length) {
+        const a = t[i];
+        if (a === '-S' || a === '--split-string') { split = [...tokenize(t[i + 1] ?? ''), ...t.slice(i + 2)]; break; }
+        if (/^(?:-S|--split-string=)./.test(a)) { split = [...tokenize(a.replace(/^(?:-S|--split-string=)/, '')), ...t.slice(i + 1)]; break; }
+        if (/^(?:-u|--unset|-C|--chdir)$/.test(a)) { i += 2; continue; }
+        if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(a)) { assignments.push(a); i++; continue; }
+        if (a.startsWith('-')) { i++; continue; }
+        break;
+      }
+    } else if (bin === 'nice') {
+      if (t[1] === '-n' || t[1] === '--adjustment') i = 3;
+      else if (/^-(?:n)?-?\d+$|^--adjustment=/.test(t[1] ?? '')) i = 2;
+    } else if (bin === 'timeout') {
+      while (i < t.length && t[i].startsWith('-')) i += /^-[sk]$/.test(t[i]) ? 2 : 1;
+      i++;
+    } else if (bin === 'xargs') {
+      viaXargs = true;
+      while (i < t.length && t[i].startsWith('-')) i += /^-[ILnPsdEa]$/.test(t[i]) ? 2 : 1;
+    } else {
+      while (i < t.length && t[i].startsWith('-')) i++;
+    }
+    const rest = split ?? t.slice(i);
+    if (!rest.length) return { tokens: bin === 'env' ? t : [], viaXargs, assignments };
+    const stripped = stripEnvAssignments(rest);
+    assignments = assignments.concat(rest.slice(0, rest.length - stripped.length));
+    t = stripped;
+  }
+  return { tokens: t, viaXargs, assignments };
+}
+
+/** Shells that run their argument as a script: `bash -c "…"`, `pwsh -Command …`, `cmd /c …`. */
+function innerShellScript(bin, tokens) {
+  const name = bin.toLowerCase().replace(/\.exe$/, '');
+  if (['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish'].includes(name)) {
+    const at = tokens.findIndex((t, i) => i > 0 && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(t));
+    return at > 0 ? { script: tokens[at + 1] ?? '' } : null;
+  }
+  if (name === 'powershell' || name === 'pwsh') {
+    if (tokens.some((t, i) => i > 0 && /^-(?:e|ec|enc|encodedcommand)$/i.test(t))) return { encoded: true };
+    const at = tokens.findIndex((t, i) => i > 0 && /^-(?:c|command)$/i.test(t));
+    if (at > 0) return { script: tokens.slice(at + 1).join(' ') };
+    const file = tokens.findIndex((t, i) => i > 0 && /^-(?:f|file)$/i.test(t));
+    return file > 0 ? null : tokens.length > 1 && !tokens[1].startsWith('-') ? { script: tokens.slice(1).join(' ') } : null;
+  }
+  if (name === 'cmd') {
+    const at = tokens.findIndex((t, i) => i > 0 && /^\/[ck]$/i.test(t));
+    return at > 0 ? { script: tokens.slice(at + 1).join(' ') } : null;
+  }
+  return null;
+}
+
+/**
+ * Expand the home and Minnow-home spellings a shell would expand:
+ * `~`, `$HOME`, `${HOME}`, `$env:USERPROFILE`, `%USERPROFILE%`, `$MINNOW_HOME`, `%MINNOW_HOME%`.
+ */
+function expandShellHome(token, homeDir, minnowHome) {
+  const minnow = /^(?:\$\{?MINNOW_HOME\}?|\$env:MINNOW_HOME|%MINNOW_HOME%)(?=$|[\\/])/i.exec(token);
+  if (minnow) return `${minnowHome || `${homeDir || '~'}/.minnow`}${token.slice(minnow[0].length)}`;
+  const home = /^(?:~|\$\{?HOME\}?|\$\{?USERPROFILE\}?|\$env:(?:USERPROFILE|HOME)|%(?:USERPROFILE|HOME)%)(?=$|[\\/])/i.exec(token);
+  if (!home) return null;
+  return `${homeDir || '~'}${token.slice(home[0].length)}`;
 }
 
 /** Reject shell forms that can change state even when the leading command
@@ -296,7 +527,7 @@ function isClampedShellRead(command) {
       if (sub === 'reflog') return args.length === 0 || args[0] === 'show';
       if (sub === 'branch' || sub === 'remote') return args.length === 0;
       if (sub === 'config') return args[0] === '--get';
-      return READ_ONLY_GIT.has(sub) && !args.some(arg => /^--(?:output|ext-diff|textconv)(?:=|$)/.test(arg));
+      return READ_ONLY_GIT.has(sub) && !args.some(arg => gitArgRunsOrWrites(sub, arg));
     }
     if (bin === 'env') return sub === undefined;
     if (bin === 'find') return !/(?:^|\s)-(?:delete|exec|ok|fprint|fls)/.test(text);
@@ -361,7 +592,8 @@ const DESTRUCTIVE_SHELL = [
   { re: /\bgit\s+restore\s+(--staged\s+)?\.(\s|$)/, reason: 'Discards uncommitted work' },
   { re: /\bgit\s+push\b[^|;&]*\s(--force\b|-f\b|--force-with-lease\b|\+)/, reason: 'Force-pushes history' },
   { re: /\bgit\s+branch\s+-D\b/, reason: 'Deletes a branch' },
-  { re: /\bgit\s+(stash\s+(drop|clear)|update-ref\s+-d|filter-branch|filter-repo)\b/, reason: 'Rewrites or drops history' },
+  { re: /\bgit\s+(stash\s+(drop|clear)|update-ref\s+-d|filter-branch|filter-repo|reflog\s+(expire|delete))\b/, reason: 'Rewrites or drops history' },
+  { re: /\bgit\s+branch\b[^|;&]*\s(-f|--force)(\s|$)/, reason: 'Moves a branch, which can orphan commits' },
   { re: /(^|\s)sudo\s/, reason: 'Runs as administrator' },
   { re: /\b(mkfs|diskutil\s+erase|format\s+[a-z]:)/i, reason: 'Erases a disk' },
   { re: /\bdd\s+[^|;&]*of=/, reason: 'Writes raw disk data' },
@@ -371,6 +603,17 @@ const DESTRUCTIVE_SHELL = [
   { re: /:\(\)\s*\{/, reason: 'Fork bomb' },
   { re: /\bRemove-Item\b[^|;&]*-Recurse/i, reason: 'Deletes recursively' },
   { re: /(^|\s)(HOME|USERPROFILE)=/, reason: 'Shadows the home directory' },
+];
+
+/** Commands whose whole purpose is to print a stored token or password. */
+const CREDENTIAL_SHELL = [
+  /\bgh\s+auth\s+token\b/,
+  /\bgh\s+auth\s+status\b[^|;&]*\s(--show-token|-t)\b/,
+  /\bglab\s+auth\s+status\b[^|;&]*\s(--show-token|-t)\b/,
+  /\bgit\s+credential(-manager(-core)?)?\s+(fill|get)\b/,
+  /\bsecurity\s+find-(generic|internet)-password\b[^|;&]*\s-[a-z]*w/,
+  /\b(op\s+read|op\s+item\s+get\b[^|;&]*--reveal)/,
+  /\baws\s+configure\s+get\s+\S*secret/i,
 ];
 
 const NETWORK_SHELL = [
@@ -403,60 +646,133 @@ function rmTargetsAreScoped(tokens, { roots, cwd, homeDir }) {
  * worktree chat shares with the live copy, where changes are worth a question.
  * @returns {{ readOnly: boolean, risk: 'low'|'elevated'|'high', reasons: string[], external: boolean, prefix: string }}
  */
-export function classifyShellCommand(command, { workspaceRoot = '', workspaceRoots, sharedRoots = [], cwd = '', homeDir = '' } = {}) {
+export function classifyShellCommand(command, { workspaceRoot = '', workspaceRoots, sharedRoots = [], cwd = '', homeDir = '', minnowHome = '', _depth = 0 } = {}) {
   const text = String(command ?? '').trim();
   const roots = (workspaceRoots?.length ? workspaceRoots : [workspaceRoot]).map(normSlashes).filter(Boolean);
-  const start = cwd ? resolveActionPath(cwd, roots[0], homeDir) : roots[0] ?? '';
+  homeDir = homeDir ? normSlashes(homeDir) : '';
+  minnowHome = minnowHome ? normSlashes(minnowHome) : '';
+  let start = cwd ? resolveActionPath(cwd, roots[0], homeDir) : roots[0] ?? '';
   const sharedAt = (p) => sharedRoots.some((r) => isUnder(p, r));
   const reasons = [];
   let risk = 'low';
   let readOnly = Boolean(text);
   let external = false;
+  let floor = false;
   const bump = (to, reason) => {
     const order = ['low', 'elevated', 'high'];
     if (order.indexOf(to) > order.indexOf(risk)) risk = to;
     if (reason && !reasons.includes(reason)) reasons.push(reason);
   };
+  const hitFloor = () => {
+    floor = true;
+    readOnly = false;
+    bump('high', "Agents can't read or change Minnow's encryption key or secret stores");
+  };
 
   for (const rule of DESTRUCTIVE_SHELL) if (rule.re.test(text)) { bump('high', rule.reason); readOnly = false; }
+  // Output lands in the chat and goes to the model provider, so a command that
+  // prints a saved credential always asks; chat grants never cover high risk.
+  for (const re of CREDENTIAL_SHELL) if (re.test(text)) { bump('high', 'Prints a saved credential'); readOnly = false; }
   for (const rule of NETWORK_SHELL) if (rule.re.test(text)) { bump('elevated', rule.reason); readOnly = false; external = true; }
 
   let prefix = '';
   for (const segment of splitShellSegments(text)) {
     if (/(^|[^0-9<&])>>?\s*(?!\/dev\/null|&)/.test(segment.text.replace(/"[^"]*"|'[^']*'/g, ''))) readOnly = false;
-    const tokens = stripEnvAssignments(tokenize(segment.text));
+    const all = tokenize(segment.text);
+    const leading = stripEnvAssignments(all);
+    const unwrapped = unwrapCommand(leading);
+    const tokens = unwrapped.tokens;
+    const assignments = [...all.slice(0, all.length - leading.length), ...unwrapped.assignments];
     if (!tokens.length) continue;
     const bin = tokens[0].replace(/^.*[\\/]/, '');
-    if (!prefix) prefix = tokens.length > 1 && !tokens[1].startsWith('-') ? `${bin} ${tokens[1]}` : bin;
+    if (!prefix) {
+      // "Allow for this chat" covers the command's verb: `gh pr view` must not
+      // also approve `gh pr merge`, nor `npm run lint` every other script.
+      const words = bin === 'gh' || bin === 'glab' || (/^(npm|pnpm|yarn|bun)$/.test(bin) && tokens[1] === 'run') ? 3 : 2;
+      const parts = [bin];
+      for (const token of tokens.slice(1, words)) {
+        if (token.startsWith('-')) break;
+        parts.push(token);
+      }
+      prefix = parts.join(' ');
+    }
+
+    // Path arguments first: the floor holds for every command, read-only or not.
+    for (const raw of tokens) {
+      const t = raw.replace(/^[(]+/, '').replace(/[),;]+$/, '');
+      const value = /^--?[\w-]+=(.+)$/.exec(t)?.[1] ?? (t.startsWith('-') ? '' : t);
+      if (!value || /^[a-z][\w+.-]*:\/\//i.test(value)) continue;
+      const expanded = expandShellHome(value, homeDir, minnowHome);
+      const candidate = expanded ?? value;
+      const resolved = resolveActionPath(candidate, start, homeDir);
+      if (isFloorPath(resolved, homeDir, minnowHome) || isFloorAncestor(resolved, homeDir, minnowHome) ||
+        globMayHitFloor(resolved, homeDir, minnowHome)) hitFloor();
+    }
+
+    if (/^(?:cd|chdir|pushd|Set-Location|sl)$/i.test(bin) && tokens[1] && !tokens[1].startsWith('-')) {
+      start = resolveActionPath(expandShellHome(tokens[1], homeDir, minnowHome) ?? tokens[1], start, homeDir);
+      continue;
+    }
+
+    const inner = _depth < 4 ? innerShellScript(bin, tokens) : null;
+    if (inner?.encoded) {
+      readOnly = false;
+      bump('elevated', 'Runs an encoded PowerShell command');
+      continue;
+    }
+    if (inner) {
+      const nested = classifyShellCommand(inner.script, {
+        workspaceRoots: roots, sharedRoots, cwd: start, homeDir, minnowHome, _depth: _depth + 1,
+      });
+      if (!nested.readOnly) readOnly = false;
+      if (nested.external) external = true;
+      if (nested.floor) floor = true;
+      for (const r of nested.reasons) bump(nested.risk, r);
+      if (nested.risk !== 'low' && !nested.reasons.length) bump(nested.risk, '');
+      continue;
+    }
 
     if (bin === 'rm' || bin === 'rmdir' || bin === 'del' || bin === 'rd' || bin === 'unlink') {
       readOnly = false;
       const recursive = tokens.some((t) => /^-[a-zA-Z]*[rR]/.test(t) || t === '--recursive');
-      if (!rmTargetsAreScoped(tokens, { roots, cwd: start, homeDir })) bump('high', recursive ? 'Deletes recursively outside a specific project path' : 'Deletes files outside a specific project path');
+      if (unwrapped.viaXargs || !rmTargetsAreScoped(tokens, { roots, cwd: start, homeDir })) bump('high', recursive ? 'Deletes recursively outside a specific project path' : 'Deletes files outside a specific project path');
       else bump('low', '');
       continue;
     }
 
     let segmentReadOnly = READ_ONLY_COMMANDS.has(bin) || isVersionProbe(tokens);
     if (bin === 'git') {
-      const sub = tokens.find((t, i) => i > 0 && !t.startsWith('-')) ?? '';
-      segmentReadOnly = isGitVersionProbe(tokens.slice(1)) || READ_ONLY_GIT.has(sub) ||
-        (sub === 'branch' && !tokens.some((t) => /^-(d|D|m|M|c|C)$|^--(delete|move|copy)$/.test(t))) ||
-        (sub === 'remote' && tokens.length <= 3) || (sub === 'config' && tokens.includes('--get'));
+      const git = parseGitInvocation(tokens);
+      const { sub } = git;
+      segmentReadOnly = !gitOverridesConfig(git.globals) && !git.args.some((a) => gitArgRunsOrWrites(sub, a)) && (
+        isGitVersionProbe(tokens.slice(1)) || isReadOnlyGitSubcommand(sub, git.args));
     } else if (bin === 'find') {
-      segmentReadOnly = !tokens.some((t) => /^-(delete|exec|execdir|ok|fprint)/.test(t));
+      segmentReadOnly = !tokens.some((t) => /^-(delete|exec|execdir|ok|fprint|fls)/.test(t));
     } else if (bin === 'sed') {
       segmentReadOnly = !tokens.some((t) => /^-[a-zA-Z]*i/.test(t) || t === '--in-place');
+    } else if (bin === 'sort' || bin === 'tree') {
+      segmentReadOnly = !tokens.some((t, i) => i > 0 && (/^-[A-Za-z]*o/.test(t) || /^--output(?:=|$)/.test(t)));
+    } else if (bin === 'yq') {
+      segmentReadOnly = !tokens.some((t) => /^-[A-Za-z]*i/.test(t) || /^--inplace(?:=|$)/.test(t));
+    } else if (bin === 'date') {
+      segmentReadOnly = !tokens.some((t) => /^-[A-Za-z]*s/.test(t) || /^--set(?:=|$)/.test(t));
+    } else if (bin === 'hostname') {
+      segmentReadOnly = !tokens.slice(1).some((t) => !t.startsWith('-'));
     } else if (bin === 'npm' || bin === 'pnpm' || bin === 'yarn') {
       segmentReadOnly = ['ls', 'list', 'view', 'outdated', 'why', 'info', '--version', '-v'].includes(tokens[1] ?? '');
     }
+    // `PAGER=…`, `GIT_EXTERNAL_DIFF=…`, `LESSOPEN=…` can make a reader run a program.
+    if (segmentReadOnly && assignments.some((a) => !isSafeEnvAssignment(a))) segmentReadOnly = false;
     if (!segmentReadOnly) readOnly = false;
 
-    for (const t of tokens.slice(1)) {
+    for (const raw of tokens.slice(1)) {
+      const t = raw.replace(/^[(]+/, '').replace(/[),;]+$/, '');
       if (t.startsWith('-') || t.startsWith('http')) continue;
-      if (!(isAbsolutePath(t) || t.startsWith('~') || t.startsWith('../'))) continue;
-      if (/^\/dev\/(null|stdout|stderr|tty)$/.test(t) || /^\/tmp(\/|$)/.test(t)) continue;
-      const resolved = resolveActionPath(t, start, homeDir);
+      const expanded = expandShellHome(t, homeDir, minnowHome);
+      const candidate = expanded ?? t;
+      if (!(expanded || isAbsolutePath(candidate) || /(^|[\\/])\.\.([\\/]|$)/.test(candidate))) continue;
+      if (/^\/dev\/(null|stdout|stderr|tty)$/.test(candidate) || /^\/tmp(\/|$)/.test(candidate)) continue;
+      const resolved = resolveActionPath(candidate, start, homeDir);
       if (roots.some((r) => isUnder(resolved, r))) {
         if (!segmentReadOnly && sharedAt(resolved)) bump('elevated', SHARED_FOLDER_REASON);
         continue;
@@ -469,7 +785,7 @@ export function classifyShellCommand(command, { workspaceRoot = '', workspaceRoo
 
   if (!readOnly && sharedAt(start)) bump('elevated', SHARED_FOLDER_REASON);
 
-  return { readOnly, risk, reasons, external, prefix: prefix || text.split(/\s+/)[0] || '' };
+  return { readOnly, risk, reasons, external, floor, prefix: prefix || text.split(/\s+/)[0] || '' };
 }
 
 // ── Classification ───────────────────────────────────────────────────────────
@@ -522,6 +838,7 @@ function displayPath(resolved, workspaceRoot, folders = []) {
  *   workspaceRoots?: string[],
  *   workspaceFolders?: Array<{ id: string, path: string, name?: string, shared?: boolean }>,
  *   homeDir?: string,
+ *   minnowHome?: string,
  *   toolHint?: 'read'|'write'|'destructive'|null,
  * }} [options] `workspaceRoots[0]` is where relative paths start. `workspaceFolders` are
  *   folders added to the workspace; `shared` marks one a worktree chat shares with the live copy.
@@ -534,6 +851,7 @@ export function classifyToolCall(name, args = {}, options = {}) {
   const workspaceRoot = ownRoots[0] ?? '';
   const sharedRoots = folders.filter((f) => f.shared).map((f) => f.path);
   const homeDir = options.homeDir ? normSlashes(options.homeDir) : '';
+  const minnowHome = options.minnowHome ? normSlashes(options.minnowHome) : '';
   const inWorkspace = (resolved) => roots.length === 0 || roots.some((r) => isUnder(resolved, r));
 
   const action = {
@@ -610,7 +928,7 @@ export function classifyToolCall(name, args = {}, options = {}) {
     }
     if (edit && resolved.some((p) => sharedRoots.some((r) => isUnder(p, r)))) bump('elevated', SHARED_FOLDER_REASON);
     if (resolved.some(isSecretPath)) bump('high', 'Touches credentials or secrets');
-    if (resolved.some((p) => isFloorPath(p, homeDir))) {
+    if (resolved.some((p) => isFloorFile(p, homeDir, minnowHome))) {
       action.floor = true;
       bump('high', "Agents can't read or change Minnow's encryption key or secret stores");
     }
@@ -652,7 +970,8 @@ export function classifyToolCall(name, args = {}, options = {}) {
       action.detail = [str(a.name) || str(a.id), cmd].filter(Boolean).join(' · ');
       if (a.network === 'lan') bump('elevated', 'Exposes a server to your network');
       if (cmd) {
-        const shell = classifyShellCommand(cmd, { workspaceRoots: roots, sharedRoots, cwd: resolveActionPath(str(a.cwd), devServerRoot(a, workspaceRoot, folders), homeDir, folders), homeDir });
+        const shell = classifyShellCommand(cmd, { workspaceRoots: roots, sharedRoots, cwd: resolveActionPath(str(a.cwd), devServerRoot(a, workspaceRoot, folders), homeDir, folders), homeDir, minnowHome });
+        if (shell.floor) action.floor = true;
         for (const r of shell.reasons) bump(shell.risk, r);
       }
       action.grant = { key: 'shell:dev-server', label: 'dev server changes' };
@@ -676,7 +995,8 @@ export function classifyToolCall(name, args = {}, options = {}) {
       const resolved = resolveActionPath(cwd, workspaceRoot, homeDir, folders);
       if (!inWorkspace(resolved)) { action.external = true; action.outsidePath = resolved; bump('elevated', 'Runs outside this project'); }
     }
-    const shell = classifyShellCommand(command, { workspaceRoots: roots, sharedRoots, cwd: resolveActionPath(cwd, workspaceRoot, homeDir, folders), homeDir });
+    const shell = classifyShellCommand(command, { workspaceRoots: roots, sharedRoots, cwd: resolveActionPath(cwd, workspaceRoot, homeDir, folders), homeDir, minnowHome });
+    if (shell.floor) action.floor = true;
     if (shell.readOnly) { action.kind = 'read'; action.mutates = false; }
     if (shell.external) action.external = true;
     for (const r of shell.reasons) bump(shell.risk, r);

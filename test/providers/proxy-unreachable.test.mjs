@@ -35,4 +35,28 @@ describe('unsaved provider connection test', () => {
       /Check the API style and models path/,
     );
   });
+
+  it('drops a /v1 base suffix the catalog path adds again, as saving does', async t => {
+    const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ data: [{ id: 'fixture-model' }] }));
+    assert.deepEqual(await testProviderConnection({ baseUrl: 'http://127.0.0.1:18784/v1/', apiKind: 'openai-v1' }), { modelCount: 1 });
+    assert.equal(fetch.mock.calls[0].arguments[0], 'http://127.0.0.1:18784/v1/models');
+    // LM Studio's native API does not start with /v1, so its base is left as typed.
+    await testProviderConnection({ baseUrl: 'http://127.0.0.1:18784/v1', apiKind: 'lm-studio-v0' });
+    assert.equal(fetch.mock.calls[1].arguments[0], 'http://127.0.0.1:18784/v1/api/v0/models');
+  });
+
+  it('names the /v1 base URL when a 404 came from a doubled /v1 path', async t => {
+    const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 404 }));
+    // A custom chat path keeps the /v1 base, so the catalog URL doubles it.
+    await assert.rejects(
+      testProviderConnection({
+        baseUrl: 'https://gateway.example/v1',
+        apiKind: 'openai-v1',
+        modelsPath: '/v1/models',
+        chatCompletionsPath: '/chat/completions',
+      }),
+      /\/v1\/v1\/models\. The base URL probably ends in \/v1\. Remove it: Minnow adds \/v1 itself\./,
+    );
+    assert.equal(fetch.mock.calls[0].arguments[0], 'https://gateway.example/v1/v1/models');
+  });
 });

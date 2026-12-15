@@ -23,11 +23,13 @@ export function validateProviderId(id) {
 
 /**
  * Normalize base URL: origin plus optional pathname prefix (no trailing slash).
+ * Given the provider's request paths, a trailing `/v1` they already add is dropped.
  * @param {string} raw
+ * @param {ReadonlyArray<string | null | undefined>} [requestPaths]
  * @returns {string}
  */
-export function validateBaseUrl(raw) {
-  return normalizeProviderBaseUrl(raw);
+export function validateBaseUrl(raw, requestPaths) {
+  return normalizeProviderBaseUrl(raw, requestPaths);
 }
 
 /**

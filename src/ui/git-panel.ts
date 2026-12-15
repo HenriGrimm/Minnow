@@ -123,6 +123,7 @@ import { decorateGitSourceControlButton } from './git-source-control-icons';
 import { pushWithPublishPrompt } from './git-publish-push';
 import { pullWithStrategyChoice } from './git-pull-choice';
 import {
+  gitUnavailableKind,
   isMissingGitRepositoryError,
   renderGitNoRepositoryState,
 } from './git-no-repo-state';
@@ -2209,7 +2210,8 @@ async function loadPanelRepos(): Promise<void> {
   }) : null);
 }
 
-function setGitPanelNoRepoState(active: boolean): void {
+/** `error` picks the Git-missing / dubious-ownership variant over Set up git. */
+function setGitPanelNoRepoState(active: boolean, error?: string): void {
 
   panelRoot?.classList.toggle('git-panel-root--no-repo', active);
 
@@ -2217,7 +2219,7 @@ function setGitPanelNoRepoState(active: boolean): void {
 
     noRepoMount.hidden = !active;
 
-    if (active) renderGitNoRepositoryState(noRepoMount);
+    if (active) renderGitNoRepositoryState(noRepoMount, { error });
 
     else noRepoMount.replaceChildren();
 
@@ -2262,7 +2264,7 @@ export async function refreshGitPanel(): Promise<void> {
       latestGitStatus = null;
       syncCommitConflictState();
 
-      if (isMissingGitRepositoryError(status.error)) {
+      if (isMissingGitRepositoryError(status.error) || gitUnavailableKind(status.error)) {
         historyBrowser?.destroy();
         historyBrowser = null;
         recovery?.clear();
@@ -2271,7 +2273,7 @@ export async function refreshGitPanel(): Promise<void> {
 
         setStatus('');
 
-        setGitPanelNoRepoState(true);
+        setGitPanelNoRepoState(true, status.error);
 
         if (bodyMount) {
           bodyMount.replaceChildren();

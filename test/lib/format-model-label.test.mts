@@ -50,6 +50,13 @@ describe('humanizeModelSlug', () => {
     assert.equal(humanizeModelSlug('x-8b'), 'X 8B');
   });
 
+  test('spells model families the way their makers do', () => {
+    assert.equal(humanizeModelSlug('deepseek-flash'), 'DeepSeek flash');
+    assert.equal(humanizeModelSlug('glm-5.3-flash'), 'GLM 5.3 flash');
+    assert.equal(humanizeModelSlug('minimax-m3.1-flash'), 'MiniMax m3.1 flash');
+    assert.equal(humanizeModelSlug('gpt-oss-20b'), 'GPT oss 20B');
+  });
+
   test('shows Claude model versions with a decimal', () => {
     assert.equal(humanizeModelSlug('claude-opus-5-5'), 'Claude Opus 5.5');
     assert.equal(humanizeModelSlug('claude-sonnet-5'), 'Claude Sonnet 5');

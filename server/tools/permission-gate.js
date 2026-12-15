@@ -1,3 +1,5 @@
+import { homedir } from 'node:os';
+import { getMinnowHome } from '../config/home.js';
 import { getPermissionLevelFromConfig } from '../config/tool-security.js';
 import { getChatPermissionGrants } from '../chats/permission-grants.js';
 import { getMcpToolHint } from '../mcp/registry.js';
@@ -14,6 +16,7 @@ export async function checkAgentToolPermission(name, args, { workspaceRoot, work
   const level = await captureAgentPermissionLevel(permissionLevel);
   const action = classifyToolCall(name, args, {
     workspaceRoots: [workspaceRoot], workspaceFolders, toolHint: getMcpToolHint(name),
+    homeDir: homedir(), minnowHome: getMinnowHome(),
   });
   const verdict = decidePermission(level, action, {
     grants: chatId ? getChatPermissionGrants(chatId) : [], clamp,

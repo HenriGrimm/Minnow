@@ -557,3 +557,13 @@ test('programmatic managed sends clear only an acknowledged unchanged draft and 
   globalThis.fetch = async () => { chat.composerDraft = 'New text while sending'; return Response.json({ receipt: { chatId, commandId: 'draft-next', revision: 1, state: 'queued' } }); };
   await sendProgrammaticChatText(chat, 'Work'); assert.equal(chat.composerDraft, 'New text while sending');
 });
+
+test('a stopped conversation surfaces as a stop, not a failure', async () => {
+  const { waitForManagedCommand, isConversationStoppedError } = await import('../../src/chat/managed-chat-client.ts');
+  const receipt = { commandId: 'stopped-command', state: 'running' } as unknown as Parameters<typeof waitForManagedCommand>[0];
+  globalThis.fetch = (async () => new Response(JSON.stringify({ receipt: { commandId: 'stopped-command', state: 'cancelled' } }), { status: 200 })) as typeof fetch;
+  await assert.rejects(waitForManagedCommand(receipt), (error: unknown) => isConversationStoppedError(error)
+    && (error as Error).message === 'The conversation was stopped.');
+  globalThis.fetch = (async () => new Response(JSON.stringify({ receipt: { commandId: 'stopped-command', state: 'failed' } }), { status: 200 })) as typeof fetch;
+  await assert.rejects(waitForManagedCommand(receipt), (error: unknown) => !isConversationStoppedError(error));
+});

@@ -5,9 +5,11 @@ import {
 } from '../state/issues-store';
 import {
   deleteIssueAttachmentBytes,
+  downloadIssueAttachment,
   formatAttachmentSize,
   isImageAttachment,
   issueAttachmentDisplayUrl,
+  issueAttachmentUrl,
   uploadIssueAttachment,
 } from '../state/issue-attachments-api';
 import { hasExternalFileDrag } from '../attachments/external-file-drop';
@@ -68,6 +70,30 @@ function filesFromClipboard(event: ClipboardEvent): File[] {
 
 // ── Rows ─────────────────────────────────────────────────────────────────────
 
+/**
+ * A link that downloads the attachment in-app.
+ *
+ * The href is the canonical route without the session token, so even a path
+ * that escapes the handler (a context-menu "open", a middle click the browser
+ * acts on anyway) hands the system browser nothing it can authenticate with.
+ */
+function attachmentLink(attachment: IssueAttachment, className: string): HTMLAnchorElement {
+  const link = document.createElement('a');
+  link.className = className;
+  link.href = issueAttachmentUrl(attachment);
+  link.title = `Download ${attachment.name}`;
+  const open = (event: MouseEvent): void => {
+    if (event.type === 'auxclick' && event.button !== 1) return;
+    event.preventDefault();
+    void downloadIssueAttachment(attachment).catch((err) => {
+      showToast(err instanceof Error ? err.message : 'Could not download attachment', 'error');
+    });
+  };
+  link.addEventListener('click', open);
+  link.addEventListener('auxclick', open);
+  return link;
+}
+
 function buildAttachmentRow(
   issue: IssueCard,
   attachment: IssueAttachment,
@@ -77,11 +103,8 @@ function buildAttachmentRow(
   row.className = 'issues-attachment';
 
   if (isImageAttachment(attachment)) {
-    const link = document.createElement('a');
-    link.className = 'issues-attachment__thumb';
-    link.href = issueAttachmentDisplayUrl(attachment);
-    link.target = '_blank';
-    link.rel = 'noreferrer';
+    const link = attachmentLink(attachment, 'issues-attachment__thumb');
+    // Same-origin <img> loads cannot set headers; an image never runs script.
     const img = document.createElement('img');
     img.src = issueAttachmentDisplayUrl(attachment);
     img.alt = attachment.name;
@@ -93,11 +116,7 @@ function buildAttachmentRow(
   const meta = document.createElement('div');
   meta.className = 'issues-attachment__meta';
 
-  const name = document.createElement('a');
-  name.className = 'issues-attachment__name';
-  name.href = issueAttachmentDisplayUrl(attachment);
-  name.target = '_blank';
-  name.rel = 'noreferrer';
+  const name = attachmentLink(attachment, 'issues-attachment__name');
   name.textContent = attachment.name;
   meta.appendChild(name);
 

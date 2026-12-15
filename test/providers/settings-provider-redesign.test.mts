@@ -386,6 +386,43 @@ test('provider edits auto-save in place and keep connection actions working afte
   assert.equal(form.querySelector('[data-provider-connection-status]')!.textContent, 'Connected. 2 models available.');
 });
 
+test('a base URL ending in /v1 saves without it, and the editor shows the saved address', async () => {
+  await renderProvidersSettingsSection();
+  const card = openEditor();
+  const form = card.querySelector<HTMLFormElement>('form')!;
+  const address = form.querySelector<HTMLInputElement>('[name="baseUrl"]')!;
+  assert.match(address.closest('.field')!.textContent ?? '', /Minnow adds \/v1 itself/);
+  mutation = async (url, init) => {
+    registry[0] = { ...registry[0], ...JSON.parse(init?.body as string) };
+    return json(registry[0]);
+  };
+  address.value = 'https://openrouter.ai/api/v1/';
+  address.dispatchEvent(new win.Event('change', { bubbles: true }));
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  const writes = requests.filter((request) => request.url === '/api/providers/openrouter' && request.method === 'PUT');
+  assert.equal(writes.length, 1);
+  assert.equal(JSON.parse(writes[0].body!).baseUrl, 'https://openrouter.ai/api');
+  assert.equal(address.value, 'https://openrouter.ai/api');
+  assert.equal(form.querySelector('[data-provider-edit-status]')!.textContent, 'Saved');
+});
+
+test('adding a provider with a /v1 base URL sends the address without it', async () => {
+  await renderProvidersSettingsSection();
+  document.getElementById('settingsProvidersAddButton')!.click();
+  document.querySelector<HTMLButtonElement>('.settings-providers-add-custom')!.click();
+  const form = document.querySelector<HTMLFormElement>('#settingsProvidersAddForm')!;
+  assert.match(form.querySelector('[name="baseUrl"]')!.closest('.field')!.textContent ?? '', /Minnow adds \/v1 itself/);
+  form.querySelector<HTMLInputElement>('[name="label"]')!.value = 'Local server';
+  form.querySelector<HTMLInputElement>('[name="id"]')!.value = 'local-server';
+  form.querySelector<HTMLInputElement>('[name="baseUrl"]')!.value = 'http://localhost:1234/v1';
+  mutation = async (_url, init) => json({ ...connection, ...JSON.parse(init?.body as string) }, 201);
+  form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
+  await settle();
+  const create = requests.find((request) => request.url === '/api/providers' && request.method === 'POST');
+  assert.ok(create, JSON.stringify(requests));
+  assert.equal(JSON.parse(create.body!).baseUrl, 'http://localhost:1234');
+});
+
 test('provider autosave serializes edits, preserves newer drafts, and keeps failures visible', async () => {
   await renderProvidersSettingsSection();
   const card = openEditor();

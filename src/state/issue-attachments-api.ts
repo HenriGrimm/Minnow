@@ -87,16 +87,66 @@ export function issueAttachmentDisplayUrl(attachment: Pick<IssueAttachment, 'pat
   return withSessionToken(issueAttachmentUrl(attachment));
 }
 
+/**
+ * True only for a same-origin URL naming the attachment route itself:
+ * `/api/issues/attachments` followed by a query string or nothing.
+ *
+ * A prefix check is not enough. `/api/issues/attachments/../../api/x` starts
+ * with the route, but the browser resolves it to `/api/x`, and the session
+ * token appended for display would then authenticate a request there instead.
+ * Requiring the path to end at the route rules out `..` segments, `%2e%2e`
+ * (which browsers fold to `..`) and `\` (which they fold to `/`); control
+ * characters and backslashes are refused anywhere because a URL built by
+ * `issueAttachmentUrl` never contains them.
+ */
+export function isIssueAttachmentRouteUrl(src: string): boolean {
+  if (typeof src !== 'string' || !src.startsWith(ISSUE_ATTACHMENT_ROUTE)) return false;
+  const rest = src.slice(ISSUE_ATTACHMENT_ROUTE.length);
+  if (rest !== '' && !rest.startsWith('?')) return false;
+  if (/[\u0000- \u007f\\]/.test(src)) return false;
+  try {
+    const parsed = new URL(src, 'http://localhost');
+    return parsed.origin === 'http://localhost' && parsed.pathname === ISSUE_ATTACHMENT_ROUTE;
+  } catch {
+    return false;
+  }
+}
+
 /** Add auth params when rendering stored attachment URLs in the DOM. */
 export function displayIssueAttachmentSrc(src: string): string {
-  if (!src.startsWith(ISSUE_ATTACHMENT_ROUTE)) return src;
+  if (!isIssueAttachmentRouteUrl(src)) return src;
   return withSessionToken(stripSessionFromUrl(src));
 }
 
 /** Canonical attachment URL for markdown persistence (no auth query params). */
 export function canonicalIssueAttachmentSrc(src: string): string {
-  if (!src.startsWith(ISSUE_ATTACHMENT_ROUTE)) return src;
+  if (!isIssueAttachmentRouteUrl(src)) return src;
   return stripSessionFromUrl(src);
+}
+
+/**
+ * Save an attachment through the app's own authenticated `fetch`.
+ *
+ * Opening the route in a new tab would hand its URL — session token included —
+ * to the system browser, where it outlives this page and is readable by the
+ * very file being opened. A blob download keeps the token in a request header.
+ */
+export async function downloadIssueAttachment(
+  attachment: Pick<IssueAttachment, 'path' | 'name'>,
+): Promise<void> {
+  const response = await fetch(issueAttachmentUrl(attachment), { cache: 'no-store' });
+  if (!response.ok) {
+    const error = (await response.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(error?.error || `Could not download attachment (HTTP ${response.status})`);
+  }
+  const blobUrl = URL.createObjectURL(await response.blob());
+  const anchor = document.createElement('a');
+  anchor.href = blobUrl;
+  anchor.download = attachment.name;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 }
 
 /** `<issueId>/<name>` for an attachment record. */

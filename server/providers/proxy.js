@@ -16,6 +16,7 @@ import {
 } from './opencode-identity.js';
 import { buildAuthHeaders } from './auth-headers.js';
 import { validateApiKind, validateAuthStyle, validateBaseUrl, validateProviderId, validateProviderPath } from './validate.js';
+import { hasDoubledV1Segment } from '../../src/lib/normalize-provider-base-url.mjs';
 import { resolveModelApi } from '../generations/resolve-model-api.js';
 import { llamaServerFetch } from '../generations/upstream-fetch.js';
 import { NON_AGENT_FALLBACK_ROLES } from '../generations/store.js';
@@ -39,13 +40,20 @@ import {
 
 const MODELS_TIMEOUT_MS = 15_000;
 
+/** Shown on a 404 whose URL repeats /v1: the base URL ends in /v1 and the path adds it again. */
+export const DOUBLED_V1_HINT = 'The base URL probably ends in /v1. Remove it: Minnow adds /v1 itself.';
+
 /** Probe an HTTP draft using the same catalog path and auth as a saved provider. */
 export async function testProviderConnection(draft) {
   const apiKind = validateApiKind(draft?.apiKind);
   if (apiKind === 'agent-cli-v1') throw new Error('Choose an HTTP provider protocol.');
-  const baseUrl = validateBaseUrl(draft.baseUrl);
   const authStyle = validateAuthStyle(draft.authStyle);
   const modelsPath = validateProviderPath(draft.modelsPath, getDefaultPaths(apiKind).modelsPath);
+  const chatPath = typeof draft.chatCompletionsPath === 'string' && draft.chatCompletionsPath.trim()
+    ? draft.chatCompletionsPath.trim()
+    : getDefaultPaths(apiKind).chatCompletionsPath;
+  // Same rule as saving: a trailing /v1 the paths add again is dropped.
+  const baseUrl = validateBaseUrl(draft.baseUrl, [modelsPath, chatPath]);
   const headers = buildAuthHeaders({ apiKind, baseUrl, authStyle }, { apiKey: draft.apiKey });
   const url = `${baseUrl}${normalizeOpenCodeZenRelativePath(baseUrl, modelsPath)}`;
   let response;
@@ -61,7 +69,11 @@ export async function testProviderConnection(draft) {
   if (!response.ok) {
     await response.body?.cancel();
     if (response.status === 401 || response.status === 403) throw new Error('The server rejected the credentials. Check the API key and auth header.');
-    if (response.status === 404) throw new Error('The model catalog was not found. Check the API style and models path.');
+    if (response.status === 404) {
+      throw new Error(hasDoubledV1Segment(url)
+        ? `The model catalog was not found at ${url}. ${DOUBLED_V1_HINT}`
+        : 'The model catalog was not found. Check the API style and models path.');
+    }
     throw new Error(`The server returned HTTP ${response.status}. Check its status and try again.`);
   }
   const catalog = await response.json().catch(() => null);
@@ -167,7 +179,8 @@ export async function proxyModels(id, options = {}) {
     });
     if (!res.ok) {
       const text = await res.text();
-      throw new Error(`Upstream models HTTP ${res.status}: ${text.slice(0, 200)}`);
+      const hint = res.status === 404 && hasDoubledV1Segment(url) ? ` ${DOUBLED_V1_HINT}` : '';
+      throw new Error(`Upstream models HTTP ${res.status}: ${text.slice(0, 200)}${hint}`);
     }
     const json = await res.json();
     let normalized = normalizeModelsResponse(profile.apiKind, json);

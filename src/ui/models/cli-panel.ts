@@ -432,7 +432,8 @@ function renderCli(status: AgentCliStatus): CliView {
   const actionLabel = el('span', 'models-cli-card-action');
   const usage = createAccountUsageView(status.kind, {
     request: (kind, options) => deps.usage(kind, options),
-    visible: () => row.isConnected && host()?.classList.contains('is-active') === true,
+    // A host mount (onboarding) is visible while attached; the Models section only while active.
+    visible: () => row.isConnected && (mountTarget !== null || host()?.classList.contains('is-active') === true),
     onChange: (snapshot) => {
       usageSummary.textContent = accountUsageSummary(snapshot);
       const windows = snapshot && ['ready', 'stale'].includes(snapshot.status) ? snapshot.windows : [];

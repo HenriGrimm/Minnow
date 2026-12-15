@@ -73,7 +73,7 @@ mock.module('../../src/ui/git-panel.ts', {
 });
 
 const gitSetup = await import('../../src/chat/git-setup-background.ts');
-const { renderGitNoRepositoryState } = await import('../../src/ui/git-no-repo-state.ts');
+const { gitUnavailableKind, isMissingGitRepositoryError, renderGitNoRepositoryState } = await import('../../src/ui/git-no-repo-state.ts');
 
 function ensureModelSelect(): void {
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: window.localStorage });
@@ -214,5 +214,43 @@ describe('git setup background chat', () => {
     assert.equal(sendCalls.length, 1);
     assert.equal(sendCalls[0]?.text, PROMPT);
     assert.equal(sessionState?.activeId, 'chat-user-open');
+  });
+
+  test('missing or distrusting Git replaces Set up git with the fix', async () => {
+    const missing = "Git isn't installed, or Minnow can't find it. Install Git from https://git-scm.com/downloads, then restart Minnow.";
+    const command = 'git config --global --add safe.directory C:/work/repo';
+    const dubious = 'Git refuses to open this repository because the folder belongs to a different user account '
+      + `(detected dubious ownership). If you trust this folder, run this command, then refresh:\n\n${command}`;
+    assert.equal(gitUnavailableKind(missing), 'git-missing');
+    assert.equal(gitUnavailableKind(dubious), 'dubious-ownership');
+    assert.equal(gitUnavailableKind('Not a git repository'), null);
+    assert.equal(isMissingGitRepositoryError(missing) || isMissingGitRepositoryError(dubious), false);
+
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    renderGitNoRepositoryState(host, { error: missing });
+    assert.equal(host.querySelector('.git-no-repo__title')?.textContent, "Git isn't installed");
+    assert.equal(host.querySelector('.git-no-repo__hint')?.textContent, missing);
+    assert.equal(host.querySelector('.git-no-repo__btn'), null);
+
+    let copied = '';
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => { copied = text; } },
+    });
+    renderGitNoRepositoryState(host, { error: dubious });
+    assert.equal(host.querySelector('.git-no-repo__title')?.textContent, "Git doesn't trust this folder");
+    assert.equal(host.querySelector('.git-no-repo__command')?.textContent, command);
+    const copy = host.querySelector('.git-no-repo__btn') as HTMLButtonElement | null;
+    assert.equal(copy?.textContent, 'Copy command');
+    copy?.click();
+    for (let i = 0; i < 20 && copy?.textContent !== 'Copied'; i += 1) await new Promise((r) => setTimeout(r, 0));
+    assert.equal(copied, command);
+    assert.equal(copy?.textContent, 'Copied');
+    assert.equal(sendCalls.length, 0);
+
+    renderGitNoRepositoryState(host, { error: 'Not a git repository' });
+    assert.equal(host.querySelector('.git-no-repo__btn')?.textContent, 'Set up git');
+    host.remove();
   });
 });

@@ -16,6 +16,7 @@ import {
 } from '../security/secret-box.js';
 import { buildAuthHeaders, secretsFlags } from './auth-headers.js';
 import { getDefaultPaths, getProviderCapabilities } from './paths.js';
+import { stripRedundantV1BaseUrl } from '../../src/lib/normalize-provider-base-url.mjs';
 import {
   validateApiKind,
   validateAgentCliKind,
@@ -127,12 +128,26 @@ export function toProviderPublic(profile, flags) {
 }
 
 /**
+ * Drop a trailing `/v1` from the base URL when the profile's own request paths
+ * add it again (`http://localhost:1234/v1` + `/v1/models` → `/v1/v1/models`).
+ * Applied on every write and every read, so profiles saved before this rule
+ * work without a re-save. Profiles on other paths (`/api/v0/...`) are untouched.
+ * @param {object} profile
+ */
+function withoutRedundantV1(profile) {
+  if (!profile || typeof profile.baseUrl !== 'string' || !profile.baseUrl) return profile;
+  const paths = getDefaultPaths(profile.apiKind, profile);
+  const baseUrl = stripRedundantV1BaseUrl(profile.baseUrl, [paths.modelsPath, paths.chatCompletionsPath, paths.messagesPath]);
+  return baseUrl === profile.baseUrl ? profile : { ...profile, baseUrl };
+}
+
+/**
  * @param {string} id
  */
 async function readProfile(id) {
   const file = path.join(providerDir(id), 'profile.json');
   const raw = await fs.readFile(file, 'utf8');
-  return JSON.parse(raw);
+  return withoutRedundantV1(JSON.parse(raw));
 }
 
 const EMPTY_SECRETS = { apiKey: '', bearerToken: '', cliToken: '', headerOverrides: {} };
@@ -163,9 +178,10 @@ async function readSecrets(id) {
 
 /**
  * @param {string} id
- * @param {object} profile
+ * @param {object} input
  */
-async function writeProfile(id, profile) {
+async function writeProfile(id, input) {
+  const profile = withoutRedundantV1(input);
   const dir = providerDir(id);
   await fs.mkdir(dir, { recursive: true });
   const file = path.join(dir, 'profile.json');

@@ -5,7 +5,7 @@
  */
 
 import { runWorktreeSetupProcess } from '../worktree/setup-process.js';
-import { isGitRepository } from '../tools/git-change-stats.js';
+import { probeGitRepository } from '../tools/git-change-stats.js';
 import { ensureBaselineGitignore } from './baseline-gitignore.js';
 import { getEffectiveWorkspaceRoot } from '../runtime/path-access.js';
 
@@ -76,7 +76,10 @@ async function commitIdentity(cwd, signal) {
 
 /**
  * Initialize git in the workspace: init, baseline .gitignore, initial commit.
- * Idempotent: existing repos skip init; existing HEAD skips the commit.
+ * Idempotent: a repository rooted here skips init, and one with commits is
+ * left untouched. Refuses, writing nothing, when the folder is inside another
+ * repository or Git cannot answer (not installed, dubious ownership): a wrong
+ * "not a repo" answer would write .gitignore into an existing repository.
  *
  * @param {string} [workspaceRoot]
  * @returns {Promise<{
@@ -87,7 +90,7 @@ async function commitIdentity(cwd, signal) {
  *   committed: boolean;
  *   commitSha?: string;
  *   usedFallbackIdentity: boolean;
- * } | { ok: false; error: string }>}
+ * } | { ok: false; error: string; reason?: string }>}
  */
 export async function initializeWorkspaceGit(workspaceRoot, { signal } = {}) {
   signal?.throwIfAborted();
@@ -96,10 +99,38 @@ export async function initializeWorkspaceGit(workspaceRoot, { signal } = {}) {
     return { ok: false, error: 'Workspace root is not set' };
   }
 
-  const probe = signal ? await git(['rev-parse', '--is-inside-work-tree'], root, signal) : null;
-  const alreadyRepo = probe ? probe.code === 0 && probe.stdout.trim() === 'true' : await isGitRepository(root);
+  const probe = await probeGitRepository(root, { signal, run: runWorktreeSetupProcess });
+  signal?.throwIfAborted();
+  if (probe.state === 'git-dir') {
+    return { ok: false, error: 'This folder is inside a Git directory or a bare repository. Choose the project folder instead.' };
+  }
+  if (probe.state !== 'repo' && probe.state !== 'not-repo') {
+    return { ok: false, error: probe.error ?? 'Git could not read this folder', reason: probe.state };
+  }
+  const alreadyRepo = probe.state === 'repo';
   let createdRepo = false;
-  if (!alreadyRepo) {
+  if (alreadyRepo) {
+    // `--show-prefix` is empty only at the top of the work tree.
+    const where = await git(['rev-parse', '--show-prefix', '--show-toplevel'], root, signal);
+    if (where.code !== 0) return { ok: false, error: processError(where) };
+    const [prefix = '', top = ''] = where.stdout.split(/\r?\n/);
+    if (prefix.trim()) {
+      return {
+        ok: false,
+        error: `This folder is already inside the git repository at ${top.trim()}. Minnow will not create a repository inside another one.`,
+      };
+    }
+    if (await hasHead(root, signal)) {
+      return {
+        ok: true,
+        alreadyRepo,
+        createdRepo,
+        gitignoreCreated: false,
+        committed: false,
+        usedFallbackIdentity: false,
+      };
+    }
+  } else {
     // A folder of repos (`frontend/` + `backend/`) must never become one repo:
     // `git add -A` would commit the children as embedded repositories.
     const { discoverWorkspaceRepos, invalidateWorkspaceRepos } = await import('./repos.js');

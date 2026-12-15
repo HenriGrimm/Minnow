@@ -6,7 +6,7 @@ import { after, before, test } from 'node:test';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
 import { schedulerRunHistoryPath } from '../../server/scheduler/paths.js';
 import { listRunsForJob, recoverInterruptedSchedulerRuns } from '../../server/scheduler/runner.js';
-import { createJob, getStoredJobById, mutateStoredJob } from '../../server/scheduler/store.js';
+import { createJob, getStoredJobById, mutateStoredJob, recomputeAllNextRuns } from '../../server/scheduler/store.js';
 
 let home;
 const priorHome = process.env.MINNOW_HOME;
@@ -50,4 +50,48 @@ test('startup clears an orphaned running job and closes its history row', async 
 
   assert.deepEqual(await recoverInterruptedSchedulerRuns(), []);
   assert.equal((await listRunsForJob(job.id)).length, 1);
+});
+
+test('restarts keep a daily interval job on its last-run cadence', async () => {
+  const job = await createJob({
+    label: 'Daily digest',
+    schedule: { kind: 'interval', value: '24h' },
+    prompt: 'Summarize',
+    modeId: 'build',
+    channels: ['in_app'],
+  });
+  await mutateStoredJob(job.id, (stored) => ({
+    ...stored,
+    lastRunAt: '2026-06-14T09:00:00.000Z',
+    nextRunAt: '2026-06-15T09:00:00.000Z',
+  }));
+
+  // Two restarts later the same day do not push the run back.
+  await recomputeAllNextRuns(new Date('2026-06-14T12:00:00.000Z'));
+  assert.equal((await getStoredJobById(job.id)).nextRunAt, '2026-06-15T09:00:00.000Z');
+  await recomputeAllNextRuns(new Date('2026-06-14T23:00:00.000Z'));
+  assert.equal((await getStoredJobById(job.id)).nextRunAt, '2026-06-15T09:00:00.000Z');
+
+  // Quit across several due slots: those are skipped, the cadence holds.
+  await recomputeAllNextRuns(new Date('2026-06-18T10:00:00.000Z'));
+  assert.equal((await getStoredJobById(job.id)).nextRunAt, '2026-06-19T09:00:00.000Z');
+
+  // A record an older build already pushed back returns to its cadence.
+  await mutateStoredJob(job.id, (stored) => ({ ...stored, nextRunAt: '2026-06-19T22:00:00.000Z' }));
+  await recomputeAllNextRuns(new Date('2026-06-18T23:00:00.000Z'));
+  assert.equal((await getStoredJobById(job.id)).nextRunAt, '2026-06-19T09:00:00.000Z');
+});
+
+test('restarts leave paused interval jobs untouched', async () => {
+  const job = await createJob({
+    label: 'Paused',
+    schedule: { kind: 'interval', value: '1h' },
+    prompt: 'Summarize',
+    modeId: 'build',
+    channels: ['in_app'],
+    enabled: false,
+  });
+  const before = (await getStoredJobById(job.id)).nextRunAt;
+  await recomputeAllNextRuns(new Date(Date.now() + 10 * 3_600_000));
+  assert.equal((await getStoredJobById(job.id)).nextRunAt, before);
 });

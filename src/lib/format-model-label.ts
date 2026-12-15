@@ -26,17 +26,22 @@ export interface ModelLabelParts {
   title: string;
 }
 
+/** Model families by slug prefix, spelled the way their makers write them. */
 const BRAND_PREFIXES = [
-  'qwen',
-  'llama',
-  'mistral',
-  'gemma',
-  'phi',
-  'deepseek',
-  'codellama',
-  'granite',
-  'mixtral',
-  'nomic',
+  ['codellama', 'CodeLlama'],
+  ['qwen', 'Qwen'],
+  ['llama', 'Llama'],
+  ['mistral', 'Mistral'],
+  ['gemma', 'Gemma'],
+  ['phi', 'Phi'],
+  ['deepseek', 'DeepSeek'],
+  ['granite', 'Granite'],
+  ['mixtral', 'Mixtral'],
+  ['nomic', 'Nomic'],
+  ['glm', 'GLM'],
+  ['minimax', 'MiniMax'],
+  ['gpt', 'GPT'],
+  ['kimi', 'Kimi'],
 ] as const;
 
 /** Escape text for HTML attribute and element text contexts. */
@@ -73,10 +78,8 @@ function formatSizeToken(token: string): string {
 /** Capitalize known model family prefix on a lowercase slug token. */
 function applyBrandToken(token: string): string {
   const lower = token.toLowerCase();
-  for (const prefix of BRAND_PREFIXES) {
-    if (lower.startsWith(prefix)) {
-      return prefix.charAt(0).toUpperCase() + prefix.slice(1) + token.slice(prefix.length);
-    }
+  for (const [prefix, brand] of BRAND_PREFIXES) {
+    if (lower.startsWith(prefix)) return brand + token.slice(prefix.length);
   }
   return token;
 }

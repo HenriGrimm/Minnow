@@ -14,6 +14,7 @@ import {
   findProbeModelIdForProvider,
 } from '../providers/model-capabilities';
 import { getDefaultPaths, pathsForProvider } from '../providers/paths';
+import { stripRedundantV1BaseUrl } from '../lib/normalize-provider-base-url.mjs';
 import type { ApiKind, AuthStyle, ProviderPublic } from '../providers/types';
 import { createProviderLogo } from '../providers/identity';
 import {
@@ -59,6 +60,15 @@ let providerEditor: { row: HTMLElement; dialog: DialogHandle; confirmation?: Dia
 const providerForms = new WeakMap<HTMLElement, HTMLFormElement>();
 const CUSTOM_API_KIND: ApiKind = 'openai-v1';
 const draftConnectionChecks = new WeakMap<HTMLFormElement, AbortController>();
+const BASE_URL_HINT = 'Server address, such as http://localhost:1234, plus any gateway prefix. Minnow adds /v1 itself.';
+
+/** The base URL to save: a trailing /v1 the request paths add again is dropped. */
+function baseUrlToSave(
+  baseUrl: string,
+  paths: { modelsPath: string; chatCompletionsPath: string; messagesPath?: string },
+): string {
+  return stripRedundantV1BaseUrl(baseUrl, [paths.modelsPath, paths.chatCompletionsPath, paths.messagesPath]);
+}
 
 /** Prefer the top-bar #modelSelect model for this provider, then the active chat binding. */
 function resolveProbePreferredModelId(providerId: string): string | undefined {
@@ -469,7 +479,7 @@ function buildProvidersAddForm(): HTMLFormElement {
     el(
       'p',
       'field-hint',
-      'Server address, including any gateway prefix.',
+      BASE_URL_HINT,
     ),
   );
   form.append(urlField);
@@ -994,7 +1004,7 @@ function buildProviderEditForm(provider: ProviderPublic): HTMLFormElement {
   baseUrlInput.autocomplete = 'off';
   baseUrlInput.spellcheck = false;
   baseUrlInput.value = provider.baseUrl;
-  urlField.append(baseUrlInput);
+  urlField.append(baseUrlInput, el('p', 'field-hint', BASE_URL_HINT));
   fields.append(urlField);
   form.append(fields);
 
@@ -1596,7 +1606,7 @@ function bindProvidersAddForm(): void {
       const result = await createProvider({
         id,
         label,
-        baseUrl,
+        baseUrl: baseUrlToSave(baseUrl, paths),
         apiKind: parseApiKind(apiKindSel),
         authStyle: parseAuthStyle(authStyleInput),
         enabled: enabledInput?.checked !== false,
@@ -1679,8 +1689,8 @@ async function saveProviderEditForm(row: HTMLElement, form: HTMLFormElement): Pr
   const keyValue = apiKeyInput?.value.trim() ?? '';
 
   const label = labelInput?.value.trim() ?? '';
-  const baseUrl = baseUrlInput?.value.trim() ?? '';
-  if (!label || !baseUrl) {
+  const typedBaseUrl = baseUrlInput?.value.trim() ?? '';
+  if (!label || !typedBaseUrl) {
     if (errEl) {
       errEl.textContent = 'Display name and base URL are required.';
       errEl.classList.remove('hidden');
@@ -1698,6 +1708,9 @@ async function saveProviderEditForm(row: HTMLElement, form: HTMLFormElement): Pr
     }
     return;
   }
+  // Show the address that is saved, so the field matches the stored profile.
+  const baseUrl = baseUrlToSave(typedBaseUrl, paths);
+  if (baseUrl !== typedBaseUrl) baseUrlInput.value = baseUrl;
 
   const pricingParsed = parsePricingFromForm(form);
   if (pricingParsed && 'error' in pricingParsed) {

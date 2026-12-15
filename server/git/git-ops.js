@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 
 import { runProcess } from '../process-runner.js';
 import { mayHaveGitRepository } from './repository-probe.js';
-import { isGitRepository } from '../tools/git-change-stats.js';
+import { probeGitRepository } from '../tools/git-change-stats.js';
 import { invalidateRegisteredWorktreeCache } from '../worktree/allowlist.js';
 import { prepareWorktreeEnvironment } from '../worktree/local-environment.js';
 import { mirrorBranchForCheckout } from '../worktree/multi-repo.js';
@@ -50,10 +50,15 @@ function processError(result) {
 
 async function requireGitRepo(cwd) {
   const root = resolveCwd(cwd);
-  if (!(await isGitRepository(root))) {
-    return { ok: false, error: 'Not a git repository' };
+  const probe = await probeGitRepository(root);
+  if (probe.state === 'repo') return { ok: true, cwd: root };
+  // Git missing or refusing the folder is not "no repository": Set up git
+  // would write into an existing repo and then fail on Git's own error.
+  if (probe.state === 'git-missing' || probe.state === 'dubious-ownership' || probe.state === 'error') {
+    return { ok: false, error: probe.error, reason: probe.state,
+      ...(probe.safeDirectoryCommand ? { safeDirectoryCommand: probe.safeDirectoryCommand } : {}) };
   }
-  return { ok: true, cwd: root };
+  return { ok: false, error: 'Not a git repository' };
 }
 
 async function withIndexMutation(cwd, operation) {
@@ -79,12 +84,11 @@ export function parsePorcelainStatus(text, nulDelimited = false) {
     if (!line) continue;
 
     if (line.startsWith('##')) {
-      const header = line.slice(3).trim();
+      // An unborn branch reads `## No commits yet on main[...origin/main [gone]]`
+      // (`Initial commit on` before Git 2.15); a detached HEAD `## HEAD (no branch)`.
+      const header = line.slice(3).trim().replace(/^(?:No commits yet|Initial commit) on /, '');
       const branchPart = header.split('...')[0]?.trim() ?? '';
-      branch =
-        branchPart === 'HEAD (no branch)' || branchPart.startsWith('HEAD (')
-          ? 'HEAD'
-          : branchPart;
+      branch = branchPart.startsWith('HEAD (') ? 'HEAD' : branchPart;
 
       const bracket = header.match(/\[(.+)\]/);
       if (bracket) {
@@ -387,27 +391,47 @@ export async function readGitOperation(cwd) {
   if (sequencer) return 'sequencer';
 }
 
-async function diffWorkingTree(repoCwd) {
-  const parts = [];
+/** Untracked files a working-tree patch includes; the same caps as status line totals. */
+const WORKING_TREE_UNTRACKED_FILES = 12;
+const WORKING_TREE_UNTRACKED_BYTES = 512_000;
 
-  const unstaged = await git(['diff'], repoCwd);
+async function diffWorkingTree(repoCwd) {
+  // -z keeps spaces and non-ASCII names unquoted; --untracked-files=all lists
+  // each file in a new folder instead of one `newdir/` entry. The patch is
+  // model input, so its headers keep non-ASCII names readable too.
+  const [unstaged, statusResult, topResult] = await Promise.all([
+    git(['-c', 'core.quotePath=false', 'diff'], repoCwd),
+    git(['status', '--porcelain=v1', '-z', '--untracked-files=all'], repoCwd),
+    git(['rev-parse', '--show-toplevel'], repoCwd),
+  ]);
   if (unstaged.code !== 0) {
     return { ok: false, error: processError(unstaged) };
   }
-  if (unstaged.stdout?.trim()) parts.push(unstaged.stdout.trimEnd());
-
-  const statusResult = await git(['status', '--porcelain=v1'], repoCwd);
   if (statusResult.code !== 0) {
     return { ok: false, error: processError(statusResult) };
   }
 
+  const parts = [];
+  if (unstaged.stdout?.trim()) parts.push(unstaged.stdout.trimEnd());
+
+  // Porcelain paths are relative to the repository root, not the cwd.
+  const top = topResult.code === 0 && topResult.stdout.trim() ? topResult.stdout.trim() : repoCwd;
+  const included = [];
+  for (const file of parsePorcelainStatus(statusResult.stdout, true).untracked) {
+    if (included.length >= WORKING_TREE_UNTRACKED_FILES) break;
+    const stat = await fs.lstat(path.join(top, file.path)).catch(() => null);
+    if (!stat || (!stat.isFile() && !stat.isSymbolicLink()) || stat.size > WORKING_TREE_UNTRACKED_BYTES) continue;
+    included.push(file.path);
+  }
+
   const nullDev = process.platform === 'win32' ? 'NUL' : '/dev/null';
-  for (const line of (statusResult.stdout ?? '').split('\n')) {
-    if (!line.startsWith('?? ')) continue;
-    const filePath = line.slice(3).trim();
-    if (!filePath) continue;
-    const untracked = await git(['diff', '--no-index', '--', nullDev, filePath], repoCwd);
-    if (untracked.stdout?.trim()) parts.push(untracked.stdout.trimEnd());
+  for (let index = 0; index < included.length; index += 4) {
+    const results = await Promise.all(included.slice(index, index + 4).map(
+      (file) => git(['-c', 'core.quotePath=false', 'diff', '--no-index', '--', nullDev, file], top)));
+    // --no-index exits 1 when the inputs differ; above 1 is an error.
+    for (const untracked of results) {
+      if (untracked.code <= 1 && untracked.stdout?.trim()) parts.push(untracked.stdout.trimEnd());
+    }
   }
 
   return { ok: true, patch: parts.join('\n\n') };

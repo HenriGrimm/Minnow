@@ -80,5 +80,5 @@ export function classifyChatToolCall(
   policy: ChatPolicySnapshot,
   name: string,
   args?: Record<string, unknown>,
-  options?: { workspaceRoot?: string; workspaceFolders?: readonly PermissionFolder[]; homeDir?: string },
+  options?: { workspaceRoot?: string; workspaceFolders?: readonly PermissionFolder[]; homeDir?: string; minnowHome?: string },
 ): ClassifiedAction;

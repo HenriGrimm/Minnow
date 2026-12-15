@@ -12,7 +12,7 @@ import {
   encryptSecretPayload,
   isEncryptedSecretPayload,
 } from '../security/secret-box.js';
-import { computeNextRun, validateSchedule } from './schedule.js';
+import { computeNextRun, computeResumedNextRun, validateSchedule } from './schedule.js';
 import { schedulerJobsPath } from './paths.js';
 import { renameSchedulerFile } from './atomic-file.js';
 import { normalizeGithubWatch } from './github-watch-config.js';
@@ -382,17 +382,20 @@ export async function recoverInterruptedJobs(activeJobIds = new Set()) {
   });
 }
 
-/** Recompute nextRunAt for all enabled jobs after server restart. */
-export async function recomputeAllNextRuns() {
+/**
+ * Recompute nextRunAt for all enabled jobs after server restart. Interval jobs
+ * stay on their lastRunAt/createdAt cadence; runs missed while quit are skipped.
+ * @param {Date} [now]
+ */
+export async function recomputeAllNextRuns(now = new Date()) {
   return withWriteLock(async () => {
     const store = await readStoreUnlocked();
-    const now = new Date();
     let changed = false;
     store.jobs = store.jobs.map((job) => {
       if (!job.enabled || job.running) {
         return job;
       }
-      const nextRunAt = computeNextRun(job, now);
+      const nextRunAt = computeResumedNextRun(job, now);
       if (nextRunAt === job.nextRunAt) {
         return job;
       }

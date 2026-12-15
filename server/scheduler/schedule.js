@@ -100,3 +100,33 @@ export function computeNextRun(job, now = new Date()) {
   });
   return interval.next().toDate().toISOString();
 }
+
+/**
+ * Next run for a job the server is resuming after a restart. Interval jobs
+ * keep their cadence: the next slot is anchor + k × interval, where the anchor
+ * is the last run (or creation, if the job never ran) and k is the smallest
+ * step landing after now. Slots that fell while Minnow was quit are skipped,
+ * not run late. Restarting never pushes an interval job back, which
+ * computeNextRun (now + interval) would. Cron jobs are already pinned to the
+ * clock, so they resolve exactly as computeNextRun does.
+ * @param {{ schedule: { kind: 'interval' | 'cron' | 'manual'; value: string }; lastRunAt?: string; createdAt?: string }} job
+ * @param {Date} [now]
+ * @returns {string | undefined} undefined for manual schedules
+ */
+export function computeResumedNextRun(job, now = new Date()) {
+  const schedule = validateSchedule(job.schedule);
+  if (schedule.kind !== 'interval') {
+    return computeNextRun(job, now);
+  }
+  const ms = parseInterval(schedule.value);
+  const nowMs = now.getTime();
+  const lastRunMs = Date.parse(job.lastRunAt ?? '');
+  const anchor = Number.isFinite(lastRunMs) ? lastRunMs : Date.parse(job.createdAt ?? '');
+  // No usable anchor, or one ahead of the clock (the clock moved back): never
+  // schedule further out than one interval from now.
+  if (!Number.isFinite(anchor) || anchor > nowMs) {
+    return new Date(nowMs + ms).toISOString();
+  }
+  const steps = Math.floor((nowMs - anchor) / ms) + 1;
+  return new Date(anchor + steps * ms).toISOString();
+}

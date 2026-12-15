@@ -61,6 +61,10 @@ describe('decision table', () => {
     assert.equal(decide('auto', 'read_file', { path: '.env' }), 'ask');
     assert.equal(decide('auto', 'read_file', { path: '.env.example' }), 'allow');
     assert.equal(decide('full', 'save_file', { path: `${HOME}/.minnow/.key` }), 'deny');
+    for (const path of [`${HOME}/.git-credentials`, `${HOME}/.config/gh/hosts.yml`, `${HOME}/AppData/Roaming/GitHub CLI/hosts.yml`,
+      `${HOME}/.claude/.credentials.json`, `${HOME}/.codex/auth.json`]) {
+      assert.equal(decide('auto', 'read_file', { path }), 'ask', path);
+    }
   });
 
   test('browser origins follow the level with no allowlist', () => {
@@ -134,6 +138,117 @@ describe('shell', () => {
   test('grant prefix', () => {
     const action = classifyToolCall('execute_command', { command: 'npm test -- --watch' }, opts);
     assert.equal(action.grant?.key, 'shell:npm test');
+  });
+
+  test('grants for gh and package scripts name the verb', () => {
+    const key = (command) => classifyToolCall('execute_command', { command }, opts).grant?.key;
+    assert.equal(key('gh pr view 1 --json url'), 'shell:gh pr view');
+    assert.equal(key('npm run lint -- --fix'), 'shell:npm run lint');
+    assert.equal(key('git status'), 'shell:git status');
+    assert.equal(decide('auto', 'execute_command', { command: 'gh pr merge 1' }, { grants: ['shell:gh pr view'] }), 'ask');
+  });
+});
+
+describe('shell read-only bypasses', () => {
+  const c = (cmd) => classifyShellCommand(cmd, { workspaceRoot: WS, homeDir: HOME });
+
+  test('wrappers classify the command they run', () => {
+    for (const cmd of ['env rm -rf ~', 'env -S "rm -rf ~"', 'command rm -rf ~', 'nice -n 5 rm -rf ~', 'timeout 5 rm -rf ~']) {
+      assert.equal(c(cmd).readOnly, false, cmd);
+      assert.equal(c(cmd).risk, 'high', cmd);
+    }
+    assert.equal(c('env node script.js').readOnly, false);
+    assert.equal(c('find . -name "*.log" | xargs rm').risk, 'high');
+    assert.equal(c('env').readOnly, true);
+    assert.equal(c('echo a | xargs echo').readOnly, true);
+  });
+
+  test('git options that write, run programs or swap config are not read-only', () => {
+    for (const cmd of ['git grep -O"sh -c id" x', 'git grep --open-files-in-pager=vim x', 'git log --output=~/.bashrc',
+      'git diff --ext-diff', 'git -c core.fsmonitor=./evil.sh status', 'git --config-env=core.pager=EVIL log',
+      'git log --textconv -p']) {
+      assert.equal(c(cmd).readOnly, false, cmd);
+    }
+    assert.equal(c('git -C sub status').readOnly, true);
+    assert.equal(c('git grep -n TODO').readOnly, true);
+  });
+
+  test('environment that makes a reader run code is not read-only', () => {
+    assert.equal(c('LESSOPEN="|./x.sh %s" less README.md').readOnly, false);
+    assert.equal(c('GIT_PAGER=cat git log -3').readOnly, true);
+    assert.equal(c('NO_COLOR=1 npm ls').readOnly, true);
+  });
+
+  test('reader flags that write files are not read-only', () => {
+    assert.equal(c('sort -o out.txt in.txt').readOnly, false);
+    assert.equal(c('sort in.txt').readOnly, true);
+    assert.equal(c('yq -i ".a=1" f.yml').readOnly, false);
+  });
+
+  test('git branch, tag and reflog are read-only only in their listing forms', () => {
+    for (const cmd of ['git branch', 'git branch -a -vv', 'git branch --contains HEAD', 'git branch --list "fix/*"',
+      'git branch --show-current', 'git tag -l "v*"', 'git reflog', 'git stash list', 'git worktree list']) {
+      assert.equal(c(cmd).readOnly, true, cmd);
+    }
+    for (const cmd of ['git branch newname', 'git branch -u origin/x', 'git tag v1', 'git remote add x u', 'git stash']) {
+      assert.equal(c(cmd).readOnly, false, cmd);
+    }
+    assert.equal(c('git branch -f main origin/main').risk, 'high');
+    assert.equal(c('git reflog expire --all').risk, 'high');
+  });
+
+  test('commands that print a saved credential always ask, and grants do not cover them', () => {
+    for (const cmd of ['gh auth token', 'gh auth status --show-token', 'git credential fill', 'security find-generic-password -s x -w']) {
+      assert.equal(c(cmd).risk, 'high', cmd);
+      assert.equal(decide('auto', 'execute_command', { command: cmd }, { grants: ['shell:gh auth', 'shell:git credential'] }), 'ask', cmd);
+    }
+    assert.equal(c('gh auth status').risk, 'low');
+  });
+
+  test('nested shells are classified', () => {
+    assert.equal(c('bash -c "rm -rf ~"').risk, 'high');
+    assert.equal(c('bash -c "ls"').readOnly, true);
+    assert.equal(c('powershell -enc SQBFAFgA').readOnly, false);
+  });
+});
+
+describe('floor (encryption key and secret stores)', () => {
+  const MH = `${HOME}/.minnow`;
+  const fopts = { workspaceRoots: [WS], homeDir: HOME, minnowHome: MH };
+  const shell = (level, command) => decidePermission(level, classifyToolCall('execute_command', { command }, fopts)).decision;
+  const file = (level, name, path) => decidePermission(level, classifyToolCall(name, { path }, fopts)).decision;
+
+  test('shell reads of the key and secret stores are denied in every level', () => {
+    for (const cmd of [
+      'cat ~/.minnow/.key', 'cat $HOME/.minnow/.key', 'cat ${HOME}/.minnow/.key', 'type %USERPROFILE%\\.minnow\\.key',
+      'Get-Content $env:USERPROFILE/.minnow/.key', 'Get-Content -Path "~/.minnow/.key"', 'cat ~/.MINNOW/.KEY',
+      'cat ~/.minnow/.k*', 'cat ~/.minnow/providers/*/secrets.json', 'cat ~/.minnow/providers/openai/secrets.json',
+      'cat ~/.minnow/session-token', 'cat ~/.minnow/mcp/secrets.json', 'cd ~/.minnow && cat .key',
+      'bash -c "cat ~/.minnow/.key"', 'pwsh -Command "Get-Content ~/.minnow/.key"', 'cat $MINNOW_HOME/.key',
+      'rg token ~/.minnow', 'grep -r key ~/.minnow/secrets', 'cp ~/.minnow/.key /tmp/k',
+    ]) {
+      for (const level of ['manual', 'auto', 'full']) assert.equal(shell(level, cmd), 'deny', `${level}: ${cmd}`);
+    }
+  });
+
+  test('other Minnow files and project .minnow folders are not the floor', () => {
+    assert.equal(shell('auto', 'ls ~/.minnow/logs'), 'allow');
+    assert.equal(shell('full', 'cat ~/.minnow/logs/server.log'), 'allow');
+    assert.equal(shell('auto', 'cat .minnow/design/annotations.json'), 'allow');
+    assert.equal(shell('auto', 'grep -rn ".minnow/.key" src'), 'allow');
+  });
+
+  test('file tools deny the key, secret stores and session token', () => {
+    for (const path of [`${MH}/.key`, `${MH}/session-token`, `${MH}/providers/x/secrets.json`, `${MH}/mcp/secrets.json`, `${HOME}/.MINNOW/.KEY`]) {
+      assert.equal(file('full', 'read_file', path), 'deny', path);
+    }
+    assert.equal(file('full', 'read_file', `${MH}/config.json`), 'allow');
+  });
+
+  test('a custom Minnow home is the floor; a home-named folder elsewhere is not', () => {
+    const custom = { workspaceRoots: [WS], homeDir: HOME, minnowHome: '/data/minnow-home' };
+    assert.equal(decidePermission('full', classifyToolCall('read_file', { path: '/data/minnow-home/.key' }, custom)).decision, 'deny');
+    assert.equal(decidePermission('full', classifyToolCall('execute_command', { command: 'cat /data/minnow-home/.key' }, custom)).decision, 'deny');
   });
 });
 

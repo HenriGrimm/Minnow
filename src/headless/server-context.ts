@@ -12,7 +12,7 @@ let restoreFetch: (() => void) | null = null;
 let headlessWorkspace = '';
 
 /** Resolve ~/.minnow (or MINNOW_HOME override) without importing server/* from src/. */
-function resolveMinnowHome(): string {
+export function resolveMinnowHome(): string {
   const override = process.env.MINNOW_HOME?.trim() || process.env.SPEEDCHAT_HOME?.trim();
   return override ? path.resolve(override) : path.join(os.homedir(), '.minnow');
 }

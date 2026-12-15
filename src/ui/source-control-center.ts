@@ -38,6 +38,7 @@ import {
 } from './git-advanced-actions';
 import { checkoutBranchWithChoice, checkoutRecoveryActions } from './git-checkout-confirm';
 import {
+  gitUnavailableKind,
   isMissingGitRepositoryError,
   renderGitNoRepositoryState,
 } from './git-no-repo-state';
@@ -825,8 +826,8 @@ const gitStatePoll = createPollingTask(async signal => {
       setNoRepo(false);
       return;
     }
-    if (discoveryFailed || isMissingGitRepositoryError(status.error)) {
-      setNoRepo(true);
+    if (discoveryFailed || isMissingGitRepositoryError(status.error) || gitUnavailableKind(status.error)) {
+      setNoRepo(true, status.error);
       return;
     }
     setNoRepo(false);
@@ -1176,12 +1177,14 @@ function paintForgeChip(): void {
     : forge.reason;
 }
 
-function setNoRepo(active: boolean): void {
+/** `error` shows the Git-missing / untrusted-folder variant instead of Set up git. */
+function setNoRepo(active: boolean, error?: string): void {
   root?.classList.toggle('scc-root--no-repo', active);
   if (!noRepoEl) return;
 
   noRepoEl.hidden = !active;
-  const state = discoveryFailed ? 'failed' : 'empty';
+  const unavailable = gitUnavailableKind(error);
+  const state = discoveryFailed ? 'failed' : unavailable ?? 'empty';
   if (active && (!noRepoEl.firstChild || noRepoEl.dataset.state !== state)) {
     noRepoEl.dataset.state = state;
     if (discoveryFailed) {
@@ -1190,7 +1193,7 @@ function setNoRepo(active: boolean): void {
         body: 'Minnow could not read the repositories in this workspace.',
         action: button({ label: 'Retry repository discovery', onClick: () => void showCheckoutScope(viewingCheckout(), true) }),
       }));
-    } else renderGitNoRepositoryState(noRepoEl);
+    } else renderGitNoRepositoryState(noRepoEl, { error });
   }
   if (!active) noRepoEl.replaceChildren();
 }

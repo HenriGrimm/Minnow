@@ -362,6 +362,20 @@ export async function sendManagedChatAction(chatId: string, action: RemoteChatAc
   return body.receipt;
 }
 
+/** A conversation a caller waited on was stopped (by the user or a scope stop), not failed. */
+export class ConversationStoppedError extends Error {
+  readonly code = 'stopped';
+  constructor(message = 'The conversation was stopped.') {
+    super(message);
+    this.name = 'ConversationStoppedError';
+  }
+}
+
+/** True for a {@link ConversationStoppedError}, including one re-thrown across modules. */
+export function isConversationStoppedError(error: unknown): boolean {
+  return error instanceof ConversationStoppedError || (error as { code?: unknown } | null)?.code === 'stopped';
+}
+
 /** Programmatic callers that need completion wait on their own immutable receipt. */
 export async function waitForManagedCommand(receipt: ManagedChatReceipt, signal?: AbortSignal): Promise<ManagedChatReceipt> {
   let current = receipt;
@@ -384,7 +398,8 @@ export async function waitForManagedCommand(receipt: ManagedChatReceipt, signal?
       });
       current = await read();
     }
-    if (current.state !== 'settled') throw new Error(current.error?.message || (current.state === 'cancelled' ? 'The conversation was stopped.' : 'The conversation failed.'));
+    if (current.state === 'cancelled') throw new ConversationStoppedError(current.error?.message || undefined);
+    if (current.state !== 'settled') throw new Error(current.error?.message || 'The conversation failed.');
     return current;
   } catch (error) {
     if (signal?.aborted) {

@@ -71,9 +71,17 @@ export async function runIssueWorkspaceChat(
     }));
     const { sendProgrammaticChatText } = await import('../messaging');
     void sendProgrammaticChatText(chat, seed, { issue: snapshot, validAttachments: attachments, parseSlash: false, requiredSkillId: workflowSkillForMode(modeId), ownsGlobalStreaming: false, requireCompletedTurn: true }).catch(async (error: unknown) => {
+      const { isConversationStoppedError } = await import('../managed-chat-client');
+      const { showToast } = await import('../../ui/toast');
+      // Stop is the user's choice, not a failure: the issue reads "Stopped" and no error toast shows.
+      if (isConversationStoppedError(error)) {
+        const current = getChatRunActivity(chat.id, chat);
+        if (!current || current === 'failed') setChatRunActivity(chat.id, 'stopped');
+        appendIssueActivity(issue.id, { kind: 'chat-stopped', actorKind: 'user', data: { chatId: chat.id } });
+        return;
+      }
       if (!getChatRunActivity(chat.id, chat)) setChatRunActivity(chat.id, 'failed');
       appendIssueActivity(issue.id, { kind: 'chat-failed', actorKind: 'system', data: { chatId: chat.id, error: error instanceof Error ? error.message : String(error) } });
-      const { showToast } = await import('../../ui/toast');
       showToast(error instanceof Error ? error.message : String(error), 'error');
     });
     clearIssueLaunchModel(`${issue.workspacePath}\0${issueId}`);
