@@ -137,6 +137,30 @@ test('setup traps focus and Set up later restores focus and prevents repeat prom
   }
 });
 
+test('Escape closes setup and says where to run it again', async () => {
+  const win = new Window({ url: 'http://localhost:9473' });
+  const previousFetch = globalThis.fetch;
+  installHappyDomGlobals(win, { fetch: async () => Response.json({ data: [], providers: [] }) });
+  setStorageModeForTests('localStorage');
+  const { resetToastsForTests } = await import('../../src/ui/toast.ts');
+  try {
+    document.body.innerHTML = '<main id="osStage"></main>';
+    await mountOnboarding({ force: true });
+    const escape = new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    win.document.activeElement!.dispatchEvent(escape);
+    await waitUntil(() => !isOnboardingMounted());
+    assert.ok(JSON.parse(win.localStorage.getItem('minnow.onboarding.v1')!).completedAt);
+    const notice = 'Setup closed. You can run it again from Settings → General → Startup and setup.';
+    await waitUntil(() => (win.document.body.textContent ?? '').includes(notice));
+  } finally {
+    await unmountOnboarding(false);
+    resetToastsForTests();
+    globalThis.fetch = previousFetch;
+    setStorageModeForTests(null);
+    win.close();
+  }
+});
+
 test('a legacy setup on permissions can finish from its selected model', async () => {
   const win = new Window({ url: 'http://localhost:9473' });
   const previousFetch = globalThis.fetch;

@@ -150,6 +150,15 @@ function finish(): Promise<void> {
   return unmountOnboarding(true);
 }
 
+const SETUP_CLOSED_NOTICE = 'Setup closed. You can run it again from Settings → General → Startup and setup.';
+
+/** Escape closes setup like any overlay, but it is easy to press by accident: say how to get back. */
+async function closeWithEscape(): Promise<void> {
+  await finish();
+  const { notify } = await import('../ui/toast');
+  notify({ tone: 'info', message: SETUP_CLOSED_NOTICE });
+}
+
 /** Tear down the overlay and release its second-window claim. */
 export async function unmountOnboarding(complete = false): Promise<void> {
   if (!rootEl || !ctx) return;
@@ -192,7 +201,7 @@ function onKeyDown(event: KeyboardEvent): void {
   }
   if (event.key === 'Escape' && !restoring) {
     event.preventDefault();
-    void runNavigation(finish);
+    void runNavigation(closeWithEscape);
   }
 }
 
