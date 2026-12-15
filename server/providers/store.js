@@ -337,11 +337,27 @@ async function migrateProviderCapabilities() {
         changed = true;
       }
     }
+    if (migrateAgentCliHelperTasksDefault(profile)) changed = true;
     if (changed) {
       profile.updatedAt = new Date().toISOString();
       await writeProfile(id, profile);
     }
   }
+}
+
+/**
+ * Helper tasks for subscription CLIs used to default to off, so a stored `false`
+ * was almost never a choice. Turn them on once; a later explicit off sticks.
+ * @param {Record<string, any>} profile
+ * @returns {boolean} whether the profile changed
+ */
+function migrateAgentCliHelperTasksDefault(profile) {
+  if (profile.apiKind !== 'agent-cli-v1' || !profile.agentCli || profile.utilityRolesDefaultApplied === true) {
+    return false;
+  }
+  profile.agentCli = { ...profile.agentCli, allowUtilityRoles: true };
+  profile.utilityRolesDefaultApplied = true;
+  return true;
 }
 
 /**
@@ -758,6 +774,7 @@ async function ensureAgentCliProvider(kind, enabled) {
     supportsExtendedSamplers: false,
     customHeaders: {},
     agentCli: validateAgentCliProfile({ kind: defaults.kind }),
+    utilityRolesDefaultApplied: true,
     createdAt: now,
     updatedAt: now,
   };

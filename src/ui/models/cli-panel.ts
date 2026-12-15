@@ -286,7 +286,7 @@ function renderSettingsForm(status: AgentCliStatus): {
   utilityLabel.append(
     utility,
     el('span', 'models-cli-check__copy', 'Allow helper tasks'),
-    el('span', 'models-cli-field__hint', 'Use this CLI for summaries, chat titles, and other utility tasks.'),
+    el('span', 'models-cli-field__hint', 'Use this subscription for chat titles, summaries, and other helper tasks. On by default.'),
   );
   advancedBody.append(utilityLabel);
   advanced.append(el('summary', undefined, 'Advanced settings'), advancedBody);

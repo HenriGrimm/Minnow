@@ -34,7 +34,7 @@ export function __resetAgentCliPumpMocksForTests() {
 }
 
 export function agentCliRoleAllowed(state, settings) {
-  if (settings.allowUtilityRoles === true) return true;
+  if (settings.allowUtilityRoles !== false) return true;
   if (UTILITY_ROLES.has(state.fallbackRole)) return false;
   return !!state.fallbackRole || state.persist === true;
 }

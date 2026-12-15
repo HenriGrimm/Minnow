@@ -287,9 +287,13 @@ test('oversized and unterminated/bannner-only output fails without fabricated te
   assert.deepEqual(await readdir(join(home, 'tmp', 'agent-cli')), []);
 });
 
-test('background work requires explicit opt-in but agents and board roles remain selectable', () => {
-  for (const role of ['utility', 'chat-titles', 'goal-eval', 'editor-completion', 'context-summarize', null]) assert.equal(agentCliRoleAllowed({ fallbackRole: role }, {}), false);
-  for (const role of ['default', 'sub-agent', 'research', 'builder']) assert.equal(agentCliRoleAllowed({ fallbackRole: role }, {}), true);
+test('background work runs by default; turning helper tasks off keeps agents and board roles selectable', () => {
+  const off = { allowUtilityRoles: false };
+  for (const role of ['utility', 'chat-titles', 'goal-eval', 'editor-completion', 'context-summarize', null]) {
+    assert.equal(agentCliRoleAllowed({ fallbackRole: role }, {}), true);
+    assert.equal(agentCliRoleAllowed({ fallbackRole: role }, off), false);
+  }
+  for (const role of ['default', 'sub-agent', 'research', 'builder']) assert.equal(agentCliRoleAllowed({ fallbackRole: role }, off), true);
   assert.equal(agentCliRoleAllowed({ fallbackRole: 'utility' }, { allowUtilityRoles: true }), true);
 });
 

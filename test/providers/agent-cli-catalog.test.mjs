@@ -76,7 +76,7 @@ describe('agent CLI provider seam and static catalog', () => {
     assert.deepEqual(validateAgentCliProfile({ kind: 'claude' }), {
       kind: 'claude',
       sessionMode: 'auto',
-      allowUtilityRoles: false,
+      allowUtilityRoles: true,
       maxConcurrent: 1,
     });
   });

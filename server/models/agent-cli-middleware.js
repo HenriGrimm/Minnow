@@ -68,7 +68,7 @@ export async function getAgentCliStatus(kind, options = {}) {
   const { profile, secrets } = await getAgentCliProviderConfig(kind);
   const agentCli = profile?.agentCli ?? {
     kind,
-    allowUtilityRoles: false,
+    allowUtilityRoles: true,
     maxConcurrent: 1,
     sessionMode: 'auto',
   };
@@ -94,7 +94,7 @@ export async function getAgentCliStatus(kind, options = {}) {
     ...(detection.resolvedBinPath ? { binPath: detection.resolvedBinPath } : {}),
     ...(agentCli.binPath ? { binPathOverride: agentCli.binPath } : {}),
     hasCliToken: Boolean(secrets.cliToken?.trim()),
-    allowUtilityRoles: agentCli.allowUtilityRoles === true,
+    allowUtilityRoles: agentCli.allowUtilityRoles !== false,
     maxConcurrent: agentCli.maxConcurrent,
     ...(typeof agentCli.interactive === 'boolean' ? { interactive: agentCli.interactive } : {}),
     ...(typeof agentCli.contextWindowTokens === 'number' ? { contextWindowTokens: agentCli.contextWindowTokens } : {}),

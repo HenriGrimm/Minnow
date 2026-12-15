@@ -139,7 +139,8 @@ export function validateAgentCliProfile(raw, options = {}) {
   }
   if (!options.partial || input.sessionMode !== undefined) out.sessionMode = 'auto';
   if (!options.partial) {
-    out.allowUtilityRoles = input.allowUtilityRoles === true;
+    // Helper tasks (titles, summaries) are on unless the user turned them off.
+    out.allowUtilityRoles = input.allowUtilityRoles !== false;
     out.maxConcurrent = input.maxConcurrent === undefined ? 1 : input.maxConcurrent;
   }
   return out;
