@@ -7,6 +7,7 @@
  */
 
 import { detectConfigServer, isConfigServerMode, getStorageMode, onConfigServerDetected } from './storage-mode';
+import { saveMetaBlockPatch } from './meta-block-save';
 
 export interface UtilityModelConfig {
   modelId: string;
@@ -51,9 +52,9 @@ function writeLocal(config: UtilityModelConfig): void {
   }
 }
 
-async function fetchFromServer(): Promise<UtilityModelConfig> {
+async function fetchFromServer(): Promise<UtilityModelConfig | null> {
   const res = await fetch('/api/config/meta', { cache: 'no-store' });
-  if (!res.ok) return readLocal();
+  if (!res.ok) return null;
   const meta = (await res.json()) as Record<string, unknown>;
   return parseUtilityModelBlock(meta.utilityModel);
 }
@@ -62,7 +63,10 @@ export async function loadUtilityModelConfig(): Promise<UtilityModelConfig> {
   if (cached) return cached;
   await detectConfigServer();
   const storageMode = getStorageMode();
-  cached = isConfigServerMode(storageMode) ? await fetchFromServer() : readLocal();
+  const loaded = isConfigServerMode(storageMode) ? await fetchFromServer() : readLocal();
+  // A failed server read shows the local copy without caching it.
+  if (!loaded) return readLocal();
+  cached = loaded;
   writeLocal(cached);
   return cached;
 }
@@ -84,12 +88,16 @@ export async function saveUtilityModelConfig(
     providerId: patch.providerId !== undefined ? patch.providerId : current.providerId,
     followups: patch.followups ?? current.followups ?? 'chat',
   };
+  const previous = cached;
   cached = next;
   writeLocal(next);
-  await fetch('/api/config/meta', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ utilityModel: next }),
+  await saveMetaBlockPatch('utilityModel', next, patch, {
+    label: 'utility model settings',
+    revert: () => {
+      if (cached !== next) return;
+      cached = previous;
+      writeLocal(previous ?? current);
+    },
   });
 }
 

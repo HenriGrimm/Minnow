@@ -9,6 +9,7 @@ import {
   foldAutopilotDefaultStatus,
 } from '../lib/leftover-autonomy.mjs';
 import { detectConfigServer, readConfigMeta, isServerStorageMode, onConfigServerDetected } from './storage-mode';
+import { pickPatchedFields, putMetaPatch, showSettingsSaveFailed } from './meta-block-save';
 
 /** Stored isolation sentinel `auto` means derive from board concurrency at resolve time. */
 export type AutopilotIsolationMode = 'auto' | 'off' | 'per-task' | 'per-wave' | 'per-board';
@@ -229,9 +230,9 @@ function writeLocalAutopilotMeta(config: AutopilotMeta): void {
   localStorage.setItem(AUTOPILOT_META_STORAGE_KEY, JSON.stringify(config));
 }
 
-async function fetchAutopilotFromServer(): Promise<AutopilotMeta> {
+async function fetchAutopilotFromServer(): Promise<AutopilotMeta | null> {
   const meta = await readConfigMeta();
-  return meta ? parseAutopilotMeta(meta.autopilot) : readLocalAutopilotMeta();
+  return meta ? parseAutopilotMeta(meta.autopilot) : null;
 }
 
 /** Load global autopilot meta (cached until reset). */
@@ -242,9 +243,12 @@ export async function loadAutopilotMeta(): Promise<AutopilotMeta> {
 
   await detectConfigServer();
   const serverUp = isServerStorageMode();
-  cachedAutopilot = serverUp
+  const loaded = serverUp
     ? await fetchAutopilotFromServer()
     : readLocalAutopilotMeta();
+  // A failed server read shows the local copy without caching it.
+  if (!loaded) return readLocalAutopilotMeta();
+  cachedAutopilot = loaded;
   writeLocalAutopilotMeta(cachedAutopilot);
   return cachedAutopilot;
 }
@@ -319,14 +323,21 @@ export async function saveAutopilotMeta(
   const current = await loadAutopilotMeta();
   const merged = parseAutopilotMeta({ ...current, ...patch });
 
+  const previous = cachedAutopilot;
   cachedAutopilot = merged;
   writeLocalAutopilotMeta(merged);
+  if (!isServerStorageMode()) return merged;
 
-  await fetch('/api/config/meta', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ autopilot: merged }),
-  });
+  try {
+    await putMetaPatch({ autopilot: pickPatchedFields(merged, patch) });
+  } catch {
+    if (cachedAutopilot === merged) {
+      cachedAutopilot = previous;
+      writeLocalAutopilotMeta(previous ?? current);
+    }
+    showSettingsSaveFailed('Autopilot settings');
+    return current;
+  }
 
   return merged;
 }

@@ -8,6 +8,7 @@ import {
   type ThinkingGlobalDefault,
 } from '../agents/thinking-types';
 import { detectConfigServer, readConfigMeta, isServerStorageMode, onConfigServerDetected } from './storage-mode';
+import { saveMetaBlockPatch } from './meta-block-save';
 
 export interface ThinkingGlobalMeta {
   defaultMode: ThinkingGlobalDefault;
@@ -54,9 +55,9 @@ function writeLocalThinkingMeta(config: ThinkingGlobalMeta): void {
   localStorage.setItem(THINKING_META_STORAGE_KEY, JSON.stringify(config));
 }
 
-async function fetchThinkingFromServer(): Promise<ThinkingGlobalMeta> {
+async function fetchThinkingFromServer(): Promise<ThinkingGlobalMeta | null> {
   const meta = await readConfigMeta();
-  return meta ? parseThinkingBlock(meta.thinking) : readLocalThinkingMeta();
+  return meta ? parseThinkingBlock(meta.thinking) : null;
 }
 
 /** Load global thinking meta (cached until reset). */
@@ -64,7 +65,10 @@ export async function loadThinkingMeta(): Promise<ThinkingGlobalMeta> {
   if (cachedThinking) return cachedThinking;
   await detectConfigServer();
   const serverUp = isServerStorageMode();
-  cachedThinking = serverUp ? await fetchThinkingFromServer() : readLocalThinkingMeta();
+  const loaded = serverUp ? await fetchThinkingFromServer() : readLocalThinkingMeta();
+  // A failed server read shows the local copy without caching it.
+  if (!loaded) return readLocalThinkingMeta();
+  cachedThinking = loaded;
   writeLocalThinkingMeta(cachedThinking);
   return cachedThinking;
 }
@@ -97,12 +101,16 @@ export async function saveThinkingMeta(
           : clampThinkingBudgetTokens(patch.thinkingBudgetTokens)
         : current.thinkingBudgetTokens,
   };
+  const previous = cachedThinking;
   cachedThinking = merged;
   writeLocalThinkingMeta(merged);
-  await fetch('/api/config/meta', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ thinking: merged }),
+  await saveMetaBlockPatch('thinking', merged, patch, {
+    label: 'thinking settings',
+    revert: () => {
+      if (cachedThinking !== merged) return;
+      cachedThinking = previous;
+      writeLocalThinkingMeta(previous ?? current);
+    },
   });
   return merged;
 }

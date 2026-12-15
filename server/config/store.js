@@ -367,6 +367,7 @@ export async function updateResource(resource, mutator) {
     // Defaults are shared constants; the mutator gets its own copy.
     const current = structuredClone(await underHeldLock(() => readResource(resource)));
     const next = await asMutator(key, () => mutator(current));
+    if (next === CONFIG_UNCHANGED) return current;
     return underHeldLock(() => writeResource(resource, next));
   });
 }

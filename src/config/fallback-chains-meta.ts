@@ -3,6 +3,7 @@
  */
 
 import { detectConfigServer, isConfigServerMode, isServerStorageMode, onConfigServerDetected } from './storage-mode';
+import { saveMetaBlockPatch } from './meta-block-save';
 
 /** Legacy coarse roles still accepted at API boundaries for backward compatibility. */
 export type FallbackRole = 'default' | 'utility' | 'vision' | 'research';
@@ -152,9 +153,9 @@ function writeLocalConfig(config: FallbackChainsConfig): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
 }
 
-async function fetchFromServer(): Promise<FallbackChainsConfig> {
+async function fetchFromServer(): Promise<FallbackChainsConfig | null> {
   const res = await fetch('/api/config/meta', { cache: 'no-store' });
-  if (!res.ok) return readLocalConfig();
+  if (!res.ok) return null;
   const meta = (await res.json()) as Record<string, unknown>;
   return parseFallbackChainsBlock(meta.fallbackChains);
 }
@@ -164,7 +165,10 @@ export async function loadFallbackChainsConfig(): Promise<FallbackChainsConfig> 
   if (cached) return cached;
   await detectConfigServer();
   const serverUp = isServerStorageMode();
-  cached = serverUp ? await fetchFromServer() : readLocalConfig();
+  const loaded = serverUp ? await fetchFromServer() : readLocalConfig();
+  // A failed server read shows the local copy without caching it.
+  if (!loaded) return readLocalConfig();
+  cached = loaded;
   writeLocalConfig(cached);
   return cached;
 }
@@ -191,12 +195,16 @@ export async function saveFallbackChainsConfig(
         : current.maxChainLength,
     roles: patch.roles ? { ...current.roles, ...patch.roles } : current.roles,
   };
+  const previous = cached;
   cached = next;
   writeLocalConfig(next);
-  await fetch('/api/config/meta', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fallbackChains: next }),
+  await saveMetaBlockPatch('fallbackChains', next, patch, {
+    label: 'fallback chain settings',
+    revert: () => {
+      if (cached !== next) return;
+      cached = previous;
+      writeLocalConfig(previous ?? current);
+    },
   });
 }
 

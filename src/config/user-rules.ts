@@ -5,7 +5,7 @@ import { randomUUID } from '../lib/random-id';
 
 import { bumpPromptConfigEpoch } from '../chat/outbound-estimate-epochs';
 import { detectConfigServer, isConfigServerMode, isServerStorageMode, onConfigServerDetected } from './storage-mode';
-import { getRules, putRules } from './api-client';
+import { getRulesVersioned, putRulesIfMatch, RulesConflictError } from './api-client';
 import { defaultUserRulesSettings } from './defaults';
 import { composeUserRulesPayload } from './user-rules-compose';
 export { composeUserRulesPayload, getUserRulesPayloadForSend } from './user-rules-compose';
@@ -221,6 +221,9 @@ function writeLocalUserRules(settings: UserRulesSettings): void {
   localStorage.setItem(USER_RULES_STORAGE_KEY, JSON.stringify(settings));
 }
 
+/** ETag of the rules as last read from or written to ~/.minnow; null when unknown. */
+let rulesEtag: string | null = null;
+
 /** Load user rules (cached until reset). Server-first when npm start is up. */
 export async function loadUserRules(): Promise<UserRulesSettings> {
   if (cachedRules) return cachedRules;
@@ -229,12 +232,16 @@ export async function loadUserRules(): Promise<UserRulesSettings> {
   const serverUp = isServerStorageMode();
   if (serverUp) {
     try {
-      cachedRules = normalizeUserRules(await getRules());
+      const { data, etag } = await getRulesVersioned();
+      cachedRules = normalizeUserRules(data);
+      rulesEtag = etag;
       writeLocalUserRules(cachedRules);
       return cachedRules;
     } catch {
-      cachedRules = readLocalUserRules();
-      return cachedRules;
+      // Show the local mirror, but never cache it: a save built on it would
+      // replace the real rules, so saveUserRules refuses until a load works.
+      rulesEtag = null;
+      return readLocalUserRules();
     }
   }
 
@@ -255,20 +262,34 @@ export async function saveUserRules(settings: UserRulesSettings): Promise<void> 
     throw new Error(`User rules text exceeds ${MAX_USER_RULES_BYTES} bytes`);
   }
 
+  await detectConfigServer();
+  if (isServerStorageMode()) {
+    if (!rulesEtag) {
+      throw new Error("Your rules couldn't be loaded from ~/.minnow, so they were not saved. Reload the page and try again.");
+    }
+    try {
+      const saved = await putRulesIfMatch(normalized, rulesEtag);
+      rulesEtag = saved.etag;
+    } catch (error) {
+      if (error instanceof RulesConflictError) {
+        cachedRules = normalizeUserRules(error.current);
+        rulesEtag = error.etag;
+        writeLocalUserRules(cachedRules);
+        bumpPromptConfigEpoch();
+      }
+      throw error;
+    }
+  }
+
   writeLocalUserRules(normalized);
   cachedRules = normalized;
   bumpPromptConfigEpoch();
-
-  await detectConfigServer();
-  const serverUp = isServerStorageMode();
-  if (!serverUp) return;
-
-  await putRules(normalized);
 }
 
 /** Clear in-memory cache (tests or after external edits). */
 export function resetUserRulesCache(): void {
   cachedRules = null;
+  rulesEtag = null;
 }
 
 // A value read from localStorage before ~/.minnow answered is reloaded from there.

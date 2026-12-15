@@ -3,6 +3,7 @@
  */
 
 import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
+import { saveMetaBlockPatch } from './meta-block-save';
 
 export interface EditorSettings {
   fontSize: number;
@@ -56,9 +57,9 @@ function writeLocal(config: EditorSettings): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
 }
 
-async function fetchFromServer(): Promise<EditorSettings> {
+async function fetchFromServer(): Promise<EditorSettings | null> {
   const res = await fetch('/api/config/meta', { cache: 'no-store' });
-  if (!res.ok) return readLocal();
+  if (!res.ok) return null;
   const meta = (await res.json()) as Record<string, unknown>;
   return parseEditorSettingsBlock(meta.editorSettings);
 }
@@ -68,7 +69,10 @@ export async function loadEditorSettings(): Promise<EditorSettings> {
   if (cached) return cached;
   await detectConfigServer();
   const serverUp = isServerStorageMode();
-  cached = serverUp ? await fetchFromServer() : readLocal();
+  const loaded = serverUp ? await fetchFromServer() : readLocal();
+  // A failed server read shows the local copy without caching it.
+  if (!loaded) return readLocal();
+  cached = loaded;
   writeLocal(cached);
   return cached;
 }
@@ -104,12 +108,16 @@ export async function saveEditorSettings(patch: Partial<EditorSettings>): Promis
     renderWhitespace:
       patch.renderWhitespace !== undefined ? patch.renderWhitespace : current.renderWhitespace,
   };
+  const previous = cached;
   cached = next;
   writeLocal(next);
-  await fetch('/api/config/meta', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ editorSettings: next }),
+  await saveMetaBlockPatch('editorSettings', next, patch, {
+    label: 'editor settings',
+    revert: () => {
+      if (cached !== next) return;
+      cached = previous;
+      writeLocal(previous ?? current);
+    },
   });
 }
 

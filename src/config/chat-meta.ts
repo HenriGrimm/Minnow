@@ -4,6 +4,7 @@
  */
 
 import { detectConfigServer, readConfigMeta, isServerStorageMode, onConfigServerDetected } from './storage-mode';
+import { saveMetaBlockPatch } from './meta-block-save';
 
 export interface ChatMeta {
   /** Abort when no upstream SSE bytes arrive for this long (resets per chunk). */
@@ -83,9 +84,9 @@ function writeLocalChatMeta(config: ChatMeta): void {
   localStorage.setItem(CHAT_META_STORAGE_KEY, JSON.stringify(config));
 }
 
-async function fetchChatMetaFromServer(): Promise<ChatMeta> {
+async function fetchChatMetaFromServer(): Promise<ChatMeta | null> {
   const meta = await readConfigMeta();
-  return meta ? parseChatBlock(meta.chat) : readLocalChatMeta();
+  return meta ? parseChatBlock(meta.chat) : null;
 }
 
 /** Load main chat meta (cached until reset). */
@@ -94,7 +95,10 @@ export async function loadChatMeta(): Promise<ChatMeta> {
 
   await detectConfigServer();
   const serverUp = isServerStorageMode();
-  cachedChat = serverUp ? await fetchChatMetaFromServer() : readLocalChatMeta();
+  const loaded = serverUp ? await fetchChatMetaFromServer() : readLocalChatMeta();
+  // A failed server read shows the local copy without caching it.
+  if (!loaded) return readLocalChatMeta();
+  cachedChat = loaded;
   writeLocalChatMeta(cachedChat);
   return cachedChat;
 }
@@ -123,12 +127,16 @@ function mergeChatMeta(current: ChatMeta, patch: Partial<ChatMeta>): ChatMeta {
 export async function saveChatMeta(patch: Partial<ChatMeta>): Promise<void> {
   const current = await loadChatMeta();
   const next = mergeChatMeta(current, patch);
+  const previous = cachedChat;
   cachedChat = next;
   writeLocalChatMeta(next);
-  await fetch('/api/config/meta', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chat: next }),
+  await saveMetaBlockPatch('chat', next, patch, {
+    label: 'chat settings',
+    revert: () => {
+      if (cachedChat !== next) return;
+      cachedChat = previous;
+      writeLocalChatMeta(previous ?? current);
+    },
   });
 }
 

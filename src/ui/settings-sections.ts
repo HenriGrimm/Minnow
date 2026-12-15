@@ -44,7 +44,7 @@ import {
   isToolConfigReadyForSettingsUi,
   loadToolConfigForSettingsUi,
   loadToolConfigIntoDrawer,
-  saveToolConfig,
+  patchToolConfig,
 } from '../tools/config';
 import {
   DEFAULT_MAX_OUTPUT_CHARS,
@@ -849,9 +849,7 @@ async function renderToolsSection(): Promise<void> {
   );
   loadingCheckbox.checked = getToolConfig().lazyTools !== false;
   loadingCheckbox.addEventListener('change', () => {
-    const config = getToolConfig();
-    config.lazyTools = loadingCheckbox.checked;
-    saveToolConfig(config);
+    void patchToolConfig({ lazyTools: loadingCheckbox.checked });
   });
   loadingGroup.appendChild(loadingToggle);
 
@@ -917,22 +915,19 @@ async function renderToolsSection(): Promise<void> {
   content.appendChild(advanced);
 
   const persistToolCache = (): void => {
-    const config = getToolConfig();
-    config.toolCache = { enabled: cacheCheckbox.checked };
-    saveToolConfig(config);
+    void patchToolConfig({ toolCache: { enabled: cacheCheckbox.checked } });
   };
   cacheCheckbox.addEventListener('change', persistToolCache);
 
   const persistToolOutput = (): void => {
-    const config = getToolConfig();
     const parsed = Number(maxCharsInput.value);
-    config.toolOutput = normalizeToolOutputConfig({
+    const toolOutput = normalizeToolOutputConfig({
       enabled: outputCapCheckbox.checked,
       maxChars: Number.isFinite(parsed) ? parsed : DEFAULT_MAX_OUTPUT_CHARS,
     });
-    maxCharsInput.value = String(config.toolOutput.maxChars);
+    maxCharsInput.value = String(toolOutput.maxChars);
     maxCharsInput.disabled = !outputCapCheckbox.checked;
-    saveToolConfig(config);
+    void patchToolConfig({ toolOutput });
   };
   outputCapCheckbox.addEventListener('change', persistToolOutput);
   maxCharsInput.addEventListener('change', persistToolOutput);

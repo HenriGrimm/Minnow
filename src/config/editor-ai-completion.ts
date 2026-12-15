@@ -3,6 +3,7 @@
  */
 
 import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
+import { saveMetaBlockPatch } from './meta-block-save';
 
 export interface EditorAiCompletionConfig {
   enabled: boolean;
@@ -148,9 +149,9 @@ function writeLocal(config: EditorAiCompletionConfig): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
 }
 
-async function fetchFromServer(): Promise<EditorAiCompletionConfig> {
+async function fetchFromServer(): Promise<EditorAiCompletionConfig | null> {
   const res = await fetch('/api/config/meta', { cache: 'no-store' });
-  if (!res.ok) return readLocal();
+  if (!res.ok) return null;
   const meta = (await res.json()) as Record<string, unknown>;
   return parseEditorAiCompletionBlock(meta.editorAiCompletion);
 }
@@ -160,7 +161,10 @@ export async function loadEditorAiCompletionConfig(): Promise<EditorAiCompletion
   if (cached) return cached;
   await detectConfigServer();
   const serverUp = isServerStorageMode();
-  cached = serverUp ? await fetchFromServer() : readLocal();
+  const loaded = serverUp ? await fetchFromServer() : readLocal();
+  // A failed server read shows the local copy without caching it.
+  if (!loaded) return readLocal();
+  cached = loaded;
   writeLocal(cached);
   return cached;
 }
@@ -249,12 +253,16 @@ export async function saveEditorAiCompletionConfig(
     reindentOnAccept:
       patch.reindentOnAccept !== undefined ? patch.reindentOnAccept : current.reindentOnAccept,
   };
+  const previous = cached;
   cached = next;
   writeLocal(next);
-  await fetch('/api/config/meta', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ editorAiCompletion: next }),
+  await saveMetaBlockPatch('editorAiCompletion', next, patch, {
+    label: 'editor completion settings',
+    revert: () => {
+      if (cached !== next) return;
+      cached = previous;
+      writeLocal(previous ?? current);
+    },
   });
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent(EDITOR_AI_CONFIG_CHANGED_EVENT));

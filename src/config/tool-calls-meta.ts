@@ -3,6 +3,7 @@
  */
 
 import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
+import { saveMetaBlockPatch } from './meta-block-save';
 
 export interface ToolCallsMeta {
   /** Global default for constrained decoding (per-provider can override). */
@@ -41,9 +42,9 @@ function writeLocal(config: ToolCallsMeta): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
 }
 
-async function fetchFromServer(): Promise<ToolCallsMeta> {
+async function fetchFromServer(): Promise<ToolCallsMeta | null> {
   const res = await fetch('/api/config/meta', { cache: 'no-store' });
-  if (!res.ok) return readLocal();
+  if (!res.ok) return null;
   const meta = (await res.json()) as Record<string, unknown>;
   return parseToolCallsBlock(meta.toolCalls);
 }
@@ -53,7 +54,10 @@ export async function loadToolCallsMeta(): Promise<ToolCallsMeta> {
   if (cached) return cached;
   await detectConfigServer();
   const serverUp = isServerStorageMode();
-  cached = serverUp ? await fetchFromServer() : readLocal();
+  const loaded = serverUp ? await fetchFromServer() : readLocal();
+  // A failed server read shows the local copy without caching it.
+  if (!loaded) return readLocal();
+  cached = loaded;
   writeLocal(cached);
   return cached;
 }
@@ -72,12 +76,16 @@ export async function saveToolCallsMeta(patch: Partial<ToolCallsMeta>): Promise<
         ? patch.useConstrainedDecoding === true
         : current.useConstrainedDecoding,
   };
+  const previous = cached;
   cached = next;
   writeLocal(next);
-  await fetch('/api/config/meta', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ toolCalls: next }),
+  await saveMetaBlockPatch('toolCalls', next, patch, {
+    label: 'tool call settings',
+    revert: () => {
+      if (cached !== next) return;
+      cached = previous;
+      writeLocal(previous ?? current);
+    },
   });
 }
 

@@ -1,4 +1,5 @@
 import { listProviders } from '../../providers/store';
+import { pickPatchedFields, putMetaPatch, showSettingsSaveFailed } from '../../config/meta-block-save';
 import type { ProviderPublic } from '../../providers/types';
 import {
   isLibraryModelBinding,
@@ -23,16 +24,14 @@ export async function loadUiDesignerConfig(): Promise<UiDesignerConfig> {
   if (cachedUiDesigner) return cachedUiDesigner;
   try {
     const res = await fetch('/api/config/meta', { cache: 'no-store' });
-    if (!res.ok) {
-      cachedUiDesigner = normalizeUiDesignerConfig(null);
-      return cachedUiDesigner;
-    }
+    // Defaults after a failed read are shown, never cached: a save built on
+    // them would overwrite the real settings.
+    if (!res.ok) return normalizeUiDesignerConfig(null);
     const body = (await res.json()) as UiDesignerConfigMeta;
     cachedUiDesigner = normalizeUiDesignerConfig(body.uiDesigner);
     return cachedUiDesigner;
   } catch {
-    cachedUiDesigner = normalizeUiDesignerConfig(null);
-    return cachedUiDesigner;
+    return normalizeUiDesignerConfig(null);
   }
 }
 
@@ -43,12 +42,14 @@ export function resetUiDesignerConfigCache(): void {
 export async function saveUiDesignerConfig(patch: Partial<UiDesignerConfig>): Promise<void> {
   const current = await loadUiDesignerConfig();
   const next = normalizeUiDesignerConfig({ ...current, ...patch });
+  const previous = cachedUiDesigner;
   cachedUiDesigner = next;
-  await fetch('/api/config/meta', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ uiDesigner: next }),
-  });
+  try {
+    await putMetaPatch({ uiDesigner: pickPatchedFields(next, patch) });
+  } catch {
+    if (cachedUiDesigner === next) cachedUiDesigner = previous;
+    showSettingsSaveFailed('UI designer settings');
+  }
 }
 
 export interface ResolveUiDesignerBindingOptions {

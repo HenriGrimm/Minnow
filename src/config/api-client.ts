@@ -621,6 +621,16 @@ export async function getTools(): Promise<ToolConfig> {
   return parseJsonResponse<ToolConfig>(res);
 }
 
+/** PATCH /api/config/tools with a JSON merge patch (only the fields that changed). */
+export async function patchTools(patch: object): Promise<ToolConfig> {
+  const res = await fetch('/api/config/tools', {
+    method: 'PATCH',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(patch),
+  });
+  return (await parseJsonResponse<{ ok: boolean; data: ToolConfig }>(res)).data;
+}
+
 /** PUT /api/config/tools */
 export async function putTools(config: ToolConfig): Promise<void> {
   const res = await fetch('/api/config/tools', {
@@ -656,6 +666,16 @@ export async function getSkills(): Promise<SkillConfig> {
   return parseJsonResponse<SkillConfig>(res);
 }
 
+/** PATCH /api/config/skills with a JSON merge patch (only the fields that changed). */
+export async function patchSkills(patch: Partial<SkillConfig>): Promise<SkillConfig> {
+  const res = await fetch('/api/config/skills', {
+    method: 'PATCH',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(patch),
+  });
+  return (await parseJsonResponse<{ ok: boolean; data: SkillConfig }>(res)).data;
+}
+
 /** PUT /api/config/skills */
 export async function putSkills(config: SkillConfig): Promise<void> {
   const res = await fetch('/api/config/skills', {
@@ -670,6 +690,36 @@ export async function putSkills(config: SkillConfig): Promise<void> {
 export async function getRules(): Promise<UserRulesSettings> {
   const res = await fetch('/api/config/rules', { cache: 'no-store' });
   return parseJsonResponse<UserRulesSettings>(res);
+}
+
+/** GET /api/config/rules with the ETag a later save must match. */
+export async function getRulesVersioned(): Promise<{ data: UserRulesSettings; etag: string | null }> {
+  const res = await fetch('/api/config/rules', { cache: 'no-store' });
+  const etag = res.headers.get('ETag');
+  return { data: await parseJsonResponse<UserRulesSettings>(res), etag };
+}
+
+/** Rules changed on disk after they were loaded; `current` is what is there now. */
+export class RulesConflictError extends Error {
+  constructor(readonly current: UserRulesSettings, readonly etag: string | null) {
+    super('Your rules were changed elsewhere since this page loaded them. Reload the page to see them, then make your change again.');
+    this.name = 'RulesConflictError';
+  }
+}
+
+/** PUT /api/config/rules only if they still match `etag`; 409 → {@link RulesConflictError}. */
+export async function putRulesIfMatch(settings: UserRulesSettings, etag: string): Promise<{ data: UserRulesSettings; etag: string | null }> {
+  const res = await fetch('/api/config/rules', {
+    method: 'PUT',
+    headers: { ...JSON_HEADERS, 'If-Match': etag },
+    body: JSON.stringify(settings),
+  });
+  if (res.status === 409) {
+    const body = await res.json().catch(() => ({})) as { data?: UserRulesSettings };
+    throw new RulesConflictError(body.data ?? settings, res.headers.get('ETag'));
+  }
+  const nextEtag = res.headers.get('ETag');
+  return { data: (await parseJsonResponse<{ ok: boolean; data: UserRulesSettings }>(res)).data, etag: nextEtag };
 }
 
 /** PUT /api/config/rules */

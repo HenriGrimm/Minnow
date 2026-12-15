@@ -3,6 +3,7 @@
  */
 
 import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
+import { saveMetaBlockPatch } from './meta-block-save';
 
 export interface EditorIntentModeConfig {
   /** Default Intent mode on when opening a file in the editor. */
@@ -86,9 +87,9 @@ function writeLocal(config: EditorIntentModeConfig): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
 }
 
-async function fetchFromServer(): Promise<EditorIntentModeConfig> {
+async function fetchFromServer(): Promise<EditorIntentModeConfig | null> {
   const res = await fetch('/api/config/meta', { cache: 'no-store' });
-  if (!res.ok) return readLocal();
+  if (!res.ok) return null;
   const meta = (await res.json()) as Record<string, unknown>;
   return parseEditorIntentModeBlock(meta.editorIntentMode);
 }
@@ -98,7 +99,10 @@ export async function loadEditorIntentModeConfig(): Promise<EditorIntentModeConf
   if (cached) return cached;
   await detectConfigServer();
   const serverUp = isServerStorageMode();
-  cached = serverUp ? await fetchFromServer() : readLocal();
+  const loaded = serverUp ? await fetchFromServer() : readLocal();
+  // A failed server read shows the local copy without caching it.
+  if (!loaded) return readLocal();
+  cached = loaded;
   writeLocal(cached);
   return cached;
 }
@@ -149,12 +153,16 @@ export async function saveEditorIntentModeConfig(
         ? clampInt(patch.maxTokens, 128, 4096, current.maxTokens)
         : current.maxTokens,
   };
+  const previous = cached;
   cached = next;
   writeLocal(next);
-  await fetch('/api/config/meta', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ editorIntentMode: next }),
+  await saveMetaBlockPatch('editorIntentMode', next, patch, {
+    label: 'Intent mode settings',
+    revert: () => {
+      if (cached !== next) return;
+      cached = previous;
+      writeLocal(previous ?? current);
+    },
   });
 }
 

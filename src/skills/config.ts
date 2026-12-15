@@ -3,7 +3,8 @@
  * else localStorage (`minnow.skills`).
  */
 
-import { getSkills, putSkills } from '../config/api-client';
+import { getSkills, patchSkills } from '../config/api-client';
+import { showSettingsSaveFailed } from '../config/meta-block-save';
 import { isServerStorageMode } from '../config/storage-mode';
 import { setStatus } from '../ui/status';
 import {
@@ -30,6 +31,8 @@ export interface SkillConfig {
 
 let cachedConfig: SkillConfig | null = null;
 let skillConfigLoaded = false;
+/** After a failed server load, sync readers retry no sooner than this. */
+let skillLoadRetryAt = 0;
 
 export const DEFAULT_CAVEMAN_SETTINGS: CavemanSkillSettings = {
   pinByDefault: false,
@@ -83,6 +86,12 @@ export async function loadSkillConfigFromStorage(): Promise<SkillConfig> {
       return cachedConfig;
     } catch {
       setStatus('err', 'Could not load skill settings from ~/.minnow');
+      // Defaults stand in for display only: caching them would make the next
+      // read look loaded, and the next load retries.
+      cachedConfig = null;
+      skillConfigLoaded = false;
+      skillLoadRetryAt = Date.now() + 5000;
+      return defaultSkillConfig();
     }
   }
 
@@ -102,29 +111,54 @@ export async function loadSkillConfigFromStorage(): Promise<SkillConfig> {
 /** Read config from memory (defaults if not loaded). */
 export function getSkillConfig(): SkillConfig {
   if (cachedConfig) return cachedConfig;
-  if (!skillConfigLoaded) {
+  if (!skillConfigLoaded && Date.now() >= skillLoadRetryAt) {
+    skillLoadRetryAt = Date.now() + 5000;
     void loadSkillConfigFromStorage();
   }
   return defaultSkillConfig();
 }
 
-/** Persist skill config. */
-export function saveSkillConfig(config: SkillConfig): void {
-  cachedConfig = {
-    enabled: { ...config.enabled },
-    caveman: normalizeCavemanSettings(config.caveman),
-  };
+type SkillConfigPatch = { enabled?: Record<string, boolean>; caveman?: CavemanSkillSettings };
+
+function cloneSkillConfig(config: SkillConfig): SkillConfig {
+  return { enabled: { ...config.enabled }, caveman: normalizeCavemanSettings(config.caveman) };
+}
+
+/**
+ * Change some skill settings. On ~/.minnow only the changed fields are sent
+ * (PATCH), so a stale or never-loaded copy cannot overwrite the rest; a
+ * failed save puts the previous value back and says so.
+ */
+export function patchSkillConfig(patch: SkillConfigPatch): Promise<void> {
+  const baseline = cachedConfig;
+  const previous = cloneSkillConfig(baseline ?? defaultSkillConfig());
+  const next = cloneSkillConfig(previous);
+  if (patch.enabled) Object.assign(next.enabled, patch.enabled);
+  if (patch.caveman) next.caveman = normalizeCavemanSettings(patch.caveman);
 
   if (isServerStorageMode()) {
-    void putSkills(cachedConfig).catch(() => {
-      setStatus('err', 'Could not save skill settings to ~/.minnow');
+    if (baseline) cachedConfig = next;
+    return patchSkills(patch).then((saved) => {
+      if (!baseline || cachedConfig === next) {
+        cachedConfig = normalizeSkillConfig(saved);
+        skillConfigLoaded = true;
+      }
+    }, () => {
+      if (cachedConfig === next) cachedConfig = previous;
+      showSettingsSaveFailed('skill settings');
     });
-    return;
   }
 
+  cachedConfig = next;
   try {
-    localStorage.setItem(SKILL_CONFIG_STORAGE_KEY, JSON.stringify(cachedConfig));
+    localStorage.setItem(SKILL_CONFIG_STORAGE_KEY, JSON.stringify(next));
   } catch {}
+  return Promise.resolve();
+}
+
+/** Persist skill config (merged into the stored file; never removes other keys). */
+export function saveSkillConfig(config: SkillConfig): void {
+  void patchSkillConfig({ enabled: { ...config.enabled }, caveman: normalizeCavemanSettings(config.caveman) });
 }
 
 /** True when a skill is enabled (default enabled). */
@@ -135,9 +169,7 @@ export function isSkillEnabled(id: string): boolean {
 
 /** Set enabled flag and persist. */
 export function setSkillEnabled(id: string, enabled: boolean): void {
-  const config = getSkillConfig();
-  config.enabled[id] = enabled;
-  saveSkillConfig(config);
+  void patchSkillConfig({ enabled: { [id]: enabled } });
 }
 
 /** Read caveman-specific settings with defaults. */
@@ -147,9 +179,7 @@ export function getCavemanSettings(): CavemanSkillSettings {
 
 /** Update caveman settings and persist. */
 export function saveCavemanSettings(settings: Partial<CavemanSkillSettings>): void {
-  const config = getSkillConfig();
-  config.caveman = normalizeCavemanSettings({ ...getCavemanSettings(), ...settings });
-  saveSkillConfig(config);
+  void patchSkillConfig({ caveman: normalizeCavemanSettings({ ...getCavemanSettings(), ...settings }) });
 }
 
 /** All valid caveman intensity labels (settings UI). */

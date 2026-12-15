@@ -1,5 +1,5 @@
 import { bumpToolConfigEpoch } from '../chat/outbound-estimate-epochs';
-import { getTools, putTools } from '../config/api-client';
+import { getTools, patchTools, putTools } from '../config/api-client';
 import { defaultToolConfig as buildDefaultToolConfig } from '../config/defaults';
 import {
   loadSearchConfig,
@@ -9,6 +9,7 @@ import {
 } from '../config/search-config';
 import { isServerStorageMode } from '../config/storage-mode';
 import { setStatus } from '../ui/status';
+import { showSettingsError, showSettingsSaveFailed } from '../config/meta-block-save';
 import type { ToolConfig } from './tool-settings-types';
 import { normalizeToolOutputConfig } from '../../server/tools/output-cap.js';
 export type { ToolConfig } from './tool-settings-types';
@@ -108,9 +109,10 @@ export async function loadToolConfigFromStorage(): Promise<ToolConfig> {
         } catch {
           serverToolsFetchFailed = true;
           setStatus('err', 'Could not load tool settings from ~/.minnow');
-          cachedConfig = cachedConfig ?? buildDefaultToolConfig();
+          // Never cache defaults for a file that failed to load: a save built
+          // on them would replace the real one.
           toolConfigLoaded = true;
-          return cachedConfig;
+          return cachedConfig ?? buildDefaultToolConfig();
         }
       }
 
@@ -186,7 +188,60 @@ export function saveToolConfig(config: ToolConfig): void {
   });
 }
 
+/** Fields of {@link ToolConfig} to change; nested maps may be partial. */
+export type ToolConfigPatch = Omit<Partial<ToolConfig>, 'keys'> & { keys?: Partial<ToolConfig['keys']> };
+
+/**
+ * Change some tool settings. On ~/.minnow only the changed fields are sent
+ * (PATCH), so nothing else in tools.json can be overwritten from a stale or
+ * never-loaded copy; a failed save puts the previous value back and says so.
+ */
+export async function patchToolConfig(patch: ToolConfigPatch): Promise<void> {
+  const previous = cachedConfig;
+  const base = (previous ?? buildDefaultToolConfig()) as unknown as Record<string, unknown>;
+  // Nested maps (keys, toolCache) merge one level, as the server's merge patch does.
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(patch)) {
+    const current = base[key];
+    const isMap = (row: unknown): row is Record<string, unknown> => Boolean(row) && typeof row === 'object' && !Array.isArray(row);
+    merged[key] = isMap(value) && isMap(current) ? { ...current, ...value } : value;
+  }
+  const next = normalizeToolConfig(merged);
+  if (isServerStorageMode()) {
+    if (previous) {
+      cachedConfig = next;
+      bumpToolConfigEpoch();
+    }
+    try {
+      const saved = await patchTools(patch);
+      if (!previous || cachedConfig === next) {
+        cachedConfig = normalizeToolConfig(saved);
+        serverToolsFetchFailed = false;
+        toolConfigLoaded = true;
+        bumpToolConfigEpoch();
+      }
+    } catch {
+      if (cachedConfig === next) {
+        cachedConfig = previous;
+        bumpToolConfigEpoch();
+      }
+      showSettingsSaveFailed('tool settings');
+    }
+    return;
+  }
+  cachedConfig = next;
+  bumpToolConfigEpoch();
+  try {
+    localStorage.setItem(TOOL_CONFIG_STORAGE_KEY, JSON.stringify(next));
+  } catch {}
+}
+
 export async function saveToolConfigAsync(config: ToolConfig): Promise<void> {
+  if (isServerStorageMode() && (serverToolsFetchFailed || cachedConfig === null)) {
+    // A whole-file save needs a loaded baseline; use patchToolConfig for edits.
+    showSettingsError("Tool settings couldn't be loaded from ~/.minnow, so they were not saved.");
+    return;
+  }
   config = normalizeToolConfig(config);
   cachedConfig = config;
   bumpToolConfigEpoch();
@@ -283,13 +338,16 @@ export function saveWebSearchSettingsFromDrawer(event?: Event): void {
     null;
   if (!braveInput && !tavilyInput && !providerSelect) return;
 
-  const config = loadToolConfig();
+  // Only the fields on this form: the rest of tools.json is left as it is.
+  const patch: ToolConfigPatch = {};
+  const keys: Partial<ToolConfig['keys']> = {};
   if (braveInput) {
-    config.keys.braveApiKey = braveInput.value.trim();
+    keys.braveApiKey = braveInput.value.trim();
   }
   if (tavilyInput) {
-    config.keys.tavilyApiKey = tavilyInput.value.trim();
+    keys.tavilyApiKey = tavilyInput.value.trim();
   }
+  if (Object.keys(keys).length) patch.keys = keys;
 
   const providerValue = providerSelect?.value;
   const searchProvider =
@@ -301,11 +359,11 @@ export function saveWebSearchSettingsFromDrawer(event?: Event): void {
     setWebSearchProviderSelects(searchProvider);
     const legacyProvider = toLegacyWebSearchProvider(searchProvider);
     if (legacyProvider) {
-      config.webSearchProvider = legacyProvider;
+      patch.webSearchProvider = legacyProvider;
     }
   }
 
-  saveToolConfig(config);
+  void patchToolConfig(patch);
 
   if (searchProvider) {
     void (async () => {

@@ -16,7 +16,9 @@ import {
   readConfigJson,
   writeConfigJson,
   updateConfigJson,
+  updateResource,
   configFileExists,
+  CONFIG_UNCHANGED,
 } from './store.js';
 import {
   validateSessionState,
@@ -57,6 +59,28 @@ const STORAGE_KEYS = {
   tools: 'minnow.tools',
   systemPrompt: 'minnow.systemPrompt',
 };
+
+/**
+ * RFC 7386 JSON merge patch: objects merge, `null` deletes, anything else
+ * replaces. Lets a settings page change one field without resending (and so
+ * overwriting) the whole file.
+ * @param {unknown} target
+ * @param {unknown} patch
+ */
+export function applyJsonMergePatch(target, patch) {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return patch;
+  const base = target && typeof target === 'object' && !Array.isArray(target) ? { ...target } : {};
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) delete base[key];
+    else base[key] = applyJsonMergePatch(base[key], value);
+  }
+  return base;
+}
+
+/** Weak validator for a resource body (rules uses it for If-Match). */
+function resourceEtag(data) {
+  return `"${createHash('sha1').update(JSON.stringify(data ?? null)).digest('base64url')}"`;
+}
 
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
@@ -448,7 +472,42 @@ export async function handleConfigRequest(req, res, pathname) {
           res.end(body);
           return true;
         }
+        if (resource === 'rules') res.setHeader('ETag', resourceEtag(data));
         sendJson(res, 200, data);
+        return true;
+      }
+
+      if ((resource === 'skills' || resource === 'tools') && req.method === 'PATCH') {
+        const patch = await readJsonBody(req);
+        if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+          sendJson(res, 400, { error: 'Expected a JSON merge patch object' });
+          return true;
+        }
+        const saved = await updateResource(resource, (current) => applyJsonMergePatch(current, patch));
+        sendJson(res, 200, { ok: true, data: saved });
+        return true;
+      }
+
+      if (resource === 'rules' && req.method === 'PUT' && typeof req.headers['if-match'] === 'string') {
+        // Optimistic concurrency: a save built on a stale (or never loaded) copy
+        // is refused instead of replacing rules another window just saved.
+        const body = await readJsonBody(req);
+        const ifMatch = req.headers['if-match'];
+        let conflict = null;
+        const saved = await updateResource('rules', (current) => {
+          if (resourceEtag(current) !== ifMatch) {
+            conflict = current;
+            return CONFIG_UNCHANGED;
+          }
+          return body;
+        });
+        if (conflict) {
+          res.setHeader('ETag', resourceEtag(conflict));
+          sendJson(res, 409, { error: 'Rules changed since they were loaded', data: conflict });
+          return true;
+        }
+        res.setHeader('ETag', resourceEtag(saved));
+        sendJson(res, 200, { ok: true, data: saved });
         return true;
       }
 

@@ -5,6 +5,8 @@
  * navigation (see `src/lib/permissions.mjs`), so every web origin is admitted.
  */
 
+import { pickPatchedFields } from './meta-block-save';
+
 export interface BrowserMeta {
   enabled: boolean;
   allowNavigate: boolean;
@@ -87,7 +89,8 @@ export async function saveBrowserMeta(patch: Partial<BrowserMeta>): Promise<void
   const response = await fetch('/api/config/meta', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ browser: next }),
+    // Only the changed fields: the server merges the rest from what it has.
+    body: JSON.stringify({ browser: pickPatchedFields(next, patch) }),
   });
   if (!response.ok) throw new Error('Could not save browser settings');
   cached = next;

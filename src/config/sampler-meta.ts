@@ -9,6 +9,7 @@ import {
   type SamplerPreset,
 } from '../agents/sampler-types';
 import { detectConfigServer, readConfigMeta, isServerStorageMode, onConfigServerDetected } from './storage-mode';
+import { saveMetaBlockPatch } from './meta-block-save';
 
 /** Persisted global sampler defaults (main chat baseline). */
 export interface SamplerGlobalMeta extends SamplerPreset {
@@ -81,9 +82,9 @@ function writeLocalSamplerMeta(config: SamplerGlobalMeta): void {
   localStorage.setItem(SAMPLER_META_STORAGE_KEY, JSON.stringify(config));
 }
 
-async function fetchSamplerFromServer(): Promise<SamplerGlobalMeta> {
+async function fetchSamplerFromServer(): Promise<SamplerGlobalMeta | null> {
   const meta = await readConfigMeta();
-  return meta ? parseSamplerGlobalBlock(meta.sampler) : readLocalSamplerMeta();
+  return meta ? parseSamplerGlobalBlock(meta.sampler) : null;
 }
 
 /** Load global sampler meta (cached until reset). */
@@ -94,7 +95,10 @@ export async function loadSamplerMeta(): Promise<SamplerGlobalMeta> {
 
   await detectConfigServer();
   const serverUp = isServerStorageMode();
-  cachedSampler = serverUp ? await fetchSamplerFromServer() : readLocalSamplerMeta();
+  const loaded = serverUp ? await fetchSamplerFromServer() : readLocalSamplerMeta();
+  // A failed server read shows the local copy without caching it.
+  if (!loaded) return readLocalSamplerMeta();
+  cachedSampler = loaded;
   writeLocalSamplerMeta(cachedSampler);
   return cachedSampler;
 }
@@ -191,17 +195,22 @@ export async function saveSamplerMeta(
       merged.temperature;
   }
 
+  const previous = cachedSampler;
   cachedSampler = merged;
   writeLocalSamplerMeta(merged);
   applySamplerMetaToDrawer(merged);
 
-  await fetch('/api/config/meta', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ sampler: merged }),
+  const saved = await saveMetaBlockPatch('sampler', merged, patch, {
+    label: 'sampler settings',
+    revert: () => {
+      if (cachedSampler !== merged) return;
+      cachedSampler = previous;
+      writeLocalSamplerMeta(previous ?? current);
+      applySamplerMetaToDrawer(previous ?? current);
+    },
   });
 
-  return merged;
+  return saved ? merged : current;
 }
 
 // A value read from localStorage before ~/.minnow answered is reloaded from there.

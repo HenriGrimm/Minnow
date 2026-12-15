@@ -973,14 +973,26 @@ export function normalizeToolConfig(raw) {
 
 /**
  * @param {unknown} raw
- * @returns {{ enabled: Record<string, boolean> }}
+ * @returns {{ enabled: Record<string, boolean>, caveman?: { pinByDefault?: boolean, defaultIntensity?: string } }}
  */
 export function normalizeSkillConfig(raw) {
+  /** @type {{ enabled: Record<string, boolean>, caveman?: { pinByDefault?: boolean, defaultIntensity?: string } }} */
   const config = { enabled: {} };
 
   if (!raw || typeof raw !== 'object') return config;
 
   const stored = /** @type {Record<string, unknown>} */ (raw);
+  // Caveman defaults live in the same file; dropping them here silently
+  // reset them on every save.
+  const caveman = /** @type {Record<string, unknown> | undefined} */ (stored.caveman);
+  if (caveman && typeof caveman === 'object' && !Array.isArray(caveman)) {
+    const kept = {};
+    if (typeof caveman.pinByDefault === 'boolean') kept.pinByDefault = caveman.pinByDefault;
+    if (typeof caveman.defaultIntensity === 'string' && /^(?:wenyan-)?(?:lite|full|ultra)$/.test(caveman.defaultIntensity)) {
+      kept.defaultIntensity = caveman.defaultIntensity;
+    }
+    if (Object.keys(kept).length) config.caveman = kept;
+  }
   if (!stored.enabled || typeof stored.enabled !== 'object') return config;
 
   const enabledMap = /** @type {Record<string, unknown>} */ (stored.enabled);

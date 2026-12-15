@@ -3,6 +3,7 @@
  */
 
 import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
+import { pickPatchedFields, putMetaPatch, showSettingsSaveFailed } from './meta-block-save';
 
 export interface TitlesConfig {
   enabled: boolean;
@@ -64,9 +65,9 @@ function writeLocalTitlesConfig(config: TitlesConfig): void {
   localStorage.setItem(TITLES_META_STORAGE_KEY, JSON.stringify(config));
 }
 
-async function fetchTitlesFromServer(): Promise<TitlesConfig> {
+async function fetchTitlesFromServer(): Promise<TitlesConfig | null> {
   const res = await fetch('/api/config/meta', { cache: 'no-store' });
-  if (!res.ok) return readLocalTitlesConfig();
+  if (!res.ok) return null;
   const meta = (await res.json()) as Record<string, unknown>;
   return parseTitlesBlock(meta.titles);
 }
@@ -77,7 +78,10 @@ export async function loadTitlesConfig(): Promise<TitlesConfig> {
 
   await detectConfigServer();
   const serverUp = isServerStorageMode();
-  cachedTitles = serverUp ? await fetchTitlesFromServer() : readLocalTitlesConfig();
+  const loaded = serverUp ? await fetchTitlesFromServer() : readLocalTitlesConfig();
+  // A failed server read shows the local copy without caching it.
+  if (!loaded) return readLocalTitlesConfig();
+  cachedTitles = loaded;
   writeLocalTitlesConfig(cachedTitles);
   return cachedTitles;
 }
@@ -111,13 +115,19 @@ export async function saveTitlesConfig(patch: Partial<TitlesConfig>): Promise<vo
         ? clampTemperature(patch.temperature)
         : current.temperature,
   };
+  const previous = cachedTitles;
   cachedTitles = next;
   writeLocalTitlesConfig(next);
-  await fetch('/api/config/meta', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ titles: next }),
-  });
+  if (!isServerStorageMode()) return;
+  try {
+    await putMetaPatch({ titles: pickPatchedFields(next, patch) });
+  } catch {
+    if (cachedTitles === next) {
+      cachedTitles = previous;
+      writeLocalTitlesConfig(previous ?? current);
+    }
+    showSettingsSaveFailed('title settings');
+  }
 }
 
 // A value read from localStorage before ~/.minnow answered is reloaded from there.
