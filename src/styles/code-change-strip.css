@@ -1,4 +1,4 @@
-/* Cumulative file line stats over the chat viewport (+ undo control, MIN-409).
+/* Cumulative file line stats over the chat viewport (MIN-409).
    Positioned by .chat-viewport-dock (messages.css) — not independently absolute. */
 
 .code-change-strip-wrap {
@@ -16,7 +16,7 @@
   display: none !important;
 }
 
-/* One instrument: stats | Commit | Create PR | undo. Never wrap to two lines. */
+/* One instrument: the stats segment. Never wrap to two lines. */
 .code-change-strip-row {
   display: inline-flex;
   align-items: stretch;
@@ -78,137 +78,6 @@
   z-index: 1;
 }
 
-/* Commit / Create PR as segments of the same bar */
-.code-change-strip__actions[hidden] {
-  display: none;
-}
-
-.code-change-strip__actions {
-  display: inline-flex;
-  align-items: stretch;
-  flex-shrink: 0;
-}
-
-.code-change-strip__action[hidden] {
-  display: none;
-}
-
-.code-change-strip__action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  padding: 5px 10px;
-  margin: 0;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.3;
-  white-space: nowrap;
-  color: var(--mn-fg-muted);
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  cursor: pointer;
-  font-family: inherit;
-  transition:
-    color var(--duration-normal) var(--ease-out),
-    background var(--duration-normal) var(--ease-out),
-    opacity var(--duration-normal) var(--ease-out);
-}
-
-/* 1px divider, only after a visible preceding segment */
-.code-change-strip:not(.hidden) ~ .code-change-strip__actions:not([hidden]),
-.code-change-strip:not(.hidden) ~ .code-change-strip__undo:not([hidden]),
-.code-change-strip__actions:not([hidden]) ~ .code-change-strip__undo:not([hidden]) {
-  border-inline-start: 1px solid var(--mn-border);
-}
-
-.code-change-strip__action:not([hidden]) + .code-change-strip__action:not([hidden]) {
-  border-inline-start: 1px solid var(--mn-border);
-}
-
-.code-change-strip__action:focus-visible {
-  outline: 2px solid var(--mn-accent);
-  outline-offset: -2px;
-  z-index: 1;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .code-change-strip__action:hover:not(:disabled) {
-    color: var(--mn-fg);
-    background: color-mix(in oklch, var(--mn-fg) 6%, transparent);
-  }
-}
-
-.code-change-strip__action:disabled,
-.code-change-strip__action[aria-disabled='true'] {
-  opacity: 0.4;
-  cursor: not-allowed;
-  color: var(--mn-fg-subtle);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .code-change-strip__action {
-    transition: none;
-  }
-}
-
-/* Undo last agent turn — last segment of the bar (hidden without git). */
-.code-change-strip__undo[hidden] {
-  display: none;
-}
-
-.code-change-strip__undo {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 32px;
-  min-height: 27px;
-  padding: 0;
-  margin: 0;
-  color: var(--mn-fg-muted);
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  cursor: pointer;
-  font-family: inherit;
-  transition:
-    color var(--duration-normal) var(--ease-out),
-    background var(--duration-normal) var(--ease-out),
-    opacity var(--duration-normal) var(--ease-out);
-}
-
-.code-change-strip__undo:focus-visible {
-  outline: 2px solid var(--mn-accent);
-  outline-offset: -2px;
-  z-index: 1;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .code-change-strip__undo:hover:not(:disabled) {
-    color: var(--mn-fg);
-    background: color-mix(in oklch, var(--mn-fg) 6%, transparent);
-  }
-}
-
-.code-change-strip__undo:disabled,
-.code-change-strip__undo[aria-disabled='true'] {
-  opacity: 0.4;
-  cursor: not-allowed;
-  color: var(--mn-fg-subtle);
-}
-
-.code-change-strip__undo-icon {
-  --mn-icon-size: 14px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .code-change-strip__undo {
-    transition: none;
-  }
-}
-
 .code-change-strip__label {
   flex-shrink: 0;
   font-weight: 600;
@@ -238,7 +107,7 @@
   white-space: nowrap;
 }
 
-/* Narrow chat column: drop the redundant label so stats + actions stay on one line. */
+/* Narrow chat column: drop the redundant label so the stats stay on one line. */
 @container chat-float-dock (max-width: 440px) {
   .code-change-strip__label {
     display: none;
@@ -247,10 +116,6 @@
   .code-change-strip {
     padding-inline: 10px;
     gap: 6px;
-  }
-
-  .code-change-strip__action {
-    padding-inline: 8px;
   }
 }
 

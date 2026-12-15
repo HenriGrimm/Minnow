@@ -135,7 +135,6 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
           <span class="chat-turn-changes__branch"><span class="icon-svg" aria-hidden="true">⑂</span>backend/modularity-and-read-budget</span>
         </div>
         <div class="chat-turn-changes__controls">
-          <button class="chat-turn-changes__undo" aria-label="Undo last agent turn"><span class="icon-svg" aria-hidden="true">↶</span></button>
           <div class="chat-turn-changes__actions">
             <button class="chat-turn-changes__action"><span class="icon-svg" aria-hidden="true">⑂</span>Create PR</button>
             <button class="chat-turn-changes__action chat-turn-changes__action--primary"><span class="icon-svg" aria-hidden="true">◈</span>Commit</button>
@@ -189,14 +188,14 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
   assert.ok(narrowChanges.file.top >= narrowChanges.controls.bottom);
   assert.ok(narrowChanges.bar.top >= narrowChanges.file.bottom);
   assert.equal(narrowChanges.branchLines, 1);
-  assert.equal(narrowChanges.buttons.length, 3);
+  assert.equal(narrowChanges.buttons.length, 2);
   assert.equal(new Set(narrowChanges.buttons.map(button => button.top)).size, 1);
   assert.equal(new Set(narrowChanges.buttons.map(button => button.height)).size, 1);
   assert.equal(narrowChanges.planButtons.length, 2);
   assert.equal(new Set(narrowChanges.planButtons.map(button => button.top)).size, 1);
   const smallestChanges = await measureChanges(220, true);
   assert.ok(smallestChanges.controls.top >= smallestChanges.heading.bottom);
-  assert.equal(smallestChanges.buttons.length + smallestChanges.planButtons.length, 6);
+  assert.equal(smallestChanges.buttons.length + smallestChanges.planButtons.length, 5);
   assert.ok([...smallestChanges.buttons, ...smallestChanges.planButtons].every(button => button.left >= smallestChanges.card.left && button.right <= smallestChanges.card.right));
   await session.evaluate(`document.querySelectorAll('.chat-turn-changes__controls button').forEach(button => { button.hidden = true; })`);
   assert.equal((await measureChanges(220)).controls.height, 0);

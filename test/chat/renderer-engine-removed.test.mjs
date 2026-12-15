@@ -31,6 +31,24 @@ describe('renderer chat engine removed', () => {
     assert.equal(messaging.includes('sendMessagePlain'), false);
   });
 
+  test('the edited-files card has no turn Undo control or its dead helpers', () => {
+    const sources = [];
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/\.(ts|mts|js|mjs|css)$/.test(entry.name)) sources.push(full);
+      }
+    };
+    walk(path.join(ROOT, 'src'));
+    const offenders = sources.filter((file) => {
+      const text = fs.readFileSync(file, 'utf8');
+      return ['Undo last agent turn', 'btnCodeChangeUndo', 'chat-turn-changes__undo', 'code-change-strip__undo', 'runHadCodeChanges']
+        .some((needle) => text.includes(needle));
+    }).map((file) => path.relative(ROOT, file).replace(/\\/g, '/'));
+    assert.deepEqual(offenders, []);
+  });
+
   test('the server has no JSON session store or ordinary-execution kill switch', () => {
     const repo = fs.readFileSync(path.join(ROOT, 'server', 'config', 'sessions-repo.js'), 'utf8');
     assert.equal(repo.includes('useJsonSessionsStore'), false);

@@ -10,7 +10,6 @@ import type {
   CodeChangeStats,
   SessionState,
   ToolResultMessage,
-  TurnRunRecord,
 } from '../types';
 
 /** Per-file rollup for the code-change strip panel. */
@@ -162,53 +161,12 @@ function pathsFromCodeChange(stats: CodeChangeStats): string[] {
   return [];
 }
 
-/** True when a persisted tool row recorded line or path mutations. */
-function toolMessageHasCodeChange(msg: ToolResultMessage): boolean {
-  const codeChange = msg.codeChange;
-  if (!codeChange) return false;
-  return (
-    codeChange.additions > 0 ||
-    codeChange.deletions > 0 ||
-    pathsFromCodeChange(codeChange).length > 0
-  );
-}
-
 /**
  * Listing-safe: omitted/`true` means the transcript is in memory.
  * `false` is a summary placeholder — do not read `chat.history` (MIN-734).
  */
 function isChatHistoryReady(chat: Chat): boolean {
   return chat.historyLoaded !== false;
-}
-
-/**
- * Whether an agent turn produced file mutations (tool codeChange rows in its output span).
- * Used to show strip Undo only when rewinding would touch the working tree.
- */
-export function runHadCodeChanges(chat: Chat, run: TurnRunRecord): boolean {
-  if (!isChatHistoryReady(chat)) return false;
-
-  const start = run.outputHistoryStart;
-  const end = run.outputHistoryEnd;
-  if (start != null && end != null && end >= start) {
-    for (let i = start; i <= end; i++) {
-      const msg = chat.history[i];
-      if (msg?.role === 'tool' && toolMessageHasCodeChange(msg as ToolResultMessage)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  const fork = run.forkHistoryIndex;
-  for (let i = fork + 1; i < chat.history.length; i++) {
-    const msg = chat.history[i];
-    if (msg.role === 'user') break;
-    if (msg.role === 'tool' && toolMessageHasCodeChange(msg as ToolResultMessage)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 /**

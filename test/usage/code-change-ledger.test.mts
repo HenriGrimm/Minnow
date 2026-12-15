@@ -17,10 +17,8 @@ import {
   recordCodeChange,
   recordWorkspaceCodeChange,
   resetCodeChangeTotals,
-  runHadCodeChanges,
   sumChatCodeChangeTotalsForWorkspace,
 } from '../../src/usage/code-change-ledger.ts';
-import type { TurnRunRecord } from '../../src/types.ts';
 
 function makeChat(): Chat {
   return {
@@ -177,44 +175,6 @@ describe('code-change-ledger', () => {
     assert.equal(summaries[1].diffChunks[0].lines[0].text, 'line');
   });
 
-  test('runHadCodeChanges detects tool mutations in output span', () => {
-    const chat = makeChat();
-    chat.history = [
-      { role: 'user', content: 'edit files' },
-      {
-        role: 'tool',
-        tool_call_id: 'tc1',
-        content: 'Saved',
-        codeChange: { additions: 2, deletions: 0, path: 'src/a.ts' },
-      },
-      { role: 'assistant', content: 'done' },
-    ];
-    const run: TurnRunRecord = {
-      runId: 'run-1',
-      branchId: 'main',
-      forkHistoryIndex: 0,
-      status: 'completed',
-      createdAt: 1,
-      snapshot: {} as TurnRunRecord['snapshot'],
-      outputHistoryStart: 1,
-      outputHistoryEnd: 2,
-    };
-    assert.equal(runHadCodeChanges(chat, run), true);
-
-    const chatOnly = makeChat();
-    chatOnly.history = [
-      { role: 'user', content: 'hello' },
-      { role: 'assistant', content: 'hi there' },
-    ];
-    const chatOnlyRun: TurnRunRecord = {
-      ...run,
-      runId: 'run-2',
-      outputHistoryStart: 1,
-      outputHistoryEnd: 1,
-    };
-    assert.equal(runHadCodeChanges(chatOnly, chatOnlyRun), false);
-  });
-
   test('getPerFileChangeSummary skips unloaded chats without reading history', () => {
     const chat = makeChat();
     chat.historyLoaded = false;
@@ -230,33 +190,6 @@ describe('code-change-ledger', () => {
     });
 
     assert.deepEqual(getPerFileChangeSummary(chat), []);
-    assert.equal(historyReads, 0);
-  });
-
-  test('runHadCodeChanges is false while history is unloaded', () => {
-    const chat = makeChat();
-    chat.historyLoaded = false;
-    const run: TurnRunRecord = {
-      runId: 'run-unloaded',
-      branchId: 'main',
-      forkHistoryIndex: 0,
-      status: 'completed',
-      createdAt: 1,
-      snapshot: {} as TurnRunRecord['snapshot'],
-      outputHistoryStart: 1,
-      outputHistoryEnd: 2,
-    };
-    let historyReads = 0;
-    Object.defineProperty(chat, 'history', {
-      configurable: true,
-      enumerable: true,
-      get() {
-        historyReads += 1;
-        return [];
-      },
-    });
-
-    assert.equal(runHadCodeChanges(chat, run), false);
     assert.equal(historyReads, 0);
   });
 

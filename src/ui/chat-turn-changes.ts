@@ -7,7 +7,7 @@ import { getSharedChatHost } from './shared-chat-host-state';
 import { changeCheckoutRoot } from './change-branch-notice';
 
 export interface TurnChangesOptions {
-  /** Latest turn card: hosts Commit, Create PR, and Undo controls. */
+  /** Latest turn card: hosts the Commit and Create PR controls. */
   primary?: boolean;
 }
 
@@ -66,7 +66,6 @@ export function createTurnChanges(
 
   // Keep Commit after Create PR.
   let actions: HTMLElement | null = null;
-  let undo: HTMLButtonElement | null = null;
   if (options?.primary) {
     actions = document.createElement('div');
     actions.id = 'codeChangeStripActions';
@@ -90,17 +89,6 @@ export function createTurnChanges(
     pr.hidden = true;
 
     actions.append(pr, commit);
-
-    undo = document.createElement('button');
-    undo.type = 'button';
-    undo.id = 'btnCodeChangeUndo';
-    undo.className = 'chat-turn-changes__undo';
-    undo.setAttribute('aria-label', 'Undo last agent turn');
-    undo.title = 'Undo last agent turn';
-    undo.disabled = true;
-    undo.hidden = true;
-    undo.setAttribute('aria-disabled', 'true');
-    undo.appendChild(createIcon('undo', { className: 'chat-turn-changes__undo-icon', size: 13 }));
   }
 
   const planPath = findTurnPlanPath(files.map((file) => file.path));
@@ -108,7 +96,6 @@ export function createTurnChanges(
   // Header holds only git actions; a saved plan gets its own next-step bar.
   const controls = document.createElement('div');
   controls.className = 'chat-turn-changes__controls';
-  if (undo) controls.append(undo);
   if (actions) controls.append(actions);
   header.append(controls);
   card.append(header);
