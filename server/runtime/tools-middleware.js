@@ -44,6 +44,7 @@ import {
 import { assessHostKillCommand } from '../tools/host-kill-guard.js';
 import { classifyToolCall, decidePermission, normalizeTurnClamp } from '../../src/lib/permissions.mjs';
 import { getMinnowHome } from '../config/home.js';
+import { shellEnvDirs } from '../security/permission-env.js';
 import { assessHostPortBindCommand } from '../tools/host-port-bind-guard.js';
 import { assessUnixPipeOnWindows } from '../tools/windows-pipe-guard.js';
 import { resolveExecuteShellProfile } from '../terminal/shell-config.js';
@@ -1719,7 +1720,7 @@ export async function executeServerTool(name, args, options = {}) {
     try {
       const workspaceRoot = getEffectiveWorkspaceRoot();
       if (options.turnClamp) {
-        const action = classifyToolCall(name, args, { workspaceRoots: [workspaceRoot], workspaceFolders: getEffectiveAddedFolders(), toolHint: getMcpToolHint(name), homeDir: homedir(), minnowHome: getMinnowHome() });
+        const action = classifyToolCall(name, args, { workspaceRoots: [workspaceRoot], workspaceFolders: getEffectiveAddedFolders(), toolHint: getMcpToolHint(name), homeDir: homedir(), minnowHome: getMinnowHome(), envDirs: shellEnvDirs() });
         const verdict = decidePermission('full', action, { clamp: options.turnClamp });
         if (verdict.decision === 'deny') return { result: `Error: ${verdict.reason}` };
         if (action.planScoped && options.turnClamp === 'plans') {
@@ -1939,6 +1940,7 @@ export function createToolsMiddleware() {
             workspaceFolders: foldersBeside(getRequestWorkspaceRoot(), workspaceRoot),
             homeDir: homedir(),
             minnowHome: getMinnowHome(),
+            envDirs: shellEnvDirs(),
           });
           if (action.floor) {
             res.statusCode = 200;

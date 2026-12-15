@@ -228,12 +228,52 @@ const SECRET_PATH_PATTERNS = [
   /(^|\/)Library\/Keychains(\/|$)/,
   // Sign-ins other tools keep in plain files.
   /(^|\/)\.git-credentials$/,
+  /(^|\/)git\/credentials$/,
+  /(^|\/)_netrc$/i,
   /(^|\/)(gh|GitHub CLI)\/hosts\.yml$/i,
+  /(^|\/)glab-cli\/config\.yml$/i,
+  /(^|\/)\.config\/hub$/,
+  /(^|\/)github-copilot\/(hosts|apps)\.json$/i,
   /(^|\/)\.claude\/\.credentials\.json$/,
-  /(^|\/)\.codex\/auth\.json$/,
+  /(^|\/)\.claude\.json$/,
+  /(^|\/)(\.codex|codex-home)\/auth\.json$/,
+  /(^|\/)(\.cursor|cursor)\/auth\.json$/i,
+  /(^|\/)Cursor\/User\/globalStorage\/state\.vscdb$/i,
+  /(^|\/)\.gemini\/oauth_creds\.json$/,
   /(^|\/)\.docker\/config\.json$/,
   /(^|\/)\.kube\/config$/,
   /(^|\/)\.pypirc$/,
+  // Cloud sign-ins.
+  /(^|\/)gcloud\/(credentials\.db|access_tokens\.db|application_default_credentials\.json|legacy_credentials(\/|$))/i,
+  /(^|\/)\.azure\/(msal_token_cache\.(json|bin)|accessTokens\.json|service_principal_entries\.json)$/,
+  /(^|\/)\.aws\/(sso|cli)\/cache(\/|$)/,
+  // Package registries and build tools.
+  /(^|\/)\.cargo\/credentials(\.toml)?$/,
+  /(^|\/)\.gem\/credentials$/,
+  /(^|\/)\.m2\/settings(-security)?\.xml$/,
+  /(^|\/)\.gradle\/gradle\.properties$/,
+  /(^|\/)NuGet\/NuGet\.Config$/i,
+  // Hosting and deploy CLIs.
+  /(^|\/)com\.vercel\.cli\/(Data\/)?auth\.json$/i,
+  /(^|\/)(\.config|Preferences|AppData\/Roaming)\/netlify\/(Config\/)?config\.json$/i,
+  /(^|\/)(\.fly|flyctl)\/config\.yml$/,
+  /(^|\/)\.wrangler\/config\/default\.toml$/,
+  /(^|\/)configstore\/firebase-tools\.json$/,
+  /(^|\/)\.supabase\/access-token$/,
+  /(^|\/)\.terraform\.d\/credentials\.tfrc\.json$/,
+  /(^|\/)\.vault-token$/,
+  /(^|\/)rclone\/rclone\.conf$/,
+  /(^|\/)\.(s3cfg|boto|pgpass|my\.cnf)$/,
+  /(^|\/)huggingface\/token$/,
+  // Operating system and browser credential stores.
+  /(^|\/)Microsoft\/(Credentials|Protect|Vault)(\/|$)/i,
+  /(^|\/)\.local\/share\/keyrings(\/|$)/,
+  /(^|\/)(Google\/Chrome|google-chrome|Chromium|chromium|BraveSoftware|Microsoft\/Edge|microsoft-edge)\/.*\/(Login Data|Cookies|Web Data)$/i,
+  /(^|\/)(Firefox|firefox)\/.*\/(logins\.json|key4\.db|cookies\.sqlite)$/i,
+  // Shell histories keep pasted tokens and passwords.
+  /(^|\/)\.(bash|zsh)_history$/,
+  /(^|\/)fish_history$/,
+  /(^|\/)PSReadLine\/ConsoleHost_history\.txt$/i,
 ];
 
 function isSecretPath(resolved) {
@@ -248,8 +288,10 @@ function isSecretPath(resolved) {
 const FLOOR_ENTRIES = [
   '.key', 'session-token', 'secrets', 'auth', 'providers/*/secrets.json', 'mcp/secrets.json', 'mcp/oauth',
   'webhooks/secrets', 'webhooks/secrets.json',
+  // Agent CLI homes Minnow prepares hold copies of the CLIs' sign-ins and the MCP bridge credential.
+  'cli-sessions', 'tmp/agent-cli', 'tmp/codex-app-server',
 ];
-const FLOOR_RELATIVE = /^(?:\.key|session-token|secrets(?:\/.*)?|auth(?:\/.*)?|providers\/[^/]+\/secrets\.json(?:\.[^/]*)?|mcp\/secrets\.json(?:\.[^/]*)?|mcp\/oauth(?:\/.*)?|webhooks\/secrets(?:\.json)?(?:\/.*)?)$/i;
+const FLOOR_RELATIVE = /^(?:\.key|session-token|secrets(?:\/.*)?|auth(?:\/.*)?|providers\/[^/]+\/secrets\.json(?:\.[^/]*)?|mcp\/secrets\.json(?:\.[^/]*)?|mcp\/oauth(?:\/.*)?|webhooks\/secrets(?:\.json)?(?:\/.*)?|cli-sessions(?:\/.*)?|tmp\/agent-cli(?:\/.*)?|tmp\/codex-app-server(?:\/.*)?)$/i;
 
 function minnowHomesFor(homeDir, minnowHome) {
   return [minnowHome, homeDir ? `${homeDir}/.minnow` : ''].filter(Boolean).map(normSlashes);
@@ -503,15 +545,73 @@ function innerShellScript(bin, tokens) {
 }
 
 /**
- * Expand the home and Minnow-home spellings a shell would expand:
- * `~`, `$HOME`, `${HOME}`, `$env:USERPROFILE`, `%USERPROFILE%`, `$MINNOW_HOME`, `%MINNOW_HOME%`.
+ * Folders that credential stores live under, by environment variable. Callers
+ * on the server pass the real values; these defaults derive from the home.
  */
-function expandShellHome(token, homeDir, minnowHome) {
+const ENV_DIR_DEFAULTS = {
+  APPDATA: 'AppData/Roaming',
+  LOCALAPPDATA: 'AppData/Local',
+  XDG_CONFIG_HOME: '.config',
+  XDG_DATA_HOME: '.local/share',
+  XDG_CACHE_HOME: '.cache',
+  CODEX_HOME: '.codex',
+  CLAUDE_CONFIG_DIR: '.claude',
+};
+
+function envDir(name, homeDir, envDirs) {
+  const given = envDirs?.[name];
+  if (typeof given === 'string' && given.trim()) return normSlashes(given);
+  const rel = ENV_DIR_DEFAULTS[name];
+  return rel ? `${homeDir || '~'}/${rel}` : '';
+}
+
+/**
+ * Expand the folder spellings a shell would expand: `~`, `$HOME`, `${HOME}`,
+ * `$env:USERPROFILE`, `%USERPROFILE%`, `$MINNOW_HOME`, `%MINNOW_HOME%`, and the
+ * same forms of APPDATA, LOCALAPPDATA, XDG_*_HOME, CODEX_HOME and CLAUDE_CONFIG_DIR.
+ */
+function expandShellHome(token, homeDir, minnowHome, envDirs) {
   const minnow = /^(?:\$\{?MINNOW_HOME\}?|\$env:MINNOW_HOME|%MINNOW_HOME%)(?=$|[\\/])/i.exec(token);
   if (minnow) return `${minnowHome || `${homeDir || '~'}/.minnow`}${token.slice(minnow[0].length)}`;
   const home = /^(?:~|\$\{?HOME\}?|\$\{?USERPROFILE\}?|\$env:(?:USERPROFILE|HOME)|%(?:USERPROFILE|HOME)%)(?=$|[\\/])/i.exec(token);
-  if (!home) return null;
-  return `${homeDir || '~'}${token.slice(home[0].length)}`;
+  if (home) return `${homeDir || '~'}${token.slice(home[0].length)}`;
+  const named = /^(?:\$\{?([A-Za-z_]\w*)\}?|\$env:([A-Za-z_]\w*)|%([A-Za-z_]\w*)%)(?=$|[\\/])/i.exec(token);
+  if (!named) return null;
+  const name = (named[1] ?? named[2] ?? named[3]).toUpperCase();
+  const dir = name in ENV_DIR_DEFAULTS ? envDir(name, homeDir, envDirs) : '';
+  return dir ? `${dir}${token.slice(named[0].length)}` : null;
+}
+
+/** A path rooted in a variable the classifier cannot resolve (`$BUILD_DIR/x`, `%FOO%\\x`). */
+function isUnknownVariablePath(token) {
+  return /^(?:\$\{?[A-Za-z_]\w*\}?|\$env:[A-Za-z_]\w*|%[A-Za-z_]\w*%)[\\/]/i.test(token);
+}
+
+/** Commands whose arguments are text, not files, at least in the given positions. */
+const PATTERN_FIRST_COMMANDS = new Set(['grep', 'egrep', 'fgrep', 'rg', 'ag', 'Select-String']);
+const TEXT_ONLY_COMMANDS = new Set(['echo', 'printf', 'Write-Host', 'Write-Output']);
+const PATTERN_VALUE_FLAGS = /^(?:-e|--regexp|-S|-G|--grep|-m|--message|-Pattern)$/i;
+
+/**
+ * Indexes of tokens that are search patterns or messages rather than paths,
+ * so `grep -rn "server.key" src` does not read as touching a key file.
+ */
+function textTokenIndexes(bin, tokens) {
+  const skip = new Set();
+  if (TEXT_ONLY_COMMANDS.has(bin)) {
+    for (let i = 1; i < tokens.length; i += 1) skip.add(i);
+    return skip;
+  }
+  let patternSeen = false;
+  const gitGrep = bin === 'git' && tokens.includes('grep');
+  for (let i = 1; i < tokens.length; i += 1) {
+    const t = tokens[i];
+    if (PATTERN_VALUE_FLAGS.test(t)) { skip.add(i + 1); patternSeen = true; i += 1; continue; }
+    if (t.startsWith('-')) continue;
+    if (gitGrep && t === 'grep') continue;
+    if ((PATTERN_FIRST_COMMANDS.has(bin) || gitGrep) && !patternSeen) { skip.add(i); patternSeen = true; }
+  }
+  return skip;
 }
 
 /** Reject shell forms that can change state even when the leading command
@@ -646,12 +746,15 @@ function rmTargetsAreScoped(tokens, { roots, cwd, homeDir }) {
  * worktree chat shares with the live copy, where changes are worth a question.
  * @returns {{ readOnly: boolean, risk: 'low'|'elevated'|'high', reasons: string[], external: boolean, prefix: string }}
  */
-export function classifyShellCommand(command, { workspaceRoot = '', workspaceRoots, sharedRoots = [], cwd = '', homeDir = '', minnowHome = '', _depth = 0 } = {}) {
+export function classifyShellCommand(command, { workspaceRoot = '', workspaceRoots, sharedRoots = [], cwd = '', homeDir = '', minnowHome = '', envDirs = {}, _depth = 0 } = {}) {
   const text = String(command ?? '').trim();
   const roots = (workspaceRoots?.length ? workspaceRoots : [workspaceRoot]).map(normSlashes).filter(Boolean);
   homeDir = homeDir ? normSlashes(homeDir) : '';
   minnowHome = minnowHome ? normSlashes(minnowHome) : '';
   let start = cwd ? resolveActionPath(cwd, roots[0], homeDir) : roots[0] ?? '';
+  const inRoots = (p) => roots.some((r) => isUnder(p, r));
+  // Set once a `cd` leaves the project: relative paths after it are outside too.
+  let escaped = false;
   const sharedAt = (p) => sharedRoots.some((r) => isUnder(p, r));
   const reasons = [];
   let risk = 'low';
@@ -702,7 +805,7 @@ export function classifyShellCommand(command, { workspaceRoot = '', workspaceRoo
       const t = raw.replace(/^[(]+/, '').replace(/[),;]+$/, '');
       const value = /^--?[\w-]+=(.+)$/.exec(t)?.[1] ?? (t.startsWith('-') ? '' : t);
       if (!value || /^[a-z][\w+.-]*:\/\//i.test(value)) continue;
-      const expanded = expandShellHome(value, homeDir, minnowHome);
+      const expanded = expandShellHome(value, homeDir, minnowHome, envDirs);
       const candidate = expanded ?? value;
       const resolved = resolveActionPath(candidate, start, homeDir);
       if (isFloorPath(resolved, homeDir, minnowHome) || isFloorAncestor(resolved, homeDir, minnowHome) ||
@@ -710,7 +813,18 @@ export function classifyShellCommand(command, { workspaceRoot = '', workspaceRoo
     }
 
     if (/^(?:cd|chdir|pushd|Set-Location|sl)$/i.test(bin) && tokens[1] && !tokens[1].startsWith('-')) {
-      start = resolveActionPath(expandShellHome(tokens[1], homeDir, minnowHome) ?? tokens[1], start, homeDir);
+      const target = tokens[1];
+      if (isUnknownVariablePath(target) && !expandShellHome(target, homeDir, minnowHome, envDirs)) {
+        escaped = true;
+        external = true;
+        continue;
+      }
+      start = resolveActionPath(expandShellHome(target, homeDir, minnowHome, envDirs) ?? target, start, homeDir);
+      if (roots.length && !inRoots(start)) {
+        escaped = true;
+        external = true;
+        if (isSecretPath(start)) bump('high', 'Touches credentials or secrets');
+      }
       continue;
     }
 
@@ -722,7 +836,7 @@ export function classifyShellCommand(command, { workspaceRoot = '', workspaceRoo
     }
     if (inner) {
       const nested = classifyShellCommand(inner.script, {
-        workspaceRoots: roots, sharedRoots, cwd: start, homeDir, minnowHome, _depth: _depth + 1,
+        workspaceRoots: roots, sharedRoots, cwd: start, homeDir, minnowHome, envDirs, _depth: _depth + 1,
       });
       if (!nested.readOnly) readOnly = false;
       if (nested.external) external = true;
@@ -765,24 +879,36 @@ export function classifyShellCommand(command, { workspaceRoot = '', workspaceRoo
     if (segmentReadOnly && assignments.some((a) => !isSafeEnvAssignment(a))) segmentReadOnly = false;
     if (!segmentReadOnly) readOnly = false;
 
-    for (const raw of tokens.slice(1)) {
-      const t = raw.replace(/^[(]+/, '').replace(/[),;]+$/, '');
-      if (t.startsWith('-') || t.startsWith('http')) continue;
-      const expanded = expandShellHome(t, homeDir, minnowHome);
+    const textTokens = textTokenIndexes(bin, tokens);
+    for (let index = 1; index < tokens.length; index += 1) {
+      if (textTokens.has(index)) continue;
+      const stripped = tokens[index].replace(/^[(]+/, '').replace(/[),;]+$/, '');
+      const t = /^--?[\w-]+=(.+)$/.exec(stripped)?.[1] ?? (stripped.startsWith('-') ? '' : stripped);
+      if (!t || /^[a-z][\w+.-]*:\/\//i.test(t) || t.startsWith('http')) continue;
+      const expanded = expandShellHome(t, homeDir, minnowHome, envDirs);
       const candidate = expanded ?? t;
-      if (!(expanded || isAbsolutePath(candidate) || /(^|[\\/])\.\.([\\/]|$)/.test(candidate))) continue;
+      if (!expanded && isUnknownVariablePath(candidate)) {
+        external = true;
+        if (!segmentReadOnly) bump('elevated', 'Works outside this project');
+        continue;
+      }
       if (/^\/dev\/(null|stdout|stderr|tty)$/.test(candidate) || /^\/tmp(\/|$)/.test(candidate)) continue;
       const resolved = resolveActionPath(candidate, start, homeDir);
-      if (roots.some((r) => isUnder(resolved, r))) {
+      // Any argument can name a file, so secrets are checked wherever it resolves,
+      // inside the project (`cat .env`) or after a `cd` (`cd ~/.ssh && cat id_rsa`).
+      if (isSecretPath(resolved)) bump('high', 'Touches credentials or secrets');
+      const pathLike = expanded || escaped || isAbsolutePath(candidate) || /(^|[\\/])\.\.([\\/]|$)/.test(candidate);
+      if (!pathLike) continue;
+      if (inRoots(resolved)) {
         if (!segmentReadOnly && sharedAt(resolved)) bump('elevated', SHARED_FOLDER_REASON);
         continue;
       }
       external = true;
-      if (isSecretPath(resolved)) bump('high', 'Touches credentials or secrets');
-      else if (!segmentReadOnly) bump('elevated', 'Works outside this project');
+      if (!segmentReadOnly) bump('elevated', 'Works outside this project');
     }
   }
 
+  if (escaped && !readOnly) bump('elevated', 'Runs outside this project');
   if (!readOnly && sharedAt(start)) bump('elevated', SHARED_FOLDER_REASON);
 
   return { readOnly, risk, reasons, external, floor, prefix: prefix || text.split(/\s+/)[0] || '' };
@@ -852,6 +978,7 @@ export function classifyToolCall(name, args = {}, options = {}) {
   const sharedRoots = folders.filter((f) => f.shared).map((f) => f.path);
   const homeDir = options.homeDir ? normSlashes(options.homeDir) : '';
   const minnowHome = options.minnowHome ? normSlashes(options.minnowHome) : '';
+  const envDirs = options.envDirs && typeof options.envDirs === 'object' ? options.envDirs : {};
   const inWorkspace = (resolved) => roots.length === 0 || roots.some((r) => isUnder(resolved, r));
 
   const action = {
@@ -970,7 +1097,7 @@ export function classifyToolCall(name, args = {}, options = {}) {
       action.detail = [str(a.name) || str(a.id), cmd].filter(Boolean).join(' · ');
       if (a.network === 'lan') bump('elevated', 'Exposes a server to your network');
       if (cmd) {
-        const shell = classifyShellCommand(cmd, { workspaceRoots: roots, sharedRoots, cwd: resolveActionPath(str(a.cwd), devServerRoot(a, workspaceRoot, folders), homeDir, folders), homeDir, minnowHome });
+        const shell = classifyShellCommand(cmd, { workspaceRoots: roots, sharedRoots, cwd: resolveActionPath(str(a.cwd), devServerRoot(a, workspaceRoot, folders), homeDir, folders), homeDir, minnowHome, envDirs });
         if (shell.floor) action.floor = true;
         for (const r of shell.reasons) bump(shell.risk, r);
       }
@@ -995,7 +1122,7 @@ export function classifyToolCall(name, args = {}, options = {}) {
       const resolved = resolveActionPath(cwd, workspaceRoot, homeDir, folders);
       if (!inWorkspace(resolved)) { action.external = true; action.outsidePath = resolved; bump('elevated', 'Runs outside this project'); }
     }
-    const shell = classifyShellCommand(command, { workspaceRoots: roots, sharedRoots, cwd: resolveActionPath(cwd, workspaceRoot, homeDir, folders), homeDir, minnowHome });
+    const shell = classifyShellCommand(command, { workspaceRoots: roots, sharedRoots, cwd: resolveActionPath(cwd, workspaceRoot, homeDir, folders), homeDir, minnowHome, envDirs });
     if (shell.floor) action.floor = true;
     if (shell.readOnly) { action.kind = 'read'; action.mutates = false; }
     if (shell.external) action.external = true;
