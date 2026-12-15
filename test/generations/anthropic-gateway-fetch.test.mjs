@@ -3,7 +3,11 @@
  */
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, test } from 'node:test';
+import { resetMinnowHomeCache } from '../../server/config/home.js';
 import { MINNOW_OPENCODE_USER_AGENT } from '../../server/providers/opencode-identity.js';
 import {
   createAnthropicGatewayFetch,
@@ -224,4 +228,24 @@ describe('createAnthropicGatewayFetch', () => {
     const body = JSON.parse(String(seenInit?.body));
     assert.equal(body.thinking, undefined);
   });
+});
+
+test('a failed gateway request is dumped under MINNOW_HOME, never the real home', async () => {
+  const previousHome = process.env.MINNOW_HOME;
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'minnow-gateway-dump-'));
+  process.env.MINNOW_HOME = home;
+  resetMinnowHomeCache();
+  try {
+    const wrapped = createAnthropicGatewayFetch('https://opencode.ai', async () => new Response('gateway down', { status: 502 }));
+    const res = await wrapped('https://opencode.ai/zen/v1/messages', { method: 'POST', body: JSON.stringify({ model: 'm' }) });
+    assert.equal(res.status, 502);
+    const dump = path.join(home, 'debug', 'anthropic-gateway-last-error.json');
+    for (let i = 0; i < 50 && !fs.existsSync(dump); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(JSON.parse(fs.readFileSync(dump, 'utf8')).responseText, 'gateway down');
+  } finally {
+    // Restore, never unset: a late write must not fall through to the real home.
+    if (previousHome !== undefined) process.env.MINNOW_HOME = previousHome;
+    resetMinnowHomeCache();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });

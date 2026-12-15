@@ -4,8 +4,8 @@
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { getMinnowHome } from '../../config/home.js';
 import { isAnthropicGatewayBaseUrl } from '../../../src/lib/anthropic-thinking-style.mjs';
 import { mergeOpenCodeIdentityHeaders } from '../../providers/opencode-identity.js';
 
@@ -19,7 +19,7 @@ import { mergeOpenCodeIdentityHeaders } from '../../providers/opencode-identity.
  */
 function dumpGatewayFailure(sanitizedBody, responseText, status) {
   try {
-    const dir = join(homedir(), '.minnow', 'debug');
+    const dir = join(getMinnowHome(), 'debug');
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, 'anthropic-gateway-last-error.json'),

@@ -1,7 +1,7 @@
 import { isLocalServeProviderId } from '../../src/models/engine-ids.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { getMinnowHome } from '../config/home.js';
 import { readConfigJson } from '../config/store.js';
 import { getProviderRuntime, LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID } from '../providers/store.js';
 import {
@@ -26,6 +26,7 @@ import {
   markError,
   markStreaming,
   noteGenerationCandidateChosen,
+  replayBytesLimit,
 } from './store.js';
 import {
   generationTimeoutMessage,
@@ -36,7 +37,8 @@ import { pumpAgentCliUpstream } from './agent-cli/pump.js';
 import { getNativeExecutionContext } from './native-execution-context.js';
 import { deriveMessagesPathFromChat } from '../../src/lib/derive-messages-path.mjs';
 import { resolveGenerationApi } from './resolve-model-api.js';
-import { formatUpstreamHttpErrorMessage } from './upstream-error-detail.js';
+import { formatUpstreamHttpErrorDetail, formatUpstreamHttpErrorMessage } from './upstream-error-detail.js';
+import { readJsonReply, sniffReplyBody } from './json-reply.js';
 import { llamaServerFetch, upstreamFetch } from './upstream-fetch.js';
 import {
   mergeOpenCodeIdentityHeaders,
@@ -53,7 +55,7 @@ import { allowanceContext, withAllowance } from './allowance.js';
  */
 function dumpUpstreamFailure(info) {
   try {
-    const dir = join(homedir(), '.minnow', 'debug');
+    const dir = join(getMinnowHome(), 'debug');
     mkdirSync(dir, { recursive: true });
     let parsedBody;
     try {
@@ -484,22 +486,22 @@ async function attemptCandidateStream({
       return { outcome: 'complete' };
     }
 
-    if (!upstream.ok) {
-      let rawBody = '';
-      try {
-        rawBody = await upstream.text();
-      } catch {
-      }
-      const message = formatUpstreamHttpErrorMessage(upstream.status, rawBody);
+    /**
+     * @param {number} status
+     * @param {string} rawBody
+     * @param {{ status: number, headers?: unknown }} response
+     */
+    const httpFailure = (status, rawBody, response) => {
+      const message = formatUpstreamHttpErrorMessage(status, rawBody);
       dumpUpstreamFailure({
-        status: upstream.status,
+        status,
         url,
         providerId: candidate.providerId,
         modelId: candidate.modelId,
         requestBody,
         responseText: rawBody,
       });
-      const classified = classifyUpstreamError(null, upstream, rawBody);
+      const classified = classifyUpstreamError(null, response, rawBody);
       if (!bytesEmitted && classified.quotaExceeded) {
         // The allowance is spent: another provider may still have room, but
         // retrying this one cannot succeed until it resets.
@@ -514,10 +516,19 @@ async function attemptCandidateStream({
           retrySameCandidate: shouldRetrySameCandidate(classified, canFailover),
           retryAfterMs: classified.retryAfterMs,
           failure: classified.failure,
-          hostSuspect: classified.rateLimited !== true && upstream.status >= 500,
+          hostSuspect: classified.rateLimited !== true && status >= 500,
         };
       }
       return { outcome: 'fatal', message, quotaExceeded: classified.quotaExceeded, failure: classified.failure };
+    };
+
+    if (!upstream.ok) {
+      let rawBody = '';
+      try {
+        rawBody = await upstream.text();
+      } catch {
+      }
+      return httpFailure(upstream.status, rawBody, upstream);
     }
 
     const contentType = upstream.headers?.get?.('content-type')?.toLowerCase() ?? '';
@@ -542,16 +553,60 @@ async function attemptCandidateStream({
         : { outcome: 'fatal', message };
     }
 
-    if (!upstream.body) {
-      const text = await upstream.text();
-      if (text) {
+    /** @param {Buffer} buf */
+    const emit = (buf) => {
+      if (!bytesEmitted) {
         bytesEmitted = true;
         noteGenerationCandidateChosen(state, {
           providerId: candidate.providerId,
           modelId: candidate.modelId,
           index,
         });
-        appendChunk(state, Buffer.from(text, 'utf8'));
+      }
+      appendChunk(state, buf);
+    };
+
+    // A proxy that ignored `stream: true` sends one JSON body. Consumers parse
+    // SSE, so relay a completion as one SSE chunk and an error body as a
+    // failure; raw, either read as "the stream ended early".
+    const streamRequested = state.streamRequested === true;
+    /**
+     * @param {string} text
+     * @returns {null | { outcome: 'retry' | 'fatal', message: string, retrySameCandidate?: boolean }}
+     */
+    const relayJsonReply = (text) => {
+      const reply = readJsonReply(text);
+      if (reply.kind === 'completion') {
+        emit(Buffer.from(reply.sse, 'utf8'));
+        return null;
+      }
+      if (reply.kind === 'error' && reply.status) {
+        return httpFailure(reply.status, text, { status: reply.status, headers: upstream.headers });
+      }
+      dumpUpstreamFailure({
+        status: upstream.status,
+        url,
+        providerId: candidate.providerId,
+        modelId: candidate.modelId,
+        requestBody,
+        responseText: text,
+      });
+      const detail = formatUpstreamHttpErrorDetail(text);
+      const message = reply.kind === 'error'
+        ? `Provider returned an error${detail ? `: ${detail}` : ''}`
+        : reply.message;
+      return canFailover
+        ? { outcome: 'retry', message, retrySameCandidate: false }
+        : { outcome: 'fatal', message };
+    };
+
+    if (!upstream.body) {
+      const text = await upstream.text();
+      if (streamRequested && sniffReplyBody(Buffer.from(text, 'utf8')) === 'json') {
+        const failed = relayJsonReply(text);
+        if (failed) return failed;
+      } else if (text) {
+        emit(Buffer.from(text, 'utf8'));
       }
       if (state.status !== 'error' && state.status !== 'cancelled') {
         if (bytesEmitted) {
@@ -564,22 +619,47 @@ async function attemptCandidateStream({
     }
 
     const reader = upstream.body.getReader();
+    // Held back only until the first non-whitespace byte tells SSE from JSON;
+    // a real stream is relayed live from then on.
+    /** @type {Buffer[] | null} */
+    let held = streamRequested ? [] : null;
+    let heldBytes = 0;
+    /** @type {'json' | 'sse' | 'unknown'} */
+    let heldKind = 'unknown';
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
       armIdleTimeout();
-      if (!bytesEmitted) {
-        bytesEmitted = true;
-        noteGenerationCandidateChosen(state, {
-          providerId: candidate.providerId,
-          modelId: candidate.modelId,
-          index,
-        });
+      if (held) {
+        const buf = Buffer.from(value);
+        held.push(buf);
+        heldBytes += buf.length;
+        if (heldKind === 'unknown') heldKind = sniffReplyBody(buf);
+        if (heldKind === 'sse') {
+          emit(Buffer.concat(held, heldBytes));
+          held = null;
+          if (state.status === 'error' || state.status === 'cancelled') {
+            return { outcome: 'complete' };
+          }
+        } else if (heldBytes > replayBytesLimit(state)) {
+          controller.abort();
+          return { outcome: 'fatal', message: 'Provider returned a non-streaming reply larger than the generation memory budget.' };
+        } else if (state.status === 'cancelled') {
+          return { outcome: 'complete' };
+        }
+        continue;
       }
-      appendChunk(state, Buffer.from(value));
+      emit(Buffer.from(value));
       if (state.status === 'error' || state.status === 'cancelled') {
         return { outcome: 'complete' };
       }
+    }
+
+    if (held && heldKind === 'json') {
+      const failed = relayJsonReply(Buffer.concat(held, heldBytes).toString('utf8'));
+      if (failed) return failed;
+    } else if (held && heldBytes > 0) {
+      emit(Buffer.concat(held, heldBytes));
     }
 
     if (state.status !== 'error' && state.status !== 'cancelled') {

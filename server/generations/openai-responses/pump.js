@@ -3,8 +3,8 @@
  */
 
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { getMinnowHome } from '../../config/home.js';
 import { classifyUpstreamError } from '../fallback.js';
 import {
   appendChunk,
@@ -36,7 +36,7 @@ export { resolveOpenAiResponsesUpstreamUrl } from './url.js';
  */
 function dumpUpstreamFailure(info) {
   try {
-    const dir = join(homedir(), '.minnow', 'debug');
+    const dir = join(getMinnowHome(), 'debug');
     mkdirSync(dir, { recursive: true });
     let parsedBody;
     try {
