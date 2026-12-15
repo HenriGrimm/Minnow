@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Window } from 'happy-dom';
-import { githubStep } from '../../src/onboarding/steps/github';
-import { buildOnboardingContext, createDefaultOnboardingState } from '../../src/onboarding/state-core';
 import { mountGitHubAccount } from '../../src/ui/github-account';
+
+// Settings → Code & workspace → GitHub. Ported from the retired onboarding
+// GitHub step, which mounted the same panel.
 
 const flush = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 
@@ -17,25 +18,22 @@ function setup(t: any, response: (op: string) => unknown) {
   return container;
 }
 
-test('onboarding reuses an existing login and remains skippable without the CLI', async t => {
+test('an existing login shows as connected, and a missing CLI links to its download', async t => {
   let installed = true;
   const container = setup(t, () => ({ ok: true, installed, authenticated: installed, login: 'octocat', flow: null }));
-  const ctx = buildOnboardingContext(createDefaultOnboardingState(), { serverAvailable: true, configServerAvailable: true });
-  let enabled = false;
-  const actions = { next() {}, back() {}, skip() {}, patchContext() {}, setPrimaryEnabled(v: boolean) { enabled = v; }, setPrimaryLabel() {}, stepIndex: 1, totalSteps: 10 };
-  let cleanup = githubStep.render(container, ctx, actions);
+  const values: boolean[] = [];
+  let cleanup = mountGitHubAccount(container, value => values.push(value));
   await flush();
-  assert.equal(enabled, true);
-  assert.equal(ctx.state.steps.github?.done, true);
+  assert.equal(values.at(-1), true);
   assert.match(container.textContent || '', /Connected as @octocat/);
-  if (cleanup) cleanup();
+  cleanup();
+  container.replaceChildren();
   installed = false;
-  cleanup = githubStep.render(container, ctx, actions);
+  cleanup = mountGitHubAccount(container, value => values.push(value));
   await flush();
-  assert.equal(enabled, false);
-  assert.equal(githubStep.canSkip, true);
+  assert.equal(values.at(-1), false);
   assert.equal(container.querySelector('a')?.href, 'https://cli.github.com/');
-  if (cleanup) cleanup();
+  cleanup();
 });
 
 test('device flow renders a code, verifies completion and clears polling on cleanup', async t => {
@@ -58,7 +56,7 @@ test('device flow renders a code, verifies completion and clears polling on clea
   t.mock.timers.tick(1500);
   await flush();
   assert.match(container.textContent || '', /Connected as @octocat/);
-  assert.equal(container.querySelector('code'), null);
+  assert.equal(container.querySelector('code') === null, true);
   cleanup();
   const count = calls.length;
   t.mock.timers.tick(5000);
@@ -66,7 +64,7 @@ test('device flow renders a code, verifies completion and clears polling on clea
   assert.equal(calls.length, count);
 });
 
-test('late status results cannot enable a step after navigation', async t => {
+test('late status results cannot report a connection after cleanup', async t => {
   let resolve!: (value: unknown) => void;
   const container = setup(t, () => new Promise(r => { resolve = r; }));
   const values: boolean[] = [];

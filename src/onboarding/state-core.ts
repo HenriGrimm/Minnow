@@ -104,7 +104,6 @@ export function buildOnboardingContext(
   state: OnboardingPersistedState,
   options: { serverAvailable: boolean; configServerAvailable: boolean },
 ): OnboardingContext {
-  const themeStep = state.steps.theme?.data ?? {};
   const chosenPath = state.steps['provider-choice']?.data?.path as OnboardingContext['providerPath'] | undefined;
   const providerStep = chosenPath !== undefined
     ? (chosenPath ? state.steps[`provider-${chosenPath}`]?.data ?? {} : {})
@@ -124,9 +123,6 @@ export function buildOnboardingContext(
     providerId: (providerStep.providerId as string) ?? (chosenPath === undefined ? (modelStep.providerId as string) : null) ?? null,
     modelId: chosenPath === 'managed' ? (providerStep.modelId as string) ?? null
       : modelStep.providerId === providerStep.providerId ? (modelStep.modelId as string) ?? null : null,
-    themeMode: (themeStep.mode as OnboardingContext['themeMode']) ?? null,
-    themeFamily: (themeStep.family as OnboardingContext['themeFamily']) ?? null,
-    searxngSkipped: Boolean(state.steps.extras?.data?.searxngSkipped),
     serverAvailable: options.serverAvailable,
     configServerAvailable: options.configServerAvailable,
   };

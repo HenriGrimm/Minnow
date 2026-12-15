@@ -2,8 +2,6 @@
  * Onboarding wizard types — step contract and persisted state shape.
  */
 
-import type { ThemeFamily, ThemeMode } from '../theme';
-
 /** Stable step identifiers aligned with MIN-233 flow. */
 export type OnboardingStepId =
   | 'welcome'
@@ -55,9 +53,6 @@ export interface OnboardingContext {
   providerPath: 'local' | 'managed' | 'cloud' | 'cli' | null;
   providerId: string | null;
   modelId: string | null;
-  themeMode: ThemeMode | 'system' | null;
-  themeFamily: ThemeFamily | null;
-  searxngSkipped: boolean;
   serverAvailable: boolean;
   configServerAvailable: boolean;
 }
