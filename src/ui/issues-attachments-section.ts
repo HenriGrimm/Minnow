@@ -8,10 +8,10 @@ import {
   downloadIssueAttachment,
   formatAttachmentSize,
   isImageAttachment,
-  issueAttachmentDisplayUrl,
   issueAttachmentUrl,
   uploadIssueAttachment,
 } from '../state/issue-attachments-api';
+import { ATTACHMENT_SRC_ATTR, hydrateAttachmentImage } from '../issues/attachment-images';
 import { hasExternalFileDrag } from '../attachments/external-file-drop';
 import type { IssueAttachment, IssueCard } from '../types';
 import { appConfirm } from './app-dialog';
@@ -104,12 +104,12 @@ function buildAttachmentRow(
 
   if (isImageAttachment(attachment)) {
     const link = attachmentLink(attachment, 'issues-attachment__thumb');
-    // Same-origin <img> loads cannot set headers; an image never runs script.
+    // Loaded through the authenticated fetch; an image never runs script.
     const img = document.createElement('img');
-    img.src = issueAttachmentDisplayUrl(attachment);
+    img.setAttribute(ATTACHMENT_SRC_ATTR, issueAttachmentUrl(attachment));
     img.alt = attachment.name;
-    img.loading = 'lazy';
     link.appendChild(img);
+    hydrateAttachmentImage(img);
     row.appendChild(link);
   }
 

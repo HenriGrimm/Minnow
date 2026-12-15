@@ -1,8 +1,7 @@
 /**
  * Attachment links must not carry the session token: Electron hands a
  * new-window URL to the system browser, and an opened file could read it from
- * `location.search`. Thumbnails still authenticate, because an <img> load can
- * neither set headers nor run script.
+ * `location.search`. Thumbnails load through the authenticated fetch too.
  */
 
 import assert from 'node:assert/strict';
@@ -57,7 +56,8 @@ test('attachment links carry no token and open nothing in a new window', () => {
     assert.equal(link.getAttribute('target'), null);
   }
   const img = body.querySelector('img');
-  assert.match(img?.getAttribute('src') ?? '', /&token=secret-token$/);
+  assert.equal(img?.getAttribute('data-mn-attachment-src'), '/api/issues/attachments?key=MIN-1%2Fevil.svg');
+  assert.ok(!(img?.getAttribute('src') ?? '').includes('token'));
   body.remove();
 });
 
@@ -70,6 +70,8 @@ test('clicking an attachment downloads it through fetch, not a token URL', async
   URL.createObjectURL = () => 'blob:http://localhost/1';
 
   const body = render();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  requests.length = 0; // the thumbnail's own load
   const saved = new Promise<{ href: string; download: string }>((resolve) => {
     document.addEventListener('click', (event) => {
       const anchor = event.target as HTMLAnchorElement;

@@ -68,11 +68,11 @@ describe('inlineToHtml', () => {
     );
   });
 
-  test('adds session token to issue attachment image URLs for browser fetches', () => {
+  test('issue attachment images name their route, never a URL with the session token', () => {
     const globalAny = globalThis as { window?: { __MINNOW_SESSION_TOKEN__?: string } };
     globalAny.window = { __MINNOW_SESSION_TOKEN__: 'test-session-token' };
-    const html = inlineToHtml('![shot](/api/issues/attachments?key=MIN-1%2Fscreen.png)');
-    assert.match(html, /src="\/api\/issues\/attachments\?key=MIN-1%2Fscreen\.png&amp;token=test-session-token"/);
+    const html = inlineToHtml('![shot](/api/issues/attachments?key=MIN-1%2Fscreen.png&token=stale)');
+    assert.equal(html, '<img data-mn-attachment-src="/api/issues/attachments?key=MIN-1%2Fscreen.png" alt="shot">');
     delete globalAny.window;
   });
 

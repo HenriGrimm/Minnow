@@ -45,10 +45,12 @@ test('the chat Issue tab mounts full details with authenticated images before th
     assert.ok(panel.querySelector('.issues-detail__properties'));
     assert.ok(panel.querySelector('.issues-detail__section--comments'));
     assert.ok(panel.querySelector('.issues-work-tabs'));
+    // Images load through the authenticated fetch; no URL carries the token.
     for (const alt of ['Inline screenshot', 'image.png']) {
-      const src = panel.querySelector<HTMLImageElement>(`img[alt="${alt}"]`)?.src;
-      assert.ok(src, `Missing ${alt}`);
-      assert.equal(new URL(src).searchParams.get('token'), 'fixture-token');
+      const img = panel.querySelector<HTMLImageElement>(`img[alt="${alt}"]`);
+      assert.ok(img, `Missing ${alt}`);
+      assert.match(img.getAttribute('data-mn-attachment-src') ?? '', /^\/api\/issues\/attachments\?key=/);
+      assert.ok(!(img.getAttribute('src') ?? '').includes('fixture-token'));
     }
     const related = panel.querySelector<HTMLButtonElement>('button[title="Open MIN-1049"]');
     assert.ok(related);

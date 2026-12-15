@@ -76,7 +76,7 @@ describe('user message skill chips', () => {
 });
 
 describe('issue ticket messages', () => {
-  test('formats the full description and authenticates images in the original workspace', () => {
+  test('formats the full description and keeps the session token out of attachment URLs', () => {
     const bubble = setupDom();
     window.__MINNOW_SESSION_TOKEN__ = 'fresh-token';
     const issue = {
@@ -85,7 +85,6 @@ describe('issue ticket messages', () => {
       description: '## Context\n\nA **formatted** issue.\n\n## Acceptance criteria\n\n- [x] Show images\n- [ ] Keep the full description\n\n![Screenshot](/api/issues/attachments?key=draft-123%2Fimage.png&token=expired&workspace=wrong)\n\n[Attachment](/api/issues/attachments?key=draft-123%2Fimage.png)\n\nFinal paragraph.',
     };
     for (let paint = 0; paint < 2; paint++) {
-      // Repainting a persisted snapshot must use the current credential as well.
       window.__MINNOW_SESSION_TOKEN__ = `fresh-token-${paint}`;
       renderUserMessageBubble(bubble, 'Generated workflow prompt', { issue: JSON.parse(JSON.stringify(issue)) });
       const description = bubble.querySelector('.issue-ticket__description')!;
@@ -94,12 +93,13 @@ describe('issue ticket messages', () => {
       assert.equal(description.querySelector('strong')?.textContent, 'formatted');
       assert.equal(description.querySelectorAll('li').length, 2);
       assert.match(description.textContent ?? '', /Final paragraph/);
+      // Attachments are fetched with the token in a header and shown from a blob.
       const image = description.querySelector('img[alt="Screenshot"]')!;
-      const url = new URL(image.getAttribute('src')!, 'http://localhost');
-      assert.equal(url.searchParams.get('key'), 'draft-123/image.png');
-      assert.equal(url.searchParams.get('token'), `fresh-token-${paint}`);
-      assert.equal(url.searchParams.get('workspace'), '/original/project');
-      assert.equal(description.querySelector('a')?.getAttribute('href'), image.getAttribute('src'));
+      const canonical = '/api/issues/attachments?key=draft-123%2Fimage.png';
+      assert.equal(image.getAttribute('data-mn-attachment-src'), canonical);
+      assert.equal(image.getAttribute('src'), null);
+      assert.equal(description.querySelector('a')?.getAttribute('href'), canonical);
+      assert.doesNotMatch(description.innerHTML, /token/);
     }
     assert.match(issue.description, /token=expired/);
   });

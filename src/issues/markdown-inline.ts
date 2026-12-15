@@ -17,10 +17,10 @@
 
 import {
   canonicalIssueAttachmentSrc,
-  displayIssueAttachmentSrc,
   isIssueAttachmentRouteUrl,
   issueAttachmentNameFromSrc,
 } from '../state/issue-attachments-api';
+import { ATTACHMENT_SRC_ATTR } from './attachment-images';
 
 // ── Patterns ─────────────────────────────────────────────────────────────────
 
@@ -178,12 +178,14 @@ export function inlineToHtml(markdown: string): string {
   text = text.replace(
     /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g,
     (_all, alt: string, src: string, title?: string) => {
-      const displaySrc = displayIssueAttachmentSrc(src);
+      // An attachment loads through the authenticated fetch (attachment-images),
+      // so its URL never carries the session token.
+      const source = isIssueAttachmentRouteUrl(src)
+        ? `${ATTACHMENT_SRC_ATTR}="${escapeHtml(canonicalIssueAttachmentSrc(src))}"`
+        : `src="${escapeHtml(src)}"`;
       return stash(
         vault,
-        `<img src="${escapeHtml(displaySrc)}" alt="${escapeHtml(alt)}"${
-          title ? ` title="${escapeHtml(title)}"` : ''
-        }>`,
+        `<img ${source} alt="${escapeHtml(alt)}"${title ? ` title="${escapeHtml(title)}"` : ''}>`,
       );
     },
   );
@@ -325,7 +327,9 @@ function nodeToInline(node: Node): string {
       return `[${label}](${href})`;
     }
     case 'img': {
-      const src = canonicalIssueAttachmentSrc(el.getAttribute('src') ?? '');
+      const src = canonicalIssueAttachmentSrc(
+        el.getAttribute(ATTACHMENT_SRC_ATTR) ?? el.getAttribute('src') ?? '',
+      );
       const alt = el.getAttribute('alt') ?? '';
       return `![${alt}](${src})`;
     }

@@ -113,7 +113,7 @@ test('dropping an image inserts it inline, persists its record, and survives reo
     assert.match(markdown, /^Before !\[screen.png\]/);
     assert.match(markdown, /after$/);
     handle.setValue(markdown);
-    assert.equal(body.querySelector('img')?.getAttribute('src'), `/api/issues/attachments?key=${issue.id}%2Fscreen.png`);
+    assert.equal(body.querySelector('img')?.getAttribute('data-mn-attachment-src'), `/api/issues/attachments?key=${issue.id}%2Fscreen.png`);
     assert.equal(handle.flush(), markdown);
   } finally {
     globalThis.fetch = originalFetch;

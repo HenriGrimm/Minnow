@@ -21,7 +21,12 @@ import { linkifyChatReferences } from './chat-reference-chip';
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { hardenMarkdownAnchors, initMarkdownLinkRouting } from '../markdown/links';
-import { displayIssueAttachmentSrc } from '../state/issue-attachments-api';
+import {
+  canonicalIssueAttachmentSrc,
+  downloadIssueAttachmentFromRoute,
+  isIssueAttachmentRouteUrl,
+} from '../state/issue-attachments-api';
+import { ATTACHMENT_SRC_ATTR, hydrateAttachmentImages } from '../issues/attachment-images';
 
 /** Optional live attachments when the bubble is painted at send time. */
 export interface UserBubbleRenderOptions {
@@ -83,16 +88,32 @@ function renderIssueTicket(bubble: HTMLDivElement, issue: IssueMessageSnapshot):
       marked.parse(issue.description.trim(), { async: false, gfm: true }) as string,
       { USE_PROFILES: { html: true } },
     );
-    // Stored descriptions contain canonical URLs; authenticate only the DOM copy.
+    // Attachments load and download through the authenticated fetch, so no
+    // URL in this copy carries the session token.
     for (const element of description.querySelectorAll('img[src], a[href]')) {
-      const attr = element.tagName === 'IMG' ? 'src' : 'href';
-      const src = element.getAttribute(attr)!;
-      const displaySrc = displayIssueAttachmentSrc(src);
-      if (displaySrc === src && !src.startsWith('/api/issues/attachments')) continue;
-      const url = new URL(displaySrc, 'http://localhost');
-      if (issue.workspacePath) url.searchParams.set('workspace', issue.workspacePath);
-      element.setAttribute(attr, `${url.pathname}${url.search}`);
+      const isImage = element.tagName === 'IMG';
+      const src = element.getAttribute(isImage ? 'src' : 'href')!;
+      if (!isIssueAttachmentRouteUrl(src)) continue;
+      const canonical = canonicalIssueAttachmentSrc(src);
+      if (isImage) {
+        element.removeAttribute('src');
+        element.setAttribute(ATTACHMENT_SRC_ATTR, canonical);
+        continue;
+      }
+      element.setAttribute('href', canonical);
+      const download = (event: Event): void => {
+        if (event instanceof MouseEvent && event.type === 'auxclick' && event.button !== 1) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void downloadIssueAttachmentFromRoute(canonical).catch((err: unknown) => {
+          const message = err instanceof Error ? err.message : 'Could not download attachment';
+          void import('./toast').then(({ showToast }) => showToast(message, 'error'));
+        });
+      };
+      element.addEventListener('click', download);
+      element.addEventListener('auxclick', download);
     }
+    hydrateAttachmentImages(description);
     hardenMarkdownAnchors(description);
     bubble.appendChild(description);
   }

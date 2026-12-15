@@ -10,6 +10,7 @@ import {
   type MarkdownBlock,
 } from '../issues/markdown-blocks';
 import { htmlToInline, inlineToHtml } from '../issues/markdown-inline';
+import { watchAttachmentImages } from '../issues/attachment-images';
 import { iconHtml } from './icon';
 import { openContextMenu, type MenuItem } from './context-menu';
 import { applyPaste, classifyPaste } from './issue-editor-paste';
@@ -892,6 +893,7 @@ export function createIssueEditor(
 ): IssueEditorHandle {
   const root = document.createElement('div');
   root.className = 'mn-editor';
+  watchAttachmentImages(root);
   const draftId = options.issueId ?? `draft-${randomUUID()}`;
   const draftAttachments: StoredAttachment[] = [];
   const pendingImages = new Set<Promise<unknown>>();

@@ -9,7 +9,7 @@
  * Phase 2 of `documentation/plans/issues-app-v2.md`.
  */
 
-import { stripSessionFromUrl, withSessionToken } from '../api/session-token';
+import { stripSessionFromUrl } from '../api/session-token';
 import { getLocalServerAvailable } from '../tools/client';
 import type { IssueAttachment } from '../types';
 
@@ -82,18 +82,13 @@ export function issueAttachmentUrl(attachment: Pick<IssueAttachment, 'path'>): s
   return `${ISSUE_ATTACHMENT_ROUTE}?key=${encodeURIComponent(key).replace(/\(/g, '%28').replace(/\)/g, '%29')}`;
 }
 
-/** Browser-facing URL for `<img>` / `<a>` — includes the session token query param. */
-export function issueAttachmentDisplayUrl(attachment: Pick<IssueAttachment, 'path'>): string {
-  return withSessionToken(issueAttachmentUrl(attachment));
-}
-
 /**
  * True only for a same-origin URL naming the attachment route itself:
  * `/api/issues/attachments` followed by a query string or nothing.
  *
  * A prefix check is not enough. `/api/issues/attachments/../../api/x` starts
- * with the route, but the browser resolves it to `/api/x`, and the session
- * token appended for display would then authenticate a request there instead.
+ * with the route, but the browser resolves it to `/api/x`, and the app's
+ * authenticated fetch would then load that instead.
  * Requiring the path to end at the route rules out `..` segments, `%2e%2e`
  * (which browsers fold to `..`) and `\` (which they fold to `/`); control
  * characters and backslashes are refused anywhere because a URL built by
@@ -110,12 +105,6 @@ export function isIssueAttachmentRouteUrl(src: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** Add auth params when rendering stored attachment URLs in the DOM. */
-export function displayIssueAttachmentSrc(src: string): string {
-  if (!isIssueAttachmentRouteUrl(src)) return src;
-  return withSessionToken(stripSessionFromUrl(src));
 }
 
 /** Canonical attachment URL for markdown persistence (no auth query params). */

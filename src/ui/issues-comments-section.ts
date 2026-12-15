@@ -9,6 +9,7 @@
 import { addIssueComment, deleteIssueComment, findIssueById, scheduleSaveIssues } from '../state/issues-store';
 import { parseMarkdownBlocks } from '../issues/markdown-blocks';
 import { inlineToHtml } from '../issues/markdown-inline';
+import { watchAttachmentImages } from '../issues/attachment-images';
 import type { IssueActivityEntry, IssueCard, IssueComment } from '../types';
 import { appConfirm } from './app-dialog';
 import { bindIssueLinkRouting } from './issue-link-router';
@@ -337,6 +338,7 @@ export function renderIssueComments(
   issue: IssueCard,
   onChanged: CommentsChanged,
 ): void {
+  watchAttachmentImages(host);
   const comments = issue.comments ?? [];
   const activity = issue.activity ?? [];
 
