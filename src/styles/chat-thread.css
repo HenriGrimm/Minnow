@@ -460,6 +460,8 @@
 
 /* ── Edited files ── */
 .chat-turn-changes {
+  /* Sized by its chat column, not the window: Code runs in narrow panes too. */
+  container: chat-turn-changes / inline-size;
   border: 1px solid var(--mn-border-strong);
   border-radius: 12px;
   background: transparent;
@@ -586,8 +588,10 @@
   .chat-thread .chat-step .tool-call-action { animation: none !important; }
 }
 @media (max-width: 600px) {
-  .chat-turn-changes .chat-turn-changes__action { min-height: var(--touch-min); }
   .chat-work__detail { max-width: 60%; }
+}
+@container chat-turn-changes (max-width: 560px) {
+  .chat-turn-changes .chat-turn-changes__action { min-height: var(--touch-min); }
 }
 
 .chat-turn-todos { margin-top: -10px; color: var(--mn-fg); font-size: 13px; }

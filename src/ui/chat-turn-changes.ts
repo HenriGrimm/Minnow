@@ -1,7 +1,7 @@
 import { describeWorkspacePath } from '../state/workspace-folders';
 import { normalizePlanPath } from '../chat/plans/plan-path';
 import type { Chat } from '../types';
-import { getPerFileChangeSummary } from '../usage/code-change-ledger';
+import { getChangeTotalsForMessages, getPerFileChangeSummary } from '../usage/code-change-ledger';
 import { createIcon, type IconName } from './icon';
 import { getSharedChatHost } from './shared-chat-host-state';
 import { changeCheckoutRoot } from './change-branch-notice';
@@ -29,21 +29,16 @@ export function createTurnChanges(
   header.className = 'chat-turn-changes__header';
   const title = document.createElement('strong');
   const fileCount = new Set(files.map(file => file.path)).size;
-  title.textContent = `Edited ${fileCount} file${fileCount === 1 ? '' : 's'}`;
+  const verb = files.every(file => file.status === 'deleted') ? 'Deleted' : 'Edited';
+  title.textContent = `${verb} ${fileCount} file${fileCount === 1 ? '' : 's'}`;
   const heading = document.createElement('div');
   heading.className = 'chat-turn-changes__heading';
   const summary = document.createElement('div');
   summary.className = 'chat-turn-changes__summary';
   const totals = document.createElement('div');
   totals.className = 'chat-turn-changes__counts';
-  let additions = 0;
-  let deletions = 0;
-  for (let i = start; i <= end; i++) {
-    const msg = chat.history[i];
-    if (msg?.role !== 'tool' || !msg.codeChange) continue;
-    additions += msg.codeChange.additions;
-    deletions += msg.codeChange.deletions;
-  }
+  // The rows listed below, so temporary files and commit re-counts stay out.
+  const { additions, deletions } = getChangeTotalsForMessages(chat.history, start, end);
   const added = document.createElement('span');
   added.className = 'chat-turn-changes__add';
   added.textContent = `+${additions}`;
@@ -53,13 +48,14 @@ export function createTurnChanges(
   totals.append(added, removed);
   summary.append(title, totals);
   heading.append(summary);
-  const branches = [...new Set(files.map(file => file.gitBranch || ''))];
+  // Only recorded branches are named; older rows without one get no label at all.
+  const branches = [...new Set(files.map(file => file.gitBranch || '').filter(Boolean))];
   for (const branch of branches) {
     const label = document.createElement('span');
     label.className = 'chat-turn-changes__branch';
-    const name = branch === 'HEAD' ? 'Detached HEAD' : branch || 'Branch not recorded';
+    const name = branchName(branch);
     label.append(createIcon('gitBranch', { size: 13 }), document.createTextNode(name));
-    label.title = branch ? `Changes made on ${name}` : 'These older changes have no recorded branch';
+    label.title = `Changes made on ${name}`;
     heading.append(label);
   }
   header.append(heading);
@@ -118,11 +114,18 @@ export function createTurnChanges(
     base.className = 'chat-turn-changes__base';
     base.textContent = slash >= 0 ? shown.slice(slash + 1) : shown;
     path.append(dir, base);
-    path.title = `Open ${shown}`;
+    path.title = file.status === 'deleted' ? `Review deleted ${shown}` : `Open ${shown}`;
     path.addEventListener('click', async () => {
       path.disabled = true;
       try {
         const cwd = changeCheckoutRoot(file, chat);
+        // A deleted file has nothing to open; its diff is the record.
+        if (file.status === 'deleted') {
+          const { reviewTurnChanges } = await import('./chat-turn-review');
+          const result = await reviewTurnChanges(chat, start, end, file);
+          if (!result.ok && !result.cancelled) throw new Error(result.error || 'Could not open review');
+          return;
+        }
         if (file.gitBranch) {
           const { gitBranches } = await import('../state/git-api');
           const current = await gitBranches(cwd);
@@ -159,10 +162,10 @@ export function createTurnChanges(
       counts,
       createIcon('chevronRight', { className: 'chat-turn-changes__file-chevron', size: 14 }),
     );
-    if (branches.length > 1) {
+    if (branches.length > 1 && file.gitBranch) {
       const branch = document.createElement('span');
       branch.className = 'chat-turn-changes__branch';
-      branch.textContent = file.gitBranch || 'Branch not recorded';
+      branch.textContent = branchName(file.gitBranch);
       row.insertBefore(branch, counts);
     }
     rows.push(row);
@@ -184,6 +187,10 @@ export function createTurnChanges(
   }
   if (planPath) card.append(createPlanActions(chat, planPath));
   return card;
+}
+
+function branchName(branch: string): string {
+  return branch === 'HEAD' ? 'Detached HEAD' : branch;
 }
 
 /** A saved plan remains actionable after its skill has been unpinned. */
