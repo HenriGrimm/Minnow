@@ -25,7 +25,7 @@ import { startIsolatedPreviewHost, stopIsolatedPreviewHost } from './server/prev
 import { createSpaAuthHtmlMiddleware } from './server/runtime/spa-auth-html.js';
 import { bootstrapMinnowRuntime, reportPendingRestore } from './server/runtime/bootstrap.js';
 import { applyPendingRestore } from './server/backup/restore-apply.js';
-import { writeHostLock } from './server/runtime/host-lock.js';
+import { claimHostLock } from './server/runtime/host-lock.js';
 import { startSchedulerForHost, stopSchedulerForHost } from './server/scheduler/host.js';
 import { shutdownAllServers, shutdownAllServersNow } from './server/servers/index.js';
 import { shutdownLocalActions } from './server/git/local-action-ops.js';
@@ -120,7 +120,7 @@ async function main() {
   }
   // Claim the home first: boot recovery and the restore swap below assume no
   // other host has it open.
-  writeHostLock();
+  await claimHostLock();
   // A staged restore swaps folders in the home, so it goes before the first read.
   reportPendingRestore(applyPendingRestore());
   clearDevHostState();

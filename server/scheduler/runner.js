@@ -43,6 +43,7 @@ import {
 import { recordActivity } from './activity.js';
 import { NOTHING_TO_DO } from '../../src/lib/automation-presets.mjs';
 import { killProcessTreeAndWait } from '../terminal-runner.js';
+import { getHostBootId, ownsHome } from '../runtime/host-lock.js';
 
 /** Default subprocess timeout per job run. */
 export const DEFAULT_RUN_TIMEOUT_MS = 10 * 60_000;
@@ -153,10 +154,12 @@ export async function listRunsForJob(jobId) {
 
 /** Reconcile persisted runs whose owning process no longer exists at startup. */
 export async function recoverInterruptedSchedulerRuns() {
-  const interrupted = await recoverInterruptedJobs(activeJobIds);
+  // Runs stamped with this boot are this process's own; only others' are reaped.
+  const bootId = getHostBootId();
+  const interrupted = await recoverInterruptedJobs(activeJobIds, { runHost: bootId });
   for (const jobId of interrupted) {
     const history = await readRunHistory(jobId);
-    for (const run of history.runs.filter((row) => row.status === 'running')) {
+    for (const run of history.runs.filter((row) => row.status === 'running' && row.runHost !== bootId)) {
       await upsertRun(jobId, {
         id: run.id,
         completedAt: new Date().toISOString(),
@@ -495,6 +498,7 @@ async function clearJobRunningFlag(jobId, storedJob, completedAt) {
     await mutateStoredJob(jobId, (job) => ({
       ...job,
       running: false,
+      runHost: undefined,
       lastRunAt: completedAt,
       nextRunAt: job.enabled ? computeNextRun(job, new Date(completedAt)) : job.nextRunAt,
       updatedAt: completedAt,
@@ -516,6 +520,9 @@ export function startStoredJob(storedJob, options = {}) {
   }
   if (activeJobIds.size >= MAX_CONCURRENT_RUNS) {
     return { started: false, reason: 'concurrency_cap' };
+  }
+  if (!ownsHome()) {
+    return { started: false, reason: 'home_not_owned' };
   }
 
   activeJobIds.add(jobId);
@@ -567,6 +574,7 @@ async function completeStoredJob(storedJob, options) {
     await mutateStoredJob(jobId, (job) => ({
       ...job,
       running: true,
+      runHost: getHostBootId(),
       updatedAt: startedAt,
     }));
 
@@ -576,6 +584,7 @@ async function completeStoredJob(storedJob, options) {
       startedAt,
       status: 'running',
       trigger,
+      runHost: getHostBootId(),
     });
 
     let stdout;

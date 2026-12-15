@@ -1739,6 +1739,11 @@ async function restoreShellWindows(): Promise<void> {
 
 function failBootstrap(err: unknown): void {
   if (backendExited || quitInProgress) return;
+  if ((err as { code?: string } | null)?.code === 'home_in_use') {
+    dialog.showErrorBox('Minnow is already running', (err as Error).message);
+    app.exit(1);
+    return;
+  }
   const formatted = formatUnknownError(err);
   crashLog.logCrash({
     source: 'main',

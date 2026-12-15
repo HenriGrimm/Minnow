@@ -360,18 +360,23 @@ export async function mutateStoredJob(id, mutator) {
   });
 }
 
-/** Clear run flags left by a previous server process before dispatch starts. */
-export async function recoverInterruptedJobs(activeJobIds = new Set()) {
+/**
+ * Clear run flags left by a previous server process before dispatch starts.
+ * @param {Set<string>} [activeJobIds] jobs this process is running
+ * @param {{ runHost?: string }} [options] this boot's id: jobs it stamped are its own
+ */
+export async function recoverInterruptedJobs(activeJobIds = new Set(), { runHost } = {}) {
   return withWriteLock(async () => {
     const store = await readStoreUnlocked();
     const now = new Date();
     const interrupted = [];
     store.jobs = store.jobs.map((job) => {
-      if (!job.running || activeJobIds.has(job.id)) return job;
+      if (!job.running || activeJobIds.has(job.id) || (runHost && job.runHost === runHost)) return job;
       interrupted.push(job.id);
       return {
         ...job,
         running: false,
+        runHost: undefined,
         lastRunAt: now.toISOString(),
         nextRunAt: job.enabled ? computeNextRun(job, now) : job.nextRunAt,
         updatedAt: now.toISOString(),

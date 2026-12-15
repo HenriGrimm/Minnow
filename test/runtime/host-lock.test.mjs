@@ -24,7 +24,8 @@ function deadPid() {
 }
 
 function claim(home) {
-  const script = `import(${JSON.stringify(lockModule)}).then(m => { try { m.writeHostLock(); console.log('ok'); } catch (e) { console.log(e.code); } })`;
+  // Short waits: a stale record with a live pid is otherwise watched for 12 s.
+  const script = `import(${JSON.stringify(lockModule)}).then(async m => { try { await m.claimHostLock({ settleMs: 20, staleRecheckMs: 200 }); console.log('ok'); } catch (e) { console.log(e.code); } })`;
   return spawnSync(process.execPath, ['-e', script], { env: { ...process.env, MINNOW_HOME: home }, encoding: 'utf8' }).stdout.trim();
 }
 

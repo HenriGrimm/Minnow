@@ -317,10 +317,24 @@ export interface AutomationActivity {
   ref?: { kind: string; id: string; url?: string };
 }
 
+/** Why this Minnow may not run automations right now: another one owns the data folder, or its lock cannot be written. */
+export interface AutomationsPaused {
+  reason: 'home_in_use' | 'lock_unwritable';
+  /** Folder holding the lock file. */
+  lockDir: string;
+}
+
 export interface AutomationsOverview {
   jobs: AutomationJob[];
   activity: AutomationActivity[];
   now: string;
+  paused?: AutomationsPaused | null;
+}
+
+export function automationsPausedText(paused: AutomationsPaused): string {
+  return paused.reason === 'lock_unwritable'
+    ? `Automations are paused because Minnow can't write its lock file in ${paused.lockDir}.`
+    : 'Automations are paused because another Minnow is using this data folder.';
 }
 
 export interface AutomationTranscriptChild {
@@ -405,10 +419,10 @@ export async function fetchAutomationRun(jobId: string, runId: string): Promise<
 }
 
 /** Start a run now without waiting for it to finish. */
-export async function startAutomation(jobId: string): Promise<{ started: boolean; runId?: string | null; reason?: string }> {
+export async function startAutomation(jobId: string): Promise<{ started: boolean; runId?: string | null; reason?: string; paused?: AutomationsPaused | null }> {
   const res = await fetch(`/api/scheduler/jobs/${encodeURIComponent(jobId)}/start`, { method: 'POST' });
-  const body = (await res.json().catch(() => ({}))) as { started?: boolean; runId?: string | null; reason?: string; error?: string };
-  if (res.status === 409) return { started: false, reason: body.reason };
+  const body = (await res.json().catch(() => ({}))) as { started?: boolean; runId?: string | null; reason?: string; error?: string; paused?: AutomationsPaused | null };
+  if (res.status === 409) return { started: false, reason: body.reason, paused: body.paused ?? null };
   if (!res.ok) throw new Error(body.error ?? 'Could not start this automation');
   return { started: Boolean(body.started), runId: body.runId ?? null };
 }

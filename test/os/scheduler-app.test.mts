@@ -232,6 +232,21 @@ describe('scheduler workspace shell', () => {
     overview = { jobs: [], activity: [], now: new Date().toISOString() };
   });
 
+  test('a Minnow that does not own its data folder says why Automations are paused', async () => {
+    overview = { jobs: [], activity: [], now: new Date().toISOString(), paused: { reason: 'home_in_use', lockDir: '/home/run' } };
+    const mount = await mountApp();
+    assert.equal(mount.querySelector('.auto-paused')?.textContent, 'Automations are paused because another Minnow is using this data folder.');
+    overview = { jobs: [], activity: [], now: new Date().toISOString(), paused: { reason: 'lock_unwritable', lockDir: '/home/run' } };
+    setLocalServerAvailableForTests(true);
+    await app!.refresh();
+    assert.equal(mount.querySelector('.auto-paused')?.textContent, "Automations are paused because Minnow can't write its lock file in /home/run.");
+    overview = { jobs: [], activity: [], now: new Date().toISOString() };
+    // A background tool-server ping in this harness can mark the server offline; keep it reachable.
+    setLocalServerAvailableForTests(true);
+    await app!.refresh();
+    assert.ok(!mount.querySelector('.auto-paused'), 'the note goes once Automations can run');
+  });
+
   test('a run asked to stop reads Stopping until it ends', async () => {
     const now = Date.now();
     overview = {

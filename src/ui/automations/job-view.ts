@@ -11,6 +11,7 @@ import {
   fetchWatchedGithubIssues,
   retryPrReviewPull,
   retryWatchedGithubIssue,
+  automationsPausedText,
   startAutomation,
   stopAutomationRun,
   updateSchedulerJob,
@@ -158,7 +159,11 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
           options.notify('ok', 'Stopping the run');
         } else {
           const result = await startAutomation(job.id);
-          if (!result.started) options.notify('err', result.reason === 'concurrency_cap' ? 'Two automations are already running. This one starts when a slot frees up.' : 'It is already running.');
+          if (!result.started) {
+            options.notify('err', result.reason === 'concurrency_cap' ? 'Two automations are already running. This one starts when a slot frees up.'
+              : result.reason === 'home_not_owned' && result.paused ? automationsPausedText(result.paused)
+                : 'It is already running.');
+          }
           else if (result.runId) selectRun(result.runId);
         }
         options.onChanged();

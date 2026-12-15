@@ -13,6 +13,18 @@ export interface DesktopBackend {
 
 export const BACKEND_SERVICE_NAME = 'Minnow Backend';
 
+/** The backend's exit code when another Minnow already owns the data folder (server/runtime/host-lock.js). */
+export const BACKEND_HOME_IN_USE_EXIT = 75;
+
+export const HOME_IN_USE_MESSAGE = 'Minnow is already running with this data folder. '
+  + 'Close the other Minnow window (check the system tray), then open Minnow again.';
+
+/** The startup failure a person sees for a backend that exited with `code` before it was ready. */
+export function backendStartupError(code: number): Error {
+  if (code === BACKEND_HOME_IN_USE_EXIT) return Object.assign(new Error(HOME_IN_USE_MESSAGE), { code: 'home_in_use' });
+  return new Error(`Minnow backend exited before it was ready (code ${code}).`);
+}
+
 function readEndpoint(message: unknown): BackendEndpoint | undefined {
   if (!message || typeof message !== 'object') return;
   const { type, url, token } = message as Record<string, unknown>;
@@ -70,7 +82,7 @@ export function superviseBackend(
     endpoint = undefined;
     clearTimeout(startupTimer);
     resolveExit();
-    rejectReady(new Error(`Minnow backend exited before it was ready (code ${code}).`));
+    rejectReady(backendStartupError(code));
     if (wasReady && !closing) onUnexpectedExit(code);
   });
 

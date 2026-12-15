@@ -2,6 +2,7 @@ import './json-runtime.js';
 import { flushCrashLogSync, logCrash } from './crash-log.js';
 import { importServerModule } from './server-import.js';
 import { startInProcessServer, type InProcessServerHandle } from './server-host.js';
+import { BACKEND_HOME_IN_USE_EXIT } from './backend-process.js';
 
 const parent = process.parentPort;
 if (!parent) throw new Error('The desktop backend requires an Electron parent process.');
@@ -23,7 +24,8 @@ parent.on('message', ({ data }) => {
 });
 void startup.catch(error => {
   recordFailure('backend-startup-failed', error);
-  process.exit(1);
+  // The shell tells the person to close the other Minnow instead of reporting a crash.
+  process.exit((error as { code?: string } | null)?.code === 'home_in_use' ? BACKEND_HOME_IN_USE_EXIT : 1);
 });
 
 function recordFailure(kind: string, error: unknown): void {

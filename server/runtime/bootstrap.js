@@ -23,7 +23,7 @@ import { recoverProjectMove } from '../workspace/project-move.js';
 import { recomputeAllNextRuns } from '../scheduler/store.js';
 import { applyPendingRestore } from '../backup/restore-apply.js';
 import { startBackupScheduleLoop } from '../backup/schedule.js';
-import { writeHostLock } from './host-lock.js';
+import { claimHostLock } from './host-lock.js';
 import { ensureChatPreparationArtifact } from './chat-preparation-artifact.js';
 import { activateDevToolsPath } from '../system/dev-tools.js';
 
@@ -56,7 +56,7 @@ export function reportPendingRestore(result) {
  */
 export async function bootstrapMinnowRuntime() {
   // Throws when another live host owns this home; nothing below may touch it.
-  writeHostLock();
+  await claimHostLock();
   reportPendingRestore(applyPendingRestore());
   activateDevToolsPath();
   await ensureChatPreparationArtifact({ appRoot: getAppRoot() });

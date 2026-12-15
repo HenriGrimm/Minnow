@@ -50,6 +50,17 @@ test('reports a pre-ready exit through startup and skips the recovery prompt', a
   await backend.close();
 });
 
+test('a backend refused because another Minnow owns the data folder says so', async () => {
+  const child = new FakeBackend();
+  const backend = superviseBackend(child, () => assert.fail('Unexpected recovery callback'));
+  child.emit('exit', 75);
+  await assert.rejects(backend.ready, {
+    code: 'home_in_use',
+    message: 'Minnow is already running with this data folder. Close the other Minnow window (check the system tray), then open Minnow again.',
+  });
+  await backend.close();
+});
+
 test('bounds startup and rejects readiness after the timeout', async () => {
   const child = new FakeBackend();
   const backend = superviseBackend(child, () => assert.fail('Unexpected recovery callback'), { startupMs: 5 });

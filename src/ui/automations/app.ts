@@ -5,6 +5,7 @@
 
 import { workspaceNameForPath } from '../../state/workspace';
 import {
+  automationsPausedText,
   fetchAutomationsOverview,
   retryPrReviewPull,
   retryWatchedGithubIssue,
@@ -123,7 +124,19 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
     chrome.addButton.onclick = () => navigate({ name: 'gallery' });
   }
 
+  // Stays above whichever view is showing; views replace the mount's children.
+  const pausedBanner = el('p', 'auto-paused');
+  pausedBanner.setAttribute('role', 'status');
+  function syncPausedBanner(): void {
+    const paused = overview?.paused;
+    if (!paused) { pausedBanner.remove(); return; }
+    const text = automationsPausedText(paused);
+    if (pausedBanner.textContent !== text) pausedBanner.textContent = text;
+    if (mount.firstElementChild !== pausedBanner) mount.prepend(pausedBanner);
+  }
+
   function updateChrome(): void {
+    syncPausedBanner();
     const onHub = view.name === 'hub';
     filterSeg.hidden = !onHub || !overview?.jobs.length;
     if (chrome.addButton) chrome.addButton.hidden = view.name === 'setup' || view.name === 'gallery';

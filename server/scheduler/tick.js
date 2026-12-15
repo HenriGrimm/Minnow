@@ -4,6 +4,7 @@
 
 import { listJobs, getStoredJobById, recomputeAllNextRuns } from './store.js';
 import { startStoredJob, getActiveRunCount, MAX_CONCURRENT_RUNS, recoverInterruptedSchedulerRuns } from './runner.js';
+import { onHomeOwnershipChange, ownsHome } from '../runtime/host-lock.js';
 
 /** Poll interval for due jobs. */
 export const TICK_INTERVAL_MS = 15_000;
@@ -14,11 +15,19 @@ let tickTimer = null;
 /** Prevent overlapping tick handlers. */
 let ticking = false;
 
+/** @type {(() => void) | null} */
+let stopWatchingOwnership = null;
+
 /**
  * Find enabled jobs whose next run is due and start them.
  * @param {{ baseUrl?: string; now?: Date; spawn?: typeof import('node:child_process').spawn }} [options]
  */
 export async function runSchedulerTick(options = {}) {
+  // Another Minnow owns this home (or its lock cannot be written): its runs
+  // are not ours to start. The hub says why (host-lock.js).
+  if (!ownsHome()) {
+    return { dispatched: 0, skipped: 'home_not_owned' };
+  }
   if (ticking) {
     return { dispatched: 0, skipped: 'tick_in_progress' };
   }
@@ -80,8 +89,18 @@ export async function startSchedulerTickLoop(options = {}) {
     return;
   }
 
-  await recoverInterruptedSchedulerRuns();
-  await recomputeAllNextRuns();
+  // Recovery assumes no other host runs this home's jobs.
+  if (ownsHome()) {
+    await recoverInterruptedSchedulerRuns();
+    await recomputeAllNextRuns();
+  }
+  stopWatchingOwnership?.();
+  stopWatchingOwnership = onHomeOwnershipChange((state) => {
+    if (!state.owned) return;
+    void recoverInterruptedSchedulerRuns().then(() => recomputeAllNextRuns()).catch((err) => {
+      console.warn('[scheduler] recovery after regaining the home failed:', err instanceof Error ? err.message : err);
+    });
+  });
 
   const intervalMs = options.intervalMs ?? TICK_INTERVAL_MS;
   const baseUrl = options.baseUrl;
@@ -101,6 +120,8 @@ export async function startSchedulerTickLoop(options = {}) {
 
 /** Stop tick loop and clear timer (tests / shutdown). */
 export function stopSchedulerTickLoop() {
+  stopWatchingOwnership?.();
+  stopWatchingOwnership = null;
   if (tickTimer) {
     clearInterval(tickTimer);
     tickTimer = null;

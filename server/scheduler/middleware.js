@@ -2,6 +2,8 @@
  * Scheduler REST API: jobs, run-now, notifications, and run history.
  */
 
+import path from 'node:path';
+import { homeOwnershipProblem } from '../runtime/host-lock.js';
 import {
   createJob,
   deleteJob,
@@ -96,7 +98,13 @@ async function buildOverview() {
       attention: job.enabled || job.running ? await attentionFor(job, runs) : null,
     });
   }
-  return { jobs: rows, activity: await listActivity(40), now: new Date().toISOString() };
+  return { jobs: rows, activity: await listActivity(40), now: new Date().toISOString(), paused: automationsPaused() };
+}
+
+/** Why Automations cannot run here right now (host-lock.js), or null. */
+function automationsPaused() {
+  const problem = homeOwnershipProblem();
+  return problem ? { reason: problem.reason, lockDir: path.dirname(problem.lockPath) } : null;
 }
 
 export function createSchedulerMiddleware() {
@@ -223,7 +231,7 @@ export function createSchedulerMiddleware() {
       const startMatch = url.match(/^\/api\/scheduler\/jobs\/([^/]+)\/start$/);
       if (startMatch && req.method === 'POST') {
         const result = await startJobNow(decodeURIComponent(startMatch[1]), { baseUrl: getSchedulerServerBaseUrl() });
-        sendJson(res, result.started ? 200 : 409, result);
+        sendJson(res, result.started ? 200 : 409, result.reason === 'home_not_owned' ? { ...result, paused: automationsPaused() } : result);
         return;
       }
 
@@ -254,7 +262,7 @@ export function createSchedulerMiddleware() {
       if (runMatch && req.method === 'POST') {
         const jobId = decodeURIComponent(runMatch[1]);
         const result = await runJobNow(jobId, { baseUrl: getSchedulerServerBaseUrl() });
-        sendJson(res, 200, result);
+        sendJson(res, result.reason === 'home_not_owned' ? 409 : 200, result.reason === 'home_not_owned' ? { ...result, paused: automationsPaused() } : result);
         return;
       }
 
