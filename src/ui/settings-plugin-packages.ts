@@ -7,6 +7,7 @@ import { invalidateToolConfigCache, loadToolConfigFromStorage } from '../tools/c
 import { mountPluginPanel, type PluginPanelContent } from '../plugins/panel';
 import { refreshPluginUi, pluginUiError } from '../plugins/ui-runtime';
 import { createPollingTask } from '../lib/polling-task';
+import { loadPluginCatalog } from '../plugins/package-catalog';
 import { createIcon } from './icon';
 import { createSettingsSwitch } from './settings-switch';
 
@@ -191,7 +192,7 @@ export async function renderPluginPackagesSection(mount: HTMLElement): Promise<v
     try { await pending; } finally { if (refreshing === pending) refreshing = undefined; }
   }
   async function refreshCatalog(force: boolean, signal?: AbortSignal) {
-    const catalog = await api<Catalog>('', undefined, 'GET', signal);
+    const catalog = await loadPluginCatalog<Catalog>({ signal, fresh: force });
     if (signal?.aborted || !alive() || (!force && revision === catalog.revision)) return;
     revision = catalog.revision;
     await Promise.all([refreshPluginToolCache(force), refreshSkillCatalog()]);

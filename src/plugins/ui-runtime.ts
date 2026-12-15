@@ -1,4 +1,5 @@
 import { createPluginUiContext, type PluginUiContext } from './ui-context';
+import { loadPluginCatalog } from './package-catalog';
 
 interface PackageUi {
   id: string; enabled: boolean; release: string; ui?: { entry: string };
@@ -22,6 +23,7 @@ export function createPluginUiRuntime(loadModule: ModuleLoader = importUi) {
   let stopped = false;
   let refreshing: Promise<void> | undefined;
   let queued = false;
+  let queuedFresh = false;
   let timer: ReturnType<typeof setInterval> | undefined;
   const abort = new AbortController();
   const requestSignal = () => AbortSignal.any([abort.signal, AbortSignal.timeout(10_000)]);
@@ -35,10 +37,9 @@ export function createPluginUiRuntime(loadModule: ModuleLoader = importUi) {
     } finally { if (deadline) clearTimeout(deadline); }
   }
 
-  async function sync() {
-    const response = await fetch('/api/plugins/packages', { signal: requestSignal() });
-    if (!response.ok) throw new Error(`Cannot load plugin UI (${response.status})`);
-    const catalog: Catalog = await response.json();
+  /** A poll may reuse the catalog another reader just fetched; an explicit refresh reads fresh. */
+  async function sync(fresh: boolean) {
+    const catalog = await loadPluginCatalog<Catalog>({ signal: requestSignal(), fresh });
     if (stopped) return;
     const wanted = new Map(catalog.packages.filter(p => p.enabled && p.ui).map(p => [p.id, p]));
     for (const [id, loaded] of active) {
@@ -60,9 +61,8 @@ export function createPluginUiRuntime(loadModule: ModuleLoader = importUi) {
         const module = await withDeadline(loadModule(body.code));
         if (stopped) return;
         // Loading a module can be asynchronous; do not activate a revoked release.
-        const check = await fetch('/api/plugins/packages', { signal: requestSignal() });
-        if (!check.ok) throw new Error('Cannot verify plugin UI release');
-        const latest: Catalog = await check.json();
+        // Fresh: this answer must postdate the module load, so it never joins an older read.
+        const latest = await loadPluginCatalog<Catalog>({ signal: requestSignal(), fresh: true });
         if (!latest.packages.some(p => p.id === plugin.id && p.enabled && p.ui && p.release === plugin.release)) continue;
         if (typeof module.default !== 'function') throw new Error('UI entry must export a default activation function');
         owner = createPluginUiContext(plugin.id, plugin.release, body.tools);
@@ -83,11 +83,17 @@ export function createPluginUiRuntime(loadModule: ModuleLoader = importUi) {
       }
     }
   }
-  function refresh(): Promise<void> {
+  function refresh(poll = false): Promise<void> {
     if (stopped) return Promise.resolve();
-    if (refreshing) { queued = true; return refreshing; }
+    if (refreshing) { queued = true; queuedFresh ||= !poll; return refreshing; }
     return refreshing = (async () => {
-      do { queued = false; await sync(); } while (queued && !stopped);
+      let fresh = !poll;
+      do {
+        queued = false;
+        await sync(fresh);
+        fresh = queuedFresh;
+        queuedFresh = false;
+      } while (queued && !stopped);
     })().finally(() => { refreshing = undefined; });
   }
   return {
@@ -95,7 +101,7 @@ export function createPluginUiRuntime(loadModule: ModuleLoader = importUi) {
     status(id: string): string | null { return failures.get(id)?.message ?? null; },
     async start() {
       try { await refresh(); } catch (error) { console.error('[plugin-ui] catalog unavailable', error); }
-      if (!stopped && !timer) timer = setInterval(() => { if (!refreshing) void refresh().catch(() => {}); }, 3000);
+      if (!stopped && !timer) timer = setInterval(() => { if (!refreshing) void refresh(true).catch(() => {}); }, 3000);
     },
     stop() {
       stopped = true;

@@ -195,3 +195,33 @@ test('a release disabled during module loading never activates; stop cleans late
   await refresh;
   assert.equal(cleaned, 1);
 });
+
+test('the runtime watcher and a second catalog reader in one cycle share one packages fetch', async (t) => {
+  dom();
+  const { loadPluginCatalog, resetPluginCatalogForTests } = await import('../../src/plugins/package-catalog.ts');
+  resetPluginCatalogForTests();
+  let now = 1_000_000;
+  t.mock.method(Date, 'now', () => now);
+  let fetches = 0;
+  let packages = [{ id: 'quiet', enabled: true, release: 'one' }];
+  globalThis.fetch = async () => { fetches++; await new Promise(resolve => setTimeout(resolve, 5)); return Response.json({ revision: fetches, packages }); };
+  const runtime = createPluginUiRuntime(async () => ({ default: () => {} }));
+  const [, settings] = await Promise.all([runtime.refresh(), loadPluginCatalog<{ packages: unknown[] }>()]);
+  assert.equal(fetches, 1);
+  assert.equal(settings.packages.length, 1);
+  // A poller out of phase with the first, within the reuse window, makes no request.
+  now += 1_500;
+  await loadPluginCatalog();
+  assert.equal(fetches, 1);
+  // The next cycle reads again and sees a change.
+  packages = [];
+  now += 1_500;
+  const next = await loadPluginCatalog<{ packages: unknown[] }>();
+  assert.equal(fetches, 2);
+  assert.equal(next.packages.length, 0);
+  // A caller that needs a post-action answer opts out of joining.
+  now += 3_000;
+  await Promise.all([loadPluginCatalog(), loadPluginCatalog({ fresh: true })]);
+  assert.equal(fetches, 4);
+  runtime.stop();
+});

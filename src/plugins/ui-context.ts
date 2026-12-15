@@ -10,6 +10,7 @@ import { isOsIconName, type OsIconName } from '../os/icons';
 import type { PluginAppId } from '../os/types';
 import { registerPluginSlashCommand, type PluginSlashCommand } from '../chat/slash-commands/registry';
 import { createBackToChatButton } from '../ui/back-to-chat';
+import { loadPluginCatalog } from './package-catalog';
 
 export interface PluginAppOptions {
   id: string;
@@ -78,8 +79,7 @@ export function createPluginUiContext(pluginId: string, release: string, tools: 
     async callTool(tool: string, args: Record<string, unknown> = {}) {
       assertActive();
       if (!tools.includes(tool)) throw new Error('UI can call only its plugin’s declared tools');
-      const response = await fetch('/api/plugins/packages', { signal: controller.signal });
-      const catalog = response.ok ? await response.json() : null;
+      const catalog = await loadPluginCatalog<{ packages?: { id: string; enabled: boolean; release: string }[] }>({ signal: controller.signal, fresh: true }).catch(() => null);
       if (!catalog?.packages?.some((p: { id: string; enabled: boolean; release: string }) => p.id === pluginId && p.enabled && p.release === release)) throw new Error('Plugin changed; refresh its UI');
       const result = await executeTool(`plugin__${pluginId.replace(/-/g, '_')}__${tool}`, args, {
         modeId: 'general', signal: controller.signal, pluginRelease: release,

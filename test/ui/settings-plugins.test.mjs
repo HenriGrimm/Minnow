@@ -6,9 +6,11 @@ import { Window } from 'happy-dom';
 const { SETTINGS_SECTION_LABELS, SETTINGS_SECTIONS } = await import('../../src/ui/settings-page-types.ts');
 const { categoryForArea, fieldByKey } = await import('../../src/ui/settings-catalog.ts');
 const { renderPluginPackagesSection } = await import('../../src/ui/settings-plugin-packages.ts');
+const { resetPluginCatalogForTests } = await import('../../src/plugins/package-catalog.ts');
 let win;
 const originalFetch = globalThis.fetch;
 beforeEach(() => {
+  resetPluginCatalogForTests();
   win = new Window();
   globalThis.requestAnimationFrame = win.requestAnimationFrame.bind(win);
   for (const name of ['window', 'document', 'HTMLElement', 'HTMLDivElement', 'HTMLInputElement', 'HTMLButtonElement', 'HTMLSelectElement', 'localStorage', 'Event']) globalThis[name] = name === 'window' ? win : win[name];
@@ -43,25 +45,26 @@ test('empty state exposes the authoring workflow and a labelled install form', a
 
 const reviewedPlugin = { id: 'remote-demo', name: 'Remote demo', description: 'Example', version: '1.0.0', tools: [], panels: [], skills: [], connections: [] };
 
-test('catalog polling never overlaps and leaving Settings cancels the pending read', async () => {
+test('catalog polling never overlaps and leaving Settings cancels the pending read', async (t) => {
+  let now = 1_000_000;
+  t.mock.method(Date, 'now', () => now);
   let tick;
   let finish;
-  let signal;
   let catalogReads = 0;
   win.setInterval = callback => { tick = callback; return 1; };
   globalThis.fetch = async (url, options) => {
     if (url !== '/api/plugins/packages') return Response.json({ tools: [], skills: [] });
     if (++catalogReads === 1) return Response.json({ revision: 0, packages: [] });
-    signal = options.signal;
     return new Promise(resolve => { finish = resolve; });
   };
   const mount = document.getElementById('mount');
   await renderPluginPackagesSection(mount);
+  now += 3_000; // past the window in which a poll reuses the last read
   for (let i = 0; i < 30; i++) tick();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(catalogReads, 2, 'only one poll may remain pending');
   mount.replaceChildren(); tick();
-  assert.equal(signal.aborted, true);
+  // The read is shared with the UI runtime, so leaving Settings detaches this reader without aborting the request.
   finish(Response.json({ revision: 1, packages: [] }));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(mount.childElementCount, 0);
