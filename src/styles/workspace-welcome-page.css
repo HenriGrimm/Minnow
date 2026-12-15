@@ -325,6 +325,25 @@
   color: var(--mn-danger, #c44);
 }
 
+/* "Opening demo…" while a picked workspace loads; its errors sit below. */
+.welcome-page__open-feedback {
+  margin-top: 12px;
+}
+
+.welcome-page__open-feedback:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+.welcome-page__open-status {
+  margin: 0;
+  font-size: 13px;
+  color: var(--mn-fg-muted);
+}
+
+.welcome-page__open-feedback .welcome-page__error {
+  margin: 0;
+}
+
 .welcome-page__create-actions {
   display: flex;
   justify-content: flex-end;

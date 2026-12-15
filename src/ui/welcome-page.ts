@@ -512,7 +512,7 @@ function createRecentRow(item: WorkspaceRecentItem, options: RecentRowOptions = 
     btn.disabled = true;
     btn.setAttribute('aria-busy', 'true');
     try {
-      await runSettingsAction(action, 'Opening…', () => activateRecentWorkspace(item.path));
+      await runSettingsAction(action, 'Opening…', () => activateRecentWorkspace(item.path, item.label));
     } finally {
       btn.disabled = createBusy;
       btn.removeAttribute('aria-busy');
@@ -657,7 +657,103 @@ async function renderRecentsList(): Promise<void> {
   }
 }
 
-async function activateRecentWorkspace(absPath: string): Promise<void> {
+// ── Opening progress ─────────────────────────────────────────────────────────
+
+/** After this long, "Opening demo…" becomes "Still opening demo…". */
+export const STILL_OPENING_AFTER_MS = 8_000;
+let openProgressTimer: ReturnType<typeof setTimeout> | null = null;
+
+function folderLabel(absPath: string): string {
+  return absPath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || absPath;
+}
+
+/** The status and error lines under the gate's actions, made on first use. */
+function openFeedback(): { status: HTMLElement; error: HTMLElement } | null {
+  const root = getWelcomeRoot();
+  if (!root) return null;
+  let status = document.getElementById('welcomeOpenStatus');
+  let error = document.getElementById('welcomeOpenError');
+  if (!status || !error) {
+    const wrap = document.createElement('div');
+    wrap.className = 'welcome-page__open-feedback';
+    status = document.createElement('p');
+    status.id = 'welcomeOpenStatus';
+    status.className = 'welcome-page__open-status';
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    status.hidden = true;
+    error = document.createElement('p');
+    error.id = 'welcomeOpenError';
+    error.className = 'welcome-page__error';
+    error.setAttribute('role', 'alert');
+    error.hidden = true;
+    wrap.append(status, error);
+    const actions = root.querySelector('.welcome-page__actions');
+    if (actions) actions.after(wrap);
+    else (root.querySelector('.welcome-page__inner') ?? root).append(wrap);
+  }
+  return { status, error };
+}
+
+function showOpenProgress(label: string | null): void {
+  if (openProgressTimer) clearTimeout(openProgressTimer);
+  openProgressTimer = null;
+  const feedback = openFeedback();
+  const busyRoot = document.getElementById('osWorkspaceGate') ?? getWelcomeRoot();
+  if (!label) {
+    if (feedback) {
+      feedback.status.hidden = true;
+      feedback.status.textContent = '';
+    }
+    busyRoot?.removeAttribute('aria-busy');
+    return;
+  }
+  busyRoot?.setAttribute('aria-busy', 'true');
+  if (!feedback) return;
+  feedback.error.hidden = true;
+  feedback.status.textContent = `Opening ${label}…`;
+  feedback.status.hidden = false;
+  openProgressTimer = setTimeout(() => {
+    openProgressTimer = null;
+    feedback.status.textContent = `Still opening ${label}…`;
+  }, STILL_OPENING_AFTER_MS);
+}
+
+function showOpenError(message: string): void {
+  const feedback = openFeedback();
+  if (!feedback) {
+    setStatus('err', message);
+    return;
+  }
+  feedback.error.textContent = message;
+  feedback.error.hidden = false;
+}
+
+/**
+ * Switch to a folder picked on the gate and say so while it loads. In the
+ * desktop shell the next window takes a few seconds to boot behind this one,
+ * which used to pass with no feedback at all.
+ */
+async function openWorkspaceWithProgress(absPath: string, label = folderLabel(absPath)): Promise<void> {
+  showOpenProgress(label);
+  try {
+    const info = await executeWorkspaceSwitch(absPath);
+    if (!info) {
+      setStatus('ok', 'Workspace unchanged');
+      return;
+    }
+    await setWorkspaceGateOpening(true);
+    await completeWorkspaceActivation();
+    setStatus('ok', `Workspace: ${info.label}`);
+  } catch (err) {
+    await setWorkspaceGateOpening(false);
+    showOpenError(err instanceof Error ? err.message : String(err));
+  } finally {
+    showOpenProgress(null);
+  }
+}
+
+async function activateRecentWorkspace(absPath: string, label?: string): Promise<void> {
   if (!getLocalServerAvailable()) {
     setStatus('err', 'Workspace requires Minnow running locally');
     return;
@@ -674,21 +770,7 @@ async function activateRecentWorkspace(absPath: string): Promise<void> {
     return;
   }
 
-  setStatus('spin', 'Switching workspace…');
-  try {
-    const info = await executeWorkspaceSwitch(absPath);
-    if (!info) {
-      setStatus('ok', 'Workspace unchanged');
-      return;
-    }
-    await setWorkspaceGateOpening(true);
-    await completeWorkspaceActivation();
-    setStatus('ok', `Workspace: ${info.label}`);
-  } catch (err) {
-    await setWorkspaceGateOpening(false);
-    const message = err instanceof Error ? err.message : String(err);
-    setStatus('err', message);
-  }
+  await openWorkspaceWithProgress(absPath, label);
 }
 
 // ── Open project ─────────────────────────────────────────────────────────────
@@ -721,14 +803,7 @@ async function onOpenProject(): Promise<void> {
       return;
     }
     await setWorkspaceGateOpening(false);
-    const info = await executeWorkspaceSwitch(result.path);
-    if (!info) {
-      setStatus('ok', 'Workspace unchanged');
-      return;
-    }
-    await setWorkspaceGateOpening(true);
-    await completeWorkspaceActivation();
-    setStatus('ok', `Workspace: ${info.label}`);
+    await openWorkspaceWithProgress(result.path);
   } catch (err) {
     await setWorkspaceGateOpening(false);
     const message = err instanceof Error ? err.message : String(err);
@@ -1119,4 +1194,6 @@ export function resetWelcomeStateForTests(): void {
   suggestedRemoteName = '';
   clonedProjectPath = '';
   gateSwitchMode = false;
+  if (openProgressTimer) clearTimeout(openProgressTimer);
+  openProgressTimer = null;
 }

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { describe, mock, test } from 'node:test';
 import { Window } from 'happy-dom';
 import fs from 'node:fs/promises';
 import { setLocalServerAvailable } from '../../src/tools/config.ts';
@@ -373,6 +373,64 @@ describe('welcome-page', { concurrency: false }, () => {
     document.getElementById('btnWelcomeCreateCancel').click();
     globalThis.fetch = originalFetch;
     setLocalServerAvailable(false);
+  });
+
+  test('opening a picked folder says so, says when it is still opening, and shows a failure inline', async () => {
+    const window = setupWelcomeDom();
+    globalThis.HTMLDivElement = window.HTMLDivElement;
+    globalThis.HTMLButtonElement = window.HTMLButtonElement;
+    resetWelcomeStateForTests();
+    resetWorkspaceStateForTests();
+    setLocalServerAvailable(true);
+    const html = await fs.readFile(new URL('../../index.html', import.meta.url), 'utf8');
+    document.body.innerHTML = html.match(/<main id="welcomeView"[\s\S]*?<\/main>/)[0] + '<span id="sDot"></span><span id="sText"></span>';
+    const originalFetch = globalThis.fetch;
+    let finishSwitch;
+    globalThis.fetch = async (url, init) => {
+      if (String(url).startsWith('/api/workspace/browse')) {
+        return { ok: true, json: async () => ({ path: '/home/user/Projects/demo', parent: '/home/user/Projects', entries: [] }) };
+      }
+      if (String(url) === '/api/workspace' && init?.method === 'PUT') {
+        return new Promise((resolve) => { finishSwitch = resolve; });
+      }
+      return originalFetch(url, init);
+    };
+    const settle = async () => {
+      for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
+    };
+    const { resetWorkspaceFolderPickerForTests } = await import('../../src/ui/workspace-folder-picker.ts');
+    resetWorkspaceFolderPickerForTests();
+    try {
+      initWelcomePage();
+      document.getElementById('btnWelcomeOpenProject').click();
+      for (let i = 0; i < 100 && !document.querySelector('[data-ws-picker-open]:not([disabled])'); i += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      mock.timers.enable({ apis: ['setTimeout'] });
+      document.querySelector('[data-ws-picker-open]').click();
+      await settle();
+      const status = document.getElementById('welcomeOpenStatus');
+      assert.ok(status, 'expected an opening status line');
+      assert.equal(status.hidden, false);
+      assert.equal(status.textContent, 'Opening demo…');
+      assert.equal(document.getElementById('welcomeView').getAttribute('aria-busy'), 'true');
+      mock.timers.tick(7_999);
+      assert.equal(status.textContent, 'Opening demo…');
+      mock.timers.tick(1);
+      assert.equal(status.textContent, 'Still opening demo…');
+
+      finishSwitch(new Response(JSON.stringify({ error: 'Opening failed' }), { status: 400 }));
+      await settle();
+      const error = document.getElementById('welcomeOpenError');
+      assert.equal(error.hidden, false);
+      assert.equal(error.textContent, 'Opening failed');
+      assert.equal(status.hidden, true);
+      assert.equal(document.getElementById('welcomeView').hasAttribute('aria-busy'), false);
+    } finally {
+      mock.timers.reset();
+      globalThis.fetch = originalFetch;
+      setLocalServerAvailable(false);
+    }
   });
 
   test('validateProjectFolderName rejects invalid names', () => {
