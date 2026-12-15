@@ -45,9 +45,12 @@ let renderGeneration = 0;
 let returnFocus: HTMLElement | null = null;
 let releaseBackground: (() => void) | null = null;
 let releaseNotices: (() => void) | null = null;
+let claimRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
 export async function mountOnboarding(options?: { force?: boolean }): Promise<void> {
   if (mounting) return mounting;
+  if (claimRetryTimer) clearTimeout(claimRetryTimer);
+  claimRetryTimer = null;
   mounting = mountOverlay(Boolean(options?.force));
   try { await mounting; } finally { mounting = null; }
 }
@@ -63,6 +66,7 @@ async function mountOverlay(force: boolean): Promise<void> {
   const claim = await tryClaimOnboardingOverlay(state, force);
   if (!claim.claimed) {
     if (force) throw new Error('Setup is already open in another window.');
+    retryClaimAfterLease(claim.state);
     return;
   }
 
@@ -120,6 +124,19 @@ async function mountOverlay(force: boolean): Promise<void> {
   }, 10_000);
   document.addEventListener('keydown', onKeyDown);
   renderCurrentStep();
+}
+
+/**
+ * Another window holds setup, or held it and went away without releasing it.
+ * Try again once its lease runs out so this window is not left without setup.
+ */
+function retryClaimAfterLease(state: { completedAt: string | null; overlayExpiresAt?: number | null }): void {
+  const expiresAt = Number(state.overlayExpiresAt);
+  if (state.completedAt || !Number.isFinite(expiresAt)) return;
+  claimRetryTimer = setTimeout(() => {
+    claimRetryTimer = null;
+    void mountOnboarding().catch(() => {});
+  }, Math.max(1000, expiresAt - Date.now() + 1000));
 }
 
 function button(className: string, label: string, onClick: () => void): HTMLButtonElement {

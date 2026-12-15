@@ -4,8 +4,28 @@ import { createDefaultOnboardingState } from './state-core';
 import type { OnboardingPersistedState } from './types';
 
 const STORAGE_KEY = 'minnow.onboarding.v1';
-const owner = randomUUID();
+const OWNER_KEY = 'minnow.onboarding.owner';
+let fallbackOwner: string | null = null;
 let claimed = false;
+
+/**
+ * One setup owner per window, kept in sessionStorage so a reload of the window
+ * that holds setup claims its own lease back instead of waiting it out.
+ */
+function ownerId(): string {
+  try {
+    const storage = globalThis.sessionStorage;
+    if (storage) {
+      const saved = storage.getItem(OWNER_KEY);
+      if (saved) return saved;
+      const next = randomUUID();
+      storage.setItem(OWNER_KEY, next);
+      return next;
+    }
+  } catch {}
+  fallbackOwner ??= randomUUID();
+  return fallbackOwner;
+}
 
 function readLocalMirror(): OnboardingPersistedState | null {
   try {
@@ -23,7 +43,7 @@ async function updateServer(action: string, state?: OnboardingPersistedState, re
 }> {
   const response = await fetch('/api/config/onboarding', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, owner: action === 'save' && !claimed ? null : owner, state, reset }),
+    body: JSON.stringify({ action, owner: action === 'save' && !claimed ? null : ownerId(), state, reset }),
   });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
@@ -33,11 +53,12 @@ async function updateServer(action: string, state?: OnboardingPersistedState, re
 }
 
 /** Use the browser's cross-window mutex when running without the tool server. */
-async function updateLocal<T>(update: () => T): Promise<T> {
+async function updateLocal<T>(update: (owner: string) => T): Promise<T> {
+  const owner = ownerId();
   if (typeof navigator !== 'undefined' && navigator.locks) {
-    return navigator.locks.request(STORAGE_KEY, update);
+    return navigator.locks.request(STORAGE_KEY, () => update(owner));
   }
-  return update();
+  return update(owner);
 }
 
 export async function loadOnboardingState(): Promise<OnboardingPersistedState> {
@@ -62,7 +83,7 @@ export async function saveOnboardingState(state: OnboardingPersistedState): Prom
     try { writeLocalMirror(saved.state); } catch {}
     return;
   }
-  await updateLocal(() => {
+  await updateLocal((owner) => {
     const current = readLocalMirror();
     if (current?.overlayOwner && Number(current.overlayExpiresAt) > Date.now()
       && current.overlayOwner !== owner) throw new Error('Setup is open in another window.');
@@ -84,7 +105,7 @@ export async function tryClaimOnboardingOverlay(
 ): Promise<{ claimed: boolean; state: OnboardingPersistedState }> {
   const result = isServerStorageMode()
     ? await updateServer('claim', undefined, reset)
-    : await updateLocal(() => {
+    : await updateLocal((owner) => {
       const current = readLocalMirror() ?? state;
       if (current.overlayOwner && Number(current.overlayExpiresAt) > Date.now()
         && current.overlayOwner !== owner) return { claimed: false, state: current };
@@ -101,7 +122,7 @@ export async function tryClaimOnboardingOverlay(
 export async function renewOnboardingOverlayClaim(): Promise<void> {
   if (!claimed) return;
   if (isServerStorageMode()) { await updateServer('renew'); return; }
-  await updateLocal(() => {
+  await updateLocal((owner) => {
     const state = readLocalMirror();
     if (state?.overlayOwner !== owner) {
       throw new Error('Setup claim expired. Reopen setup to continue.');
@@ -116,7 +137,7 @@ export async function releaseOnboardingOverlayClaim(state: OnboardingPersistedSt
     claimed = false;
     return result.state;
   }
-  return updateLocal(() => {
+  return updateLocal((owner) => {
     const current = readLocalMirror() ?? state;
     if (current.overlayOwner !== owner) return current;
     const next = { ...current, overlayOwner: null, overlayClaimedAt: null, overlayExpiresAt: null };
