@@ -293,7 +293,7 @@ function buildRailButton(
   const icon = createAppIcon((def?.icon ?? 'code') as 'code');
   const text = document.createElement('span');
   text.className = 'mn-os-app-rail__label';
-  text.textContent = appId === 'source-control' ? 'Source control' : label;
+  text.textContent = label;
   btn.append(icon, text);
   bindRailTooltip(btn, () => label);
   btn.addEventListener('click', () => handleRailClick(appId));

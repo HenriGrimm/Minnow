@@ -366,7 +366,7 @@
   grid-template-columns: minmax(200px, 1.6fr) minmax(160px, 1.1fr) 108px 96px 46px;
   gap: 14px;
   align-items: center;
-  padding: 11px 14px;
+  padding: calc(11px + var(--mn-density-step)) 14px;
   border-top: 1px solid var(--auto-line);
   cursor: pointer;
   transition: background 0.15s ease, opacity 0.2s ease;
@@ -403,7 +403,7 @@
   grid-template-columns: 44px 10px 1fr;
   gap: 10px;
   width: 100%;
-  padding: 9px 4px;
+  padding: calc(9px + var(--mn-density-step)) 4px;
   border: 0;
   border-radius: 6px;
   background: none;

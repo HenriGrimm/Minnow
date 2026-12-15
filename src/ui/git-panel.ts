@@ -767,7 +767,7 @@ function syncSidebarChrome(): void {
     return;
   }
   sidebar?.classList.toggle('file-sidebar--git', open);
-  sidebar?.setAttribute('aria-label', open ? 'Source control' : 'Project files');
+  sidebar?.setAttribute('aria-label', open ? 'Source Control' : 'Project files');
 
   if (filesView) {
     filesView.toggleAttribute('hidden', open);
@@ -798,7 +798,7 @@ function ensurePanelDom(): HTMLElement {
 
   panelRoot.setAttribute('role', 'region');
 
-  panelRoot.setAttribute('aria-label', 'Source control');
+  panelRoot.setAttribute('aria-label', 'Source Control');
 
   const toolbar = document.createElement('div');
 
