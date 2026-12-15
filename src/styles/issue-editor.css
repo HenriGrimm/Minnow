@@ -324,6 +324,21 @@
   color: var(--mn-accent);
 }
 
+/* A workspace file link has no href (only Minnow's handler opens it), so it
+   needs its own link look in the editor and in comment bodies alike. */
+.mn-file-link {
+  color: var(--mn-accent);
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.mn-file-link:focus-visible {
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
+  outline-offset: var(--mn-focus-ring-offset);
+  border-radius: 2px;
+}
+
 .mn-editor__body img {
   max-width: 100%;
   height: auto;

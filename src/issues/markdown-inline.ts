@@ -19,6 +19,7 @@ import {
   canonicalIssueAttachmentSrc,
   displayIssueAttachmentSrc,
   isIssueAttachmentRouteUrl,
+  issueAttachmentNameFromSrc,
 } from '../state/issue-attachments-api';
 
 // ── Patterns ─────────────────────────────────────────────────────────────────
@@ -102,6 +103,61 @@ export function safeIssueLinkHref(raw: string): string | null {
   }
 }
 
+/** A file in the issue's workspace that a relative link names. */
+export interface IssueFileLinkTarget {
+  /** Workspace-relative, without a leading `./`. */
+  path: string;
+  lineRange?: { startLine: number; endLine: number };
+  headingId?: string;
+}
+
+const FILE_LINK_MAX_LENGTH = 512;
+const FILE_SEGMENT_RE = /^[\p{L}\p{N}_@+~.-]+$/u;
+/** The last segment needs a stem and an extension, as `@file` mentions do, so `[see](here)` stays text. */
+const FILE_NAME_RE = /^[^.].*\.[\p{L}\p{N}]+$/u;
+const FILE_LINE_FRAGMENT_RE = /^L(\d+)(?:-L?(\d+))?$/;
+const FILE_HEADING_FRAGMENT_RE = /^[\p{L}\p{N}_-]+$/u;
+
+/**
+ * The workspace file a relative issue link names, or null.
+ *
+ * This is deliberately narrower than a URL resolver. It is never turned into
+ * an href: the link renders without one and only Minnow's own click handler
+ * opens it, in Code. So it accepts plain relative paths and nothing that a
+ * browser or a path library would reinterpret — no scheme or drive letter, no
+ * leading `/`, no `..` or `.` segment, no backslash, no query, and no percent
+ * escape at all (`%2e%2e` is `..` to a browser). Spaces cannot occur, because
+ * the link syntax ends a destination at whitespace.
+ */
+export function issueFileLinkTarget(raw: string): IssueFileLinkTarget | null {
+  if (typeof raw !== 'string' || !raw || raw.length > FILE_LINK_MAX_LENGTH) return null;
+  if (/[\u0000- \u007f\\?%]/.test(raw) || URL_SCHEME_RE.test(raw)) return null;
+  const hash = raw.indexOf('#');
+  const pathPart = hash < 0 ? raw : raw.slice(0, hash);
+  const fragment = hash < 0 ? '' : raw.slice(hash + 1);
+  if (!pathPart || pathPart.startsWith('/')) return null;
+  const segments = pathPart.replace(/^\.\//, '').split('/');
+  if (segments.some((segment) => !segment || segment === '.' || segment === '..' || !FILE_SEGMENT_RE.test(segment))) {
+    return null;
+  }
+  if (!FILE_NAME_RE.test(segments[segments.length - 1]!)) return null;
+  const target: IssueFileLinkTarget = { path: segments.join('/') };
+  if (!fragment) return target;
+  const line = FILE_LINE_FRAGMENT_RE.exec(fragment);
+  if (line) {
+    const startLine = Number(line[1]);
+    const endLine = line[2] ? Number(line[2]) : startLine;
+    if (!Number.isSafeInteger(startLine) || startLine < 1 || !Number.isSafeInteger(endLine) || endLine < startLine) {
+      return null;
+    }
+    target.lineRange = { startLine, endLine };
+    return target;
+  }
+  if (!FILE_HEADING_FRAGMENT_RE.test(fragment)) return null;
+  target.headingId = fragment;
+  return target;
+}
+
 // ── To HTML ──────────────────────────────────────────────────────────────────
 
 /**
@@ -135,11 +191,24 @@ export function inlineToHtml(markdown: string): string {
     /\[([^\]]+)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g,
     (all: string, label: string, href: string, title?: string) => {
       const safeHref = safeIssueLinkHref(href);
-      // Kept as its own characters, so it round-trips and no later pass sees it.
-      if (!safeHref) return stash(vault, escapeHtml(all));
+      if (!safeHref) {
+        // A workspace file: no href, so nothing but Minnow's handler can open it.
+        const file = issueFileLinkTarget(href);
+        if (file) {
+          return stash(
+            vault,
+            `<a class="mn-file-link" data-file-href="${escapeHtml(href)}" role="link" tabindex="0" contenteditable="false" title="${escapeHtml(
+              title || `Open ${file.path} in Code`,
+            )}">${escapeHtml(label)}</a>`,
+          );
+        }
+        // Kept as its own characters, so it round-trips and no later pass sees it.
+        return stash(vault, escapeHtml(all));
+      }
+      const tooltip = title || (isIssueAttachmentRouteUrl(safeHref) ? `Download ${issueAttachmentNameFromSrc(safeHref)}` : '');
       return stash(
         vault,
-        `<a href="${escapeHtml(safeHref)}"${title ? ` title="${escapeHtml(title)}"` : ''}>${escapeHtml(
+        `<a href="${escapeHtml(safeHref)}"${tooltip ? ` title="${escapeHtml(tooltip)}"` : ''}>${escapeHtml(
           label,
         )}</a>`,
       );
@@ -247,6 +316,9 @@ function nodeToInline(node: Node): string {
     case 'strike':
       return `~~${htmlToInline(el)}~~`;
     case 'a': {
+      // Written back exactly as it was typed; the rendered link has no href.
+      const fileHref = el.getAttribute('data-file-href');
+      if (fileHref) return `[${htmlToInline(el)}](${fileHref})`;
       const href = canonicalIssueAttachmentSrc(el.getAttribute('href') ?? '');
       const label = htmlToInline(el);
       if (!href) return label;

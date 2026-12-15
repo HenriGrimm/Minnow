@@ -14,6 +14,8 @@ import { iconHtml } from './icon';
 import { openContextMenu, type MenuItem } from './context-menu';
 import { applyPaste, classifyPaste } from './issue-editor-paste';
 import { addIssueAttachment, findIssueById, updateIssue, scheduleSaveIssues } from '../state/issues-store';
+import { getWorkspacePath } from '../state/workspace';
+import { bindIssueLinkRouting } from './issue-link-router';
 import type { StoredAttachment } from '../state/issue-attachments-api';
 
 export interface IssueEditorOptions {
@@ -1025,15 +1027,11 @@ export function createIssueEditor(
     void work.finally(() => pendingImages.delete(work));
   };
 
-  const onClick = (event: MouseEvent): void => {
-    const target = event.target;
-    if (!(target instanceof Element)) return;
-    const mention = target.closest<HTMLElement>('[data-mention]');
-    if (mention) {
-      event.preventDefault();
-      void openMention(mention);
-    }
-  };
+  // Mentions, file links and Ctrl/Cmd+click on web and attachment links.
+  const unbindLinks = bindIssueLinkRouting(body, {
+    editable: true,
+    issue: () => (options.issueId ? findIssueById(options.issueId) : undefined) ?? { workspacePath: getWorkspacePath() },
+  });
 
   body.addEventListener('input', onInput);
   body.addEventListener('keydown', onKeyDown);
@@ -1041,7 +1039,6 @@ export function createIssueEditor(
   body.addEventListener('paste', onPaste);
   body.addEventListener('dragover', onDragOver);
   body.addEventListener('drop', onDrop);
-  body.addEventListener('click', onClick);
 
   render(state);
 
@@ -1072,7 +1069,7 @@ export function createIssueEditor(
       body.removeEventListener('paste', onPaste);
       body.removeEventListener('dragover', onDragOver);
       body.removeEventListener('drop', onDrop);
-      body.removeEventListener('click', onClick);
+      unbindLinks();
       root.remove();
     },
   };
@@ -1094,22 +1091,3 @@ function maybeOpenSlashMenu(state: EditorState): void {
     items: slashItems(state),
   });
 }
-
-async function openMention(el: HTMLElement): Promise<void> {
-  if (el.dataset.mention === 'issue') {
-    const id = el.dataset.issueId;
-    if (!id) return;
-    const detail = await import('./issues-detail');
-    detail.openIssueDetail(id);
-    return;
-  }
-  if (el.dataset.mention === 'code') {
-    const path = el.dataset.path;
-    if (!path) return;
-    const start = Number(el.dataset.startLine) || 1;
-    const end = Number(el.dataset.endLine) || start;
-    const link = await import('./code-ref-link');
-    link.openCodeRefInViewer({ workspacePath: path, startLine: start, endLine: end });
-  }
-}
-

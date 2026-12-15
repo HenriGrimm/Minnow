@@ -6,11 +6,12 @@
  * agent reporting back on an issue was writing into a void. This is the reader.
  */
 
-import { addIssueComment, deleteIssueComment, scheduleSaveIssues } from '../state/issues-store';
+import { addIssueComment, deleteIssueComment, findIssueById, scheduleSaveIssues } from '../state/issues-store';
 import { parseMarkdownBlocks } from '../issues/markdown-blocks';
 import { inlineToHtml } from '../issues/markdown-inline';
 import type { IssueActivityEntry, IssueCard, IssueComment } from '../types';
 import { appConfirm } from './app-dialog';
+import { bindIssueLinkRouting } from './issue-link-router';
 
 /** Called after a write so the panel repaints from store state. */
 export type CommentsChanged = () => void;
@@ -359,6 +360,8 @@ export function renderIssueComments(
     for (const entry of entries) timeline.appendChild(entry.node);
   }
 
+  // Links, file links and chips in comment bodies open in-app, never as a navigation.
+  bindIssueLinkRouting(timeline, { issue: () => findIssueById(issue.id) ?? issue });
   host.appendChild(timeline);
   const box = composer(issue.id, onChanged);
   host.appendChild(box);

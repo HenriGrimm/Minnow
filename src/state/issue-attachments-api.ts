@@ -124,6 +124,16 @@ export function canonicalIssueAttachmentSrc(src: string): string {
   return stripSessionFromUrl(src);
 }
 
+/** The file name an attachment-route URL points at (`?key=<issueId>/<name>`). */
+export function issueAttachmentNameFromSrc(src: string): string {
+  try {
+    const key = new URL(src, 'http://localhost').searchParams.get('key') ?? '';
+    return key.split('/').filter(Boolean).pop() || 'attachment';
+  } catch {
+    return 'attachment';
+  }
+}
+
 /**
  * Save an attachment through the app's own authenticated `fetch`.
  *
@@ -134,15 +144,33 @@ export function canonicalIssueAttachmentSrc(src: string): string {
 export async function downloadIssueAttachment(
   attachment: Pick<IssueAttachment, 'path' | 'name'>,
 ): Promise<void> {
-  const response = await fetch(issueAttachmentUrl(attachment), { cache: 'no-store' });
+  await downloadCanonicalAttachment(issueAttachmentUrl(attachment), attachment.name);
+}
+
+/**
+ * Download an attachment named by a link in issue text.
+ *
+ * Only a URL naming the attachment route itself is fetched, and always in its
+ * canonical, token-free form; the session token travels in the header the
+ * app's `fetch` adds, never in a URL.
+ */
+export async function downloadIssueAttachmentFromRoute(src: string): Promise<void> {
+  if (!isIssueAttachmentRouteUrl(src)) throw new Error('Not an issue attachment link');
+  const canonical = canonicalIssueAttachmentSrc(src);
+  await downloadCanonicalAttachment(canonical, issueAttachmentNameFromSrc(canonical));
+}
+
+async function downloadCanonicalAttachment(url: string, name: string): Promise<void> {
+  const response = await fetch(url, { cache: 'no-store' });
   if (!response.ok) {
+    if (response.status === 404) throw new Error(`${name} is no longer attached to this issue.`);
     const error = (await response.json().catch(() => null)) as { error?: string } | null;
     throw new Error(error?.error || `Could not download attachment (HTTP ${response.status})`);
   }
   const blobUrl = URL.createObjectURL(await response.blob());
   const anchor = document.createElement('a');
   anchor.href = blobUrl;
-  anchor.download = attachment.name;
+  anchor.download = name;
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();

@@ -417,6 +417,18 @@ function openWorkspaceFromMarkdown(
   }).catch(showWorkspaceLinkError);
 }
 
+/**
+ * Open a workspace file the way a markdown link does: markdown as a preview
+ * (scrolled to a heading), anything else as code at the line range.
+ * `setMarkdownWorkspaceOpenerForTests` intercepts it.
+ */
+export function openMarkdownWorkspaceFile(
+  path: string,
+  target: { headingId?: string; lineRange?: MarkdownLineRange; workspaceRoot?: string } = {},
+): void {
+  openWorkspaceFromMarkdown(path, target.headingId, target.lineRange, target.workspaceRoot);
+}
+
 async function showWorkspaceLinkError(error: unknown): Promise<void> {
   const { showToast } = await import('../ui/toast');
   showToast(error instanceof Error ? error.message : 'Could not open file link.', 'error');

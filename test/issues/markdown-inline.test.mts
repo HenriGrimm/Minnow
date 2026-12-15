@@ -222,7 +222,7 @@ describe('link safety', () => {
     try {
       const source = '[log](/api/issues/attachments?key=MIN-1%2Flog.txt)';
       const html = inlineToHtml(source);
-      assert.equal(html, '<a href="/api/issues/attachments?key=MIN-1%2Flog.txt">log</a>');
+      assert.equal(html, '<a href="/api/issues/attachments?key=MIN-1%2Flog.txt" title="Download log.txt">log</a>');
       assert.equal(htmlToInline(host(html)), source);
       // A token that leaked into stored text is dropped rather than re-rendered.
       assert.ok(
