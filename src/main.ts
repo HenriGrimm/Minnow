@@ -201,15 +201,7 @@ import { initElectronTrayBridge } from './electron-tray-bridge';
 import { installAppDialogs } from './ui/app-dialog';
 import { initializeCompanionAccess } from './companion/bootstrap';
 import { applyMobileShellRootClass, isMobileShell } from './mobile/mode';
-
-// ── Service worker ───────────────────────────────────────────────────────────
-
-/** Register shell caching only in browser-secure contexts (HTTPS or loopback). */
-function registerServiceWorker(): void {
-  if (window.isSecureContext && 'serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
-  }
-}
+import { registerShellServiceWorker } from './boot/service-worker';
 
 // ── Init app ─────────────────────────────────────────────────────────────────
 
@@ -673,7 +665,7 @@ installFetchAuth();
 installThemedSelects();
 installNativeSelectPreviewGuard();
 
-registerServiceWorker();
+registerShellServiceWorker();
 
 initTheme();
 initRenderIdleTracking();
