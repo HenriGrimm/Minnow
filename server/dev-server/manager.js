@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { readConfigJson, writeConfigJson } from '../config/store.js';
+import { readConfigJson, updateConfigJson } from '../config/store.js';
 import { mergeConfigMeta } from '../config/validators.js';
 import { COMMAND_TIMEOUT_MS, runProcess } from '../process-runner.js';
 import {
@@ -171,7 +171,15 @@ async function readPersistedServers(key) {
  * @param {Record<string, Record<string, unknown>>} servers
  */
 async function persistServers(key, servers) {
-  const meta = (await readConfigJson('config.json')) ?? {};
+  await updateConfigJson('config.json', (current) => withPersistedServers(current ?? {}, key, servers));
+}
+
+/**
+ * @param {Record<string, any>} meta
+ * @param {string} key
+ * @param {Record<string, Record<string, unknown>>} servers
+ */
+function withPersistedServers(meta, key, servers) {
   const existingWs =
     meta.workspace && typeof meta.workspace === 'object'
       ? { .../** @type {Record<string, unknown>} */ (meta.workspace) }
@@ -186,7 +194,7 @@ async function persistServers(key, servers) {
   if (merged.workspace && typeof merged.workspace === 'object') {
     /** @type {Record<string, unknown>} */ (merged.workspace).devServerByPath = byPath;
   }
-  await writeConfigJson('config.json', merged);
+  return merged;
 }
 
 /**

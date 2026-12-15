@@ -5,7 +5,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { readConfigJson, writeConfigJson } from '../config/store.js';
+import { readConfigJson, updateConfigJson } from '../config/store.js';
 import { DEFAULT_EMBEDDINGS_CONFIG } from '../engine/embeddings.js';
 import {
   getBrainDir,
@@ -111,7 +111,12 @@ export async function loadBrainConfig() {
 
 /** Persist brain settings (and mirrored memory limits when provided). */
 export async function saveBrainConfig(partial) {
-  const config = (await readConfigJson('config.json')) ?? {};
+  const saved = await updateConfigJson('config.json', (current) => withBrainConfig(current ?? {}, partial));
+  return saved.brain;
+}
+
+/** @param {Record<string, any>} config @param {any} partial */
+function withBrainConfig(config, partial) {
   const existing =
     config.brain && typeof config.brain === 'object'
       ? { ...DEFAULT_BRAIN_STORE_CONFIG, ...config.brain }
@@ -169,8 +174,7 @@ export async function saveBrainConfig(partial) {
     };
   }
 
-  await writeConfigJson('config.json', config);
-  return config.brain;
+  return config;
 }
 
 // ── Pages ────────────────────────────────────────────────────────────────────

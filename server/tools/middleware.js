@@ -8,7 +8,7 @@ import { listPackages } from '../plugins/manager.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getMinnowHome } from '../config/home.js';
-import { readConfigJson, writeConfigJson } from '../config/store.js';
+import { readConfigJson, updateConfigJson } from '../config/store.js';
 import {
   getPluginToolCatalog,
   getPluginCatalogRevision,
@@ -64,18 +64,19 @@ async function copyDirRecursive(srcDir, destDir) {
  * @param {string} id
  */
 async function ensurePluginIndexEntry(id, enabled = true) {
-  const toolsConfig = (await readConfigJson('tools.json')) ?? {};
-  const base =
-    toolsConfig && typeof toolsConfig === 'object'
-      ? { .../** @type {Record<string, unknown>} */ (toolsConfig) }
-      : {};
-  const plugins =
-    base.plugins && typeof base.plugins === 'object'
-      ? { .../** @type {Record<string, { enabled?: boolean }>} */ (base.plugins) }
-      : {};
-  plugins[id] = { enabled };
-  base.plugins = plugins;
-  await writeConfigJson('tools.json', base);
+  await updateConfigJson('tools.json', (toolsConfig) => {
+    const base =
+      toolsConfig && typeof toolsConfig === 'object'
+        ? { .../** @type {Record<string, unknown>} */ (toolsConfig) }
+        : {};
+    const plugins =
+      base.plugins && typeof base.plugins === 'object'
+        ? { .../** @type {Record<string, { enabled?: boolean }>} */ (base.plugins) }
+        : {};
+    plugins[id] = { enabled };
+    base.plugins = plugins;
+    return base;
+  });
 }
 
 /**

@@ -6,7 +6,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { readConfigJson, updateConfigJson, writeConfigJson } from '../config/store.js';
+import { readConfigJson, updateConfigJson, CONFIG_UNCHANGED } from '../config/store.js';
 import { mergeConfigMeta } from '../config/validators.js';
 import { maybeAutoApplyWorkspaceProfile } from '../profiles/handlers.js';
 import { getMinnowHome } from '../config/home.js';
@@ -389,23 +389,17 @@ function resolveWorkspaceUserChosenFromMeta(meta, savedPath) {
  */
 export async function ensureScratchWorkspaceRegistered() {
   const scratchPath = await ensureScratchWorkspaceDir();
-  const meta = (await readConfigJson('config.json')) ?? {};
   const scratchKey = normalizeWorkspacePathKey(scratchPath);
-  const existingScratch =
-    meta.workspace &&
-    typeof meta.workspace === 'object' &&
-    typeof meta.workspace.scratchPath === 'string'
-      ? meta.workspace.scratchPath.trim()
-      : '';
-  if (
-    !existingScratch ||
-    normalizeWorkspacePathKey(existingScratch) !== scratchKey
-  ) {
-    const merged = mergeConfigMeta(meta, {
-      workspace: { scratchPath: scratchPath },
-    });
-    await writeConfigJson('config.json', merged);
-  }
+  await updateConfigJson('config.json', (meta) => {
+    const existingScratch =
+      meta?.workspace &&
+      typeof meta.workspace === 'object' &&
+      typeof meta.workspace.scratchPath === 'string'
+        ? meta.workspace.scratchPath.trim()
+        : '';
+    if (existingScratch && normalizeWorkspacePathKey(existingScratch) === scratchKey) return CONFIG_UNCHANGED;
+    return mergeConfigMeta(meta ?? {}, { workspace: { scratchPath: scratchPath } });
+  });
   return scratchPath;
 }
 

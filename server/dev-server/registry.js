@@ -5,7 +5,7 @@
 
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { readConfigJson, writeConfigJson } from '../config/store.js';
+import { readConfigJson, updateConfigJson } from '../config/store.js';
 import { mergeConfigMeta } from '../config/validators.js';
 import { normalizeWorkspacePathKey } from '../workspace/root.js';
 import { coerceNetwork, coercePort, DEFAULT_NETWORK, DEFAULT_PORT, readDevServerSettings } from './settings.js';
@@ -75,7 +75,15 @@ function coerceDefinition(row) {
  */
 async function writeRegistry(workspaceRoot, servers) {
   const key = registryKey(workspaceRoot);
-  const meta = (await readConfigJson('config.json')) ?? {};
+  await updateConfigJson('config.json', (current) => withRegistry(current ?? {}, key, servers));
+}
+
+/**
+ * @param {Record<string, any>} meta
+ * @param {string} key
+ * @param {any[]} servers
+ */
+function withRegistry(meta, key, servers) {
   const existingWs =
     meta.workspace && typeof meta.workspace === 'object'
       ? { .../** @type {Record<string, unknown>} */ (meta.workspace) }
@@ -120,7 +128,7 @@ async function writeRegistry(workspaceRoot, servers) {
   if (merged.workspace && typeof merged.workspace === 'object') {
     /** @type {Record<string, unknown>} */ (merged.workspace).devServersByPath = byPath;
   }
-  await writeConfigJson('config.json', merged);
+  return merged;
 }
 
 /**

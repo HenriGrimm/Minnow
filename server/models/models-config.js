@@ -23,14 +23,16 @@ export async function getModelsConfig() {
  * @param {Record<string, unknown>} patch
  */
 export async function patchModelsConfig(patch) {
-  const { readConfigJson, writeConfigJson } = await import('../config/store.js');
-  const config = (await readConfigJson('config.json')) ?? {};
-  const prev =
-    config.models && typeof config.models === 'object'
-      ? /** @type {Record<string, unknown>} */ (config.models)
-      : {};
-  config.models = { ...prev, ...patch };
-  await writeConfigJson('config.json', config);
+  const { updateConfigJson } = await import('../config/store.js');
+  const config = await updateConfigJson('config.json', (current) => {
+    const next = current ?? {};
+    const prev =
+      next.models && typeof next.models === 'object'
+        ? /** @type {Record<string, unknown>} */ (next.models)
+        : {};
+    next.models = { ...prev, ...patch };
+    return next;
+  });
   if (Object.prototype.hasOwnProperty.call(patch, 'modelDirs')) {
     const { invalidateCachedModelsCache } = await import('./cached.js');
     invalidateCachedModelsCache();

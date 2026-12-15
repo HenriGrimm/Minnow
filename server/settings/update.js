@@ -2,12 +2,11 @@
  * Apply validated settings patches to server-backed storage.
  */
 
-import { readResource, writeResource } from '../config/store.js';
+import { updateResource, writeResource } from '../config/store.js';
 import {
   clampGenerationIdleTimeoutMs,
   clampGenerationMaxDurationMs,
 } from '../generations/timeouts.js';
-import { mergeConfigMeta } from '../config/validators.js';
 import { getFieldByKey } from './registry.js';
 import { patchFromPath } from './paths.js';
 import { readSettingsByKeys } from './read.js';
@@ -172,9 +171,8 @@ export async function updateSettings(changes, confirmed = false) {
 
   if (Object.keys(metaPatch).length > 0) {
     try {
-      const existing = await readResource('meta');
-      const merged = mergeConfigMeta(existing, metaPatch);
-      await writeResource('meta', merged);
+      // writeResource merges a meta patch onto the latest file under its lock.
+      await writeResource('meta', metaPatch);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       return {
@@ -188,12 +186,10 @@ export async function updateSettings(changes, confirmed = false) {
 
   for (const [resource, patch] of resourcePatches) {
     try {
-      const existing = await readResource(resource);
-      const merged = deepMerge(
+      await updateResource(resource, (existing) => deepMerge(
         /** @type {Record<string, unknown>} */ (existing),
         patch,
-      );
-      await writeResource(resource, merged);
+      ));
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       errors.push({ key: resource, error: message });

@@ -5,7 +5,7 @@
 import {
   readActiveChatModelBinding,
 } from '../config/sessions-repo.js';
-import { readConfigJson, writeConfigJson } from '../config/store.js';
+import { readConfigJson, updateConfigJson } from '../config/store.js';
 import { normalizeSynthesisConfig } from '../config/validators.js';
 import { getActiveProviderId } from '../providers/store.js';
 
@@ -129,14 +129,16 @@ export async function loadSynthesisConfig() {
  * @returns {Promise<typeof DEFAULT_SYNTHESIS_CONFIG>}
  */
 export async function saveSynthesisConfig(partial) {
-  const config = (await readConfigJson('config.json')) ?? {};
-  const existing =
-    config.synthesis && typeof config.synthesis === 'object'
-      ? { ...DEFAULT_SYNTHESIS_CONFIG, ...config.synthesis }
-      : { ...DEFAULT_SYNTHESIS_CONFIG };
-  config.synthesis = normalizeSynthesisConfig(partial ?? {}, existing);
-  await writeConfigJson('config.json', config);
-  return config.synthesis;
+  const saved = await updateConfigJson('config.json', (current) => {
+    const config = current ?? {};
+    const existing =
+      config.synthesis && typeof config.synthesis === 'object'
+        ? { ...DEFAULT_SYNTHESIS_CONFIG, ...config.synthesis }
+        : { ...DEFAULT_SYNTHESIS_CONFIG };
+    config.synthesis = normalizeSynthesisConfig(partial ?? {}, existing);
+    return config;
+  });
+  return saved.synthesis;
 }
 
 /**

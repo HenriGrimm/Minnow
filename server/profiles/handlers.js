@@ -5,7 +5,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ensureMinnowLayout, getMinnowHome } from '../config/home.js';
-import { readConfigJson, writeConfigJson } from '../config/store.js';
+import { readConfigJson, updateConfigJson } from '../config/store.js';
 import { mergeConfigMeta, normalizeWorkspacePath } from '../config/validators.js';
 import { validateProfileBundle } from './validate.js';
 import {
@@ -236,24 +236,19 @@ export async function importProfileBundle(body, mode = 'create') {
  */
 export async function setWorkspaceProfileDefault(workspacePath, profileId) {
   const key = normalizeWorkspacePath(path.resolve(workspacePath));
-  const meta = (await readConfigJson('config.json')) ?? {};
-  const map =
-    meta.workspaceProfiles && typeof meta.workspaceProfiles === 'object'
-      ? { ...meta.workspaceProfiles }
-      : {};
-
-  if (profileId === null || profileId === '') {
-    delete map[key];
-  } else {
-    const exists = await loadProfileFile(profileId);
-    if (!exists) {
-      throw new Error('Profile not found');
-    }
-    map[key] = profileId;
+  const clearing = profileId === null || profileId === '';
+  if (!clearing && !(await loadProfileFile(profileId))) {
+    throw new Error('Profile not found');
   }
-
-  const merged = mergeConfigMeta(meta, { workspaceProfiles: map });
-  await writeConfigJson('config.json', merged);
+  await updateConfigJson('config.json', (meta) => {
+    const map =
+      meta?.workspaceProfiles && typeof meta.workspaceProfiles === 'object'
+        ? { ...meta.workspaceProfiles }
+        : {};
+    if (clearing) delete map[key];
+    else map[key] = profileId;
+    return mergeConfigMeta(meta ?? {}, { workspaceProfiles: map });
+  });
   return { workspacePath: key, profileId: profileId || null };
 }
 

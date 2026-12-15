@@ -5,7 +5,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { readConfigJson, writeConfigJson } from '../config/store.js';
+import { readConfigJson, updateConfigJson } from '../config/store.js';
 import { resetSubAgentServerConfigCache } from '../sub-agents/config.js';
 import { mergeConfigMeta, normalizeSubAgentsConfig, normalizeToolConfig, validateUserRulesSettings } from '../config/validators.js';
 import { getMinnowHome } from '../config/home.js';
@@ -128,14 +128,13 @@ async function mergeWorkAgentsFromBundle(bundleAgents, existing) {
  * @returns {Promise<{ appliedAt: string }>}
  */
 export async function applyProfileBundle(bundle) {
-  const meta = (await readConfigJson('config.json')) ?? {};
   const prompt = bundle.prompt && typeof bundle.prompt === 'object' ? bundle.prompt : {};
 
-  const promptPatch = {
+  await updateConfigJson('config.json', (meta) => mergeConfigMeta(meta ?? {}, {
     activeInfoPresetId:
       typeof prompt.activeInfoPresetId === 'string'
         ? prompt.activeInfoPresetId
-        : meta.activeInfoPresetId ?? 'general-assistant',
+        : meta?.activeInfoPresetId ?? 'general-assistant',
     activeSetupProfileId: bundle.id,
     planning: {
       granularity:
@@ -143,14 +142,9 @@ export async function applyProfileBundle(bundle) {
           ? prompt.planGranularity
           : 'medium',
     },
-  };
+  }));
 
-  const mergedMeta = mergeConfigMeta(meta, promptPatch);
-  await writeConfigJson('config.json', mergedMeta);
-
-  const toolsExisting = (await readConfigJson('tools.json')) ?? {};
-  const toolsNext = normalizeToolConfig(toolsExisting);
-  await writeConfigJson('tools.json', toolsNext);
+  await updateConfigJson('tools.json', (toolsExisting) => normalizeToolConfig(toolsExisting ?? {}));
 
   let workExisting = {};
   try {
@@ -164,74 +158,72 @@ export async function applyProfileBundle(bundle) {
     bundle.agents?.subAgents && typeof bundle.agents.subAgents === 'object'
       ? bundle.agents.subAgents
       : {};
-  const subExisting = (await readConfigJson('sub-agents.json')) ?? {};
-  const subMerged = {
+  await updateConfigJson('sub-agents.json', (subExisting) => normalizeSubAgentsConfig({
     ...(subExisting && typeof subExisting === 'object' ? subExisting : {}),
     ...subPatch,
     types: {
       ...(subExisting?.types && typeof subExisting.types === 'object' ? subExisting.types : {}),
       ...(subPatch.types && typeof subPatch.types === 'object' ? subPatch.types : {}),
     },
-  };
-  const { config: subNormalized } = normalizeSubAgentsConfig(subMerged);
-  await writeConfigJson('sub-agents.json', subNormalized);
+  }).config);
   resetSubAgentServerConfigCache();
 
   if (bundle.rules && typeof bundle.rules === 'object') {
-    const rulesExisting = validateUserRulesSettings(
-      (await readConfigJson('rules.json')) ?? {
-        version: 2,
-        enabled: false,
-        groups: [{ id: 'general', name: 'General' }],
-        rules: [],
-      },
-    );
-    let next = { ...rulesExisting, enabled: bundle.rules.enabled === true };
+    await updateConfigJson('rules.json', (stored) => {
+      const rulesExisting = validateUserRulesSettings(
+        stored ?? {
+          version: 2,
+          enabled: false,
+          groups: [{ id: 'general', name: 'General' }],
+          rules: [],
+        },
+      );
+      let next = { ...rulesExisting, enabled: bundle.rules.enabled === true };
 
-    if (typeof bundle.rules.text === 'string') {
-      const generalGroup =
-        next.groups.find((group) => group.id === 'general') ?? next.groups[0];
-      if (generalGroup) {
-        const existing = next.rules.find((rule) => rule.groupId === generalGroup.id);
-        if (existing) {
-          next = {
-            ...next,
-            rules: next.rules.map((rule) =>
-              rule.id === existing.id ? { ...rule, text: bundle.rules.text } : rule,
-            ),
-          };
-        } else if (bundle.rules.text.trim()) {
-          next = {
-            ...next,
-            rules: [
-              ...next.rules,
-              {
-                id: crypto.randomUUID(),
-                title: 'Profile rule',
-                text: bundle.rules.text,
-                enabled: true,
-                groupId: generalGroup.id,
-              },
-            ],
-          };
+      if (typeof bundle.rules.text === 'string') {
+        const generalGroup =
+          next.groups.find((group) => group.id === 'general') ?? next.groups[0];
+        if (generalGroup) {
+          const existing = next.rules.find((rule) => rule.groupId === generalGroup.id);
+          if (existing) {
+            next = {
+              ...next,
+              rules: next.rules.map((rule) =>
+                rule.id === existing.id ? { ...rule, text: bundle.rules.text } : rule,
+              ),
+            };
+          } else if (bundle.rules.text.trim()) {
+            next = {
+              ...next,
+              rules: [
+                ...next.rules,
+                {
+                  id: crypto.randomUUID(),
+                  title: 'Profile rule',
+                  text: bundle.rules.text,
+                  enabled: true,
+                  groupId: generalGroup.id,
+                },
+              ],
+            };
+          }
         }
       }
-    }
 
-    await writeConfigJson('rules.json', validateUserRulesSettings(next));
+      return validateUserRulesSettings(next);
+    });
   }
 
   if (bundle.skills?.enabled && typeof bundle.skills.enabled === 'object') {
-    const skillsExisting = (await readConfigJson('skills.json')) ?? { enabled: {} };
-    await writeConfigJson('skills.json', {
-      ...skillsExisting,
+    await updateConfigJson('skills.json', (skillsExisting) => ({
+      ...(skillsExisting ?? {}),
       enabled: {
-        ...(skillsExisting.enabled && typeof skillsExisting.enabled === 'object'
+        ...(skillsExisting?.enabled && typeof skillsExisting.enabled === 'object'
           ? skillsExisting.enabled
           : {}),
         ...bundle.skills.enabled,
       },
-    });
+    }));
   }
 
   return { appliedAt: new Date().toISOString() };

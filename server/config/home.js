@@ -443,7 +443,12 @@ export async function ensureMinnowLayout() {
       await fsp.access(full);
     } catch {
       await fsp.mkdir(path.dirname(full), { recursive: true });
-      await fsp.writeFile(full, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+      // `wx`: a writer that created the file meanwhile wins over the default.
+      try {
+        await fsp.writeFile(full, `${JSON.stringify(data, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
+      } catch (error) {
+        if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') throw error;
+      }
       if (rel === 'tools.json') {
         await chmodSafe(full, 0o600);
       }

@@ -2,7 +2,7 @@
  * Brain adapter: binds vector store + config patching into the shared vector-sync engine.
  */
 
-import { readConfigJson, writeConfigJson } from '../config/store.js';
+import { updateConfigJson } from '../config/store.js';
 import { createVectorStore } from '../engine/vector-store.js';
 import { createVectorSync } from '../engine/vector-sync.js';
 import { DEFAULT_EMBEDDINGS_CONFIG } from '../engine/embeddings.js';
@@ -17,7 +17,11 @@ const vectorStore = createVectorStore(getEnginePaths, { isValidEntryId: isValidP
 
 /** Patch brain.embeddings and mirror the same fields into memory.embeddings. */
 async function patchEmbeddingsConfig(patch) {
-  const config = (await readConfigJson('config.json')) ?? {};
+  await updateConfigJson('config.json', (current) => withEmbeddingsPatch(current ?? {}, patch));
+}
+
+/** @param {Record<string, any>} config @param {Record<string, unknown>} patch */
+function withEmbeddingsPatch(config, patch) {
   const brain =
     config.brain && typeof config.brain === 'object'
       ? { ...DEFAULT_BRAIN_CONFIG, ...config.brain }
@@ -40,7 +44,7 @@ async function patchEmbeddingsConfig(patch) {
     ...memory,
     embeddings: { ...memoryEmb, ...patch },
   };
-  await writeConfigJson('config.json', config);
+  return config;
 }
 
 const vectorSync = createVectorSync(vectorStore, { patchEmbeddingsConfig });

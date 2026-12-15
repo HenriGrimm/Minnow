@@ -2,7 +2,7 @@
  * Per-workspace dev-server UI settings (port + network bind), persisted in config.json.
  */
 
-import { readConfigJson, writeConfigJson } from '../config/store.js';
+import { readConfigJson, updateConfigJson } from '../config/store.js';
 import { mergeConfigMeta } from '../config/validators.js';
 import { normalizeWorkspacePathKey } from '../workspace/root.js';
 import path from 'node:path';
@@ -67,8 +67,15 @@ function coerceSettingsRow(row) {
  * @returns {Promise<DevServerSettings>}
  */
 export async function readDevServerSettings(workspaceRoot) {
-  const key = settingsKey(workspaceRoot);
-  const meta = (await readConfigJson('config.json')) ?? {};
+  return settingsFromMeta((await readConfigJson('config.json')) ?? {}, settingsKey(workspaceRoot));
+}
+
+/**
+ * @param {Record<string, any>} meta
+ * @param {string} key
+ * @returns {DevServerSettings}
+ */
+function settingsFromMeta(meta, key) {
   const ws =
     meta.workspace && typeof meta.workspace === 'object'
       ? /** @type {Record<string, unknown>} */ (meta.workspace)
@@ -95,7 +102,23 @@ export async function readDevServerSettings(workspaceRoot) {
  */
 export async function writeDevServerSettings(workspaceRoot, patch) {
   const key = settingsKey(workspaceRoot);
-  const current = await readDevServerSettings(workspaceRoot);
+  /** @type {DevServerSettings} */
+  let next = { port: DEFAULT_PORT, network: DEFAULT_NETWORK };
+  await updateConfigJson('config.json', (meta) => {
+    const merged = withDevServerSettings(meta ?? {}, key, patch);
+    next = merged.next;
+    return merged.meta;
+  });
+  return next;
+}
+
+/**
+ * @param {Record<string, any>} meta
+ * @param {string} key
+ * @param {Partial<DevServerSettings>} patch
+ */
+function withDevServerSettings(meta, key, patch) {
+  const current = settingsFromMeta(meta, key);
 
   const next = {
     port: patch.port != null ? coercePort(patch.port) ?? current.port : current.port,
@@ -103,7 +126,6 @@ export async function writeDevServerSettings(workspaceRoot, patch) {
       patch.network != null ? coerceNetwork(patch.network) : current.network,
   };
 
-  const meta = (await readConfigJson('config.json')) ?? {};
   const existingWs =
     meta.workspace && typeof meta.workspace === 'object'
       ? { .../** @type {Record<string, unknown>} */ (meta.workspace) }
@@ -148,8 +170,7 @@ export async function writeDevServerSettings(workspaceRoot, patch) {
         existingWs.devServersByPath;
     }
   }
-  await writeConfigJson('config.json', merged);
-  return next;
+  return { meta: merged, next };
 }
 
 export { DEFAULT_PORT, DEFAULT_NETWORK, coercePort, coerceNetwork };

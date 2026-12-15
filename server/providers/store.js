@@ -7,7 +7,7 @@ import { renameFileWithRetry } from '../runtime/atomic-file.js';
 import { invalidateNativePolicyBeforeWrite, invalidateNativeProviderBeforeWrite } from '../chats/native-policy-monitor.js';
 import path from 'node:path';
 import { getMinnowHome } from '../config/home.js';
-import { readConfigJson, writeConfigJson } from '../config/store.js';
+import { readConfigJson, updateConfigJson, CONFIG_UNCHANGED } from '../config/store.js';
 import { withFileWriteLocks } from '../workspace/file-write-lock.js';
 import { invalidateProviderCatalog } from './catalog-cache.js';
 import {
@@ -257,12 +257,11 @@ export async function setActiveProviderId(id, options = {}) {
   if (!ids.includes(id)) {
     throw new Error('Provider not found');
   }
-  const meta = (await readConfigJson('config.json')) ?? {};
-  await writeConfigJson('config.json', {
-    ...meta,
+  await updateConfigJson('config.json', (meta) => ({
+    ...(meta ?? {}),
     activeProviderId: id,
     activeProviderChosen: options.chosen === true,
-  });
+  }));
 }
 
 /**
@@ -295,13 +294,9 @@ async function seedLmStudioLocal(legacyServerUrl) {
     headerOverrides: {},
   });
 
-  const meta = (await readConfigJson('config.json')) ?? {};
-  if (!meta.activeProviderId) {
-    await writeConfigJson('config.json', {
-      ...meta,
-      activeProviderId: LM_STUDIO_LOCAL_ID,
-    });
-  }
+  await updateConfigJson('config.json', (meta) => (meta?.activeProviderId
+    ? CONFIG_UNCHANGED
+    : { ...(meta ?? {}), activeProviderId: LM_STUDIO_LOCAL_ID }));
 }
 
 /**

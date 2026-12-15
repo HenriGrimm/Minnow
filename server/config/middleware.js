@@ -190,14 +190,13 @@ async function handleMigrate(body) {
     (typeof ls.systemPrompt === 'string' && ls.systemPrompt.trim());
 
   if (hasAnyLocal || written.length > 0) {
-    const merged = mergeConfigMeta(meta, {
+    await updateConfigJson('config.json', (current) => mergeConfigMeta(current ?? {}, {
       migratedFromLocalStorage: true,
       migratedAt: new Date().toISOString(),
       localStorageKeysMigrated: [
-        ...new Set([...(meta.localStorageKeysMigrated ?? []), ...keysMigrated]),
+        ...new Set([...(current?.localStorageKeysMigrated ?? []), ...keysMigrated]),
       ],
-    });
-    await writeConfigJson('config.json', merged);
+    }));
   }
 
   return {

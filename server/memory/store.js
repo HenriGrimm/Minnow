@@ -4,7 +4,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { readConfigJson, writeConfigJson } from '../config/store.js';
+import { readConfigJson, updateConfigJson } from '../config/store.js';
 import { DEFAULT_EMBEDDINGS_CONFIG } from '../engine/embeddings.js';
 import {
   createPage,
@@ -105,7 +105,12 @@ export async function loadMemoryConfig() {
 
 /** Persist memory.enabled, limits, and embeddings into config.json. */
 export async function saveMemoryConfig(partial) {
-  const config = (await readConfigJson('config.json')) ?? {};
+  const saved = await updateConfigJson('config.json', (current) => withMemoryConfig(current ?? {}, partial));
+  return saved.memory;
+}
+
+/** @param {Record<string, any>} config @param {any} partial */
+function withMemoryConfig(config, partial) {
   const existing =
     config.memory && typeof config.memory === 'object'
       ? { ...DEFAULT_MEMORY_CONFIG, ...config.memory }
@@ -148,8 +153,7 @@ export async function saveMemoryConfig(partial) {
     embeddings: { ...(brain.embeddings ?? {}), ...nextEmb },
   };
 
-  await writeConfigJson('config.json', config);
-  return config.memory;
+  return config;
 }
 
 /** List memory entries (facts pages only). */

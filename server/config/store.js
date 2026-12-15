@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { invalidateNativePolicyBeforeWrite } from '../chats/native-policy-monitor.js';
 import { mergeIssuesState } from '../../src/lib/merge-issues-state.mjs';
 import {
@@ -84,10 +85,28 @@ export async function configFileExists(relativeKey) {
   }
 }
 
-const SERIALIZED_CONFIG_KEYS = new Set(['config.json', 'skills.json', 'default-model.json', 'sub-agents.json', 'workspaces.json']);
-
-/** @type {Map<string, Promise<void>>} */
+/**
+ * Every config file is serialized per key: reads, writes and read-modify-write
+ * updates queue behind each other, so `updateConfigJson` can never lose a
+ * concurrent change. One host owns a home (`runtime/host-lock.js`), so an
+ * in-process queue is enough.
+ *
+ * @type {Map<string, Promise<void>>}
+ */
 const configJsonQueues = new Map();
+
+/**
+ * Which keys the current async call chain holds. A mutator that reads or writes
+ * its own key would wait on itself forever, so that is refused while the mutator
+ * runs. Work a mutator starts without awaiting simply queues behind the update.
+ * `passthrough` is set only while store-internal code runs under a held lock.
+ * @typedef {{ active: boolean, mutating: boolean }} ConfigLockToken
+ * @type {AsyncLocalStorage<{ tokens: Map<string, ConfigLockToken>, passthrough: boolean }>}
+ */
+const configLockContext = new AsyncLocalStorage();
+
+/** Return from an `updateConfigJson` mutator to leave the file untouched. */
+export const CONFIG_UNCHANGED = Symbol('config-unchanged');
 
 /**
  * @param {string} relativeKey
@@ -109,15 +128,62 @@ function getConfigJsonQueue(relativeKey) {
  * @returns {Promise<T>}
  */
 function withConfigJsonLock(relativeKey, fn) {
-  const run = getConfigJsonQueue(relativeKey).then(fn, fn);
+  const context = configLockContext.getStore();
+  const held = context?.tokens.get(relativeKey);
+  if (held?.active) {
+    if (context?.passthrough) return fn();
+    if (held.mutating) {
+      return Promise.reject(Object.assign(
+        new Error(`${relativeKey} is being updated by this call: a config mutator must not read or write its own file.`),
+        { code: 'CONFIG_LOCK_REENTRY', configKey: relativeKey },
+      ));
+    }
+  }
+  /** @type {ConfigLockToken} */
+  const token = { active: true, mutating: false };
+  const tokens = new Map(context?.tokens ?? []);
+  tokens.set(relativeKey, token);
+  const locked = () => configLockContext.run({ tokens, passthrough: false }, fn);
+  const run = getConfigJsonQueue(relativeKey).then(locked, locked);
   configJsonQueues.set(
     relativeKey,
     run.then(
-      () => undefined,
-      () => undefined,
+      () => { token.active = false; },
+      () => { token.active = false; },
     ),
   );
   return run;
+}
+
+/**
+ * Run store-internal reads/writes of keys this call already holds.
+ * @template T
+ * @param {() => Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+function underHeldLock(fn) {
+  const context = configLockContext.getStore();
+  if (!context) return fn();
+  return configLockContext.run({ tokens: context.tokens, passthrough: true }, fn);
+}
+
+/**
+ * Run a mutator; touching its own key meanwhile is refused (not deadlocked).
+ * @template T
+ * @param {string} relativeKey
+ * @param {() => T | Promise<T>} fn
+ * @returns {Promise<T>}
+ */
+async function asMutator(relativeKey, fn) {
+  const context = configLockContext.getStore();
+  const token = context?.tokens.get(relativeKey);
+  if (!context || !token) return fn();
+  token.mutating = true;
+  try {
+    return await configLockContext.run({ tokens: context.tokens, passthrough: false }, fn);
+  } finally {
+    token.mutating = false;
+  }
 }
 
 /**
@@ -189,9 +255,6 @@ async function readConfigJsonUnlocked(relativeKey) {
  * @returns {Promise<unknown>}
  */
 export async function readConfigJson(relativeKey) {
-  if (!SERIALIZED_CONFIG_KEYS.has(relativeKey)) {
-    return readConfigJsonUnlocked(relativeKey);
-  }
   return withConfigJsonLock(relativeKey, () => readConfigJsonUnlocked(relativeKey));
 }
 
@@ -234,9 +297,6 @@ async function writeConfigJsonUnlocked(relativeKey, data) {
  * @param {unknown} data
  */
 export async function writeConfigJson(relativeKey, data) {
-  if (!SERIALIZED_CONFIG_KEYS.has(relativeKey)) {
-    return writeConfigJsonUnlocked(relativeKey, data);
-  }
   return withConfigJsonLock(relativeKey, () => writeConfigJsonUnlocked(relativeKey, data));
 }
 
@@ -271,23 +331,43 @@ async function backupIssuesStateOnSchemaChange(relativeKey, nextVersion) {
 }
 
 /**
+ * Read, change and write one config file as a single step: nothing else reads or
+ * writes that key in between. The mutator must not touch its own key (that
+ * throws `CONFIG_LOCK_REENTRY`); do any other I/O before calling this. Return
+ * {@link CONFIG_UNCHANGED} to skip the write.
  * @template T
  * @param {string} relativeKey
- * @param {(current: unknown) => T | Promise<T>} mutator
+ * @param {(current: any) => T | typeof CONFIG_UNCHANGED | Promise<T | typeof CONFIG_UNCHANGED>} mutator
  * @returns {Promise<T>}
  */
 export async function updateConfigJson(relativeKey, mutator) {
-  if (!SERIALIZED_CONFIG_KEYS.has(relativeKey)) {
-    const current = await readConfigJsonUnlocked(relativeKey);
-    const next = await mutator(current);
-    await writeConfigJsonUnlocked(relativeKey, next);
-    return next;
-  }
   return withConfigJsonLock(relativeKey, async () => {
     const current = await readConfigJsonUnlocked(relativeKey);
-    const next = await mutator(current);
+    const next = await asMutator(relativeKey, () => mutator(current));
+    if (next === CONFIG_UNCHANGED) return /** @type {T} */ (current);
     await writeConfigJsonUnlocked(relativeKey, next);
-    return next;
+    return /** @type {T} */ (next);
+  });
+}
+
+/**
+ * `updateConfigJson` for a named resource: the current value is read with the
+ * resource's defaults and the result is normalized/validated as a PUT would be.
+ * @param {string} resource
+ * @param {(current: any) => unknown | Promise<unknown>} mutator
+ * @returns {Promise<unknown>}
+ */
+export async function updateResource(resource, mutator) {
+  const key = resourceToRelativeKey(resource);
+  // Meta takes a patch through writeResource, which already merges under the lock.
+  if (!key || resource === 'sessions' || resource === 'issues' || resource === 'meta') {
+    throw new Error(`Resource ${resource} cannot be updated in place`);
+  }
+  return withConfigJsonLock(key, async () => {
+    // Defaults are shared constants; the mutator gets its own copy.
+    const current = structuredClone(await underHeldLock(() => readResource(resource)));
+    const next = await asMutator(key, () => mutator(current));
+    return underHeldLock(() => writeResource(resource, next));
   });
 }
 
