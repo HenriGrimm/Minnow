@@ -112,6 +112,18 @@ describe('Models CLI panel', () => {
     assert.equal(row.querySelector('.models-cli-card-state')!.textContent, 'Signed in');
   });
 
+  test('subscription cards use the same provider logos as the model picker rail', async () => {
+    setCliPanelDepsForTests({ list: async () => [cli('claude'), cli('codex'), cli('cursor')] });
+    await mountCliPanel();
+    const logos = [...document.querySelectorAll<HTMLElement>('.models-cli-logo .mn-provider-glyph')]
+      .map(glyph => [glyph.dataset.logo, glyph.style.maskImage]);
+    assert.deepEqual(logos, [
+      ['claude', 'url("/logos/providers/claude.svg")'],
+      ['openai', 'url("/logos/providers/openai.svg")'],
+      ['cursor', 'url("/logos/providers/cursor.svg")'],
+    ]);
+  });
+
   test('shows the Codex enforcement reason and disables opt-in on an unavailable CLI', async () => {
     const reason = 'Native coding tools are unavailable: permission admission and recovery are not verified.';
     setCliPanelDepsForTests({ list: async () => [cli('codex', {
@@ -333,7 +345,7 @@ describe('Models CLI panel', () => {
     await mountCliPanel();
     const details = document.querySelector<HTMLDetailsElement>('.models-cli-settings')!;
     assert.equal(details.open, false);
-    assert.ok(details.querySelector('summary .models-cli-logo svg'));
+    assert.ok(details.querySelector('summary .models-cli-logo .mn-provider-glyph'));
     assert.match(details.querySelector('summary')!.textContent!, /Claude Code.*Signed in.*Disabled/);
     assert.equal(details.querySelector('.models-cli-settings__form button[type="submit"]'), null);
     assert.ok(details.querySelector('.models-cli-advanced input[name="binPath"]'));

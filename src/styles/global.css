@@ -97,3 +97,14 @@ textarea,
     scroll-behavior: auto;
   }
 }
+
+/* Provider logos are single-colour masks that follow the text colour (src/ui/provider-logo.ts). */
+.mn-provider-glyph {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: currentColor;
+  mask-position: center;
+  mask-size: contain;
+  mask-repeat: no-repeat;
+}

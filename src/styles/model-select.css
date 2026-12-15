@@ -568,6 +568,8 @@
   opacity: 0.7;
 }
 
+.model-producer-logo .mn-provider-glyph { width: 14px; height: 14px; }
+
 .model-producer-logo svg {
   display: block;
   width: 14px;

@@ -1,7 +1,6 @@
 import { createIcon, iconHtml } from './icon';
 import { ROUTER_PROVIDER_ID } from '../models/routers';
-import { providerLogoId } from '../providers/identity';
-import { getCachedProviderList } from '../providers/store';
+import { createProviderLogoGlyph, providerLogoForId } from './provider-logo';
 import {
   readModelPickerPreferences,
   setModelProviderSort,
@@ -181,19 +180,10 @@ export function renderModelProviderBrowser<T>(
       addTab(group.id, group.label, mark);
       continue;
     }
-    const provider = getCachedProviderList()?.providers.find(candidate => candidate.id === group.id);
-    const logo = group.id === 'minnow-library' ? 'minnow' : providerLogoId(provider ?? {
-      id: group.id,
-      label: group.label,
-      baseUrl: '',
-      apiKind: /^(codex|claude|claude-code|cursor|cursor-agent)(-cli)?$/.test(group.id) ? 'agent-cli-v1' : 'openai-v1',
-    });
+    const logo = providerLogoForId(group.id, group.label);
     if (logo) {
-      const glyph = document.createElement('span');
-      glyph.className = 'model-browser-provider-glyph';
-      glyph.style.maskImage = `url("${logo === 'minnow' ? '/logos/minnow-glyph.svg' : `/logos/providers/${logo}.svg`}")`;
       mark.dataset.logo = logo;
-      mark.append(glyph);
+      mark.append(createProviderLogoGlyph(logo, 'model-browser-provider-glyph'));
     } else {
       mark.textContent = group.label.slice(0, 2).toUpperCase();
     }

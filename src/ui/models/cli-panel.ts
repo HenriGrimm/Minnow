@@ -13,7 +13,7 @@ import {
   type AgentCliStatus,
 } from '../../models/agent-clis';
 import { invalidateProviderCache } from '../../providers/store';
-import { modelProducerLogoSvg } from '../../providers/model-producer';
+import { createProviderLogoGlyph, providerLogoForId } from '../provider-logo';
 import { createSettingsSwitch } from '../settings-switch';
 import { el, skeletonRows } from './dom';
 import { accountUsageSummary, activeAccountQuotaLimits, createAccountUsageView } from '../cli-account-usage';
@@ -415,9 +415,10 @@ function renderCli(status: AgentCliStatus): CliView {
   const summary = el('summary', 'models-cli-row__head');
   const logo = el('span', 'models-cli-logo');
   logo.setAttribute('aria-hidden', 'true');
-  const svg = modelProducerLogoSvg(status.kind === 'codex' ? 'openai' : status.kind);
-  if (svg) logo.innerHTML = svg;
-  else logo.textContent = 'C';
+  // The same provider logo as the model picker's rail.
+  const logoId = providerLogoForId(status.providerId, status.label);
+  if (logoId) logo.append(createProviderLogoGlyph(logoId, 'mn-provider-glyph models-cli-logo__glyph'));
+  else logo.textContent = status.label.charAt(0);
   const identity = el('span', 'models-cli-row__identity');
   const title = el('span', 'models-cli-row__title', status.label);
   const metadata = el('span', 'models-cli-row__meta');

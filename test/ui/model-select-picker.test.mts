@@ -132,7 +132,7 @@ describe('syncModelSelectPicker', () => {
       sel.innerHTML = models.map(model => {
         const value = encodeModelSelectKey(provider.id, model.id);
         modelCache.set(value, model);
-        return buildTopBarModelOptionHtml({ value, providerId: provider.id, providerLabel: provider.label, model });
+        return buildTopBarModelOptionHtml({ value, providerId: provider.id, providerLabel: provider.label, model, hidden: Boolean(model.alias_of) });
       }).join('') + Array.from({ length: 10 }, (_, i) => `<option value="unknown-${i}">Unknown ${i}</option>`).join('');
       setModelHostFilter('all');
       setModelLibraryFilter('all');
@@ -147,9 +147,9 @@ describe('syncModelSelectPicker', () => {
       assert.match(header.textContent ?? '', /Claude Code/);
       header.click();
       const expectedLabels = new Map([
-        ['sonnet', 'Claude Sonnet 5.5 (CLI default)'],
-        ['opus', 'Claude Opus 5.5 (CLI default)'],
-        ['haiku', 'Claude Haiku 4.5 (CLI default)'],
+        ['sonnet', 'Claude Sonnet 5.5'],
+        ['opus', 'Claude Opus 5.5'],
+        ['haiku', 'Claude Haiku 4.5'],
       ]);
       for (const [alias, label] of expectedLabels) {
         const key = encodeModelSelectKey(provider.id, alias);
@@ -162,9 +162,11 @@ describe('syncModelSelectPicker', () => {
       assert.match(doc.getElementById('modelSelectTriggerText')?.textContent ?? '', /Claude Opus 5\.5/);
       assert.equal(sel.value, encodeModelSelectKey(provider.id, 'opus'));
 
+      // One row per model: the pinned twins behind the aliases are not listed again.
+      assert.equal(menu.querySelectorAll('.model-select-option').length, 3);
       setModelSearchQuery('Anthropic');
       renderModelSelectMenuRows(menu, sel);
-      assert.equal(menu.querySelectorAll('.model-select-option').length, models.length);
+      assert.equal(menu.querySelectorAll('.model-select-option').length, models.filter(model => !model.alias_of).length);
     } finally {
       const { setModelSearchQuery } = await import('../../src/ui/model-select-picker.ts');
       setModelSearchQuery('');

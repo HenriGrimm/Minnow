@@ -1,5 +1,5 @@
 import { decodeModelSelectKey } from '../lib/model-select-key';
-import { modelProducerLogoSvg } from '../providers/model-producer';
+import { applyModelLogo } from './provider-logo';
 import { iconHtml } from './icon';
 
 /** Shared model button for composer controls and app-scoped model pickers. */
@@ -49,10 +49,11 @@ export function parseModelOptionLabels(opt?: HTMLOptionElement): {
   return { model: text || 'Choose a model', provider: '' };
 }
 
-export function applyModelProducerLogo(target: HTMLElement, modelId: string): void {
-  const svg = (modelId ? modelProducerLogoSvg(modelId) : '') ?? '';
-  target.innerHTML = svg;
-  target.classList.toggle('hidden', !svg);
+/** The model's maker logo, else its provider's. Returns whether a logo is shown. */
+export function applyModelProducerLogo(target: HTMLElement, modelId: string, providerId?: string): boolean {
+  const shown = applyModelLogo(target, modelId, providerId);
+  target.classList.toggle('hidden', !shown);
+  return shown;
 }
 
 export function syncComposerModelButtonLabel(
@@ -64,5 +65,5 @@ export function syncComposerModelButtonLabel(
   const title = option?.title?.trim() || option?.text?.trim() || value;
   if (title) button.labelEl.title = title;
   else button.labelEl.removeAttribute('title');
-  applyModelProducerLogo(button.logoEl, decodeModelSelectKey(value)?.modelId ?? value.trim());
+  applyModelProducerLogo(button.logoEl, decodeModelSelectKey(value)?.modelId ?? value.trim(), decodeModelSelectKey(value)?.providerId);
 }

@@ -28,7 +28,8 @@ test('Claude discovery reads the installed catalog without a prompt, caches, and
       listAgentCliModelsWithConfig('claude-code-cli', options)]);
     assert.deepEqual(rows, concurrent);
     assert.deepEqual(rows.map(row => row.id), ['haiku', 'claude-haiku-5-5']);
-    assert.equal(rows[0].display_name, 'Claude Haiku 5.5 (CLI default)');
+    assert.equal(rows[0].display_name, 'Claude Haiku 5.5');
+    assert.equal(rows[1].alias_of, 'haiku', 'the pinned twin is listed through its alias');
     assert.equal(rows[0].max_context_length, 1_000_000);
     assert.deepEqual(rows[0].reasoning, { allowed_options: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'medium' });
     assert.ok(!JSON.stringify(rows).includes('private-must-not-appear'));

@@ -53,7 +53,8 @@
   font-size: 18px;
   font-weight: 600;
 }
-.models-cli-logo svg { width: 24px; height: 24px; }
+.models-cli-logo svg,
+.models-cli-logo .mn-provider-glyph { width: 24px; height: 24px; }
 .models-cli-row__identity { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
 .models-cli-row__title { font-size: 14px; font-weight: 600; line-height: 1.35; color: var(--mn-fg); }
 .models-cli-row__meta { font-size: 12px; line-height: 1.4; color: var(--mn-fg-muted); overflow-wrap: anywhere; }

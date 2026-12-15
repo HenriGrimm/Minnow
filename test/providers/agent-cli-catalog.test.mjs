@@ -126,10 +126,13 @@ describe('agent CLI provider seam and static catalog', () => {
     assert.ok(current.some((row) => row.id === 'claude-opus-5-5'));
     assert.equal(current.find((row) => row.id === 'claude-opus-5-5').reasoning.default, 'medium');
     assert.equal(current.find((row) => row.id === 'opus').reasoning.default, 'medium');
-    assert.equal(current.find((row) => row.id === 'opus').display_name, 'Claude Opus 5.5 (CLI default)');
-    assert.equal(current.find((row) => row.id === 'sonnet').display_name, 'Claude Sonnet 5 (CLI default)');
-    assert.equal(current.find((row) => row.id === 'haiku').display_name, 'Claude Haiku 4.5 (CLI default)');
-    assert.equal(older.find((row) => row.id === 'opus').display_name, 'Claude Opus 5 (CLI default)');
+    // An alias is named for the model it runs; its pinned twin stays only for existing bindings.
+    assert.equal(current.find((row) => row.id === 'opus').display_name, 'Claude Opus 5.5');
+    assert.equal(current.find((row) => row.id === 'sonnet').display_name, 'Claude Sonnet 5');
+    assert.equal(current.find((row) => row.id === 'haiku').display_name, 'Claude Haiku 4.5');
+    assert.equal(older.find((row) => row.id === 'opus').display_name, 'Claude Opus 5');
+    assert.equal(current.find((row) => row.id === 'claude-opus-5-5').alias_of, 'opus');
+    assert.equal(current.find((row) => row.id === 'opus').alias_of, undefined);
     assert.equal(current.find((row) => row.id === 'claude-sonnet-5').max_context_length, 1_000_000);
     assert.equal(current.find((row) => row.id === 'sonnet').max_context_length, 1_000_000);
     assert.equal(current.find((row) => row.id === 'opus').max_context_length, 1_000_000);
@@ -144,7 +147,7 @@ describe('agent CLI provider seam and static catalog', () => {
       const rows = listAgentCliModels('claude-code-cli', { cliVersion: version });
       assert.ok(rows.some(row => row.id === 'claude-haiku-5-5'));
       const alias = rows.find(row => row.id === 'haiku');
-      assert.equal(alias.display_name, 'Claude Haiku 5.5 (CLI default)');
+      assert.equal(alias.display_name, 'Claude Haiku 5.5');
       assert.equal(alias.max_context_length, 1_000_000);
       assert.equal(alias.reasoning.default, 'medium');
       assert.ok(alias.reasoning.allowed_options.includes('high'));
@@ -183,7 +186,7 @@ describe('agent CLI provider seam and static catalog', () => {
       const rows = await listAgentCliModelsWithConfig('claude-code-cli', { cliVersion: `${version} (Claude Code)` });
       for (const [alias, modelVersion] of [['sonnet', sonnet], ['opus', opus]]) {
         const family = alias.charAt(0).toUpperCase() + alias.slice(1);
-        assert.equal(rows.find(row => row.id === alias).display_name, `Claude ${family} ${modelVersion} (CLI default)`);
+        assert.equal(rows.find(row => row.id === alias).display_name, `Claude ${family} ${modelVersion}`);
         assert.ok(rows.some(row => row.id === `claude-${alias}-${modelVersion.replace('.', '-')}`));
       }
     }

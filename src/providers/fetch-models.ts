@@ -23,6 +23,7 @@ export function normalizeModelsForUi(
   return data.map((m) => ({
     id: m.id,
     ...(m.display_name ? { display_name: m.display_name } : {}),
+    ...(apiKind === 'agent-cli-v1' && typeof m.alias_of === 'string' && m.alias_of ? { alias_of: m.alias_of } : {}),
     ...(apiKind === 'agent-cli-v1' && m.supportsFastMode === true ? { supportsFastMode: true } : {}),
     type:
       m.type ||

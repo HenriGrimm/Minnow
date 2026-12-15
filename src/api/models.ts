@@ -401,8 +401,24 @@ export async function toggleSelectedModelLoad(): Promise<void> {
 // ── Select ───────────────────────────────────────────────────────────────────
 
 /** Build optgroup HTML for all providers that returned at least one model. */
+/** Subscriptions run by a model's own maker: their name for a model id wins everywhere. */
+const MAKER_SUBSCRIPTIONS = new Set(['codex-cli', 'claude-code-cli']);
+
+function makerModelNames(results: ProviderModelsResult[]): Map<string, string> {
+  const names = new Map<string, string>();
+  for (const { provider, models } of results) {
+    if (!MAKER_SUBSCRIPTIONS.has(provider.id)) continue;
+    for (const model of models) {
+      const name = model.display_name?.trim();
+      if (name) names.set(model.id.toLowerCase(), name);
+    }
+  }
+  return names;
+}
+
 function buildMultiProviderModelSelectInnerHtml(results: ProviderModelsResult[]): string {
   const chunks: string[] = [];
+  const makerNames = makerModelNames(results);
   for (const { provider, models } of results) {
     if (models.length === 0) continue;
     const opts = models
@@ -413,7 +429,8 @@ function buildMultiProviderModelSelectInnerHtml(results: ProviderModelsResult[])
           providerLabel: provider.label,
           providerBaseUrl: provider.baseUrl,
           supportsModelLoadUnload: providerSupportsModelLoadUnload(provider),
-          model: { id: m.id, display_name: m.display_name, quantization: m.quantization, state: m.state },
+          hidden: Boolean(m.alias_of),
+          model: { id: m.id, display_name: makerNames.get(m.id.toLowerCase()) ?? m.display_name, quantization: m.quantization, state: m.state },
         }),
       )
       .join('');

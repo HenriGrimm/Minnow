@@ -10,6 +10,7 @@ import {
 } from '../providers/capability-badges';
 import { getLastCapabilitiesProbedAt } from '../providers/model-capabilities';
 import { resolveModelProducer } from '../providers/model-producer';
+import { applyModelLogo } from './provider-logo';
 import {
   readModelPickerPreferences,
   recordModelPickerUse,
@@ -1323,14 +1324,13 @@ function producerForOptionValue(value: string) {
   return resolveModelProducer(tooltipModelIdForOptionValue(value), modelCache.get(value)?.owned_by);
 }
 
-/** Build a small inline producer logo span when a pattern matches. */
+/** The row's logo: its maker's, else its provider's (see provider-logo.ts). */
 function createProducerLogoSpan(value: string): HTMLSpanElement | null {
-  const svg = producerForOptionValue(value).logoSvg;
-  if (!svg) return null;
   const logo = document.createElement('span');
   logo.className = 'model-producer-logo';
   logo.setAttribute('aria-hidden', 'true');
-  logo.innerHTML = svg;
+  const modelId = tooltipModelIdForOptionValue(value);
+  if (!applyModelLogo(logo, modelId, decodeModelSelectKey(value)?.providerId, modelCache.get(value)?.owned_by)) return null;
   return logo;
 }
 
@@ -1539,19 +1539,23 @@ function appendModelMenuEntry(
   );
 }
 
-/** Flatten all selectable options from the native select (including optgroup children). */
-function collectSelectOptions(sel: HTMLSelectElement): HTMLOptionElement[] {
+/**
+ * Flatten all selectable options from the native select (including optgroup children).
+ * A hidden option (an alias's pinned twin) is listed only while it is the selection.
+ */
+function collectSelectOptions(sel: HTMLSelectElement, selectedValue = sel.value): HTMLOptionElement[] {
   const options: HTMLOptionElement[] = [];
+  const listed = (option: HTMLOptionElement) => option.value.trim() && !option.disabled
+    && (!option.hidden || option.value === selectedValue);
   for (const child of [...sel.children]) {
     const tag = child.tagName;
     if (tag === 'OPTGROUP') {
       for (const el of [...child.children]) {
-        if (el.tagName === 'OPTION' && (el as HTMLOptionElement).value.trim()
-          && !(el as HTMLOptionElement).disabled && !(child as HTMLOptGroupElement).disabled) {
+        if (el.tagName === 'OPTION' && listed(el as HTMLOptionElement) && !(child as HTMLOptGroupElement).disabled) {
           options.push(el as HTMLOptionElement);
         }
       }
-    } else if (tag === 'OPTION' && (child as HTMLOptionElement).value.trim() && !(child as HTMLOptionElement).disabled) {
+    } else if (tag === 'OPTION' && listed(child as HTMLOptionElement)) {
       options.push(child as HTMLOptionElement);
     }
   }
@@ -1613,7 +1617,7 @@ export function renderModelSelectMenuRows(
     menu.appendChild(resetWrap);
   }
 
-  const allOptions = collectSelectOptions(sel);
+  const allOptions = collectSelectOptions(sel, selectedValue);
   if (allOptions.length === 0) {
     resetModelProviderBrowser(menu);
     menu.classList.remove('model-provider-browser');

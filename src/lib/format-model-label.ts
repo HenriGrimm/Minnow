@@ -175,6 +175,8 @@ export interface TopBarModelOptionInput {
   supportsModelLoadUnload: boolean;
   /** Provider upstream base URL — used for local/cloud picker filtering. */
   providerBaseUrl?: string;
+  /** Kept selectable for existing bindings but left out of lists (an alias's pinned twin). */
+  hidden?: boolean;
 }
 
 /**
@@ -195,5 +197,6 @@ export function buildTopBarModelOptionHtml(input: TopBarModelOptionInput): strin
     isKnownLocalProviderId(input.providerId) ||
     (input.providerBaseUrl ? isLocalProviderBaseUrl(input.providerBaseUrl) : false);
   const hostAttr = ` data-provider-host="${isLocal ? 'local' : 'cloud'}"`;
-  return `<option value="${escapedValue}" title="${escapedTitle}" data-provider-id="${escapedPid}" data-provider-label="${escapeHtml(pl)}"${hostAttr}${loadAttr}>${escapedText}</option>`;
+  const hiddenAttr = input.hidden ? ' hidden' : '';
+  return `<option value="${escapedValue}" title="${escapedTitle}" data-provider-id="${escapedPid}" data-provider-label="${escapeHtml(pl)}"${hostAttr}${loadAttr}${hiddenAttr}>${escapedText}</option>`;
 }

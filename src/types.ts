@@ -1610,6 +1610,11 @@ export interface LmModelRecord {
   id: string;
   /** Optional catalog label; the id remains the value sent to the provider. */
   display_name?: string;
+  /**
+   * Set on a pinned model a CLI lists through an alias (e.g. `sonnet`): pickers show
+   * the alias only, and keep this row for chats already bound to the pinned id.
+   */
+  alias_of?: string;
   supportsFastMode?: boolean;
   type?: string;
   state?: string;

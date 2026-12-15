@@ -6,7 +6,6 @@ import { positionAnchoredModelPicker } from './model-picker-position';
 import { getModelRowForSelectOrCanonicalId, updateModelLoadUnloadButtons } from '../api/models';
 import { modelCache, streamingChatIds } from '../app-state';
 import { getForegroundAppId, getOsView } from '../os/instances';
-import { modelProducerLogoSvg } from '../providers/model-producer';
 import { isModelLoadUnloadBusy } from './model-load-unload-button';
 import { resolveModelState } from './model-state-dot';
 import { getActiveChat, scheduleSaveSessions, touchChat } from '../state/sessions';
@@ -276,8 +275,7 @@ function syncTrigger(trigger: ComposerModelTrigger): void {
 
   if (isMenubarStyleVariant(trigger.variant)) {
     if (trigger.iconLogoEl) {
-      applyModelProducerLogo(trigger.iconLogoEl, modelId);
-      const hasProducerLogo = Boolean(modelId && modelProducerLogoSvg(modelId));
+      const hasProducerLogo = applyModelProducerLogo(trigger.iconLogoEl, modelId, decodeModelSelectKey(selectValue)?.providerId);
       trigger.trigger.classList.toggle('has-producer-logo', hasProducerLogo);
     }
     syncMenubarLoadDot(trigger, selectValue);
@@ -286,7 +284,7 @@ function syncTrigger(trigger: ComposerModelTrigger): void {
     trigger.trigger.title =
       `Default for new chats: ${summary}`;
   } else {
-    applyModelProducerLogo(trigger.logoEl, modelId);
+    applyModelProducerLogo(trigger.logoEl, modelId, decodeModelSelectKey(selectValue)?.providerId);
     syncMenubarLoadDot(trigger, selectValue);
   }
 

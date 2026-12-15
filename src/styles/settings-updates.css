@@ -71,7 +71,8 @@
   background: var(--mn-surface-2);
 }
 
-.updates-row__mark svg { width: 16px; height: 16px; }
+.updates-row__mark svg,
+.updates-row__mark .mn-provider-glyph { width: 16px; height: 16px; }
 .updates-row__title {
   flex: 1 1 0;
   margin: 0;

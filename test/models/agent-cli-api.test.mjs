@@ -195,7 +195,7 @@ describe('agent CLI model routes', () => {
       assert.equal((await httpRequest(baseUrl, 'PUT', '/api/models/agent-clis/claude/settings', { binPath })).status, 200);
       const first = await httpRequest(baseUrl, 'GET', '/api/providers/claude-code-cli/models');
       assert.equal(first.status, 200);
-      assert.equal(first.json.data.find(row => row.id === 'haiku').display_name, 'Claude Haiku 5.5 (CLI default)');
+      assert.equal(first.json.data.find(row => row.id === 'haiku').display_name, 'Claude Haiku 5.5');
       await fs.writeFile(modelsFile, JSON.stringify([haiku, { value: 'new-release', displayName: 'New Release' }]));
       const cached = await httpRequest(baseUrl, 'GET', '/api/providers/claude-code-cli/models');
       assert.equal(cached.json.data.some(row => row.id === 'new-release'), false);

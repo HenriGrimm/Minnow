@@ -1,9 +1,11 @@
 import { describeUpdaterStrip, getUpdaterApi, releaseNotesExcerpt } from '../electron/updater-client';
 import { type UpdateCenter } from '../os/update-center';
-import { modelProducerLogoSvg } from '../providers/model-producer';
+import { createProviderLogoGlyph, providerLogoForId } from './provider-logo';
 import { renderReleaseNotesMarkdown } from './release-notes-markdown';
 import { iconHtml } from './icon';
 import { MINNOW_GLYPH_HEADER_HTML } from './minnow-glyph';
+
+const CLI_PROVIDER_IDS = { claude: 'claude-code-cli', codex: 'codex-cli', cursor: 'cursor-agent-cli' } as const;
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
@@ -19,12 +21,13 @@ export function updateButton(label: string, onClick: () => void, primary = false
   return button;
 }
 
-function createRow(title: string, logo: string) {
+function createRow(title: string, logo: string | HTMLElement) {
   const root = el('article', 'updates-row');
   const header = el('div', 'updates-row__header');
   const mark = el('span', 'updates-row__mark');
   mark.setAttribute('aria-hidden', 'true');
-  mark.innerHTML = logo;
+  if (typeof logo === 'string') mark.innerHTML = logo;
+  else mark.append(logo);
   const titleEl = el('h3', 'updates-row__title', title);
   const versions = el('p', 'updates-row__versions');
   const actions = el('div', 'updates-row__actions');
@@ -145,8 +148,8 @@ export function createUpdateRows(center: UpdateCenter, surface: 'settings' | 'po
       const inUse = item.enabled !== false;
       let row = rows.get(item.kind);
       if (!row) {
-        const parts = createRow(item.label, modelProducerLogoSvg(item.kind === 'codex' ? 'openai' : item.kind)
-          ?? iconHtml('terminal', { size: 16 }));
+        const logoId = providerLogoForId(CLI_PROVIDER_IDS[item.kind], item.label);
+        const parts = createRow(item.label, logoId ? createProviderLogoGlyph(logoId, 'mn-provider-glyph') : iconHtml('terminal', { size: 16 }));
         const button = updateButton('Update', () => { void center.updateCli(item.kind); }, inUse);
         button.setAttribute('aria-label', `Update ${item.label}`);
         const detail = el('p', 'updates-row__hint');

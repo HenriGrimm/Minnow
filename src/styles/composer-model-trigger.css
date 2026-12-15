@@ -113,7 +113,8 @@
   display: none;
 }
 
-.composer-model-trigger__logo svg {
+.composer-model-trigger__logo svg,
+.composer-model-trigger__logo .mn-provider-glyph {
   display: block;
   width: 14px;
   height: 14px;
@@ -280,7 +281,8 @@
   display: none;
 }
 
-.mn-os-mb-model-icon-logo svg {
+.mn-os-mb-model-icon-logo svg,
+.mn-os-mb-model-icon-logo .mn-provider-glyph {
   display: block;
   width: 16px;
   height: 16px;

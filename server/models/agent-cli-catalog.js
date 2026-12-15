@@ -167,13 +167,14 @@ function claudeCatalogForVersion(version) {
         ...entry,
         reasoning: resolved.reasoning,
         max_context_length: resolved.max_context_length,
-        display_name: `Claude ${family} ${version} (CLI default)`,
+        display_name: `Claude ${family} ${version}`,
         ...(resolved.reasoningDefault ? { reasoningDefault: resolved.reasoningDefault } : {}),
       };
     }),
-    sonnet,
-    opus,
-    haiku,
+    // Listed through their aliases; kept for chats bound to the pinned id.
+    { ...sonnet, alias_of: 'sonnet' },
+    { ...opus, alias_of: 'opus' },
+    { ...haiku, alias_of: 'haiku' },
   ];
 }
 
@@ -393,12 +394,15 @@ export function claudeCatalogRows(models, fallback = []) {
       ...(supportsFastMode ? { supportsFastMode: true } : {}),
       max_context_length: Number.isFinite(advertisedContext) && advertisedContext > 0
         ? advertisedContext : known?.max_context_length ?? (native1m ? 1_000_000 : 200_000),
-      ...(name ? { display_name: `${name}${id !== resolved || /^(?:sonnet|opus|haiku|fable)$/.test(id) ? ' (CLI default)' : ''}` } : {}),
+      // An alias row floats with the CLI default and is named for what it runs now.
+      ...(name ? { display_name: name } : {}),
       reasoning: { allowed_options, default: allowed_options.includes(preferred) ? preferred : allowed_options[0] ?? 'off' },
     };
     rows.set(id, row);
+    // The pinned model behind an alias is listed once, through the alias. Its row
+    // stays (marked alias_of) so chats already bound to the pinned id keep working.
     if (resolved && resolved !== id && !rows.has(resolved)) {
-      rows.set(resolved, { ...row, id: resolved, ...(name ? { display_name: name } : {}) });
+      rows.set(resolved, { ...row, id: resolved, alias_of: id, ...(name ? { display_name: name } : {}) });
     }
   }
   return [...rows.values()];
