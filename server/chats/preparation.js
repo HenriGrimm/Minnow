@@ -763,8 +763,12 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   const dateContext = promptDate !== today ? `
 
 Today's date is ${today}.` : '';
-  const turnContext = ((composed.cliTurnContext ?? '') + resumeGuidance + goalContext + enrichmentNotice + surfaceContext + dateContext).trim();
-  const prepared = { systemPrompt: composed.systemPrompt + taskGuidance,
+  // Prompt files, skills and workspace instructions may arrive with CRLF. Send
+  // one form so the model, and the provider's prompt cache, see the same bytes
+  // on every machine.
+  const toLf = text => text.replace(/\r\n?/g, '\n');
+  const turnContext = toLf((composed.cliTurnContext ?? '') + resumeGuidance + goalContext + enrichmentNotice + surfaceContext + dateContext).trim();
+  const prepared = { systemPrompt: toLf(composed.systemPrompt + taskGuidance),
     runOptions: { lazyTools: live.settings.tools?.lazyTools !== false },
     // Agent CLIs carry it in their own field; other providers get it on this
     // turn's user message, for the request only (run-turn applies it).

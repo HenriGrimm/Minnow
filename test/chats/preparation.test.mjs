@@ -181,6 +181,22 @@ test('the live catalog and global level determine policy for legacy Plan chats',
   assert.throws(() => assertChatToolAllowed(policy, 'save_file', { path: 'note.md' }, { currentPolicy: policy }), error => error.reason === 'approval_required');
 });
 
+test('a CRLF checkout sends the same LF prompt as any other machine', async () => {
+  for (const cli of [false, true]) {
+    const lf = await fixture({ cli }).prepare();
+    const f = fixture({ cli });
+    const crlf = text => text.replace(/\n/g, '\r\n');
+    for (const [file, text] of Object.entries(f.sources.builtinRaw)) f.sources.builtinRaw[file] = crlf(text);
+    f.settings.rules.rules[0].text = 'Use the configured rule.';
+    f.settings.rules.rules.push({ id: 'r2', groupId: 'g', title: 'Two lines', text: 'First line.\r\nSecond line.', enabled: true });
+    const prepared = await f.prepare();
+    assert.equal(prepared.systemPrompt.includes('\r'), false, 'no carriage return reaches the model');
+    assert.match(prepared.systemPrompt, /First line\.\nSecond line\./);
+    assert.ok(prepared.systemPrompt.includes(lf.systemPrompt.split('Use the configured rule.')[0]), 'prompt files compose to the LF bytes');
+    for (const context of [prepared.turnContext, prepared.cliTurnContext]) assert.equal(context?.includes('\r') ?? false, false);
+  }
+});
+
 test('production preparation composes shared prompts, current input first-turn docs, rules and real model options', async () => {
   const f = fixture();
   const prepared = await f.prepare();

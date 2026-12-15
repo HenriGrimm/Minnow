@@ -92,9 +92,11 @@ export function parsePromptMarkdown(
   raw: string,
   relativePath: string,
 ): { frontMatter: PromptFrontMatter; markdownBody: string } {
-  const match = raw.match(FRONT_MATTER_RE);
+  // A Windows checkout (core.autocrlf) reads CRLF; prompts are LF everywhere.
+  const text = raw.replace(/\r\n?/g, '\n');
+  const match = text.match(FRONT_MATTER_RE);
   const yamlText = match?.[1] ?? '';
-  const markdownBody = (match?.[2] ?? raw).trim();
+  const markdownBody = (match?.[2] ?? text).trim();
 
   const record: Record<string, unknown> = {};
   const lines = yamlText.split(/\r?\n/);
