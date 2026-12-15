@@ -77,6 +77,7 @@ export function parsePorcelainStatus(text, nulDelimited = false) {
   let branch = '';
   let ahead = 0;
   let behind = 0;
+  let unborn = false;
 
   const lines = String(text ?? '').split(nulDelimited ? '\0' : '\n');
   for (let index = 0; index < lines.length; index += 1) {
@@ -86,7 +87,9 @@ export function parsePorcelainStatus(text, nulDelimited = false) {
     if (line.startsWith('##')) {
       // An unborn branch reads `## No commits yet on main[...origin/main [gone]]`
       // (`Initial commit on` before Git 2.15); a detached HEAD `## HEAD (no branch)`.
-      const header = line.slice(3).trim().replace(/^(?:No commits yet|Initial commit) on /, '');
+      const raw = line.slice(3).trim();
+      const header = raw.replace(/^(?:No commits yet|Initial commit) on /, '');
+      unborn = header !== raw;
       const branchPart = header.split('...')[0]?.trim() ?? '';
       branch = branchPart.startsWith('HEAD (') ? 'HEAD' : branchPart;
 
@@ -133,7 +136,8 @@ export function parsePorcelainStatus(text, nulDelimited = false) {
     }
   }
 
-  return { branch, ahead, behind, staged, unstaged, untracked, conflicted };
+  // `unborn`: the branch has no commits yet, so it is not a ref Git can resolve.
+  return { branch, ahead, behind, staged, unstaged, untracked, conflicted, ...(unborn ? { unborn: true } : {}) };
 }
 
 /**

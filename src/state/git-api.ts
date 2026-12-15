@@ -131,6 +131,8 @@ export interface GitOpResult {
   ok: boolean;
   error?: string;
   branch?: string;
+  /** `status`: the branch has no commits yet (a freshly initialised repository). */
+  unborn?: boolean;
   ahead?: number;
   behind?: number;
   /** `status`: the repository root its paths are relative to. */

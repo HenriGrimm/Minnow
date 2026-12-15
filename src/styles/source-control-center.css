@@ -1188,6 +1188,12 @@
   padding: 4px 8px 12px;
 }
 
+.scc-changes__first-commit {
+  margin: var(--mn-space-1) var(--mn-space-1) 0;
+  font-size: var(--scc-text-xs);
+  color: var(--mn-fg-subtle);
+}
+
 .scc-filegroup {
   margin-top: 10px;
 }

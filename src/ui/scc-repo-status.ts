@@ -16,6 +16,8 @@ export interface RepoStatus {
   error?: string;
   /** Checked-out branch, '' when detached or unknown. */
   branch: string;
+  /** The branch has no commits yet. */
+  unborn?: boolean;
   ahead: number;
   behind: number;
   /** Distinct paths with staged, unstaged or untracked changes. */
@@ -55,6 +57,7 @@ function toStatus(result: GitOpResult): RepoStatus {
   return {
     ok: result.ok, error: result.error, at: Date.now(),
     branch: result.branch === 'HEAD' ? '' : result.branch ?? '',
+    ...(result.unborn ? { unborn: true } : {}),
     ahead: result.ahead ?? 0, behind: result.behind ?? 0, changed: changed.size, staged: staged.size,
   };
 }
@@ -117,9 +120,10 @@ export function changeCountLabel(count: number): string {
   return count ? `${count} ${count === 1 ? 'change' : 'changes'}` : 'No changes';
 }
 
-/** `feat/rates · 3 changes`, or why there is nothing to say. */
+/** `feat/rates · 3 changes` (`main · No commits yet · 3 changes` in a new repository), or why there is nothing to say. */
 export function describeRepoStatus(status: RepoStatus | undefined): string {
   if (!status) return '';
   if (!status.ok) return 'Could not be read';
-  return `${status.branch || 'detached HEAD'} · ${changeCountLabel(status.changed)}`;
+  const branch = status.branch || 'detached HEAD';
+  return `${status.unborn ? `${branch} · No commits yet` : branch} · ${changeCountLabel(status.changed)}`;
 }

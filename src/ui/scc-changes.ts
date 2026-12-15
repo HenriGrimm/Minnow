@@ -65,6 +65,8 @@ export function createChangesView(ctx: SccContext): SccView {
   let showInitialDiff = true;
   let lastCounts = { staged: 0, unstaged: 0, untracked: 0 };
   let listKey: string | null = null;
+  /** Branch of a repository with no commits yet, '' otherwise. */
+  let unbornBranch = '';
   let refreshSequence = 0;
   let renderedCwd: string | undefined;
 
@@ -253,6 +255,7 @@ export function createChangesView(ctx: SccContext): SccView {
     if (selection && !status[selection.bucket]?.some((entry) => entry.path === selection?.path)) {
       selection = null;
     }
+    unbornBranch = status.unborn ? status.branch || 'this branch' : '';
     const nextListKey = gitStatusRenderKey(cwd, status);
     if (listKey !== nextListKey) {
       renderList(staged, unstaged, untracked, graphite);
@@ -280,16 +283,23 @@ export function createChangesView(ctx: SccContext): SccView {
     ]);
     if (total === 0) {
       listScroll.replaceChildren(
-        emptyState({
-          icon: 'statusPass',
-          title: 'Working tree clean',
-          body: 'Nothing to commit. Changes appear here as you edit, and while agents work.',
-        }),
+        emptyState(unbornBranch
+          ? {
+            icon: 'statusPass',
+            title: 'No commits yet',
+            body: `Add files to this folder, then commit them to start ${unbornBranch}’s history.`,
+          }
+          : {
+            icon: 'statusPass',
+            title: 'Working tree clean',
+            body: 'Nothing to commit. Changes appear here as you edit, and while agents work.',
+          }),
       );
       return;
     }
 
     const frag = document.createDocumentFragment();
+    if (unbornBranch) frag.appendChild(el('p', 'scc-changes__first-commit', `Your first commit starts ${unbornBranch}’s history.`));
     if (staged.length) frag.appendChild(buildGroup('Staged', staged, 'staged', graphite));
     if (unstaged.length || (graphite && untracked.length)) {
       frag.appendChild(buildGroup('Changes', unstaged, 'unstaged', graphite, graphite ? untracked : []));
