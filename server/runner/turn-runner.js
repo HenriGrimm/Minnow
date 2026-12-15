@@ -22,7 +22,7 @@ import {
   flushSseEventBuffer,
   parseCompletionResponseBody
 } from "./sse-parse.js";
-import { applyClassifiedStreamEnd, classifyStreamEnd } from "./stream-end.js";
+import { applyClassifiedStreamEnd, classifyStreamEnd, STREAM_NO_OUTPUT_MESSAGE } from "./stream-end.js";
 import { repairUnpairedToolCalls } from "./provider-message-normalize.js";
 import { bodyHasImageParts, isImageRejectionError, stripImagePartsFromBody } from './image-rejection.js';
 import {
@@ -139,6 +139,12 @@ const MAX_CONTEXT_OVERFLOW_RETRIES = 2;
  * call. Such a stream died mid-generation; its reasoning is not an answer.
  */
 const MAX_EARLY_END_RETRIES = 2;
+/**
+ * Provider/model pairs already reported for finishing a reply with [DONE] but
+ * no finish_reason. One diagnostic each per process is enough to spot them.
+ */
+const missingFinishReasonReported = new Set();
+const MISSING_FINISH_REASON_REPORT_LIMIT = 256;
 
 function errorText(err) {
   return err instanceof Error ? err.message : String(err);
@@ -239,6 +245,8 @@ function createTurnRunner(deps) {
       ...(message?.reasoning_format === 'summary' ? { reasoningFormat: 'summary' } : {}),
       toolCalls: [],
       reasoningBlocks: anthropicReasoningBlocks(message?.reasoning_blocks),
+      // A whole JSON body arrived; a missing finish_reason cannot mean cut off.
+      streamDone: true,
       streamMeta: {
         usage: chunk.usage,
         stats: chunk.stats,
@@ -546,6 +554,12 @@ function createTurnRunner(deps) {
     reader = res.body.getReader();
     const decoder = new TextDecoder();
     const sseBuffer = createSseEventBuffer();
+    // `data: [DONE]` separates a reply that merely lacks finish_reason from one
+    // whose stream was cut off.
+    let streamDone = false;
+    const noteStreamDone = () => {
+      streamDone = true;
+    };
     function handleChunk(chunk) {
       const cliActivity = chunk.minnow_agent_cli;
       if (cliActivity?.phase === 'thinking' || cliActivity?.phase === 'generating') {
@@ -587,6 +601,7 @@ function createTurnRunner(deps) {
         }
       }
       if (chunk.minnow_router?.reset) {
+        streamDone = false;
         proseText = carriedText;
         reasoningText = streamOptions?.carriedReasoning ?? '';
         reasoningFormat = undefined;
@@ -678,7 +693,7 @@ function createTurnRunner(deps) {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        feedSseEventBuffer(sseBuffer, decoder.decode(value, { stream: true }), handleChunk);
+        feedSseEventBuffer(sseBuffer, decoder.decode(value, { stream: true }), handleChunk, noteStreamDone);
         if (budgetTripped) break;
       }
     } catch (err) {
@@ -687,7 +702,7 @@ function createTurnRunner(deps) {
         throw err;
       }
     }
-    flushSseEventBuffer(sseBuffer, handleChunk);
+    flushSseEventBuffer(sseBuffer, handleChunk, noteStreamDone);
     flushContentRouters();
     emitReasoningEnd();
     emitStreamMeta(true);
@@ -725,7 +740,8 @@ function createTurnRunner(deps) {
       tEnd,
       thinkingBudgetExceeded: budgetTripped,
       partialThinkingText: budgetTripped ? thinkingBudgetTracker?.sessionText : void 0,
-      thinkingChannel
+      thinkingChannel,
+      streamDone
     };
   }
   async function ledgerSubAgentTurn(input, turn) {
@@ -1734,7 +1750,8 @@ function createTurnRunner(deps) {
           finishReason: subFinishReason,
           toolCallsCount: turnResult.toolCalls.length,
           textLength: turnResult.fullText.trim().length,
-          streamError: turnResult.streamMeta.error
+          streamError: turnResult.streamMeta.error,
+          streamDone: turnResult.streamDone === true
         });
         if (subStreamEnd.kind !== "complete" && subStreamEnd.kind !== "truncated") {
           reportBackgroundError("stream-end-abnormal", {
@@ -1745,6 +1762,23 @@ function createTurnRunner(deps) {
             textLength: turnResult.fullText.trim().length,
             round: turn
           });
+        }
+        if (subStreamEnd.finishReasonMissing) {
+          const key = `${input.providerId}\0${input.modelId}`;
+          if (!missingFinishReasonReported.has(key) && missingFinishReasonReported.size < MISSING_FINISH_REASON_REPORT_LIMIT) {
+            missingFinishReasonReported.add(key);
+            reportBackgroundError("stream-end-no-finish-reason", {
+              providerId: input.providerId,
+              modelId: input.modelId,
+              textLength: turnResult.fullText.trim().length
+            });
+          }
+        }
+        if (subStreamEnd.kind === "incomplete" && turnResult.fullText.trim()) {
+          // The stream was cut off mid-reply. Keep what the model wrote, the
+          // same as a round that died on the wire, then fail the turn.
+          messages.push({ role: "assistant", content: turnResult.fullText.trim() });
+          emitProgress(void 0, true);
         }
         applyClassifiedStreamEnd(subStreamEnd, {
           hasPostToolTail: hasPostToolTail(messages),
@@ -1864,7 +1898,7 @@ function createTurnRunner(deps) {
           // Only reasoning arrived before the stream closed. Re-send the same
           // request rather than settle the turn on half a thought.
           if (earlyEndRetries >= MAX_EARLY_END_RETRIES) {
-            throw new Error("The model returned no output (the stream ended early).");
+            throw new Error(STREAM_NO_OUTPUT_MESSAGE);
           }
           earlyEndRetries += 1;
           input.onNudge?.("stream_ended_early");

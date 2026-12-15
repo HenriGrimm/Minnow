@@ -62,9 +62,13 @@ function forEachJsonValueInText(text, onSlice) {
     rest = rest.slice(first.length).trim();
   }
 }
-function parseOpenAiChunkPayload(payload, onChunk) {
-  if (!payload || payload === "[DONE]") return;
+function parseOpenAiChunkPayload(payload, onChunk, onDone) {
+  if (!payload) return;
   const trimmed = payload.trim();
+  if (trimmed === "[DONE]") {
+    onDone?.();
+    return;
+  }
   if (!trimmed) return;
   try {
     onChunk(JSON.parse(trimmed));
@@ -82,7 +86,7 @@ function parseOpenAiChunkPayload(payload, onChunk) {
     }
   }
 }
-function parseSseEventBlock(block, onChunk) {
+function parseSseEventBlock(block, onChunk, onDone) {
   const dataLines = [];
   for (const line of normalizeSseText(block).split("\n")) {
     const trimmed = line.trim();
@@ -107,7 +111,7 @@ function parseSseEventBlock(block, onChunk) {
   }
   if (!dataLines.length) return;
   const payload = dataLines.join("\n");
-  parseOpenAiChunkPayload(payload, onChunk);
+  parseOpenAiChunkPayload(payload, onChunk, onDone);
 }
 function parseKeepaliveComment(line) {
   const match = /^:\s*keepalive\s+(\d+)\s*\/\s*(\d+)\s*$/i.exec(String(line).trim());
@@ -124,24 +128,24 @@ function findSseEventBoundary(text) {
   const match = /\r\n\r\n|\r\n\n|\n\r\n|\n\n|\r\r/.exec(text);
   return match ? { index: match.index, length: match[0].length } : null;
 }
-function feedSseEventBuffer(state, text, onChunk) {
+function feedSseEventBuffer(state, text, onChunk, onDone) {
   state.buffer += text;
   let boundary = findSseEventBoundary(state.buffer);
   while (boundary) {
     const block = state.buffer.slice(0, boundary.index);
     state.buffer = state.buffer.slice(boundary.index + boundary.length);
     if (block.trim()) {
-      parseSseEventBlock(block, onChunk);
+      parseSseEventBlock(block, onChunk, onDone);
     }
     boundary = findSseEventBoundary(state.buffer);
   }
 }
-function flushSseEventBuffer(state, onChunk) {
+function flushSseEventBuffer(state, onChunk, onDone) {
   if (!state.buffer.trim()) {
     state.buffer = "";
     return;
   }
-  parseSseEventBlock(state.buffer, onChunk);
+  parseSseEventBlock(state.buffer, onChunk, onDone);
   state.buffer = "";
 }
 function completionChunkHasAssistantMessage(chunk) {

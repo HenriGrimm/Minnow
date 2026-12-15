@@ -21,8 +21,9 @@ export declare function forEachJsonValueInText(text: string, onSlice: (jsonSlice
 /**
  * Parse one SSE event block (lines between blank-line separators).
  * Joins multiple `data:` lines per the SSE spec before JSON.parse.
+ * `onDone` fires for the `data: [DONE]` terminator, which is never a chunk.
  */
-export declare function parseSseEventBlock(block: string, onChunk: (chunk: ChatCompletionChunk) => void): void;
+export declare function parseSseEventBlock(block: string, onChunk: (chunk: ChatCompletionChunk) => void, onDone?: () => void): void;
 /**
  * mlx-lm SSE comment: `: keepalive 128/4096`. Extra whitespace is tolerated.
  * Returns null for unrelated comments (`: ping`, `: connected`, ...).
@@ -37,9 +38,9 @@ export interface SseEventBuffer {
 }
 export declare function createSseEventBuffer(): SseEventBuffer;
 /** Append decoded stream text and invoke onChunk for each completed SSE event. */
-export declare function feedSseEventBuffer(state: SseEventBuffer, text: string, onChunk: (chunk: ChatCompletionChunk) => void): void;
+export declare function feedSseEventBuffer(state: SseEventBuffer, text: string, onChunk: (chunk: ChatCompletionChunk) => void, onDone?: () => void): void;
 /** Flush trailing bytes after the upstream stream ends. */
-export declare function flushSseEventBuffer(state: SseEventBuffer, onChunk: (chunk: ChatCompletionChunk) => void): void;
+export declare function flushSseEventBuffer(state: SseEventBuffer, onChunk: (chunk: ChatCompletionChunk) => void, onDone?: () => void): void;
 /**
  * Parse a full response body from {@link postChatCompletions} (JSON or SSE bytes).
  * Used by non-streaming fallback — never call Response.json() on the SSE shim.

@@ -1,3 +1,5 @@
+const STREAM_CUT_OFF_MESSAGE = "The model's reply was cut off before it finished. The partial reply was kept.";
+const STREAM_NO_OUTPUT_MESSAGE = "The model returned no output (the stream ended early).";
 function classifyStreamEnd(input) {
   const streamError = input.streamError?.trim();
   if (streamError) {
@@ -15,6 +17,11 @@ function classifyStreamEnd(input) {
   if (input.finishReason || input.toolCallsCount > 0) {
     return { kind: "complete" };
   }
+  // Some providers end a finished reply with [DONE] but never send a
+  // finish_reason. Only a stream that also lacks [DONE] was really cut off.
+  if (input.streamDone && input.textLength > 0) {
+    return { kind: "complete", finishReasonMissing: true };
+  }
   return { kind: "incomplete" };
 }
 function applyClassifiedStreamEnd(classified, context) {
@@ -29,7 +36,7 @@ function applyClassifiedStreamEnd(classified, context) {
       if (context.textLength === 0 && context.hasPostToolTail) {
         return { truncated: false };
       }
-      throw new Error("The model returned no output (the stream ended early).");
+      throw new Error(context.textLength > 0 ? STREAM_CUT_OFF_MESSAGE : STREAM_NO_OUTPUT_MESSAGE);
     }
     case "complete":
       return { truncated: false };
@@ -38,6 +45,8 @@ function applyClassifiedStreamEnd(classified, context) {
   }
 }
 export {
+  STREAM_CUT_OFF_MESSAGE,
+  STREAM_NO_OUTPUT_MESSAGE,
   applyClassifiedStreamEnd,
   classifyStreamEnd
 };
