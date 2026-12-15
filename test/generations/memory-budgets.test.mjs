@@ -221,11 +221,47 @@ test('request size and empty-generation count are bounded before store admission
   assert.throws(() => createGenerationState({ providerId: 'p', body: {} }), { code: 'GENERATION_MEMORY_LIMIT', statusCode: 503 });
   assert.equal(generationMemoryUsage().generationCount, GENERATIONS_MAX_COUNT);
 });
-test('many tiny chunks account overhead and tiny buffer views cannot retain giant backing storage', () => {
+test('many tiny chunks account overhead per retained slab and never retain giant backing storage', () => {
   const state = createGenerationState({ providerId: 'p', body: {} });
   const backing = Buffer.alloc(1024 * 1024); appendChunk(state, backing.subarray(0, 1));
   assert.equal(state.chunks[0].buffer.byteLength, 1);
   const before = generationMemoryUsage().retainedBytes;
   for (let i = 0; i < 10000; i++) appendChunk(state, Buffer.from('x'));
-  assert.equal(generationMemoryUsage().retainedBytes - before, 10000 * (1 + CHUNK_OVERHEAD_BYTES));
+  // Tiny reads merge into slabs: overhead is charged per retained buffer, not per read.
+  // 39 sealed slabs of 256 reads, plus an unsealed tail of fewer than 256.
+  assert.ok(state.chunks.length < 300, `${state.chunks.length} retained buffers`);
+  assert.equal(generationMemoryUsage().retainedBytes - before, 10000 + (state.chunks.length - 1) * CHUNK_OVERHEAD_BYTES);
+  for (const chunk of state.chunks) assert.equal(chunk.buffer.byteLength, chunk.length, 'slabs own exact storage');
+  assert.equal(Buffer.concat(state.chunks).toString(), '\0' + 'x'.repeat(10000));
+});
+test('a long local reply of per-token SSE events fits the replay budget it is charged for', () => {
+  // A llama.cpp event with per-token timings is about 500 bytes; one read per token.
+  const event = Buffer.from(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: ' token' } }],
+    timings: { predicted_n: 12345, predicted_ms: 240001.123, predicted_per_second: 51.4371 }, pad: 'x'.repeat(330) })}\n\n`);
+  const events = 50_000; // ~25 MB of SSE: under 32 MiB, but not with 256 bytes charged per token
+  const state = createGenerationState({ providerId: 'p', body: {}, persist: true });
+  let late;
+  for (let i = 0; i < events; i++) {
+    appendChunk(state, event);
+    if (i === events / 2) { late = response(); addSubscriber(state, late); }
+  }
+  assert.equal(state.status, 'streaming', state.errorMessage ?? '');
+  assert.equal(state.totalBytes, events * event.length);
+  markComplete(state);
+  const received = Buffer.concat(late.writes);
+  assert.equal(received.length, events * event.length + '\n\nevent: end\ndata: {"status":"complete"}\n\n'.length,
+    'a subscriber attached mid-stream gets every byte exactly once');
+  assert.equal(received.subarray(0, event.length * 3).toString(), event.toString().repeat(3));
+});
+test('in-process generations may retain up to 128 MiB; persisted ones stop at 32 MiB', () => {
+  const chunk = Buffer.alloc(1024 * 1024, 97);
+  const live = createGenerationState({ providerId: 'p', body: {} });
+  const saved = createGenerationState({ providerId: 'p', body: {}, persist: true });
+  for (let i = 0; i < 48; i++) { appendChunk(live, chunk); appendChunk(saved, chunk); }
+  assert.equal(live.status, 'streaming', live.errorMessage ?? '');
+  assert.equal(live.totalBytes, 48 * chunk.length);
+  assert.equal(saved.status, 'error'); assert.equal(saved.errorMessage, REPLAY_LIMIT_MESSAGE);
+  for (let i = 0; i < 90; i++) appendChunk(live, chunk);
+  assert.equal(live.status, 'error'); assert.equal(live.errorMessage, REPLAY_LIMIT_MESSAGE);
+  assert.ok(live.totalBytes >= 127 * chunk.length && live.totalBytes < 128 * chunk.length);
 });

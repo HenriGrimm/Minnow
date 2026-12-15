@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { fireAndForget } from '../webhooks/emit.js';
 import {
-  GENERATION_REPLAY_BYTES, GENERATION_REQUEST_BYTES, GENERATIONS_TOTAL_BYTES, GENERATIONS_MAX_COUNT,
-  SUBSCRIBER_BACKLOG_BYTES, SUBSCRIBER_STALL_MS, SUBSCRIBERS_MAX_COUNT, CHUNK_OVERHEAD_BYTES, GENERATION_OVERHEAD_BYTES,
-  REPLAY_LIMIT_MESSAGE,
+  GENERATION_REPLAY_BYTES, GENERATION_REPLAY_BYTES_EPHEMERAL, GENERATION_REQUEST_BYTES, GENERATIONS_TOTAL_BYTES,
+  GENERATIONS_MAX_COUNT, SUBSCRIBER_BACKLOG_BYTES, SUBSCRIBER_STALL_MS, SUBSCRIBERS_MAX_COUNT, CHUNK_OVERHEAD_BYTES,
+  GENERATION_OVERHEAD_BYTES, REPLAY_LIMIT_MESSAGE, REPLAY_SLAB_BYTES,
 } from './memory-limits.js';
 import {
   checkpointAppend,
@@ -36,6 +36,10 @@ import {
  * @property {Buffer} requestBody
  * @property {Buffer[]} chunks
  * @property {number} totalBytes
+ * @property {number} [sealedChunks] chunks below this index never change again
+ *   (a replay cursor may be reading them); later ones may be merged into a slab
+ * @property {number} [replayTailBytes] bytes in the chunks after `sealedChunks`
+ * @property {boolean} [streamRequested] the request asked for `stream: true`
  * @property {GenerationStatus} status
  * @property {AbortController | null} upstreamController
  * @property {Set<ServerResponse>} subscribers
@@ -69,6 +73,8 @@ import {
  */
 
 const EVICT_MS_EPHEMERAL = 30_000;
+/** Seal the tail at this many chunks even when they are tiny. */
+const REPLAY_SLAB_MAX_CHUNKS = 256;
 const EVICT_MS_PERSIST = 5 * 60_000;
 
 /** @type {Map<string, GenerationState>} */
@@ -91,7 +97,44 @@ function releaseGeneration(state) {
   generations.delete(state.id);
   state.requestBody = Buffer.alloc(0);
   state.chunks = [];
+  state.sealedChunks = 0;
+  state.replayTailBytes = 0;
   state.totalBytes = 0;
+}
+
+/**
+ * Per-generation replay budget. In-process (`persist: false`) generations are
+ * never checkpointed, so they may hold more; the aggregate cap still applies.
+ * @param {GenerationState} state
+ * @returns {number}
+ */
+export function replayBytesLimit(state) {
+  return state.persist ? GENERATION_REPLAY_BYTES : GENERATION_REPLAY_BYTES_EPHEMERAL;
+}
+
+/**
+ * Merge the unsealed tail of small chunks into one slab and seal it. A merged
+ * slab never grows again, so each byte is copied at most once more.
+ * @param {GenerationState} state
+ */
+function sealReplayTail(state) {
+  const start = state.sealedChunks ?? 0;
+  const count = state.chunks.length - start;
+  if (count > 1) {
+    const tail = state.chunks.slice(start);
+    let bytes = 0;
+    for (const chunk of tail) bytes += chunk.length;
+    // Own storage, never Buffer's shared pool: a small slab must not pin a pool.
+    const slab = Buffer.allocUnsafeSlow(bytes);
+    let offset = 0;
+    for (const chunk of tail) offset += chunk.copy(slab, offset);
+    state.chunks.splice(start, count, slab);
+    const refund = (count - 1) * CHUNK_OVERHEAD_BYTES;
+    generationCosts.set(state, (generationCosts.get(state) ?? 0) - refund);
+    retainedBytes -= refund;
+  }
+  state.sealedChunks = state.chunks.length;
+  state.replayTailBytes = 0;
 }
 
 /** Diagnostics report conservative buffer plus state/chunk accounting. */
@@ -415,7 +458,9 @@ export function createGenerationState({
     providerId,
     requestBody,
     chunks: [],
+    sealedChunks: 0,
     totalBytes: 0,
+    streamRequested: /** @type {{ stream?: unknown }} */ (parsedBody).stream === true,
     status: 'pending',
     upstreamController: null,
     subscribers: new Set(),
@@ -480,6 +525,7 @@ function rehydrateFromCheckpoint(id) {
     providerId: typeof meta.providerId === 'string' ? meta.providerId : '',
     requestBody: Buffer.alloc(0),
     chunks,
+    sealedChunks: chunks.length,
     totalBytes: saved.sse.length,
     status: saved.status,
     upstreamController: null,
@@ -543,7 +589,7 @@ export function appendChunk(state, buf) {
 
   const cost = buf.length + CHUNK_OVERHEAD_BYTES;
   const replayCost = state.totalBytes + state.chunks.length * CHUNK_OVERHEAD_BYTES;
-  if (replayCost + cost > GENERATION_REPLAY_BYTES || retainedBytes + cost > GENERATIONS_TOTAL_BYTES) {
+  if (replayCost + cost > replayBytesLimit(state) || retainedBytes + cost > GENERATIONS_TOTAL_BYTES) {
     markError(state, REPLAY_LIMIT_MESSAGE);
     state.upstreamController?.abort();
     return;
@@ -554,10 +600,18 @@ export function appendChunk(state, buf) {
   buf.copy(owned);
   buf = owned;
 
+  // A large chunk is its own slab; small ones (a token each from a local
+  // server) collect in the tail until it is worth one slab.
+  if (buf.length >= REPLAY_SLAB_BYTES) sealReplayTail(state);
   state.chunks.push(buf);
   state.totalBytes += buf.length;
   generationCosts.set(state, (generationCosts.get(state) ?? 0) + cost);
   retainedBytes += cost;
+  state.replayTailBytes = (state.replayTailBytes ?? 0) + buf.length;
+  if (state.replayTailBytes >= REPLAY_SLAB_BYTES
+    || state.chunks.length - (state.sealedChunks ?? 0) >= REPLAY_SLAB_MAX_CHUNKS) {
+    sealReplayTail(state);
+  }
   checkpointAppend(state, buf);
 
   for (const res of [...state.subscribers]) {
@@ -584,6 +638,9 @@ export function addSubscriber(state, res) {
   res.once('close', writeState.onClose);
   state.subscribers.add(res);
 
+  // The lazy replay cursor reads by chunk index, so the tail it covers must not
+  // be merged under it.
+  sealReplayTail(state);
   writeState.replayEnd = state.chunks.length;
   writeState.replayChunk = 0;
   writeState.replayOffset = 0;
