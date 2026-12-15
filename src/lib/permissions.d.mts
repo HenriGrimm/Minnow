@@ -59,6 +59,7 @@ export function classifyToolCall(
   args?: Record<string, unknown>,
   options?: { workspaceRoots?: string[]; workspaceFolders?: readonly PermissionFolder[]; homeDir?: string; minnowHome?: string; envDirs?: Record<string, string>; ownPorts?: number[]; networkTargets?: Record<string, NetworkCategory>; toolHint?: 'read' | 'write' | 'destructive' | null },
 ): ClassifiedAction;
+export function isFloorFilePath(absPath: string, homes?: { homeDir?: string; minnowHome?: string }): boolean;
 export function decidePermission(
   level: PermissionLevel,
   action: ClassifiedAction,

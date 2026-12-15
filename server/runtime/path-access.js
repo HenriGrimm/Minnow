@@ -4,12 +4,16 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { getMinnowHome } from '../config/home.js';
 import { getFilesystemAccessFromConfig } from '../config/tool-security.js';
 import { getDefaultWorkspaceRoot } from '../workspace/root.js';
 import { expandFolderAlias, folderForPath, getAddedFolders, isInsideFolder, MAIN_FOLDER_ID } from '../workspace/folders.js';
 import { workspaceLabel } from '../workspace/root.js';
-import { isResolvedPathUnderRoot } from '../workspace/safe-path.js';
+import { normalizePathForComparison } from '../workspace/safe-path.js';
+import { isFloorFilePath } from '../../src/lib/permissions.mjs';
 
 /**
  * Per-request tool context:
@@ -125,10 +129,100 @@ export function runWithViewWorkspace(viewWorkspaceRoot, fn) {
   return pathAccessStore.run({ ...(parent ?? {}), viewWorkspaceRoot }, fn);
 }
 
+const realpath = process.platform === 'win32' && typeof fs.realpathSync.native === 'function'
+  ? (/** @type {string} */ p) => fs.realpathSync.native(p)
+  : (/** @type {string} */ p) => fs.realpathSync(p);
+
+const MAX_LINK_HOPS = 16;
+
+/**
+ * Where a path really is on disk: one realpath of the path, or for a path
+ * that does not exist yet, of its nearest existing ancestor with the missing
+ * names appended. Every symlink and junction on the way is followed, so a link
+ * inside the workspace that points outside it is judged by its target. A
+ * dangling link is judged by where it points, since a write would follow it.
+ * @param {string} absPath
+ * @returns {string}
+ */
+export function realTargetPath(absPath) {
+  /** @type {string[]} */
+  const missing = [];
+  let current = absPath;
+  let hops = 0;
+  for (;;) {
+    try {
+      const real = realpath(current);
+      return missing.length ? path.join(real, ...missing.reverse()) : real;
+    } catch (err) {
+      const code = err && typeof err === 'object' && 'code' in err ? err.code : null;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') throw err;
+      if (code === 'ENOENT' && fs.lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) {
+        if (++hops > MAX_LINK_HOPS) throw new Error('Too many symlinks for a workspace boundary check');
+        current = path.resolve(path.dirname(current), fs.readlinkSync(current));
+        continue;
+      }
+      const parent = path.dirname(current);
+      if (parent === current) throw err;
+      missing.push(path.basename(current));
+      current = parent;
+    }
+  }
+}
+
+/** Real paths of workspace roots, which rarely move: cached briefly so a call costs one realpath. */
+const ROOT_CACHE_MS = 5_000;
+/** @type {Map<string, { real: string, at: number }>} */
+const realRoots = new Map();
+
+/** @param {string} root */
+function realRootPath(root) {
+  const now = Date.now();
+  const cached = realRoots.get(root);
+  if (cached && now - cached.at < ROOT_CACHE_MS) return cached.real;
+  let real;
+  try { real = normalizePathForComparison(realTargetPath(root)); } catch { real = normalizePathForComparison(path.resolve(root)); }
+  if (realRoots.size > 64) realRoots.clear();
+  realRoots.set(root, { real, at: now });
+  return real;
+}
+
+/** @param {string} realTarget normalized @param {string} root */
+function isUnderRealRoot(realTarget, root) {
+  const real = realRootPath(root);
+  const a = process.platform === 'win32' ? realTarget.toLowerCase() : realTarget;
+  const b = process.platform === 'win32' ? real.toLowerCase() : real;
+  return a === b || a.startsWith(b.endsWith('/') ? b : `${b}/`);
+}
+
+/**
+ * Minnow's key and secret stores, wherever a link makes them appear.
+ * @param {string} userPath
+ * @param {...(string | null)} candidates
+ */
+function assertNotFloor(userPath, ...candidates) {
+  const homes = { homeDir: os.homedir(), minnowHome: getMinnowHome() };
+  let realHome = '';
+  try { realHome = realRootPath(homes.minnowHome); } catch { /* no home yet */ }
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    if (isFloorFilePath(candidate, homes) || (realHome && isFloorFilePath(candidate, { minnowHome: realHome }))) {
+      throw new Error(`Path "${userPath}" leads to Minnow's encryption key or secret stores, which agents cannot read or write.`);
+    }
+  }
+}
+
+/** Tests only. */
+export function resetPathAccessCachesForTests() {
+  realRoots.clear();
+}
+
 /**
  * Resolve a user-supplied path under the workspace root unless full access is allowed
  * (TOOLS_ALLOW_ALL_PATHS=1, global Full access, or a per-call admission).
- * Returns absolute path string, or throws with a message suitable for tool results.
+ * Containment follows symlinks (one realpath per call); Minnow's secret
+ * stores are refused at every access level, through links too.
+ * Returns the absolute path as named (links inside the workspace keep their
+ * names), or throws with a message suitable for tool results.
  * @param {string} userPath
  * @param {{ write?: boolean }} [options]
  */
@@ -143,15 +237,27 @@ export function resolveSafePath(userPath, options = {}) {
   // absolute path or its `@id/…` alias, so a same-named file is never guessed at.
   const resolved = path.isAbsolute(userPath)
     ? path.resolve(userPath)
-    : (added.length ? expandFolderAlias(userPath, getEffectiveWorkspaceFolders()) : null)
+    // Listing the folders names the main one, which costs realpaths: only for an alias.
+    : (added.length && userPath.startsWith('@') ? expandFolderAlias(userPath, getEffectiveWorkspaceFolders()) : null)
       ?? path.resolve(workspaceRoot, userPath);
 
   const store = pathAccessStore.getStore();
-  if (isOutsideAccessAllowed()) {
+  const outsideAllowed = isOutsideAccessAllowed();
+  /** @type {string | null} */
+  let real = null;
+  try {
+    real = realTargetPath(resolved);
+  } catch (err) {
+    // Full access never needed the disk to answer; the workspace check does.
+    if (!outsideAllowed) throw err;
+  }
+  assertNotFloor(userPath, resolved, real);
+  if (outsideAllowed || real === null) {
     return resolved;
   }
 
-  if (isResolvedPathUnderRoot(resolved, workspaceRoot) || added.some((folder) => isInsideFolder(resolved, folder.path))) {
+  const realNorm = normalizePathForComparison(real);
+  if (isUnderRealRoot(realNorm, workspaceRoot) || added.some((folder) => isUnderRealRoot(realNorm, folder.path))) {
     return resolved;
   }
 

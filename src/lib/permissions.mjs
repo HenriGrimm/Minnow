@@ -346,6 +346,16 @@ function isFloorFile(resolved, homeDir, minnowHome) {
   return isFloorPath(resolved, homeDir, minnowHome) || /(^|\/)\.minnow\/\.key$/i.test(resolved);
 }
 
+/**
+ * The floor test for a real filesystem path, for the server's path-safety
+ * check after symlinks are resolved (`server/runtime/path-access.js`).
+ * @param {string} absPath
+ * @param {{ homeDir?: string, minnowHome?: string }} [homes]
+ */
+export function isFloorFilePath(absPath, { homeDir = '', minnowHome = '' } = {}) {
+  return isFloorFile(normSlashes(absPath), homeDir ? normSlashes(homeDir) : '', minnowHome ? normSlashes(minnowHome) : '');
+}
+
 /** A shell path that is the Minnow home, or a folder on the way to a secret store (`ls ~/.minnow/providers`). */
 function isFloorAncestor(resolved, homeDir, minnowHome) {
   const rel = relativeToMinnowHome(resolved, homeDir, minnowHome);
