@@ -169,6 +169,8 @@ export interface AgentCliUpdateItem {
   installedVersion: string | null;
   latestVersion: string | null;
   state: 'available' | 'current' | 'unavailable';
+  /** False when installed but not turned on in Minnow: listed quietly, never counted. */
+  enabled?: boolean;
 }
 
 export interface AgentCliUpdateCheck { items: AgentCliUpdateItem[]; checkedAt: number; installing?: AgentCliKind[] }

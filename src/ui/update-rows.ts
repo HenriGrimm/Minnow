@@ -44,7 +44,7 @@ export function updateSummary(center: UpdateCenter): string {
   if (cliChecking || appChecking || app?.state === 'checking') return 'Checking for updates…';
   if (cliError || center.state.appError || app?.state === 'error') return 'Some updates could not be checked';
   if (cliRestricted) return 'Updates are managed on the computer running Minnow';
-  if (cli?.items.some(row => row.state === 'unavailable')) return 'Some CLI versions could not be checked';
+  if (center.cliItemsInUse().some(row => row.state === 'unavailable')) return 'Some CLI versions could not be checked';
   if ((app?.state === 'idle' && app.lastCheckedAt) || cli?.items.length) return 'You’re up to date';
   if (cli) return 'No CLI updates to show';
   return 'Waiting for first check';
@@ -81,7 +81,13 @@ export function createUpdateRows(center: UpdateCenter, surface: 'settings' | 'po
   const cliHint = el('p', 'updates-group__hint');
   cliHint.setAttribute('role', 'status');
   cliGroup.append(cliHeading, cliList, cliHint);
-  root.append(appGroup, cliGroup);
+  // Installed but never turned on: Settings lists them quietly; the popover leaves them out.
+  const unusedGroup = el('section', 'updates-group updates-group--quiet');
+  const unusedHeading = el('h3', 'updates-group__heading', 'Installed, not used in Minnow');
+  const unusedList = el('div', 'updates-group__list');
+  unusedGroup.append(unusedHeading, unusedList);
+  unusedGroup.hidden = true;
+  root.append(appGroup, cliGroup, ...(surface === 'settings' ? [unusedGroup] : []));
   let renderedNotes: string | null = null;
   const rows = new Map<string, ReturnType<typeof createRow> & { button: HTMLButtonElement; detail: HTMLElement }>();
 
@@ -127,23 +133,28 @@ export function createUpdateRows(center: UpdateCenter, surface: 'settings' | 'po
       } else notesBody.replaceChildren();
       renderedNotes = nextNotes;
     }
-    const items = state.cli?.items ?? [];
+    const all = state.cli?.items ?? [];
+    const items = center.cliItemsInUse();
+    const shown = surface === 'settings' ? all : items;
     for (const [key, row] of rows) {
-      if (!items.some(item => item.kind === key)) { row.root.remove(); rows.delete(key); }
+      const item = shown.find(next => next.kind === key);
+      // A row that changes group is rebuilt there, with the matching button weight.
+      if (!item || (item.enabled !== false) !== (row.root.parentElement === cliList)) { row.root.remove(); rows.delete(key); }
     }
-    for (const item of items) {
+    for (const item of shown) {
+      const inUse = item.enabled !== false;
       let row = rows.get(item.kind);
       if (!row) {
         const parts = createRow(item.label, modelProducerLogoSvg(item.kind === 'codex' ? 'openai' : item.kind)
           ?? iconHtml('terminal', { size: 16 }));
-        const button = updateButton('Update', () => { void center.updateCli(item.kind); }, true);
+        const button = updateButton('Update', () => { void center.updateCli(item.kind); }, inUse);
         button.setAttribute('aria-label', `Update ${item.label}`);
         const detail = el('p', 'updates-row__hint');
         detail.setAttribute('role', 'status');
         parts.actions.append(button);
         parts.extra.append(detail);
         row = { ...parts, button, detail };
-        cliList.append(row.root);
+        (inUse ? cliList : unusedList).append(row.root);
         rows.set(item.kind, row);
       }
       const op = state.operations.get(item.kind);
@@ -152,17 +163,20 @@ export function createUpdateRows(center: UpdateCenter, surface: 'settings' | 'po
       row.versions.textContent = [item.installedVersion ? `v${item.installedVersion}` : 'Version unknown',
         available && item.latestVersion ? `→ v${item.latestVersion}` : ''].filter(Boolean).join(' ');
       row.status.textContent = running ? 'Updating in the background…' : available ? 'Update available'
-        : item.state === 'current' ? 'Up to date' : 'Could not verify the latest version';
-      row.root.dataset.tone = op?.state === 'error' ? 'warn' : available ? 'ready' : 'muted';
-      row.button.hidden = item.state === 'current' && !running;
+        : item.state === 'current' ? 'Up to date'
+        : inUse ? 'Could not verify the latest version' : 'Checked when you press Check for updates';
+      row.root.dataset.tone = op?.state === 'error' ? 'warn' : available && inUse ? 'ready' : 'muted';
+      row.button.hidden = (item.state === 'current' || (!inUse && !available)) && !running && op?.state !== 'error';
       row.button.disabled = running || state.restarting;
       row.button.textContent = running ? 'Updating…' : op?.state === 'error' ? 'Retry' : 'Update';
       row.detail.textContent = op && !running ? op.message : '';
       row.detail.hidden = !row.detail.textContent;
     }
     cliHint.textContent = state.cliError || (state.cliRestricted ? 'Check and install CLI updates on the computer running Minnow.'
-      : items.length ? '' : state.cli ? 'No CLI providers are installed.' : 'Looking for installed CLI providers…');
+      : items.length ? '' : all.length ? 'None are turned on. Turn one on in Models → Subscriptions.'
+        : state.cli ? 'No CLI providers are installed.' : 'Looking for installed CLI providers…');
     cliHint.hidden = !cliHint.textContent;
+    unusedGroup.hidden = unusedList.childElementCount === 0;
   }
   return { root, render };
 }

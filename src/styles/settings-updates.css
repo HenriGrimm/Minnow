@@ -195,3 +195,8 @@
 @media (pointer: coarse) {
   .updates-button { min-height: 44px; }
 }
+
+/* Installed CLIs the user has not turned on: present, but not competing for attention. */
+.updates-group--quiet .updates-row__title,
+.updates-group--quiet .updates-row__versions { color: var(--mn-fg-muted); }
+.updates-group--quiet .updates-row__mark { opacity: 0.6; }

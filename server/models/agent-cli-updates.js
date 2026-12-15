@@ -46,8 +46,9 @@ export function compareCliVersions(kind, installed, latest) {
 
 async function detect(kind, fresh, verify = false) {
   const { profile, secrets } = await getAgentCliProviderConfig(kind);
-  return (verify ? verifyAgentCliAuth : detectAgentCli)(kind,
+  const detection = await (verify ? verifyAgentCliAuth : detectAgentCli)(kind,
     { binPath: profile?.agentCli?.binPath, cliToken: secrets.cliToken, fresh });
+  return { ...detection, enabled: profile?.enabled === true };
 }
 
 async function readLatestVersion(kind, request) {
@@ -98,15 +99,18 @@ export function createAgentCliUpdates(deps = {}) {
       if (running.has(kind)) return lastResult?.items.find(item => item.kind === kind) ?? null;
       const detection = await detectCli(kind, force);
       if (!detection.installed) return null;
+      // A CLI the user has not turned on in Minnow is listed, but only an explicit
+      // check reads its release feed: background polls are for the ones in use.
+      const enabled = detection.enabled !== false;
       const installedVersion = parseCliVersion(kind, detection.version);
       let feed = feeds.get(kind);
-      if (installedVersion && (!feed || now >= feed.expiresAt || (force && now - feed.at >= 60_000))) {
+      if (installedVersion && (enabled || force) && (!feed || now >= feed.expiresAt || (force && now - feed.at >= 60_000))) {
         const version = await readLatestVersion(kind, request).catch(() => null);
         cacheFeed(kind, version, now);
         feed = feeds.get(kind);
       }
       const latestVersion = feed?.version ?? null;
-      return { kind, label, installedVersion, latestVersion,
+      return { kind, label, installedVersion, latestVersion, enabled,
         state: installedVersion && latestVersion ? compareCliVersions(kind, installedVersion, latestVersion) : 'unavailable' };
     })).then(rows => {
       lastCheck = Date.now();

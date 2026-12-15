@@ -62,3 +62,26 @@ test('Settings shares progress, restart, release notes and manual check for inst
   beta.dispatchEvent(new win.Event('change', { bubbles: true }) as unknown as Event);
   assert.ok(calls.includes('beta'));
 });
+
+test('Settings lists installed CLIs not used in Minnow in a quieter group', async () => {
+  win = new Window({ url: 'http://localhost' });
+  Object.assign(globalThis, { document: win.document, window: win, HTMLElement: win.HTMLElement });
+  globalThis.fetch = async () => Response.json({ checkedAt: Date.now(), items: [
+    { kind: 'claude', label: 'Claude Code', installedVersion: '1.2.0', latestVersion: '1.2.0', state: 'current', enabled: true },
+    { kind: 'codex', label: 'Codex CLI', installedVersion: '0.9.0', latestVersion: null, state: 'unavailable', enabled: false },
+  ] });
+  const mount = document.createElement('div');
+  document.body.append(mount);
+  const center = createUpdateCenter();
+  renderAppUpdatesSettings(mount, center);
+  await center.checkCli();
+  const quiet = mount.querySelector<HTMLElement>('.updates-group--quiet');
+  assert.ok(quiet, 'a separate group for CLIs not in use');
+  assert.equal(quiet.hidden, false);
+  assert.match(quiet.textContent!, /Installed, not used in Minnow/);
+  assert.match(quiet.textContent!, /Codex CLI/);
+  assert.doesNotMatch(quiet.textContent!, /Claude Code/);
+  // A CLI not in use never makes the summary say something went wrong.
+  assert.doesNotMatch(mount.textContent!, /could not be checked/i);
+  assert.equal(quiet.querySelector<HTMLButtonElement>('[aria-label="Update Codex CLI"]')!.hidden, true);
+});

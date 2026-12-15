@@ -28,6 +28,23 @@ test('checks only installed CLIs and treats unparseable or ambiguous feeds as un
   assert.deepEqual(first.items.map(({ kind, state }) => [kind, state]), [['claude', 'available'], ['cursor', 'unavailable']]);
 });
 
+test('background checks skip the release feed of a CLI not used in Minnow; an explicit check reads it', async () => {
+  const requested = [];
+  const deps = {
+    detect: async kind => kind === 'cursor' ? { installed: false }
+      : { installed: true, version: '2.9.0', enabled: kind === 'claude' },
+    fetch: async url => { requested.push(url); return Response.json({ version: '2.10.0' }); },
+  };
+  const background = await createAgentCliUpdates(deps).check();
+  assert.deepEqual(requested, ['https://registry.npmjs.org/@anthropic-ai%2fclaude-code/latest']);
+  assert.deepEqual(background.items.map(({ kind, enabled, state }) => [kind, enabled, state]),
+    [['claude', true, 'available'], ['codex', false, 'unavailable']]);
+  const explicit = await createAgentCliUpdates(deps).check(true);
+  assert.ok(requested.includes('https://registry.npmjs.org/@openai%2fcodex/latest'));
+  assert.deepEqual(explicit.items.find(item => item.kind === 'codex'),
+    { kind: 'codex', label: 'Codex CLI', installedVersion: '2.9.0', latestVersion: '2.10.0', enabled: false, state: 'available' });
+});
+
 test('executes fixed updater argv once, protects active work and rechecks the installed version', async () => {
   let version = '1.1.0';
   const verified = [];

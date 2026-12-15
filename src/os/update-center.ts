@@ -148,8 +148,13 @@ export function createUpdateCenter() {
   function pendingUpdates() {
     return [
       ...(state.app && ['ready', 'downloading'].includes(state.app.state) ? [`Minnow:${state.app.pendingVersion}`] : []),
-      ...(state.cli?.items ?? []).filter(row => row.state === 'available').map(row => `${row.kind}:${row.latestVersion}`),
+      // Only CLIs in use count: one the user never turned on is not news.
+      ...cliItemsInUse().filter(row => row.state === 'available').map(row => `${row.kind}:${row.latestVersion}`),
     ];
+  }
+
+  function cliItemsInUse() {
+    return (state.cli?.items ?? []).filter(row => row.enabled !== false);
   }
 
   function isInstallingCli() {
@@ -157,7 +162,7 @@ export function createUpdateCenter() {
       || Array.from(state.operations.values()).some(operation => operation.state === 'running');
   }
 
-  return { state, subscribe, check, checkCli, restart, updateCli, pendingUpdates, isInstallingCli };
+  return { state, subscribe, check, checkCli, restart, updateCli, pendingUpdates, cliItemsInUse, isInstallingCli };
 }
 
 export const updateCenter = createUpdateCenter();

@@ -126,3 +126,23 @@ test('View updates anchors to the visible control and links directly to Settings
   assert.equal(document.querySelector('.mn-os-update-menu'), null);
   assert.equal(window.location.hash, '#/app/settings/updates');
 });
+
+test('the badge, toast and popover count only CLIs turned on in Minnow', async () => {
+  win = new Window({ url: 'http://localhost' });
+  installHappyDomGlobals(win);
+  globalThis.fetch = async () => Response.json({ checkedAt: Date.now(), items: [
+    { kind: 'claude', label: 'Claude Code', installedVersion: '1.1.0', latestVersion: '1.2.0', state: 'available', enabled: true },
+    { kind: 'codex', label: 'Codex CLI', installedVersion: '0.9.0', latestVersion: '1.0.0', state: 'available', enabled: false },
+    { kind: 'cursor', label: 'Cursor Agent', installedVersion: '2026.1.1-abcdef0', latestVersion: null, state: 'unavailable', enabled: false },
+  ] });
+  const center = createUpdateCenter();
+  const { trigger } = mountUpdates(center);
+  await center.checkCli();
+  assert.deepEqual(center.pendingUpdates(), ['claude:1.2.0']);
+  assert.equal(trigger.getAttribute('aria-label'), '1 update available');
+  trigger.click();
+  const panel = document.querySelector<HTMLElement>('.mn-os-update-menu')!;
+  assert.ok(panel.querySelector('[aria-label="Update Claude Code"]'));
+  assert.equal(panel.querySelector('[aria-label="Update Codex CLI"]'), null);
+  assert.doesNotMatch(panel.textContent!, /Cursor Agent|could not be checked/i);
+});
