@@ -336,7 +336,7 @@
 .mn-file-link:focus-visible {
   outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: var(--mn-focus-ring-offset);
-  border-radius: 2px;
+  border-radius: var(--mn-radius-xs);
 }
 
 .mn-editor__body img {

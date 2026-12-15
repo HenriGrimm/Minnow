@@ -210,7 +210,7 @@ test('Expand and Capture files a linked issue before running background expansio
   chooseCaptureProperty('Type', 'bug');
   chooseCaptureProperty('Priority', 'high');
   const expand = panel.querySelector<HTMLButtonElement>('.mn-capture__expand-and-create')!;
-  assert.equal(expand.textContent, 'Expand and Capture');
+  assert.equal(expand.textContent, 'Capture and expand with AI');
   expand.click();
   expand.click();
   await until(() => Boolean(finish));

@@ -81,7 +81,7 @@ export function buildIssueRowMenuItems(
   if (singleTarget && canExpandIssueWithAgent(issue)) {
     items.push({
       id: 'expand-agent',
-      label: isIssueExpanding(issue.id) ? 'Expanding with agent…' : 'Expand with agent',
+      label: isIssueExpanding(issue.id) ? 'Researching with agent…' : 'Research with agent',
       hint: 'Research the workspace and write the card',
       disabled: isIssueExpanding(issue.id),
       onSelect: () => void expandIssueFromUi(issue.id).then(() => actions.render()),

@@ -1,0 +1,30 @@
+/* The muted "AI: model" line under Expand buttons (new-issue form, capture popover). */
+
+.mn-expand-model {
+  flex: 0 0 auto;
+  margin: 0;
+  font-size: var(--mn-type-sm);
+  line-height: 1.4;
+  color: var(--mn-fg-muted);
+}
+
+.mn-expand-model[hidden] {
+  display: none;
+}
+
+.mn-expand-model__open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mn-accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.mn-expand-model__open:focus-visible {
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
+  outline-offset: var(--mn-focus-ring-offset);
+  border-radius: var(--mn-radius-xs);
+}

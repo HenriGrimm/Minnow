@@ -36,7 +36,7 @@ export function buildIssueExpandTask(issue: IssueCard): string {
   ].join('\n');
 }
 
-/** True when Expand with agent should be offered (triage capture). */
+/** True when Research with agent should be offered (triage capture). */
 export function canExpandIssueWithAgent(issue: IssueCard): boolean {
   return isTriageStatus(getIssuesTaxonomySync(), issue.status);
 }

@@ -148,7 +148,7 @@ describe('preview chrome popover panels (MIN-457)', () => {
         [...popover.querySelectorAll('input, button')].map((element) =>
           element.tagName === 'INPUT' ? element.getAttribute('aria-label') : element.textContent,
         ),
-        ['Issue title', 'Create Issue', 'Expand and Create'],
+        ['Issue title', 'Create Issue', 'Create and expand with AI'],
       );
     } finally {
       closeIssueCapture({ restoreFocus: false, clearDraft: true });

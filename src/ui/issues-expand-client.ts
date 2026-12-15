@@ -18,6 +18,7 @@ import {
 } from '../chat/issues/expand-issue';
 import { loadPromptExpanderConfig } from '../config/prompt-expander-meta';
 import { loadUtilityModelConfig, utilityModelOverride } from '../config/utility-model-meta';
+import { formatModelLabel } from '../lib/format-model-label';
 import { encodeModelSelectKey } from '../lib/model-select-key';
 import { resolveLibraryRequestBinding } from '../models/library-request-binding';
 import { LIBRARY_MODEL_PROVIDER_ID } from '../models/model-select-library';
@@ -31,6 +32,7 @@ import {
 } from './composer-expand-client';
 import { readDefaultModelBinding } from './default-model';
 import { resolveIssueExpandPromptBindingFromDefault, type ExpandPromptBinding } from './composer-expand-binding';
+import { EXPAND_NEEDS_MODEL } from './issues-expand-copy';
 import { setStatus } from './status';
 
 /** Room for a structured description — more than a prompt rewrite, still not an essay. */
@@ -70,6 +72,15 @@ async function resolveIssueExpandPromptBinding(): Promise<ExpandPromptBinding> {
     { providerId, modelId },
     fallbackProviderId,
   );
+}
+
+/** The model Expand will use, named for people; null when none is set. */
+export async function describeIssueExpandModel(): Promise<{ label: string } | null> {
+  const picked = await resolveIssueExpandPromptBinding();
+  const modelId = picked.modelId.trim();
+  if (!modelId) return null;
+  const row = modelCache.get(encodeModelSelectKey(picked.providerId, modelId));
+  return { label: formatModelLabel({ id: modelId, display_name: row?.display_name }).primary };
 }
 
 async function resolveExpandSendBinding(
@@ -123,7 +134,8 @@ export async function fetchExpandedIssue(
 ): Promise<ExpandIssueResult> {
   const picked = await resolveIssueExpandPromptBinding();
   if (!picked.modelId.trim()) {
-    return { draft: null, error: EXPAND_NO_MODEL_MESSAGE };
+    // Names the setting, so the error toast can open it.
+    return { draft: null, error: EXPAND_NEEDS_MODEL };
   }
 
   const send = await resolveExpandSendBinding(picked, input.signal);

@@ -13,6 +13,14 @@ import {
 } from './issues-chat-run-target';
 import { createAppIcon } from '../os/icons';
 import { iconHtml } from './icon';
+import {
+  CREATE_AND_EXPAND_LABEL,
+  CREATE_AND_EXPAND_TITLE,
+  EXPAND_WITH_AI_LABEL,
+  EXPAND_WITH_AI_TITLE,
+  loadIssueExpandModel,
+  paintIssueExpandModel,
+} from './issues-expand-copy';
 import { setButtonLabel } from './components/button';
 import { bindIssueDropTarget } from './issue-drop-target';
 import { setIssueDragData, endIssueDrag, getActiveIssueDragIds } from '../issues/issue-drag';
@@ -2533,10 +2541,9 @@ function readNewIssueExpandSource() {
   };
 }
 
-const NEW_EXPAND_IDLE_LABEL = 'Expand';
+const NEW_EXPAND_IDLE_LABEL = EXPAND_WITH_AI_LABEL;
 const NEW_EXPAND_BUSY_LABEL = 'Expanding…';
-const NEW_EXPAND_IDLE_TITLE =
-  'Suggest title, description, type, labels, and priority from this draft';
+const NEW_EXPAND_IDLE_TITLE = EXPAND_WITH_AI_TITLE;
 const NEW_EXPAND_BUSY_TITLE = 'Expanding this draft — click to cancel';
 const NEW_EXPAND_BUSY_STATUS = 'Writing a title, description, type, labels, and priority…';
 
@@ -2622,6 +2629,28 @@ function ensureNewIssueExpandButton(form: HTMLElement): void {
     status.hidden = true;
     actions.insertAdjacentElement('afterend', status);
   }
+  if (!form.querySelector('#issuesNewExpandModel')) {
+    const line = document.createElement('p');
+    line.id = 'issuesNewExpandModel';
+    line.className = 'issues-new-form__expand-model mn-expand-model';
+    line.hidden = true;
+    (form.querySelector('#issuesNewExpandStatus') ?? actions).insertAdjacentElement('afterend', line);
+  }
+}
+
+let newIssueExpandModelRevision = 0;
+
+/** Say which model Expand will use, or disable it and say where to choose one. */
+async function refreshNewIssueExpandModel(): Promise<void> {
+  const revision = ++newIssueExpandModelRevision;
+  const model = await loadIssueExpandModel();
+  if (revision !== newIssueExpandModelRevision) return;
+  const line = document.getElementById('issuesNewExpandModel');
+  if (!line) return;
+  paintIssueExpandModel(line, [
+    document.getElementById('issuesNewExpand') as HTMLButtonElement | null,
+    document.getElementById('issuesNewExpandAndCreate') as HTMLButtonElement | null,
+  ], model, { unsavedDraft: true });
 }
 
 async function expandNewIssueForm(): Promise<void> {
@@ -2695,8 +2724,8 @@ function bindNewIssueFormControls(): void {
     button.type = 'button';
     button.id = 'issuesNewExpandAndCreate';
     button.className = 'issues-btn';
-    button.textContent = 'Expand and Create';
-    button.title = 'Create the issue, close this panel, and expand it in the background';
+    button.textContent = CREATE_AND_EXPAND_LABEL;
+    button.title = CREATE_AND_EXPAND_TITLE;
     button.addEventListener('click', (event) => void submitNewIssue(event, true));
     actions.insertBefore(button, document.getElementById('btnIssuesNewCancel'));
   }
@@ -2740,6 +2769,7 @@ function setNewFormOpen(open: boolean): void {
     folder: quickIssuePayload?.workspacePath ?? getWorkspacePath(),
   });
   if (quickIssuePayload) openShellOverlay('capture', () => setNewFormOpen(false));
+  void refreshNewIssueExpandModel();
   setNewIssuePanelOpen(true, form, backdrop);
   anchor?.setAttribute('aria-expanded', 'true');
 

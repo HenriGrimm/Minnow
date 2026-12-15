@@ -58,7 +58,7 @@ export async function runIssueExpandWithAgent(
   const issue = findIssueById(issueId);
   if (!issue) return { ok: false, error: 'Issue not found' };
   if (!canExpandIssueWithAgent(issue)) {
-    return { ok: false, error: 'Expand with agent is only available in triage' };
+    return { ok: false, error: 'Research with agent is only available in triage' };
   }
 
   const parentChatId = ensureIssueWorkflowChat(issue, 'Expand')?.id ?? null;

@@ -135,7 +135,7 @@ test('the expand button shows work in progress instead of only offering to cance
   finish({ draft: { title: 'Flesh out the draft', description: 'Now with detail.' } });
   await until(() => input('issuesNewTitle').value === 'Flesh out the draft');
   assert.equal(button().classList.contains('composer-expand-btn--busy'), false);
-  assert.equal(button().querySelector('.issues-btn__label')?.textContent, 'Expand');
+  assert.equal(button().querySelector('.issues-btn__label')?.textContent, 'Expand with AI');
   assert.equal(status().hidden, true);
   assert.equal(form().classList.contains('is-expanding'), false);
   click('btnIssuesNewCancel');

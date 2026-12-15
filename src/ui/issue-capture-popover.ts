@@ -22,6 +22,14 @@ import {
 } from './issue-capture-draft';
 import { markPreviewOccluder } from './preview-occlusion';
 import { showToast } from './toast';
+import {
+  CAPTURE_AND_EXPAND_LABEL,
+  CAPTURE_AND_EXPAND_TITLE,
+  CREATE_AND_EXPAND_LABEL,
+  EXPAND_THEN_CREATE_TITLE,
+  loadIssueExpandModel,
+  paintIssueExpandModel,
+} from './issues-expand-copy';
 import type { AddIssueInput } from '../state/issues-store';
 import { createIcon } from './icon';
 import { subscribeIssuesTaxonomyChanges } from '../state/issues-taxonomy-events';
@@ -676,7 +684,8 @@ export function openIssueCapture(options: OpenIssueCaptureOptions): void {
     expandAndCreateBtn = document.createElement('button');
     expandAndCreateBtn.type = 'button';
     expandAndCreateBtn.className = 'mn-capture__expand-and-create';
-    expandAndCreateBtn.textContent = options.thread ? 'Expand and Capture' : 'Expand and Create';
+    expandAndCreateBtn.textContent = options.thread ? CAPTURE_AND_EXPAND_LABEL : CREATE_AND_EXPAND_LABEL;
+    expandAndCreateBtn.title = options.thread ? CAPTURE_AND_EXPAND_TITLE : EXPAND_THEN_CREATE_TITLE;
   }
   if (options.thread) {
     const hint = document.createElement('span');
@@ -689,10 +698,7 @@ export function openIssueCapture(options: OpenIssueCaptureOptions): void {
     cancel.addEventListener('click', () => closeIssueCapture());
     submitBtn.textContent = 'Capture';
     foot.append(hint, cancel);
-    if (expandAndCreateBtn) {
-      expandAndCreateBtn.title = 'Capture the issue and expand it in the background';
-      foot.append(expandAndCreateBtn);
-    }
+    if (expandAndCreateBtn) foot.append(expandAndCreateBtn);
     foot.append(submitBtn);
   } else if (expandAndCreateBtn) {
     foot.append(submitBtn, expandAndCreateBtn);
@@ -703,6 +709,14 @@ export function openIssueCapture(options: OpenIssueCaptureOptions): void {
     foot.append(hint, submitBtn);
   }
   root.appendChild(foot);
+  let expandModelLine: HTMLElement | null = null;
+  if (expandAndCreateBtn) {
+    expandModelLine = document.createElement('p');
+    expandModelLine.id = 'mnCaptureExpandModel';
+    expandModelLine.className = 'mn-capture__expand-model mn-expand-model';
+    expandModelLine.hidden = true;
+    root.appendChild(expandModelLine);
+  }
 
   const current: CaptureSession = {
     root,
@@ -736,6 +750,14 @@ export function openIssueCapture(options: OpenIssueCaptureOptions): void {
 
   renderChips(current);
   if (!options.minimal && !options.thread) syncDestination(current);
+  if (expandModelLine) {
+    const line = expandModelLine;
+    void loadIssueExpandModel().then((model) => {
+      if (session !== current) return;
+      paintIssueExpandModel(line, [expandAndCreateBtn], model, { unsavedDraft: false });
+      positionPopover(root, current.anchor);
+    });
+  }
 
   bindPopoverDropTarget(root);
 

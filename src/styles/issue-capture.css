@@ -328,3 +328,9 @@
   background: color-mix(in oklch, var(--mn-accent) 12%, transparent);
   border-radius: 4px;
 }
+
+.mn-capture__expand-model {
+  margin-top: 6px;
+  font-size: var(--mn-type-xs);
+  text-align: end;
+}

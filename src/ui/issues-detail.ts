@@ -2079,7 +2079,7 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
     if (canExpandIssueWithAgent(issue)) {
       const busyExpand = expandingIds.has(issue.id);
       const expandBtn = createDetailTextButton({
-        label: busyExpand ? 'Expanding…' : 'Expand with agent',
+        label: busyExpand ? 'Researching…' : 'Research with agent',
         icon: 'sparkles',
         primary: true,
         disabled: busyExpand,
@@ -2296,7 +2296,7 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
     }
   }
 
-  /** Expand with agent from list/board row actions (shared with detail). */
+  /** Research with agent from list/board row actions (shared with detail). */
   async function expandIssueFromUi(issueId: string): Promise<void> {
     await startExpand(issueId);
   }

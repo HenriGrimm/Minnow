@@ -265,7 +265,7 @@ export async function startIssueExpandFromUi(issueId: string): Promise<void> {
     finishRun(run);
     refreshDetail();
     const message = err instanceof Error && err.message.trim() ? err.message : EXPAND_FAILED_MESSAGE;
+    // setStatus('err') is itself the error toast; a second showToast doubled it.
     setStatus('err', message);
-    showToast(message, 'error');
   }
 }
