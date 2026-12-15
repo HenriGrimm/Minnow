@@ -543,7 +543,7 @@ export async function mountRoutersPanel(): Promise<void> {
           const line = node('span', `Last judgment: ${judged}`); line.title = decision.reason; row.append(line);
         }
         const override = node('select'); override.setAttribute('aria-label', 'Persistent model override');
-        override.title = 'Applies to the next generation. Choose model pool assignment to clear.';
+        override.title = 'Applies to the next reply. Choose model pool assignment to clear.';
         const reset = new Option('Model pool assignment', ''); reset.dataset.modelSelectReset = 'true';
         override.append(reset, ...router.entries.filter((e) => e.enabled).map((e) => {
           const option = new Option(`${routerEntryProviderLabel(e, providerChoices)} / ${routerEntryModelLabel(e, library)}`, e.id);
@@ -595,7 +595,7 @@ export async function mountRoutersPanel(): Promise<void> {
               .catch((error) => { if (alive && retry.isConnected) { retry.disabled = false; retry.textContent = 'Retry now'; card.append(node('span', `Could not enable retry: ${(error as Error).message}`)); } });
           });
           retry.title = 'Allow one recovery attempt on the next request. No model request is sent now.';
-          retry.disabled = health.reason === 'Checking allowance recovery';
+          retry.disabled = health.reason === 'Checking whether usage is back';
           card.append(retry);
         }
         models.append(card);

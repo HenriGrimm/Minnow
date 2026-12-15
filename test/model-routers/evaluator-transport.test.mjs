@@ -116,7 +116,7 @@ test('CLI evaluation respects the background-use setting', async () => {
   mockCli(0);
   await updateAgentCliProviderSettings('claude', { allowUtilityRoles: false });
   try {
-    await assert.rejects(evaluateTask(cli, body), /Background use of this CLI is off/);
+    await assert.rejects(evaluateTask(cli, body), /Helper tasks are off for Claude Code/);
     assert.equal(invocation, null);
   } finally {
     await updateAgentCliProviderSettings('claude', { allowUtilityRoles: true });

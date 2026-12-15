@@ -36,7 +36,7 @@ export function mountRoutingForm(host: HTMLElement, options: { autosave?: boolea
   let handle: RoutingForm;
   const rows: RoutingRow[] = [
     { label: 'Sub-agents', icon: 'appAgentActivity', description: 'Delegated work', kind: 'subagents', value: '', saved: '' },
-    { label: 'Utility tasks', icon: 'sparkles', description: 'Titles & prompts', kind: 'utilityModel', value: '', saved: '' },
+    { label: 'Helper tasks', icon: 'sparkles', description: 'Titles & prompts', kind: 'utilityModel', value: '', saved: '' },
     { label: 'Editor assistance', icon: 'appCode', description: 'Completions & edits', kind: 'editorAiCompletion', value: '', saved: '' },
     { label: 'Goal evaluation', icon: 'loop', description: 'Progress checks', kind: 'goalEval', value: '', saved: '' },
   ];

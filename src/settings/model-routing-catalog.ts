@@ -5,7 +5,7 @@
  * - Work agents: work-agents.json + built-in frontmatter → resolveWorkAgentBinding
  * - Sub-agent types: sub-agents.json → resolveSubAgentModelBinding
  * - UI Designer: config.json uiDesigner → resolveUiDesignerModel
- * - Utility tasks: config.json utilityModel → title, prompt/issue expand, git commit clients
+ * - Helper tasks: config.json utilityModel → title, prompt/issue expand, git commit clients
  * - Goal evaluator: config.json goalEval → evaluateGoal (goal/evaluate.ts)
  * - Legacy title/prompt-expander overrides remain runtime fallbacks when utilityModel is unset
  */
@@ -192,7 +192,7 @@ export async function loadModelRoutingCatalog(
   rows.push({
     id: 'utility-tasks',
     group: 'background',
-    label: 'Utility tasks',
+    label: 'Helper tasks',
     description: 'Chat titles, prompt and issue expansion, and git commit messages.',
     providerId: utilityModelConfig.providerId,
     modelId: utilityModelConfig.modelId,

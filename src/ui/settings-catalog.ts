@@ -339,8 +339,8 @@ const SETTINGS_FIELD_CATALOG_ALL: SettingsFieldEntry[] = [
     keywords: ['goal', '/goal', 'evaluator', 'completion judge'],
     description: 'Model for /goal loop evaluation after each turn.',
   }),
-  field('models.routing.utilityTasks', 'Utility tasks', 'models', 'model-routing', {
-    keywords: ['title', 'expand', 'composer', 'issue', 'git commit', 'sparkles'],
+  field('models.routing.utilityTasks', 'Helper tasks', 'models', 'model-routing', {
+    keywords: ['title', 'expand', 'composer', 'issue', 'git commit', 'sparkles', 'utility', 'summaries'],
     description: 'One model for chat titles, prompt and issue expansion, and commit messages.',
   }),
   field('models.sampler', 'Sampler defaults', 'models', 'sampler', {

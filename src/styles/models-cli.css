@@ -88,7 +88,7 @@
 .models-cli-settings__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 16px; }
 .models-cli-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .models-cli-field__label,
-.models-cli-check__copy { font-size: 13px; font-weight: 500; color: var(--mn-fg); }
+.models-cli-helper__label { font-size: 13px; font-weight: 500; color: var(--mn-fg); }
 .models-cli-input {
   box-sizing: border-box;
   width: 100%;
@@ -106,9 +106,10 @@
 .models-cli-advanced { border-top: 1px solid var(--mn-border); border-bottom: 1px solid var(--mn-border); }
 .models-cli-advanced > summary { min-height: 44px; padding-block: 12px; font-size: 13px; color: var(--mn-fg-muted); cursor: pointer; }
 .models-cli-advanced__body { display: flex; flex-direction: column; gap: 20px; padding-bottom: 20px; }
-.models-cli-check { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; min-height: 44px; cursor: pointer; }
-.models-cli-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--mn-accent); }
-.models-cli-check .models-cli-field__hint { grid-column: 2; }
+/* Helper tasks: a switch row under Enable, with its cost and a way to Routing. */
+.models-cli-helper { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; margin-top: 16px; }
+.models-cli-helper__hint { grid-column: 1 / -1; margin: 0; }
+.models-cli-helper__link { padding: 0; border: 0; background: none; color: var(--mn-accent); font: inherit; cursor: pointer; }
 .models-cli-save-feedback { display: flex; align-items: center; gap: 12px; min-height: 24px; }
 .models-cli-save-status { margin: 0; font-size: 12px; line-height: 1.5; color: var(--mn-fg-muted); }
 .models-cli-save-status[data-tone="error"],
@@ -120,10 +121,11 @@
 .models-cli-row__head:focus-visible,
 .models-cli-advanced > summary:focus-visible,
 .models-cli-input:focus-visible,
-.models-cli-check input:focus-visible { outline: 2px solid var(--mn-focus-ring); outline-offset: 2px; }
+.models-cli-helper__link:focus-visible { outline: 2px solid var(--mn-focus-ring); outline-offset: 2px; }
 
 @media (hover: hover) and (pointer: fine) {
   .models-cli-row__head:hover { background: color-mix(in srgb, var(--mn-fg) 4%, transparent); }
+  .models-cli-helper__link:hover { text-decoration: underline; }
 }
 
 @container clis (max-width: 540px) {

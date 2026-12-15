@@ -134,7 +134,7 @@ test('helper opt-in remains required before starting Claude', async () => {
   setup();
   const result = await generate('utility', { allowed: false });
   assert.equal(result.outcome.outcome, 'retry');
-  assert.match(result.outcome.message, /Background use of this CLI is off/);
+  assert.match(result.outcome.message, /^Helper tasks are off for Claude Code\. Turn them on in Models → Subscriptions, or pick a model for them in Routing\.$/);
   assert.equal(invocations.length, 0);
 });
 for (const mode of ['failure', 'cancel', 'hang']) test(`utility ${mode} closes the interactive process and removes private files`, async () => {

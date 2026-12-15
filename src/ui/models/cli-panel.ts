@@ -179,9 +179,9 @@ function sortedStatuses(): AgentCliStatus[] {
 function authLabel(status: AgentCliStatus): string {
   switch (status.authStatus) {
     case 'signed-in': return 'Signed in';
-    case 'token': return 'API key or token';
+    case 'token': return 'Using an API key';
     case 'signed-out': return 'Signed out';
-    default: return 'Sign-in unverified';
+    default: return 'Not checked yet';
   }
 }
 
@@ -209,8 +209,16 @@ function field(labelText: string, control: HTMLElement, hint?: string): HTMLElem
   return label;
 }
 
+/** Plain words for why a chat could not keep its CLI session; the raw reason goes in a tooltip. */
+function sessionNote(reason: string): string {
+  return /^Cursor ACP unavailable/i.test(reason)
+    ? 'This version of Cursor can’t keep a chat open, so Minnow resends the conversation with each message, which can be slower.'
+    : 'Minnow rebuilt the last chat from its history, so its next reply may take a little longer.';
+}
+
 function renderSettingsForm(status: AgentCliStatus): {
   form: HTMLFormElement;
+  helper: HTMLElement;
   flush: () => void;
   busy: () => boolean;
 } {
@@ -220,9 +228,9 @@ function renderSettingsForm(status: AgentCliStatus): {
   binPath.type = 'text';
   binPath.name = 'binPath';
   binPath.autocomplete = 'off';
-  binPath.placeholder = status.binPath || 'Auto-detect';
+  binPath.placeholder = status.binPath || 'Automatic';
   binPath.value = status.binPathOverride ?? '';
-  binPath.setAttribute('aria-label', `${status.label} binary path override`);
+  binPath.setAttribute('aria-label', `${status.label} program location`);
 
   const maxConcurrent = el('input', 'models-cli-input');
   maxConcurrent.type = 'number';
@@ -242,9 +250,9 @@ function renderSettingsForm(status: AgentCliStatus): {
   contextWindow.placeholder = 'Automatic';
   contextWindow.value = status.contextWindowTokens === undefined ? '' : String(status.contextWindowTokens);
   grid.append(
-    field('Concurrent runs', maxConcurrent, 'Run 1 to 16 requests at once. Additional requests wait.'),
+    field('Requests at once', maxConcurrent, 'From 1 to 16. Extra requests wait their turn.'),
     field('Context window (tokens)', contextWindow, status.kind === 'cursor'
-      ? 'Automatic uses the model default. A custom limit only lowers Minnow’s budget.'
+      ? 'Automatic uses the model’s full size. A smaller number makes Minnow shorten long chats sooner.'
       : status.kind === 'claude'
         ? 'Automatic uses the model default. Above 200,000 requires extended context for Sonnet or Opus. Haiku stays at 200,000.'
         : 'Automatic uses the model default. Your Codex model must support a custom window.'),
@@ -270,7 +278,7 @@ function renderSettingsForm(status: AgentCliStatus): {
     const control = createSettingsSwitch({ id: 'codex-native-coding-tools', name: 'nativeCodingTools', checked: savedNative,
       ariaLabel: 'Use Codex native coding tools (experimental)' });
     native = control.input; label.htmlFor = native.id;
-    const hint = el('p', 'models-cli-field__hint', 'Let Codex run supported coding tools directly. Minnow permissions still apply. Changes apply to newly submitted turns. Editing provider settings or permissions can stop an active native turn for recovery.');
+    const hint = el('p', 'models-cli-field__hint', 'Let Codex run supported coding tools itself. Minnow permissions still apply. Takes effect from your next message. Changing this while Codex is working stops the current reply.');
     hint.id = 'codex-native-coding-tools-hint'; native.setAttribute('aria-describedby', hint.id);
     native.dataset.nativeCodingSwitch = '';
     native.disabled = status.nativeCodingCapability?.available !== true && !savedNative;
@@ -280,20 +288,26 @@ function renderSettingsForm(status: AgentCliStatus): {
   const advanced = el('details', 'models-cli-advanced');
   advanced.open = !status.installed;
   const advancedBody = el('div', 'models-cli-advanced__body');
-  advancedBody.append(field('Binary path override', binPath, 'Leave blank to find the CLI automatically.'));
-  const utilityLabel = el('label', 'models-cli-check');
-  const utility = el('input');
-  utility.type = 'checkbox';
-  utility.name = 'allowUtilityRoles';
-  utility.checked = status.allowUtilityRoles;
-  utilityLabel.append(
-    utility,
-    el('span', 'models-cli-check__copy', 'Allow helper tasks'),
-    el('span', 'models-cli-field__hint', 'Use this subscription for chat titles, summaries, and other helper tasks. On by default.'),
-  );
-  advancedBody.append(utilityLabel);
+  advancedBody.append(field('Program location', binPath, 'Leave blank to find it automatically.'));
   advanced.append(el('summary', undefined, 'Advanced settings'), advancedBody);
   form.append(advanced);
+
+  // Helper tasks sit under Enable in the card body, outside the form, and save with it.
+  const helper = el('div', 'models-cli-helper');
+  const helperId = `${status.kind}-cli-helper-tasks`;
+  const helperLabel = el('label', 'models-cli-helper__label', 'Chat titles and summaries');
+  const { root: utilityRoot, input: utility } = createSettingsSwitch({ id: helperId, name: 'allowUtilityRoles',
+    checked: status.allowUtilityRoles });
+  helperLabel.htmlFor = helperId;
+  const helperHint = el('p', 'models-cli-field__hint models-cli-helper__hint',
+    'Uses this subscription and counts toward your plan. Choose a smaller model for these in ');
+  const routing = el('button', 'models-cli-helper__link', 'Routing →');
+  routing.type = 'button';
+  routing.addEventListener('click', () => launchApp('models', { modelsSection: 'routing' }));
+  helperHint.append(routing);
+  helperHint.id = `${helperId}-hint`;
+  utility.setAttribute('aria-describedby', helperHint.id);
+  helper.append(helperLabel, utilityRoot, helperHint);
 
   const feedback = el('div', 'models-cli-save-feedback');
   const saveStatus = el('p', 'models-cli-save-status', 'Changes save automatically.');
@@ -392,6 +406,7 @@ function renderSettingsForm(status: AgentCliStatus): {
   };
   form.addEventListener('input', () => queue(false));
   form.addEventListener('change', () => queue(true));
+  utility.addEventListener('change', () => queue(true));
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (form.reportValidity()) queue(true);
@@ -400,7 +415,7 @@ function renderSettingsForm(status: AgentCliStatus): {
     if (native && failed?.nativeCodingTools !== undefined) native.checked = failed.nativeCodingTools;
     queue(true);
   });
-  return { form, flush, busy: () => saving || queued !== undefined || timer !== undefined };
+  return { form, helper, flush, busy: () => saving || queued !== undefined || timer !== undefined };
 }
 
 function renderCli(status: AgentCliStatus): CliView {
@@ -498,7 +513,7 @@ function renderCli(status: AgentCliStatus): CliView {
   const signInView = createAgentCliSignIn(status.kind, status.label, {
     request: deps.login, retry: () => void launchSignIn(status.kind),
   });
-  body.append(connection, signInView.root, info, nativeInfo, path, error, settings.form);
+  body.append(connection, settings.helper, signInView.root, info, nativeInfo, path, error, settings.form);
   signInView.root.after(usage.root);
   details.append(summary, body);
   row.append(details);
@@ -509,9 +524,10 @@ function renderCli(status: AgentCliStatus): CliView {
     usage.root.hidden = !next.installed || signingIn;
     connection.hidden = signingIn;
     settings.form.hidden = signingIn;
+    settings.helper.hidden = signingIn || !next.installed;
     info.hidden = signingIn;
     nativeInfo.textContent = next.kind === 'codex' ? next.nativeCodingCapability?.reason
-      ?? 'Codex uses Minnow tools. Native coding tools are unavailable in this version of Minnow.' : '';
+      ?? 'Codex uses Minnow’s tools in this version of Minnow.' : '';
     nativeInfo.hidden = signingIn || next.kind !== 'codex';
     if (next.installed && row.isConnected && !signingIn) usage.start();
     else usage.stop();
@@ -529,7 +545,7 @@ function renderCli(status: AgentCliStatus): CliView {
     auth.hidden = !next.installed;
     cardState.textContent = next.installed ? authLabel(next) : 'Not installed';
     cardState.dataset.tone = next.installed ? authTone(next) : 'muted';
-    cardPath.textContent = next.installed ? [account, next.version].filter(Boolean).join(' · ') : 'Not found on PATH';
+    cardPath.textContent = next.installed ? [account, next.version].filter(Boolean).join(' · ') : 'Not installed on this computer';
     cardPath.title = cardPath.textContent;
     actionLabel.textContent = next.installed ? 'Account usage and settings' : 'How to install';
     enable.checked = next.enabled;
@@ -547,25 +563,29 @@ function renderCli(status: AgentCliStatus): CliView {
     signIn.hidden = !next.installed || next.authStatus === 'signed-in' || next.authStatus === 'token'
       || !signInView.root.hidden;
     signIn.disabled = busy;
-    for (const input of settings.form.querySelectorAll('input')) {
+    for (const input of [...settings.form.querySelectorAll('input'), ...settings.helper.querySelectorAll('input')]) {
       input.disabled = pending.has(next.kind) || Boolean(loadController) ||
         input.dataset.nativeCodingSwitch !== undefined && next.nativeCodingCapability?.available !== true && !input.checked;
     }
     path.textContent = next.binPath ?? '';
     path.hidden = !next.binPath || signingIn;
     path.title = next.binPath ?? '';
-    const sessionHint = next.fallbackReason || (next.kind === 'cursor' && next.transport !== 'acp'
-      ? 'Minnow checks persistent-session support before sending a prompt. Unsupported Cursor versions use isolated replay.'
-      : 'Conversations continue automatically. Matching saved conversations resume after eviction or restart.');
+    const sessionHint = next.fallbackReason ? sessionNote(next.fallbackReason)
+      : next.kind === 'cursor' && next.transport !== 'acp'
+        ? 'On older Cursor versions, Minnow resends the conversation with each message, which can be slower.'
+        : 'Chats pick up where they left off, even after Minnow restarts.';
     info.textContent = next.installed && next.authReason === 'rejected'
       ? `${next.label} turned down your last message because its sign-in expired or was revoked. Sign in again to keep using it.`
       : !next.installed
       ? next.installable
         ? 'Install here. Minnow sets up missing Node.js, npm and Git for you; approve Apple’s installer if prompted.'
-        : 'Install in Terminal, then scan again. You can also set a binary path in Advanced settings.'
+        : 'Install in Terminal, then scan again. You can also set its program location in Advanced settings.'
       : next.kind === 'codex'
         ? `Sign in with your ChatGPT account to use Codex in Minnow. ${sessionHint}`
         : sessionHint;
+    // The CLI's own reason stays available, but only on hover.
+    if (next.fallbackReason && next.installed && next.authReason !== 'rejected') info.title = next.fallbackReason;
+    else info.removeAttribute('title');
     error.textContent = itemErrors.get(next.kind) ?? '';
     error.hidden = !error.textContent;
   };
@@ -680,7 +700,7 @@ async function scanAll(onlyUnverified = false): Promise<void> {
     else failures += 1;
   }
   void refreshNormalModelPicker().catch(() => {});
-  notice = failures ? `Scan finished with ${failures} ${failures === 1 ? 'error' : 'errors'}.` : 'CLI status is up to date.';
+  notice = failures ? `Scan finished with ${failures} ${failures === 1 ? 'error' : 'errors'}.` : 'Subscriptions are up to date.';
   if (sequence === loadSequence) loadController = null;
   render();
 }
@@ -705,7 +725,7 @@ async function runAction(
     if (!mounted || controller.signal.aborted || actionSequences.get(kind) !== sequence) return;
     replaceStatus(next);
     if (refreshPickers) void refreshNormalModelPicker().catch(() => {});
-    notice = `${next.label}: ${label === 'Verifying' ? 'status verified' : 'settings updated'}.`;
+    notice = `${next.label}: ${label === 'Verifying' ? 'sign-in checked' : 'settings updated'}.`;
   } catch (error) {
     if (controller.signal.aborted || actionSequences.get(kind) !== sequence) return;
     itemErrors.set(kind, errorMessage(error));

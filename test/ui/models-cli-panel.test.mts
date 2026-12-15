@@ -148,7 +148,7 @@ describe('Models CLI panel', () => {
     assert.equal(input.checked, false); assert.equal(input.disabled, false);
     assert.equal(input.getAttribute('role'), 'switch');
     assert.match(input.getAttribute('aria-label')!, /Use Codex native coding tools \(experimental\)/);
-    assert.match(document.getElementById(input.getAttribute('aria-describedby')!)!.textContent!, /newly submitted turns/);
+    assert.match(document.getElementById(input.getAttribute('aria-describedby')!)!.textContent!, /stops the current reply/);
     assert.equal(document.querySelector('[data-kind="claude"] input[name="nativeCodingTools"]'), null);
     input.checked = true; input.dispatchEvent(new window.Event('change', { bubbles: true })); await tick();
     assert.equal((changes[0] as any).nativeCodingTools, true);
@@ -206,7 +206,7 @@ describe('Models CLI panel', () => {
     assert.match(rows[0].textContent ?? '', /Not installed/);
     assert.ok([...rows[0].querySelectorAll('button')].some((button) => button.textContent === 'Install'));
     assert.equal(rows[0].querySelector('.models-cli-install'), null);
-    assert.match(rows[1].textContent ?? '', /API key or token/);
+    assert.match(rows[1].textContent ?? '', /Using an API key/);
     assert.match(rows[1].textContent ?? '', /Sign in with your ChatGPT account/);
     assert.equal(rows[1].querySelector<HTMLInputElement>('input[aria-label="Enable Codex CLI provider"]')?.checked, true);
     assert.match(rows[2].textContent ?? '', /Signed out/);
@@ -288,7 +288,7 @@ describe('Models CLI panel', () => {
     form.querySelector<HTMLInputElement>('input[name="maxBudgetUsd"]')!.value = '2';
     form.querySelector<HTMLInputElement>('input[name="maxBudgetUsd"]')!.step = 'any';
     form.querySelector<HTMLInputElement>('input[name="contextWindowTokens"]')!.value = '1000000';
-    form.querySelector<HTMLInputElement>('input[name="allowUtilityRoles"]')!.checked = true;
+    document.querySelector<HTMLInputElement>('[data-kind="claude"] input[name="allowUtilityRoles"]')!.checked = true;
     // happy-dom incorrectly rejects number inputs with fractional step values.
     form.reportValidity = () => true;
     form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
@@ -352,18 +352,49 @@ describe('Models CLI panel', () => {
     assert.equal(details.querySelector('input[role="switch"]')?.getAttribute('aria-label'), 'Enable Claude Code provider');
   });
 
-  test('preserves native session fallback messages and updates them after verification', async () => {
+  test('explains a session fallback in plain words, keeps the raw reason on hover, and updates after a check', async () => {
+    const reason = 'Cursor ACP unavailable: Cursor RPC session/load failed (-32601). Using isolated replay.';
     setCliPanelDepsForTests({
-      list: async () => [cli('cursor', { fallbackReason: 'This Cursor version uses isolated replay.' })],
+      list: async () => [cli('cursor', { fallbackReason: reason })],
       verify: async (kind) => cli(kind, { transport: 'acp', restartResumeSupported: true }),
     });
     await mountCliPanel();
     const row = document.querySelector<HTMLElement>('[data-kind="cursor"]')!;
-    assert.match(row.textContent!, /This Cursor version uses isolated replay/);
+    assert.match(row.textContent!, /can’t keep a chat open, so Minnow resends the conversation/);
+    assert.doesNotMatch(row.textContent!, /ACP|isolated replay|RPC/);
+    assert.ok(row.querySelector(`[title="${reason}"]`), 'the CLI’s own reason is on hover');
     row.querySelector<HTMLButtonElement>('.models-cli-row__actions button')!.click();
     await tick();
-    assert.doesNotMatch(row.textContent!, /This Cursor version uses isolated replay/);
-    assert.match(row.textContent!, /Matching saved conversations resume after eviction or restart/);
+    assert.doesNotMatch(row.textContent!, /can’t keep a chat open/);
+    assert.match(row.textContent!, /Chats pick up where they left off, even after Minnow restarts/);
+    assert.equal(row.querySelector(`[title="${reason}"]`), null);
+  });
+
+  test('helper tasks are a switch under Enable that says what it costs and links to Routing', async () => {
+    const patches: unknown[] = [];
+    setCliPanelDepsForTests({
+      list: async () => [cli('claude', { allowUtilityRoles: true })],
+      updateSettings: async (kind, patch) => { patches.push(patch); return cli(kind, { ...patch } as Partial<AgentCliStatus>); },
+    });
+    await mountCliPanel();
+    const row = document.querySelector<HTMLElement>('[data-kind="claude"]')!;
+    const input = row.querySelector<HTMLInputElement>('input[name="allowUtilityRoles"]')!;
+    assert.equal(input.getAttribute('role'), 'switch');
+    assert.equal(input.closest('.models-cli-advanced'), null, 'not hidden in Advanced settings');
+    assert.equal(input.closest('form'), null);
+    const helper = input.closest<HTMLElement>('.models-cli-helper')!;
+    assert.equal(helper.previousElementSibling, row.querySelector('.models-cli-connection'), 'directly under Enable');
+    assert.match(helper.textContent!, /^Chat titles and summaries/);
+    assert.match(helper.textContent!, /Uses this subscription and counts toward your plan\. Choose a smaller model for these in Routing →/);
+    assert.doesNotMatch(row.textContent!, /On by default|Allow helper tasks|Binary path|Concurrent runs|Not found on PATH|Sign-in unverified/);
+    input.checked = false;
+    input.dispatchEvent(new win.Event('change', { bubbles: true }));
+    await tick();
+    assert.equal((patches[0] as { allowUtilityRoles: boolean }).allowUtilityRoles, false);
+    [...helper.querySelectorAll('button')].find(button => button.textContent === 'Routing →')!.click();
+    assert.equal(window.location.hash, '#/app/models/routing');
+    // Let the router finish its own work before the window goes away.
+    await new Promise(resolve => setTimeout(resolve, 50));
   });
 
   test('debounces typing and keeps focus and drafts when another CLI updates', async () => {
@@ -593,7 +624,7 @@ describe('Models CLI panel', () => {
     await tick();
     const row = (kind: string) => document.querySelector(`[data-kind="${kind}"]`)!;
     assert.match(row('claude').querySelector('summary')!.textContent!, /builder@example\.com/);
-    assert.match(row('codex').querySelector('summary')!.textContent!, /API key or token/);
+    assert.match(row('codex').querySelector('summary')!.textContent!, /Using an API key/);
     const link = (kind: string) => [...row(kind).querySelectorAll('button')]
       .find(button => button.textContent === 'Software updates')!;
     assert.equal(link('claude').hidden, false);

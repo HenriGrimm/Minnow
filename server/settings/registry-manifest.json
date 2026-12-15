@@ -1204,7 +1204,7 @@
   },
   {
     "key": "models.routing.utilityTasks",
-    "label": "Utility tasks",
+    "label": "Helper tasks",
     "description": "One model for chat titles, prompt and issue expansion, and commit messages.",
     "keywords": [
       "title",
@@ -1212,7 +1212,9 @@
       "composer",
       "issue",
       "git commit",
-      "sparkles"
+      "sparkles",
+      "utility",
+      "summaries"
     ],
     "category": "models",
     "area": "model-routing",

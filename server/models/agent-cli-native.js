@@ -5,9 +5,9 @@ export function agentCliNativeCodingCapability(kind, { platform = process.platfo
     available,
     effective: 'minnow',
     reason: kind === 'codex'
-      ? available ? 'Limited experiment: gpt-5.5, a Git checkout and Full permission for equivalent coding tools are required. Network and native escalation stay off; Plan native actions stay read-only. Unsupported policy or recovery fails explicitly.'
-        : 'Codex native coding tools require the verified Windows Codex CLI 0.166.0. Other configurations use Minnow tools unless a native-only request was already admitted.'
-      : 'Native coding tools are not supported by this Minnow CLI adapter. Use Minnow tools.',
+      ? available ? 'Experimental. Works with gpt-5.5 in a Git project with Full access. Codex can’t use the network or ask for more access, and with /plan it only reads. Anything it can’t do safely stops the reply with an explanation.'
+        : 'Needs Codex CLI 0.166.0 on Windows. Until then, Codex uses Minnow’s tools.'
+      : 'Not available for this subscription. It uses Minnow’s tools.',
   };
 }
 

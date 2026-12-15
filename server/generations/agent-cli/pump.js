@@ -36,6 +36,13 @@ export function __resetAgentCliPumpMocksForTests() {
   for (const kind of ['claude', 'codex', 'cursor']) clearAgentCliAuthRejection(kind);
 }
 
+/** Helper tasks (titles, summaries) are off for this subscription. */
+function helperTasksOffMessage(kind) {
+  let label = 'this subscription';
+  try { label = getAgentCliDefinition(kind).label; } catch { /* unknown kind: keep the generic name */ }
+  return `Helper tasks are off for ${label}. Turn them on in Models → Subscriptions, or pick a model for them in Routing.`;
+}
+
 export function agentCliRoleAllowed(state, settings) {
   if (settings.allowUtilityRoles !== false) return true;
   if (UTILITY_ROLES.has(state.fallbackRole)) return false;
@@ -80,7 +87,7 @@ async function pumpAgentCliUpstreamOnce({ state, runtime, candidate, index, idle
     markError(state, error.message);
     return { outcome: 'fatal', message: error.message, hostSuspect: false };
   }
-  if (!agentCliRoleAllowed(state, settings)) return { outcome: 'retry', retrySameCandidate: false, hostSuspect: false, message: 'Background use of this CLI is off. Enable it in Models → Subscriptions or select another model for this role.' };
+  if (!agentCliRoleAllowed(state, settings)) return { outcome: 'retry', retrySameCandidate: false, hostSuspect: false, message: helperTasksOffMessage(settings.kind) };
   if (settings.kind === 'codex' && process.env.MINNOW_CODEX_LEGACY_EXEC !== '1'
     && prepareInvocation === defaultPrepareInvocation && spawn === defaultSpawn && !agentCliSessionIsMocked()) {
     return pumpCodexAppServer({ state, runtime, candidate, index, idleMs, maxMs, canFailover, reportUsage });

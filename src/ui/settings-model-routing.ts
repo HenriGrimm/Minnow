@@ -570,7 +570,7 @@ function appendRoutingRole(
     const label = el('label', 'settings-field-label', 'Suggested follow-ups');
     const select = document.createElement('select');
     select.setAttribute('aria-label', 'Suggested follow-ups');
-    for (const [value, text] of [['chat', 'Chat model'], ['utility', 'Utility model only'], ['off', 'Off']]) {
+    for (const [value, text] of [['chat', 'Chat model'], ['utility', 'Helper model only'], ['off', 'Off']]) {
       const option = document.createElement('option');
       option.value = value;
       option.textContent = text;
@@ -580,7 +580,7 @@ function appendRoutingRole(
     controls.followupsSelect = select;
     label.appendChild(select);
     extras.append(label, el('p', 'settings-routing-role__desc',
-      'Suggestions send the latest exchange to the selected model. Utility model only skips suggestions when no utility model is set. If background requests slow down your next reply, turn off suggestions and automatic titles.'));
+      'Suggestions send the latest exchange to the selected model. Helper model only skips suggestions when no helper model is set. If background requests slow down your next reply, turn off suggestions and automatic titles.'));
   }
   if (extras.childElementCount) optionsBody.appendChild(extras);
 

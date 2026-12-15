@@ -8,6 +8,8 @@ import { allowanceFailure } from './quota-error.js';
 export { allowanceFailure } from './quota-error.js';
 
 const INITIAL_COOLDOWN = 15 * 60_000;
+/** Shown while one request checks whether a used-up allowance has reset. */
+const ALLOWANCE_PROBING_REASON = 'Checking whether usage is back';
 const MAX_COOLDOWN = 6 * 60 * 60_000;
 const services = new Map();
 
@@ -37,7 +39,7 @@ export class AllowanceTracker {
     const probing = this.probes.has(block.key);
     const available = !probing && this.now() >= block.row.retryAt;
     return { available, kind: block.row.kind, retryAt: block.row.retryAt, resetAt: block.row.resetAt,
-      reason: probing ? 'Checking allowance recovery' : block.row.kind === 'quota' ? 'Out of usage' : block.row.kind === 'unavailable' ? 'Provider temporarily unavailable' : 'Rate limited' };
+      reason: probing ? ALLOWANCE_PROBING_REASON : block.row.kind === 'quota' ? 'Out of usage' : block.row.kind === 'unavailable' ? 'Provider temporarily unavailable' : 'Rate limited' };
   }
   claim(context) {
     const block = this.block(context);
