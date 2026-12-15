@@ -34,16 +34,6 @@ import { postChatCompletionsInProcess } from '../../server/runner/node.js';
 
 const LIB_CHAT = 'lib-chat';
 
-async function waitForStatus(serveId, status, timeoutMs = 5_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const serve = await getServe(serveId);
-    if (serve && serve.status === status) return serve;
-    await new Promise((r) => setTimeout(r, 25));
-  }
-  return getServe(serveId);
-}
-
 describe('classifyLocalCompletionPriority', () => {
   test('persist, chatId, and non-utility roles are interactive', () => {
     assert.equal(classifyLocalCompletionPriority({ persist: true }), 'interactive');
@@ -69,8 +59,11 @@ describe('background semaphore vs interactive', () => {
   /** @type {string} */
   let modelPath;
   let runSeq = 0;
+  /** @type {string | undefined} */
+  let previousHome;
 
   before(async () => {
+    previousHome = process.env.MINNOW_HOME;
     homeDir = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-completion-admit-'));
     process.env.MINNOW_HOME = homeDir;
     resetMinnowHomeCache();
@@ -103,9 +96,12 @@ describe('background semaphore vs interactive', () => {
   });
 
   after(async () => {
-    delete process.env.MINNOW_HOME;
-    resetMinnowHomeCache();
+    // Reset while MINNOW_HOME still points at this test's home, then restore the
+    // caller's value; deleting it sent later writes to the real ~/.minnow.
     await resetServesForTests();
+    if (previousHome === undefined) delete process.env.MINNOW_HOME;
+    else process.env.MINNOW_HOME = previousHome;
+    resetMinnowHomeCache();
     resetLocalCompletionAdmissionForTests();
     await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   });
@@ -116,9 +112,10 @@ describe('background semaphore vs interactive', () => {
       runtime: 'llama-cpp',
       libraryId: LIB_CHAT,
       llama: { parallel: 2 },
-      async: true,
     });
-    await waitForStatus(serve.id, 'running');
+    // A synchronous start: with async: true its last save outlived the test and
+    // landed in the next test's home, or in the real ~/.minnow after teardown.
+    assert.equal(serve.status, 'running');
 
     const background = await admitLocalCompletion({
       providerId: LLAMA_CPP_LOCAL_ID,

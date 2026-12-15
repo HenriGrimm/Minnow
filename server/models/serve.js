@@ -172,6 +172,10 @@ const HEARTBEAT_FAILS_TO_UNHEALTHY = 3;
 /** @type {ServeRecord[]} */
 let servesCache = [];
 let loaded = false;
+/** The first read of serves.json while it runs; every caller waits on the same one. @type {Promise<void> | null} */
+let servesLoading = null;
+/** Bumped by resetServesForTests so a read started before a reset never lands after it. */
+let servesLoadGeneration = 0;
 
 /** @type {Set<(payload: { serves: object[], reason: string }) => void>} */
 const serveCommitListeners = new Set();
@@ -416,20 +420,41 @@ async function reconcileInterruptedServes() {
 
 // ── Persistence ──────────────────────────────────────────────────────────────
 
-async function loadServes() {
-  if (loaded) return;
-  loaded = true;
+/**
+ * Read serves.json once. A caller that arrives while the read is running waits
+ * for it rather than seeing an empty list. Nothing the read awaits calls back
+ * into loadServes, so sharing the promise cannot deadlock.
+ * @returns {Promise<void>}
+ */
+function loadServes() {
+  if (loaded) return Promise.resolve();
+  servesLoading ??= readServesIndexOnce(servesLoadGeneration);
+  return servesLoading;
+}
+
+/** @param {number} generation */
+async function readServesIndexOnce(generation) {
+  /** @type {ServeRecord[]} */
+  let rows = [];
   try {
-    const raw = await fsp.readFile(getServesIndexPath(), 'utf8');
-    const parsed = JSON.parse(raw);
-    servesCache = Array.isArray(parsed.serves) ? parsed.serves : [];
+    const parsed = JSON.parse(await fsp.readFile(getServesIndexPath(), 'utf8'));
+    if (Array.isArray(parsed.serves)) rows = parsed.serves;
   } catch {
-    servesCache = [];
   }
-  await reconcileInterruptedServes();
-  reconcileServeActivityPollers();
-  ensureServeHeartbeat();
-  ensureMlxCrashWatch();
+  if (generation !== servesLoadGeneration) return;
+  servesCache = rows;
+  try {
+    await reconcileInterruptedServes();
+    reconcileServeActivityPollers();
+    ensureServeHeartbeat();
+    ensureMlxCrashWatch();
+  } finally {
+    // A failed reconcile still counts as loaded, as before: later callers use the rows read.
+    if (generation === servesLoadGeneration) {
+      loaded = true;
+      servesLoading = null;
+    }
+  }
 }
 
 async function saveServes() {
@@ -2099,6 +2124,8 @@ export async function resetServesForTests() {
   mlxCrashUnsub = null;
   servesCache = [];
   loaded = false;
+  servesLoading = null;
+  servesLoadGeneration += 1;
   heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS;
   restartDelayMs = AUTO_RESTART_DELAY_MS;
   resetServeBackgroundRunOverrideForTests();
