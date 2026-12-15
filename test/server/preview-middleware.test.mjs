@@ -148,12 +148,12 @@ describe('preview middleware', () => {
   });
 
   test('isolated HTML previews get scrollbar styling while raw source stays intact', async () => {
-    async function serveHtml(query = '') {
+    async function serveHtml(query = '', name = 'headless.html') {
       const response = { setHeader() {}, end(body) { this.body = body; } };
       await handlePreviewRequest(
         { method: 'GET', headers: { host: '127.0.0.1' } },
         response,
-        '/api/preview/file/headless.html',
+        `/api/preview/file/${name}`,
         new URLSearchParams(query),
         { resolveSafePath, runWithPathAccess: (fn) => fn(), isolated: true },
       );
@@ -164,7 +164,11 @@ describe('preview middleware', () => {
     assert.match(preview.body, /^<!DOCTYPE html><base[^>]*><style>/i);
     assert.match(preview.body, /::-webkit-scrollbar-thumb:active/);
     const raw = await serveHtml('raw=1');
-    assert.equal(raw.body, '<!DOCTYPE html><p>Preview</p>');
+    assert.equal(String(raw.body), '<!DOCTYPE html><p>Preview</p>');
+    // The editor checks the stored bytes; a server-side UTF-8 decode would hide a Latin-1 page.
+    const latin1 = Buffer.from('<!DOCTYPE html><p>Caf\xe9</p>', 'latin1');
+    await fs.writeFile(path.join(workspaceDir, 'latin1.html'), latin1);
+    assert.deepEqual(Buffer.from((await serveHtml('raw=1', 'latin1.html')).body), latin1);
   });
 
   test('main-origin active documents retain sandbox protection', async () => {

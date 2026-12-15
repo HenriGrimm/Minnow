@@ -4,6 +4,7 @@ import { parsePatch, patchText } from '../../src/lib/apply-patch.mjs';
 import { getEffectiveWorkspaceRoot, resolveSafePath, workspaceFolderOf } from '../runtime/path-access.js';
 import { codeChangeFromDiff, MAX_CODE_CHANGE_DIFF_LINES } from './line-diff-stats.js';
 import { withFileWriteLocks } from '../workspace/file-write-lock.js';
+import { decodeUtf8Strict } from '../../src/lib/text-encoding.mjs';
 
 // Refuse symlink traversal even when a lexical path is inside the workspace.
 async function checkPath(target) {
@@ -47,11 +48,15 @@ async function applyLockedPatch(files) {
     let before = null, binary = false;
     try {
       const bytes = await fs.readFile(source);
-      try { before = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
-      catch { binary = true; }
-      if (binary || before.includes('\0')) {
-        // A binary file can be deleted whole (rollback restores its bytes) but never patched.
-        if (file.kind !== 'Delete') throw new Error(`Cannot patch binary file: ${file.path}`);
+      const decoded = decodeUtf8Strict(bytes);
+      if (decoded.ok) before = decoded.text;
+      else {
+        // A non-UTF-8 file can be deleted whole (rollback restores its bytes) but never patched.
+        if (file.kind !== 'Delete') {
+          throw new Error(decoded.encoding === 'binary'
+            ? `Cannot patch binary file: ${file.path}`
+            : `Cannot patch ${file.path}: it is ${decoded.label}, not UTF-8, and patching would damage it`);
+        }
         binary = true;
         before = bytes;
       }

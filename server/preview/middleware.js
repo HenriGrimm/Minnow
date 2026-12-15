@@ -276,8 +276,11 @@ export async function handlePreviewRequest(req, res, pathname, searchParams, dep
       searchParams?.get('raw') === '1' || searchParams?.get('raw') === 'true';
 
     if (isHtml && !wantDownload) {
-      let html = await fsp.readFile(absPath, 'utf8');
+      // Raw loads get the stored bytes: decoding here would hide a non-UTF-8
+      // file from the editor's encoding check, and saving it would damage it.
+      let html = await fsp.readFile(absPath);
       if (!wantRaw) {
+        html = html.toString('utf8');
         if (deps.isolated) html = insertPreviewHeadMarkup(html, previewScrollbarStyle);
         const origin = `http://${req.headers.host ?? '127.0.0.1'}`;
         html = injectPreviewBaseHref(html, relativePath, origin, deps.baseFilePrefix);

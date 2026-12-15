@@ -938,11 +938,13 @@ function escapeHtml(text: string): string {
 interface LoadedFileContent {
   content: string;
   readOnlyExcerpt: boolean;
+  /** Banner for a read-only reason other than size; null keeps the size message. */
+  readOnlyBannerText: string | null;
 }
 
 async function loadFileContent(path: string, workspaceRoot?: string): Promise<LoadedFileContent> {
   const { buildFileTreeToolContext } = await import('./file-tree-listing-root');
-  const { parseGetFileMetadataSize, readWorkspaceTextFile } = await import(
+  const { parseGetFileMetadataSize, readWorkspaceTextFileForEditing } = await import(
     '../attachments/workspace-text-read'
   );
   const toolContext = buildFileTreeToolContext();
@@ -973,11 +975,21 @@ async function loadFileContent(path: string, workspaceRoot?: string): Promise<Lo
     return {
       content: body + buildLargeFileExcerptFooter(byteSize),
       readOnlyExcerpt: true,
+      readOnlyBannerText: null,
     };
   }
 
-  const content = await readWorkspaceTextFile(path, toolContext.workspaceRoot);
-  return { content, readOnlyExcerpt: false };
+  const loaded = await readWorkspaceTextFileForEditing(path, toolContext.workspaceRoot);
+  if (loaded.nonUtf8) {
+    // Saves are UTF-8: writing this text back would replace every character
+    // the strict decode rejected with U+FFFD, so the tab never becomes editable.
+    return {
+      content: loaded.text,
+      readOnlyExcerpt: true,
+      readOnlyBannerText: `Read-only: this file is ${loaded.nonUtf8.label}, not UTF-8, and saving it from here would damage it.`,
+    };
+  }
+  return { content: loaded.text, readOnlyExcerpt: false, readOnlyBannerText: null };
 }
 
 /** Load workspace file content for a tab, whichever pane is showing it. */
@@ -1012,6 +1024,7 @@ export async function ensureViewerTabLoaded(path: string): Promise<void> {
     setViewerTabLoadState(path, 'ready', {
       content: loaded.content,
       readOnlyExcerpt: loaded.readOnlyExcerpt,
+      readOnlyBannerText: loaded.readOnlyBannerText,
       viewMode,
     });
     renderViewerSlotsForPath(path);

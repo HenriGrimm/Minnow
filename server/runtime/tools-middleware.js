@@ -82,6 +82,7 @@ import {
   toolReadDocument,
 } from '../tools/read-document.js';
 import { decodeTextBuffer } from '../tools/binary-sniff.js';
+import { decodeUtf8Strict } from '../../src/lib/text-encoding.mjs';
 import { isDocumentFilePath } from '../../src/attachments/document-extensions.mjs';
 import { expandGitmojiShortcodes } from '../../src/lib/gitmoji-shortcodes.mjs';
 import { resolveRepoCwd, RepoResolveError } from '../git/repo-resolve.js';
@@ -447,6 +448,35 @@ async function readUtf8OrEmpty(filePath) {
   }
 }
 
+/**
+ * A file's text for a tool that writes it back. Anything that is not UTF-8
+ * comes back as `refusal` instead: rewriting it as UTF-8 would turn each byte
+ * the decoder could not read into U+FFFD.
+ *
+ * @param {string} filePath
+ * @param {{ missingOk?: boolean }} [options] treat a missing file as empty
+ * @returns {Promise<{ text: string, refusal?: undefined } | { refusal: string }>}
+ */
+async function readTextForEdit(filePath, { missingOk = false } = {}) {
+  let bytes;
+  try {
+    bytes = await fs.readFile(filePath);
+  } catch (err) {
+    if (missingOk && err?.code === 'ENOENT') return { text: '' };
+    throw err;
+  }
+  const decoded = decodeUtf8Strict(bytes);
+  if (decoded.ok) return { text: decoded.text };
+  const next = decoded.encoding === 'binary'
+    ? 'Text tools cannot edit binary files.'
+    : "To change it, use execute_command with a command that keeps the file's encoding, or convert it to UTF-8 first if the user agrees.";
+  return {
+    refusal:
+      `Error: "${toRelativePath(filePath)}" is ${decoded.label}, not UTF-8. This tool writes UTF-8, ` +
+      `which would replace every non-UTF-8 character with U+FFFD and damage the file, so nothing was written. ${next}`,
+  };
+}
+
 const MAX_DIFF_STAT_BYTES = 5 * 1024 * 1024;
 
 async function statSizeOrNull(filePath) {
@@ -553,7 +583,9 @@ async function toolSaveFile(args, filePath) {
   const rel = toRelativePath(filePath);
   const nextContent = String(args.content);
   const createOnly = args?.create_only === true;
-  const before = createOnly ? '' : await readUtf8OrEmpty(filePath);
+  const existing = createOnly ? { text: '' } : await readTextForEdit(filePath, { missingOk: true });
+  if (existing.refusal) return existing.refusal;
+  const before = existing.text;
   let preserveBom = false;
   if (args?.expected_revision !== undefined) {
     const expected = String(args.expected_revision);
@@ -594,11 +626,12 @@ async function toolAppendFile(args, filePath) {
   const content = String(args.content);
   const appendStats = countAppendLineStats(content);
   const { lines, truncated } = buildAddOnlyDiffLines(content);
+  const existing = await readTextForEdit(filePath, { missingOk: true });
+  if (existing.refusal) return existing.refusal;
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const existing = await readUtf8OrEmpty(filePath);
   const { content: normalizedContent, converted, eol } = coerceContentToFileEol(
     content,
-    existing,
+    existing.text,
   );
   await fs.appendFile(filePath, normalizedContent, 'utf8');
   const eolNote =
@@ -644,7 +677,9 @@ async function toolInsertAtLine(args, filePath) {
   content = content.replace(/\r?\n$/, '');
   const insertStats = countAppendLineStats(content);
   const { lines: diffLines, truncated } = buildAddOnlyDiffLines(content);
-  const existing = await fs.readFile(filePath, 'utf8');
+  const read = await readTextForEdit(filePath);
+  if (read.refusal) return read.refusal;
+  const existing = read.text;
   const eol = detectDominantEol(existing);
   const lines = existing.split(/\r?\n/);
   const insertLines = content.split(/\r?\n/);
@@ -703,7 +738,9 @@ async function toolReplaceTextInFile(args, filePath) {
   if (typeof replace !== 'string') return 'Error: replace must be a string';
   if (typeof search !== 'string' || search.length === 0) return 'Error: search must be a non-empty string';
   const rel = toRelativePath(filePath);
-  const content = await fs.readFile(filePath, 'utf8');
+  const read = await readTextForEdit(filePath);
+  if (read.refusal) return read.refusal;
+  const content = read.text;
   let result = flexibleReplaceAll(content, String(search), String(replace));
   if (result.count === 0) {
     // read_file numbers its lines (`12: code`); a model that copies the prefix
