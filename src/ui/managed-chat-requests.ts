@@ -18,6 +18,7 @@ import { syncChatItemDotsInDom } from './chat-item-dot';
 import { markPreviewOccluder, unmarkPreviewOccluder } from './preview-occlusion';
 import { syncTurnFailureCard } from './turn-failure-card';
 import { loadToolSecurityMeta } from '../config/tool-security-meta';
+import { ALLOW_FOR_CHAT_LABEL, ALLOW_ONCE_LABEL, DENY_LABEL, approvalToolName, createGrantCaption } from './approval-copy';
 
 interface RequestPanel { request: ChatRequest; element: HTMLElement; form: HTMLFormElement; status: HTMLElement; busy: boolean; stale: boolean; error?: string; }
 interface ChatRequestsView { chatId: string; host: HTMLElement; mount?: HTMLElement; list: HTMLElement; notice: HTMLElement; pager: HTMLElement; panels: Map<string, RequestPanel>; pageIds: Set<string>; loaded: boolean; summaryKey: string; loading?: AbortController; cursor?: string; previous: (string | undefined)[]; nextCursor: string | null; pendingCount: number; question?: { panel: RequestPanel; controller: AbortController }; focusedRequestId?: string; }
@@ -109,7 +110,7 @@ function makePanel(view: ChatRequestsView, request: ChatRequest): RequestPanel {
       form.append(chips);
     }
     const workspace = document.createElement('p'); workspace.className = 'managed-chat-request__scope';
-    workspace.textContent = `${typeof toolName === 'string' ? `Tool: ${toolName}. ` : ''}${typeof request.presentation.workspaceRoot === 'string' ? `Project: ${request.presentation.workspaceRoot}` : 'Applies to this tool call only.'}`;
+    workspace.textContent = `${typeof toolName === 'string' ? `Action: ${approvalToolName(toolName)}. ` : ''}${typeof request.presentation.workspaceRoot === 'string' ? `Project: ${request.presentation.workspaceRoot}` : 'Applies to this tool call only.'}`;
     const details = document.createElement('details'), summary = document.createElement('summary'), args = document.createElement('pre');
     const ordinaryConsent = typeof request.presentation.ordinaryChatConsent === 'string';
     const creating = ordinaryConsent && toolName === 'chat_create';
@@ -127,13 +128,12 @@ function makePanel(view: ChatRequestsView, request: ChatRequest): RequestPanel {
     const deny = () => { const note = feedback.value.trim(); void submit(view, panel, note ? { decision: 'deny', feedback: note } : { decision: 'deny' }); };
     feedback.addEventListener('keydown', (event) => { if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); deny(); } });
     const actions = document.createElement('div'); actions.className = 'managed-chat-request__actions';
-    const graphite = Boolean(view.mount?.closest('#workspaceSplit')?.querySelector('#graphiteThreadHeader:not([hidden])'));
-    const allow = button(creating ? 'Create chat' : ordinaryConsent || graphite ? 'Allow once' : 'Allow', () => void submit(view, panel, { decision: 'allow_once' })); allow.classList.add('managed-chat-request__primary');
+    // Same three choices in every layout; chat creation keeps its own verb.
+    const allow = button(creating ? 'Create chat' : ALLOW_ONCE_LABEL, () => void submit(view, panel, { decision: 'allow_once' })); allow.classList.add('managed-chat-request__primary');
     actions.append(allow);
-    if (!ordinaryConsent && action?.grant && action.risk !== 'high') {
-      actions.append(button(`Allow ${action.grant.label} for this chat`, () => void submit(view, panel, { decision: 'allow_chat' })));
-    }
-    const denyButton = button('Deny', deny);
+    const grant = !ordinaryConsent && action?.grant && action.risk !== 'high' ? action.grant : null;
+    if (grant) actions.append(button(ALLOW_FOR_CHAT_LABEL, () => void submit(view, panel, { decision: 'allow_chat' })));
+    const denyButton = button(DENY_LABEL, deny);
     actions.append(denyButton);
     if (!ordinaryConsent && action?.outsidePath && request.state === 'pending' && workspacePathsEqual(findChatById(view.chatId)?.workspacePath ?? '', getWorkspacePath())) {
       void import('./workspace-folder-actions').then(m => m.createFolderOffer(action, settles => {
@@ -141,7 +141,7 @@ function makePanel(view: ChatRequestsView, request: ChatRequest): RequestPanel {
         else allow.focus();
       })).then(offer => { if (offer) { denyButton.before(offer); paintPanel(panel); } });
     }
-    form.append(details, actions, feedback);
+    form.append(details, actions, ...(grant ? [createGrantCaption(grant, 'managed-chat-request__grant-note')] : []), feedback);
   }
   form.addEventListener('submit', event => event.preventDefault()); paintPanel(panel); return panel;
 }

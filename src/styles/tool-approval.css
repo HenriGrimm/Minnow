@@ -334,6 +334,17 @@
   }
 }
 
+.tool-approval-grant-note {
+  margin: 6px 0 0;
+  color: var(--mn-fg-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.tool-approval-grant-note code {
+  font-family: var(--font-mono);
+}
+
 .tool-approval-feedback {
   box-sizing: border-box;
   width: 100%;

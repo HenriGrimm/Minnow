@@ -7,10 +7,12 @@
  *   detail (command / path / URL)
  *   risk chips
  *   ▸ Details (tool id, arguments, workspace)
- *   [1 Allow] [2 Allow <thing> for this chat] [3 Deny]   feedback field
+ *   [1 Allow once] [2 Allow for this chat] [3 Deny]
+ *   "Allow for this chat skips this prompt for <grant>."   feedback field
  *   level footer: ✋ Manual · Change
  *
- * Keys: Enter / 1 allow, 2 allow for chat, Esc / 3 deny. Typing in the
+ * The same words in the Code and graphite layouts (approval-copy.ts).
+ * Keys: Enter / 1 allow once, 2 allow for this chat, Esc / 3 deny. Typing in the
  * feedback field and pressing Enter denies with that note for the agent.
  */
 
@@ -24,6 +26,7 @@ import { setSidebarInputPendingForActiveChat } from './chat-item-dot';
 import { createIcon, type IconName } from './icon';
 import { PERMISSION_LEVEL_ICON, openPermissionMenu } from './permission-level';
 import { markPreviewOccluder, unmarkPreviewOccluder } from './preview-occlusion';
+import { ALLOW_FOR_CHAT_LABEL, ALLOW_ONCE_LABEL, DENY_LABEL, approvalKeyHint, approvalToolName, createGrantCaption } from './approval-copy';
 import {
   resolvePromptComposerShell,
   resolveToolApprovalHost,
@@ -171,7 +174,9 @@ export function showToolApprovalModal(request: ToolApprovalRequest): Promise<Too
     const addRow = (term: string, value: string, mono = false): void => {
       dl.append(el('dt', '', term), el('dd', mono ? 'tool-approval-mono' : '', value));
     };
-    addRow('Tool', request.toolName, true);
+    const toolRow = el('dd', '', approvalToolName(request.toolName));
+    toolRow.title = request.toolName;
+    dl.append(el('dt', '', 'Action'), toolRow);
     if (request.workspace) {
       addRow('Project', 'hint' in request.workspace ? request.workspace.hint : request.workspace.path, !('hint' in request.workspace));
     }
@@ -181,12 +186,12 @@ export function showToolApprovalModal(request: ToolApprovalRequest): Promise<Too
 
     // ── Actions ──
     const actions = el('div', 'tool-approval-panel__actions');
-    const btnAllow = actionButton('1', graphite ? 'Allow once' : 'Allow', 'primary');
+    const btnAllow = actionButton('1', ALLOW_ONCE_LABEL, 'primary');
     const grant = action?.grant && action.risk !== 'high' ? action.grant : null;
-    const btnChat = grant ? actionButton('2', graphite ? 'Allow in this thread' : `Allow ${grant.label} for this chat`, 'secondary') : null;
-    if (btnChat && graphite && grant) btnChat.title = `Allow ${grant.label} in this thread`;
-    const btnDeny = actionButton(grant ? '3' : '2', 'Deny', 'deny');
+    const btnChat = grant ? actionButton('2', ALLOW_FOR_CHAT_LABEL, 'secondary') : null;
+    const btnDeny = actionButton(grant ? '3' : '2', DENY_LABEL, 'deny');
     actions.append(btnAllow, ...(btnChat ? [btnChat] : []), btnDeny);
+    const grantNote = grant ? createGrantCaption(grant, 'tool-approval-grant-note') : null;
 
     const feedback = el('input', 'tool-approval-feedback');
     feedback.type = 'text';
@@ -210,9 +215,9 @@ export function showToolApprovalModal(request: ToolApprovalRequest): Promise<Too
       levelBtn.addEventListener('click', () => openPermissionMenu({ anchor: levelBtn }));
       footer.appendChild(levelBtn);
     }
-    footer.appendChild(el('span', 'tool-approval-hints', grant ? '↵ allow · 2 this chat · esc deny' : '↵ allow · esc deny'));
+    footer.appendChild(el('span', 'tool-approval-hints', approvalKeyHint(Boolean(grant))));
 
-    panel.append(header, body, actions, feedback, footer);
+    panel.append(header, body, actions, ...(grantNote ? [grantNote] : []), feedback, footer);
     host.appendChild(panel);
 
     let settled = false;
