@@ -1124,7 +1124,7 @@ html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:no
 .workspace-picker-overlay--locations .workspace-picker {
   display: grid;
   grid-template-columns: 190px minmax(0, 1fr);
-  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto auto auto auto minmax(0, 1fr) auto;
   width: min(820px, calc(100vw - 32px));
   height: min(540px, calc(100dvh - 32px));
   max-height: none;
@@ -1137,11 +1137,12 @@ html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:no
 
 .workspace-picker-overlay--locations .workspace-picker__header { grid-area: 1 / 1 / 2 / 3; }
 .workspace-picker-overlay--locations .workspace-picker__nav { grid-area: 2 / 2 / 3 / 3; }
-.workspace-picker-overlay--locations .workspace-picker__new-folder-panel { grid-area: 3 / 2 / 4 / 3; }
-.workspace-picker-overlay--locations .workspace-picker__error { grid-area: 4 / 2 / 5 / 3; }
-.workspace-picker-overlay--locations .workspace-picker__body { grid-area: 5 / 2 / 6 / 3; }
+.workspace-picker-overlay--locations .workspace-picker__path { grid-area: 3 / 2 / 4 / 3; }
+.workspace-picker-overlay--locations .workspace-picker__new-folder-panel { grid-area: 4 / 2 / 5 / 3; }
+.workspace-picker-overlay--locations .workspace-picker__error { grid-area: 5 / 2 / 6 / 3; }
+.workspace-picker-overlay--locations .workspace-picker__body { grid-area: 6 / 2 / 7 / 3; }
 .workspace-picker-overlay--locations .workspace-picker__list { min-height: 0; }
-.workspace-picker-overlay--locations .workspace-picker__footer { grid-area: 6 / 1 / 7 / 3; }
+.workspace-picker-overlay--locations .workspace-picker__footer { grid-area: 7 / 1 / 8 / 3; }
 
 .workspace-picker-overlay--locations .workspace-picker__nav-actions {
   display: contents;
@@ -1165,7 +1166,7 @@ html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:no
 
 .workspace-picker-overlay--locations .workspace-picker__locations {
   display: flex;
-  grid-area: 2 / 1 / 6 / 2;
+  grid-area: 2 / 1 / 7 / 2;
   flex-direction: column;
   gap: 2px;
   padding: 10px 8px;

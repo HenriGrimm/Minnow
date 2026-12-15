@@ -227,6 +227,51 @@
   padding: 7px 12px;
 }
 
+/* ─── Path field: type or paste a folder ─── */
+
+.workspace-picker__path {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 12px 8px 16px;
+  border-bottom: 1px solid var(--mn-border);
+  flex-shrink: 0;
+}
+
+.workspace-picker__path-label {
+  flex-shrink: 0;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  color: var(--mn-fg-muted);
+}
+
+.workspace-picker__path-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--mn-border);
+  border-radius: var(--radius-sm);
+  background: var(--mn-bg);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--mn-fg);
+}
+
+.workspace-picker__path-input::placeholder {
+  color: var(--mn-fg-subtle, var(--mn-fg-muted));
+}
+
+.workspace-picker__path-input:focus {
+  outline: 2px solid var(--mn-focus-ring);
+  outline-offset: 0;
+  border-color: var(--mn-accent);
+}
+
+.workspace-picker__path-input[aria-invalid='true'] {
+  border-color: var(--mn-danger);
+}
+
 /* ─── Error strip ─── */
 
 .workspace-picker__error {
@@ -435,6 +480,38 @@
 
 .workspace-picker__empty.hidden {
   display: none;
+}
+
+/* Dot-folders, when shown: listed last and dimmed. */
+.workspace-picker__item--hidden .workspace-picker__name,
+.workspace-picker__item--hidden .workspace-picker__folder-icon {
+  color: var(--mn-fg-subtle, var(--mn-fg-muted));
+}
+
+.workspace-picker__item--hidden .workspace-picker__name {
+  font-weight: 400;
+}
+
+.workspace-picker__hidden-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 8px 16px;
+  border-top: 1px solid var(--mn-border);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  color: var(--mn-fg-muted);
+  cursor: pointer;
+}
+
+.workspace-picker__hidden-toggle[hidden] {
+  display: none;
+}
+
+.workspace-picker__hidden-toggle input {
+  margin: 0;
+  accent-color: var(--mn-accent);
 }
 
 /* ─── Footer: selection preview + actions ─── */

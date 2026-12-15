@@ -45,7 +45,16 @@ let emptyEl: HTMLElement | null = null;
 let selectionPathEl: HTMLElement | null = null;
 let selectionWrapEl: HTMLElement | null = null;
 let locationsEl: HTMLElement | null = null;
+let pathForm: HTMLFormElement | null = null;
+let pathInput: HTMLInputElement | null = null;
+let hiddenToggleWrap: HTMLElement | null = null;
+let hiddenToggle: HTMLInputElement | null = null;
 let creatingFolder = false;
+/** The last directory listing, kept so "Show hidden folders" re-renders without a refetch. */
+let lastEntries: WorkspaceBrowseEntry[] = [];
+
+const SHOW_HIDDEN_KEY = 'minnow.workspacePicker.showHidden';
+const PATH_NOT_FOUND = 'Minnow can’t find that folder. Check the path and try again.';
 
 let currentPath = '';
 let currentParent: string | null = null;
@@ -206,9 +215,31 @@ function createFolderIcon(): HTMLElement {
   return createIconSvg(ICON_FOLDER, 'icon-svg workspace-picker__folder-icon');
 }
 
+function isHiddenEntry(entry: WorkspaceBrowseEntry): boolean {
+  return entry.hidden ?? entry.name.startsWith('.');
+}
+
+function readShowHidden(): boolean {
+  try {
+    return window.localStorage?.getItem(SHOW_HIDDEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeShowHidden(value: boolean): void {
+  try {
+    window.localStorage?.setItem(SHOW_HIDDEN_KEY, value ? '1' : '0');
+  } catch {
+    /* storage unavailable: the toggle still works for this listing */
+  }
+}
+
 function createChildFolderRow(entry: WorkspaceBrowseEntry): HTMLLIElement {
   const li = document.createElement('li');
-  li.className = 'workspace-picker__item';
+  li.className = isHiddenEntry(entry)
+    ? 'workspace-picker__item workspace-picker__item--hidden'
+    : 'workspace-picker__item';
   li.setAttribute('role', 'presentation');
 
   const btn = document.createElement('button');
@@ -394,6 +425,10 @@ function bindShellRefs(root: HTMLDivElement): void {
   selectionPathEl = root.querySelector('[data-ws-picker-selection-path]');
   selectionWrapEl = root.querySelector('[data-ws-picker-selection]');
   locationsEl = root.querySelector('[data-ws-picker-locations]');
+  pathForm = root.querySelector('[data-ws-picker-path-form]');
+  pathInput = root.querySelector('[data-ws-picker-path-input]');
+  hiddenToggleWrap = root.querySelector('[data-ws-picker-hidden]');
+  hiddenToggle = root.querySelector('[data-ws-picker-show-hidden]');
 }
 
 /** Defer focus until after the activating click finishes (Electron-safe). */
@@ -450,6 +485,19 @@ function wireShellListeners(): void {
 
   newFolderBtn?.addEventListener('click', () => {
     showNewFolderPanel();
+  });
+
+  pathForm?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void browseTypedPath();
+  });
+  pathInput?.addEventListener('input', () => {
+    pathInput?.removeAttribute('aria-invalid');
+  });
+
+  hiddenToggle?.addEventListener('change', () => {
+    writeShowHidden(hiddenToggle?.checked === true);
+    renderEntries(lastEntries);
   });
 
   newFolderCancelBtn?.addEventListener('click', () => {
@@ -555,6 +603,20 @@ function ensureShell(): void {
         </div>
       </div>
 
+      <form class="workspace-picker__path" data-ws-picker-path-form>
+        <label class="workspace-picker__path-label" for="workspacePickerPathInput">Folder path</label>
+        <input
+          id="workspacePickerPathInput"
+          type="text"
+          class="workspace-picker__path-input"
+          data-ws-picker-path-input
+          placeholder="Type or paste a folder path"
+          autocomplete="off"
+          spellcheck="false"
+          enterkeyhint="go"
+        />
+      </form>
+
       <div class="workspace-picker__new-folder-panel hidden" data-ws-picker-new-folder-panel hidden>
         <label class="workspace-picker__new-folder-label" for="workspacePickerNewFolderInput">
           Folder name
@@ -591,6 +653,10 @@ function ensureShell(): void {
       <div class="workspace-picker__body">
         <ul class="workspace-picker__list" data-ws-picker-list role="listbox" aria-label="Folders"></ul>
         <p class="workspace-picker__empty hidden" data-ws-picker-empty hidden>No subfolders</p>
+        <label class="workspace-picker__hidden-toggle" data-ws-picker-hidden hidden>
+          <input type="checkbox" data-ws-picker-show-hidden />
+          <span>Show hidden folders</span>
+        </label>
       </div>
 
       <footer class="workspace-picker__footer">
@@ -710,14 +776,22 @@ function updateToolbar(): void {
   openBtn.disabled = !canOpen;
 }
 
-function renderEntries(entries: WorkspaceBrowseEntry[]): void {
+function renderEntries(allEntries: WorkspaceBrowseEntry[]): void {
   if (!listEl || !emptyEl) {
     return;
   }
   listEl.innerHTML = '';
+  lastEntries = allEntries;
 
   const inDirectory = Boolean(currentPath.trim());
+  // Dot-folders wait behind "Show hidden folders"; shown, they come last.
+  const hiddenCount = inDirectory ? allEntries.filter(isHiddenEntry).length : 0;
+  const showHidden = hiddenToggle?.checked === true;
+  const entries = !inDirectory ? allEntries : showHidden
+    ? [...allEntries.filter((entry) => !isHiddenEntry(entry)), ...allEntries.filter(isHiddenEntry)]
+    : allEntries.filter((entry) => !isHiddenEntry(entry));
   const hasChildren = entries.length > 0;
+  if (hiddenToggleWrap) hiddenToggleWrap.hidden = !inDirectory;
 
   if (inDirectory) {
     selectedEntryPath = currentPath;
@@ -741,7 +815,9 @@ function renderEntries(entries: WorkspaceBrowseEntry[]): void {
   }
 
   if (inDirectory && !hasChildren) {
-    emptyEl.textContent = 'No subfolders in this directory';
+    emptyEl.textContent = hiddenCount > 0
+      ? 'This folder only has hidden folders.'
+      : 'No subfolders in this directory';
     emptyEl.hidden = false;
     emptyEl.classList.remove('hidden');
   } else {
@@ -753,7 +829,7 @@ function renderEntries(entries: WorkspaceBrowseEntry[]): void {
   updateSelectionDisplay();
 }
 
-async function loadListing(browsePath: string): Promise<void> {
+async function loadListing(browsePath: string, fromPathField = false): Promise<void> {
   const request = ++listingRequest;
   hideNewFolderPanel();
   const [listing, open] = await Promise.all([
@@ -766,6 +842,9 @@ async function loadListing(browsePath: string): Promise<void> {
   currentParent = listing.parent ?? null;
   selectedEntryPath = null;
   updateBreadcrumbs();
+  if (pathInput && (document.activeElement !== pathInput || fromPathField)) {
+    pathInput.value = currentPath;
+  }
   renderEntries(listing.entries ?? []);
   for (const button of locationsEl?.querySelectorAll<HTMLButtonElement>('button') ?? []) {
     button.setAttribute('aria-current', String(normalizeWorkspacePath(button.dataset.path ?? '') === normalizeWorkspacePath(currentPath)));
@@ -781,6 +860,23 @@ async function navigateListing(path: string): Promise<void> {
     if (request === listingRequest && resolvePicker) {
       showPickerError(error instanceof Error ? error.message : 'Could not open this folder.');
     }
+  }
+}
+
+/** Browse what was typed or pasted in the path field; a miss keeps the text to fix. */
+async function browseTypedPath(): Promise<void> {
+  const typed = pathInput?.value.trim() ?? '';
+  if (!typed || !pathInput) return;
+  const result = loadListing(typed, true);
+  const request = listingRequest;
+  try {
+    await result;
+    pathInput.removeAttribute('aria-invalid');
+  } catch {
+    if (request !== listingRequest || !resolvePicker) return;
+    pathInput.setAttribute('aria-invalid', 'true');
+    showPickerError(PATH_NOT_FOUND);
+    pathInput.focus();
   }
 }
 
@@ -892,6 +988,12 @@ export function openWorkspaceFolderPicker(options?: {
     currentPath = '';
     currentParent = null;
     selectedEntryPath = null;
+    lastEntries = [];
+    if (hiddenToggle) hiddenToggle.checked = readShowHidden();
+    if (pathInput) {
+      pathInput.value = '';
+      pathInput.removeAttribute('aria-invalid');
+    }
     listEl?.replaceChildren();
     updateToolbar();
     void loadListing(startPath)
@@ -937,6 +1039,11 @@ export function resetWorkspaceFolderPickerForTests(): void {
   dialogEl = null;
   breadcrumbsEl = null;
   listEl = null;
+  pathForm = null;
+  pathInput = null;
+  hiddenToggleWrap = null;
+  hiddenToggle = null;
+  lastEntries = [];
   shellListenersBound = false;
   openWorkspaces = new Map();
 }

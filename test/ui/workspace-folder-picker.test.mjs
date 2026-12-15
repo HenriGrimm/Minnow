@@ -343,6 +343,98 @@ describe('workspace-folder-picker', { concurrency: false }, () => {
     resetWorkspaceFolderPickerForTests();
   });
 
+  test('hides dot-folders until Show hidden folders is on, then lists them last and remembers', async () => {
+    const window = setupDom();
+    resetWorkspaceFolderPickerForTests();
+    window.localStorage.clear();
+    const projectPath = '/projects/app';
+    globalThis.fetch = async (url) => {
+      const q = new URL(String(url), 'http://127.0.0.1').searchParams.get('path') ?? '';
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          path: q,
+          parent: q ? '/projects' : null,
+          entries: q ? [
+            { name: 'docs', path: `${projectPath}/docs`, hidden: false },
+            { name: 'src', path: `${projectPath}/src`, hidden: false },
+            { name: '.git', path: `${projectPath}/.git`, hidden: true },
+          ] : [],
+        }),
+      };
+    };
+    const rowNames = () => [...document.querySelectorAll('.workspace-picker__item .workspace-picker__name')]
+      .map((name) => name.textContent);
+
+    void openWorkspaceFolderPicker({ initialPath: projectPath });
+    await flushPromises();
+    assert.deepEqual(rowNames(), ['docs', 'src']);
+    const toggle = document.querySelector('[data-ws-picker-show-hidden]');
+    assert.ok(toggle, 'expected a Show hidden folders toggle');
+    assert.equal(toggle.closest('label').textContent.trim(), 'Show hidden folders');
+    assert.equal(toggle.checked, false);
+
+    toggle.checked = true;
+    toggle.dispatchEvent(new window.Event('change'));
+    assert.deepEqual(rowNames(), ['docs', 'src', '.git']);
+    assert.equal(document.querySelector('.workspace-picker__item:last-child')
+      .classList.contains('workspace-picker__item--hidden'), true);
+
+    resetWorkspaceFolderPickerForTests();
+    void openWorkspaceFolderPicker({ initialPath: projectPath });
+    await flushPromises();
+    assert.equal(document.querySelector('[data-ws-picker-show-hidden]').checked, true);
+    assert.deepEqual(rowNames(), ['docs', 'src', '.git']);
+    resetWorkspaceFolderPickerForTests();
+    window.localStorage.clear();
+    window.close();
+  });
+
+  test('the path field browses a typed folder and explains one it cannot find', async () => {
+    const window = setupDom();
+    resetWorkspaceFolderPickerForTests();
+    const browsed = [];
+    globalThis.fetch = async (url) => {
+      const q = new URL(String(url), 'http://127.0.0.1').searchParams.get('path') ?? '';
+      browsed.push(q);
+      if (q === '/missing') {
+        return { ok: false, status: 400, json: async () => ({ error: 'Folder does not exist: /missing' }) };
+      }
+      const resolved = q === '~/code' ? '/home/me/code' : q;
+      return {
+        ok: true,
+        json: async () => ({ ok: true, path: resolved, parent: resolved ? '/' : null, entries: [] }),
+      };
+    };
+
+    void openWorkspaceFolderPicker({ initialPath: '' });
+    await flushPromises();
+    const input = document.querySelector('[data-ws-picker-path-input]');
+    assert.ok(input, 'expected a folder path field');
+    assert.equal(document.querySelector(`label[for="${input.id}"]`).textContent.trim(), 'Folder path');
+    assert.equal(input.placeholder, 'Type or paste a folder path');
+
+    input.value = '~/code';
+    input.closest('form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+    await flushPromises();
+    assert.equal(browsed.at(-1), '~/code');
+    assert.equal(input.value, '/home/me/code');
+    assert.equal(document.querySelector('[data-ws-picker-selection-path]').textContent, '/home/me/code');
+
+    input.value = '/missing';
+    input.closest('form').dispatchEvent(new window.Event('submit', { cancelable: true }));
+    await flushPromises();
+    await flushPromises();
+    const error = document.querySelector('[data-ws-picker-error]');
+    assert.equal(error.hidden, false);
+    assert.equal(error.textContent, 'Minnow can’t find that folder. Check the path and try again.');
+    assert.equal(input.getAttribute('aria-invalid'), 'true');
+    assert.equal(input.value, '/missing');
+    resetWorkspaceFolderPickerForTests();
+    window.close();
+  });
+
   test('reuses existing overlay DOM and still wires listeners after reset', async () => {
     setupDom();
     resetWorkspaceFolderPickerForTests();

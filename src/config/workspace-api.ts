@@ -53,6 +53,8 @@ export interface WorkspacePickResult {
 export interface WorkspaceBrowseEntry {
   name: string;
   path: string;
+  /** A dot-folder; the server lists these after the rest. */
+  hidden?: boolean;
 }
 
 export interface WorkspaceBrowseResult {

@@ -98,9 +98,10 @@ async function listBrowseRoots() {
 }
 
 /**
- * List child directories of a resolved path (names only, sorted).
+ * List child directories of a resolved path, sorted by name with dot-folders
+ * (`hidden: true`) last, so a picker that shows them can append them as a group.
  * @param {string} resolved
- * @returns {Promise<Array<{ name: string, path: string }>>}
+ * @returns {Promise<Array<{ name: string, path: string, hidden: boolean }>>}
  */
 async function listChildDirectories(resolved) {
   const dirents = await fs.readdir(resolved, { withFileTypes: true });
@@ -115,18 +116,36 @@ async function listChildDirectories(resolved) {
     dirs.push({
       name: ent.name,
       path: path.join(resolved, ent.name),
+      hidden: ent.name.startsWith('.'),
     });
   }
-  dirs.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  dirs.sort((a, b) => Number(a.hidden) - Number(b.hidden)
+    || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
   return dirs;
 }
 
 /**
+ * Read a typed or pasted path the way a person means it: drop the quotes
+ * Explorer's "Copy as path" adds, and expand a leading `~` to the home folder.
+ * @param {string} value trimmed input
+ * @returns {string}
+ */
+function normalizeBrowseInput(value) {
+  let text = value;
+  const quoted = /^(["'])(.*)\1$/.exec(text);
+  if (quoted) text = quoted[2].trim();
+  if (text === '~') return os.homedir();
+  if (/^~[\\/]/.test(text)) return path.join(os.homedir(), text.slice(2));
+  return text;
+}
+
+/**
  * @param {string | null | undefined} userPath Empty or omitted → roots; otherwise list that folder.
- * @returns {Promise<{ path: string, parent: string | null, entries: Array<{ name: string, path: string }> }>}
+ *   A path to a file lists the folder that holds it.
+ * @returns {Promise<{ path: string, parent: string | null, entries: Array<{ name: string, path: string, hidden?: boolean }> }>}
  */
 export async function browseWorkspaceFolders(userPath) {
-  const trimmed = typeof userPath === 'string' ? userPath.trim() : '';
+  const trimmed = typeof userPath === 'string' ? normalizeBrowseInput(userPath.trim()) : '';
   if (!trimmed) {
     return {
       path: '',
@@ -135,14 +154,16 @@ export async function browseWorkspaceFolders(userPath) {
     };
   }
 
-  const resolved = path.resolve(trimmed);
+  let resolved = path.resolve(trimmed);
   let stat;
   try {
     stat = await fs.stat(resolved);
   } catch {
     throw new Error(`Folder does not exist: ${resolved}`);
   }
-  if (!stat.isDirectory()) {
+  if (stat.isFile()) {
+    resolved = path.dirname(resolved);
+  } else if (!stat.isDirectory()) {
     throw new Error('Path must be a directory');
   }
 
