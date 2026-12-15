@@ -4,6 +4,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 import { getBrainDir } from './paths.js';
 
 function statePath() {
@@ -30,13 +31,7 @@ async function loadState() {
 async function saveState(chats) {
   const filePath = statePath();
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.tmp`;
-  await fs.writeFile(
-    tmp,
-    `${JSON.stringify({ version: 1, chats }, null, 2)}\n`,
-    'utf8',
-  );
-  await fs.rename(tmp, filePath);
+  await writeFileAtomic(filePath, `${JSON.stringify({ version: 1, chats }, null, 2)}\n`);
 }
 
 /**

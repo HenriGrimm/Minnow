@@ -31,6 +31,7 @@ import {
   scheduleEntryVectorSync,
   syncDeleteEntryVector,
 } from './vector-sync.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 const WIKILINK_RE = /\[\[([^\]]+)\]\]/g;
 const DEFAULT_CATALOG = { version: 1, generatedAt: null, pages: [] };
@@ -486,9 +487,7 @@ export async function loadCatalog() {
 }
 
 async function saveCatalog(catalog) {
-  const tmp = `${getCatalogPath()}.tmp`;
-  await fs.writeFile(tmp, `${JSON.stringify(catalog, null, 2)}\n`, 'utf8');
-  await fs.rename(tmp, getCatalogPath());
+  await writeFileAtomic(getCatalogPath(), `${JSON.stringify(catalog, null, 2)}\n`);
 }
 
 /** Re-scan pages/ and rebuild catalog.json from frontmatter (cache only). */

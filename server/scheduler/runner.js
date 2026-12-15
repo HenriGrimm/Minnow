@@ -28,7 +28,6 @@ import { resolveJobWorkspacePath } from './workspace.js';
 import { getSchedulerServerBaseUrl } from './server-base-url.js';
 import { resolveJobRunModel } from './resolve-job-model.js';
 import { applyNodeRuntimeEnv } from '../lsp/node-runtime.js';
-import { renameSchedulerFile } from './atomic-file.js';
 import { resolveHeadlessRunEntry } from './headless-entry.js';
 import {
   applyLiveEvent,
@@ -44,6 +43,7 @@ import { recordActivity } from './activity.js';
 import { NOTHING_TO_DO } from '../../src/lib/automation-presets.mjs';
 import { killProcessTreeAndWait } from '../terminal-runner.js';
 import { getHostBootId, ownsHome } from '../runtime/host-lock.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 /** Default subprocess timeout per job run. */
 export const DEFAULT_RUN_TIMEOUT_MS = 10 * 60_000;
@@ -138,9 +138,7 @@ async function upsertRun(jobId, run) {
     pruned = true;
   }
 
-  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  await fs.writeFile(tmp, `${JSON.stringify(history, null, 2)}\n`, 'utf8');
-  await renameSchedulerFile(tmp, filePath);
+  await writeFileAtomic(filePath, `${JSON.stringify(history, null, 2)}\n`);
   if (pruned) {
     await pruneRunTranscripts(jobId, history.runs.map((row) => row.id)).catch(() => {});
   }

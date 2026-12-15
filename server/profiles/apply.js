@@ -10,6 +10,7 @@ import { resetSubAgentServerConfigCache } from '../sub-agents/config.js';
 import { mergeConfigMeta, normalizeSubAgentsConfig, normalizeToolConfig, validateUserRulesSettings } from '../config/validators.js';
 import { getMinnowHome } from '../config/home.js';
 import { workAgentsOverridesPath } from '../work-agents/paths.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 /**
  * Flatten rules.json into legacy profile text for portable bundles.
@@ -115,9 +116,7 @@ async function mergeWorkAgentsFromBundle(bundleAgents, existing) {
     };
   }
   const filePath = workAgentsOverridesPath();
-  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  await fs.writeFile(tmp, `${JSON.stringify(merged, null, 2)}\n`, 'utf8');
-  await fs.rename(tmp, filePath);
+  await writeFileAtomic(filePath, `${JSON.stringify(merged, null, 2)}\n`);
   return merged;
 }
 

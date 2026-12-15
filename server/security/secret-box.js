@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { getMinnowHome } from '../config/home.js';
-import { renameFileWithRetry } from '../runtime/atomic-file.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 const ENVELOPE_VERSION = 1;
 const ALGORITHM = 'aes-256-gcm';
@@ -306,18 +306,17 @@ export async function writeEncryptedJsonFile(filePath, value) {
   const envelope = await encryptSecretPayload(plaintext);
   const content = `${JSON.stringify(envelope, null, 2)}\n`;
 
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  await fs.writeFile(tmp, content, 'utf8');
-
-  const written = await fs.readFile(tmp, 'utf8');
-  const verify = JSON.parse(written);
-  if (!isEncryptedSecretPayload(verify)) {
-    throw new Error('Failed to verify encrypted secret write');
-  }
-  await decryptSecretPayload(verify);
-
-  await renameFileWithRetry(tmp, filePath);
+  await writeFileAtomic(filePath, content, {
+    mode: 0o600,
+    // Read the temp back: a secret that cannot be decrypted never replaces a good one.
+    beforeRename: async (tmp) => {
+      const verify = JSON.parse(await fs.readFile(tmp, 'utf8'));
+      if (!isEncryptedSecretPayload(verify)) {
+        throw new Error('Failed to verify encrypted secret write');
+      }
+      await decryptSecretPayload(verify);
+    },
+  });
   await chmodSafe(filePath, 0o600);
 }
 

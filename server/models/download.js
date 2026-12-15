@@ -19,6 +19,7 @@ import { getDownloadsIndexPath, getModelsRoot, repoDownloadDir } from './paths.j
 import { validateJobId, validateRepoId } from './validate.js';
 import { invalidateCachedModelsCache } from './cached.js';
 import { assertFreeSpace, freeBytesAt, isDiskFullError, sizeLabel, volumeOf } from '../runtime/disk-space.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 const MIN_FREE_BYTES = 500 * 1024 * 1024;
 
@@ -214,9 +215,7 @@ async function saveJobs() {
   const pending = saveQueue.then(async () => {
     await fsp.mkdir(path.dirname(indexPath), { recursive: true });
     if (generation !== persistGeneration) return;
-    const temporary = `${indexPath}.tmp`;
-    await fsp.writeFile(temporary, `${snapshot}\n`, 'utf8');
-    await fsp.rename(temporary, indexPath);
+    await writeFileAtomic(indexPath, `${snapshot}\n`);
   });
   saveQueue = pending.catch(() => {});
   await pending;

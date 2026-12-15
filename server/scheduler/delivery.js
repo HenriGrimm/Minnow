@@ -7,6 +7,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { ensureMinnowLayout } from '../config/home.js';
 import { schedulerNotificationsPath } from './paths.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 const MAX_NOTIFICATIONS = 200;
 
@@ -50,9 +51,7 @@ async function readStore() {
 async function writeStore(store) {
   const filePath = schedulerNotificationsPath();
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  await fs.writeFile(tmp, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
-  await fs.rename(tmp, filePath);
+  await writeFileAtomic(filePath, `${JSON.stringify(store, null, 2)}\n`);
 }
 
 /**

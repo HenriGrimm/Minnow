@@ -11,7 +11,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { schedulerRunsDir } from './paths.js';
-import { renameSchedulerFile } from './atomic-file.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 const MAX_MESSAGES = 400;
 const MAX_TOOL_CONTENT = 12_000;
@@ -327,9 +327,7 @@ export async function persistRunTranscript(jobId, runId) {
   };
   const target = transcriptPath(jobId, runId);
   await fs.mkdir(path.dirname(target), { recursive: true });
-  const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
-  await fs.writeFile(tmp, JSON.stringify(payload), 'utf8');
-  await renameSchedulerFile(tmp, target);
+  await writeFileAtomic(target, JSON.stringify(payload));
 }
 
 /** @param {string} jobId @param {string} runId */

@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { schedulerRunsDir } from './paths.js';
-import { renameSchedulerFile } from './atomic-file.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 const MAX_EVENTS = 200;
 const TONES = new Set(['run', 'ok', 'fail', 'warn', 'skip']);
@@ -48,9 +48,7 @@ export function recordActivity(input) {
     });
     const target = activityPath();
     await fs.mkdir(path.dirname(target), { recursive: true });
-    const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
-    await fs.writeFile(tmp, `${JSON.stringify({ version: 1, events: events.slice(0, MAX_EVENTS) })}\n`, 'utf8');
-    await renameSchedulerFile(tmp, target);
+    await writeFileAtomic(target, `${JSON.stringify({ version: 1, events: events.slice(0, MAX_EVENTS) })}\n`);
   });
   writeQueue = run.catch((error) => {
     console.warn('[scheduler] activity write failed:', error instanceof Error ? error.message : error);
@@ -71,9 +69,7 @@ export function forgetJobActivity(jobId) {
     const kept = events.filter((event) => event.jobId !== jobId);
     if (kept.length === events.length) return;
     const target = activityPath();
-    const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
-    await fs.writeFile(tmp, `${JSON.stringify({ version: 1, events: kept })}\n`, 'utf8');
-    await renameSchedulerFile(tmp, target);
+    await writeFileAtomic(target, `${JSON.stringify({ version: 1, events: kept })}\n`);
   });
   writeQueue = run.catch(() => {});
   return writeQueue;

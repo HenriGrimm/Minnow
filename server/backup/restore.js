@@ -37,6 +37,7 @@ import {
   restorePendingPath,
   restoreStagingDir,
 } from './restore-apply.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 /** Extra room demanded beyond the archive's unpacked size before staging. */
 const FREE_SPACE_MARGIN = 1.1;
@@ -437,9 +438,7 @@ export async function stageRestore({ home, archivePath, passphrase, categories, 
     warnings,
   };
   const markerPath = restorePendingPath(resolvedHome);
-  const tmp = `${markerPath}.tmp-${process.pid}-${Date.now()}`;
-  await fsp.writeFile(tmp, `${JSON.stringify(marker, null, 2)}\n`, 'utf8');
-  await fsp.rename(tmp, markerPath);
+  await writeFileAtomic(markerPath, `${JSON.stringify(marker, null, 2)}\n`);
 
   return { id, files: doneFiles, bytes: doneBytes, categories: wanted, warnings, restartRequired: true };
 }

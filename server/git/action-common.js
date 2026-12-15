@@ -5,6 +5,7 @@ import { gh, requireForge, processError } from './forge-ops.js';
 import { runProcess } from '../process-runner.js';
 import { getEffectiveWorkspaceRoot } from '../runtime/path-access.js';
 import { validateAllowedWorkspaceRoot } from '../chats-workspace/paths.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 export async function actionRoot(cwd) {
   const root = await fs.realpath(cwd || getEffectiveWorkspaceRoot());
@@ -39,9 +40,7 @@ export async function inside(root, relative, mustExist = true) {
 
 export async function writeJson(file, value) {
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${randomUUID()}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(value, null, 2) + '\n');
-  await fs.rename(tmp, file);
+  await writeFileAtomic(file, JSON.stringify(value, null, 2) + '\n');
 }
 
 export async function remoteContext(cwd) {

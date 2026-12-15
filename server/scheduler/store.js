@@ -14,7 +14,7 @@ import {
 } from '../security/secret-box.js';
 import { computeNextRun, computeResumedNextRun, validateSchedule } from './schedule.js';
 import { schedulerJobsPath } from './paths.js';
-import { renameSchedulerFile } from './atomic-file.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 import { normalizeGithubWatch } from './github-watch-config.js';
 import { readWatchLedger } from './github-watch-store.js';
 import {
@@ -231,10 +231,7 @@ async function readStoreUnlocked() {
 async function writeStoreUnlocked(store) {
   const filePath = schedulerJobsPath();
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  const payload = `${JSON.stringify(store, null, 2)}\n`;
-  await fs.writeFile(tmp, payload, 'utf8');
-  await renameSchedulerFile(tmp, filePath);
+  await writeFileAtomic(filePath, `${JSON.stringify(store, null, 2)}\n`);
 }
 
 /** List all jobs with decrypted prompts for the local settings UI. */

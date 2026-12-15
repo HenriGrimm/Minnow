@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { getBrainDir } from './paths.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 /** @typedef {'agent-read' | 'agent-write' | 'synthesis-write' | 'proposal-accepted'} BrainUsageKind */
 
@@ -75,9 +76,7 @@ export async function recordBrainUsage(kind, now = new Date()) {
 
     const filePath = usagePath();
     await fs.mkdir(path.dirname(filePath), { recursive: true });
-    const tmp = `${filePath}.tmp`;
-    await fs.writeFile(tmp, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
-    await fs.rename(tmp, filePath);
+    await writeFileAtomic(filePath, `${JSON.stringify(store, null, 2)}\n`);
   } catch {
   }
 }

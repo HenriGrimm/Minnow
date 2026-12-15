@@ -16,6 +16,7 @@ import {
 } from '../security/secret-box.js';
 import { defaultCategoryIds, normalizeCategoryIds } from './catalog.js';
 import { assertUsablePassphrase, BackupError, isPathInside } from './export.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 export const SNAPSHOT_FREQUENCIES = /** @type {const} */ (['daily', 'weekly']);
 export const SNAPSHOT_KEEP_MIN = 1;
@@ -147,9 +148,7 @@ async function readUnlocked() {
 async function writeUnlocked(settings) {
   const filePath = backupSettingsPath();
   await fsp.mkdir(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  await fsp.writeFile(tmp, `${JSON.stringify(settings, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-  await fsp.rename(tmp, filePath);
+  await writeFileAtomic(filePath, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
 }
 
 /** Stored settings, including the sealed passphrase. Server-side callers only. */

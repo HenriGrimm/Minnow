@@ -3,7 +3,8 @@
  */
 
 import fs from 'node:fs/promises';
-import { renameFileWithRetry } from '../runtime/atomic-file.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
+import { withFileWriteLocks } from '../workspace/file-write-lock.js';
 import path from 'node:path';
 import { getMinnowHome } from '../config/home.js';
 import { invalidateNativePolicyBeforeWrite } from '../chats/native-policy-monitor.js';
@@ -43,11 +44,29 @@ export async function readCapabilities(id) {
  */
 export async function writeCapabilities(id, file) {
   validateProviderId(id);
+  return withFileWriteLocks([capabilitiesPath(id)], () => writeCapabilitiesUnlocked(id, file));
+}
+
+/**
+ * Read, change and write one provider's capabilities as a single step. Probes
+ * finish their network work first and merge onto the latest file here, so two
+ * probes (or a probe and a model start) never drop each other's results.
+ * @param {string} id
+ * @param {(existing: object) => object | Promise<object>} mutator
+ */
+export async function updateCapabilities(id, mutator) {
+  validateProviderId(id);
+  return withFileWriteLocks([capabilitiesPath(id)], async () =>
+    writeCapabilitiesUnlocked(id, await mutator(await readCapabilities(id))));
+}
+
+/**
+ * @param {string} id
+ * @param {object} file
+ */
+async function writeCapabilitiesUnlocked(id, file) {
   const normalized = normalizeCapabilitiesFile(file);
-  const dir = path.dirname(capabilitiesPath(id));
-  await fs.mkdir(dir, { recursive: true });
   const target = capabilitiesPath(id);
-  const tmp = `${target}.tmp-${process.pid}-${Date.now()}`;
   const payload = {
     schemaVersion: SCHEMA_VERSION,
     providerId: id,
@@ -60,9 +79,9 @@ export async function writeCapabilities(id, file) {
     probeError: normalized.probeError ?? null,
     models: normalized.models || {},
   };
-  await fs.writeFile(tmp, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
-  invalidateNativePolicyBeforeWrite(`providers/${id}/capabilities.json`);
-  await renameFileWithRetry(tmp, target);
+  await writeFileAtomic(target, `${JSON.stringify(payload, null, 2)}\n`, {
+    beforeRename: async () => invalidateNativePolicyBeforeWrite(`providers/${id}/capabilities.json`),
+  });
   return payload;
 }
 
@@ -72,12 +91,11 @@ export async function writeCapabilities(id, file) {
  * @param {boolean} supportsThinkingBudget
  */
 export async function setProviderThinkingBudgetSupport(id, supportsThinkingBudget) {
-  const existing = await readCapabilities(id);
-  return writeCapabilities(id, {
+  return updateCapabilities(id, (existing) => ({
     ...existing,
     supportsThinkingBudget: supportsThinkingBudget === true,
     probedAt: new Date().toISOString(),
-  });
+  }));
 }
 
 /** Fields a live chat probe may have already settled. */
@@ -126,18 +144,19 @@ export function mergeModelCapabilityEntry(existing, patch) {
  * @param {{ probedAt?: string, apiKind?: string }} meta
  */
 export async function mergeCapabilities(id, modelPatches, meta = {}) {
-  const existing = await readCapabilities(id);
-  const models = { ...existing.models };
-  for (const [modelId, patch] of Object.entries(modelPatches)) {
-    models[modelId] = mergeModelCapabilityEntry(models[modelId], patch);
-  }
-  return writeCapabilities(id, {
-    ...existing,
-    providerId: id,
-    probedAt: meta.probedAt || new Date().toISOString(),
-    apiKind: meta.apiKind || existing.apiKind,
-    models,
-    ...meta.providerFields,
+  return updateCapabilities(id, (existing) => {
+    const models = { ...existing.models };
+    for (const [modelId, patch] of Object.entries(modelPatches)) {
+      models[modelId] = mergeModelCapabilityEntry(models[modelId], patch);
+    }
+    return {
+      ...existing,
+      providerId: id,
+      probedAt: meta.probedAt || new Date().toISOString(),
+      apiKind: meta.apiKind || existing.apiKind,
+      models,
+      ...meta.providerFields,
+    };
   });
 }
 

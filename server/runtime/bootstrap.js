@@ -24,6 +24,7 @@ import { recomputeAllNextRuns } from '../scheduler/store.js';
 import { applyPendingRestore } from '../backup/restore-apply.js';
 import { startBackupScheduleLoop } from '../backup/schedule.js';
 import { claimHostLock } from './host-lock.js';
+import { sweepStaleTempFilesAtBoot } from './temp-sweep.js';
 import { ensureChatPreparationArtifact } from './chat-preparation-artifact.js';
 import { activateDevToolsPath } from '../system/dev-tools.js';
 
@@ -76,6 +77,10 @@ export async function bootstrapMinnowRuntime() {
   });
   setImmediate(() => {
     void snapshotSessionsDbIfDue();
+  });
+  // This process owns the home and any staged restore is in place by now.
+  setImmediate(() => {
+    void sweepStaleTempFilesAtBoot();
   });
   startBackupScheduleLoop();
   const homePath = getMinnowHome();

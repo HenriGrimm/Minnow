@@ -5,6 +5,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 const STORE_VERSION = 1;
 
@@ -112,7 +113,6 @@ export function createVectorStore(getPaths, opts = {}) {
 
   /** Atomic write of the full vector store. */
   async function writeStore(storePath, store) {
-    const tmp = `${storePath}.${process.pid}.${Date.now()}.tmp`;
     const payload = {
       version: STORE_VERSION,
       model: store.model ?? '',
@@ -120,9 +120,9 @@ export function createVectorStore(getPaths, opts = {}) {
       dim: store.dim ?? 0,
       vectors: store.vectors ?? {},
     };
-    await fs.mkdir(path.dirname(storePath), { recursive: true });
-    await fs.writeFile(tmp, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
-    await fs.rename(tmp, storePath);
+    // Retries a brief Windows sharing lock and always removes the temp: a failed
+    // plain rename used to strand a multi-megabyte copy that backups then carried.
+    await writeFileAtomic(storePath, `${JSON.stringify(payload, null, 2)}\n`);
   }
 
   async function saveVectorStore(store) {

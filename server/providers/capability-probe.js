@@ -4,7 +4,7 @@ import {
   capabilitiesFileExists,
   mergeCapabilities,
   readCapabilities,
-  writeCapabilities,
+  updateCapabilities,
 } from './capabilities-store.js';
 import { validateProviderId } from './validate.js';
 import { generateText, streamText } from 'ai';
@@ -1018,26 +1018,36 @@ export async function probeProviderCapabilities(id, options = {}) {
     : runtime.profile.apiKind;
 
   if (resolvedApi === 'anthropic-v1') {
-    const existing = await readCapabilities(id);
-    const models = { ...existing.models };
-    if (modelId) {
-      models[modelId] = {
-        ...(models[modelId] || {}),
-        api: 'anthropic-v1',
-        structuredOutput: false,
-        denyReason: ANTHROPIC_STRUCTURED_PROBE_MSG,
-      };
-    }
-
+    // Probe first, then merge onto the file as it is now: the probe takes seconds.
     const openAiProbeModelId = findOpenAiModelForStructuredProbe(runtime, catalog, options);
-    if (openAiProbeModelId) {
-      const probeResults = await runStructuredOutputHttpProbe(runtime, openAiProbeModelId);
+    const probeResults = openAiProbeModelId
+      ? await runStructuredOutputHttpProbe(runtime, openAiProbeModelId)
+      : null;
+    return updateCapabilities(id, (existing) => {
+      const models = { ...existing.models };
+      if (modelId) {
+        models[modelId] = {
+          ...(models[modelId] || {}),
+          api: 'anthropic-v1',
+          structuredOutput: false,
+          denyReason: ANTHROPIC_STRUCTURED_PROBE_MSG,
+        };
+      }
+      if (!openAiProbeModelId || !probeResults) {
+        return {
+          ...existing,
+          providerId: id,
+          probedAt: new Date().toISOString(),
+          apiKind: runtime.profile.apiKind,
+          models,
+        };
+      }
       models[openAiProbeModelId] = {
         ...(models[openAiProbeModelId] || {}),
         structuredOutput: probeResults.withTools.ok || probeResults.structuredOnly.ok,
         denyReason: null,
       };
-      return writeCapabilities(id, {
+      return {
         ...existing,
         providerId: id,
         probedAt: new Date().toISOString(),
@@ -1047,41 +1057,32 @@ export async function probeProviderCapabilities(id, options = {}) {
         structuredOutputStreaming: probeResults.streaming.ok,
         probeError: probeResults.probeError,
         models,
-      });
-    }
-
-    return writeCapabilities(id, {
-      ...existing,
-      providerId: id,
-      probedAt: new Date().toISOString(),
-      apiKind: runtime.profile.apiKind,
-      models,
+      };
     });
   }
 
   const probeModelId = await resolveStructuredProbeModelId(id, options);
   const probeResults = await runStructuredOutputHttpProbe(runtime, probeModelId);
 
-  const existing = await readCapabilities(id);
-  const models = { ...existing.models };
-
-  if (probeModelId) {
-    models[probeModelId] = {
-      ...(models[probeModelId] || {}),
-      structuredOutput: probeResults.withTools.ok || probeResults.structuredOnly.ok,
-      denyReason: null,
+  return updateCapabilities(id, (existing) => {
+    const models = { ...existing.models };
+    if (probeModelId) {
+      models[probeModelId] = {
+        ...(models[probeModelId] || {}),
+        structuredOutput: probeResults.withTools.ok || probeResults.structuredOnly.ok,
+        denyReason: null,
+      };
+    }
+    return {
+      ...existing,
+      providerId: id,
+      probedAt: new Date().toISOString(),
+      apiKind: runtime.profile.apiKind,
+      structuredOutput: probeResults.structuredOnly.ok,
+      structuredOutputWithTools: probeResults.withTools.ok,
+      structuredOutputStreaming: probeResults.streaming.ok,
+      probeError: probeResults.probeError,
+      models,
     };
-  }
-
-  return writeCapabilities(id, {
-    ...existing,
-    providerId: id,
-    probedAt: new Date().toISOString(),
-    apiKind: runtime.profile.apiKind,
-    structuredOutput: probeResults.structuredOnly.ok,
-    structuredOutputWithTools: probeResults.withTools.ok,
-    structuredOutputStreaming: probeResults.streaming.ok,
-    probeError: probeResults.probeError,
-    models,
   });
 }

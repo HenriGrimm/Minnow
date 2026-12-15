@@ -10,6 +10,7 @@
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 const ANNOTATIONS_RELATIVE_PATH = path.join('.minnow', 'design', 'annotations.json');
 const EMPTY_PAGE = { shapes: [], pins: [] };
@@ -69,9 +70,7 @@ async function writeAllAnnotations(deps, data) {
     deps.resolveSafePath(ANNOTATIONS_RELATIVE_PATH, { write: true }),
   );
   await fs.mkdir(path.dirname(absPath), { recursive: true });
-  const tmp = `${absPath}.tmp-${process.pid}-${Date.now()}`;
-  await fs.writeFile(tmp, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
-  await fs.rename(tmp, absPath);
+  await writeFileAtomic(absPath, `${JSON.stringify(data, null, 2)}\n`);
 }
 
 function normalizePageAnnotations(raw) {

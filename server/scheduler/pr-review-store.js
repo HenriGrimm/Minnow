@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { schedulerRunsDir } from './paths.js';
-import { renameSchedulerFile } from './atomic-file.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 export const MAX_LEDGER_ROWS = 300;
 
@@ -35,9 +35,7 @@ export async function writeReviewLedger(repository, ledger) {
     const settled = ledger.pulls.filter((row) => isSettledPhase(row.phase)).slice(-(MAX_LEDGER_ROWS - active.length));
     ledger.pulls = [...settled, ...active];
   }
-  const temp = `${target}.tmp-${process.pid}-${Date.now()}`;
-  await fs.writeFile(temp, `${JSON.stringify(ledger, null, 2)}\n`);
-  await renameSchedulerFile(temp, target);
+  await writeFileAtomic(target, `${JSON.stringify(ledger, null, 2)}\n`);
 }
 
 export const SETTLED_PHASES = new Set(['queued', 'merged', 'approved', 'commented', 'changes_requested', 'skipped', 'blocked']);

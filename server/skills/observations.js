@@ -12,6 +12,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { getUserSkillsRoot } from './scan.js';
 import { TITLE_STOP, titleKeywords } from '../brain/synthesis.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 /** @typedef {'open' | 'proposed'} ObservationStatus */
 
@@ -61,9 +62,7 @@ async function loadStore() {
 async function saveStore(store) {
   const filePath = observationsPath();
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.tmp`;
-  await fs.writeFile(tmp, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
-  await fs.rename(tmp, filePath);
+  await writeFileAtomic(filePath, `${JSON.stringify(store, null, 2)}\n`);
 }
 
 /**

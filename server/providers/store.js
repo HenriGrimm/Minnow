@@ -3,7 +3,7 @@
  */
 
 import fs from 'node:fs/promises';
-import { renameFileWithRetry } from '../runtime/atomic-file.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 import { invalidateNativePolicyBeforeWrite, invalidateNativeProviderBeforeWrite } from '../chats/native-policy-monitor.js';
 import path from 'node:path';
 import { getMinnowHome } from '../config/home.js';
@@ -185,11 +185,10 @@ async function writeProfile(id, input) {
   const dir = providerDir(id);
   await fs.mkdir(dir, { recursive: true });
   const file = path.join(dir, 'profile.json');
-  const tmp = `${file}.tmp-${process.pid}-${Date.now()}`;
   const previous = await readProfile(id).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
-  await fs.writeFile(tmp, `${JSON.stringify(profile, null, 2)}\n`, 'utf8');
-  invalidateNativeProviderBeforeWrite(previous, profile);
-  await renameFileWithRetry(tmp, file);
+  await writeFileAtomic(file, `${JSON.stringify(profile, null, 2)}\n`, {
+    beforeRename: async () => invalidateNativeProviderBeforeWrite(previous, profile),
+  });
   invalidateProviderCatalog(id);
 }
 

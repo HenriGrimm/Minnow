@@ -13,6 +13,7 @@ import {
   captureCurrentSettings,
   saveRollbackSnapshot,
 } from './apply.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 function profilesDir() {
   return path.join(getMinnowHome(), 'profiles');
@@ -98,9 +99,7 @@ export async function saveProfileFile(bundle) {
   };
 
   const full = profilePath(id);
-  const tmp = `${full}.tmp-${process.pid}-${Date.now()}`;
-  await fs.writeFile(tmp, `${JSON.stringify(toWrite, null, 2)}\n`, 'utf8');
-  await fs.rename(tmp, full);
+  await writeFileAtomic(full, `${JSON.stringify(toWrite, null, 2)}\n`);
   return toWrite;
 }
 

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { schedulerRunsDir } from './paths.js';
-import { renameSchedulerFile } from './atomic-file.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 export function watcherKey(repository) {
   return createHash('sha256').update(repository.toLowerCase()).digest('hex').slice(0, 20);
@@ -26,9 +26,7 @@ export async function readWatchLedger(repository) {
 export async function writeWatchLedger(repository, ledger) {
   const target = ledgerPath(repository);
   await fs.mkdir(path.dirname(target), { recursive: true });
-  const temp = `${target}.tmp-${process.pid}`;
-  await fs.writeFile(temp, `${JSON.stringify(ledger, null, 2)}\n`);
-  await renameSchedulerFile(temp, target);
+  await writeFileAtomic(target, `${JSON.stringify(ledger, null, 2)}\n`);
 }
 
 const busy = new Set();

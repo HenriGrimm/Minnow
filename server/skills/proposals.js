@@ -7,6 +7,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { getUserSkillsRoot } from './scan.js';
 import { loadSynthesisConfig } from '../memory/synthesis-config.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 /** @typedef {'pending' | 'accepted' | 'rejected'} ProposalStatus */
 
@@ -54,9 +55,7 @@ async function loadStore() {
 async function saveStore(store) {
   const filePath = proposalsPath();
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.tmp`;
-  await fs.writeFile(tmp, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
-  await fs.rename(tmp, filePath);
+  await writeFileAtomic(filePath, `${JSON.stringify(store, null, 2)}\n`);
 }
 
 /**

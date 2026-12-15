@@ -5,6 +5,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 /** @typedef {'identity' | 'preference' | 'fact' | 'contact' | 'project' | 'goal'} MemoryCategory */
 /** @typedef {'pending' | 'accepted' | 'rejected'} ProposalStatus */
@@ -78,9 +79,7 @@ export function createProposals(getPaths, deps) {
   async function saveStore(store) {
     const filePath = getPaths().proposalsPath;
     await fs.mkdir(path.dirname(filePath), { recursive: true });
-    const tmp = `${filePath}.tmp`;
-    await fs.writeFile(tmp, `${JSON.stringify(store, null, 2)}\n`, 'utf8');
-    await fs.rename(tmp, filePath);
+    await writeFileAtomic(filePath, `${JSON.stringify(store, null, 2)}\n`);
   }
 
   /**

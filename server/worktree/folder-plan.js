@@ -15,6 +15,7 @@ import { folderIdFromName, getAddedFolders } from '../workspace/folders.js';
 import { multiRepoSources } from './multi-repo.js';
 import { getRepoWorktreesDir } from './paths.js';
 import { isSafeMount, mountContains } from './worktree-manifest.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 const git = (cwd, args) => runProcess('git', args, { cwd, timeout: 30_000 });
 const key = (value) => (process.platform === 'win32' ? path.resolve(value).toLowerCase() : path.resolve(value));
@@ -197,9 +198,7 @@ export function saveSharedChoice(main, chatId, shared) {
     if (chatId) choices.chats.set(chatId, ids);
     const file = choiceFile(main);
     await fs.mkdir(path.dirname(file), { recursive: true });
-    const pending = `${file}.${process.pid}.tmp`;
-    await fs.writeFile(pending, `${JSON.stringify({ shared: ids, chats: Object.fromEntries([...choices.chats].slice(-MAX_CHATS)) }, null, 2)}\n`, 'utf8');
-    await fs.rename(pending, file);
+    await writeFileAtomic(file, `${JSON.stringify({ shared: ids, chats: Object.fromEntries([...choices.chats].slice(-MAX_CHATS)) }, null, 2)}\n`);
   });
   return writing;
 }

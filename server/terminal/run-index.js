@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { getMinnowHome } from '../config/home.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 const INDEX_RETENTION_MS = 24 * 60 * 60 * 1000;
 
@@ -38,9 +39,7 @@ function enqueue(runId, fn) {
 
 async function atomicWriteJson(filePath, data) {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  await fs.writeFile(tmp, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
-  await fs.rename(tmp, filePath);
+  await writeFileAtomic(filePath, `${JSON.stringify(data, null, 2)}\n`);
 }
 
 /**

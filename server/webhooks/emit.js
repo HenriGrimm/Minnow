@@ -18,6 +18,7 @@ import {
   RETRY_BACKOFF_MS,
 } from './constants.js';
 import { webhooksDeliveriesPath } from './paths.js';
+import { writeFileAtomic } from '../runtime/atomic-file.js';
 import {
   getDeliveryTargetById,
   listDeliveryTargetsForEvent,
@@ -101,13 +102,11 @@ async function ensureDeliveriesLoaded() {
 async function persistDeliveries() {
   const filePath = webhooksDeliveriesPath();
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
   const payload = {
     version: 1,
     deliveries: deliveryLog.slice(-MAX_DELIVERY_LOG),
   };
-  await fs.writeFile(tmp, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
-  await fs.rename(tmp, filePath);
+  await writeFileAtomic(filePath, `${JSON.stringify(payload, null, 2)}\n`);
 }
 
 /**

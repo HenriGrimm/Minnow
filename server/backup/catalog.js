@@ -11,6 +11,8 @@
  * boot before anything else touches the home, so it must not import stores.
  */
 
+import { isAtomicTempName } from '../runtime/atomic-file.js';
+
 /**
  * @typedef {{
  *   path: string,
@@ -271,9 +273,14 @@ const CREDENTIAL_PATH_PATTERNS = [
   /^plugins\/connections\//,
 ];
 
-/** @param {string} name */
+/**
+ * Never archived: OS litter, SQLite sidecars, quarantines, and the temp files of
+ * any atomic write (every shape `isAtomicTempName` knows, not only
+ * `.tmp-<pid>-<ms>`).
+ * @param {string} name
+ */
 export function isJunkName(name) {
-  return JUNK_NAME_PATTERNS.some((pattern) => pattern.test(name));
+  return JUNK_NAME_PATTERNS.some((pattern) => pattern.test(name)) || isAtomicTempName(name);
 }
 
 /** @param {string} relPath home-relative, forward slashes */
