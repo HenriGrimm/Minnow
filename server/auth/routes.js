@@ -13,6 +13,9 @@ import { getHostDisplayName } from '../remote/host-name.js';
 import { clearDeviceCookie, setDeviceCookie } from './cookie.js';
 import { getDevice, listDevices, renameDevice, revokeDevice } from './device-store.js';
 import { createHandoffTicket, peekHandoffTicket } from './handoff.js';
+import { isLoopbackClient } from '../network/access.js';
+import { consumeHostLaunchTicket, writeHostLaunchFile } from '../runtime/host-launch.js';
+import { getSessionToken } from '../runtime/session-token.js';
 import {
   claimConnectSession,
   createConnectSession,
@@ -174,6 +177,23 @@ export function createAuthRoutesMiddleware(deps = {}) {
         return;
       }
 
+      if (pathname === '/api/auth/host-launch' && method === 'POST') {
+        // Only a tab on the desktop listener, opened by the launch file, from its own origin.
+        const origin = req.headers.origin;
+        const sameOrigin = !origin || (() => { try { return new URL(String(origin)).host === req.headers.host; } catch { return false; } })();
+        if (getRequestIngress(req) !== 'loopback' || !isLoopbackClient(req) || !sameOrigin) {
+          sendJson(res, 404, { error: 'Not found' });
+          return;
+        }
+        const body = await readJsonBody(req);
+        if (!consumeHostLaunchTicket(body.ticket)) {
+          sendJson(res, 401, { error: 'This link to Minnow expired. Open Minnow again from the terminal or the desktop app.' });
+          return;
+        }
+        sendJson(res, 200, { token: getSessionToken() });
+        return;
+      }
+
       if (pathname === '/api/auth/claim' && method === 'POST') {
         const body = await readJsonBody(req);
         const result = claimConnectSession({
@@ -267,6 +287,14 @@ export function createAuthRoutesMiddleware(deps = {}) {
       }
 
       // ── Host only ───────────────────────────────────────────────────────
+      // A local helper holding the host token (the dev Electron launcher's
+      // browser fallback) asks for a launch file to open a signed-in tab.
+      if (pathname === '/api/auth/host-launch/file' && method === 'POST') {
+        if (!requireHost(req, res)) return;
+        sendJson(res, 200, { url: writeHostLaunchFile(`http://${String(req.headers.host ?? '')}/`) });
+        return;
+      }
+
       if (pathname === '/api/auth/connect-sessions' && method === 'POST') {
         if (!requireHost(req, res)) return;
         const targets = connectTargets();

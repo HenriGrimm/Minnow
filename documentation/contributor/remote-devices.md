@@ -36,7 +36,7 @@ Config lives in `config.json` → `server.remote = { lan: { enabled, port }, any
 | Move | Device `POST /api/auth/handoff { purpose: 'move' }` → navigate to `<anywhere>/?handoff=<t>` | 10 min TTL. Adds an `other-origin` credential to the same device. |
 | Disconnect | Device `DELETE /api/auth/session` | Revokes credentials for the authenticated device and clears its cookie. Device management for any other device remains host-only. |
 
-Unauthenticated routes are exactly `host-info`, `claim`, `requests` (POST), `requests/:id` (GET) and `manifest` ([`auth-middleware.js`](../../server/runtime/auth-middleware.js) `isPairingBootstrapRoute`). `funnel` ingress adds a global budget of 30 bootstrap attempts per minute, and `host-info` hides the computer name unless a pairing window is open. Responses on remote ingress carry `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and HSTS on HTTPS.
+Unauthenticated routes are exactly `host-info`, `claim`, `requests` (POST), `requests/:id` (GET), `manifest`, and `host-launch` (POST, which answers only on `loopback` ingress from the same origin) ([`auth-middleware.js`](../../server/runtime/auth-middleware.js) `isPairingBootstrapRoute`). `funnel` ingress adds a global budget of 30 bootstrap attempts per minute, and `host-info` hides the computer name unless a pairing window is open. Responses on remote ingress carry `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and HSTS on HTTPS.
 
 ## Built-in Tailscale
 
@@ -56,6 +56,8 @@ The binary is located from `MINNOW_TAILNET_BIN`, then packaged `resources/bin/`,
 ## Phone client
 
 [`src/companion/bootstrap.ts`](../../src/companion/bootstrap.ts) runs before normal boot on any page without the host token:
+
+- A page on a loopback address is the desktop, never a phone: it trades a `#launch=` ticket from the browser launch file (or reuses this tab's earlier trade) for the host token, and otherwise shows **Open Minnow from the app**. The server injects the host token only into page loads that already carry it (the Electron shell's own navigations), so no phone flow ever runs there.
 
 - `/connect#t=…` → the connect screen (one button).
 - Otherwise it waits for `GET /api/auth/session`. A `401` + marker shows **Disconnected** if this browser was connected before, else **Connect this device** (Scan QR where the browser has `BarcodeDetector` and a secure context, Request access, code entry on the home network).

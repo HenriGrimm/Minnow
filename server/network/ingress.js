@@ -16,6 +16,8 @@ export const INGRESS_KINDS = /** @type {const} */ (['loopback', 'lan', 'tailnet'
 const socketIngress = new WeakMap();
 /** @type {WeakMap<object, IngressKind>} */
 const requestIngress = new WeakMap();
+/** Every Minnow listener, so the permission classifier knows which local ports are Minnow's own. */
+const taggedServers = new Set();
 
 /**
  * Tag every socket a server accepts with its ingress kind.
@@ -23,10 +25,22 @@ const requestIngress = new WeakMap();
  * @param {IngressKind} kind
  */
 export function tagServerIngress(server, kind) {
+  taggedServers.add(server);
   server.on('connection', (socket) => {
     socketIngress.set(socket, kind);
   });
+  server.once('close', () => taggedServers.delete(server));
   return server;
+}
+
+/** Ports Minnow's listeners are bound to right now. */
+export function ownListeningPorts() {
+  const ports = [];
+  for (const server of taggedServers) {
+    const address = server.address?.();
+    if (address && typeof address === 'object' && Number.isInteger(address.port)) ports.push(address.port);
+  }
+  return ports;
 }
 
 /**

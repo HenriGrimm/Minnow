@@ -301,8 +301,10 @@ const FLOOR_ENTRIES = [
   'webhooks/secrets', 'webhooks/secrets.json',
   // Agent CLI homes Minnow prepares hold copies of the CLIs' sign-ins and the MCP bridge credential.
   'cli-sessions', 'tmp/agent-cli', 'tmp/codex-app-server',
+  // A browser launch ticket trades for the session token once.
+  'run/launch.html',
 ];
-const FLOOR_RELATIVE = /^(?:\.key|session-token|secrets(?:\/.*)?|auth(?:\/.*)?|providers\/[^/]+\/secrets\.json(?:\.[^/]*)?|mcp\/secrets\.json(?:\.[^/]*)?|mcp\/oauth(?:\/.*)?|webhooks\/secrets(?:\.json)?(?:\/.*)?|cli-sessions(?:\/.*)?|tmp\/agent-cli(?:\/.*)?|tmp\/codex-app-server(?:\/.*)?)$/i;
+const FLOOR_RELATIVE = /^(?:\.key|session-token|secrets(?:\/.*)?|auth(?:\/.*)?|providers\/[^/]+\/secrets\.json(?:\.[^/]*)?|mcp\/secrets\.json(?:\.[^/]*)?|mcp\/oauth(?:\/.*)?|webhooks\/secrets(?:\.json)?(?:\/.*)?|cli-sessions(?:\/.*)?|tmp\/agent-cli(?:\/.*)?|tmp\/codex-app-server(?:\/.*)?|run\/launch\.html)$/i;
 
 function minnowHomesFor(homeDir, minnowHome) {
   return [minnowHome, homeDir ? `${homeDir}/.minnow` : ''].filter(Boolean).map(normSlashes);
@@ -855,6 +857,33 @@ const NETWORK_SHELL = [
   { re: /\b(scp|rsync|sftp)\b[^|;&]*:/, reason: 'Copies files to another machine' },
 ];
 
+/** Commands that fetch a URL named on their command line. */
+const URL_FETCH_COMMANDS = new Set(['curl', 'wget', 'invoke-webrequest', 'iwr', 'invoke-restmethod', 'irm', 'http', 'https', 'xh', 'httpie', 'aria2c']);
+/** The port Minnow's desktop listener prefers, when the caller does not say which ports are Minnow's. */
+const DEFAULT_MINNOW_PORTS = [9473];
+
+/**
+ * A fetch of Minnow's own server from the shell (`curl http://127.0.0.1:9473/…`)
+ * reaches the app the agent runs in, so it is never a plain read.
+ * @param {string[]} tokens
+ * @param {number[]} ownPorts
+ */
+function fetchesOwnServer(tokens, ownPorts) {
+  for (const raw of tokens.slice(1)) {
+    const token = raw.replace(/^[('"]+|[)'";,]+$/g, '').replace(/^--?[\w-]+=/, '');
+    const candidate = /^[a-z][\w+.-]*:\/\//i.test(token) ? token
+      : /^(localhost|127(?:\.\d+){3}|\[::1\])(:\d+)?(\/|$)/i.test(token) ? `http://${token}` : '';
+    if (!candidate) continue;
+    let url;
+    try { url = new URL(candidate); } catch { continue; }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:' && url.protocol !== 'ws:' && url.protocol !== 'wss:') continue;
+    if (categorizeUrl(`http://${url.host}/`)?.category !== 'loopback') continue;
+    const port = Number(url.port) || (url.protocol === 'https:' || url.protocol === 'wss:' ? 443 : 80);
+    if (ownPorts.includes(port)) return true;
+  }
+  return false;
+}
+
 export const SHARED_FOLDER_REASON = 'Changes a folder other chats share';
 
 function rmTargetsAreScoped(tokens, { roots, cwd, homeDir }) {
@@ -877,7 +906,8 @@ function rmTargetsAreScoped(tokens, { roots, cwd, homeDir }) {
  * worktree chat shares with the live copy, where changes are worth a question.
  * @returns {{ readOnly: boolean, risk: 'low'|'elevated'|'high', reasons: string[], external: boolean, prefix: string }}
  */
-export function classifyShellCommand(command, { workspaceRoot = '', workspaceRoots, sharedRoots = [], cwd = '', homeDir = '', minnowHome = '', envDirs = {}, _depth = 0 } = {}) {
+export function classifyShellCommand(command, { workspaceRoot = '', workspaceRoots, sharedRoots = [], cwd = '', homeDir = '', minnowHome = '', envDirs = {}, ownPorts, _depth = 0 } = {}) {
+  const minnowPorts = Array.isArray(ownPorts) && ownPorts.length ? ownPorts.map(Number).filter(Number.isInteger) : DEFAULT_MINNOW_PORTS;
   const text = String(command ?? '').trim();
   const roots = (workspaceRoots?.length ? workspaceRoots : [workspaceRoot]).map(normSlashes).filter(Boolean);
   homeDir = homeDir ? normSlashes(homeDir) : '';
@@ -967,7 +997,7 @@ export function classifyShellCommand(command, { workspaceRoot = '', workspaceRoo
     }
     if (inner) {
       const nested = classifyShellCommand(inner.script, {
-        workspaceRoots: roots, sharedRoots, cwd: start, homeDir, minnowHome, envDirs, _depth: _depth + 1,
+        workspaceRoots: roots, sharedRoots, cwd: start, homeDir, minnowHome, envDirs, ownPorts, _depth: _depth + 1,
       });
       if (!nested.readOnly) readOnly = false;
       if (nested.external) external = true;
@@ -1012,6 +1042,10 @@ export function classifyShellCommand(command, { workspaceRoot = '', workspaceRoo
         external = true;
         bump('elevated', /^glab/i.test(bin) ? 'Writes to GitLab' : 'Writes to GitHub');
       }
+    }
+    if (URL_FETCH_COMMANDS.has(bin.replace(/\.exe$/i, '').toLowerCase()) && fetchesOwnServer(tokens, minnowPorts)) {
+      segmentReadOnly = false;
+      bump('elevated', "Calls Minnow's own server");
     }
     // `PAGER=…`, `GIT_EXTERNAL_DIFF=…`, `LESSOPEN=…` can make a reader run a program.
     if (segmentReadOnly && assignments.some((a) => !isSafeEnvAssignment(a))) segmentReadOnly = false;
@@ -1117,6 +1151,7 @@ export function classifyToolCall(name, args = {}, options = {}) {
   const homeDir = options.homeDir ? normSlashes(options.homeDir) : '';
   const minnowHome = options.minnowHome ? normSlashes(options.minnowHome) : '';
   const envDirs = options.envDirs && typeof options.envDirs === 'object' ? options.envDirs : {};
+  const ownPorts = Array.isArray(options.ownPorts) ? options.ownPorts : undefined;
   const inWorkspace = (resolved) => roots.length === 0 || roots.some((r) => isUnder(resolved, r));
 
   const action = {
@@ -1235,7 +1270,7 @@ export function classifyToolCall(name, args = {}, options = {}) {
       action.detail = [str(a.name) || str(a.id), cmd].filter(Boolean).join(' · ');
       if (a.network === 'lan') bump('elevated', 'Exposes a server to your network');
       if (cmd) {
-        const shell = classifyShellCommand(cmd, { workspaceRoots: roots, sharedRoots, cwd: resolveActionPath(str(a.cwd), devServerRoot(a, workspaceRoot, folders), homeDir, folders), homeDir, minnowHome, envDirs });
+        const shell = classifyShellCommand(cmd, { workspaceRoots: roots, sharedRoots, cwd: resolveActionPath(str(a.cwd), devServerRoot(a, workspaceRoot, folders), homeDir, folders), homeDir, minnowHome, envDirs, ownPorts });
         if (shell.floor) action.floor = true;
         for (const r of shell.reasons) bump(shell.risk, r);
       }
@@ -1260,7 +1295,7 @@ export function classifyToolCall(name, args = {}, options = {}) {
       const resolved = resolveActionPath(cwd, workspaceRoot, homeDir, folders);
       if (!inWorkspace(resolved)) { action.external = true; action.outsidePath = resolved; bump('elevated', 'Runs outside this project'); }
     }
-    const shell = classifyShellCommand(command, { workspaceRoots: roots, sharedRoots, cwd: resolveActionPath(cwd, workspaceRoot, homeDir, folders), homeDir, minnowHome, envDirs });
+    const shell = classifyShellCommand(command, { workspaceRoots: roots, sharedRoots, cwd: resolveActionPath(cwd, workspaceRoot, homeDir, folders), homeDir, minnowHome, envDirs, ownPorts });
     if (shell.floor) action.floor = true;
     if (shell.readOnly) { action.kind = 'read'; action.mutates = false; }
     if (shell.external) action.external = true;

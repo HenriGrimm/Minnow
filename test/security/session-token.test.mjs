@@ -16,8 +16,8 @@ import {
 } from '../../server/runtime/session-token.js';
 import { addRequestAuthToHtml } from '../../server/runtime/spa-auth-html.js';
 
-function navigation(host, remoteAddress) {
-  return { headers: { host }, socket: { remoteAddress } };
+function navigation(host, remoteAddress, token) {
+  return { headers: { host, ...(token ? { 'x-minnow-token': token } : {}) }, socket: { remoteAddress } };
 }
 
 let homeDir;
@@ -127,17 +127,17 @@ describe('addRequestAuthToHtml', () => {
   beforeEach(() => setTestHome());
   afterEach(() => rmTestHome());
 
-  test('injects the host token for loopback navigations', () => {
+  test('injects the host token for loopback navigations that already hold it', () => {
     const html = '<html><head></head><body></body></html>';
     for (const peer of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
-      assert.match(addRequestAuthToHtml(html, navigation('127.0.0.1:9473', peer)), /__MINNOW_SESSION_TOKEN__/);
+      assert.match(addRequestAuthToHtml(html, navigation('127.0.0.1:9473', peer, getSessionToken())), /__MINNOW_SESSION_TOKEN__/);
     }
   });
 
   test('never exposes the host token to a LAN navigation', () => {
     const html = '<html><head></head><body></body></html>';
     for (const host of ['192.168.1.10:9473', '127.0.0.1:9473']) {
-      const output = addRequestAuthToHtml(html, navigation(host, '192.168.1.20'));
+      const output = addRequestAuthToHtml(html, navigation(host, '192.168.1.20', getSessionToken()));
       assert.equal(output, html);
       assert.equal(output.includes(getSessionToken()), false);
     }
@@ -145,6 +145,6 @@ describe('addRequestAuthToHtml', () => {
 
   test('requires a loopback Host even for a loopback peer', () => {
     const html = '<html><head></head><body></body></html>';
-    assert.equal(addRequestAuthToHtml(html, navigation('192.168.1.10:9473', '127.0.0.1')), html);
+    assert.equal(addRequestAuthToHtml(html, navigation('192.168.1.10:9473', '127.0.0.1', getSessionToken())), html);
   });
 });

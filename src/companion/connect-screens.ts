@@ -302,6 +302,20 @@ function renderAnsweredScreen(hostInfo: HostInfo, result: 'denied' | 'expired'):
   );
 }
 
+/**
+ * A browser tab on this computer that Minnow did not open signed in. The
+ * server no longer gives its session token to any page that asks, so the tab
+ * has to come from the desktop app or the launch link `npm start` opens.
+ */
+export function renderHostSignInScreen(): void {
+  const card = mountAccessScreen();
+  card.append(
+    title('Open Minnow from the app'),
+    el('p', 'companion-access__copy',
+      'This tab is not signed in. Minnow signs in the windows it opens itself: use the desktop app, or start Minnow with MINNOW_BROWSER=1 to open a signed-in browser tab.'),
+  );
+}
+
 /** The host revoked this device. Never shown for an outage. */
 export function renderDisconnectedScreen(hostInfo: HostInfo): void {
   const card = mountAccessScreen();

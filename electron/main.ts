@@ -21,6 +21,7 @@ import { configurePreviewSession, PREVIEW_SESSION_PARTITION } from './preview-se
 import { allowedExternalUrl } from './navigation-policy.js';
 import { wireShellNavigation } from './shell-navigation.js';
 import { setTrustedShellUrl, trustShellWebContents, trustedIpc, untrustShellWebContents } from './trusted-ipc.js';
+import { installShellTokenHeader } from './shell-token-header.js';
 import * as channels from './ipc-channels.js';
 import type { CodeWindowCommand } from './code-window-command.js';
 
@@ -1605,6 +1606,8 @@ async function bootstrapInner(): Promise<void> {
   if (backendExited) return;
   configurePreviewSession(session.fromPartition(PREVIEW_SESSION_PARTITION), shellBaseUrl);
   setTrustedShellUrl(shellBaseUrl);
+  // The server injects the session token only into page loads that already carry it.
+  installShellTokenHeader(session.defaultSession, shellBaseUrl, readServerSessionToken);
   if (process.env.MINNOW_NATIVE_AGENT_BROWSER !== '0' && ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(shellBaseUrl).hostname)) {
     const { startDesktopBrowserHost } = await importServerModule<{
       startDesktopBrowserHost(options: Record<string, unknown>): NativeAgentHost;

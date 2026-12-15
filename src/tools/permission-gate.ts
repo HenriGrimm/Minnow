@@ -123,7 +123,15 @@ export function classifyForGate(
     // A worktree shares these folders with every other chat, so changes there ask first.
     workspaceFolders: getAddedWorkspaceFolders().map((folder) => ({ ...folder, shared: !workspacePathsEqual(root, getWorkspacePath()) })),
     toolHint: resolveToolHint(toolName),
+    // A shell `curl` of the page's own server reaches the app itself.
+    ownPorts: ownServerPorts(),
   });
+}
+
+function ownServerPorts(): number[] | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const port = Number(window.location.port) || (window.location.protocol === 'https:' ? 443 : 80);
+  return Number.isInteger(port) ? [port] : undefined;
 }
 
 /** Message returned to the model when the user (or a clamp) says no. */

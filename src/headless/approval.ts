@@ -13,7 +13,18 @@ import {
   type PermissionLevel,
 } from '../lib/permissions.mjs';
 import type { ToolApprovalContext } from '../tools/permission-gate';
-import { resolveMinnowHome } from './server-context';
+import { getHeadlessBaseUrl, resolveMinnowHome } from './server-context';
+
+/** The port of the server this run talks to: a shell `curl` of it reaches Minnow itself. */
+function headlessServerPorts(): number[] | undefined {
+  try {
+    const url = new URL(getHeadlessBaseUrl());
+    const port = Number(url.port) || (url.protocol === 'https:' ? 443 : 80);
+    return [port];
+  } catch {
+    return undefined;
+  }
+}
 import type { ToolExecutionResult } from '../types';
 
 export interface HeadlessApprovalOptions {
@@ -58,6 +69,7 @@ export function maybeBlockHeadlessToolApproval(
     // The floor (encryption key, secret stores) is matched against the real homes.
     homeDir: os.homedir(),
     minnowHome: resolveMinnowHome(),
+    ownPorts: headlessServerPorts(),
   });
   const verdict = decidePermission(level, action, { clamp: context.turnClamp ?? null });
   if (verdict.decision === 'allow') {

@@ -7,11 +7,13 @@ import '../styles/companion.css';
 import { whenChromeReady } from '../boot/app-ready.ts';
 import { fetchHostInfo, type HostInfo } from '../api/device-auth.ts';
 import { hasHostSessionToken, isPairedDevice, migrateLegacyDeviceToken, setPairedDevice } from '../api/session-token.ts';
+import { adoptHostLaunchSession, isLoopbackPage } from '../api/host-launch.ts';
 import { startCompanionConnectionMonitor } from './connection.ts';
 import {
   consumeJustConnected,
   renderConnectScreen,
   renderDisconnectedScreen,
+  renderHostSignInScreen,
   renderNotConnectedScreen,
   updateReconnectBanner,
 } from './connect-screens.ts';
@@ -74,9 +76,15 @@ function renderConnecting(): HTMLElement {
  * screen owns the page and Minnow must not make additional API requests.
  */
 export async function initializeCompanionAccess(): Promise<boolean> {
-  if (hasHostSessionToken()) {
+  if (hasHostSessionToken() || (isLoopbackPage() && await adoptHostLaunchSession())) {
     setPairedDevice(false);
     return true;
+  }
+  // Phones never load from a loopback address; a tab here without the token
+  // was opened by something other than Minnow.
+  if (isLoopbackPage()) {
+    renderHostSignInScreen();
+    return false;
   }
   captureInstallPrompt();
 

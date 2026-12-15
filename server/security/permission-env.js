@@ -6,6 +6,8 @@
 
 const ENV_DIR_NAMES = ['APPDATA', 'LOCALAPPDATA', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR'];
 
+export { ownListeningPorts } from '../network/ingress.js';
+
 /** @param {NodeJS.ProcessEnv} [env] @returns {Record<string, string>} */
 export function shellEnvDirs(env = process.env) {
   /** @type {Record<string, string>} */

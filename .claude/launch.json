@@ -7,6 +7,9 @@
       "runtimeArgs": [
         "server.js"
       ],
+      "env": {
+        "MINNOW_DEV_TOKEN_IN_HTML": "1"
+      },
       "port": 9473,
       "autoPort": true
     },

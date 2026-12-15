@@ -10,7 +10,8 @@ import { getRequestIngress, ingressScheme } from '../network/ingress.js';
 import { setDeviceCookie } from '../auth/cookie.js';
 import { consumeHandoffTicket, getOrCreateInstallTicket } from '../auth/handoff.js';
 import { resolveRequestAuth } from './request-auth.js';
-import { getSessionToken, injectSessionTokenScript } from './session-token.js';
+import { getSessionToken, injectSessionTokenScript, timingSafeEqualToken } from './session-token.js';
+import { isDevTokenInHtmlEnabled } from './host-launch.js';
 import { getMinnowHome } from '../config/home.js';
 import {
   appearanceBootPayload,
@@ -44,14 +45,26 @@ export function isHtmlNavigationRequest(req) {
   return !lastSegment.includes('.');
 }
 
+/** Whether the request already holds the host's per-boot token. */
+function requestHoldsSessionToken(req) {
+  const header = req.headers['x-minnow-token'];
+  return timingSafeEqualToken(Array.isArray(header) ? header[0] : header, getSessionToken());
+}
+
 /**
  * Inject the host credential only on the loopback desktop listener, for a
- * loopback peer using a loopback Host. Remote listeners proxy from 127.0.0.1
- * too, so the peer address alone is never enough.
+ * loopback peer using a loopback Host, and only into a page whose request
+ * already proves it holds the token: the desktop shell adds `X-Minnow-Token`
+ * to its own navigations. Any other local process (or an agent's `curl`) gets
+ * the page without it; browser tabs trade a launch ticket instead
+ * (`host-launch.js`). `MINNOW_DEV_TOKEN_IN_HTML=1` restores the old behaviour
+ * in a source checkout. Remote listeners proxy from 127.0.0.1 too, so the peer
+ * address alone is never enough.
  */
 export function addRequestAuthToHtml(html, req) {
   if (getRequestIngress(req) !== 'loopback') return html;
   if (!isLoopbackClient(req) || !isHostAllowed(req.headers.host ?? '', 'local')) return html;
+  if (!requestHoldsSessionToken(req) && !isDevTokenInHtmlEnabled()) return html;
   return injectSessionTokenScript(html, getSessionToken());
 }
 

@@ -153,3 +153,49 @@ test('the real loading-shell CSS and chrome deadline cannot hide or remove compa
   assert.equal(win.document.getElementById('companionConnecting'), null);
   await new Promise<void>((resolve) => win.setTimeout(resolve, 40));
 });
+
+test('a desktop browser tab trades its launch ticket once and keeps the token for this tab only', async () => {
+  const ticket = 'T'.repeat(43);
+  const win = setup(`http://localhost:9473/#launch=${ticket}`);
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    calls.push({ url, init });
+    if (url === '/api/auth/host-launch') return json({ token: 'host-token' });
+    return json({ ok: true });
+  }) as typeof fetch;
+  assert.equal(await initializeCompanionAccess(), true);
+  assert.equal(win.location.hash, '', 'the ticket leaves the address bar');
+  assert.equal(calls[0].url, '/api/auth/host-launch');
+  assert.deepEqual(JSON.parse(String(calls[0].init?.body)), { ticket });
+  assert.equal(win.__MINNOW_SESSION_TOKEN__, 'host-token');
+  assert.equal(win.sessionStorage.getItem('minnow.host.sessionToken'), 'host-token');
+  assert.equal(win.document.getElementById('companionAccess'), null);
+});
+
+test('a reload keeps a tab signed in until the server restarts', async () => {
+  const win = setup('http://localhost:9473/#/app/code');
+  win.sessionStorage.setItem('minnow.host.sessionToken', 'old-token');
+  globalThis.fetch = (async (_url: string, init?: RequestInit) =>
+    new Headers(init?.headers).get('X-Minnow-Token') === 'old-token' ? json({ ok: true }) : unauthorized()) as typeof fetch;
+  assert.equal(await initializeCompanionAccess(), true);
+  assert.equal(win.__MINNOW_SESSION_TOKEN__, 'old-token');
+  assert.equal(win.location.hash, '#/app/code');
+
+  const restarted = setup('http://localhost:9473/');
+  restarted.sessionStorage.setItem('minnow.host.sessionToken', 'old-token');
+  globalThis.fetch = (async () => unauthorized()) as typeof fetch;
+  assert.equal(await initializeCompanionAccess(), false);
+  assert.equal(restarted.sessionStorage.getItem('minnow.host.sessionToken'), null);
+});
+
+test('a loopback tab Minnow did not open is told how to open it, not asked to pair', async () => {
+  const win = setup('http://127.0.0.1:9473/');
+  let fetched = 0;
+  globalThis.fetch = (async () => { fetched += 1; return unauthorized(); }) as typeof fetch;
+  assert.equal(await initializeCompanionAccess(), false);
+  assert.equal(fetched, 0, 'no API call without a ticket or a saved token');
+  const screen = win.document.getElementById('companionAccess');
+  assert.ok(screen);
+  assert.match(screen.textContent ?? '', /Open Minnow from the app/);
+  assert.match(screen.textContent ?? '', /MINNOW_BROWSER=1/);
+});

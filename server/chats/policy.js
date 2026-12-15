@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { getMinnowHome } from '../config/home.js';
-import { shellEnvDirs } from '../security/permission-env.js';
+import { ownListeningPorts, shellEnvDirs } from '../security/permission-env.js';
 import { blockPlanModeWrite } from '../tools/plan-write-guard.js';
 import { isParallelSafeTool } from '../runner/parallel-tool-policy.js';
 import { ChatContractError } from './contracts.js';
@@ -275,6 +275,7 @@ export function classifyChatToolCall(policy, name, args = {}, options = {}) {
     homeDir: options.homeDir ?? homedir(),
     minnowHome: options.minnowHome ?? getMinnowHome(),
     envDirs: options.envDirs ?? shellEnvDirs(),
+    ownPorts: options.ownPorts ?? ownListeningPorts(),
     networkTargets: options.networkTargets,
     toolHint: toolHint(policy, name),
   });

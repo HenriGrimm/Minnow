@@ -5,6 +5,27 @@ import { waitForMinnowDev } from './wait-for-minnow-dev.mjs';
 import { openBrowser } from './open-browser.mjs';
 import { resolveMinnowPort } from '../server/constants/minnow-port.js';
 import { readDevHostState } from '../server/runtime/dev-host-state.js';
+import { readSessionTokenFile } from '../server/runtime/session-token.js';
+
+/**
+ * The server hands its session token only to page loads that already hold it,
+ * so a browser tab needs a single-use launch file; a plain URL opens the
+ * "Open Minnow from the app" screen.
+ * @param {string} localUrl
+ */
+async function signedInBrowserUrl(localUrl) {
+  try {
+    const response = await fetch(new URL('/api/auth/host-launch/file', localUrl), {
+      method: 'POST',
+      headers: { 'X-Minnow-Token': readSessionTokenFile() },
+      signal: AbortSignal.timeout(3_000),
+    });
+    const body = response.ok ? await response.json() : null;
+    return typeof body?.url === 'string' ? body.url : localUrl;
+  } catch {
+    return localUrl;
+  }
+}
 
 function readPortArg() {
   const idx = process.argv.indexOf('--port');
@@ -34,6 +55,6 @@ try {
   const fallbackUrl =
     readDevHostState()?.localUrl ?? `http://localhost:${preferredPort}/`;
   console.warn(`[minnow] Opening system browser at ${fallbackUrl}`);
-  openBrowser(fallbackUrl);
+  openBrowser(await signedInBrowserUrl(fallbackUrl));
   process.exit(1);
 }

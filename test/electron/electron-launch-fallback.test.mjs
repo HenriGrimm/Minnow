@@ -29,7 +29,7 @@ describe('electron launch fallback (MIN-264)', () => {
   test('launcher opens the system browser only on its own failure path', () => {
     assert.match(
       launcherJs,
-      /openBrowser\(fallbackUrl\)/,
+      /openBrowser\(await signedInBrowserUrl\(fallbackUrl\)\)/,
       'launcher should open the browser when Electron cannot start',
     );
   });

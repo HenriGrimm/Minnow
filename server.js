@@ -21,6 +21,7 @@ import { createDevRemoteHandler, isDevClientImport } from './server/remote/dev-r
 import { getMinnowHome } from './server/config/home.js';
 import { applyMinnowMiddlewares } from './server/runtime/middlewares.js';
 import { getSessionToken } from './server/runtime/session-token.js';
+import { isDevTokenInHtmlEnabled, writeHostLaunchFile } from './server/runtime/host-launch.js';
 import { startIsolatedPreviewHost, stopIsolatedPreviewHost } from './server/preview/isolated-host.js';
 import { createSpaAuthHtmlMiddleware } from './server/runtime/spa-auth-html.js';
 import { bootstrapMinnowRuntime, reportPendingRestore } from './server/runtime/bootstrap.js';
@@ -100,7 +101,8 @@ function launchElectronShell(port, localUrl, appRoot) {
   child.on('error', (err) => {
     const message = err instanceof Error ? err.message : String(err);
     console.warn(`[minnow] Electron launcher could not start (${message}); opening system browser.`);
-    openBrowser(localUrl);
+    // A single-use launch file, so the tab signs in without the token being served to every local page load.
+    openBrowser(writeHostLaunchFile(localUrl));
   });
 
   child.unref();
@@ -182,6 +184,7 @@ async function main() {
   const boundPort = Number(new URL(localUrl).port) || PORT;
   writeDevHostState({ localUrl, port: boundPort });
   getSessionToken();
+  isDevTokenInHtmlEnabled(); // logs a warning when the opt-in is on
   console.log(`Minnow dev server: ${localUrl}`);
   console.log(`Config API: ${localUrl.replace(/\/$/, '')}/api/config/ping`);
   console.log(`Providers API: ${localUrl.replace(/\/$/, '')}/api/providers`);
@@ -274,7 +277,8 @@ async function main() {
     console.log('Headless: UI auto-open skipped (MINNOW_HEADLESS=1)');
   } else if (process.env.BROWSER === 'none' || process.env.MINNOW_ELECTRON === '1') {
   } else if (process.env.MINNOW_BROWSER === '1') {
-    openBrowser(localUrl);
+    // A single-use launch file, so the tab signs in without the token being served to every local page load.
+    openBrowser(writeHostLaunchFile(localUrl));
     console.log('Opened in system browser (MINNOW_BROWSER=1). Built-in Chromium preview uses the Electron shell by default.');
   } else {
     const port = new URL(localUrl).port || String(PORT);

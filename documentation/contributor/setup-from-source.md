@@ -87,8 +87,10 @@ even if the terminal inherits `MINNOW_HOME`. Only one isolated launch per
 checkout can run at a time.
 
 Stop the command with Ctrl+C and rerun it to restart. For browser-only testing,
-set `MINNOW_HEADLESS=1` and open the printed URL in a browser or installed Minnow's
-Preview. Set up providers you need in the dev profile separately.
+set `MINNOW_HEADLESS=1` and `MINNOW_DEV_TOKEN_IN_HTML=1`, then open the printed URL in
+a browser or installed Minnow's Preview (see [Browser tabs and the session
+token](#browser-tabs-and-the-session-token)). Set up providers you need in the dev
+profile separately.
 
 ### Dev variants
 
@@ -97,8 +99,8 @@ Preview. Set up providers you need in the dev profile separately.
 | Command | When to use |
 |---------|-------------|
 | `npm start` | **Default.** Full stack: tool server, persistence, Electron. |
-| `MINNOW_BROWSER=1 npm start` | System browser tab instead of Electron. |
-| `BROWSER=none npm start` or `MINNOW_HEADLESS=1 npm start` | No auto-open (CI/headless). |
+| `MINNOW_BROWSER=1 npm start` | System browser tab instead of Electron, opened signed in. |
+| `BROWSER=none npm start` or `MINNOW_HEADLESS=1 npm start` | No auto-open (CI/headless). Add `MINNOW_DEV_TOKEN_IN_HTML=1` to open the URL in a browser yourself. |
 | `PORT=3000 npm start` | Custom port (PowerShell: `$env:PORT=3000; npm start`). |
 | `npm run dev` | Vite-only UI/HMR — **no** file/git tools, terminal, or most APIs. |
 | `npm run desktop` / `npm run electron:dev` | Vite + Electron HMR without full `server.js` bootstrap. |
@@ -106,6 +108,23 @@ Preview. Set up providers you need in the dev profile separately.
 > `PORT=5173` is deliberately ignored and coerced back to 9473 — 5173 is reserved for dev servers in your *workspace*, so agents can start a Vite app without colliding with Minnow.
 
 > Use `npm start` (not `npm run dev`) whenever you need file/git tools, persistence, terminal, attachments, browser preview, or any of the apps.
+
+### Browser tabs and the session token
+
+The server gives a page the per-boot session token only when the page load
+already proves it holds it, so other programs on your computer (and an agent's
+`curl http://localhost:9473/`) get the page without it:
+
+- **Electron** adds the token to its own page loads.
+- **`MINNOW_BROWSER=1 npm start`** writes a single-use launch file,
+  `~/.minnow/run/launch.html` (readable only by you, valid for two minutes), and
+  opens it. The tab trades it for the token and keeps it for that tab, so reloads
+  work until the server restarts. A tab you open yourself shows **Open Minnow
+  from the app** instead.
+- **`MINNOW_DEV_TOKEN_IN_HTML=1`** restores the old behaviour for a source
+  checkout: every page load from this computer gets the token. Use it for preview
+  tooling and browser testing (`.claude/launch.json` sets it). The server logs a
+  warning while it is on, and packaged builds ignore it.
 
 ### Health check
 
