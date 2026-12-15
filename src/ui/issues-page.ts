@@ -12,7 +12,8 @@ import {
   rememberIssueMenuAnchor,
 } from './issues-chat-run-target';
 import { createAppIcon } from '../os/icons';
-import { iconHtml } from './icon';
+import { createIcon, iconHtml } from './icon';
+import { createButton } from './components/button';
 import {
   CREATE_AND_EXPAND_LABEL,
   CREATE_AND_EXPAND_TITLE,
@@ -1723,10 +1724,9 @@ export function renderIssuesPanel(): void {
   // Build off-DOM and swap only when the markup differs, so a refresh that
   // changes nothing visible leaves the hovered / pressed row in place.
   const next = document.createElement('div');
-  const empty = document.createElement('p');
+  const empty = document.createElement('div');
   empty.className = 'issues-empty';
-  empty.classList.toggle('issues-empty--triage', activeViewId === BUILTIN_VIEW_TRIAGE);
-  empty.textContent = emptyStateCopy(issues.length);
+  if (issues.length === 0) fillEmptyState(empty);
   empty.classList.toggle('hidden', issues.length > 0);
   next.appendChild(empty);
 
@@ -1794,16 +1794,112 @@ function orderedFirstId(issues: IssueCard[]): string | undefined {
   return visibleIssueOrder()[0]?.id ?? issues[0]?.id;
 }
 
-function emptyStateCopy(matchCount: number): string {
-  if (!matchCount && issueWorkspaceOptions().subWorkspace) {
-    return `No issues match your filters in this ${hasSeveralFolders() ? 'folder' : 'sub-workspace'}.`;
-  }
-  if (activeViewId === BUILTIN_VIEW_TRIAGE && matchCount === 0) {
-    return countUnreviewedTriageIssues() === 0
+/**
+ * First-run picks. Each opens the New issue form filled in; nothing is
+ * created until the form is submitted.
+ */
+const ISSUE_START_PRESETS = [
+  { id: 'bug', label: 'Report a bug', type: 'bug', description: '## What happened\n\n## Steps to reproduce\n1. \n\n## Expected\n' },
+  { id: 'feature', label: 'Plan a feature', type: 'feature', description: '## Goal\n\n## Done when\n- [ ] ' },
+  { id: 'task', label: 'Add a task', type: 'task', description: '- [ ] ' },
+] as const;
+
+type IssueStartPreset = (typeof ISSUE_START_PRESETS)[number];
+
+/** True when the workspace (or every workspace, in All scope) has no issues at all, closed ones included. */
+function workspaceHasNoIssues(): boolean {
+  return collectIssues({ scope: filters.scope, workspacePath: getWorkspacePath(), includeSubWorkspaces: true }).length === 0;
+}
+
+function openNewIssueFromPreset(preset: IssueStartPreset): void {
+  setNewFormOpen(true);
+  const types = getIssuesTaxonomySync().types;
+  const type = types.some((item) => item.id === preset.type) ? preset.type : types.some((item) => item.id === 'task') ? 'task' : types[0]?.id ?? 'task';
+  setControlValue('issuesNewType', type);
+  syncNewIssuePropertyFields();
+  newIssueDescriptionEditor?.setValue(preset.description);
+  document.getElementById('issuesNewTitle')?.focus();
+}
+
+/** Back to All issues with no filters, search or folder, so every issue in scope shows. */
+function clearIssueFilters(): void {
+  subWorkspaceByRoot.delete(getWorkspacePath());
+  setControlValue('issuesSearch', '');
+  filters = { ...filters, search: '' };
+  setActiveView(SESSION_VIEW_ALL);
+}
+
+/**
+ * What an empty list says. Triage keeps its one line. A workspace with no
+ * issues at all gets a short start block; anything else means filters hide
+ * every issue, so it offers to clear them.
+ */
+function fillEmptyState(empty: HTMLElement): void {
+  if (activeViewId === BUILTIN_VIEW_TRIAGE) {
+    empty.classList.add('issues-empty--triage');
+    empty.textContent = countUnreviewedTriageIssues() === 0
       ? 'Nothing needs review. New issues from agents, crashes, and GitHub appear here.'
       : 'No issues match your filters. Clear filters or search to see issues needing review.';
+    return;
   }
-  return 'Issues come from you, agents, crashes, and GitHub. File one with Quick capture or New issue (C).';
+  if (!workspaceHasNoIssues()) {
+    empty.classList.add('issues-empty--filtered');
+    const text = document.createElement('span');
+    text.textContent = 'No issues match these filters.';
+    const clear = createButton({ variant: 'secondary', size: 'sm', label: 'Clear filters', onClick: clearIssueFilters });
+    clear.classList.add('issues-empty__clear');
+    empty.append(text, clear);
+    return;
+  }
+
+  empty.classList.add('issues-empty--start');
+  const mark = document.createElement('div');
+  mark.className = 'issues-empty__mark';
+  mark.append(createIcon('appIssues', { size: 20 }));
+  const title = document.createElement('h2');
+  title.className = 'issues-empty__title';
+  title.textContent = 'Start tracking work';
+  const text = document.createElement('p');
+  text.className = 'issues-empty__text';
+  const workOnThis = document.createElement('strong');
+  workOnThis.textContent = 'Work on this';
+  text.append(
+    'An issue is a bug, task or idea you want done. Write it down, then hand it to an agent from the issue\u2019s ',
+    workOnThis,
+    ' panel.',
+  );
+
+  const picks = document.createElement('div');
+  picks.className = 'issues-empty__picks';
+  for (const preset of ISSUE_START_PRESETS) {
+    const pick = createButton({ variant: 'secondary', size: 'sm', label: preset.label, onClick: () => openNewIssueFromPreset(preset) });
+    pick.classList.add('issues-empty__pick');
+    pick.dataset.preset = preset.id;
+    picks.append(pick);
+  }
+
+  const actions = document.createElement('div');
+  actions.className = 'issues-empty__actions';
+  const create = createButton({ variant: 'primary', size: 'sm', icon: 'plus', label: 'New issue', onClick: () => setNewFormOpen(true) });
+  create.classList.add('issues-empty__new');
+  create.setAttribute('aria-keyshortcuts', 'C');
+  const key = document.createElement('kbd');
+  key.className = 'issues-empty__kbd';
+  key.textContent = 'C';
+  create.append(key);
+  actions.append(create);
+  const hasGithub = repoFilters.workspacePath === getWorkspacePath() && repoFilters.repos.some(
+    (repo) => repo.remote?.host === 'github' || repo.remote?.host === 'github-enterprise',
+  );
+  if (hasGithub) {
+    const github = createButton({
+      variant: 'secondary', size: 'sm', label: 'Import from GitHub',
+      onClick: () => { void runIssuesGithubSyncAll(issuesGithubSyncScope()); },
+    });
+    github.classList.add('issues-empty__github');
+    actions.append(github);
+  }
+  empty.append(mark, title, text, picks, actions);
 }
 
 function renderViewSelector(): void {

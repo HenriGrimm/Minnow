@@ -1128,6 +1128,90 @@
   display: none;
 }
 
+/* Filters hide every issue: say so and offer the way back. */
+.issues-empty--filtered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mn-space-2) var(--mn-space-3);
+}
+
+/*
+ * A workspace with no issues at all. The one place this list gets more than a
+ * glance line: what an issue is, three starting points, and the way to file one.
+ */
+.issues-empty--start {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--mn-space-2);
+  max-width: 560px;
+  margin: var(--mn-space-12) auto 0;
+  padding: 0 var(--mn-space-6);
+  color: var(--mn-fg-muted);
+  font-size: var(--mn-type-md);
+}
+
+.issues-empty__mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--mn-radius-md);
+  background: var(--mn-accent-soft);
+  color: var(--mn-accent);
+}
+
+.issues-empty__title {
+  margin: var(--mn-space-1) 0 0;
+  color: var(--mn-fg);
+  font-size: var(--mn-type-xl);
+  font-weight: var(--mn-weight-medium);
+}
+
+.issues-empty__text {
+  margin: 0;
+  max-width: 52ch;
+}
+
+.issues-empty__text strong {
+  color: var(--mn-fg);
+  font-weight: var(--mn-weight-medium);
+}
+
+.issues-empty__picks,
+.issues-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mn-space-2);
+}
+
+.issues-empty__picks {
+  margin-top: var(--mn-space-2);
+}
+
+.issues-empty__kbd {
+  margin-inline-start: var(--mn-space-1);
+  padding: 0 var(--mn-space-1);
+  border: 1px solid currentColor;
+  border-radius: var(--mn-radius-xs);
+  font: inherit;
+  font-size: var(--mn-type-xs);
+  line-height: 1.4;
+  opacity: 0.75;
+}
+
+@container issues (max-width: 620px) {
+  .issues-empty--start {
+    margin-top: var(--mn-space-6);
+    padding: 0 var(--mn-space-3);
+  }
+
+  .issues-empty__picks .issues-empty__pick {
+    flex: 1 1 10rem;
+  }
+}
+
 /* Shared list grid columns (header + rows stay aligned). */
 .issues-list-head,
 .issues-row {
