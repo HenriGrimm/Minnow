@@ -518,12 +518,32 @@
 }
 
 .mn-onboarding-recommend-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   margin: 8px 0 4px;
   font: 600 15px/1.3 var(--mn-font, system-ui, sans-serif);
 }
 
+.mn-onboarding-recommend-card .mn-onboarding-step-eyebrow {
+  margin: 0;
+}
+
+.mn-onboarding-recommend-card .mn-onboarding-primary-btn {
+  margin: 12px 0 0;
+}
+
 .mn-onboarding-managed-picker {
   margin: 16px 0;
+}
+
+.mn-onboarding-managed-picker > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mn-onboarding-managed-picker[open] > summary {
+  margin-bottom: 8px;
 }
 
 .mn-onboarding-managed-model-row__main {
