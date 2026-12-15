@@ -107,6 +107,30 @@ test('switching from a connected local provider to cloud cannot reuse local cred
   } finally { win.close(); }
 });
 
+test('Cloud API asks for an API key, and for a base URL only with Custom', async () => {
+  const { win, container, ctx, actions } = setup();
+  providers = [];
+  const chip = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('.mn-onboarding-wallpaper-chip')]
+    .find((node) => node.querySelector('.mn-onboarding-wallpaper-chip__label')?.textContent === label)!;
+  const hasUrl = () => container.querySelector('input[aria-label="Cloud provider base URL"]') !== null;
+  try {
+    providerCloudStep.render(container, ctx, actions);
+    container.querySelector<HTMLButtonElement>('.mn-onboarding-wallpaper-chip')!.click();
+    await flush();
+    assert.equal(container.querySelector('.mn-onboarding-step-desc')?.textContent,
+      'Paste an API key from your provider. Minnow keeps it encrypted on this computer.');
+    assert.equal(hasUrl(), false);
+    assert.equal(container.querySelector('input[aria-label="Cloud provider API key"]') !== null, true);
+    chip('Custom').click();
+    assert.equal(hasUrl(), true);
+    const url = container.querySelector<HTMLInputElement>('input[aria-label="Cloud provider base URL"]')!;
+    assert.equal(url.disabled, false);
+    assert.equal(url.value, '');
+    container.querySelector<HTMLButtonElement>('.mn-onboarding-wallpaper-chip')!.click();
+    assert.equal(hasUrl(), false);
+  } finally { win.close(); }
+});
+
 test('provider paths use the requested labels and order', () => {
   const { win, container, ctx, actions } = setup();
   try {

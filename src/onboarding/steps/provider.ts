@@ -261,7 +261,7 @@ export const providerCloudStep: OnboardingStep = {
 
     renderStepHeader(container, providerCloudStep, actions.stepIndex, actions.totalSteps);
     container.appendChild(
-      el('p', 'mn-onboarding-step-desc', 'Keys are stored encrypted on this machine only.'),
+      el('p', 'mn-onboarding-step-desc', 'Paste an API key from your provider. Minnow keeps it encrypted on this computer.'),
     );
 
     const presetRow = el('div', 'mn-onboarding-chip-row');
@@ -270,7 +270,8 @@ export const providerCloudStep: OnboardingStep = {
         connectionGen += 1;
         cloudPreset = preset.id;
         cloudApiKey = '';
-        if (preset.baseUrl) cloudBaseUrl = preset.baseUrl;
+        // Custom starts empty rather than showing the last preset's endpoint.
+        cloudBaseUrl = preset.baseUrl;
         connectionError = '';
         if (configuredCloudPresets.has(preset.id)) {
           connectionStatus = 'ok';
@@ -298,9 +299,10 @@ export const providerCloudStep: OnboardingStep = {
     urlInput.type = 'url';
     urlInput.placeholder = 'https://api.example.com';
     urlInput.value = cloudBaseUrl;
-    urlInput.disabled = cloudPreset !== 'custom';
     urlInput.setAttribute('aria-label', 'Cloud provider base URL');
-    container.appendChild(urlInput);
+    // Presets know their endpoint; only Custom asks for one.
+    const custom = cloudPreset === 'custom';
+    if (custom) container.appendChild(urlInput);
 
     const keyInput = el('input', 'mn-onboarding-field') as HTMLInputElement;
     keyInput.type = 'password';
@@ -320,7 +322,7 @@ export const providerCloudStep: OnboardingStep = {
     const testBtn = el('button', 'mn-onboarding-secondary-btn', 'Test and save');
     testBtn.type = 'button';
     testBtn.addEventListener('click', () => {
-      cloudBaseUrl = urlInput.value.trim();
+      if (custom) cloudBaseUrl = urlInput.value.trim();
       cloudApiKey = keyInput.value.trim();
       testBtn.disabled = true;
       void testCloudConnection(actions, container, ctx).finally(() => { testBtn.disabled = false; });
