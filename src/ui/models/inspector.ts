@@ -926,10 +926,12 @@ function scheduleInspectorRender(): void {
 
 /** Wire the inspector to the store (idempotent). */
 export function initInspector(): void {
-  void loadLibraryInferencePrefs();
+  // Fire-and-forget, as in main.ts: a failed read (server unreachable) leaves the
+  // sync getters on localStorage instead of raising an unhandled rejection.
+  void loadLibraryInferencePrefs().catch(() => undefined);
   void loadLibraryLaunchPrefs().then(() => {
     scheduleInspectorRender();
-  });
+  }, () => undefined);
   if (bound) {
     render();
     return;

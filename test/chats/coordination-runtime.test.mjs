@@ -59,8 +59,12 @@ for (const permissionLevel of ['manual', 'auto', 'full']) test(`chat_send respec
   assert.equal(peer.command.provenance.sourceTurnId, source.executionId);
   assert.equal(f.repository.readTranscript('peer').messages[0].provenance.commandId, peer.commandId);
   assert.equal(f.calls.filter(body => String(lastUser(body)).includes('Peer instruction')).length, 1);
-  assert.ok(f.calls[0].tools.some(row => row.function.name === 'chat_send'));
-  assert.ok(f.calls[0].tools.some(row => row.function.name === 'agent_capabilities'));
+  // Chat tools are deferred since the fixed lazy tool list (tool-exposure.js,
+  // 2026-12-04): search_tools' capability index names them, and a direct call
+  // to a permitted deferred tool still runs, as this test's chat_send does.
+  const search = f.calls[0].tools.find(row => row.function.name === 'search_tools');
+  assert.match(search?.function.description ?? '', /\bchat_send\b/);
+  assert.match(search?.function.description ?? '', /\bagent_capabilities\b/);
   assert.equal(f.calls.some(body => body.messages.some(row => row.provenance || row.commandId || row.messageId)), false);
 });
 

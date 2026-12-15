@@ -132,7 +132,7 @@ test('Graphite archives with Undo and searches, groups and bulk-restores in the 
   renderSidebar();
   list.querySelector<HTMLButtonElement>('[data-chat-id="recent"] .chat-item-archive')!.click();
   assert.equal(isChatArchived(recent), true);
-  assert.match(document.getElementById('chatListToast')!.textContent!, /Archived “recent”/);
+  assert.match(document.getElementById('chatListToast')!.textContent!, /^Chat archived\./);
 
   const archive = document.querySelector<HTMLButtonElement>('#osGraphiteSidebarFooter [data-chat-view="archive"]')!;
   archive.focus();

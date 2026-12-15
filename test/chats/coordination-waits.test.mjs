@@ -56,6 +56,20 @@ test('two actual native wait calls detect a cycle and both canonical turns finis
     f.request('/api/chats/peer/commands', { action: 'send', text: 'Second waits', clientRequestId: 'second' }),
   ]);
   assert.equal(first.status, 202); assert.equal(second.status, 202);
+  // Waiting on an ordinary peer chat needs a person's one-time approval
+  // (af7da5a22); give it in both chats, then the wait graph decides.
+  for (const chatId of ['coordinator', 'peer']) {
+    const deadline = Date.now() + 5000;
+    let pending;
+    while (!(pending = f.repository.listRequests(chatId).find(row => row.state === 'pending')) && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.ok(pending, 'expected a wait approval in ' + chatId);
+    assert.equal(pending.presentation.toolName, 'chat_wait');
+    const approval = await f.request('/api/chats/' + chatId + '/requests/' + pending.requestId + '/respond',
+      { answer: { decision: 'allow_once' }, clientRequestId: 'allow-wait-' + chatId });
+    assert.equal(approval.status, 200);
+  }
   await f.runtime.service.idle();
   const rows = ['coordinator', 'peer'].flatMap(chatId => f.repository.readTranscript(chatId).messages.filter(row => row.role === 'tool'));
   assert.ok(rows.some(row => /wait_cycle|execution cycle/.test(row.content)), JSON.stringify({ rows,

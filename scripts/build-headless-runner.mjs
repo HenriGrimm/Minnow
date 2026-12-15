@@ -33,10 +33,23 @@ const REQUIRE_SHIM = [
 async function buildEntry(entry, defaultOutfile, options = {}) {
   const { build } = await import('esbuild');
   const outfile = path.resolve(repoRoot, options.outfile ?? defaultOutfile);
+  // Write beside the target and rename into place. Every process of a source
+  // checkout (npm start, each test worker) rebuilds the same file, and an
+  // import that reads it half-written fails for the rest of that process:
+  // Node caches the failed module record.
+  const staging = outfile.replace(/(\.[^.\\/]+)?$/, `.${process.pid}-${Date.now().toString(36)}.tmp$1`);
+  try {
+    return await buildStaged(entry, outfile, staging, options, build);
+  } finally {
+    fs.rmSync(staging, { force: true });
+  }
+}
+
+async function buildStaged(entry, outfile, staging, options, build) {
   const result = await build({
     absWorkingDir: repoRoot,
     entryPoints: [entry],
-    outfile,
+    outfile: staging,
     bundle: true,
     platform: 'node',
     format: 'esm',
@@ -59,10 +72,23 @@ async function buildEntry(entry, defaultOutfile, options = {}) {
   // other than a Node builtin would only fail once a job is due.
   const unresolved = externals.filter((name) => !isBuiltin(name));
   if (unresolved.length) {
-    fs.rmSync(outfile, { force: true });
     throw new Error(`Headless runner bundle has unbundled imports: ${unresolved.join(', ')}`);
   }
+  await replaceFile(staging, outfile);
   return { outfile, bytes: output?.bytes ?? fs.statSync(outfile).size, externals };
+}
+
+/** Rename over the target; Windows refuses briefly while another process opens it. */
+async function replaceFile(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (error) {
+      if (attempt >= 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(error?.code)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
+    }
+  }
 }
 
 export function buildHeadlessRunner(options = {}) {

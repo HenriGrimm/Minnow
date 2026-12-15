@@ -11,7 +11,6 @@ import { after, before, describe, test } from 'node:test';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
 import {
   getServe,
-  resetServePidAliveOverrideForTests,
   resetServesForTests,
   setServeBackgroundRunOverrideForTests,
   setServeHealthOverrideForTests,
@@ -57,6 +56,9 @@ describe('async serve start', () => {
     );
 
     setServeBackgroundRunOverrideForTests(async () => ({ runId: 'test-run', pid: 12345 }));
+    // The fake pid 12345 must never depend on the machine: Windows drops a
+    // pid's low two bits, so a live pid 12344 would make it look alive.
+    setServePidAliveOverrideForTests(() => false);
   });
 
   after(async () => {
@@ -112,7 +114,7 @@ describe('async serve start', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
       assert.equal((await getServe(serve.id)).status, 'stopped');
     } finally {
-      resetServePidAliveOverrideForTests();
+      setServePidAliveOverrideForTests(() => false);
     }
   });
 
@@ -127,7 +129,6 @@ describe('async serve start', () => {
     } finally {
       setServePidAliveOverrideForTests(() => false);
       await stopServe(serve.id);
-      resetServePidAliveOverrideForTests();
     }
   });
 
@@ -181,7 +182,7 @@ describe('async serve start', () => {
       releaseHealth();
       releaseStop();
       resetStopActiveRunOverrideForTests();
-      resetServePidAliveOverrideForTests();
+      setServePidAliveOverrideForTests(() => false);
       setServeBackgroundRunOverrideForTests(async () => ({ runId: 'test-run', pid: 12345 }));
     }
   });

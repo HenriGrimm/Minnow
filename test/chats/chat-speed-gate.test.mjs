@@ -13,6 +13,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runBench } from '../../scripts/bench-chat.mjs';
 
+// Any Git discovery override turns off the discovery cache by design
+// (gitDiscoveryStamp in server/chats/context.js), so every send would spawn
+// Git. Agent worktree shells set GIT_CEILING_DIRECTORIES; the bench's scratch
+// repositories need none of them.
+for (const name of ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_CEILING_DIRECTORIES', 'GIT_DISCOVERY_ACROSS_FILESYSTEM']) delete process.env[name];
+
 const SCALE = Number(process.env.MINNOW_SPEED_GATE_SCALE) || 1;
 const RUNS = 5;
 

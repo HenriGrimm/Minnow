@@ -64,6 +64,8 @@ mock.module('../../src/models/api-client.ts', {
     cancelModelDownload: async () => ({}),
     controlModelDownload: async () => ({}),
     fetchHubFiles: async () => ({}),
+    fetchHubGgufFacts: async () => null,
+    previewModelLaunch: async () => null,
     listModelDownloads: async () => [],
     deleteLibraryModel: async () => ({}),
     bindLibraryModel: async () => ({}),

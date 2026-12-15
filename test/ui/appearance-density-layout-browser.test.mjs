@@ -11,7 +11,7 @@ test('Graphite density, rendered contrast and the narrow composer target', { tim
   if (!browser.available) return t.skip(browser.detail);
   const styles = await Promise.all([
     'tokens', 'sidebar', 'chat-thread', 'settings-page', 'settings-graphite', 'graphite-apps',
-    'issues', 'models-page', 'models-graphite', 'file-panel', 'mobile-settings', 'dropdowns', 'brain-graph',
+    'issues', 'models-page', 'models-graphite', 'file-panel', 'mobile-settings', 'dropdowns', 'brain-page',
     'graphite-workspace', 'settings-appearance', 'components/segmented', 'input',
   ].map(name => readFile(new URL(`../../src/styles/${name}.css`, import.meta.url), 'utf8')));
   const scratch = await mkdtemp(path.join(os.tmpdir(), 'minnow-density-layout-'));
@@ -43,7 +43,6 @@ test('Graphite density, rendered contrast and the narrow composer target', { tim
     <div class="brain-page is-graph-canvas-bg" style="display:block"><div class="brain-rail">
       <button class="brain-rail__btn" aria-current="page">Graph</button></div></div>
     <nav class="scc-rail"><button class="scc-rail__item is-active">Changes</button></nav>
-    <div class="scheduler-graphite-job"><button class="scheduler-graphite-job__select">A job</button></div>
     <button class="m-phone-settings__row">Phone appearance</button>
     <button class="mn-dropdown__item">A menu action</button>
     <div class="mn-graphite-workspace-slot" style="background:var(--mn-bg)">
@@ -94,7 +93,7 @@ test('Graphite density, rendered contrast and the narrow composer target', { tim
       const navGap = rect('.settings-nav__item + button').top - rect('.settings-nav__item').bottom;
       return { navGap, dimensions: [height('.settings-nav__item'), height('.chat-item-row'), height('.settings-row'),
         height('.file-tree-row'), height('.issues-row'), height('.models-row'), height('.m-phone-settings__row'),
-        height('.brain-rail__btn'), height('.scc-rail__item'), height('.scheduler-graphite-job'),
+        height('.brain-rail__btn'), height('.scc-rail__item'),
         height('.mn-dropdown__item'), parseFloat(getComputedStyle(document.querySelector('.chat-thread')).rowGap)] };
     })()`);
     assert.equal(metrics.navGap, 2);
@@ -152,7 +151,10 @@ test('Graphite density, rendered contrast and the narrow composer target', { tim
     for (const theme of ['graphite-light', 'graphite-dark']) {
       for (const accent of ['teal', 'blue', 'amber', 'violet', 'rose']) {
         for (const tint of ['none', 'subtle', 'rich']) {
-          Object.assign(document.documentElement.dataset, { theme, graphiteAccent: accent, tint });
+          // Intensity 0 / 50 / 100, written the way applyGraphitePreferences does.
+          const intensity = { none: 0, subtle: 50, rich: 100 }[tint];
+          Object.assign(document.documentElement.dataset, { theme, graphiteAccent: accent, tint: String(intensity) });
+          document.documentElement.style.setProperty('--mn-graphite-tint', String(intensity / 50));
           for (const selector of selectors) {
             const element = document.querySelector(selector);
             const background = [];

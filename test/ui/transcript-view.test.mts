@@ -14,6 +14,7 @@ import { adaptAttemptTranscript } from '../fixtures/attempt-transcript-adapter.t
 
 function setupDom(): Window {
   const window = new Window();
+  globalThis.window = window as unknown as typeof globalThis.window;
   globalThis.document = window.document;
   globalThis.HTMLElement = window.HTMLElement;
   globalThis.Node = window.Node;

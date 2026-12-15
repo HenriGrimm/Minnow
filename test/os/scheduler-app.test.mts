@@ -41,10 +41,11 @@ function setupSchedulerDom(win: import('happy-dom').Window): void {
 describe('scheduler app registry', () => {
   test('manual describes the hub, presets and unattended behavior', () => {
     const manual = fs.readFileSync(new URL('../../documentation/manual/apps/scheduler.md', import.meta.url), 'utf8');
-    assert.match(manual, /# Automations/);
+    assert.match(manual, /^# .*Automations/m);
     assert.match(manual, /PR Reviewer/);
     assert.match(manual, /Needs you/);
-    assert.match(manual, /ask_question.*non-interactive/);
+    // Unattended runs: headless `ask_question` and approvals return non-interactive errors.
+    assert.match(manual, /cannot answer interactive questions or grant tool approvals/);
     assert.doesNotMatch(manual, /side panel|just stalls|nobody to approve|editor overlay/);
   });
   test('scheduler is a registered launcher app', () => {

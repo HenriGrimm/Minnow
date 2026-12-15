@@ -56,8 +56,12 @@ test('xterm resolves the live workbench sheet and accent to sRGB', { timeout: 30
       ['graphite-light', 'subtle', 'violet'], ['ocean-dark', 'rich', 'teal'],
       ['matrix-light', 'none', 'teal'],
     ];
+    // Legacy tint names as normalizeColorIntensity maps them to the 0–100 intensity.
+    const intensity = { none: 0, subtle: 50, rich: 100 };
     return testCases.map(([theme, tint, accent]) => {
-      Object.assign(root.dataset, { theme, tint, graphiteAccent: accent });
+      Object.assign(root.dataset, { theme, tint: String(intensity[tint]), graphiteAccent: accent });
+      // Same write as applyGraphitePreferences: the intensity drives every surface mix.
+      root.style.setProperty('--mn-graphite-tint', String(intensity[tint] / 50));
       const { background, cursor, white } = terminalTheme.buildTerminalXtermTheme(getComputedStyle(root));
       const hostStyle = getComputedStyle(host);
       return {

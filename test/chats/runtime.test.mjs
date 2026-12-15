@@ -436,16 +436,21 @@ test('failed worktree dependency setup has HTTP Retry and explicit Local without
   assert.equal(await fs.readFile(path.join(failed.binding.path, 'AGENTS.md'), 'utf8'), 'Production fixture workspace instructions.');
 });
 
-test('production native file dispatch records one real effect and enforces captured workspace ceiling despite global full access', { timeout: 15000 }, async t => {
+// Since 929697ea an ordinary chat keeps its first profile's role and tools but
+// samples the global permission level and file access at each turn
+// (server/chats/context.js), so a captured workspace-only profile does not
+// narrow it under global Full access. Forks and agent conversations keep theirs.
+test('production native file dispatch records one real effect and an ordinary chat samples global file access over its captured profile', { timeout: 15000 }, async t => {
   let outside;
   const f = await fixture(t, input => {
     const last = input.messages.filter(row => row.role === 'user').at(-1)?.content;
-    if (last === 'Attempt outside') return input.messages.some(row => row.role === 'tool' && row.tool_call_id === 'outside-write')
-      ? 'Outside access was blocked.' : [toolCall('save_file', { path: outside, content: 'Must not exist' }, 'outside-write')];
+    if (last === 'Write outside') return input.messages.some(row => row.role === 'tool' && row.tool_call_id === 'outside-write')
+      ? 'Outside file saved.' : [toolCall('save_file', { path: outside, content: 'Global Full access' }, 'outside-write')];
     if (!input.messages.some(row => row.role === 'tool')) return [toolCall('save_file', { path: 'evidence.txt', content: 'Saved once' }, 'inside-write')];
     return 'File saved.';
   });
   outside = path.join(root, 'outside-' + path.basename(f.workspace) + '.txt');
+  t.after(() => fs.rm(outside, { force: true }));
   const target = await f.runtime.context.resolveTarget('chat');
   assert.equal(target.currentPolicy.filesystemAccess, 'full');
   const restricted = modules.createChatPolicy({ ...target.policy, filesystemAccess: 'workspace', fileWriteScope: 'workspace' });
@@ -457,12 +462,12 @@ test('production native file dispatch records one real effect and enforces captu
   assert.equal(f.repository.getCommand(first.body.receipt.commandId).state, 'settled');
   assert.equal(await fs.readFile(path.join(f.workspace, 'evidence.txt'), 'utf8'), 'Saved once');
   assert.equal(intents, 1);
-  const second = await f.request('/api/chats/chat/commands', { action: 'send', text: 'Attempt outside', clientRequestId: 'outside' });
+  assert.equal((await f.runtime.context.resolveTarget('chat')).policy.filesystemAccess, 'full');
+  const second = await f.request('/api/chats/chat/commands', { action: 'send', text: 'Write outside', clientRequestId: 'outside' });
   await f.runtime.service.idle('chat');
   assert.equal(f.repository.getCommand(second.body.receipt.commandId).state, 'settled');
-  assert.match(f.repository.readTranscript('chat').messages.find(row => row.tool_call_id === 'outside-write').content, /Error:|outside|workspace/i);
-  await assert.rejects(fs.access(outside), error => error.code === 'ENOENT');
-  assert.equal((await f.runtime.context.resolveTarget('chat')).policy.filesystemAccess, 'workspace');
+  assert.equal(await fs.readFile(outside, 'utf8'), 'Global Full access');
+  assert.equal(intents, 2);
   assert.equal(f.repository.listUnsettledToolInvocations(f.repository.getCommand(first.body.receipt.commandId).executionId).length, 0);
 });
 
@@ -601,11 +606,15 @@ test('permission revoked after the host check is denied again by ordinary dispat
   await f.runtime.service.idle('chat');
   assert.ok(checked, 'revocation happened after the initial tool check, at durable intent');
   await assert.rejects(fs.access(path.join(f.workspace, 'revoked-write.txt')), error => error.code === 'ENOENT');
-  const result = f.repository.getCommand(accepted.body.receipt.commandId).result;
-  // The durable intent already exists: the host conservatively requires
-  // recovery rather than claiming a settled effect or replaying it.
-  assert.equal(result.failure.code, 'recovery_required');
-  assert.equal(f.calls.length, 1);
+  const command = f.repository.getCommand(accepted.body.receipt.commandId);
+  // The durable intent exists, but the dispatch denial proves the effect never
+  // started, so it settles as a tool error the model can read and the turn
+  // continues (2bbb5951, "Keep chat denials recoverable").
+  assert.equal(command.state, 'settled');
+  assert.equal(command.result.failure, undefined);
+  assert.match(f.repository.readTranscript('chat').messages.find(row => row.tool_call_id === 'revoked-write').content, /needs approval/);
+  assert.equal(f.repository.listUnsettledToolInvocations(command.executionId).length, 0);
+  assert.equal(f.calls.length, 2);
 });
 
 test('an approved action outside the project runs, once, in Auto', { timeout: 15000 }, async t => {

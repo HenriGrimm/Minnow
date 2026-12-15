@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { Window } from 'happy-dom';
 import DOMPurify from 'dompurify';
-import { marked } from 'marked';
+// The renderer lexes with its own Marked instance, so spy on the shared prototype method.
+import { Marked } from 'marked';
 
 const {
   ThoughtBubbleController,
@@ -38,7 +39,7 @@ describe('ThoughtBubbleController', { concurrency: false }, () => {
     setupDom();
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
     t.mock.method(performance, 'now', () => 0);
-    const lexer = t.mock.method(marked, 'lexer');
+    const lexer = t.mock.method(Marked.prototype, 'lexer');
     const wrap = assistantWrap();
     document.body.append(wrap);
     const ctrl = new ThoughtBubbleController(wrap, {}, { expanded: true });
@@ -62,7 +63,7 @@ describe('ThoughtBubbleController', { concurrency: false }, () => {
       setupDom();
       t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1000 });
       t.mock.method(performance, 'now', () => 0);
-      const lexer = t.mock.method(marked, 'lexer');
+      const lexer = t.mock.method(Marked.prototype, 'lexer');
       const wrap = assistantWrap();
       document.body.append(wrap);
       const ctrl = new ThoughtBubbleController(wrap, {}, { expanded: true });

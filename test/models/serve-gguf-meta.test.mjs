@@ -96,6 +96,7 @@ const {
   resetServesForTests,
   setServeBackgroundRunOverrideForTests,
   setServeHealthOverrideForTests,
+  setServePidAliveOverrideForTests,
   startServe,
   stopServe,
 } = await import('../../server/models/serve.js');
@@ -126,6 +127,9 @@ describe('startServe GGUF metadata', () => {
 
     setServeBackgroundRunOverrideForTests(async () => ({ runId: 'test-run', pid: 12345 }));
     setServeHealthOverrideForTests(async () => true);
+    // The fake pid 12345 must never depend on the machine: Windows drops a
+    // pid's low two bits, so a live pid 12344 would make it look alive.
+    setServePidAliveOverrideForTests(() => false);
   });
 
   after(async () => {

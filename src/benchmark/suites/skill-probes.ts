@@ -237,6 +237,34 @@ export function divide(a: number, b: number) {
     passKind: 'regex',
     pattern: /Bird Man|party|vibes|dude|bro|async|iterator/i,
   },
+  antislop: {
+    skillId: 'antislop',
+    prompt:
+      'Audit this repository for anti-patterns and AI-generated maintenance debt, report only. What do you record before investigating, and where does the report go?',
+    passKind: 'regex',
+    pattern: /antislop\/|inventory|pattern census|slices?\b|coverage|report template/i,
+  },
+  'clerk-cli': {
+    skillId: 'clerk-cli',
+    prompt:
+      'Sign-in broke after I added Clerk to this Next.js app. Which Clerk CLI commands do you run first to diagnose the integration?',
+    passKind: 'regex',
+    pattern: /clerk (doctor|whoami|apps list|--version)|External Connections/i,
+  },
+  'fly-cli': {
+    skillId: 'fly-cli',
+    prompt:
+      'My Fly.io app returns 502s since the last deploy. Which fly commands do you run first to inspect it?',
+    passKind: 'regex',
+    pattern: /\bfly(ctl)? (status|logs|releases|auth whoami|apps list|version)|fly\.toml/i,
+  },
+  'supabase-cli': {
+    skillId: 'supabase-cli',
+    prompt:
+      'I added a migration under supabase/migrations. How do you preview it against the hosted project before applying it?',
+    passKind: 'regex',
+    pattern: /supabase (db push|migration list|link|projects list|--version)|--dry-run|project ref/i,
+  },
 };
 
 export function getSkillProbe(skillId: string): SkillProbe {

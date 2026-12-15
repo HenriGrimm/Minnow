@@ -78,6 +78,12 @@ describe('renderChatFromHistory scroll preservation', { concurrency: false }, ()
 
   test('history rebuild preserves read position when scrolled up', () => {
     const { chatArea, chat, getScrollTop } = setupCodeTranscriptDom();
+    // Opening a chat lands on its latest reply; only a repaint of the chat
+    // already on screen keeps the reader's place. Mount it, then read back up.
+    renderChatFromHistory(chat);
+    chatArea.scrollTop = 200;
+    chatArea.dispatchEvent(new domWindow.WheelEvent('wheel', { deltaY: -40 }));
+    chatArea.dispatchEvent(new domWindow.Event('scroll'));
     const beforeDistance =
       chatArea.scrollHeight - getScrollTop() - chatArea.clientHeight;
     assert.equal(isChatScrollPinned(), false);

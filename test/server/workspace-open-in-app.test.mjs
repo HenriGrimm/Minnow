@@ -24,7 +24,17 @@ test('open-in canonicalizes workspace paths and refuses symlink and parent escap
   await fs.mkdir(checkout, { recursive: true });
   const outside = path.join(dir, 'outside.txt');
   await fs.writeFile(outside, 'fixture');
-  await fs.symlink(outside, path.join(checkout, 'escape'), 'file');
+  const escape = path.join(checkout, 'escape');
+  try {
+    await fs.symlink(outside, escape, 'file');
+  } catch (err) {
+    // File symlinks need Developer Mode on Windows. A directory junction needs
+    // no privilege and escapes the workspace the same way.
+    if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'ENOTSUP'].includes(err?.code)) throw err;
+    const outsideDir = path.join(dir, 'outside');
+    await fs.mkdir(outsideDir);
+    await fs.symlink(outsideDir, escape, 'junction');
+  }
   assert.equal(await resolveWorkspaceAppPath('.', undefined, workspace), await fs.realpath(workspace));
   assert.equal(await resolveWorkspaceAppPath('.', checkout, workspace), await fs.realpath(checkout));
   await assert.rejects(resolveWorkspaceAppPath('escape', checkout, workspace), /outside the workspace/);

@@ -34,9 +34,11 @@ async function idle(chatId: string) {
   for (let count = 0; count < 100 && isManagedModelBusy(chatId); count++) await new Promise(resolve => setTimeout(resolve, 5));
   assert.equal(isManagedModelBusy(chatId), false);
 }
+// Stands in for the managed chat bridge, which reads a configure receipt's top-level `fields`.
 function applyReceipt(event: Event) {
   const detail = (event as CustomEvent).detail;
-  if (detail.frame?.fields) { applySharedChatFrame(detail.chatId, detail.frame.fields); notifyManagedChatMetadata(detail.chatId); }
+  const fields = detail.frame?.fields ?? detail.fields;
+  if (fields) { applySharedChatFrame(detail.chatId, fields); notifyManagedChatMetadata(detail.chatId); }
 }
 window.addEventListener('minnow:managed-chat-change', applyReceipt);
 afterEach(() => {

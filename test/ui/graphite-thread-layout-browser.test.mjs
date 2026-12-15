@@ -94,6 +94,9 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
     const { composer, transcript, metrics, group, summary, cards, jump } = await session.evaluate(`(() => {
       document.getElementById('workspaceSplit').toggleAttribute('data-side-open', ${sideOpen});
       const measure = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+      // Measure the settled button: its entrance animation scales it, and a
+      // mid-animation rect reads 35.9999 instead of 36 on a loaded machine.
+      for (const animation of document.querySelector('.chat-jump-latest').getAnimations()) animation.finish();
       return {
         composer: measure('.input-bar'), transcript: measure('.msg'), metrics: measure('.graphite-metrics-trigger'),
         jump: measure('.chat-jump-latest'),

@@ -9,13 +9,18 @@ mock.module('../../src/ui/messages.ts', { namedExports: { unmountCodeChatTranscr
 mock.module('../../src/ui/app-dialog.ts', { namedExports: { appAlert: noop, appConfirm: async () => false } });
 mock.module('../../src/chat/ask-question-display.ts', { namedExports: { notifyAskQuestionDisplayContextChanged: noop } });
 mock.module('../../src/os/router.ts', { namedExports: { navigateToCodeChat: noop, navigateToCodeDevServers: noop } });
-mock.module('../../src/state/sessions.ts', { namedExports: { sessionState: null } });
-mock.module('../../src/tools/config.ts', { namedExports: { isLocalServerAvailable: () => true } });
+mock.module('../../src/state/sessions.ts', { namedExports: { sessionState: null, scheduleSaveSessions: noop, touchChat: noop } });
+mock.module('../../src/tools/config.ts', { namedExports: { isLocalServerAvailable: () => true, setLocalServerAvailable: noop } });
 mock.module('../../src/state/workspace.ts', { namedExports: {
   getWorkspacePath: () => '/project', getWorkspaceLabel: () => 'project', getLoadedWorkspaceFolders: () => [],
   loadWorkspaceFromServer: async () => null, applyWorkspaceFolders: () => {}, subscribeWorkspace: () => () => {},
 } });
-mock.module('../../src/state/worktree-service.ts', { namedExports: { listWorktrees: async () => ({ ok: false }) } });
+mock.module('../../src/state/worktree-service.ts', { namedExports: {
+  listWorktrees: async () => ({ ok: false }),
+  // chat-worktree.ts (via worktree-display → chat-checkout-guard) links these.
+  createChatWorktree: async () => ({ ok: false }), enableChatWorktree: async () => ({ ok: false }),
+  removeChatWorktree: async () => ({ ok: false }),
+} });
 mock.module('../../src/ui/main-column-overlay.ts', { namedExports: {
   notifyCodeStageViewChanged: noop, stripMainColumnOverlayClasses: noop, closeOtherCodeStageViews: async () => {},
 } });

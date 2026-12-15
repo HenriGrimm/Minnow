@@ -113,7 +113,8 @@ test('unverified handoff, active items or wrong turn quiescence are uncertainty,
       assert.equal(f.row().state, 'uncertain');
       assert.equal(f.authority.signal.aborted, true);
       const next = await f.coordinator.prepare({ chatId: 'chat', executionId: 'execution', cwd: f.cwd, fence: f.fence });
-      await assert.rejects(next.effect('new-write', async () => {}), /explicit recovery/);
+      // The uncertain region still blocks this execution's next write (929697ea reworded the message).
+      await assert.rejects(next.effect('new-write', async () => {}), error => error.code === 'recovery_required');
     });
   }
 });

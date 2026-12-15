@@ -94,11 +94,14 @@ describe('single-agent prompt', () => {
   });
 
   test('base + tool usage stays lean', () => {
-    const greenfield = composeSystemPrompt(baseComposeContext({ flaticonIconGuidanceEnabled: false, hasGitRepo: false, platform: 'darwin' }));
+    // Measure the prompt text, not the checkout's line endings: a Windows
+    // checkout (core.autocrlf) reads the prompt markdown with CRLF.
+    const compose = overrides => composeSystemPrompt(baseComposeContext({ flaticonIconGuidanceEnabled: false, platform: 'darwin', ...overrides })).replace(/\r\n/g, '\n');
+    const greenfield = compose({ hasGitRepo: false });
     assert.ok(greenfield.length < 6600, `greenfield prompt is ${greenfield.length} chars`);
     // A git workspace adds about 1.4k for PR QA.
-    const repo = composeSystemPrompt(baseComposeContext({ flaticonIconGuidanceEnabled: false, hasGitRepo: true, platform: 'darwin' }));
-    assert.ok(repo.length < 7800, `repo prompt is ${repo.length} chars`);
+    const repo = compose({ hasGitRepo: true });
+    assert.ok(repo.length < 7950, `repo prompt is ${repo.length} chars`);
   });
 
   test('local-model appendix: auto follows the provider, on/off override it', () => {

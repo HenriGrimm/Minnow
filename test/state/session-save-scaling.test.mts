@@ -60,7 +60,9 @@ test('managed metadata saves never read transcript/run bodies at 10/100/2500 mes
     }
     assert.equal(bodyReads, 0);
     const saved = JSON.parse(bodies[0]).chats[0];
-    assert.deepEqual(Object.keys(saved).sort(), ['composerDraft', 'id', 'name', 'updatedAt']);
+    // activeGoal is renderer-owned /goal state; null means "no goal" on the wire.
+    assert.deepEqual(Object.keys(saved).sort(), ['activeGoal', 'composerDraft', 'id', 'name', 'updatedAt']);
+    assert.equal(saved.activeGoal, null);
     assert.equal(saved.composerDraft, 'Draft');
     times.sort((a, b) => a - b);
     observations.push({ messages: count, historyBytes, saveBytes: Buffer.byteLength(bodies[0]),

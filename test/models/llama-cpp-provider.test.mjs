@@ -19,6 +19,7 @@ import {
   resetServesForTests,
   setServeBackgroundRunOverrideForTests,
   setServeHealthOverrideForTests,
+  setServePidAliveOverrideForTests,
   startServe,
   stopServe,
 } from '../../server/models/serve.js';
@@ -52,6 +53,9 @@ describe('llama-cpp single provider', () => {
       pid: 12345,
     }));
     setServeHealthOverrideForTests(async () => true);
+    // The fake pid 12345 must never depend on the machine: Windows drops a
+    // pid's low two bits, so a live pid 12344 would make it look alive.
+    setServePidAliveOverrideForTests(() => false);
   });
 
   after(async () => {

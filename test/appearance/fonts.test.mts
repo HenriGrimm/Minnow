@@ -197,7 +197,7 @@ describe('appearance fonts', () => {
       'code-change-strip__stats',
       'shell-keyboard-help__kbd',
       'settings-proposal-body',
-      'mn-onboarding__progress-label',
+      'mn-onboarding-step-eyebrow',
     ];
     for (const className of classes) {
       const el = win.document.createElement('span');

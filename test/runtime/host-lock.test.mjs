@@ -4,14 +4,23 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const lockModule = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../server/runtime/host-lock.js');
+// A file URL, not a path: on Windows `import('C:\\…')` rejects with ERR_UNSUPPORTED_ESM_URL_SCHEME.
+const lockModule = new URL('../../server/runtime/host-lock.js', import.meta.url).href;
 
 function scratchHome() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'minnow-host-lock-'));
   fs.mkdirSync(path.join(home, 'run'));
   return home;
+}
+
+// Windows ignores a pid's low two bits, so a constant fake pid can alias a
+// real process; probe for one that is actually gone.
+function deadPid() {
+  for (let pid = 999_999; pid > 4; pid -= 4) {
+    try { process.kill(pid, 0); } catch (err) { if (err.code === 'ESRCH') return pid; }
+  }
+  throw new Error('no unused pid found');
 }
 
 function claim(home) {
@@ -32,7 +41,7 @@ test('a second host is refused while another live process owns the home', async 
 test('a dead or stale owner does not block boot', async () => {
   const home = scratchHome();
   const file = path.join(home, 'run', 'host.json');
-  fs.writeFileSync(file, JSON.stringify({ pid: 999999, startedAt: '' }));
+  fs.writeFileSync(file, JSON.stringify({ pid: deadPid(), startedAt: '' }));
   assert.equal(claim(home), 'ok');
   // A heartbeat record whose pid is alive but whose heartbeat stopped (pid reuse).
   fs.writeFileSync(file, JSON.stringify({ pid: process.pid, ppid: 1, heartbeat: true }));

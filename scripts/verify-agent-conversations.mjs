@@ -152,7 +152,9 @@ async function productionCase({ sourceHome, scratch, target, timeoutMs, maxToken
     const repository = modules.createChatRepository({ db });
     const settings = { meta: { sampler: { maxTokens }, features: { memoryInjection: false, codeMapInjectionDefault: false, contextDocumentsInjectionDefault: false },
       toolSecurity: { filesystemAccess: 'workspace' }, thinking: { defaultMode: 'off', thinkingBudgetTokens: null } },
-      tools: { enabled: {}, permissions: { default: { agent_capabilities: 'full' } } }, rules: { version: 2, enabled: false, rules: [], groups: [] } };
+      // One direct tool: lazy exposure would hide agent_capabilities behind search_tools,
+      // which a model told to call it exactly once within maxTurns 2 cannot satisfy.
+      tools: { enabled: {}, lazyTools: false, permissions: { default: { agent_capabilities: 'full' } } }, rules: { version: 2, enabled: false, rules: [], groups: [] } };
     const preparationAdapters = { loadComposer: async () => composer, readSettings: async () => settings,
       listTools: async () => modules.BUILT_IN_TOOLS.filter(tool => tool.id === 'agent_capabilities').map(tool => tool.definition) };
     runtime = modules.createProductionChatRuntime({ repository, preparationAdapters,

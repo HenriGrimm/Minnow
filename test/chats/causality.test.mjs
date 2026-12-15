@@ -20,16 +20,25 @@ async function fixture(t, options = {}) {
   const filename = folder ? join(folder, 'sessions.db') : ':memory:';
   const registry = createChatProjectRegistry([{ projectId: 'project', workspaceId: 'main', canonicalKey: 'C:/causal-fixture' }]);
   const scope = resolveProjectScope(registry, { projectId: 'project', workspaceKey: 'C:/causal-fixture' });
-  const policy = createChatPolicy({ modeId: 'build', toolPermissions: { read_file: 'full' }, toolEffects: { read_file: 'read' },
+  const policy = createChatPolicy({ modeId: 'build', ...(options.permissionLevel ? { permissionLevel: options.permissionLevel } : {}),
+    toolPermissions: { read_file: 'full', chat_send: 'full' }, toolEffects: { read_file: 'read', chat_send: 'external-write' }, fileWriteScope: 'workspace',
     workspaceIds: ['main'], capabilities: ['chat.read', 'chat.send', 'chat.stop', 'agent.spawn', 'request.respond', 'execution.host'] });
   const human = createChatCaller({ actor: 'human', ingress: 'renderer', chatId: 'human', scope, policy });
   let db, repository, causality, service, serial = 0;
   function open() {
     db = new Database(filename); db.pragma('foreign_keys=ON'); initSessionsSchema(db);
     repository = createChatRepository({ db, now: () => 1000 });
+    const chat = chatId => ({ id: chatId, name: chatId, workspacePath: 'C:/causal-fixture', providerId: 'provider', modelId: 'model', modeId: 'build' });
+    if (!db.prepare('SELECT 1 FROM chats WHERE id=?').get('root')) repository.createChat(chat('root'));
+    // Peers are agent conversations of one root unless a test needs an
+    // ordinary chat. An agent message to an ordinary chat needs a human-started
+    // turn and its own confirmation (ordinary-consent.js, commands.test.mjs).
     for (const chatId of ['a', 'b', 'c', 'd']) {
-      if (!db.prepare('SELECT 1 FROM chats WHERE id=?').get(chatId)) repository.createChat({ id: chatId, name: chatId,
-        workspacePath: 'C:/causal-fixture', providerId: 'provider', modelId: 'model', modeId: 'build' });
+      if (db.prepare('SELECT 1 FROM chats WHERE id=?').get(chatId)) continue;
+      if (options.ordinary?.includes(chatId)) repository.createChat(chat(chatId));
+      else repository.createChild({ chat: chat(chatId), projectId: 'project',
+        relation: { version: 1, childChatId: chatId, parentChatId: 'root', rootChatId: 'root', journalOwnerId: 'root', origin: 'delegated', createdAt: 1 },
+        profile: { profileId: 'profile-' + chatId, profileVersion: 1, snapshot: { allowedTools: ['read_file'], authority: { modeId: 'build' } } } });
     }
     const context = { async resolveTarget(chatId) {
       const chat = repository.getChat(chatId);
@@ -46,7 +55,16 @@ async function fixture(t, options = {}) {
   open();
   t.after(async () => { await close(); if (folder) rmSync(folder, { recursive: true, force: true }); });
   function agent(chatId, captured = {}, executionId = 'source-' + chatId) {
-    const fence = repository.claimExecution({ chatId, executionId, ownerId: 'owner-' + executionId,
+    // An ordinary source runs a turn a human started from the composer.
+    let commandId;
+    if (!repository.getChat(chatId).agentConversation) {
+      commandId = 'human-' + executionId;
+      repository.admitCommand({ version: 1, commandId, chatId, requestedAt: 1000, kind: 'send', message: 'Coordinate the peers', mode: 'auto',
+        provenance: { version: 1, actor: 'human', source: 'composer', kind: 'human_message', commandId, causalRootId: commandId } },
+      { producerId: 'human-fixture', requestKey: commandId, captured: {} });
+      repository.updateCommand(commandId, { state: 'settled' });
+    }
+    const fence = repository.claimExecution({ chatId, executionId, ownerId: 'owner-' + executionId, commandId,
       captured: { causalRootId: 'human-request', causalDepth: 0, cancellationEpoch: repository.getCancellationEpoch(chatId), ...captured } });
     const caller = createChatCaller({ actor: 'agent', ingress: 'tool', chatId, executionId, executionActive: true, scope, policy });
     return { caller, fence, execution: repository.getExecution(executionId) };
@@ -132,7 +150,8 @@ test('queued peer inputs are bounded independently of human Stop and a new human
 });
 
 test('only consumed steering changes active causality; peer steering inherits and human steering starts a fresh root', async t => {
-  const f = await fixture(t); const a = f.agent('a'); const started = deferred(), finish = deferred(); let running;
+  // A peer may steer an ordinary chat without a prompt only from a human-started turn in Full access.
+  const f = await fixture(t, { ordinary: ['a', 'b'], permissionLevel: 'full' }); const a = f.agent('a'); const started = deferred(), finish = deferred(); let running;
   f.service.registerHost({ id: 'server', kind: 'server', supportsSteer: true, canRun: ({ command }) => command.chatId === 'b', execute: async input => {
     input.signal.addEventListener('abort', () => finish.resolve(), { once: true });
     running = input; started.resolve(); await finish.promise; return { outcome: 'no_report' };
@@ -143,7 +162,7 @@ test('only consumed steering changes active causality; peer steering inherits an
   const b = f.caller(running.execution);
   assert.deepEqual(f.causality.source(b), { causalRootId: initial.commandId, causalDepth: 0 });
   const human = await f.service.send(f.human, { chatId: 'b', message: 'Earlier queued human instruction', mode: 'queue', clientRequestId: 'queued-human' });
-  const peer = await f.service.send(a.caller, { chatId: 'b', message: 'Peer steer', mode: 'steer', clientRequestId: 'peer-steer' });
+  const peer = await f.service.send(a.caller, { chatId: 'b', message: 'Peer steer', mode: 'steer', executionId: running.execution.executionId, clientRequestId: 'peer-steer' });
   assert.equal(f.causality.source(b).causalRootId, initial.commandId);
   const consumed = running.takeSteers(); assert.equal(consumed.messages.length, 1);
   assert.deepEqual(f.causality.source(b), { causalRootId: 'human-request', causalDepth: 1 });

@@ -135,7 +135,7 @@ test('unregistered MTPLX sessions retain connection and readable runtime details
   const snapshot = document.querySelector('details')!;
   assert.match(snapshot.textContent!, /Context window.*32,768 tokens/);
   assert.match(snapshot.textContent!, /KV quantization.*q4/);
-  assert.match(snapshot.textContent!, /leaves it running/);
+  assert.match(snapshot.textContent!, /Eject disconnects Minnow and leaves the server running/);
   assert.doesNotMatch(snapshot.textContent!, /fixture-secret|context_window/);
   assert.equal(document.querySelector('pre'), null);
   assert.ok(button('Eject'));

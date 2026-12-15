@@ -132,7 +132,8 @@ describe('initComposerDrop', () => {
     captured[0]!(input);
     await new Promise(resolve => setTimeout(resolve, 50));
     assert.equal(getPendingAttachments()[0]?.name, 'note.txt');
-    assert.match(getPendingAttachments()[0]?.text ?? '', /\nhello\n/);
+    // A user attachment is first-party: marker-escaped, not fenced (ddf79e572).
+    assert.equal(getPendingAttachments()[0]?.text, 'hello');
     assert.equal(source.history.length, 0);
     assert.equal(target.history.length, 0);
   });

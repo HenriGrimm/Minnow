@@ -8,7 +8,9 @@ import { promisify } from 'node:util';
 import { pull, status } from '../../server/git/git-ops.js';
 
 const exec = promisify(execFile);
-process.env.GIT_CONFIG_GLOBAL = os.devNull;
+// Git for Windows cannot open Node's `\\.\nul` (os.devNull) as a config file;
+// it accepts the bare `NUL` device, as server/git/git-ops.js already uses.
+process.env.GIT_CONFIG_GLOBAL = process.platform === 'win32' ? 'NUL' : os.devNull;
 process.env.GIT_CONFIG_NOSYSTEM = '1';
 
 async function git(cwd, ...args) {

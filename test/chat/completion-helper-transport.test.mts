@@ -84,6 +84,8 @@ test('follow-ups reach the chat CLI and parse its non-streaming generation witho
   const chat = createEmptyChatObject('gpt-6.1-sol');
   chat.providerId = 'codex-cli'; chat.modelId = 'gpt-6.1-sol';
   chat.history = [{ role: 'user', content: 'Explain how this app works' }, { role: 'assistant', content: 'This app manages properties.' }];
+  // No utility override and no follow-up route set: suggestions use the chat's own model.
+  setUtilityModelConfigForTests({ providerId: '', modelId: '' });
   const result = await generateFollowupSuggestion(chat, new AbortController().signal);
   assert.equal(result, 'Walk me through the main workflow.');
   assert.equal(requests(), 1);

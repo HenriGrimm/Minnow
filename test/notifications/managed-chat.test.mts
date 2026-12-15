@@ -31,7 +31,7 @@ test('one terminal execution transition emits once with child identity while ini
   assert.equal(f.notices[0].chatId, 'child'); assert.equal(f.notices[0].kind, 'chat_turn_complete');
   f.chat.agentExecution = { executionId: 'execution-b', status: 'failed' }; f.change(true); f.change(); assert.equal(f.notices.length, 1);
   f.chat.agentExecution = { executionId: 'execution-c', status: 'running' }; f.change(); f.chat.agentExecution.status = 'recovery_required'; f.change();
-  assert.equal(f.notices.length, 2); assert.equal(f.notices[1].activityStatus, 'failed'); assert.match(f.notices[1].preview, /recovery/);
+  assert.equal(f.notices.length, 2); assert.equal(f.notices[1].activityStatus, 'failed'); assert.match(f.notices[1].preview, /interrupted/);
   f.dispose(); f.chat.agentExecution = { executionId: 'after-dispose', status: 'failed' }; f.change(); assert.equal(f.notices.length, 2);
 });
 test('concurrent requests use separate request keys under one execution and never repeat after close or reconnect', () => {
