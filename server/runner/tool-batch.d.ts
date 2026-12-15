@@ -1,20 +1,12 @@
 export const STOPPED_TOOL_MSG: 'Stopped by user.';
-export const TOOL_ARGUMENTS_INVALID_JSON: 'Tool arguments were not valid JSON.';
-export const TOOL_ARGUMENTS_EMPTY: string;
-
-export interface ParseToolArgumentsOptions {
-  constrained?: boolean;
-}
-
-export interface ParseToolArgumentsResult {
-  args: Record<string, unknown>;
-  parseError?: string;
-}
-
-export function parseToolArguments(
-  raw: string,
-  options?: ParseToolArgumentsOptions,
-): ParseToolArgumentsResult;
+export {
+  parseToolArguments,
+  TOOL_ARGUMENTS_EMPTY,
+  TOOL_ARGUMENTS_INVALID_JSON,
+  TOOL_ARGUMENTS_LENGTH_HINT,
+  TOOL_ARGUMENTS_NOT_OBJECT,
+} from './tool-arguments';
+export type { ParseToolArgumentsOptions, ParseToolArgumentsResult } from './tool-arguments';
 
 export interface PoolWorkItem<T> {
   id: string;

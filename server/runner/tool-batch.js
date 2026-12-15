@@ -3,43 +3,17 @@ import {
   partitionToolCalls,
 } from './parallel-tool-policy.js';
 import { toolCallTimeoutMs, toolTimeoutMessage } from './tool-timeouts.js';
+import { parseToolArguments } from './tool-arguments.js';
 
 export const STOPPED_TOOL_MSG = 'Stopped by user.';
 
-export const TOOL_ARGUMENTS_INVALID_JSON = 'Tool arguments were not valid JSON.';
-
-export const TOOL_ARGUMENTS_EMPTY =
-  'Tool arguments were empty. Retry the tool call with a complete JSON object for all required fields.';
-
-/**
- * @param {string} raw
- * @param {{ constrained?: boolean }} [options]
- * @returns {{ args: Record<string, unknown>, parseError?: string }}
- */
-export function parseToolArguments(raw, options = {}) {
-  const trimmed = typeof raw === 'string' ? raw.trim() : '';
-  if (!trimmed) {
-    if (options.constrained) {
-      return { args: {}, parseError: TOOL_ARGUMENTS_EMPTY };
-    }
-    return { args: {} };
-  }
-  try {
-    const parsed = JSON.parse(trimmed);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return { args: parsed };
-    }
-    if (options.constrained) {
-      return { args: {}, parseError: TOOL_ARGUMENTS_INVALID_JSON };
-    }
-    return { args: {} };
-  } catch {
-    if (options.constrained) {
-      return { args: {}, parseError: TOOL_ARGUMENTS_INVALID_JSON };
-    }
-    return { args: {} };
-  }
-}
+export {
+  parseToolArguments,
+  TOOL_ARGUMENTS_EMPTY,
+  TOOL_ARGUMENTS_INVALID_JSON,
+  TOOL_ARGUMENTS_LENGTH_HINT,
+  TOOL_ARGUMENTS_NOT_OBJECT,
+} from './tool-arguments.js';
 
 /**
  * @template T

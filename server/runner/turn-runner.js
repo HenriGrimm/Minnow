@@ -68,7 +68,7 @@ import {
 } from "./compaction/index.js";
 import { charsPerTokenFor, estimateToolsTokens } from "./token-estimate-core.js";
 import { readBudgetCharsForContext, unchangedReadStub, withReadBudget } from "./read-context.js";
-import { parseToolArguments } from "./tool-batch.js";
+import { parseToolArguments, TOOL_ARGUMENTS_LENGTH_HINT } from "./tool-batch.js";
 import { createRepeatGuard, RepeatedToolCallError } from "./repeat-guard.js";
 import {
   contextRetryMessageLimit,
@@ -1839,10 +1839,20 @@ function createTurnRunner(deps) {
             for (const outcome of outcomes) {
               const tc = outcome.toolCall;
               if (outcome.parseError) {
+                // The tool did not run. Say why, and count the bad call so a model
+                // that keeps sending the same broken arguments still gets stopped.
+                const toolName = tc?.function?.name ?? "";
+                const rawArgs = tc?.function?.arguments ?? "";
+                const lengthHint = turnResult.finishReason === "length" ? `\n\n${TOOL_ARGUMENTS_LENGTH_HINT}` : "";
+                const repeat = repeatGuard.note(toolName, rawArgs, outcome.parseError);
+                if (repeat.warning) input.onNudge?.("repeat_warning");
+                if (repeat.stop && !repeatStop) {
+                  repeatStop = new RepeatedToolCallError(toolName, rawArgs, repeat.count);
+                }
                 messages.push({
                   role: "tool",
                   tool_call_id: tc.id,
-                  content: outcome.parseError
+                  content: outcome.parseError + lengthHint + (repeat.warning ? `\n\n${repeat.warning}` : "")
                 });
               } else {
                 const toolOut = outcome.result ?? { content: "" };

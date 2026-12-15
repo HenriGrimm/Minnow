@@ -205,7 +205,7 @@ describe('executeToolCallBatch (server port)', () => {
       },
     });
 
-    assert.equal(outcomes[0].parseError, 'Tool arguments were not valid JSON.');
+    assert.match(outcomes[0].parseError, /^Tool arguments were not valid JSON\./);
     assert.equal(outcomes[1].result?.content, 'ok');
     assert.deepEqual(executed, ['read_file']);
   });

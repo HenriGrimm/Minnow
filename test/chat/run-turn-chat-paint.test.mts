@@ -152,7 +152,7 @@ describe('P6-A chat turn event painter (MIN-723)', () => {
     // Malformed JSON must not become `{ raw }` — that used to paint as args.
     assert.deepEqual(coerceToolCallArgs('{not json'), {});
     const parsed = parsePaintToolArguments('{not json');
-    assert.equal(parsed.parseError, TOOL_ARGUMENTS_INVALID_JSON);
+    assert.ok(parsed.parseError?.startsWith(TOOL_ARGUMENTS_INVALID_JSON));
     assert.deepEqual(parsed.args, {});
   });
 

@@ -19,16 +19,12 @@ describe('parseToolArguments', () => {
     assert.equal(parseError, undefined);
   });
 
-  it('legacy mode returns {} on invalid JSON', () => {
-    const { args, parseError } = parseToolArguments('{bad');
-    assert.deepEqual(args, {});
-    assert.equal(parseError, undefined);
-  });
-
-  it('constrained mode surfaces error on invalid JSON', () => {
-    const { args, parseError } = parseToolArguments('{bad', { constrained: true });
-    assert.deepEqual(args, {});
-    assert.equal(parseError, TOOL_ARGUMENTS_INVALID_JSON);
+  it('invalid JSON is an error in either mode, never a call with {}', () => {
+    for (const constrained of [false, true]) {
+      const { args, parseError } = parseToolArguments('{bad', { constrained });
+      assert.deepEqual(args, {});
+      assert.ok(parseError?.startsWith(TOOL_ARGUMENTS_INVALID_JSON));
+    }
   });
 
   it('constrained mode surfaces error on blank arguments', () => {
