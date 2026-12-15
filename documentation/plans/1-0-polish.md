@@ -365,11 +365,18 @@ A subscription chat, commit and PR, and Automations were checked by tests only, 
 
 **Still open (not regressions):**
 
-- Inline `<img>` attachments in Issues still authenticate with `?token=` in the URL (W5).
-- Several settings pages still save their whole block, not a patch: experts, terminal, file panel, tool security, voice, prompts, routing and profile (W6a).
-- The before-update snapshot runs on the first launch after every app update, which copies the whole store; with a multi-gigabyte store that slows the first launch (W6a).
-- On macOS and Linux, stopping an Automations run only closes its stdin (W6b).
 - The Cursor sign-in pre-flight check was dropped (W2).
-- `documentation/maintainer/settings-reference.md` §2 describes a Settings → Apps page that does not exist (W8).
-- While idle, the live-sync loop fetches `/api/plugins/packages` twice per five-second cycle.
-- A launch link opened in a tab that is already showing the "Open Minnow from the app" screen needs a reload (only the hash changes).
+
+**Closed in the follow-up pass (2026-12-15):**
+
+- **Issues images.** Images load through the authenticated `fetch` and show from a `blob:` URL (`src/issues/attachment-images.ts`). No `<img>` or attachment link in Issues, or in a chat's issue card, carries the token.
+- **Whole-block settings saves.**
+  - Prompts, voice and terminal now send only the fields that changed. The terminal's per-workspace shell map goes out only when the user changed it.
+  - The terminal and the file panel no longer write the defaults shown after a failed read.
+  - Tool security, routing and profiles already sent patches the server merges.
+  - The experts settings module had no callers and was deleted.
+- **Before-update snapshot.** A new build first runs its schema code in a rolled-back transaction (`schemaCodeWouldChangeStore`), and copies the store only when that would change a table, index or row.
+- **POSIX stop.** The escalation was already there: a SIGTERM to the run's process group, then SIGKILL. It now also kills descendants that outlive the run's main process, and the logic is testable on every platform.
+- **Settings reference.** §2 says there is no Apps page. The page table matches `SETTINGS_NAV_GROUPS`.
+- **Plugin catalog polling.** The idle "twice per cycle" was the plugin UI watcher's 3 s poll read against the 5 s sync. The real duplicate was the Settings → Plugins poll, which ran on its own 3 s timer. Pollers now share one read in flight or a read under 2 s old (`src/plugins/package-catalog.ts`). Measured live: 5 requests in 15 s with Settings → Plugins open, down from 10.
+- **Launch link on the sign-in screen.** A hash-only launch link now reloads the tab, which trades the ticket.

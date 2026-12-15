@@ -4,7 +4,7 @@ Complete inventory of Minnow settings: where they appear in the UI, what they co
 
 For storage layout and `config.json` overview, see [Where your data lives](../manual/reference/configuration.md). For the Settings page IA and search catalog, see [`src/ui/settings-catalog.ts`](../../src/ui/settings-catalog.ts).
 
-**Last updated:** 2026-10-02
+**Last updated:** 2026-12-15
 
 ---
 
@@ -13,7 +13,7 @@ For storage layout and `config.json` overview, see [Where your data lives](../ma
 | Item | Count |
 |------|------:|
 | Settings sidebar categories | 6 |
-| Released Settings pages | 28 |
+| Released Settings pages | 31 |
 | Cataloged searchable fields | 241 |
 | Built-in tools (catalog) | 114 |
 | Built-in tools shown in a default build | 106 |
@@ -31,9 +31,9 @@ The sidebar has six independently expandable groups. Each destination opens one 
 
 | Group | Pages |
 |-------|-------|
-| **General** | Startup & setup, Appearance, Notifications, Audio, Devices, Updates |
-| **Code & workspace** | Editor, Terminal, Language servers, Browser, Issues |
-| **AI & agents** | Models & connections (opens Models), Agents, Chat context, Rules, Tool permissions, Autopilot, Timeouts & recovery |
+| **General** | Startup & setup, Appearance, Keyboard shortcuts, Notifications, Audio, Devices, Updates |
+| **Code & workspace** | Editor, Terminal, Language servers, Browser, External Connections, Issues |
+| **AI & agents** | Agents and permissions, Chat context, Rules, Tools, Timeouts and recovery |
 | **Extensions** | Plugins, Skills, Skills Library, Agent packs, Web search, MCP servers, Connect other apps, Servers, Webhooks |
 | **Data & privacy** | Backups, Access |
 | **About & troubleshooting** | About, Health & diagnostics |
@@ -85,22 +85,10 @@ Model configuration lives in Models: Providers, Routing, Sampler, Thinking, Usag
 
 ## 2. Apps
 
-Choose which Minnow apps appear in the dock, menubar shortcuts, notifications, and agent `launch_minnow_app` choices. Changes apply immediately (no restart).
+There is no Apps settings page. Every released app (Code, Source Control, Models, Brain, Scheduler, Issues and Settings) has `availability: 'core'` in [`src/os/app-registry.ts`](../../src/os/app-registry.ts) and cannot be turned off.
 
-| Setting | Persistence | Notes |
-|---------|-------------|-------|
-| App visibility | `localStorage` `minnow.os.disabledApps` | JSON array of disabled **optional** app ids. Missing key = all released optional apps enabled |
-| Always included | — | One-line note: Chat, Models, Brain, Settings (cannot be disabled) |
-| Optional apps | same key | Quiet toggle cards + Enable all / Disable all. Off apps stay visible and dimmed |
-
-**Behavior**
-
-- New users and installs with no stored preference start with every released optional app selected.
-- Disabling an optional app removes it from launch surfaces and closes any running instance of that app.
-- Developer-hidden apps (`releaseState: 'hidden'` in [`src/os/app-registry.ts`](../../src/os/app-registry.ts)) are omitted from this page and from all launch paths.
-- Blocked deep links for unavailable apps return to the desktop without a toast.
-
-Search keys: `apps.visibility`, `apps.core.<id>` (on the core note names), `apps.optional.<id>`.
+- Unfinished apps ship `releaseState: 'hidden'` and are left out of every launch path: the rail, notifications, deep links and agent `launch_minnow_app` choices.
+- [`src/os/app-preferences.ts`](../../src/os/app-preferences.ts) still reads `localStorage` `minnow.os.disabledApps`, a list of disabled **optional** app ids. No released app is optional, so the key changes nothing in this build.
 
 ---
 
