@@ -158,7 +158,7 @@ describe('sessions.db snapshots', () => {
     fs.mkdirSync(sessionsDir, { recursive: true });
   });
 
-  test('rotation keeps exactly N snapshots and unlinks the oldest', () => {
+  test('rotation keeps N snapshots spread over time: the newest and the oldest in each window', () => {
     const oldest = writeFakeSnapshot('2000-01-01T00-00-00-000Z');
     const middle = writeFakeSnapshot('2000-01-02T00-00-00-000Z');
     const newer = writeFakeSnapshot('2000-01-03T00-00-00-000Z');
@@ -166,9 +166,41 @@ describe('sessions.db snapshots', () => {
 
     const removed = rotateSessionsSnapshots(3);
 
-    assert.deepEqual(removed, [oldest]);
-    assert.deepEqual(listSessionsSnapshots(), [newest, newer, middle]);
-    assert.equal(fs.existsSync(oldest), false);
+    // Jan 3 is the oldest copy up to a day behind the newest; Jan 1 the oldest up to four days behind.
+    assert.deepEqual(removed, [middle]);
+    assert.deepEqual(listSessionsSnapshots(), [newest, newer, oldest]);
+    assert.equal(fs.existsSync(middle), false);
+  });
+
+  test('frequent running snapshots never rotate the copies from days ago out', () => {
+    const fourDaysAgo = writeFakeSnapshot('2000-01-01T00-00-00-000Z');
+    const dayAgo = writeFakeSnapshot('2000-01-04T00-00-00-000Z');
+    // A host running all day snapshots every six hours.
+    const recent = [
+      '2000-01-04T06-00-00-000Z',
+      '2000-01-04T12-00-00-000Z',
+      '2000-01-04T18-00-00-000Z',
+      '2000-01-05T00-00-00-000Z',
+    ].map(writeFakeSnapshot);
+
+    rotateSessionsSnapshots(3);
+
+    // The newest-three rule would keep only the last 18 hours, all of which a
+    // silent loss (valid store, missing chats) could already have reached.
+    assert.deepEqual(listSessionsSnapshots(), [recent.at(-1), dayAgo, fourDaysAgo]);
+  });
+
+  test('a free slot keeps the copy that reaches furthest back', () => {
+    const monthAgo = writeFakeSnapshot('2000-01-01T00-00-00-000Z');
+    const hoursAgo = writeFakeSnapshot('2000-02-01T06-00-00-000Z');
+    const lessHoursAgo = writeFakeSnapshot('2000-02-01T12-00-00-000Z');
+    const newest = writeFakeSnapshot('2000-02-01T18-00-00-000Z');
+
+    rotateSessionsSnapshots(3);
+
+    // Nothing sits one to four days back, so the month-old copy keeps that slot.
+    assert.deepEqual(listSessionsSnapshots(), [newest, hoursAgo, monthAgo]);
+    assert.equal(fs.existsSync(lessHoursAgo), false);
   });
 
   test('a new snapshot rotates the older ones out', async () => {

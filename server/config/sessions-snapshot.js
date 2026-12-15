@@ -102,13 +102,72 @@ export function verifySessionsSnapshot(filePath) {
 }
 
 /**
- * Keep the newest `keep` snapshots, unlink the rest.
+ * Age windows behind the newest snapshot. Rotation keeps the newest copy plus
+ * the oldest copy inside each window, so the kept copies stay spread over days
+ * even while the running host snapshots every few hours. Copies that only span
+ * a few hours would all catch a silent loss (a store that is valid but missing
+ * chats) before anyone notices it.
+ */
+const SNAPSHOT_WINDOWS_MS = [24 * 60 * 60 * 1000, 4 * 24 * 60 * 60 * 1000];
+
+/** @param {string} filePath */
+function snapshotTimeMs(filePath) {
+  const stamp = path.basename(filePath).match(/^sessions-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z/);
+  if (stamp) {
+    const ms = Date.parse(`${stamp[1]}T${stamp[2]}:${stamp[3]}:${stamp[4]}.${stamp[5]}Z`);
+    if (Number.isFinite(ms)) return ms;
+  }
+  try {
+    return fs.statSync(filePath).mtimeMs;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Which snapshots rotation keeps: the newest, then the oldest one inside each
+ * window behind it, then (for any slot still free) the oldest of the rest, so a
+ * free slot never drops the copy that reaches furthest back.
+ * @param {string[]} paths newest first, as `listSessionsSnapshots` returns them
+ * @param {number} [keep]
+ * @returns {string[]} the kept paths, newest first
+ */
+export function pickSessionsSnapshotsToKeep(paths, keep = KEEP_SNAPSHOTS) {
+  const limit = Math.max(0, keep);
+  if (paths.length <= limit) return [...paths];
+  if (limit === 0) return [];
+  const times = new Map(paths.map((filePath) => [filePath, snapshotTimeMs(filePath)]));
+  const newestMs = /** @type {number} */ (times.get(paths[0]));
+  const kept = new Set([paths[0]]);
+  let lower = 0;
+  for (const upper of SNAPSHOT_WINDOWS_MS) {
+    if (kept.size >= limit) break;
+    let oldestInWindow = null;
+    for (const filePath of paths) {
+      const age = newestMs - /** @type {number} */ (times.get(filePath));
+      if (!kept.has(filePath) && age > lower && age <= upper) oldestInWindow = filePath;
+    }
+    if (oldestInWindow) kept.add(oldestInWindow);
+    lower = upper;
+  }
+  for (const filePath of [...paths].reverse()) {
+    if (kept.size >= limit) break;
+    kept.add(filePath);
+  }
+  return paths.filter((filePath) => kept.has(filePath));
+}
+
+/**
+ * Keep `keep` snapshots spread over time (see `pickSessionsSnapshotsToKeep`), unlink the rest.
  * @param {number} [keep]
  * @returns {string[]} removed paths
  */
 export function rotateSessionsSnapshots(keep = KEEP_SNAPSHOTS) {
+  const all = listSessionsSnapshots();
+  const kept = new Set(pickSessionsSnapshotsToKeep(all, keep));
   const removed = [];
-  for (const filePath of listSessionsSnapshots().slice(Math.max(0, keep))) {
+  for (const filePath of all) {
+    if (kept.has(filePath)) continue;
     unlinkSnapshot(filePath);
     removed.push(filePath);
   }
@@ -228,7 +287,9 @@ async function writeSessionsSnapshot(db, dir, options) {
     }
 
     await fsp.rename(partialPath, finalPath);
-    const removed = listSessionsSnapshots().slice(Math.max(0, keep));
+    const all = listSessionsSnapshots();
+    const kept = new Set(pickSessionsSnapshotsToKeep(all, keep));
+    const removed = all.filter((filePath) => !kept.has(filePath));
     await Promise.all(removed.map(removeSnapshot));
     return { ok: true, file: finalPath, removed };
   } catch (err) {
@@ -249,20 +310,21 @@ function lastStoreWriteMs() {
   return newest;
 }
 
-const RUNNING_SNAPSHOT_MS = 60 * 60 * 1000;
+/** A chat store can be gigabytes, so the running host copies it every six hours, not every hour. */
+const RUNNING_SNAPSHOT_MS = 6 * 60 * 60 * 1000;
 let runningSnapshotTimer = null;
 
 /**
- * Hourly snapshots while the app runs, so a damaged store loses at most about
- * an hour of chats. Skipped while the store has not changed since the newest
- * copy. The timer never keeps the process alive.
+ * Snapshots every six hours while the app runs, so a damaged store loses at
+ * most about six hours of chats. Skipped while the store has not changed since
+ * the newest copy. The timer never keeps the process alive.
  * @param {{ intervalMs?: number }} [options]
  */
 export function startSessionsSnapshotLoop(options = {}) {
   if (runningSnapshotTimer) return;
   const intervalMs = options.intervalMs ?? RUNNING_SNAPSHOT_MS;
   runningSnapshotTimer = setInterval(() => {
-    // A little under the interval, so timer drift never skips a whole hour.
+    // A little under the interval, so timer drift never skips a whole interval.
     void snapshotSessionsDbIfDue({ minAgeMs: Math.floor(intervalMs * 0.9), onlyIfChanged: true });
   }, intervalMs);
   runningSnapshotTimer.unref?.();
