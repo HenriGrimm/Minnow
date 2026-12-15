@@ -83,6 +83,35 @@ describe('Models CLI panel', () => {
     assert.match(document.querySelector('.models-cli-row')?.textContent ?? '', /Signed in/);
   });
 
+  test('a login a chat found refused shows Signed out with Sign in, and Check sign-in asks for a fresh check', async () => {
+    const checks: unknown[] = [];
+    let lists = 0;
+    let current = cli('cursor', { authStatus: 'signed-in' });
+    setCliPanelDepsForTests({
+      list: async () => { lists += 1; return [current]; },
+      verify: async (kind, _signal, options) => { checks.push(options); return cli(kind, { authStatus: 'signed-in' }); },
+    });
+    await mountCliPanel();
+    await tick();
+    assert.equal(lists, 1);
+    // A chat card announces the sign-out; the open panel re-reads the row.
+    current = cli('cursor', { authStatus: 'signed-out', authReason: 'rejected' });
+    window.dispatchEvent(new window.CustomEvent('minnow:agent-cli-auth-changed', { detail: { kind: 'cursor' } }) as unknown as Event);
+    await tick(); await tick();
+    assert.equal(lists, 2);
+    const row = document.querySelector('[data-kind="cursor"]')!;
+    assert.equal(row.querySelector('.models-cli-card-state')!.textContent, 'Signed out');
+    assert.match(row.textContent!, /sign-in expired or was revoked/);
+    const buttons = [...row.querySelectorAll<HTMLButtonElement>('button')];
+    assert.equal(buttons.find(node => node.textContent === 'Sign in')!.hidden, false);
+    const check = buttons.find(node => node.textContent === 'Check sign-in')!;
+    assert.ok(check, 'the button says what it does');
+    check.click();
+    await tick(); await tick();
+    assert.deepEqual(checks, [{ recheck: true }]);
+    assert.equal(row.querySelector('.models-cli-card-state')!.textContent, 'Signed in');
+  });
+
   test('shows the Codex enforcement reason and disables opt-in on an unavailable CLI', async () => {
     const reason = 'Native coding tools are unavailable: permission admission and recovery are not verified.';
     setCliPanelDepsForTests({ list: async () => [cli('codex', {

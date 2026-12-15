@@ -33,7 +33,10 @@ createInterface({ input: process.stdin }).on('line', async line => {
   if (row.method === 'initialize') {
     if (p.clientCapabilities.fs.readTextFile || p.clientCapabilities.fs.writeTextFile || p.clientCapabilities.terminal) process.exit(2);
     respond({ protocolVersion: 1, agentCapabilities: { loadSession: process.env.ACP_UNAVAILABLE !== '1' } });
-  } else if (row.method === 'authenticate') respond({});
+  } else if (row.method === 'authenticate') {
+    if (process.env.ACP_AUTH_REQUIRED) send({ id: row.id, error: { code: -32000, message: "Authentication required. Please run 'agent login' first." } });
+    else respond({});
+  }
   // Like the real CLI: nothing is stored until the first prompt, so an empty
   // session cannot be loaded back.
   else if (row.method === 'session/new') { history = []; fs.rmSync(file, { force: true }); respond({ sessionId, models: { currentModelId: process.env.ACP_WRONG_MODEL ? 'wrong' : 'fixture' }, configOptions: [] }); }

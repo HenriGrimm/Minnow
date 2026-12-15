@@ -1,6 +1,9 @@
 import { PassThrough } from 'node:stream';
 import { createCliRpc } from './rpc.js';
 import { cliHash } from './checkpoints.js';
+import { isAgentCliSignedOutMessage } from './errors.js';
+
+const CURSOR_SIGNED_OUT_MESSAGE = 'Cursor Agent is not signed in: authentication required. Sign in from Models → Subscriptions, then retry.';
 import { cursorVariantParts } from '../../../src/models/cursor-variants.mjs';
 
 const EFFORT_OPTION_IDS = new Set(['reasoning', 'effort', 'reasoning_effort', 'thought_level']);
@@ -175,7 +178,11 @@ export async function openCursorAcp(invocation, { tools = [], saved, onNativeDat
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, _meta: { parameterizedModelPicker: true } },
       clientInfo: { name: 'minnow', version: '1' } }, { signal });
     if (init.protocolVersion !== 1 || init.agentCapabilities?.loadSession !== true) throw new Error('Cursor ACP does not support verified session loading.');
-    await rpc.request('authenticate', { methodId: 'cursor_login' }, { signal });
+    await rpc.request('authenticate', { methodId: 'cursor_login' }, { signal }).catch(error => {
+      // A refused login is not an ACP contract problem: replay would be refused too.
+      throw Object.assign(isAgentCliSignedOutMessage(error.rpcMessage) ? new Error(CURSOR_SIGNED_OUT_MESSAGE) : error,
+        { acpAuthenticateFailed: true });
+    });
     // ACP sessions must receive the bridge explicitly. Project MCP discovery
     // can finish after the first prompt, leaving the model with no Minnow tools.
     const params = { cwd: invocation.cwd, mcpServers: invocation.mcpServers ?? [] };

@@ -28,6 +28,8 @@ type RetryMode = 'replay' | 'continue';
 interface Schedule { executionId: string; at: number; mode: RetryMode; attempts: number }
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Executions whose sign-out was already announced to the rest of the app. */
+const announcedSignOuts = new Set<string>();
 /** Cleanup for a card's inline sign-in flow, run when the card is replaced or removed. */
 const disposers = new WeakMap<HTMLElement, () => void>();
 function disposeCard(card: HTMLElement): void {
@@ -245,6 +247,13 @@ function buildCard(chat: Chat, view: TurnFailureView): HTMLElement {
 
   if (view.signIn) {
     const signIn = view.signIn;
+    if (!announcedSignOuts.has(executionId)) {
+      announcedSignOuts.add(executionId);
+      if (announcedSignOuts.size > 200) announcedSignOuts.delete(announcedSignOuts.values().next().value!);
+      void import('../notifications/subscription-sign-out').then(({ noteSubscriptionSignOutShown }) => {
+        noteSubscriptionSignOutShown(signIn.kind);
+      });
+    }
     const signInButton = actionButton(`Sign in to ${signIn.label}`, { primary: true, icon: 'externalLink' });
     busyButtons.push(signInButton);
     let flow: { root: HTMLElement; start(): Promise<boolean>; dispose(): void } | undefined;

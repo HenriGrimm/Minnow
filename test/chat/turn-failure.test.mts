@@ -19,6 +19,26 @@ describe('classifyTurnFailure', () => {
     assert.equal(view.detail, 'Not logged in · Please run /login');
   });
 
+  test('every signed-out subscription failure offers sign-in; a plain startup timeout does not', () => {
+    for (const [message, providerId, kind] of [
+      ['Claude Code is not signed in. Sign in from Models → Subscriptions, then retry.', 'claude-code-cli', 'claude'],
+      // Interactive Claude's StopFailure names the error with an underscore and no details.
+      ['Claude authentication_failed: ', 'claude-code-cli', 'claude'],
+      ['Not signed in to Cursor Agent. Sign in from Models → Subscriptions, then retry.', 'cursor-agent-cli', 'cursor'],
+    ] as const) {
+      const view = classifyTurnFailure({ message, providerId });
+      assert.equal(view.kind, 'signed_out', message);
+      assert.equal(view.signIn?.kind, kind, message);
+    }
+    const facts = classifyTurnFailure({ message: 'Startup stopped.', providerId: 'claude-code-cli', failure: { status: 401, code: 'cli_signed_out' } });
+    assert.deepEqual(facts.signIn, { kind: 'claude', label: 'Claude Code' });
+    // Other startup problems share this message, so it must not claim a sign-out.
+    const timeout = classifyTurnFailure({ providerId: 'claude-code-cli',
+      message: 'Claude interactive startup did not finish. Open Terminal and run claude once to complete any remaining setup or sign-in, then retry.' });
+    assert.notEqual(timeout.kind, 'signed_out');
+    assert.equal(timeout.signIn, undefined);
+  });
+
   test('API providers that reject credentials point to Providers, not sign-in', () => {
     const view = classifyTurnFailure({ message: 'Upstream HTTP 401 (auth)', providerId: 'openai', providerLabel: 'OpenAI' });
     assert.equal(view.kind, 'api_key');

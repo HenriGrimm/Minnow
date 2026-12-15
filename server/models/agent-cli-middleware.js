@@ -3,7 +3,7 @@ import {
   setAgentCliProviderEnabled,
   updateAgentCliProviderSettings,
 } from '../providers/store.js';
-import { detectAgentCli, verifyAgentCliAuth } from './agent-cli-detect.js';
+import { clearAgentCliAuthRejection, detectAgentCli, verifyAgentCliAuth } from './agent-cli-detect.js';
 import { getAgentCliAccountUsage } from './agent-cli-usage.js';
 import { createAgentCliLoginService } from './agent-cli-login.js';
 import { disposeCodexSessions } from '../generations/codex-app-server/lifecycle.js';
@@ -20,7 +20,8 @@ import {
 } from './agent-cli-catalog.js';
 
 const login = createAgentCliLoginService({
-  verify: (kind) => getAgentCliStatus(kind, { verify: true }),
+  // The sign-in command finished, so an earlier refused chat no longer applies.
+  verify: (kind) => { clearAgentCliAuthRejection(kind); return getAgentCliStatus(kind, { verify: true }); },
   onSignedIn: async (kind) => {
     clearAgentCliModelCatalogCache(kind);
     await disposeCodexSessions(session => session.providerId === getAgentCliDefinition(kind).providerId
@@ -88,6 +89,7 @@ export async function getAgentCliStatus(kind, options = {}) {
     installed: detection.installed,
     installable: process.platform === 'darwin',
     authStatus: detection.authStatus,
+    ...(detection.authReason ? { authReason: detection.authReason } : {}),
     enabled: profile?.enabled === true,
     ...(detection.version ? { version: detection.version } : {}),
     ...(detection.accountEmail ? { accountEmail: detection.accountEmail } : {}),
@@ -248,6 +250,9 @@ export async function handleAgentCliModelsRequest(req, res, pathname) {
       return true;
     }
     if (action === 'verify' && req.method === 'POST') {
+      // "Check sign-in" asks the CLI again. If it is wrong, the next send fails
+      // fast and records the refusal again, so a stale record never traps the user.
+      if ((await readJsonBody(req).catch(() => ({})))?.recheck === true) clearAgentCliAuthRejection(kind);
       clearAgentCliModelCatalogCache(kind);
       res.setHeader('Cache-Control', 'no-store');
       sendJson(res, 200, { agentCli: publicStatus(await getAgentCliStatus(kind, { verify: true })) });

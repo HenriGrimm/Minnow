@@ -11,7 +11,7 @@ import { buildAgentCliPrompt } from './prompt.js';
 import { createAgentCliTranslator, mapAgentCliUsage, mapClaudeRateLimit } from './translate.js';
 import { normalizeClaudeRateLimitUsage } from '../../models/cli-usage-normalize.js';
 import { parseAllowanceResetTime } from '../quota-error.js';
-import { classifyAgentCliFailure, safeAgentCliDiagnostic } from './errors.js';
+import { classifyAgentCliFailure, isAgentCliSignedOutMessage, safeAgentCliDiagnostic } from './errors.js';
 import { prepareAgentCliInvocation } from './invocation.js';
 import { spawnAgentCli } from './spawn.js';
 import { beginAgentCliOutput, appendAgentCliOutput, endAgentCliOutput, updateAgentCliSessionOutput } from './output.js';
@@ -273,11 +273,17 @@ async function createSession({ key, state, runtime, candidate, body, settings, c
       } catch (error) {
         if (error.cliTerminationUnconfirmed) { session.processRun = error.cliProcessRun; throw error; }
         if (controller.signal.aborted) throw error;
+        // A refused login fails replay too. Report it now, and keep ACP for the
+        // next turn: it is the login that is broken, not Cursor's session support.
+        if (isAgentCliSignedOutMessage(error.message)) throw error;
+        // Any other sign-in step failure still falls back for this turn, but does
+        // not mark ACP unavailable for the next half hour.
+        const contractFailure = !error.acpAuthenticateFailed;
         // No prompt has been sent. The isolated print adapter remains the
         // compatibility path when ACP's preflight contract is unavailable.
         session.persistent = false; session.resume = null; session.method = 'rebuilt';
         const reason = safeAgentCliDiagnostic(error.message, session.secretValues);
-        acpUnavailable.set(acpKey, { at: Date.now(), reason });
+        if (contractFailure) acpUnavailable.set(acpKey, { at: Date.now(), reason });
         while (acpUnavailable.size > 64) acpUnavailable.delete(acpUnavailable.keys().next().value);
         session.reason = `Cursor ACP unavailable: ${reason} Using isolated replay.`;
         await session.invocation.cleanup?.();
@@ -573,7 +579,8 @@ export async function pumpAgentCliSession({ state, runtime, candidate, index, id
           const requiredMissing = ['exit', 'result'].includes(kind) && this.calls.length === 0
             && (body.tool_choice === 'required' || body.tool_choice?.function?.name)
             ? 'Agent CLI completed without calling the required tool.' : null;
-          const message = error?.message ?? classified?.message ?? interruptedHandoff ?? requiredMissing;
+          // An auth refusal reads as one whatever adapter raised it, so the card offers Sign in.
+          const message = (classified?.auth ? classified.message : error?.message) ?? classified?.message ?? interruptedHandoff ?? requiredMissing;
           if (message) {
             const safe = safeAgentCliDiagnostic(message, session.secretValues);
             const rejected = this.rateLimit?.status === 'rejected' ? this.rateLimit : null;
@@ -584,7 +591,7 @@ export async function pumpAgentCliSession({ state, runtime, candidate, index, id
             const failure = quota ? { ...classified.failure, kind: 'quota',
               scope: ['seven_day_opus', 'seven_day_sonnet'].includes(rejected?.window) ? 'family' : 'provider',
               ...(resetAt ? { resetAt } : {}),
-            } : undefined;
+            } : classified?.failure;
             if (!this.emitted && !session.inferenceStarted && canFailover) outcome = { outcome: 'retry', message: safe, retrySameCandidate: false, hostSuspect: false };
             else { markError(state, safe, { quotaExceeded: quota, failure }); outcome = { outcome: 'fatal', message: safe, hostSuspect: false, quotaExceeded: quota, failure }; }
           } else {
@@ -750,8 +757,9 @@ export async function pumpAgentCliSession({ state, runtime, candidate, index, id
     if (state.status === 'cancelled') return { outcome: 'complete' };
     const message = safeAgentCliDiagnostic(maxExpired ? generationTimeoutMessage({ idleMs, maxMs }, 'max') : error.message, session?.secretValues ?? Object.values(runtime.secrets ?? {}));
     if (!error.cliPolicyRejected && !round?.emitted && !session?.inferenceStarted && canFailover) return { outcome: 'retry', message, retrySameCandidate: false, hostSuspect: false };
-    markError(state, message);
-    return { outcome: 'fatal', message, hostSuspect: false };
+    const failure = error.failure ?? classifyAgentCliFailure({ error })?.failure;
+    markError(state, message, failure ? { failure } : undefined);
+    return { outcome: 'fatal', message, hostSuspect: false, ...(failure ? { failure } : {}) };
   } finally {
     clearTimeout(maxTimer);
     if (session && !session.waiting && (!state.chatId || !session.invocation?.keepStdinOpen || session.closed || state.status !== 'complete')) await closeSession(session);

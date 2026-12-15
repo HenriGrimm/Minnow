@@ -16,6 +16,14 @@ export const AGENT_CLI_DETECTION_TTL_MS = 60_000;
 const DETECTION_TIMEOUT_MS = 5_000;
 const STATUS_CACHE = new Map();
 const STATUS_INFLIGHT = new Map();
+/**
+ * A chat the CLI refused for a missing or expired login, keyed by the credential
+ * file metadata at that moment. A vendor status command can still read "logged in"
+ * from the local file, so only a new login (changed file), Minnow's own sign-in,
+ * a successful turn or the user's "Check sign-in" lifts it.
+ * @type {Map<'claude'|'codex'|'cursor', { stamp: string, at: number }>}
+ */
+const AUTH_REJECTIONS = new Map();
 
 const TOKEN_ENV_KEYS = Object.freeze({
   claude: ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
@@ -54,6 +62,57 @@ function credentialFiles(kind, homeDir, env) {
     return [path.join(root, 'auth.json')];
   }
   return [cursorAuthPath({ env, homeDir })];
+}
+
+/** @param {string[]} files */
+async function credentialStampOf(files) {
+  const stamps = await Promise.all(files.map(file => fs.stat(file).then(stat => [stat.ino, stat.mtimeMs, stat.size]).catch(() => null)));
+  return { stamp: JSON.stringify(stamps), present: stamps.some(Boolean) };
+}
+
+/** @param {'claude'|'codex'|'cursor'} kind @param {{ cliToken?: string, env?: NodeJS.ProcessEnv }} options */
+function usesToken(kind, options) {
+  const env = options.env ?? process.env;
+  return Boolean((typeof options.cliToken === 'string' && options.cliToken.trim())
+    || TOKEN_ENV_KEYS[kind].some((key) => typeof env[key] === 'string' && env[key]?.trim()));
+}
+
+function dropCachedStatus(kind) {
+  for (const key of [...STATUS_CACHE.keys()]) if (key.startsWith(`${kind}:`)) STATUS_CACHE.delete(key);
+}
+
+/**
+ * Remember that the CLI refused a chat because its login is gone. Token users are
+ * left alone: signing in again cannot fix a rejected API key.
+ * @param {'claude'|'codex'|'cursor'} kind
+ * @param {{ cliToken?: string, homeDir?: string, env?: NodeJS.ProcessEnv }} [options]
+ */
+export async function noteAgentCliAuthRejected(kind, options = {}) {
+  if (!Object.hasOwn(TOKEN_ENV_KEYS, kind) || usesToken(kind, options)) return;
+  const files = credentialFiles(kind, options.homeDir ?? os.homedir(), options.env ?? process.env);
+  AUTH_REJECTIONS.set(kind, { stamp: (await credentialStampOf(files)).stamp, at: Date.now() });
+  dropCachedStatus(kind);
+}
+
+/** @param {'claude'|'codex'|'cursor'} kind */
+export function clearAgentCliAuthRejection(kind) {
+  if (AUTH_REJECTIONS.delete(kind)) dropCachedStatus(kind);
+}
+
+/**
+ * Pre-flight: true while the recorded rejection still describes the current login.
+ * Costs one stat per credential file, and nothing when no rejection is recorded.
+ * @param {'claude'|'codex'|'cursor'} kind
+ * @param {{ cliToken?: string, homeDir?: string, env?: NodeJS.ProcessEnv }} [options]
+ */
+export async function agentCliAuthRejected(kind, options = {}) {
+  const record = AUTH_REJECTIONS.get(kind);
+  if (!record || usesToken(kind, options)) return false;
+  const files = credentialFiles(kind, options.homeDir ?? os.homedir(), options.env ?? process.env);
+  if ((await credentialStampOf(files)).stamp === record.stamp) return true;
+  // The login changed since the refusal, so the next attempt decides again.
+  if (AUTH_REJECTIONS.get(kind) === record) clearAgentCliAuthRejection(kind);
+  return false;
 }
 
 /** @param {string} text */
@@ -175,9 +234,11 @@ async function readAgentCliStatus(kind, options, { definition, env, homeDir, has
     }
   }
   const installed = Boolean(resolved);
-  const fileStamps = await Promise.all(files.map(file => fs.stat(file).then(stat => [stat.ino, stat.mtimeMs, stat.size]).catch(() => null)));
-  const hasCredentialFile = fileStamps.some(Boolean);
-  const credentialStamp = JSON.stringify(fileStamps);
+  const { stamp: credentialStamp, present: hasCredentialFile } = await credentialStampOf(files);
+  const rejection = hasToken ? undefined : AUTH_REJECTIONS.get(kind);
+  const rejected = rejection?.stamp === credentialStamp;
+  // A new login replaced the refused one; let the next check decide.
+  if (rejection && !rejected && AUTH_REJECTIONS.get(kind) === rejection) AUTH_REJECTIONS.delete(kind);
 
   let version;
   if (installed) {
@@ -194,14 +255,15 @@ async function readAgentCliStatus(kind, options, { definition, env, homeDir, has
     }
   }
 
-  const verified = installed && previous?.authStatus === 'signed-in' && previous.credentialStamp === credentialStamp
+  const verified = !rejected && installed && previous?.authStatus === 'signed-in' && previous.credentialStamp === credentialStamp
     && now - Date.parse(previous.verifiedAt) < AGENT_CLI_DETECTION_TTL_MS;
   const value = {
     kind,
     providerId: definition.providerId,
     label: definition.label,
     installed,
-    authStatus: hasToken ? 'token' : verified ? 'signed-in' : hasCredentialFile || installed ? 'unknown' : 'signed-out',
+    authStatus: hasToken ? 'token' : rejected ? 'signed-out' : verified ? 'signed-in' : hasCredentialFile || installed ? 'unknown' : 'signed-out',
+    ...(rejected ? { authReason: 'rejected' } : {}),
     credentialStamp,
     ...(hasCredentialFile ? { hasCredentialFile: true } : {}),
     ...(version ? { version } : {}),
@@ -227,7 +289,8 @@ async function readAgentCliStatus(kind, options, { definition, env, homeDir, has
 export async function verifyAgentCliAuth(kind, options = {}) {
   const passive = await detectAgentCli(kind, { ...options, fresh: true });
   const verifiedAt = new Date().toISOString();
-  if (!passive.installed || !passive.resolvedCommand || passive.authStatus === 'token') {
+  // A refused chat outranks a status command that only reads the local login file.
+  if (!passive.installed || !passive.resolvedCommand || passive.authStatus === 'token' || passive.authReason === 'rejected') {
     const value = { ...passive, verifiedAt };
     for (const [cacheKey, cached] of STATUS_CACHE) {
       if (cached.value === passive) STATUS_CACHE.set(cacheKey, { at: Date.now(), value });
@@ -270,4 +333,5 @@ export async function verifyAgentCliAuth(kind, options = {}) {
 export function resetAgentCliDetectionCacheForTests() {
   STATUS_CACHE.clear();
   STATUS_INFLIGHT.clear();
+  AUTH_REJECTIONS.clear();
 }

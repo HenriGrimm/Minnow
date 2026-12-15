@@ -92,7 +92,10 @@ export function createCliRpc(invocation, options = {}) {
     }
     const entry = pending.get(row.id);
     if (!entry) return;
-    if (row.error) entry.reject(rpcError(`Codex RPC ${entry.method} failed (${row.error.code ?? 'unknown'}).`));
+    // The peer's own text stays off the message (it can echo configuration) but
+    // is kept for callers that classify a specific refusal, such as a sign-in.
+    if (row.error) entry.reject(Object.assign(rpcError(`Codex RPC ${entry.method} failed (${row.error.code ?? 'unknown'}).`),
+      { rpcCode: row.error.code, rpcMessage: String(row.error.message ?? '').slice(0, 500) }));
     else if (Object.hasOwn(row, 'result')) entry.resolve(row.result);
     else throw rpcError('Codex RPC returned a malformed response.');
   } });

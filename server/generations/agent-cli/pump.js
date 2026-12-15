@@ -9,7 +9,9 @@ import { createJsonlDecoder } from './jsonl.js';
 import { buildAgentCliPrompt } from './prompt.js';
 import { createAgentCliTranslator, mapClaudeRateLimit } from './translate.js';
 import { normalizeClaudeRateLimitUsage } from '../../models/cli-usage-normalize.js';
-import { classifyAgentCliFailure, safeAgentCliDiagnostic } from './errors.js';
+import { AGENT_CLI_SIGNED_OUT_FAILURE, classifyAgentCliFailure, isAgentCliSignedOutMessage, safeAgentCliDiagnostic } from './errors.js';
+import { agentCliAuthRejected, clearAgentCliAuthRejection, noteAgentCliAuthRejected } from '../../models/agent-cli-detect.js';
+import { getAgentCliDefinition } from '../../models/agent-cli-catalog.js';
 import { prepareAgentCliInvocation as defaultPrepareInvocation } from './invocation.js';
 import { spawnAgentCli as defaultSpawn } from './spawn.js';
 import { pumpAgentCliSession, agentCliSessionIsMocked } from './session.js';
@@ -31,6 +33,7 @@ export function __setAgentCliPumpMocksForTests(mocks = {}) {
 export function __resetAgentCliPumpMocksForTests() {
   prepareInvocation = defaultPrepareInvocation;
   spawn = defaultSpawn;
+  for (const kind of ['claude', 'codex', 'cursor']) clearAgentCliAuthRejection(kind);
 }
 
 export function agentCliRoleAllowed(state, settings) {
@@ -39,8 +42,34 @@ export function agentCliRoleAllowed(state, settings) {
   return !!state.fallbackRole || state.persist === true;
 }
 
+/**
+ * One place sees every adapter's outcome: a refused login is recorded here, a
+ * recorded refusal fails the next send before any process starts, and a turn
+ * the CLI completes proves the login works again.
+ */
+export async function pumpAgentCliUpstream(args) {
+  const { state, runtime } = args;
+  const settings = runtime.profile.agentCli ?? {};
+  const kind = settings.kind;
+  const authOptions = { cliToken: runtime.secrets?.cliToken };
+  if (kind && state.status !== 'cancelled' && agentCliRoleAllowed(state, settings) && await agentCliAuthRejected(kind, authOptions)) {
+    const message = `Not signed in to ${getAgentCliDefinition(kind).label}. Sign in from Models → Subscriptions, then retry.`;
+    const failure = { ...AGENT_CLI_SIGNED_OUT_FAILURE };
+    markError(state, message, { failure });
+    return { outcome: 'fatal', message, hostSuspect: false, failure };
+  }
+  const result = await pumpAgentCliUpstreamOnce(args);
+  if (kind && ['fatal', 'retry'].includes(result?.outcome) && isAgentCliSignedOutMessage(result.message)) {
+    // Every adapter reports the same facts, so the chat card offers Sign in.
+    result.failure ??= { ...AGENT_CLI_SIGNED_OUT_FAILURE };
+    if (result.outcome === 'fatal') state.failure ??= result.failure;
+    await noteAgentCliAuthRejected(kind, authOptions).catch(() => {});
+  } else if (kind && result?.outcome === 'complete' && state.status === 'complete') clearAgentCliAuthRejection(kind);
+  return result;
+}
+
 /** CLI response rounds end before Minnow executes a handed-off tool. */
-export async function pumpAgentCliUpstream({ state, runtime, candidate, index, idleMs, maxMs, canFailover, reportUsage }) {
+async function pumpAgentCliUpstreamOnce({ state, runtime, candidate, index, idleMs, maxMs, canFailover, reportUsage }) {
   if (state.status === 'cancelled') return { outcome: 'complete' };
   if (isMinnowOnlyExecution(state) || !getNativeExecutionContext(state) && UTILITY_ROLES.has(state.fallbackRole)) runtime = { ...runtime, profile: { ...runtime.profile,
     agentCli: { ...runtime.profile.agentCli, nativeCodingTools: false } } };

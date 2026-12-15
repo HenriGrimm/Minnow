@@ -7,6 +7,7 @@ import {
   verifyAgentCli,
   fetchAgentCliAccountUsage,
   agentCliLoginRequest,
+  AGENT_CLI_AUTH_CHANGED_EVENT,
   type AgentCliKind,
   type AgentCliSettingsPatch,
   type AgentCliStatus,
@@ -472,10 +473,11 @@ function renderCli(status: AgentCliStatus): CliView {
     void runAction(status.kind, next ? 'Enabling' : 'Disabling',
       (signal) => deps.setEnabled(status.kind, next, signal), true);
   });
-  const verify = makeButton('Verify');
-  verify.dataset.label = 'Verify';
+  const verify = makeButton('Check sign-in');
+  verify.dataset.label = 'Check sign-in';
   verify.addEventListener('click', () => {
-    void runAction(status.kind, 'Verifying', (signal) => deps.verify(status.kind, signal));
+    // An explicit check also forgets a refusal a chat recorded, so a wrong one never sticks.
+    void runAction(status.kind, 'Verifying', (signal) => deps.verify(status.kind, signal, { recheck: true }));
   });
   const install = makeButton('Install', 'models-inline-btn is-primary');
   install.addEventListener('click', () => void launchInstall(status.kind));
@@ -532,7 +534,7 @@ function renderCli(status: AgentCliStatus): CliView {
     enable.checked = next.enabled;
     enable.disabled = busy || !next.installed;
     enableText.textContent = next.enabled ? 'Enabled' : 'Enable provider';
-    setBusy(verify, pending.get(next.kind) === 'Verifying', 'Verifying…');
+    setBusy(verify, pending.get(next.kind) === 'Verifying', 'Checking…');
     verify.disabled = busy || !next.installed;
     verify.hidden = !next.installed;
     updateCli.hidden = !next.installed || showCommandInstructions;
@@ -554,7 +556,9 @@ function renderCli(status: AgentCliStatus): CliView {
     const sessionHint = next.fallbackReason || (next.kind === 'cursor' && next.transport !== 'acp'
       ? 'Minnow checks persistent-session support before sending a prompt. Unsupported Cursor versions use isolated replay.'
       : 'Conversations continue automatically. Matching saved conversations resume after eviction or restart.');
-    info.textContent = !next.installed
+    info.textContent = next.installed && next.authReason === 'rejected'
+      ? `${next.label} turned down your last message because its sign-in expired or was revoked. Sign in again to keep using it.`
+      : !next.installed
       ? next.installable
         ? 'Install here. Minnow sets up missing Node.js, npm and Git for you; approve Apple’s installer if prompted.'
         : 'Install in Terminal, then scan again. You can also set a binary path in Advanced settings.'
@@ -728,7 +732,7 @@ async function launchSignIn(kind: AgentCliKind): Promise<void> {
     const connected = await deps.launchSignIn(status);
     if (!mounted || views.get(kind) !== view || controller.signal.aborted) return;
     if (connected) {
-      const next = await deps.verify(kind, controller.signal);
+      const next = await deps.verify(kind, controller.signal, { recheck: true });
       if (!mounted || views.get(kind) !== view || controller.signal.aborted) return;
       replaceStatus(next);
       notice = `${status.label} is signed in. ${next.enabled ? 'Your account is ready to use.' : 'Enable the provider to use it in Minnow.'}`;
@@ -819,11 +823,19 @@ export async function mountCliPanel(options?: {
     });
     sectionObserver.observe(mount, { attributes: true, attributeFilter: ['class'] });
   }
+  window.addEventListener(AGENT_CLI_AUTH_CHANGED_EVENT, onAuthChanged);
   render();
   await load();
 }
 
+/** A chat found a subscription signed out: re-read its row unless the user is mid-action. */
+function onAuthChanged(): void {
+  if (!mounted || loadController || pending.size > 0 || [...views.values()].some((view) => view.busy())) return;
+  void load();
+}
+
 export function teardownCliPanel(): void {
+  window.removeEventListener(AGENT_CLI_AUTH_CHANGED_EVENT, onAuthChanged);
   for (const view of views.values()) { view.flush(); view.dispose(); }
   mounted = false;
   loadSequence += 1;

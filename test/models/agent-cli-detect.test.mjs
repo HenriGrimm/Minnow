@@ -11,6 +11,9 @@ import {
   parseAgentCliAccountEmail,
   parseAgentCliAuthStatus,
   resetAgentCliDetectionCacheForTests,
+  noteAgentCliAuthRejected,
+  agentCliAuthRejected,
+  clearAgentCliAuthRejection,
 } from '../../server/models/agent-cli-detect.js';
 
 const tempDirs = [];
@@ -228,5 +231,48 @@ describe('agent CLI passive detection', () => {
       env: {},
     });
     assert.strictEqual(second, first);
+  });
+});
+
+describe('a refused sign-in', () => {
+  async function signedInClaude() {
+    const fixture = await versionFixture();
+    const root = path.join(fixture.options.homeDir, '.claude');
+    await fs.mkdir(root);
+    const file = path.join(root, '.credentials.json');
+    await fs.writeFile(file, '{}');
+    return { ...fixture, file };
+  }
+
+  test('outranks the status command until the login changes', async () => {
+    const { options, file } = await signedInClaude();
+    assert.equal((await verifyAgentCliAuth('claude', options)).authStatus, 'signed-in');
+    await noteAgentCliAuthRejected('claude', options);
+    assert.equal(await agentCliAuthRejected('claude', options), true);
+    const passive = await detectAgentCli('claude', options);
+    assert.equal(passive.authStatus, 'signed-out');
+    assert.equal(passive.authReason, 'rejected');
+    // The status command only reads the local file, so it would say signed in.
+    assert.equal((await verifyAgentCliAuth('claude', options)).authStatus, 'signed-out');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    await fs.writeFile(file, '{"renewed":true}');
+    assert.equal(await agentCliAuthRejected('claude', options), false);
+    assert.equal((await verifyAgentCliAuth('claude', options)).authStatus, 'signed-in');
+  });
+
+  test('clears when the user asks Minnow to check again', async () => {
+    const { options } = await signedInClaude();
+    await noteAgentCliAuthRejected('claude', options);
+    clearAgentCliAuthRejection('claude');
+    assert.equal(await agentCliAuthRejected('claude', options), false);
+    assert.equal((await verifyAgentCliAuth('claude', options)).authStatus, 'signed-in');
+  });
+
+  test('is never recorded for a token login', async () => {
+    const { options } = await signedInClaude();
+    const tokenOptions = { ...options, env: { ANTHROPIC_API_KEY: 'test-key-not-real' } };
+    await noteAgentCliAuthRejected('claude', tokenOptions);
+    assert.equal(await agentCliAuthRejected('claude', tokenOptions), false);
+    assert.equal(await agentCliAuthRejected('claude', options), false);
   });
 });

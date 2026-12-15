@@ -111,6 +111,23 @@ describe('turn failure card', () => {
     assert.deepEqual(labels(area), ['Sign in to Codex', 'Retry now', 'Manage subscriptions']);
   });
 
+  test('a signed-out card tells the app once, so the sign-out toast stays quiet and open Subscriptions re-read', async () => {
+    const seen: unknown[] = [];
+    const listener = (event: Event) => seen.push((event as CustomEvent).detail);
+    window.addEventListener('minnow:agent-cli-auth-changed', listener);
+    try {
+      const chat = failedChat({ executionId: 'exec-signed-out', error: 'Claude authentication_failed: ' });
+      chat.providerId = 'claude-code-cli';
+      const area = mountArea();
+      syncTurnFailureCard(chat, area);
+      syncTurnFailureCard(chat, area);
+      await new Promise(resolve => setTimeout(resolve, 20));
+      assert.equal(card(area)!.dataset.kind, 'signed_out');
+      assert.deepEqual(seen, [{ kind: 'claude' }]);
+      assert.equal(win.sessionStorage.getItem('minnow.subscription.signOutNotified.v1:claude'), '1');
+    } finally { window.removeEventListener('minnow:agent-cli-auth-changed', listener); }
+  });
+
   test('out of usage offers retry now and an automatic retry at the reset', async () => {
     const resetAt = Date.now() + 3 * 3600_000;
     const chat = failedChat({ error: 'You have hit your usage limit', failure: { kind: 'quota', resetAt, providerId: 'codex-cli', modelId: 'gpt-5' } });

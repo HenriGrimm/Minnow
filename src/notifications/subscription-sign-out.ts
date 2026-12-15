@@ -1,4 +1,4 @@
-import { checkEnabledSubscriptionAuth, hasAgentCliSignedIn, rememberAgentCliSignIn, type AgentCliKind } from '../models/agent-clis';
+import { AGENT_CLI_AUTH_CHANGED_EVENT, checkEnabledSubscriptionAuth, hasAgentCliSignedIn, rememberAgentCliSignIn, type AgentCliKind } from '../models/agent-clis';
 import { notify } from '../ui/toast';
 
 const POLL_MS = 2 * 60_000;
@@ -13,6 +13,15 @@ function firstNoticeThisSession(kind: AgentCliKind): boolean {
     window.sessionStorage.setItem(key, '1');
   } catch { /* In-memory dedupe still works when storage is unavailable. */ }
   return true;
+}
+
+/**
+ * A chat already told the user this subscription is signed out: the poll's toast
+ * would repeat it. Open Subscriptions panels re-read the row.
+ */
+export function noteSubscriptionSignOutShown(kind: AgentCliKind): void {
+  firstNoticeThisSession(kind);
+  window.dispatchEvent(new CustomEvent(AGENT_CLI_AUTH_CHANGED_EVENT, { detail: { kind } }));
 }
 
 /** Start the check from the primary local shell, without blocking startup. */

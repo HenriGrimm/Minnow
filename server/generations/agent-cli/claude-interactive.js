@@ -7,6 +7,7 @@ import { PassThrough } from 'node:stream';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stopAgentCliGracefully } from './graceful-stop.js';
 import { cliHash } from './checkpoints.js';
+import { AGENT_CLI_SIGNED_OUT_FAILURE } from './errors.js';
 import { detectAgentCli } from '../../models/agent-cli-detect.js';
 import { prepareClaudeReasoningMod } from './claude-reasoning-mod.js';
 
@@ -15,6 +16,9 @@ const MAX_HOOK = 16 * 1024 * 1024;
 // Give a just-written transcript time to settle. Uncommitted calls are retained
 // across the handoff; waiting longer can stall on Claude awaiting our result.
 const HANDOFF_COMMIT_WAIT_MS = 200;
+/** Whitespace-stripped TUI text: the login-method picker, or a `/login` instruction. */
+const CLAUDE_SIGNED_OUT_SCREEN = /Selectloginmethod|Notloggedin|Pleaserun\/login|InvalidAPIkey|OAuthtokenhasexpired/i;
+export const CLAUDE_SIGNED_OUT_MESSAGE = 'Claude Code is not signed in. Sign in from Models → Subscriptions, then retry.';
 const textOf = blocks => (blocks ?? []).filter(b => b.type === 'text').map(b => b.text).join('');
 export function supportsClaudeInteractiveVersion(version) {
   const match = /\b(\d+)\.(\d+)\.(\d+)\b/.exec(version ?? '');
@@ -303,6 +307,11 @@ export async function openClaudeInteractive(invocation, { bridge, nativeId, conf
       if (startupComplete || closed) return;
       output = (output + data).slice(-32000);
       const flat = output.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\s+/g, '');
+      // A login screen or a /login prompt means the CLI is signed out. Say so now,
+      // in words the auth classification recognizes, instead of a startup timeout.
+      if (CLAUDE_SIGNED_OUT_SCREEN.test(flat)) {
+        fail(Object.assign(new Error(CLAUDE_SIGNED_OUT_MESSAGE), { failure: { ...AGENT_CLI_SIGNED_OUT_FAILURE } })); return;
+      }
       // `claude auth login` does not finish the interactive first-run screens.
       // Keep the selected theme and continue the informational security notice
       // through the native UI. Never fabricate onboarding or authentication state.

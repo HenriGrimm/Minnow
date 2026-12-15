@@ -48,7 +48,7 @@ const CLI_KINDS: Record<string, { kind: AgentCliKind; label: string }> = {
   [CURSOR_AGENT_CLI_ID]: { kind: 'cursor', label: 'Cursor' },
 };
 
-const AUTH_RE = /unauthori[sz]ed|unauthenticated|not (?:logged|signed) in|log ?in required|login required|please (?:log|sign) ?in|(?:session|token|credentials?|login) (?:has )?expired|authentication (?:failed|required|error)|invalid (?:api[ _-]?key|x-api-key|token|credentials?)|incorrect api key|\bHTTP 40[13]\b|\(auth\)|\b401\b/i;
+const AUTH_RE = /unauthori[sz]ed|unauthenticated|not (?:logged|signed) in|log ?in required|login required|please (?:log|sign) ?in|(?:session|token|credentials?|login) (?:has )?expired|authentication[ _](?:failed|required|error)|invalid (?:api[ _-]?key|x-api-key|token|credentials?)|incorrect api key|\bHTTP 40[13]\b|\(auth\)|\b401\b/i;
 const USAGE_RE = /out of usage|usage limit|hit your (?:usage |session |weekly )?limit|quota exceeded|exceeded your current quota|insufficient[_ ](?:quota|credits?)|out of credits|credit balance is too low|billing hard limit|spend(?:ing)? limit|plan limit reached|upgrade your plan|HTTP 402|payment required/i;
 /** Pay-as-you-go accounts run dry; that never resets on a timer. */
 const BILLING_RE = /insufficient[_ ](?:balance|credits?|funds)|out of credits|no credits remaining|credit balance is too low|purchase more credits|payment required|HTTP 402/i;

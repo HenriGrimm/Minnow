@@ -11,6 +11,7 @@ import { resolveServerModelContextLimit } from '../../server/models/context-wind
 import { registerCliDisposal, lockCliChat } from '../../server/generations/agent-cli/lifecycle.js';
 import { allowanceContext, getAllowanceTracker } from '../../server/generations/allowance.js';
 import { setTestHome, rmTestHome, httpRequest } from '../providers/test-helpers.js';
+import { noteAgentCliAuthRejected, resetAgentCliDetectionCacheForTests } from '../../server/models/agent-cli-detect.js';
 
 let homeDir;
 let baseUrl;
@@ -212,6 +213,35 @@ describe('agent CLI model routes', () => {
     }
   });
 
+  test('Check sign-in clears a refused login; a plain status read keeps it', async () => {
+    const root = path.join(homeDir, 'recheck-fixture');
+    const config = path.join(root, 'claude-config');
+    await fs.mkdir(config, { recursive: true });
+    await fs.writeFile(path.join(config, '.credentials.json'), '{}');
+    await fs.copyFile(fileURLToPath(new URL('../fixtures/fake-claude-catalog.mjs', import.meta.url)), path.join(root, 'fixture.mjs'));
+    const binPath = path.join(root, process.platform === 'win32' ? 'claude.cmd' : 'claude');
+    await fs.writeFile(binPath, process.platform === 'win32' ? '@node "%~dp0\\fixture.mjs" %*\r\n'
+      : `#!/bin/sh\nexec '${process.execPath.replaceAll("'", "'\\''")}' '${path.join(root, 'fixture.mjs').replaceAll("'", "'\\''")}' "$@"\n`);
+    await fs.chmod(binPath, 0o700);
+    const previous = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = config;
+    resetAgentCliDetectionCacheForTests();
+    try {
+      // An earlier test stored a token; a token login is never recorded as refused.
+      assert.equal((await httpRequest(baseUrl, 'PUT', '/api/models/agent-clis/claude/settings', { binPath, clearCliToken: true })).status, 200);
+      await noteAgentCliAuthRejected('claude', { env: process.env });
+      const kept = await httpRequest(baseUrl, 'POST', '/api/models/agent-clis/claude/verify');
+      assert.equal(kept.json.agentCli.authStatus, 'signed-out');
+      assert.equal(kept.json.agentCli.authReason, 'rejected');
+      const rechecked = await httpRequest(baseUrl, 'POST', '/api/models/agent-clis/claude/verify', { recheck: true });
+      assert.equal(rechecked.json.agentCli.authStatus, 'signed-in');
+      assert.equal(rechecked.json.agentCli.authReason, undefined);
+    } finally {
+      if (previous === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = previous;
+      resetAgentCliDetectionCacheForTests();
+      await httpRequest(baseUrl, 'PUT', '/api/models/agent-clis/claude/settings', { binPath: process.execPath });
+    }
+  });
   test('generic updates and secret writes cannot mutate reserved providers', async () => {
     const update = await httpRequest(baseUrl, 'PUT', '/api/providers/claude-code-cli', {
       apiKind: 'openai-v1',

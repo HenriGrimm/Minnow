@@ -1,3 +1,6 @@
+/** Fired on window when a chat found a subscription signed out; open Subscriptions panels re-read it. */
+export const AGENT_CLI_AUTH_CHANGED_EVENT = 'minnow:agent-cli-auth-changed';
+
 export type AgentCliKind = 'claude' | 'codex' | 'cursor';
 
 export type AgentCliAuthStatus = 'signed-in' | 'token' | 'unknown' | 'signed-out';
@@ -74,6 +77,8 @@ export interface AgentCliStatus {
   installed: boolean;
   installable?: boolean;
   authStatus: AgentCliAuthStatus;
+  /** `rejected`: the CLI refused a chat for its login, so this account needs a new sign-in. */
+  authReason?: 'rejected';
   accountEmail?: string;
   enabled: boolean;
   version?: string;
@@ -181,12 +186,18 @@ export function installAgentCliUpdate(kind: AgentCliKind): Promise<{ installedVe
   return requestJson(cliUrl(kind, 'update'), { method: 'POST' });
 }
 
+/**
+ * Ask the CLI for its sign-in state. `recheck` is the user's "Check sign-in" (or a
+ * finished sign-in): it also lifts a refusal recorded from an earlier chat.
+ */
 export async function verifyAgentCli(
   kind: AgentCliKind,
   signal?: AbortSignal,
+  options: { recheck?: boolean } = {},
 ): Promise<AgentCliStatus> {
   const body = await requestJson<AgentCliResponse>(cliUrl(kind, 'verify'), {
     method: 'POST',
+    ...(options.recheck ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ recheck: true }) } : {}),
     signal,
   });
   if (body.agentCli?.authStatus === 'signed-in') rememberAgentCliSignIn(kind);
