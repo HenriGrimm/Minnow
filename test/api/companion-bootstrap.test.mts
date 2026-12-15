@@ -199,3 +199,18 @@ test('a loopback tab Minnow did not open is told how to open it, not asked to pa
   assert.match(screen.textContent ?? '', /Open Minnow from the app/);
   assert.match(screen.textContent ?? '', /MINNOW_BROWSER=1/);
 });
+
+test('a launch link opened on the sign-in screen boots the tab again', async () => {
+  const win = setup('http://127.0.0.1:9473/');
+  globalThis.fetch = (async () => unauthorized()) as typeof fetch;
+  let reloads = 0;
+  Object.defineProperty(win.location, 'reload', { value: () => { reloads += 1; }, configurable: true });
+  assert.equal(await initializeCompanionAccess(), false);
+  win.location.hash = '#/app/code';
+  win.dispatchEvent(new win.HashChangeEvent('hashchange'));
+  assert.equal(reloads, 0, 'other hashes change nothing');
+  win.location.hash = `#launch=${'T'.repeat(43)}`;
+  win.dispatchEvent(new win.HashChangeEvent('hashchange'));
+  win.dispatchEvent(new win.HashChangeEvent('hashchange'));
+  assert.equal(reloads, 1);
+});

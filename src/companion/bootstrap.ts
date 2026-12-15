@@ -7,7 +7,7 @@ import '../styles/companion.css';
 import { whenChromeReady } from '../boot/app-ready.ts';
 import { fetchHostInfo, type HostInfo } from '../api/device-auth.ts';
 import { hasHostSessionToken, isPairedDevice, migrateLegacyDeviceToken, setPairedDevice } from '../api/session-token.ts';
-import { adoptHostLaunchSession, isLoopbackPage } from '../api/host-launch.ts';
+import { adoptHostLaunchSession, isLoopbackPage, reloadOnLaunchLink } from '../api/host-launch.ts';
 import { startCompanionConnectionMonitor } from './connection.ts';
 import {
   consumeJustConnected,
@@ -84,6 +84,7 @@ export async function initializeCompanionAccess(): Promise<boolean> {
   // was opened by something other than Minnow.
   if (isLoopbackPage()) {
     renderHostSignInScreen();
+    reloadOnLaunchLink();
     return false;
   }
   captureInstallPrompt();

@@ -19,12 +19,28 @@ function writeTabToken(token: string | null): void {
   } catch {}
 }
 
+const LAUNCH_HASH = /^#launch=([A-Za-z0-9_-]{43})$/;
+
 /** `#launch=<ticket>` from the launch file, removed from the address bar at once. */
 function takeLaunchTicket(): string {
-  const match = /^#launch=([A-Za-z0-9_-]{43})$/.exec(window.location.hash);
+  const match = LAUNCH_HASH.exec(window.location.hash);
   if (!match) return '';
   window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
   return match[1];
+}
+
+/**
+ * A launch link opened in a tab that already shows the sign-in screen only
+ * changes the hash, which loads nothing. Boot the page again so the ticket is
+ * traded like on a first load.
+ */
+export function reloadOnLaunchLink(): void {
+  const onHashChange = (): void => {
+    if (!LAUNCH_HASH.test(window.location.hash)) return;
+    window.removeEventListener('hashchange', onHashChange);
+    window.location.reload();
+  };
+  window.addEventListener('hashchange', onHashChange);
 }
 
 /** A page served by this computer's own desktop listener. */
