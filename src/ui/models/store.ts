@@ -740,6 +740,7 @@ function trackDownload(job: DownloadJob): void {
         row.bytesReceived = event.bytesReceived;
         row.totalBytes = event.totalBytes;
         row.error = event.error ?? null;
+        row.errorCode = event.errorCode ?? null;
         if (event.bytesPerSec != null) row.bytesPerSec = event.bytesPerSec;
         if (event.etaMs != null) row.etaMs = event.etaMs;
         if (event.interrupted != null) row.interrupted = event.interrupted;

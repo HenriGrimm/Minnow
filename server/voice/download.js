@@ -8,6 +8,7 @@ import path from 'node:path';
 import { downloadHfSnapshot, listRepoFilesRecursive } from '../models/hf-client.js';
 import { validateJobId, validateRepoId } from '../models/validate.js';
 import { renameFileWithRetry } from '../runtime/atomic-file.js';
+import { assertFreeSpace } from '../runtime/disk-space.js';
 import {
   getVoiceDownloadsIndexPath,
   getVoiceInstalledPath,
@@ -171,20 +172,12 @@ function validateKind(kind) {
 async function assertDiskSpace(requiredBytes) {
   const targetDir = getVoiceModelsRoot();
   await fsp.mkdir(targetDir, { recursive: true });
-  try {
-    const { statfs } = await import('node:fs/promises');
-    const stats = await statfs(targetDir);
-    const free = Number(stats.bfree) * Number(stats.bsize);
-    const need = Math.max(requiredBytes, MIN_FREE_BYTES);
-    if (free < need) {
-      throw new Error(
-        `Not enough disk space (need ~${Math.ceil(need / (1024 ** 3))} GB free)`,
-      );
-    }
-  } catch (err) {
-    if (err && err.message?.includes('Not enough disk space')) throw err;
-    /* statfs unavailable — skip strict check */
-  }
+  await assertFreeSpace({
+    dir: targetDir,
+    needBytes: Math.max(requiredBytes, MIN_FREE_BYTES),
+    subject: 'This voice model',
+    place: 'the drive with your voice models',
+  });
 }
 
 /**

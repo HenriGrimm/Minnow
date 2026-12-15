@@ -36,13 +36,7 @@ export function iconButton(
   return btn;
 }
 
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '—';
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`;
-  return `${(bytes / 1024 ** 3).toFixed(2)} GB`;
-}
+export { formatBytes } from '../../lib/format-bytes.mjs';
 
 /** Compact token counts: 262144 -> 256K. */
 export function formatContext(tokens: number | null | undefined): string {

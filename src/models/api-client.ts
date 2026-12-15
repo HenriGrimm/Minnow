@@ -38,6 +38,8 @@ export interface DownloadJob {
   etaMs?: number | null;
   /** True after a tool-server restart requeued this job. */
   interrupted?: boolean;
+  /** `disk_full`: paused because the drive filled; the bytes are kept for Resume. */
+  errorCode?: 'disk_full' | null;
 }
 
 export interface InstalledArtifact {
@@ -472,6 +474,7 @@ export function subscribeDownloadProgress(
     interrupted?: boolean;
     resumeAt?: number | null;
     error?: string | null;
+    errorCode?: DownloadJob['errorCode'];
   }) => void,
 ): () => void {
   const source = new EventSource(withSessionToken(`/api/models/download/${jobId}/stream`));
@@ -496,6 +499,7 @@ export function subscribeDownloadProgress(
             interrupted: job.interrupted,
             resumeAt: job.resumeAt,
             error: job.error,
+            errorCode: job.errorCode,
           });
         })
         .catch(() => {});

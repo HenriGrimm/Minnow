@@ -69,7 +69,7 @@ export function syncDownloadShelf(host: HTMLElement): void {
   const active = jobs.filter((job) =>
     ['queued', 'running', 'interrupted'].includes(job.status),
   ).length;
-  const attention = jobs.filter((job) => job.status === 'failed').length;
+  const attention = jobs.filter((job) => job.status === 'failed' || job.errorCode === 'disk_full').length;
   shelf.querySelector('summary')!.textContent =
     `Downloads · ${active} active${attention ? ` · ${attention} need attention` : ''}`;
   const list = shelf.querySelector<HTMLElement>('.discover-downloads__list')!;
@@ -99,7 +99,7 @@ export function syncDownloadShelf(host: HTMLElement): void {
       interrupted: 'Resuming',
     };
     row.querySelector('.discover-transfer__label')!.textContent =
-      `${names[job.status]}${job.status === 'running' && pct != null ? ` · ${pct.toFixed(1)}%` : ''}`;
+      `${job.status === 'paused' && job.errorCode === 'disk_full' ? 'Paused · drive full' : names[job.status]}${job.status === 'running' && pct != null ? ` · ${pct.toFixed(1)}%` : ''}`;
     const speed =
       job.status === 'running' && job.bytesPerSec ? ` · ${formatBytes(job.bytesPerSec)}/s` : '';
     const eta =

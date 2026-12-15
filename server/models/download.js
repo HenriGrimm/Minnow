@@ -15,9 +15,10 @@ import {
 } from './hf-client.js';
 import { expandSplitGgufFilenames, parseSplitGgufFilename } from './split-gguf.js';
 import { isMlxSupported, MLX_UNSUPPORTED_MESSAGE } from '../servers/mlx-lm.js';
-import { getDownloadsIndexPath, repoDownloadDir } from './paths.js';
+import { getDownloadsIndexPath, getModelsRoot, repoDownloadDir } from './paths.js';
 import { validateJobId, validateRepoId } from './validate.js';
 import { invalidateCachedModelsCache } from './cached.js';
+import { assertFreeSpace, freeBytesAt, isDiskFullError, sizeLabel, volumeOf } from '../runtime/disk-space.js';
 
 const MIN_FREE_BYTES = 500 * 1024 * 1024;
 
@@ -55,6 +56,7 @@ const INTERRUPTED_DOWNLOAD_ERROR = 'Download interrupted (server restarted)';
  * @property {number} [bytesPerSec]
  * @property {number | null} [etaMs]
  * @property {boolean} [interrupted]
+ * @property {'disk_full'} [errorCode] Why a paused job stopped, when it was not a person.
  */
 
 /** @type {Map<string, AbortController>} */
@@ -107,6 +109,7 @@ function snapshot(job) {
     interrupted: job.interrupted === true,
     resumeAt: job.resumeAt ?? null,
     error: job.error ?? null,
+    errorCode: job.errorCode ?? null,
   };
 }
 
@@ -226,25 +229,49 @@ function findJob(jobId) {
   return jobsCache.find((j) => j.id === jobId) ?? null;
 }
 
+/** Folder a person would recognise as "where my models are" for a download into `destPath`. */
+function modelsPlaceFor(job) {
+  return job.engine === 'mtplx' ? path.dirname(job.destPath) : getModelsRoot();
+}
+
 /**
+ * Refuse a download the drive cannot hold, counting what queued and running
+ * downloads on the same drive are still owed.
+ * @param {string} destPath Where the bytes will land (need not exist yet).
  * @param {number} requiredBytes
+ * @param {{ excludeJobId?: string, subject?: string, shownDir?: string }} [options]
  */
-async function assertDiskSpace(requiredBytes) {
-  const targetDir = repoDownloadDir('_probe');
-  await fsp.mkdir(path.dirname(targetDir), { recursive: true });
-  try {
-    const { statfs } = await import('node:fs/promises');
-    const stats = await statfs(path.dirname(targetDir));
-    const free = Number(stats.bfree) * Number(stats.bsize);
-    const need = Math.max(requiredBytes, MIN_FREE_BYTES);
-    if (free < need) {
-      throw new Error(
-        `Not enough disk space (need ~${Math.ceil(need / (1024 ** 3))} GB free)`,
-      );
-    }
-  } catch (err) {
-    if (err && err.message?.includes('Not enough disk space')) throw err;
+async function assertDiskSpace(destPath, requiredBytes, { excludeJobId, subject = 'This model', shownDir = getModelsRoot() } = {}) {
+  await fsp.mkdir(getModelsRoot(), { recursive: true });
+  const volume = await volumeOf(destPath);
+  let reservedBytes = 0;
+  for (const job of jobsCache) {
+    if (job.id === excludeJobId || !['running', 'queued', 'interrupted'].includes(job.status)) continue;
+    if (job.totalBytes == null) continue;
+    if (volume != null && await volumeOf(job.destPath) !== volume) continue;
+    reservedBytes += Math.max(0, job.totalBytes - (job.bytesReceived || 0));
   }
+  await assertFreeSpace({
+    dir: destPath,
+    shownDir,
+    needBytes: Math.max(requiredBytes, MIN_FREE_BYTES),
+    reservedBytes,
+    subject,
+    place: 'the drive with your models',
+  });
+}
+
+/** What to tell a person whose download stopped on a full drive. */
+async function diskFullMessage(job) {
+  const place = modelsPlaceFor(job);
+  if (job.totalBytes == null) {
+    return `The drive with your models (${place}) is full. Free up some space, then press Resume — the downloaded part is kept.`;
+  }
+  const needed = Math.max(0, job.totalBytes - (job.bytesReceived || 0)) + MIN_FREE_BYTES;
+  const free = (await freeBytesAt(job.destPath)) ?? 0;
+  const shortBy = needed - free;
+  return `The drive with your models (${place}) filled up after ${sizeLabel(job.bytesReceived || 0)} of ${sizeLabel(job.totalBytes)}. `
+    + `Free up ${shortBy > 0 ? sizeLabel(shortBy) : 'some space'}, then press Resume — the downloaded part is kept.`;
 }
 
 function pumpDownloadQueue() {
@@ -391,8 +418,12 @@ async function runDownloadJob(job) {
   } catch (err) {
     const cancelled = isCancelledError(err, controller.signal);
     const paused = pauseRequests.has(job.id);
-    job.status = paused ? 'paused' : cancelled ? 'cancelled' : 'failed';
+    // A full drive is not a failure of the download: keep its bytes and let
+    // the person free space and resume.
+    const diskFull = !paused && !cancelled && isDiskFullError(err);
+    job.status = paused || diskFull ? 'paused' : cancelled ? 'cancelled' : 'failed';
     job.error = paused ? undefined : err instanceof Error ? err.message : String(err);
+    job.errorCode = diskFull ? 'disk_full' : undefined;
     job.bytesPerSec = 0;
     job.etaMs = null;
     job.finishedAt = Date.now();
@@ -401,6 +432,7 @@ async function runDownloadJob(job) {
     } else {
       await recordResumeOffset(job);
     }
+    if (diskFull) job.error = await diskFullMessage(job);
     emit(job.id, snapshot(job));
   } finally {
     abortByJob.delete(job.id);
@@ -451,7 +483,8 @@ async function createDownload(body) {
     const preserveExistingArtifacts = body.engine === 'mtplx' && await fsp.readdir(destPath).then((entries) => entries.length > 0).catch(() => false);
     const declared = Number(body.sizeBytes);
     const totalBytes = Number.isFinite(declared) && declared > 0 ? declared : null;
-    await assertDiskSpace(totalBytes != null ? totalBytes + MIN_FREE_BYTES : MIN_FREE_BYTES);
+    await assertDiskSpace(destPath, totalBytes != null ? totalBytes + MIN_FREE_BYTES : MIN_FREE_BYTES,
+      body.engine === 'mtplx' ? { shownDir: path.dirname(destPath) } : {});
 
     const job = /** @type {DownloadJob} */ ({
       id: crypto.randomUUID(),
@@ -517,11 +550,7 @@ async function createDownload(body) {
   const localFilename = path.basename(repoFilePath);
   const destPath = path.join(destDir, repoFilePath);
 
-  if (totalBytes != null) {
-    await assertDiskSpace(totalBytes + MIN_FREE_BYTES);
-  } else {
-    await assertDiskSpace(MIN_FREE_BYTES);
-  }
+  await assertDiskSpace(destDir, totalBytes != null ? totalBytes + MIN_FREE_BYTES : MIN_FREE_BYTES);
 
   const job = /** @type {DownloadJob} */ ({
     id: crypto.randomUUID(),
@@ -566,6 +595,7 @@ function publicJob(job) {
     bytesPerSec: job.bytesPerSec ?? null,
     etaMs: job.etaMs ?? null,
     interrupted: job.interrupted === true,
+    errorCode: job.errorCode ?? null,
   };
 }
 
@@ -637,9 +667,11 @@ async function resumeDownloadJob(jobId) {
   if (!job) throw new Error('Download job not found');
   if (!['paused', 'failed', 'interrupted'].includes(job.status)) return publicJob(job);
   await recordResumeOffset(job);
-  await assertDiskSpace(Math.max(0, (job.totalBytes ?? 0) - job.bytesReceived) + MIN_FREE_BYTES);
+  await assertDiskSpace(job.destPath, Math.max(0, (job.totalBytes ?? 0) - job.bytesReceived) + MIN_FREE_BYTES,
+    { excludeJobId: job.id, subject: 'The rest of this download', shownDir: modelsPlaceFor(job) });
   job.status = 'queued';
   job.error = undefined;
+  job.errorCode = undefined;
   job.interrupted = true;
   job.bytesPerSec = 0;
   job.etaMs = null;

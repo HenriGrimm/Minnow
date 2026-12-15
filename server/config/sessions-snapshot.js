@@ -18,6 +18,7 @@ import Database from 'better-sqlite3';
 
 import { sessionsDbPath, sessionsSnapshotsDir } from './sessions-paths.js';
 import { runSessionsMaintenance } from './sessions-maintenance.js';
+import { freeBytesAt } from '../runtime/disk-space.js';
 
 /** How many snapshots survive rotation. */
 const KEEP_SNAPSHOTS = 3;
@@ -131,16 +132,10 @@ async function sweepPartialSnapshots(dir) {
  * @returns {Promise<boolean>} false only when free space is known to be short
  */
 async function hasFreeSpace(dir, needBytes) {
-  try {
-    const { statfs } = await import('node:fs/promises');
-    const stats = await statfs(dir);
-    const free = Number(stats.bfree) * Number(stats.bsize);
-    if (!Number.isFinite(free) || free <= 0) return true;
-    return free >= needBytes;
-  } catch {
-    /* statfs unavailable — do not block the snapshot on it */
-    return true;
-  }
+  // statfs unavailable (or a zero report from an odd filesystem): do not block the snapshot on it.
+  const free = await freeBytesAt(dir);
+  if (free == null || free <= 0) return true;
+  return free >= needBytes;
 }
 
 /**

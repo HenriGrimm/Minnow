@@ -78,7 +78,7 @@ after(async () => {
   await fsp.rm(home, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
 });
 
-test('ENOSPC after committed bytes fails cleanly, frees admission, and retries valid Range bytes', async () => {
+test('ENOSPC after committed bytes pauses cleanly, frees admission, and retries valid Range bytes', async () => {
   const committed = deferred();
   injectDiskFullAfterFirstWrite('disk-fault', committed);
   const ranges = [];
@@ -99,9 +99,10 @@ test('ENOSPC after committed bytes fails cleanly, frees admission, and retries v
   };
   try {
     const job = await startDownload({ repoId: 'org/disk-fault', filename: 'fault.gguf' });
-    const failed = await terminal(job.id);
-    assert.equal(failed.status, 'failed');
-    assert.match(failed.error, /ENOSPC/);
+    const paused = await terminal(job.id);
+    assert.equal(paused.status, 'paused');
+    assert.equal(paused.errorCode, 'disk_full');
+    assert.match(paused.error, /then press Resume — the downloaded part is kept/);
     assert.deepEqual(await fsp.readFile(`${job.destPath}.partial`), prefix);
     assert.equal((await listDownloads()).find(row => row.id === job.id).resumeAt, 8);
     const next = await startDownload({ repoId: 'org/after-fault', filename: 'next.gguf' });
@@ -138,7 +139,7 @@ test('disk-full retry of split GGUF preserves completed shards and resumes only 
   };
   try {
     const job = await startDownload({ repoId: 'org/split-fault', filename: names[0] });
-    assert.equal((await terminal(job.id)).status, 'failed');
+    assert.equal((await terminal(job.id)).status, 'paused');
     const secondPath = path.join(path.dirname(job.destPath), names[1]);
     assert.deepEqual(await fsp.readFile(job.destPath), full);
     assert.deepEqual(await fsp.readFile(`${secondPath}.partial`), prefix);
