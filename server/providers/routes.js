@@ -15,6 +15,7 @@ import {
 } from './store.js';
 import { readCapabilities } from './capabilities-store.js';
 import { runCapabilityProbe } from './capability-probe.js';
+import { probeLocalProviderTargets } from './local-probe.js';
 import { proxyModelLoad, proxyModelUnload, proxyModels, testProviderConnection } from './proxy.js';
 import {
   probeProviderCapabilities,
@@ -75,6 +76,12 @@ export async function handleProviderRequest(req, res, pathname) {
       const body = await readJsonBody(req);
       const created = await createProvider(body);
       sendJson(res, 201, created);
+      return true;
+    }
+
+    if (pathname === '/api/providers/local-probe' && req.method === 'GET') {
+      res.setHeader('Cache-Control', 'no-store');
+      sendJson(res, 200, { results: await probeLocalProviderTargets() });
       return true;
     }
 
