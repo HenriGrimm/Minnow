@@ -151,3 +151,98 @@ describe('client', () => {
     assert.deepEqual(Object.keys((put?.body as { chat: object }).chat), ['generationIdleTimeoutMs']);
   });
 });
+
+describe('client: prompts, voice, terminal and file panel', () => {
+  test('prompt settings send only the changed field and undo a failed save', async (t) => {
+    storageMode.setStorageModeForTests('server');
+    const prompt = await import('../../src/config/prompt-meta.ts');
+    prompt.resetPromptMetaCache();
+    let failPut = false;
+    const calls = routeFetch(t, (call) => {
+      if (call.method === 'GET') {
+        return Response.json({ activeInfoPresetId: 'kept', localModelGuidance: 'off', planning: { granularity: 'small' } });
+      }
+      return failPut ? new Response('{"error":"disk full"}', { status: 500 }) : Response.json({ ok: true });
+    });
+    await prompt.savePromptMetaSettings({ planGranularity: 'large' });
+    failPut = true;
+    await assert.rejects(prompt.savePromptMetaSettings({ localModelGuidance: 'on' }), /disk full/);
+    assert.deepEqual(calls.filter((call) => call.method === 'PUT').map((call) => call.body), [
+      { planning: { granularity: 'large' } },
+      { localModelGuidance: 'on' },
+    ]);
+    const shown = prompt.getPromptMetaSettingsSync();
+    assert.equal(shown.localModelGuidance, 'off', 'the failed save was undone');
+    assert.equal(shown.planGranularity, 'large');
+    assert.equal(shown.activeInfoPresetId, 'kept');
+  });
+
+  test('voice settings send the changed fields, with the speech backend they belong to', async (t) => {
+    storageMode.setStorageModeForTests('server');
+    const voice = await import('../../src/config/voice-meta.ts');
+    voice.resetVoiceMetaCache();
+    const calls = routeFetch(t, (call) => (call.method === 'GET'
+      ? new Response('boom', { status: 500 })
+      : Response.json({ ok: true })));
+    assert.ok(await voice.saveVoiceMeta({ limits: { maxDurationSeconds: 30 } }));
+    const saved = await voice.saveVoiceMeta({ stt: { enabled: true } });
+    assert.ok(saved);
+    assert.deepEqual(calls.filter((call) => call.method === 'PUT').map((call) => call.body), [
+      { voice: { limits: { maxDurationSeconds: 30 } } },
+      { voice: { stt: { enabled: true, backend: saved.stt.backend } } },
+    ]);
+  });
+
+  test('terminal saves send only changed settings and never write back a failed read', async (t) => {
+    storageMode.setStorageModeForTests('server');
+    const terminal = await import('../../src/config/terminal-meta.ts');
+    terminal.resetTerminalMetaCache();
+    const folder = path.join(home.dir, 'terminal-project');
+    let readable = false;
+    const calls = routeFetch(t, (call) => {
+      if (call.method !== 'GET') return Response.json({ ok: true });
+      if (!readable) return new Response('boom', { status: 500 });
+      return Response.json({
+        terminal: { autoOpenOnAgentRun: true, workspaceShellProfiles: { [path.join(home.dir, 'other')]: 'bash' } },
+        workspace: { terminalByPath: { [folder]: { open: true, heightPx: 300, tabs: [{ id: 't1', shellProfileId: 'pwsh', order: 0 }], activeTabId: 't1' } } },
+      });
+    });
+    const puts = () => calls.filter((call) => call.method === 'PUT').map((call) => call.body as Record<string, any>);
+
+    await terminal.reloadTerminalForWorkspace(folder);
+    terminal.saveTerminalMetaKeepalive({ tabs: [] });
+    await terminal.persistTerminalForWorkspace(folder);
+    assert.deepEqual(puts(), [], 'the defaults shown after a failed read are not saved');
+    await terminal.saveTerminalMeta({ autoFollowAgentTab: true });
+    assert.deepEqual(puts(), [{ terminal: { autoFollowAgentTab: true } }]);
+
+    readable = true;
+    await terminal.reloadTerminalForWorkspace(folder);
+    await terminal.saveTerminalMeta({ heightPx: 320 });
+    const resize = puts()[1];
+    assert.equal(resize.terminal, undefined, 'a resize sends no global settings, so no stale shell map');
+    const row = Object.values(resize.workspace.terminalByPath as Record<string, any>)[0];
+    assert.equal(row.heightPx, 320);
+    assert.deepEqual(row.tabs.map((tab: { id: string }) => tab.id), ['t1']);
+  });
+
+  test('the file panel never saves the defaults shown after a failed read', async (t) => {
+    storageMode.setStorageModeForTests('server');
+    const panel = await import('../../src/state/file-panel.ts');
+    panel.resetFilePanelStateForTests();
+    const folder = path.join(home.dir, 'panel-project');
+    let readable = false;
+    const calls = routeFetch(t, (call) => {
+      if (call.method !== 'GET') return Response.json({ ok: true });
+      return readable ? Response.json({ workspace: { filePanelByPath: {} } }) : new Response('boom', { status: 500 });
+    });
+    await panel.reloadFilePanelForWorkspace(folder);
+    await panel.persistFilePanelForWorkspace(folder);
+    await panel.saveFilePanelPrefs();
+    assert.equal(calls.filter((call) => call.method === 'PUT').length, 0);
+    readable = true;
+    await panel.reloadFilePanelForWorkspace(folder);
+    await panel.persistFilePanelForWorkspace(folder);
+    assert.equal(calls.filter((call) => call.method === 'PUT').length, 1);
+  });
+});

@@ -757,11 +757,12 @@ function writeLocalVoiceMeta(config: VoiceConfig): void {
   localStorage.setItem(VOICE_META_STORAGE_KEY, JSON.stringify(config));
 }
 
-async function fetchVoiceFromServer(): Promise<VoiceConfig> {
+/** The server's voice config; null when it could not be read. */
+async function fetchVoiceFromServer(): Promise<VoiceConfig | null> {
   const voiceRes = await fetch('/api/voice/config', { cache: 'no-store' });
   if (voiceRes.ok) return parseVoiceBlock(await voiceRes.json());
   const res = await fetch('/api/config/meta', { cache: 'no-store' });
-  if (!res.ok) return readLocalVoiceMeta();
+  if (!res.ok) return null;
   const meta = (await res.json()) as Record<string, unknown>;
   return parseVoiceBlock(meta.voice);
 }
@@ -771,7 +772,10 @@ export async function loadVoiceMeta(): Promise<VoiceConfig> {
   if (cachedVoice) return cachedVoice;
   await detectConfigServer();
   const serverUp = isServerStorageMode();
-  cachedVoice = serverUp ? await fetchVoiceFromServer() : readLocalVoiceMeta();
+  const loaded = serverUp ? await fetchVoiceFromServer() : readLocalVoiceMeta();
+  // A failed server read shows the local copy without caching it.
+  if (!loaded) return readLocalVoiceMeta();
+  cachedVoice = loaded;
   writeLocalVoiceMeta(cachedVoice);
   return cachedVoice;
 }
@@ -846,7 +850,20 @@ function mergeVoiceConfig(current: VoiceConfig, patch: VoiceMetaPatch): VoiceCon
   return merged;
 }
 
-/** Persist partial voice config via PUT /api/config/meta. */
+/**
+ * The voice fields `patch` names. The server merges the block field by field,
+ * so a page holding a stale copy cannot overwrite the rest. A speech block
+ * carries its backend: without one the server infers "provider" whenever a
+ * provider id is set, which would switch a local backend off.
+ */
+export function voicePatchBody(patch: VoiceMetaPatch, merged: VoiceConfig): VoiceMetaPatch {
+  const body: VoiceMetaPatch = { ...patch };
+  if (patch.stt) body.stt = { ...patch.stt, backend: merged.stt.backend };
+  if (patch.tts) body.tts = { ...patch.tts, backend: merged.tts.backend };
+  return body;
+}
+
+/** Persist partial voice config via PUT /api/config/meta; null when the save failed. */
 export async function saveVoiceMeta(patch: VoiceMetaPatch): Promise<VoiceConfig | null> {
   await detectConfigServer();
   const serverUp = isServerStorageMode();
@@ -857,10 +874,10 @@ export async function saveVoiceMeta(patch: VoiceMetaPatch): Promise<VoiceConfig 
   const res = await fetch('/api/config/meta', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ voice: merged }),
-  });
-  if (!res.ok) return null;
-  cachedVoice = await fetchVoiceFromServer();
+    body: JSON.stringify({ voice: voicePatchBody(patch, merged) }),
+  }).catch(() => null);
+  if (!res?.ok) return null;
+  cachedVoice = (await fetchVoiceFromServer().catch(() => null)) ?? merged;
   writeLocalVoiceMeta(cachedVoice);
   return cachedVoice;
 }

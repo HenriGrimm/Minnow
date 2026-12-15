@@ -48,6 +48,52 @@ const DEFAULT_TERMINAL_META: TerminalMeta = {
 
 let cached: TerminalMeta | null = null;
 let terminalWorkspaceKey = '';
+/**
+ * True once this workspace's terminal row was read from the server. Until
+ * then `cached` may hold defaults standing in for a failed read, and writing
+ * them back would replace the saved tabs.
+ */
+let loadedFromServer = false;
+
+/** Settings shared by every workspace (the `terminal` block). */
+const GLOBAL_TERMINAL_KEYS = [
+  'autoOpenOnAgentRun',
+  'autoFollowAgentTab',
+  'defaultShellProfileId',
+  'workspaceShellProfiles',
+] as const;
+
+/**
+ * The global fields `patch` changed. The server merges the block field by
+ * field, so a window holding a stale copy cannot overwrite what another
+ * window saved (`workspaceShellProfiles` is replaced whole, so it is only
+ * sent when the user changed it).
+ */
+function globalTerminalPatch(patch: Partial<TerminalMeta>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of GLOBAL_TERMINAL_KEYS) {
+    if (patch[key] !== undefined) out[key] = patch[key];
+  }
+  return out;
+}
+
+function workspaceTerminalSlice(meta: TerminalMeta): Record<string, unknown> {
+  return {
+    open: meta.open,
+    heightPx: meta.heightPx,
+    tabs: meta.tabs ?? [],
+    activeTabId: meta.activeTabId ?? null,
+  };
+}
+
+function touchesWorkspaceSlice(patch: Partial<TerminalMeta>): boolean {
+  return (
+    patch.open !== undefined ||
+    patch.heightPx !== undefined ||
+    patch.tabs !== undefined ||
+    patch.activeTabId !== undefined
+  );
+}
 
 /**
  * Row key for this workspace, or `''` when no folder is bound yet. The old
@@ -62,14 +108,16 @@ function workspaceTerminalKey(workspacePath?: string): string {
  * Meta body for a terminal save. The per-folder slice is omitted when no folder
  * is bound, so a gate window never writes a bogus row.
  */
+/** The PUT body, or null when there is nothing to save. */
 function terminalMetaBody(
   key: string,
   globalSlice: Record<string, unknown>,
-  workspaceSlice: Record<string, unknown>,
-): Record<string, unknown> {
-  return key
-    ? { terminal: globalSlice, workspace: { terminalByPath: { [key]: workspaceSlice } } }
-    : { terminal: globalSlice };
+  workspaceSlice: Record<string, unknown> | null,
+): Record<string, unknown> | null {
+  const body: Record<string, unknown> = {};
+  if (Object.keys(globalSlice).length > 0) body.terminal = globalSlice;
+  if (key && workspaceSlice) body.workspace = { terminalByPath: { [key]: workspaceSlice } };
+  return Object.keys(body).length > 0 ? body : null;
 }
 
 function normalizeTerminalWorkspaceSlice(raw: unknown): Partial<TerminalMeta> {
@@ -96,7 +144,7 @@ function normalizeTerminalWorkspaceSlice(raw: unknown): Partial<TerminalMeta> {
 
 async function fetchConfigMeta(): Promise<Record<string, unknown>> {
   const res = await fetch('/api/config/meta', { cache: 'no-store' });
-  if (!res.ok) return {};
+  if (!res.ok) throw new Error(`Config API ${res.status}`);
   return (await res.json()) as Record<string, unknown>;
 }
 
@@ -198,9 +246,11 @@ export async function loadTerminalMeta(): Promise<TerminalMeta> {
     const key = workspaceTerminalKey();
     terminalWorkspaceKey = key;
     cached = mergeTerminalFromMeta(meta, key);
+    loadedFromServer = true;
     return cached;
   } catch {
     cached = { ...DEFAULT_TERMINAL_META, tabs: [] };
+    loadedFromServer = false;
     return cached;
   }
 }
@@ -224,29 +274,26 @@ function mergeTerminalMetaPatch(
   };
 }
 
-/** Persist terminal prefs via PUT /api/config/meta. */
+/**
+ * Persist terminal prefs via PUT /api/config/meta. Global settings go out only
+ * when `patch` changed them; this workspace's panel layout goes out when the
+ * patch changed it or the saved row was read, so a failed read is never
+ * written back as an empty panel.
+ */
 export async function saveTerminalMeta(patch: Partial<TerminalMeta>): Promise<void> {
   const current = await loadTerminalMeta();
   const next = mergeTerminalMetaPatch(current, patch);
   cached = next;
   const key = terminalWorkspaceKey || workspaceTerminalKey();
   terminalWorkspaceKey = key;
-  const workspaceSlice = {
-    open: next.open,
-    heightPx: next.heightPx,
-    tabs: next.tabs ?? [],
-    activeTabId: next.activeTabId ?? null,
-  };
-  const globalSlice = {
-    autoOpenOnAgentRun: next.autoOpenOnAgentRun,
-    autoFollowAgentTab: next.autoFollowAgentTab,
-    defaultShellProfileId: next.defaultShellProfileId,
-    workspaceShellProfiles: next.workspaceShellProfiles,
-  };
+  const workspaceSlice =
+    loadedFromServer || touchesWorkspaceSlice(patch) ? workspaceTerminalSlice(next) : null;
+  const body = terminalMetaBody(key, globalTerminalPatch(patch), workspaceSlice);
+  if (!body) return;
   await fetch('/api/config/meta', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(terminalMetaBody(key, globalSlice, workspaceSlice)),
+    body: JSON.stringify(body),
   });
 }
 
@@ -259,23 +306,16 @@ export function saveTerminalMetaKeepalive(patch: Partial<TerminalMeta>): void {
   const next = mergeTerminalMetaPatch(current, patch);
   cached = next;
   const key = terminalWorkspaceKey || workspaceTerminalKey();
-  const workspaceSlice = {
-    open: next.open,
-    heightPx: next.heightPx,
-    tabs: next.tabs ?? [],
-    activeTabId: next.activeTabId ?? null,
-  };
-  const globalSlice = {
-    autoOpenOnAgentRun: next.autoOpenOnAgentRun,
-    autoFollowAgentTab: next.autoFollowAgentTab,
-    defaultShellProfileId: next.defaultShellProfileId,
-    workspaceShellProfiles: next.workspaceShellProfiles,
-  };
+  // Unload carries the live layout whether or not the user changed it, so it
+  // is only written over a row that was actually read.
+  const workspaceSlice = loadedFromServer ? workspaceTerminalSlice(next) : null;
+  const body = terminalMetaBody(key, globalTerminalPatch(patch), workspaceSlice);
+  if (!body) return;
   try {
     void fetch('/api/config/meta', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(terminalMetaBody(key, globalSlice, workspaceSlice)),
+      body: JSON.stringify(body),
       keepalive: true,
     });
   } catch {}
@@ -284,23 +324,13 @@ export function saveTerminalMetaKeepalive(patch: Partial<TerminalMeta>): void {
 /** Save terminal layout for the workspace being switched away from. */
 export async function persistTerminalForWorkspace(workspacePath: string): Promise<void> {
   const key = workspaceTerminalKey(workspacePath);
-  const current = getTerminalMetaCached();
-  const workspaceSlice = {
-    open: current.open,
-    heightPx: current.heightPx,
-    tabs: current.tabs ?? [],
-    activeTabId: current.activeTabId ?? null,
-  };
-  const globalSlice = {
-    autoOpenOnAgentRun: current.autoOpenOnAgentRun,
-    autoFollowAgentTab: current.autoFollowAgentTab,
-    defaultShellProfileId: current.defaultShellProfileId,
-    workspaceShellProfiles: current.workspaceShellProfiles,
-  };
+  if (!loadedFromServer) return;
+  const body = terminalMetaBody(key, {}, workspaceTerminalSlice(getTerminalMetaCached()));
+  if (!body) return;
   await fetch('/api/config/meta', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(terminalMetaBody(key, globalSlice, workspaceSlice)),
+    body: JSON.stringify(body),
   });
 }
 
@@ -308,8 +338,13 @@ export async function persistTerminalForWorkspace(workspacePath: string): Promis
 export async function reloadTerminalForWorkspace(workspacePath: string): Promise<TerminalMeta> {
   const key = workspaceTerminalKey(workspacePath);
   terminalWorkspaceKey = key;
-  const meta = await fetchConfigMeta();
-  cached = mergeTerminalFromMeta(meta, key);
+  try {
+    cached = mergeTerminalFromMeta(await fetchConfigMeta(), key);
+    loadedFromServer = true;
+  } catch {
+    cached = { ...DEFAULT_TERMINAL_META, tabs: [] };
+    loadedFromServer = false;
+  }
   return cached;
 }
 
@@ -321,4 +356,5 @@ export function getTerminalMetaCached(): TerminalMeta {
 export function resetTerminalMetaCache(): void {
   cached = null;
   terminalWorkspaceKey = '';
+  loadedFromServer = false;
 }

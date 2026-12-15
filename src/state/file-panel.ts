@@ -179,6 +179,12 @@ function clampFileSidebarWidth(value: number): number {
 
 let panelState: FilePanelState = { ...DEFAULT_FILE_PANEL_STATE };
 let panelWorkspaceKey = '';
+/**
+ * True once this workspace's row was read from the server. Until then
+ * `panelState` holds defaults standing in for a failed read, and saving it
+ * would replace the saved row with them.
+ */
+let panelLoadedFromServer = false;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 const SAVE_DEBOUNCE_MS = 400;
 
@@ -623,15 +629,22 @@ function resolveFilePanelRaw(
   return meta.filePanel;
 }
 
-async function fetchFilePanelFromMeta(workspaceKey?: string): Promise<FilePanelState> {
-  const res = await fetch('/api/config/meta', { cache: 'no-store' });
-  if (!res.ok) {
-    return { ...DEFAULT_FILE_PANEL_STATE };
-  }
-  const meta = (await res.json()) as Record<string, unknown>;
+/** This workspace's saved panel; null when the server could not be read. */
+async function fetchFilePanelFromMeta(workspaceKey?: string): Promise<FilePanelState | null> {
+  const res = await fetch('/api/config/meta', { cache: 'no-store' }).catch(() => null);
+  if (!res?.ok) return null;
+  const meta = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!meta || typeof meta !== 'object') return null;
   const key = workspaceKey ?? workspacePanelKey();
   panelWorkspaceKey = key;
   return normalizeFilePanelBlock(resolveFilePanelRaw(meta, key));
+}
+
+/** Adopt a read result: the saved row, or defaults that are never written back. */
+function applyFetchedPanel(loaded: FilePanelState | null): FilePanelState {
+  panelLoadedFromServer = loaded !== null;
+  panelState = loaded ?? { ...DEFAULT_FILE_PANEL_STATE };
+  return panelState;
 }
 
 // ── State ────────────────────────────────────────────────────────────────────
@@ -765,19 +778,21 @@ function scheduleSaveFilePanelPrefs(): void {
 export async function loadFilePanelPrefs(): Promise<FilePanelState> {
   await detectConfigServer();
   const serverUp = isServerStorageMode();
-  if (serverUp) {
-    panelState = await fetchFilePanelFromMeta();
-  } else {
-    panelState = { ...DEFAULT_FILE_PANEL_STATE };
-  }
+  if (serverUp) return applyFetchedPanel(await fetchFilePanelFromMeta());
+  panelLoadedFromServer = false;
+  panelState = { ...DEFAULT_FILE_PANEL_STATE };
   return panelState;
 }
 
-/** Persist current state to meta API (scoped to the active workspace). */
+/**
+ * Persist current state to meta API (scoped to the active workspace). Nothing
+ * is written until the saved row was read: after a failed read the panel runs
+ * on defaults for this session rather than replacing the saved layout.
+ */
 export async function saveFilePanelPrefs(): Promise<void> {
   await detectConfigServer();
   const serverUp = isServerStorageMode();
-  if (!serverUp) return;
+  if (!serverUp || !panelLoadedFromServer) return;
 
   const key = panelWorkspaceKey || workspacePanelKey();
   // No folder bound yet (workspace gate): there is nothing to scope the row to.
@@ -796,7 +811,7 @@ export async function saveFilePanelPrefs(): Promise<void> {
 export async function persistFilePanelForWorkspace(workspacePath: string): Promise<void> {
   await detectConfigServer();
   const serverUp = isServerStorageMode();
-  if (!serverUp) return;
+  if (!serverUp || !panelLoadedFromServer) return;
   const key = workspacePanelKey(workspacePath);
   if (!key) return;
   await fetch('/api/config/meta', {
@@ -814,11 +829,9 @@ export async function reloadFilePanelForWorkspace(workspacePath: string): Promis
   panelWorkspaceKey = key;
   await detectConfigServer();
   const serverUp = isServerStorageMode();
-  if (serverUp) {
-    panelState = await fetchFilePanelFromMeta(key);
-  } else {
-    panelState = { ...DEFAULT_FILE_PANEL_STATE };
-  }
+  if (serverUp) return applyFetchedPanel(await fetchFilePanelFromMeta(key));
+  panelLoadedFromServer = false;
+  panelState = { ...DEFAULT_FILE_PANEL_STATE };
   return panelState;
 }
 
@@ -826,6 +839,7 @@ export async function reloadFilePanelForWorkspace(workspacePath: string): Promis
 export function resetFilePanelStateForTests(): void {
   panelState = { ...DEFAULT_FILE_PANEL_STATE };
   panelWorkspaceKey = '';
+  panelLoadedFromServer = false;
   if (saveTimer) {
     clearTimeout(saveTimer);
     saveTimer = null;

@@ -63,10 +63,10 @@ function writeLocalPromptMeta(meta: PromptMetaSettings): void {
   localStorage.setItem(PROMPT_META_STORAGE_KEY, JSON.stringify(meta));
 }
 
-/** GET /api/config/meta and extract prompt-related keys. */
-async function fetchPromptMetaFromServer(): Promise<PromptMetaSettings> {
+/** GET /api/config/meta and extract prompt-related keys; null when the read failed. */
+async function fetchPromptMetaFromServer(): Promise<PromptMetaSettings | null> {
   const res = await fetch('/api/config/meta', { cache: 'no-store' });
-  if (!res.ok) return readLocalPromptMeta();
+  if (!res.ok) return null;
   const meta = (await res.json()) as Record<string, unknown>;
   const planning = meta.planning && typeof meta.planning === 'object'
     ? (meta.planning as Record<string, unknown>)
@@ -91,7 +91,10 @@ export async function loadPromptMetaSettings(): Promise<PromptMetaSettings> {
 
   await detectConfigServer();
   const serverUp = isServerStorageMode();
-  cachedMeta = serverUp ? await fetchPromptMetaFromServer() : readLocalPromptMeta();
+  const loaded = serverUp ? await fetchPromptMetaFromServer() : readLocalPromptMeta();
+  // A failed server read shows the local copy without caching it.
+  if (!loaded) return readLocalPromptMeta();
+  cachedMeta = loaded;
   return cachedMeta;
 }
 
@@ -100,28 +103,58 @@ export function getPromptMetaSettingsSync(): PromptMetaSettings {
   return cachedMeta ?? readLocalPromptMeta();
 }
 
-/** Persist prompt meta (server meta merge or localStorage). */
+/**
+ * The meta fields `partial` changed. The server merges config.json key by key,
+ * so a page holding a stale or never-loaded copy cannot overwrite the others.
+ */
+export function promptMetaPatchBody(partial: Partial<PromptMetaSettings>): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  if (partial.activeInfoPresetId !== undefined) body.activeInfoPresetId = partial.activeInfoPresetId;
+  if (partial.flaticonIconGuidanceEnabled !== undefined) {
+    body.flaticonIconGuidanceEnabled = partial.flaticonIconGuidanceEnabled;
+  }
+  if (partial.localModelGuidance !== undefined) body.localModelGuidance = partial.localModelGuidance;
+  if (partial.planGranularity !== undefined) body.planning = { granularity: partial.planGranularity };
+  return body;
+}
+
+/**
+ * Persist prompt meta (server meta merge or localStorage). Sends only the
+ * fields in `partial`; when the save fails the previous value comes back and
+ * the error is thrown.
+ */
 export async function savePromptMetaSettings(
   partial: Partial<PromptMetaSettings>,
 ): Promise<PromptMetaSettings> {
   const current = await loadPromptMetaSettings();
   const next: PromptMetaSettings = { ...current, ...partial };
+  const previous = cachedMeta;
   cachedMeta = next;
   writeLocalPromptMeta(next);
   bumpPromptConfigEpoch();
+  const revert = (): void => {
+    if (cachedMeta !== next) return;
+    cachedMeta = previous;
+    writeLocalPromptMeta(previous ?? current);
+    bumpPromptConfigEpoch();
+  };
 
   await detectConfigServer();
   const serverUp = isServerStorageMode();
   if (serverUp) {
-    const res = await fetch('/api/config/meta', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ...next,
-        planning: { granularity: next.planGranularity },
-      }),
-    });
+    let res: Response;
+    try {
+      res = await fetch('/api/config/meta', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(promptMetaPatchBody(partial)),
+      });
+    } catch (err) {
+      revert();
+      throw err;
+    }
     if (!res.ok) {
+      revert();
       const err = await res.json().catch(() => ({}));
       throw new Error(
         err && typeof err === 'object' && 'error' in err

@@ -93,8 +93,7 @@ describe('injection replay on later turns', () => {
   let realFetch: typeof globalThis.fetch;
 
   beforeEach(() => {
-    // No config server here: 404 makes every loader take its documented default,
-    // and stops experts-config rethrowing on the relative URL.
+    // No config server here: 404 makes every loader take its documented default.
     realFetch = globalThis.fetch;
     globalThis.fetch = (async () =>
       new Response(null, { status: 404 })) as typeof globalThis.fetch;

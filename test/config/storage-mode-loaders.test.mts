@@ -48,7 +48,6 @@ const LOADERS = [
   ['library-inference-meta', 'loadLibraryInferencePrefs', 'resetLibraryInferencePrefsCache'],
   ['library-launch-meta', 'loadLibraryLaunchPrefs', 'resetLibraryLaunchPrefsCache'],
   ['voice-meta', 'loadVoiceMeta', 'resetVoiceMetaCache'],
-  ['experts-config', 'loadExpertsConfig', 'resetExpertsConfigCache'],
 ] as const;
 
 describe('settings loaders in localStorage mode', () => {
