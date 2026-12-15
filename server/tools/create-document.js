@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileExtension as extensionOf } from '../../src/attachments/document-extensions.mjs';
 import { toWorkspacePath, resolveSafePath } from '../runtime/path-access.js';
+import { replaceUserFile } from '../workspace/replace-user-file.js';
 import {
   drawVisualLine,
   embedLayoutFonts,
@@ -265,7 +266,7 @@ function assertExtension(relativePath, expectedExt) {
  */
 async function writeBinaryDocument(absPath, buffer) {
   await fs.mkdir(path.dirname(absPath), { recursive: true });
-  await fs.writeFile(absPath, buffer);
+  await replaceUserFile(absPath, buffer);
   return toRelativePath(absPath);
 }
 

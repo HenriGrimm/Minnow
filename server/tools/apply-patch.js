@@ -4,6 +4,7 @@ import { parsePatch, patchText } from '../../src/lib/apply-patch.mjs';
 import { getEffectiveWorkspaceRoot, resolveSafePath, workspaceFolderOf } from '../runtime/path-access.js';
 import { codeChangeFromDiff, MAX_CODE_CHANGE_DIFF_LINES } from './line-diff-stats.js';
 import { withFileWriteLocks } from '../workspace/file-write-lock.js';
+import { replaceUserFile } from '../workspace/replace-user-file.js';
 import { decodeUtf8Strict } from '../../src/lib/text-encoding.mjs';
 
 // Refuse symlink traversal even when a lexical path is inside the workspace.
@@ -83,7 +84,7 @@ async function applyLockedPatch(files) {
           try { await handle.writeFile(plan.after); } finally { await handle.close(); }
         } else {
           plan.wrote = true;
-          await fs.writeFile(plan.destination, plan.after);
+          await replaceUserFile(plan.destination, plan.after);
         }
       }
       if (plan.after === null || plan.destination !== plan.source) {
@@ -96,7 +97,7 @@ async function applyLockedPatch(files) {
     for (const plan of applied.reverse()) {
       try {
         if (plan.before !== null && (plan.removed || (plan.wrote && plan.destination === plan.source))) {
-          await fs.writeFile(plan.source, plan.before, { mode: plan.mode });
+          await replaceUserFile(plan.source, plan.before, { mode: plan.mode });
         } else if (plan.before === null && plan.wrote) await fs.rm(plan.source, { force: true });
         if (plan.destination !== plan.source && plan.wrote) await fs.rm(plan.destination, { force: true });
       } catch (rollback) { failures.push(rollback.message); }

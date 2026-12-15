@@ -216,11 +216,12 @@ test('write failures restore earlier edits', t => workspace(t, async root => {
   const a = path.join(root, 'a'), b = path.join(root, 'b');
   await fs.writeFile(a, 'old-a\n');
   await fs.writeFile(b, 'old-b\n');
-  const write = fs.writeFile.bind(fs);
+  // Edits replace the file through a temp and a rename; fail b's publication.
+  const rename = fs.rename.bind(fs);
   let fail = true;
-  t.mock.method(fs, 'writeFile', async (target, ...args) => {
-    if (target === b && fail) { fail = false; throw new Error('simulated write failure'); }
-    return write(target, ...args);
+  t.mock.method(fs, 'rename', async (source, target) => {
+    if (target === b && fail) { fail = false; throw Object.assign(new Error('simulated write failure'), { code: 'EIO' }); }
+    return rename(source, target);
   });
   await assert.rejects(toolApplyPatch({ patch: patch('*** Update File: a\n@@\n-old-a\n+new-a\n*** Update File: b\n@@\n-old-b\n+new-b') }), /simulated write failure/);
   assert.equal(await fs.readFile(a, 'utf8'), 'old-a\n');

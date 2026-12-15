@@ -137,6 +137,7 @@ import { validateAllowedWorkspaceRoot } from '../chats-workspace/paths.js';
 import { getAppRoot } from '../workspace/root.js';
 import { moveExclusive } from '../workspace/move-exclusive.js';
 import { withFileWriteLocks } from '../workspace/file-write-lock.js';
+import { replaceUserFile } from '../workspace/replace-user-file.js';
 import { wrapServerToolResult, wrapUntrusted } from '../security/untrusted.js';
 import {
   getEffectiveAddedFolders,
@@ -607,7 +608,8 @@ async function toolSaveFile(args, filePath) {
   );
   await fs.mkdir(path.dirname(filePath), { recursive: true });
   try {
-    await fs.writeFile(filePath, normalizedContent, { encoding: 'utf8', flag: createOnly ? 'wx' : 'w' });
+    if (createOnly) await fs.writeFile(filePath, normalizedContent, { encoding: 'utf8', flag: 'wx' });
+    else await replaceUserFile(filePath, normalizedContent);
   } catch (err) {
     if (createOnly && err?.code === 'EEXIST') return `Error: "${rel}" already exists. Choose a different name.`;
     throw err;
@@ -706,7 +708,7 @@ async function toolInsertAtLine(args, filePath) {
   }
 
   lines.splice(index, 0, ...insertLines);
-  await fs.writeFile(filePath, lines.join(eol), 'utf8');
+  await replaceUserFile(filePath, lines.join(eol));
   const message = `Inserted ${insertLines.length} line(s) at ${locationLabel} in ${rel}`;
   return withCodeChange(
     message,
@@ -767,7 +769,7 @@ async function toolReplaceTextInFile(args, filePath) {
     }
   }
   const after = result.output;
-  await fs.writeFile(filePath, after, 'utf8');
+  await replaceUserFile(filePath, after);
   const modeSuffix = matchModeLabel(result.mode);
   const message = modeSuffix
     ? `Replaced ${result.count} occurrence(s) in ${rel} (${modeSuffix})`
@@ -906,7 +908,7 @@ async function toolImportWorkspaceFile(args) {
   const rel = toRelativePath(filePath);
   const before = await readUtf8OrEmpty(filePath);
   await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.writeFile(filePath, buffer);
+  await replaceUserFile(filePath, buffer);
   const message = `Imported ${rel} (${buffer.length} bytes)`;
   const afterText = buffer.toString('utf8');
   return withCodeChange(message, codeChangeFromDiff(before, afterText, rel));
