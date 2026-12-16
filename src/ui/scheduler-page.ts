@@ -46,6 +46,8 @@ function ensureApp(): AutomationsApp | null {
     controls: document.querySelector<HTMLElement>('#schedulerView .scheduler-header__controls'),
     addButton: document.getElementById('btnSchedulerAdd') as HTMLButtonElement | null,
     notify: setPanelStatus,
+    nav: document.getElementById('schedulerNav'),
+    backScope: getRoot(),
   });
   return app;
 }

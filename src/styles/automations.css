@@ -4,7 +4,9 @@
  * Motion only marks state: live work loops, settled work is still.
  */
 
-.auto-root {
+/* The section rail sits outside the mount but uses the same status colors. */
+.auto-root,
+.auto-nav {
   --auto-bg: var(--mn-graphite-sheet, var(--mn-bg));
   --auto-panel: var(--mn-graphite-raised, var(--mn-surface-1));
   --auto-panel-2: var(--mn-graphite-raised-2, var(--mn-surface-2));
@@ -25,7 +27,9 @@
   --auto-radius: var(--mn-radius-lg, 14px);
   --auto-control-radius: var(--mn-workbench-control-radius, 9px);
   --auto-mono: 'Geist Mono', var(--font-mono, ui-monospace, monospace);
+}
 
+.auto-root {
   flex: 1 1 auto;
   min-height: 0;
   container: automations / inline-size;

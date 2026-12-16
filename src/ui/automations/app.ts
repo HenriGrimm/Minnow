@@ -26,12 +26,17 @@ import {
 } from './dom';
 import { renderJobView, type JobViewHandle } from './job-view';
 import { renderSetupView, type SetupDraft } from './setup-view';
+import { setBackTarget } from '../back-to-chat';
 
 export interface AutomationsChrome {
   count: HTMLElement | null;
   controls: HTMLElement | null;
   addButton: HTMLButtonElement | null;
   notify: (state: 'ok' | 'err', message: string) => void;
+  /** Section rail, like Brain's and Models': the overview, then each automation. */
+  nav?: HTMLElement | null;
+  /** Page root whose ← goes up one level from a nested view. */
+  backScope?: HTMLElement | null;
 }
 
 type View =
@@ -167,8 +172,61 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
     if (mount.firstElementChild !== pausedBanner) mount.prepend(pausedBanner);
   }
 
+  let navSignature = '';
+  /** Rail: Overview, then the automations in scope, with the current one marked. */
+  function renderNav(): void {
+    const nav = chrome.nav;
+    if (!nav) return;
+    const jobs = overview ? scoped(overview).data.jobs : [];
+    const currentJob = view.name === 'job' || (view.name === 'setup' && view.jobId) ? (view as { jobId: string }).jobId : null;
+    const signature = JSON.stringify([view.name, currentJob, jobs.map((job) => [job.id, job.label, jobTone(job)])]);
+    if (signature === navSignature) return;
+    navSignature = signature;
+    const restoreFocus = nav.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.autoNav : undefined;
+    const item = (key: string, label: string, onClick: () => void, current: boolean, lead: HTMLElement) => {
+      const b = el('button', 'auto-nav__item');
+      b.type = 'button';
+      b.dataset.autoNav = key;
+      b.title = label;
+      b.append(lead, el('span', 'auto-nav__label', label));
+      if (current) b.setAttribute('aria-current', 'page');
+      b.addEventListener('click', onClick);
+      return b;
+    };
+    const nodes: HTMLElement[] = [
+      item('hub', 'Overview', () => navigate({ name: 'hub' }), view.name === 'hub', icon('grid', 15)),
+    ];
+    if (jobs.length) {
+      const group = el('div', 'auto-nav__group');
+      group.setAttribute('role', 'group');
+      const heading = el('span', 'auto-nav__group-label', 'Automations');
+      heading.id = 'autoNavJobsLabel';
+      group.setAttribute('aria-labelledby', heading.id);
+      group.append(heading, ...jobs.map((job) => item(`job:${job.id}`, job.label, () => navigate({ name: 'job', jobId: job.id }), job.id === currentJob, liveDot(jobTone(job), true))));
+      nodes.push(group);
+    }
+    nav.replaceChildren(...nodes);
+    if (restoreFocus) nav.querySelector<HTMLElement>(`[data-auto-nav="${CSS.escape(restoreFocus)}"]`)?.focus();
+  }
+
+  /** ← goes up one level: run or automation → Overview, edit → its automation, new → templates. */
+  function syncBackTarget(): void {
+    const scope = chrome.backScope;
+    if (view.name === 'hub') { setBackTarget(scope, null); return; }
+    if (view.name === 'setup' && view.jobId) {
+      const jobId = view.jobId;
+      const name = overview?.jobs.find((job) => job.id === jobId)?.label ?? 'the automation';
+      setBackTarget(scope, { label: name, run: () => navigate({ name: 'job', jobId }) });
+      return;
+    }
+    if (view.name === 'setup') { setBackTarget(scope, { label: 'templates', run: () => navigate({ name: 'gallery' }) }); return; }
+    setBackTarget(scope, { label: 'Automations', run: () => navigate({ name: 'hub' }) });
+  }
+
   function updateChrome(): void {
     syncPausedBanner();
+    renderNav();
+    syncBackTarget();
     const onHub = view.name === 'hub';
     const shownJobs = overview ? scoped(overview).data.jobs.length : 0;
     filterSeg.hidden = !onHub || !shownJobs;
@@ -665,6 +723,8 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
       unsubscribeWorkspace();
       filterSeg.remove();
       scopeSeg.remove();
+      chrome.nav?.replaceChildren();
+      setBackTarget(chrome.backScope, null);
     },
   };
 }
