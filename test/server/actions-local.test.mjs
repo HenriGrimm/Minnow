@@ -118,6 +118,39 @@ test('local run captures logs, masks selected secrets, holds checkout lock and r
   openWorkspace(other);
   await assert.rejects(localRunView({ cwd: other, id: run.id }), /another worktree/);
 });
+test('a failed final status write still reports the real exit, then saves it', async (t) => {
+  await fs.writeFile(path.join(root, 'quick.cjs'), 'process.exit(3);');
+  await commandSave({ cwd: root, command: { id: 'quick', label: 'Quick', command: 'node quick.cjs' } });
+  const rename = fs.rename;
+  let runPath;
+  let failFinal = true;
+  t.mock.method(fs, 'rename', async (source, destination) => {
+    if (failFinal && destination === runPath) {
+      const pending = JSON.parse(await fs.readFile(source, 'utf8'));
+      if (pending.status !== 'running') throw Object.assign(new Error('I/O error'), { code: 'EIO' });
+    }
+    return rename(source, destination);
+  });
+  const { run } = await localRunStart({ cwd: root, kind: 'command', commandId: 'quick' });
+  runPath = path.join(process.env.MINNOW_HOME, 'runs', 'actions', `${run.id}.json`);
+  let view;
+  for (let i = 0; i < 100; i++) {
+    view = await localRunView({ cwd: root, id: run.id });
+    if (view.run.status !== 'running') break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.equal(view.run.status, 'failure', 'view reports the real exit, not interrupted');
+  assert.equal(view.run.exitCode, 3);
+  assert.equal(JSON.parse(await fs.readFile(runPath, 'utf8')).status, 'running', 'the final write failed');
+  const listed = (await localRunList({ cwd: root })).runs.find((item) => item.id === run.id);
+  assert.equal(listed?.status, 'failure', 'list reports the real exit, not interrupted');
+  failFinal = false;
+  await localRunList({ cwd: root });
+  const saved = JSON.parse(await fs.readFile(runPath, 'utf8'));
+  assert.equal(saved.status, 'failure', 'a later list saves the real result');
+  assert.equal(saved.saveError, undefined);
+});
+
 test('cancel terminates the run and permits a later run', async () => {
   const marker = path.join(root, 'wait.pid');
   await fs.writeFile(path.join(root, 'wait.cjs'), 'require("node:fs").writeFileSync("wait.pid", String(process.pid)); setInterval(() => {}, 1000);');

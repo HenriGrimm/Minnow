@@ -220,6 +220,36 @@ describe('undoing', () => {
     assert.equal(await readHomeFile(target, 'brain/pages/facts/mine.md'), '# Mine\n');
   });
 
+  test('a restore into a completely empty home can be undone, and only removes what it added', async () => {
+    const source = await seedHome(await makeTempDir('apply-src'));
+    const out = path.join(await makeTempDir('apply-out'), 'backup.mnbak');
+    await createBackup({ home: source, outPath: out, categories: ['issues', 'brain'] });
+
+    const target = await makeTempDir('apply-empty');
+    const staged = await stageRestore({ home: target, archivePath: out });
+    applyPendingRestore({ home: target });
+    assert.equal(await homeHas(target, 'issues/state.json'), true);
+    assert.equal(await homeHas(target, 'pre-restore'), false, 'nothing was set aside');
+
+    const state = await describeRestoreState(target);
+    assert.equal(state.last.canUndo, true);
+    assert.equal(state.last.previousDataBytes, 0);
+    assert.deepEqual(await scheduleRollback(target), { id: staged.id, restartRequired: true });
+    assert.deepEqual(applyPendingRestore({ home: target }), { applied: true, kind: 'rollback', id: staged.id });
+    assert.equal(await homeHas(target, 'issues'), false);
+    assert.equal(await homeHas(target, 'brain'), false);
+    assert.equal((await describeRestoreState(target)).last.canUndo, false);
+  });
+
+  test('Undo still refuses when data a restore replaced is missing', async () => {
+    const { home, out } = await homeWithOlderBackup();
+    await stageRestore({ home, archivePath: out });
+    applyPendingRestore({ home });
+    await fs.rm(path.join(home, 'pre-restore'), { recursive: true, force: true });
+    assert.equal((await describeRestoreState(home)).last.canUndo, false);
+    await assert.rejects(() => scheduleRollback(home), /no restore to undo/);
+  });
+
   test('discarding the previous data makes undo unavailable', async () => {
     const { home, out } = await homeWithOlderBackup();
     await stageRestore({ home, archivePath: out });
@@ -308,5 +338,66 @@ describe('a backup with a different encryption key', () => {
     assert.equal(await readHomeFile(home, '.key'), ownKey);
     assert.equal(await homeHas(home, 'plugins/connections/local.json'), true);
     assert.equal(await readProviderSecret(home), PROVIDER_SECRET);
+  });
+});
+
+describe('racing intents', () => {
+  test('an Undo queued while a backup is staging wins; the late stage is dropped with its files', async () => {
+    const { home, out } = await homeWithOlderBackup();
+    await stageRestore({ home, archivePath: out });
+    applyPendingRestore({ home });
+
+    let undo;
+    const late = stageRestore({
+      home,
+      archivePath: out,
+      onProgress: () => {
+        undo ??= scheduleRollback(home);
+      },
+    });
+    await assert.rejects(late, (error) => error.code === 'restore_pending');
+    const undone = await undo;
+    assert.equal(undone.restartRequired, true);
+    const pending = readPendingRestore(home);
+    assert.equal(pending.kind, 'rollback', 'exactly one durable intent: the Undo');
+    assert.equal(await homeHas(home, 'restore-staging'), false, 'the late stage left nothing behind');
+    assert.equal(await homeHas(home, 'restore-intent.lock'), false);
+  });
+
+  test('a restore staged first wins over a later Undo', async () => {
+    const { home, out } = await homeWithOlderBackup();
+    await stageRestore({ home, archivePath: out });
+    applyPendingRestore({ home });
+    const staged = await stageRestore({ home, archivePath: out });
+    await assert.rejects(() => scheduleRollback(home), (error) => error.code === 'restore_pending');
+    assert.equal(readPendingRestore(home).id, staged.id);
+    assert.equal(readPendingRestore(home).kind, 'restore');
+  });
+
+  test('Try again racing Cancel never brings a cancelled restore back', async () => {
+    const { home, out } = await homeWithOlderBackup();
+    await stageRestore({ home, archivePath: out });
+    const [cancelled] = await Promise.all([cancelPendingRestore(home), retryPendingRestore(home)]);
+    assert.equal(cancelled.cancelled, true);
+    assert.equal(readPendingRestore(home), null, 'a successful Cancel is the final word');
+  });
+
+  test('Discard after a queued Undo is refused, and Undo after Discard is refused', async () => {
+    const { home, out } = await homeWithOlderBackup();
+    await stageRestore({ home, archivePath: out });
+    applyPendingRestore({ home });
+    await scheduleRollback(home);
+    await assert.rejects(() => discardPreRestoreData(home), (error) => error.code === 'restore_pending');
+    assert.equal(await homeHas(home, 'pre-restore'), true, 'the data Undo needs stays');
+    await cancelPendingRestore(home);
+    assert.deepEqual(await discardPreRestoreData(home), { removed: true });
+    await assert.rejects(() => scheduleRollback(home), /no restore to undo/);
+  });
+
+  test('a lock left by a process that exited is taken over', async () => {
+    const { home, out } = await homeWithOlderBackup();
+    await fs.writeFile(path.join(home, 'restore-intent.lock'), JSON.stringify({ pid: 2 ** 22 + 12345, at: 0 }));
+    const staged = await stageRestore({ home, archivePath: out });
+    assert.equal(readPendingRestore(home).id, staged.id);
   });
 });

@@ -15,6 +15,7 @@ import Database from 'better-sqlite3';
 import {
   CREDENTIALS_CATEGORY,
   PRE_RESTORE_DIRNAME,
+  RESTORE_LOCK_FILENAME,
   RESTORE_STAGING_DIRNAME,
   findRoot,
   findRootForPath,
@@ -30,6 +31,7 @@ import {
   verifyArchivePassphrase,
 } from './format.js';
 import {
+  canUndoRestore,
   findStrandedCredentialFiles,
   readLastRestore,
   readPendingRestore,
@@ -41,6 +43,63 @@ import { writeFileAtomic } from '../runtime/atomic-file.js';
 
 /** Extra room demanded beyond the archive's unpacked size before staging. */
 const FREE_SPACE_MARGIN = 1.1;
+
+/** How long an intent waits for another to finish publishing before giving up. */
+const RESTORE_LOCK_WAIT_MS = 10_000;
+
+/** @param {number} pid */
+function processAlive(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM';
+  }
+}
+
+/**
+ * Run one restore intent (publish a staged restore, Undo, Cancel, Try again,
+ * Discard) while holding the home's restore lock, so check-then-write steps
+ * from the app and the CLI never interleave: one intent wins and the other
+ * sees it. A lock left by a process that has exited is taken over.
+ * @template T
+ * @param {string} home
+ * @param {() => Promise<T>} run
+ * @returns {Promise<T>}
+ */
+async function withRestoreIntentLock(home, run) {
+  const lockPath = path.join(home, RESTORE_LOCK_FILENAME);
+  await fsp.mkdir(home, { recursive: true });
+  const deadline = Date.now() + RESTORE_LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      const handle = await fsp.open(lockPath, 'wx');
+      try {
+        await handle.writeFile(JSON.stringify({ pid: process.pid, at: Date.now() }));
+      } finally {
+        await handle.close();
+      }
+      break;
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error;
+      const holder = await fsp.readFile(lockPath, 'utf8').then(JSON.parse).catch(() => null);
+      if (holder && !processAlive(holder.pid)) {
+        await fsp.rm(lockPath, { force: true });
+        continue;
+      }
+      if (Date.now() > deadline) {
+        throw new BackupError('Another restore action is still running. Try again in a moment.', 'busy');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+  try {
+    return await run();
+  } finally {
+    await fsp.rm(lockPath, { force: true });
+  }
+}
 
 /**
  * Compare dotted versions numerically; non-numeric tails are ignored.
@@ -438,7 +497,19 @@ export async function stageRestore({ home, archivePath, passphrase, categories, 
     warnings,
   };
   const markerPath = restorePendingPath(resolvedHome);
-  await writeFileAtomic(markerPath, `${JSON.stringify(marker, null, 2)}\n`);
+  // Staging takes a while. An Undo or another restore may have been queued
+  // meanwhile: that intent stands, and this one is dropped with its files.
+  await withRestoreIntentLock(resolvedHome, async () => {
+    if (readPendingRestore(resolvedHome)) {
+      await fsp.rm(stagingDir, { recursive: true, force: true });
+      await fsp.rmdir(path.join(resolvedHome, RESTORE_STAGING_DIRNAME)).catch(() => {});
+      throw new BackupError(
+        'Another restore or an undo was queued while this backup was being prepared. Cancel it before starting another.',
+        'restore_pending',
+      );
+    }
+    await writeFileAtomic(markerPath, `${JSON.stringify(marker, null, 2)}\n`);
+  });
 
   return { id, files: doneFiles, bytes: doneBytes, categories: wanted, warnings, restartRequired: true };
 }
@@ -449,6 +520,11 @@ export async function stageRestore({ home, archivePath, passphrase, categories, 
  */
 export async function cancelPendingRestore(home) {
   const resolvedHome = path.resolve(home);
+  return withRestoreIntentLock(resolvedHome, () => cancelPendingRestoreLocked(resolvedHome));
+}
+
+/** @param {string} resolvedHome */
+async function cancelPendingRestoreLocked(resolvedHome) {
   const marker = readPendingRestore(resolvedHome);
   if (!marker) return { cancelled: false };
   if (marker.moves?.length) throw new BackupError('Restart to finish interrupted recovery before cancelling.', 'restore_pending');
@@ -466,11 +542,16 @@ export async function cancelPendingRestore(home) {
  */
 export async function retryPendingRestore(home) {
   const resolvedHome = path.resolve(home);
+  return withRestoreIntentLock(resolvedHome, () => retryPendingRestoreLocked(resolvedHome));
+}
+
+/** @param {string} resolvedHome */
+async function retryPendingRestoreLocked(resolvedHome) {
   const marker = readPendingRestore(resolvedHome);
   if (!marker) return { retried: false };
   if (marker.moves?.length) throw new BackupError('Restart to finish interrupted recovery.', 'restore_pending');
   const next = { ...marker, attempts: 0, failed: false };
-  await fsp.writeFile(restorePendingPath(resolvedHome), `${JSON.stringify(next, null, 2)}\n`, 'utf8');
+  await writeFileAtomic(restorePendingPath(resolvedHome), `${JSON.stringify(next, null, 2)}\n`);
   return { retried: true };
 }
 
@@ -480,16 +561,18 @@ export async function retryPendingRestore(home) {
  */
 export async function scheduleRollback(home) {
   const resolvedHome = path.resolve(home);
-  if (readPendingRestore(resolvedHome)) {
-    throw new BackupError('A restore is already waiting for a restart.', 'restore_pending');
-  }
-  const last = readLastRestore(resolvedHome);
-  if (!last || last.rolledBackAt || !last.preRestoreDir || !fs.existsSync(preRestoreDir(resolvedHome, last.id))) {
-    throw new BackupError('There is no restore to undo, or its previous data was already removed.', 'no_rollback');
-  }
-  const marker = { version: 1, id: last.id, kind: 'rollback', createdAt: new Date().toISOString(), attempts: 0 };
-  await fsp.writeFile(restorePendingPath(resolvedHome), `${JSON.stringify(marker, null, 2)}\n`, 'utf8');
-  return { id: last.id, restartRequired: true };
+  return withRestoreIntentLock(resolvedHome, async () => {
+    if (readPendingRestore(resolvedHome)) {
+      throw new BackupError('A restore is already waiting for a restart.', 'restore_pending');
+    }
+    const last = readLastRestore(resolvedHome);
+    if (!canUndoRestore(resolvedHome, last)) {
+      throw new BackupError('There is no restore to undo, or its previous data was already removed.', 'no_rollback');
+    }
+    const marker = { version: 1, id: last.id, kind: 'rollback', createdAt: new Date().toISOString(), attempts: 0 };
+    await writeFileAtomic(restorePendingPath(resolvedHome), `${JSON.stringify(marker, null, 2)}\n`);
+    return { id: last.id, restartRequired: true };
+  });
 }
 
 /** @param {string} dir */
@@ -520,6 +603,11 @@ async function directorySize(dir) {
  */
 export async function discardPreRestoreData(home) {
   const resolvedHome = path.resolve(home);
+  return withRestoreIntentLock(resolvedHome, () => discardPreRestoreDataLocked(resolvedHome));
+}
+
+/** @param {string} resolvedHome */
+async function discardPreRestoreDataLocked(resolvedHome) {
   const pending = readPendingRestore(resolvedHome);
   if (pending?.moves?.length) throw new BackupError('Restart to finish interrupted recovery.', 'restore_pending');
   if (pending?.kind === 'rollback') {
@@ -530,7 +618,7 @@ export async function discardPreRestoreData(home) {
   await fsp.rm(preRestoreDir(resolvedHome, last.id), { recursive: true, force: true });
   await fsp.rmdir(path.join(resolvedHome, PRE_RESTORE_DIRNAME)).catch(() => {});
   const lastPath = path.join(resolvedHome, 'restore-last.json');
-  await fsp.writeFile(lastPath, `${JSON.stringify({ ...last, preRestoreDir: null }, null, 2)}\n`, 'utf8');
+  await writeFileAtomic(lastPath, `${JSON.stringify({ ...last, preRestoreDir: null }, null, 2)}\n`);
   return { removed: true };
 }
 
@@ -543,10 +631,10 @@ export async function describeRestoreState(home) {
   const pending = readPendingRestore(resolvedHome);
   const last = readLastRestore(resolvedHome);
   let previousDataBytes = 0;
-  const canUndo = Boolean(
-    last && !last.rolledBackAt && last.preRestoreDir && fs.existsSync(preRestoreDir(resolvedHome, last.id)),
-  );
-  if (canUndo && last) previousDataBytes = await directorySize(preRestoreDir(resolvedHome, last.id));
+  const canUndo = canUndoRestore(resolvedHome, last);
+  if (canUndo && last && fs.existsSync(preRestoreDir(resolvedHome, last.id))) {
+    previousDataBytes = await directorySize(preRestoreDir(resolvedHome, last.id));
+  }
   return {
     pending: pending
       ? {

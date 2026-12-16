@@ -739,7 +739,9 @@ export async function renderBackupSettings(mount: HTMLElement): Promise<void> {
         'p',
         'backup-snapshot-status',
         `Last restore: ${formatBackupWhen(last.appliedAt)}, from the backup of ${formatBackupWhen(last.archive?.createdAt)}.` +
-          (last.canUndo ? ` Previous data kept: ${formatBackupBytes(last.previousDataBytes)}.` : ''),
+          (last.canUndo && last.previousDataBytes > 0
+            ? ` Previous data kept: ${formatBackupBytes(last.previousDataBytes)}.`
+            : ''),
       ),
     );
     if (last.keyChanged && last.setAside > 0) {
@@ -751,6 +753,8 @@ export async function renderBackupSettings(mount: HTMLElement): Promise<void> {
       );
     }
     if (!last.canUndo || status.restore.pending) return;
+    // A restore into an empty home kept nothing; undoing it only removes what it added.
+    const keptData = last.previousDataBytes > 0;
     history.appendChild(
       createSettingsActionsRow([
         {
@@ -765,19 +769,23 @@ export async function renderBackupSettings(mount: HTMLElement): Promise<void> {
             })();
           },
         },
-        {
-          label: 'Delete previous data',
-          variant: 'danger',
-          onClick: () => {
-            void (async () => {
-              const ok = await appConfirm(
-                `Delete the data kept from before the restore (${formatBackupBytes(last.previousDataBytes)})?\n\nThe restore can no longer be undone.`,
-                { confirmLabel: 'Delete', danger: true },
-              );
-              if (ok) await act(() => discardPreviousData(), 'Previous data deleted');
-            })();
-          },
-        },
+        ...(keptData
+          ? [
+              {
+                label: 'Delete previous data',
+                variant: 'danger' as const,
+                onClick: () => {
+                  void (async () => {
+                    const ok = await appConfirm(
+                      `Delete the data kept from before the restore (${formatBackupBytes(last.previousDataBytes)})?\n\nThe restore can no longer be undone.`,
+                      { confirmLabel: 'Delete', danger: true },
+                    );
+                    if (ok) await act(() => discardPreviousData(), 'Previous data deleted');
+                  })();
+                },
+              },
+            ]
+          : []),
       ]),
     );
   }

@@ -824,7 +824,11 @@ export function createChatCommandService({
       ...(input.runId ? { runId: input.runId } : {}),
     }));
     const current = active.get(input.chatId), external = current ? null : externalOwner(input.chatId);
-    const owner = current?.execution ?? external;
+    // A turn paused for its host has no live owner, but a Stop pinned to its exact
+    // execution must still hold the chat's input before the host reconnects.
+    const latest = current || external ? null : repository.getLatestExecution(input.chatId);
+    const hostWaiting = latest?.status === 'waiting_for_host' ? latest : null;
+    const owner = current?.execution ?? external ?? hostWaiting;
     const pinned = (!input.executionId || owner?.executionId === input.executionId)
       && (!input.runId || owner?.runId === input.runId)
       && (input.expectedLegacyOwnerId === undefined || !current && external?.ownerId === input.expectedLegacyOwnerId);

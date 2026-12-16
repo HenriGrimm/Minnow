@@ -17,6 +17,12 @@ import { workflowView, validateInputs } from './workflow-ops.js';
 import { acquireActionWorktree, releaseActionWorktree } from './action-run-lock.js';
 
 const active = new Map();
+/**
+ * Finished runs whose final status write failed (after the atomic writer's own
+ * retries): their real result, kept until a later list or view saves it, so
+ * nothing reports them as interrupted.
+ */
+const unsavedFinished = new Map();
 const LIMIT = 4 * 1024 * 1024;
 const RETENTION = 7 * 86400000;
 const runDir = () => path.join(getMinnowHome(), 'runs', 'actions');
@@ -320,7 +326,8 @@ export async function localRunStart(args) {
           };
           // Pollers must still see a running action while the checkout is locked for this write.
           await writeJson(runFile(id), finished).catch((error) => {
-            finished.error = `Could not save final run status: ${error.message}`;
+            finished.saveError = `Could not save final run status: ${error.message}`;
+            unsavedFinished.set(id, finished);
           });
           Object.assign(record, finished);
         } finally {
@@ -349,13 +356,28 @@ export async function localRunStart(args) {
   }
 }
 
+/** The record a finished run whose final write failed holds in memory; saves it again on the way. */
+async function unsavedRecord(id) {
+  const finished = unsavedFinished.get(id);
+  if (!finished) return null;
+  try {
+    const { saveError: _saveError, ...saved } = finished;
+    await writeJson(runFile(id), saved);
+    unsavedFinished.delete(id);
+    delete finished.saveError;
+  } catch {
+    /* still failing: keep reporting the real status from memory */
+  }
+  return finished;
+}
+
 export async function localRunList(args = {}) {
   const root = await actionRoot(args.cwd);
   const runs = [];
   for (const name of await fs.readdir(runDir()).catch(() => [])) {
     if (!/^local-[a-f0-9-]{36}\.json$/.test(name)) continue;
     const id = path.basename(name, '.json');
-    const record = active.get(id)?.record ?? await fs
+    const record = active.get(id)?.record ?? (await unsavedRecord(id)) ?? await fs
       .readFile(path.join(runDir(), name), 'utf8')
       .then(JSON.parse)
       .catch(() => null);
@@ -377,7 +399,9 @@ export async function localRunList(args = {}) {
 export async function localRunView(args) {
   const root = await actionRoot(args.cwd);
   const record =
-    active.get(args.id)?.record || JSON.parse(await fs.readFile(runFile(args.id), 'utf8'));
+    active.get(args.id)?.record ||
+    (await unsavedRecord(args.id)) ||
+    JSON.parse(await fs.readFile(runFile(args.id), 'utf8'));
   if (record.cwd !== root) throw new Error('Run belongs to another worktree');
   if (record.status === 'running' && !active.has(record.id)) {
     record.status = 'interrupted';
