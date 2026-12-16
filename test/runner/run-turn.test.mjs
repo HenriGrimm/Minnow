@@ -215,6 +215,28 @@ test('CLI phase hints reach the runner presentation before streamed model text',
   assert.ok(thinking >= 0 && thinking < generating && generating < events.findIndex(event => event.type === 'delta'));
 });
 
+test('prose after a CLI thinking block with no visible reasoning announces generating again', async () => {
+  const phase = value => `data: ${JSON.stringify({ minnow_agent_cli: { phase: value }, choices: [{ delta: {} }] })}\n\n`;
+  const content = value => `data: ${JSON.stringify({ choices: [{ delta: { content: value } }] })}\n\n`;
+  const events = [];
+  const result = await runTurn({ chatId: CHAT_UUID, seed: 'Build', tools: [],
+    model: { providerId: 'claude-cli', id: 'fixture' }, injectReportTool: false,
+    nudgeToolUse: false, finalizeStructuredOutcome: false,
+    deps: stubDeps('', {
+      resolveProvider: async () => ({ id: 'claude-cli', apiKind: 'agent-cli-v1' }),
+      postChatCompletions: async () => new Response([
+        content('Checking the docks. '), phase('thinking'), content('All four render.'),
+        `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`, 'data: [DONE]\n\n',
+      ].join(''), { headers: { 'Content-Type': 'text/event-stream' } }),
+    }),
+    onEvent: event => events.push(event),
+  });
+  assert.equal(result.outcome, 'no_report', result.error);
+  const phases = events.filter(event => event.type === 'phase').map(event => event.phase);
+  assert.equal(phases.at(-1), 'generating', `phases: ${phases.join(', ')}`);
+  assert.ok(phases.lastIndexOf('thinking') < phases.lastIndexOf('generating'));
+});
+
 test('prose snapshots replace cumulative text while preserving reasoning, tools and persisted history', async () => {
   const delta = value => `data: ${JSON.stringify({ choices: [{ delta: value }] })}\n\n`;
   const snapshot = `data: ${JSON.stringify({ minnow_text_snapshot: { version: 1, content: 'Correct.' } })}\n\n`;

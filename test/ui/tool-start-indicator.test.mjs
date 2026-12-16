@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { Window } from 'happy-dom';
 
-const { attachStreamStatus, attachToolStartIndicator } = await import(
+const { attachStreamStatus, attachToolStartIndicator, liveProseActivityLabel, syncLiveProseActivity } = await import(
   '../../src/ui/stream-status.ts'
 );
 
@@ -94,6 +94,45 @@ describe('attachToolStartIndicator', { concurrency: false }, () => {
     handle.show('read_file');
     handle.dispose();
     assert.equal(row.wrap.querySelector('.tool-start-indicator'), null);
+    row.streamStatus.dispose();
+  });
+});
+
+describe('live prose activity', { concurrency: false }, () => {
+  test('names the step the model moved to after its prose', () => {
+    assert.equal(liveProseActivityLabel({ phase: 'generating' }), null);
+    assert.equal(liveProseActivityLabel({ phase: 'thinking' }), 'Thinking…');
+    assert.equal(liveProseActivityLabel({ phase: 'tools', currentTool: 'save_file', toolProgress: { stage: 'preparing' } }),
+      'Calling Save file…');
+    assert.equal(liveProseActivityLabel({ phase: 'tools', currentTool: 'save_file' }), 'Calling Save file…');
+    // A running tool has its own card; the caret just goes away.
+    assert.equal(liveProseActivityLabel({ phase: 'tools', currentTool: 'save_file', toolProgress: { stage: 'running' } }), '');
+  });
+
+  test('thinking after prose replaces the lone caret, and writing brings it back', () => {
+    setupDom();
+    const row = makeStreamingRow();
+    row.wrap.classList.remove('msg--awaiting-prose');
+    row.streamStatus.setPhase('prose');
+
+    syncLiveProseActivity(row, liveProseActivityLabel({ phase: 'thinking' }));
+    assert.equal(row.cursor.style.display, 'none');
+    const indicator = row.wrap.querySelector('.tool-start-indicator--prose');
+    assert.ok(indicator);
+    assert.equal(indicator.previousElementSibling, row.bubble);
+    assert.equal(indicator.querySelector('.tool-start-indicator__label')?.textContent, 'Thinking…');
+
+    syncLiveProseActivity(row, liveProseActivityLabel({ phase: 'tools', currentTool: 'read_file' }));
+    assert.equal(row.wrap.querySelectorAll('.tool-start-indicator').length, 1);
+    assert.equal(row.wrap.querySelector('.tool-start-indicator__label')?.textContent, 'Calling Read file…');
+
+    syncLiveProseActivity(row, '');
+    assert.equal(row.cursor.style.display, 'none');
+    assert.ok(!row.wrap.querySelector('.tool-start-indicator'));
+
+    syncLiveProseActivity(row, liveProseActivityLabel({ phase: 'generating' }));
+    assert.equal(row.cursor.style.display, '');
+    assert.ok(!row.wrap.querySelector('.tool-start-indicator'));
     row.streamStatus.dispose();
   });
 });

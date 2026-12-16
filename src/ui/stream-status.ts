@@ -220,6 +220,71 @@ function syncToolStartDetail(wrap: HTMLElement, text: string): void {
   detail.hidden = !text;
 }
 
+/** Live activity fields that decide what a streaming row shows under its prose. */
+export interface LiveProseActivity {
+  phase?: string | null;
+  currentTool?: string | null;
+  toolProgress?: { stage?: string } | null;
+}
+
+/**
+ * The step a live row names under its text. `null` while prose is being written
+ * (the caret shows); `''` when the step is shown elsewhere (a running tool's own
+ * card), so the caret hides with no label. A blinking caret reads as "writing",
+ * so a model that goes back to thinking or starts a tool call after a sentence
+ * must say so instead of leaving the caret.
+ */
+export function liveProseActivityLabel(live: LiveProseActivity): string | null {
+  const tool = live.currentTool?.trim();
+  if (tool) {
+    const stage = live.toolProgress?.stage;
+    return stage === 'pending' || stage === 'running' ? '' : `Calling ${humanizeToolName(tool)}…`;
+  }
+  if (live.phase === 'thinking') return 'Thinking…';
+  return null;
+}
+
+/** Show `label` as the in-flight step under the bubble, or clear it. Any non-null label hides the caret. */
+export function syncLiveProseActivity(
+  row: Pick<ToolStartIndicatorRow, 'wrap' | 'bubble' | 'cursor'>,
+  label: string | null,
+): void {
+  let indicator = row.wrap.querySelector<HTMLElement>(':scope > .tool-start-indicator--prose');
+  row.cursor.style.display = label === null ? '' : 'none';
+  const notifyStructure = () => {
+    const view = row.wrap.ownerDocument.defaultView;
+    if (view) row.wrap.dispatchEvent(new view.Event(TOOL_START_INDICATOR_CHANGED, { bubbles: true }));
+  };
+  if (!label) {
+    if (indicator) { indicator.remove(); notifyStructure(); }
+    return;
+  }
+  // The label is the row's status now; a pending "Generating…" above would repeat it.
+  row.wrap.querySelector(':scope > .stream-status')?.classList.add('hidden');
+  const created = !indicator;
+  if (!indicator) {
+    indicator = document.createElement('div');
+    indicator.className = 'tool-start-indicator tool-start-indicator--prose';
+    indicator.setAttribute('role', 'status');
+    indicator.setAttribute('aria-live', 'polite');
+    const spinner = document.createElement('span');
+    spinner.className = 'tool-call-spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+    const labelEl = document.createElement('span');
+    labelEl.className = 'tool-start-indicator__label';
+    const detailEl = document.createElement('span');
+    detailEl.className = 'tool-start-indicator__detail';
+    detailEl.hidden = true;
+    detailEl.setAttribute('aria-hidden', 'true');
+    indicator.append(spinner, labelEl, detailEl);
+    row.bubble.insertAdjacentElement('afterend', indicator);
+  }
+  const labelEl = indicator.querySelector<HTMLElement>('.tool-start-indicator__label');
+  if (labelEl && labelEl.textContent !== label) labelEl.textContent = label;
+  syncToolStartDetail(row.wrap, row.wrap.querySelector('.stream-status__detail')?.textContent ?? '');
+  if (created) notifyStructure();
+}
+
 /** Inline "Calling {tool}…" spinner shown while tool_calls JSON streams in (before finalized tool-call bubbles render). */
 export function attachToolStartIndicator(row: ToolStartIndicatorRow): ToolStartIndicatorHandle {
   let indicatorEl: HTMLDivElement | null = null;

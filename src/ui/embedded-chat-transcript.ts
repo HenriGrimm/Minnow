@@ -4,7 +4,7 @@ import { readChatStreamText } from '../chat/streaming-state';
 import { chatMutationVersion } from '../state/chat-mutation-version';
 import type { Chat } from '../types';
 import { createChatStreamingRow, renderEmbeddedChatTranscript, type ChatTranscriptPresentation } from './messages';
-import { attachToolStartIndicator, capacityWaitStatus, type StreamCapacityWait } from './stream-status';
+import { capacityWaitStatus, liveProseActivityLabel, syncLiveProseActivity, type StreamCapacityWait } from './stream-status';
 import { ThoughtBubbleController } from './thought-bubbles';
 
 export interface EmbeddedChatLive {
@@ -78,8 +78,6 @@ export function createEmbeddedChatTranscript(mount: HTMLElement, scroller: HTMLE
       ...row, mount, thoughtController: controller, thoughts: options, isolated: true,
       isDomVisible: () => row.wrap.isConnected, revealProse: () => {}, scrollTranscript: scroll, modeId: chat.modeId,
     });
-    let indicator: ReturnType<typeof attachToolStartIndicator> | undefined;
-    let tool: string | null = null;
     let capacityShown = false;
     return {
       sync(live: EmbeddedChatLive) {
@@ -91,13 +89,10 @@ export function createEmbeddedChatTranscript(mount: HTMLElement, scroller: HTMLE
           painter.onEvent({ type: 'thinking', text: thinking, reasoningFormat: live.reasoningFormat });
         }
         if (delta !== previous.lastDelta) painter.onEvent({ type: 'delta', text: delta });
-        const nextTool = live.currentTool ?? null;
-        if (tool !== nextTool) {
-          indicator?.dispose();
-          indicator = nextTool ? attachToolStartIndicator(row) : undefined;
-          if (nextTool) indicator?.show(nextTool);
-          tool = nextTool;
-        }
+        const tool = live.currentTool ?? null;
+        // A tool call always names itself; thinking does only after prose, since
+        // before it the stream status above the bubble already says "Thinking".
+        syncLiveProseActivity(row, delta || tool ? liveProseActivityLabel(live) : null);
         if (!delta && !tool && live.phase === 'waiting_for_capacity') {
           const capacity = capacityWaitStatus(live.capacity);
           row.streamStatus.setPhase('waiting_for_capacity', capacity.label);
@@ -110,7 +105,6 @@ export function createEmbeddedChatTranscript(mount: HTMLElement, scroller: HTMLE
           : live.phase === 'thinking' || thinking ? 'thinking' : 'generating');
       },
       dispose() {
-        indicator?.dispose();
         painter.dispose();
         controller.abort();
         row.wrap.remove();

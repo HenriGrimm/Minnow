@@ -529,6 +529,36 @@ test('repeated shared thinking snapshots keep a single visible reasoning indicat
   } finally { observer.dispose(); }
 });
 
+test('a model that goes back to thinking or calls a tool after its prose says so instead of leaving a lone caret', async () => {
+  setup();
+  const observer = createSharedChatObserver(() => {});
+  const live = { lastDelta: 'All four docks render. Next I am checking night.', lastThinking: '', toolCallCount: 0 };
+  const frame: SharedChatFrame = { chatId: CHAT, hostId: 'pc', sequence: 1, epoch: 'turn', running: true,
+    live: { ...live, phase: 'generating' } };
+  const caret = () => document.querySelector<HTMLElement>('.msg.assistant .cursor--prose');
+  const step = () => document.querySelector('.msg.assistant .tool-start-indicator__label')?.textContent ?? null;
+  try {
+    await observer.receive(frame);
+    assert.notEqual(caret()?.style.display, 'none');
+    assert.equal(step(), null);
+
+    await observer.receive({ ...frame, sequence: 2, live: { ...live, phase: 'thinking' } });
+    assert.equal(caret()?.style.display, 'none');
+    assert.equal(step(), 'Thinking…');
+
+    await observer.receive({ ...frame, sequence: 3, live: { ...live, phase: 'tools', currentTool: 'save_file',
+      toolProgress: { stage: 'preparing', argumentChars: 1200, fileName: 'night.ts' } } });
+    assert.equal(step(), 'Calling Save file…');
+    assert.match(document.querySelector('.tool-start-indicator__detail')?.textContent ?? '', /night\.ts · 1,200 characters/);
+    assert.equal(document.querySelectorAll('.tool-start-indicator').length, 1);
+
+    await observer.receive({ ...frame, sequence: 4, live: { ...live, lastDelta: `${live.lastDelta} More.`, phase: 'generating' } });
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
+    assert.notEqual(caret()?.style.display, 'none');
+    assert.equal(step(), null);
+  } finally { observer.dispose(); }
+});
+
 test('phone paints live reasoning/prose, reconnects without duplicates, then displays the PC final result', async () => {
   const chat = setup();
   const observer = createSharedChatObserver(active => { if (active) renderChatFromHistory(chat); });

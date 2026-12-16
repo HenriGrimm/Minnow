@@ -560,9 +560,14 @@ function createTurnRunner(deps) {
     const noteStreamDone = () => {
       streamDone = true;
     };
+    // An agent CLI announces a thinking block but not its end, and a block with
+    // no visible reasoning never moves the runner's own phase off "generating",
+    // so prose that follows must say the model is writing again.
+    let cliThinking = false;
     function handleChunk(chunk) {
       const cliActivity = chunk.minnow_agent_cli;
       if (cliActivity?.phase === 'thinking' || cliActivity?.phase === 'generating') {
+        cliThinking = cliActivity.phase === 'thinking';
         onTurnEvent?.({ type: 'phase', phase: cliActivity.phase });
       } else if (cliActivity?.phase === 'waiting_for_capacity') {
         // Every slot of this CLI provider is busy; the round has not started.
@@ -642,6 +647,10 @@ function createTurnRunner(deps) {
       streamMeta = mergeStreamMeta(streamMeta, chunk);
       const reasoningDelta = extractReasoningDelta(chunk);
       const contentDelta = extractStreamDelta(chunk);
+      if (cliThinking && contentDelta) {
+        cliThinking = false;
+        onTurnEvent?.({ type: 'phase', phase: 'generating' });
+      }
       const toolCallDeltas = chunk.choices?.[0]?.delta?.tool_calls;
       outputProseChars += (reasoningDelta?.length ?? 0) + (contentDelta?.length ?? 0);
       if (Array.isArray(toolCallDeltas)) {
