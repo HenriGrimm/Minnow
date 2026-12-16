@@ -52,7 +52,7 @@ async function main() {
         source: 'builtin',
         version: meta.version?.trim() || undefined,
         disableModelInvocation: meta['disable-model-invocation'] === 'true',
-        ...(meta.access === 'read-only' || meta.access === 'plans' ? { access: meta.access } : {}),
+        ...(meta.access === 'read-only' || meta.access === 'plans' || meta.access === 'lead' ? { access: meta.access } : {}),
         ...(meta.goal?.trim() ? { goal: meta.goal.trim().slice(0, 4000) } : {}),
       });
     } catch (err) {

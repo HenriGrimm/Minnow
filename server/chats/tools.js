@@ -81,6 +81,14 @@ export function createChatTools({ repository, context, service, validateCaller, 
   }
   async function targetFor(caller, source, chatId, operation = 'read', allowReport = false) {
     const target = await context.resolveTarget(id(chatId), { project: source.project });
+    // A chat this workspace Lead started: the watch is its standing grant.
+    const lead = service.leadAuthority?.(caller, source, target);
+    if (lead) {
+      assertCallerCanTarget(lead.caller, { chatId, scope: target.scope, policy: target.policy }, {
+        operation, currentPolicy: source.currentPolicy, registry: target.registry,
+      });
+      return target;
+    }
     // A creation receipt can authorize chat coordination without granting
     // general access to the isolated checkout.
     if (allowReport && operation === 'read' && service.ordinaryAssignment?.(caller, source, target, operation)) return target;
@@ -213,7 +221,7 @@ export function createChatTools({ repository, context, service, validateCaller, 
         const view = args.view ?? 'messages'; if (!['messages', 'activity'].includes(view)) fail('Choose messages or activity');
         const after = integer('after_sequence', args.after_sequence, -1, -1, Number.MAX_SAFE_INTEGER), limit = integer('limit', args.limit, 20, 1, 100);
         let target = await targetFor(caller, source, args.chat_id, 'read', true); active(caller, signal);
-        if (!target.chat.agentConversation && target.chat.id !== caller.chatId) {
+        if (!target.chat.agentConversation && target.chat.id !== caller.chatId && !service.leadAuthority?.(caller, source, target)) {
           const assignment = service.ordinaryAssignment?.(caller, source, target, 'read');
           const commandId = assignment ? null : service.ordinaryReport(caller, target);
           if (commandId) {
@@ -287,7 +295,8 @@ export function createChatTools({ repository, context, service, validateCaller, 
       const assignment = service.ordinaryAssignment?.(caller, source, target, 'read');
       if (args.command_id !== undefined && !assignment) fail('command_id requires a chat assigned to this Full access manager');
       let bypassReadApproval = false;
-      if (!target.chat.agentConversation && target.chat.id !== caller.chatId) {
+      const leadRead = Boolean(service.leadAuthority?.(caller, source, target));
+      if (!target.chat.agentConversation && target.chat.id !== caller.chatId && !leadRead) {
         reportCommandId = assignment
           ? args.command_id !== undefined ? id(args.command_id) : !requestedId && !selected ? assignment.commandId : undefined
           : service.ordinaryReport(caller, target);
@@ -321,7 +330,7 @@ export function createChatTools({ repository, context, service, validateCaller, 
         }
       }
       if (args.execution_id !== undefined && !selected) throw new ChatContractError('request_not_found', 'This execution does not belong to the selected conversation');
-      if (!selected || (!assignment && !reportCommandId && args.execution_id === undefined && terminal.has(selected.status))) return {
+      if (!selected || (!assignment && !reportCommandId && !leadRead && args.execution_id === undefined && terminal.has(selected.status))) return {
         chat_id: chatId, state: 'no_active_execution', execution_id: null, link: link(chatId), ...worktreeStatus(target.chat) };
       if (selected.executionId === caller.executionId) throw new ChatContractError('wait_cycle', 'An execution cannot wait on itself');
       const release = await beforeWait?.({ caller, chatId, executionId: selected.executionId, signal });
@@ -336,6 +345,9 @@ export function createChatTools({ repository, context, service, validateCaller, 
             throw new ChatContractError('policy_denied', 'Assignment is no longer authorized');
           }
           active(caller, signal);
+          if (leadRead && !service.leadAuthority?.(caller, currentSource, currentTarget)) {
+            throw new ChatContractError('policy_denied', 'This chat is no longer one the Lead started');
+          }
           if (bypassReadApproval && !fullPeerRead(caller, currentSource)) {
             throw new ChatContractError('policy_denied', 'Full access was revoked while waiting for this chat');
           }

@@ -1860,3 +1860,54 @@
 @media (prefers-reduced-motion: reduce) {
   .sidebar-automations__toggle::before { transition: none; }
 }
+/* Workspace Lead: one row above the chat list that opens the Lead chat. */
+.sidebar-lead { margin: 4px 4px 6px; }
+.sidebar-lead[hidden] { display: none; }
+.sidebar-lead__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--mn-fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.sidebar-lead__row:hover { background: var(--mn-menu-hover-bg); }
+.sidebar-lead__row.active { background: var(--mn-accent-soft); }
+.sidebar-lead__row:focus-visible {
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
+  outline-offset: var(--mn-focus-ring-offset);
+}
+.sidebar-lead__icon { flex: none; color: var(--mn-accent); }
+.sidebar-lead__label { display: flex; flex: 1; align-items: baseline; gap: 6px; min-width: 0; }
+.sidebar-lead__name { min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar-lead__role { flex: none; color: var(--mn-fg-subtle); font-size: 0.75rem; }
+.sidebar-lead__status { flex: none; color: var(--mn-fg-subtle); font-size: 0.75rem; white-space: nowrap; }
+.sidebar-lead__row[data-lead-state='none'] .sidebar-lead__status { color: var(--mn-accent); font-weight: 600; }
+.sidebar-lead__row[data-lead-state='none'] .sidebar-lead__icon { color: var(--mn-fg-subtle); }
+.sidebar-lead__row[data-lead-busy='true'] .sidebar-lead__icon { animation: sidebar-lead-pulse 1.6s var(--ease-out) infinite; }
+.sidebar-lead__badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--mn-warning);
+  color: var(--mn-bg);
+  font-size: 0.6875rem;
+  font-weight: 700;
+}
+.sidebar-lead__dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--mn-accent); }
+.chat-item-lead-mark { flex: none; margin-left: 4px; color: var(--mn-fg-subtle); }
+@keyframes sidebar-lead-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-lead__row[data-lead-busy='true'] .sidebar-lead__icon { animation: none; }
+}

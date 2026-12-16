@@ -1366,6 +1366,11 @@ export function normalizeChatRow(raw) {
     const parsed = validateAgentConversationMeta(row.agentConversation);
     if (parsed.ok && parsed.value.childChatId === out.id) out.agentConversation = parsed.value;
   }
+  // The workspace Lead role and "started by the Lead" are server-owned; carry them as read.
+  if (row.lead && typeof row.lead === 'object' && row.lead.version === 1 && typeof row.lead.projectId === 'string' && row.lead.projectId) {
+    out.lead = { version: 1, projectId: row.lead.projectId };
+  }
+  if (typeof row.startedByLead === 'string' && validateChatId(row.startedByLead).ok) out.startedByLead = row.startedByLead;
   if (row.chatCommandVersion === 1) {
     out.chatCommandVersion = 1;
     if (row.explicitOrdinaryRoot === true) out.explicitOrdinaryRoot = true;

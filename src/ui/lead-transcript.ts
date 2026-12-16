@@ -1,0 +1,260 @@
+/**
+ * How the workspace Lead's chat reads.
+ *
+ * - The system turn that wakes the Lead ("[Updates from chats you started]" plus
+ *   one JSON line per chat) renders as compact "↳ title · state" lines that
+ *   open each chat, not as a wall of JSON.
+ * - The Lead chat gets a strip with its chats' counts, the ones that need the
+ *   person (each opens the chat's own request card, so approvals keep their
+ *   usual preview and grant copy), and a notice when updates are paused.
+ * - A chat the Lead started gets a small "Started by the Lead" strip with a
+ *   way back.
+ */
+import type { Chat, UserMessage } from '../types';
+import { apiMessageContentToText } from '../api/message-content';
+import { chatLink } from '../state/chat-relationships';
+import { findChatById, sessionState } from '../state/sessions';
+import { createIcon } from './icon';
+import { leadChildState, summarizeLeadChats, leadSummaryText } from './sidebar-lead';
+import { readLeadStatus, type LeadStatus } from './lead-start';
+
+export const LEAD_UPDATE_PREFIX = '[Updates from chats you started]';
+
+export interface LeadUpdateEntry {
+  chatId: string;
+  title: string;
+  state: string;
+  summary?: string;
+  requests: Array<{ requestId: string; kind: string }>;
+}
+
+export function isLeadUpdateMessage(message: UserMessage): boolean {
+  const provenance = message.provenance;
+  return provenance?.version === 1 && provenance.actor === 'system' && provenance.kind === 'chat_update';
+}
+
+/** Tolerant: lines that are not this shape are skipped, never shown raw. */
+export function parseLeadUpdate(text: string): LeadUpdateEntry[] {
+  const entries: LeadUpdateEntry[] = [];
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('{')) continue;
+    let row: Record<string, unknown>;
+    try { row = JSON.parse(trimmed); } catch { continue; }
+    if (!row || typeof row.chat_id !== 'string' || !row.chat_id) continue;
+    const requests = Array.isArray(row.requests) ? row.requests.flatMap(item => {
+      const request = item as Record<string, unknown>;
+      return typeof request?.request_id === 'string' ? [{ requestId: request.request_id, kind: typeof request.kind === 'string' ? request.kind : 'question' }] : [];
+    }) : [];
+    entries.push({
+      chatId: row.chat_id,
+      title: typeof row.title === 'string' && row.title.trim() ? row.title.trim() : 'Untitled chat',
+      state: typeof row.state === 'string' ? row.state : 'idle',
+      ...(typeof row.summary === 'string' && row.summary.trim() ? { summary: row.summary.trim() } : {}),
+      requests,
+    });
+  }
+  return entries;
+}
+
+const STATE_LABELS: Record<string, string> = {
+  needs_you: 'needs you',
+  ready: 'finished',
+  failed: 'failed',
+  stopped: 'stopped',
+  working: 'working',
+  idle: 'idle',
+};
+
+export function leadStateLabel(state: string): string {
+  return STATE_LABELS[state] ?? state.replace(/_/g, ' ');
+}
+
+function openChat(chatId: string, requestId?: string): void {
+  void import('../os/chat-launch').then(async module => {
+    await module.launchCodeWithChat(chatId);
+    if (requestId) {
+      const { focusManagedChatRequest } = await import('./managed-chat-requests');
+      await focusManagedChatRequest(chatId, requestId);
+    }
+  });
+}
+
+function chatAnchor(chatId: string, label: string): HTMLAnchorElement {
+  const link = document.createElement('a');
+  link.href = chatLink(chatId);
+  link.textContent = label;
+  link.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); openChat(chatId); });
+  return link;
+}
+
+function requestButton(entry: LeadUpdateEntry): HTMLButtonElement | null {
+  const request = entry.requests[0];
+  if (!request) return null;
+  const node = document.createElement('button');
+  node.type = 'button';
+  node.className = 'lead-update__answer';
+  node.textContent = request.kind === 'approval' ? 'Review approval' : 'Answer';
+  node.setAttribute('aria-label', `${node.textContent} in ${entry.title}`);
+  node.addEventListener('click', event => { event.stopPropagation(); openChat(entry.chatId, request.requestId); });
+  return node;
+}
+
+/** The system turn that woke the Lead, as one line per chat. */
+export function createLeadUpdateMessage(chat: Chat, message: UserMessage, historyIndex: number): HTMLElement {
+  const entries = parseLeadUpdate(apiMessageContentToText(message.content));
+  const row = document.createElement('section');
+  row.className = 'msg lead-update';
+  row.dataset.historyIndex = String(historyIndex);
+  row.dataset.chatId = chat.id;
+  row.dataset.messageId = message.messageId ?? message.commandId ?? '';
+  row.setAttribute('aria-label', 'Updates from chats the Lead started');
+  const list = document.createElement('ul');
+  list.className = 'lead-update__list';
+  for (const entry of entries) {
+    const item = document.createElement('li');
+    item.className = 'lead-update__item';
+    item.dataset.state = entry.state;
+    item.dataset.chatId = entry.chatId;
+    const arrow = document.createElement('span');
+    arrow.className = 'lead-update__arrow';
+    arrow.textContent = '↳';
+    arrow.setAttribute('aria-hidden', 'true');
+    const current = findChatById(entry.chatId);
+    const state = document.createElement('span');
+    state.className = 'lead-update__state';
+    state.textContent = leadStateLabel(entry.state);
+    item.append(arrow, chatAnchor(entry.chatId, current?.name || entry.title), state);
+    // A request that has since been answered no longer offers a button.
+    const stillPending = !current || entry.requests.some(request => current.agentRequestSummary?.some(row => row.requestId === request.requestId));
+    const answer = stillPending ? requestButton(entry) : null;
+    if (answer) item.append(answer);
+    if (entry.summary) item.title = entry.summary;
+    list.append(item);
+  }
+  if (!entries.length) {
+    const item = document.createElement('li');
+    item.className = 'lead-update__item';
+    item.textContent = 'Update from a chat the Lead started';
+    list.append(item);
+  }
+  if (typeof message.createdAt === 'number' && Number.isFinite(new Date(message.createdAt).getTime())) {
+    const time = document.createElement('time');
+    time.className = 'lead-update__time';
+    time.dateTime = new Date(message.createdAt).toISOString();
+    time.textContent = new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    row.append(time);
+  }
+  row.prepend(list);
+  return row;
+}
+
+const statusCache = new Map<string, { at: number; status?: LeadStatus; pending?: Promise<LeadStatus | undefined> }>();
+const STATUS_TTL_MS = 5000;
+
+function cachedLeadStatus(chatId: string, onFresh: () => void): LeadStatus | undefined {
+  const entry = statusCache.get(chatId);
+  if (entry && (Date.now() - entry.at < STATUS_TTL_MS || entry.pending)) return entry.status;
+  const next = { at: Date.now(), status: entry?.status, pending: undefined as Promise<LeadStatus | undefined> | undefined };
+  next.pending = readLeadStatus(chatId, AbortSignal.timeout(8000)).then(status => {
+    next.status = status;
+    return status;
+  }).catch(() => undefined).finally(() => { next.pending = undefined; next.at = Date.now(); onFresh(); });
+  statusCache.set(chatId, next);
+  if (statusCache.size > 16) statusCache.delete(statusCache.keys().next().value!);
+  return next.status;
+}
+
+function leadStrip(chat: Chat, mount: HTMLElement): HTMLElement {
+  const chats = sessionState?.chats ?? [];
+  const strip = document.createElement('section');
+  strip.className = 'lead-context';
+  strip.dataset.chatId = chat.id;
+  strip.setAttribute('aria-label', 'Lead');
+  const heading = document.createElement('div');
+  heading.className = 'lead-context__heading';
+  heading.append(createIcon('lead', { size: 13, className: 'lead-context__icon' }));
+  const title = document.createElement('span');
+  title.className = 'lead-context__title';
+  title.textContent = 'Lead';
+  const summary = document.createElement('span');
+  summary.className = 'lead-context__summary';
+  const counts = summarizeLeadChats(chats, chat.id);
+  summary.textContent = leadSummaryText(counts) || 'Tell it what you want done. It starts chats for the work and reports back here.';
+  heading.append(title, summary);
+  strip.append(heading);
+  const needing = chats.filter(child => child.startedByLead === chat.id && leadChildState(child) === 'needs_you');
+  if (needing.length) {
+    const list = document.createElement('ul');
+    list.className = 'lead-context__relay';
+    for (const child of needing) {
+      const item = document.createElement('li');
+      const arrow = document.createElement('span');
+      arrow.className = 'lead-update__arrow';
+      arrow.textContent = '↳';
+      arrow.setAttribute('aria-hidden', 'true');
+      const request = child.agentRequestSummary?.[0];
+      item.append(arrow, chatAnchor(child.id, child.name || 'Untitled chat'));
+      const answer = requestButton({ chatId: child.id, title: child.name || 'Untitled chat', state: 'needs_you', requests: request ? [request] : [] });
+      if (answer) item.append(answer);
+      else {
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'lead-update__answer';
+        open.textContent = 'Open';
+        open.addEventListener('click', () => openChat(child.id));
+        item.append(open);
+      }
+      list.append(item);
+    }
+    strip.append(list);
+  }
+  const status = cachedLeadStatus(chat.id, () => { if (strip.isConnected) syncLeadContext(chat, mount); });
+  if (status?.budget.paused) {
+    const note = document.createElement('p');
+    note.className = 'lead-context__notice';
+    note.setAttribute('role', 'status');
+    note.textContent = `Updates are paused after ${status.budget.maxWakes} automatic turns. Send the Lead a message to pick them up again${status.pendingUpdates ? ` (${status.pendingUpdates} waiting)` : ''}.`;
+    strip.append(note);
+  }
+  strip.dataset.key = JSON.stringify([counts, needing.map(child => [child.id, child.name, child.agentRequestSummary]), status?.budget.paused, status?.pendingUpdates]);
+  return strip;
+}
+
+function childStrip(chat: Chat): HTMLElement {
+  const strip = document.createElement('section');
+  strip.className = 'lead-context lead-context--child';
+  strip.dataset.chatId = chat.id;
+  strip.setAttribute('aria-label', 'Started by the Lead');
+  const heading = document.createElement('div');
+  heading.className = 'lead-context__heading';
+  heading.append(createIcon('lead', { size: 13, className: 'lead-context__icon' }));
+  const text = document.createElement('span');
+  text.className = 'lead-context__summary';
+  text.textContent = 'Started by the Lead. It hears when this chat finishes or needs you.';
+  heading.append(text, chatAnchor(chat.startedByLead!, 'Back to Lead'));
+  strip.append(heading);
+  strip.dataset.key = JSON.stringify(['child', chat.startedByLead]);
+  return strip;
+}
+
+/** Keep the Lead strip (or the child strip) at the top of the transcript. */
+export function syncLeadContext(chat: Chat, mount: HTMLElement): void {
+  const prior = mount.querySelector<HTMLElement>(':scope > .lead-context');
+  const isLead = chat.lead?.version === 1;
+  const isChild = !isLead && Boolean(chat.startedByLead);
+  if (!isLead && !isChild) { prior?.remove(); return; }
+  const next = isLead ? leadStrip(chat, mount) : childStrip(chat);
+  if (prior && prior.dataset.chatId === next.dataset.chatId && prior.dataset.key === next.dataset.key) {
+    if (mount.firstElementChild !== prior) mount.prepend(prior);
+    return;
+  }
+  if (prior?.contains(document.activeElement)) {
+    // Keep keyboard focus on the same control across a repaint.
+    const label = (document.activeElement as HTMLElement).getAttribute('aria-label') ?? (document.activeElement as HTMLElement).textContent;
+    prior.replaceWith(next);
+    [...next.querySelectorAll<HTMLElement>('a,button')].find(node => (node.getAttribute('aria-label') ?? node.textContent) === label)?.focus({ preventScroll: true });
+  } else if (prior) prior.replaceWith(next);
+  else mount.prepend(next);
+  if (mount.firstElementChild !== next) mount.prepend(next);
+}

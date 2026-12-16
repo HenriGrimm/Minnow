@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import { test, before, after } from 'node:test';
+import { createProductionRuntimeTestEnvironment } from './production-runtime-fixture.mjs';
+
+let environment, coordination;
+before(async () => {
+  environment = await createProductionRuntimeTestEnvironment();
+  coordination = await import('../../server/chats/tools.js');
+});
+after(async () => { await environment?.dispose(); });
+
+const tool = (name, args, id) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });
+const userText = row => typeof row?.content === 'string' ? row.content : JSON.stringify(row?.content ?? '');
+const lastUser = body => userText(body.messages.filter(row => row.role === 'user').at(-1));
+const toolOutputs = body => {
+  const index = body.messages.findLastIndex(row => row.role === 'user');
+  return body.messages.slice(index + 1).filter(row => row.role === 'tool');
+};
+const install = async runtime => coordination.installChatTools(runtime);
+const loadSkill = async id => ({ body: `Workflow skill: ${id}`, access: id === 'plan' ? 'plans' : id === 'lead' ? 'lead' : null });
+const until = async (check, label, ms = 8000) => {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) { const value = await check(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 20)); }
+  throw new Error('Timed out waiting for ' + label);
+};
+
+test('only the person can make a chat the workspace Lead, and only one per project', { timeout: 20000 }, async t => {
+  const f = await environment.fixture(t, { install, loadSkill, respond: () => 'Done.' });
+  const made = await f.request('/api/chats/coordinator/lead', { clientRequestId: 'lead-1' });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.equal(made.body.chatId, 'coordinator');
+  assert.deepEqual(made.body.budget, { wakes: 0, maxWakes: 20, paused: false, working: 0, maxWorking: 3 });
+  const again = await f.request('/api/chats/peer/lead', { clientRequestId: 'lead-2' });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.chatId, 'coordinator', 'the existing Lead is returned, never replaced');
+  const device = await f.request('/api/chats/peer/lead', { clientRequestId: 'lead-3' }, { 'x-test-device': '1' });
+  assert.equal(device.status, 200);
+  const status = await f.request('/api/chats/coordinator/lead');
+  assert.equal(status.status, 200);
+  assert.deepEqual(status.body.lead, { version: 1, projectId: f.runtime.leads.getLeadRole('coordinator').projectId });
+  assert.equal(f.runtime.leads.getLeadRole('peer'), null);
+});
+
+for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts a chat, is woken when it finishes and follows up without asking again`, { timeout: 30000 }, async t => {
+  let childId;
+  const f = await environment.fixture(t, { install, loadSkill, toolNames: ['chat_create', 'chat_read', 'chat_send', 'chat_wait', 'read_file', 'save_file'],
+    respond: body => {
+      const text = lastUser(body), outputs = toolOutputs(body);
+      if (text.includes('Ship the settings page')) {
+        if (!outputs.length) return [tool('chat_create', { title: 'Settings page', message: 'Build the settings page and run its tests.' }, 'create-settings')];
+        if (outputs.length === 1) return [tool('save_file', { path: 'notes.md', content: 'The Lead tried to edit.' }, 'lead-edit')];
+        return 'Handed off to Settings page.';
+      }
+      if (text.startsWith('[Updates from chats you started]')) {
+        if (!outputs.length) return [tool('chat_read', { chat_id: childId }, 'read-child'), tool('chat_send', { chat_id: childId, message: 'Also cover the empty state.', mode: 'queue' }, 'follow-up'),
+          tool('chat_send', { chat_id: 'peer', message: 'Wake-time work' }, 'wake-peer')];
+        return 'Settings page is done; I asked it to cover the empty state.';
+      }
+      if (text.includes('Build the settings page')) return 'Settings page built.';
+      if (text.includes('Also cover the empty state')) return 'Empty state covered.';
+      return 'Done.';
+    } });
+  f.settings.meta.toolSecurity.permissionLevel = level;
+  assert.equal((await f.request('/api/chats/coordinator/lead', { clientRequestId: 'make-lead' })).status, 201);
+  const sent = await f.request('/api/chats/coordinator/commands', { action: 'send', text: 'Ship the settings page', clientRequestId: 'ship' });
+  assert.equal(sent.status, 202, JSON.stringify(sent.body));
+  // Designating the Lead is the standing grant to start chats; Manual still asks each time.
+  if (level === 'manual') {
+    const pending = await until(() => f.repository.listRequests('coordinator')[0], 'creation approval');
+    assert.equal(pending.presentation.toolName, 'chat_create');
+    const answer = await f.request('/api/chats/coordinator/requests/' + pending.requestId + '/respond',
+      { answer: { decision: 'allow_once' }, clientRequestId: 'allow-create' });
+    assert.equal(answer.status, 200);
+  }
+  await f.runtime.service.idle('coordinator');
+  assert.ok(f.loadedSkills.includes('lead'), 'every Lead turn carries /lead');
+  const tools = f.repository.readTranscript('coordinator').messages.filter(row => row.role === 'tool');
+  const receipt = JSON.parse(tools[0].content);
+  childId = receipt.chatId;
+  assert.match(tools[1].content, /workspace Lead/, 'the Lead cannot edit files itself');
+  const watch = f.runtime.leads.getWatch(childId);
+  assert.equal(watch.leadChatId, 'coordinator');
+  const child = await f.runtime.context.resolveTarget(childId);
+  assert.equal(child.policy.turnClamp, null, 'the Lead clamp is not handed down to the chat it starts');
+  assert.equal(f.repository.getChat(childId).startedByLead, 'coordinator');
+  assert.deepEqual(f.repository.getChat('coordinator').lead, { version: 1, projectId: watch.projectId });
+
+  // The child finishes; the Lead wakes with one system-authored update.
+  await f.runtime.service.idle(childId);
+  await f.runtime.leadDelivery.drain();
+  const wake = await until(() => f.repository.listCommands({ chatId: 'coordinator' })
+    .find(row => row.command.provenance.source === 'lead_watch'), 'the Lead wake');
+  assert.equal(wake.command.provenance.actor, 'system');
+  assert.equal(wake.command.provenance.kind, 'chat_update');
+  assert.match(wake.command.message, /"state":"ready"/);
+  await until(async () => { await f.runtime.service.idle('coordinator'); return f.repository.getCommand(wake.commandId).state === 'settled'; }, 'the wake turn');
+  const wakeTools = f.repository.readTranscript('coordinator').messages.filter(row => row.role === 'tool').slice(2);
+  assert.equal(JSON.parse(wakeTools[0].content).chat_id, childId, 'the Lead reads its chat without asking');
+  const followUp = JSON.parse(wakeTools[1].content);
+  assert.equal(followUp.chatId, childId, wakeTools[1].content);
+  assert.match(wakeTools[2].content, /Error/, 'an update turn cannot reach chats the Lead did not start');
+  assert.equal(f.repository.listRequests('coordinator').filter(row => row.state === 'pending').length, 0, 'no new approval was asked for');
+  const peerCommand = f.repository.getCommand(followUp.commandId);
+  assert.equal(peerCommand.command.provenance.sourceChatId, 'coordinator');
+  await f.runtime.service.idle(childId);
+  assert.equal(f.repository.readTranscript(childId).messages.at(-1).content, 'Empty state covered.');
+  assert.equal(f.repository.listCommands({ chatId: 'peer' }).length, 0);
+});
+
+test('the Lead pauses after its wake budget and resumes when the person writes', { timeout: 20000 }, async t => {
+  const f = await environment.fixture(t, { install, loadSkill, respond: () => 'Done.' });
+  const { createLeadStore, LEAD_LIMITS } = await import('../../server/chats/lead.js');
+  const store = createLeadStore(f.db);
+  assert.equal(store.designate('project-a', 'coordinator').created, true);
+  const insert = f.db.prepare(`INSERT INTO chat_commands(command_id,producer_id,request_key,chat_id,input_hash,payload_json,effective_json,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?)`);
+  const add = (id, provenance) => insert.run(id, 'producer', id, 'coordinator', 'hash', JSON.stringify({ provenance }), '{}', 1, 1);
+  add('human-1', { actor: 'human', source: 'composer' });
+  for (let i = 0; i < LEAD_LIMITS.maxWakesBetweenMessages; i++) add('wake-' + i, { actor: 'system', source: 'lead_watch' });
+  assert.equal(store.wakesSinceHuman('coordinator'), LEAD_LIMITS.maxWakesBetweenMessages);
+  add('human-2', { actor: 'human', source: 'composer' });
+  assert.equal(store.wakesSinceHuman('coordinator'), 0);
+});
+
+test('the Lead may have at most three chats working, and a chat that needs the person wakes it once', { timeout: 20000 }, async t => {
+  const f = await environment.fixture(t, { install, loadSkill, respond: () => 'Done.' });
+  const lead = await import('../../server/chats/lead.js');
+  const store = f.runtime.leads;
+  assert.equal((await f.request('/api/chats/coordinator/lead', { clientRequestId: 'lead' })).status, 201);
+  const { scope } = await f.runtime.context.resolveTarget('coordinator');
+  const running = id => f.db.prepare("INSERT INTO chat_executions(execution_id,chat_id,status,created_at,updated_at) VALUES (?,?,?,1,1)").run('exec-' + id, id, 'running');
+  for (const id of ['work-1', 'work-2', 'work-3']) {
+    f.repository.createChat({ id, name: id, workspacePath: f.workspace, providerId: f.providerId, modelId: 'model', modeId: 'build' });
+    store.putWatch({ targetChatId: id, leadChatId: 'coordinator', projectId: scope.projectId, policy: {}, title: id });
+    running(id);
+  }
+  assert.deepEqual(lead.leadWorkingChats(f.db, store, 'coordinator').sort(), ['work-1', 'work-2', 'work-3']);
+  assert.throws(() => lead.assertLeadCanStartWork(f.db, store, 'coordinator'), /3 chats you started are still working/);
+  // A follow-up to a chat that is already working is not new concurrency.
+  assert.doesNotThrow(() => lead.assertLeadCanStartWork(f.db, store, 'coordinator', 'work-1'));
+  f.db.prepare("UPDATE chat_executions SET status='waiting_for_approval' WHERE chat_id='work-2'").run();
+  assert.doesNotThrow(() => lead.assertLeadCanStartWork(f.db, store, 'coordinator'));
+  f.runtime.leadDelivery.scan(); f.runtime.leadDelivery.scan();
+  const events = store.listEvents('coordinator', { states: ['pending', 'delivered', 'folded'] });
+  assert.equal(events.length, 1, 'one note per change, not per scan');
+  assert.equal(events[0].state, 'needs_you');
+  assert.equal(events[0].targetChatId, 'work-2');
+  const status = lead.leadStatus(f.repository, store, 'coordinator');
+  assert.deepEqual(status.chats.map(chat => [chat.chatId, chat.state]), [['work-1', 'working'], ['work-2', 'needs_you'], ['work-3', 'working']]);
+  assert.equal(status.budget.working, 2);
+});
+
+test('the lead clamp allows coordination, plans and issues, and refuses edits and commands', async () => {
+  const { classifyToolCall, decidePermission } = await import('../../src/lib/permissions.mjs');
+  const decide = (name, args = {}) => decidePermission('full', classifyToolCall(name, args, { workspaceRoots: ['/repo'] }), { clamp: 'lead' }).decision;
+  for (const name of ['chat_create', 'chat_send', 'chat_stop', 'issue_add', 'issue_update', 'memory_save', 'read_file', 'chat_read'])
+    assert.equal(decide(name, { path: 'src/a.ts' }), 'allow', name);
+  assert.equal(decide('save_file', { path: 'documentation/plans/next.md', content: '#' }), 'allow');
+  for (const [name, args] of [['save_file', { path: 'src/a.ts' }], ['apply_patch', { path: 'src/a.ts' }], ['git_commit', {}], ['issue_delete', {}],
+    ['execute_command', { command: 'npm install' }]]) assert.equal(decide(name, args), 'deny', name);
+  assert.equal(decide('execute_command', { command: 'git status' }), 'allow');
+  const { intersectChatPolicies, createChatPolicy } = await import('../../server/chats/policy.js');
+  const base = { modeId: 'build', permissionLevel: 'auto', workspaceIds: ['w'] };
+  assert.equal(intersectChatPolicies(createChatPolicy({ ...base, turnClamp: 'lead' }), createChatPolicy({ ...base, turnClamp: 'plans' })).turnClamp, 'plans');
+  assert.equal(intersectChatPolicies(createChatPolicy({ ...base, turnClamp: 'lead' }), createChatPolicy(base)).turnClamp, 'lead');
+  const { withoutLeadClamp } = await import('../../server/chats/lead.js');
+  assert.equal(withoutLeadClamp(createChatPolicy({ ...base, turnClamp: 'lead' })).turnClamp, null);
+  assert.equal(withoutLeadClamp(createChatPolicy({ ...base, turnClamp: 'plans' })).turnClamp, 'plans');
+});

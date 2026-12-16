@@ -104,7 +104,7 @@ function applyCwdGuard(name, args, roots) {
  *   filesystemAccessCeiling?: 'workspace'|'full',
  *   shellSandboxMode?: 'off'|'prefer'|'require',
  *   permissionLevel?: 'manual'|'auto'|'full',
- *   turnClamp?: 'read-only'|'plans'|null,
+ *   turnClamp?: 'read-only'|'plans'|'lead'|null,
  *   interactiveApproval?: boolean,
  * }} options
  * @returns {Promise<{ content: string, attachments?: unknown, codeChange?: unknown }>}
@@ -218,7 +218,7 @@ export async function executeInProcessTool(name, args = {}, options) {
  *   filesystemAccessCeiling?: 'workspace'|'full',
  *   shellSandboxMode?: 'off'|'prefer'|'require',
  *   permissionLevel?: 'manual'|'auto'|'full',
- *   turnClamp?: 'read-only'|'plans'|null,
+ *   turnClamp?: 'read-only'|'plans'|'lead'|null,
  *   interactiveApproval?: boolean,
  * }} options
  * @returns {{

@@ -94,6 +94,7 @@ export type EmailIconName =
   | 'move'
   | 'dashboard'
   | 'automations'
+  | 'lead'
   | 'testConnection'
   | 'signOut';
 
@@ -333,6 +334,7 @@ export const ICON_CLASS: Record<IconName, string> = {
   move: 'fi-rr-folder-open',
   dashboard: 'fi-rr-dashboard',
   automations: 'fi-rr-bolt',
+  lead: 'fi-rr-chart-network',
   testConnection: 'fi-rr-plug',
   signOut: 'fi-rr-sign-out-alt',
 

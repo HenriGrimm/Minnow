@@ -8,6 +8,7 @@ import { createServerChatExecutionHost } from './execution-host.js';
 import { createChatHostCapabilities } from './host-capabilities.js';
 import { prepareChatExecution, resolveChatPolicyInput, captureChatProfile, captureChatTurnIntent } from './preparation.js';
 import { createChatTaskDelivery } from './task-delivery.js';
+import { createLeadStore, createLeadDelivery, leadWatchAuthority, assertLeadCanStartWork, withoutLeadClamp } from './lead.js';
 import { createChatCausality } from './causality.js';
 import { createChatQuestionRecovery } from './question-recovery.js';
 import { createChatCheckpointCoordinator } from './checkpoints.js';
@@ -56,7 +57,9 @@ export function getProductionChatRuntime() {
 export function createProductionChatRuntime({ turns, stopExternalOwner, repository = createChatRepository(),
   preparationAdapters, modelAdapters, prepare = prepareChatExecution, createRunnerDeps = createChatRunnerDeps,
   generations = listGenerationStates, enableChatWorktree, now = Date.now } = {}) {
-  let ready = false, taskAdapter, taskDelivery, causality, questionRecovery;
+  let ready = false, taskAdapter, taskDelivery, causality, questionRecovery, leadDelivery;
+  const leads = createLeadStore(repository.getDatabase(), { now });
+  const stricterClamp = (a, b) => [a, b].includes('read-only') ? 'read-only' : [a, b].includes('plans') ? 'plans' : 'lead';
   let removeLegacyDelivery;
   let releaseReady;
   const startupReady = new Promise(resolve => { releaseReady = resolve; });
@@ -198,6 +201,37 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
     isExternalExecutionActive,
     captureTurnIntent: (intent, chat, message) =>
       captureChatTurnIntent(intent, chat, message, { adapters: preparationAdapters }),
+    // The workspace Lead: /lead's instructions and clamp on every turn of that chat.
+    captureRoleIntent: async ({ chat, turnIntent, message }) => {
+      if (!leads.getLeadRole(chat.id)) return null;
+      let role;
+      try {
+        role = await captureChatTurnIntent({ version: 1, skill: { id: 'lead', source: 'pinned' } }, chat, message, { adapters: preparationAdapters });
+      } catch (error) {
+        // Without its instructions the Lead still never edits: keep the clamp.
+        console.warn('[lead] /lead instructions unavailable:', error.message);
+        role = { intent: { version: 1 }, skillBody: null, uiDesigner: null, turnClamp: 'lead' };
+      }
+      if (!turnIntent) return role;
+      return { ...turnIntent, skillBody: [role.skillBody, turnIntent.skillBody].filter(Boolean).join('\n\n') || turnIntent.skillBody,
+        turnClamp: stricterClamp(turnIntent.turnClamp, 'lead') };
+    },
+    leadAuthority: (caller, source, target) => leadWatchAuthority(leads, caller, source, target),
+    beforeLeadWork: ({ caller, source, target }) => {
+      if (caller.actor === 'agent' && leadWatchAuthority(leads, caller, source, target)) {
+        assertLeadCanStartWork(repository.getDatabase(), leads, caller.chatId, target.chat.id);
+      }
+    },
+    leadCreation: {
+      leadFor(caller, source) {
+        if (caller.actor !== 'agent' || leads.getLeadRole(caller.chatId)?.projectId !== source.scope.projectId) return null;
+        return {
+          withoutClamp: withoutLeadClamp,
+          assertCanStartWork: () => assertLeadCanStartWork(repository.getDatabase(), leads, caller.chatId),
+          watch: input => leads.putWatch({ ...input, leadChatId: caller.chatId }),
+        };
+      },
+    },
     captureProfile: async ({ target, selection }) => ({
       profileId: 'profile-' + digest(target.chat.id), profileVersion: 1,
       snapshot: await captureChatProfile(target.chat, target.scope, { adapters: preparationAdapters,
@@ -216,6 +250,7 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
     onEvent: event => {
       presentation.onServiceEvent(event);
       taskDelivery?.onServiceEvent(event);
+      leadDelivery?.onServiceEvent(event);
       if (ready && ['execution', 'execution_error'].includes(event.type) && repository.getLatestExecution(event.chatId)?.status === 'recovery_required') {
         scheduleInterruptedRecovery(event.chatId);
       }
@@ -499,6 +534,7 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
       removeLegacyDelivery?.();
       removeLegacyDelivery = setProductionCanonicalDelivery(runtime.legacyResultDelivery.deliver);
       await taskDelivery.start();
+      await leadDelivery.start();
       for (const chatId of new Set(repository.listCommands({ states: ['accepted', 'queued', 'waiting_for_host'], limit: 1000 }).map(row => row.chatId))) void service.kick(chatId).catch(() => {});
     },
     async dispose() {
@@ -506,7 +542,7 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
       for (const timer of recoveryTimers.values()) clearTimeout(timer);
       recoveryTimers.clear();
       ready = false; removeLegacyDelivery?.(); await runtime.legacyResultDelivery.dispose();
-      causality.dispose(); unregisterHost(); await taskDelivery.dispose();
+      causality.dispose(); unregisterHost(); await taskDelivery.dispose(); await leadDelivery.dispose();
       for (const entry of legacyContexts.values()) requests.expireExecution(entry.executionId, entry.chatId, 'expired');
       await service.dispose(); await Promise.allSettled([...requestNotifications]);
       legacyContexts.clear(); executionWaits.clear(); capabilities.dispose?.(); presentation.dispose();
@@ -539,6 +575,12 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
     onChange: chatId => presentation.changed(chatId),
   });
   runtime.taskDelivery = taskDelivery;
+  leadDelivery = createLeadDelivery({ repository, context, service, store: leads, isReady: () => ready,
+    isRecipientBusy: chatId => Boolean(getExternalOwner(chatId)) || repository.getLease(chatId)?.state === 'active'
+      || generations().some(row => row.chatId === chatId && ['pending', 'streaming'].includes(row.status)),
+    onChange: chatId => presentation.changed(chatId) });
+  runtime.leads = leads;
+  runtime.leadDelivery = leadDelivery;
   runtime.recovery = createChatRecovery({ repository, service, requests, taskDelivery,
     getTaskAdapter: () => taskAdapter,
     beforeExecutionRecovery: input => runtime.questionRecovery?.beforeExecutionRecovery(input),

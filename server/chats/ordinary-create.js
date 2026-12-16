@@ -29,7 +29,7 @@ const checked = result => {
 export function createOrdinaryRootAdmission({ repository, context, enabled, ordinaryFeature, now,
   requireCaller, producer, keyFor, provenance, selectionFor, captureProfile, captureNativeSelection, defaultOrdinaryModel,
   captureWorkspacePreparation, admitWorkspacePreparation,
-  admitCausality, emit, announce, schedule }) {
+  admitCausality, emit, announce, schedule, leadCreation }) {
   const reportId = (caller, chatId) => id('root-report', [producer(caller), chatId]);
   function saveReceipt(outboxId, chatId, kind, payload) {
     repository.putOutbox({ outboxId, chatId, kind, payload });
@@ -77,14 +77,21 @@ export function createOrdinaryRootAdmission({ repository, context, enabled, ordi
         || source.chat.workspacePreparation?.intent?.source?.repos) {
       fail('workspace_denied', 'This originating chat does not have a reusable ordinary checkout');
     }
-    const ceiling = intersectChatPolicies(caller.policy, source.policy);
+    // The Lead's focus clamp keeps its own turns from editing; the chats it
+    // starts do the work, so the clamp is not part of their ceiling.
+    const lead = leadCreation?.leadFor(caller, source) ?? null;
+    const ceiling = lead ? lead.withoutClamp(intersectChatPolicies(caller.policy, source.policy)) : intersectChatPolicies(caller.policy, source.policy);
+    if (lead && input.message !== undefined) lead.assertCanStartWork();
     if (!ceiling.capabilities.includes('chat.send') || !ceiling.workspaceIds.includes(source.scope.workspaceId)) {
       fail('policy_denied', 'The calling turn cannot create a chat in this checkout');
     }
     // Full access (on both the turn and the live source policy) creates without
     // asking; Manual and Auto keep the exact one-time confirmation.
-    const fullAccess = ceiling.permissionLevel === 'full';
-    if (!fullAccess && typeof confirm !== 'function') {
+    // The workspace Lead was designated by the person to start chats for them,
+    // and this turn is one they started; at Auto that standing grant stands in
+    // for the per-chat card. Manual keeps the card.
+    const skipConfirmation = ceiling.permissionLevel === 'full' || Boolean(lead) && ceiling.permissionLevel === 'auto';
+    if (!skipConfirmation && typeof confirm !== 'function') {
       fail('capability_unavailable', 'This execution cannot request creation of an ordinary chat');
     }
     const destination = await checkoutFor(source, input.workspaceId, ceiling);
@@ -132,7 +139,7 @@ export function createOrdinaryRootAdmission({ repository, context, enabled, ordi
     const workspacePreparation = input.message !== undefined ? worktree : null;
     const action = { operation: 'create', intentHash, chat, selection, checkoutIdentity: destination.checkoutIdentity, policyHash: hashChatPayload(policy),
       ...(workspacePreparation ? { worktreeSource: workspacePreparation.source } : {}) };
-    const proof = fullAccess ? null : await confirm(action, { title: chat.name, model: selection,
+    const proof = skipConfirmation ? null : await confirm(action, { title: chat.name, model: selection,
       checkout: worktree ? `New isolated worktree from ${destination.scope.canonicalKey}` : destination.scope.canonicalKey,
       ...(input.message !== undefined ? { firstMessage: input.message } : {}), reportBack: input.reportBack === true });
     signal?.throwIfAborted();
@@ -149,9 +156,11 @@ export function createOrdinaryRootAdmission({ repository, context, enabled, ordi
         fail('policy_denied', 'The originating chat policy or checkout changed while awaiting confirmation');
       }
       const replayed = previous(); if (replayed) return replayed;
-      if (!fullAccess) assertOrdinaryChatConsent(repository, caller, action, proof, now());
+      if (!skipConfirmation) assertOrdinaryChatConsent(repository, caller, action, proof, now());
       const created = repository.createOrdinaryRoot(chat, { projectId: source.scope.projectId, profile });
       if (workspacePreparation) admitWorkspacePreparation(chatId, workspacePreparation);
+      if (lead) lead.watch({ targetChatId: chatId, projectId: source.scope.projectId, policy, title: chat.name,
+        checkoutIdentity: currentDestination.checkoutIdentity, ...(workspacePreparation ? { workspaceIntentId: workspacePreparation.id } : {}) });
       let commandId;
       if (input.message !== undefined) {
         commandId = id('command', receiptId);

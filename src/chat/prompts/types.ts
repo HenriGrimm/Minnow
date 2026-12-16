@@ -99,7 +99,7 @@ export interface ComposeContext {
   /** System permission level, for the prompt's environment line. */
   permissionLevel?: 'manual' | 'auto' | 'full';
   /** Restriction a skill puts on this turn (`/ask` → read-only, `/plan` → plans). */
-  turnClamp?: 'read-only' | 'plans' | null;
+  turnClamp?: 'read-only' | 'plans' | 'lead' | null;
   /** Workspace-relative plan path when mode is orchestrate (for {{orchestrate_plan}}). */
   orchestratePlanPath?: string | null;
   /** True once a preview browser tool has been invoked in this chat (gates allowlist fragment). */

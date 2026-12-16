@@ -1,3 +1,4 @@
+import { readChatLeadProjection } from '../chats/lead-schema.js';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { disposeCodexSessions } from '../generations/codex-app-server/lifecycle.js';
@@ -367,6 +368,9 @@ function stitchChat(row, children) {
   const db = getSessionsDb();
   const agentConversation = readAgentConversationProjection(db, row.id);
   if (agentConversation) chat.agentConversation = agentConversation;
+  // The Lead role and "started by the Lead" are server-owned rows too.
+  delete chat.lead; delete chat.startedByLead;
+  Object.assign(chat, readChatLeadProjection(db, row.id));
   if (isManagedConversation(db, row.id)) {
     chat.chatCommandVersion = 1;
     const flags = getReadStmts(db).managedWorkspaceFlags.get(row.id);

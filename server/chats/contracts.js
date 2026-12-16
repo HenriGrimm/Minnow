@@ -10,10 +10,10 @@ export const ORDINARY_CHAT_EXECUTION_CAPABILITY = 'ordinaryChatExecutionV1';
 
 export const CHAT_ACTORS = Object.freeze(['human', 'agent', 'system']);
 export const CHAT_MESSAGE_SOURCES = Object.freeze([
-  'composer', 'agent_tool', 'task_delivery', 'scheduler', 'cli', 'device', 'migration', 'factory',
+  'composer', 'agent_tool', 'task_delivery', 'scheduler', 'cli', 'device', 'migration', 'factory', 'lead_watch',
 ]);
 export const CHAT_MESSAGE_KINDS = Object.freeze([
-  'human_message', 'peer_message', 'delegation_result', 'goal_continuation',
+  'human_message', 'peer_message', 'delegation_result', 'goal_continuation', 'chat_update',
 ]);
 export const CHAT_COMMAND_KINDS = Object.freeze([
   'send', 'steer', 'stop', 'edit_queued', 'remove_queued', 'push_queued',
@@ -237,6 +237,10 @@ function provenance(value, path) {
     if (output.actor !== 'agent' || !output.sourceChatId || !output.sourceTurnId) {
       invalid(path, 'A peer message requires an agent and originating chat and turn');
     }
+  }
+  if ((output.kind === 'chat_update' || output.source === 'lead_watch') &&
+      !(output.kind === 'chat_update' && output.source === 'lead_watch' && output.actor === 'system' && output.deliveryId)) {
+    invalid(path, 'A Lead update requires system delivery from the Lead watch');
   }
   if (output.kind === 'delegation_result') {
     if (output.actor !== 'system' || output.source !== 'task_delivery'

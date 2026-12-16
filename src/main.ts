@@ -49,6 +49,7 @@ import './styles/permissions.css';
 import './styles/question-cards.css';
 import './styles/transcript-view.css';
 import './styles/sub-agent-drawer.css';
+import './styles/lead.css';
 import './styles/agent-model-mark.css';
 import './styles/composer-pinned-skill.css';
 import './styles/composer-model-trigger.css';

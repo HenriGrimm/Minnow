@@ -111,6 +111,7 @@ import {
 } from './default-model';
 import { syncActiveChatModelUi, onActiveChatModelChange } from './chat-model-ui';
 import { setStatus } from './status';
+import { syncChatItemLeadMark, takeLeadRow } from './sidebar-lead';
 import { getActiveComposerSurface } from './composer-surface';
 import type { ComposerDrop } from './composer-drop';
 import {
@@ -461,7 +462,7 @@ export function appendChatRow(
   list.appendChild(buildChatRow(chat, highlightChatId, options));
 }
 
-async function openSidebarChat(id: string): Promise<void> {
+export async function openSidebarChat(id: string): Promise<void> {
   if (document.documentElement.classList.contains('mn-graphite-sidebar-open')) {
     const route = getCurrentRoute();
     if (route.appId !== 'code' || (route.codeSection ?? 'chat') !== 'chat') {
@@ -622,6 +623,7 @@ function buildChatRow(
   });
 
   row.appendChild(head);
+  syncChatItemLeadMark(row, chat);
   syncChatItemTrailing(row, chat);
   row.dataset.rowLayout = inGroup ? 'group' : 'flat';
   syncChatItemWorktreeIcon(row, chat);
@@ -890,6 +892,7 @@ function syncChatRow(
   }
 
   syncChatItemWorktreeIcon(row, chat);
+  syncChatItemLeadMark(row, chat);
 
   syncChatItemTrailing(row, chat);
 }
@@ -1318,8 +1321,9 @@ export function renderSidebar(): void {
   const ws = getWorkspacePath();
   const excludeAssistantChats = (chat: { workspacePath?: string }) =>
     !isChatsWorkspacePath(chat.workspacePath ?? '');
+  // The Lead lists once, as the workspace row above the chats.
   const workspaceCandidates = getChatsForWorkspace(ws, sessionState)
-    .filter((c) => !isHiddenFromMainSidebar(c))
+    .filter((c) => !isHiddenFromMainSidebar(c) && !c.lead)
     .filter(excludeAssistantChats);
   const unassignedCandidates = getUnassignedChats(sessionState)
     .filter((c) => !isHiddenFromMainSidebar(c))
@@ -1386,6 +1390,12 @@ export function renderSidebar(): void {
     return;
   }
   list.classList.remove('chat-list--selecting');
+
+  const leadRow = takeLeadRow(list, sessionState.chats, ws, highlightChatId, {
+    open: (chatId) => { void openSidebarChat(chatId); },
+    start: () => { void import('./lead-start').then((module) => module.startWorkspaceLead()); },
+  });
+  desired.push(leadRow);
 
   const needsYou = takeNeedsYouSection(list);
   syncSidebarNeedsYou(needsYou, candidates, {
@@ -1477,7 +1487,7 @@ export function renderSidebar(): void {
       desired.push(...takeBranch(chat, { draggable: false }));
     }
   }
-  if (desired.length === 2 && needsYou.hidden && automations.hidden) {
+  if (desired.length === 3 && needsYou.hidden && automations.hidden) {
     desired.push(existingEmpty?.dataset.chatView === 'working' ? existingEmpty : buildChatListEmptyState());
   }
 

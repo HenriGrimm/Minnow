@@ -1719,7 +1719,7 @@ export function isServerToolAvailable(name) {
 /**
  * @param {string} name
  * @param {Record<string, unknown>} [args]
- * @param {{ modeId?: string, turnClamp?: 'read-only'|'plans'|null, workspaceRoot?: string, runtimeOwner?: { chatId: string, runId: string, agentId: string }, agentActivity?: boolean, activityChatId?: string, abortSignal?: AbortSignal, pluginRelease?: string, filesystemAccessCeiling?: 'workspace'|'full', shellSandboxMode?: 'off'|'prefer'|'require', approvedOutsideWorkspace?: boolean, approvedNetwork?: { origin: string, category: string } | null }} [options]
+ * @param {{ modeId?: string, turnClamp?: 'read-only'|'plans'|'lead'|null, workspaceRoot?: string, runtimeOwner?: { chatId: string, runId: string, agentId: string }, agentActivity?: boolean, activityChatId?: string, abortSignal?: AbortSignal, pluginRelease?: string, filesystemAccessCeiling?: 'workspace'|'full', shellSandboxMode?: 'off'|'prefer'|'require', approvedOutsideWorkspace?: boolean, approvedNetwork?: { origin: string, category: string } | null }} [options]
  */
 export async function executeServerTool(name, args, options = {}) {
   const fsAccess = await getFilesystemAccessFromConfig();
@@ -1740,7 +1740,7 @@ export async function executeServerTool(name, args, options = {}) {
         const action = classifyToolCall(name, args, { workspaceRoots: [workspaceRoot], workspaceFolders: getEffectiveAddedFolders(), toolHint: getMcpToolHint(name), homeDir: homedir(), minnowHome: getMinnowHome(), envDirs: shellEnvDirs(), ownPorts: ownListeningPorts() });
         const verdict = decidePermission('full', action, { clamp: options.turnClamp });
         if (verdict.decision === 'deny') return { result: `Error: ${verdict.reason}` };
-        if (action.planScoped && options.turnClamp === 'plans') {
+        if (action.planScoped && (options.turnClamp === 'plans' || options.turnClamp === 'lead')) {
           args = resolvePlanWriteArgs('plan', name, args, workspaceRoot, { lexicalScopeChecked: true });
         }
       } else {

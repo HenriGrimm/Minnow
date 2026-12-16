@@ -1,4 +1,6 @@
 /** Additive conversation storage inside sessions.db; no runtime/store imports. */
+import { initChatLeadSchema } from './lead-schema.js';
+
 export function initChatConversationSchema(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS chat_conversation_state (
@@ -188,6 +190,7 @@ export function initChatConversationSchema(db) {
     if (!commandColumns.some((entry) => entry.name === column)) db.exec('ALTER TABLE chat_commands ADD COLUMN ' + column + ' ' + ddl);
   }
   db.exec("INSERT OR IGNORE INTO chat_activity_reads(chat_id,message_seq,execution_id) SELECT s.chat_id,COALESCE((SELECT MAX(m.seq) FROM messages m WHERE m.chat_id=s.chat_id),-1),(SELECT CASE WHEN e.status IN ('completed','failed','stopped','recovery_required') THEN e.execution_id END FROM chat_executions e WHERE e.chat_id=s.chat_id ORDER BY e.rowid DESC LIMIT 1) FROM chat_conversation_state s");
+  initChatLeadSchema(db);
   db.exec("UPDATE chat_activity_reads SET execution_id=NULL WHERE EXISTS (SELECT 1 FROM chat_executions e WHERE e.execution_id=chat_activity_reads.execution_id AND e.status NOT IN ('completed','failed','stopped','recovery_required'))");
 }
 

@@ -57,10 +57,20 @@ export function minPermissionLevel(...levels) {
 }
 
 /** Turn clamps narrow one turn (from a skill's `access` front matter); never widen. */
-export const TURN_CLAMPS = Object.freeze(['read-only', 'plans']);
+export const TURN_CLAMPS = Object.freeze(['lead', 'read-only', 'plans']);
 export function normalizeTurnClamp(value) {
-  return value === 'read-only' || value === 'plans' ? value : null;
+  return value === 'read-only' || value === 'plans' || value === 'lead' ? value : null;
 }
+
+/**
+ * What a workspace Lead may change besides plan files: it coordinates other
+ * chats, keeps the ledger (Issues, memory) and never edits the code itself.
+ */
+const LEAD_TOOLS = new Set([
+  'chat_create', 'chat_send', 'chat_stop', 'chat_retry_worktree',
+  'issue_add', 'issue_update', 'issue_link', 'issue_comment', 'issue_assign', 'issue_unlink', 'issue_move',
+  'bug_add', 'bug_update', 'memory_save', 'memory_forget',
+]);
 
 /** One sentence the system prompt carries so the model knows how it is supervised. */
 export function permissionLevelPromptLine(level) {
@@ -81,6 +91,8 @@ export function turnClampPromptLine(clamp) {
       return 'This turn is read-only (/ask): answer from reading and searching; do not edit files or change state.';
     case 'plans':
       return 'This turn is planning only (/plan): investigate freely and run safe commands, but only write Markdown under documentation/plans/ and issues.';
+    case 'lead':
+      return 'This turn coordinates (/lead): investigate freely and run safe commands, start and message chats, and keep issues, memory and plans under documentation/plans/. Other chats make the changes.';
     default:
       return '';
   }
@@ -1563,6 +1575,10 @@ function clampDenial(clamp, action) {
   if (clamp === 'plans' && /^issue_/.test(action.tool) && action.tool !== 'issue_delete') {
     return null;
   }
+  if (clamp === 'lead' && (action.planScoped || LEAD_TOOLS.has(action.tool))) return null;
+  if (clamp === 'lead') {
+    return 'This chat is the workspace Lead: it starts and coordinates other chats, and they make the changes. Use chat_create or chat_send to hand this work to a chat.';
+  }
   return clamp === 'plans'
     ? 'This turn is planning only: you can read, research, and write plan documents under documentation/plans/, but not change anything else.'
     : 'This turn is read-only (/ask): answer from what you can read and do not change anything.';
@@ -1571,7 +1587,7 @@ function clampDenial(clamp, action) {
 /**
  * @param {'manual'|'auto'|'full'} level
  * @param {ReturnType<typeof classifyToolCall>} action
- * @param {{ grants?: Array<string|{key:string}>, clamp?: 'read-only'|'plans'|null }} [context]
+ * @param {{ grants?: Array<string|{key:string}>, clamp?: 'read-only'|'plans'|'lead'|null }} [context]
  * @returns {{ decision: 'allow'|'ask'|'deny', reason: string }}
  */
 export function decidePermission(level, action, context = {}) {
