@@ -42,6 +42,8 @@ Open **Terminal** from the panel launcher or use **Ctrl+`**. Before running a co
 2. Copy the local URL printed by that command. Open **Browser** from the surface launcher and enter it.
 3. To manage a project server from Minnow, open **Dev servers** from the command palette. Select the server to view its logs or start and stop it from the server controls. The **Browser** surface can also show the selected dev server and its log.
 
+If nothing is answering on a local address, **Browser** shows **Can’t reach localhost:** and the port instead of an empty page. When a dev server is set up for that port, select **Start server**; the page loads once the server answers. Otherwise **Set up dev server** opens **Dev servers**.
+
 If the page is blank, open the same URL in the system browser and check the port and terminal output. If the system browser works and the embed does not, see [Preview troubleshooting](../reference/troubleshooting.md#the-preview-is-blank).
 
 ## Browser preview
