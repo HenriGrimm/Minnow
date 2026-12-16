@@ -22,7 +22,7 @@
         "Keep work running or quit"
       ],
       "section": "Get started",
-      "hash": "a9f16a376f0fa02215c546624b9d4f8f8f32d85adb63bb418610606c1b5fb77f"
+      "hash": "7938d89d4784f49a9f4f872ac01668068068121807e4cabb5d60a603b3015ec9"
     },
     {
       "path": "documentation/manual/get-started/connect-a-model.md",
@@ -74,7 +74,7 @@
         "Decide on an approval"
       ],
       "section": "Core concepts",
-      "hash": "7a909d36923d1950221f2e65e144b332e8d4a55f4e2df0994b529ccf5ae8b152"
+      "hash": "c138ad02c7b36501ce8ad68d42c24ca34b072660448b3980f5f3e9d0faaf3406"
     },
     {
       "path": "documentation/manual/concepts/context-and-memory.md",
@@ -99,7 +99,7 @@
         "Return to earlier work"
       ],
       "section": "Chat",
-      "hash": "ef0ee7a9e97e52bc83cabd5241a751c380931110b3ee6c44972ef3346d5e690c"
+      "hash": "e70d9c8e8dff09bfc757a5ea7fa1eda8f40521289f7999d7f382f1026c6f374f"
     },
     {
       "path": "documentation/manual/chat/persistent-agent-chats.md",
@@ -163,7 +163,7 @@
         "Code map"
       ],
       "section": "Apps",
-      "hash": "0f5810cfbfdce7dd42a90c1727d4c8fd522af5d5249864dbbbb7fad3a615db61"
+      "hash": "94e4bfb7865a4d3cb43da577d98e3dd3c64567e3273970d252307eb95c1afd08"
     },
     {
       "path": "documentation/manual/apps/models.md",
@@ -210,7 +210,7 @@
     {
       "path": "documentation/manual/apps/scheduler.md",
       "title": "Run jobs with Automations",
-      "summary": "Open Automations from the command palette. Jobs run while Minnow is running, including in the tray. Scheduled runs missed while fully quit are skipped. Test a job before scheduling it 1. Select New automation , then Custom . Pick the project folder and the model the job should us",
+      "summary": "Open Automations from the command palette. Jobs run while Minnow is running, including in the tray. Scheduled runs missed while fully quit are skipped. The rail on the left lists Overview and each automation in the open workspace. ← goes up one level: from an automation or a run ",
       "headings": [
         "Test a job before scheduling it",
         "Let a job start new chats",
@@ -218,7 +218,7 @@
         "Diagnose a job"
       ],
       "section": "Apps",
-      "hash": "345baf84dd2d3b9306be5640f12e2cb9e34eabc3ecec6cf4934372e41442116e"
+      "hash": "fe0809763b8c41ea588e9653828850e4af7d975fdd80d6bd451d649cff007530"
     },
     {
       "path": "documentation/manual/apps/settings.md",
@@ -299,17 +299,18 @@
     {
       "path": "documentation/manual/reference/keyboard-shortcuts.md",
       "title": "Keyboard shortcuts",
-      "summary": "Mod is Ctrl on Windows and Linux and Cmd on macOS. Keys written with Ctrl use Ctrl on every platform. Press ? outside a text field for Minnow's shortcut sheet, which also lists any bindings you changed. Everywhere Key Where to use it Action Mod+K Outside the editor Open the comma",
+      "summary": "Mod is Ctrl on Windows and Linux and Cmd on macOS. Keys written with Ctrl use Ctrl on every platform. Press ? outside a text field for Minnow's shortcut sheet, which also lists any bindings you changed. Everywhere Key Where to use it Action Mod+K / Mod+Shift+P Outside the editor ",
       "headings": [
         "Everywhere",
         "Chats and the composer",
         "Code",
         "Editor",
         "Issues",
+        "Files",
         "Change a shortcut"
       ],
       "section": "Reference",
-      "hash": "f6f266b71eeb4f1760d78baa598c3a43f6ffa24ac0440dc691e61b03dd4539d7"
+      "hash": "80eba8b98efb01f4b4ee6a4611d42b6aa66f3e45949931d9b725aca7d8709d29"
     },
     {
       "path": "documentation/manual/reference/configuration.md",
@@ -417,7 +418,7 @@
         "Limits"
       ],
       "section": "Core concepts",
-      "hash": "3153c6d8565be77ebf704349bcdf147ae2d2a0939a0739b39e98c9bd966ba8e4"
+      "hash": "6c23a8a79e883162aeb5489743e9b630017a9fad8c00f3b386e226643cd503f5"
     },
     {
       "path": "documentation/manual/concepts/workspace-folders.md",
