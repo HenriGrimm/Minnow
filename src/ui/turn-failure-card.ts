@@ -227,7 +227,11 @@ function buildCard(chat: Chat, view: TurnFailureView): HTMLElement {
     setSchedule(chat.id, null);
     try {
       await retryTurn(current, mode);
-      status.textContent = '';
+      // The new turn can take a while to report in. Until it does (and this
+      // card is replaced), say it is starting and stop offering the retry.
+      status.textContent = mode === 'continue' ? 'Continuing…' : 'Starting again…';
+      card.classList.add('chat-turn-failure--restarting');
+      actions.hidden = true;
     } catch (error) {
       setBusy(false);
       status.textContent = error instanceof Error ? error.message : 'Could not retry. Try again.';
