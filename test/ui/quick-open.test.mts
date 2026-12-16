@@ -84,7 +84,11 @@ describe('palette Files tab', () => {
     const opened: Array<[string, number | undefined]> = [];
     const ui = setup(opened);
     initCommandPalette();
-    ui.doc.dispatchEvent(new (ui.win as unknown as typeof globalThis).KeyboardEvent('keydown', { key: 'p', ctrlKey: true, bubbles: true }));
+    // Mod is Cmd on macOS and Ctrl elsewhere, as in isQuickOpenChord.
+    const apple = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '');
+    ui.doc.dispatchEvent(new (ui.win as unknown as typeof globalThis).KeyboardEvent('keydown', {
+      key: 'p', bubbles: true, ...(apple ? { metaKey: true } : { ctrlKey: true }),
+    }));
     assert.equal(isCommandPaletteOpen(), true);
     assert.equal(ui.selected(), 'Files');
     await settle();
