@@ -148,13 +148,13 @@ test('real installed app-server drives Minnow streams, exactly-once tool rounds 
     const search = await round({ calls: [{ id: 'discover', name: 'mn_tool_0', args: { query: 'select:issue_list' } }] });
     assert.equal(search.calls[0].function.name, 'search_tools');
     const afterDiscovery = processes;
-    const schema = exposure.cliDeferredTools.search(search.calls[0].function.arguments);
+    const schema = exposure.deferredTools.search(search.calls[0].function.arguments);
     messages.at(-2).content = schema;
     const args = { name: 'issue_list', arguments: {} };
     const invoke = await round({ calls: [{ id: 'invoke', name: 'mn_tool_1', args }] });
     assert.ok(JSON.stringify(endpoint.requests.at(-1).input).includes('issue_list'));
     assert.equal(invoke.calls[0].function.name, 'call_deferred_tool');
-    assert.deepEqual(exposure.cliDeferredTools.resolveCall(invoke.calls[0].function.arguments), args);
+    assert.deepEqual(exposure.deferredTools.resolveCall(invoke.calls[0].function.arguments), args);
     assert.equal((await round({ text: 'Issues received.' })).content, 'Issues received.');
     assert.equal(processes, afterDiscovery);
   } finally {
