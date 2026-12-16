@@ -1337,12 +1337,14 @@ function createTurnRunner(deps) {
         if (repair) {
           finalMessages.push({
             role: "user",
-            content: SUB_AGENT_STRUCTURED_OUTCOME_REPAIR_PROMPT
+            content: SUB_AGENT_STRUCTURED_OUTCOME_REPAIR_PROMPT,
+            hiddenFromTranscript: true
           });
         } else {
           finalMessages.push({
             role: "user",
-            content: buildSubAgentFinalizationPrompt(summarySchema).trim()
+            content: buildSubAgentFinalizationPrompt(summarySchema).trim(),
+            hiddenFromTranscript: true
           });
         }
         let body = applySamplerToBody(
@@ -1941,14 +1943,14 @@ function createTurnRunner(deps) {
         );
         if (subStreamEnd.kind === "truncated" && reportToolName && input.finalizeStructuredOutcome === false) {
           if (prose) messages.push({ role: "assistant", content: prose });
-          messages.push({ role: "user", content: WORK_AGENT_TRUNCATION_CONTINUE_INSTRUCTION });
+          messages.push({ role: "user", content: WORK_AGENT_TRUNCATION_CONTINUE_INSTRUCTION, hiddenFromTranscript: true });
           emitProgress(void 0, true);
           continue;
         }
         if (!prose && toolTurns > 0 && hasPostToolTail(messages) && emptyPostToolRetries < MAX_EMPTY_POST_TOOL_RETRIES) {
           emptyPostToolRetries += 1;
           input.onNudge?.("empty_post_tool");
-          messages.push({ role: "user", content: EMPTY_POST_TOOL_CONTINUE_INSTRUCTION });
+          messages.push({ role: "user", content: EMPTY_POST_TOOL_CONTINUE_INSTRUCTION, hiddenFromTranscript: true });
           emitProgress(void 0, true);
           continue;
         }
@@ -1956,7 +1958,7 @@ function createTurnRunner(deps) {
           proseQuestionRetries += 1;
           input.onNudge?.("prose_question");
           messages.push({ role: "assistant", content: prose });
-          messages.push({ role: "user", content: PROSE_QUESTION_RETRY_INSTRUCTION });
+          messages.push({ role: "user", content: PROSE_QUESTION_RETRY_INSTRUCTION, hiddenFromTranscript: true });
           emitProgress(void 0, true);
           continue;
         }
@@ -1973,14 +1975,14 @@ function createTurnRunner(deps) {
           intentToActRetries += 1;
           input.onNudge?.("intent_to_act");
           messages.push({ role: "assistant", content: prose });
-          messages.push({ role: "user", content: INTENT_TO_ACT_RETRY_INSTRUCTION });
+          messages.push({ role: "user", content: INTENT_TO_ACT_RETRY_INSTRUCTION, hiddenFromTranscript: true });
           emitProgress(void 0, true);
           continue;
         }
         if (input.nudgeToolUse !== false && input.tools.length > 0 && toolTurns === 0 && !toolUseNudgeSent) {
           toolUseNudgeSent = true;
           input.onNudge?.("tool_use");
-          messages.push({ role: "user", content: SUB_AGENT_TOOL_USE_NUDGE_INSTRUCTION });
+          messages.push({ role: "user", content: SUB_AGENT_TOOL_USE_NUDGE_INSTRUCTION, hiddenFromTranscript: true });
           emitProgress(void 0, true);
           continue;
         }
@@ -1991,7 +1993,8 @@ function createTurnRunner(deps) {
           }
           messages.push({
             role: "user",
-            content: buildReportToolNudgeInstruction(reportToolName)
+            content: buildReportToolNudgeInstruction(reportToolName),
+            hiddenFromTranscript: true
           });
           emitProgress(void 0, true);
           continue;
