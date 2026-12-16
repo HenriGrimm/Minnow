@@ -14,14 +14,22 @@ const write = (name, text) => fs.writeFile(path.join(cwd, name), text);
 const read = (name) => fs.readFile(path.join(cwd, name), 'utf8');
 const absent = (name) => assert.rejects(fs.access(path.join(cwd, name)), { code: 'ENOENT' });
 
+let trash;
 beforeEach(async () => {
   cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-change-actions-'));
+  // Discarded untracked files go to the trash; keep them out of the real one.
+  trash = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-change-actions-trash-'));
+  process.env.MINNOW_TRASH_DIR = trash;
   await git('init');
   await git('config', 'core.autocrlf', 'false');
   await git('config', 'user.name', 'Test');
   await git('config', 'user.email', 'test@example.com');
 });
-afterEach(async () => { await fs.rm(cwd, { recursive: true, force: true }); });
+afterEach(async () => {
+  delete process.env.MINNOW_TRASH_DIR;
+  await fs.rm(cwd, { recursive: true, force: true });
+  await fs.rm(trash, { recursive: true, force: true });
+});
 
 async function baseline() {
   await write('tracked.txt', 'head\n');
@@ -57,6 +65,31 @@ test('discard handles a mixed folder and tracked selection, preserving ignored a
   await absent('new folder/delete.txt');
   assert.equal(await read('new folder/keep.log'), 'ignored');
   assert.equal(await read('leave.txt'), 'leave');
+  // The untracked file can be recovered from the trash, with a note of where it came from.
+  assert.equal(await fs.readFile(path.join(trash, 'files', 'delete.txt'), 'utf8'), 'delete');
+  const info = await fs.readFile(path.join(trash, 'info', 'delete.txt.trashinfo'), 'utf8');
+  assert.match(info, /^\[Trash Info\]\nPath=.*new%20folder\/delete\.txt\nDeletionDate=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\n$/);
+  assert.deepEqual(result.trashed, [path.join(cwd, 'new folder', 'delete.txt')]);
+});
+
+test('discard keeps an untracked file it cannot move to the trash, and says so', async () => {
+  await baseline();
+  await write('draft.txt', 'keep me');
+  // A file where the trash folder should be makes the move fail.
+  await fs.rm(trash, { recursive: true, force: true });
+  await fs.writeFile(trash, 'not a folder');
+  const result = await discard({ cwd, paths: ['draft.txt'] });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /Could not move .*draft\.txt to the trash, so it was kept/);
+  assert.equal(await read('draft.txt'), 'keep me');
+});
+
+test('git-quoted paths are unquoted before they are trashed', async () => {
+  const { unquoteGitPath } = await import('../../server/git/git-ops.js');
+  assert.equal(unquoteGitPath('plain name.txt'), 'plain name.txt');
+  assert.equal(unquoteGitPath('"tab\\there.txt"'), 'tab\there.txt');
+  assert.equal(unquoteGitPath('"quote\\"d.txt"'), 'quote"d.txt');
+  assert.equal(unquoteGitPath('"\\303\\251t\\303\\251.txt"'), 'été.txt');
 });
 
 test('discard selected staged changes restores HEAD, removes new files, and reverses renames', async () => {

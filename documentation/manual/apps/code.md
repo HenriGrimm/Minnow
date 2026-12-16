@@ -61,6 +61,8 @@ Open **Diff → History** to follow commits through forks and merges. Use **Hist
 
 Open **Source Control** from the workspace sidebar. The header shows the workspace, the selected repository in a multi-repo workspace, the checkout, and its current branch. **Changes** shows staged and unstaged files in that checkout. Open a diff, stage the intended files, enter a message, and select **Commit**. With an empty staged list, **Commit all files** stages and commits the changes in the selected repository. Check the branch before pushing.
 
+**Discard** restores edited files from the last commit. New files that Git does not track yet move to the system trash (the Recycle Bin on Windows), so you can get them back from there.
+
 **Commit & push** pushes the commit it just made to the branch it was made on, even if the checkout switches branches in between. If that branch no longer has the commit, Minnow keeps the commit and says it was not pushed.
 
 When the workspace is not a Git repository, select **Set up git**. Minnow runs `git init`, adds a `.gitignore` if there is none, and makes a first commit. No model is involved. A new workspace has an **Initialize git** checkbox that does the same when it is created. Until the first commit, the header shows the branch with **No commits yet**.

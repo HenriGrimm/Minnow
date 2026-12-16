@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 
 import { runProcess } from '../process-runner.js';
+import { moveToTrash } from '../lib/os-trash.js';
 import { mayHaveGitRepository } from './repository-probe.js';
 import { probeGitRepository } from '../tools/git-change-stats.js';
 import { invalidateRegisteredWorktreeCache } from '../worktree/allowlist.js';
@@ -755,12 +756,46 @@ export async function discard({ cwd, paths, stagedPaths = [] } = {}) {
         const tracked = [...new Set((await run(['ls-files', '--cached', '-z', '--', ...working])).split('\0').filter(Boolean))];
         if (tracked.length) await run(['restore', '--worktree', '--', ...tracked]);
       }
-      await run(['clean', '-f', '-d', '--', ...requested]);
+      // Untracked files go to the OS trash, so a discard can be undone from there.
+      // The dry run lists exactly what `git clean -d` would remove (ignored files stay).
+      const doomed = (await run(['-c', 'core.quotePath=false', 'clean', '-n', '-d', '--', ...requested]))
+        .split('\n')
+        .map((line) => /^Would remove (.+)$/.exec(line)?.[1])
+        .filter(Boolean)
+        .map((entry) => path.join(repo.cwd, unquoteGitPath(entry).replace(/\/$/, '')));
+      if (doomed.length) {
+        const trashed = await moveToTrash(doomed);
+        if (!trashed.ok) return { ok: false, error: trashed.error, trashed: trashed.trashed };
+        return { ok: true, trashed: trashed.trashed };
+      }
       return { ok: true };
     });
   } catch (error) {
     return { ok: false, error: error.message };
   }
+}
+
+/** Undo Git's C-style quoting of a path ("a\\tb" → a<TAB>b); plain paths pass through. */
+export function unquoteGitPath(text) {
+  if (!text.startsWith('"') || !text.endsWith('"')) return text;
+  const body = text.slice(1, -1);
+  const bytes = [];
+  const named = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 };
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch !== '\\') { bytes.push(...Buffer.from(ch, 'utf8')); continue; }
+    const next = body[i + 1];
+    if (/[0-7]/.test(next ?? '') && /^[0-7]{3}$/.test(body.slice(i + 1, i + 4))) {
+      bytes.push(parseInt(body.slice(i + 1, i + 4), 8));
+      i += 3;
+    } else if (next !== undefined && next in named) {
+      bytes.push(named[next]);
+      i += 1;
+    } else {
+      bytes.push(92);
+    }
+  }
+  return Buffer.from(bytes).toString('utf8');
 }
 
 /** Append literal paths or extension rules without removing files from the index. */

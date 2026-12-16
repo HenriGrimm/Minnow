@@ -116,7 +116,7 @@ test('right-click outside the selection targets that row and ignore extensions u
 
 test('mixed staged and untracked discard confirms once and sends exact paths with staged scope', async () => {
   let confirmations = 0;
-  confirm = async (message) => { confirmations++; assert.match(message, /deleted.*cannot be undone/); return true; };
+  confirm = async (message) => { confirmations++; assert.match(message, /New files move to the trash\. Edits to tracked files cannot be undone/); return true; };
   click(0); click(3, { metaKey: true }); menu(0);
   action('Discard 2').click(); await tick();
   assert.equal(confirmations, 1);

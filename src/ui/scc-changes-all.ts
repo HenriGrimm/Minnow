@@ -426,7 +426,7 @@ export function createAllChangesView(ctx: SccAllContext): SccView {
     const paths = [...new Set(unstagedFiles(group).map((file) => file.path))];
     if (!paths.length) return;
     const confirmed = await appConfirm(
-      `Discard changes to ${paths.length} ${paths.length === 1 ? 'file' : 'files'} in ${label}? This cannot be undone.`,
+      `Discard changes to ${paths.length} ${paths.length === 1 ? 'file' : 'files'} in ${label}? New files move to the trash. Edits to tracked files cannot be undone.`,
       { title: `Discard all changes in ${label}`, confirmLabel: 'Discard all', danger: true },
     );
     if (!confirmed || destroyed) return;
