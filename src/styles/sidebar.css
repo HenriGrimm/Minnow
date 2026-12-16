@@ -245,7 +245,7 @@
 }
 
 .chat-group-header__caret:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -397,7 +397,7 @@
 }
 
 .chat-list-view:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -492,7 +492,7 @@
 }
 
 .chat-item-row:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -729,7 +729,7 @@
 }
 
 .chat-agent-disclosure:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -832,7 +832,7 @@
 }
 
 .chat-list-section-action:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -1164,7 +1164,7 @@
 }
 
 .chat-item-archive:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -1238,7 +1238,7 @@
 }
 
 .chat-item-select:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -1692,7 +1692,7 @@
 
 .needs-you-card button:focus-visible,
 .needs-you-card__chat:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 

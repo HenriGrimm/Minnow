@@ -525,6 +525,7 @@ function renderPanelChrome(panel: SurfacePanel, view: PanelElements, chat: Chat)
         const dot = element('span', 'graphite-surface-tab-dirty');
         dot.setAttribute('aria-hidden', 'true');
         tab.setAttribute('aria-description', 'Unsaved changes');
+        tab.title = `${tab.title} (unsaved)`;
         tab.append(dot);
       }
       tab.classList.toggle('is-loading', Boolean(details?.loading));

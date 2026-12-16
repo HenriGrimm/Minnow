@@ -313,7 +313,7 @@
 }
 
 .model-host-filter-action:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -368,7 +368,7 @@
 }
 
 .model-host-filter-segment:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -468,7 +468,7 @@
 .model-menu-reasoning-default__choice:focus-visible {
   position: relative;
   z-index: 1;
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -530,7 +530,7 @@
 }
 
 .model-menu-action:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -643,7 +643,7 @@
 .model-select-favorite[aria-pressed='true'] { color: var(--mn-accent-ink); }
 .model-select-favorite .icon-svg { --mn-icon-size: 14px; }
 .model-select-option:focus-visible, .model-select-favorite:focus-visible,
-.model-browser-tab:focus-visible, .model-browser-sort:focus-visible { outline: 2px solid var(--mn-focus-ring); outline-offset: -2px; }
+.model-browser-tab:focus-visible, .model-browser-sort:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: -2px; }
 .model-select-menu.model-provider-browser {
   flex: 1 1 auto;
   min-height: 0;
@@ -768,7 +768,7 @@ html.mn-phone .model-browser-back {
   color: var(--mn-fg);
   cursor: pointer;
 }
-html.mn-phone .model-browser-back:focus-visible { outline: 2px solid var(--mn-focus-ring); outline-offset: -2px; }
+html.mn-phone .model-browser-back:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: -2px; }
 @media (pointer: coarse) {
   .model-select-option, .model-browser-tab, .model-select-favorite,
   .model-browser-pane .model-select-option { min-height: 44px; }

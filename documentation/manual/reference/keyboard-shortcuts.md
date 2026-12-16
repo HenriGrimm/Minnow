@@ -13,7 +13,8 @@
 | **Ctrl+Wheel** | Desktop app | Zoom the interface in or out. |
 | **Mod+I** | Outside a text field | Capture an issue. |
 | **Esc** | Overlay or menu | Close the active overlay or menu. |
-| **Tab** / **Shift+Tab** | Anywhere | Move focus through the app. |
+| **Tab** / **Shift+Tab** | Anywhere | Move focus through the app. The first Tab on a page reaches **Skip to main content**, which jumps to the open view's main control. |
+| **F6** / **Shift+F6** | Anywhere | Move focus to the next or previous region: the app sidebar, the chat list, the open screen or transcript, editor panels, the terminal, and the composer. Each region remembers where you were. |
 | **ContextMenu** / **Shift+F10** | Focused item | Open its context menu. |
 
 ## Chats and the composer

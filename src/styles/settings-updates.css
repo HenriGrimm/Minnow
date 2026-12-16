@@ -187,7 +187,7 @@
 
 .updates-button:disabled { opacity: 0.65; cursor: default; }
 .updates-button:focus-visible,
-.updates-notes__summary:focus-visible { outline: 2px solid var(--mn-focus-ring); outline-offset: 2px; }
+.updates-notes__summary:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 .updates-preferences { border-top: 1px solid var(--mn-border); padding-top: 12px; }
 .updates-preferences .updates-group__heading { padding: 0; }
 .updates-preferences .settings-row { padding-inline: 0; }

@@ -196,7 +196,7 @@
 }
 
 .settings-checklist__option:has(input:focus-visible) {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
@@ -248,7 +248,7 @@
 }
 
 .settings-inline-checkbox:has(input:focus-visible) {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
@@ -299,7 +299,7 @@
 }
 
 .settings-disclosure > summary:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
@@ -557,7 +557,7 @@
 
 .settings-segment:focus-visible,
 .settings-segment:has(.settings-segment__input:focus-visible) {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
   z-index: 1;
 }
@@ -822,7 +822,7 @@ input.settings-select[type='number'] {
 }
 
 .settings-inline-btn:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -885,7 +885,7 @@ input.settings-select[type='number'] {
 }
 
 .settings-action-btn:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -978,12 +978,12 @@ label.settings-action-btn {
 }
 
 .settings-area :is(input, select, textarea):focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
 .settings-area :is(button, summary, a):not(.settings-segment):focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
@@ -1102,7 +1102,7 @@ label.settings-action-btn {
 
 .settings-switch__input:focus-visible + .settings-switch__track,
 .settings-skill-switch__input:focus-visible + .settings-skill-switch__track {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 

@@ -120,7 +120,7 @@
 .fluid-tray :is(button, [tabindex]):focus-visible,
 .fluid-h-clip button:focus-visible,
 .fluid-ts:focus-visible {
-  outline: var(--mn-focus-ring-width, 2px) solid var(--mn-focus-ring, var(--mn-accent));
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 

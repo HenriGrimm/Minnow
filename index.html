@@ -404,6 +404,7 @@
         <input
           type="search"
           id="settingsSearchInput"
+          data-view-entry
           class="settings-search-finder__input"
           placeholder="Find a setting…"
           autocomplete="off"
@@ -882,7 +883,7 @@
     </button>
   </header>
   <div class="models-page-body">
-    <nav class="models-nav" aria-label="Models sections">
+    <nav class="models-nav" aria-label="Models sections" data-view-entry>
       <div class="models-nav__group" role="group" aria-labelledby="modelsNavLocal">
         <span id="modelsNavLocal" class="models-nav__group-label">Local</span>
         <button type="button" data-models-nav="installed" aria-current="page">
@@ -966,7 +967,7 @@
     <div class="brain-page-header__actions" id="brainPageHeaderActions"></div>
   </header>
   <div class="brain-page-body">
-    <nav class="brain-rail brain-overlay-surface" aria-label="Brain sections">
+    <nav class="brain-rail brain-overlay-surface" aria-label="Brain sections" data-view-entry>
       <div class="brain-rail__heading" data-back-to-chat-header>
         <span class="brain-rail__title" aria-hidden="true">Brain</span>
       </div>
@@ -1370,7 +1371,7 @@
     </div>
   </header>
   <div class="scheduler-layout">
-    <nav id="schedulerNav" class="auto-nav" aria-label="Automations sections"></nav>
+    <nav id="schedulerNav" class="auto-nav" aria-label="Automations sections" data-view-entry></nav>
     <div id="schedulerAppBody" class="scheduler-body">
       <p id="schedulerStatus" class="scheduler-status" role="status" aria-live="polite"></p>
       <div id="schedulerPanelMount" class="scheduler-panel-mount"></div>
@@ -1424,7 +1425,7 @@
     ></div>
   </aside>
 
-  <div id="workspaceSplit" class="workspace-split">
+  <div id="workspaceSplit" class="workspace-split" role="main" aria-label="Code">
   <header id="graphiteThreadHeader" class="graphite-thread-header" data-app-titlebar hidden></header>
   <div class="main-column" id="mainColumn">
     <!--
@@ -1463,7 +1464,7 @@
     </nav>
     <!-- Chat messages + jump chip anchored to bottom of scroll viewport -->
     <div class="chat-viewport">
-      <main class="chat-area" id="chatArea">
+      <div class="chat-area" id="chatArea" role="log" aria-live="off" aria-label="Transcript">
         <div class="empty-state" id="emptyState">
           <div class="empty-icon" aria-hidden="true">
             <svg class="minnow-glyph icon-svg" viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" d="M47.5 21.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM59.5 21.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM71.5 21.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM11.5 33.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM35.5 33.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM47.5 33.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM59.5 33.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM83.5 33.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM23.5 45.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM35.5 45.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM47.5 45.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM59.5 45.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM71.5 45.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM83.5 45.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM11.5 57.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM35.5 57.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM47.5 57.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM59.5 57.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM71.5 57.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM83.5 57.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM47.5 69.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM59.5 69.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2zM71.5 69.5h5a2 2 0 0 1 2 2v5a2 2 0 0 1 -2 2h-5a2 2 0 0 1 -2 -2v-5a2 2 0 0 1 2 -2z"/></svg>
@@ -1471,7 +1472,7 @@
           <p class="empty-title">No messages yet</p>
           <p class="empty-hint">Pick a model above, then type below. LM Studio must be running at the server URL in Settings.</p>
         </div>
-      </main>
+      </div>
 
       <!-- Jump chip floats over the transcript when the user scrolls up. -->
       <div class="chat-viewport-dock">
@@ -1479,7 +1480,7 @@
       </div>
 
       <div class="composer-notices">
-        <div id="composerRunStatus" class="composer-run-status" role="status" aria-live="off" hidden>
+        <div id="composerRunStatus" class="composer-run-status" hidden>
           <span class="composer-run-status__dot" aria-hidden="true"></span>
           <span class="composer-run-status__label">Working</span>
           <span class="composer-run-status__time"></span>
@@ -1499,7 +1500,7 @@
         <div class="input-row">
           <div class="input-wrap input-wrap--inset-actions">
             <label for="msgInput" class="visually-hidden">Message</label>
-            <textarea id="msgInput" placeholder="Describe a change, paste an error, or @ an issue" rows="1" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
+            <textarea id="msgInput" data-view-entry placeholder="Describe a change, paste an error, or @ an issue" rows="1" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"></textarea>
           </div>
         </div>
         <div class="composer-controls" id="composerControls" role="toolbar" aria-label="Composer options">
@@ -1680,7 +1681,7 @@
               <option value="">No agent runs yet</option>
             </select>
           </div>
-          <pre class="terminal-output terminal-agent-output" id="terminalOutput" aria-live="polite"></pre>
+          <pre class="terminal-output terminal-agent-output" id="terminalOutput" role="log" aria-live="off" aria-label="Agent command output"></pre>
         </div>
         <div class="terminal-pane terminal-pty-pane" id="terminalPtyPane" role="tabpanel" aria-label="Interactive shell">
           <div class="terminal-xterm-host" id="terminalXtermHost"></div>

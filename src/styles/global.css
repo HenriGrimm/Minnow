@@ -41,8 +41,28 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
-  outline-offset: 2px;
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
+  outline-offset: var(--mn-focus-ring-offset);
+}
+
+/* Skip link (region-cycle.ts): off screen until it has keyboard focus. */
+.mn-skip-link {
+  position: fixed;
+  top: var(--mn-space-2);
+  left: var(--mn-space-2);
+  z-index: 10000;
+  padding: var(--mn-space-2) 12px;
+  border-radius: var(--mn-radius-sm);
+  background: var(--mn-bg);
+  border: 1px solid var(--mn-border);
+  color: var(--mn-fg);
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(calc(-100% - 16px));
+}
+
+.mn-skip-link:focus-visible {
+  transform: none;
 }
 
 /* Explicit caret color — `auto` + theme color transitions can hide the caret (MIN-168). */

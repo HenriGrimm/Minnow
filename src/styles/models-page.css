@@ -873,7 +873,7 @@ html:not(.minnow-os-enabled) .models-page.is-open {
 }
 
 .models-table__sort:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -938,7 +938,7 @@ html:not(.minnow-os-enabled) .models-page.is-open {
 }
 
 .models-row:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -1951,7 +1951,7 @@ html:not(.minnow-os-enabled) .models-page.is-open {
 }
 
 .models-field__auto:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -2102,7 +2102,7 @@ html:not(.minnow-os-enabled) .models-page.is-open {
 }
 
 .models-advanced__summary:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
@@ -3545,7 +3545,7 @@ html:not(.minnow-os-enabled) .models-page.is-open {
   display: none;
 }
 .discover-hub :is(button, a, input, select, summary):focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 3px;
 }
 @container discover (max-width: 850px) {

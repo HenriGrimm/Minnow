@@ -26,7 +26,7 @@
 .activity-dropdown[hidden], .activity-dropdown [hidden] { display: none !important; }
 .activity-dropdown button { font: inherit; cursor: pointer; }
 .activity-dropdown button:disabled { opacity: .5; cursor: default; }
-.activity-dropdown button:focus-visible, .activity-dropdown summary:focus-visible, .activity-trigger:focus-visible { outline: 2px solid var(--mn-focus-ring); outline-offset: 2px; }
+.activity-dropdown button:focus-visible, .activity-dropdown summary:focus-visible, .activity-trigger:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 .activity-header { padding: 16px 18px 14px; border-bottom: 1px solid var(--mn-border); flex-shrink: 0; }
 .activity-header__line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .activity-header h2 { margin: 0; font-size: 15px; font-weight: 600; }

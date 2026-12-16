@@ -29,7 +29,7 @@
 }
 .change-branch-notice__switch[hidden] { display: none; }
 .change-branch-notice__switch:disabled { opacity: 0.5; cursor: wait; }
-.change-branch-notice__switch:focus-visible { outline: 2px solid var(--mn-focus-ring); outline-offset: 2px; }
+.change-branch-notice__switch:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 @media (hover: hover) and (pointer: fine) {
   .change-branch-notice__switch:hover:not(:disabled) { background: var(--mn-surface-elevated); }
 }

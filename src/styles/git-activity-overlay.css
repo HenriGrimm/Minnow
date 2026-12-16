@@ -74,7 +74,7 @@
 }
 
 .mn-git-activity__actions button:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
 }
 
 .mn-git-activity__actions button:disabled {

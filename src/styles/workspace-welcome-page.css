@@ -279,6 +279,7 @@
 
 .welcome-page__link-btn {
   margin-left: 8px;
+  min-height: var(--mn-target-min);
   padding: 0;
   border: none;
   background: none;
@@ -293,7 +294,7 @@
 }
 
 .welcome-page__link-btn:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 4px;
   border-radius: var(--radius-sm);
 }
@@ -466,7 +467,7 @@
 }
 
 .welcome-page__recents-row:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
   z-index: 1;
 }
@@ -637,7 +638,7 @@
 .welcome-page__recents-rename:focus-visible,
 .welcome-page__recents-move:focus-visible,
 .welcome-page__recents-remove:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 

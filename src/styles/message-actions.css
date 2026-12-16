@@ -75,7 +75,7 @@
 .message-actions__trigger:focus-visible {
   background: var(--mn-surface-elevated);
   color: var(--mn-fg);
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 

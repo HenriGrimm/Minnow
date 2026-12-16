@@ -52,7 +52,7 @@
 }
 
 .code-ref-link:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -91,7 +91,7 @@
 }
 
 .attach-chip-source-map:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -171,7 +171,7 @@
 
 .msg-bubble a.chat-reference-chip:focus-visible,
 .attach-chip a.chat-reference-chip:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 

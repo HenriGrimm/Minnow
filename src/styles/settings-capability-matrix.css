@@ -386,7 +386,7 @@
 }
 
 .cap-matrix-run__checklist .cap-matrix-run__checklist-option:has(input:focus-visible) {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -583,7 +583,7 @@
 }
 
 .cap-matrix-filter-chip:has(input:focus-visible) {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -863,7 +863,7 @@
 }
 
 .cap-matrix-grid__cell:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -1px;
   z-index: 1;
 }
@@ -1084,7 +1084,7 @@
 }
 
 .cap-matrix-history__select:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
   border-radius: var(--radius-sm);
 }

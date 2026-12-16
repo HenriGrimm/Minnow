@@ -127,7 +127,7 @@
 }
 
 .git-panel-name-popover__input:focus {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -1px;
 }
 
@@ -176,7 +176,7 @@
 }
 
 .git-panel-name-popover__select:focus {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -1px;
 }
 
@@ -309,7 +309,7 @@
 }
 
 .git-panel-follow-bar__action:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -493,7 +493,7 @@
 }
 
 .git-panel-status-chat-btn:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -804,7 +804,7 @@
 }
 
 .git-graph__row:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 

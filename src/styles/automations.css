@@ -108,7 +108,7 @@
 .auto-btn:focus-visible, .auto-switch:focus-visible, .auto-qi:focus-visible, .auto-row:focus-visible,
 .auto-preset:focus-visible, .auto-run:focus-visible, .auto-option:focus-visible, .auto-check:focus-visible,
 .auto-tab:focus-visible, .auto-reviewer:focus-visible, .auto-ev__btn:focus-visible, .auto-crumbs__link:focus-visible {
-  outline: var(--mn-focus-ring-width, 2px) solid var(--mn-focus-ring, var(--mn-accent));
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 .auto-btn--primary {
@@ -163,6 +163,12 @@
   background: var(--auto-line-2);
   cursor: pointer;
   transition: background 0.2s ease;
+}
+/* The track stays 20px; the hit area reaches --mn-target-min. */
+.auto-switch::before {
+  content: '';
+  position: absolute;
+  inset: calc((20px - var(--mn-target-min)) / 2) calc((34px - max(34px, var(--mn-target-min))) / 2);
 }
 .auto-switch::after {
   content: '';

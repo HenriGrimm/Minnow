@@ -115,6 +115,8 @@ function syncSettingsOsWindowChrome(): void {
   const inWindow = Boolean(root.closest('.mn-os-window-body'));
   if (inWindow) {
     root.classList.add(SETTINGS_IN_OS_WINDOW_CLASS);
+    // A window is not an app layer: drop the inert a hidden layer carries.
+    root.inert = false;
     const osWindow = root.closest('.mn-os-window');
     if (osWindow instanceof HTMLElement) {
       osWindow.scrollTop = 0;

@@ -390,7 +390,7 @@
 }
 
 .scc-rail__item:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -520,7 +520,7 @@
 }
 
 .scc-btn:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -655,7 +655,7 @@
 }
 
 .scc-refrow:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -942,7 +942,7 @@
 }
 
 .scc-btree__twisty:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -1258,7 +1258,7 @@
 }
 
 .scc-filerow__trigger:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -1308,8 +1308,8 @@
 }
 
 .scc-filerow__actions .scc-btn {
-  height: 22px;
-  width: 22px;
+  height: var(--mn-target-min);
+  width: var(--mn-target-min);
 }
 
 /* Commit box: the primary action, pinned where the eye ends up. */
@@ -1627,7 +1627,7 @@
 }
 
 .scc-seg__item:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -1896,7 +1896,7 @@
 }
 
 .scc-row:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -2132,7 +2132,7 @@
 }
 
 .scc-tab:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
   border-radius: var(--mn-radius-xs);
 }
@@ -2224,7 +2224,7 @@
 }
 
 .scc-prdetail__more > summary:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
 }
 
 .scc-prdetail__more[open] > button {
@@ -2252,7 +2252,7 @@
 }
 
 .scc-prdetail__panel:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 4px;
 }
 
@@ -2351,7 +2351,7 @@ button.scc-prdetail__signal {
 .scc-prdetail__body a,
 .scc-prdetail__check-link { color: var(--mn-accent-ink); text-underline-offset: 3px; }
 .scc-prdetail__body a:focus-visible,
-.scc-prdetail__check-link:focus-visible { outline: 2px solid var(--mn-focus-ring); outline-offset: 2px; }
+.scc-prdetail__check-link:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 .scc-prdetail__body code { font-family: var(--font-mono); font-size: 0.9em; background: var(--scc-raised); padding: 1px 4px; border-radius: var(--mn-radius-xs); }
 .scc-prdetail__body pre { overflow-x: auto; padding: var(--mn-space-3); background: var(--scc-raised); border: 1px solid var(--scc-line); border-radius: var(--mn-radius-sm); }
 .scc-prdetail__body pre code { padding: 0; background: transparent; }
@@ -2701,7 +2701,7 @@ button.scc-prdetail__signal {
 }
 
 .scc-job__head:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -2804,7 +2804,7 @@ button.scc-prdetail__signal {
 }
 
 .scc-log:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -2957,7 +2957,7 @@ button.scc-prdetail__signal {
 }
 
 .git-history-map__viewport.is-panning { cursor: grabbing; }
-.git-history-map__viewport:focus-visible { outline: 2px solid var(--mn-focus-ring); outline-offset: -2px; }
+.git-history-map__viewport:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: -2px; }
 
 .git-history-map__scene {
   position: absolute;
@@ -3069,7 +3069,7 @@ button.scc-prdetail__signal {
 }
 .git-history-map__node.is-context { border-style: dashed; }
 .git-history-map__list-row.is-context { opacity: 0.55; }
-.git-history-map :is(button, input, select):focus-visible { outline: 2px solid var(--mn-focus-ring); outline-offset: 2px; }
+.git-history-map :is(button, input, select):focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 .git-history-map .git-history-map__list-row:focus-visible { outline-offset: -2px; }
 
 .git-history-map__overview { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -3293,7 +3293,7 @@ button.scc-prdetail__signal {
 }
 
 .scc-commit-file:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 

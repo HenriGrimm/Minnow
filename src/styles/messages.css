@@ -261,7 +261,7 @@
 }
 
 .chat-jump-latest:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -479,7 +479,7 @@
 }
 
 .stream-status__action:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -688,7 +688,7 @@
 }
 
 .issue-mention-link:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
   border-radius: var(--mn-radius-xs);
 }
@@ -752,7 +752,7 @@
 }
 
 .msg-attach-chip:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -1071,7 +1071,7 @@ html[data-theme$='-light'] :is(.msg-bubble, .thoughts-content, .issue-ticket__de
 }
 
 .tool-call-batch__summary:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -1191,7 +1191,7 @@ html[data-theme$='-light'] :is(.msg-bubble, .thoughts-content, .issue-ticket__de
 }
 
 .tool-call-summary:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -1280,7 +1280,7 @@ html[data-theme$='-light'] :is(.msg-bubble, .thoughts-content, .issue-ticket__de
 }
 
 .tool-call-target--file-link:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
   border-radius: var(--mn-radius-xs);
 }
@@ -1380,7 +1380,7 @@ html[data-theme$='-light'] :is(.msg-bubble, .thoughts-content, .issue-ticket__de
 }
 
 .tool-call-kill:focus-visible {
-  outline: 2px solid var(--mn-danger);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -1725,7 +1725,7 @@ html[data-theme$='-light'] :is(.msg-bubble, .thoughts-content, .issue-ticket__de
 }
 
 .tool-call-raw-details__summary:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
   border-radius: var(--mn-radius-xs);
 }
@@ -1795,7 +1795,7 @@ html[data-theme$='-light'] :is(.msg-bubble, .thoughts-content, .issue-ticket__de
   font-size: 12px;
   cursor: pointer;
 }
-.chat-worktree-setup__actions button:focus-visible { outline: 2px solid var(--mn-accent); outline-offset: 2px; }
+.chat-worktree-setup__actions button:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 
 @keyframes chat-worktree-progress {
   0% { transform: translateX(-100%); }

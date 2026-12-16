@@ -84,7 +84,7 @@
 }
 
 .companion-access__input:focus {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -130,7 +130,7 @@
 
 .companion-access__btn:focus-visible,
 .companion-access__submit:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -395,7 +395,7 @@ html.minnow-companion #desktopComposerRoot .companion-mode-select {
 }
 
 html.minnow-companion .companion-mode-select:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 

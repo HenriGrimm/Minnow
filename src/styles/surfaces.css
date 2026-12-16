@@ -264,12 +264,18 @@ html:not(.mn-narrow) .mn-os-code-layer:has(.graphite-surfaces) > #codeStatusBar 
   text-overflow: ellipsis;
 }
 
+/* Unsaved: a solid dot in the text colour, so it reads without the accent
+   (status dots use the accent) and the tab label is also set in italics. */
 .graphite-surface-tab-dirty {
   flex: none;
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
   border-radius: var(--mn-radius-pill);
-  background: var(--mn-accent);
+  background: var(--mn-fg);
+}
+
+.graphite-surface-tab:has(.graphite-surface-tab-dirty) .graphite-surface-tab-label {
+  font-style: italic;
 }
 
 .graphite-surface-tab.is-loading > :first-child {
@@ -755,7 +761,7 @@ html:not(.mn-phone) .graphite-browser-host .preview-go {
 }
 
 .graphite-files-host .file-tree-search-wrap:focus-within {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 

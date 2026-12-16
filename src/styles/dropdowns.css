@@ -33,7 +33,7 @@
    that are entire app surfaces (file tree, chat search, issue lists). */
 :root :is([role='menu'], .mn-dropdown, .model-select-menu, .browser-suggest, .browser-history)
   :is([role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox'], [role='option'], .mn-dropdown__item):focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -48,7 +48,7 @@
 }
 
 .mn-dropdown__item:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -72,7 +72,7 @@
 }
 
 :root select:not(:disabled):focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -166,7 +166,7 @@
   }
 
   :root select:where(:not([multiple]):not([size]), [size='1']:not([multiple])) option:focus-visible {
-    outline: 2px solid var(--mn-focus-ring);
+    outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
     outline-offset: -2px;
   }
 

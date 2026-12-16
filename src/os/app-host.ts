@@ -14,6 +14,7 @@ import type { SettingsSectionId } from '../ui/settings-page-types';
 import { shouldSuppressDesktopChrome } from './shell-chrome';
 import { mountOsMobileDrawerBackdrops } from '../ui/mobile-drawer-portal';
 import { createBackToChatButton } from '../ui/back-to-chat';
+import { scheduleViewEntryFocus } from '../ui/view-focus';
 
 // ── Layers ───────────────────────────────────────────────────────────────────
 
@@ -131,9 +132,15 @@ function isAppPageLayerOpen(appId: AppId): boolean {
 
 const APP_ENTER_CLASS = 'mn-os-app-enter';
 
+/**
+ * Show or hide an app layer. A hidden layer is also `inert`, so its controls
+ * leave the Tab order and the accessibility tree and the page has one live
+ * `<main>`. The Issues view embedded in Code is not a layer while embedded.
+ */
 function setLayerActive(el: HTMLElement | null, active: boolean): void {
   if (!el) return;
   el.classList.toggle('is-active', active);
+  el.inert = !active && !el.classList.contains('issues-page--embedded') && !el.closest('.mn-os-window-body');
 }
 
 function clearAppEnterAnimation(el: HTMLElement | null): void {
@@ -356,6 +363,7 @@ export function showAppLayer(appId: AppId, animateEnter = false): void {
     mountOsMobileDrawerBackdrops();
     syncLegacyChromeVisibility();
   }
+  scheduleViewEntryFocus(next);
   void import('../ui/preview-electron-visibility').then((m) =>
     m.scheduleElectronPreviewHostVisibilitySync(),
   );

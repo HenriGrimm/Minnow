@@ -252,7 +252,7 @@ Flat-by-default. Surfaces share `--surface` / `--bg`; separation is borders, not
 ### Shadow Vocabulary
 
 - **Mobile sidebar** (`box-shadow: 4px 0 24px oklch(0.1 0.02 250 / 0.4)`): Only when the session list is a fixed overlay (≤640px).
-- **Focus rings**: `outline: 2px solid var(--accent)`; inputs also set `border-color: var(--accent)` (`--accent-dim` is transparent, so no glow ring).
+- **Focus rings**: `outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring)` everywhere (2px, the theme's accent); inputs also set `border-color: var(--accent)`. `test/ui/focus-ring-token.test.mjs` fails on any other focus outline.
 - **Code / table lift**: Inline code `oklch(0.94 0.015 250)`; fenced `pre` and table headers `oklch(0.96–0.97 0.01–0.012 250)` on the light page.
 
 ### Named Rules
@@ -265,7 +265,9 @@ Flat-by-default. Surfaces share `--surface` / `--bg`; separation is borders, not
 - **Radius** uses `--mn-radius-xs` 4px, `-sm` 6px (controls), `-md` 10px (cards, composer, menu rows), `-lg` 14px (menus, panels), `-xl` 20px, `-pill` 999px. `--radius-sm/md/lg` are legacy aliases of the same values.
 - **Control heights** are `--mn-control-h-sm` 28px, `-md` 32px (default), `-lg` 40px, with padding `--mn-control-px-*` and icon-to-label gap `--mn-control-gap`. Under `(pointer: coarse)` every control grows to `--touch-min` (44px).
 - **Icons** are `--mn-icon-sm` 14px, `-md` 16px, `-lg` 18px.
-- **Focus** rings are `--mn-focus-ring-width` (2px) of `--mn-focus-ring` at `--mn-focus-ring-offset` (2px).
+- **Focus** rings are `--mn-focus-ring-width` (2px) of `--mn-focus-ring` at `--mn-focus-ring-offset` (2px). There is one ring: no component picks its own colour or width.
+- **Targets** are at least `--mn-target-min`: 24px (WCAG 2.5.8), and `--touch-min` (44px) under `(pointer: coarse)`. A control drawn smaller (a 20px switch track) extends its hit area with a pseudo-element. Links inside a sentence are exempt.
+- **Unsaved** files show a solid dot in `--mn-fg` and an italic tab label, never colour alone.
 - **Layers** are named, never numbered: `--mn-z-raised`, `-sticky`, `-shell`, `-capture`, `-menu`, `-toast`, `-dialog`, `-popover`, `-tooltip` (lowest to highest). Popovers and tooltips sit above dialogs so they work inside one.
 
 ## Components

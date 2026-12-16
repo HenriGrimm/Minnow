@@ -109,7 +109,7 @@
 }
 
 .mn-onboarding-primary-btn:focus-visible {
-  outline: 2px solid var(--mn-focus-ring, var(--mn-accent, var(--accent)));
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -208,7 +208,7 @@
 }
 
 .mn-onboarding-provider-grid .mn-onboarding-choice:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -271,7 +271,7 @@
 .mn-onboarding-choice.is-selected:focus-visible,
 .mn-onboarding-wallpaper-chip.is-selected:focus-visible,
 .mn-onboarding-model-row.is-selected:focus-visible {
-  outline: 2px solid var(--mn-focus-ring, var(--mn-accent));
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 

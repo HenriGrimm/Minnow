@@ -367,7 +367,7 @@ html.minnow-os-enabled {
 }
 
 .mn-os-app-switcher__tile:focus-visible {
-  outline: 2px solid var(--os-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 

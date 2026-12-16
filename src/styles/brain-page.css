@@ -137,7 +137,7 @@ html:not(.minnow-os-enabled) .brain-page.is-open {
 }
 
 .brain-rail__btn:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -455,7 +455,7 @@ html:not(.minnow-os-enabled) .brain-page.is-open {
 .brain-form-grid input:focus-visible,
 .brain-form-grid textarea:focus-visible,
 .brain-form-grid select:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--mn-accent) 45%, transparent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -866,7 +866,7 @@ html:not(.minnow-os-enabled) .brain-page.is-open {
 }
 
 .brain-edit-input:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--mn-accent) 45%, transparent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
   border-color: var(--mn-accent);
 }

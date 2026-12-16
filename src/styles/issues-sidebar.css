@@ -152,7 +152,7 @@
   .issues-sidebar__detail-host > .issues-detail { height: auto; min-height: 100%; flex: 0 0 100%; }
   .issues-sidebar .issues-detail__scroll { flex: none; overflow: visible; }
 }
-.issues-sidebar :is(button, input, textarea, select):focus-visible { outline: 2px solid var(--mn-accent); outline-offset: -2px; }
+.issues-sidebar :is(button, input, textarea, select):focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: -2px; }
 @media (hover: hover) and (pointer: fine) {
   .issues-sidebar__row:hover,
   .issues-sidebar__button:hover,

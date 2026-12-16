@@ -9,7 +9,7 @@
 .router-panel .mn-select-button { min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font: inherit; }
 .router-panel button { cursor: pointer; }
 .router-panel button:disabled { opacity: .5; cursor: default; }
-.router-panel :focus-visible { outline: 2px solid var(--mn-accent); outline-offset: 2px; }
+.router-panel :focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 .router-panel label { display: flex; align-items: center; gap: 8px; color: var(--mn-fg-muted); font-size: .85rem; min-width: 0; }
 .router-panel input[type=number] { width: 72px; }
 .router-panel .router-primary { background: var(--mn-accent); color: var(--mn-fg-on-accent); border-color: var(--mn-accent); }

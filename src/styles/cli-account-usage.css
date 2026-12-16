@@ -19,7 +19,7 @@
 .cli-account-usage__window progress[data-tone='danger']::-webkit-progress-value { background: var(--mn-danger); }
 .cli-account-usage__reset { grid-column: 1 / -1; color: var(--mn-fg-muted); font-size: 11px; }
 .cli-account-usage__metadata { margin-top: 16px; }
-.cli-account-usage__refresh:focus-visible, .cli-account-usage-trigger:focus-visible { outline: 2px solid var(--mn-focus-ring); outline-offset: 2px; }
+.cli-account-usage__refresh:focus-visible, .cli-account-usage-trigger:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 .cli-account-usage-trigger {
   flex-shrink: 0; min-height: 32px; padding: 4px 6px; border: 0; border-radius: var(--radius-sm);
   background: transparent; color: var(--mn-fg-muted); font: inherit; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer;
@@ -40,4 +40,4 @@
 .provider-account-usage .cli-account-usage__window strong { white-space: normal; overflow-wrap: anywhere; }
 .provider-account-usage-details { margin-block: 12px; color: var(--mn-fg-muted); font-size: 13px; }
 .provider-account-usage-details > summary { cursor: pointer; padding-block: 8px; }
-.provider-account-usage-details > summary:focus-visible { outline: 2px solid var(--mn-focus-ring); outline-offset: 2px; }
+.provider-account-usage-details > summary:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }

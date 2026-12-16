@@ -694,6 +694,7 @@ function buildBody(): HTMLElement {
   const body = el('div', 'scc-body');
 
   railEl = el('nav', 'scc-rail');
+  railEl.dataset.viewEntry = '';
   railEl.setAttribute('aria-label', 'Source control sections');
 
   let lastGroup = '';
