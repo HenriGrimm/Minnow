@@ -230,20 +230,29 @@ describe('createAnthropicGatewayFetch', () => {
   });
 });
 
-test('a failed gateway request is dumped under MINNOW_HOME, never the real home', async () => {
+test('a failed gateway request writes no conversation or response payload (#1474)', async () => {
   const previousHome = process.env.MINNOW_HOME;
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'minnow-gateway-dump-'));
   process.env.MINNOW_HOME = home;
   resetMinnowHomeCache();
   try {
-    const wrapped = createAnthropicGatewayFetch('https://opencode.ai', async () => new Response('gateway down', { status: 502 }));
-    const res = await wrapped('https://opencode.ai/zen/v1/messages', { method: 'POST', body: JSON.stringify({ model: 'm' }) });
+    const wrapped = createAnthropicGatewayFetch('https://opencode.ai', async () => new Response('gateway down: secret-reply', { status: 502 }));
+    const res = await wrapped('https://opencode.ai/zen/v1/messages', {
+      method: 'POST',
+      body: JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'secret-prompt' }] }),
+    });
     assert.equal(res.status, 502);
-    const dump = path.join(home, 'debug', 'anthropic-gateway-last-error.json');
-    for (let i = 0; i < 50 && !fs.existsSync(dump); i++) await new Promise((resolve) => setTimeout(resolve, 10));
-    assert.equal(JSON.parse(fs.readFileSync(dump, 'utf8')).responseText, 'gateway down');
+    // The caller still reads the original response.
+    assert.equal(await res.text(), 'gateway down: secret-reply');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    /** @param {string} dir @returns {string[]} */
+    const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true })
+      .flatMap((entry) => entry.isDirectory() ? walk(path.join(dir, entry.name)) : [path.join(dir, entry.name)]);
+    for (const file of walk(home)) {
+      const text = fs.readFileSync(file, 'utf8');
+      assert.doesNotMatch(text, /secret-prompt|secret-reply/, `${file} holds conversation data`);
+    }
   } finally {
-    // Restore, never unset: a late write must not fall through to the real home.
     if (previousHome !== undefined) process.env.MINNOW_HOME = previousHome;
     resetMinnowHomeCache();
     fs.rmSync(home, { recursive: true, force: true });
