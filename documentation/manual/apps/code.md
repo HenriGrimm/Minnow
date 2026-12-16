@@ -61,6 +61,10 @@ Open **Diff → History** to follow commits through forks and merges. Use **Hist
 
 Open **Source Control** from the workspace sidebar. The header shows the workspace, the selected repository in a multi-repo workspace, the checkout, and its current branch. **Changes** shows staged and unstaged files in that checkout. Open a diff, stage the intended files, enter a message, and select **Commit**. With an empty staged list, **Commit all files** stages and commits the changes in the selected repository. Check the branch before pushing.
 
+**Commit & push** pushes the commit it just made to the branch it was made on, even if the checkout switches branches in between. If that branch no longer has the commit, Minnow keeps the commit and says it was not pushed.
+
+When the workspace is not a Git repository, select **Set up git**. Minnow runs `git init`, adds a `.gitignore` if there is none, and makes a first commit. No model is involved. A new workspace has an **Initialize git** checkbox that does the same when it is created. Until the first commit, the header shows the branch with **No commits yet**.
+
 Use **History** to find the commit that introduced a change. Use **Branches** or **Worktrees** to inspect or switch checkouts. A worktree has its own files and branch, so look for uncommitted changes there before removing it.
 
 **Branches** shows local branches and fetched remote branches in one tree. A local branch with a matching remote has a **remote** badge; hover over the badge to see the matching refs. Branches marked **No local copy** offer **Check out locally**. Deleting a local branch keeps its remote copies; use the row’s remote actions to delete a specific copy from the server.
@@ -74,6 +78,8 @@ Every switch control (the chat's **Checkout** row, the composer's worktree menu,
 - With uncommitted files, Minnow asks whether to **Bring my changes** or **Leave changes** on the current branch. Changes that stay behind are saved and offered for restore when you return to that branch.
 - Git keeps a branch in one worktree at a time. When the branch or pull request is already checked out in another worktree, Minnow offers **Open worktree** (side panel and Source Control) or **Use that checkout** (a chat) instead of failing. Fork pull requests are matched by their tracking branch or head commit.
 - Chats on **Local** share the workspace folder and its branches. Switching from a chat asks first if other unarchived chats listed in the sidebar use that checkout, even if they're idle. Where available, **Switch in a new worktree** keeps the change to the current chat. **Switch workspace anyway** changes the branch for everyone using the selected checkout.
+- When a chat is running in the checkout you switch, including a chat running in its own worktree, Minnow asks before switching. **Keep current branch** sends nothing to Git.
+- A switch only ever changes branches. If no branch has that name, nothing changes, even when a file has the same name.
 - When a switch fails, the message names the cause, such as local changes that would be overwritten, a branch that is not fetched yet, or a running local action, and offers the matching action. The original Git output stays under **Technical details**.
 - When a local action is using the checkout, the picker shows **Waiting for** the action's name, with **Stop and switch** and **Try again**.
 - The branch list starts with **Recent**: branches you last switched to or from in that checkout. Use the arrow keys to move, **Enter** to switch and the left and right arrows to change tabs.

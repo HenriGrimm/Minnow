@@ -16,6 +16,8 @@ import {
 } from '../../server/workspace/initialize-git.js';
 import { BASELINE_GITIGNORE_CONTENT } from '../../server/workspace/baseline-gitignore.js';
 import { handleWorkspaceRequest } from '../../server/workspace/middleware.js';
+import { setWorkspaceRoot } from '../../server/workspace/root.js';
+import { useScratchHome } from '../helpers/scratch-home.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -160,10 +162,23 @@ describe('initialize workspace git', () => {
     assert.ok(!files.some((file) => file.includes('node_modules')));
   });
 
-  test('POST /api/workspace/initialize-git honors workspaceRoot', async () => {
+  test('POST /api/workspace/initialize-git refuses a folder that is not an allowed workspace', async () => {
+    const dir = path.join(tmpRoot, 'not-allowed');
+    await fs.mkdir(dir, { recursive: true });
+    const response = await httpPost(baseUrl, '/api/workspace/initialize-git', { workspaceRoot: dir });
+    assert.equal(response.status, 400);
+    assert.match(response.json.error, /allowlist/);
+    await assert.rejects(fs.access(path.join(dir, '.git')));
+    await assert.rejects(fs.access(path.join(dir, '.gitignore')));
+  });
+
+  test('POST /api/workspace/initialize-git honors workspaceRoot', async (t) => {
+    const scratch = useScratchHome('minnow-initialize-git-home');
+    t.after(() => scratch.restore());
     const dir = path.join(tmpRoot, 'api-fresh');
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, 'app.js'), 'console.log(1)\n', 'utf8');
+    await setWorkspaceRoot(dir);
 
     const response = await httpPost(baseUrl, '/api/workspace/initialize-git', {
       workspaceRoot: dir,

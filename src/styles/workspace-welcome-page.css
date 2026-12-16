@@ -206,6 +206,29 @@
   margin-bottom: 12px;
 }
 
+/* "Initialize git" on a new folder. The row is a 24px target; the hint sits under the label text. */
+.welcome-page__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.welcome-page__check input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--mn-accent);
+}
+
+.welcome-page__check-hint {
+  margin-left: 24px;
+  word-break: normal;
+}
+
 .welcome-page__folders > .welcome-page__field {
   margin-top: 0;
 }

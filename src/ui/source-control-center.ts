@@ -176,6 +176,8 @@ let checkoutWorkspace = '';
 let checkoutVersion = 0;
 let scopeRequest = 0;
 let currentBranch = '';
+/** The branch of a repository with no commits yet ('' otherwise). Git lists no branches there. */
+let unbornBranch = '';
 let localBranches: string[] = [];
 let remoteBranches: string[] = [];
 let lockedLocalBranches: string[] = [];
@@ -835,10 +837,11 @@ const gitStatePoll = createPollingTask(async signal => {
   }
 
   setNoRepo(false);
+  unbornBranch = status.unborn ? status.branch ?? '' : '';
   const branchResult = await gitBranches(cwd, signal);
   if (!current()) return;
   if (branchResult.ok) {
-    currentBranch = branchResult.current ?? '';
+    currentBranch = branchResult.current || unbornBranch;
     localBranches = filterUserFacingBranches(branchResult.local ?? []);
     remoteBranches = branchResult.remote ?? [];
     lockedLocalBranches = branchResult.lockedLocal ?? [];
@@ -931,8 +934,9 @@ function paintHeader(): void {
 
   if (branchBtn) {
     const label = branchBtn.querySelector('.scc-btn__label');
-    if (label) label.textContent = currentBranch || 'detached';
-    branchBtn.title = currentBranch ? `On ${currentBranch} — click to switch` : 'Detached HEAD';
+    if (label) label.textContent = unbornBranch ? `${unbornBranch} · No commits yet` : currentBranch || 'detached';
+    branchBtn.title = unbornBranch ? `${unbornBranch} has no commits yet. Make the first commit to start its history.`
+      : currentBranch ? `On ${currentBranch} — click to switch` : 'Detached HEAD';
   }
 
   const currentRepo = currentRepository();
@@ -1294,6 +1298,7 @@ function changeCwd(next: string | undefined, repoId?: string): void {
   gitStatePoll.cancel();
   forge = null;
   currentBranch = '';
+  unbornBranch = '';
   localBranches = [];
   remoteBranches = [];
   lockedLocalBranches = [];
@@ -1894,6 +1899,7 @@ export function resetSourceControlCenterForTests(): void {
   fetchBtn = pullBtn = pushBtn = null;
   syncAllByWorkspace.clear();
   currentBranch = '';
+  unbornBranch = '';
   localBranches = [];
   remoteBranches = [];
   lockedLocalBranches = [];

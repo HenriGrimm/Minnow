@@ -323,6 +323,53 @@ describe('welcome-page', { concurrency: false }, () => {
     setLocalServerAvailable(false);
   });
 
+  test('a new folder is set up with git when Initialize git is on, and the choice is remembered', async () => {
+    const window = setupWelcomeDom();
+    resetWelcomeStateForTests();
+    resetWorkspaceStateForTests();
+    setLocalServerAvailable(true);
+    window.localStorage.clear();
+    globalThis.localStorage = window.localStorage;
+    const html = await fs.readFile(new URL('../../index.html', import.meta.url), 'utf8');
+    document.body.innerHTML = html.match(/<main id="welcomeView"[\s\S]*?<\/main>/)[0] + '<span id="sDot"></span><span id="sText"></span>';
+    const originalFetch = globalThis.fetch;
+    const inits = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url) === '/api/workspace/initialize-git') {
+        inits.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true, createdRepo: true, committed: true }), { status: 200 });
+      }
+      if (String(url) === '/api/workspace' && init?.method === 'PUT') {
+        return new Response(JSON.stringify({ error: 'stop here' }), { status: 400 });
+      }
+      return originalFetch(url, init);
+    };
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+    try {
+      initWelcomePage();
+      document.getElementById('btnWelcomeCreateRemote').click();
+      await tick();
+      assert.equal(document.getElementById('welcomeInitGitField').classList.contains('hidden'), true, 'clones bring their own history');
+      document.getElementById('btnWelcomeCreateCancel').click();
+      document.getElementById('btnWelcomeCreateProject').click();
+      await tick();
+      const box = document.getElementById('welcomeInitGit');
+      assert.equal(document.getElementById('welcomeInitGitField').classList.contains('hidden'), false);
+      assert.equal(box.checked, true, 'on by default');
+      box.checked = false;
+      box.dispatchEvent(new window.Event('change'));
+      assert.equal(window.localStorage.getItem('minnow.newWorkspace.initGit.v1'), '0');
+      document.getElementById('btnWelcomeCreateCancel').click();
+      document.getElementById('btnWelcomeCreateProject').click();
+      await tick();
+      assert.equal(document.getElementById('welcomeInitGit').checked, false, 'remembered');
+    } finally {
+      globalThis.fetch = originalFetch;
+      setLocalServerAvailable(false);
+    }
+    assert.deepEqual(inits, []);
+  });
+
   test('a workspace made from several folders keeps the first as its main one', async () => {
     setupWelcomeDom();
     resetWelcomeStateForTests();

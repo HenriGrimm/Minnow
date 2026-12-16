@@ -243,8 +243,33 @@ function showCreatePanel(show: boolean, fromRemote = false): void {
   }
 }
 
+const INIT_GIT_PREF = 'minnow.newWorkspace.initGit.v1';
+
+/** "Initialize git" stays as the user last left it; on by default. */
+function readInitGitPref(): boolean {
+  try { return localStorage.getItem(INIT_GIT_PREF) !== '0'; } catch { return true; }
+}
+
+function writeInitGitPref(on: boolean): void {
+  try { localStorage.setItem(INIT_GIT_PREF, on ? '1' : '0'); } catch { /* private mode */ }
+}
+
+/** Only a brand-new folder is initialized; clones and picked folders bring their own history. */
+function syncInitGitField(): void {
+  const show = createPanelOpen && !createRemoteMode && getSetupFolders().length === 0;
+  document.getElementById('welcomeInitGitField')?.classList.toggle('hidden', !show);
+  document.getElementById('welcomeInitGitHint')?.classList.toggle('hidden', !show);
+  const box = document.getElementById('welcomeInitGit') as HTMLInputElement | null;
+  if (box && !box.dataset.bound) {
+    box.dataset.bound = '1';
+    box.addEventListener('change', () => writeInitGitPref(box.checked));
+  }
+  if (box && show) box.checked = readInitGitPref();
+}
+
 /** Without folders, Minnow makes one named after the workspace; with them, nothing new is created. */
 function syncSetupFolders(): void {
+  syncInitGitField();
   const picked = getSetupFolders().length > 0;
   document.getElementById('welcomeLocationHint')?.classList.toggle('hidden', picked);
   const label = document.getElementById('welcomeLocationLabel');
@@ -848,6 +873,8 @@ async function onCreateProjectSubmit(): Promise<void> {
     }
   }
   const withFolders = !createRemoteMode && getSetupFolders().length > 0;
+  const initGit = !createRemoteMode && !withFolders
+    && (document.getElementById('welcomeInitGit') as HTMLInputElement | null)?.checked !== false;
   const validationError = withFolders ? null : createRemoteMode ? validateRemoteFolderName(name) : validateProjectFolderName(name);
   if (validationError) {
     showCreateError(validationError);
@@ -879,6 +906,16 @@ async function onCreateProjectSubmit(): Promise<void> {
     if (!info) {
       setStatus('ok', 'Workspace unchanged');
       return;
+    }
+    if (initGit) {
+      if (progress) progress.textContent = 'Setting up git…';
+      const { initializeWorkspaceGit } = await import('../state/initialize-git');
+      const git = await initializeWorkspaceGit(created.path);
+      // The workspace exists either way; say what is missing instead of undoing it.
+      if (!git.ok) {
+        const { showToast } = await import('./toast');
+        showToast(`Workspace created, but git was not set up: ${git.error ?? 'unknown error'}. Use Set up git in Source Control.`, 'error');
+      }
     }
     setCreateBusy(false);
     showCreatePanel(false);

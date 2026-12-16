@@ -751,6 +751,11 @@
         <span id="welcomeLocationLabel">Location:</span> <code id="welcomeParentPath"></code>
         <button type="button" class="welcome-page__link-btn" id="btnWelcomeChangeParent">Change location</button>
       </p>
+      <label id="welcomeInitGitField" class="welcome-page__check">
+        <input type="checkbox" id="welcomeInitGit" checked aria-describedby="welcomeInitGitHint">
+        <span>Initialize git</span>
+      </label>
+      <p id="welcomeInitGitHint" class="welcome-page__parent-hint welcome-page__check-hint">Runs git init, adds a .gitignore and makes a first commit, so Source Control and worktree chats work from the start.</p>
       <p id="welcomeCreateError" class="welcome-page__error hidden" role="alert"></p>
       <p id="welcomeCreateProgress" class="welcome-page__parent-hint hidden" role="status" aria-live="polite"></p>
       <div class="welcome-page__create-actions">
