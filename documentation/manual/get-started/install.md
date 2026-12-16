@@ -17,7 +17,7 @@ Select **Set up later** or press **Escape** to close setup. Run it again from **
 
 **Open folder** browses the folders on this computer. To go straight to a folder, type or paste its path in **Folder path** and press **Enter**; a path that starts with `~` starts in your home folder. Folders whose names start with a dot stay hidden until you turn on **Show hidden folders**, and Minnow remembers that choice. While the workspace opens, the picker shows **Opening** and the folder name.
 
-To relocate an existing project, close it and select **Move project** on its row in the workspace picker. Choose an existing destination folder on the same drive, then confirm. Minnow moves the entire project folder, including uncommitted and ignored files, and keeps its chats, chat groups, issues, and project memory. Open the project again from its new location in the list.
+To relocate an existing project, close it and select **Move project** on its row in the workspace picker. Choose an existing destination folder on the same drive, then confirm. Minnow moves the entire project folder, including uncommitted and ignored files, and keeps its chats, chat groups, issues, and project memory. Open the project again from its new location in the list. To give a project a different name, select **Rename project** on its row. Only the name changes: the folder on disk, its chats and its settings stay as they are. When you create a workspace, **Change location** chooses the folder the new project is created in, for this project only; **Change default folder** changes where new projects go by default.
 
 If you moved the folder yourself, its row shows **Locate…**. Choose the folder's new place to keep the project's chats and settings.
 

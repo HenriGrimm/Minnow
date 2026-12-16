@@ -215,6 +215,37 @@ describe('welcome-page recents open state', { concurrency: false }, () => {
   });
 });
 
+describe('welcome-page project rename (#1484)', { concurrency: false }, () => {
+  test('Rename on a recent row renames that project, not the open one', async () => {
+    setupWelcomeDom();
+    resetWelcomeStateForTests();
+    setLocalServerAvailable(true);
+    const base = globalThis.fetch;
+    const sent = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('/api/workspace/name') && init?.method === 'PUT') {
+        sent.push(JSON.parse(init.body));
+        return { ok: true, json: async () => ({ ok: true, path: '/projects/old', name: 'Old app', customName: true, folders: [] }) };
+      }
+      return base(url, init);
+    };
+    await renderWelcomeRecentsForTest();
+    const rename = document.querySelector('#welcomeRecentsList .welcome-page__recents-rename');
+    assert.ok(rename);
+    assert.equal(rename.getAttribute('aria-label'), 'Rename project: old');
+    rename.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const input = document.querySelector('.app-dialog input, [role="dialog"] input');
+    assert.ok(input, 'prompt opens');
+    input.value = 'Old app';
+    const confirm = [...document.querySelectorAll('[role="dialog"] button, .app-dialog button')].find((b) => b.textContent === 'Rename');
+    confirm.click();
+    for (let i = 0; i < 20 && !sent.length; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.deepEqual(sent, [{ name: 'Old app', workspace: '/projects/old' }]);
+    globalThis.fetch = base;
+  });
+});
+
 describe('welcome-page', { concurrency: false }, () => {
   test('Open project starts browsing at the configured project location', async () => {
     const window = setupWelcomeDom();
