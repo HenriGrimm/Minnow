@@ -172,9 +172,9 @@ function claudeCatalogForVersion(version) {
       };
     }),
     // Listed through their aliases; kept for chats bound to the pinned id.
-    { ...sonnet, alias_of: 'sonnet' },
-    { ...opus, alias_of: 'opus' },
-    { ...haiku, alias_of: 'haiku' },
+    { ...sonnet, alias_of: 'sonnet', display_name: claudeDisplayName('', sonnet.id) },
+    { ...opus, alias_of: 'opus', display_name: claudeDisplayName('', opus.id) },
+    { ...haiku, alias_of: 'haiku', display_name: claudeDisplayName('', haiku.id) },
   ];
 }
 
@@ -367,6 +367,35 @@ export async function listAgentCliModelsWithConfig(providerId, options = {}) {
   return applyContext(codexCatalogRows(await fetchCodexModelCatalog(options)));
 }
 
+/**
+ * "5.5" from claude-opus-5-5, "4.5" from claude-sonnet-4-5-20250929, or null.
+ * @param {string} modelId
+ */
+export function claudeModelVersion(modelId) {
+  const match = /^claude-(?:opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?(?:\[1m\])?$/i.exec(modelId);
+  return match ? (match[2] ? `${match[1]}.${match[2]}` : match[1]) : null;
+}
+
+/**
+ * A Claude model's name always carries its version (#1500): the CLI names some
+ * aliases "Opus" or "Sonnet (1M context)" with no number.
+ * @param {string} label
+ * @param {string} resolved
+ */
+export function claudeDisplayName(label, resolved) {
+  const version = claudeModelVersion(resolved);
+  const family = /^claude-(opus|sonnet|haiku|fable)/i.exec(resolved)?.[1];
+  let name = label.trim();
+  if (!name && family && version) name = `${family[0].toUpperCase()}${family.slice(1).toLowerCase()} ${version}`;
+  if (!name) return undefined;
+  if (!/^Claude\b/i.test(name)) name = `Claude ${name}`;
+  if (version && !/\d/.test(name.replace(/\([^)]*\)/g, ''))) {
+    // "Claude Sonnet (1M context)" → "Claude Sonnet 5.5 (1M context)".
+    name = name.replace(/^(Claude\s+\S+)/i, `$1 ${version}`);
+  }
+  return name;
+}
+
 /** Keep CLI model values for requests, adding pinned IDs only when the CLI resolves them. */
 export function claudeCatalogRows(models, fallback = []) {
   const rows = new Map();
@@ -386,7 +415,7 @@ export function claudeCatalogRows(models, fallback = []) {
     const preferred = model.defaultEffort
       ?? (/^claude-(?:opus|sonnet|haiku)-5-5/.test(resolved) ? 'medium' : known?.reasoning?.default ?? 'high');
     const label = typeof model.displayName === 'string' ? model.displayName.trim() : '';
-    const name = label ? (/^Claude\b/i.test(label) ? label : `Claude ${label}`) : undefined;
+    const name = claudeDisplayName(label, resolved);
     // Fable 5.2 requires an explicit native /fast opt-in even with fastMode set.
     const supportsFastMode = model.supportsFastMode === true && !/^claude-fable-5-2\b/i.test(resolved);
     const row = { id, type: 'llm', state: 'loaded', owned_by: 'anthropic', api: 'agent-cli-v1',
@@ -401,8 +430,11 @@ export function claudeCatalogRows(models, fallback = []) {
     rows.set(id, row);
     // The pinned model behind an alias is listed once, through the alias. Its row
     // stays (marked alias_of) so chats already bound to the pinned id keep working.
-    if (resolved && resolved !== id && !rows.has(resolved)) {
-      rows.set(resolved, { ...row, id: resolved, alias_of: id, ...(name ? { display_name: name } : {}) });
+    if (resolved && resolved !== id) {
+      const pinned = rows.get(resolved);
+      if (!pinned) rows.set(resolved, { ...row, id: resolved, alias_of: id, ...(name ? { display_name: name } : {}) });
+      // The CLI listed the pinned id on its own before this alias: list it once, through the alias (#1500).
+      else if (!pinned.alias_of) rows.set(resolved, { ...pinned, alias_of: id });
     }
   }
   return [...rows.values()];

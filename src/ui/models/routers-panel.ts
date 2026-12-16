@@ -219,8 +219,10 @@ export async function mountRoutersPanel(): Promise<void> {
       }));
       return (catalogs.find((catalog) => catalog.provider.id === provider.id)?.models || [])
         .filter((model) => model.type === 'llm' || model.type === 'vlm' || !model.type || isDecisionModelId(model.id))
+        // A pinned twin is listed once, through its alias, as in every other picker (#1500).
+        .filter((model) => !model.alias_of)
         .map((model) => ({ providerId: provider.id, modelId: model.id, providerLabel: provider.label,
-          label: formatModelLabel({ id: model.id, quantization: model.quantization }).optionText,
+          label: formatModelLabel({ id: model.id, display_name: model.display_name, quantization: model.quantization }).optionText,
           detail: isDecisionModelId(model.id) ? 'Task evaluator' : formatRouterTierLabel(guessRouterTier(model.id)),
         }));
     });

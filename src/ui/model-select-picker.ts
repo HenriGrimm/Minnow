@@ -1,3 +1,4 @@
+import { getUnreachableProviders } from '../providers/provider-health';
 import { modelCache } from '../app-state';
 import { isServerStorageMode } from '../config/storage-mode';
 import { decodeModelSelectKey, encodeModelSelectKey } from '../lib/model-select-key';
@@ -1685,10 +1686,24 @@ export function renderModelSelectMenuRows(
       group.entries.push(entry);
       if (preferences.favorites.includes(favoriteKeyForEntry(entry))) group.hasFavorites = true;
     }
+    // Providers that could not be reached stay in the rail, dimmed, saying what to do.
+    if (hostFilter === 'all' && libraryFilter === 'all') {
+      for (const problem of getUnreachableProviders()) {
+        if (groups.has(problem.providerId)) continue;
+        groups.set(problem.providerId, { id: problem.providerId, label: problem.label, local: isLocalProviderId(problem.providerId),
+          entries: [], hasFavorites: false, problem: { title: problem.title, hint: problem.hint } });
+      }
+    }
     const selectedOption = options.find(option => option.value === selectedValue);
     renderModelProviderBrowser(menu, [...groups.values()],
       entries.filter(entry => preferences.favorites.includes(favoriteKeyForEntry(entry))), appendEntry, rerender,
-      selectedOption && providerIdForOption(selectedOption));
+      selectedOption && providerIdForOption(selectedOption), {
+        retry: () => { void import('../api/models').then((m) => m.fetchModels({ refresh: true })).then(rerender).catch(() => {}); },
+        openProviders: () => {
+          closeModelSelectMenu();
+          void import('./settings-page').then((settings) => settings.openSettings('providers'));
+        },
+      });
   }
   menu.scrollTop = scrollTop;
   // Command-palette convention: while searching, the first match is highlighted so Enter picks it.

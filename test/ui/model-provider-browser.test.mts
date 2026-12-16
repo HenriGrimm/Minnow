@@ -9,6 +9,7 @@ import { handleModelProviderBrowserKeydown, renderModelProviderBrowser, resetMod
 import { resolveModelHostFilterLoadUnloadValue } from '../../src/ui/model-host-filter-context.ts';
 import { mountAuxiliaryModelSelectCombobox, unmountAuxiliaryModelSelectCombobox, renderModelSelectMenuRows, setModelHostFilter, setModelLibraryFilter, setModelLocalLoadFilter, setModelSearchQuery } from '../../src/ui/model-select-picker.ts';
 import { teardownHappyDomAsync } from '../os/dom-helpers.mts';
+import { describeProviderProblem, resetProviderHealthForTests, setProviderCatalogResults } from '../../src/providers/provider-health.ts';
 
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: window.localStorage });
 Object.defineProperty(globalThis, 'Event', { configurable: true, value: window.Event });
@@ -35,6 +36,28 @@ describe('provider browser', { concurrency: false }, () => {
     }
     document.body.append(select, menu); render();
   });
+  test('an unreachable provider stays in the rail, dimmed, and says what to do', () => {
+    setProviderCatalogResults([
+      { provider: { id: 'lmstudio', label: 'LM Studio', baseUrl: 'http://localhost:1234' } as never, models: [], error: 'fetch failed' },
+      { provider: { id: 'claude', label: 'Claude Code', baseUrl: '' } as never, models: [{}], error: undefined },
+    ]);
+    try {
+      render();
+      const tab = provider('lmstudio');
+      assert.ok(tab.classList.contains('model-browser-provider--problem'));
+      assert.notEqual(menu.querySelector<HTMLElement>('.model-select-option')?.dataset.value, undefined, 'a reachable provider opens first');
+      tab.click();
+      assert.match(menu.querySelector('.model-browser-problem')!.textContent!, /LM Studio isn't running.*Start it, or pick another model/);
+    } finally {
+      resetProviderHealthForTests();
+    }
+  });
+
+  test('provider problems are named in plain words', () => {
+    assert.equal(describeProviderProblem({ id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com' }, 'HTTP 401 Unauthorized').title, 'OpenAI needs a key');
+    assert.equal(describeProviderProblem({ id: 'gw', label: 'Gateway', baseUrl: 'https://gw.example' }, 'fetch failed').title, "Can't reach Gateway");
+  });
+
   test('opens the selected provider and separates identical models on different connections', () => {
     assert.equal(menu.querySelectorAll('.model-browser-provider').length, 3);
     assert.equal(menu.querySelector<HTMLElement>('.model-select-option')?.dataset.value, key('claude'));

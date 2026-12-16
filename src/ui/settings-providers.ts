@@ -1186,7 +1186,7 @@ export function createProviderSettingsRow(
   const identity = el('span', 'settings-providers-row-identity');
   const title = el('span', 'settings-providers-row-title');
   title.append(el('span', 'settings-providers-name', provider.label));
-  if (active) title.append(el('span', 'models-provider-active', 'Active'));
+  if (active) title.append(el('span', 'models-provider-active', 'Default for new chats'));
   identity.append(title, el('span', 'settings-providers-endpoint', provider.baseUrl));
   const edit = createButton({ label: 'Edit', variant: 'ghost', size: 'sm', className: 'settings-providers-edit' });
   edit.setAttribute('aria-label', `Edit ${provider.label}`);
