@@ -785,7 +785,8 @@ test('phone send and Stop use the server command API and keep drafts outside the
   assert.equal(chat.composerDraft, 'Unsent PC draft');
   assert.equal(chat.history.length, 0);
   stopGeneration(CHAT);
-  await new Promise(resolve => setTimeout(resolve, 10));
+  // Stop goes out after a dynamic import; wait for it rather than a fixed 10 ms (slow CI runners).
+  for (let waited = 0; commands.length < 2 && waited < 2000; waited += 10) await new Promise(resolve => setTimeout(resolve, 10));
   assert.deepEqual(commands.map(command => command.action), ['send', 'stop']);
   assert.equal(commands[0].text, 'Phone draft');
 });
