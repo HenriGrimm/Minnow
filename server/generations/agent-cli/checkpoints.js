@@ -47,7 +47,8 @@ export function queueCliCheckpoint(session, record) {
   session.checkpointWrite = write;
   return write;
 }
-export async function removeCliCache(dir) { await fs.rm(owned(dir), { recursive: true, force: true, maxRetries: 5 }); }
+// A CLI that just exited can keep Windows handles on its folder for seconds.
+export async function removeCliCache(dir) { await fs.rm(owned(dir), { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }); }
 export async function pruneCliCaches() {
   const entries = await fs.readdir(root(), { withFileTypes: true }).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
   for (const entry of entries) {

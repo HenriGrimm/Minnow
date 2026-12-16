@@ -560,3 +560,35 @@ for (const handoff of [false, true]) test(`Claude retains its process with trimm
   assert.equal(third.state.status, 'complete', third.state.errorMessage);
   assert.equal(third.rows.at(-1).minnow_cli.continuation, 'resumed');
 });
+
+test('a CLI whose exit is never reported does not lock its chat out of a new CLI', async () => {
+  kind = 'claude';
+  const { spawnSync } = await import('node:child_process');
+  // A real pid that has already exited: the process table, not node-pty's
+  // exit event, must confirm the termination.
+  const deadPid = spawnSync(process.execPath, ['-e', '']).pid;
+  let opened = 0;
+  __setAgentCliSessionMocksForTests({
+    prepareInvocation: async input => ({ transport: 'claude-interactive', keepStdinOpen: true,
+      stdin: JSON.stringify({ message: { content: input.prompt } }), env: input.bridgeConfig.env }),
+    openInteractive: async () => {
+      opened++;
+      const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.exitCode = null;
+      if (opened === 1) {
+        child.pid = deadPid;
+        return { child, done: new Promise(() => {}), stop: async () => {},
+          send: async () => { throw new Error('Claude interactive session ended without reporting an exit.'); } };
+      }
+      return { child, done: new Promise(() => {}), beforeHandoff: async () => null,
+        stop: async () => { child.exitCode = 0; child.emit('close', 0); },
+        send: async () => { child.stdout.write(`${JSON.stringify({ type: 'result', subtype: 'success' })}\n`); } };
+    },
+  });
+  const messages = [{ role: 'user', content: 'Hello.' }];
+  const first = await generate('lost-exit', messages, { settings: { interactive: true } });
+  assert.equal(first.outcome.outcome, 'fatal');
+  await new Promise(resolve => setTimeout(resolve, 2600));
+  const second = await generate('lost-exit', messages, { settings: { interactive: true } });
+  assert.equal(second.state.status, 'complete', second.state.errorMessage);
+  assert.equal(opened, 2);
+});

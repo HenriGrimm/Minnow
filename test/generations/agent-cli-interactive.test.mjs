@@ -359,3 +359,45 @@ test('private MCP prompt delivery is authenticated, single use and supports imag
   assert.deepEqual(result.messages[1].content, { type: 'image', data: 'aGVsbG8=', mimeType: 'image/png' });
   assert.equal((await fetch(url, { method: 'POST', headers, body })).status, 409);
 });
+
+test('a PTY that dies without reporting onExit still settles the session from the process table', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-interactive-lost-exit-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const cwd = path.join(root, 'work'); await fs.mkdir(cwd);
+  let ready, gone = false;
+  const bridge = { ready: new Promise(resolve => { ready = resolve; }), queuePrompt: () => `/mcp__minnow__message ${'a'.repeat(32)}` };
+  // node-pty on Windows: kill() and process death never reach onExit.
+  const run = await openClaudeInteractive({ command: 'fake-claude', args: [], cwd, env: {}, transport: 'claude-interactive' }, {
+    bridge, nativeId: randomUUID(), configRoot: path.join(root, 'config'), exitWatchMs: 20,
+    isPidAlive: () => !gone,
+    spawnPty: () => ({ pid: 0, onData: () => {}, onExit: () => {},
+      write() {}, kill() {} }),
+  });
+  t.after(() => run.stop());
+  const events = [];
+  run.child.stdout.on('data', chunk => { for (const line of chunk.toString().trim().split('\n')) events.push(JSON.parse(line)); });
+  ready(true);
+  await run.send('Work on it.');
+  gone = true;
+  const exit = await Promise.race([run.done, delay(2000).then(() => null)]);
+  assert.ok(exit, 'done must settle once the process is gone');
+  assert.equal(run.child.exitCode, 1);
+  assert.ok(events.some(e => e.type === 'result' && e.is_error && /ended without reporting an exit/.test(e.error)),
+    'an in-flight turn learns its CLI is gone');
+});
+
+test('stop confirms a silent PTY exit instead of leaving done pending', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-interactive-stop-exit-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  const cwd = path.join(root, 'work'); await fs.mkdir(cwd);
+  let killed = false;
+  const bridge = { ready: Promise.resolve(true), queuePrompt: () => `/mcp__minnow__message ${'a'.repeat(32)}` };
+  const run = await openClaudeInteractive({ command: 'fake-claude', args: [], cwd, env: {}, transport: 'claude-interactive' }, {
+    bridge, nativeId: randomUUID(), configRoot: path.join(root, 'config'), exitWatchMs: 60_000,
+    isPidAlive: () => !killed,
+    spawnPty: () => ({ pid: 0, onData: () => {}, onExit: () => {}, write() {}, kill() { killed = true; } }),
+  });
+  await run.stop();
+  assert.equal(killed, true);
+  assert.ok(await Promise.race([run.done.then(() => true), delay(500).then(() => false)]), 'stop must settle done');
+});

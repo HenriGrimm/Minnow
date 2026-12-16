@@ -31,6 +31,7 @@ const sessions = createCliSessionPool('stream-json', closing, closeSession);
 const HANDOFF_QUIET_MS = 200;
 const MCP_DISPATCH_STALL_SECONDS = 30;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
+const UNCONFIRMED_EXIT_POLL_MS = 2000;
 // A failed Cursor ACP preflight costs a full CLI start (~5 s) before replay
 // begins. Remember it per provider model instead of repeating it every turn.
 const ACP_RETRY_MS = 30 * 60_000;
@@ -166,7 +167,7 @@ async function receiveToolCall(session, call) {
 }
 
 async function createSession({ key, state, runtime, candidate, body, settings, controller, identity, fingerprint, method }) {
-  await Promise.all([...closing].filter(row => row.key === key).map(row => row.closePromise));
+  await Promise.all([...closing].filter(row => row.key === key).map(row => row.closePromise?.catch(() => {})));
   const kind = settings.kind === 'cursor-agent' ? 'cursor' : settings.kind;
   const interactive = kind === 'claude' && settings.interactive !== false && process.env.MINNOW_CLAUDE_LEGACY_PRINT !== '1' && process.env.MINNOW_AGENT_CLI_REPLAY !== '1'
     && (!agentCliSessionIsMocked() || settings.interactive === true);
@@ -218,9 +219,20 @@ async function createSession({ key, state, runtime, candidate, body, settings, c
       session.method = 'rebuilt'; session.reason = 'Saved native conversation unavailable.';
     }
     if (skipAcp) session.reason = `Cursor ACP unavailable: ${acpFailure.reason} Using isolated replay.`;
-    if (persistent && !session.resume) await removeCliCache(session.cacheDir);
+    let workDir = 'work';
+    if (persistent && !session.resume) {
+      try { await removeCliCache(session.cacheDir); }
+      catch (error) {
+        if (!['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error?.code)) throw error;
+        // Windows can hold an exiting CLI's folder for a while after the
+        // process is gone. Drop the stale checkpoint and start beside it
+        // rather than failing the turn; the old folder goes at its next close.
+        await rm(join(session.cacheDir, 'checkpoint.json'), { force: true });
+        workDir = `work-${randomUUID().slice(0, 8)}`;
+      }
+    }
     if (persistent) {
-      session.tempDir = join(session.cacheDir, 'work');
+      session.tempDir = join(session.cacheDir, workDir);
       await mkdir(session.tempDir, { recursive: true, mode: 0o700 });
     } else {
       const root = join(getMinnowHome(), 'tmp', 'agent-cli');
@@ -399,7 +411,7 @@ async function closeSession(session, { forget = false } = {}) {
     await session.preparation;
     await session.processRun?.stop({ graceful: true }).catch(() => {});
     const child = session.processRun?.child;
-    if (child?.pid && child.exitCode == null && child.signalCode == null) {
+    if (child?.pid && child.exitCode == null && child.signalCode == null && !session.exitConfirmed) {
       // Preserve both the private files and process reservation until exit is
       // confirmed. A replacement must never race a still-running native CLI.
       session.terminationUnconfirmed = true; session.clean = false; session.cleanRecord = null;
@@ -410,32 +422,46 @@ async function closeSession(session, { forget = false } = {}) {
       await session.bridge?.close().catch(() => {});
       session.release?.(); session.release = null;
       updateAgentCliSessionOutput(session.capture, { sessionState: 'closed', reason: 'CLI process termination could not be confirmed.' });
-      void session.processRun.done.then(() => {
+      // The exit event is the usual confirmation. When it never arrives the
+      // process table decides, or this chat could never start a CLI again.
+      const confirmed = () => {
+        clearInterval(watch);
         if (!session.terminationUnconfirmed) return;
-        session.terminationUnconfirmed = false; session.closePromise = null;
+        session.terminationUnconfirmed = false; session.exitConfirmed = true; session.closePromise = null;
         void closeSession(session, { forget }).catch(() => {});
-      }).catch(() => {});
+      };
+      const watch = setInterval(() => { if (!pidAlive(child.pid)) confirmed(); }, UNCONFIRMED_EXIT_POLL_MS);
+      watch.unref?.();
+      void session.processRun.done.then(confirmed, confirmed);
       return;
     }
-    session.active?.finish('exit');
-    endAgentCliOutput(session.capture, session.exit?.code);
-    await session.bridge?.close().catch(() => {});
-    await session.invocation?.cleanup?.().catch(() => {});
-    await session.checkpointWrite?.catch(() => {});
-    if (session.clean && session.cleanRecord && !session.cleanRecord.pendingCalls && session.kind === 'claude' && !forget) {
-      const nativeDigest = await snapshotClaudeSession(session, { allowClosed: true }).catch(() => null);
-      await queueCliCheckpoint(session, { ...session.cleanRecord, nativeDigest,
-        nativeBytes: session.nativeVerifiedPrefix?.bytes, clean: Boolean(nativeDigest) });
+    try {
+      session.active?.finish('exit');
+      endAgentCliOutput(session.capture, session.exit?.code);
+      await session.bridge?.close().catch(() => {});
+      await session.invocation?.cleanup?.().catch(() => {});
+      await session.checkpointWrite?.catch(() => {});
+      if (session.clean && session.cleanRecord && !session.cleanRecord.pendingCalls && session.kind === 'claude' && !forget) {
+        const nativeDigest = await snapshotClaudeSession(session, { allowClosed: true }).catch(() => null);
+        await queueCliCheckpoint(session, { ...session.cleanRecord, nativeDigest,
+          nativeBytes: session.nativeVerifiedPrefix?.bytes, clean: Boolean(nativeDigest) }).catch(() => {});
+      }
+      if (session.kind === 'claude' && (session.persistent || session.transport === 'claude-interactive')) await removeOwnedClaudeTranscript(session).catch(() => {});
+      if (forget && session.cacheDir) await removeCliCache(session.cacheDir).catch(() => {});
+      if (session.tempDir) await rm(session.tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
+    } finally {
+      // A failed cleanup step must never keep the admission slot or the
+      // process reservation: either one leaked stalls every later CLI turn.
+      session.release?.(); session.release = null;
+      closing.delete(session);
     }
-    if (session.kind === 'claude' && (session.persistent || session.transport === 'claude-interactive')) await removeOwnedClaudeTranscript(session).catch(() => {});
-    if (forget && session.cacheDir) {
-      await removeCliCache(session.cacheDir);
-    }
-    if (session.tempDir) await rm(session.tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
-    session.release?.();
-    if (!session.processRun?.child?.pid || session.processRun.child.exitCode != null || session.processRun.child.signalCode != null) closing.delete(session);
   })();
   return session.closePromise;
+}
+
+function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
 }
 
 async function startProcess(session, signal) {

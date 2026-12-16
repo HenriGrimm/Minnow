@@ -75,7 +75,14 @@ export function createInteractiveTranscript(files) {
 
 /** Real interactive Claude. Model output comes from documented hooks and native
  * transcripts. The terminal is used only for startup and a fixed MCP command. */
-export async function openClaudeInteractive(invocation, { bridge, nativeId, configRoot, resumePath, signal, onNativeData = () => {}, onSecret = () => {}, spawnPty } = {}) {
+const EXIT_WATCH_MS = 2000;
+const EXIT_CONFIRM_MS = 5000;
+function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
+}
+
+export async function openClaudeInteractive(invocation, { bridge, nativeId, configRoot, resumePath, signal, onNativeData = () => {}, onSecret = () => {}, spawnPty, isPidAlive, exitWatchMs = EXIT_WATCH_MS } = {}) {
   signal?.throwIfAborted();
   if (!spawnPty) {
     const detected = await detectAgentCli('claude', { binPath: invocation.display, env: invocation.env });
@@ -107,6 +114,26 @@ export async function openClaudeInteractive(invocation, { bridge, nativeId, conf
   const sockets = new Set();
   let resolveDone;
   const done = new Promise(resolve => { resolveDone = resolve; });
+  // The real PTY, or a test that supplies its own process table.
+  const alive = isPidAlive ?? pidAlive;
+  const watchExit = !spawnPty || Boolean(isPidAlive);
+  let exitHandled = false, exitWatch;
+  function handleExit(event) {
+    if (exitHandled) return;
+    exitHandled = true;
+    clearInterval(exitWatch);
+    if (!closed && (!startupComplete || inFlight)) {
+      failure ??= new Error(event.lost ? 'Claude interactive session ended without reporting an exit.'
+        : startupComplete ? 'Claude interactive session exited before completing its response.'
+          : 'Claude interactive session exited during startup. Open Terminal and run claude once to check setup or sign-in, then retry.');
+      status(failure.message);
+      emit({ type: 'result', is_error: true, error: failure.message });
+    }
+    child.exitCode = event.exitCode; child.signalCode = event.signal || null;
+    child.emit('exit', event.exitCode, child.signalCode); child.emit('close', event.exitCode, child.signalCode);
+    resolveDone({ code: event.exitCode, signal: child.signalCode, stderr: failure?.message ?? '' });
+    void stop();
+  }
   const emit = event => {
     if (closed) return;
     const line = `${JSON.stringify(event)}\n`;
@@ -290,18 +317,18 @@ export async function openClaudeInteractive(invocation, { bridge, nativeId, conf
     signal?.throwIfAborted();
     terminal = pty(invocation.command, [...invocation.args, '--settings', settingsPath, '--plugin-dir', reasoningMod], { cwd: invocation.cwd, env: invocation.env, name: 'xterm-256color', cols: 140, rows: 40 });
     child.pid = terminal.pid; child.kill = signal => { terminal.kill(signal); return true; };
-    terminal.onExit(event => {
-      if (!closed && (!startupComplete || inFlight)) {
-        failure ??= new Error(startupComplete ? 'Claude interactive session exited before completing its response.'
-          : 'Claude interactive session exited during startup. Open Terminal and run claude once to check setup or sign-in, then retry.');
-        status(failure.message);
-        emit({ type: 'result', is_error: true, error: failure.message });
-      }
-      child.exitCode = event.exitCode; child.signalCode = event.signal || null;
-      child.emit('exit', event.exitCode, child.signalCode); child.emit('close', event.exitCode, child.signalCode);
-      resolveDone({ code: event.exitCode, signal: child.signalCode, stderr: failure?.message ?? '' });
-      void stop();
-    });
+    terminal.onExit(event => handleExit(event));
+    // On Windows node-pty can lose onExit: its kill() disposes the console
+    // output worker, and its console-list helper crashes ("AttachConsole
+    // failed") once the process is already gone. A session whose exit is
+    // never reported holds its turn open with nothing running behind it, so
+    // the process table is the backstop for the exit event.
+    if (watchExit) {
+      exitWatch = setInterval(() => {
+        if (!alive(child.pid)) handleExit({ exitCode: 1, lost: true });
+      }, exitWatchMs);
+      exitWatch.unref?.();
+    }
     terminal.onData(data => {
       onNativeData(data);
       if (startupComplete || closed) return;
@@ -352,6 +379,13 @@ export async function openClaudeInteractive(invocation, { bridge, nativeId, conf
           }, 200).unref?.();
         } });
         try { terminal.kill(); } catch { /* Already exited. */ }
+      }
+      // Confirm the exit from the process table when node-pty stays silent,
+      // so the session's done (and the turn waiting on it) always settles.
+      if (terminal && watchExit && !exitHandled) {
+        const deadline = Date.now() + EXIT_CONFIRM_MS;
+        while (!exitHandled && Date.now() < deadline && alive(child.pid)) await delay(100);
+        if (!exitHandled && !alive(child.pid)) handleExit({ exitCode: 1, lost: true });
       }
       await fs.rm(settingsPath, { force: true });
       await fs.rm(reasoningMod, { recursive: true, force: true, maxRetries: 5 });
