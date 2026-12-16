@@ -157,7 +157,9 @@ function resolveTitleGenerationOptions(
   scheduled: TitleScheduleContext | undefined,
   utility: Awaited<ReturnType<typeof loadUtilityModelConfig>>,
 ): Pick<TitleGenerationOptions, 'modelId' | 'providerId'> | null {
-  const override = utilityModelOverride(utility);
+  // An explicit Utility or title model wins; otherwise a paid provider's small model.
+  const override = utilityModelOverride(utility) ?? (config.modelId.trim() ? null
+    : utilityModelOverride(utility, { providerId: scheduled?.providerId?.trim() || chatBefore.providerId }));
   const modelId =
     override?.modelId ||
     config.modelId.trim() ||

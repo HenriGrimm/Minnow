@@ -186,6 +186,10 @@ function buildCard(chat: Chat, view: TurnFailureView): HTMLElement {
   card.className = 'chat-turn-failure';
   card.dataset.kind = view.kind;
   card.dataset.chatId = chat.id;
+  // A model that failed this way is probed again the next time it is used.
+  if ((view.kind === 'model_unavailable' || view.kind === 'unreachable') && chat.providerId && chat.modelId) {
+    void import('../providers/first-load-probe').then((probe) => probe.forgetFirstLoadProbeAttempt(chat.providerId!, chat.modelId));
+  }
   card.dataset.executionId = executionId;
   card.setAttribute('role', 'group');
   card.setAttribute('aria-label', view.title);

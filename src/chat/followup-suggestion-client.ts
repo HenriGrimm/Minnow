@@ -22,7 +22,9 @@ export async function generateFollowupSuggestion(
     const resolved = sameSelection ? chat.agentExecution?.resolvedModel : undefined;
     const config = await loadUtilityModelConfig();
     if (config.followups === 'off') return null;
-    const utility = config.followups === 'utility' ? utilityModelOverride(config) : null;
+    // "utility" uses the Utility model; the default uses a paid provider's small model when it has one.
+    const utility = config.followups === 'utility' ? utilityModelOverride(config, chat)
+      : config.followups === undefined ? utilityModelOverride({ ...config, modelId: '', providerId: '' }, chat) : null;
     if (config.followups === 'utility' && !utility) return null;
     const modelId = utility?.modelId || resolved?.modelId || chat.modelId.trim();
     if (!modelId || signal.aborted) return null;

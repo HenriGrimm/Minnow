@@ -8,6 +8,7 @@
 
 import { detectConfigServer, isConfigServerMode, getStorageMode, onConfigServerDetected } from './storage-mode';
 import { saveMetaBlockPatch } from './meta-block-save';
+import { defaultUtilityModel } from '../models/utility-default';
 
 export interface UtilityModelConfig {
   modelId: string;
@@ -101,13 +102,17 @@ export async function saveUtilityModelConfig(
   });
 }
 
-/** Use the shared override only when it contains a model. */
+/**
+ * The model a chore should use: the Settings override when it names one, else
+ * (when the chat's provider is given) that paid provider's smallest model.
+ * Null keeps each caller's own fallback, which is the chat's model.
+ */
 export function utilityModelOverride(
   config: UtilityModelConfig,
+  chat?: { providerId?: string } | null,
 ): UtilityModelConfig | null {
-  return config.modelId.trim()
-    ? { providerId: config.providerId.trim(), modelId: config.modelId.trim() }
-    : null;
+  if (config.modelId.trim()) return { providerId: config.providerId.trim(), modelId: config.modelId.trim() };
+  return chat?.providerId ? defaultUtilityModel(chat.providerId) : null;
 }
 
 // A value read from localStorage before ~/.minnow answered is reloaded from there.

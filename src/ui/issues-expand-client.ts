@@ -64,8 +64,9 @@ async function resolveIssueExpandPromptBinding(): Promise<ExpandPromptBinding> {
     loadPromptExpanderConfig(),
     loadUtilityModelConfig(),
   ]);
-  const config = utilityModelOverride(utilityConfig) ?? legacyConfig;
   const { modelId, providerId } = readDefaultModelBinding();
+  const config = utilityModelOverride(utilityConfig)
+    ?? (legacyConfig.modelId.trim() ? legacyConfig : utilityModelOverride(utilityConfig, { providerId }) ?? legacyConfig);
   const fallbackProviderId = (await resolveProvider()).id;
   return resolveIssueExpandPromptBindingFromDefault(
     config,

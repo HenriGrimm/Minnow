@@ -77,6 +77,47 @@ function probeKey(providerId: string, modelId: string): string {
   return `${providerId}\0${modelId}`;
 }
 
+/**
+ * Probes already tried, kept across reloads. A probe whose answer could not be
+ * settled (no tool call, plain text) would otherwise run again on every page
+ * load, which on a paid provider is a billed call each time (review item 13).
+ * Settings → Probe models still probes on demand.
+ */
+const ATTEMPTS_KEY = 'minnow.firstLoadProbe.attempted.v1';
+const ATTEMPT_TTL_MS = 7 * 24 * 60 * 60_000;
+
+function readAttempts(): Record<string, number> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(ATTEMPTS_KEY) || '{}');
+    return raw && typeof raw === 'object' ? raw as Record<string, number> : {};
+  } catch { return {}; }
+}
+
+function recentlyAttempted(key: string, now = Date.now()): boolean {
+  const at = readAttempts()[key];
+  return typeof at === 'number' && now - at < ATTEMPT_TTL_MS;
+}
+
+function recordAttempt(key: string, now = Date.now()): void {
+  try {
+    const next = Object.fromEntries(Object.entries(readAttempts()).filter(([, at]) => typeof at === 'number' && now - at < ATTEMPT_TTL_MS));
+    next[key] = now;
+    localStorage.setItem(ATTEMPTS_KEY, JSON.stringify(next));
+  } catch { /* Storage-less windows keep the per-session guard only. */ }
+}
+
+/** Probe this model again next time it is in play, e.g. after a failed turn on it. */
+export function forgetFirstLoadProbeAttempt(providerId: string, modelId: string): void {
+  const target = resolveFirstLoadProbeTarget(providerId, modelId);
+  const key = probeKey(target.providerId, target.modelId);
+  seenKeys.delete(key);
+  try {
+    const next = readAttempts();
+    delete next[key];
+    localStorage.setItem(ATTEMPTS_KEY, JSON.stringify(next));
+  } catch { /* nothing stored */ }
+}
+
 // ── Candidates ───────────────────────────────────────────────────────────────
 
 /**
@@ -178,7 +219,7 @@ function enqueueFirstLoadProbe(providerId: string, modelId: string): void {
   const target = resolveFirstLoadProbeTarget(providerId, modelId);
   if (!target.providerId || !target.modelId) return;
   const key = probeKey(target.providerId, target.modelId);
-  if (seenKeys.has(key)) return;
+  if (seenKeys.has(key) || recentlyAttempted(key)) return;
   seenKeys.add(key);
   queue.push({ key, providerId: target.providerId, modelId: target.modelId });
 }
@@ -209,6 +250,7 @@ async function drainFirstLoadProbeQueue(): Promise<void> {
             seenKeys.delete(job.key);
             continue;
           }
+          recordAttempt(job.key);
           void import('../ui/model-select-picker')
             .then((mod) => mod.syncModelSelectPicker())
             .catch(() => undefined);
@@ -216,6 +258,8 @@ async function drainFirstLoadProbeQueue(): Promise<void> {
           const name = err instanceof Error ? err.name : '';
           if (name === 'AbortError') {
             seenKeys.delete(job.key);
+          } else {
+            recordAttempt(job.key);
           }
         }
       }
@@ -315,6 +359,7 @@ export function setFirstLoadCapabilityProbeRunnerForTests(
 export function resetFirstLoadCapabilityProbeStateForTests(): void {
   queue.length = 0;
   seenKeys.clear();
+  try { localStorage.removeItem(ATTEMPTS_KEY); } catch { /* no storage in this test */ }
   draining = false;
   drainPromise = null;
   probeRunner = runCapabilityProbeForProvider;
