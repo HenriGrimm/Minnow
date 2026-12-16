@@ -30,12 +30,12 @@ export function screenshotPageUrl(
   // A browser_batch screenshot shows the page its own last navigate step opened.
   const own = batchPages(shotArgs)?.shots[shotIndex];
   if (own) return own;
-  const tab = typeof shotArgs?.tab_id === 'string' ? shotArgs.tab_id : '';
+  const tab = typeof (shotArgs?.tab ?? shotArgs?.tab_id) === 'string' ? String(shotArgs?.tab ?? shotArgs?.tab_id) : '';
   for (let i = previous.length - 1; i >= 0; i--) {
     const args = previous[i]!.args;
     const url = (typeof args?.url === 'string' ? args.url.trim() : '') || (batchPages(args)?.last ?? '');
     if (!url) continue;
-    const callTab = typeof args?.tab_id === 'string' ? args.tab_id : '';
+    const callTab = typeof (args?.tab ?? args?.tab_id) === 'string' ? String(args?.tab ?? args?.tab_id) : '';
     if (!tab || !callTab || callTab === tab) return url;
   }
   return '';

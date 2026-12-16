@@ -81,20 +81,14 @@ export function recordToolHandles(toolName: string, args: Record<string, unknown
     if (chatId && title) rememberToolHandle('chat', chatId, title);
     return;
   }
-  if (!toolName.startsWith('browser_')) return;
-  const url = text(args.url);
+  if (!toolName.startsWith('browser_') && !toolName.startsWith('user_browser_')) return;
+  // Every agent browser result ends with `[tab t2 of 3 · url · "title"]`.
+  const status = /\[tab (\S+) of \d+ · (\S+)/.exec(result)?.slice(1);
+  const url = text(args.url) ?? status?.[1];
   const page = url ? pageLabelFromUrl(url) : undefined;
-  const tabId = text(args.tab_id) ?? text(args.tabId)
-    ?? /^(?:Reserved agent browser tab|Opened preview tab)\s+(\S+?)\.?(?:\s|$)/.exec(result.trim())?.[1];
-  if (!tabId) return;
-  if (page) {
-    rememberToolHandle('tab', tabId, page);
-    return;
-  }
-  // browser_switch_tab reports the page it landed on.
-  const landed = /^Agent tab: .+\nTitle: .*\n(\S+)/.exec(result.trim())?.[1];
-  const landedPage = landed ? pageLabelFromUrl(landed) : undefined;
-  if (landedPage) rememberToolHandle('tab', tabId, landedPage);
+  const tabId = text(args.tab) ?? text(args.tab_id) ?? text(args.tabId) ?? status?.[0]
+    ?? /\(tab (\S+?)\)/.exec(result)?.[1];
+  if (tabId && page) rememberToolHandle('tab', tabId, page);
 }
 
 export function resetToolHandleLabelsForTests(): void {

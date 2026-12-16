@@ -1661,19 +1661,6 @@ function bindPreviewControls(): void {
   document.getElementById('btnPreviewReload')?.addEventListener('click', () => reloadPreview());
   document.getElementById('btnPreviewGo')?.addEventListener('click', () => navigateFromAddressBar());
   document.getElementById('btnPreviewClose')?.addEventListener('click', () => closePreviewPanel());
-  const agentBrowserViewerButton = document.getElementById('btnAgentBrowserViewer') as HTMLButtonElement | null;
-  if (agentBrowserViewerButton) {
-    if (!window.minnow?.window?.openAgentBrowserViewer) {
-      agentBrowserViewerButton.hidden = true;
-    } else {
-      agentBrowserViewerButton.addEventListener('click', () => {
-        void window.minnow?.window?.openAgentBrowserViewer?.().then((result) => {
-          if (result?.ok) return;
-          void import('./toast').then((m) => m.showToast(result?.error || 'Could not open Agent Browser', 'error'));
-        });
-      });
-    }
-  }
   document
     .getElementById('btnPreviewDesignToggle')
     ?.addEventListener('click', () => void toggleDesignModeFromToolbar());
@@ -1720,7 +1707,6 @@ function bindPreviewControls(): void {
         { id: 'previewAutoReload', label: 'Auto-reload saved files' },
         { id: 'btnPreviewDevToolsDock', label: () => getDevToolsDockButton()?.title ?? 'Dock DevTools' },
         { id: 'btnPreviewPaneSplit', label: 'Split right' },
-        { id: 'btnAgentBrowserViewer', label: 'Open Agent Browser' },
       ],
       address: () => {
         const source = getActivePreviewSource();

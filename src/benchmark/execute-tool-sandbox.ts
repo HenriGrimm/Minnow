@@ -11,7 +11,6 @@ import { EMIT_ONLY_TOOL_IDS } from './suites/tools-fixtures.ts';
 const BENCHMARK_STUB_TOOL_IDS = new Set<string>([
   ...EMIT_ONLY_TOOL_IDS,
   'propose_mode_switch',
-  'request_browser_origin_access',
 ]);
 
 export interface BenchmarkExecuteToolOptions {

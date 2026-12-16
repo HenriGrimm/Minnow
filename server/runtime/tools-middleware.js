@@ -1746,9 +1746,6 @@ export async function executeServerTool(name, args, options = {}) {
         return { result: wrapServerToolResult(name, args ?? {}, String(result)) };
       }
       if (isAgentBrowserTool(name)) {
-        if (args?.surface === 'user') {
-          return { result: 'Error: the user browser surface is only available in the renderer' };
-        }
         return await executeAgentBrowserTool(name, args ?? {}, {
           runtimeOwner: options.runtimeOwner,
         });

@@ -21,12 +21,7 @@ export const CAP_STUB_SNAPSHOT_UIDS = [7, 8] as const;
 export const CAP_STUB_SUB_AGENT_ID = 'sub-agent-cap-42';
 
 const STUB_BY_TOOL: Record<string, unknown> = {
-  browser_list: {
-    tabs: [
-      { tabId: 'tab_1', url: 'about:blank', active: false },
-      { tabId: 'tab_2', url: 'https://example.com/', active: true },
-    ],
-  },
+  browser_tabs: 't1\n  about:blank\n  (no title)\n\nt2 (current)\n  https://example.com/\n  Example Domain\n\n[tab t2 of 2 · https://example.com/ · "Example Domain"]',
   browser_snapshot: {
     url: 'https://example.com/',
     text: `[${CAP_STUB_SNAPSHOT_UIDS[0]}] textbox "Search"\n[${CAP_STUB_SNAPSHOT_UIDS[1]}] button "Submit"`,

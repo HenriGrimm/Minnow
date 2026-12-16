@@ -1,5 +1,5 @@
 import { defaultAskQuestionTool } from '../runner/ask-question-tool.js';
-import { BATCH_DESCRIPTION, BATCH_STEPS } from './agent-browser-tool-defs.js';
+import { AGENT_BROWSER_TOOL_DEFINITIONS, AGENT_BROWSER_TOOL_LABELS } from './agent-browser-tool-defs.js';
 import { ACTION_TOOLS } from './action-catalog.js';
 import { CHAT_COORDINATION_TOOLS } from './chat-catalog.js';
 import { TAVILY_SEARCH_PROPERTIES } from './tavily-options.js';
@@ -1393,254 +1393,67 @@ export const BUILT_IN_TOOLS = [
   },
 
 // ── Browser ──────────────────────────────────────────────────────────────────
+// The agent's own private browser (server-run, schemas in agent-browser-tool-defs.js)
+// and the user's visible browser (the Code preview pane, run by the desktop host).
 
+  ...AGENT_BROWSER_TOOL_DEFINITIONS.map((definition) => {
+    const [label, description] = AGENT_BROWSER_TOOL_LABELS[definition.function.name];
+    return { id: definition.function.name, label, description, category: 'browser', serverRequired: true, definition: structuredClone(definition) };
+  }),
   {
-    id: 'browser_reserve_tab',
-    label: 'Browser reserve tab',
-    description: 'Reserve an isolated headless browser tab for this agent run.',
-    category: 'browser',
-    serverRequired: true,
-    definition: toolSchema(
-      'browser_reserve_tab',
-      'Reserve a private agent tab. Pass its tab_id on later calls.',
-      {
-        surface: { type: 'string', enum: ['agent'], description: 'Use the isolated agent browser.' },
-        url: { type: 'string', description: 'Optional absolute http(s) URL to open after reserving' },
-        width: { type: 'number', description: 'Optional viewport width in CSS pixels (200–4000)' },
-        height: { type: 'number', description: 'Optional viewport height in CSS pixels (200–4000)' },
-      },
-    ),
-  },
-  {
-    id: 'browser_release_tab',
-    label: 'Browser release tab',
-    description: 'Release an owned agent browser tab for user inspection or reassignment.',
-    category: 'browser',
-    serverRequired: true,
-    definition: toolSchema(
-      'browser_release_tab',
-      'Hand an owned tab to the user. Release keeps its slot. Close disposable QA tabs to free capacity.',
-      {
-        surface: { type: 'string', enum: ['agent'], description: 'Use the isolated agent browser.' },
-        tab_id: { type: 'string', description: 'Owned agent tab id from browser_reserve_tab' },
-      },
-      ['tab_id'],
-    ),
-  },
-
-  {
-    id: 'browser_list',
-    label: 'Browser list tabs',
-    description: 'Lists browser tabs on the selected surface.',
+    id: 'user_browser_open',
+    label: 'Open in user browser',
+    description: "Open a page in the user's own visible browser to show it to them.",
     category: 'browser',
     serverRequired: false,
+    previewRequired: true,
     definition: toolSchema(
-      'browser_list',
-      'List browser tabs. surface="agent" (default) lists only tabs owned by this agent; surface="user" lists built-in preview tabs.',
+      'user_browser_open',
+      "Open a URL in the user's own browser (the preview pane in Minnow) to show them something: the app you just built, a page you found, a result. The user sees it; it is not your private browser. Use browser_* tools for your own browsing.",
       {
-        surface: { type: 'string', enum: ['agent', 'user'], description: 'Browser surface. Defaults to agent. "user" is the user\'s own visible preview tab: only when they ask for it, never as a fallback.' },
-      },
-    ),
-  },
-  {
-    id: 'browser_navigate',
-    label: 'Browser navigate',
-    description: 'Navigate an explicitly targeted browser tab (allowlist enforced).',
-    category: 'browser',
-    serverRequired: false,
-    definition: toolSchema(
-      'browser_navigate',
-      'Navigate the specified tab_id on the chosen surface. Pass wait_for to also wait until the new page renders.',
-      {
-        surface: { type: 'string', enum: ['agent', 'user'], description: 'Browser surface. Defaults to agent. "user" is the user\'s own visible preview tab: only when they ask for it, never as a fallback.' },
-        tab_id: { type: 'string', description: 'Explicit tab id from browser_reserve_tab or browser_list' },
-        url: { type: 'string', description: 'URL to navigate to' },
-        wait_for: { type: 'string', description: 'Optional text (case-insensitive) or CSS selector to wait for (up to 10 s) before returning, e.g. a heading the route renders. On a miss the result lists the page headings.' },
-      },
-      ['tab_id', 'url'],
-    ),
-  },
-  {
-    id: 'request_browser_origin_access',
-    label: 'Request browser origin access',
-    description:
-      'Apply browser allowlist approval after ask_question, or show ask_question if decision omitted.',
-    category: 'browser',
-    serverRequired: false,
-    definition: toolSchema(
-      'request_browser_origin_access',
-      [
-        'Apply browser navigation allowlist approval for browser_navigate.',
-        'Preferred flow: call ask_question first (options once / persist / deny), then call this tool with decision "once" or "persist".',
-        'If decision is omitted and the origin is blocked, the client shows the same ask_question cards.',
-      ].join(' '),
-      {
-        url: { type: 'string', description: 'Full http(s) URL the agent wants to open' },
-        decision: {
-          type: 'string',
-          enum: ['once', 'persist'],
-          description:
-            'User choice from ask_question (once = single navigation, persist = add origin pattern). Omit to prompt via ask_question.',
-        },
+        url: { type: 'string', description: 'http(s) URL, or a workspace path to an HTML file.' },
+        new_tab: { type: 'boolean', description: 'Open in a new tab (default true); false reuses the tab you opened last.' },
+        focus: { type: 'boolean', description: 'Bring the preview pane forward (default true).' },
       },
       ['url'],
     ),
   },
   {
-    id: 'browser_new_tab',
-    label: 'Browser new tab',
-    description: 'Open a tab on the selected browser surface.',
+    id: 'user_browser_read',
+    label: 'Read user browser',
+    description: "Read a tab in the user's visible browser.",
     category: 'browser',
     serverRequired: false,
+    previewRequired: true,
     definition: toolSchema(
-      'browser_new_tab',
-      'Open a tab. surface="agent" (default) is an alias for browser_reserve_tab; surface="user" opens a visible preview tab.',
+      'user_browser_read',
+      "Read a tab of the user's own browser: the page you opened for them, or the one they are looking at. Omit tab for the visible tab.",
       {
-        surface: { type: 'string', enum: ['agent', 'user'], description: 'Browser surface. Defaults to agent. "user" is the user\'s own visible preview tab: only when they ask for it, never as a fallback.' },
-        url: {
-          type: 'string',
-          description: 'Optional http(s) URL or workspace path to load in the new tab',
-        },
+        tab: { type: 'string', description: 'Preview tab id from user_browser_open or mode "tabs".' },
+        mode: { type: 'string', enum: ['snapshot', 'screenshot', 'text', 'tabs'], description: 'snapshot (default) gives [uid] markers for user_browser_act; tabs lists the open tabs.' },
       },
     ),
   },
   {
-    id: 'browser_switch_tab',
-    label: 'Browser switch tab',
-    description: 'Select or validate a browser tab by id.',
+    id: 'user_browser_act',
+    label: 'Act in user browser',
+    description: "Navigate, click, fill or run script in a tab of the user's visible browser.",
     category: 'browser',
     serverRequired: false,
+    previewRequired: true,
     definition: toolSchema(
-      'browser_switch_tab',
-      'For surface="user", switch the visible preview tab. For surface="agent" (default), validate and describe an owned tab without changing the viewer.',
+      'user_browser_act',
+      "Act in a tab of the user's own browser while they watch: navigate, click, fill, press a key, run script, or close a tab you opened. Use only to show the user something; do your own work in browser_* tools.",
       {
-        surface: { type: 'string', enum: ['agent', 'user'], description: 'Browser surface. Defaults to agent. "user" is the user\'s own visible preview tab: only when they ask for it, never as a fallback.' },
-        tab_id: { type: 'string', description: 'Preview tab id from browser_list' },
+        action: { type: 'string', enum: ['navigate', 'click', 'fill', 'press', 'eval', 'close'] },
+        tab: { type: 'string', description: 'Preview tab id. Defaults to the visible tab.' },
+        url: { type: 'string', description: 'navigate: the URL.' },
+        uid: { type: 'number', description: 'click/fill: element uid from user_browser_read.' },
+        value: { type: 'string', description: 'fill: the text.' },
+        key: { type: 'string', description: 'press: a key such as "Enter".' },
+        expression: { type: 'string', description: 'eval: JavaScript to evaluate.' },
       },
-      ['tab_id'],
-    ),
-  },
-  {
-    id: 'browser_close_tab',
-    label: 'Browser close tab',
-    description: 'Close an explicitly targeted browser tab.',
-    category: 'browser',
-    serverRequired: false,
-    definition: toolSchema(
-      'browser_close_tab',
-      'Close a tab on surface="agent" (default) or surface="user". Closing an agent tab requires current ownership.',
-      {
-        surface: { type: 'string', enum: ['agent', 'user'], description: 'Browser surface. Defaults to agent. "user" is the user\'s own visible preview tab: only when they ask for it, never as a fallback.' },
-        tab_id: { type: 'string', description: 'Preview tab id from browser_list' },
-      },
-      ['tab_id'],
-    ),
-  },
-  {
-    id: 'browser_snapshot',
-    label: 'Browser snapshot',
-    description: 'Page snapshot with [uid] markers for click/fill.',
-    category: 'browser',
-    serverRequired: false,
-    definition: toolSchema(
-      'browser_snapshot',
-      'Capture an accessibility snapshot of an explicit tab (required before click/fill).',
-      {
-        surface: { type: 'string', enum: ['agent', 'user'], description: 'Browser surface. Defaults to agent. "user" is the user\'s own visible preview tab: only when they ask for it, never as a fallback.' },
-        tab_id: { type: 'string', description: 'Explicit tab id' },
-      },
-      ['tab_id'],
-    ),
-  },
-  {
-    id: 'browser_click',
-    label: 'Browser click',
-    description: 'Click an element by selector or snapshot uid.',
-    category: 'browser',
-    serverRequired: false,
-    definition: toolSchema(
-      'browser_click',
-      'Click an element named by selector (CSS or visible text; agent surface) or by uid from browser_snapshot.',
-      {
-        surface: { type: 'string', enum: ['agent', 'user'], description: 'Browser surface. Defaults to agent. "user" is the user\'s own visible preview tab: only when they ask for it, never as a fallback.' },
-        tab_id: { type: 'string', description: 'Explicit tab id' },
-        selector: { type: 'string', description: 'CSS selector, or the visible text, label, aria-label or placeholder of the element. Use instead of uid: no snapshot needed. Agent surface only.' },
-        uid: { type: 'number', description: 'Element uid from snapshot' },
-        wait_for: { type: 'string', description: 'Optional text (case-insensitive) or CSS selector to wait for (up to 10 s) before returning, e.g. a heading the route renders. On a miss the result lists the page headings.' },
-      },
-      ['tab_id'],
-    ),
-  },
-  {
-    id: 'browser_fill',
-    label: 'Browser fill',
-    description: 'Fill an input by selector or snapshot uid.',
-    category: 'browser',
-    serverRequired: false,
-    definition: toolSchema(
-      'browser_fill',
-      'Fill an input named by selector (CSS, label or placeholder; agent surface) or by uid from browser_snapshot. A <select> takes the option whose label or value matches.',
-      {
-        surface: { type: 'string', enum: ['agent', 'user'], description: 'Browser surface. Defaults to agent. "user" is the user\'s own visible preview tab: only when they ask for it, never as a fallback.' },
-        tab_id: { type: 'string', description: 'Explicit tab id' },
-        selector: { type: 'string', description: 'CSS selector, or the visible text, label, aria-label or placeholder of the element. Use instead of uid: no snapshot needed. Agent surface only.' },
-        uid: { type: 'number', description: 'Element uid from snapshot' },
-        value: { type: 'string', description: 'Text to enter, or the option to choose in a select' },
-        wait_for: { type: 'string', description: 'Optional text (case-insensitive) or CSS selector to wait for (up to 10 s) before returning, e.g. a heading the route renders. On a miss the result lists the page headings.' },
-      },
-      ['tab_id', 'value'],
-    ),
-  },
-  {
-    id: 'browser_eval',
-    label: 'Browser eval',
-    description: 'Evaluate JavaScript in the page context.',
-    category: 'browser',
-    serverRequired: false,
-    definition: toolSchema(
-      'browser_eval',
-      'Run JavaScript in an explicit browser tab. surface="agent" (default) uses the isolated headless browser; surface="user" uses the visible preview page.',
-      {
-        surface: { type: 'string', enum: ['agent', 'user'], description: 'Browser surface. Defaults to agent. "user" is the user\'s own visible preview tab: only when they ask for it, never as a fallback.' },
-        tab_id: { type: 'string', description: 'Explicit tab id' },
-        expression: { type: 'string', description: 'JavaScript expression to evaluate' },
-      },
-      ['tab_id', 'expression'],
-    ),
-  },
-  {
-    id: 'browser_screenshot',
-    label: 'Browser screenshot',
-    description: 'Capture a PNG screenshot of an explicit browser tab.',
-    category: 'browser',
-    serverRequired: false,
-    definition: toolSchema(
-      'browser_screenshot',
-      'Capture a PNG screenshot of an explicit browser tab. On a vision model the PNG is attached as image input — inspect that image; do not fetch the file URL. full_page captures the whole scrollable page in one image (agent surface). The agent surface waits for entry animations and layout to settle first, so never sleep before it.',
-      {
-        surface: { type: 'string', enum: ['agent', 'user'], description: 'Browser surface. Defaults to agent. "user" is the user\'s own visible preview tab: only when they ask for it, never as a fallback.' },
-        tab_id: { type: 'string', description: 'Explicit tab id' },
-        full_page: { type: 'boolean', description: 'Capture the whole page, not just the viewport (up to 6000 CSS px tall). Agent surface only.' },
-        wait_for: { type: 'string', description: 'Optional text (case-insensitive) or CSS selector to wait for (up to 10 s) before returning, e.g. a heading the route renders. On a miss the result lists the page headings.' },
-      },
-      ['tab_id'],
-    ),
-  },
-  {
-    id: 'browser_batch',
-    label: 'Browser batch',
-    description: 'Run several browser steps on one agent tab in a single call.',
-    category: 'browser',
-    serverRequired: false,
-    definition: toolSchema(
-      'browser_batch',
-      `${BATCH_DESCRIPTION} Agent surface only.`,
-      {
-        surface: { type: 'string', enum: ['agent'], description: 'Agent browser only; the user surface takes single-step tools.' },
-        tab_id: { type: 'string', description: 'Explicit tab id' },
-        steps: BATCH_STEPS,
-      },
-      ['tab_id', 'steps'],
+      ['action'],
     ),
   },
   {

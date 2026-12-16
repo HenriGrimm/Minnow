@@ -13,7 +13,8 @@ export interface BrowserMeta {
   allowedOriginPatterns: string[];
   /** When true, reopen persisted preview tabs on boot (default on). */
   restoreBrowserTabs: boolean;
-  nativeAgentTabs?: boolean;
+  /** Keep each chat agent's private browser sign-ins and tabs between runs (default on). */
+  rememberAgentSessions: boolean;
 }
 
 export const DEFAULT_BROWSER_META: BrowserMeta = {
@@ -21,7 +22,7 @@ export const DEFAULT_BROWSER_META: BrowserMeta = {
   allowNavigate: true,
   allowedOriginPatterns: ['http://*', 'https://*'],
   restoreBrowserTabs: true,
-  nativeAgentTabs: false,
+  rememberAgentSessions: true,
 };
 
 let cached: BrowserMeta | null = null;
@@ -44,7 +45,7 @@ export function normalizeBrowserMeta(raw: unknown): BrowserMeta {
   if (typeof row.enabled === 'boolean') base.enabled = row.enabled;
   if (typeof row.allowNavigate === 'boolean') base.allowNavigate = row.allowNavigate;
   if (typeof row.restoreBrowserTabs === 'boolean') base.restoreBrowserTabs = row.restoreBrowserTabs;
-  if (typeof row.nativeAgentTabs === 'boolean') base.nativeAgentTabs = row.nativeAgentTabs;
+  if (typeof row.rememberAgentSessions === 'boolean') base.rememberAgentSessions = row.rememberAgentSessions;
   return base;
 }
 
@@ -84,7 +85,7 @@ export async function saveBrowserMeta(patch: Partial<BrowserMeta>): Promise<void
     allowedOriginPatterns:
       patch.allowedOriginPatterns ?? [...current.allowedOriginPatterns],
     restoreBrowserTabs: patch.restoreBrowserTabs ?? current.restoreBrowserTabs,
-    nativeAgentTabs: patch.nativeAgentTabs ?? current.nativeAgentTabs ?? false,
+    rememberAgentSessions: patch.rememberAgentSessions ?? current.rememberAgentSessions,
   };
   const response = await fetch('/api/config/meta', {
     method: 'PUT',

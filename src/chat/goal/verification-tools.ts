@@ -7,17 +7,16 @@ export const GOAL_EVAL_TOOL_ALLOWLIST = [
   'execute_command',
   'git_status',
   'git_diff',
-  'browser_reserve_tab',
-  'browser_release_tab',
-  'browser_list',
   'browser_navigate',
   'browser_snapshot',
   'browser_click',
   'browser_fill',
+  'browser_press',
   'browser_eval',
   'browser_screenshot',
-  'browser_new_tab',
-  'browser_switch_tab',
+  'browser_batch',
+  'browser_tabs',
+  'browser_close',
 ] as const;
 
 export type GoalEvalToolName = (typeof GOAL_EVAL_TOOL_ALLOWLIST)[number];

@@ -103,12 +103,13 @@ const TOOL_ICON: Record<string, IconName> = {
   issue_link: 'appIssues',
   issue_delete: 'trash',
 
-  browser_list: 'browser',
+  browser_tabs: 'browser',
+  browser_close: 'close',
   browser_navigate: 'globe',
-  request_browser_origin_access: 'browser',
-  browser_new_tab: 'plus',
-  browser_switch_tab: 'browser',
-  browser_close_tab: 'close',
+  browser_press: 'designMode',
+  user_browser_open: 'globe',
+  user_browser_read: 'browser',
+  user_browser_act: 'designMode',
   browser_snapshot: 'browser',
   browser_click: 'designMode',
   browser_fill: 'edit',
@@ -224,14 +225,13 @@ const TOOL_ACTION: Record<string, string> = {
   issue_link: 'Link issue',
   issue_delete: 'Delete issue',
 
-  browser_reserve_tab: 'Reserve tab',
-  browser_release_tab: 'Release tab',
-  browser_list: 'Browser tabs',
+  browser_tabs: 'Browser tabs',
+  browser_close: 'Close browser',
   browser_navigate: 'Browse',
-  request_browser_origin_access: 'Request site access',
-  browser_new_tab: 'New tab',
-  browser_switch_tab: 'Switch tab',
-  browser_close_tab: 'Close tab',
+  browser_press: 'Press key',
+  user_browser_open: 'Show in your browser',
+  user_browser_read: 'Read your browser',
+  user_browser_act: 'Use your browser',
   browser_snapshot: 'Read page',
   browser_click: 'Click',
   browser_fill: 'Fill',
@@ -623,14 +623,18 @@ function buildToolTarget(
     const chat = handleTarget('chat', args, ['chat_id'], resolve);
     if (chat || toolName !== 'chat_send') return chat;
   }
-  if (toolName.startsWith('browser_') && toolName !== 'browser_eval') {
+  if ((toolName.startsWith('browser_') || toolName.startsWith('user_browser_')) && toolName !== 'browser_eval') {
     const url = stringArg(args, 'url');
     if (url) return { text: truncate(url, 90), kind: 'code', key: 'url' };
     if (toolName === 'browser_click' || toolName === 'browser_fill') {
       const selector = stringArg(args, 'selector');
       if (selector) return { text: truncate(selector, 90), kind: 'code', key: 'selector' };
     }
-    return handleTarget('tab', args, ['tab_id', 'tabId'], resolve);
+    if (toolName === 'browser_press') {
+      const key = stringArg(args, 'key');
+      if (key) return { text: truncate(key, 90), kind: 'code', key: 'key' };
+    }
+    return handleTarget('tab', args, ['tab', 'tab_id', 'tabId'], resolve);
   }
 
   if (toolName === 'apply_patch') {

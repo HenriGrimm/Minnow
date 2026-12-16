@@ -15,7 +15,7 @@ test('Graphite keeps the stable Code control and live surface mount IDs unique',
       'composerReasoningEffortSelect', 'contextUsageRing',
       'workAgentSelect', 'btnComposerOverflow', 'composerRunStatus',
       'terminalPanel', 'fileSidebar', 'fileViewerPane', 'fileViewerPaneSecondary',
-      'previewPane', 'previewPaneSecondary', 'btnAgentBrowserViewer', 'btnGitPanelToggle',
+      'previewPane', 'previewPaneSecondary', 'btnGitPanelToggle',
       'btnIssuesPanelToggle', 'btnTerminal', 'btnStats',
     ];
     for (const id of ids) assert.equal(win.document.querySelectorAll(`#${id}`).length, 1, id);

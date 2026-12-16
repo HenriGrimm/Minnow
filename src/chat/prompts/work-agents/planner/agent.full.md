@@ -19,19 +19,16 @@ allowedTools:
   - load_skill
   - action_inspect
   - release_inspect
-  - browser_reserve_tab
-  - browser_release_tab
-  - browser_list
   - browser_navigate
-  - browser_new_tab
-  - browser_switch_tab
-  - browser_close_tab
   - browser_snapshot
   - browser_click
   - browser_fill
+  - browser_press
   - browser_eval
   - browser_screenshot
-  - request_browser_origin_access
+  - browser_batch
+  - browser_tabs
+  - browser_close
   - get_datetime
   - calculate
   - web_search

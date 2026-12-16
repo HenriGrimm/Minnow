@@ -9,7 +9,7 @@ import { getMinnowHome } from '../config/home.js';
 /** @typedef {object} BrowserConfig
  * @property {boolean} enabled
  * @property {boolean} allowNavigate
- * @property {boolean} nativeAgentTabs
+ * @property {boolean} rememberAgentSessions keep each chat agent's browser sign-ins and tabs between runs
  * @property {string[]} allowedOriginPatterns
  */
 
@@ -23,7 +23,7 @@ export const ALL_WEB_ORIGIN_PATTERNS = Object.freeze(['http://*', 'https://*']);
 export const DEFAULT_BROWSER_CONFIG = {
   enabled: true,
   allowNavigate: true,
-  nativeAgentTabs: false,
+  rememberAgentSessions: true,
   allowedOriginPatterns: [...ALL_WEB_ORIGIN_PATTERNS],
 };
 
@@ -43,7 +43,7 @@ function mergeBrowserConfig(raw) {
   const row = /** @type {Record<string, unknown>} */ (raw);
   if (typeof row.enabled === 'boolean') base.enabled = row.enabled;
   if (typeof row.allowNavigate === 'boolean') base.allowNavigate = row.allowNavigate;
-  if (typeof row.nativeAgentTabs === 'boolean') base.nativeAgentTabs = row.nativeAgentTabs;
+  if (typeof row.rememberAgentSessions === 'boolean') base.rememberAgentSessions = row.rememberAgentSessions;
   // Stored legacy allowlists are ignored; see ALL_WEB_ORIGIN_PATTERNS.
   return base;
 }

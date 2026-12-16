@@ -1,5 +1,7 @@
 # Production build plan for the native Agent Browser
 
+> **Superseded** by [agent-browser-v2.md](agent-browser-v2.md): the viewer, Watch/Guide/Take control and the native desktop agent tabs were removed. Kept for history.
+
 The release scenario is simple. From a Code chat, open the agent's tab, take control, sign in, point Guide at an element, and hand the same signed-in page back to the same agent. The agent's next eligible turn should receive the note and identify the intended element. Exercise that whole path through the packaged Electron viewer.
 
 ## What the current implementation explains

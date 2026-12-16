@@ -356,9 +356,10 @@ Managed **SearXNG** install/start/stop (`~/.minnow/servers/`).
 | Allow navigation | `browser.allowNavigate` |
 | Restore browser tabs | `browser.restoreBrowserTabs` |
 | Allowed origin patterns | `browser.allowedOriginPatterns` |
+| Remember agent browser sign-ins | `browser.rememberAgentSessions` (default on) |
 | DevTools dock | `filePanel.previewDevToolsDock` (session state) |
 
-Preview panel automation for `browser_*` tools (Electron desktop shell only).
+Each agent's own browser (`browser_*` tools) runs on the server; the `user_browser_*` tools drive the preview pane (Electron desktop shell only).
 
 #### Built-in tools (catalog)
 
@@ -370,7 +371,7 @@ Preview panel automation for `browser_*` tools (Electron desktop shell only).
 | **Git** | Status, Diff, Log, Add, Commit, Checkout |
 | **Code** | Run command, Read command log, List/stop running commands, Start/stop background command, Run JavaScript, Run Python, Repo map, Find symbol, Who calls, Read symbol, Explain symbol |
 | **Agents** | Spawn/cancel/list/get sub-agent status, Board init/update/set autonomy/get state/report, Delegate tasks, Issue add/update/link/get state |
-| **Browser** | List tabs, Navigate, Request origin access, Snapshot, Click, Fill, Eval, Screenshot |
+| **Browser** | Agent's own browser: Navigate, Snapshot, Click, Fill, Press key, Eval, Screenshot, Batch, Tabs, Close. Your browser: Show page, Read page, Act in page |
 | **Brain** | Search, Read page, List pages, Write page, Append log, Ingest source |
 | **LSP** | Get diagnostics, List LSP servers |
 | **Skills** | Load Impeccable context, Run Impeccable |

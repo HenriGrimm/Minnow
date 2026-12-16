@@ -23,6 +23,7 @@ import {
 } from './file-viewer-tab-store';
 import {
   getActivePreviewTabId,
+  isAgentOpenedPreviewTab,
   listPreviewTabs,
   onPreviewTabStoreChange,
   reorderPreviewTab,
@@ -329,6 +330,7 @@ function appendPreviewTab(
   const label = document.createElement('span');
   label.className = 'unified-tab__label preview-tab__label';
   label.textContent = tab.title;
+  if (isAgentOpenedPreviewTab(tab.id)) tabEl.title = `${tab.title} (opened by an agent)`;
   tabEl.appendChild(label);
 
   const closeBtn = document.createElement('button');

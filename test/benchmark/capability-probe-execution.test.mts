@@ -111,7 +111,7 @@ describe('runCapabilityProbe execution plumbing', () => {
     await runCapabilityProbe(ctx, cap!);
     assert.deepEqual(
       lastDriverCall?.tools.map((t) => t.function.name).sort(),
-      ['browser_close_tab', 'browser_list', 'browser_navigate', 'browser_new_tab', 'browser_switch_tab'],
+      ['browser_navigate', 'browser_tabs'],
     );
   });
 
@@ -175,8 +175,8 @@ describe('runCapabilityProbe execution plumbing', () => {
     const browser = getCapabilityById('browser-navigate');
     assert.ok(browser);
     scriptedCalls = [
-      { name: 'browser_new_tab', args: { url: 'https://example.com' } },
-      { name: 'browser_list', args: {} },
+      { name: 'browser_navigate', args: { url: 'https://example.com' } },
+      { name: 'browser_tabs', args: {} },
     ];
     assert.equal((await runCapabilityProbe(ctx, browser!)).verdict, 'pass');
   });

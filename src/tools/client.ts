@@ -189,22 +189,6 @@ const STREAMING_TOOL_NAMES = new Set([
   'run_javascript',
 ]);
 
-const BROWSER_SURFACE_TOOL_NAMES = new Set([
-  'browser_reserve_tab',
-  'browser_release_tab',
-  'browser_list',
-  'browser_navigate',
-  'browser_new_tab',
-  'browser_switch_tab',
-  'browser_close_tab',
-  'browser_snapshot',
-  'browser_click',
-  'browser_fill',
-  'browser_eval',
-  'browser_screenshot',
-  'browser_batch',
-]);
-
 /** Plan alias: readable flag after detectLocalServer(). */
 export { getLocalServerAvailable as localServerAvailable };
 
@@ -523,68 +507,12 @@ async function executeToolBodyAfterGates(
   context: ExecuteToolContext,
   tool: ToolDefinition,
 ): Promise<ToolExecutionResult> {
-  if (BROWSER_SURFACE_TOOL_NAMES.has(name)) {
-    const rawSurface = enrichedArgs.surface;
-    if (rawSurface != null && rawSurface !== '' && rawSurface !== 'agent' && rawSurface !== 'user') {
-      return { content: 'Error: surface must be "agent" or "user"' };
-    }
-    const surface = rawSurface === 'user' ? 'user' : 'agent';
-    if (surface === 'user') {
-      if (name === 'browser_reserve_tab' || name === 'browser_release_tab' || name === 'browser_batch') {
-        return { content: `Error: ${name} is only available on surface="agent"` };
-      }
-      if (!isElectronPreviewAvailable()) {
-        return {
-          content:
-            'Error: The user browser surface runs in the Minnow desktop app. Use surface="agent" for an isolated headless tab.',
-        };
-      }
-      if (
-        name !== 'browser_list' &&
-        name !== 'browser_new_tab' &&
-        (typeof enrichedArgs.tab_id !== 'string' || !enrichedArgs.tab_id.trim())
-      ) {
-        return { content: 'Error: tab_id is required for the user browser surface' };
-      }
-      if (
-        name === 'browser_navigate' ||
-        (name === 'browser_new_tab' &&
-          typeof enrichedArgs.url === 'string' &&
-          /^https?:\/\//i.test(enrichedArgs.url.trim()))
-      ) {
-        return executeBrowserPreviewTool(name, enrichedArgs);
-      }
-      return executeBrowserPreviewTool(name, enrichedArgs, context.signal);
-    }
-
-    if (!isLocalServerAvailable()) {
-      return {
-        content:
-          'Error: The isolated agent browser needs Minnow running locally. Open or restart the app.',
-      };
-    }
-    const callServer = (serverArgs: Record<string, unknown>) =>
-      executeServerTool(name, serverArgs, context.modeId, context);
-    if (
-      name === 'browser_navigate' ||
-      ((name === 'browser_reserve_tab' || name === 'browser_new_tab') &&
-        typeof enrichedArgs.url === 'string' &&
-        enrichedArgs.url.trim())
-    ) {
-      return callServer(enrichedArgs);
-    }
-    return callServer(enrichedArgs);
-  }
-
   if (tool.previewRequired) {
     if (!isElectronPreviewAvailable()) {
       return {
         content:
           'Error: Browser automation runs in the Minnow desktop app. Use the Minnow app window — not a separate browser tab.',
       };
-    }
-    if (name === 'browser_navigate') {
-      return executeBrowserPreviewTool('browser_navigate', enrichedArgs);
     }
     return executeBrowserPreviewTool(name, enrichedArgs, context.signal);
   }

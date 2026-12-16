@@ -32,7 +32,7 @@ Use when the prompt asks you to run a **full-app** integration test.
 - Run the complete static ladder once (typecheck → lint if present → unit tests → build), then:
   - Detect the dev/start script from `package.json` (e.g. `npm start`, `npm run dev`).
   - Launch it with `execute_command` and `background: true`; wait until the server is ready.
-  - For the smoke test, call `browser_reserve_tab` first and pass its returned `tab_id` to `browser_navigate`, `browser_snapshot`, and `browser_screenshot`; screenshots work even when the Agent Browser viewer is closed. For deliberate visible-preview testing, use `surface: "user"` and an explicit tab id selected with `browser_list` or created with `browser_new_tab`. Refresh snapshots after navigation or interaction, and do not use another owner's tab.
+  - For the smoke test, use your own private browser: `browser_navigate` opens it (no setup), then `browser_snapshot`, `browser_screenshot` or one `browser_batch` for the whole flow. Refresh snapshots after navigation or interaction. It closes by itself when you finish.
   - Check for console errors and exercise the key user flow. Release or close the Agent Browser tab when finished.
   - **Tear down** the server you launched (record PID/handle and kill it before finishing).
 - If browser tools are unavailable, record **"browser skipped"** and the reason in the summary and continue — do not fail on that alone.

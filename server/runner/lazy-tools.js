@@ -24,7 +24,7 @@ export const CORE_TOOL_NAMES = Object.freeze([
   'fetch_web_content',
   // Seeing and using a page is part of building one: interface work needs no
   // discovery hop (deferred click/fill/eval cost one wrapper call each).
-  'browser_reserve_tab', 'browser_navigate', 'browser_snapshot', 'browser_screenshot',
+  'browser_navigate', 'browser_snapshot', 'browser_screenshot',
   'browser_click', 'browser_fill', 'browser_eval', 'browser_batch',
 ]);
 
@@ -51,7 +51,7 @@ export const SEARCH_TOOLS_DEFINITION = {
 const TOOL_FAMILIES = [
   ['git', (n) => n.startsWith('git_')],
   ['issues (project tracker)', (n) => n.startsWith('issue_')],
-  ['browser (in-app preview)', (n) => n.startsWith('browser_') || n === 'request_browser_origin_access'],
+  ['browser (your own private browser; user_browser_* shows the user)', (n) => n.startsWith('browser_') || n.startsWith('user_browser_')],
   ['code intelligence', (n) => ['repo_map', 'find_symbol', 'read_symbol', 'who_calls', 'get_lsp_diagnostics'].includes(n) || n.startsWith('lsp_')],
   ['files', (n) => ['read_document', 'append_file', 'insert_at_line', 'delete_path', 'get_file_metadata', 'present_files'].includes(n)],
   ['documents', (n) => n.startsWith('create_') && ['create_pdf', 'create_spreadsheet', 'create_word_document'].includes(n)],

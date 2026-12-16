@@ -561,20 +561,8 @@ export async function initApp(): Promise<void> {
 /** Start init once the document is ready (module scripts often run after `load`). */
 async function startApp(): Promise<void> {
   installFocusInputTracking();
-  if (!isAppWindowRenderer() && !window.minnow?.viewContext?.agentBrowserViewer) {
+  if (!isAppWindowRenderer()) {
     bootSetupNoticeHold ??= holdNoticesForSetup();
-  }
-  if (window.minnow?.viewContext?.agentBrowserViewer || window.location.hash === '#/agent-browser') {
-    const { initAgentBrowserViewer } = await import('./agent-browser/viewer');
-    initTheme();
-    await detectConfigServer();
-    const { hydrateAppearanceFromServer } = await import('./appearance/persist');
-    if (await hydrateAppearanceFromServer()) {
-      const { applyResolvedTheme, getStoredTheme } = await import('./ui/theme');
-      applyResolvedTheme(getStoredTheme());
-    }
-    await initAgentBrowserViewer();
-    return;
   }
   if (!(await initializeCompanionAccess())) return;
   installInputBindings();

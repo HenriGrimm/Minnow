@@ -31,7 +31,6 @@ export const CAPABILITY_SIDE_EFFECT_TOOL_IDS = new Set<string>([
   ...collectEmitOnlyProbeToolIds(),
   'ask_question',
   'spawn_work_agent',
-  'request_browser_origin_access',
 ]);
 
 function stubCapabilitySideEffectTool(

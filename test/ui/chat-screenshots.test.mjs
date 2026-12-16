@@ -28,13 +28,13 @@ const call = (id, name, args) => ({ id, type: 'function', function: { name, argu
 function browsingHistory() {
   return [
     { role: 'user', content: 'Check every page.' },
-    { role: 'assistant', content: '', tool_calls: [call('r', 'browser_reserve_tab', { surface: 'agent', url: 'http://localhost:5174/' })] },
-    { role: 'tool', tool_call_id: 'r', content: 'Reserved tab t1' },
-    { role: 'assistant', content: '', tool_calls: [call('s1', 'browser_screenshot', { surface: 'agent', tab_id: 't1' })] },
+    { role: 'assistant', content: '', tool_calls: [call('r', 'browser_navigate', { url: 'http://localhost:5174/' })] },
+    { role: 'tool', tool_call_id: 'r', content: 'Navigated to: http://localhost:5174/' },
+    { role: 'assistant', content: '', tool_calls: [call('s1', 'browser_screenshot', { tab: 't1' })] },
     { role: 'tool', tool_call_id: 's1', content: 'Screenshot saved: one.png', attachments: [image('one')] },
-    { role: 'assistant', content: '', tool_calls: [call('n', 'browser_navigate', { surface: 'agent', tab_id: 't1', url: 'http://localhost:5174/settings' })] },
+    { role: 'assistant', content: '', tool_calls: [call('n', 'browser_navigate', { tab: 't1', url: 'http://localhost:5174/settings' })] },
     { role: 'tool', tool_call_id: 'n', content: 'Navigated' },
-    { role: 'assistant', content: '', tool_calls: [call('s2', 'browser_screenshot', { surface: 'agent', tab_id: 't1' })] },
+    { role: 'assistant', content: '', tool_calls: [call('s2', 'browser_screenshot', { tab: 't1' })] },
     { role: 'tool', tool_call_id: 's2', content: 'Screenshot saved: two.png', attachments: [image('two')] },
     { role: 'assistant', content: 'Both pages render.' },
   ];
@@ -78,21 +78,21 @@ afterEach(() => {
 
 test('a screenshot shows the page its tab was last sent to', () => {
   const previous = [
-    { name: 'browser_reserve_tab', args: { url: 'http://a.test/' } },
-    { name: 'browser_navigate', args: { tab_id: 't2', url: 'http://b.test/' } },
-    { name: 'browser_navigate', args: { tab_id: 't1', url: 'http://a.test/x' } },
-    { name: 'browser_click', args: { tab_id: 't1', uid: 3 } },
+    { name: 'browser_navigate', args: { url: 'http://a.test/' } },
+    { name: 'browser_navigate', args: { tab: 't2', url: 'http://b.test/' } },
+    { name: 'browser_navigate', args: { tab: 't1', url: 'http://a.test/x' } },
+    { name: 'browser_click', args: { tab: 't1', uid: 3 } },
   ];
-  assert.equal(screenshotPageUrl(previous, { tab_id: 't1' }), 'http://a.test/x');
-  assert.equal(screenshotPageUrl(previous, { tab_id: 't2' }), 'http://b.test/');
-  assert.equal(screenshotPageUrl(previous.slice(0, 1), { tab_id: 't9' }), 'http://a.test/');
+  assert.equal(screenshotPageUrl(previous, { tab: 't1' }), 'http://a.test/x');
+  assert.equal(screenshotPageUrl(previous, { tab: 't2' }), 'http://b.test/');
+  assert.equal(screenshotPageUrl(previous.slice(0, 1), { tab: 't9' }), 'http://a.test/');
   assert.equal(screenshotPageUrl([], {}), '');
   assert.equal(formatScreenshotSource('http://localhost:5174/'), 'localhost:5174');
   assert.equal(formatScreenshotSource('https://example.test/a/b?c=1'), 'example.test/a/b?c=1');
 });
 
 test('each browser_batch screenshot shows the page its own steps opened', () => {
-  const batch = { tab_id: 't1', steps: [
+  const batch = { tab: 't1', steps: [
     { action: 'screenshot' },
     { action: 'navigate', url: 'http://a.test/new' },
     { action: 'click', selector: 'Save' },
@@ -100,12 +100,12 @@ test('each browser_batch screenshot shows the page its own steps opened', () => 
     { action: 'navigate', url: 'http://a.test/list' },
     { action: 'screenshot' },
   ] };
-  const previous = [{ name: 'browser_navigate', args: { tab_id: 't1', url: 'http://a.test/' } }];
+  const previous = [{ name: 'browser_navigate', args: { tab: 't1', url: 'http://a.test/' } }];
   assert.equal(screenshotPageUrl(previous, batch, 0), 'http://a.test/', 'before its first navigate, the earlier page');
   assert.equal(screenshotPageUrl(previous, batch, 1), 'http://a.test/new');
   assert.equal(screenshotPageUrl(previous, batch, 2), 'http://a.test/list');
   // A later screenshot call sees the last page an earlier batch opened.
-  assert.equal(screenshotPageUrl([...previous, { name: 'browser_batch', args: batch }], { tab_id: 't1' }), 'http://a.test/list');
+  assert.equal(screenshotPageUrl([...previous, { name: 'browser_batch', args: batch }], { tab: 't1' }), 'http://a.test/list');
 });
 
 test('turn screenshots come from saved history, once each, with their page', () => {
@@ -131,7 +131,7 @@ test('a grid past its limit turns the last tile into +N', () => {
 
 test('a collapsed round shows its screenshots, and a tile opens the viewer instead of the round', async () => {
   const rows = ['a', 'b'].map((id) => {
-    const wrap = renderToolCall('browser_screenshot', { surface: 'agent', tab_id: 't1' });
+    const wrap = renderToolCall('browser_screenshot', { tab: 't1' });
     renderToolResult(wrap, `Screenshot saved: ${id}.png`, [image(id)]);
     return { name: 'browser_screenshot', wrap };
   });

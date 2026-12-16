@@ -14,7 +14,7 @@ import { createIcon } from '../icon';
 import { activatePreviewTabGuest, closePreviewTabUi, openNewPreviewTabUi } from '../preview-panel';
 import { renderSecondaryPreviewSlot } from '../preview-secondary-slot';
 import {
-  activatePreviewTab, getActivePreviewTabId, getPreviewTab, listPreviewTabs, onPreviewTabStoreChange,
+  activatePreviewTab, getActivePreviewTabId, getPreviewTab, isAgentOpenedPreviewTab, listPreviewTabs, onPreviewTabStoreChange,
 } from '../preview-tab-store';
 import { mountGraphitePreviewWorkspace } from './graphite-preview-workspace';
 import type { ContentTabPlacement, SurfaceContent } from './surface-registry';
@@ -127,7 +127,8 @@ export function createWorkbenchContent(stage: HTMLElement): SurfaceContent {
       const browser = getPreviewTab(tab.key);
       return browser && {
         label: browser.title === 'New tab' ? 'New browser tab' : browser.title,
-        title: browser.source?.kind === 'url' ? browser.source.url : browser.title,
+        title: (browser.source?.kind === 'url' ? browser.source.url : browser.title)
+          + (isAgentOpenedPreviewTab(browser.id) ? ' (opened by an agent)' : ''),
         icon: () => createIcon('browser', { size: 14 }), loading: browser.loading,
       };
     },

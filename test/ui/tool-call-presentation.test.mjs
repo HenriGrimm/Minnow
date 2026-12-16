@@ -242,10 +242,10 @@ describe('step labels never show raw ids', () => {
 
   test('browser steps name the page or selector, never the tab id or surface', () => {
     const resolve = (kind, id) => (kind === 'tab' && id === TAB ? 'localhost:5173/settings' : undefined);
-    assert.equal(buildToolRow('browser_screenshot', { surface: 'agent', tab_id: TAB }, 'done', 'ok', resolve).target, 'localhost:5173/settings');
-    assert.equal(buildToolRow('browser_screenshot', { surface: 'agent', tab_id: TAB }, 'done', 'ok').target, undefined);
-    assert.equal(buildToolRow('browser_click', { surface: 'agent', tab_id: TAB, selector: '#submit' }, 'done', 'ok', resolve).target, '#submit');
-    assert.equal(buildToolRow('browser_navigate', { surface: 'agent', tab_id: TAB, url: 'http://localhost:5173/' }, 'running').target, 'http://localhost:5173/');
+    assert.equal(buildToolRow('browser_screenshot', { tab: TAB }, 'done', 'ok', resolve).target, 'localhost:5173/settings');
+    assert.equal(buildToolRow('browser_screenshot', { tab: TAB }, 'done', 'ok').target, undefined);
+    assert.equal(buildToolRow('browser_click', { tab: TAB, selector: '#submit' }, 'done', 'ok', resolve).target, '#submit');
+    assert.equal(buildToolRow('browser_navigate', { tab: TAB, url: 'http://localhost:5173/' }, 'running').target, 'http://localhost:5173/');
   });
 
   test('sub-agent and chat handles resolve to their titles', () => {
@@ -262,8 +262,9 @@ describe('step labels never show raw ids', () => {
   });
 
   test('tools without a hand-written verb still read as verbs', () => {
-    assert.equal(getToolAction('browser_reserve_tab'), 'Reserve tab');
-    assert.equal(getToolAction('browser_release_tab'), 'Release tab');
+    assert.equal(getToolAction('browser_tabs'), 'Browser tabs');
+    assert.equal(getToolAction('browser_close'), 'Close browser');
+    assert.equal(getToolAction('user_browser_open'), 'Show in your browser');
     assert.equal(getToolAction('issue_search'), 'Search issues');
     assert.equal(getToolAction('issue_comment'), 'Comment on issue');
     assert.equal(getToolAction('chat_create'), 'New chat');

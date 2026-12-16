@@ -4,7 +4,7 @@ export function createProgressBudget(enabled, maxCalls = 48) {
   let calls = 0;
   let previousFailure = '';
   let probeFailures = 0;
-  const isProbe = name => name.startsWith('browser_') && !['browser_close_tab', 'browser_release_tab'].includes(name);
+  const isProbe = name => name.startsWith('browser_') && !['browser_tabs', 'browser_close'].includes(name);
   return {
     reset() { calls = 0; previousFailure = ''; probeFailures = 0; },
     note(name, result, args) {

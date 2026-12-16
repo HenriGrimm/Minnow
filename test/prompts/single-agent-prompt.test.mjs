@@ -126,8 +126,8 @@ describe('single-agent prompt', () => {
   });
 
   test('UI check names the browser tools only when they are enabled', () => {
-    const browser = ['browser_reserve_tab', 'browser_screenshot', 'browser_snapshot'];
-    assert.match(composeSystemPrompt(baseComposeContext({ enabledToolIds: ['read_file', ...browser] })), /Check UI you change:.*browser_screenshot/);
+    const browser = ['browser_navigate', 'browser_screenshot', 'browser_snapshot'];
+    assert.match(composeSystemPrompt(baseComposeContext({ enabledToolIds: ['read_file', ...browser] })), /Check UI you change\*\* in your own private browser.*browser_screenshot/);
     assert.doesNotMatch(composeSystemPrompt(baseComposeContext({ enabledToolIds: ['read_file', 'browser_screenshot'] })), /Check UI you change/);
   });
 

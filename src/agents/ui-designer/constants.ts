@@ -2,16 +2,15 @@ export const UI_DESIGNER_AGENT_ID = 'ui-designer';
 export const UI_DESIGNER_SKILL_ID = 'ui-designer';
 
 export const UI_DESIGNER_TOOL_ALLOWLIST = [
-  'browser_reserve_tab',
-  'browser_release_tab',
-  'browser_close_tab',
-  'browser_list',
   'browser_navigate',
   'browser_snapshot',
-  'browser_screenshot',
   'browser_click',
   'browser_fill',
+  'browser_press',
+  'browser_screenshot',
   'browser_batch',
+  'browser_tabs',
+  'browser_close',
   'read_file',
   'read_document',
   'present_files',
@@ -27,6 +26,7 @@ export const UI_DESIGNER_WRITE_TOOLS = new Set([
   'replace_text_in_file',
   'browser_click',
   'browser_fill',
+  'browser_press',
   'browser_batch',
 ]);
 

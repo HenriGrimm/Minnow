@@ -215,6 +215,8 @@ export const NEVER_BACKED_UP = [
   'tts-cache',
   'generations',
   'browser-profiles',
+  // Agent browser sign-ins: a cache that expires after a week, encrypted under .key.
+  'agent-browser',
   'worktrees',
   'backups',
   'lsp-servers',

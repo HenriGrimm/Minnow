@@ -100,11 +100,11 @@ test('cancel targets only its live callback and receipt capacity never evicts an
 });
 
 test('advertised capabilities require real desktop automation and omit server-owned chat mutations', () => {
-  const tool = (name: string, serverRequired = false): ToolDefinition => ({ id: name, label: name, description: '', category: 'utility', serverRequired,
+  const tool = (name: string, serverRequired = false, previewRequired = false): ToolDefinition => ({ id: name, label: name, description: '', category: 'utility', serverRequired, previewRequired,
     definition: { type: 'function', function: { name, description: '', parameters: { type: 'object', properties: {} } } } });
-  const catalog = [tool('browser_click'), tool('set_chat_mode'), tool('todo_write'), tool('read_clipboard'), tool('save_file', true)];
+  const catalog = [tool('user_browser_act', false, true), tool('browser_click', true), tool('set_chat_mode'), tool('todo_write'), tool('read_clipboard'), tool('save_file', true)];
   assert.deepEqual(chatHostToolCapabilities(catalog, false), ['tool:read_clipboard']);
-  assert.deepEqual(chatHostToolCapabilities(catalog, true), ['tool:browser_click', 'tool:read_clipboard']);
+  assert.deepEqual(chatHostToolCapabilities(catalog, true), ['tool:read_clipboard', 'tool:user_browser_act']);
 });
 
 test('actual broker and renderer replay a missed receipt without repeating a real scratch-file effect', async () => {

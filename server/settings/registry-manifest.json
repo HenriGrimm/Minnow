@@ -2295,12 +2295,12 @@
     ]
   },
   {
-    "key": "integrations.browser.nativeAgentTabs",
-    "label": "Use native browser for new agent tabs",
+    "key": "integrations.browser.rememberAgentSessions",
+    "label": "Remember agent browser sign-ins",
     "category": "integrations",
     "area": "browser",
     "storage": "meta",
-    "path": "browser.nativeAgentTabs",
+    "path": "browser.rememberAgentSessions",
     "type": "boolean",
     "sensitivity": "normal",
     "writable": true,

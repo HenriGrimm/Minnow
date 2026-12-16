@@ -163,7 +163,7 @@
         "Code map"
       ],
       "section": "Apps",
-      "hash": "ce061ac4f06cac6befdfa6d30f11bd090e83c01294400923ad7b2d30d273fb59"
+      "hash": "0f5810cfbfdce7dd42a90c1727d4c8fd522af5d5249864dbbbb7fad3a615db61"
     },
     {
       "path": "documentation/manual/apps/models.md",
@@ -239,7 +239,7 @@
         "Web search and outbound webhooks"
       ],
       "section": "Extend Minnow",
-      "hash": "457ed76c5de38f9deef795d8b68c85a93b42e026c366f7c3aac9650c5ea9aa34"
+      "hash": "4752047858c6074ae717b479e01858b910f154c5e846d053fd0c69be3c6678b5"
     },
     {
       "path": "documentation/manual/extend/mcp-hub.md",
@@ -347,7 +347,7 @@
         "A chat or automation is waiting"
       ],
       "section": "Reference",
-      "hash": "8c700480082a6986312cc8c303f42dfd3b568f082e232a3b1a36da769d3fe8cf"
+      "hash": "bc22d2eb56bac59f9966216ab8ef54dbbe74d099f601987395e2779bb21f0261"
     },
     {
       "path": "documentation/manual/reference/glossary.md",

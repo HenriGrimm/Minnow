@@ -13,7 +13,7 @@ test('the lean core is immediately callable only when authorized', () => {
     'apply_patch', 'save_file', 'replace_text_in_file', 'execute_command',
     'read_command_log', 'stop_command', 'todo_write', 'ask_question',
     'spawn_sub_agent', 'fetch_web_content',
-    'browser_reserve_tab', 'browser_navigate', 'browser_snapshot', 'browser_screenshot',
+    'browser_navigate', 'browser_snapshot', 'browser_screenshot',
     'browser_click', 'browser_fill', 'browser_eval', 'browser_batch',
   ];
   const session = createLazyToolSession(names.map(name => tool(name)));
@@ -23,7 +23,7 @@ test('the lean core is immediately callable only when authorized', () => {
   for (const name of CORE_TOOL_NAMES) assert.equal(name.startsWith('git_'), false);
 });
 const catalog = [tool('read_file'), tool('git_log', 'Inspect repository changes'),
-  tool('browser_list', 'List browser tabs'), tool('report_custom')];
+  tool('browser_tabs', 'List browser tabs'), tool('report_custom')];
 
 test('core and injected tools stay present; discovery adds schemas once and resets per turn', () => {
   const session = createLazyToolSession(catalog, ['report_custom']);
@@ -87,10 +87,10 @@ test('search uses capability descriptions and never returns tools outside the pe
 
 test('driving a page needs no discovery: snapshot, click, fill and eval are all core', () => {
   const session = createLazyToolSession([
-    tool('browser_click'), tool('browser_snapshot'), tool('browser_fill'), tool('browser_eval'), tool('browser_list'),
+    tool('browser_click'), tool('browser_snapshot'), tool('browser_fill'), tool('browser_eval'), tool('browser_tabs'),
   ]);
   for (const name of ['browser_snapshot', 'browser_click', 'browser_fill', 'browser_eval']) assert.equal(session.isLoaded(name), true);
-  assert.equal(session.isLoaded('browser_list'), false);
+  assert.equal(session.isLoaded('browser_tabs'), false);
 });
 
 test('list_only returns all permitted names without loading schemas or applying the search limit', () => {

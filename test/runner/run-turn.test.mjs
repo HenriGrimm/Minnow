@@ -2247,13 +2247,13 @@ describe('P10-I onRoundBoundary (MIN-774)', () => {
     });
   });
 
-  test('sub-agent effectors inject Agent Browser Guide at round boundaries', () => {
+  test('sub-agent effectors get their own browser and release it when the attempt ends', () => {
     const agents = fs.readFileSync(
       path.join(PROJECT_ROOT, 'server', 'sub-agents', 'effector-runner.js'),
       'utf8',
     );
-    assert.equal(agents.includes('onRoundBoundary'), true);
-    assert.equal(agents.includes('formatAgentBrowserGuideForTranscript(guide)'), true);
+    assert.equal(agents.includes('browserAgent: `sub:${runId}`'), true);
+    assert.equal(agents.match(/releaseAgentBrowser\(/g)?.length, 2);
   });
 
   test('runner has no isChat / isBoard branch', () => {

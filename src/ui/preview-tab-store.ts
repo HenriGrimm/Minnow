@@ -49,9 +49,17 @@ function titleFromSource(source: PreviewSource | null): string {
   }
 }
 
-function createTabState(source?: PreviewSource | null): PreviewTabState {
+/** Tabs an agent opened with user_browser_open carry this id prefix (it survives a restart). */
+export const AGENT_PREVIEW_TAB_PREFIX = 'agent-';
+
+/** Whether an agent opened this tab to show the user something (not a tab the user opened). */
+export function isAgentOpenedPreviewTab(id: string): boolean {
+  return id.startsWith(AGENT_PREVIEW_TAB_PREFIX);
+}
+
+function createTabState(source?: PreviewSource | null, openedBy?: 'agent'): PreviewTabState {
   return {
-    id: randomUUID(),
+    id: openedBy === 'agent' ? `${AGENT_PREVIEW_TAB_PREFIX}${randomUUID()}` : randomUUID(),
     source: source ?? null,
     title: titleFromSource(source ?? null),
     loading: false,
@@ -106,8 +114,8 @@ function sourceUrl(source: PreviewSource | null | undefined): string | null {
   return source?.kind === 'url' ? source.url : null;
 }
 
-function insertPreviewTab(source?: PreviewSource | null): PreviewTabState {
-  const tab = createTabState(source);
+function insertPreviewTab(source?: PreviewSource | null, openedBy?: 'agent'): PreviewTabState {
+  const tab = createTabState(source, openedBy);
   const url = sourceUrl(source);
   if (url) recordBrowserVisit(url);
   tabs.set(tab.id, tab);
@@ -135,10 +143,10 @@ export function findOldestBackgroundPreviewTab(): PreviewTabState | null {
 /** Open a tab when below capacity, or return the oldest background tab to evict first. */
 export function openPreviewTabWithCapacity(
   source?: PreviewSource | null,
-  options?: { evict?: boolean },
+  options?: { evict?: boolean; openedBy?: 'agent' },
 ): OpenPreviewTabResult {
   if (tabOrder.length < MAX_PREVIEW_TABS) {
-    return { tab: insertPreviewTab(source) };
+    return { tab: insertPreviewTab(source, options?.openedBy) };
   }
 
   if (options?.evict === false) {

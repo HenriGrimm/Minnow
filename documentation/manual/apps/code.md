@@ -46,7 +46,7 @@ If the page is blank, open the same URL in the system browser and check the port
 
 ## Browser preview
 
-Open **Browser** to keep a page alongside the chat. Use the preview width selector to check responsive layouts and the reload button after a change. The desktop app provides the native browser and agent browser tools. See [Integrations](../extend/integrations.md#browser-automation) for the browser's requirements.
+Open **Browser** to keep a page alongside the chat. Use the preview width selector to check responsive layouts and the reload button after a change. Agents can open pages here to show you something; they do their own browsing in a private browser. See [Integrations](../extend/integrations.md#browser-automation) for the browser's requirements.
 
 ## Review the chat's work
 

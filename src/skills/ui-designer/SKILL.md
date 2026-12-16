@@ -8,7 +8,7 @@ argument-hint: "[plan|implement] [target description]"
 
 # UI Designer (Minnow)
 
-Specialized orchestrator for **Impeccable** design work on Minnow UI. Requires the built-in `/impeccable` skill (Step 14). Uses CDP `browser_screenshot` when Chrome remote debugging is available (Step 12).
+Specialized orchestrator for **Impeccable** design work on Minnow UI. Requires the built-in `/impeccable` skill (Step 14). Uses `browser_screenshot` in its own private browser when Chrome, Edge, Brave or Chromium is installed (Step 12).
 
 **Related:** `/impeccable` — general Impeccable commands; this skill runs a fixed workflow.
 
@@ -43,7 +43,7 @@ IMPECCABLE_PREFLIGHT: context=pass product=pass command_reference=pass shape=pas
 
 ## Tools (allowlist)
 
-- Browser: `browser_list`, `browser_navigate`, `browser_snapshot`, `browser_screenshot`, `browser_click`, `browser_fill` (implement mode)
+- Browser: `browser_navigate`, `browser_snapshot`, `browser_screenshot`, `browser_batch`, `browser_click`, `browser_fill` (implement mode)
 - Files: `read_file`, `grep`, `replace_text_in_file`, `save_file`, `list_directory`
 - Impeccable: `load_impeccable_context`, harness `/impeccable` (audit, shape, craft, polish); `run_impeccable` only for `detect` or `live` if needed
 

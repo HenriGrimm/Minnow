@@ -679,6 +679,13 @@ function scheduleFluidCleanup(chatId) {
     .catch(() => {});
 }
 
+/** A deleted chat's agent browsers close and their saved sign-ins are deleted. */
+function scheduleAgentBrowserCleanup(chatId) {
+  void import('../browser-agent-api.js')
+    .then(api => api.forgetChatAgentBrowsers(chatId))
+    .catch(() => {});
+}
+
 /**
  * @param {import('better-sqlite3').Database} db
  * @param {string[]} chatIds
@@ -704,6 +711,7 @@ function deleteChatRows(db, chatIds, { deferCleanup = false } = {}) {
       removed += 1;
       if (!deferCleanup) void disposeCodexSessions(session => session.chatId === id, { forget: true, reason: 'The chat was deleted.' }).catch(() => {});
       scheduleFluidCleanup(id);
+      scheduleAgentBrowserCleanup(id);
     }
   }
   return removed;

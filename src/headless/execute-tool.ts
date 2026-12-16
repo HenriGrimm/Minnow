@@ -42,10 +42,9 @@ const BROWSER_ONLY_TOOLS = new Set([
   'cancel_sub_agent',
   'list_sub_agents',
   'get_sub_agent_status',
-  'request_browser_origin_access',
 ]);
 
-const UI_BROWSER_PREFIXES = ['browser_'];
+const UI_BROWSER_PREFIXES = ['browser_', 'user_browser_'];
 
 function isBrowserOnlyTool(name: string): boolean {
   if (BROWSER_ONLY_TOOLS.has(name)) return true;
@@ -67,7 +66,9 @@ export function getHeadlessToolDefinitions(modeId: ModeId): OpenAIFunctionDefini
     }
     if (SERVER_PROXY_BROWSER_TOOLS.has(fn)) return true;
     if (tool.previewRequired) return false;
-    if (!tool.serverRequired && isBrowserOnlyTool(fn)) {
+    // The agent browser needs a chat or agent run to belong to, which a
+    // fresh CLI session does not have.
+    if (isBrowserOnlyTool(fn)) {
       return false;
     }
     if (!tool.serverRequired) return false;
@@ -168,7 +169,7 @@ export async function executeHeadlessTool(
     return { content: text };
   }
 
-  if (isBrowserOnlyTool(name) && (!tool || tool.previewRequired || !tool.serverRequired)) {
+  if (isBrowserOnlyTool(name) || tool?.previewRequired) {
     return {
       content: `Error: tool "${name}" requires the Minnow browser UI and cannot run in headless mode.`,
     };

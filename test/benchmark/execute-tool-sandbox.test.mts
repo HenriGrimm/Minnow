@@ -38,16 +38,6 @@ describe('benchmark execute-tool sandbox', () => {
     assert.equal(parsed.stubbed, 'spawn_sub_agent');
   });
 
-  test('request_browser_origin_access is stubbed during benchmarks', async () => {
-    assert.equal(isBenchmarkStubbedTool('request_browser_origin_access'), true);
-    const out = await executeBenchmarkTool('request_browser_origin_access', {
-      url: 'https://example.com',
-      decision: 'once',
-    });
-    const parsed = JSON.parse(out.content) as { stubbed?: string };
-    assert.equal(parsed.stubbed, 'request_browser_origin_access');
-  });
-
   test('benchmarkAutonomous skips permission approval gate', async () => {
     const blocked = await maybeBlockToolForUserApproval(
       'read_file',

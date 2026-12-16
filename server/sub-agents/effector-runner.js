@@ -54,10 +54,7 @@ import { getSubAgentTypeRow, loadSubAgentFile } from './config.js';
 import { loadSubAgentSystemPrompt } from './prompts.js';
 import { subAgentCompletionResult } from './reporting.js';
 import { withSubAgentReportTool } from '../chats/sub-agent-report-tool.js';
-import {
-  formatAgentBrowserGuideForTranscript,
-  registerAgentBrowserRuntime,
-} from '../browser-agent-api.js';
+import { releaseAgentBrowser } from '../browser-agent-api.js';
 
 const LIVE_DELTA_MS = 80;
 
@@ -682,8 +679,9 @@ export function createSubAgentEffector(options = {}) {
         chatId: run.parentChatId ?? parentChatId ?? `subagent:${runId}`,
         runId,
         agentId: attemptId,
+        // Its own browser, kept per run: a retried attempt continues it.
+        browserAgent: `sub:${runId}`,
       };
-      const browserRuntime = await registerAgentBrowserRuntime(runtimeOwner, { kind: 'subagent' });
       const dispatch = createInProcessToolDispatch({
         cwd,
         allowedToolNames: toolIds,
@@ -698,7 +696,7 @@ export function createSubAgentEffector(options = {}) {
         controller,
         stopped: false,
         cwd,
-        browserRuntime,
+        runtimeOwner,
       };
 
       running.set(attemptId, entry);
@@ -756,15 +754,6 @@ export function createSubAgentEffector(options = {}) {
             refreshRoundConfig: async () => ({ systemPrompt: prompt, tools: withSubAgentReportTool([...builtinTools, ...await listEnabledMcpTools(), ...await getPluginToolDefinitions()]) }),
             summarySchema: schemaId,
             ask,
-            onRoundBoundary: () => {
-              const guides = browserRuntime.drainGuides();
-              return guides.length
-                ? guides.map((guide) => ({
-                    role: 'user',
-                    content: formatAgentBrowserGuideForTranscript(guide),
-                  }))
-                : null;
-            },
             ...(prior ? { messages: prior, seedKind: 'continue' } : seedKind === 'continue' ? { seedKind: 'continue' } : {}),
             onEvent: (event) => {
               if (!parentChatId) return;
@@ -804,7 +793,7 @@ export function createSubAgentEffector(options = {}) {
           result = { outcome: 'crashed', error: errorMessage(err) };
         }
 
-        browserRuntime.close();
+        void releaseAgentBrowser(runtimeOwner);
         const rec = deps.transcriptStore?.load?.(attemptId);
         if (Array.isArray(rec?.messages) && rec.messages.length > 0) {
           transcriptByRun.set(runId, rec.messages);
@@ -863,7 +852,7 @@ export function createSubAgentEffector(options = {}) {
       entry.stopped = true;
       entry.controller.abort();
       if (parentChatId) recordPendingResponse(parentChatId, entry.runId, attemptId);
-      entry.browserRuntime?.close();
+      void releaseAgentBrowser(entry.runtimeOwner);
       running.delete(attemptId);
       liveAttemptIds.delete(attemptId);
       clearLiveDelta(attemptId);

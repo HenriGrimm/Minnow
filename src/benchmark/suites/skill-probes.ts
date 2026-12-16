@@ -112,10 +112,10 @@ export const SKILL_PROBES: Record<string, SkillProbe> = {
   'browser-automation': {
     skillId: 'browser-automation',
     prompt:
-      'Before navigating externally, what do you check first for Chrome CDP? Call browser_list now. Use the tool only.',
+      'List the tabs open in your own browser. Call browser_tabs now. Use the tool only.',
     passKind: 'tool',
-    expectedTools: ['browser_list'],
-    toolIds: ['browser_list'],
+    expectedTools: ['browser_tabs'],
+    toolIds: ['browser_tabs'],
     requiresLocalServer: true,
   },
   caveman: {

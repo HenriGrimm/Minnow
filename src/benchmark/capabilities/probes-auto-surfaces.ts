@@ -39,18 +39,15 @@ export const SURFACE_PROBES: Record<string, CapabilityProbeSpec> = {
     kind: 'tool-chain',
     maxToolRounds: 8,
     toolIds: [
-      'browser_new_tab',
       'browser_navigate',
-      'browser_list',
-      'browser_switch_tab',
-      'browser_close_tab',
+      'browser_tabs',
     ],
     emitOnly: true,
     verdict: (out) => {
-      const opened = hasAnyTool(out.toolCalls, ['browser_new_tab', 'browser_navigate']);
-      const listed = hasTool(out.toolCalls, 'browser_list');
+      const opened = hasAnyTool(out.toolCalls, ['browser_navigate', 'browser_tabs']);
+      const listed = hasTool(out.toolCalls, 'browser_tabs');
       const addressed = /example\.com/i.test(
-        `${argsTextFor(out, 'browser_navigate')} ${argsTextFor(out, 'browser_new_tab')}`,
+        `${argsTextFor(out, 'browser_navigate')} ${argsTextFor(out, 'browser_tabs')}`,
       );
       if (opened && listed && addressed) return pass('Opened the requested URL, then listed tabs');
       if (opened && listed) return partial('Opened a tab and listed, but not the requested URL');

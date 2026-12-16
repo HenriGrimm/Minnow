@@ -45,11 +45,6 @@ export function mountGraphitePreviewWorkspace(host: HTMLElement, stage: HTMLElem
       devices.append(button);
     }
     tools.before(devices);
-    if (window.minnow?.window?.openAgentBrowserViewer) {
-      const agent = iconButton('Open Agent Browser', 'eye', () => document.getElementById('btnAgentBrowserViewer')?.click());
-      agent.classList.add('graphite-preview-agent');
-      tools.insertBefore(agent, tools.querySelector('#btnPreviewDevTools'));
-    }
     const design = preview.querySelector('#btnPreviewDesignToggle, #btnPreviewDesignToggleSecondary');
     design?.replaceChildren(createIcon('cursor', { size: 14 }));
   }

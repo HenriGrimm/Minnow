@@ -863,8 +863,7 @@ html:not(.mn-phone) .graphite-browser-host .preview-go {
   border: 0;
 }
 
-.graphite-preview-devices,
-.graphite-preview-agent {
+.graphite-preview-devices {
   display: none;
 }
 
@@ -886,12 +885,6 @@ html:not(.mn-phone) .graphite-browser-host .preview-go {
 
 .graphite-preview-devices > [aria-pressed="true"] {
   background: var(--mn-graphite-ground, var(--mn-bg));
-}
-
-.graphite-browser-host .preview-header .graphite-preview-agent {
-  display: inline-grid;
-  place-items: center;
-  background: var(--mn-graphite-raised, var(--mn-surface-1));
 }
 
 .graphite-browser-host--expanded .preview-pane {

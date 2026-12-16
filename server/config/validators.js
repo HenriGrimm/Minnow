@@ -2165,8 +2165,8 @@ export function mergeConfigMeta(existing, patch) {
     if (typeof b.restoreBrowserTabs === 'boolean') {
       existingBrowser.restoreBrowserTabs = b.restoreBrowserTabs;
     }
-    if (typeof b.nativeAgentTabs === 'boolean') {
-      existingBrowser.nativeAgentTabs = b.nativeAgentTabs;
+    if (typeof b.rememberAgentSessions === 'boolean') {
+      existingBrowser.rememberAgentSessions = b.rememberAgentSessions;
     }
     if (Array.isArray(b.allowedOriginPatterns)) {
       existingBrowser.allowedOriginPatterns = b.allowedOriginPatterns.filter(

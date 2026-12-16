@@ -333,7 +333,7 @@ const PATCH_EDIT_GUIDANCE = 'Default to one `apply_patch` call per coherent chan
 /** Default for every model family not trained on apply_patch (see isPatchTrainedModel). */
 const STRING_EDIT_GUIDANCE = 'Use `replace_text_in_file` for each change: copy `search` exactly from the file, with enough surrounding lines to be unique, and pass `expected_count: 1` so an ambiguous match is refused instead of rewriting several sites. Use `save_file` for new files and full rewrites. Use `apply_patch` only to delete or move files.';
 
-const UI_CHECK_TOOLS = ['browser_reserve_tab', 'browser_screenshot', 'browser_snapshot'];
+const UI_CHECK_TOOLS = ['browser_navigate', 'browser_screenshot', 'browser_snapshot'];
 
 /** See-and-fix loop for interface work, only when the browser tools are on. */
 export function resolveUiCheckBody(ctx: ComposeContext): string {
@@ -341,9 +341,9 @@ export function resolveUiCheckBody(ctx: ComposeContext): string {
   if (!UI_CHECK_TOOLS.every(name => tools.includes(name))) return '';
   const verdict = 'The user sees each screenshot in the chat. Fix real defects (broken layout, errors, clipped or unreadable text, a flow that does not work) and re-check only what you fixed. Taste-level polish is not a defect: once every screen passes, stop and name any remaining ideas in your summary instead of starting another pass.';
   if (tools.includes('browser_batch')) {
-    return `**Check UI you change:** reserve a tab with \`browser_reserve_tab\` (add \`width: 390\` for narrow). Check each changed screen or flow in one \`browser_batch\` call: navigate, click or fill by \`selector\` (CSS or the visible text or label), \`wait_for\` text the page renders, then \`screenshot\` with \`full_page: true\`. Screenshots wait for animations to settle; never sleep, click or set values through \`browser_eval\`. ${verdict}`;
+    return `**Check UI you change** in your own private browser (it opens on first use and closes when you finish). Check each changed screen or flow in one \`browser_batch\` call: navigate (add \`width: 390\` for narrow), click or fill by \`selector\` (CSS or the visible text or label), \`wait_for\` text the page renders, then \`screenshot\` with \`full_page: true\`. Screenshots wait for animations to settle; never sleep, click or set values through \`browser_eval\`. ${verdict}`;
   }
-  return `**Check UI you change:** open every page or screen you changed with \`browser_reserve_tab\` (\`url\`; add \`width: 390\` for narrow), then \`browser_screenshot\` with \`full_page: true\` and \`wait_for\` set to text the page renders, so one call shows the whole settled page. Screenshots wait for animations to settle, so never sleep in \`browser_eval\` first. Exercise flows with \`browser_click\`/\`browser_fill\` using \`selector\` (CSS or the visible text or label), not \`browser_eval\` clicks or value setters. ${verdict}`;
+  return `**Check UI you change** in your own private browser: open every page or screen you changed with \`browser_navigate\` (add \`width: 390\` for narrow), then \`browser_screenshot\` with \`full_page: true\` and \`wait_for\` set to text the page renders, so one call shows the whole settled page. Screenshots wait for animations to settle, so never sleep in \`browser_eval\` first. Exercise flows with \`browser_click\`/\`browser_fill\` using \`selector\` (CSS or the visible text or label), not \`browser_eval\` clicks or value setters. ${verdict}`;
 }
 
 /** Workflows the model can load; listed so it picks one without a discovery call. */

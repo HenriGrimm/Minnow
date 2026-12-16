@@ -42,7 +42,7 @@ function mountFileSurfaceChrome(files: HTMLElement): void {
   more.addEventListener('click', () => {
     const commands = [
       ['btnFileSidebarCollapse', 'Collapse file tree'],
-      ['btnPreviewToggle', 'Open Browser'], ['btnAgentBrowserViewer', 'Open Agent Browser'],
+      ['btnPreviewToggle', 'Open Browser'],
       ['btnGitPanelToggle', 'Open Diff'], ['btnIssuesPanelToggle', 'Open workspace issues'],
     ] as const;
     const items: MenuItem[] = [];

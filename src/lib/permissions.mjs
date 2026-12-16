@@ -108,8 +108,8 @@ const NO_EFFECT_TOOLS = new Set([
   'load_impeccable_context', 'load_aesthetics_reference',
   'action_inspect', 'release_inspect',
   'read_command_log', 'command_output', 'list_running_commands', 'stop_command', 'stop_background_command',
-  'browser_reserve_tab', 'browser_release_tab', 'browser_list', 'browser_switch_tab', 'browser_close_tab',
-  'browser_snapshot', 'browser_screenshot',
+  // The agent's own private browser: reading it or closing it touches nothing of the user's.
+  'browser_snapshot', 'browser_screenshot', 'browser_close',
   // Legacy mode tools still resolve while old transcripts replay.
   'set_chat_mode', 'create_chat_with_mode', 'propose_mode_switch',
 ]);
@@ -1419,12 +1419,57 @@ export function classifyToolCall(name, args = {}, options = {}) {
     return action;
   }
 
-  if (name.startsWith('browser_') || name === 'request_browser_origin_access') {
+  // The user's own visible browser (the preview pane). Pages an agent opened
+  // there (tab ids starting "agent-") are its to use; the user's own tabs and
+  // the visible tab need the user's say-so outside Full access.
+  if (name === 'user_browser_open' || name === 'user_browser_read' || name === 'user_browser_act') {
+    action.kind = 'browser';
+    action.external = true;
+    const tab = str(a.tab);
+    const agentTab = tab.startsWith('agent-');
+    const url = str(a.url);
+    const origin = originOf(url);
+    if (name === 'user_browser_open') {
+      action.title = origin ? `Show ${hostOf(origin)} in your browser` : 'Show a page in your browser';
+      action.detail = url;
+      action.resources = origin ? [origin] : [];
+      action.grant = { key: 'user-browser:open', label: 'pages shown in your browser' };
+      return action;
+    }
+    if (name === 'user_browser_read') {
+      action.title = 'Read a page in your browser';
+      action.detail = tab ? `tab ${tab}` : 'the visible tab';
+      if (str(a.mode) !== 'tabs' && !agentTab) bump('elevated', 'Reads a page you opened in your own browser');
+      action.grant = { key: agentTab ? 'user-browser:agent-tabs' : 'user-browser:read', label: agentTab ? 'pages it opened in your browser' : 'reading your browser' };
+      return action;
+    }
+    const what = str(a.action);
+    action.mutates = what !== 'close';
+    action.title = what === 'navigate' ? (origin ? `Open ${hostOf(origin)} in your browser` : 'Navigate your browser')
+      : what === 'close' ? 'Close a tab it opened in your browser' : `${what ? what[0].toUpperCase() + what.slice(1) : 'Act'} in your browser`;
+    action.detail = url || str(a.expression) || str(a.value) || str(a.key) || (a.uid != null ? `uid ${a.uid}` : '') || (tab ? `tab ${tab}` : 'the visible tab');
+    if (origin) action.resources = [origin];
+    if (!agentTab && what !== 'close') bump('elevated', 'Acts in a page you opened in your own browser');
+    if (what === 'eval') bump('elevated', 'Runs code inside a web page');
+    if (what === 'fill') bump('elevated', 'Enters data into a web page');
+    action.grant = { key: agentTab ? 'user-browser:agent-tabs' : `user-browser:act:${what || 'act'}`, label: agentTab ? 'pages it opened in your browser' : 'acting in your browser' };
+    return action;
+  }
+
+  if (name.startsWith('browser_')) {
     action.kind = 'browser';
     action.external = true;
     const url = str(a.url);
     const origin = originOf(url);
-    if (name === 'browser_navigate' || name === 'browser_new_tab' || name === 'request_browser_origin_access') {
+    if (name === 'browser_tabs' && !(str(a.action) === 'new' && url)) {
+      action.kind = 'read';
+      action.external = false;
+      action.title = 'Manage its own browser tabs';
+      action.detail = [str(a.action) || 'list', str(a.tab)].filter(Boolean).join(' ');
+      action.grant = { key: 'browser:tabs', label: 'browser tabs' };
+      return action;
+    }
+    if (name === 'browser_navigate' || name === 'browser_tabs') {
       action.title = origin ? `Open ${hostOf(origin)} in the browser` : 'Open a browser tab';
       action.detail = url;
       action.resources = origin ? [origin] : [];
@@ -1438,11 +1483,13 @@ export function classifyToolCall(name, args = {}, options = {}) {
     } else if (name === 'browser_eval') {
       action.title = 'Run script in a web page';
       bump('elevated', 'Runs code inside a web page');
+    } else if (name === 'browser_press') {
+      action.title = 'Press a key in the browser';
     } else {
       action.title = 'Click in the browser';
     }
-    action.detail = str(a.selector) || str(a.uid) || str(a.expression) || shortArgs(a);
-    action.grant = { key: `browser:${name}`, label: name === 'browser_click' ? 'browser clicks' : name === 'browser_fill' ? 'form fills' : 'page scripts' };
+    action.detail = str(a.selector) || str(a.uid) || str(a.key) || str(a.expression) || shortArgs(a);
+    action.grant = { key: `browser:${name}`, label: name === 'browser_click' ? 'browser clicks' : name === 'browser_fill' ? 'form fills' : name === 'browser_press' ? 'key presses' : 'page scripts' };
     return action;
   }
 

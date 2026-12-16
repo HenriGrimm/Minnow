@@ -16,7 +16,7 @@ If a tool stops at an approval, look in **Activity → Needs you**. Confirm the 
 
 ## The preview is blank
 
-Open the exact local URL in your system browser. If it fails there, check the listening address and port in **Terminal** or **Dev servers** and fix the startup error first. If it works there, reload the **Browser** surface and confirm you are using the desktop app for native preview and agent browser tools.
+Open the exact local URL in your system browser. If it fails there, check the listening address and port in **Terminal** or **Dev servers** and fix the startup error first. If it works there, reload the **Browser** surface and confirm you are using the desktop app for the native preview. Agents need Chrome, Edge, Brave or Chromium installed for their own browser.
 
 ## A chat or automation is waiting
 

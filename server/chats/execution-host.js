@@ -13,7 +13,7 @@ import { CHECKPOINT_COORDINATION_TOOLS } from './checkpoints.js';
 import { resolveChatFolders } from './workspace-folders.js';
 import { mutationRoots } from '../workspace/mutation-roots.js';
 import { mutatesCheckout } from '../runtime/tools-middleware.js';
-import { registerAgentBrowserRuntime, formatAgentBrowserGuideForTranscript } from '../browser-agent-api.js';
+import { releaseAgentBrowser } from '../browser-agent-api.js';
 import { validateAskQuestionArgs } from '../../src/lib/ask-question.mjs';
 import { grantKeysFor } from '../../src/lib/permissions.mjs';
 import { networkTargetsForCall } from '../network/egress.js';
@@ -77,7 +77,7 @@ export function createServerChatExecutionHost({
       const combinedSignal = signal ? AbortSignal.any([signal, abort.signal]) : abort.signal;
       let recoveryError = null;
       let effectsStarted = 0;
-      let browserRuntime;
+      let runtimeOwner;
       let checkpoint;
       let nativeExecution;
       const status = value => {
@@ -154,7 +154,7 @@ export function createServerChatExecutionHost({
           signal: combinedSignal, onTiming: (stage, duration) => timing.end(`checkpoint_${stage}`, timing.start() - duration, { category: 'checkpoint' }) });
         if (prepared.contextBodies) repository.setTranscriptMeta(chatId, { injectedContext: prepared.contextBodies }, { fence });
         const transcript = createChatTranscriptStore({ repository, chatId, fence, now });
-        const runtimeOwner = { chatId, runId: execution.runId ?? executionId, agentId: executionId };
+        runtimeOwner = { chatId, runId: execution.runId ?? executionId, agentId: executionId };
         const dispatchContext = { command, execution, fence, signal: combinedSignal, runtimeOwner };
         if (hydrateRecoveredQuestions) await hydrateRecoveredQuestions({ execution, fence, transcript, signal: combinedSignal, status,
           assertAllowed: async () => assertChatToolAllowed(policy, 'ask_question', {}, {
@@ -359,9 +359,6 @@ export function createServerChatExecutionHost({
         let completionIndex = usage.nextRoundIndex(executionId);
         let actualModel = { providerId: prepared.model.providerId, modelId: prepared.model.id };
         if (actualModel.providerId !== 'minnow-router') repository.updateExecutionActivity(executionId, { resolvedModel: actualModel }, { fence });
-        if (prepared.tools.some(tool => tool.function?.name === 'browser_reserve_tab')) {
-          browserRuntime = await registerAgentBrowserRuntime(runtimeOwner, { kind: 'chat' });
-        }
         const providerStarted = timing.start();
         const result = await runTurn({
           ...(prepared.runOptions ?? {}),
@@ -380,14 +377,6 @@ export function createServerChatExecutionHost({
             const steer = takeSteers?.();
             const messages = [...(Array.isArray(steer) ? steer : steer?.messages ?? [])];
             const rowIds = [...(steer?.rowIds ?? messages.map(() => null))];
-            browserRuntime?.drainGuides(guide => {
-              const messageId = 'guide-' + guide.id;
-              if (repository.readMessageByIdentity(chatId, messageId)) return;
-              const message = { role: 'user', content: formatAgentBrowserGuideForTranscript(guide) };
-              const row = repository.appendMessage(chatId, message, { fence, messageId });
-              messages.push(message);
-              rowIds.push(row.rowId);
-            });
             return messages.length ? { messages, rowIds } : null;
           },
           onEvent: event => {
@@ -429,7 +418,9 @@ export function createServerChatExecutionHost({
           ...(signal?.aborted ? { stopped: true } : {}) }), timings: timings.report };
       } finally {
         timing.end('host_execution', hostStarted, { category: 'execution' });
-        browserRuntime?.close();
+        // The agent's browser (if it opened one) closes with its run; the
+        // next run of this chat reopens it from the saved session.
+        if (runtimeOwner) void releaseAgentBrowser(runtimeOwner);
         nativeExecution?.dispose();
         active.delete(executionId);
         requests.expireExecution(executionId, chatId, combinedSignal.aborted ? 'cancelled' : 'expired');

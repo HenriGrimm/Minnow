@@ -52,7 +52,7 @@ const KIND_BY_TOOL: Record<string, TurnSummaryKind | null> = {
 
 function kindForTool(name: string, result: ToolResultMessage): TurnSummaryKind | null {
   if (name in KIND_BY_TOOL) return KIND_BY_TOOL[name];
-  if (name.startsWith('browser_') || name === 'request_browser_origin_access') return 'browse';
+  if (name.startsWith('browser_') || name.startsWith('user_browser_')) return 'browse';
   if (result.codeChange && changedPaths(result).length) return 'edit';
   return 'other';
 }

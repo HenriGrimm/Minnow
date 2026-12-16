@@ -86,7 +86,7 @@ export const BROWSER_EVAL_TIMEOUT_MS = 30_000;
 
 const PREVIEW_SCRIPT_TIMEOUT_HINT =
   'The page JavaScript did not finish (infinite loop or a Promise that never settles). ' +
-  'Prefer browser_snapshot for DOM inspection; avoid waiting forever inside browser_eval.';
+  'Prefer user_browser_read for DOM inspection; avoid waiting forever inside an eval.';
 
 function isAbortError(err: unknown): boolean {
   return err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
@@ -183,7 +183,7 @@ const EMPTY_SCREENSHOT_MESSAGE =
   'Error: Screenshot capture returned no image. Navigate with browser_navigate first, or ensure the preview guest is loaded in the Minnow desktop shell.';
 
 const BLANK_PAGE_SCREENSHOT_MESSAGE =
-  'Error: Nothing to screenshot — preview page is empty (about:blank). Use browser_navigate to open a URL first.';
+  'Error: Nothing to screenshot — preview page is empty (about:blank). Use user_browser_open to open a URL first.';
 
 // ── Tabs ─────────────────────────────────────────────────────────────────────
 
@@ -309,7 +309,7 @@ export async function browserPreviewNavigate(
 }
 
 const EMPTY_SNAPSHOT_HINT =
-  'Snapshot found no interactive elements. Try browser_eval or browser_screenshot.';
+  'Snapshot found no interactive elements. Try mode "text" or "screenshot".';
 
 export async function browserPreviewSnapshot(
   instance?: string,
@@ -370,7 +370,7 @@ export async function browserPreviewClick(
   if (execError) return `Error: ${execError}`;
   const result = raw as { missing?: boolean; role?: string; name?: string };
   if (result?.missing) {
-    return 'No snapshot cached. Call browser_snapshot first.';
+    return 'No snapshot cached. Call user_browser_read first.';
   }
   return `Clicked [${uid}] ${result.role ?? 'element'} "${result.name ?? ''}"`;
 }
@@ -408,7 +408,7 @@ export async function browserPreviewFill(
   if (execError) return `Error: ${execError}`;
   const result = raw as { missing?: boolean };
   if (result?.missing) {
-    return 'No snapshot cached. Call browser_snapshot first.';
+    return 'No snapshot cached. Call user_browser_read first.';
   }
   return `Filled [${uid}] with "${value}"`;
 }
@@ -495,6 +495,148 @@ export async function browserPreviewScreenshot(
   }
 }
 
+// ── User browser tools ───────────────────────────────────────────────────────
+// The user's own visible browser: the Code preview pane. An agent opens pages
+// here to show the user something; its own browsing happens in its private
+// server-side browser (browser_* tools).
+
+/** Open a new preview tab marked as agent-opened, evicting the oldest background tab if full. */
+async function openAgentPreviewTab(): Promise<string> {
+  const { openPreviewTabWithCapacity } = await import('../ui/preview-tab-store');
+  const { closePreviewTabUi } = await import('../ui/preview-panel');
+  let opened = openPreviewTabWithCapacity(null, { openedBy: 'agent' });
+  if (!opened.tab && opened.evictedId) {
+    await closePreviewTabUi(opened.evictedId);
+    opened = openPreviewTabWithCapacity(null, { evict: false, openedBy: 'agent' });
+  }
+  if (!opened.tab) throw new Error('the preview pane has no room for another tab; close one first');
+  return opened.tab.id;
+}
+
+/** The agent-opened tab used last, when it is still open. */
+let lastAgentTabId: string | null = null;
+
+async function userBrowserOpen(args: Record<string, unknown>, instance?: string): Promise<string> {
+  const url = typeof args.url === 'string' ? args.url.trim() : '';
+  if (!url) return 'Error: url is required';
+  const { getPreviewTab } = await import('../ui/preview-tab-store');
+  const reuse = args.new_tab === false && lastAgentTabId && getPreviewTab(lastAgentTabId) ? lastAgentTabId : null;
+  if (!/^https?:\/\//i.test(url)) {
+    // A workspace file: the preview loads it through its own file route.
+    const { activatePreviewTabGuest } = await import('../ui/preview-panel');
+    const { openPreviewTabWithCapacity, updatePreviewTabSource } = await import('../ui/preview-tab-store');
+    let tabId = reuse;
+    if (!tabId) {
+      const opened = openPreviewTabWithCapacity({ kind: 'workspace', path: url }, { openedBy: 'agent' });
+      if (!opened.tab) return 'Error: the preview pane has no room for another tab; close one first';
+      tabId = opened.tab.id;
+    } else {
+      updatePreviewTabSource(tabId, { kind: 'workspace', path: url });
+    }
+    lastAgentTabId = tabId;
+    await activatePreviewTabGuest(tabId, { forceLoad: true });
+    return `Opened ${url} in the user's browser (tab ${tabId}).`;
+  }
+  const tabId = reuse ?? await openAgentPreviewTab();
+  lastAgentTabId = tabId;
+  const out = await browserPreviewNavigate(url, instance, tabId);
+  if (out.startsWith('Error:')) return out;
+  const { canAgentRevealPreviewPanel } = await import('../ui/preview-electron-visibility');
+  const shown = args.focus === false || canAgentRevealPreviewPanel()
+    ? ''
+    : '\nThe preview pane is hidden right now; tell the user the page is in a new tab there.';
+  return `Opened in the user's browser (tab ${tabId}).\n${out}${shown}`;
+}
+
+const USER_BROWSER_TEXT_SCRIPT = `(() => {
+  const text = (document.body && document.body.innerText) || '';
+  return { url: location.href, title: document.title, text: text.length > 20000 ? text.slice(0, 20000) + '\\n…(truncated)' : text };
+})()`;
+
+function userBrowserPressScript(key: string): string {
+  return `(() => {
+    const key = ${JSON.stringify(key)};
+    const el = document.activeElement || document.body;
+    for (const type of ['keydown', 'keypress', 'keyup']) {
+      el.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
+    }
+    if (key === 'Enter' && el && el.form && typeof el.form.requestSubmit === 'function') el.form.requestSubmit();
+    return { tag: el ? el.tagName.toLowerCase() : 'body' };
+  })()`;
+}
+
+async function executeUserBrowserTool(
+  name: string,
+  args: Record<string, unknown>,
+  tabId: string,
+  instance?: string,
+  signal?: AbortSignal,
+): Promise<ToolExecutionResult> {
+  if (name === 'user_browser_open') return { content: await userBrowserOpen(args, instance) };
+  if (name === 'user_browser_read') {
+    const mode = typeof args.mode === 'string' ? args.mode : 'snapshot';
+    if (mode === 'tabs') {
+      const { isAgentOpenedPreviewTab } = await import('../ui/preview-tab-store');
+      const listed = await browserPreviewList(instance);
+      return { content: listed.replace(/id: (\S+)/g, (all, id: string) => isAgentOpenedPreviewTab(id) ? `${all} (opened by an agent)` : `${all} (opened by the user)`) };
+    }
+    if (mode === 'screenshot') return browserPreviewScreenshot(instance, tabId);
+    if (mode === 'text') {
+      if (!isElectronPreviewAvailable()) return { content: DESKTOP_SHELL_MESSAGE };
+      const target = await ensureBrowserPreviewTab(instance, tabId);
+      const raw = await execPreviewGuestJs(USER_BROWSER_TEXT_SCRIPT, target, instance, { signal });
+      const execError = previewExecErrorMessage(raw);
+      if (execError) return { content: `Error: ${execError}` };
+      const page = raw as { url?: string; title?: string; text?: string };
+      return { content: `${page.title || '(no title)'}\n${page.url ?? ''}\n\n${page.text || '(no text)'}` };
+    }
+    return { content: await browserPreviewSnapshot(instance, signal, tabId) };
+  }
+  // user_browser_act
+  const action = typeof args.action === 'string' ? args.action : '';
+  switch (action) {
+    case 'navigate': {
+      const url = typeof args.url === 'string' ? args.url.trim() : '';
+      if (!url) return { content: 'Error: url is required' };
+      return { content: await browserPreviewNavigate(url, instance, tabId) };
+    }
+    case 'click': {
+      const uid = Number(args.uid);
+      if (!Number.isFinite(uid)) return { content: 'Error: uid is required (from user_browser_read)' };
+      return { content: await browserPreviewClick(uid, instance, signal, tabId) };
+    }
+    case 'fill': {
+      const uid = Number(args.uid);
+      if (!Number.isFinite(uid)) return { content: 'Error: uid is required (from user_browser_read)' };
+      return { content: await browserPreviewFill(uid, args.value != null ? String(args.value) : '', instance, signal, tabId) };
+    }
+    case 'press': {
+      const key = typeof args.key === 'string' ? args.key.trim() : '';
+      if (!key) return { content: 'Error: key is required' };
+      if (!isElectronPreviewAvailable()) return { content: DESKTOP_SHELL_MESSAGE };
+      const target = await ensureBrowserPreviewTab(instance, tabId);
+      const raw = await execPreviewGuestJs(userBrowserPressScript(key), target, instance, { signal });
+      const execError = previewExecErrorMessage(raw);
+      return { content: execError ? `Error: ${execError}` : `Pressed ${key}` };
+    }
+    case 'eval': {
+      const expression = typeof args.expression === 'string' ? args.expression.trim() : '';
+      if (!expression) return { content: 'Error: expression is required' };
+      return { content: await browserPreviewEval(expression, instance, signal, BROWSER_EVAL_TIMEOUT_MS, tabId) };
+    }
+    case 'close': {
+      const { isAgentOpenedPreviewTab, getActivePreviewTabId } = await import('../ui/preview-tab-store');
+      const target = tabId || getActivePreviewTabId() || '';
+      if (!target) return { content: 'Error: no tab is open' };
+      if (!isAgentOpenedPreviewTab(target)) return { content: 'Error: only tabs an agent opened can be closed; leave the user\'s own tabs open' };
+      if (lastAgentTabId === target) lastAgentTabId = null;
+      return { content: await browserPreviewCloseTab(target) };
+    }
+    default:
+      return { content: 'Error: action must be navigate, click, fill, press, eval or close' };
+  }
+}
+
 /** Dispatch a built-in preview browser tool by function name. */
 export async function executeBrowserPreviewTool(
   name: string,
@@ -502,8 +644,8 @@ export async function executeBrowserPreviewTool(
   signal?: AbortSignal,
 ): Promise<ToolExecutionResult> {
   const explicitTabId =
-    typeof (args.tab_id ?? args.tabId) === 'string'
-      ? String(args.tab_id ?? args.tabId).trim()
+    typeof (args.tab ?? args.tab_id ?? args.tabId) === 'string'
+      ? String(args.tab ?? args.tab_id ?? args.tabId).trim()
       : '';
   let instance = typeof args.instance === 'string' ? args.instance.trim() || undefined : undefined;
   if (!instance && typeof window?.addEventListener === 'function') {
@@ -512,72 +654,12 @@ export async function executeBrowserPreviewTool(
   }
 
   try {
-    switch (name) {
-      case 'browser_list':
-      case 'browser_list_tabs':
-        return { content: await browserPreviewList(instance) };
-      case 'browser_navigate': {
-        const url = args.url;
-        if (typeof url !== 'string' || !url.trim()) {
-          return { content: 'Error: url is required' };
-        }
-        return { content: await browserPreviewNavigate(url.trim(), instance, explicitTabId) };
-      }
-      case 'browser_snapshot':
-        return { content: await browserPreviewSnapshot(instance, signal, explicitTabId) };
-      case 'browser_click': {
-        const uid = Number(args.uid);
-        if (!Number.isFinite(uid)) {
-          return { content: 'Error: uid is required on the user surface (selector works only on the agent surface)' };
-        }
-        return { content: await browserPreviewClick(uid, instance, signal, explicitTabId) };
-      }
-      case 'browser_fill': {
-        const uid = Number(args.uid);
-        const value = args.value != null ? String(args.value) : '';
-        if (!Number.isFinite(uid)) {
-          return { content: 'Error: uid is required on the user surface (selector works only on the agent surface)' };
-        }
-        return { content: await browserPreviewFill(uid, value, instance, signal, explicitTabId) };
-      }
-      case 'browser_eval': {
-        const expression = args.expression;
-        if (typeof expression !== 'string' || !expression.trim()) {
-          return { content: 'Error: expression is required' };
-        }
-        return {
-          content: await browserPreviewEval(
-            expression,
-            instance,
-            signal,
-            BROWSER_EVAL_TIMEOUT_MS,
-            explicitTabId,
-          ),
-        };
-      }
-      case 'browser_screenshot':
-        return browserPreviewScreenshot(instance, explicitTabId);
-      case 'browser_new_tab': {
-        const url = typeof args.url === 'string' ? args.url : undefined;
-        return { content: await browserPreviewNewTab(url) };
-      }
-      case 'browser_switch_tab': {
-        const tabId = args.tab_id ?? args.tabId;
-        if (typeof tabId !== 'string' || !tabId.trim()) {
-          return { content: 'Error: tab_id is required' };
-        }
-        return { content: await browserPreviewSwitchTab(tabId.trim()) };
-      }
-      case 'browser_close_tab': {
-        const tabId = args.tab_id ?? args.tabId;
-        if (typeof tabId !== 'string' || !tabId.trim()) {
-          return { content: 'Error: tab_id is required' };
-        }
-        return { content: await browserPreviewCloseTab(tabId.trim()) };
-      }
-      default:
-        return { content: `Error: unknown preview browser tool "${name}"` };
+    if (name.startsWith('user_browser_')) {
+      const disabled = await assertBrowserAutomationEnabled();
+      if (disabled) return { content: disabled };
+      return await executeUserBrowserTool(name, args, explicitTabId, instance, signal);
     }
+    return { content: `Error: unknown preview browser tool "${name}"` };
   } catch (err) {
     if (isAbortError(err)) throw err;
     const message = err instanceof Error ? err.message : String(err);

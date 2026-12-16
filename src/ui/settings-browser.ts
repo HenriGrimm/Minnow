@@ -88,15 +88,16 @@ export async function renderBrowserSettingsSection(mount: HTMLElement): Promise<
     searchKey: 'integrations.browser.allowNavigate',
   });
   behaviorGroup.appendChild(allowNavRow);
-  if (window.minnow?.window?.openAgentBrowserViewer) {
-    const { row, input } = createSettingsToggleRow('Use native browser for new agent tabs', {
-      id: 'settingsBrowserNativeAgentTabs', checked: Boolean(meta.nativeAgentTabs),
-      searchKey: 'integrations.browser.nativeAgentTabs',
+  {
+    const { row, input } = createSettingsToggleRow('Remember agent browser sign-ins', {
+      id: 'settingsBrowserRememberAgentSessions', checked: meta.rememberAgentSessions,
+      searchKey: 'integrations.browser.rememberAgentSessions',
+      description: "Each agent browses in its own private browser, which closes when its run ends. When on, its cookies and open tabs are saved (encrypted) and come back on the agent's next run in the same chat.",
     });
     behaviorGroup.appendChild(row);
     input.addEventListener('change', async () => {
       input.disabled = true;
-      try { await saveBrowserMeta({ nativeAgentTabs: input.checked }); }
+      try { await saveBrowserMeta({ rememberAgentSessions: input.checked }); }
       catch { input.checked = !input.checked; setStatus('err', 'Could not save browser settings'); }
       finally { input.disabled = false; }
     });

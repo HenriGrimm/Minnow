@@ -140,14 +140,14 @@ describe('browser-preview-tools', () => {
       writable: true,
     });
     const mod = await import('../../src/tools/browser-preview-tools.ts');
-    const result = await mod.executeBrowserPreviewTool('browser_list', {});
+    const result = await mod.executeBrowserPreviewTool('user_browser_read', { mode: 'tabs' });
     assert.match(
       result.content,
       /Error: Browser automation runs in the Minnow desktop app/,
     );
   });
 
-  test('browser_list_tabs alias lists tabs with active marker', async () => {
+  test('user_browser_read tabs lists tabs with active marker and who opened them', async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/api/config/meta')) return metaFetchResponse();
@@ -179,13 +179,13 @@ describe('browser-preview-tools', () => {
     });
 
     const mod = await import('../../src/tools/browser-preview-tools.ts');
-    const result = await mod.executeBrowserPreviewTool('browser_list_tabs', {});
+    const result = await mod.executeBrowserPreviewTool('user_browser_read', { mode: 'tabs' });
     assert.match(result.content ?? '', /\[active\] Two/);
-    assert.match(result.content ?? '', /id: b/);
+    assert.match(result.content ?? '', /id: b \(opened by the user\)/);
     assert.match(result.content ?? '', /One/);
   });
 
-  test('browser_snapshot prefers uid tree when guest text is empty page', async () => {
+  test('user browser snapshot prefers uid tree when guest text is empty page', async () => {
     let execCalls = 0;
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -215,14 +215,14 @@ describe('browser-preview-tools', () => {
     });
 
     const mod = await import('../../src/tools/browser-preview-tools.ts');
-    const result = await mod.executeBrowserPreviewTool('browser_snapshot', { tab_id: await userPreviewTabId() });
+    const result = await mod.executeBrowserPreviewTool('user_browser_read', { tab_id: await userPreviewTabId() });
     assert.match(result.content ?? '', /\[1\] link "Home"/);
     assert.match(result.content ?? '', /\[2\] button "Go"/);
     assert.doesNotMatch(result.content ?? '', /LM-STUDIO/);
     assert.equal(execCalls, 1);
   });
 
-  test('browser_snapshot ensures preview tab guest exists before execJs', async () => {
+  test('user browser snapshot ensures preview tab guest exists before execJs', async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/api/config/meta')) return metaFetchResponse();
@@ -263,13 +263,13 @@ describe('browser-preview-tools', () => {
     });
 
     const mod = await import('../../src/tools/browser-preview-tools.ts');
-    await mod.executeBrowserPreviewTool('browser_snapshot', { tab_id: await userPreviewTabId() });
+    await mod.executeBrowserPreviewTool('user_browser_read', { tab_id: await userPreviewTabId() });
     assert.ok(tabOps.some((op) => op.startsWith('create:')), 'should create guest tab');
     assert.ok(tabOps.some((op) => op.startsWith('activate:')), 'should activate guest tab');
     assert.ok(execTabId && execTabId.length > 0, 'execJs should receive tab id');
   });
 
-  test('browser_snapshot returns exec error from guest script', async () => {
+  test('user browser snapshot returns exec error from guest script', async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/api/config/meta')) return metaFetchResponse();
@@ -279,11 +279,11 @@ describe('browser-preview-tools', () => {
     mockElectronPreview(async () => ({ __execError: 'DOM access denied' }));
 
     const mod = await import('../../src/tools/browser-preview-tools.ts');
-    const result = await mod.executeBrowserPreviewTool('browser_snapshot', { tab_id: await userPreviewTabId() });
+    const result = await mod.executeBrowserPreviewTool('user_browser_read', { tab_id: await userPreviewTabId() });
     assert.match(result.content ?? '', /Error: DOM access denied/);
   });
 
-  test('browser_eval returns guest script errors to the model', async () => {
+  test('user browser eval returns guest script errors to the model', async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/api/config/meta')) return metaFetchResponse();
@@ -293,7 +293,8 @@ describe('browser-preview-tools', () => {
     mockElectronPreview(async () => ({ __execError: 'ReferenceError: missingVar is not defined' }));
 
     const mod = await import('../../src/tools/browser-preview-tools.ts');
-    const result = await mod.executeBrowserPreviewTool('browser_eval', {
+    const result = await mod.executeBrowserPreviewTool('user_browser_act', {
+      action: 'eval',
       expression: 'missingVar',
       tab_id: await userPreviewTabId(),
     });
@@ -325,7 +326,7 @@ describe('browser-preview-tools', () => {
     });
   });
 
-  test('browser_eval times out hung execJs instead of stalling', async () => {
+  test('user browser eval times out hung execJs instead of stalling', async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/api/config/meta')) return metaFetchResponse();
@@ -344,11 +345,11 @@ describe('browser-preview-tools', () => {
       await userPreviewTabId(),
     );
     assert.match(result, /timed out after 50ms/);
-    assert.match(result, /browser_snapshot/);
+    assert.match(result, /user_browser_read/);
     assert.ok(Date.now() - started < 1000);
   });
 
-  test('browser_eval aborts hung execJs when the chat is stopped', async () => {
+  test('user browser eval aborts hung execJs when the chat is stopped', async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/api/config/meta')) return metaFetchResponse();
@@ -360,8 +361,8 @@ describe('browser-preview-tools', () => {
     const mod = await import('../../src/tools/browser-preview-tools.ts');
     const controller = new AbortController();
     const pending = mod.executeBrowserPreviewTool(
-      'browser_eval',
-      { expression: 'new Promise(() => {})', tab_id: await userPreviewTabId() },
+      'user_browser_act',
+      { action: 'eval', expression: 'new Promise(() => {})', tab_id: await userPreviewTabId() },
       controller.signal,
     );
     queueMicrotask(() => controller.abort());
@@ -372,7 +373,7 @@ describe('browser-preview-tools', () => {
     });
   });
 
-  test('browser_snapshot returns hint when no interactive elements found', async () => {
+  test('user browser snapshot returns hint when no interactive elements found', async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/api/config/meta')) return metaFetchResponse();
@@ -382,11 +383,11 @@ describe('browser-preview-tools', () => {
     mockElectronPreview(async () => ({ text: '(empty page)', nodes: [] }));
 
     const mod = await import('../../src/tools/browser-preview-tools.ts');
-    const result = await mod.executeBrowserPreviewTool('browser_snapshot', { tab_id: await userPreviewTabId() });
+    const result = await mod.executeBrowserPreviewTool('user_browser_read', { tab_id: await userPreviewTabId() });
     assert.match(result.content ?? '', /no interactive elements/i);
   });
 
-  test('browser_click reports missing uid when element not found', async () => {
+  test('user browser click reports missing uid when element not found', async () => {
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/api/config/meta')) {
@@ -425,14 +426,15 @@ describe('browser-preview-tools', () => {
     assert.equal(shell.isElectronPreviewAvailable(), true);
 
     const mod = await import('../../src/tools/browser-preview-tools.ts');
-    const result = await mod.executeBrowserPreviewTool('browser_click', {
+    const result = await mod.executeBrowserPreviewTool('user_browser_act', {
+      action: 'click',
       tab_id: await userPreviewTabId(),
       uid: 9,
     });
     assert.match(result.content, /No snapshot cached/);
   });
 
-  test('browser_screenshot POSTs base64 and returns attachment', async () => {
+  test('user browser screenshot POSTs base64 and returns attachment', async () => {
     const uploads: { body: string }[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -477,7 +479,7 @@ describe('browser-preview-tools', () => {
     });
 
     const mod = await import('../../src/tools/browser-preview-tools.ts');
-    const result = await mod.executeBrowserPreviewTool('browser_screenshot', { tab_id: await userPreviewTabId() });
+    const result = await mod.executeBrowserPreviewTool('user_browser_read', { mode: 'screenshot', tab_id: await userPreviewTabId() });
     assert.equal(uploads.length, 1);
     assert.match(result.content ?? '', /shot1\.png/);
     assert.equal(result.attachments?.[0]?.url, '/api/browser/screenshot/shot1');
@@ -485,7 +487,7 @@ describe('browser-preview-tools', () => {
     assert.ok(result.attachments?.[0]?.dataUrl?.startsWith('data:image/png;base64,'));
   });
 
-  test('browser_screenshot returns friendly message when capturePage is empty', async () => {
+  test('user browser screenshot returns friendly message when capturePage is empty', async () => {
     const uploads: unknown[] = [];
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -534,13 +536,13 @@ describe('browser-preview-tools', () => {
     });
 
     const mod = await import('../../src/tools/browser-preview-tools.ts');
-    const result = await mod.executeBrowserPreviewTool('browser_screenshot', { tab_id: await userPreviewTabId() });
+    const result = await mod.executeBrowserPreviewTool('user_browser_read', { mode: 'screenshot', tab_id: await userPreviewTabId() });
     assert.equal(uploads.length, 0);
     assert.match(result.content ?? '', /no image/i);
     assert.doesNotMatch(result.content ?? '', /dataBase64 is required/i);
   });
 
-  test('browser_navigate updates the explicitly requested user tab, not the active tab', async () => {
+  test('user_browser_act navigate updates the explicitly requested user tab, not the active tab', async () => {
     const testWindow = new Window();
     Object.assign(testWindow, {
       minnow: {
@@ -572,8 +574,8 @@ describe('browser-preview-tools', () => {
     activatePreviewTab(active);
 
     const mod = await import('../../src/tools/browser-preview-tools.ts');
-    const result = await mod.executeBrowserPreviewTool('browser_navigate', {
-      surface: 'user',
+    const result = await mod.executeBrowserPreviewTool('user_browser_act', {
+      action: 'navigate',
       tab_id: target.id,
       url: 'https://target.example/path',
     });

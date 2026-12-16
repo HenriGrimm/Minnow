@@ -5,9 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   app,
-  BaseWindow,
   BrowserWindow,
-  WebContentsView,
   crashReporter,
   dialog,
   Menu,
@@ -45,7 +43,6 @@ import {
   type PersistedWindowState,
 } from './window-state.js';
 import { ShellWindowRegistry } from './shell-window-registry.js';
-import { SingleViewerWindow } from './agent-browser-viewer-lifecycle.js';
 import { appWindowDenialReason, isAppWindowAllowed } from './app-window-allowlist.js';
 import { resolveMinnowPort } from './minnow-port.js';
 import { disposeUpdater, initUpdater } from './updater.js';
@@ -108,12 +105,6 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const chatPowerGuard = createChatPowerGuard(powerSaveBlocker);
-type NativeAgentHost = {
-  present(win: BrowserWindow, id: string | null, bounds: Electron.Rectangle | null): void;
-  unmount(): void;
-  stop(): void;
-};
-let nativeAgentHost: NativeAgentHost | undefined;
 
 function appIconPath(): string {
   const root = app.isPackaged
@@ -180,7 +171,6 @@ let shellZoomPercent = DEFAULT_SHELL_ZOOM_PERCENT;
 let trayManager: TrayManager | null = null;
 let bootstrapPromise: Promise<void> | null = null;
 /** A viewer is auxiliary chrome, never a workspace/session shell window. */
-const agentBrowserViewer = new SingleViewerWindow<BrowserWindow>();
 
 /**
  * Which window is on which workspace. Keys must match the server's exactly, so
@@ -660,24 +650,6 @@ function registerIpcHandlers(): void {
     if (!isAppWindowAllowed(appId)) return { open: false };
     return { open: Boolean(shellWindows.findAppWindow(appId)) };
   });
-
-  trustedIpc.handle(channels.WINDOW_OPEN_AGENT_BROWSER_VIEWER, async (event) => {
-    const sender = BrowserWindow.fromWebContents(event.sender);
-    // Only a Minnow shell renderer may create auxiliary desktop windows. This
-    // avoids handing a generic loaded page a window-creation capability.
-    if (!sender || sender.isDestroyed() || !shellWindows.get(sender.id)) {
-      return { ok: false, error: 'Open the Agent Browser from a Minnow workspace window' };
-    }
-    try {
-      const host = new URL(await shellLoadUrl()).origin;
-      if (new URL(event.sender.getURL()).origin !== host) {
-        return { ok: false, error: 'Open the Agent Browser from a Minnow workspace window' };
-      }
-    } catch {
-      return { ok: false, error: 'Open the Agent Browser from a Minnow workspace window' };
-    }
-    return openOrFocusAgentBrowserViewer(shellWindows.get(sender.id)?.workspacePath ?? '');
-  });
 }
 
 // ── Window chrome ────────────────────────────────────────────────────────────
@@ -762,7 +734,6 @@ async function shutdownRuntime(): Promise<void> {
     }
   } finally {
     try {
-      nativeAgentHost?.stop();
       await modelShutdown;
     } finally {
       await desktopBackend?.close();
@@ -1237,113 +1208,6 @@ async function openNewShellWindow(): Promise<
   }
 }
 
-function wireAgentBrowserViewerState(win: BrowserWindow): void {
-  win.on('close', () => nativeAgentHost?.unmount());
-  const emitMaximized = (): void => {
-    if (!win.isDestroyed()) {
-      win.webContents.send(channels.WINDOW_MAXIMIZED_CHANGED, win.isMaximized());
-    }
-  };
-  const emitVisibility = (): void => {
-    if (!win.isDestroyed()) {
-      win.webContents.send(channels.WINDOW_VISIBILITY_CHANGED, win.isVisible() && !win.isMinimized());
-    }
-  };
-  win.on('maximize', emitMaximized);
-  win.on('unmaximize', emitMaximized);
-  win.on('enter-full-screen', emitMaximized);
-  win.on('leave-full-screen', emitMaximized);
-  win.on('show', emitVisibility);
-  win.on('hide', emitVisibility);
-  win.on('minimize', emitVisibility);
-  win.on('restore', emitVisibility);
-  win.webContents.on('did-finish-load', () => {
-    emitMaximized();
-    emitVisibility();
-  });
-}
-
-/** Open the single optional viewer without registering a workspace/session view. */
-async function openOrFocusAgentBrowserViewer(workspacePath: string): Promise<
-  { ok: true; focused: boolean } | { ok: false; error: string }
-> {
-  const existing = agentBrowserViewer.live();
-  if (existing) {
-    restoreShellWindowFocus(existing);
-    return { ok: true, focused: true };
-  }
-
-  return agentBrowserViewer.begin(async (): Promise<{ ok: true; focused: boolean } | { ok: false; error: string }> => {
-    let win: BrowserWindow | null = null;
-    let showFallbackTimer: ReturnType<typeof setTimeout> | null = null;
-    try {
-      await bootstrap();
-      const baseUrl = await shellLoadUrl();
-      const preloadPath = path.join(__dirname, 'preload.mjs');
-      const viewerWindow = new BrowserWindow({
-        width: 1240,
-        height: 860,
-        minWidth: 840,
-        minHeight: 600,
-        show: false,
-        icon: appIconPath(),
-        ...(process.platform === 'darwin'
-          ? {
-              titleBarStyle: 'hiddenInset' as const,
-              trafficLightPosition: macTrafficLightPosition(1),
-            }
-          : { frame: false, thickFrame: true }),
-        backgroundColor: '#0e0e10',
-        webPreferences: {
-          preload: preloadPath,
-          sandbox: false,
-          contextIsolation: true,
-          nodeIntegration: false,
-          webviewTag: false,
-          zoomFactor: shellZoomFactorFromPercent(shellZoomPercent),
-          backgroundThrottling: false,
-          additionalArguments: [
-            '--minnow-agent-browser-viewer',
-            `--minnow-workspace=${workspacePath}`,
-            '--minnow-view-id=agent-browser-viewer',
-          ],
-        },
-      });
-      win = viewerWindow;
-      const revokeViewerTrust = wireShellNavigation(viewerWindow.webContents, baseUrl, {
-        trust: trustShellWebContents,
-        untrust: untrustShellWebContents,
-        openExternal: (url) => shell.openExternal(url),
-        routeHash: '#/agent-browser',
-      });
-      agentBrowserViewer.set(viewerWindow);
-      viewerWindow.setTitle('Minnow — Agent Browser');
-      wireAgentBrowserViewerState(viewerWindow);
-      showFallbackTimer = setTimeout(() => {
-        if (!viewerWindow.isDestroyed() && !viewerWindow.isVisible()) viewerWindow.show();
-      }, 15_000);
-      viewerWindow.once('ready-to-show', () => {
-        if (showFallbackTimer) clearTimeout(showFallbackTimer);
-        showFallbackTimer = null;
-        viewerWindow.show();
-      });
-      viewerWindow.once('closed', () => {
-        revokeViewerTrust();
-        if (showFallbackTimer) clearTimeout(showFallbackTimer);
-        agentBrowserViewer.clear(viewerWindow);
-      });
-      const viewerUrl = `${baseUrl}#/agent-browser`;
-      await viewerWindow.loadURL(viewerUrl);
-      return { ok: true, focused: false };
-    } catch (err) {
-      if (showFallbackTimer) clearTimeout(showFallbackTimer);
-      if (win) agentBrowserViewer.clear(win);
-      if (win && !win.isDestroyed()) win.destroy();
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
-    }
-  });
-}
-
 /**
  * Reuse an existing desktop workspace window when opening the same folder.
  * Other browser or LAN viewers may still share the workspace; per-chat
@@ -1506,7 +1370,6 @@ async function resolveLoadUrl(): Promise<string> {
 function handleBackendExit(code: number, pid?: number): void {
   backendExited = true;
   setTrustedShellUrl(null);
-  nativeAgentHost?.stop();
   destroyAllPreviewHosts();
   if (shellBaseUrl) {
     // Do not let the old page reconnect, send credentials or reload against
@@ -1610,22 +1473,6 @@ async function bootstrapInner(): Promise<void> {
   setTrustedShellUrl(shellBaseUrl);
   // The server injects the session token only into page loads that already carry it.
   installShellTokenHeader(session.defaultSession, shellBaseUrl, readServerSessionToken);
-  if (process.env.MINNOW_NATIVE_AGENT_BROWSER !== '0' && ['127.0.0.1', 'localhost', '[::1]'].includes(new URL(shellBaseUrl).hostname)) {
-    const { startDesktopBrowserHost } = await importServerModule<{
-      startDesktopBrowserHost(options: Record<string, unknown>): NativeAgentHost;
-    }>('agent-browser/desktop-host.js');
-    if (backendExited) return;
-    nativeAgentHost = startDesktopBrowserHost({
-      electron: { app, BaseWindow, WebContentsView, dialog },
-      baseUrl: shellBaseUrl, token: readServerSessionToken, getViewer: () => agentBrowserViewer.live(),
-      onPick: (id: string, point: { x: number; y: number }) =>
-        agentBrowserViewer.live()?.webContents.send(channels.AGENT_BROWSER_PICK, id, point),
-    });
-  }
-  trustedIpc.on(channels.AGENT_BROWSER_PRESENT, (event, id, bounds) => {
-    const viewer = agentBrowserViewer.live();
-    if (viewer?.webContents === event.sender) nativeAgentHost?.present(viewer, id, bounds);
-  });
   await installWorkspaceKeyNormalizer();
 }
 

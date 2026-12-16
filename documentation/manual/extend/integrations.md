@@ -15,9 +15,11 @@ Open **Settings → Code and workspace → Language servers**. Check the server 
 
 ## Browser automation
 
-Open **Browser** from the Code surface launcher for a page you want to see yourself. Use the desktop shell for the native preview and browser tools. For separate agent work, ask the agent to reserve its own Agent Browser tab and select that tab in its viewer when you need to inspect progress. Enable **Use native browser for new agent tabs** in Browser settings to watch a native tab where supported.
+Every agent, sub-agents included, has its own private browser. It opens the first time the agent visits a page and closes when the agent's turn ends. The agent works in it out of sight and shows you what it found as screenshots in the chat. Each chat's agents have their own sign-ins and tabs, and an agent can open as many tabs as it needs. Agent browsers need Chrome, Edge, Brave or Chromium installed on this computer.
 
-In the viewer, choose **Take control** to use the page directly, then **Watch** to hand it back. Use **Guide** to point to an element and send a note to the owning agent. Agent Browser tab storage is disposable. Browser navigation uses the usual agent permission setting.
+When the chat continues, the agent picks up where it left off: with **Remember agent browser sign-ins** on (Settings → Browser, on by default), Minnow keeps each agent's cookies, site storage and open tabs, encrypted, for seven days. Deleting the chat deletes them, and you can ask the agent to close its browser and forget the session.
+
+To show you something, an agent can open a page in your **Browser** in the desktop app. Hovering a tab it opened says so. It can read and use the tabs it opened for you; under the Auto permission level it asks before it reads or acts on your own tabs. Browser navigation uses the usual agent permission setting.
 
 ## Web search and outbound webhooks
 

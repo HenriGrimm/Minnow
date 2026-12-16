@@ -164,7 +164,7 @@ export function assertNavigationAllowed(url, patterns) {
     const suggested = suggestAllowlistPattern(url);
     throw new Error(
       `navigation blocked by allowlist: ${url} (suggested pattern: ${suggested}). ` +
-        'Call ask_question (options once / persist / deny), then request_browser_origin_access with decision once or persist, then retry browser_navigate.',
+        'The user can allow it under Settings → Browser (browser.allowedOriginPatterns).',
     );
   }
 }
