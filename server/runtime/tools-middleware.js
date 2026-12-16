@@ -1283,8 +1283,20 @@ async function toolExecuteCommand(args, options) {
       const watched = await watchBackgroundStart(started.runId, blockUntilMs);
       if (watched.failure) return watched.failure;
       if (watched.finished) {
+        // Same fields as a run still going, plus how it ended.
         return JSON.stringify(
-          { ok: true, background: true, finished: true, exitCode: 0, runId: started.runId, logPath: started.logPath, output: watched.tail },
+          {
+            ok: true,
+            background: true,
+            finished: true,
+            exitCode: 0,
+            interpreter: describeOneShotInterpreter({ command, shellProfile }),
+            runId: started.runId,
+            pid: started.pid,
+            logPath: started.logPath,
+            startedAt: started.startedAt,
+            output: watched.tail,
+          },
           null,
           2,
         );

@@ -74,7 +74,7 @@ test('sidebar marks and composer actions stay centered, separated and reachable'
     await session?.close();
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
-    await rm(scratch, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address() as { port: number };
