@@ -15,6 +15,7 @@ import { decryptSecretPayload, encryptSecretPayload } from '../security/secret-b
 import { getSessionToken } from '../runtime/session-token.js';
 import {
   getStoredJobById,
+  listJobs,
   mutateStoredJob,
   recoverInterruptedJobs,
 } from './store.js';
@@ -185,12 +186,17 @@ export async function listRunsForJob(jobId) {
 }
 
 /** Reconcile persisted runs whose owning process no longer exists at startup. */
-export async function recoverInterruptedSchedulerRuns() {
+export async function recoverInterruptedSchedulerRuns({ jobIds = async () => (await listJobs()).map((job) => job.id) } = {}) {
   // Runs stamped with this boot are this process's own; only others' are reaped.
   const bootId = getHostBootId();
   const interrupted = await recoverInterruptedJobs(activeJobIds, { runHost: bootId });
-  for (const jobId of interrupted) {
-    const history = await readRunHistory(jobId);
+  // Orphans are found from run history, not from the job's running flag: if a
+  // previous startup cleared the flag and then failed to write history, the
+  // orphan is still closed now, and exactly once (#1475).
+  const candidates = new Set([...interrupted, ...await jobIds().catch(() => [])]);
+  for (const jobId of candidates) {
+    if (activeJobIds.has(jobId)) continue;
+    const history = await readRunHistory(jobId).catch(() => ({ runs: [] }));
     for (const run of history.runs.filter((row) => row.status === 'running' && row.runHost !== bootId)) {
       await upsertRun(jobId, {
         id: run.id,
@@ -241,7 +247,7 @@ function parseResultFromStdout(stdout) {
  * @param {{ storedJob: object; runId: string; baseUrl: string; timeoutMs: number; spawnImpl: typeof import('node:child_process').spawn; liveRunId?: string; persistChat?: boolean; chatName?: string }} params
  */
 async function executeJobRun({ storedJob, runId, baseUrl, timeoutMs, spawnImpl, liveRunId = runId, persistChat = true, chatName,
-  stopGraceMs = RUN_STOP_GRACE_MS, stopChatTurn = stopRunChatTurn }) {
+  stopGraceMs = RUN_STOP_GRACE_MS, stopChatTurn = stopRunChatTurn, isCancelled = () => cancelledRunIds.has(runId) }) {
   const entry = resolveHeadlessRunEntry();
   const prompt = await decryptSecretPayload(storedJob.promptEnc);
   // The result is written to --json-out below; stdout carries --stream-json events.
@@ -320,6 +326,13 @@ async function executeJobRun({ storedJob, runId, baseUrl, timeoutMs, spawnImpl, 
 
   try {
     const result = await new Promise((resolve, reject) => {
+      // Stop can land while the prompt, model and workspace are still being
+      // prepared above. Checked here, synchronously before spawn, so a run that
+      // was stopped never starts a runner (#1482).
+      if (isCancelled()) {
+        resolve({ code: 1, stdout: '', stderr: 'Stopped before the run started.', timedOut: false });
+        return;
+      }
       const child = spawnImpl(process.execPath, args, {
         cwd: entry.cwd,
         // Packaged Electron: run the script as Node, not as a second app instance.
@@ -415,6 +428,7 @@ export async function runHeadlessSubRun(input) {
       timeoutMs: input.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS,
       spawnImpl: input.spawn ?? spawn,
       persistChat: false,
+      isCancelled: () => cancelledRunIds.has(input.parentRunId) || cancelledRunIds.has(runId),
     });
     const status = cancelledRunIds.has(input.parentRunId) ? 'cancelled'
       : result.timedOut ? 'timeout'

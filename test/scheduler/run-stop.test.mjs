@@ -159,3 +159,18 @@ test('quitting Minnow waits briefly for runs to cancel their turns', async () =>
   assert.equal(runner.read(), 'cancelled');
   await admission.completion;
 });
+
+test('Stop during preparation means the runner never starts (#1482)', async () => {
+  const stored = await job('Stopped early');
+  let spawned = 0;
+  // If a regression spawns anyway, end its stdin so the run still settles and the assertion fails fast.
+  const spawn = (...args) => { spawned++; const child = fakeRunner().spawn(...args); setTimeout(() => child.stdin.end(), 50); return child; };
+  const admission = startStoredJob(stored, { spawn });
+  const runId = getActiveRunIdForJob(stored.id);
+  // Stop lands while the prompt, model and workspace are still being prepared.
+  assert.deepEqual(stopSchedulerRun(runId), { ok: true });
+  const result = await admission.completion;
+  assert.equal(spawned, 0);
+  assert.equal(result.status, 'cancelled');
+  assert.equal(getActiveRunIdForJob(stored.id), null);
+});
