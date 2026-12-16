@@ -7,10 +7,10 @@
   "attemptDistribution": {
     "count": 10,
     "open": 0,
-    "p50Ms": 136,
-    "p90Ms": 155,
-    "p99Ms": 157,
-    "maxMs": 157
+    "p50Ms": 78,
+    "p90Ms": 91,
+    "p99Ms": 152,
+    "maxMs": 152
   },
   "tokenCost": {
     "prompt_tokens": 110,
@@ -31,75 +31,75 @@
       "finished": true,
       "retries": 0,
       "abandoned": 0,
-      "ms": 282
+      "ms": 201
     },
     {
       "n": 2,
       "finished": true,
       "retries": 0,
       "abandoned": 0,
-      "ms": 281
+      "ms": 188
     },
     {
       "n": 3,
       "finished": true,
       "retries": 0,
       "abandoned": 0,
-      "ms": 277
+      "ms": 181
     },
     {
       "n": 4,
       "finished": true,
       "retries": 0,
       "abandoned": 0,
-      "ms": 250
+      "ms": 205
     },
     {
       "n": 5,
       "finished": true,
       "retries": 0,
       "abandoned": 0,
-      "ms": 259
+      "ms": 221
     },
     {
       "n": 6,
       "finished": true,
       "retries": 0,
       "abandoned": 0,
-      "ms": 278
+      "ms": 143
     },
     {
       "n": 7,
       "finished": true,
       "retries": 0,
       "abandoned": 0,
-      "ms": 322
+      "ms": 158
     },
     {
       "n": 8,
       "finished": true,
       "retries": 0,
       "abandoned": 0,
-      "ms": 262
+      "ms": 153
     },
     {
       "n": 9,
       "finished": true,
       "retries": 0,
       "abandoned": 0,
-      "ms": 300
+      "ms": 156
     },
     {
       "n": 10,
       "finished": true,
       "retries": 0,
       "abandoned": 0,
-      "ms": 342
+      "ms": 317
     }
   ],
   "realProvider": {
-    "skipped": false,
-    "baseUrl": "http://127.0.0.1:1234"
+    "skipped": true,
+    "reason": "no live LM Studio/provider reachable from this worktree (fetch failed)"
   },
   "recordedAt": "2026-08-31",
   "host": "scripts/fake-model-server.mjs",

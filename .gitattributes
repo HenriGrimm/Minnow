@@ -7,3 +7,6 @@ native/minnow-sandbox/**/*.c text eol=lf
 server/product-wiki/catalog.json text eol=lf
 src/skills/builtin-manifest.json text eol=lf
 src/skills/library/index/*.json text eol=lf
+
+# Speech models shipped with the app (Silero VAD).
+*.onnx binary

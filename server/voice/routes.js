@@ -1,47 +1,133 @@
 /**
- * HTTP routes for voice runtime, model downloads, and installed manifests.
+ * HTTP routes for voice: status, the live status feed, model downloads, the
+ * old runtime's leftovers, and warming the engine. Dictation and read aloud
+ * themselves run over the sockets in hub.js.
+ *
+ *   GET  /api/voice/status           what is installed, downloading and chosen
+ *   GET  /api/voice/events           the same, pushed on every change (SSE)
+ *   POST /api/voice/models/download  { ids? }  install (default: what the settings need)
+ *   POST /api/voice/models/pause
+ *   POST /api/voice/models/remove    { ids? }  stops the engine first
+ *   GET  /api/voice/legacy           bytes the old voice runtime uses
+ *   POST /api/voice/legacy/remove
+ *   POST /api/voice/warm             { locale? }  load the models now
  */
 
+import { readJsonBody } from '../runtime/json-body.js';
+import { SPEECH_VOICES, MULTILINGUAL_DICTATION_LANGUAGES } from './catalog.js';
+import { dictationLanguage, dictationModelId, loadVoiceSettings, wantedModelIds } from './config.js';
+import { voiceEngine } from './engine-host.js';
+import { measureLegacyVoice, removeLegacyVoice, stopLegacyWorker } from './legacy.js';
 import {
-  cancelVoiceDownload,
-  deleteVoiceModel,
-  listInstalledVoiceModels,
-  startVoiceDownload,
-  subscribeVoiceDownload,
-} from './download.js';
-import {
-  getRuntimeStatus,
-  installRuntime,
-  repairRuntime,
-  startWorker,
-  stopWorker,
-  subscribeInstallProgress,
-} from './runtime-manager.js';
-import { validateJobId, validateRepoId } from '../models/validate.js';
-import { parseMultipartFile } from '../stt/multipart.js';
-import { loadVoiceConfig } from './config.js';
-import { listClonePrompts, saveRefAudio } from './refs.js';
+  ensureModels,
+  isModelInstalled,
+  listModelStatus,
+  modelEvents,
+  modelFilePaths,
+  pauseDownloads,
+  removeModels,
+} from './models.js';
 
+/** @param {import('node:http').ServerResponse} res @param {number} status @param {unknown} payload */
 function sendJson(res, status, payload) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Cache-Control', 'no-store');
   res.end(JSON.stringify(payload));
 }
 
-function readJsonBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    req.on('data', (chunk) => chunks.push(chunk));
-    req.on('end', () => {
-      try {
-        const raw = Buffer.concat(chunks).toString('utf8');
-        resolve(raw ? JSON.parse(raw) : {});
-      } catch {
-        reject(new Error('Invalid JSON body'));
-      }
-    });
-    req.on('error', reject);
+/** @type {{ at: number, value: Awaited<ReturnType<typeof measureLegacyVoice>> } | null} */
+let legacyCache = null;
+const LEGACY_CACHE_MS = 5 * 60_000;
+
+async function legacyStatus(force = false) {
+  if (!force && legacyCache && Date.now() - legacyCache.at < LEGACY_CACHE_MS) return legacyCache.value;
+  const value = await measureLegacyVoice();
+  legacyCache = { at: Date.now(), value };
+  return value;
+}
+
+/** Engine and model state, without reading settings: what the push feed sends. */
+export function voiceRuntimeSnapshot() {
+  return {
+    engine: { running: voiceEngine.running, starting: voiceEngine.starting !== null },
+    models: listModelStatus(),
+  };
+}
+
+/** @param {string} [locale] */
+export async function voiceStatus(locale) {
+  const config = await loadVoiceSettings();
+  const language = dictationLanguage(config, locale);
+  const dictationModel = dictationModelId(config, locale);
+  return {
+    ...voiceRuntimeSnapshot(),
+    dictation: {
+      language,
+      model: dictationModel,
+      ready: config.dictation.engine === 'provider' || Boolean(dictationModel && isModelInstalled(dictationModel)),
+      supported: config.dictation.engine === 'provider' || dictationModel !== null,
+    },
+    readAloud: {
+      ready: config.readAloud.engine !== 'device' || isModelInstalled('speech-kokoro'),
+    },
+    wanted: wantedModelIds(config, locale),
+    voices: SPEECH_VOICES,
+    languages: Object.entries(MULTILINGUAL_DICTATION_LANGUAGES).map(([code, name]) => ({ code, name })),
+    legacy: legacyCache?.value ?? null,
+  };
+}
+
+/** @param {import('node:http').IncomingMessage} req @param {import('node:http').ServerResponse} res */
+function streamEvents(req, res) {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
   });
+  const send = () => {
+    if (res.destroyed || res.writableEnded) return;
+    if (res.writableLength > 64 * 1024) {
+      res.destroy();
+      return;
+    }
+    res.write(`data: ${JSON.stringify(voiceRuntimeSnapshot())}\n\n`);
+  };
+  modelEvents.on('change', send);
+  voiceEngine.on('state', send);
+  voiceEngine.on('exit', send);
+  send();
+  const heartbeat = setInterval(() => {
+    if (!res.destroyed) res.write(': ping\n\n');
+  }, 15_000);
+  heartbeat.unref?.();
+  res.once('close', () => {
+    clearInterval(heartbeat);
+    modelEvents.off('change', send);
+    voiceEngine.off('state', send);
+    voiceEngine.off('exit', send);
+  });
+}
+
+/** @param {unknown} value */
+const idList = (value) => (Array.isArray(value) ? value.filter((id) => typeof id === 'string').slice(0, 8) : []);
+
+/** @param {string} [locale] */
+async function warmEngine(locale) {
+  const config = await loadVoiceSettings();
+  /** @type {Parameters<typeof voiceEngine.warm>[0]} */
+  const models = {};
+  if (config.dictation.enabled && config.dictation.engine === 'device') {
+    const id = dictationModelId(config, locale);
+    if (id && isModelInstalled(id)) models.recognizer = { id, files: modelFilePaths(id) };
+  }
+  if (config.readAloud.enabled && config.readAloud.engine === 'device' && isModelInstalled('speech-kokoro')) {
+    models.speech = { files: modelFilePaths('speech-kokoro') };
+  }
+  if (!models.recognizer && !models.speech) return false;
+  await voiceEngine.warm(models);
+  return true;
 }
 
 /**
@@ -49,192 +135,97 @@ function readJsonBody(req) {
  * @param {import('node:http').ServerResponse} res
  * @param {string} pathname
  */
-export async function handleVoiceRequest(req, res, pathname) {
-  if (!pathname.startsWith('/api/voice')) {
-    return false;
+async function handle(req, res, pathname) {
+  const method = req.method ?? 'GET';
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  if (pathname === '/api/voice/status' && method === 'GET') {
+    sendJson(res, 200, await voiceStatus(url.searchParams.get('locale') ?? undefined));
+    return;
   }
-
-  if (req.method === 'OPTIONS') {
-    res.statusCode = 204;
-    res.end();
-    return true;
+  if (pathname === '/api/voice/events' && method === 'GET') {
+    streamEvents(req, res);
+    return;
   }
-
-  if (pathname === '/api/voice/config' && req.method === 'GET') {
-    sendJson(res, 200, await loadVoiceConfig());
-    return true;
+  if (pathname === '/api/voice/models/download' && method === 'POST') {
+    const body = /** @type {{ ids?: unknown, locale?: string }} */ (await readJsonBody(req).catch(() => ({})));
+    let ids = idList(body.ids);
+    if (!ids.length) ids = wantedModelIds(await loadVoiceSettings(), body.locale);
+    void ensureModels(ids).catch(() => {});
+    sendJson(res, 202, { ok: true, ids, ...voiceRuntimeSnapshot() });
+    return;
   }
-
-  if (pathname === '/api/voice/runtime/status' && req.method === 'GET') {
-    const status = await getRuntimeStatus();
-    sendJson(res, 200, status);
-    return true;
+  if (pathname === '/api/voice/models/pause' && method === 'POST') {
+    pauseDownloads();
+    sendJson(res, 200, { ok: true, ...voiceRuntimeSnapshot() });
+    return;
   }
-
-  if (pathname === '/api/voice/runtime/install' && req.method === 'POST') {
-    try {
-      const result = await installRuntime();
-      sendJson(res, 200, result);
-    } catch (err) {
-      sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
-    }
-    return true;
+  if (pathname === '/api/voice/models/remove' && method === 'POST') {
+    const body = /** @type {{ ids?: unknown }} */ (await readJsonBody(req).catch(() => ({})));
+    await voiceEngine.stop();
+    await removeModels(idList(body.ids));
+    sendJson(res, 200, { ok: true, ...voiceRuntimeSnapshot() });
+    return;
   }
-
-  if (pathname === '/api/voice/runtime/repair' && req.method === 'POST') {
-    try {
-      const result = await repairRuntime();
-      sendJson(res, 200, result);
-    } catch (err) {
-      sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
-    }
-    return true;
+  if (pathname === '/api/voice/legacy' && method === 'GET') {
+    sendJson(res, 200, await legacyStatus(url.searchParams.get('refresh') === '1'));
+    return;
   }
-
-  if (pathname === '/api/voice/runtime/start' && req.method === 'POST') {
-    try {
-      const result = await startWorker();
-      sendJson(res, 200, result);
-    } catch (err) {
-      sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
-    }
-    return true;
+  if (pathname === '/api/voice/legacy/remove' && method === 'POST') {
+    const value = await removeLegacyVoice();
+    legacyCache = { at: Date.now(), value };
+    sendJson(res, 200, value);
+    return;
   }
-
-  if (pathname === '/api/voice/runtime/stop' && req.method === 'POST') {
-    try {
-      const result = await stopWorker();
-      sendJson(res, 200, result);
-    } catch (err) {
-      sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
-    }
-    return true;
+  if (pathname === '/api/voice/warm' && method === 'POST') {
+    const body = /** @type {{ locale?: string }} */ (await readJsonBody(req).catch(() => ({})));
+    const warmed = await warmEngine(body.locale).catch(() => false);
+    sendJson(res, 200, { ok: true, warmed });
+    return;
   }
-
-  if (pathname === '/api/voice/runtime/install/stream' && req.method === 'GET') {
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      Connection: 'keep-alive',
-    });
-
-    const send = (event) => {
-      res.write(`data: ${JSON.stringify(event)}\n\n`);
-      if (event.phase === 'completed' || event.phase === 'failed') {
-        res.end();
-      }
-    };
-
-    const unsubscribe = subscribeInstallProgress(send);
-    req.on('close', () => unsubscribe());
-    return true;
-  }
-
-  if (pathname === '/api/voice/download' && req.method === 'POST') {
-    try {
-      const body = await readJsonBody(req);
-      const job = await startVoiceDownload(body);
-      sendJson(res, 200, { job });
-    } catch (err) {
-      sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
-    }
-    return true;
-  }
-
-  const downloadStreamMatch = pathname.match(/^\/api\/voice\/download\/([^/]+)\/stream$/);
-  if (downloadStreamMatch && req.method === 'GET') {
-    const jobId = validateJobId(downloadStreamMatch[1]);
-    res.writeHead(200, {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      Connection: 'keep-alive',
-    });
-    const send = (event) => {
-      res.write(`data: ${JSON.stringify(event)}\n\n`);
-      if (
-        event.status === 'completed' ||
-        event.status === 'failed' ||
-        event.status === 'cancelled'
-      ) {
-        res.end();
-      }
-    };
-    const unsubscribe = subscribeVoiceDownload(jobId, send);
-    req.on('close', () => unsubscribe());
-    return true;
-  }
-
-  const downloadCancelMatch = pathname.match(/^\/api\/voice\/download\/([^/]+)\/cancel$/);
-  if (downloadCancelMatch && req.method === 'POST') {
-    try {
-      const job = await cancelVoiceDownload(validateJobId(downloadCancelMatch[1]));
-      sendJson(res, 200, { job });
-    } catch (err) {
-      sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
-    }
-    return true;
-  }
-
-  if (pathname === '/api/voice/models/installed' && req.method === 'GET') {
-    const manifest = await listInstalledVoiceModels();
-    sendJson(res, 200, manifest);
-    return true;
-  }
-
-  const deleteMatch = pathname.match(/^\/api\/voice\/models\/(stt|tts)\/([^/]+)$/);
-  if (deleteMatch && req.method === 'DELETE') {
-    try {
-      const kind = deleteMatch[1];
-      const modelId = decodeURIComponent(deleteMatch[2]);
-      validateRepoId(modelId);
-      const result = await deleteVoiceModel(kind, modelId);
-      sendJson(res, 200, result);
-    } catch (err) {
-      sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
-    }
-    return true;
-  }
-
-  if (pathname === '/api/voice/refs/upload' && req.method === 'POST') {
-    try {
-      const voice = await loadVoiceConfig();
-      const maxBytes = voice.limits?.maxAudioBytes ?? 25 * 1024 * 1024;
-      const file = await parseMultipartFile(req, maxBytes);
-      const saved = await saveRefAudio(file);
-      sendJson(res, 200, { ok: true, ref: saved });
-    } catch (err) {
-      sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
-    }
-    return true;
-  }
-
-  if (pathname === '/api/voice/clone-prompts' && req.method === 'GET') {
-    try {
-      const prompts = await listClonePrompts();
-      sendJson(res, 200, { prompts });
-    } catch (err) {
-      sendJson(res, 500, { error: err instanceof Error ? err.message : String(err) });
-    }
-    return true;
-  }
-
   sendJson(res, 404, { error: 'Not found' });
-  return true;
 }
 
-/** @deprecated Use handleVoiceRequest */
-export async function handleVoiceRuntimeRequest(req, res, pathname) {
-  return handleVoiceRequest(req, res, pathname);
-}
-
-export function createVoiceRuntimeMiddleware() {
+export function createVoiceMiddleware() {
   return async (req, res, next) => {
-    const url = req.url?.split('?')[0] ?? '';
-    if (!url.startsWith('/api/voice')) {
+    const pathname = req.url?.split('?')[0] ?? '';
+    if (!pathname.startsWith('/api/voice/')) {
       next();
       return;
     }
-
-    await handleVoiceRequest(req, res, url);
+    try {
+      await handle(req, res, pathname);
+    } catch (error) {
+      if (!res.headersSent) sendJson(res, 500, { error: error instanceof Error ? error.message : String(error) });
+    }
   };
+}
+
+/** Delay before a fresh install fetches its voice models, so boot stays quick. */
+const BACKGROUND_DOWNLOAD_DELAY_MS = 60_000;
+
+/**
+ * At boot: stop a worker the old stack left running, and a minute later fetch
+ * the models the settings need once setup is finished. Downloads never block
+ * anything: a press of the mic before they finish waits on the same download.
+ * @param {{ isOnboardingComplete: () => Promise<boolean>, delayMs?: number }} options
+ */
+export function startVoiceBackground({ isOnboardingComplete, delayMs = BACKGROUND_DOWNLOAD_DELAY_MS }) {
+  void stopLegacyWorker().catch(() => false);
+  const timer = setTimeout(async () => {
+    try {
+      if (!(await isOnboardingComplete())) return;
+      const ids = wantedModelIds(await loadVoiceSettings()).filter((id) => !isModelInstalled(id));
+      if (ids.length) void ensureModels(ids).catch(() => {});
+    } catch {
+      // The next use downloads instead.
+    }
+  }, delayMs);
+  timer.unref?.();
+  return () => clearTimeout(timer);
+}
+
+/** Stop the engine when the server shuts down. */
+export function stopVoiceEngine() {
+  pauseDownloads();
+  return voiceEngine.stop();
 }

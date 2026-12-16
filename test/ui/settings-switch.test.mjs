@@ -28,7 +28,7 @@ describe('settings switch upgrade', () => {
     legacy.dataset.settingsSearchKey = 'audio.echoCancellation';
     const input = document.createElement('input');
     input.type = 'checkbox';
-    input.id = 'settingsAudioEchoCancellation';
+    input.id = 'settingsVoiceEchoCancellation';
     input.checked = true;
     legacy.append(input, document.createTextNode('Echo cancellation'));
     document.body.appendChild(legacy);
@@ -43,7 +43,7 @@ describe('settings switch upgrade', () => {
       'Echo cancellation',
     );
     assert.equal(row.dataset.settingsSearchKey, 'audio.echoCancellation');
-    assert.equal(upgraded.id, 'settingsAudioEchoCancellation');
+    assert.equal(upgraded.id, 'settingsVoiceEchoCancellation');
     assert.equal(upgraded.checked, true);
     assert.ok(upgraded.classList.contains('settings-switch__input'));
   });
@@ -67,7 +67,7 @@ describe('settings switch upgrade', () => {
     legacy.className = 'settings-toggle-row';
     const input = document.createElement('input');
     input.type = 'checkbox';
-    input.id = 'settingsAudioEchoCancellation';
+    input.id = 'settingsVoiceEchoCancellation';
     legacy.append(input, document.createTextNode('Echo cancellation'));
     document.body.appendChild(legacy);
 

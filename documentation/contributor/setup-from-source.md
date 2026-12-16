@@ -10,7 +10,6 @@ Run Minnow from a Git clone for development. To use a packaged build, follow [In
 | **npm** | Ships with Node. |
 | **Git** | To clone and contribute. |
 | **LM Studio** or another OpenAI-compatible provider | Needed to chat; the UI launches without one. |
-| **Python 3** *(optional)* | Local voice (STT/TTS) only; provisioned on demand. |
 
 Native modules (`better-sqlite3`, `@lydell/node-pty`) ship prebuilt binaries for common platforms. A C/C++ toolchain is only required if npm falls back to building from source.
 
@@ -150,7 +149,7 @@ A bare request without the header returns `401 Unauthorized` — that is the gat
 ## 6. Configure optional services
 
 - **Windows shells** live under **Settings → Code and workspace → Terminal**. Install Git for Windows for Git Bash or set up WSL for its distros.
-- **Voice** lives under **Models → Voice**. **Brain → Settings** controls its own memory and embeddings.
+- **Voice** lives under **Settings → General → Voice**. **Brain → Settings** controls its own memory and embeddings.
 - **MCP servers**, **Skills Library**, and **Webhooks** live under **Settings → Extensions**.
 
 ## 7. Next steps

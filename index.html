@@ -439,7 +439,7 @@
       <button type="button" class="settings-nav__item" data-area-jump="appearance" data-settings-nav-area="appearance"><span class="settings-nav__item-label">Appearance</span><span class="settings-nav__count" hidden aria-hidden="true"></span></button>
       <button type="button" class="settings-nav__item" data-area-jump="keyboard-shortcuts" data-settings-nav-area="keyboard-shortcuts"><span class="settings-nav__item-label">Keyboard shortcuts</span><span class="settings-nav__count" hidden aria-hidden="true"></span></button>
       <button type="button" class="settings-nav__item" data-area-jump="notifications" data-settings-nav-area="notifications"><span class="settings-nav__item-label">Notifications</span><span class="settings-nav__count" hidden aria-hidden="true"></span></button>
-      <button type="button" class="settings-nav__item" data-area-jump="audio" data-settings-nav-area="audio"><span class="settings-nav__item-label">Audio</span><span class="settings-nav__count" hidden aria-hidden="true"></span></button>
+      <button type="button" class="settings-nav__item" data-area-jump="voice" data-settings-nav-area="voice"><span class="settings-nav__item-label">Voice</span><span class="settings-nav__count" hidden aria-hidden="true"></span></button>
       <button type="button" class="settings-nav__item" data-area-jump="devices" data-settings-nav-area="devices"><span class="settings-nav__item-label">Devices</span><span class="settings-nav__count" hidden aria-hidden="true"></span></button>
       <button type="button" class="settings-nav__item" data-area-jump="updates" data-settings-nav-area="updates"><span class="settings-nav__item-label">Updates</span><span class="settings-nav__count" hidden aria-hidden="true"></span></button>
     </details>
@@ -516,9 +516,9 @@
         <h2>Notifications</h2>
         <div id="settingsNotificationsBody" class="settings-section-body"></div>
       </section>
-      <section id="settingsSection-audio" class="settings-section settings-area settings-area--title-suppressed" data-area="audio">
-        <h2>Audio</h2>
-        <div id="settingsAudioBody" class="settings-section-body"></div>
+      <section id="settingsSection-voice" class="settings-section settings-area settings-area--title-suppressed" data-area="voice">
+        <h2>Voice</h2>
+        <div id="settingsVoiceBody" class="settings-section-body"></div>
       </section>
       <section id="settingsSection-devices" class="settings-section settings-area settings-area--title-suppressed" data-area="devices">
         <h2>Devices</h2>
@@ -570,10 +570,6 @@
       <section id="settingsSection-usage" class="settings-section settings-area settings-area--title-suppressed" data-area="usage">
         <h2>Usage &amp; cost</h2>
         <div id="settingsUsageBody" class="settings-section-body"></div>
-      </section>
-      <section id="settingsSection-voice" class="settings-section settings-section--wide settings-area settings-area--title-suppressed" data-area="voice">
-        <h2>Voice</h2>
-        <div id="modelsVoiceBody" class="settings-section-body"></div>
       </section>
       </div>
       <div class="settings-category" data-category="agents">
@@ -911,7 +907,6 @@
       </div>
       <div class="models-nav__group" role="group" aria-labelledby="modelsNavMore">
         <span id="modelsNavMore" class="models-nav__group-label">More</span>
-        <button type="button" data-models-nav="voice">Voice</button>
         <button type="button" data-models-nav="usage">Usage &amp; cost</button>
       </div>
     </nav>
@@ -935,7 +930,6 @@
         <p class="models-lead">Where Minnow looks for weights, and the token it uses to fetch gated ones.</p>
         <div id="modelsSettingsBody"></div>
       </section>
-      <section id="modelsSection-voice" class="models-section models-section--centered models-section--settings-wide"></section>
       <section id="modelsSection-providers" class="models-section models-section--centered"></section>
       <section id="modelsSection-clis" class="models-section models-section--centered"></section>
       <section id="modelsSection-routing" class="models-section models-section--centered models-section--settings-wide"></section>

@@ -131,8 +131,11 @@ function parseHashRoute(): {
   const hash = window.location.hash.replace(/^#\/?/, '');
   const match = hash.match(/^settings(?:\/([\w-]+))?/);
   const slug = match?.[1];
-  if (!slug || slug === 'voice') {
+  if (!slug) {
     return { category: 'general' };
+  }
+  if (slug === 'audio') {
+    return { category: 'general', scrollArea: 'voice' };
   }
   if (slug === 'knowledge') {
     return { category: 'agents', scrollArea: 'rules' };
@@ -550,10 +553,6 @@ function backToChatFromSettings(): void {
 function onHashChange(): void {
   const hash = window.location.hash;
   if (hash.startsWith('#/settings')) {
-    if (hash === '#/settings/voice' || hash.startsWith('#/settings/voice/')) {
-      void import('./models-page').then((m) => m.openModels('voice'));
-      return;
-    }
     const route = parseHashRoute();
     if (!getSettingsRoot()?.classList.contains('is-open')) {
       openSettings(route.scrollArea, { searchKey: route.searchKey });

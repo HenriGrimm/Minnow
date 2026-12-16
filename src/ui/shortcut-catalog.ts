@@ -24,6 +24,7 @@ export function shortcutCatalog(): ShortcutEntry[] {
   add('Chat', 'Send message / confirm focused action', ['Enter']);
   add('Chat', 'New line in composer', ['Shift+Enter']);
   add('Chat', 'Skill picker', ['/']);
+  add('Chat', 'Dictate: hold to talk, tap to toggle', ['Mod+Shift+d']);
   add('Chat', 'Start or stop a Fluid recording', ['Mod+Alt+r']);
   add('Chat', 'Tool approval choices', ['1', '2', '3']);
   add('Code', 'Chat card', ['Mod+.']);

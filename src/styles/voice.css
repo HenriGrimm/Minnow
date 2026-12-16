@@ -226,3 +226,106 @@
 .composer-dictating {
   color: color-mix(in srgb, var(--mn-fg) 88%, var(--mn-fg-muted));
 }
+
+/* Dictation getting ready: a slow ring while the engine loads or downloads. */
+.composer-mic-btn--warming .composer-mic-btn__ring {
+  opacity: 1;
+  border-color: color-mix(in srgb, var(--mn-accent) 55%, transparent);
+  animation: composer-mic-ring-pulse 2.4s var(--ease-out) infinite;
+}
+
+.voice-play-btn--playing {
+  color: var(--mn-accent);
+}
+
+/* Reading pill: shown only while a reply is read aloud. */
+.voice-reading-pill {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+  border: 1px solid var(--mn-border);
+  border-radius: var(--mn-radius-pill);
+  background: var(--mn-surface-2);
+  box-shadow: var(--mn-menu-shadow);
+  color: var(--mn-fg);
+  font-size: 13px;
+  transform: translate(-50%, 12px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s var(--ease-out), transform 0.18s var(--ease-out);
+}
+
+.voice-reading-pill--visible {
+  transform: translate(-50%, 0);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.voice-reading-pill__bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+}
+
+.voice-reading-pill__bars span {
+  width: 3px;
+  height: 4px;
+  border-radius: 1px;
+  background: var(--mn-accent);
+}
+
+.voice-reading-pill--visible .voice-reading-pill__bars span {
+  animation: composer-mic-bar-dance 0.9s ease-in-out infinite;
+}
+
+.voice-reading-pill__bars span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.voice-reading-pill__bars span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.voice-reading-pill__label {
+  max-width: 220px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.voice-reading-pill__speed,
+.voice-reading-pill__stop {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--mn-border);
+  border-radius: var(--mn-radius-pill);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.voice-reading-pill__speed:hover,
+.voice-reading-pill__stop:hover {
+  border-color: var(--mn-accent-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-mic-btn--warming .composer-mic-btn__ring,
+  .voice-reading-pill--visible .voice-reading-pill__bars span {
+    animation: none;
+  }
+
+  .voice-reading-pill {
+    transition: opacity 0.18s var(--ease-out);
+  }
+}

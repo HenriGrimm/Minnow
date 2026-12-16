@@ -4,7 +4,6 @@ export type ModelsSectionId =
   | 'server'
   | 'engine'
   | 'settings'
-  | 'voice'
   | 'providers'
   | 'clis'
   | 'routing'
@@ -19,7 +18,6 @@ export const MODELS_SECTIONS: ModelsSectionId[] = [
   'server',
   'engine',
   'settings',
-  'voice',
   'providers',
   'clis',
   'routing',
@@ -38,7 +36,6 @@ export const MODELS_SECTION_LABELS: Record<ModelsSectionId, string> = {
   server: 'Local server',
   engine: 'Engine',
   settings: 'Storage',
-  voice: 'Voice',
   providers: 'Providers',
   clis: 'Subscriptions',
   routing: 'Routing',

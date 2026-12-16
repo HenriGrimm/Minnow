@@ -21,6 +21,8 @@ import { initPluginsApi } from '../tools/middleware.js';
 import { initWorkspaceRoot, getAppRoot } from '../workspace/root.js';
 import { recoverProjectMove } from '../workspace/project-move.js';
 import { recomputeAllNextRuns } from '../scheduler/store.js';
+import { startVoiceBackground } from '../voice/routes.js';
+import { readConfigJson } from '../config/store.js';
 import { applyPendingRestore } from '../backup/restore-apply.js';
 import { startBackupScheduleLoop } from '../backup/schedule.js';
 import { claimHostLock } from './host-lock.js';
@@ -84,6 +86,7 @@ export async function bootstrapMinnowRuntime() {
     void sweepStaleTempFilesAtBoot();
   });
   startBackupScheduleLoop();
+  startVoiceBackground({ isOnboardingComplete: async () => Boolean((await readConfigJson('onboarding.json'))?.completedAt) });
   const homePath = getMinnowHome();
   return { workspacePath, homePath };
 }

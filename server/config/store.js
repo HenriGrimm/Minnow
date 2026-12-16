@@ -11,6 +11,7 @@ import {
   resourceToRelativeKey,
 } from './paths.js';
 import { ensureMinnowLayout, LAYOUT_DEFAULT_FILES } from './home.js';
+import { isLegacyVoiceConfig, readVoiceConfig } from './voice-config.js';
 import {
   mergeConfigMeta,
   migrateChatRowV5ToV6,
@@ -457,6 +458,9 @@ export async function readResource(resource) {
     }
     if (!data?.voice) {
       patch.voice = DEFAULT_META.voice;
+    } else if (isLegacyVoiceConfig(data.voice)) {
+      // A v1 block (Whisper/Qwen backends) reads as v2; the next save stores it.
+      patch.voice = readVoiceConfig(data.voice);
     }
     if (Object.keys(patch).length > 0) {
       return mergeConfigMeta(data ?? {}, patch);

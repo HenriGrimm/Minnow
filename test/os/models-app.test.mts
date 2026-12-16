@@ -40,17 +40,13 @@ describe('models router', () => {
     assert.equal(legacy.modelsSection, 'routing');
   });
 
-  test('legacy #/settings/voice redirects to models voice', () => {
-    const legacy = resolveLegacyHash('#/settings/voice');
-    assert.equal(legacy.hash, '#/app/models/voice');
-    assert.equal(legacy.modelsSection, 'voice');
-  });
-
-  test('parseOsHash resolves models voice deep link', () => {
-    const route = parseOsHash('#/app/models/voice');
-    assert.equal(route.view, 'app');
-    assert.equal(route.appId, 'models');
-    assert.equal(route.modelsSection, 'voice');
+  test('voice is a Settings section; the old Models and Audio links land on it', () => {
+    for (const hash of ['#/settings/voice', '#/settings/audio', '#/models/voice', '#/app/models/voice']) {
+      const legacy = resolveLegacyHash(hash);
+      assert.equal(legacy.hash, '#/app/settings', hash);
+      assert.equal(legacy.settingsSection, 'voice', hash);
+      assert.equal(legacy.modelsSection, undefined, hash);
+    }
   });
 
   test('bare #/models lands on the local library, not the catalog', () => {
@@ -73,7 +69,7 @@ describe('models sections', () => {
   });
 
   test('inference settings sections survive the redesign', () => {
-    for (const id of ['providers', 'clis', 'routing', 'sampler', 'thinking', 'voice', 'usage'] as const) {
+    for (const id of ['providers', 'clis', 'routing', 'sampler', 'thinking', 'usage'] as const) {
       assert.ok(MODELS_SECTIONS.includes(id), `${id} must stay reachable`);
     }
   });
@@ -89,9 +85,7 @@ describe('models markup contract', () => {
     assert.match(html, /data-models-nav="providers"/);
     assert.match(html, /id="modelsSection-settings"/);
     assert.match(html, /data-models-nav="settings"/);
-    assert.match(html, /data-models-nav="voice"/);
-    assert.match(html, /id="modelsSection-voice"/);
-    assert.match(html, /id="modelsVoiceBody"/);
+    assert.doesNotMatch(html, /data-models-nav="voice"/, 'voice moved to Settings');
   });
 
   test('index.html defines the workbench surfaces', () => {

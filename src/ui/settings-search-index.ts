@@ -38,30 +38,7 @@ const SECTION_SEARCH_ALIASES: Partial<
   mcp: ['model context protocol'],
   webhooks: ['outgoing webhook', 'hmac', 'automation', 'signed events'],
   lsp: ['language server', 'typescript server'],
-  audio: ['microphone', 'speaker', 'devices', 'dictation', 'echo', 'gain'],
-};
-
-/** Voice I/O keywords route to Models → Voice (not a settings section). */
-const MODELS_VOICE_SEARCH: SettingsSearchEntry = {
-  id: 'models:voice',
-  label: 'Voice',
-  sectionId: 'audio',
-  kind: 'models-section',
-  modelsSection: 'voice',
-  keywords: [
-    'voice',
-    'speech',
-    'stt',
-    'tts',
-    'read aloud',
-    'dictation',
-    'whisper',
-    'qwen',
-    'text to speech',
-    'speech to text',
-    'models voice',
-  ],
-  hint: 'Models app',
+  voice: ['voice', 'speech', 'stt', 'tts', 'dictation', 'read aloud', 'microphone', 'speaker', 'text to speech', 'speech to text'],
 };
 
 /** llama.cpp / MLX runtimes (and llama.cpp forks) route to Models → Engine. */
@@ -240,7 +217,6 @@ export function buildSettingsSearchIndex(): SettingsSearchEntry[] {
     ...sections,
     { id: 'models:setup', label: 'Models & connections', sectionId: 'providers', kind: 'models-section', modelsSection: 'providers', keywords: ['change model', 'connect model', 'setup model', 'lm studio', 'api key', 'provider'], hint: 'Models app' },
     { id: 'task:mute', label: 'Play notification sounds', sectionId: 'notifications', kind: 'field', searchKey: 'general.notifications.sound', keywords: ['stop sounds', 'mute', 'silence', 'sound off', 'disable sounds', 'turn off sounds'] },
-    MODELS_VOICE_SEARCH,
     MODELS_ENGINE_SEARCH,
     ...BRAIN_MEMORY_SEARCH,
     ...navGroupEntries(),

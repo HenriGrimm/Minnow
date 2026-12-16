@@ -8,7 +8,6 @@ const MODELS_SECTION_BY_SETTINGS_AREA: Partial<
   sampler: 'sampler',
   thinking: 'thinking',
   usage: 'usage',
-  voice: 'voice',
   engine: 'engine',
 };
 

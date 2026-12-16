@@ -162,64 +162,76 @@ describe('settings-sections', () => {
     document.body.innerHTML = '';
   });
 
-  test("refreshSettingsSection('audio') uses constrained shell and emphasis groups", async () => {
+  test("refreshSettingsSection('voice') shows readiness, the voices and the devices, and saves one field", async () => {
     const { Window } = await import('happy-dom');
     const window = new Window();
     globalThis.window = window;
     globalThis.document = window.document;
     globalThis.localStorage = window.localStorage;
 
-    document.body.innerHTML = `
-      <div id="settingsAudioBody" class="settings-section-body"></div>
-    `;
+    document.body.innerHTML = '<div id="settingsVoiceBody" class="settings-section-body"></div>';
 
     const { setStorageModeForTests } = await import('../../src/config/storage-mode.ts');
-    const { resetVoiceMetaCache } = await import('../../src/config/voice-meta.ts');
+    const { resetVoiceSettingsCache } = await import('../../src/voice/config.ts');
     setStorageModeForTests('server');
-    resetVoiceMetaCache();
+    resetVoiceSettingsCache();
 
+    const installed = (id, kind, label) => ({ id, kind, label, detail: '', licence: '', attribution: '', downloadBytes: 1e8, diskBytes: 1e8, phase: 'installed', received: 0, total: 0, error: null });
+    const status = {
+      engine: { running: false, starting: false },
+      models: [installed('dictation-en', 'dictation', 'English dictation'), installed('speech-kokoro', 'speech', 'Voice')],
+      dictation: { language: 'en', model: 'dictation-en', ready: true, supported: true },
+      readAloud: { ready: true },
+      wanted: ['dictation-en', 'speech-kokoro'],
+      voices: [
+        { id: 'af_heart', name: 'Heart', accent: 'American', gender: 'female' },
+        { id: 'bm_george', name: 'George', accent: 'British', gender: 'male' },
+      ],
+      languages: [{ code: 'en', name: 'English' }, { code: 'de', name: 'German' }],
+    };
+    const puts = [];
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = async (input) => {
+    globalThis.fetch = async (input, init) => {
       const url = String(input);
-      if (url.includes('/api/config/ping')) {
-        return { ok: true, json: async () => ({ ok: true }) };
-      }
+      if (url.includes('/api/config/ping')) return Response.json({ ok: true });
       if (url.includes('/api/config/meta')) {
-        return {
-          ok: true,
-          json: async () => ({
-            voice: {
-              audio: {
-                inputDeviceId: '',
-                outputDeviceId: '',
-                echoCancellation: true,
-                noiseSuppression: true,
-                autoGainControl: true,
-              },
-            },
-          }),
-        };
+        if (init?.method === 'PUT') {
+          puts.push(JSON.parse(String(init.body)));
+          return Response.json({ ok: true });
+        }
+        return Response.json({ voice: { version: 2 } });
       }
-      return { ok: false, json: async () => ({}) };
+      if (url.includes('/api/voice/status')) return Response.json(status);
+      if (url.includes('/api/voice/legacy')) return Response.json({ bytes: 0 });
+      if (url.includes('/api/providers')) return Response.json({ providers: [], activeProviderId: '' });
+      return new Response('', { status: 404 });
     };
 
     const { refreshSettingsSection } = await import('../../src/ui/settings-sections.ts');
-    await refreshSettingsSection('audio');
+    await refreshSettingsSection('voice');
 
-    const mount = document.getElementById('settingsAudioBody');
+    const mount = document.getElementById('settingsVoiceBody');
     assert.ok(mount);
-    assert.ok(mount.querySelector('.settings-general'), 'Audio section uses constrained shell');
-    assert.equal(
-      mount.querySelectorAll('.settings-group--emphasis').length,
-      2,
-      'Devices and processing groups should be bordered panels',
-    );
-    assert.ok(document.getElementById('settingsAudioInputDevice'));
-    assert.ok(document.getElementById('settingsAudioEchoCancellation'));
+    const card = mount.querySelector('.voice-status-card');
+    assert.equal(card?.getAttribute('data-state'), 'ready');
+    assert.match(card?.textContent ?? '', /Try it/);
+    assert.equal(mount.querySelectorAll('.voice-chip').length, 2);
+    assert.equal(mount.querySelector('.voice-chip[aria-checked="true"]')?.textContent, 'HeartUS');
+    assert.ok(document.getElementById('settingsVoiceMicrophone'));
+    assert.ok(document.getElementById('settingsVoiceSpeaker'));
+    assert.ok(document.getElementById('settingsVoiceLanguage'));
 
+    const accuracy = document.getElementById('settingsVoiceHighAccuracy');
+    accuracy.checked = true;
+    accuracy.dispatchEvent(new window.Event('change', { bubbles: true }));
+    for (let i = 0; i < 10 && !puts.length; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.deepEqual(puts, [{ voice: { version: 2, dictation: { highAccuracy: true } } }]);
+
+    const { disposeVoiceSettings } = await import('../../src/ui/settings-voice.ts');
+    disposeVoiceSettings();
     globalThis.fetch = originalFetch;
     setStorageModeForTests('localStorage');
-    resetVoiceMetaCache();
+    resetVoiceSettingsCache();
     document.body.innerHTML = '';
   });
 });

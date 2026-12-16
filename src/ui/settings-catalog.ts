@@ -51,7 +51,7 @@ export const SETTINGS_CATEGORY_AREAS: Record<
   SettingsCategoryId,
   SettingsSectionId[]
 > = {
-  general: ['general', 'keyboard-shortcuts', 'terminal', 'backups', 'access', 'updates', 'notifications', 'audio', 'devices', 'about'],
+  general: ['general', 'keyboard-shortcuts', 'terminal', 'backups', 'access', 'updates', 'notifications', 'voice', 'devices', 'about'],
   apps: ['plugins', 'external-connections', 'issues'],
   appearance: ['appearance'],
   models: ['providers', 'model-routing', 'sampler', 'thinking', 'usage'],
@@ -90,7 +90,6 @@ export const SETTINGS_CATEGORIES: SettingsCategoryId[] = [
 const SETTINGS_AREA_CATEGORY_OVERRIDES: Partial<
   Record<SettingsSectionId, SettingsCategoryId>
 > = {
-  voice: 'models',
 };
 
 /** Map legacy area slug → parent category. */
@@ -268,18 +267,66 @@ const SETTINGS_FIELD_CATALOG_ALL: SettingsFieldEntry[] = [
     keywords: ['json schema', 'structured output'],
     description: 'Validate tool arguments with JSON Schema when the provider supports structured output.',
   }),
-  field('audio.devices', 'Audio devices', 'general', 'audio', {
-    keywords: ['microphone', 'speaker', 'input', 'output'],
+  field('voice.status', 'Voice status', 'general', 'voice', {
+    keywords: ['voice', 'speech', 'download', 'try it', 'test microphone'],
+    description: 'Whether dictation and read aloud are ready, and their download.',
   }),
-  field('audio.inputDevice', 'Input device', 'general', 'audio', {
-    keywords: ['microphone', 'mic'],
+  field('voice.dictation', 'Dictation', 'general', 'voice', {
+    keywords: ['speech to text', 'stt', 'transcribe', 'mic', 'voice input'],
   }),
-  field('audio.outputDevice', 'Output device', 'general', 'audio', {
-    keywords: ['speaker', 'sink'],
+  field('voice.dictation.enabled', 'Dictation on or off', 'general', 'voice', {
+    keywords: ['dictate', 'microphone button'],
   }),
-  field('audio.echoCancellation', 'Echo cancellation', 'general', 'audio'),
-  field('audio.noiseSuppression', 'Noise suppression', 'general', 'audio'),
-  field('audio.autoGainControl', 'Auto gain control', 'general', 'audio'),
+  field('voice.dictation.language', 'Dictation language', 'general', 'voice', {
+    keywords: ['language', 'multilingual', 'german', 'french', 'spanish'],
+  }),
+  field('voice.dictation.highAccuracy', 'Higher accuracy', 'general', 'voice', {
+    keywords: ['accuracy', 'larger model', 'parakeet'],
+  }),
+  field('voice.dictation.stopOnPause', 'Stop listening when I pause', 'general', 'voice', {
+    keywords: ['silence', 'auto stop', 'pause'],
+  }),
+  field('voice.dictation.pauseSeconds', 'Pause length', 'general', 'voice', {
+    keywords: ['silence timeout', 'seconds'],
+  }),
+  field('voice.readAloud', 'Read aloud', 'general', 'voice', {
+    keywords: ['text to speech', 'tts', 'speak', 'read replies'],
+  }),
+  field('voice.readAloud.enabled', 'Read aloud on or off', 'general', 'voice', {
+    keywords: ['speaker button'],
+  }),
+  field('voice.readAloud.voice', 'Voice', 'general', 'voice', {
+    keywords: ['voice', 'kokoro', 'accent', 'british', 'american'],
+  }),
+  field('voice.readAloud.speed', 'Reading speed', 'general', 'voice', {
+    keywords: ['speed', 'rate', 'faster', 'slower'],
+  }),
+  field('voice.readAloud.autoRead', 'Read replies automatically', 'general', 'voice', {
+    keywords: ['auto read', 'hands free'],
+  }),
+  field('voice.readAloud.systemVoice', 'System voice', 'general', 'voice', {
+    keywords: ['windows voice', 'sapi', 'os voice', 'installed voices'],
+  }),
+  field('voice.devices', 'Microphone and speaker', 'general', 'voice', {
+    keywords: ['microphone', 'speaker', 'input', 'output', 'audio devices', 'headset'],
+  }),
+  field('voice.audio.inputDevice', 'Microphone', 'general', 'voice', {
+    keywords: ['input device', 'mic'],
+  }),
+  field('voice.audio.outputDevice', 'Speaker', 'general', 'voice', {
+    keywords: ['output device', 'sink', 'headphones'],
+  }),
+  field('voice.audio.echoCancellation', 'Echo cancellation', 'general', 'voice'),
+  field('voice.audio.noiseSuppression', 'Noise suppression', 'general', 'voice'),
+  field('voice.audio.autoGainControl', 'Auto gain control', 'general', 'voice'),
+  field('voice.provider', 'Use a provider instead', 'general', 'voice', {
+    keywords: ['openai', 'whisper', 'transcriptions', 'speech api', 'cloud voice'],
+  }),
+  field('voice.dictation.engine', 'Dictation engine', 'general', 'voice'),
+  field('voice.readAloud.engine', 'Read-aloud engine', 'general', 'voice'),
+  field('voice.storage', 'Voice storage', 'general', 'voice', {
+    keywords: ['disk', 'remove models', 'old voice runtime', 'python'],
+  }),
 
   field('plugins.installed', 'Installed plugins', 'apps', 'plugins', {
     keywords: ['plugins', 'extensions', 'enable', 'disable', 'tools', 'panels', 'connections', 'skills', 'reload'],

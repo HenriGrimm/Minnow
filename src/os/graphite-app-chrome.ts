@@ -3,13 +3,12 @@ import { createGitHubMark, createIcon, type IconName } from '../ui/icon';
 import { isNarrowLayout, NARROW_MQ } from '../ui/mobile-layout';
 
 const MODEL_GROUPS = [
-  ['Run', ['server', 'recommend', 'installed', 'voice', 'settings', 'engine']],
+  ['Run', ['server', 'recommend', 'installed', 'settings', 'engine']],
   ['Connect', ['providers', 'clis', 'routers', 'routing']],
   ['Tune', ['sampler', 'thinking', 'usage']],
 ] as const;
 
 const MODEL_ICONS: Partial<Record<string, IconName>> = {
-  voice: 'mic',
   providers: 'link',
   clis: 'terminal',
   routers: 'codeMapInjection',
@@ -24,7 +23,7 @@ const SETTINGS_ICONS: Partial<Record<string, IconName | 'githubMark'>> = {
   appearance: 'palette',
   'keyboard-shortcuts': 'keyboard',
   notifications: 'bell',
-  audio: 'speaker',
+  voice: 'mic',
   devices: 'devices',
   updates: 'download',
   editor: 'edit',

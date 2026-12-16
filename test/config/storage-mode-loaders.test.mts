@@ -47,7 +47,7 @@ const LOADERS = [
   ['editor-intent-mode', 'loadEditorIntentModeConfig', 'resetEditorIntentModeConfigCache'],
   ['library-inference-meta', 'loadLibraryInferencePrefs', 'resetLibraryInferencePrefsCache'],
   ['library-launch-meta', 'loadLibraryLaunchPrefs', 'resetLibraryLaunchPrefsCache'],
-  ['voice-meta', 'loadVoiceMeta', 'resetVoiceMetaCache'],
+  ['../voice/config', 'loadVoiceSettings', 'resetVoiceSettingsCache'],
 ] as const;
 
 describe('settings loaders in localStorage mode', () => {

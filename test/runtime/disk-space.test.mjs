@@ -11,7 +11,7 @@ import { resetMinnowHomeCache } from '../../server/config/home.js';
 import { closeSessionsDb, getSessionsDb } from '../../server/config/sessions-db.js';
 import { writeWholeSessionState } from '../../server/config/sessions-repo.js';
 import { snapshotSessionsDb } from '../../server/config/sessions-snapshot.js';
-import { resetVoiceDownloadsForTests, startVoiceDownload } from '../../server/voice/download.js';
+import { ensureModel, resetModelStateForTests } from '../../server/voice/models.js';
 import { useScratchHome } from '../helpers/scratch-home.mjs';
 
 const GB = 1024 ** 3;
@@ -34,7 +34,7 @@ afterEach(async () => {
   fsp.statfs = previousStatfs;
   syncBuiltinESMExports();
   globalThis.fetch = previousFetch;
-  await resetVoiceDownloadsForTests();
+  resetModelStateForTests();
 });
 
 after(async () => {
@@ -45,16 +45,18 @@ after(async () => {
 });
 
 test('a voice model larger than the space this user may write is refused up front', async () => {
-  globalThis.fetch = async (input) => {
-    if (String(input).includes('/tree/main')) return Response.json([{ path: 'model.bin', size: 3 * GB, type: 'file' }]);
+  let fetched = false;
+  globalThis.fetch = async () => {
+    fetched = true;
     return new Response(new ReadableStream({ pull: () => new Promise(() => {}) }));
   };
-  rootReservedDisk(1 * GB);
-  await assert.rejects(startVoiceDownload({ kind: 'tts', modelId: 'org/voice-test' }), (error) => {
+  rootReservedDisk(0.1 * GB);
+  await assert.rejects(ensureModel('dictation-en'), (error) => {
     assert.equal(error.code, 'insufficient_disk_space');
-    assert.match(error.message, /^This voice model needs 3\.49 GB, but only 1\.00 GB is free on the drive with your voice models \(.+\)\. Free up 2\.49 GB, then try again\.$/);
+    assert.match(error.message, /^The english dictation model needs .+, but only 102\.4 MB is free on the drive with your voice models \(.+\)\. Free up .+, then try again\.$/);
     return true;
   });
+  assert.equal(fetched, false, 'nothing is downloaded when it cannot fit');
 });
 
 test('a sessions snapshot is skipped when only root-reserved space is left', async () => {

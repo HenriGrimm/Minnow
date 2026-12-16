@@ -165,6 +165,7 @@
     "isomorphic-dompurify": "^3.19.0",
     "marked": "^18.0.7",
     "material-icon-theme": "^5.37.0",
+    "phonemizer": "^1.2.1",
     "proper-lockfile": "^4.1.2",
     "pyright": "^1.1.411",
     "qrcode": "^1.5.4",
@@ -172,10 +173,13 @@
     "react-dom": "^19.2.8",
     "recharts": "^3.10.1",
     "sharp": "^0.35.3",
+    "sherpa-onnx-node": "^2.0.4",
     "sirv": "^3.0.2",
+    "tar": "^7.5.22",
     "tsserver-fallback": "npm:typescript@^5.8.3",
     "typescript": "^7.0.2",
     "typescript-language-server": "^5.3.0",
+    "unbzip2-stream": "^1.4.3",
     "vscode-jsonrpc": "^9.0.1",
     "vscode-langservers-extracted": "^4.10.0",
     "vscode-languageserver-types": "^3.18.0",
@@ -279,7 +283,8 @@
       "src/styles/scrollbars.css"
     ],
     "asarUnpack": [
-      "server/voice/python/**",
+      "node_modules/sherpa-onnx-node/**",
+      "node_modules/sherpa-onnx-*/**",
       "node_modules/@lydell/node-pty/**",
       "node_modules/@vscode/ripgrep/**",
       "node_modules/@vscode/ripgrep-*/**",
@@ -308,6 +313,13 @@
         "filter": [
           "minnow-tailnet",
           "minnow-tailnet.exe"
+        ]
+      },
+      {
+        "from": "resources/voice",
+        "to": "voice",
+        "filter": [
+          "silero_vad.onnx"
         ]
       },
       {

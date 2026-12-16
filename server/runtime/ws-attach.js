@@ -5,8 +5,7 @@
  */
 
 import { attachPtyWebSocketServer } from '../terminal/pty-ws.js';
-import { attachSttWebSocketServer } from '../stt/stt-ws.js';
-import { attachTtsWebSocketServer } from '../tts/tts-ws.js';
+import { attachVoiceWebSocketServer } from '../voice/hub.js';
 import { attachAgentsWebSocketServer } from '../sub-agents/ws.js';
 import { attachStreamWebSocketServer } from './stream-ws.js';
 
@@ -16,8 +15,7 @@ import { attachStreamWebSocketServer } from './stream-ws.js';
  */
 export function attachMinnowWebSockets(server) {
   attachPtyWebSocketServer(server);
-  attachSttWebSocketServer(server);
-  attachTtsWebSocketServer(server);
+  attachVoiceWebSocketServer(server);
   attachAgentsWebSocketServer(server);
   attachStreamWebSocketServer(server);
 }

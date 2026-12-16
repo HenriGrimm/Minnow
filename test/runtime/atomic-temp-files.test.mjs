@@ -195,7 +195,6 @@ describe('ledger', () => {
     ['server/runtime/host-lock.js', 'sync heartbeat under run/'],
     ['server/security/secret-box.js', 'key publication by hard link'],
     ['server/skills/library/provenance.js', 'unique name, removes its temp'],
-    ['server/voice/download.js', 'download staging'],
     ['server/workspace/folder-rebind.js', 'one-shot migration rewrite'],
     ['server/workspace/replace-user-file.js', "user files: its own temp shape in the user's folder, removes stale siblings"],
     ['server/worktree/local-environment.js', 'private env staging inside a worktree checkout'],

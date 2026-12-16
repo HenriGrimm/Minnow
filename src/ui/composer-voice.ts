@@ -1,41 +1,27 @@
+/**
+ * The composer mic: dictation into the active composer.
+ *
+ * A press opens the microphone and the voice socket at once; words appear as
+ * they are spoken and settle when each pause ends an utterance. Nothing is
+ * checked first: if the model is still downloading or loading, the audio is
+ * held on the server and transcribed when it is ready, and the mic's tooltip
+ * says how far along it is.
+ *
+ * Mod+Shift+D: hold to talk, tap to toggle. (Ctrl+Shift+Space switches input
+ * methods on Windows and Linux.)
+ */
+
 import { getActiveComposerSurface } from './composer-surface';
 import { autoResize } from './input';
-import { setStatus } from './status';
-import { openModels } from './models-page';
-import { loadVoiceMeta } from '../config/voice-meta';
-import { recordedBlobToWav } from '../voice/recorded-audio';
-import { connectMicAnalyser, watchSilence } from '../voice/silence-detector';
-import { DictationRange } from '../voice/dictation-range';
-import { SttStreamClient } from '../voice/stt-stream-client';
-import { ensureVoiceWorker } from '../voice/api-client';
-import { fetchSttStatus } from './voice-controls';
 import { iconHtml } from './icon';
 import { initFluidComposerButton } from '../fluid/ui/button';
+import { DictationRange } from '../voice/dictation-range';
+import { loadVoiceSettings, getVoiceSettingsSync, onVoiceSettingsChange } from '../voice/config';
+import { ListenFailure, ListenSession, warmVoiceEngine, type ListenError } from '../voice/input';
+import { stopSpeaking } from '../voice/output';
+import { reportVoiceProblem } from '../voice/feedback';
 
 export type MicState = 'idle' | 'starting' | 'recording' | 'transcribing';
-
-let mediaRecorder: MediaRecorder | null = null;
-let audioChunks: BlobPart[] = [];
-let recordingStream: MediaStream | null = null;
-let sttStreamClient: SttStreamClient | null = null;
-let dictationRange: DictationRange | null = null;
-let useStreamingStt = false;
-let useBuiltinStt = false;
-let micState: MicState = 'idle';
-let recordingTimer: ReturnType<typeof setInterval> | null = null;
-let recordingStartedAt = 0;
-let maxDurationSeconds = 300;
-let silenceTimeoutSeconds = 2.5;
-let inputDeviceId = '';
-let echoCancellation = true;
-let noiseSuppression = true;
-let autoGainControl = true;
-let micAnalyserDisconnect: (() => void) | null = null;
-let stopSilenceWatch: (() => void) | null = null;
-let micDetecting = false;
-let micErrorFlashTimer: ReturnType<typeof setTimeout> | null = null;
-/** Composer textarea pinned when dictation starts (avoids stale routing on async stop). */
-let dictationInputEl: HTMLTextAreaElement | null = null;
 
 const MIC_BUTTON_IDS = ['btnComposerMic', 'btnChatAppMic', 'btnDesktopMic'] as const;
 
@@ -47,523 +33,286 @@ const MIC_BUTTON_MARKUP =
   iconHtml('mic', { className: 'composer-mic-btn__icon' }) +
   '<span class="composer-mic-btn__spinner" aria-hidden="true"></span>';
 
-// ── Input ────────────────────────────────────────────────────────────────────
+/** Level above which the mic counts as hearing speech. */
+const SPEECH_LEVEL = 0.08;
+/** A key held at least this long is push-to-talk; shorter is a toggle. */
+const HOLD_MS = 350;
+const WARM_EVERY_MS = 5 * 60_000;
 
-function resizeComposerInput(input: HTMLTextAreaElement): void {
-  autoResize(input);
+let micState: MicState = 'idle';
+let session: ListenSession | null = null;
+/** The session that already reported an error, so its stop says nothing more. */
+let failedSession: ListenSession | null = null;
+let range: DictationRange | null = null;
+let dictationInput: HTMLTextAreaElement | null = null;
+let warming: { phase: 'downloading' | 'loading'; progress: number } | null = null;
+let lastSpeechAt = 0;
+let heardSpeech = false;
+let pauseTimer: ReturnType<typeof setInterval> | null = null;
+let detecting = false;
+let errorFlashTimer: ReturnType<typeof setTimeout> | null = null;
+let lastWarmAt = 0;
+let shortcutDownAt = 0;
+let shortcutStartedSession = false;
+
+export function shortcutLabel(): string {
+  const mac = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
+  return mac ? '⌘⇧D' : 'Ctrl+Shift+D';
 }
 
-/** Insert transcribed text at the caret in a textarea (batch path). */
-function insertTranscript(input: HTMLTextAreaElement, text: string): void {
-  if (input.disabled || input.readOnly) return;
-  const trimmed = text.trim();
-  if (!trimmed) return;
-  const start = input.selectionStart ?? input.value.length;
-  const end = input.selectionEnd ?? input.value.length;
-  const before = input.value.slice(0, start);
-  const after = input.value.slice(end);
-  const spacer =
-    before && !before.endsWith(' ') && !trimmed.startsWith(' ')
-      ? ' '
-      : '';
-  input.value = `${before}${spacer}${trimmed}${after}`;
-  const caret = before.length + spacer.length + trimmed.length;
-  input.setSelectionRange(caret, caret);
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-  resizeComposerInput(input);
-  input.focus();
-}
+// ── Buttons ─────────────────────────────────────────────────────────────────
 
-function resolveDictationInput(): HTMLTextAreaElement | null {
-  return dictationInputEl ?? getActiveComposerSurface().inputEl;
-}
-
-/** Toggle dictation styling on the active composer textarea. */
-function setComposerDictating(active: boolean): void {
-  resolveDictationInput()?.classList.toggle('composer-dictating', active);
-}
-
-function clearDictationInput(): void {
-  dictationInputEl = null;
-}
-
-function clearMicErrorFlash(): void {
-  if (micErrorFlashTimer) {
-    clearTimeout(micErrorFlashTimer);
-    micErrorFlashTimer = null;
-  }
+function eachMicButton(fn: (btn: HTMLElement) => void): void {
   for (const id of MIC_BUTTON_IDS) {
-    document.getElementById(id)?.classList.remove('composer-mic-btn--error');
+    const btn = document.getElementById(id);
+    if (btn) fn(btn);
   }
 }
 
-/** Brief error accent on mic buttons after voice server or mic failures. */
-function flashMicError(): void {
-  clearMicErrorFlash();
-  for (const id of MIC_BUTTON_IDS) {
-    document.getElementById(id)?.classList.add('composer-mic-btn--error');
+function micLabel(): string {
+  switch (micState) {
+    case 'recording':
+      if (warming?.phase === 'downloading') {
+        return `Getting dictation ready… ${Math.round(warming.progress * 100)}%. Keep talking.`;
+      }
+      if (warming?.phase === 'loading') return 'Getting dictation ready… Keep talking.';
+      return `Listening. Click or press ${shortcutLabel()} to stop`;
+    case 'transcribing':
+      return 'Finishing';
+    case 'starting':
+      return 'Opening the microphone';
+    default:
+      return `Dictate (${shortcutLabel()})`;
   }
-  micErrorFlashTimer = setTimeout(() => {
-    clearMicErrorFlash();
+}
+
+function renderButtons(): void {
+  const label = micLabel();
+  // Dictation turned off in Settings → Voice hides the mic (not mid-session).
+  const hidden = micState === 'idle' && !getVoiceSettingsSync().dictation.enabled;
+  eachMicButton((btn) => {
+    btn.hidden = hidden;
+    btn.classList.toggle('composer-mic-btn--recording', micState === 'recording');
+    btn.classList.toggle('composer-mic-btn--warming', micState === 'recording' && warming !== null);
+    btn.classList.toggle('composer-mic-btn--busy', micState === 'transcribing' || micState === 'starting');
+    btn.setAttribute('aria-busy', micState === 'transcribing' || micState === 'starting' ? 'true' : 'false');
+    btn.setAttribute('aria-pressed', micState === 'recording' ? 'true' : 'false');
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
+    if (micState !== 'recording') btn.style.removeProperty('--mic-level');
+  });
+}
+
+function setMicState(state: MicState): void {
+  micState = state;
+  if (state !== 'recording') {
+    setDetecting(false);
+    warming = null;
+  }
+  if (state === 'idle') dictationInput?.classList.remove('composer-dictating');
+  renderButtons();
+}
+
+function setDetecting(active: boolean): void {
+  if (detecting === active) return;
+  detecting = active;
+  eachMicButton((btn) => btn.classList.toggle('composer-mic-btn--detecting', active));
+}
+
+function flashError(): void {
+  if (errorFlashTimer) clearTimeout(errorFlashTimer);
+  eachMicButton((btn) => btn.classList.add('composer-mic-btn--error'));
+  errorFlashTimer = setTimeout(() => {
+    errorFlashTimer = null;
+    eachMicButton((btn) => btn.classList.remove('composer-mic-btn--error'));
   }, 2_500);
 }
 
-// ── Mic ──────────────────────────────────────────────────────────────────────
+// ── Composer text ───────────────────────────────────────────────────────────
 
-/** Sync visual classes and ARIA on every composer mic button. */
-function setMicButtonsState(state: MicState): void {
-  micState = state;
-  if (state === 'idle') {
-    clearMicErrorFlash();
-  }
-  if (state !== 'recording') {
-    setMicDetecting(false);
-    stopSilenceMonitor();
-    setComposerDictating(false);
-  }
-  for (const id of MIC_BUTTON_IDS) {
-    const btn = document.getElementById(id);
-    if (!btn) continue;
-    btn.classList.toggle('composer-mic-btn--recording', state === 'recording');
-    btn.classList.toggle(
-      'composer-mic-btn--busy',
-      state === 'transcribing' || state === 'starting',
-    );
-    btn.setAttribute(
-      'aria-busy',
-      state === 'transcribing' || state === 'starting' ? 'true' : 'false',
-    );
-    btn.setAttribute(
-      'aria-label',
-      state === 'recording'
-        ? 'Listening — pauses auto-submit, or click to stop'
-        : state === 'transcribing'
-          ? 'Transcribing speech'
-          : state === 'starting'
-            ? 'Starting voice'
-            : 'Dictate with microphone',
-    );
-    btn.title =
-      state === 'recording'
-        ? useStreamingStt
-          ? 'Listening… words appear as you speak'
-          : 'Listening… pause to transcribe'
-        : state === 'transcribing'
-          ? 'Transcribing…'
-          : state === 'starting'
-            ? 'Starting voice…'
-            : 'Dictate';
-    if (state !== 'recording') {
-      btn.style.removeProperty('--mic-level');
-    }
-  }
+/**
+ * Apply a change to the dictated text and write it into the composer. A field
+ * changed since the last write (the message was sent, the user typed) is taken
+ * up as it is first, so a sent message never comes back.
+ */
+function updateDictation(change: (range: DictationRange) => void): void {
+  if (!range) return;
+  const input = dictationInput;
+  const writable = Boolean(input && input.isConnected && !input.disabled && !input.readOnly);
+  if (writable) range.sync(input!);
+  change(range);
+  if (!writable || !range.render(input!)) return;
+  input!.dispatchEvent(new Event('input', { bubbles: true }));
+  autoResize(input!);
 }
 
-/** Keep first-use download/finishing detail on the busy mic, not in a toast. */
-function setMicBusyLabel(label: string): void {
-  for (const id of MIC_BUTTON_IDS) {
-    const btn = document.getElementById(id);
-    if (!btn) continue;
-    btn.setAttribute('aria-label', label);
-    btn.title = label;
+// ── Listening ───────────────────────────────────────────────────────────────
+
+function onLevel(level: number): void {
+  if (micState !== 'recording') return;
+  const speaking = level > SPEECH_LEVEL;
+  if (speaking) {
+    lastSpeechAt = performance.now();
+    heardSpeech = true;
   }
+  setDetecting(speaking);
+  const value = level.toFixed(3);
+  eachMicButton((btn) => btn.style.setProperty('--mic-level', value));
 }
 
-/** Toggle the short “hearing audio” accent while the mic is open. */
-function setMicDetecting(active: boolean): void {
-  if (micDetecting === active) return;
-  micDetecting = active;
-  for (const id of MIC_BUTTON_IDS) {
-    document.getElementById(id)?.classList.toggle('composer-mic-btn--detecting', active);
-  }
+function armPauseStop(): void {
+  clearPauseStop();
+  const settings = getVoiceSettingsSync();
+  if (!settings.dictation.stopOnPause) return;
+  const pauseMs = settings.dictation.pauseSeconds * 1000;
+  pauseTimer = setInterval(() => {
+    if (micState !== 'recording' || !heardSpeech || warming) return;
+    if (performance.now() - lastSpeechAt >= pauseMs) stopRecording();
+  }, 200);
 }
 
-function stopSilenceMonitor(): void {
-  stopSilenceWatch?.();
-  stopSilenceWatch = null;
-  micAnalyserDisconnect?.();
-  micAnalyserDisconnect = null;
-}
-
-/** Drive mic level UI and auto-stop after a pause in speech. */
-function startSilenceMonitor(stream: MediaStream): void {
-  stopSilenceMonitor();
-  if (typeof AudioContext === 'undefined') return;
-
-  try {
-    const { analyser, disconnect } = connectMicAnalyser(stream);
-    micAnalyserDisconnect = disconnect;
-    const silenceMs = Math.round(silenceTimeoutSeconds * 1000);
-
-    stopSilenceWatch = watchSilence(analyser, {
-      silenceTimeoutMs: silenceMs,
-      onLevel: (level, speaking) => {
-        setMicDetecting(speaking);
-        for (const id of MIC_BUTTON_IDS) {
-          const btn = document.getElementById(id);
-          if (btn) btn.style.setProperty('--mic-level', level.toFixed(3));
-        }
-      },
-      onSilenceTimeout: () => {
-        if (micState !== 'recording') return;
-        stopRecording();
-      },
-    });
-  } catch {
-    stopSilenceMonitor();
-  }
-}
-
-function clearRecordingTimer(): void {
-  if (recordingTimer) {
-    clearInterval(recordingTimer);
-    recordingTimer = null;
-  }
-}
-
-function stopMediaTracks(): void {
-  if (recordingStream) {
-    for (const track of recordingStream.getTracks()) {
-      track.stop();
-    }
-    recordingStream = null;
-  }
-}
-
-function armRecordingTimer(): void {
-  clearRecordingTimer();
-  recordingTimer = setInterval(() => {
-    const elapsed = (Date.now() - recordingStartedAt) / 1000;
-    if (elapsed >= maxDurationSeconds) {
-      stopRecording();
-      setStatus('err', `Recording stopped at ${maxDurationSeconds}s limit`);
-    }
-  }, 500);
-}
-
-// ── Transcribe ───────────────────────────────────────────────────────────────
-
-async function transcribeBlob(blob: Blob): Promise<string> {
-  const wavBlob = await recordedBlobToWav(blob);
-  const form = new FormData();
-  form.append('file', wavBlob, 'audio.wav');
-  const res = await fetch('/api/stt/transcribe', {
-    method: 'POST',
-    body: form,
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    const message =
-      typeof err.error === 'string' ? err.error : 'Transcription failed';
-    throw new Error(message);
-  }
-  const data = (await res.json()) as { text?: string };
-  return typeof data.text === 'string' ? data.text.trim() : '';
-}
-
-/** Apply live dictation text to the composer and resize. */
-function renderDictation(input: HTMLTextAreaElement): void {
-  if (!dictationRange || input.disabled || input.readOnly) return;
-  dictationRange.render(input);
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-  resizeComposerInput(input);
-  input.focus();
-}
-
-async function handleBatchRecordingStop(): Promise<void> {
-  stopMediaTracks();
-  clearRecordingTimer();
-  const blob = new Blob(audioChunks, { type: 'audio/webm' });
-  audioChunks = [];
-  mediaRecorder = null;
-
-  if (!blob.size) {
-    setMicButtonsState('idle');
-    setStatus('err', 'No audio captured');
-    return;
-  }
-
-  setMicButtonsState('transcribing');
-  const progressTimer = useBuiltinStt ? setInterval(() => {
-    void fetchSttStatus().then((status) => {
-      if (micState !== 'transcribing' || status?.builtin?.phase !== 'loading') return;
-      const percent = status.builtin.progress;
-      setMicBusyLabel(percent == null
-        ? 'Preparing speech model for first use…'
-        : `Downloading speech model… ${percent}%`);
-    });
-  }, 1_000) : null;
-  try {
-    const text = await transcribeBlob(blob);
-    const inputEl = resolveDictationInput();
-    if (text && inputEl) {
-      insertTranscript(inputEl, text);
-    } else {
-      setStatus('err', 'No speech detected');
-    }
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Transcription failed';
-    setStatus('err', message);
-    if (message.includes('Settings') || message.includes('provider') || message.includes('Models')) {
-      openModels('voice');
-    }
-  } finally {
-    if (progressTimer) clearInterval(progressTimer);
-    clearDictationInput();
-    setMicButtonsState('idle');
-  }
-}
-
-async function handleStreamingRecordingStop(): Promise<void> {
-  clearRecordingTimer();
-  const client = sttStreamClient;
-  const range = dictationRange;
-  sttStreamClient = null;
-  dictationRange = null;
-  const inputEl = resolveDictationInput();
-
-  if (!client) {
-    clearDictationInput();
-    setMicButtonsState('idle');
-    return;
-  }
-
-  if (!inputEl) {
-    clearDictationInput();
-    setMicButtonsState('idle');
-    setStatus('err', 'Composer input not found');
-    return;
-  }
-
-  setMicButtonsState('transcribing');
-  setMicBusyLabel('Finishing dictation…');
-  try {
-    const finalText = await client.stop();
-    if (range && !inputEl.disabled && !inputEl.readOnly) {
-      range.setFinal(finalText);
-      range.render(inputEl);
-      inputEl.dispatchEvent(new Event('input', { bubbles: true }));
-      autoResize(inputEl);
-    }
-    if (!finalText.trim()) {
-      if (!inputEl.disabled && !inputEl.readOnly) range?.restore(inputEl);
-      setStatus('err', 'No speech detected');
-    }
-  } catch (err) {
-    if (!inputEl.disabled && !inputEl.readOnly) range?.restore(inputEl);
-    const message = err instanceof Error ? err.message : 'Transcription failed';
-    setStatus('err', message);
-    if (message.includes('Settings') || message.includes('Models')) {
-      openModels('voice');
-    }
-  } finally {
-    clearDictationInput();
-    setMicButtonsState('idle');
-    inputEl?.focus();
-  }
-}
-
-// ── Start ────────────────────────────────────────────────────────────────────
-
-async function startStreamingRecording(): Promise<void> {
-  const inputEl = resolveDictationInput();
-  if (!inputEl) {
-    setStatus('err', 'Composer input not found');
-    return;
-  }
-  dictationRange = new DictationRange();
-  dictationRange.start(inputEl);
-  setComposerDictating(true);
-
-  const client = new SttStreamClient({
-    inputDeviceId,
-    echoCancellation,
-    noiseSuppression,
-    autoGainControl,
-    onSegment: (text) => {
-      dictationRange?.applySegment(text);
-      renderDictation(inputEl);
-    },
-    onPartial: (text) => {
-      dictationRange?.setInterim(text);
-      renderDictation(inputEl);
-    },
-    onFinal: (text) => {
-      dictationRange?.setFinal(text);
-      renderDictation(inputEl);
-    },
-    onError: (message) => {
-      setStatus('err', message);
-    },
-  });
-  sttStreamClient = client;
-
-  await client.start();
-
-  recordingStream = client.getMediaStream();
-  recordingStartedAt = Date.now();
-  setMicButtonsState('recording');
-  if (recordingStream) {
-    startSilenceMonitor(recordingStream);
-  }
-  armRecordingTimer();
-}
-
-async function startBatchRecording(): Promise<void> {
-  const audioConstraints: MediaTrackConstraints = {
-    echoCancellation,
-    noiseSuppression,
-    autoGainControl,
-  };
-  if (inputDeviceId) {
-    audioConstraints.deviceId = { exact: inputDeviceId };
-  }
-  recordingStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
-  const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-    ? 'audio/webm;codecs=opus'
-    : 'audio/webm';
-  mediaRecorder = new MediaRecorder(recordingStream, { mimeType });
-  audioChunks = [];
-  mediaRecorder.ondataavailable = (event) => {
-    if (event.data.size > 0) audioChunks.push(event.data);
-  };
-  mediaRecorder.onstop = () => {
-    void handleBatchRecordingStop();
-  };
-  mediaRecorder.onerror = () => {
-    setMicButtonsState('idle');
-    stopMediaTracks();
-    setStatus('err', 'Recording failed');
-  };
-  mediaRecorder.start();
-  recordingStartedAt = Date.now();
-  setMicButtonsState('recording');
-  startSilenceMonitor(recordingStream);
-  armRecordingTimer();
+function clearPauseStop(): void {
+  if (pauseTimer) clearInterval(pauseTimer);
+  pauseTimer = null;
 }
 
 async function startRecording(): Promise<void> {
   if (micState !== 'idle') return;
-  const initialInput = getActiveComposerSurface().inputEl;
-  if (initialInput?.disabled || initialInput?.readOnly) return;
-
-  if (!window.isSecureContext) {
-    setStatus('err', 'Microphone requires HTTPS or localhost');
-    return;
-  }
-  if (!navigator.mediaDevices?.getUserMedia) {
-    setStatus('err', 'Microphone is not supported in this browser');
+  const input = getActiveComposerSurface().inputEl;
+  if (!input || input.disabled || input.readOnly) return;
+  if (!getVoiceSettingsSync().dictation.enabled) return;
+  if (!navigator.mediaDevices?.getUserMedia || !window.isSecureContext) {
+    reportVoiceProblem({ code: 'mic-unsupported', message: 'The microphone is not available here.' });
     return;
   }
 
-  setMicButtonsState('starting');
-  let status = await fetchSttStatus();
-  if (!status?.enabled) {
-    setMicButtonsState('idle');
-    setStatus('err', 'Speech-to-text is disabled. Open Models → Voice.');
-    openModels('voice');
-    return;
-  }
+  stopSpeaking();
+  setMicState('starting');
+  dictationInput = input;
+  range = new DictationRange();
+  range.start(input);
+  heardSpeech = false;
+  lastSpeechAt = performance.now();
+  const settings = await loadVoiceSettings().catch(() => getVoiceSettingsSync());
 
-  if (!status.healthy && status.backend === 'local') {
-    setMicButtonsState('starting');
-    try {
-      await ensureVoiceWorker();
-      status = await fetchSttStatus();
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Voice server could not start';
-      setMicButtonsState('idle');
-      flashMicError();
-      setStatus('err', message);
-      openModels('voice');
-      return;
-    }
-  }
-
-  if (!status?.healthy) {
-    const message =
-      status?.backend === 'local'
-        ? (status.warning ?? 'Voice worker is not ready. Open Models → Voice.')
-        : 'STT provider is not configured. Open Models → Voice.';
-    setMicButtonsState('idle');
-    flashMicError();
-    setStatus('err', message);
-    openModels('voice');
-    return;
-  }
-
-  useStreamingStt = status.backend === 'local' && status.streamingSupported === true;
-  useBuiltinStt = status.backend === 'builtin';
-  if (useBuiltinStt) {
-    // Capture immediately while the model downloads/loads in the background.
-    void fetch('/api/stt/prepare', { method: 'POST' }).catch(() => {});
-  }
-
-  const { inputEl } = getActiveComposerSurface();
-  if (!inputEl || inputEl.disabled || inputEl.readOnly) {
-    setMicButtonsState('idle');
-    setStatus('err', 'Composer input not found');
-    return;
-  }
-  dictationInputEl = inputEl;
-
+  const listen = new ListenSession({
+    purpose: 'dictation',
+    audio: settings.audio,
+    onLevel,
+    onState: ({ engine, progress }) => {
+      warming = engine === 'ready' ? null : { phase: engine, progress };
+      renderButtons();
+    },
+    onPartial: (utterance, text) => updateDictation((r) => r.setInterim(text, utterance)),
+    onFinal: (final) => updateDictation((r) => r.applySegment(final.text, final.utterance)),
+    onError: (error) => onSessionError(error),
+  });
+  session = listen;
   try {
-    if (useStreamingStt) {
-      await startStreamingRecording();
-      return;
-    }
-    await startBatchRecording();
-  } catch (err) {
-    sttStreamClient?.close();
-    sttStreamClient = null;
-    dictationRange = null;
-    stopMediaTracks();
-    clearDictationInput();
-    setMicButtonsState('idle');
-    const error = err as DOMException;
-    if (error?.name === 'NotAllowedError') {
-      setStatus('err', 'Microphone access denied');
-      return;
-    }
-    if (error?.name === 'NotFoundError') {
-      setStatus('err', 'No microphone found');
-      return;
-    }
-    const message = err instanceof Error ? err.message : 'Could not access microphone';
-    setStatus('err', message);
-    if (message.includes('Settings') || message.includes('Models')) {
-      openModels('voice');
-    }
+    await listen.start();
+  } catch (error) {
+    session = null;
+    range?.restore(input);
+    range = null;
+    setMicState('idle');
+    flashError();
+    const detail = error instanceof ListenFailure ? error.detail : { code: 'mic-failed', message: 'The microphone could not start.' };
+    reportVoiceProblem(detail, () => void startRecording());
+    return;
   }
+  // Stopped, or failed, while the microphone was opening.
+  if (session !== listen || (micState as MicState) !== 'starting') return;
+  input.classList.add('composer-dictating');
+  setMicState('recording');
+  armPauseStop();
 }
 
-/** Stop an active recording if one is in progress. */
+function onSessionError(error: ListenError): void {
+  failedSession = session;
+  flashError();
+  reportVoiceProblem(error, () => void startRecording());
+  stopRecording();
+}
+
+/** Stop dictation; the last words are transcribed before the mic goes idle. */
 export function stopRecording(): void {
-  if (useStreamingStt && sttStreamClient && micState === 'recording') {
-    void handleStreamingRecordingStop();
-    return;
-  }
-  if (mediaRecorder && mediaRecorder.state === 'recording') {
-    mediaRecorder.stop();
-    return;
-  }
-  setMicButtonsState('idle');
-  stopMediaTracks();
-  clearRecordingTimer();
+  const listen = session;
+  if (!listen || (micState !== 'recording' && micState !== 'starting')) return;
+  clearPauseStop();
+  setMicState('transcribing');
+  void listen.stop().then(() => {
+    if (session !== listen) return;
+    session = null;
+    const input = dictationInput;
+    if (range && input) {
+      updateDictation((r) => r.setInterim(''));
+      if (failedSession !== listen && !listen.failure && !range.getDictationText().trim() && !heardSpeech) {
+        reportVoiceProblem({ code: 'no-speech', message: 'No speech was heard. Check the microphone in Settings → Voice.', action: 'open-voice-settings' });
+      }
+    }
+    range = null;
+    setMicState('idle');
+    input?.focus();
+    dictationInput = null;
+  });
 }
 
-// ── Init ─────────────────────────────────────────────────────────────────────
+/** Drop the dictation without waiting for its last words. */
+export function cancelRecording(): void {
+  if (!session) return;
+  clearPauseStop();
+  session.cancel();
+  session = null;
+  range = null;
+  setMicState('idle');
+  dictationInput = null;
+}
+
+function warmOnIntent(): void {
+  if (Date.now() - lastWarmAt < WARM_EVERY_MS) return;
+  lastWarmAt = Date.now();
+  warmVoiceEngine();
+}
+
+// ── Input ───────────────────────────────────────────────────────────────────
 
 function onMicClick(): void {
-  if (micState === 'recording') {
+  if (micState === 'recording' || micState === 'starting') {
     stopRecording();
     return;
   }
-  if (micState === 'transcribing' || micState === 'starting') return;
-  const input = getActiveComposerSurface().inputEl;
-  if (input?.disabled || input?.readOnly) return;
+  if (micState === 'transcribing') return;
   void startRecording();
+}
+
+/** Mod+Shift+D (any keyboard layout: the physical D key also counts). */
+export function isDictationShortcut(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>): boolean {
+  if (!event.shiftKey || event.altKey || event.ctrlKey === event.metaKey) return false;
+  return event.key?.toLowerCase() === 'd' || event.code === 'KeyD';
+}
+
+function onShortcutDown(event: KeyboardEvent): void {
+  if (!isDictationShortcut(event)) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  shortcutDownAt = performance.now();
+  if (micState === 'idle') {
+    shortcutStartedSession = true;
+    void startRecording();
+  } else {
+    shortcutStartedSession = false;
+    onMicClick();
+  }
+}
+
+function onShortcutUp(event: KeyboardEvent): void {
+  if (!shortcutDownAt) return;
+  if (event.key !== 'Shift' && event.key !== 'Control' && event.key !== 'Meta' && event.key?.toLowerCase() !== 'd' && event.code !== 'KeyD') return;
+  const held = performance.now() - shortcutDownAt;
+  shortcutDownAt = 0;
+  // Held: push-to-talk, so letting go stops. Tapped: it stays on until the next press.
+  if (shortcutStartedSession && held >= HOLD_MS) stopRecording();
+  shortcutStartedSession = false;
 }
 
 function upgradeMicButton(btn: HTMLButtonElement): void {
@@ -574,13 +323,16 @@ function upgradeMicButton(btn: HTMLButtonElement): void {
     btn.classList.remove('attach-btn');
     btn.classList.add('input-inset-btn');
   }
-  if (!btn.querySelector('.composer-mic-btn__icon')) {
-    btn.innerHTML = MIC_BUTTON_MARKUP;
-  }
-  if (!btn.dataset.micBound) {
-    btn.addEventListener('click', onMicClick);
-    btn.dataset.micBound = '1';
-  }
+  btn.classList.add('composer-mic-btn');
+  if (!btn.querySelector('.composer-mic-btn__icon')) btn.innerHTML = MIC_BUTTON_MARKUP;
+  bindMicButton(btn);
+}
+
+function bindMicButton(btn: HTMLButtonElement): void {
+  if (btn.dataset.micBound) return;
+  btn.addEventListener('click', onMicClick);
+  btn.addEventListener('pointerenter', warmOnIntent);
+  btn.dataset.micBound = '1';
 }
 
 function ensureMicButton(id: string, anchorId: string): void {
@@ -596,81 +348,37 @@ function ensureMicButton(id: string, anchorId: string): void {
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.id = id;
-  btn.className =
-    id === 'btnDesktopMic'
-      ? 'mn-os-desktop-comp-btn composer-mic-btn'
-      : 'input-inset-btn composer-mic-btn';
-  btn.setAttribute('aria-label', 'Dictate with microphone');
+  btn.className = id === 'btnDesktopMic' ? 'mn-os-desktop-comp-btn composer-mic-btn' : 'input-inset-btn composer-mic-btn';
   btn.setAttribute('aria-busy', 'false');
-  btn.title = 'Dictate';
   btn.innerHTML = MIC_BUTTON_MARKUP;
-  btn.addEventListener('click', onMicClick);
-  btn.dataset.micBound = '1';
+  bindMicButton(btn);
   if (host) host.prepend(btn);
   else anchor!.insertAdjacentElement('afterend', btn);
 }
 
-/** Mount mic buttons on Code, Chat, and desktop composer surfaces. */
+let shortcutsBound = false;
+
+/** Mount mic buttons on the Code, Chat and desktop composers. */
 export function initComposerVoice(): void {
   ensureMicButton('btnComposerMic', 'composerInsetActions');
   ensureMicButton('btnChatAppMic', 'btnChatAppAttach');
   ensureMicButton('btnDesktopMic', 'btnDesktopAttach');
   initFluidComposerButton();
-
-  void (async () => {
-    try {
-      const voiceMeta = await loadVoiceMeta();
-      inputDeviceId = voiceMeta.audio.inputDeviceId ?? '';
-      echoCancellation = voiceMeta.audio.echoCancellation ?? true;
-      noiseSuppression = voiceMeta.audio.noiseSuppression ?? true;
-      autoGainControl = voiceMeta.audio.autoGainControl ?? true;
-      const seconds = voiceMeta.limits?.maxDurationSeconds;
-      if (typeof seconds === 'number' && Number.isFinite(seconds)) {
-        maxDurationSeconds = Math.max(1, Math.round(seconds));
-      }
-      const silence = voiceMeta.limits?.silenceTimeoutSeconds;
-      if (typeof silence === 'number' && Number.isFinite(silence)) {
-        silenceTimeoutSeconds = Math.max(0, Math.min(30, silence));
-      }
-    } catch {
-    }
-    try {
-      const res = await fetch('/api/config/meta', { cache: 'no-store' });
-      if (!res.ok) return;
-      const meta = (await res.json()) as {
-        voice?: {
-          audio?: {
-            echoCancellation?: boolean;
-            noiseSuppression?: boolean;
-            autoGainControl?: boolean;
-          };
-          limits?: { maxDurationSeconds?: number; silenceTimeoutSeconds?: number };
-        };
-      };
-      const seconds = meta.voice?.limits?.maxDurationSeconds;
-      if (typeof seconds === 'number' && Number.isFinite(seconds)) {
-        maxDurationSeconds = Math.max(1, Math.round(seconds));
-      }
-      const silence = meta.voice?.limits?.silenceTimeoutSeconds;
-      if (typeof silence === 'number' && Number.isFinite(silence)) {
-        silenceTimeoutSeconds = Math.max(0, Math.min(30, silence));
-      }
-      const audio = meta.voice?.audio;
-      if (typeof audio?.echoCancellation === 'boolean') {
-        echoCancellation = audio.echoCancellation;
-      }
-      if (typeof audio?.noiseSuppression === 'boolean') {
-        noiseSuppression = audio.noiseSuppression;
-      }
-      if (typeof audio?.autoGainControl === 'boolean') {
-        autoGainControl = audio.autoGainControl;
-      }
-    } catch {
-    }
-  })();
+  renderButtons();
+  if (!shortcutsBound) {
+    shortcutsBound = true;
+    window.addEventListener('keydown', onShortcutDown, true);
+    window.addEventListener('keyup', onShortcutUp, true);
+    window.addEventListener('blur', () => {
+      if (shortcutDownAt && shortcutStartedSession) stopRecording();
+      shortcutDownAt = 0;
+    });
+  }
+  void loadVoiceSettings().then(() => renderButtons()).catch(() => undefined);
 }
+
+onVoiceSettingsChange(() => renderButtons());
 
 export function getMicState(): MicState {
   return micState;
 }
-

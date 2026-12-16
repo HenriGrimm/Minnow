@@ -31,6 +31,7 @@ import { startSchedulerForHost, stopSchedulerForHost } from './server/scheduler/
 import { shutdownAllServers, shutdownAllServersNow } from './server/servers/index.js';
 import { shutdownLocalActions } from './server/git/local-action-ops.js';
 import { shutdownAllModelServes } from './server/models/index.js';
+import { stopVoiceEngine } from './server/voice/routes.js';
 import {
   resolveSafePath,
   runWithPathAccess,
@@ -235,6 +236,7 @@ async function main() {
     await stopSchedulerForHost();
     await shutdownAllServers();
     await shutdownAllModelServes();
+    await stopVoiceEngine();
     await shutdownAgentBrowserService();
     destroyAllPtySessions();
     deleteGenerationsForProviderShutdown();
@@ -250,6 +252,7 @@ async function main() {
     void stopSchedulerForHost();
     shutdownAllServersNow();
     void shutdownAllModelServes();
+    void stopVoiceEngine();
     void shutdownAgentBrowserService();
     destroyAllPtySessions();
     deleteGenerationsForProviderShutdown();

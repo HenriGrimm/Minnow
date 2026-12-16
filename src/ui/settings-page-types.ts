@@ -37,7 +37,6 @@ export type SettingsSectionId =
   | 'github'
   | 'external-connections'
   | 'appearance'
-  | 'audio'
   | 'providers'
   | 'usage'
   | 'model-routing'
@@ -86,7 +85,6 @@ export const SETTINGS_SECTION_LABELS: Record<SettingsSectionId, string> = {
   github: 'GitHub',
   'external-connections': 'External Connections',
   appearance: 'Appearance',
-  audio: 'Audio',
   providers: 'Providers',
   usage: 'Usage & cost',
   'model-routing': 'Routing',
@@ -136,7 +134,7 @@ export type SettingsNavGroup = {
 
 /** Sidebar groups and nav order (must match index.html section order). */
 export const SETTINGS_NAV_GROUPS: SettingsNavGroup[] = [
-  { id: 'app', label: 'General', sections: ['general', 'appearance', 'keyboard-shortcuts', 'notifications', 'audio', 'devices', 'updates'] },
+  { id: 'app', label: 'General', sections: ['general', 'appearance', 'keyboard-shortcuts', 'notifications', 'voice', 'devices', 'updates'] },
   { id: 'apps', label: 'Code and workspace', sections: ['editor', 'terminal', 'lsp', 'browser', 'external-connections', 'issues'] },
   {
     id: 'agents',

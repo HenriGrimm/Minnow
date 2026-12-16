@@ -7,7 +7,6 @@
 import type { MinnowFluidApi, MinnowFluidCommand, MinnowFluidContextEvent, MinnowFluidSessionOptions } from '../../electron';
 import { readAudioLevel } from '../../voice/silence-detector';
 import {
-  alignSegmentsToBursts,
   detectMotionSpans,
   FLUID_DETAILS,
   formatFluidEvent,
@@ -552,10 +551,9 @@ export class FluidRecording implements FluidRecordingSession {
     runtime.durationMs = Math.max(1, durationMs);
     runtime.motion = detectMotionSpans(this.activity, { durationMs: runtime.durationMs });
     const transcriber = this.transcriber;
-    const arrived = transcriber?.arrivedSegments() ?? [];
-    runtime.segments = arrived.length ? alignSegmentsToBursts(arrived, bursts) : [];
+    runtime.segments = transcriber?.segments() ?? [];
     runtime.transcriptSource = transcriber?.source ?? 'none';
-    // Stop the audio recorders before their tracks end, so the last chunk is theirs.
+    // Stop listening before the mic's tracks end, so the last words are heard.
     if (transcriber) {
       const { refined } = transcriber.stop(runtime.durationMs, bursts);
       void refined.then((result) => {

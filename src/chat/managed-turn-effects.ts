@@ -41,10 +41,14 @@ async function runManagedTurnEffects(chat: Chat): Promise<void> {
   if (isPartyModePinned(chat.pinnedSkill) && isStreamDomVisible(chat.id)) {
     void import('../ui/party-confetti').then(module => module.burstPartyConfetti()).catch(() => {});
   }
-  if (normalizeModeId(chat.modeId) === 'debug' || chat.historyLoaded === false) return;
+  if (chat.historyLoaded === false) return;
   const lastAssistant = [...chat.history].reverse().find(message => message.role === 'assistant');
   const assistantText = typeof lastAssistant?.content === 'string' ? lastAssistant.content : '';
   if (!assistantText.trim()) return;
+  if (isStreamDomVisible(chat.id)) {
+    void import('../ui/voice-controls').then(module => module.autoReadReply(assistantText)).catch(() => {});
+  }
+  if (normalizeModeId(chat.modeId) === 'debug') return;
   const [{ schedulePostTurnSynthesis }, { buildSynthesisExcerpt, buildSynthesisMessages }] = await Promise.all([
     import('../synthesis/client'),
     import('../synthesis/post-turn'),

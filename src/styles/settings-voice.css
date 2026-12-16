@@ -1,207 +1,212 @@
 /**
- * Models → Voice (reparented settings section): catalog rows and runtime status.
+ * Settings → Voice: the status card, Try it, voice chips, speed, storage.
  */
 
-.settings-voice-panel-summary {
+.voice-status-card {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: center;
   margin: 0 0 16px;
-  font-size: 13px;
-  color: var(--mn-fg-muted);
+  padding: 14px 16px;
+  border: 1px solid var(--mn-border);
+  border-radius: var(--mn-radius-md);
+  background: var(--mn-surface-2);
 }
 
-.settings-voice-panels {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-
-/* STT/TTS tab panels stack emphasis groups; margins are zeroed in settings-general.css */
-.settings-voice-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.settings-voice-panel[hidden] {
-  display: none;
-}
-
-.settings-voice-catalog-item {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: flex-start;
-  justify-content: space-between;
-}
-
-.settings-voice-catalog-item__main {
-  flex: 1 1 12rem;
-  min-width: 0;
-}
-
-.settings-voice-catalog-item__head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 4px;
-}
-
-.settings-voice-catalog-item__name {
-  font-weight: 600;
-  font-size: 14px;
-}
-
-.settings-voice-catalog-item__meta {
-  margin: 0;
-  font-size: 12px;
-  color: var(--mn-fg-muted);
-  font-family: var(--font-mono);
-}
-
-.settings-voice-catalog-item__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
-
-.settings-voice-runtime {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.settings-voice-runtime__status-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
-}
-
-.settings-voice-runtime__dot {
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+.voice-status-card__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--mn-radius-pill);
   background: var(--mn-fg-muted);
 }
 
-.settings-voice-runtime__dot--ready {
+.voice-status-card[data-state='ready'] .voice-status-card__dot {
   background: var(--mn-success);
 }
 
-.settings-voice-runtime__dot--busy {
+.voice-status-card[data-state='busy'] .voice-status-card__dot {
+  background: var(--mn-accent);
+}
+
+.voice-status-card[data-state='idle'] .voice-status-card__dot {
   background: var(--mn-warning);
 }
 
-.settings-voice-runtime__dot--error {
+.voice-status-card[data-state='error'] {
+  border-color: color-mix(in srgb, var(--mn-danger) 40%, var(--mn-border));
+}
+
+.voice-status-card[data-state='error'] .voice-status-card__dot {
   background: var(--mn-danger);
 }
 
-.settings-voice-runtime__dot--stopped {
-  background: var(--mn-fg-muted);
+.voice-status-card__body {
+  min-width: 0;
 }
 
-.settings-voice-runtime__dot--idle {
-  background: color-mix(in srgb, var(--mn-fg-muted) 55%, transparent);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .settings-voice-runtime__dot--busy {
-    animation: settings-voice-runtime-pulse 1.4s var(--ease-out) infinite;
-  }
-}
-
-@keyframes settings-voice-runtime-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.45;
-  }
-}
-
-.settings-voice-runtime__label {
+.voice-status-card__title {
   font-weight: 600;
   font-size: 14px;
 }
 
-.settings-voice-runtime__status {
-  font-size: 13px;
-  color: var(--mn-fg-muted);
-}
-
-.settings-voice-runtime__detail {
-  margin: 0;
+.voice-status-card__detail {
+  margin-top: 2px;
   font-size: 12px;
   color: var(--mn-fg-muted);
-  font-family: var(--font-mono);
 }
 
-.settings-voice-runtime__progress {
-  width: 100%;
+.voice-status-card__progress {
+  height: 4px;
+  margin-top: 8px;
+  border-radius: var(--mn-radius-pill);
+  background: var(--mn-border);
+  overflow: hidden;
 }
 
-.settings-voice-runtime__progress.is-hidden {
-  display: none;
+.voice-status-card__progress span {
+  display: block;
+  height: 100%;
+  background: var(--mn-accent);
+  transition: width 0.3s var(--ease-out);
 }
 
-.settings-voice-bench-input {
-  flex: 1 1 12rem;
-  min-width: 10rem;
-  max-width: 24rem;
+.voice-status-card__actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
-.settings-voice-bench-result {
-  min-height: 1.25em;
-  margin: 8px 0 0;
+.voice-trial {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: -8px 0 16px;
+  padding: 12px 16px;
+  border: 1px dashed var(--mn-border);
+  border-radius: var(--mn-radius-md);
 }
 
-.settings-voice .models-voice-fieldset {
-  padding: 0;
-  margin: 16px 0 0;
-  border: none;
+.voice-trial__meter {
+  width: 6px;
+  height: 28px;
+  border-radius: var(--mn-radius-pill);
+  background: linear-gradient(
+    to top,
+    var(--mn-accent) calc(var(--voice-level, 0) * 100%),
+    var(--mn-border) calc(var(--voice-level, 0) * 100%)
+  );
 }
 
-.settings-voice .models-voice-fieldset legend {
-  padding: 0;
-  margin: 0 0 10px;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+.voice-trial__text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.voice-trial__text--muted {
   color: var(--mn-fg-muted);
 }
 
-.settings-voice .models-voice-fieldset--advanced {
-  padding-top: 14px;
-  margin-top: 18px;
-  border-top: 1px solid var(--mn-border);
+.voice-note {
+  margin: 4px 0 8px;
+  font-size: 12px;
+  color: var(--mn-fg-muted);
 }
 
-/* STT/TTS fields: label + hint stack on the left, control on the right */
-.settings-voice .models-voice-fieldset .models-voice-field.settings-row {
-  align-items: flex-start;
-  gap: 16px 20px;
+.voice-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 10px;
 }
 
-.settings-voice .models-voice-fieldset .models-voice-field .settings-row__label {
-  flex: 1 1 10rem;
-  min-width: 8rem;
+.voice-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--mn-border);
+  border-radius: var(--mn-radius-pill);
+  background: transparent;
+  color: var(--mn-fg);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
 }
 
-.settings-voice .models-voice-fieldset .models-voice-field .settings-row__control {
-  flex: 0 1 16rem;
-  align-self: center;
+.voice-chip:hover {
+  border-color: var(--mn-accent-border);
 }
 
-.settings-voice .models-voice-fieldset .models-voice-field.settings-toggle-row {
-  align-items: flex-start;
-  gap: 16px 20px;
+.voice-chip[aria-checked='true'] {
+  border-color: var(--mn-accent);
+  background: var(--mn-accent-soft);
+  color: var(--mn-accent-ink);
 }
 
-.settings-voice .models-voice-fieldset .models-voice-field.settings-toggle-row .settings-switch {
-  margin-top: 2px;
+.voice-chip__meta {
+  font-size: 11px;
+  color: var(--mn-fg-muted);
+}
+
+.voice-speed__control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.voice-speed {
+  width: 180px;
+  accent-color: var(--mn-accent);
+}
+
+.voice-speed__value {
+  min-width: 3.5em;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: var(--mn-fg-muted);
+}
+
+.voice-details {
+  margin-top: 8px;
+}
+
+.voice-details > summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--mn-fg-muted);
+  padding: 4px 0;
+}
+
+.voice-details--group {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--mn-border);
+  border-radius: var(--mn-radius-md);
+}
+
+.voice-details--group > summary {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--mn-fg);
+}
+
+.voice-provider {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.voice-storage-row .settings-row__label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.voice-credits {
+  margin-top: 12px;
 }

@@ -15,7 +15,7 @@ const SETTINGS_SECTION_IDS = [
   'general',
   'notifications',
   'appearance',
-  'audio',
+  'voice',
   'about',
   'plugins',
   'providers',
@@ -51,7 +51,7 @@ const DYNAMIC_SECTION_BODY_IDS = [
   'settingsNotificationsBody',
   'settingsDevicesBody',
   'settingsPluginsBody',
-  'settingsAudioBody',
+  'settingsVoiceBody',
   'settingsModelRoutingBody',
   'settingsSamplerBody',
   'settingsAgentCenterBody',
@@ -207,10 +207,11 @@ describe('settings page HTML', () => {
     assert.match(html, /data-area="notifications"/);
   });
 
-  test('audio settings section exists in index.html', () => {
-    assert.match(html, /id="settingsSection-audio"/);
-    assert.match(html, /id="settingsAudioBody"/);
-    assert.match(html, /data-area="audio"/);
+  test('voice settings section exists in index.html, and the old audio one is gone', () => {
+    assert.match(html, /id="settingsSection-voice"/);
+    assert.match(html, /id="settingsVoiceBody"/);
+    assert.match(html, /data-area="voice"/);
+    assert.doesNotMatch(html, /id="settingsSection-audio"/);
   });
 
   test('health and diagnostics section exists under advanced in index.html', () => {
@@ -265,13 +266,10 @@ describe('settings page HTML', () => {
     assert.match(html, /data-category="apps"/);
   });
 
-  test('voice section uses settings layout in models app', () => {
-    assert.match(html, /id="settingsSection-voice"/);
-    assert.match(html, /data-area="voice"/);
-    assert.match(html, /id="modelsSection-voice"/);
-    assert.match(html, /id="modelsVoiceBody"/);
-    assert.match(html, /class="settings-section-body"/);
-    assert.doesNotMatch(html, /Voice model settings moved to/);
+  test('voice is a Settings section, not a Models app section', () => {
+    assert.doesNotMatch(html, /id="modelsSection-voice"/);
+    assert.doesNotMatch(html, /id="modelsVoiceBody"/);
+    assert.doesNotMatch(html, /data-models-nav="voice"/);
   });
 
   test('composer has no tool permission button, popover, or catalog', () => {

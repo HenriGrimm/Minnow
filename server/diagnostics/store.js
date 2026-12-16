@@ -97,8 +97,7 @@ export async function loadGroupedErrors(opts) {
     'middleware-error',
     'pty-exit',
     'lsp-exit',
-    'voice-worker-exit',
-    'voice-worker-error',
+    'voice-engine-exit',
     'renderer-error',
   ]);
 

@@ -47,7 +47,6 @@ const MODELS_SETTINGS_REDIRECTS: Record<string, string> = {
   usage: 'usage',
   sampler: 'sampler',
   thinking: 'thinking',
-  voice: 'voice',
 };
 
 /** Map legacy hashes to Minnow routes before parsing. */
@@ -70,6 +69,9 @@ export function resolveLegacyHash(hash: string): {
     const modelsSection = MODELS_SETTINGS_REDIRECTS[slug];
     if (modelsSection) {
       return { hash: `#/app/models/${modelsSection}`, modelsSection };
+    }
+    if (slug === 'audio') {
+      return { hash: '#/app/settings', settingsSection: 'voice' };
     }
     if (slug === 'memory') {
       return { hash: '#/app/brain/memories', brainSection: 'memories' };
@@ -107,7 +109,12 @@ export function resolveLegacyHash(hash: string): {
   if (trimmed === '#/models' || trimmed.startsWith('#/models/')) {
     const match = trimmed.replace(/^#\/?/, '').match(/^models(?:\/([\w-]+))?/);
     const section = match?.[1] ?? DEFAULT_MODELS_SECTION;
+    if (section === 'voice') return { hash: '#/app/settings', settingsSection: 'voice' };
     return { hash: `#/app/models/${section}`, modelsSection: section };
+  }
+  // Voice moved from the Models app to Settings.
+  if (trimmed === '#/app/models/voice' || trimmed.startsWith('#/app/models/voice/')) {
+    return { hash: '#/app/settings', settingsSection: 'voice' };
   }
   const brainMatch = /^#\/(?:app\/)?brain(?:\/([\w-]+))?$/.exec(trimmed);
   if (brainMatch) {

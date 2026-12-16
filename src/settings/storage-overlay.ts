@@ -98,18 +98,35 @@ export const SETTINGS_STORAGE_OVERLAY: Record<string, OverlayEntry> = {
   'agents.watchdog.generation': meta('chat.generationIdleTimeoutMs', 'number', {
     refreshAreas: ['watchdog'],
   }),
-  'audio.devices': section(['audio']),
-  'audio.inputDevice': meta('voice.audio.inputDeviceId', 'string', { refreshAreas: ['audio'] }),
-  'audio.outputDevice': meta('voice.audio.outputDeviceId', 'string', { refreshAreas: ['audio'] }),
-  'audio.echoCancellation': meta('voice.audio.echoCancellation', 'boolean', {
-    refreshAreas: ['audio'],
+  'voice.status': section(['voice']),
+  'voice.dictation': section(['voice']),
+  'voice.dictation.enabled': meta('voice.dictation.enabled', 'boolean', { refreshAreas: ['voice'] }),
+  'voice.dictation.language': meta('voice.dictation.language', 'string', { refreshAreas: ['voice'] }),
+  'voice.dictation.highAccuracy': meta('voice.dictation.highAccuracy', 'boolean', { refreshAreas: ['voice'] }),
+  'voice.dictation.stopOnPause': meta('voice.dictation.stopOnPause', 'boolean', { refreshAreas: ['voice'] }),
+  'voice.dictation.pauseSeconds': meta('voice.dictation.pauseSeconds', 'number', { refreshAreas: ['voice'] }),
+  'voice.dictation.engine': meta('voice.dictation.engine', 'enum', {
+    allowedValues: ['device', 'provider'],
+    refreshAreas: ['voice'],
   }),
-  'audio.noiseSuppression': meta('voice.audio.noiseSuppression', 'boolean', {
-    refreshAreas: ['audio'],
+  'voice.readAloud': section(['voice']),
+  'voice.readAloud.enabled': meta('voice.readAloud.enabled', 'boolean', { refreshAreas: ['voice'] }),
+  'voice.readAloud.voice': meta('voice.readAloud.voice', 'string', { refreshAreas: ['voice'] }),
+  'voice.readAloud.speed': meta('voice.readAloud.speed', 'number', { refreshAreas: ['voice'] }),
+  'voice.readAloud.autoRead': meta('voice.readAloud.autoRead', 'boolean', { refreshAreas: ['voice'] }),
+  'voice.readAloud.engine': meta('voice.readAloud.engine', 'enum', {
+    allowedValues: ['device', 'system', 'provider'],
+    refreshAreas: ['voice'],
   }),
-  'audio.autoGainControl': meta('voice.audio.autoGainControl', 'boolean', {
-    refreshAreas: ['audio'],
-  }),
+  'voice.readAloud.systemVoice': meta('voice.readAloud.system.voiceUri', 'string', { refreshAreas: ['voice'] }),
+  'voice.devices': section(['voice']),
+  'voice.audio.inputDevice': meta('voice.audio.inputDeviceId', 'string', { refreshAreas: ['voice'] }),
+  'voice.audio.outputDevice': meta('voice.audio.outputDeviceId', 'string', { refreshAreas: ['voice'] }),
+  'voice.audio.echoCancellation': meta('voice.audio.echoCancellation', 'boolean', { refreshAreas: ['voice'] }),
+  'voice.audio.noiseSuppression': meta('voice.audio.noiseSuppression', 'boolean', { refreshAreas: ['voice'] }),
+  'voice.audio.autoGainControl': meta('voice.audio.autoGainControl', 'boolean', { refreshAreas: ['voice'] }),
+  'voice.provider': section(['voice']),
+  'voice.storage': section(['voice']),
 
   'appearance.theme': section(['appearance']),
   'appearance.theme.family': browser('themeFamily', 'enum', {

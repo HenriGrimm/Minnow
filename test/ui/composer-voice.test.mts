@@ -1,435 +1,236 @@
 /**
- * Composer mic button — voice server boot loading and error feedback.
+ * Composer mic: a press opens one listen session, words stream into the
+ * composer, and Stop keeps them. Mod+Shift+D holds to talk or taps to toggle.
  */
 
 import assert from 'node:assert/strict';
-import { afterEach, describe, test } from 'node:test';
+import { afterEach, beforeEach, mock, test } from 'node:test';
 import { Window } from 'happy-dom';
 
-const { registerComposerSurface } = await import('../../src/ui/composer-surface.ts');
+type ListenOptions = {
+  purpose: string;
+  onPartial?: (utterance: number, text: string) => void;
+  onFinal?: (final: { utterance: number; text: string; t0: number; t1: number }) => void;
+  onError?: (error: { code: string; message: string }) => void;
+  onState?: (state: { engine: 'downloading' | 'loading' | 'ready'; progress: number }) => void;
+};
 
-let domWindow: Window | null = null;
-let originalFetch: typeof globalThis.fetch;
-let originalGetUserMedia: typeof navigator.mediaDevices.getUserMedia | undefined;
-
-async function waitFor(
-  predicate: () => boolean,
-  timeoutMs = 2_000,
-  intervalMs = 10,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (predicate()) return;
-    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+class FakeListen {
+  static all: FakeListen[] = [];
+  stopped = false;
+  cancelled = false;
+  failure = null;
+  constructor(readonly options: ListenOptions) {
+    FakeListen.all.push(this);
   }
-  throw new Error('Timed out waiting for condition');
+  start() { return Promise.resolve(); }
+  stop() {
+    this.stopped = true;
+    return Promise.resolve('');
+  }
+  cancel() { this.cancelled = true; }
 }
 
-function fetchPath(input: RequestInfo | URL): string {
-  if (typeof input === 'string') return input;
-  if (input instanceof URL) return input.pathname;
-  return input.url;
+class FakeFailure extends Error {
+  constructor(readonly detail: { code: string; message: string }) { super(detail.message); }
 }
 
-function setupDom(): void {
-  const window = new Window();
-  domWindow = window;
-  globalThis.document = window.document;
-  globalThis.HTMLElement = window.HTMLElement;
-  globalThis.HTMLButtonElement = window.HTMLButtonElement;
-  globalThis.HTMLTextAreaElement = window.HTMLTextAreaElement;
-  globalThis.Node = window.Node;
-  globalThis.window = window as unknown as Window & typeof globalThis;
-  Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
+const settings = { dictation: { enabled: true, stopOnPause: false, pauseSeconds: 2 }, audio: {} };
+const problems: { code: string }[] = [];
+let spoken = 0;
 
-  document.body.innerHTML = `
-    <div id="composerInsetActions"></div>
-    <textarea id="msgInput"></textarea>
-    <div id="sDot"></div>
-    <div id="sText"></div>
-    <div id="osStatusDot"></div>
-    <div id="osStatusText"></div>
-  `;
+mock.module('../../src/voice/input.ts', {
+  namedExports: { ListenSession: FakeListen, ListenFailure: FakeFailure, warmVoiceEngine: () => undefined },
+});
+mock.module('../../src/voice/config.ts', {
+  namedExports: {
+    loadVoiceSettings: async () => settings,
+    getVoiceSettingsSync: () => settings,
+    onVoiceSettingsChange: () => () => undefined,
+    saveVoiceSettings: async () => settings,
+    resetVoiceSettingsCache: () => undefined,
+  },
+});
+mock.module('../../src/voice/output.ts', {
+  namedExports: {
+    stopSpeaking: () => { spoken++; },
+    speak: () => undefined,
+    getReading: () => null,
+    onReadingChange: () => () => undefined,
+    isSpeaking: () => false,
+  },
+});
+mock.module('../../src/voice/feedback.ts', { namedExports: { reportVoiceProblem: (problem: { code: string }) => problems.push(problem) } });
+mock.module('../../src/fluid/ui/button.ts', { namedExports: { initFluidComposerButton: () => undefined } });
 
-  const inputEl = document.getElementById('msgInput') as HTMLTextAreaElement;
-  registerComposerSurface('code', {
-    inputEl,
-    sendBtnEl: null,
+// One window for the file: the mic binds its shortcut listeners once.
+const domWindow = new Window();
+
+function setupDom(): HTMLTextAreaElement {
+  const window = domWindow;
+  Object.assign(globalThis, {
+    window,
+    document: window.document,
+    HTMLElement: window.HTMLElement,
+    HTMLButtonElement: window.HTMLButtonElement,
+    HTMLTextAreaElement: window.HTMLTextAreaElement,
+    Node: window.Node,
+    Event: window.Event,
+    KeyboardEvent: window.KeyboardEvent,
   });
-}
-
-function mockGetUserMedia(): void {
-  const stream = {
-    getTracks: () => [{ stop: () => undefined }],
-  } as unknown as MediaStream;
-
-  originalGetUserMedia = navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices);
-  Object.defineProperty(navigator, 'mediaDevices', {
-    value: {
-      getUserMedia: async () => stream,
-    },
+  Object.defineProperty(window, 'isSecureContext', { value: true, configurable: true });
+  Object.defineProperty(globalThis, 'navigator', {
+    value: { platform: 'Win32', userAgent: 'test', language: 'en-GB', mediaDevices: { getUserMedia: async () => ({}) } },
     configurable: true,
   });
-
-  class MockMediaRecorder {
-    static isTypeSupported = () => true;
-    state = 'inactive';
-    ondataavailable: ((event: { data: Blob }) => void) | null = null;
-    onstop: (() => void) | null = null;
-    onerror: (() => void) | null = null;
-    start(): void {
-      this.state = 'recording';
-    }
-    stop(): void {
-      this.state = 'inactive';
-      this.ondataavailable?.({ data: new Blob(['audio'], { type: 'audio/webm' }) });
-      this.onstop?.();
-    }
-  }
-
-  globalThis.MediaRecorder = MockMediaRecorder as unknown as typeof MediaRecorder;
+  document.body.innerHTML = '<div id="composerInsetActions"></div><textarea id="msgInput"></textarea>';
+  return document.getElementById('msgInput') as HTMLTextAreaElement;
 }
 
-afterEach(async () => {
-  try {
-    const { stopRecording, getMicState } = await import('../../src/ui/composer-voice.ts');
-    if (getMicState() !== 'idle') {
-      stopRecording();
-      await waitFor(() => getMicState() === 'idle', 500);
-    }
-  } catch {
-    /* module may not be loaded yet */
-  }
-  domWindow?.close();
-  domWindow = null;
-  if (originalFetch) {
-    globalThis.fetch = originalFetch;
-  }
-  if (originalGetUserMedia && navigator.mediaDevices) {
-    Object.defineProperty(navigator, 'mediaDevices', {
-      value: { getUserMedia: originalGetUserMedia },
-      configurable: true,
-    });
-  }
+const { registerComposerSurface } = await import('../../src/ui/composer-surface.ts');
+const voice = await import('../../src/ui/composer-voice.ts');
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+let input: HTMLTextAreaElement;
+let unregister: () => void = () => undefined;
+
+beforeEach(() => {
+  FakeListen.all = [];
+  problems.length = 0;
+  settings.dictation.enabled = true;
+  input = setupDom();
+  unregister = registerComposerSurface('code', { inputEl: input, sendBtnEl: null });
+  voice.initComposerVoice();
 });
 
-describe('composer-voice mic boot states', () => {
-  test('inspect-only input cannot start dictation even through a dispatched click', async () => {
-    setupDom(); mockGetUserMedia(); originalFetch = globalThis.fetch;
-    let sttCalls = 0;
-    globalThis.fetch = async input => {
-      if (fetchPath(input).includes('/api/stt/')) sttCalls++;
-      return Response.json({});
-    };
-    const { initComposerVoice, getMicState } = await import('../../src/ui/composer-voice.ts');
-    initComposerVoice();
-    const input = document.getElementById('msgInput') as HTMLTextAreaElement;
-    input.value = 'Retained reference text'; input.disabled = true;
-    document.getElementById('btnComposerMic')!.dispatchEvent(new window.Event('click'));
-    input.disabled = false; input.readOnly = true;
-    document.getElementById('btnComposerMic')!.dispatchEvent(new window.Event('click'));
-    await new Promise(resolve => setTimeout(resolve, 10));
-    assert.equal(sttCalls, 0); assert.equal(getMicState(), 'idle'); assert.equal(input.value, 'Retained reference text');
-  });
+afterEach(async () => {
+  voice.cancelRecording();
+  unregister();
+  document.body.innerHTML = '';
+});
 
-  test('local socket close before ready restores an actionable mic button', async () => {
-    setupDom();
-    mockGetUserMedia();
-    originalFetch = globalThis.fetch;
-    const originalSocket = Object.getOwnPropertyDescriptor(globalThis, 'WebSocket');
-    let sockets = 0;
-    class ClosingSocket {
-      static OPEN = 1;
-      readyState = 1;
-      onclose?: () => void;
-      constructor() {
-        sockets += 1;
-        queueMicrotask(() => this.onclose?.());
-      }
-      send() {}
-      close() { this.onclose?.(); }
-    }
-    Object.defineProperty(globalThis, 'WebSocket', { configurable: true, value: ClosingSocket });
-    globalThis.fetch = async (input) => {
-      const url = fetchPath(input);
-      if (url.includes('/api/stt/status')) {
-        return Response.json({ enabled: true, backend: 'local', healthy: true, streamingSupported: true });
-      }
-      return new Response('not found', { status: 404 });
-    };
-    try {
-      const { initComposerVoice, getMicState } = await import('../../src/ui/composer-voice.ts');
-      initComposerVoice();
-      const mic = document.getElementById('btnComposerMic') as HTMLButtonElement;
-      mic.click();
-      await waitFor(() => sockets === 1 && getMicState() === 'idle');
-      assert.equal(mic.getAttribute('aria-busy'), 'false');
-      assert.match(document.querySelector('.mn-toast--error .mn-toast__message')?.textContent ?? '', /closed before ready/);
-      mic.click();
-      await waitFor(() => sockets === 2 && getMicState() === 'idle');
-    } finally {
-      if (originalSocket) Object.defineProperty(globalThis, 'WebSocket', originalSocket);
-      else Reflect.deleteProperty(globalThis, 'WebSocket');
-    }
-  });
+function mic(): HTMLButtonElement {
+  return document.getElementById('btnComposerMic') as HTMLButtonElement;
+}
 
-  test('shows starting spinner while local voice worker boots', async () => {
-    setupDom();
-    mockGetUserMedia();
-    originalFetch = globalThis.fetch;
+test('the shortcut is Mod+Shift+D on any layout, and nothing near it', () => {
+  const key = (k: Partial<KeyboardEvent>) => voice.isDictationShortcut({ key: 'd', code: 'KeyD', ctrlKey: false, metaKey: false, altKey: false, shiftKey: true, ...k });
+  assert.equal(key({ ctrlKey: true }), true);
+  assert.equal(key({ metaKey: true }), true);
+  assert.equal(key({ ctrlKey: true, key: 'в' }), true, 'the physical D key on another layout');
+  assert.equal(key({ ctrlKey: true, altKey: true }), false);
+  assert.equal(key({ ctrlKey: true, metaKey: true }), false);
+  assert.equal(key({ ctrlKey: true, shiftKey: false }), false);
+  assert.equal(key({}), false);
+  assert.equal(voice.shortcutLabel(), 'Ctrl+Shift+D');
+});
 
-    const unhealthyStt = {
-      enabled: true,
-      backend: 'local',
-      providerId: 'local',
-      model: 'whisper-small',
-      language: 'en',
-      healthy: false,
-      streamingSupported: false,
-    };
-    const healthyStt = {
-      ...unhealthyStt,
-      healthy: true,
-    };
-    const stoppedRuntime = {
-      installed: true,
-      running: false,
-      health: 'stopped',
-      cudaAvailable: false,
-      torchVariant: 'cpu',
-      port: null,
-      installedAt: null,
-      installedPackages: [],
-      skippedPackages: [],
-      installJob: null,
-      worker: { ok: false, status: 'stopped' },
-    };
-    const readyRuntime = {
-      ...stoppedRuntime,
-      running: true,
-      health: 'ready',
-      port: 8765,
-      worker: { ok: true, status: 'ready', port: 8765 },
-    };
+test('a click dictates into the composer and a second click keeps the words', async () => {
+  input.value = 'Fix ';
+  input.setSelectionRange(4, 4);
+  mic().click();
+  await settle();
+  assert.equal(FakeListen.all.length, 1);
+  const session = FakeListen.all[0]!;
+  assert.equal(session.options.purpose, 'dictation');
+  assert.equal(voice.getMicState(), 'recording');
+  assert.equal(mic().getAttribute('aria-pressed'), 'true');
+  assert.ok(spoken > 0, 'starting dictation stops anything being read aloud');
 
-    let sttCalls = 0;
-    let runtimeCalls = 0;
-    let resolveRuntimeReady: (() => void) | null = null;
+  session.options.onPartial?.(0, 'the login');
+  assert.match(input.value, /^Fix the login/);
+  session.options.onFinal?.({ utterance: 0, text: 'the login page', t0: 0, t1: 900 });
+  assert.match(input.value, /^Fix the login page/);
 
-    globalThis.fetch = async (input, init) => {
-      const url = fetchPath(input);
-      if (url.includes('/api/stt/status')) {
-        sttCalls += 1;
-        const body = sttCalls === 1 ? unhealthyStt : healthyStt;
-        return new Response(JSON.stringify(body), { status: 200 });
-      }
-      if (url.includes('/api/voice/runtime/start') && init?.method === 'POST') {
-        return new Response(JSON.stringify({ ok: true, port: 8765 }), { status: 200 });
-      }
-      if (url.includes('/api/voice/runtime/status')) {
-        runtimeCalls += 1;
-        if (runtimeCalls < 2) {
-          await new Promise<void>((resolve) => {
-            resolveRuntimeReady = resolve;
-          });
-        }
-        const body = runtimeCalls < 2 ? stoppedRuntime : readyRuntime;
-        return new Response(JSON.stringify(body), { status: 200 });
-      }
-      if (url.includes('/api/stt/transcribe') && init?.method === 'POST') {
-        return new Response(JSON.stringify({ text: 'hello' }), { status: 200 });
-      }
-      return new Response('not found', { status: 404 });
-    };
+  mic().click();
+  assert.equal(session.stopped, true);
+  await settle();
+  assert.equal(voice.getMicState(), 'idle');
+  assert.match(input.value, /^Fix the login page/);
+  assert.deepEqual(problems, []);
+});
 
-    const { initComposerVoice, getMicState } = await import('../../src/ui/composer-voice.ts');
-    initComposerVoice();
+test('sending while dictating leaves the sent words out of the next message', async () => {
+  mic().click();
+  await settle();
+  const session = FakeListen.all[0]!;
+  session.options.onFinal?.({ utterance: 0, text: 'Nice.', t0: 0, t1: 500 });
+  session.options.onPartial?.(1, 'Um, what do we need in this project?');
+  assert.equal(input.value, 'Nice. Um, what do we need in this project?');
 
-    const micBtn = document.getElementById('btnComposerMic') as HTMLButtonElement;
-    assert.ok(micBtn, 'composer mic button is mounted');
+  // Send clears the composer; the mic is still on.
+  input.value = '';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  session.options.onPartial?.(1, 'Um, what do we need in this project? Um');
+  assert.equal(input.value, 'Um');
+  session.options.onFinal?.({ utterance: 1, text: 'Um, what do we need in this project? Um, okay.', t0: 500, t1: 3000 });
+  session.options.onFinal?.({ utterance: 2, text: 'What about tests?', t0: 3200, t1: 4000 });
+  assert.equal(input.value, 'Um, okay. What about tests?');
+  assert.equal(voice.getMicState(), 'recording');
+});
 
-    micBtn.click();
-    await waitFor(() => getMicState() === 'starting' && resolveRuntimeReady !== null);
+test('the model getting ready shows on the mic while it keeps listening', async () => {
+  mic().click();
+  await settle();
+  FakeListen.all[0]!.options.onState?.({ engine: 'downloading', progress: 0.42 });
+  assert.ok(mic().classList.contains('composer-mic-btn--warming'));
+  assert.match(mic().title, /42%\. Keep talking/);
+  FakeListen.all[0]!.options.onState?.({ engine: 'ready', progress: 1 });
+  assert.ok(!mic().classList.contains('composer-mic-btn--warming'));
+});
 
-    assert.equal(getMicState(), 'starting');
-    assert.equal(micBtn.classList.contains('composer-mic-btn--busy'), true);
-    assert.equal(micBtn.getAttribute('aria-busy'), 'true');
-    assert.equal(micBtn.title, 'Starting voice…');
-    assert.equal(document.querySelector('.mn-toast'), null, 'progress stays on the mic, not in a toast');
+test('an error is reported and the mic goes idle', async () => {
+  mic().click();
+  await settle();
+  FakeListen.all[0]!.options.onError?.({ code: 'engine-failed', message: 'It stopped' });
+  await settle();
+  assert.equal(voice.getMicState(), 'idle');
+  assert.deepEqual(problems.map((p) => p.code), ['engine-failed']);
+});
 
-    resolveRuntimeReady?.();
-    await waitFor(() => getMicState() === 'recording');
+test('a read-only composer never opens the microphone', async () => {
+  input.readOnly = true;
+  mic().click();
+  await settle();
+  assert.equal(FakeListen.all.length, 0);
+  assert.equal(voice.getMicState(), 'idle');
+});
 
-    assert.equal(getMicState(), 'recording');
-    assert.equal(micBtn.classList.contains('composer-mic-btn--busy'), false);
-  });
+test('dictation turned off hides the mic and ignores the shortcut', async () => {
+  settings.dictation.enabled = false;
+  voice.initComposerVoice();
+  assert.equal(mic().hidden, true);
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'D', code: 'KeyD', ctrlKey: true, shiftKey: true }));
+  await settle();
+  assert.equal(FakeListen.all.length, 0);
+});
 
-  test('flashes error state when voice worker fails to start', async () => {
-    setupDom();
-    mockGetUserMedia();
-    originalFetch = globalThis.fetch;
+test('holding the shortcut talks until it is let go; a tap toggles', async (t) => {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const down = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'D', code: 'KeyD', ctrlKey: true, shiftKey: true }));
+  const up = () => window.dispatchEvent(new KeyboardEvent('keyup', { key: 'D', code: 'KeyD', ctrlKey: true, shiftKey: true }));
 
-    const unhealthyStt = {
-      enabled: true,
-      backend: 'local',
-      providerId: 'local',
-      model: 'whisper-small',
-      language: 'en',
-      healthy: false,
-      streamingSupported: false,
-    };
-    const stoppedRuntime = {
-      installed: true,
-      running: false,
-      health: 'stopped',
-      cudaAvailable: false,
-      torchVariant: 'cpu',
-      port: null,
-      installedAt: null,
-      installedPackages: [],
-      skippedPackages: [],
-      installJob: null,
-      worker: { ok: false, status: 'stopped' },
-    };
-    const errorRuntime = {
-      ...stoppedRuntime,
-      health: 'error',
-      worker: { ok: false, status: 'error' },
-    };
+  down();
+  await settle();
+  assert.equal(voice.getMicState(), 'recording');
+  now += 800;
+  up();
+  assert.equal(FakeListen.all[0]!.stopped, true, 'held: letting go stops');
+  await settle();
 
-    globalThis.fetch = async (input, init) => {
-      const url = fetchPath(input);
-      if (url.includes('/api/stt/status')) {
-        return new Response(JSON.stringify(unhealthyStt), { status: 200 });
-      }
-      if (url.includes('/api/voice/runtime/start') && init?.method === 'POST') {
-        return new Response(JSON.stringify({ ok: true }), { status: 200 });
-      }
-      if (url.includes('/api/voice/runtime/status')) {
-        return new Response(JSON.stringify(errorRuntime), { status: 200 });
-      }
-      return new Response('not found', { status: 404 });
-    };
-
-    const { initComposerVoice, getMicState } = await import('../../src/ui/composer-voice.ts');
-    initComposerVoice();
-
-    const micBtn = document.getElementById('btnComposerMic') as HTMLButtonElement;
-    micBtn.click();
-    await waitFor(() => getMicState() === 'idle' && micBtn.classList.contains('composer-mic-btn--error'));
-
-    assert.equal(getMicState(), 'idle');
-    assert.equal(micBtn.classList.contains('composer-mic-btn--error'), true);
-    assert.match(document.querySelector('.mn-toast--error .mn-toast__message')?.textContent ?? '', /failed to start/i);
-  });
-
-  test('ignores mic clicks while voice server is starting', async () => {
-    setupDom();
-    mockGetUserMedia();
-    originalFetch = globalThis.fetch;
-
-    const unhealthyStt = {
-      enabled: true,
-      backend: 'local',
-      providerId: 'local',
-      model: 'whisper-small',
-      language: 'en',
-      healthy: false,
-      streamingSupported: false,
-    };
-    const stoppedRuntime = {
-      installed: true,
-      running: false,
-      health: 'stopped',
-      cudaAvailable: false,
-      torchVariant: 'cpu',
-      port: null,
-      installedAt: null,
-      installedPackages: [],
-      skippedPackages: [],
-      installJob: null,
-      worker: { ok: false, status: 'stopped' },
-    };
-    const errorRuntime = {
-      ...stoppedRuntime,
-      health: 'error',
-      worker: { ok: false, status: 'error' },
-    };
-
-    let startCalls = 0;
-    let runtimeCalls = 0;
-    let releaseRuntimePoll: (() => void) | null = null;
-
-    globalThis.fetch = async (input, init) => {
-      const url = fetchPath(input);
-      if (url.includes('/api/stt/status')) {
-        return new Response(JSON.stringify(unhealthyStt), { status: 200 });
-      }
-      if (url.includes('/api/voice/runtime/start') && init?.method === 'POST') {
-        startCalls += 1;
-        return new Response(JSON.stringify({ ok: true }), { status: 200 });
-      }
-      if (url.includes('/api/voice/runtime/status')) {
-        runtimeCalls += 1;
-        if (runtimeCalls === 1) {
-          await new Promise<void>((resolve) => {
-            releaseRuntimePoll = resolve;
-          });
-          return new Response(JSON.stringify(stoppedRuntime), { status: 200 });
-        }
-        return new Response(JSON.stringify(errorRuntime), { status: 200 });
-      }
-      return new Response('not found', { status: 404 });
-    };
-
-    const { initComposerVoice, getMicState } = await import('../../src/ui/composer-voice.ts');
-    initComposerVoice();
-
-    const micBtn = document.getElementById('btnComposerMic') as HTMLButtonElement;
-    micBtn.click();
-    await waitFor(() => getMicState() === 'starting' && releaseRuntimePoll !== null);
-    micBtn.click();
-    releaseRuntimePoll?.();
-    await waitFor(() => getMicState() === 'idle');
-    assert.equal(startCalls, 1, 'voice worker start is only requested once');
-  });
-
-  test('built-in dictation records while preparation is still pending and never starts Python', async () => {
-    setupDom();
-    mockGetUserMedia();
-    originalFetch = globalThis.fetch;
-    const requests: string[] = [];
-    let finishPrepare: (() => void) | undefined;
-    globalThis.fetch = async (input) => {
-      const url = fetchPath(input);
-      requests.push(url);
-      if (url.includes('/api/stt/status')) {
-        return Response.json({ enabled: true, backend: 'builtin', healthy: true, modelLoaded: false });
-      }
-      if (url.includes('/api/stt/prepare')) {
-        await new Promise<void>((resolve) => { finishPrepare = resolve; });
-        return Response.json({ phase: 'loading' });
-      }
-      return new Response('not found', { status: 404 });
-    };
-    const { initComposerVoice, getMicState } = await import('../../src/ui/composer-voice.ts');
-    initComposerVoice();
-    (document.getElementById('btnComposerMic') as HTMLButtonElement).click();
-    await waitFor(() => getMicState() === 'recording');
-    assert.ok(finishPrepare, 'model preparation started');
-    assert.equal(requests.some((url) => url.includes('/api/voice/runtime')), false);
-    finishPrepare?.();
-  });
-
-  test('disabled dictation returns to idle so settings can be changed and retried', async () => {
-    setupDom();
-    mockGetUserMedia();
-    originalFetch = globalThis.fetch;
-    globalThis.fetch = async () => Response.json({ enabled: false });
-    const { initComposerVoice, getMicState } = await import('../../src/ui/composer-voice.ts');
-    initComposerVoice();
-    (document.getElementById('btnComposerMic') as HTMLButtonElement).click();
-    await waitFor(() => getMicState() === 'idle');
-    assert.equal(document.getElementById('btnComposerMic')?.getAttribute('aria-busy'), 'false');
-  });
+  down();
+  await settle();
+  now += 100;
+  up();
+  assert.equal(FakeListen.all[1]!.stopped, false, 'tapped: it stays on');
+  assert.equal(voice.getMicState(), 'recording');
+  down();
+  assert.equal(FakeListen.all[1]!.stopped, true, 'the next press stops it');
+  up();
+  await settle();
+  assert.equal(voice.getMicState(), 'idle');
 });

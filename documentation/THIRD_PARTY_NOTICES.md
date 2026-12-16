@@ -28,8 +28,22 @@ Minnow is distributed under the **GNU Affero General Public License v3** (AGPL-3
 | Language servers (typescript-language-server, pyright, yaml-language-server, vscode-langservers-extracted, etc.) | Editor intelligence | MIT / Apache-2.0 | respective npm packages |
 | **qrcode** | Connect a phone QR codes | MIT | https://github.com/soldair/node-qrcode |
 | **Tailscale** (`tailscale.com/tsnet`, in `minnow-tailnet`) | Built-in Anywhere access for phones | BSD-3-Clause | https://github.com/tailscale/tailscale |
+| **sherpa-onnx** (`sherpa-onnx-node`, with its own ONNX Runtime) | On-device dictation and read aloud | Apache-2.0 (ONNX Runtime: MIT) | https://github.com/k2-fsa/sherpa-onnx |
+| **phonemizer** (eSpeak NG compiled to WebAssembly) | Pronunciation for the read-aloud voice | Apache-2.0; the embedded eSpeak NG is GPL-3.0-or-later | https://github.com/xenova/phonemizer.js, https://github.com/espeak-ng/espeak-ng |
 
 Bundled language-server and model-weight downloads may carry additional licenses in their own packages or downloaded artifacts.
+
+## Voice models
+
+The voice-activity model ships in the installer; the others download to `~/.minnow/models/speech/` the first time voice needs them.
+
+| Model | Role | License | Source |
+|-------|------|---------|--------|
+| **Silero VAD** (`resources/voice/silero_vad.onnx`) | Finds where speech starts and stops | MIT | https://github.com/snakers4/silero-vad |
+| **NVIDIA Parakeet TDT 110M** and **Parakeet TDT 0.6B v3**, int8 conversions by sherpa-onnx | Speech recognition (English, and 25 European languages) | CC-BY-4.0 | https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3, https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models |
+| **Kokoro-82M** v1.0 and its voices, converted by sherpa-onnx | Read-aloud voice | Apache-2.0 | https://huggingface.co/hexgrad/Kokoro-82M, https://huggingface.co/csukuangfj/kokoro-multi-lang-v1_0 |
+
+Speech recognition uses NVIDIA's Parakeet models, licensed under [CC-BY-4.0](https://creativecommons.org/licenses/by/4.0/); Minnow uses the sherpa-onnx int8 conversions unchanged.
 
 ## Material Icon Theme
 

@@ -23,4 +23,4 @@ The workspace picker at `#/workspaces` opens a project in Code. Minnow mounts th
 4. Test the route from the workspace picker, then switch between threads. Panel placement is tracked per workspace and thread. The phone layout projects one surface into a sheet.
 5. Check command-palette navigation and update the corresponding user procedure if the entry point changes.
 
-Settings labels and sidebar groups are in [settings-page-types.ts](../../src/ui/settings-page-types.ts). The Models UI owns the provider, routing, sampler, thinking, voice, and usage destinations. See [context.md](../context.md#major-apps-server--ui) for the backing modules.
+Settings labels and sidebar groups are in [settings-page-types.ts](../../src/ui/settings-page-types.ts). The Models UI owns the provider, routing, sampler, thinking, and usage destinations; voice is a Settings section (Settings → General → Voice). See [context.md](../context.md#major-apps-server--ui) for the backing modules.

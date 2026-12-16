@@ -19,7 +19,7 @@ import {
   AGENT_PACK_ZIP_MAX_BYTES,
   installAgentPackFromZip,
 } from './install.js';
-import { parseMultipartFile } from '../stt/multipart.js';
+import { parseMultipartFile } from '../lib/multipart.js';
 import { builtinWorkAgentsDir } from '../work-agents/paths.js';
 import fs from 'node:fs/promises';
 

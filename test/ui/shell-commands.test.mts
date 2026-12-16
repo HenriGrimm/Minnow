@@ -16,9 +16,10 @@ test('destinations follow shipped catalogs and exclude retired settings', () => 
   const ids = commands.map((command) => command.id);
   assert.deepEqual(ids.filter((id) => id.startsWith('settings.')), SETTINGS_SECTIONS.map((id) => `settings.${id}`));
   assert.deepEqual(ids.filter((id) => id.startsWith('models.')), MODELS_SECTIONS.map((id) => `models.${id}`));
-  for (const stale of ['settings.deep-research', 'settings.providers', 'settings.voice', 'code.overview']) {
+  for (const stale of ['settings.deep-research', 'settings.providers', 'settings.audio', 'models.voice', 'code.overview']) {
     assert.ok(!ids.includes(stale), stale);
   }
+  assert.ok(ids.includes('settings.voice'), 'voice is a Settings section');
   assert.equal(new Set(ids).size, ids.length);
 });
 

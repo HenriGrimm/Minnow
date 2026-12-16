@@ -1,68 +1,65 @@
 /**
- * Paths for the managed voice Python runtime under ~/.minnow/voice.
+ * Where voice keeps its files.
+ *
+ * On-device speech models live in ~/.minnow/models/speech/<model id>/, under
+ * the `models` backup category. The bundled voice-activity model ships with
+ * the app. The v1 voice runtime's folders are listed here only so they can be
+ * measured and removed.
  */
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getMinnowHome } from '../config/home.js';
+import { getMinnowHome } from '../config/home-path.js';
 
-/** Voice runtime root (~/.minnow/voice). */
-export function getVoiceRoot() {
-  return path.join(getMinnowHome(), 'voice');
+/** ~/.minnow/models/speech */
+export function getSpeechModelsRoot() {
+  return path.join(getMinnowHome(), 'models', 'speech');
 }
 
-/** Python venv for the voice worker. */
-export function getVoiceVenvDir() {
-  return path.join(getVoiceRoot(), 'venv');
+/** @param {string} id A catalog model id. */
+export function speechModelDir(id) {
+  return path.join(getSpeechModelsRoot(), id);
 }
 
-/** Install + worker metadata (~/.minnow/voice/meta.json). */
-export function getVoiceMetaPath() {
-  return path.join(getVoiceRoot(), 'meta.json');
+/** Downloads in progress, and archives kept for resuming. */
+export function getSpeechStagingRoot() {
+  return path.join(getSpeechModelsRoot(), '.staging');
 }
 
-/** Persistent worker stdout/stderr log. */
-export function getVoiceLogPath() {
-  return path.join(getMinnowHome(), 'logs', 'voice-worker.log');
+/** The voice engine's stderr log. */
+export function getVoiceEngineLogPath() {
+  return path.join(getMinnowHome(), 'logs', 'voice-engine.log');
 }
 
-/** Absolute path to the bundled worker.py script. */
-export function getVoiceWorkerScriptPath(modulePath = fileURLToPath(import.meta.url)) {
-  // Python cannot read Electron's virtual ASAR filesystem.
-  const script = path.join(path.dirname(modulePath), 'python', 'worker.py');
-  return script.replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2');
-}
-
-/** Root for downloaded voice model snapshots (~/.minnow/models/voice). */
-export function getVoiceModelsRoot() {
-  return path.join(getMinnowHome(), 'models', 'voice');
-}
+const VAD_FILE = 'silero_vad.onnx';
 
 /**
- * Destination directory for a voice model snapshot.
- * @param {string} modelId HuggingFace repo id (org/name)
+ * The Silero VAD model that ships with Minnow: `resources/voice/` in a
+ * checkout, `<resources>/voice/` in a packaged build.
+ * @param {string} [modulePath]
  */
-export function voiceModelDir(modelId) {
-  const safe = modelId.replace(/\//g, '--');
-  return path.join(getVoiceModelsRoot(), safe);
+export function getBundledVadPath(modulePath = fileURLToPath(import.meta.url)) {
+  const resourcesPath = typeof process.resourcesPath === 'string' ? process.resourcesPath.trim() : '';
+  if (resourcesPath) {
+    const packaged = path.join(resourcesPath, 'voice', VAD_FILE);
+    if (fs.existsSync(packaged)) return packaged;
+  }
+  return path.resolve(path.dirname(modulePath), '..', '..', 'resources', 'voice', VAD_FILE);
 }
 
-/** Installed voice models manifest (~/.minnow/voice/installed.json). */
-export function getVoiceInstalledPath() {
-  return path.join(getVoiceRoot(), 'installed.json');
+/** The engine child's entry script. Electron's Node reads it from inside app.asar. */
+export function getVoiceEngineEntryPath(modulePath = fileURLToPath(import.meta.url)) {
+  return path.join(path.dirname(modulePath), 'engine', 'child.js');
 }
 
-/** Voice model download job index (~/.minnow/voice/downloads.json). */
-export function getVoiceDownloadsIndexPath() {
-  return path.join(getVoiceRoot(), 'downloads.json');
-}
-
-/** Reference audio uploads for voice clone (~/.minnow/voice/refs). */
-export function getVoiceRefsDir() {
-  return path.join(getVoiceRoot(), 'refs');
-}
-
-/** Saved voice-clone prompts (~/.minnow/voice/clone-prompts). */
-export function getVoiceClonePromptsDir() {
-  return path.join(getVoiceRoot(), 'clone-prompts');
+/** Folders of the v1 voice runtime (Python venv, Whisper and Qwen models, TTS cache). */
+export function getLegacyVoicePaths() {
+  const home = getMinnowHome();
+  return {
+    runtime: path.join(home, 'voice'),
+    models: path.join(home, 'models', 'voice'),
+    cache: path.join(home, 'tts-cache'),
+    meta: path.join(home, 'voice', 'meta.json'),
+  };
 }

@@ -226,7 +226,7 @@
       "summary": "Open Settings from the command palette. Search by the control name or what you want to change. Select a result to open its page and highlight the control. You want to… Search for or open Change the theme, tint, text, density, or window zoom General → Appearance Change the tray be",
       "headings": [],
       "section": "Apps",
-      "hash": "ca950248bf78b61a63f7cf75d11d9dc59c20c3e8e4b983540da1cd77f67ce669"
+      "hash": "7f1326cd1b67924d682dc377497f08ce96e0920efa9b3e02c387c744114a2b3f"
     },
     {
       "path": "documentation/manual/extend/integrations.md",
@@ -275,10 +275,15 @@
     {
       "path": "documentation/manual/extend/voice.md",
       "title": "Dictate prompts and read replies aloud",
-      "summary": "1. Select the microphone in the composer, allow microphone access when prompted, and speak. Stop recording and review the transcribed text before sending. 2. A first built in transcription can take longer while Minnow downloads its Whisper model. Check Settings → General → Audio ",
-      "headings": [],
+      "summary": "Dictation and read aloud work as soon as Minnow is installed. Both run on your computer, and nothing you say leaves it unless you choose a provider. Dictate 1. Select the microphone in the composer, or press Ctrl+Shift+D ( ⌘⇧D on a Mac). Allow microphone access the first time you",
+      "headings": [
+        "Dictate",
+        "Read a reply aloud",
+        "Settings → General → Voice",
+        "What downloads"
+      ],
       "section": "Extend Minnow",
-      "hash": "08c5df1d0205205e3e99d6bd4a64826da01c2fa29c190b32482f4f738f396872"
+      "hash": "d4fd1c0f3071a588f3a1895c6c70fb3696d9d1169cc486bd2424e7b84fdc5ac5"
     },
     {
       "path": "documentation/manual/extend/companion.md",
@@ -391,13 +396,14 @@
       "summary": "Minnow is distributed under the GNU Affero General Public License v3 (AGPL 3.0). The packaged desktop app bundles Node.js dependencies from this repository's package.json (plus Electron/Chromium for the shell). This file lists representative major components and UI asset licenses",
       "headings": [
         "Application runtime (representative)",
+        "Voice models",
         "Material Icon Theme",
         "Uicons (Flaticon)",
         "Geist and Geist Mono",
         "Provider logos"
       ],
       "section": "Legal",
-      "hash": "3314f4b7526e771cc2abf670a78e01c1141f6e040b9570c4ea3440af4947df2f"
+      "hash": "7a55a5331616197b10f17ca8ec75030acbc4fa07395761f91fe590541eaed47c"
     },
     {
       "path": "documentation/manual/concepts/multi-repo-workspaces.md",

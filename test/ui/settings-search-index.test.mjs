@@ -53,14 +53,13 @@ describe('settings-search-index', () => {
     assert.ok(diagnostics.keywords?.includes('health'));
   });
 
-  test('voice keywords route to Models app entry', () => {
+  test('voice keywords route to the Settings voice section', () => {
     const index = buildSettingsSearchIndex();
-    const voice = index.find((e) => e.id === 'models:voice');
+    assert.equal(index.some((e) => e.id === 'models:voice'), false);
+    const voice = index.find((e) => e.id === 'section:voice');
     assert.ok(voice);
-    assert.equal(voice.kind, 'models-section');
-    assert.equal(voice.modelsSection, 'voice');
-    assert.ok(voice.keywords?.includes('stt'));
-    assert.ok(voice.keywords?.includes('tts'));
+    assert.equal(voice.sectionId, 'voice');
+    for (const word of ['stt', 'tts', 'dictation', 'microphone']) assert.ok(voice.keywords?.includes(word), word);
   });
 
   test('servers section includes searxng and managed server keywords', () => {

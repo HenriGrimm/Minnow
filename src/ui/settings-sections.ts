@@ -14,7 +14,6 @@ import { detectConfigServer, isServerStorageMode } from '../config/storage-mode'
 import { listProviders } from '../providers/store';
 import { renderProvidersSettingsSection } from './settings-providers';
 import { renderUsageSettingsSection } from './settings-usage';
-import { renderAudioSettingsSection } from './settings-audio';
 import { renderNotificationsSettingsSection } from './settings-notifications';
 import { renderDesktopShellSettings } from './settings-desktop-shell';
 import { renderPermissionSettings } from './settings-filesystem';
@@ -352,24 +351,12 @@ async function renderNotificationsSection(): Promise<void> {
   renderNotificationsSettingsSection(content);
 }
 
-async function renderAudioSection(): Promise<void> {
-  const mount = clearMount('settingsAudioBody');
+async function renderVoiceSection(): Promise<void> {
+  const mount = clearMount('settingsVoiceBody');
   if (!mount) return;
-
-  const shell = el('div', 'settings-general');
-  mount.appendChild(shell);
-
-  const lead = el('p', 'settings-section-lead');
-  lead.append(
-    'Microphone and speaker for dictation and read-aloud. Speech-to-text and text-to-speech models are under ',
-    linkToModelsSection('Models → Voice', 'voice'),
-    '.',
-  );
-  shell.appendChild(lead);
-
-  const content = el('div', 'settings-general__content');
-  shell.appendChild(content);
-  await renderAudioSettingsSection(content, setStatus);
+  // Loaded on demand: most sessions never open it.
+  const { renderVoiceSettings } = await import('./settings-voice');
+  await renderVoiceSettings(mount);
 }
 
 function appendGeneralSectionLead(shell: HTMLElement): void {
@@ -1578,8 +1565,8 @@ export async function refreshSettingsSection(
     case 'appearance':
       await renderAppearanceSection();
       break;
-    case 'audio':
-      await renderAudioSection();
+    case 'voice':
+      await renderVoiceSection();
       break;
     case 'devices': {
       const mount = clearMount('settingsDevicesBody');

@@ -5,7 +5,6 @@ import { mountModelsSettingsSection } from './models/models-settings-panel';
 import { mountEngineSection } from './models/engine-panel';
 import { mountServerSection } from './models/server-panel';
 import { reparentSettingsSectionIntoModels } from './models/settings-reparent';
-import { mountVoicePanel } from './models/voice-panel';
 import { setModelsRailCount, usesGraphiteModels } from './models/graphite-chrome';
 import { mountGraphiteSamplerControls } from './models/graphite-sampler';
 import { el } from './models/dom';
@@ -61,10 +60,6 @@ export async function renderModelsSection(section: ModelsSectionId): Promise<voi
       break;
     case 'settings':
       await mountModelsSettingsSection();
-      break;
-    case 'voice':
-      await reparentSettingsSectionIntoModels('voice', 'voice');
-      mountVoicePanel();
       break;
     default: {
       const settingsId = SETTINGS_SECTION_BY_MODELS[section];

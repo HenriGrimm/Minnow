@@ -31,7 +31,7 @@ The sidebar has six independently expandable groups. Each destination opens one 
 
 | Group | Pages |
 |-------|-------|
-| **General** | Startup & setup, Appearance, Keyboard shortcuts, Notifications, Audio, Devices, Updates |
+| **General** | Startup & setup, Appearance, Keyboard shortcuts, Notifications, Voice, Devices, Updates |
 | **Code & workspace** | Editor, Terminal, Language servers, Browser, External Connections, Issues |
 | **AI & agents** | Agents and permissions, Chat context, Rules, Tools, Timeouts and recovery |
 | **Extensions** | Plugins, Skills, Skills Library, Agent packs, Web search, MCP servers, Connect other apps, Servers, Webhooks |
@@ -42,7 +42,7 @@ Source: `SETTINGS_NAV_GROUPS` in `src/ui/settings-page-types.ts`, matched by `in
 
 Shared forms use a 56rem centered column; wide catalogs and tables use 72rem. Flat groups, native labels, description associations, focus rings, and container-responsive controls are shared through the settings styles and control helpers. Research-only controls and developer test pages are omitted from the released surface.
 
-Model configuration lives in Models: Providers, Routing, Sampler, Thinking, Usage & cost, and Voice. Source sections are reparented into that app rather than duplicated.
+Model configuration lives in Models: Providers, Routing, Sampler, Thinking, and Usage & cost. Source sections are reparented into that app rather than duplicated.
 
 ## 1. General
 
@@ -71,15 +71,26 @@ Model configuration lives in Models: Providers, Routing, Sampler, Thinking, Usag
 | Sounds in active chat | `minnow.notifications.soundOnActiveChat` | Play cues while watching the chat in Code (no bell alerts) |
 | Sound pack | `minnow.notifications.soundPackId` | `default` (Minnow cues) or `none` |
 
-### General → Audio
+### General → Voice (`config.voice`, version 2)
+
+The status card (download progress, Try it) reads `GET /api/voice/status` and `/api/voice/events`; it stores nothing. `#/settings/audio` and `#/app/models/voice` redirect here.
 
 | Setting | Persistence |
 |---------|-------------|
-| Input device | `config.voice.audio.inputDeviceId` |
-| Output device | `config.voice.audio.outputDeviceId` |
-| Echo cancellation | `config.voice.audio.echoCancellation` |
-| Noise suppression | `config.voice.audio.noiseSuppression` |
-| Auto gain control | `config.voice.audio.autoGainControl` |
+| Dictation | `config.voice.dictation.enabled` |
+| Language | `config.voice.dictation.language` (`''` follows the system) |
+| Higher accuracy | `config.voice.dictation.highAccuracy` |
+| Stop listening when I pause / Pause length | `config.voice.dictation.stopOnPause`, `.pauseSeconds` |
+| Read aloud | `config.voice.readAloud.enabled` |
+| Voice | `config.voice.readAloud.voice` (Kokoro speaker id, e.g. `af_heart`) |
+| Speed | `config.voice.readAloud.speed` (0.5–2) |
+| Read replies automatically | `config.voice.readAloud.autoRead` |
+| Microphone / Speaker | `config.voice.audio.inputDeviceId`, `.outputDeviceId` |
+| Audio processing | `config.voice.audio.echoCancellation`, `.noiseSuppression`, `.autoGainControl` |
+| Use a provider instead | `config.voice.dictation.engine` (`device`/`provider`) + `.provider`; `config.voice.readAloud.engine` (`device`/`system`/`provider`) + `.provider`, `.system.voiceUri` |
+| Storage | Removes `~/.minnow/models/speech/` or the old `~/.minnow/voice/` runtime |
+
+A v1 block (`stt`/`tts`/`limits`) is migrated on read by [`server/config/voice-config.js`](../../server/config/voice-config.js); the page side is [`src/voice/config.ts`](../../src/voice/config.ts).
 
 ---
 
@@ -185,14 +196,6 @@ Per-role overrides in Routing.
 ### Usage & cost
 
 Read-only token/inference usage (`#/settings/usage`). Distinct from prompt token **estimate** in the settings header.
-
-### Models app → Voice (`config.voice`)
-
-**STT:** backend (`local` / `provider`), streaming dictation, model, language, task, device, compute type, chunk/batch/beam settings, provider API fields, limits (`maxAudioBytes`, `maxDurationSeconds`, `silenceTimeoutSeconds`).
-
-**TTS:** local Qwen or provider API; model, device, dtype, voice clone prompts, speed, format.
-
-See [`src/config/voice-meta.ts`](../../src/config/voice-meta.ts) and [`src/voice/settings-form.ts`](../../src/voice/settings-form.ts).
 
 ---
 
@@ -502,7 +505,6 @@ Not all exposed in Settings UI:
 | `MINNOW_DEBUG` | Verbose server logging |
 | `MINNOW_I_UNDERSTAND_UNSAFE_AUTOMATION` | UI tools in headless CLI |
 | `MINNOW_PLUGIN_UNSAFE` | Unsigned tool plugins |
-| `MINNOW_TTS_USE_COMPILE` | Compiled TTS path |
 | `MINNOW_ELECTRON` | Internal Electron flag |
 | `MINNOW_TEST` | Test mode |
 

@@ -745,100 +745,430 @@
     ]
   },
   {
-    "key": "audio.devices",
-    "label": "Audio devices",
+    "key": "voice.status",
+    "label": "Voice status",
+    "description": "Whether dictation and read aloud are ready, and their download.",
     "keywords": [
-      "microphone",
-      "speaker",
-      "input",
-      "output"
+      "voice",
+      "speech",
+      "download",
+      "try it",
+      "test microphone"
     ],
     "category": "general",
-    "area": "audio",
+    "area": "voice",
     "storage": "section",
     "type": "string",
     "sensitivity": "normal",
     "writable": false,
     "refreshAreas": [
-      "audio"
+      "voice"
     ]
   },
   {
-    "key": "audio.inputDevice",
-    "label": "Input device",
+    "key": "voice.dictation",
+    "label": "Dictation",
+    "keywords": [
+      "speech to text",
+      "stt",
+      "transcribe",
+      "mic",
+      "voice input"
+    ],
+    "category": "general",
+    "area": "voice",
+    "storage": "section",
+    "type": "string",
+    "sensitivity": "normal",
+    "writable": false,
+    "refreshAreas": [
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.dictation.enabled",
+    "label": "Dictation on or off",
+    "keywords": [
+      "dictate",
+      "microphone button"
+    ],
+    "category": "general",
+    "area": "voice",
+    "storage": "meta",
+    "path": "voice.dictation.enabled",
+    "type": "boolean",
+    "sensitivity": "normal",
+    "writable": true,
+    "refreshAreas": [
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.dictation.language",
+    "label": "Dictation language",
+    "keywords": [
+      "language",
+      "multilingual",
+      "german",
+      "french",
+      "spanish"
+    ],
+    "category": "general",
+    "area": "voice",
+    "storage": "meta",
+    "path": "voice.dictation.language",
+    "type": "string",
+    "sensitivity": "normal",
+    "writable": true,
+    "refreshAreas": [
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.dictation.highAccuracy",
+    "label": "Higher accuracy",
+    "keywords": [
+      "accuracy",
+      "larger model",
+      "parakeet"
+    ],
+    "category": "general",
+    "area": "voice",
+    "storage": "meta",
+    "path": "voice.dictation.highAccuracy",
+    "type": "boolean",
+    "sensitivity": "normal",
+    "writable": true,
+    "refreshAreas": [
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.dictation.stopOnPause",
+    "label": "Stop listening when I pause",
+    "keywords": [
+      "silence",
+      "auto stop",
+      "pause"
+    ],
+    "category": "general",
+    "area": "voice",
+    "storage": "meta",
+    "path": "voice.dictation.stopOnPause",
+    "type": "boolean",
+    "sensitivity": "normal",
+    "writable": true,
+    "refreshAreas": [
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.dictation.pauseSeconds",
+    "label": "Pause length",
+    "keywords": [
+      "silence timeout",
+      "seconds"
+    ],
+    "category": "general",
+    "area": "voice",
+    "storage": "meta",
+    "path": "voice.dictation.pauseSeconds",
+    "type": "number",
+    "sensitivity": "normal",
+    "writable": true,
+    "refreshAreas": [
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.readAloud",
+    "label": "Read aloud",
+    "keywords": [
+      "text to speech",
+      "tts",
+      "speak",
+      "read replies"
+    ],
+    "category": "general",
+    "area": "voice",
+    "storage": "section",
+    "type": "string",
+    "sensitivity": "normal",
+    "writable": false,
+    "refreshAreas": [
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.readAloud.enabled",
+    "label": "Read aloud on or off",
+    "keywords": [
+      "speaker button"
+    ],
+    "category": "general",
+    "area": "voice",
+    "storage": "meta",
+    "path": "voice.readAloud.enabled",
+    "type": "boolean",
+    "sensitivity": "normal",
+    "writable": true,
+    "refreshAreas": [
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.readAloud.voice",
+    "label": "Voice",
+    "keywords": [
+      "voice",
+      "kokoro",
+      "accent",
+      "british",
+      "american"
+    ],
+    "category": "general",
+    "area": "voice",
+    "storage": "meta",
+    "path": "voice.readAloud.voice",
+    "type": "string",
+    "sensitivity": "normal",
+    "writable": true,
+    "refreshAreas": [
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.readAloud.speed",
+    "label": "Reading speed",
+    "keywords": [
+      "speed",
+      "rate",
+      "faster",
+      "slower"
+    ],
+    "category": "general",
+    "area": "voice",
+    "storage": "meta",
+    "path": "voice.readAloud.speed",
+    "type": "number",
+    "sensitivity": "normal",
+    "writable": true,
+    "refreshAreas": [
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.readAloud.autoRead",
+    "label": "Read replies automatically",
+    "keywords": [
+      "auto read",
+      "hands free"
+    ],
+    "category": "general",
+    "area": "voice",
+    "storage": "meta",
+    "path": "voice.readAloud.autoRead",
+    "type": "boolean",
+    "sensitivity": "normal",
+    "writable": true,
+    "refreshAreas": [
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.readAloud.systemVoice",
+    "label": "System voice",
+    "keywords": [
+      "windows voice",
+      "sapi",
+      "os voice",
+      "installed voices"
+    ],
+    "category": "general",
+    "area": "voice",
+    "storage": "meta",
+    "path": "voice.readAloud.system.voiceUri",
+    "type": "string",
+    "sensitivity": "normal",
+    "writable": true,
+    "refreshAreas": [
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.devices",
+    "label": "Microphone and speaker",
     "keywords": [
       "microphone",
+      "speaker",
+      "input",
+      "output",
+      "audio devices",
+      "headset"
+    ],
+    "category": "general",
+    "area": "voice",
+    "storage": "section",
+    "type": "string",
+    "sensitivity": "normal",
+    "writable": false,
+    "refreshAreas": [
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.audio.inputDevice",
+    "label": "Microphone",
+    "keywords": [
+      "input device",
       "mic"
     ],
     "category": "general",
-    "area": "audio",
+    "area": "voice",
     "storage": "meta",
     "path": "voice.audio.inputDeviceId",
     "type": "string",
     "sensitivity": "normal",
     "writable": true,
     "refreshAreas": [
-      "audio"
+      "voice"
     ]
   },
   {
-    "key": "audio.outputDevice",
-    "label": "Output device",
+    "key": "voice.audio.outputDevice",
+    "label": "Speaker",
     "keywords": [
-      "speaker",
-      "sink"
+      "output device",
+      "sink",
+      "headphones"
     ],
     "category": "general",
-    "area": "audio",
+    "area": "voice",
     "storage": "meta",
     "path": "voice.audio.outputDeviceId",
     "type": "string",
     "sensitivity": "normal",
     "writable": true,
     "refreshAreas": [
-      "audio"
+      "voice"
     ]
   },
   {
-    "key": "audio.echoCancellation",
+    "key": "voice.audio.echoCancellation",
     "label": "Echo cancellation",
     "category": "general",
-    "area": "audio",
+    "area": "voice",
     "storage": "meta",
     "path": "voice.audio.echoCancellation",
     "type": "boolean",
     "sensitivity": "normal",
     "writable": true,
     "refreshAreas": [
-      "audio"
+      "voice"
     ]
   },
   {
-    "key": "audio.noiseSuppression",
+    "key": "voice.audio.noiseSuppression",
     "label": "Noise suppression",
     "category": "general",
-    "area": "audio",
+    "area": "voice",
     "storage": "meta",
     "path": "voice.audio.noiseSuppression",
     "type": "boolean",
     "sensitivity": "normal",
     "writable": true,
     "refreshAreas": [
-      "audio"
+      "voice"
     ]
   },
   {
-    "key": "audio.autoGainControl",
+    "key": "voice.audio.autoGainControl",
     "label": "Auto gain control",
     "category": "general",
-    "area": "audio",
+    "area": "voice",
     "storage": "meta",
     "path": "voice.audio.autoGainControl",
     "type": "boolean",
     "sensitivity": "normal",
     "writable": true,
     "refreshAreas": [
-      "audio"
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.provider",
+    "label": "Use a provider instead",
+    "keywords": [
+      "openai",
+      "whisper",
+      "transcriptions",
+      "speech api",
+      "cloud voice"
+    ],
+    "category": "general",
+    "area": "voice",
+    "storage": "section",
+    "type": "string",
+    "sensitivity": "normal",
+    "writable": false,
+    "refreshAreas": [
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.dictation.engine",
+    "label": "Dictation engine",
+    "category": "general",
+    "area": "voice",
+    "storage": "meta",
+    "path": "voice.dictation.engine",
+    "type": "enum",
+    "allowedValues": [
+      "device",
+      "provider"
+    ],
+    "sensitivity": "normal",
+    "writable": true,
+    "refreshAreas": [
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.readAloud.engine",
+    "label": "Read-aloud engine",
+    "category": "general",
+    "area": "voice",
+    "storage": "meta",
+    "path": "voice.readAloud.engine",
+    "type": "enum",
+    "allowedValues": [
+      "device",
+      "system",
+      "provider"
+    ],
+    "sensitivity": "normal",
+    "writable": true,
+    "refreshAreas": [
+      "voice"
+    ]
+  },
+  {
+    "key": "voice.storage",
+    "label": "Voice storage",
+    "keywords": [
+      "disk",
+      "remove models",
+      "old voice runtime",
+      "python"
+    ],
+    "category": "general",
+    "area": "voice",
+    "storage": "section",
+    "type": "string",
+    "sensitivity": "normal",
+    "writable": false,
+    "refreshAreas": [
+      "voice"
     ]
   },
   {

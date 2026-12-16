@@ -177,20 +177,25 @@ describe('client: prompts, voice, terminal and file panel', () => {
     assert.equal(shown.activeInfoPresetId, 'kept');
   });
 
-  test('voice settings send the changed fields, with the speech backend they belong to', async (t) => {
+  test('voice settings send only the changed fields and report a failed save', async (t) => {
     storageMode.setStorageModeForTests('server');
-    const voice = await import('../../src/config/voice-meta.ts');
-    voice.resetVoiceMetaCache();
-    const calls = routeFetch(t, (call) => (call.method === 'GET'
-      ? new Response('boom', { status: 500 })
-      : Response.json({ ok: true })));
-    assert.ok(await voice.saveVoiceMeta({ limits: { maxDurationSeconds: 30 } }));
-    const saved = await voice.saveVoiceMeta({ stt: { enabled: true } });
-    assert.ok(saved);
+    const voice = await import('../../src/voice/config.ts');
+    voice.resetVoiceSettingsCache();
+    let failPut = false;
+    const calls = routeFetch(t, (call) => {
+      if (call.method === 'GET') return Response.json({ voice: { version: 2, readAloud: { speed: 1.2 } } });
+      return failPut ? new Response('{"error":"disk full"}', { status: 500 }) : Response.json({ ok: true });
+    });
+    const saved = await voice.saveVoiceSettings({ readAloud: { speed: 1.2 } });
+    assert.equal(saved?.readAloud.speed, 1.2);
+    assert.equal(saved?.dictation.enabled, true, 'fields the server did not send keep their defaults');
+    failPut = true;
+    assert.equal(await voice.saveVoiceSettings({ dictation: { enabled: false } }), null);
     assert.deepEqual(calls.filter((call) => call.method === 'PUT').map((call) => call.body), [
-      { voice: { limits: { maxDurationSeconds: 30 } } },
-      { voice: { stt: { enabled: true, backend: saved.stt.backend } } },
+      { voice: { version: 2, readAloud: { speed: 1.2 } } },
+      { voice: { version: 2, dictation: { enabled: false } } },
     ]);
+    assert.equal(voice.getVoiceSettingsSync().dictation.enabled, true, 'a failed save changes nothing on the page');
   });
 
   test('terminal saves send only changed settings and never write back a failed read', async (t) => {

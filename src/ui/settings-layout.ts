@@ -192,7 +192,7 @@ export function linkToRepositoryDoc(label: string, docPath: string): HTMLAnchorE
 /** Jump to a Models app section (e.g. Voice). */
 export function linkToModelsSection(
   label: string,
-  sectionId: import('./models-page').ModelsSectionId = 'voice',
+  sectionId: import('./models-page').ModelsSectionId = 'providers',
 ): HTMLButtonElement {
   const btn = document.createElement('button');
   btn.type = 'button';
