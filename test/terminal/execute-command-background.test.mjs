@@ -234,6 +234,22 @@ describe('execute_command background early exit', () => {
     assert.match(result, /runId: /);
   });
 
+  it('reports a command that finishes cleanly during the watch with its pid and output', async () => {
+    const { result } = await executeServerTool('execute_command', {
+      command: 'node -e "console.log(\'quick-done\')"',
+      background: true,
+      cwd: '.',
+      allow_unsandboxed: true,
+    }, { workspaceRoot: repoRoot });
+    const done = JSON.parse(result);
+    assert.equal(done.ok, true);
+    assert.equal(done.finished, true);
+    assert.equal(done.exitCode, 0);
+    assert.ok(done.pid, 'pid is kept for a run that already ended');
+    assert.ok(done.startedAt);
+    assert.match(done.output, /quick-done/);
+  });
+
   it('still reports a long-running command as started', async () => {
     const { result } = await executeServerTool('execute_command', {
       command: longRunningCommand(),
