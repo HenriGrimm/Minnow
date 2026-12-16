@@ -31,6 +31,7 @@ import {
   readCommandLogSnapshot,
   stopActiveRunsForChat,
   waitForRunOutput,
+  watchBackgroundStart,
 } from '../terminal-runner.js';
 import { toolRunImpeccable } from '../impeccable/run-impeccable.js';
 import { toolLoadImpeccableContext } from '../impeccable/load-impeccable-context.js';
@@ -1277,10 +1278,18 @@ async function toolExecuteCommand(args, options) {
       });
       if (started.error) return started.error;
       const blockUntilMs = clampBlockUntilMs(args?.block_until_ms);
-      const rawOutput =
-        blockUntilMs > 0
-          ? await waitForRunOutput(started.runId, blockUntilMs)
-          : '';
+      // Always watch the first seconds, so an early crash comes back as a
+      // failure instead of a run that looks alive (usability review item 2).
+      const watched = await watchBackgroundStart(started.runId, blockUntilMs);
+      if (watched.failure) return watched.failure;
+      if (watched.finished) {
+        return JSON.stringify(
+          { ok: true, background: true, finished: true, exitCode: 0, runId: started.runId, logPath: started.logPath, output: watched.tail },
+          null,
+          2,
+        );
+      }
+      const rawOutput = blockUntilMs > 0 ? watched.output : '';
       // Same head/tail and budget controls as the blocking path — read_command_log
       // has the whole log either way.
       const output = rawOutput

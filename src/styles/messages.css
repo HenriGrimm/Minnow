@@ -1335,6 +1335,18 @@ html[data-theme$='-light'] :is(.msg-bubble, .thoughts-content, .issue-ticket__de
 
 .tool-call-kill.hidden { display: none; }
 
+/* A background command that ended with an error after it started. */
+.tool-call-exit {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--mn-danger-border);
+  background: var(--mn-danger-soft);
+  color: var(--mn-danger);
+  font-size: 12px;
+  font-weight: 500;
+}
+
 .tool-call-kill:focus-visible {
   outline: 2px solid var(--mn-danger);
   outline-offset: 2px;

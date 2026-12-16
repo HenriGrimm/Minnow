@@ -22,6 +22,7 @@ import type { TerminalRunRecord } from '../types';
 import { getLocalServerAvailable } from '../tools/client';
 import { registerShellRun, unregisterShellRun } from './shell-run-registry';
 import { refreshShellKillUi } from './shell-run-ui';
+import { reportBackgroundRunExit } from './background-run-exit';
 import {
   detachAllTerminalTabs,
   flushTerminalTabsForUnload,
@@ -487,6 +488,7 @@ async function pumpAgentBackgroundStream(
   let finished = false;
   let exitCode: number | null = null;
   let timedOut = false;
+  let stoppedByUser = false;
 
   try {
     await streamTerminalRun(
@@ -501,6 +503,7 @@ async function pumpAgentBackgroundStream(
           finished = true;
           exitCode = ev.code;
           timedOut = ev.timedOut;
+          stoppedByUser = Boolean(ev.stopped);
           const stoppedSuffix = ev.stopped ? ', stopped' : '';
           appendTerminalOutput(
             runId,
@@ -524,6 +527,9 @@ async function pumpAgentBackgroundStream(
     agentBackgroundStreams.delete(runId);
     unregisterShellRun(runId);
     refreshShellKillUi();
+    if (finished && !stoppedByUser && exitCode !== 0) {
+      reportBackgroundRunExit({ runId, command: label, chatId, ...(toolCallId ? { toolCallId } : {}), exitCode });
+    }
 
     if (activeRunId === runId) {
       activeRunId = null;

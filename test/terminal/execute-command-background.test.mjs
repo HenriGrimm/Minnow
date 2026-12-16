@@ -207,3 +207,46 @@ describe('execute_command background lifecycle', () => {
     );
   });
 });
+
+describe('execute_command background early exit', () => {
+  let homeDir;
+
+  before(async () => {
+    homeDir = setTestHome(process.env, 'minnow-test-exec-early-exit');
+    await ensureMinnowLayout();
+    await initWorkspaceRoot();
+    await setWorkspaceRoot(repoRoot);
+  });
+
+  after(async () => {
+    await rmTestHome(homeDir);
+  });
+
+  it('reports a command that dies right after start as a failure with its output', async () => {
+    const { result } = await executeServerTool('execute_command', {
+      command: 'node -e "console.error(\'listen EADDRINUSE: address already in use :::4317\'); process.exit(1)"',
+      background: true,
+      cwd: '.',
+      allow_unsandboxed: true,
+    }, { workspaceRoot: repoRoot });
+    assert.match(result, /^Error: The command exited with code 1 right after it started/);
+    assert.match(result, /EADDRINUSE/);
+    assert.match(result, /runId: /);
+  });
+
+  it('still reports a long-running command as started', async () => {
+    const { result } = await executeServerTool('execute_command', {
+      command: longRunningCommand(),
+      background: true,
+      cwd: '.',
+      allow_unsandboxed: true,
+    }, { workspaceRoot: repoRoot });
+    const started = JSON.parse(result);
+    try {
+      assert.equal(started.ok, true);
+      assert.equal(started.background, true);
+    } finally {
+      await stopActiveRun(started.runId);
+    }
+  });
+});
