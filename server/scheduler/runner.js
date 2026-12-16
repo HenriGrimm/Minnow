@@ -240,7 +240,8 @@ async function executeJobRun({ storedJob, runId, baseUrl, timeoutMs, spawnImpl, 
   const workspacePath = await resolveJobWorkspacePath(storedJob);
   args.push('--workspace', workspacePath);
   if (persistChat) {
-    args.push('--persist-chat', '--chat-id', runId, '--chat-name', chatName || storedJob.label || 'Scheduled job');
+    args.push('--persist-chat', '--chat-id', runId, '--chat-name', chatName || storedJob.label || 'Scheduled job',
+      '--automation-job', storedJob.id);
   }
   args.push('--scheduler-run');
   if (storedJob.allowChatCreation === true) args.push('--allow-chat-create');

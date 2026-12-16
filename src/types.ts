@@ -1275,6 +1275,8 @@ export interface SessionSummariesState {
 }
 
 export interface Chat {
+  /** Set on a chat an automation run wrote: it belongs to Automations, not the Code chat list. */
+  automation?: { jobId: string; runId: string };
   /** Server-only transcript version paired with the loaded canonical history. */
   historyDigest?: string;
   historyRewriteRevision?: number;

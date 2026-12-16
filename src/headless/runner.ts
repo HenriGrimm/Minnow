@@ -450,6 +450,7 @@ export async function runHeadless(options: RunHeadlessOptions): Promise<Headless
         modelId,
         workAgentId,
         history: chat.history,
+        ...(options.cli.automationJobId ? { automation: { jobId: options.cli.automationJobId, runId: chat.id } } : {}),
       });
       persistedChatId = chat.id;
     } catch (err) {

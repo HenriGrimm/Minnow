@@ -1149,9 +1149,12 @@ export function isExpertChat(chat: Chat): boolean {
   return chat.kind === 'expert';
 }
 
-/** Legacy Expert Lab sessions are omitted from the main sidebar. */
+/**
+ * Legacy Expert Lab sessions and automation run chats are omitted from the
+ * main sidebar. Runs live in Automations, so an hourly job cannot flood Code.
+ */
 export function isHiddenFromMainSidebar(chat: Chat): boolean {
-  return chat.kind === 'expert-lab';
+  return chat.kind === 'expert-lab' || Boolean(chat.automation);
 }
 
 /** Create a new expert-scoped chat from a resolved seed (runtime + greeting). */
