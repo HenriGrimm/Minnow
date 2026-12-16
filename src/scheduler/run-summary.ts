@@ -3,9 +3,11 @@
  */
 
 import type { SchedulerRun } from './client';
+import { stripMarkdownForPreview } from '../notifications/preview';
 
+/** One plain line: run rows read as titles, so markdown marks are dropped. */
 function truncateText(text: string, max = 96): string {
-  const trimmed = text.trim();
+  const trimmed = stripMarkdownForPreview(text);
   if (trimmed.length <= max) return trimmed;
   return `${trimmed.slice(0, max - 1)}…`;
 }

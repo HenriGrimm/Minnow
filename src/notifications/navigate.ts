@@ -25,6 +25,16 @@ export async function openNotificationTarget(record: NotificationRecord): Promis
     const { openMobileNotificationTarget } = await import('../mobile/shell');
     if (await openMobileNotificationTarget(record)) return;
   }
+  // Automation runs open in the Automations hub, not as a Code chat.
+  if (record.kind === 'scheduler' && record.appId === 'scheduler' && record.jobId) {
+    if (record.chatId?.trim()) acknowledgeChatViewed(record.chatId);
+    else markNotificationRead(record.id);
+    const runId = record.activityId?.startsWith('scheduler:') ? record.activityId.slice('scheduler:'.length) : undefined;
+    const { openAutomationRun } = await import('../ui/scheduler-page');
+    await openAutomationRun(record.jobId, runId);
+    return;
+  }
+
   if (record.chatId?.trim()) {
     acknowledgeChatViewed(record.chatId);
   } else {

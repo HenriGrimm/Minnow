@@ -625,7 +625,10 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
     try {
       const label = state.label.trim() || preset?.name || '';
       if (!label) throw new Error('Give it a name.');
-      const schedule = buildSchedule();
+      // "Run once now" runs it once: the automation is saved without a schedule
+      // (it shows under Only when I run it) instead of also starting the chosen one.
+      const runOnceOnly = startNow && !editing && !preset;
+      const schedule: SchedulerSchedule = runOnceOnly ? { kind: 'manual', value: 'manual' } : buildSchedule();
       const payload: Partial<ScheduledJob> & Record<string, unknown> = {
         label,
         schedule,
@@ -657,7 +660,7 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
       }
       let runId: string | null | undefined;
       if (startNow) runId = (await startAutomation(jobId)).runId;
-      options.notify('ok', editing ? 'Saved' : startNow ? `${label} started` : `${label} created`);
+      options.notify('ok', editing ? 'Saved' : runOnceOnly ? `${label} is running once. Edit it to give it a schedule.` : startNow ? `${label} started` : `${label} created`);
       await options.onSaved(jobId, runId);
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : String(error);

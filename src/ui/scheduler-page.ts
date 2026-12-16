@@ -72,6 +72,20 @@ export async function openScheduler(): Promise<void> {
   await ensureApp()?.refresh();
 }
 
+/**
+ * Open an automation in the Automations hub, at a run when given. Automation
+ * runs live here rather than in the Code chat list, so notifications, chat
+ * links and the sidebar's Automations group all come through this.
+ */
+export async function openAutomationRun(jobId: string, runId?: string): Promise<void> {
+  const { launchApp } = await import('../os/router');
+  launchApp('scheduler');
+  const root = getRoot();
+  if (!root) return;
+  root.classList.add('is-open');
+  await ensureApp()?.openJob(jobId, runId);
+}
+
 export function closeScheduler(options?: { skipNavigate?: boolean }): void {
   const root = getRoot();
   if (!root) return;

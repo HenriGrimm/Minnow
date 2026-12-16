@@ -5,6 +5,7 @@
 
 import { getWorkspacePath, subscribeWorkspace, workspaceNameForPath } from '../../state/workspace';
 import { readAutomationScope, scopeAutomations, writeAutomationScope, type AutomationScope } from './scope';
+import { readAutomationsGroupPrefs, writeAutomationsGroupPrefs } from '../sidebar-automations';
 import {
   automationsPausedText,
   fetchAutomationsOverview,
@@ -42,6 +43,8 @@ type View =
 export interface AutomationsApp {
   refresh(): Promise<void>;
   openGallery(): void;
+  /** Open one automation, at a run when given (its latest otherwise). */
+  openJob(jobId: string, runId?: string): Promise<void>;
   dispose(): void;
 }
 
@@ -275,7 +278,15 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
     const note = el('p', 'auto-note', 'Automations run while Minnow is open, including when it is hidden in the tray. Missed runs are not replayed.');
     const elsewhereLine = el('p', 'auto-note auto-note--elsewhere');
     elsewhereLine.hidden = true;
-    all.body.append(tableScroll, elsewhereLine, note);
+    const sidebarPref = el('div', 'auto-pref');
+    const sidebarLabel = el('span', 'auto-pref__label', 'Show automations in the Code sidebar');
+    sidebarLabel.id = 'autoSidebarPrefLabel';
+    const sidebarSwitch = toggleSwitch('Show automations in the Code sidebar', !readAutomationsGroupPrefs().hidden, (on) => {
+      writeAutomationsGroupPrefs({ hidden: !on });
+      void import('../sidebar').then((sidebar) => sidebar.scheduleRenderSidebar());
+    });
+    sidebarPref.append(sidebarLabel, sidebarSwitch);
+    all.body.append(tableScroll, elsewhereLine, note, sidebarPref);
 
     const empty = el('div', 'auto-empty');
     main.append(empty, needs.node, running.node, all.node);
@@ -634,6 +645,17 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
   return {
     async refresh() { await poll(); },
     openGallery() { navigate({ name: 'gallery' }); },
+    async openJob(jobId, runId) {
+      if (!overview?.jobs.some((job) => job.id === jobId)) await poll();
+      if (overview?.jobs.some((job) => job.id === jobId)) {
+        // A job outside the open workspace stays reachable: show every workspace.
+        if (scope === 'workspace' && !scoped(overview).data.jobs.some((job) => job.id === jobId)) setScope('all');
+        navigate({ name: 'job', jobId, runId });
+      } else {
+        chrome.notify('err', 'That automation no longer exists.');
+        navigate({ name: 'hub' });
+      }
+    },
     dispose() {
       disposed = true;
       teardownView();

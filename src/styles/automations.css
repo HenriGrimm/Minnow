@@ -395,6 +395,7 @@
 .auto-tick.is-new { transform-origin: bottom; animation: auto-tick-in 0.6s var(--auto-ease) both; }
 
 .auto-note { margin: 10px 2px 0; color: var(--auto-subtle); font-size: 12px; }
+.auto-pref { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 2px 0; color: var(--auto-muted); font-size: 12.5px; }
 
 .auto-feed { margin: 0; padding: 0; list-style: none; }
 .auto-ev { border-top: 1px solid var(--auto-line); }

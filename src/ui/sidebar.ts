@@ -28,6 +28,7 @@ import { appConfirm } from './app-dialog';
 import { createIcon } from './icon';
 import { agentMarkStateFromLabel, fillProducerLogo, type AgentMarkState } from './agent-model-mark';
 import { chatGitState, initSidebarGitState, isChatWorkFinished, subscribeSidebarGitState, syncChatGitState } from './sidebar-git-state';
+import { automationSidebarRows, takeAutomationsGroup } from './sidebar-automations';
 import { syncSidebarNeedsYou } from './sidebar-needs-you';
 import { formatWorkDuration } from '../chat/transcript-turns';
 import { isChatAppForeground } from './chat-mount';
@@ -1396,6 +1397,13 @@ export function renderSidebar(): void {
   });
   desired.push(needsYou);
 
+  // Automations keep their runs out of this list; one collapsed row per automation links to its hub.
+  const automations = takeAutomationsGroup(list, automationSidebarRows(sessionState?.chats ?? [], ws), {
+    rerender: scheduleRenderSidebar,
+    open: (jobId, runId) => { void import('./scheduler-page').then((page) => page.openAutomationRun(jobId, runId)); },
+  });
+  desired.push(automations);
+
   if (pinned.length) {
     desired.push(takeSectionHead('Pinned'));
     for (const chat of pinned) {
@@ -1466,7 +1474,7 @@ export function renderSidebar(): void {
       desired.push(...takeBranch(chat, { draggable: false }));
     }
   }
-  if (desired.length === 1 && needsYou.hidden) {
+  if (desired.length === 2 && needsYou.hidden && automations.hidden) {
     desired.push(existingEmpty?.dataset.chatView === 'working' ? existingEmpty : buildChatListEmptyState());
   }
 
