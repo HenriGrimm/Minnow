@@ -25,6 +25,7 @@ import { getEffectiveWorkspaceFolders, getEffectiveWorkspaceRoot, runWithToolCon
 import { expandFolderAlias } from '../workspace/folders.js';
 import { isResolvedPathUnderRoot } from '../workspace/safe-path.js';
 import { normalizeFileUri } from './file-uri.js';
+import { resolveFormattingOptions } from './format-options.js';
 import { hashTypeScriptProjectFingerprint } from './project-fingerprint.js';
 import { connectGodotLsp } from '../godot/controller.js';
 
@@ -1832,6 +1833,21 @@ function normalizeTextEdits(raw) {
   return out;
 }
 
+/** Formatting options for a file, honouring .editorconfig and the file's existing indentation. */
+async function formattingOptionsFor(fileUri, options) {
+  let absolutePath;
+  try { absolutePath = fileURLToPath(normalizeFileUri(fileUri)); } catch { absolutePath = undefined; }
+  let text = options.editorText;
+  if (text === undefined && absolutePath) {
+    const { readFile } = await import('node:fs/promises');
+    text = await readFile(absolutePath, 'utf8').then((body) => body.slice(0, 1_000_000)).catch(() => undefined);
+  }
+  return resolveFormattingOptions({
+    absolutePath, workspaceRoot: absolutePath ? workspaceFolderOf(absolutePath)?.path ?? getEffectiveWorkspaceRoot() : undefined,
+    text, tabSize: options.tabSize, insertSpaces: options.insertSpaces,
+  });
+}
+
 /**
  * @param {string} relativePath
  * @param {{ editorText?: string, tabSize?: number, insertSpaces?: boolean }} [options]
@@ -1846,9 +1862,8 @@ export async function getLspDocumentFormatting(relativePath, options = {}) {
     return { edits: [], error: ctx.error };
   }
 
-  const tabSize = Number.isFinite(options.tabSize) ? options.tabSize : 2;
-  const insertSpaces = options.insertSpaces !== false;
-  const formatOptions = { tabSize, insertSpaces };
+  // .editorconfig, then the file's own indentation, then the editor's setting.
+  const formatOptions = await formattingOptionsFor(ctx.fileUri, options);
 
   for (const { id, config } of ctx.matchers) {
     try {
@@ -1890,9 +1905,8 @@ export async function getLspRangeFormatting(relativePath, range, options = {}) {
     return { edits: [], error: ctx.error };
   }
 
-  const tabSize = Number.isFinite(options.tabSize) ? options.tabSize : 2;
-  const insertSpaces = options.insertSpaces !== false;
-  const formatOptions = { tabSize, insertSpaces };
+  // .editorconfig, then the file's own indentation, then the editor's setting.
+  const formatOptions = await formattingOptionsFor(ctx.fileUri, options);
 
   for (const { id, config } of ctx.matchers) {
     try {

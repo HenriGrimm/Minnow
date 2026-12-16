@@ -20,6 +20,8 @@ The new top-level chat appears in the sidebar without switching your view. It us
 4. To view two files, open both and use the panel's split control or **Ctrl+\** / **Cmd+\**. Use a tab's context menu to move it between groups.
 5. To run a script, right-click it in **Files** and choose **Run**. Minnow opens a new terminal tab and runs the file with its usual runner: `bash`, `zsh`, `python`, `node`, `npx tsx`, `ruby`, `perl` or PowerShell. Windows batch files run directly. **Run** appears only for these script types and is unavailable when the terminal is not available.
 
+**Shift+Alt+F** formats the file with its language server. Formatting keeps the file's indentation: settings in `.editorconfig` win, otherwise Minnow keeps the tabs or spaces the file already uses.
+
 If completions, formatting, or **Go to definition** are missing, open **Settings**, search for **Language servers**, and check the language for that file. Mixed projects may need a server for each language.
 
 ## Local environments in worktrees
