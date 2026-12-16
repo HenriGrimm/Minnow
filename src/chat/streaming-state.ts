@@ -91,6 +91,8 @@ export interface ChatStreamText {
   phase?: string;
   currentTool?: string | null;
   toolProgress?: { stage: 'preparing' | 'pending' | 'running'; argumentChars?: number; fileName?: string };
+  /** Set while phase is `waiting_for_capacity`: every slot of a CLI provider is busy. */
+  capacity?: { cli: string; limit: number | null; ahead: number };
   epoch?: string;
   completedModelRounds?: number;
 }

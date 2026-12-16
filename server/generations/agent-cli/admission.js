@@ -52,8 +52,11 @@ function drain(providerId, pool) {
   if (!pool.probing && !pool.active && !pool.queue.length && providers.get(providerId) === pool) providers.delete(providerId);
 }
 
-/** FIFO admission is shared across chats, sub-agents, routers, and utility callers. */
-export function admitAgentCli(providerId, limit = 1, signal) {
+/**
+ * FIFO admission is shared across chats, sub-agents, routers, and utility callers.
+ * `onQueued` runs once, only when every slot is taken and the caller must wait.
+ */
+export function admitAgentCli(providerId, limit = 1, signal, onQueued) {
   if (signal?.aborted) return Promise.reject(abortError());
   if (maintenance.has(providerId)) return Promise.reject(new Error('This CLI is updating. Try again when the update finishes.'));
   let pool = providers.get(providerId);
@@ -71,5 +74,9 @@ export function admitAgentCli(providerId, limit = 1, signal) {
     pool.queue.push(entry);
     signal?.addEventListener('abort', entry.abort, { once: true });
     drain(providerId, pool);
+    const ahead = pool.queue.indexOf(entry);
+    if (ahead >= 0 && onQueued) {
+      try { onQueued({ ahead, active: pool.active, limit: entry.limit }); } catch { /* A status line never blocks admission. */ }
+    }
   });
 }

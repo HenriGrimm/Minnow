@@ -18,7 +18,9 @@ export type TurnResult =
 
 export type AttemptResult = TurnResult;
 
-export type TurnPhase = 'generating' | 'thinking' | 'tools';
+export type TurnPhase = 'generating' | 'thinking' | 'tools' | 'waiting_for_capacity';
+/** A CLI provider whose every slot is busy; the round waits for one. */
+export interface TurnCapacityWait { cli: string; limit: number | null; ahead: number }
 
   export type TurnEvent =
     | { type: 'runner_timing'; startedAt: number; at: number; stage: string; durationMs: number; clockId?: string; startOffsetMs?: number; endOffsetMs?: number; correlationId?: string; category?: string; name?: string; id?: string; index?: number; count?: number }
@@ -39,7 +41,7 @@ export type TurnPhase = 'generating' | 'thinking' | 'tools';
       codeChange?: unknown;
       isError?: boolean;
     }
-  | { type: 'phase'; phase: TurnPhase }
+  | { type: 'phase'; phase: TurnPhase; capacity?: TurnCapacityWait }
   | { type: 'reasoning_end' }
   | {
       type: 'stream_meta';

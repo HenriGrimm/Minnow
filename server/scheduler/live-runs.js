@@ -81,7 +81,10 @@ export function createTranscriptBuilder(opening = {}) {
       if (!event || typeof event.type !== 'string') return;
       switch (event.type) {
         case 'loading_model': live.phase = 'loading_model'; step = 'Loading model'; break;
-        case 'phase': live.phase = event.phase ?? live.phase; break;
+        case 'phase':
+          live.phase = event.phase ?? live.phase;
+          if (event.phase === 'waiting_for_capacity') step = `Waiting for a free ${event.capacity?.cli ?? 'CLI'} slot`;
+          break;
         case 'round_start':
           live.lastDelta = ''; live.lastThinking = ''; live.currentTool = null; live.phase = 'thinking';
           roundAssistant = null;

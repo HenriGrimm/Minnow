@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getEffectiveWorkspaceRoot } from '../../runtime/path-access.js';
-import { admitAgentCli } from '../agent-cli/admission.js';
+import { admitAgentCliTurn } from '../agent-cli/capacity-status.js';
 import { agentCliToolWaitMs } from '../agent-cli/tool-wait.js';
 import { classifyAgentCliFailure, safeAgentCliDiagnostic } from '../agent-cli/errors.js';
 import { appendChunk, markComplete, markError, markStreaming, noteGenerationCandidateChosen } from '../store.js';
@@ -223,7 +223,7 @@ async function pumpCodexAppServerRound({ state, runtime, candidate, index, idleM
     body.model = candidate.modelId;
     const workspace = nativePolicy?.workspace ?? getEffectiveWorkspaceRoot();
     session = getCodexSession(key);
-    release = await admitAgentCli(candidate.providerId, runtime.profile.agentCli.maxConcurrent, controller.signal);
+    release = await admitAgentCliTurn({ providerId: candidate.providerId, limit: runtime.profile.agentCli.maxConcurrent, signal: controller.signal, state, body, kind: 'codex' });
     // Login can change while queued; bind to the credentials actually admitted.
     const identity = await codexIdentity(runtime, workspace);
     // A folder added to the workspace must not retire the saved conversation, so

@@ -223,6 +223,19 @@ test('argument generation, pending approval and actual dispatch have separate li
   assert.equal(live().currentTool, null);
 });
 
+test('a round queued behind busy CLI slots says so until the CLI starts', t => {
+  const f = fixture(t), fence = f.claim();
+  const event = value => f.presentation.onEvent({ chatId: 'chat', executionId: fence.executionId, event: value });
+  const live = () => f.presentation.frame('chat').live;
+  event({ type: 'round_start' });
+  event({ type: 'phase', phase: 'waiting_for_capacity', capacity: { cli: 'Claude', limit: 5, ahead: 2 } });
+  assert.equal(live().phase, 'waiting_for_capacity');
+  assert.deepEqual(live().capacity, { cli: 'Claude', limit: 5, ahead: 2 });
+  event({ type: 'phase', phase: 'generating' });
+  assert.equal(live().phase, 'generating');
+  assert.equal(live().capacity, undefined);
+});
+
   test('a parallel tool finishing leaves the other running call visible', t => {
     const f = fixture(t), fence = f.claim();
     const send = event => f.presentation.onEvent({ chatId: 'chat', executionId: fence.executionId, event });

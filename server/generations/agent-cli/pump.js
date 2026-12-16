@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { getMinnowHome } from '../../config/home.js';
 import { appendChunk, markComplete, markError, markStreaming, noteGenerationCandidateChosen, NON_AGENT_FALLBACK_ROLES } from '../store.js';
 import { generationTimeoutMessage } from '../timeouts.js';
-import { admitAgentCli } from './admission.js';
+import { admitAgentCliTurn } from './capacity-status.js';
 import { createAgentCliBridge, buildAgentCliToolCatalog } from './bridge.js';
 import { createJsonlDecoder } from './jsonl.js';
 import { buildAgentCliPrompt } from './prompt.js';
@@ -142,9 +142,9 @@ async function pumpAgentCliUpstreamOnce({ state, runtime, candidate, index, idle
   function append(payload) { appendChunk(state, Buffer.from(`data: ${JSON.stringify(payload)}\n\n`, 'utf8')); }
   try {
     if (maxMs > 0) maxTimer = setTimeout(() => { timeoutKind = 'max'; controller.abort(); }, maxMs);
-    release = await admitAgentCli(candidate.providerId, settings.maxConcurrent, controller.signal);
-    if (controller.signal.aborted) throw Object.assign(new Error('Agent CLI cancelled.'), { name: 'AbortError' });
     const body = JSON.parse(state.requestBody.toString('utf8'));
+    release = await admitAgentCliTurn({ providerId: candidate.providerId, limit: settings.maxConcurrent, signal: controller.signal, state, body, kind: settings.kind });
+    if (controller.signal.aborted) throw Object.assign(new Error('Agent CLI cancelled.'), { name: 'AbortError' });
     if (state.providerId !== candidate.providerId || body.model !== candidate.modelId) delete body.minnow_cli_fast_mode;
     body.model = candidate.modelId;
     if (body.n != null && body.n !== 1) throw new Error('Agent CLI supports one response per request.');

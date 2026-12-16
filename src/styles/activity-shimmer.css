@@ -35,7 +35,7 @@ html[data-theme$='-light'] .activity-shimmer {
   display: none;
 }
 
-:is(.stream-status--loading-model, .stream-status--prompt-processing) .activity-shimmer {
+:is(.stream-status--loading-model, .stream-status--waiting-for-capacity, .stream-status--prompt-processing) .activity-shimmer {
   --activity-shimmer-tempo: 1.7;
   --activity-shimmer-lift: 0.04em;
 }

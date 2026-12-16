@@ -42,6 +42,7 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
         lastDelta: state.text, lastThinking: state.thinking, toolCallCount: state.toolCount,
         phase: state.phase, currentTool: state.tool,
         ...(state.toolProgress && { toolProgress: state.toolProgress }),
+        ...(state.phase === 'waiting_for_capacity' && state.capacity && { capacity: state.capacity }),
       } : null };
     if (running && state?.executionId === execution?.executionId && state.completedModelRounds) {
       result.completedModelRounds = state.completedModelRounds;
@@ -145,7 +146,7 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
         Object.assign(state, { text: '', thinking: '', phase: 'generating', tool: null, toolProgress: null, toolCount: 0, roundOpen: true });
       } else if (event.type === 'delta') state.text = event.text;
       else if (event.type === 'thinking') state.thinking = event.text;
-      else if (event.type === 'phase') state.phase = event.phase;
+      else if (event.type === 'phase') { state.phase = event.phase; state.capacity = event.phase === 'waiting_for_capacity' ? event.capacity ?? null : null; }
       else if (event.type === 'loading_model') state.phase = 'loading_model';
       else if (event.type === 'tool_call') {
         state.tool = event.name;

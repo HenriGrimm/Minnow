@@ -18,6 +18,7 @@ import { appendStreamingAssistantRow, revealAssistantProseBubble } from '../ui/m
 import { scheduleAssistantBubbleRender, cancelAssistantBubbleRenderDebounce } from '../markdown/renderer';
 import { createRunnerTiming } from '../../server/runner/timing.js';
 import { ThoughtBubbleController } from '../ui/thought-bubbles';
+import { capacityWaitStatus } from '../ui/stream-status';
 import { registerStreamDomRemount, type StreamDomHandles } from '../tools/stream-chat-dom';
 import { isRenderIdle } from '../boot/render-idle';
 import { scheduleChatFollow } from '../ui/chat-scroll';
@@ -257,13 +258,15 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
         },
       });
     }
-    if (!lastDelta) state.row.streamStatus.setPhase(phase === 'thinking' ? 'thinking' : phase === 'loading_model' ? 'loading_model' : 'generating');
+    const capacity = phase === 'waiting_for_capacity' && !lastDelta && !currentTool ? capacityWaitStatus(frame.live.capacity) : null;
+    if (capacity) state.row.streamStatus.setPhase('waiting_for_capacity', capacity.label);
+    else if (!lastDelta) state.row.streamStatus.setPhase(phase === 'thinking' ? 'thinking' : phase === 'loading_model' ? 'loading_model' : 'generating');
     const progress = frame.live.toolProgress;
     const size = progress?.argumentChars && progress.argumentChars > 1 ? ` · ${progress.argumentChars.toLocaleString()} characters` : '';
     const detail = progress?.stage === 'preparing'
       ? `Preparing ${progress.fileName || currentTool}${size}`
       : progress?.stage === 'pending' ? `Pending ${currentTool}` : `Running ${currentTool}`;
-    state.row.streamStatus.setRuntimeDetail(currentTool ? detail : null);
+    state.row.streamStatus.setRuntimeDetail(currentTool ? detail : capacity?.detail ?? null);
     if (!lastDelta) scheduleChatFollow();
   }
   async function apply(frame: SharedChatFrame, receivedAt: number, current: () => boolean): Promise<void> {

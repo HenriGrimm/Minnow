@@ -4,7 +4,7 @@ import { readChatStreamText } from '../chat/streaming-state';
 import { chatMutationVersion } from '../state/chat-mutation-version';
 import type { Chat } from '../types';
 import { createChatStreamingRow, renderEmbeddedChatTranscript, type ChatTranscriptPresentation } from './messages';
-import { attachToolStartIndicator } from './stream-status';
+import { attachToolStartIndicator, capacityWaitStatus, type StreamCapacityWait } from './stream-status';
 import { ThoughtBubbleController } from './thought-bubbles';
 
 export interface EmbeddedChatLive {
@@ -13,6 +13,7 @@ export interface EmbeddedChatLive {
   reasoningFormat?: 'summary';
   phase?: string | null;
   currentTool?: string | null;
+  capacity?: StreamCapacityWait;
 }
 
 export function readEmbeddedChatLive(chatId: string): EmbeddedChatLive {
@@ -79,6 +80,7 @@ export function createEmbeddedChatTranscript(mount: HTMLElement, scroller: HTMLE
     });
     let indicator: ReturnType<typeof attachToolStartIndicator> | undefined;
     let tool: string | null = null;
+    let capacityShown = false;
     return {
       sync(live: EmbeddedChatLive) {
         const delta = live.lastDelta ?? '';
@@ -96,6 +98,14 @@ export function createEmbeddedChatTranscript(mount: HTMLElement, scroller: HTMLE
           if (nextTool) indicator?.show(nextTool);
           tool = nextTool;
         }
+        if (!delta && !tool && live.phase === 'waiting_for_capacity') {
+          const capacity = capacityWaitStatus(live.capacity);
+          row.streamStatus.setPhase('waiting_for_capacity', capacity.label);
+          row.streamStatus.setRuntimeDetail(capacity.detail);
+          capacityShown = true;
+          return;
+        }
+        if (capacityShown) { row.streamStatus.setRuntimeDetail(null); capacityShown = false; }
         if (!delta && !tool) row.streamStatus.setPhase(live.phase === 'loading_model' ? 'loading_model'
           : live.phase === 'thinking' || thinking ? 'thinking' : 'generating');
       },

@@ -4,6 +4,7 @@ import { setActivityShimmerText } from './activity-shimmer';
 
 export type StreamPhase =
   | 'loading_model'
+  | 'waiting_for_capacity'
   | 'prompt_processing'
   | 'generating'
   | 'thinking'
@@ -12,6 +13,21 @@ export type StreamPhase =
 
 /** Visible while the local model is loading into memory before the first token. */
 export const STREAM_LABEL_LOADING_MODEL = 'Loading model…';
+
+/** Visible while every slot of a CLI provider (Claude, Codex, Cursor) is busy. */
+export const STREAM_LABEL_WAITING_FOR_CAPACITY = 'Waiting for a free slot…';
+
+export interface StreamCapacityWait { cli: string; limit: number | null; ahead: number }
+
+/** Label and detail for a round queued behind a CLI provider's busy slots. */
+export function capacityWaitStatus(capacity: StreamCapacityWait | null | undefined): { label: string; detail: string | null } {
+  const cli = capacity?.cli?.trim();
+  const label = cli ? `Waiting for a free ${cli} slot…` : STREAM_LABEL_WAITING_FOR_CAPACITY;
+  if (!capacity) return { label, detail: null };
+  const busy = capacity.limit ? `all ${capacity.limit} in use` : null;
+  const ahead = capacity.ahead > 0 ? `${capacity.ahead} ahead` : null;
+  return { label, detail: [busy, ahead].filter(Boolean).join(' · ') || null };
+}
 
 /** Visible while llama.cpp is still feeding the prompt through. */
 export const STREAM_LABEL_PROMPT_PROCESSING = 'Processing prompt…';
@@ -23,17 +39,19 @@ export const STREAM_LABEL_GENERATING = 'Generating response…';
 export const STREAM_LABEL_THINKING = 'Thinking…';
 
 const LABEL_BY_PHASE: Record<
-  'loading_model' | 'prompt_processing' | 'generating' | 'thinking',
+  'loading_model' | 'waiting_for_capacity' | 'prompt_processing' | 'generating' | 'thinking',
   string
 > = {
   loading_model: STREAM_LABEL_LOADING_MODEL,
+  waiting_for_capacity: STREAM_LABEL_WAITING_FOR_CAPACITY,
   prompt_processing: STREAM_LABEL_PROMPT_PROCESSING,
   generating: STREAM_LABEL_GENERATING,
   thinking: STREAM_LABEL_THINKING,
 };
 
 export interface StreamingStatusHandle {
-  setPhase(phase: StreamPhase): void;
+  /** `label` replaces the phase's standard wording (a slot wait names its CLI). */
+  setPhase(phase: StreamPhase, label?: string): void;
   /** Muted elapsed suffix while phase is `thinking`; pass null to clear. */
   setThinkingElapsed(ms: number | null): void;
   /** Runtime detail beside the label: prefill percent during `prompt_processing`, a token count while generating. */
@@ -129,7 +147,7 @@ export function attachStreamStatus(wrap: HTMLElement): StreamingStatusHandle {
     syncToolStartDetail(wrap, text);
   };
 
-  const setPhase = (phase: StreamPhase): void => {
+  const setPhase = (phase: StreamPhase, label?: string): void => {
     if (disposed) return;
     if (phase === currentPhase && phase === 'prose' && wrap.dataset.streamPhase === phase && detailEl.hidden && elapsedEl.hidden) return;
     currentPhase = phase;
@@ -147,15 +165,16 @@ export function attachStreamStatus(wrap: HTMLElement): StreamingStatusHandle {
 
     syncPendingStreamStatusVisibility(wrap, statusEl);
     statusEl.setAttribute('aria-busy', 'true');
-    const text = LABEL_BY_PHASE[phase];
+    const text = label?.trim() || LABEL_BY_PHASE[phase];
     if (labelEl.textContent !== text) {
       statusEl.classList.remove(
         'stream-status--loading-model',
+        'stream-status--waiting-for-capacity',
         'stream-status--prompt-processing',
         'stream-status--generating',
         'stream-status--thinking',
       );
-      statusEl.classList.add(`stream-status--${phase.replace('_', '-')}`);
+      statusEl.classList.add(`stream-status--${phase.replaceAll('_', '-')}`);
       setActivityShimmerText(labelEl, text, '', { transition: true });
     }
     if (wrap.dataset.streamPhase !== phase) wrap.dataset.streamPhase = phase;

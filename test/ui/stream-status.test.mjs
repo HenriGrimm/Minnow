@@ -10,7 +10,7 @@ const fixtures = JSON.parse(
   readFileSync(join(__dirname, '../fixtures/step01/stream-labels.json'), 'utf8'),
 );
 
-const { attachStreamStatus, createStreamStatusElement, STREAM_LABEL_GENERATING, STREAM_LABEL_LOADING_MODEL, STREAM_LABEL_THINKING } =
+const { attachStreamStatus, capacityWaitStatus, createStreamStatusElement, STREAM_LABEL_GENERATING, STREAM_LABEL_LOADING_MODEL, STREAM_LABEL_THINKING, STREAM_LABEL_WAITING_FOR_CAPACITY } =
   await import('../../src/ui/stream-status.ts');
 
 function setupDom() {
@@ -173,6 +173,26 @@ test('setThinkingElapsed shows suffix in thinking phase', () => {
   handle.setPhase('generating');
   assert.equal(elapsed.hidden, true);
 
+  handle.dispose();
+});
+
+test('a slot wait names its CLI and how busy it is, then gives way to generating', () => {
+  setupDom();
+  const wrap = document.createElement('div');
+  wrap.innerHTML = '<div class="msg-label"></div><div class="msg-bubble"></div>';
+  const handle = attachStreamStatus(wrap);
+  const status = capacityWaitStatus({ cli: 'Claude', limit: 5, ahead: 2 });
+  assert.deepEqual(status, { label: 'Waiting for a free Claude slot…', detail: 'all 5 in use · 2 ahead' });
+  handle.setPhase('waiting_for_capacity', status.label);
+  handle.setRuntimeDetail(status.detail);
+  assert.equal(wrap.querySelector('.stream-status__label')?.textContent, 'Waiting for a free Claude slot…');
+  assert.ok(wrap.querySelector('.stream-status--waiting-for-capacity'));
+  assert.equal(wrap.querySelector('.stream-status__detail')?.textContent?.trim(), 'all 5 in use · 2 ahead');
+  handle.setPhase('generating');
+  assert.equal(wrap.querySelector('.stream-status__label')?.textContent, STREAM_LABEL_GENERATING);
+  assert.equal(wrap.querySelector('.stream-status--waiting-for-capacity'), null);
+  assert.equal(capacityWaitStatus(null).label, STREAM_LABEL_WAITING_FOR_CAPACITY);
+  assert.equal(capacityWaitStatus({ cli: 'Codex', limit: 2, ahead: 0 }).detail, 'all 2 in use');
   handle.dispose();
 });
 

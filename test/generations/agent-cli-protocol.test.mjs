@@ -264,6 +264,29 @@ test('tool catalog preserves report/question interceptors and obeys caller tool 
   assert.throws(() => buildAgentCliToolCatalog({ tools: [tools[0], tools[0]] }), /unique/);
 });
 
+test('a model round queued behind busy CLI slots tells the chat, and nothing when a slot is free', async () => {
+  const { createGenerationState } = await import('../../server/generations/store.js');
+  const { admitAgentCliTurn } = await import('../../server/generations/agent-cli/capacity-status.js');
+  const rows = state => Buffer.concat(state.chunks).toString().split('\n\n').filter(Boolean)
+    .map(row => JSON.parse(row.replace(/^data: /, '')).minnow_agent_cli);
+  const first = createGenerationState({ providerId: 'capacity-cli', body: { model: 'm', stream: true, messages: [] } });
+  const held = await admitAgentCliTurn({ providerId: 'capacity-cli', limit: 1, state: first, body: { stream: true }, kind: 'claude' });
+  assert.deepEqual(rows(first), [], 'a free slot says nothing');
+  const second = createGenerationState({ providerId: 'capacity-cli', body: { model: 'm', stream: true, messages: [] } });
+  const waiting = admitAgentCliTurn({ providerId: 'capacity-cli', limit: 1, state: second, body: { stream: true }, kind: 'claude' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(rows(second), [{ phase: 'waiting_for_capacity', cli: 'Claude', ahead: 0, active: 1, limit: 1 }]);
+  held();
+  const release = await waiting;
+  assert.deepEqual(rows(second).at(-1), { phase: 'generating' });
+  release();
+  const quiet = createGenerationState({ providerId: 'capacity-cli', body: { model: 'm', stream: false, messages: [] } });
+  const again = await admitAgentCli('capacity-cli', 1);
+  const pending = admitAgentCliTurn({ providerId: 'capacity-cli', limit: 1, state: quiet, body: { stream: false }, kind: 'codex' });
+  again(); (await pending)();
+  assert.equal(quiet.chunks.length, 0, 'a non-streaming request gets no status chunks');
+});
+
 test('FIFO admission releases exactly once and cancellation removes a queued request', async () => {
   const release1 = await admitAgentCli('test-cli', 1);
   const abort = new AbortController();

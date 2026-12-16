@@ -5,6 +5,7 @@ import { getMinnowHome } from '../../config/home.js';
 import { appendChunk, markComplete, markError, markStreaming, noteGenerationCandidateChosen } from '../store.js';
 import { generationTimeoutMessage } from '../timeouts.js';
 import { admitAgentCli } from './admission.js';
+import { admitAgentCliTurn } from './capacity-status.js';
 import { buildAgentCliToolCatalog, createAgentCliBridge } from './bridge.js';
 import { createJsonlDecoder } from './jsonl.js';
 import { buildAgentCliPrompt } from './prompt.js';
@@ -181,7 +182,7 @@ async function createSession({ key, state, runtime, candidate, body, settings, c
     secretValues: Object.values(runtime.secrets ?? {}).filter(value => typeof value === 'string') };
   let finishPreparation;
   try {
-    session.release = await admitAgentCli(candidate.providerId, settings.maxConcurrent, controller.signal);
+    session.release = await admitAgentCliTurn({ providerId: candidate.providerId, limit: settings.maxConcurrent, signal: controller.signal, state, body, kind });
     const allocation = await admitAgentCli(`cli-allocation:${candidate.providerId}`, 1, controller.signal);
     try {
       controller.signal.throwIfAborted();
@@ -547,7 +548,7 @@ export async function pumpAgentCliSession({ state, runtime, candidate, index, id
       if (rebuildReason) { session.method = 'rebuilt'; session.reason = rebuildReason; }
     } else { session.method = 'reused'; updateAgentCliSessionOutput(session.capture, { sessionState: 'active', continuation: 'reused' }); }
     clearTimeout(session.timer);
-    if (!session.release) session.release = await admitAgentCli(candidate.providerId, settings.maxConcurrent, controller.signal);
+    if (!session.release) session.release = await admitAgentCliTurn({ providerId: candidate.providerId, limit: settings.maxConcurrent, signal: controller.signal, state, body, kind: session.kind });
     let resolveRound;
     const complete = new Promise(resolve => { resolveRound = resolve; });
     round = {

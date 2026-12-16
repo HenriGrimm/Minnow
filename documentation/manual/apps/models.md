@@ -39,6 +39,8 @@ Use **Providers** to manage API endpoints, keys, and model discovery. Use the sw
 
 Subscriptions also handle helper tasks such as chat titles and summaries, using the same account. These count toward your plan. To keep a subscription for chats only, turn off **Chat titles and summaries** under its **Enable** switch. To keep using the subscription but spend less of your plan, choose a smaller model for helper tasks in **Routing**.
 
+Each subscription answers up to **Requests at once** messages at the same time, set in its settings (1 to 16). Chats and agents share these slots. When every slot is busy, the next message waits its turn, and the chat shows **Waiting for a free Claude slot…** (or Codex, or Cursor), with how many slots are in use and how many messages are ahead of it.
+
 If a subscription turns down a message because its sign-in expired or was revoked, the message fails at once with a **Sign in** button, and the subscription shows **Signed out** until you sign in again. If you signed in outside Minnow, select **Check sign-in**.
 
 If Minnow detects that you’re signed out of a previously verified, enabled subscription, it shows a toast once per session. Select **Open Subscriptions** in the toast to sign back in.

@@ -564,6 +564,13 @@ function createTurnRunner(deps) {
       const cliActivity = chunk.minnow_agent_cli;
       if (cliActivity?.phase === 'thinking' || cliActivity?.phase === 'generating') {
         onTurnEvent?.({ type: 'phase', phase: cliActivity.phase });
+      } else if (cliActivity?.phase === 'waiting_for_capacity') {
+        // Every slot of this CLI provider is busy; the round has not started.
+        onTurnEvent?.({ type: 'phase', phase: 'waiting_for_capacity', capacity: {
+          cli: typeof cliActivity.cli === 'string' ? cliActivity.cli : 'CLI',
+          limit: Number.isFinite(cliActivity.limit) ? cliActivity.limit : null,
+          ahead: Number.isFinite(cliActivity.ahead) ? cliActivity.ahead : 0,
+        } });
       }
       const cliToolName = typeof cliActivity?.toolName === 'string'
         ? cliActivity.toolName.trim()
