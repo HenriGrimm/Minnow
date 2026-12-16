@@ -64,9 +64,18 @@ export function getPanelTabs(state: ThreadSurfaceState, panel: SurfacePanel): Su
   return state.open.filter(id => getSurfacePanel(state, id) === panel);
 }
 
+/**
+ * A maximized side panel takes the thread's full width and leaves the bottom
+ * panel below it, like an editor area with its terminal panel. A maximized
+ * bottom panel takes everything.
+ */
+export function maximizeKeeps(state: ThreadSurfaceState, panel: SurfaceDock): boolean {
+  return !state.maximized || state.maximized === panel || (state.maximized === 'side' && panel === 'bottom');
+}
+
 export function isPanelVisible(state: ThreadSurfaceState, panel: SurfacePanel): boolean {
   if (panel === 'split') return state.split.dock !== null && isPanelVisible(state, state.split.dock);
-  return state[panel].shown && (!state.maximized || state.maximized === panel);
+  return state[panel].shown && maximizeKeeps(state, panel);
 }
 
 function normalizePanel(value: Partial<PanelState> | null | undefined): PanelState {
@@ -118,7 +127,7 @@ export function activateSurfaceTab(state: ThreadSurfaceState, panel: SurfacePane
   const dock = getSurfaceDock(state, panel);
   setPanelShown(state, dock, true);
   state.focused = panel;
-  if (state.maximized !== dock) state.maximized = null;
+  if (!maximizeKeeps(state, dock)) state.maximized = null;
 }
 
 function removeTabFromPanel(state: ThreadSurfaceState, panel: SurfacePanel, id: SurfaceId, tabs: SurfaceId[]): void {

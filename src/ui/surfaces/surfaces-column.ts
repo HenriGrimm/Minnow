@@ -26,7 +26,7 @@ import {
   activateSurfaceTab, closeSurfaceTab, contentTab, getPanelTabs, getSurfaceDock, getSurfacePanel, isPanelVisible,
   isSurfaceId, launcherPanelForKey, mergeSurfaceTabs, normalizeSurfaceState, openSurfaceTab, PANEL_SIZES,
   setPanelShown, splitSurfaceTabs, surfaceSize, surfaceSplitRatio, SURFACE_DOCKS, SURFACE_PANELS,
-  toggleMaximizedPanel, type ContentTabId, type LauncherSurfaceId, type SurfaceDock, type SurfaceId,
+  toggleMaximizedPanel, maximizeKeeps, type ContentTabId, type LauncherSurfaceId, type SurfaceDock, type SurfaceId,
   type SurfacePanel, type SurfaceTab, type ThreadSurfaceState,
 } from './surface-state';
 
@@ -818,7 +818,7 @@ export function toggleSurfacePanel(panel: SurfacePanel): void {
   const wasVisible = isPanelVisible(state, dock);
   const animateClose = wasVisible && !state.maximized;
   setPanelShown(state, dock, !wasVisible);
-  if (!wasVisible && state.maximized !== dock) state.maximized = null;
+  if (!wasVisible && !maximizeKeeps(state, dock)) state.maximized = null;
   persist();
   render(animateClose ? dock : undefined);
   if (!wasVisible) focusSelected(panel);

@@ -133,6 +133,17 @@ html:not(.mn-narrow) .mn-os-code-layer:has(.graphite-surfaces) > #codeStatusBar 
   border: 0;
 }
 
+/* A maximized side panel keeps the bottom panel (the terminal) below it at
+   full width, so Ctrl+` never restores or squeezes the maximized editor. */
+.workspace-split.graphite-surfaces[data-surface-max="side"][data-surface-bottom="true"]:not(.graphite-surfaces--phone) {
+  grid-template-rows: auto minmax(0, 1fr) var(--mn-graphite-bottom-size, 320px);
+}
+
+.graphite-surfaces[data-surface-max="side"] > .graphite-surface-panel--bottom:not([hidden]) {
+  grid-area: 3 / 1 / 4 / 2;
+  border-block-start: 1px solid var(--mn-border);
+}
+
 .graphite-surface-panel--split-dock {
   --mn-graphite-split-gap: 8px;
   display: grid;

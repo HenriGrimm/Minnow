@@ -59,6 +59,24 @@ test('maximizing hides other visible panels without closing their tabs', () => {
   assert.equal(state.maximized, null);
 });
 
+test('opening the terminal keeps a maximized side panel maximized', () => {
+  const state = normalizeSurfaceState();
+  openSurfaceTab(state, 'files');
+  toggleMaximizedPanel(state, 'side');
+  openSurfaceTab(state, 'terminal');
+  assert.equal(state.maximized, 'side');
+  assert.equal(isPanelVisible(state, 'side'), true);
+  assert.equal(isPanelVisible(state, 'bottom'), true);
+
+  setPanelShown(state, 'bottom', false);
+  assert.equal(state.maximized, 'side');
+  toggleMaximizedPanel(state, 'side');
+  setPanelShown(state, 'bottom', true);
+  toggleMaximizedPanel(state, 'bottom');
+  openSurfaceTab(state, 'files');
+  assert.equal(state.maximized, null);
+});
+
 test('letter keys target the most recent visible launcher', () => {
   const state = normalizeSurfaceState();
   assert.equal(launcherPanelForKey(state), undefined);

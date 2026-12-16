@@ -36,7 +36,7 @@ Environment copies can still point to shared databases or services. Use the proj
 
 ## Terminal
 
-Open **Terminal** from the panel launcher or use **Ctrl+`**. Before running a command that writes files, check the working directory with `pwd` in a Unix shell or `Get-Location` in PowerShell. A chat on a worktree uses a different checkout from the main folder. To change shells, search **Default shell** in Settings. Interrupt a running command with **Ctrl+C**.
+Open **Terminal** from the panel launcher or use **Ctrl+`**. When the side panel is maximized, the terminal opens below it and the side panel stays maximized. Before running a command that writes files, check the working directory with `pwd` in a Unix shell or `Get-Location` in PowerShell. A chat on a worktree uses a different checkout from the main folder. To change shells, search **Default shell** in Settings. Interrupt a running command with **Ctrl+C**.
 
 ## Dev servers
 
