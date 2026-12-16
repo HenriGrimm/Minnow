@@ -1,6 +1,6 @@
 /**
  * Settings → Data and privacy → Access: the one system-wide level (Manual / Auto / Full
- * access). Same level the composer pill and Shift+Tab change.
+ * access). Same level the composer pill and Ctrl+Shift+M change.
  *
  * (File keeps its historical name; it replaced the old "Filesystem access"
  * Workspace/Full-disk switch, which is now implied by the level.)

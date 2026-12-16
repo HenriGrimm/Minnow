@@ -25,7 +25,7 @@
 | **Enter** | Composer | Send, or steer the current run at its next step. |
 | **Mod+Enter** | Composer during a run | Queue a separate follow-up. |
 | **Shift+Enter** | Composer | Insert a newline. |
-| **Shift+Tab** | Composer | Change the permission level: Manual, then Auto, then Full access. |
+| **Ctrl+Shift+M** (**⌘⇧M** on macOS) | Composer | Change the permission level: Manual, then Auto, then Full access. Minnow asks before any less safe level. Shift+Tab moves focus as usual. |
 | **/** | Start of the composer | Open the skill picker. |
 | **1 / 2 / 3** | Pending tool approval | Choose the action shown on the card. |
 

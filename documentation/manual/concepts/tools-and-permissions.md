@@ -8,6 +8,8 @@ Choose how independently the agent can work using the permission control in the 
 | **Auto** | Let routine in-workspace work proceed. Minnow asks about actions it classifies as risky, destructive, remote, or outside the workspace. |
 | **Full access** | Run authorized actions without approval prompts. Hard limits, such as secret-store protection and turn restrictions, still apply. |
 
+Minnow asks before you move to a less safe level: from **Manual** to **Auto**, or to **Full access**. Moving to a safer level applies right away. In the composer, **Ctrl+Shift+M** (**⌘⇧M** on macOS) cycles the levels.
+
 The limit captured for a running turn or delegated agent still applies. Send a new turn to use a higher level. For one task with narrower scope, start the turn with **/ask** for read-only work or **/plan** to allow plan writes under `documentation/plans/`. Issue tools can still manage issues during **/plan**, with deletion blocked.
 
 ## Follow a tool call

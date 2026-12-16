@@ -21,6 +21,7 @@ export function shortcutCatalog(): ShortcutEntry[] {
   add('Chat', 'New chat', ['Mod+n']);
   add('Chat', 'Previous / next chat', ['Ctrl+ArrowUp', 'Ctrl+ArrowDown']);
   add('Chat', 'Model picker', ['Mod+m']);
+  add('Chat', 'Cycle permission level', ['Mod+Shift+m']);
   add('Chat', 'Send message / confirm focused action', ['Enter']);
   add('Chat', 'New line in composer', ['Shift+Enter']);
   add('Chat', 'Skill picker', ['/']);

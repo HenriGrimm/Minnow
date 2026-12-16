@@ -40,3 +40,15 @@ test('pill follows a level changed elsewhere once the window regains focus', asy
   await idle(); await idle();
   assert.equal(pill.dataset.level, 'auto');
 });
+
+test('Shift+Tab leaves the composer alone; Ctrl+Shift+M cycles, asking before a less safe level', async () => {
+  const { isPermissionCycleKey, confirmPermissionChange } = await import('../../src/ui/permission-level.ts');
+  const key = (init: Partial<KeyboardEvent>) => ({ key: 'm', shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...init });
+  assert.equal(isPermissionCycleKey(key({ key: 'Tab', shiftKey: true })), false);
+  assert.equal(isPermissionCycleKey(key({ key: 'M', shiftKey: true, ctrlKey: true })), true);
+  assert.equal(isPermissionCycleKey(key({ key: 'm', shiftKey: true, metaKey: true })), true);
+  assert.equal(isPermissionCycleKey(key({ key: 'm', ctrlKey: true })), false);
+  // Safer moves never ask (no dialog is mounted, so asking would hang).
+  assert.equal(await confirmPermissionChange('full', 'manual'), true);
+  assert.equal(await confirmPermissionChange('auto', 'auto'), true);
+});
