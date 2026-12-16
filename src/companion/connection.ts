@@ -1,6 +1,8 @@
 const RECONNECT_INTERVAL_MS = 5_000;
 const PROBE_TIMEOUT_MS = 4_000;
 
+type CompanionSession = { hostName?: string; device?: { id: string; name: string } };
+
 /**
  * Keep a paired device's view of the host current: connected, unreachable, or
  * revoked. The credential is an HttpOnly cookie, so only the host can end a
@@ -10,12 +12,14 @@ export function startCompanionConnectionMonitor(callbacks: {
   onConnectionChange: (connected: boolean) => void;
   onRevoked: () => void;
   /** Each successful probe's `/api/auth/session` payload. */
-  onSession?: (session: { hostName?: string; device?: { id: string; name: string } }) => void;
+  onSession?: (session: CompanionSession) => void;
 }): { ready: Promise<boolean>; stop: () => void } {
   let stopped = false;
   let inFlight = false;
   let controller: AbortController | undefined;
   let probeAgain = false;
+  /** Bumped when a probe is superseded (wake, bfcache restore) or the monitor stops. */
+  let generation = 0;
   let wasConnected: boolean | undefined;
   let resolveReady: (authorized: boolean) => void;
   const ready = new Promise<boolean>((resolve) => { resolveReady = resolve; });
@@ -33,6 +37,7 @@ export function startCompanionConnectionMonitor(callbacks: {
   const resume = () => {
     if (inFlight) {
       probeAgain = true;
+      generation += 1;
       controller?.abort();
     } else {
       probe();
@@ -41,6 +46,7 @@ export function startCompanionConnectionMonitor(callbacks: {
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    generation += 1;
     controller?.abort();
     window.clearInterval(timer);
     window.removeEventListener('online', resume);
@@ -54,6 +60,11 @@ export function startCompanionConnectionMonitor(callbacks: {
   const check = async () => {
     if (stopped || inFlight) return;
     inFlight = true;
+    const probeGeneration = generation;
+    // A superseded probe may still resolve (or finish decoding its body) after
+    // its replacement started: it must not publish state or settle `ready`.
+    // A timeout is not a supersede; it reports the host as unreachable.
+    const current = () => !stopped && probeGeneration === generation;
     controller = new AbortController();
     const timeout = window.setTimeout(() => controller?.abort(), PROBE_TIMEOUT_MS);
     try {
@@ -62,21 +73,24 @@ export function startCompanionConnectionMonitor(callbacks: {
         credentials: 'same-origin',
         signal: controller.signal,
       });
-      if (stopped) return;
+      if (!current()) return;
       if (response.status === 401 && response.headers.get('X-Minnow-Auth') === 'required') {
         stop();
         callbacks.onRevoked();
         return;
       }
+      let session: CompanionSession | undefined;
       if (response.ok && callbacks.onSession) {
-        try { callbacks.onSession(await response.clone().json()); } catch { /* not JSON */ }
+        try { session = await response.clone().json(); } catch { /* not JSON */ }
+        if (!current()) return;
+        if (session) callbacks.onSession(session);
       }
       callbacks.onConnectionChange(response.ok);
       if (response.ok && wasConnected === false) window.dispatchEvent(new Event('minnow-host-reconnected'));
       wasConnected = response.ok;
       if (response.ok) resolveReady(true);
     } catch {
-      if (!stopped) {
+      if (current()) {
         wasConnected = false;
         callbacks.onConnectionChange(false);
       }

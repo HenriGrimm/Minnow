@@ -53,7 +53,7 @@ mock.module('../../src/state/sessions.ts', {
   namedExports: { getActiveChat: () => parent, scheduleSaveSessions: () => {}, touchChat: () => {} },
 });
 mock.module('../../src/providers/store.ts', {
-  namedExports: { listProviders: async () => ({ providers: [{ id: 'chat-host' }] }) },
+  namedExports: { listProviders: async () => ({ providers: [{ id: 'chat-host' }] }), getCachedProviderList: () => null },
 });
 mock.module('../../src/api/models.ts', {
   namedExports: { populateMultiProviderModelSelect: async (select: HTMLSelectElement) => {

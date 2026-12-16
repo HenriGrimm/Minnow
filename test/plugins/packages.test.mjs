@@ -112,7 +112,7 @@ test('disable terminates running handlers; skills revoke; removal clears credent
   assert.equal(JSON.parse((await load({ query: 'plugin-hello-helper' })).result).skills[0].id, 'plugin-hello-helper');
   await fs.writeFile(path.join(temp, 'hello/SKILL.md'), '---\nname: plugin-hello-helper\ndescription: Test helper\ndisable-model-invocation: true\n---\nUse the hello tool.');
   await managePackage({ action: 'reload', id: 'hello' });
-  assert.match((await load({ id: 'plugin-hello-helper' })).result, /explicit user invocation/);
+  assert.equal(JSON.parse((await load({ id: 'plugin-hello-helper' })).result).user_invoked_only, true);
   assert.equal(JSON.parse((await load({ query: 'plugin-hello-helper' })).result).total, 0);
   const pending = executePackageTool('plugin__hello__greet', { name: 'Ada' });
   const rejection = assert.rejects(pending, /disabled|changed/);

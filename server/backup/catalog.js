@@ -240,6 +240,8 @@ export const RESTORE_STAGING_DIRNAME = 'restore-staging';
 export const PRE_RESTORE_DIRNAME = 'pre-restore';
 export const RESTORE_PENDING_FILENAME = 'restore-pending.json';
 export const RESTORE_LAST_FILENAME = 'restore-last.json';
+/** Held while a restore intent (stage, Undo, Cancel, Try again, Discard) is published. */
+export const RESTORE_LOCK_FILENAME = 'restore-intent.lock';
 
 /** Restore bookkeeping: never archived, never swapped. */
 export const RESTORE_OWN_ENTRIES = [
@@ -247,6 +249,7 @@ export const RESTORE_OWN_ENTRIES = [
   PRE_RESTORE_DIRNAME,
   RESTORE_PENDING_FILENAME,
   RESTORE_LAST_FILENAME,
+  RESTORE_LOCK_FILENAME,
 ];
 
 /** Basename patterns that are never archived wherever they appear. */

@@ -417,12 +417,41 @@ function applyRestore(home, marker, journal) {
 }
 
 /**
+ * Whether undoing this restore needs data it set aside. A restore into an
+ * empty home only added roots (and loose files): undoing it removes them, so
+ * it needs nothing from before.
+ * @param {Record<string, any>} last
+ */
+function restoreNeedsPriorData(last) {
+  const roots = Array.isArray(last.roots) ? last.roots : [];
+  const createdRoots = new Set(Array.isArray(last.createdRoots) ? last.createdRoots : []);
+  if (roots.some((root) => !createdRoots.has(root.path))) return true;
+  if (Array.isArray(last.setAside) && last.setAside.length > 0) return true;
+  const looseFiles = Array.isArray(last.looseFiles) ? last.looseFiles : [];
+  // Older records do not say which loose files were new: assume they replaced something.
+  const createdLoose = new Set(Array.isArray(last.createdLooseFiles) ? last.createdLooseFiles : []);
+  return looseFiles.some((rel) => !createdLoose.has(rel));
+}
+
+/**
+ * Whether the last restore can be undone: it has not been, and either the data
+ * from before it is still on disk or it needs none.
+ * @param {string} home
+ * @param {Record<string, any> | null | undefined} last
+ */
+export function canUndoRestore(home, last) {
+  if (!last || last.rolledBackAt) return false;
+  if (last.preRestoreDir && exists(preRestoreDir(home, last.id))) return true;
+  return !restoreNeedsPriorData(last);
+}
+
+/**
  * @param {string} home
  * @param {Record<string, any>} last
  */
 function applyRollback(home, last, journal) {
   const parked = preRestoreDir(home, last.id);
-  if (!exists(parked)) {
+  if (!exists(parked) && restoreNeedsPriorData(last)) {
     throw new Error('The data from before the restore is no longer on disk, so it cannot be put back.');
   }
   const undone = path.join(parked, UNDONE_DIRNAME);
@@ -533,6 +562,11 @@ export function applyPendingRestore(options = {}) {
           .filter((root) => exists(path.join(home, ...root.path.split('/'))))
           .map((root) => root.path),
       );
+      const looseBefore = new Set(
+        (Array.isArray(marker.looseFiles) ? marker.looseFiles : [])
+          .map(String)
+          .filter((rel) => exists(path.join(home, ...rel.split('/')))),
+      );
       const result = applyRestore(home, marker, journal);
       writeJsonFile(restoreLastPath(home), {
         version: 1,
@@ -545,6 +579,7 @@ export function applyPendingRestore(options = {}) {
           .map((root) => root.path)
           .filter((rootPath) => !liveBefore.has(rootPath)),
         looseFiles: marker.looseFiles ?? [],
+        createdLooseFiles: (marker.looseFiles ?? []).map(String).filter((rel) => !looseBefore.has(rel)),
         includeCredentials: marker.includeCredentials === true,
         setAside: result.setAside,
         keyChanged: result.keyChanged,
