@@ -42,3 +42,24 @@ describe('background run exit', () => {
     }
   });
 });
+
+describe('command exit status on the tool row', () => {
+  test('a non-zero exit is coloured as a failure but stays visible', async () => {
+    const window = setupDom();
+    try {
+      const { renderToolResult } = await import('../../src/ui/tool-messages.ts');
+      const wrap = renderToolCall('execute_command', { command: 'npm test' });
+      document.getElementById('chatArea')!.appendChild(wrap);
+      renderToolResult(wrap, 'npm test (exit 1)\n\nstderr:\n1 failing', undefined, { command: 'npm test' });
+      assert.equal(wrap.hidden, false);
+      assert.equal(wrap.classList.contains('tool-call-msg--fail'), true);
+
+      const ok = renderToolCall('execute_command', { command: 'npm test' });
+      document.getElementById('chatArea')!.appendChild(ok);
+      renderToolResult(ok, 'npm test (exit 0)\n\n(no output)', undefined, { command: 'npm test' });
+      assert.equal(ok.classList.contains('tool-call-msg--ok'), true);
+    } finally {
+      window.close();
+    }
+  });
+});

@@ -7,7 +7,7 @@ import { formatAskQuestionResultAsListItems } from './format-ask-question-result
 import { createIcon } from './icon';
 import { syncToolCallBatchForRow } from './tool-call-batch';
 import { syncToolRowShots } from './chat-screenshots';
-import { isToolResultFailure } from '../lib/tool-result-failure';
+import { isCommandTool, isFailedCommandResult, isToolResultFailure } from '../lib/tool-result-failure';
 import { isFacadeToolName, unwrapFacadeToolCall } from '../lib/facade-tool-call';
 import { resolveChatWorktreeRoot } from '../state/chat-worktree';
 import { sessionState } from '../state/sessions';
@@ -904,14 +904,18 @@ export function renderToolResult(
   wrap.setAttribute('role', 'status');
   wrap.setAttribute('aria-live', 'polite');
   wrap.removeAttribute('aria-busy');
-  wrap.classList.toggle('tool-call-msg--fail', failed);
-  wrap.classList.toggle('tool-call-msg--ok', !failed);
-  summary.classList.toggle('tool-call-summary--fail', failed);
-  summary.classList.toggle('tool-call-summary--ok', !failed);
+  // A command that ran and exited non-zero is not an Error: result (the
+  // output matters), but it is not a success either: colour it like one.
+  const shownFailed = failed || (isCommandTool(facadeName ? unwrapFacadeToolCall(facadeName, toolArgs).name : toolName)
+    && isFailedCommandResult(result));
+  wrap.classList.toggle('tool-call-msg--fail', shownFailed);
+  wrap.classList.toggle('tool-call-msg--ok', !shownFailed);
+  summary.classList.toggle('tool-call-summary--fail', shownFailed);
+  summary.classList.toggle('tool-call-summary--ok', !shownFailed);
   summary.classList.remove('tool-call-summary--running');
 
   statusGlyph.innerHTML = '';
-  statusGlyph.classList.toggle('tool-call-status--fail', failed);
+  statusGlyph.classList.toggle('tool-call-status--fail', shownFailed);
   statusGlyph.appendChild(
     createIcon(getToolIcon(toolName), { className: 'tool-call-icon', size: 15 }),
   );

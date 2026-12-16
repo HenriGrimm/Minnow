@@ -311,6 +311,8 @@
 .chat-work__detail { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-work__detail:not(:empty)::before { content: '· '; }
 .chat-work__item + .chat-work__item::before { content: ' · '; }
+.chat-work__item[data-kind='failed'] { color: var(--mn-danger); }
+.chat-work__item[data-kind='failed']::before { color: var(--mn-fg-muted); }
 .chat-work__activity { flex-basis: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--mn-fg-muted); }
 .chat-work__activity:empty { display: none; }
 
