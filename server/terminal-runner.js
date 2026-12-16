@@ -33,6 +33,7 @@ import {
   updateRunIndexEntry,
 } from './terminal/run-index.js';
 import { getEffectiveAddedFolders, getEffectiveWorkspaceRoot, isOutsideAccessAllowed } from './runtime/path-access.js';
+import { buildUserChildEnv } from './terminal/child-env.js';
 
 export const MAX_TERMINAL_BUFFER_BYTES = 2 * 1024 * 1024;
 
@@ -134,19 +135,19 @@ function emit(state, event) {
 }
 
 /**
- * Merge Git Bash MSYS keys (and any other one-shot env) with caller overrides.
- * Undefined means inherit process.env unchanged.
+ * Environment for an agent or background command: Minnow's own keys are
+ * dropped (see child-env.js), then Git Bash MSYS keys and caller overrides
+ * are layered on top.
  * @param {NodeJS.ProcessEnv | Record<string, string> | undefined} spawnEnv
  * @param {Record<string, string> | undefined} envOverrides
- * @returns {NodeJS.ProcessEnv | undefined}
+ * @returns {Record<string, string>}
  */
 function mergeRunSpawnEnv(spawnEnv, envOverrides) {
   const fromSpawn =
     spawnEnv && typeof spawnEnv === 'object' ? spawnEnv : null;
   const fromCaller =
     envOverrides && typeof envOverrides === 'object' ? envOverrides : null;
-  if (!fromSpawn && !fromCaller) return undefined;
-  return { ...process.env, ...fromSpawn, ...fromCaller };
+  return buildUserChildEnv(process.env, fromSpawn, fromCaller);
 }
 
 /** @type {Map<string, Promise<void>>} */
@@ -376,6 +377,7 @@ export async function createRun({
         shell: spawnTarget.shell,
         killTree: killProcessTree,
         env: mergeRunSpawnEnv(spawnTarget.env, envOverrides),
+        inheritEnv: false,
         onSpawn: (child) => {
           state.child = child;
           if (child.pid) void updateRunIndexEntry(runId, { pid: child.pid });
@@ -543,8 +545,7 @@ export async function createBackgroundRun({
   const useShell = spawnTarget.shell;
   const spawnCwd = spawnTarget.cwd ?? cwd;
 
-  const mergedEnv = mergeRunSpawnEnv(spawnTarget.env, envOverrides);
-  const childEnv = mergedEnv ?? process.env;
+  const childEnv = mergeRunSpawnEnv(spawnTarget.env, envOverrides);
 
   const child = spawn(execCommand, execArgs, {
     cwd: spawnCwd,
