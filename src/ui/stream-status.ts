@@ -38,6 +38,29 @@ export const STREAM_LABEL_GENERATING = 'Generating response…';
 /** Visible while reasoning SSE is active (thought bubbles are primary). */
 export const STREAM_LABEL_THINKING = 'Thinking…';
 
+/**
+ * Waiting with no sign of life. Nothing changes for the first seconds; then
+ * the label says what is happening with a clock, and after a while it offers
+ * a way out (SAP busy-state pattern; usability review item 6).
+ */
+export const STREAM_LABEL_WAITING_FOR_MODEL = 'Waiting for the model';
+export const STREAM_LABEL_NO_RESPONSE = 'Still no response';
+export const STREAM_STALL_CLOCK_MS = 5_000;
+export const STREAM_STALL_ACTIONS_MS = 30_000;
+
+/** "0:12", "1:05", "12:00". */
+export function formatWaitClock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+
+/** What the waiting row shows after `waitedMs` with no progress. */
+export function stallStatus(waitedMs: number): { label: string; clock: string; actions: boolean } | null {
+  if (waitedMs < STREAM_STALL_CLOCK_MS) return null;
+  const actions = waitedMs >= STREAM_STALL_ACTIONS_MS;
+  return { label: actions ? STREAM_LABEL_NO_RESPONSE : STREAM_LABEL_WAITING_FOR_MODEL, clock: formatWaitClock(waitedMs), actions };
+}
+
 const LABEL_BY_PHASE: Record<
   'loading_model' | 'waiting_for_capacity' | 'prompt_processing' | 'generating' | 'thinking',
   string
@@ -117,6 +140,73 @@ export function attachStreamStatus(wrap: HTMLElement): StreamingStatusHandle {
 
   let disposed = false;
   let currentPhase: StreamPhase = 'generating';
+  /** When the row last showed progress while waiting for the first token. */
+  let waitingSince = Date.now();
+  let stallShown: ReturnType<typeof stallStatus> = null;
+  let stallTimer: ReturnType<typeof setInterval> | undefined;
+  let hasRuntimeDetail = false;
+  let actionsEl: HTMLElement | null = null;
+
+  const clearStall = (): void => {
+    if (stallShown) {
+      stallShown = null;
+      statusEl.classList.remove('stream-status--stalled');
+      actionsEl?.remove();
+      actionsEl = null;
+      const text = LABEL_BY_PHASE[currentPhase as keyof typeof LABEL_BY_PHASE];
+      if (text) setActivityShimmerText(labelEl, text, '', { transition: true });
+      if (currentPhase !== 'thinking') elapsedEl.hidden = true;
+    }
+  };
+
+  /** Any sign of life restarts the clock. */
+  const noteProgress = (): void => {
+    waitingSince = Date.now();
+    clearStall();
+  };
+
+  const buildActions = (): HTMLElement => {
+    const row = document.createElement('span');
+    row.className = 'stream-status__actions';
+    const stop = document.createElement('button');
+    stop.type = 'button';
+    stop.className = 'stream-status__action';
+    stop.textContent = 'Stop';
+    stop.addEventListener('click', () => {
+      void import('../chat/stop-generation').then((m) => m.stopGeneration());
+    });
+    const switchModel = document.createElement('button');
+    switchModel.type = 'button';
+    switchModel.className = 'stream-status__action';
+    switchModel.textContent = 'Switch model';
+    switchModel.addEventListener('click', () => {
+      void import('./composer-model-trigger').then((m) => m.openActiveChatModelSelect());
+    });
+    row.append(stop, switchModel);
+    return row;
+  };
+
+  const tickStall = (): void => {
+    if (disposed) return;
+    const waiting = currentPhase === 'generating' && !hasRuntimeDetail;
+    if (!waiting) { clearStall(); return; }
+    const next = stallStatus(Date.now() - waitingSince);
+    if (!next) return;
+    if (!stallShown || stallShown.label !== next.label) {
+      statusEl.classList.add('stream-status--stalled');
+      setActivityShimmerText(labelEl, next.label, '', { transition: true });
+    }
+    elapsedEl.textContent = ` · ${next.clock}`;
+    elapsedEl.hidden = false;
+    if (next.actions && !actionsEl) {
+      actionsEl = buildActions();
+      statusEl.appendChild(actionsEl);
+    }
+    stallShown = next;
+  };
+  stallTimer = setInterval(tickStall, 1_000);
+  // Tests run this under Node; a forgotten row must not keep the process alive.
+  (stallTimer as { unref?: () => void }).unref?.();
 
   const syncElapsedVisibility = (): void => {
     const show =
@@ -126,6 +216,7 @@ export function attachStreamStatus(wrap: HTMLElement): StreamingStatusHandle {
 
   const setThinkingElapsed = (ms: number | null): void => {
     if (disposed) return;
+    noteProgress();
     if (ms == null || ms <= 0) {
       elapsedEl.textContent = '';
       elapsedEl.hidden = true;
@@ -138,6 +229,9 @@ export function attachStreamStatus(wrap: HTMLElement): StreamingStatusHandle {
   const setRuntimeDetail = (detail: string | null): void => {
     if (disposed) return;
     const text = detail?.trim() ? ` ${detail.trim()}` : '';
+    // A running tool or a token count is progress, not a stall.
+    if (text !== (detailEl.textContent ?? '') || Boolean(text) !== hasRuntimeDetail) noteProgress();
+    hasRuntimeDetail = Boolean(text);
     if (detailEl.textContent === text) {
       syncToolStartDetail(wrap, text);
       return;
@@ -150,9 +244,12 @@ export function attachStreamStatus(wrap: HTMLElement): StreamingStatusHandle {
   const setPhase = (phase: StreamPhase, label?: string): void => {
     if (disposed) return;
     if (phase === currentPhase && phase === 'prose' && wrap.dataset.streamPhase === phase && detailEl.hidden && elapsedEl.hidden) return;
+    if (phase !== currentPhase) noteProgress();
     currentPhase = phase;
 
     if (phase === 'prose' || phase === 'done') {
+      clearStall();
+      if (phase === 'done' && stallTimer) { clearInterval(stallTimer); stallTimer = undefined; }
       elapsedEl.textContent = '';
       elapsedEl.hidden = true;
       detailEl.textContent = '';
@@ -166,7 +263,7 @@ export function attachStreamStatus(wrap: HTMLElement): StreamingStatusHandle {
     syncPendingStreamStatusVisibility(wrap, statusEl);
     statusEl.setAttribute('aria-busy', 'true');
     const text = label?.trim() || LABEL_BY_PHASE[phase];
-    if (labelEl.textContent !== text) {
+    if (labelEl.textContent !== text && !stallShown) {
       statusEl.classList.remove(
         'stream-status--loading-model',
         'stream-status--waiting-for-capacity',
@@ -187,6 +284,8 @@ export function attachStreamStatus(wrap: HTMLElement): StreamingStatusHandle {
 
   const dispose = (): void => {
     disposed = true;
+    if (stallTimer) clearInterval(stallTimer);
+    stallTimer = undefined;
     statusEl.remove();
     delete wrap.dataset.streamPhase;
   };

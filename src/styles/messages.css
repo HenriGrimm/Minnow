@@ -451,6 +451,38 @@
   color: var(--mn-fg-muted);
 }
 
+/* No sign of life for a while: say so, with a clock, then offer a way out. */
+.stream-status--stalled .stream-status__elapsed {
+  font-size: inherit;
+}
+
+.stream-status__actions {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: 4px;
+}
+
+.stream-status__action {
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--mn-border-strong);
+  background: transparent;
+  color: var(--mn-fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.stream-status__action:hover {
+  background: var(--mn-menu-hover-bg);
+}
+
+.stream-status__action:focus-visible {
+  outline: 2px solid var(--mn-accent);
+  outline-offset: 2px;
+}
+
 /* Runtime detail beside the phase label: prefill percent, then the token count. */
 .stream-status__detail {
   font-size: 11px;
