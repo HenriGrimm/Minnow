@@ -119,7 +119,10 @@ describe('multi-repo chat worktrees', () => {
     const removed = await inWorkspace(() => removeChatWorktree({ chatId: 'c2' }));
     assert.equal(removed.ok, true);
     await assert.rejects(fs.access(enabled.path));
-    assert.doesNotMatch(git(path.join(root, 'frontend'), 'worktree', 'list'), /Conflict|c2/);
+    // Match the mirror's own folder and branch; a bare /c2/ also matched commit hashes like 5604c21.
+    const worktrees = git(path.join(root, 'frontend'), 'worktree', 'list');
+    assert.doesNotMatch(worktrees, new RegExp(`[\\\\/]${path.basename(enabled.path)}[\\\\/]`));
+    assert.equal(worktrees.includes(`[${enabled.branch}]`), false, worktrees);
   });
 
   test('git init refuses a folder of repos', async () => {
