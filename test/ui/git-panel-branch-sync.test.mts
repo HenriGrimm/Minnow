@@ -349,6 +349,43 @@ test('sidebar saves changes on the source branch and offers restore after switch
   assert.ok(calls.some((call) => Array.isArray(call) && call[0] === 'restore'));
 });
 
+test('switching from the panel warns once about running chats, and cancelling sends nothing (#1473)', async () => {
+  const { streamingChatIds } = await import('../../src/app-state.ts');
+  panel.setGitPanelCwd(undefined);
+  featureWorktreeExists = false;
+  sessions.setSessionStateForTests({ chats: [{ id: 'busy', name: 'Busy', workspacePath: '/workspace', messages: [] }] } as never);
+  streamingChatIds.add('busy');
+  try {
+    await panel.openGitSidePanel();
+    const waitFor = async (condition: () => boolean) => {
+      for (let i = 0; i < 100 && !condition(); i++) await new Promise((r) => setTimeout(r, 5));
+      assert.ok(condition());
+    };
+    const pick = (name: string) => {
+      if (!document.querySelector('.git-checkout__item')) document.getElementById('gitCheckoutTrigger')!.click();
+      [...document.querySelectorAll<HTMLButtonElement>('.git-checkout__item')].find((b) => b.textContent?.includes(name))!.click();
+    };
+    confirmed = false;
+    pick('feature');
+    await waitFor(() => calls.some((call) => Array.isArray(call) && call[0] === 'confirm'));
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(calls.some((call) => Array.isArray(call) && call[0] === 'switch'), false);
+    assert.equal(workspaceBranch, 'main');
+
+    calls.length = 0;
+    confirmed = true;
+    statusResult = { ok: true, unstaged: [{ path: 'work.ts', status: 'M' }] };
+    await panel.refreshGitPanel();
+    pick('feature');
+    await waitFor(() => Boolean(document.querySelector('.git-checkout__choice')));
+    [...document.querySelectorAll<HTMLButtonElement>('.git-checkout__choice')].find((b) => b.textContent?.includes('Leave changes'))!.click();
+    await waitFor(() => workspaceBranch === 'feature');
+    assert.equal(calls.filter((call) => Array.isArray(call) && call[0] === 'confirm').length, 1);
+  } finally {
+    streamingChatIds.delete('busy');
+  }
+});
+
 test('81 unchanged files survive polling without subtree deletion or lost collapse state', async () => {
   statusResult = { ok: true, unstaged: Array.from({ length: 81 }, (_, i) => ({ path: `src/file-${i}.ts`, status: 'M' })) };
   await panel.openGitSidePanel();

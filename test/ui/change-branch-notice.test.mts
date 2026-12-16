@@ -62,6 +62,13 @@ test('only running chats sharing the local checkout warn, with Windows path equa
   const all = [chat('local', 'C:/repo'), chat('worktree', 'C:/repo', 'C:/slots/one'), chat('other', 'C:/other'), chat('idle', 'C:/repo'), chat('case', 'c:\\REPO\\', 'C:/repo')];
   assert.deepEqual(runningChatsInCheckout(all, 'c:/repo', id => id !== 'idle').map(c => c.id), ['local', 'case']);
 });
+test('a chat running in its own worktree, or in the workspace around a child checkout, warns; a sibling does not (#1473)', () => {
+  const all = [chat('owner', '/repo', '/slots/one'), chat('root', '/repo'), chat('sibling', '/repo', '/slots/two'), chat('prefix', '/repo-other')];
+  const busy = () => true;
+  assert.deepEqual(runningChatsInCheckout(all, '/slots/one', busy).map(c => c.id), ['owner']);
+  assert.deepEqual(runningChatsInCheckout(all, '/repo/packages/api', busy).map(c => c.id), ['root']);
+  assert.deepEqual(runningChatsInCheckout(all, 'C:/elsewhere', busy).map(c => c.id), []);
+});
 test('cancelling the active-chat warning prevents any checkout', async () => {
   chats.push(chat('local')); running.add('local'); confirm = false;
   assert.equal(await switchToChangeBranch(checkout), false);

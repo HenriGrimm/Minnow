@@ -88,6 +88,48 @@ test('failed leave checkout rolls back files and staging without leaving a redun
   assert.deepEqual((await checkoutSavedChanges({ cwd })).savedChanges, []);
 });
 
+for (const dirtyHandling of ['bring', 'leave']) {
+  test(`a missing branch named like a file changes nothing under ${dirtyHandling} (#1473)`, async (t) => {
+    const { cwd, git } = await fixture(t);
+    await fs.writeFile(path.join(cwd, 'docs'), 'committed\n');
+    await git('add', 'docs'); await git('commit', '-m', 'docs');
+    await fs.writeFile(path.join(cwd, 'docs'), 'unsaved edit\n');
+    await fs.writeFile(path.join(cwd, 'tracked.txt'), 'staged\n'); await git('add', 'tracked.txt');
+    const head = await git('rev-parse', 'HEAD');
+    const index = await git('ls-files', '--stage');
+    const stashes = await git('stash', 'list');
+    const result = await checkoutSwitch({ cwd, branch: 'docs', expectedBranch: 'main', dirtyHandling });
+    assert.equal(result.ok, false);
+    assert.equal(result.code, 'missing_ref');
+    assert.equal(await git('rev-parse', 'HEAD'), head);
+    assert.equal(await git('branch', '--show-current'), 'main');
+    assert.equal(await git('ls-files', '--stage'), index);
+    assert.equal(await fs.readFile(path.join(cwd, 'docs'), 'utf8'), 'unsaved edit\n');
+    assert.equal(await git('stash', 'list'), stashes);
+  });
+}
+
+test('a branch that shares its name with a file switches the branch and leaves the file alone', async (t) => {
+  const { cwd, git } = await fixture(t);
+  await git('branch', 'tracked.txt');
+  await git('switch', 'feature');
+  const result = await checkoutSwitch({ cwd, branch: 'tracked.txt', expectedBranch: 'feature' });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(result.branch, 'tracked.txt');
+  assert.equal(await git('branch', '--show-current'), 'tracked.txt');
+  assert.equal(await fs.readFile(path.join(cwd, 'tracked.txt'), 'utf8'), 'base\n');
+});
+
+test('a branch-only request for a remote-tracking branch creates the local branch with its upstream', async (t) => {
+  const { cwd, git } = await fixture(t);
+  await git('remote', 'add', 'upstream', cwd);
+  await git('update-ref', 'refs/remotes/upstream/fix/search', 'HEAD');
+  const result = await checkoutSwitch({ cwd, branch: 'fix/search', expectedBranch: 'main' });
+  assert.equal(result.ok, true, result.error);
+  assert.equal(await git('branch', '--show-current'), 'fix/search');
+  assert.equal(await git('rev-parse', '--abbrev-ref', '@{upstream}'), 'upstream/fix/search');
+});
+
 test('switching with Leave preserves a pending merge after its conflicts are staged', async (t) => {
   const { cwd, git } = await fixture(t);
   const file = path.join(cwd, 'tracked.txt');

@@ -124,6 +124,21 @@ async function currentBranch(cwd) {
   return head.code === 0 ? head.stdout.trim() : 'HEAD';
 }
 
+/**
+ * Whether `name` is a branch this checkout can switch to: a local branch, or
+ * a remote-tracking branch `git switch` turns into one. Never a file path,
+ * tag or commit, so a branch-only request cannot restore files (#1473).
+ */
+async function branchTargetExists(cwd, name) {
+  if ((await git(cwd, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`])).code === 0) return true;
+  const remotes = await git(cwd, ['remote']);
+  if (remotes.code !== 0) return false;
+  for (const remote of remotes.stdout.split('\n').map((line) => line.trim()).filter(Boolean)) {
+    if ((await git(cwd, ['rev-parse', '--verify', '--quiet', `refs/remotes/${remote}/${name}`])).code === 0) return true;
+  }
+  return false;
+}
+
 async function inspect(cwd) {
   const branch = await currentBranch(cwd);
   const state = await git(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
@@ -249,6 +264,10 @@ export async function checkoutSwitch({ cwd, branch, pullRequest, create, startPo
         };
       }
     }
+    // Before anything is stashed: a missing branch leaves HEAD, index, files and stashes alone.
+    if (!isPull && !create && !(await branchTargetExists(ctx.cwd, target))) {
+      return { ok: false, code: 'missing_ref', branch: state.branch, error: `There is no branch named ${target}. Nothing was changed.` };
+    }
     const mirrorBranch = await mirrorBranchForCheckout(ctx.cwd);
     if (mirrorBranch && (isPull || create || target !== mirrorBranch)) {
       return { ok: false, error: `This chat’s worktree uses ${mirrorBranch}. Open another checkout in Source Control to switch branches.` };
@@ -273,11 +292,13 @@ export async function checkoutSwitch({ cwd, branch, pullRequest, create, startPo
         return { ok: false, error: 'Some changes could not be saved. The branch was not switched; your saved stash is retained.' };
       }
     }
-    const args = create ? ['checkout', '-b', target, ...(startPoint ? [startPoint] : [])] : ['checkout', target];
+    // `git switch` only ever changes branches; `git checkout <name>` falls back
+    // to restoring a path of that name over local edits.
+    const args = create ? ['switch', '-c', target, ...(startPoint ? [startPoint] : [])] : ['switch', target];
     const result = gate
       ? await checkoutForgePullRequest(gate, pullRequest.number)
       : await git(ctx.cwd, args).then((r) => ({ ok: r.code === 0, error: r.code === 0 ? undefined : error(r) }));
-    const checkedOutBranch = gate ? await currentBranch(ctx.cwd) : target;
+    const checkedOutBranch = await currentBranch(ctx.cwd);
     if (!result.ok) {
       if (gate && checkedOutBranch !== state.branch) {
         const stash = saved ? ` Your changes remain saved on ${state.branch}.` : '';
@@ -293,6 +314,11 @@ export async function checkoutSwitch({ cwd, branch, pullRequest, create, startPo
         }
       }
       return { ok: false, ...failure, error: result.error };
+    }
+    // Acknowledge only the switch that happened.
+    if (!gate && checkedOutBranch !== target) {
+      const stash = saved ? ` Your changes remain saved on ${state.branch}.` : '';
+      return { ok: false, code: 'partial', branch: checkedOutBranch, error: `Git reported success but the checkout is on ${checkedOutBranch}, not ${target}.${stash}` };
     }
     return { ok: true, branch: checkedOutBranch };
   });

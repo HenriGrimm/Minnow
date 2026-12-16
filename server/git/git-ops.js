@@ -1508,16 +1508,23 @@ export async function checkout({ cwd, branch, create, startPoint } = {}) {
   const name = create ? slugifyGitRefName(branch, 'branch') : branch.trim();
   const mirrorBranch = await mirrorBranchForCheckout(repo.cwd);
   if (mirrorBranch && (create || name !== mirrorBranch)) return { ok: false, error: `This chat’s worktree uses ${mirrorBranch}. Open another checkout to switch branches.` };
+  if (name.startsWith('-')) return { ok: false, error: 'Invalid branch name' };
+  // Branch-only: `git checkout <name>` would restore a file of that name over local edits (#1473).
   const args = create
-    ? ['checkout', '-b', name]
-    : ['checkout', name];
+    ? ['switch', '-c', name]
+    : ['switch', name];
   if (create && startPoint && typeof startPoint === 'string' && startPoint.trim()) {
+    if (startPoint.trim().startsWith('-')) return { ok: false, error: 'Invalid start point' };
     args.push(startPoint.trim());
   }
   const result = await withWorktreeMutation(repo.cwd, () => git(args, repo.cwd));
   if (result.code !== 0) {
-    return { ok: false, error: processError(result) };
+    const message = processError(result);
+    return { ok: false, error: message, ...(/invalid reference|not a valid (?:object name|ref)|did not match any/i.test(message) ? { code: 'missing_ref' } : {}) };
   }
+  const head = await git(['symbolic-ref', '--short', '-q', 'HEAD'], repo.cwd);
+  const actual = head.code === 0 ? (head.stdout ?? '').trim() : 'HEAD';
+  if (actual !== name) return { ok: false, code: 'partial', branch: actual, error: `The checkout is on ${actual}, not ${name}.` };
 
   return { ok: true, branch: name };
 }

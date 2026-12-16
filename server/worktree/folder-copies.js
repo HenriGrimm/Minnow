@@ -376,8 +376,17 @@ async function removeUnlocked({ main, checkout, folders, discard }) {
     }
     try {
       if (state.state !== 'missing') {
+        // A locked checkout is kept whole: its registration, record and files stay (#1473).
+        if (await isLockedWorktree(row.source, row.worktreePath)) {
+          Object.assign(result, { ok: false, error: `${row.name} is locked in Git, so it was kept. Unlock it with git worktree unlock, then remove it again.` });
+          continue;
+        }
         await unlinkTreeLinks(row.worktreePath);
-        await git(row.source, ['worktree', 'remove', '--force', row.worktreePath]);
+        const removed = await git(row.source, ['worktree', 'remove', '--force', row.worktreePath]);
+        if (removed.code !== 0 && /locked working tree/i.test(`${removed.stderr ?? ''}${removed.stdout ?? ''}`)) {
+          Object.assign(result, { ok: false, error: `${row.name} is locked in Git, so it was kept. Unlock it with git worktree unlock, then remove it again.` });
+          continue;
+        }
         await removeCheckoutTree(row.worktreePath);
       }
       await git(row.source, ['worktree', 'prune']);
@@ -391,6 +400,19 @@ async function removeUnlocked({ main, checkout, folders, discard }) {
   const kept = repos.filter((row) => row.ok && row.unmerged).map(({ name, branch, unmerged }) => ({ name, branch, commits: unmerged }));
   return { ok: !stuck.size, removed: !stuck.size && whole, path: checkout, repos, kept, ...cleanup,
     ...(stuck.size ? { error: repos.filter((row) => !row.ok).map((row) => row.error).join('\n') } : {}) };
+}
+
+/** True when Git has the worktree at `at` locked (`git worktree lock`). */
+async function isLockedWorktree(source, at) {
+  const listed = await git(source, ['worktree', 'list', '--porcelain']);
+  if (listed.code !== 0) return false;
+  let inTarget = false;
+  for (const raw of String(listed.stdout ?? '').split('\n')) {
+    const line = raw.trimEnd();
+    if (line.startsWith('worktree ')) inTarget = same(line.slice('worktree '.length), at);
+    else if (inTarget && (line === 'locked' || line.startsWith('locked '))) return true;
+  }
+  return false;
 }
 
 /** Make the manifests say what is still there, and drop containers that are empty. */

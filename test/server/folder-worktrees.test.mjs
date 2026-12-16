@@ -331,6 +331,26 @@ describe('worktree chats across workspace folders', () => {
     assert.equal(await read(web, 'file.txt'), 'one');
   });
 
+  test('a locked copy keeps its registration, record and files; the other copy is removed (#1473)', async () => {
+    const { path: checkout } = await enable('c1');
+    const slot = path.dirname(checkout), apiCopy = path.join(slot, 'api');
+    await fs.writeFile(path.join(apiCopy, 'untracked.txt'), 'keep these bytes');
+    git(api, 'worktree', 'lock', '--reason', 'in use', apiCopy);
+    const removed = await removeCheckouts({ main: web, checkout, discard: true });
+    assert.equal(removed.ok, false);
+    assert.equal(removed.removed, false);
+    assert.match(removed.error, /api is locked in Git, so it was kept/);
+    assert.equal(await read(apiCopy, 'untracked.txt'), 'keep these bytes');
+    assert.match(git(api, 'worktree', 'list', '--porcelain'), /locked in use/);
+    assert.equal(await exists(path.join(slot, MIRROR_MANIFEST)) || await exists(path.join(checkout, MIRROR_MANIFEST)), true);
+    assert.equal(git(web, 'worktree', 'list').split('\n').length, 1);
+
+    git(api, 'worktree', 'unlock', apiCopy);
+    const again = await removeCheckouts({ main: web, checkout, discard: true });
+    assert.equal(again.ok, true, again.error);
+    assert.equal(await exists(apiCopy), false);
+  });
+
   test('a link in place of a copy is never removed through', async () => {
     const { path: checkout } = await enable('c1');
     const copy = path.join(path.dirname(checkout), 'api');

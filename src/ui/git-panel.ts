@@ -1300,6 +1300,15 @@ async function syncFileTreeGitPollCwd(force?: boolean): Promise<void> {
 
 async function switchPanelBranch(input: GitCheckoutSwitchInput): Promise<GitOpResult> {
   const generation = cwdGeneration;
+  // The same running-chat advisory as every other switch entry point, asked
+  // once: the dirty-files follow-up (dirtyHandling set) does not ask again (#1473).
+  if (!input.dirtyHandling) {
+    const { confirmRunningChatsSwitch } = await import('./change-branch-notice');
+    const label = input.pullRequest ? `PR #${input.pullRequest.number}` : input.branch;
+    const proceed = await confirmRunningChatsSwitch(input.cwd ?? getWorkspacePath(), label);
+    // Cancelled, or the panel moved to another checkout while asking: send nothing.
+    if (!proceed || generation !== cwdGeneration) return { ok: false, error: 'cancelled' };
+  }
   const result = await gitCheckoutSwitch(input);
   if (result.needsChoice) return result;
   if (generation === cwdGeneration) {
