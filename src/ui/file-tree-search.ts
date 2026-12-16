@@ -78,6 +78,9 @@ export function initFileTreeSearch(): void {
     if (e.key === 'Escape') {
       e.preventDefault();
       setFilterQuery('');
+    } else if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing) {
+      e.preventDefault();
+      openTopResult();
     }
   });
 
@@ -87,6 +90,33 @@ export function initFileTreeSearch(): void {
       searchInputEl?.focus();
     });
   }
+}
+
+/** Enter in Go to file opens the top match, waiting briefly for results that are still loading. */
+function openTopResult(): void {
+  const query = getFilterQuery().trim();
+  const host = document.getElementById('fileTreeHost');
+  if (!query || !host) return;
+  if (debounceTimer) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+    renderFileTreeCallback();
+  }
+  const tryOpen = (): boolean => {
+    if (getFilterQuery().trim() !== query) return true;
+    const row = host.querySelector<HTMLElement>('.file-tree-row--flat');
+    if (!row) return false;
+    row.click();
+    return true;
+  };
+  if (tryOpen()) return;
+  const observer = new MutationObserver(() => {
+    if (!tryOpen()) return;
+    observer.disconnect();
+    clearTimeout(timer);
+  });
+  observer.observe(host, { childList: true, subtree: true });
+  const timer = setTimeout(() => observer.disconnect(), 5000);
 }
 
 /** Refresh disabled state when server ping changes. */

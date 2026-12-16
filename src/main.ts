@@ -572,6 +572,7 @@ async function startApp(): Promise<void> {
     { initShellKeyboardHelp },
     { initShellCommands },
     { initCommandPalette },
+    { initQuickOpen },
     { initCaptureDragLayer },
     { initIssueCaptureMenus },
     { wireCaptureAccessors },
@@ -581,6 +582,7 @@ async function startApp(): Promise<void> {
     import('./ui/shell-keyboard-help'),
     import('./ui/shell-commands'),
     import('./ui/command-palette'),
+    import('./ui/quick-open-wiring'),
     import('./ui/capture-drag'),
     import('./ui/issue-capture'),
     import('./ui/issue-capture-wiring'),
@@ -590,6 +592,7 @@ async function startApp(): Promise<void> {
   ]);
   initShellKeyboardHelp();
   initShellCommands();
+  initQuickOpen();
   initCommandPalette();
   initCaptureDragLayer();
   initIssueCaptureMenus();

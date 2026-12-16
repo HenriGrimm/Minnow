@@ -1057,6 +1057,12 @@ function appendFlatFileRow(host: HTMLElement, fullPath: string, contentMatch?: F
   host.appendChild(row);
 }
 
+/** Every file in the tree's folders, in tree spelling, for Go to file (Mod+P). */
+export function fetchWorkspaceFileList(signal: AbortSignal): Promise<string[] | { error: string }> {
+  const context = buildFileTreeToolContext();
+  return fetchTreeFileIndex('.', context.workspaceRoot ?? getWorkspacePath(), signal);
+}
+
 /** File names from every section, each in its own tree spelling. */
 async function fetchTreeFileIndex(root: string, workspaceRoot: string, signal: AbortSignal): Promise<string[] | { error: string }> {
   const folders = root === '.' ? getTreeFolders().filter((folder) => folder.exists !== false) : [];

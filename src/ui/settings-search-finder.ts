@@ -211,17 +211,20 @@ export function initSettingsSearchFinder(options?: {
     }, 120);
   });
 
+  // Capture phase, so Settings claims Mod+K before the command palette's
+  // bubbling handler; otherwise both ran and the palette lost focus.
   document.addEventListener('keydown', (event) => {
-    if (!isSettingsOpen()) return;
+    if (event.defaultPrevented || !isSettingsOpen()) return;
     const mod = event.metaKey || event.ctrlKey;
-    if (!mod || event.key.toLowerCase() !== 'k') return;
+    if (!mod || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'k') return;
     const focused = document.activeElement;
     if (focused instanceof HTMLElement) {
       if (focused.isContentEditable) return;
+      if (focused.closest('.mn-palette-overlay')) return;
     }
     event.preventDefault();
     focusFinderInput();
-  });
+  }, true);
 }
 
 export {

@@ -1205,7 +1205,11 @@ function onShortcut(event: KeyboardEvent): void {
     toggleSurfacePanel('side');
   } else if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && !event.repeat && key === '\\' && panel) {
     event.preventDefault();
-    splitSurfacePanel(panel);
+    // From the editor, the file moves beside the panel and keeps the caret, as Split Editor does.
+    const fromEditor = Boolean(target?.closest('.cm-editor'));
+    if (splitSurfacePanel(panel) && fromEditor) {
+      requestAnimationFrame(() => mounted.get(state.focused)?.body.querySelector<HTMLElement>('.cm-content')?.focus());
+    }
   } else if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
     !target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .xterm, .cm-editor')) {
     const panel = usePhonePresentation() ? mobileShown ?? undefined : launcherPanelForKey(state);

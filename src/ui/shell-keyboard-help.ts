@@ -4,90 +4,30 @@ import type { AppId } from '../os/types';
 import { isTypingTarget } from './a11y/typing-target';
 import { createIcon } from './icon';
 import { getInputBindingStore, inputLabel } from './input-bindings';
+import { formatChord, SHORTCUTS, shortcutKeys } from './shortcut-catalog';
 
 export interface ShortcutDoc {
   keys: string;
   label: string;
   /** Group heading for the cheat sheet. */
   section?: string;
+  /** Where the shortcut works, shown under the label. */
+  where?: string;
   /** Omit from help when the app is not developer-released. */
   appId?: AppId;
 }
 
-const SHELL_SHORTCUTS: ShortcutDoc[] = [
-  {
-    section: 'Shell',
-    keys: 'Ctrl/Cmd + K / Ctrl/Cmd + Shift + P',
-    label: 'Command palette (works from any app)',
-  },
-  { section: 'Shell', keys: '?', label: 'Open this keyboard shortcuts list' },
-  { section: 'Shell', keys: 'Escape', label: 'Close a menu, dialog or panel' },
-  { section: 'Shell', keys: 'Ctrl + Scroll wheel', label: 'Zoom the interface in / out' },
-  {
-    section: 'Shell',
-    keys: 'Ctrl + Tab / Ctrl + Shift + Tab',
-    label: 'Cycle among recent apps on the left app rail (Cmd+Tab stays with the OS)',
-  },
-  { section: 'Shell', keys: 'Tab / Shift+Tab', label: 'Move focus through dock, menubar, and app chrome' },
-];
+/** Sheet rows, generated from the shared registry so the sheet, Settings and the manual agree. */
+function registryDocs(): ShortcutDoc[] {
+  return SHORTCUTS.map((def) => ({
+    section: def.group,
+    keys: shortcutKeys(def).map((chord) => formatChord(chord)).join(' / '),
+    label: def.title,
+    where: def.where,
+  }));
+}
 
-const CHAT_SHORTCUTS: ShortcutDoc[] = [
-  { section: 'Chat', keys: 'Ctrl + ↑ / ↓', label: 'Open the previous or next chat in the sidebar' },
-  { section: 'Chat', keys: 'Ctrl/Cmd + N', label: 'Start a new chat' },
-  { section: 'Chat', keys: 'Enter', label: 'Send message (composer focused)' },
-  { section: 'Chat', keys: 'Shift + Enter', label: 'New line in composer' },
-  { section: 'Chat', keys: 'Shift + Tab', label: 'Change the permission level (composer focused)' },
-  { section: 'Chat', keys: '/', label: 'Open skill picker in composer' },
-  {
-    section: 'Chat',
-    keys: 'Ctrl/Cmd + M',
-    label: 'Open per-chat model picker (focuses search)',
-  },
-  { section: 'Chat', keys: 'Arrow keys', label: 'Navigate model list when picker is open' },
-  { section: 'Chat', keys: '1 / 2 / 3', label: 'Tool approval: Allow once, Allow for this chat, Deny' },
-];
-
-// Ctrl/Cmd+P is omitted: there is no fuzzy file switcher, only the palette.
-const CODE_SHORTCUTS: ShortcutDoc[] = [
-  { section: 'Code', keys: 'Ctrl/Cmd + .', label: 'Open the chat card' },
-  { section: 'Code', keys: 'Ctrl/Cmd + J', label: 'Toggle the side panel' },
-  { section: 'Code', keys: 'Ctrl + `', label: 'Toggle Terminal in its current panel' },
-  { section: 'Code', keys: 'D / T / F / B / A / P / I / S', label: 'Open a surface from the focused launcher' },
-  {
-    section: 'Code',
-    keys: 'Ctrl/Cmd + K',
-    label: 'Quick Edit on the editor selection (falls through to the palette with no selection)',
-  },
-];
-
-const BOARD_SHORTCUTS: ShortcutDoc[] = [
-];
-
-const ISSUES_SHORTCUTS: ShortcutDoc[] = [
-  { section: 'Issues', keys: 'j / k / Arrow keys', label: 'Move the focused issue' },
-  { section: 'Issues', keys: 'Enter', label: 'Open peek for the focused issue' },
-  { section: 'Issues', keys: 'Escape', label: 'Close peek, or clear the multi-select' },
-  { section: 'Issues', keys: 's', label: 'Change status' },
-  { section: 'Issues', keys: 'p', label: 'Change priority' },
-  { section: 'Issues', keys: 'u', label: 'Change assignee' },
-  { section: 'Issues', keys: 'l', label: 'Change labels' },
-  { section: 'Issues', keys: 'g', label: 'Change project' },
-  { section: 'Issues', keys: 'A', label: 'Assign an agent — or answer it when it is waiting on you' },
-  { section: 'Issues', keys: 'Y', label: 'Accept a triage issue (backlog)' },
-  { section: 'Issues', keys: 'N / Backspace', label: 'Decline a triage issue (canceled)' },
-  { section: 'Issues', keys: 'C', label: 'New issue' },
-  { section: 'Issues', keys: 'Ctrl/Cmd + I', label: 'Quick capture a new issue' },
-  { section: 'Issues', keys: 'Alt + ArrowUp / ArrowDown', label: 'Move rank within the group or column' },
-  { section: 'Issues', keys: 'Shift + ArrowLeft / ArrowRight', label: 'Move the card to the neighbouring board column' },
-];
-
-const ALL_KEYBOARD_SHORTCUTS: ShortcutDoc[] = [
-  ...SHELL_SHORTCUTS,
-  ...CHAT_SHORTCUTS,
-  ...CODE_SHORTCUTS,
-  ...BOARD_SHORTCUTS,
-  ...ISSUES_SHORTCUTS,
-];
+const ALL_KEYBOARD_SHORTCUTS: ShortcutDoc[] = registryDocs();
 
 /** Full shortcut catalog (includes release-gated apps). */
 export const GLOBAL_KEYBOARD_SHORTCUTS: ShortcutDoc[] = ALL_KEYBOARD_SHORTCUTS;
@@ -209,6 +149,12 @@ function renderShortcutSections(shortcuts: ShortcutDoc[], graphite: boolean): Do
       keys.appendChild(renderKeyChips(row.keys));
       const label = document.createElement('dd');
       label.textContent = row.label;
+      if (row.where) {
+        const where = document.createElement('span');
+        where.className = 'shell-keyboard-help__where';
+        where.textContent = row.where;
+        label.append(where);
+      }
       if (graphite) {
         const line = document.createElement('div');
         line.className = 'shell-keyboard-help__row';

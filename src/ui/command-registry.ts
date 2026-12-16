@@ -8,6 +8,8 @@ export interface Command {
   keywords?: string;
   /** Right-aligned key hint. */
   shortcut?: string;
+  /** Secondary text after the title, such as a file's folder. */
+  detail?: string;
   /** Filter destination; commands without one are classified by their group. */
   category?: CommandCategory;
   /** Hidden when this returns false (e.g. forge commands off GitHub). */
@@ -15,7 +17,7 @@ export interface Command {
   run: () => void | Promise<void>;
 }
 
-export type CommandCategory = 'Chats' | 'Code' | 'Workspace' | 'Models' | 'Settings' | 'Actions';
+export type CommandCategory = 'Files' | 'Chats' | 'Code' | 'Workspace' | 'Models' | 'Settings' | 'Actions';
 
 export function commandCategory(command: Command): CommandCategory {
   if (command.category) return command.category;
