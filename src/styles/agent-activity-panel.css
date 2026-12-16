@@ -68,6 +68,16 @@
 .activity-empty { text-align: center; padding: 30px 16px; }
 .activity-empty > .icon-svg { margin-inline: auto; color: var(--mn-success); }
 .activity-empty p { margin: 10px 0 4px; }
+.activity-empty--here { padding-bottom: 14px; }
+.activity-elsewhere {
+  margin: 4px 12px 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--mn-border);
+  border-radius: 8px;
+  color: var(--mn-fg-muted);
+  font-size: 12px;
+}
+.activity-elsewhere strong { color: var(--mn-fg); font-weight: 600; }
 .activity-empty small { color: var(--mn-fg-muted); font-size: 12px; }
 .activity-error { padding: 10px 18px; color: var(--mn-danger); border-bottom: 1px solid var(--mn-border); }
 @media (hover: hover) and (pointer: fine) {

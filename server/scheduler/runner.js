@@ -48,8 +48,29 @@ import { writeFileAtomic } from '../runtime/atomic-file.js';
 /** Default subprocess timeout per job run. */
 export const DEFAULT_RUN_TIMEOUT_MS = 10 * 60_000;
 
-/** Maximum persisted runs per job. */
-export const MAX_RUNS_PER_JOB = 20;
+/**
+ * Run history retention: each job keeps its newest MAX_RUNS_PER_JOB runs or
+ * every run from the last RUN_RETENTION_DAYS, whichever is more. Pinned and
+ * still-running runs are always kept.
+ */
+export const MAX_RUNS_PER_JOB = 50;
+export const RUN_RETENTION_DAYS = 30;
+const RUN_RETENTION_MS = RUN_RETENTION_DAYS * 24 * 60 * 60_000;
+
+/**
+ * Which runs a job keeps. Runs are newest first.
+ * @template {{ id?: string, startedAt?: string, status?: string, pinned?: boolean }} T
+ * @param {T[]} runs
+ * @param {number} [now]
+ * @returns {T[]}
+ */
+export function retainRuns(runs, now = Date.now()) {
+  return runs.filter((run, index) => {
+    if (index < MAX_RUNS_PER_JOB || run.pinned || run.status === 'running') return true;
+    const started = Date.parse(run.startedAt ?? '');
+    return Number.isFinite(started) && now - started <= RUN_RETENTION_MS;
+  });
+}
 
 /** Global concurrent scheduled runs. */
 export const MAX_CONCURRENT_RUNS = 2;
@@ -132,16 +153,29 @@ async function upsertRun(jobId, run) {
   } else {
     history.runs.unshift(run);
   }
-  let pruned = false;
-  if (history.runs.length > MAX_RUNS_PER_JOB) {
-    history.runs = history.runs.slice(0, MAX_RUNS_PER_JOB);
-    pruned = true;
-  }
+  const kept = retainRuns(history.runs);
+  const dropped = history.runs.filter((row) => !kept.includes(row)).map((row) => row.id).filter(Boolean);
+  history.runs = kept;
 
   await writeFileAtomic(filePath, `${JSON.stringify(history, null, 2)}\n`);
-  if (pruned) {
+  if (dropped.length) {
     await pruneRunTranscripts(jobId, history.runs.map((row) => row.id)).catch(() => {});
+    await import('./run-chats.js').then((mod) => mod.dropAutomationRunChats(jobId, dropped)).catch(() => {});
   }
+}
+
+/**
+ * Pin or unpin a run so retention keeps it.
+ * @param {string} jobId
+ * @param {string} runId
+ * @param {boolean} pinned
+ */
+export async function setRunPinned(jobId, runId, pinned) {
+  const history = await readRunHistory(jobId);
+  const run = history.runs.find((row) => row.id === runId);
+  if (!run) throw new Error('Run not found');
+  await upsertRun(jobId, { id: runId, pinned: Boolean(pinned) });
+  return { ...run, pinned: Boolean(pinned) };
 }
 
 /** @param {string} jobId */

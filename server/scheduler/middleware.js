@@ -11,7 +11,7 @@ import {
   listJobs,
   updateJob,
 } from './store.js';
-import { runJobNow, startJobNow, stopSchedulerRun, listRunsForJob } from './runner.js';
+import { runJobNow, startJobNow, stopSchedulerRun, listRunsForJob, setRunPinned } from './runner.js';
 import { readWatchLedger } from './github-watch-store.js';
 import { retryGithubWatchIssue } from './github-watch.js';
 import { readReviewLedger } from './pr-review-store.js';
@@ -239,6 +239,14 @@ export function createSchedulerMiddleware() {
       if (stopMatch && req.method === 'POST') {
         const result = stopSchedulerRun(decodeURIComponent(stopMatch[1]));
         sendJson(res, result.ok ? 200 : 409, result);
+        return;
+      }
+
+      const pinMatch = url.match(/^\/api\/scheduler\/runs\/([^/]+)\/([^/]+)\/pin$/);
+      if (pinMatch && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const run = await setRunPinned(decodeURIComponent(pinMatch[1]), decodeURIComponent(pinMatch[2]), body?.pinned !== false);
+        sendJson(res, 200, { run });
         return;
       }
 

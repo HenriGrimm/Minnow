@@ -709,6 +709,23 @@ button.auto-qi:hover { background: var(--auto-hover); color: var(--auto-text); }
 .auto-findings .auto-mono { color: var(--auto-text); }
 .auto-link { display: inline-flex; align-items: center; gap: 6px; margin-top: 14px; color: var(--auto-muted); font-size: 12.5px; text-decoration: none; }
 .auto-link:hover { color: var(--auto-text); }
+.auto-note--elsewhere .auto-link {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--auto-text);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.auto-note--elsewhere .auto-link:focus-visible {
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
+  outline-offset: var(--mn-focus-ring-offset);
+  border-radius: 3px;
+}
+.auto-note--elsewhere[hidden], .auto-seg[hidden] { display: none; }
 
 /* ---------- setup ---------- */
 

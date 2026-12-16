@@ -3,7 +3,8 @@
  * Mounted into the Scheduler app's page (app id `scheduler`, shown as Automations).
  */
 
-import { workspaceNameForPath } from '../../state/workspace';
+import { getWorkspacePath, subscribeWorkspace, workspaceNameForPath } from '../../state/workspace';
+import { readAutomationScope, scopeAutomations, writeAutomationScope, type AutomationScope } from './scope';
 import {
   automationsPausedText,
   fetchAutomationsOverview,
@@ -115,9 +116,37 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
     return b;
   });
   filterSeg.append(...filterButtons);
+
+  let scope: AutomationScope = readAutomationScope();
+  const scopeSeg = el('div', 'auto-seg auto-seg--scope');
+  scopeSeg.setAttribute('role', 'group');
+  scopeSeg.setAttribute('aria-label', 'Which workspaces');
+  const scopeButtons = (['workspace', 'all'] as const).map((value) => {
+    const b = el('button', undefined, value === 'workspace' ? 'This workspace' : 'All workspaces');
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(scope === value));
+    b.addEventListener('click', () => setScope(value));
+    return b;
+  });
+  scopeSeg.append(...scopeButtons);
+  function setScope(next: AutomationScope): void {
+    scope = next;
+    writeAutomationScope(next);
+    scopeButtons.forEach((b, i) => b.setAttribute('aria-pressed', String((i === 0 ? 'workspace' : 'all') === next)));
+    if (overview && hub) hub.update(overview);
+    updateChrome();
+  }
+  function scoped(data: AutomationsOverview): { data: AutomationsOverview; elsewhere: number } {
+    const { shown, elsewhere } = scopeAutomations(data.jobs, scope, getWorkspacePath());
+    if (scope === 'all') return { data, elsewhere };
+    const ids = new Set(shown.map((job) => job.id));
+    return { data: { ...data, jobs: shown, activity: data.activity.filter((event) => !event.jobId || ids.has(event.jobId)) }, elsewhere };
+  }
+  const unsubscribeWorkspace = subscribeWorkspace(() => { if (overview && hub) hub.update(overview); updateChrome(); });
+
   if (chrome.controls) {
-    chrome.controls.querySelector('.auto-seg')?.remove();
-    chrome.controls.prepend(filterSeg);
+    chrome.controls.querySelectorAll('.auto-seg').forEach((node) => node.remove());
+    chrome.controls.prepend(scopeSeg, filterSeg);
   }
   if (chrome.addButton) {
     chrome.addButton.replaceChildren(icon('plus', 15), el('span', undefined, 'New automation'));
@@ -138,11 +167,14 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
   function updateChrome(): void {
     syncPausedBanner();
     const onHub = view.name === 'hub';
-    filterSeg.hidden = !onHub || !overview?.jobs.length;
+    const shownJobs = overview ? scoped(overview).data.jobs.length : 0;
+    filterSeg.hidden = !onHub || !shownJobs;
+    // Offer the scope switch only when there is something in another workspace.
+    scopeSeg.hidden = !onHub || !overview || (scope === 'workspace' && scoped(overview).elsewhere === 0 && !overview.jobs.some((job) => job.workspacePath));
     if (chrome.addButton) chrome.addButton.hidden = view.name === 'setup' || view.name === 'gallery';
     if (chrome.count) {
       chrome.count.hidden = !overview;
-      const total = overview ? String(overview.jobs.length) : '';
+      const total = overview ? String(shownJobs) : '';
       if (chrome.count.textContent !== total) chrome.count.textContent = total;
     }
   }
@@ -241,7 +273,9 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
     const tableScroll = el('div', 'auto-table-scroll');
     tableScroll.append(table);
     const note = el('p', 'auto-note', 'Automations run while Minnow is open, including when it is hidden in the tray. Missed runs are not replayed.');
-    all.body.append(tableScroll, note);
+    const elsewhereLine = el('p', 'auto-note auto-note--elsewhere');
+    elsewhereLine.hidden = true;
+    all.body.append(tableScroll, elsewhereLine, note);
 
     const empty = el('div', 'auto-empty');
     main.append(empty, needs.node, running.node, all.node);
@@ -466,14 +500,28 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
       }
     }
 
-    function update(data: AutomationsOverview): void {
+    function update(full: AutomationsOverview): void {
+      const { data, elsewhere } = scoped(full);
       const jobs = data.jobs;
-      const isEmpty = jobs.length === 0;
+      all.node.querySelector('h2')!.textContent = scope === 'all' ? 'All automations' : 'In this workspace';
+      elsewhereLine.replaceChildren();
+      elsewhereLine.hidden = elsewhere === 0;
+      if (elsewhere) {
+        const show = el('button', 'auto-link', 'Show all workspaces');
+        show.type = 'button';
+        show.addEventListener('click', () => setScope('all'));
+        elsewhereLine.append(el('span', undefined, `${elsewhere} more in other workspaces. `), show);
+      }
+      // The first-run empty state is for having no automations at all; an
+      // empty workspace with automations elsewhere keeps the list and its link.
+      const isEmpty = full.jobs.length === 0;
       empty.hidden = !isEmpty;
       if (isEmpty && !empty.childElementCount) renderEmpty();
       aside.hidden = isEmpty;
       root.classList.toggle('is-empty', isEmpty);
       all.node.hidden = isEmpty;
+      tableScroll.hidden = jobs.length === 0;
+      if (!isEmpty && jobs.length === 0) elsewhereLine.prepend(el('span', undefined, 'No automations in this workspace yet. '));
 
       const attention = jobs.filter((job) => job.attention);
       needs.node.hidden = attention.length === 0;
@@ -592,7 +640,9 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
       if (pollTimer) window.clearTimeout(pollTimer);
       if (clockTimer) window.clearInterval(clockTimer);
       document.removeEventListener('visibilitychange', onVisible);
+      unsubscribeWorkspace();
       filterSeg.remove();
+      scopeSeg.remove();
     },
   };
 }

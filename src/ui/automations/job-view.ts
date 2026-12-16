@@ -9,6 +9,7 @@ import {
   fetchPrReviewQueue,
   fetchSchedulerRuns,
   fetchWatchedGithubIssues,
+  pinAutomationRun,
   retryPrReviewPull,
   retryWatchedGithubIssue,
   automationsPausedText,
@@ -99,6 +100,9 @@ async function continueRunInNewChat(workspacePath: string | undefined, draft: st
     input.setSelectionRange(input.value.length, input.value.length);
   });
 }
+
+/** Matches the server's retention: newest 50 runs or 30 days, whichever keeps more. */
+const RETENTION_TEXT = '50-run, 30-day';
 
 export function renderJobView(options: JobViewOptions): JobViewHandle {
   let job = options.job;
@@ -321,7 +325,7 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
       const tone = runTone({ status: run.status, quiet: Boolean(run.quiet) });
       const summary = run.status === 'running' ? (job.live?.headline || job.live?.step || 'Running') : run.headline || formatSchedulerRunSummary(run, 90);
       const when = run.completedAt ? `${clockTime(run.startedAt)} · ${elapsedText(run.startedAt, run.completedAt)}` : clockTime(run.startedAt);
-      return listItem({ title: summary === '—' ? statusWord(run.status, run.quiet) : summary, sub: `${statusWord(run.status, run.quiet)} · ${when}${run.trigger === 'manual' ? ' · by you' : ''}`,
+      return listItem({ title: summary === '—' ? statusWord(run.status, run.quiet) : summary, sub: `${statusWord(run.status, run.quiet)} · ${when}${run.trigger === 'manual' ? ' · by you' : ''}${run.pinned ? ' · kept' : ''}`,
         tone: tone === 'idle' ? undefined : tone, selected: run.id === selectedRunId, onClick: () => selectRun(run.id, null, true) });
     };
     const sections: [RunGroup, string][] = [['running', 'Running'], ['needs', 'Needs you'], ['findings', 'Findings']];
@@ -555,6 +559,22 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
       const failure = runFailureView(run);
       if (failure) runHead.append(runFailureCard(failure));
       footer.append(el('span', 'auto-muted', `${statusWord(run.status, run.quiet)}${run.completedAt ? ` · ${elapsedText(run.startedAt, run.completedAt)}` : ''}`), el('span', 'auto-spacer'));
+      const pin = button(run.pinned ? 'Kept' : 'Keep', { variant: 'ghost', icon: 'pin' });
+      pin.setAttribute('aria-pressed', String(Boolean(run.pinned)));
+      pin.title = run.pinned ? 'This run is kept until you unpin it' : `Keep this run past the ${RETENTION_TEXT} history`;
+      pin.addEventListener('click', () => {
+        pin.disabled = true;
+        void pinAutomationRun(job.id, run.id, !run.pinned).then((next) => {
+          runs = runs.map((row) => row.id === next.id ? { ...row, pinned: next.pinned } : row);
+          if (detail?.run?.id === next.id) detail = { ...detail, run: { ...detail.run, pinned: next.pinned } };
+          options.notify('ok', next.pinned ? 'This run will be kept' : 'This run follows the normal history again');
+          renderCenter();
+        }).catch((error) => {
+          pin.disabled = false;
+          options.notify('err', error instanceof Error ? error.message : String(error));
+        });
+      });
+      footer.append(pin);
       const follow = button('Continue in a new chat', { icon: 'appCode' });
       follow.title = 'Open a new Code chat that starts from this run\'s last reply';
       follow.addEventListener('click', () => void continueRunInNewChat(job.workspacePath, runFollowUpDraft(job.label, run, messages), options.notify));

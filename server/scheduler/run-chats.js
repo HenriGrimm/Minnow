@@ -30,6 +30,40 @@ export function tagRunChatsInDb(db, refs) {
 }
 
 /**
+ * Delete the chats of runs that retention dropped. Only chats still tagged
+ * with this job are removed, so a run someone moved into Code stays.
+ * @param {import('better-sqlite3').Database} db
+ * @param {string} jobId
+ * @param {string[]} runIds
+ * @returns {number} chats deleted
+ */
+export function dropRunChatsInDb(db, jobId, runIds) {
+  const match = `SELECT id FROM chats WHERE id = ? AND json_valid(meta_json) AND json_extract(meta_json, '$.automation.jobId') = ?`;
+  const find = db.prepare(match);
+  const delFts = db.prepare('DELETE FROM messages_fts WHERE chat_id = ?');
+  const delChat = db.prepare('DELETE FROM chats WHERE id = ?');
+  let removed = 0;
+  db.transaction(() => {
+    for (const runId of runIds) {
+      if (!find.get(runId, jobId)) continue;
+      delFts.run(runId);
+      removed += delChat.run(runId).changes;
+    }
+  })();
+  return removed;
+}
+
+/**
+ * @param {string} jobId
+ * @param {string[]} runIds
+ * @param {{ db?: import('better-sqlite3').Database }} [deps]
+ */
+export async function dropAutomationRunChats(jobId, runIds, deps = {}) {
+  if (!runIds.length) return 0;
+  return dropRunChatsInDb(deps.db ?? getSessionsDb(), jobId, runIds);
+}
+
+/**
  * Tag every chat whose id matches a run in an automation's history.
  * @param {{ db?: import('better-sqlite3').Database, jobs?: () => Promise<Array<{ id: string }>>, runs?: (jobId: string) => Promise<Array<{ id?: string }>> }} [deps]
  */
