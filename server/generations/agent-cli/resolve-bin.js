@@ -299,10 +299,45 @@ export function agentCliSearchPath(env, options = {}) {
   return [...new Set(dirs)].join(path.delimiter);
 }
 
+/** Launchers Minnow can spawn on Windows without a shell (npm also writes an extensionless POSIX one). */
+const WINDOWS_SPAWNABLE_EXTS = ['.exe', '.com', '.cmd'];
+
+/** @param {Record<string, string | undefined>} env @param {string} name */
+function envValueAnyCase(env, name) {
+  const key = Object.keys(env ?? {}).find((candidate) => candidate.toUpperCase() === name);
+  return key ? env[key] : undefined;
+}
+
+/**
+ * Where a bare command could live on a Windows PATH, in the order where.exe
+ * reports them: PATH directories in order, then PATHEXT order within each.
+ * @param {string} command
+ * @param {Record<string, string | undefined>} env
+ * @returns {string[]}
+ */
+export function windowsPathCandidates(command, env) {
+  const name = command.trim();
+  if (!name || /[\\/:]/.test(name)) return [];
+  const dirs = String(envValueAnyCase(env, 'PATH') ?? '').split(';')
+    .map((dir) => dir.trim().replace(/^"(.*)"$/, '$1')).filter(Boolean);
+  const own = path.win32.extname(name).toLowerCase();
+  const exts = WINDOWS_SPAWNABLE_EXTS.includes(own)
+    ? ['']
+    : String(envValueAnyCase(env, 'PATHEXT') || '.COM;.EXE;.BAT;.CMD').split(';')
+      .map((ext) => ext.trim().toLowerCase()).filter((ext) => WINDOWS_SPAWNABLE_EXTS.includes(ext));
+  return dirs.flatMap((dir) => exts.map((ext) => path.win32.join(dir, `${name}${ext}`)));
+}
+
 /** Resolve a command on PATH for diagnostics without executing it. */
 async function findCommandOnPath(command, options = {}) {
   if (typeof command !== 'string' || !command.trim() || /[\0\r\n]/.test(command)) return null;
   const env = options.env ?? process.env;
+  if (process.platform === 'win32') {
+    // Read PATH directly: where.exe can take seconds to start on a busy machine.
+    for (const candidate of windowsPathCandidates(command, env)) {
+      if (await fs.stat(candidate).then((stat) => stat.isFile(), () => false)) return candidate;
+    }
+  }
   try {
     const { stdout } = await execFileAsync(process.platform === 'win32' ? 'where.exe' : 'which', [command.trim()], {
       env: process.platform === 'win32'
