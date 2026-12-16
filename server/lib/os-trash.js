@@ -51,9 +51,12 @@ function trashDate(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-/** Percent-encode a path for a .trashinfo `Path=` line, keeping slashes. */
+/**
+ * Percent-encode a path for a .trashinfo `Path=` line, keeping separators as
+ * `/` (a Windows path given MINNOW_TRASH_DIR is written the same way).
+ */
 function trashInfoPath(absolute) {
-  return absolute.split('/').map((part) => encodeURIComponent(part)).join('/');
+  return absolute.split(path.sep === '\\' ? /[\\/]/ : '/').map((part) => encodeURIComponent(part)).join('/');
 }
 
 /** Rename, or copy then remove when the trash is on another drive. */
