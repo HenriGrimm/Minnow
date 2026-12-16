@@ -140,7 +140,8 @@ test('a failed final status write still reports the real exit, then saves it', a
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   assert.equal(view.run.status, 'failure', 'view reports the real exit, not interrupted');
-  assert.equal(view.run.exitCode, 3);
+  // PowerShell -Command, the Windows default, exits 1 for any failing last command.
+  assert.equal(view.run.exitCode, process.platform === 'win32' ? 1 : 3);
   assert.equal(JSON.parse(await fs.readFile(runPath, 'utf8')).status, 'running', 'the final write failed');
   const listed = (await localRunList({ cwd: root })).runs.find((item) => item.id === run.id);
   assert.equal(listed?.status, 'failure', 'list reports the real exit, not interrupted');
