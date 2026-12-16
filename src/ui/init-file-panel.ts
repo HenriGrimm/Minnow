@@ -176,50 +176,37 @@ export function onFilePanelServerAvailabilityChanged(): void {
   }
 }
 
-/** Initialize file panel after detectLocalServer(). */
-export async function initFilePanel(): Promise<void> {
-  registerFileTreeRefreshBridge({
-    refresh: refreshFileTree,
-    refreshDirectories,
-    render: renderFileTree,
-    invalidateCache: invalidateFileTreeCache,
-  });
+let coreControlsBound = false;
+let previewInit: 'pending' | 'ready' | 'failed' = 'pending';
 
-  await loadFilePanelPrefs();
-  if (isCodeAppForeground()) {
-    const { hideAllRightSplitPanesDom } = await import('./file-layout');
-    hideAllRightSplitPanesDom();
-    patchFilePanelState({ rightPaneMode: null, viewerOpen: false, rightPaneCollapsed: false });
+/**
+ * Preview is the one optional part of the file panel: when it cannot start
+ * (a preview module or its host fails), files, search, Git and the editor
+ * still work, and the next Code foreground tries the preview again. Every
+ * step of `initPreviewPanel` is safe to repeat (tab restore replaces the
+ * strip; control binding is guarded).
+ */
+async function initPreviewSafely(): Promise<void> {
+  if (previewInit === 'ready') return;
+  try {
+    const { initPreviewPanel } = await import('./preview-panel');
+    await initPreviewPanel();
+    previewInit = 'ready';
+  } catch (err) {
+    previewInit = 'failed';
+    console.error('[file-panel] preview could not start; files, search and Git still work', err);
   }
-  setFileTreeServerAvailable(getLocalServerAvailable());
-  if (getLocalServerAvailable()) {
-    void initFileTreeIfNeeded();
-  }
+}
 
-  const { initPreviewPanel } = await import('./preview-panel');
-  await initPreviewPanel();
+/** Try the preview again if it failed to start (each Code foreground). */
+export function retryPreviewPanelInitIfFailed(): Promise<void> {
+  return previewInit === 'failed' ? initPreviewSafely() : Promise.resolve();
+}
 
-  const state = getFilePanelState();
-  if (shouldAutoRestoreViewerSplitOnBoot()) {
-    // Persisted tabs are the one step here that reopens *files*, so it is the
-    // one that can fail on paths this workspace does not have. Everything below
-    // (viewer controls, tree CRUD, git panel, status poll) must still wire.
-    try {
-      if (state.openViewerTabs.length > 0) {
-        await restoreViewerTabsFromPrefs(state.openViewerTabs, state.activeViewerTab);
-      } else if (state.viewerOpen && state.selectedPath) {
-        await openFileInViewer(state.selectedPath);
-      }
-    } catch (err) {
-      console.error('[file-panel] could not restore persisted editor tabs', err);
-    }
-  }
-  if (getOpenViewerTabPaths().length === 0) {
-    renderViewerEmptyState();
-  }
-
-  applyFileSidebarVisuals();
-
+/** Bind the file tree, editor, search and Git controls. Runs once per window. */
+function bindCoreFilePanelControls(): void {
+  if (coreControlsBound) return;
+  coreControlsBound = true;
   bindSplitResizer();
   bindFilePanelControls();
   bindSecondaryPreviewControls();
@@ -242,14 +229,71 @@ export async function initFilePanel(): Promise<void> {
   });
   initSourceControlCenter();
   initGitHelpLightbox();
-  if (getLocalServerAvailable()) {
-    startFileTreeGitStatusPoll();
-  }
 
   window.addEventListener('resize', () => {
     if (!isMobileLayout()) clearMobileFileSidebarOverlay();
     applyFileSidebarVisuals();
   });
+}
+
+/** Initialize file panel after detectLocalServer(). */
+export async function initFilePanel(): Promise<void> {
+  registerFileTreeRefreshBridge({
+    refresh: refreshFileTree,
+    refreshDirectories,
+    render: renderFileTree,
+    invalidateCache: invalidateFileTreeCache,
+  });
+  try {
+    await initFilePanelState();
+  } finally {
+    // Whatever failed above, the tree, editor, search and Git controls wire.
+    bindCoreFilePanelControls();
+  }
+  if (getLocalServerAvailable()) {
+    startFileTreeGitStatusPoll();
+  }
+}
+
+async function initFilePanelState(): Promise<void> {
+  await loadFilePanelPrefs();
+  if (isCodeAppForeground()) {
+    const { hideAllRightSplitPanesDom } = await import('./file-layout');
+    hideAllRightSplitPanesDom();
+    patchFilePanelState({ rightPaneMode: null, viewerOpen: false, rightPaneCollapsed: false });
+  }
+  setFileTreeServerAvailable(getLocalServerAvailable());
+  if (getLocalServerAvailable()) {
+    void initFileTreeIfNeeded();
+  }
+
+  await initPreviewSafely();
+
+  const state = getFilePanelState();
+  if (shouldAutoRestoreViewerSplitOnBoot()) {
+    // Persisted tabs are the one step here that reopens *files*, so it is the
+    // one that can fail on paths this workspace does not have. Everything below
+    // (viewer controls, tree CRUD, git panel, status poll) must still wire.
+    try {
+      if (state.openViewerTabs.length > 0) {
+        await restoreViewerTabsFromPrefs(state.openViewerTabs, state.activeViewerTab);
+      } else if (state.viewerOpen && state.selectedPath) {
+        await openFileInViewer(state.selectedPath);
+      }
+    } catch (err) {
+      console.error('[file-panel] could not restore persisted editor tabs', err);
+    }
+  }
+  if (getOpenViewerTabPaths().length === 0) {
+    renderViewerEmptyState();
+  }
+
+  applyFileSidebarVisuals();
+}
+
+/** Test hook: whether core controls are bound and how the preview started. */
+export function filePanelInitStateForTests(): { coreControlsBound: boolean; previewInit: typeof previewInit } {
+  return { coreControlsBound, previewInit };
 }
 
 export {
