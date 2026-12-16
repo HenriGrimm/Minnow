@@ -848,12 +848,55 @@ async function writeCommit(cwd, message) {
     return { ok: false, error: processError(shaResult) };
   }
 
-  return { ok: true, sha: (shaResult.stdout ?? '').trim() };
+  // The branch the commit landed on, so Commit & push pushes this commit to it (#1481).
+  const branchResult = await git(['symbolic-ref', '--short', '-q', 'HEAD'], cwd);
+  const branch = branchResult.code === 0 ? (branchResult.stdout ?? '').trim() : '';
+  return { ok: true, sha: (shaResult.stdout ?? '').trim(), ...(branch ? { branch } : {}) };
 }
 
-export async function push({ cwd, setUpstream, branch } = {}) {
+const SHA_RE = /^[0-9a-f]{7,64}$/i;
+
+/**
+ * Push one acknowledged commit to its branch's upstream, whatever HEAD is now.
+ * Commit & push passes the commit it just made: if the checkout switched
+ * branches in between, the new branch is never pushed (#1481).
+ */
+async function pushAcknowledged(cwd, { setUpstream, branch, sha }) {
+  const name = branch.trim();
+  if (!/^[A-Za-z0-9._/-]+$/.test(name) || name.startsWith('-') || name.includes('..')) return { ok: false, error: 'Invalid branch name' };
+  const onBranch = await git(['merge-base', '--is-ancestor', sha, `refs/heads/${name}`], cwd);
+  if (onBranch.code !== 0) {
+    return { ok: false, code: 'checkout_changed', error: `Committed, not pushed: ${name} no longer has that commit. Push it from Source Control when ready.` };
+  }
+  if (setUpstream) {
+    const pushed = await git(['push', 'origin', `${sha}:refs/heads/${name}`], cwd);
+    if (pushed.code !== 0) return { ok: false, error: processError(pushed) };
+    const tracked = await git(['branch', `--set-upstream-to=origin/${name}`, name], cwd);
+    if (tracked.code !== 0) return { ok: true, stdout: (pushed.stdout ?? '').trim(), warning: 'Pushed, but the upstream could not be set.' };
+    return { ok: true, stdout: (pushed.stdout ?? '').trim() };
+  }
+  const remote = await git(['config', '--get', `branch.${name}.remote`], cwd);
+  const merge = await git(['config', '--get', `branch.${name}.merge`], cwd);
+  const remoteName = (remote.stdout ?? '').trim();
+  const mergeRef = (merge.stdout ?? '').trim();
+  if (remote.code !== 0 || merge.code !== 0 || !remoteName || !mergeRef.startsWith('refs/heads/')) {
+    return { ok: false, code: 'no_upstream', error: `${name} has no upstream branch to push to.` };
+  }
+  const pushed = await git(['push', remoteName, `${sha}:${mergeRef}`], cwd);
+  if (pushed.code !== 0) return { ok: false, error: processError(pushed) };
+  return { ok: true, stdout: (pushed.stdout ?? '').trim() };
+}
+
+export async function push({ cwd, setUpstream, branch, expectedSha } = {}) {
   const repo = await requireGitRepo(cwd);
   if (!repo.ok) return repo;
+
+  if (expectedSha !== undefined) {
+    if (typeof expectedSha !== 'string' || !SHA_RE.test(expectedSha) || typeof branch !== 'string' || !branch.trim()) {
+      return { ok: false, error: 'A pinned push needs the commit and its branch' };
+    }
+    return pushAcknowledged(repo.cwd, { setUpstream: Boolean(setUpstream), branch, sha: expectedSha });
+  }
 
   const args = ['push'];
   if (setUpstream) {

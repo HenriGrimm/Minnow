@@ -1558,7 +1558,8 @@ async function handleCommit(andPush: boolean): Promise<void> {
 
   try {
 
-    const ok = await runGitOp(() => gitCommit({ message, cwd }), {
+    let committed: GitOpResult | null = null;
+    const ok = await runGitOp(async () => (committed = await gitCommit({ message, cwd })), {
       successMessage: andPush ? undefined : 'Committed changes',
       sendToChat: 'commit',
     });
@@ -1571,7 +1572,10 @@ async function handleCommit(andPush: boolean): Promise<void> {
 
       setCommitActionsBusy(action, 'Pushing…');
 
-      await runGitOp(() => pushWithPublishPrompt(cwd), {
+      // Push the commit just made, on the branch it landed on (#1481).
+      const made = committed as GitOpResult | null;
+      const acknowledged = made?.sha && made.branch ? { sha: made.sha, branch: made.branch } : null;
+      await runGitOp(() => pushWithPublishPrompt(cwd, undefined, undefined, acknowledged), {
         successMessage: 'Committed and pushed',
         sendToChat: 'push',
         label: 'Pushing…',

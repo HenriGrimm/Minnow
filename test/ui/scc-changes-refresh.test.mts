@@ -178,3 +178,32 @@ test('Changes keeps its existing rows and buttons while range selection and the 
   trigger.dispatchEvent(event);
   assert.equal(view.root.querySelectorAll('.scc-filerow.is-selected').length, 81);
 });
+
+test('a second Commit while staging is in flight does not start another commit (#1481)', async () => {
+  setup();
+  const ops: string[] = [];
+  let releaseStage!: () => void;
+  const staged = new Promise<void>((resolve) => { releaseStage = resolve; });
+  globalThis.fetch = (async (_url, init) => {
+    const { op } = JSON.parse(String(init?.body));
+    ops.push(op);
+    if (op === 'stageAll') await staged;
+    if (op === 'status') return new Response(JSON.stringify(status));
+    if (op === 'commit') return new Response(JSON.stringify({ ok: true, sha: 'abc1234', branch: 'main' }));
+    return new Response(JSON.stringify({ ok: true, patch }));
+  }) as typeof fetch;
+  await view.refresh();
+  const input = view.root.querySelector<HTMLTextAreaElement>('.scc-commit__input')!;
+  input.value = 'Ship it';
+  input.dispatchEvent(new win.Event('input') as unknown as Event);
+  const press = () => input.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }) as unknown as Event);
+  press();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(input.disabled, true, 'the commit box is busy from the first press');
+  press();
+  releaseStage();
+  for (let i = 0; i < 20 && !ops.includes('commit'); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(ops.filter((op) => op === 'stageAll').length, 1);
+  assert.equal(ops.filter((op) => op === 'commit').length, 1);
+});
