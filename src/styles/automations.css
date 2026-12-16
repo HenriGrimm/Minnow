@@ -584,6 +584,24 @@
   cursor: pointer;
 }
 .auto-list__toggle:hover { color: var(--auto-text); }
+.auto-list__toggle[aria-expanded]::before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 8px 2px 2px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+.auto-list__toggle[aria-expanded='true']::before { transform: rotate(45deg); }
+.auto-list__toggle:focus-visible {
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
+  outline-offset: var(--mn-focus-ring-offset);
+  border-radius: 4px;
+}
+.auto-run-failure { margin: 0 0 4px; }
 
 .auto-qi {
   display: flex;
