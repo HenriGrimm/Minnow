@@ -16,6 +16,7 @@ import { getActiveChatMountElement } from './chat-mount';
 import { focusAskQuestionModalForChat, isAskQuestionModalOpenForChat, showQuestionCardsModal, syncAskQuestionModalOnDisplayContextChange } from './question-cards-modal';
 import { syncChatItemDotsInDom } from './chat-item-dot';
 import { markPreviewOccluder, unmarkPreviewOccluder } from './preview-occlusion';
+import { approvalChoiceForKey, approvalPreview } from './approval-preview';
 import { syncTurnFailureCard } from './turn-failure-card';
 import { loadToolSecurityMeta } from '../config/tool-security-meta';
 import { ALLOW_FOR_CHAT_LABEL, ALLOW_ONCE_LABEL, DENY_LABEL, approvalToolName, createGrantCaption } from './approval-copy';
@@ -100,10 +101,16 @@ function makePanel(view: ChatRequestsView, request: ChatRequest): RequestPanel {
     // that level too, not a stale value from before another surface changed it.
     if (request.state === 'pending') void loadToolSecurityMeta({ refresh: true }).catch(() => undefined);
     const toolName = request.presentation.toolName ?? request.presentation.name;
-    if (action?.detail) {
+    const preview = typeof toolName === 'string'
+      ? approvalPreview(toolName, request.presentation.arguments as Record<string, unknown> | undefined,
+        typeof request.presentation.workspaceRoot === 'string' ? request.presentation.workspaceRoot : undefined)
+      : null;
+    // A command's preview repeats it with its folder; file paths stay in the detail line.
+    if (action?.detail && !(preview && (toolName === 'execute_command' || toolName === 'start_background_command'))) {
       const detail = document.createElement('pre'); detail.className = 'managed-chat-request__detail'; detail.textContent = action.detail;
       form.append(detail);
     }
+    if (preview) form.append(preview);
     if (action?.reasons.length) {
       const chips = document.createElement('div'); chips.className = 'managed-chat-request__chips';
       for (const reason of action.reasons) { const chip = document.createElement('span'); chip.textContent = reason; chips.append(chip); }
@@ -114,12 +121,12 @@ function makePanel(view: ChatRequestsView, request: ChatRequest): RequestPanel {
     const details = document.createElement('details'), summary = document.createElement('summary'), args = document.createElement('pre');
     const ordinaryConsent = typeof request.presentation.ordinaryChatConsent === 'string';
     const creating = ordinaryConsent && toolName === 'chat_create';
-    const preview = request.presentation.arguments as { title?: string; checkout?: string; model?: { providerId?: string; modelId?: string }; firstMessage?: string; reportBack?: boolean } | undefined;
+    const created = request.presentation.arguments as { title?: string; checkout?: string; model?: { providerId?: string; modelId?: string }; firstMessage?: string; reportBack?: boolean } | undefined;
     summary.textContent = creating ? 'What will happen' : 'Details';
     args.textContent = creating
-      ? [`Title: ${preview?.title ?? ''}`, `Model: ${preview?.model?.modelId ?? ''} (${preview?.model?.providerId ?? ''})`, `Checkout: ${preview?.checkout ?? ''}`,
-        typeof preview?.firstMessage === 'string' ? `First message:\n${preview.firstMessage}` : 'No message will be sent.',
-        ...(preview?.reportBack ? ['The originating chat can read the first reply.'] : [])].join('\n\n')
+      ? [`Title: ${created?.title ?? ''}`, `Model: ${created?.model?.modelId ?? ''} (${created?.model?.providerId ?? ''})`, `Checkout: ${created?.checkout ?? ''}`,
+        typeof created?.firstMessage === 'string' ? `First message:\n${created.firstMessage}` : 'No message will be sent.',
+        ...(created?.reportBack ? ['The originating chat can read the first reply.'] : [])].join('\n\n')
       : typeof request.presentation.argsPreview === 'string' ? request.presentation.argsPreview : JSON.stringify(request.presentation.arguments ?? {}, null, 2);
     details.open = ordinaryConsent;
     details.append(summary, workspace, args);
@@ -135,6 +142,17 @@ function makePanel(view: ChatRequestsView, request: ChatRequest): RequestPanel {
     if (grant) actions.append(button(ALLOW_FOR_CHAT_LABEL, () => void submit(view, panel, { decision: 'allow_chat' })));
     const denyButton = button(DENY_LABEL, deny);
     actions.append(denyButton);
+    // 1 / 2 / 3 act on this card while focus is in it (not while typing a note).
+    element.addEventListener('keydown', (event) => {
+      const choice = approvalChoiceForKey(event);
+      if (!choice || panel.busy || request.state !== 'pending') return;
+      // Numbered like the buttons: without "Allow for this chat", 2 is Deny (as on the docked card).
+      const decision = choice === 1 ? 'allow_once' : grant && choice === 2 ? 'allow_chat' : (grant ? choice === 3 : choice === 2) ? 'deny' : null;
+      if (!decision) return;
+      event.preventDefault();
+      if (decision === 'deny') deny();
+      else void submit(view, panel, { decision });
+    });
     if (!ordinaryConsent && action?.outsidePath && request.state === 'pending' && workspacePathsEqual(findChatById(view.chatId)?.workspacePath ?? '', getWorkspacePath())) {
       void import('./workspace-folder-actions').then(m => m.createFolderOffer(action, settles => {
         if (settles) void submit(view, panel, { decision: 'allow_once' });

@@ -20,8 +20,8 @@ The limit captured for a running turn or delegated agent still applies. Send a n
 
 ## Decide on an approval
 
-1. Read the requested action and reason. Expand **Details** when available. Check the full command, path, URL, or integration and which checkout owns the request.
-2. Select **Allow once** for the immediate call or **Deny** if the request differs from what you asked. When offered, **Allow for this chat** grants the displayed scope for the rest of that conversation.
+1. Read the requested action and reason. A file write shows its first 20 lines, a text replacement shows the lines it removes and adds, a patch shows its changes, and a command shows the folder it runs in. Expand **Details** for the full request. Check the command, path, URL, or integration and which checkout owns the request.
+2. Select **Allow once** for the immediate call or **Deny** if the request differs from what you asked. When offered, **Allow for this chat** grants the displayed scope for the rest of that conversation. With the card focused, **1**, **2** and **3** choose the buttons in order.
 3. To redirect the agent, use the feedback field on the card when available, or follow up with a narrower action. In a delegated run, **Activity → Needs you** opens the conversation that owns the request.
 
 If a tool is missing, check its prerequisites. Browser tools need the desktop host. An MCP or plugin tool needs an enabled connection. Some tools load on demand, so tell the agent what capability to use. Use [Settings](../apps/settings.md) to find integration, shell sandbox, and filesystem controls.
