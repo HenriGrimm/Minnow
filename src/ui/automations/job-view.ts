@@ -301,7 +301,7 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
       if (!issues.length) list.append(el('p', 'auto-list__none', 'No issues labeled minnow yet.'));
       for (const issue of issues.slice(0, 12)) {
         const tone = issue.phase === 'complete' ? 'ok' : issue.phase === 'blocked' ? 'warn' : 'run';
-        const retry = issue.phase === 'blocked' ? button('Retry', { small: true, variant: 'ghost' }) : undefined;
+        const retry = issue.phase === 'blocked' ? button('Try again', { small: true, variant: 'ghost' }) : undefined;
         retry?.addEventListener('click', (event) => {
           event.stopPropagation();
           void retryWatchedGithubIssue(job.id, issue.number).then(() => { options.notify('ok', `Issue #${issue.number} will retry on the next poll`); void loadSideData(true); })
@@ -352,7 +352,7 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
     const tone = phaseTone(row.phase);
     let trailing: HTMLElement | undefined;
     if (row.phase === 'blocked') {
-      trailing = button('Retry', { small: true, variant: 'ghost' });
+      trailing = button('Try again', { small: true, variant: 'ghost' });
       trailing.addEventListener('click', (event) => {
         event.stopPropagation();
         void retryPrReviewPull(job.id, row.number).then(() => { options.notify('ok', `#${row.number} will be reviewed again on the next run`); void loadSideData(true); })
@@ -700,7 +700,7 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
       ['Runs', triggerText(job)],
       ['Next', job.live ? 'After this run' : !job.enabled ? 'Paused' : job.schedule.kind === 'manual' ? 'When you start it' : untilText(job.nextRunAt) || '—'],
       ['Recent', recentSummary()],
-      ['Model', job.modelId ? formatModelLabel({ id: job.modelId }).optionText : 'Menubar default'],
+      ['Model', job.modelId ? formatModelLabel({ id: job.modelId }).optionText : 'Default model'],
       ['Workspace', job.workspacePath ? describeWorkspace(job.workspacePath) : 'Automations workspace'],
       ['Can', can],
     ]));

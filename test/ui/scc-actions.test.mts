@@ -331,7 +331,7 @@ test('release overview auto-selects, sanitizes notes, filters stable releases, a
   await flush();
   assert(view.root.textContent?.includes('Could not open this release'));
   fail = false;
-  click('Retry');
+  click('Try again');
   await flush();
   const overview = view.root.querySelector('.scc-release__notes')!;
   assert.equal(overview.querySelector('h2')?.textContent, 'Changes');
@@ -506,7 +506,7 @@ test('failed run loads clear the loading indicator and can be retried', async ()
   assert.equal(detail.querySelector('.scc-run-loading__wheel'), null);
   assert(detail.textContent?.includes('GitHub unavailable'));
   fail = false;
-  click('Retry');
+  click('Try again');
   await flush();
   assert.equal(detail.querySelector('.scc-rundetail__workflow')?.textContent, 'CI');
   assert.equal(detail.querySelector('.scc-error'), null);

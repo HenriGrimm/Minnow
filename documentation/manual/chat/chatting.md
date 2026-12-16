@@ -33,14 +33,14 @@ When a turn fails, a card at the end of the chat says what happened and how to r
 
 | Card | What to do |
 | --- | --- |
-| **Signed out** | Select **Sign in** to renew your Claude Code, Codex or Cursor login in place, then **Retry now**. |
-| **Out of usage** | Select **Retry now** to try anyway, or **Retry automatically** to have Minnow retry when the allowance resets. Minnow must stay open for the automatic retry. You can also pick another model in the composer. |
+| **Signed out** | Select **Sign in** to renew your Claude Code, Codex or Cursor login in place, then **Try again now**. |
+| **Out of usage** | Select **Try again now** to try anyway, or **Try again automatically** to have Minnow try again when the allowance resets. Minnow must stay open for the automatic retry. You can also pick another model in the composer. |
 | **Busy or unreachable provider** | Wait a moment, check the provider under **Models** if needed, then retry. |
 | **Credentials, model or conversation length** | Fix the API key under **Models → Providers**, pick another model, or start a new chat with a short handover, then retry. |
 
 **Try again** sends your message again. When the turn already did some work, **Continue** asks the agent to pick up where it stopped, and **Start over** replaces the turn. Open **Technical details** for the provider's own error. If a command failed, copy the command and its first useful error into your follow-up. If Minnow asks you to **Confirm stopped**, verify the command has stopped on the host first.
 
-The message menu offers **Edit**, **Replay**, **Remake**, **Replay in new chat** and **Delete message**. Edit, Replay and Delete replace the messages after the one you pick; none of them changes files in your checkout. Review the checkout separately in **Diff** or **Source Control**, especially after a command with side effects.
+The message menu offers **Edit**, **Try again from here** (on your message), **Try again** (on a reply), **Try again in a new chat** and **Delete message**. Edit, Try again and Delete replace the messages after the one you pick; none of them changes files in your checkout. Review the checkout separately in **Diff** or **Source Control**, especially after a command with side effects.
 
 ## Return to earlier work
 

@@ -1196,7 +1196,7 @@ function setNoRepo(active: boolean, error?: string): void {
       noRepoEl.replaceChildren(emptyState({
         icon: 'folder', title: 'Could not discover repositories',
         body: 'Minnow could not read the repositories in this workspace.',
-        action: button({ label: 'Retry repository discovery', onClick: () => void showCheckoutScope(viewingCheckout(), true) }),
+        action: button({ label: 'Look for repositories again', onClick: () => void showCheckoutScope(viewingCheckout(), true) }),
       }));
     } else renderGitNoRepositoryState(noRepoEl, { error });
   }

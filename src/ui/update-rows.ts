@@ -171,7 +171,7 @@ export function createUpdateRows(center: UpdateCenter, surface: 'settings' | 'po
       row.root.dataset.tone = op?.state === 'error' ? 'warn' : available && inUse ? 'ready' : 'muted';
       row.button.hidden = (item.state === 'current' || (!inUse && !available)) && !running && op?.state !== 'error';
       row.button.disabled = running || state.restarting;
-      row.button.textContent = running ? 'Updating…' : op?.state === 'error' ? 'Retry' : 'Update';
+      row.button.textContent = running ? 'Updating…' : op?.state === 'error' ? 'Try again' : 'Update';
       row.detail.textContent = op && !running ? op.message : '';
       row.detail.hidden = !row.detail.textContent;
     }

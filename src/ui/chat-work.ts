@@ -665,7 +665,7 @@ function syncReplyFoot(
       footButton('copy', 'Copy reply', () => {
         void import('./message-actions').then((m) => m.copyMessageRows(group.replies ?? []));
       }),
-      ...(canRewrite ? [footButton('refresh', 'Remake reply', () => {
+      ...(canRewrite ? [footButton('refresh', 'Try again', () => {
         void import('./message-actions').then((m) => m.remakeAssistantRow(chat.id, index));
       })] : []),
     );

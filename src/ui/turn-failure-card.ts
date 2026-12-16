@@ -244,7 +244,7 @@ function buildCard(chat: Chat, view: TurnFailureView): HTMLElement {
 
   const mode = defaultMode(chat, view.kind);
   const hasWork = failedTurnHasWork(chat);
-  const primaryLabel = mode === 'continue' ? 'Continue' : view.kind === 'signed_out' || view.kind === 'usage_limit' ? 'Retry now' : 'Try again';
+  const primaryLabel = mode === 'continue' ? 'Continue' : view.kind === 'signed_out' || view.kind === 'usage_limit' ? 'Try again now' : 'Try again';
   const primary = actionButton(primaryLabel, {
     primary: view.kind !== 'signed_out',
     icon: 'refresh',
@@ -307,7 +307,7 @@ function buildCard(chat: Chat, view: TurnFailureView): HTMLElement {
   if ((view.kind === 'usage_limit' || view.kind === 'rate_limit') && view.availableAt) {
     const at = view.availableAt;
     const when = at - Date.now() < 90 * 60_000 ? formatWait(at - Date.now()) : formatAvailableAt(at);
-    const auto = actionButton(scheduled ? 'Cancel automatic retry' : `Retry automatically ${when}`, { icon: 'clock' });
+    const auto = actionButton(scheduled ? 'Cancel automatic try' : `Try again automatically ${when}`, { icon: 'clock' });
     auto.setAttribute('aria-pressed', String(Boolean(scheduled)));
     auto.addEventListener('click', () => {
       const current = getSchedule(chat.id);

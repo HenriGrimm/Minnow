@@ -123,7 +123,7 @@ async function runManagedHistoryAction(chat: Chat, index: number, action: Manage
     if (!await appConfirm(hasLaterMessages ? 'Delete this message and all messages after it?' : 'Delete this message?', { confirmLabel: 'Delete', danger: true })) return;
     change = { action };
   } else if (action === 'replay') {
-    if (hasLaterMessages && !await appConfirm('Replay this message and replace all messages after it?', { confirmLabel: 'Replay' })) return;
+    if (hasLaterMessages && !await appConfirm('Try again from this message? The messages after it are replaced.', { confirmLabel: 'Try again' })) return;
     change = { action };
   } else return;
   try {
@@ -218,14 +218,14 @@ export function attachMessageActions(
     if (canRewriteManaged) {
       if (target.turnKind === 'user' && canReplayManagedMessage(actionChat, target.historyIndex)) {
         items.push(buildMenuButton('Edit', () => { void runManagedHistoryAction(actionChat, target.historyIndex, 'edit'); }));
-        items.push(buildMenuButton('Replay', () => { void runManagedHistoryAction(actionChat, target.historyIndex, 'replay'); }));
+        items.push(buildMenuButton('Try again from here', () => { void runManagedHistoryAction(actionChat, target.historyIndex, 'replay'); }));
       } else if (target.turnKind !== 'user' && managedReplayIndex(actionChat, target.historyIndex - 1) >= 0) {
-        items.push(buildMenuButton('Remake', () => remakeAssistantRow(target.chatId, target.historyIndex)));
+        items.push(buildMenuButton('Try again', () => remakeAssistantRow(target.chatId, target.historyIndex)));
       }
     }
     if (actionChat.chatCommandVersion === 1 && !actionChat.agentConversation && target.turnKind === 'user' &&
         savedUser?.role === 'user' && savedUser.messageId && savedUser.commandId) {
-      items.push(buildMenuButton('Replay in new chat', () => {
+      items.push(buildMenuButton('Try again in a new chat', () => {
         void forkFromUserIndex(target.chatId, target.historyIndex);
       }, { title: 'Start a new saved branch; keep this conversation and its completed tool results unchanged' }));
     }

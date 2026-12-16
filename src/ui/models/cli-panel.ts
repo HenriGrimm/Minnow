@@ -313,7 +313,7 @@ function renderSettingsForm(status: AgentCliStatus): {
   const saveStatus = el('p', 'models-cli-save-status', 'Changes save automatically.');
   saveStatus.setAttribute('role', 'status');
   saveStatus.setAttribute('aria-live', 'polite');
-  const retry = makeButton('Retry');
+  const retry = makeButton('Try again');
   retry.hidden = true;
   feedback.append(saveStatus, retry);
   form.append(feedback);

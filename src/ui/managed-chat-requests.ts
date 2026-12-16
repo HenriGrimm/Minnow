@@ -245,7 +245,7 @@ async function refreshView(view: ChatRequestsView, force = false): Promise<void>
     }
   } catch (error) {
     if (controller.signal.aborted) return;
-    view.notice.hidden = false; view.notice.replaceChildren(document.createTextNode(error instanceof Error ? error.message : 'Could not load requests.'), button('Retry', () => void refreshView(view, true)));
+    view.notice.hidden = false; view.notice.replaceChildren(document.createTextNode(error instanceof Error ? error.message : 'Could not load requests.'), button('Try again', () => void refreshView(view, true)));
     syncHostVisibility(view);
   } finally { if (view.loading === controller) view.loading = undefined; }
 }

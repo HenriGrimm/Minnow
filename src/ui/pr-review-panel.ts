@@ -120,7 +120,7 @@ function renderFailed(
   host.appendChild(err);
   if (actions.onRetry) {
     const row = el('div', 'pr-review__actions');
-    row.appendChild(actionButton('Retry', actions.onRetry, 'default'));
+    row.appendChild(actionButton('Try again', actions.onRetry, 'default'));
     host.appendChild(row);
   }
 }

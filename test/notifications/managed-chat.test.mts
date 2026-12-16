@@ -70,3 +70,17 @@ test('delegated completion stays silent while failures and questions still notif
   assert.equal(f.notices[1]?.kind, 'chat_question');
   f.dispose();
 });
+
+test('a Stop the user pressed stays neutral even when it lands mid-edit', async () => {
+  const { noteUserStoppedExecution } = await import('../../src/app-state.ts');
+  const f = fixture();
+  f.chat.agentExecution = { executionId: 'stopped-mid-edit', status: 'running' }; f.change();
+  noteUserStoppedExecution('stopped-mid-edit');
+  f.chat.agentExecution.status = 'recovery_required'; f.change();
+  assert.equal(f.notices.length, 1);
+  assert.equal(f.notices[0].activityStatus, 'stopped');
+  assert.equal(f.notices[0].kind, 'chat_turn_complete');
+  assert.equal(f.notices[0].os, false);
+  assert.match(f.notices[0].preview, /stopped during a file change/);
+  f.dispose();
+});

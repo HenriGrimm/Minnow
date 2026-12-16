@@ -99,7 +99,7 @@ async function mountOverlay(force: boolean): Promise<void> {
   skipBtn = button('mn-onboarding-skip-btn', 'Set up later', () => void runNavigation(finish));
   restoreBtn = button('mn-onboarding-back-btn', 'Restore from a backup', () => void runNavigation(openRestore));
   primaryBtn = button('mn-onboarding-primary-btn', 'Continue', () => void runNavigation(goNext));
-  retryBtn = button('mn-onboarding-back-btn', 'Retry', () => {
+  retryBtn = button('mn-onboarding-back-btn', 'Try again', () => {
     if (pendingRetry) void runNavigation(pendingRetry);
   });
   retryBtn.hidden = true;

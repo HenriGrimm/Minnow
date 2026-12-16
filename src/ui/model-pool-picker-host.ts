@@ -100,7 +100,7 @@ export function mountModelPoolPickerHost(options: PoolPickerHostOptions): void {
       if (current !== epoch) return;
       content.replaceChildren();
       const message = document.createElement('p'); message.textContent = `Could not open model pools: ${(error as Error).message}`;
-      const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Retry';
+      const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Try again';
       retry.onclick = () => { close(); void show(); };
       content.append(message, retry);
     }

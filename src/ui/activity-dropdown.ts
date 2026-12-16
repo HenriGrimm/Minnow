@@ -43,7 +43,7 @@ function rowHtml(item: ActivityItem, open: boolean): string {
   const nestedNotices = item.notifications.filter((record) => record.kind.startsWith('sub_agent_'));
   const settledChildren = nestedNotices.map((record) => `<li class="activity-child-outcome">${escapeHtml(record.preview)}</li>`).join('');
   const dismiss = activityNeedsAttention(item) && item.status !== 'question' ? action('Dismiss alert', 'dismiss', item.id) : '';
-  const retry = item.status === 'failed' && item.notifications.some((record) => record.jobId) ? action('Retry run', 'retry', item.id) : '';
+  const retry = item.status === 'failed' && item.notifications.some((record) => record.jobId) ? action('Try again', 'retry', item.id) : '';
   return `<li class="activity-row activity-row--${item.status}" data-activity-id="${id}">
     <span class="activity-row__icon">${iconHtml(statusIcon(item), { size: 16 })}</span>
     <div class="activity-row__body">

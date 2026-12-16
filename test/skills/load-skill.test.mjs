@@ -111,9 +111,16 @@ test('reads bundled references even outside the workspace and never runs scripts
   assert.equal(second.content, 'Check regressions');
 });
 
-test('blocks disabled, user-only, hidden, unknown and malformed ids', async () => {
+test('a user-only skill answers with a note, not its body or an error', async () => {
+  const result = JSON.parse(await load({ id: 'manual' }));
+  assert.equal(result.user_invoked_only, true);
+  assert.match(result.note, /runs when the user types it/);
+  assert.equal(JSON.stringify(result).includes('User invocation only'), false, 'the body stays out');
+});
+
+test('blocks disabled, hidden, unknown and malformed ids', async () => {
   for (const [id, message] of [
-    ['disabled', /disabled in Settings/], ['manual', /explicit user invocation/],
+    ['disabled', /disabled in Settings/],
     ['_hidden', /Invalid skill id/], ['absent', /Unknown skill/],
     ['../secret', /Invalid skill id/], [42, /Invalid skill id/], ['', /Invalid skill id/],
   ]) assert.match(await load({ id }), message);
@@ -133,7 +140,7 @@ test('a skill an agent CLI found in its own skill folder loads from there', asyn
   assert.equal(JSON.parse(await load({ id: 'impeccable' })).content, 'Design workflow');
   assert.equal(JSON.parse(await load({})).skills.some(skill => skill.id === 'cli-only'), false);
   await writeSkill(path.join(appRoot, '.agents/skills'), 'cli-manual', 'User only', true);
-  assert.match(await load({ id: 'cli-manual' }), /explicit user invocation/);
+  assert.equal(JSON.parse(await load({ id: 'cli-manual' })).user_invoked_only, true);
   assert.match(await load({ id: 'absent' }), /Unknown skill: absent. Call load_skill without an id/);
 });
 

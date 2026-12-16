@@ -149,7 +149,7 @@ test('finishing or failing a load refreshes row actions and status counts', () =
   render();
   assert.equal(document.querySelector('.models-row.is-loaded'), null);
   assert.match(document.querySelector('.models-row__loaded-badge')?.textContent ?? '', /Error/);
-  assert.match(document.querySelector('.models-row__actions')?.textContent ?? '', /Retry with suggested settings/);
+  assert.match(document.querySelector('.models-row__actions')?.textContent ?? '', /Try again with suggested settings/);
   assert.equal(document.querySelectorAll('.models-library-tabs__count')[2].textContent, '1');
 });
 

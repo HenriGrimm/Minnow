@@ -386,7 +386,7 @@ test('canonical root message menu offers same-chat edit, replay, and delete', ()
   attachMessageActions(wrap, { chatId, historyIndex: 0, turnKind: 'user' });
   wrap.querySelector<HTMLButtonElement>('.message-actions__trigger')!.click();
   assert.deepEqual([...document.querySelectorAll('.message-actions__menu button')].map(button => button.textContent),
-    ['Copy', 'Edit', 'Replay', 'Replay in new chat', 'Delete message']);
+    ['Copy', 'Edit', 'Try again from here', 'Try again in a new chat', 'Delete message']);
   closeMessageActionsMenu(); wrap.remove();
 });
 
@@ -395,7 +395,7 @@ test('promoted historical messages offer same-chat actions without a captured co
   const wrap = document.createElement('div'); document.body.append(wrap);
   attachMessageActions(wrap, { chatId, historyIndex: 0, turnKind: 'user' });
   wrap.querySelector<HTMLButtonElement>('.message-actions__trigger')!.click();
-  assert.deepEqual([...document.querySelectorAll('.message-actions__menu button')].map(button => button.textContent), ['Copy', 'Edit', 'Replay', 'Delete message']);
+  assert.deepEqual([...document.querySelectorAll('.message-actions__menu button')].map(button => button.textContent), ['Copy', 'Edit', 'Try again from here', 'Delete message']);
   closeMessageActionsMenu(); wrap.remove();
 });
 

@@ -530,7 +530,7 @@ export function errorStrip(message: string, retry?: () => void): HTMLElement {
   wrap.appendChild(el('p', 'scc-error__message', message));
   if (retry) {
     wrap.appendChild(
-      button({ label: 'Retry', variant: 'ghost', onClick: () => retry() }),
+      button({ label: 'Try again', variant: 'ghost', onClick: () => retry() }),
     );
   }
   return wrap;

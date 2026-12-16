@@ -90,3 +90,9 @@ describe('fallbackTitleFromSeed', () => {
     assert.equal(fallbackTitleFromSeed('  How do I tune Redis?  '), 'How do I tune Redis?');
   });
 });
+
+test('fallback titles never show the skill footer', () => {
+  assert.equal(fallbackTitleFromSeed('[skill: onboarding]'), 'Onboarding');
+  assert.equal(fallbackTitleFromSeed('[skill: git-commit]'), 'Git commit');
+  assert.equal(fallbackTitleFromSeed('Fix the login form\n\n[skill: debug]'), 'Fix the login form');
+});

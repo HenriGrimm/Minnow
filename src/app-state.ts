@@ -28,6 +28,25 @@ export function takeChatStopReason(chatId: string): ChatStopReason {
   return reason ?? 'user';
 }
 
+/** Server executions the user stopped from this window (bounded). */
+const userStoppedExecutionIds = new Set<string>();
+
+/** Remember that the user pressed Stop on this execution. */
+export function noteUserStoppedExecution(executionId: string | null | undefined): void {
+  if (!executionId) return;
+  userStoppedExecutionIds.add(executionId);
+  while (userStoppedExecutionIds.size > 256) userStoppedExecutionIds.delete(userStoppedExecutionIds.values().next().value!);
+}
+
+/**
+ * True when the user stopped this execution. A Stop that lands while a file
+ * change is in flight settles as `recovery_required`; that is still the
+ * user's Stop, not a failure.
+ */
+export function wasStoppedByUser(executionId: string | null | undefined): boolean {
+  return Boolean(executionId && userStoppedExecutionIds.has(executionId));
+}
+
 /**
  * Legacy boolean: true when any chat is streaming.
  * Kept for call sites that gate on global activity (tool approval, legacy UI).

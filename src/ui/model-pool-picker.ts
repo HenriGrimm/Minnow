@@ -165,7 +165,7 @@ export function mountModelPoolBrowser(host: HTMLElement, options: PoolBrowserOpt
     if (error) {
       const empty = node('div', '', 'pool-picker-empty');
       const message = node('p', error, 'pool-picker-error'); message.setAttribute('role', 'alert');
-      empty.append(message, createButton({ label: 'Retry', size: 'sm', onClick: () => { void load(); } }));
+      empty.append(message, createButton({ label: 'Try again', size: 'sm', onClick: () => { void load(); } }));
       body.append(empty); return;
     }
     const add = createButton({ label: 'New pool', icon: 'plus', size: 'sm', variant: 'ghost', onClick: create });

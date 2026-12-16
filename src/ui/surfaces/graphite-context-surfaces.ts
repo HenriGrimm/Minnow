@@ -290,7 +290,7 @@ function prSurface(context: SurfaceContext): HTMLElement | ContextSurfaceView {
       const result = await prView({ cwd, number: number! });
       if (!visible || !isCurrent(context.chat)) return;
       if (result.ok && result.pr) render(result.pr);
-      else if (!signature) root.replaceChildren(status(result.error || 'Could not load pull request'), action('Retry', () => void load()), action('Open Source Control', openSourceControl));
+      else if (!signature) root.replaceChildren(status(result.error || 'Could not load pull request'), action('Try again', () => void load()), action('Open Source Control', openSourceControl));
     } finally {
       loading = false;
     }

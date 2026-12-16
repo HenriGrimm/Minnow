@@ -484,7 +484,8 @@ function buildChatRow(
   const modelLabel = routerChatModelLabel(chat) || 'No model selected';
   const codeChangeAria = inGroup ? '' : formatChatItemCodeChangeAria(chat);
   const isDraftOnly = getChatMessageCount(chat) === 0 && hasComposerDraft(chat);
-  const displayName = isDraftOnly ? formatDraftChatSidebarName(chat) : chat.name;
+  // Typing does not rename the row: an unsent chat keeps its name until a reply titles it.
+  const displayName = chat.name;
   const rowLabel = inGroup
     ? displayName
     : `${displayName}, ${modelLabel}${codeChangeAria ? `, ${codeChangeAria}` : ''}`;
@@ -828,7 +829,8 @@ export function initChatSidebarInteractions(): void {
 /** Update draft-only chat row labels without rebuilding the sidebar (composer typing). */
 export function syncComposerDraftSidebarLabels(chat: Chat): void {
   if (getChatMessageCount(chat) !== 0 || !hasComposerDraft(chat)) return;
-  const displayName = formatDraftChatSidebarName(chat);
+  // The row keeps the chat's name; only its draft styling changes while typing.
+  const displayName = chat.name;
   const modelLabel = routerChatModelLabel(chat) || 'No model selected';
   const rows = document.querySelectorAll<HTMLElement>(
     `.chat-item-row[data-chat-id="${chat.id}"]`,
@@ -867,7 +869,8 @@ function syncChatRow(
   const modelLabel = routerChatModelLabel(chat) || 'No model selected';
   const codeChangeAria = inGroup ? '' : formatChatItemCodeChangeAria(chat);
   const isDraftOnly = getChatMessageCount(chat) === 0 && hasComposerDraft(chat);
-  const displayName = isDraftOnly ? formatDraftChatSidebarName(chat) : chat.name;
+  // Typing does not rename the row: an unsent chat keeps its name until a reply titles it.
+  const displayName = chat.name;
   const rowLabel = inGroup
     ? displayName
     : `${displayName}, ${modelLabel}${codeChangeAria ? `, ${codeChangeAria}` : ''}`;

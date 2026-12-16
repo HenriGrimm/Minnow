@@ -583,10 +583,6 @@ html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:no
   font: 400 13px/1.45 var(--font-ui);
 }
 
-.mn-graphite-workspace .mn-os-app-rail__nav .mn-os-app-rail__btn[data-app-id='code'] {
-  display: none;
-}
-
 .mn-graphite-workspace .mn-os-app-rail__nav .mn-os-app-rail__btn:is(:hover, .is-active) {
   color: var(--mn-graphite-text, var(--mn-fg));
   background: var(--mn-graphite-hover, var(--mn-surface-elevated));

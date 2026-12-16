@@ -663,7 +663,7 @@ function renderFooter(model: LibraryModel, footer: HTMLElement): void {
   }
 
   const retry = Boolean(serve && isRetryableServeStatus(serve.status));
-  const retryLabel = serve && retry ? retryLabelForServe(serve) : 'Retry';
+  const retryLabel = serve && retry ? retryLabelForServe(serve) : 'Try again';
   const loadBtn = textButton(
     retry ? retryLabel : 'Load model',
     () => {

@@ -390,7 +390,7 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
       body.append(title, text);
       const actions = el('div', 'auto-attn__actions');
       const open = button('Open', { small: true });
-      const retry = button('Retry', { small: true, variant: 'ghost' });
+      const retry = button('Try again', { small: true, variant: 'ghost' });
       actions.append(open, retry);
       node.append(mark, body, actions);
       let current = job;

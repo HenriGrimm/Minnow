@@ -129,7 +129,7 @@ export function mountThreadDevServers(options: ThreadDevServersOptions): void {
       add.dataset.serverAction = 'add';
       list.append(add);
     } else if (loadError) {
-      list.append(createButton({ label: 'Retry', size: 'sm', onClick: () => void refresh() }));
+      list.append(createButton({ label: 'Try again', size: 'sm', onClick: () => void refresh() }));
     }
     if (focused) {
       const next = Array.from(list.querySelectorAll('button')).find(button => button.dataset.serverAction === focused);

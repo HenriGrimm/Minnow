@@ -590,11 +590,11 @@ export async function mountRoutersPanel(): Promise<void> {
         const health = activity.availability[entry.id];
         if (health?.kind) {
           if (health.retryAt) card.append(node('span', `${health.resetAt ? 'Resets' : 'Retry available'} ${new Date(health.retryAt).toLocaleString()}`));
-          const retry = button('Retry now', () => {
+          const retry = button('Try again now', () => {
             retry.disabled = true;
             void routerApi<RouterActivity>(`/${router.id}/retry`, { entryId: entry.id }, 'POST')
               .then((updated) => { if (alive && selected === router.id && retry.isConnected) drawActivity(router, updated); })
-              .catch((error) => { if (alive && retry.isConnected) { retry.disabled = false; retry.textContent = 'Retry now'; card.append(node('span', `Could not enable retry: ${(error as Error).message}`)); } });
+              .catch((error) => { if (alive && retry.isConnected) { retry.disabled = false; retry.textContent = 'Try again now'; card.append(node('span', `Could not enable retry: ${(error as Error).message}`)); } });
           });
           retry.title = 'Allow one recovery attempt on the next request. No model request is sent now.';
           retry.disabled = health.reason === 'Checking whether usage is back';
@@ -622,5 +622,5 @@ export async function mountRoutersPanel(): Promise<void> {
     render();
     const tick = async (): Promise<void> => { if (!alive || !host.isConnected) return; await refresh(); if (alive) timer = setTimeout(() => { void tick(); }, 2500); };
     timer = setTimeout(() => { void tick(); }, 2500);
-  } catch (error) { if (alive) host.replaceChildren(node('p', `Could not load model pools: ${(error as Error).message}`), button('Retry', () => { void mountRoutersPanel(); })); }
+  } catch (error) { if (alive) host.replaceChildren(node('p', `Could not load model pools: ${(error as Error).message}`), button('Try again', () => { void mountRoutersPanel(); })); }
 }

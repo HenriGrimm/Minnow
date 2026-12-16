@@ -1,6 +1,7 @@
 import type { Chat } from '../types';
 import { normalizeModeId } from './modes/types';
 import { isGraphiteSideChat } from '../lib/graphite-side-chat.mjs';
+import { wasStoppedByUser } from '../app-state';
 import type { RunOutcome } from '../ui/run-announcer';
 
 /** Server executions this window saw running, keyed by chat id. */
@@ -27,7 +28,7 @@ export function noteManagedTurnExecution(
   if (execution.status !== 'completed') {
     if (['failed', 'stopped', 'cancelled', 'recovery_required'].includes(execution.status)) {
       running.delete(chat.id);
-      if (seen) announce(chat, execution.status === 'failed' || execution.status === 'recovery_required' ? 'failed' : 'stopped');
+      if (seen) announce(chat, execution.status === 'failed' || (execution.status === 'recovery_required' && !wasStoppedByUser(execution.executionId)) ? 'failed' : 'stopped');
     } else {
       running.set(chat.id, execution.executionId);
       if (!seen) announce(chat, 'working');

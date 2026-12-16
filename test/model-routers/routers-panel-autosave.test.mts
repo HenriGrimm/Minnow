@@ -167,7 +167,7 @@ describe('Models model pools panel auto-save', () => {
     await new Promise(resolve => setTimeout(resolve, 20));
     const card = win.document.querySelector('.router-node')!;
     assert.match(card.textContent || '', /Out of usage.*Retry available/);
-    const retry = [...card.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Retry now')!;
+    const retry = [...card.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Try again now')!;
     let release!: () => void;
     retryGate = new Promise(resolve => { release = resolve; });
     retry.click(); retry.click();
