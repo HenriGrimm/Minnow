@@ -4,6 +4,7 @@ import { mock, test } from 'node:test';
 
 let config: any = { types: { explore: { label: 'Explore', providerId: '', modelId: '' } } };
 const patches: any[] = [];
+mock.module('../../src/models/utility-default.ts', { namedExports: { defaultUtilityModel: () => null } });
 mock.module('../../src/models/model-choices.ts', { namedExports: { loadModelChoices: async () => [{ value: 'cloud\u001fflash', label: 'Flash', group: 'Cloud' }] } });
 mock.module('../../src/ui/model-select-picker.ts', { namedExports: { mountAuxiliaryModelSelectCombobox() {}, syncAuxiliaryModelSelectCombobox() {}, unmountAuxiliaryModelSelectCombobox() {} } });
 mock.module('../../src/agents/sub-agent-config.ts', { namedExports: { loadSubAgentConfig: async () => config, setRuntimeSubAgentOverrides: (fresh: any) => { config = { types: { explore: { label: 'Explore', providerId: '', modelId: '' } }, ...fresh }; }, patchSubAgentUserOverrides: async (patch: any) => { patches.push(patch); config = { ...config, ...patch }; return true; } } });
