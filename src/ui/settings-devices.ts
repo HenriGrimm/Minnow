@@ -4,6 +4,7 @@
  * through the approval prompt (device-request-prompt.ts).
  */
 
+import { disposeSettingsSection, setSettingsSectionCleanup } from './settings-section-lifecycle';
 import {
   fetchDevices,
   fetchRemoteStatus,
@@ -211,6 +212,7 @@ function renderDeviceRow(device: CompanionDevice, refresh: () => void): HTMLLIEl
 
 /** Render Settings → Devices into its section body. */
 export async function renderDevicesSettings(mount: HTMLElement): Promise<void> {
+  disposeSettingsSection('devices');
   const root = el('div', 'devices-settings');
   root.dataset.settingsSearchKey = 'general.devices';
   mount.replaceChildren(root);
@@ -299,17 +301,19 @@ export async function renderDevicesSettings(mount: HTMLElement): Promise<void> {
     void loadStatus();
   };
   window.addEventListener('minnow-devices-changed', onChanged);
+  const dispose = () => {
+    disposed = true;
+    statusPoll.cancel(); devicesPoll.cancel();
+    window.clearInterval(listTimer);
+    window.clearTimeout(statusTimer);
+    window.removeEventListener('minnow-devices-changed', onChanged);
+  };
   const listTimer = window.setInterval(() => {
-    if (!root.isConnected) {
-      disposed = true;
-      statusPoll.cancel(); devicesPoll.cancel();
-      window.clearInterval(listTimer);
-      window.clearTimeout(statusTimer);
-      window.removeEventListener('minnow-devices-changed', onChanged);
-      return;
-    }
+    if (!root.isConnected) { dispose(); return; }
     if (document.visibilityState === 'visible') void loadDevices();
   }, LIST_REFRESH_MS);
+  // Leaving Devices stops this poller even though its DOM stays connected.
+  setSettingsSectionCleanup('devices', dispose);
 
   await Promise.all([loadStatus(), loadDevices()]);
 }

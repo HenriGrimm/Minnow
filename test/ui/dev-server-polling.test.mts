@@ -11,12 +11,14 @@ mock.module('../../src/chat/ask-question-display.ts', { namedExports: { notifyAs
 mock.module('../../src/os/router.ts', { namedExports: { navigateToCodeChat: noop, navigateToCodeDevServers: noop } });
 mock.module('../../src/state/sessions.ts', { namedExports: { sessionState: null, scheduleSaveSessions: noop, touchChat: noop } });
 mock.module('../../src/tools/config.ts', { namedExports: { isLocalServerAvailable: () => true, setLocalServerAvailable: noop } });
+let currentWorkspace = '/project';
 mock.module('../../src/state/workspace.ts', { namedExports: {
-  getWorkspacePath: () => '/project', getWorkspaceLabel: () => 'project', getLoadedWorkspaceFolders: () => [],
+  getWorkspacePath: () => currentWorkspace, getWorkspaceLabel: () => 'project', getLoadedWorkspaceFolders: () => [],
   loadWorkspaceFromServer: async () => null, applyWorkspaceFolders: () => {}, subscribeWorkspace: () => () => {},
 } });
+let worktreeLookup: () => Promise<{ ok: boolean; output?: string }> = async () => ({ ok: false });
 mock.module('../../src/state/worktree-service.ts', { namedExports: {
-  listWorktrees: async () => ({ ok: false }),
+  listWorktrees: () => worktreeLookup(),
   // chat-worktree.ts (via worktree-display → chat-checkout-guard) links these.
   createChatWorktree: async () => ({ ok: false }), enableChatWorktree: async () => ({ ok: false }),
   removeChatWorktree: async () => ({ ok: false }),
@@ -136,4 +138,29 @@ test('closing Dev Servers during a ports request also discards late results', as
   await opened;
   assert.equal(logSyncs, 0);
   assert.equal(intervals.size, 0);
+});
+
+test('a slow worktree lookup for the old workspace cannot overwrite the new one', async () => {
+  void screen.openDevServerScreen();
+  await settle();
+  assert.equal(screen.isDevServerScreenOpen(), true);
+  let releaseA!: (value: { ok: boolean; output?: string }) => void;
+  worktreeLookup = () => new Promise(resolve => { releaseA = resolve; });
+  currentWorkspace = '/repo-a';
+  const slowA = screen.refreshWorktreeOptionsForTests();
+  worktreeLookup = async () => ({ ok: true, output: 'worktree /repo-b\nHEAD abc\nbranch refs/heads/main\n' });
+  currentWorkspace = '/repo-b';
+  await screen.refreshWorktreeOptionsForTests();
+  releaseA({ ok: true, output: 'worktree /repo-a\nHEAD def\nbranch refs/heads/main\n' });
+  await slowA;
+  assert.deepEqual(screen.knownWorktreeFoldersForTests(), ['/repo-b']);
+  screen.closeDevServerScreen({ skipNavigate: true, restoreChat: false });
+  // A lookup that finishes after close leaves nothing behind for the next screen.
+  worktreeLookup = () => new Promise(resolve => { releaseA = resolve; });
+  const late = screen.refreshWorktreeOptionsForTests();
+  releaseA({ ok: true, output: 'worktree /repo-b\n' });
+  await late;
+  assert.deepEqual(screen.knownWorktreeFoldersForTests(), []);
+  currentWorkspace = '/project';
+  worktreeLookup = async () => ({ ok: false });
 });

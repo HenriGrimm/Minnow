@@ -48,6 +48,41 @@ test('slow device polls coalesce event triggers and abort when their settings su
   } finally { window.setInterval = originalInterval; }
 });
 
+test('leaving Devices stops polling with the DOM still connected, and returning starts one poller', async () => {
+  const { renderDevicesSettings } = await import('../../src/ui/settings-devices.ts');
+  const lifecycle = await import('../../src/ui/settings-section-lifecycle.ts');
+  const mount = document.createElement('div'); document.body.append(mount);
+  const reads: { path: string; signal: AbortSignal; resolve: (response: Response) => void }[] = [];
+  const originalInterval = window.setInterval;
+  const originalClear = window.clearInterval;
+  const live = new Map<number, () => void>();
+  let next = 0;
+  window.setInterval = ((callback: () => void) => { const id = ++next; live.set(id, callback); return id; }) as any;
+  window.clearInterval = ((id: number) => { live.delete(id); }) as any;
+  globalThis.fetch = ((path: string, init?: RequestInit) => new Promise<Response>(resolve => {
+    reads.push({ path: String(path), signal: init!.signal!, resolve });
+  })) as typeof fetch;
+  try {
+    void renderDevicesSettings(mount);
+    await flush();
+    assert.equal(live.size, 1);
+    assert.deepEqual(lifecycle.liveSettingsSectionsForTests(), ['devices']);
+    lifecycle.disposeSettingsSectionsExcept(new Set(['general']));
+    assert.equal(mount.isConnected, true, 'the section stays in the page');
+    assert.equal(live.size, 0, 'its poller stopped');
+    assert.ok(reads.every(read => read.signal.aborted), 'pending reads aborted');
+    const before = reads.length;
+    window.dispatchEvent(new window.Event('minnow-devices-changed'));
+    await flush();
+    assert.equal(reads.length, before, 'the change listener is gone');
+    void renderDevicesSettings(mount);
+    void renderDevicesSettings(mount);
+    await flush();
+    assert.equal(live.size, 1, 'returning starts exactly one poller');
+    lifecycle.disposeSettingsSectionsExcept();
+  } finally { window.setInterval = originalInterval; window.clearInterval = originalClear; mount.remove(); }
+});
+
 before(() => {
   mock.module('qrcode', {
     namedExports: {

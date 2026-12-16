@@ -1,3 +1,4 @@
+import { disposeSettingsSectionsExcept } from './settings-section-lifecycle';
 import { isMinnowDebugEnabled } from '../config/dev-surfaces';
 import '../styles/settings-page.css';
 import '../styles/settings-agent-center.css';
@@ -66,6 +67,26 @@ const CATEGORIES = SETTINGS_CATEGORIES;
 
 let activeCategory: SettingsCategoryId = 'general';
 let activeArea: SettingsSectionId = 'general';
+/** Bumped by every area activation and by closing Settings. */
+let settingsNavigation = 0;
+
+function isSettingsNavigationCurrent(navigation: number, area: SettingsSectionId): boolean {
+  return navigation === settingsNavigation && activeArea === area && getSettingsRoot()?.classList.contains('is-open') === true;
+}
+
+/** Areas on screen for an area: an Integrations hub shows several. */
+function visibleSettingsAreas(area: SettingsSectionId): readonly SettingsSectionId[] {
+  return categoryForArea(area) === 'integrations'
+    ? SETTINGS_INTEGRATIONS_HUBS.find((hub) => hub.id === hubForArea(area))?.areas ?? [area]
+    : [area];
+}
+
+/** A token for the navigation Settings is showing now; stale once the user moves on or closes it. */
+export function captureSettingsNavigation(): () => boolean {
+  const navigation = settingsNavigation;
+  const area = activeArea;
+  return () => isSettingsNavigationCurrent(navigation, area);
+}
 let staticBindingsDone = false;
 /** Guards against duplicate back/hash listeners (HMR, races, or double ensureAppInitialized). */
 let pageInitialized = false;
@@ -210,6 +231,8 @@ export function setActiveArea(
   }
   const resolved = resolveSettingsSectionNavigation(area, options?.searchKey);
   area = resolved.sectionId;
+  const navigation = ++settingsNavigation;
+  disposeSettingsSectionsExcept(new Set(visibleSettingsAreas(area)));
   if (area !== 'updates') disposeAppUpdatesSettings();
   if (area !== 'keyboard-shortcuts') disposeShortcutSettings();
   options = { ...options, searchKey: resolved.searchKey };
@@ -236,13 +259,16 @@ export function setActiveArea(
   }
 
   void refreshCategoryAreas(category).then(() => {
-    if (activeArea !== area) return;
+    if (!isSettingsNavigationCurrent(navigation, area)) return;
     void detectLocalServer().then(() => refreshPromptTokenEstimate());
     const searchKey = options?.searchKey ?? pendingSearchKey;
     pendingSearchKey = null;
 
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
+        // A later navigation, or closing Settings, supersedes this one: never
+        // reactivate or scroll the old section from a queued frame.
+        if (!isSettingsNavigationCurrent(navigation, area)) return;
         if (searchKey) {
           const target = resolveSettingsSearchDomTarget(area, searchKey);
           if (target) {
@@ -361,6 +387,8 @@ function closeSettingsAndReturnToCaller(): boolean {
 
   const root = getSettingsRoot();
   root?.classList.remove('is-open');
+  settingsNavigation += 1;
+  disposeSettingsSectionsExcept();
   clearSettingsPageFilter();
 
   const launchOpts: LaunchOptions = {};
@@ -520,6 +548,8 @@ export function closeSettings(options?: { skipNavigate?: boolean }): void {
   if (!root || !shell) return;
   const wasOpen = root.classList.contains('is-open');
   root.classList.remove('is-open');
+  settingsNavigation += 1;
+  disposeSettingsSectionsExcept();
   clearSettingsPageFilter();
   if (!isOsEmbedded()) {
     shell.classList.remove('hidden');

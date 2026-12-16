@@ -1,4 +1,5 @@
 import '../styles/settings-plugin-packages.css';
+import { disposeSettingsSection, setSettingsSectionCleanup } from './settings-section-lifecycle';
 import { appConfirm } from './app-dialog';
 import { linkToRepositoryDoc } from './settings-layout';
 import { refreshPluginToolCache } from '../tools/client';
@@ -40,6 +41,7 @@ async function api<T>(suffix = '', body?: unknown, method = 'POST', signal?: Abo
 }
 
 export async function renderPluginPackagesSection(mount: HTMLElement): Promise<void> {
+  disposeSettingsSection('plugins');
   const shell = el('div', undefined, 'plugin-settings');
   shell.dataset.settingsSearchKey = 'plugins.installed';
   mount.replaceChildren(shell);
@@ -303,8 +305,13 @@ export async function renderPluginPackagesSection(mount: HTMLElement): Promise<v
     } else status.textContent = '';
   }));
   const polling = createPollingTask(signal => refresh(false, signal));
-  try { await polling.run(); } catch (error) { status.textContent = `Cannot load plugins. ${error instanceof Error ? error.message : String(error)}`; }
-  const timer = window.setInterval(() => {
+  let timer: number | undefined;
+  let left = false;
+  // Leaving Plugins stops polling and aborts the pending read even though the DOM stays.
+  setSettingsSectionCleanup('plugins', () => { left = true; polling.cancel(); window.clearInterval(timer); closePanel(); });
+  try { await polling.run(); } catch (error) { if (!left) status.textContent = `Cannot load plugins. ${error instanceof Error ? error.message : String(error)}`; }
+  if (left) return;
+  timer = window.setInterval(() => {
     if (!alive() || !mount.isConnected) { polling.cancel(); window.clearInterval(timer); closePanel(); return; }
     if (disposePanel && typeof shell.checkVisibility === 'function' && !shell.checkVisibility()) closePanel();
     if (!busy && !document.hidden) void polling.run().catch(() => { if (alive()) status.textContent = 'Cannot refresh plugins. Check the local server and retry.'; });
