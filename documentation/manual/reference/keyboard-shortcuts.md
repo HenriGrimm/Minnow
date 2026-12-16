@@ -60,6 +60,8 @@
 | **F12** / **F2** | Go to definition, or rename a symbol. |
 | **Shift+Alt+F** | Format the document. |
 | **Mod+Z** / **Mod+Shift+Z** / **Ctrl+Y** | Undo, or redo. |
+| **Esc**, then **Tab** | Leave the editor. Escape first closes completions or the find panel if one is open. |
+| **Ctrl+M** (**Shift+Alt+M** on macOS) | Toggle whether Tab moves focus instead of indenting. |
 
 ## Issues
 

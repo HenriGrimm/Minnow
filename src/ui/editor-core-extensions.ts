@@ -8,6 +8,7 @@ import { bracketMatching, codeFolding, foldGutter, foldKeymap, indentOnInput, in
 import { lintKeymap } from '@codemirror/lint';
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap, searchPanelOpen } from '@codemirror/search';
 import { createMinnowSearchPanel } from './editor-search-panel';
+import { EDITOR_EXIT_HINT } from './file-editor-keymap';
 import { EditorState, Prec, type Extension } from '@codemirror/state';
 import {
   crosshairCursor,
@@ -65,7 +66,7 @@ export function editorCoreExtensions(options: EditorCoreExtensionOptions): Exten
   );
 
   return [
-    EditorView.contentAttributes.of({ 'aria-label': `Editor for ${options.filePath}` }),
+    EditorView.contentAttributes.of({ 'aria-label': `Editor for ${options.filePath}`, 'aria-description': EDITOR_EXIT_HINT }),
     history(),
     closeBrackets(),
     bracketMatching(),

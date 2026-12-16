@@ -56,6 +56,8 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { group: 'Editor', title: 'Go to definition / rename', keys: ['F12', 'F2'] },
   { group: 'Editor', title: 'Format document', keys: ['Shift+Alt+f'] },
   { group: 'Editor', title: 'Undo / redo', keys: ['Mod+z', 'Mod+Shift+z', 'Ctrl+y'] },
+  { group: 'Editor', title: 'Leave the editor: Escape, then Tab', keys: ['Escape'], where: 'Editor' },
+  { group: 'Editor', title: 'Toggle Tab moving focus', keys: ['Ctrl+m'], mac: ['Shift+Alt+m'] },
   { group: 'Navigation', title: 'Dismiss / cancel', keys: ['Escape'] },
   { group: 'Navigation', title: 'Move focus through the app', keys: ['Tab', 'Shift+Tab'], fixed: true },
   { group: 'Navigation', title: 'Move / select in focused view', keys: ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', ' '] },
