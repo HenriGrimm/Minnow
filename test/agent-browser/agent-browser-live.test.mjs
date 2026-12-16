@@ -25,7 +25,7 @@ test.after(async () => {
   await api.shutdownAgentBrowserService().catch(() => {});
   if (previousHome === undefined) delete process.env.MINNOW_HOME;
   else process.env.MINNOW_HOME = previousHome;
-  await fs.rm(homeDir, { recursive: true, force: true });
+  await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 // A delayed entry animation, a controlled input that only listens to input
