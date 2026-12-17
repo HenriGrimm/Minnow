@@ -9,6 +9,7 @@ import {
 } from './model';
 import { gitHistoryColorToken, renderGitHistoryScene, type GitHistorySceneApi } from './scene';
 import { renderGitHistoryRefs } from './refs';
+import { isEmptyElement, observeFlag } from '../dom-write';
 
 export interface GitHistoryMapOptions {
   cwd?: string;
@@ -105,6 +106,8 @@ export function createGitHistoryMap(host: HTMLElement, options: GitHistoryMapOpt
   // A page bar shows the count; the footer then only offers older commits.
   if (options.controlsHost) status.hidden = true;
   footer.append(status, older);
+  // Source Control CSS hides the footer until a shown part of it has content.
+  observeFlag(footer, 'data-shown', node => [...node.querySelectorAll(':not([hidden])')].some(part => !isEmptyElement(part)));
   if (options.controlsHost) options.controlsHost.append(toolbar);
   else root.append(toolbar);
   root.append(message, body, navigationRow, footer);

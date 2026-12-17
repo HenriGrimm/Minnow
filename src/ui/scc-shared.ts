@@ -1,4 +1,5 @@
 import { createIcon, iconHtml, type IconName } from './icon';
+import { observeFlag } from './dom-write';
 import type { CheckState, ForgeStatus } from '../state/forge-api';
 import type { SharedFolderGuard } from './git-checkout-confirm';
 import type { IssueWorkRequest } from '../state/git-api';
@@ -88,6 +89,16 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+
+/**
+ * A split list's footer. Source Control CSS hides it until something in it shows, keyed off
+ * `data-shown`: `:has(:not([hidden]))` was re-checked for every element inserted anywhere.
+ */
+export function splitFoot(): HTMLDivElement {
+  const foot = el('div', 'scc-split__foot');
+  observeFlag(foot, 'data-shown', node => node.querySelector(':not([hidden])') !== null);
+  return foot;
 }
 
 export type ButtonVariant = 'default' | 'primary' | 'ghost' | 'danger';

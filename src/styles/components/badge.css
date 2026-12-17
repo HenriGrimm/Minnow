@@ -151,7 +151,7 @@ button.mn-chip__main:disabled {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .mn-chip:not(.is-selected):has(> button.mn-chip__main:hover:not(:disabled)) {
+  .mn-chip:not(.is-selected):has(> button.mn-chip__main:hover:enabled) {
     border-color: var(--mn-fg-subtle);
     color: var(--mn-fg);
   }

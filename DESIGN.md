@@ -338,4 +338,5 @@ Controls come from the shared library in [`src/ui/components/`](src/ui/component
 - **Don't** build hero-metric dashboards (giant KPI cards with colored top stripes).
 - **Don't** use glassmorphism or gradient text (`background-clip: text`).
 - **Don't** add colored `border-left` stripes on cards or alerts.
+- **Don't** put `:not()` or a bare `*` inside a `:has()` argument: Chromium then re-checks `:has()` rules for every element a streaming reply inserts. Ask for a positive class or attribute, or set a flag on the element from JS (`observeFlag` in [`src/ui/dom-write.ts`](src/ui/dom-write.ts); [`test/styles/has-argument-cost.test.mjs`](test/styles/has-argument-cost.test.mjs) enforces it). Keep `:has()` rules anchored above the transcript, or whose argument names something every streamed node sits inside (`.msg-bubble`), to a minimum for the same reason.
 - **Do** keep `theme-color` meta in sync with effective `--bg` (see `initTheme` / `applyResolvedTheme` in [`src/ui/theme.ts`](src/ui/theme.ts)); PWA manifest defaults remain light.

@@ -51,6 +51,7 @@ import { setStatus } from './status';
 import { openDialog, type DialogHandle } from './components/dialog';
 import { createTabs } from './components/tabs';
 import { createButton } from './components/button';
+import { isEmptyElement, observeFlag } from './dom-write';
 import { readDefaultModelBinding, resolveEffectiveChatModelBinding } from './default-model';
 import {
   appendSettingsCrosslinks,
@@ -1115,6 +1116,8 @@ function buildProviderEditForm(provider: ProviderPublic): HTMLFormElement {
   const actions = createSettingsActionsRow([], { className: 'settings-providers-form-actions' });
   const feedback = el('div', 'settings-providers-footer-feedback');
   feedback.append(saveStatus);
+  // CSS hides the feedback slot until a status paragraph in it has text.
+  observeFlag(feedback, 'data-shown', node => [...node.querySelectorAll('p')].some(p => !isEmptyElement(p)));
   actions.append(feedback);
   form.append(actions);
 

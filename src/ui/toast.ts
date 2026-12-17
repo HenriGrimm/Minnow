@@ -9,6 +9,7 @@
 import { iconHtml, type IconName } from './icon';
 import { markPreviewOccluder } from './preview-occlusion';
 import { findSettingsLink } from './settings-link';
+import { setAttributeIfChanged } from './dom-write';
 
 export type ToastVariant = 'success' | 'error';
 export type NotifyTone = 'success' | 'error' | 'attention' | 'info';
@@ -147,6 +148,41 @@ function getStack(create: boolean): HTMLElement | null {
   return stack;
 }
 
+/**
+ * Visible browser and diff surfaces. While one shows, the stack moves to the bottom left
+ * (`data-side="start"`). CSS asked this with `body:has(… :not([hidden]) …)`, which Chromium
+ * re-checked for every element a streaming reply inserted. Separate queries keep the ID and
+ * class fast paths: about 5 µs together on a long transcript.
+ */
+const COVERED_SURFACES = [
+  '#appBody:not(.hidden) #rightPaneColumn:not(.hidden) .preview-pane:not(.hidden)',
+  '.graphite-surface-panel:not([hidden]) .graphite-surface-pane:not([hidden]) .graphite-browser-host:not([hidden])',
+  '#desktopPreviewMount.is-active',
+  '.graphite-surface-panel:not([hidden]) :is(#graphitePanel-changes, #graphitePanel-review):not([hidden])',
+  '#appBody:not(.hidden) #rightPaneColumn:not(.hidden) .file-viewer-pane--commit-diff:not(.hidden)',
+];
+let sideObserver: MutationObserver | null = null;
+
+function syncStackSide(): void {
+  const stack = getStack(false);
+  if (!stack) return;
+  setAttributeIfChanged(stack, 'data-side', COVERED_SURFACES.some(selector => document.body.querySelector(selector)) ? 'start' : null);
+}
+
+/** Track covered surfaces only while cards show. */
+function watchStackSide(on: boolean): void {
+  if (!on) {
+    sideObserver?.disconnect();
+    sideObserver = null;
+    return;
+  }
+  syncStackSide();
+  const Observer = document.defaultView?.MutationObserver;
+  if (sideObserver || !Observer) return;
+  sideObserver = new Observer(syncStackSide);
+  sideObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'hidden'] });
+}
+
 function cards(stack: HTMLElement): HTMLElement[] {
   return [...stack.querySelectorAll<HTMLElement>(':scope > .mn-toast')];
 }
@@ -193,6 +229,7 @@ function layoutStack(): void {
     stack.remove();
     stopAgeTimer();
   }
+  watchStackSide(all.length > 0);
 }
 
 function stopAgeTimer(): void {
@@ -609,5 +646,6 @@ export function resetToastsForTests(): void {
   entries.clear();
   stackExpanded = false;
   stopAgeTimer();
+  watchStackSide(false);
   getStack(false)?.remove();
 }

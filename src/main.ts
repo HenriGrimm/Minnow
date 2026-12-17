@@ -116,6 +116,7 @@ import {
   sessionState,
 } from './state/sessions';
 import { initChatScroll } from './ui/chat-scroll';
+import { observeComposerNotices } from './ui/composer-notices';
 import { startSessionLiveSync } from './state/session-live-sync';
 import { syncComposerFromStreamingState } from './ui/composer-send';
 import { isPairedDevice } from './api/session-token';
@@ -405,6 +406,7 @@ export async function initApp(): Promise<void> {
     initComposerPaste();
     initAppSidebarResizers();
   }
+  observeComposerNotices(document.querySelector('.composer-notices'));
   if (hasComposerSurface) {
     initStatsStrip();
     initChatScroll();

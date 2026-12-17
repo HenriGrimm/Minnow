@@ -2571,7 +2571,8 @@
 .issues-detail__step-arrow.is-next { transform: rotate(180deg); }
 .issues-detail__run-state { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .issues-detail__run-state .issues-chat-activity { margin: 0; font-size: 12px; }
-.issues-detail__footer:not(:has(.issues-detail__run-state > :not([hidden]))) { display: none; }
+/* `data-shown` comes from ui/issues-detail.ts. */
+.issues-detail__footer:not(:has(.issues-detail__run-state[data-shown])) { display: none; }
 .issues-detail__sticky > .issues-work-tabs { margin-top: 0; border-bottom: 0; }
 .issues-detail__icon-btn:disabled { opacity: 0.3; cursor: default; }
 .issues-detail__zone-head > .issues-detail__icon-btn { margin-left: auto; }

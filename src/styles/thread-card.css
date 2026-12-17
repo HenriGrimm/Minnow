@@ -314,13 +314,15 @@ html.is-electron-shell .graphite-thread-header__actions {
 }
 
 /* Keep the transcript, composer and metrics on the same measure. The canvas
-   uses 660px at its authored width. A wider stage can grow to 840px. */
-#workspaceSplit:has(> #graphiteThreadHeader:not([hidden])) > #mainColumn:not(.graphite-new-thread) {
+   uses 660px at its authored width. A wider stage can grow to 840px.
+   `data-thread-header` comes from thread-card.ts: a `:has()` on the split was
+   re-checked for every element a streaming reply inserted. */
+#workspaceSplit[data-thread-header] > #mainColumn:not(.graphite-new-thread) {
   --mn-graphite-thread-gutter: clamp(16px, calc(10cqi - 20px), 36px);
   --chat-composer-max: min(clamp(660px, 57.5cqi, 840px), calc(100cqi - 2 * var(--mn-graphite-thread-gutter)));
 }
 
-#workspaceSplit:has(#graphiteThreadHeader:not([hidden])) #chatArea.chat-thread {
+#workspaceSplit[data-thread-header] #chatArea.chat-thread {
   --chat-reading-width: min(var(--chat-composer-max), 100%);
   /* Count the reserved scrollbar space toward the transcript's side gutters. */
   --chat-thread-padding-inline: max(0px, calc(var(--mn-graphite-thread-gutter, 36px) - var(--mn-scrollbar-size, 10px)));
@@ -403,11 +405,11 @@ html.is-electron-shell .graphite-thread-header__actions {
 .graphite-turn-recovery__body .msg-error-recover-btn--continue { background: var(--mn-accent); color: var(--mn-fg-on-accent); }
 
 @media (max-width: 640px) {
-  #workspaceSplit:has(> #graphiteThreadHeader:not([hidden])) > #mainColumn:not(.graphite-new-thread) {
+  #workspaceSplit[data-thread-header] > #mainColumn:not(.graphite-new-thread) {
     --mn-graphite-thread-gutter: 16px;
   }
 
-  #workspaceSplit:has(#graphiteThreadHeader:not([hidden])) #chatArea.chat-thread > .msg.assistant > .msg-bubble {
+  #workspaceSplit[data-thread-header] #chatArea.chat-thread > .msg.assistant > .msg-bubble {
     font-size: 14.5px;
   }
 }

@@ -965,7 +965,7 @@
 .mn-graphite-apps #modelsView .settings-usage .models-usage-heading { margin: 0; margin-inline-end: auto; }
 .mn-graphite-apps #modelsView .settings-usage .usage-toolbar { flex-wrap: wrap; gap: 8px; margin-block: 0 12px; }
 .mn-graphite-apps #modelsView .settings-usage .usage-toolbar > .usage-reset { order: 5; }
-.mn-graphite-apps #modelsView .settings-usage .usage-toolbar:has(.models-usage-segments) > :is(label, select),
+.mn-graphite-apps #modelsView .settings-usage .usage-toolbar:has(.models-usage-segments) > :where(.usage-scope-label, .usage-scope):is(label, select),
 .mn-graphite-apps #modelsView .settings-usage .usage-chart__header:has(.models-usage-segments) > .usage-chart__range { display: none; }
 
 .mn-graphite-apps #modelsView .models-usage-segments {

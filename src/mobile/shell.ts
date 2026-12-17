@@ -20,6 +20,7 @@ import { closeMobileSheets, openSheet } from './sheet';
 import { openPhoneApp } from './apps';
 import { switchWorkspaceFromSheet } from './workspace-switch';
 import { isPairedDevice } from '../api/session-token';
+import { hasShownChild, observeFlag } from '../ui/dom-write';
 
 const TABS: readonly MobileTabId[] = ['chats', 'issues', 'files'];
 
@@ -148,6 +149,8 @@ function openDrawer(): void {
       on: { click: () => run(() => openPhoneApp('settings', { settingsSection: 'devices' })) },
     }, icon('fi-rr-mobile', 13), el('span', { text: 'Paired device' })));
   }
+  // Phone CSS hides the footer until a part of it shows.
+  observeFlag(footer, 'data-shown', hasShownChild);
   panel.append(workspace, start, applications, footer);
 }
 

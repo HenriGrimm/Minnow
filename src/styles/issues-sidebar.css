@@ -123,7 +123,8 @@
 .issues-sidebar .issues-detail__labels { flex-basis: 100%; }
 .issues-sidebar .issues-detail__breadcrumb { display: none; }
 .issues-sidebar .issues-detail__workflow { width: 100%; margin-left: 0; justify-content: flex-start; }
-.issues-sidebar .issues-detail__run-state:not(:has(> :not([hidden]))) { display: none; }
+/* `data-shown` comes from ui/issues-detail.ts. */
+.issues-sidebar .issues-detail__run-state:not([data-shown]) { display: none; }
 .issues-sidebar .issues-detail__workflow-primary:empty { display: none; }
 .issues-sidebar .issues-detail__workflow-secondary {
   display: flex;

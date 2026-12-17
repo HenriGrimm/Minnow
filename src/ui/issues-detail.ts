@@ -139,6 +139,7 @@ import { hasSeveralFolders } from '../state/workspace-folders';
 import { issueAddedFolder, issueFilePath, issueFolderLabel } from '../issues/workspace-scope';
 import { issuePlanLocation } from '../issues/saved-plan';
 import { repoDisplayLabel } from './issues-workspace-label';
+import { hasShownChild, observeFlag } from './dom-write';
 import { issueAssignedRepoIds, issueRepoIds, missingIssueRepoIds, repoQualifiedRef, toggleIssueRepo } from '../issues/repo-scope';
 import type {
   IssueCard,
@@ -893,12 +894,15 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
     const activity = document.createElement('div');
     activity.className = 'issues-detail__run-state';
     activity.append(createIssueExpansionActivity(issue.id, issue.workspacePath), createIssueChatActivity(issue));
+    // Issue CSS hides the run state, and an otherwise empty footer, until an activity in it shows.
+    observeFlag(activity, 'data-shown', hasShownChild);
     footer.appendChild(activity);
     sticky.appendChild(footer);
     panel.appendChild(sticky);
 
     const scroll = document.createElement('div');
-    scroll.className = 'issues-detail__scroll';
+    // `--doc` tells this scroll from the work panel's for CSS without a `:not()` inside `:has()`.
+    scroll.className = 'issues-detail__scroll issues-detail__scroll--doc';
 
     // The action and property rail sits beside the document on wide panels;
     // narrow surfaces keep the same controls in the stacked detail view.

@@ -343,7 +343,9 @@
 }
 
 @media (min-width: 1080px) {
-  .product-wiki__article-grid:has(.product-wiki__toc:not(.hidden)) {
+  /* One table of contents. Asking for it and excluding `.hidden` keeps `:not()` out of the `:has()`, where it would
+     re-check `:has()` rules for every inserted element. `:where()` keeps the old specificity. */
+  .product-wiki__article-grid:where(:has(.product-wiki__toc)):not(:has(.product-wiki__toc.hidden)) {
     grid-template-columns: minmax(0, 1fr) 200px;
   }
 }

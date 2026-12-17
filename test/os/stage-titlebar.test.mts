@@ -61,4 +61,24 @@ describe('stage titlebar attributes', () => {
     assert.equal(searches, 0);
     stop();
   });
+
+  it('marks each app layer that holds a titlebar for its enter fade', async () => {
+    const { stop } = shell();
+    const [code, issues] = document.querySelectorAll('#osAppsLayer > .mn-os-app-layer');
+    assert.equal(code.hasAttribute('data-layer-titlebar'), false);
+    assert.equal(issues.hasAttribute('data-layer-titlebar'), true);
+    issues.querySelector('header')!.hidden = true;
+    await settle();
+    assert.equal(issues.hasAttribute('data-layer-titlebar'), false, 'a hidden titlebar does not count');
+    const brain = document.createElement('main');
+    brain.className = 'mn-os-app-layer brain-page';
+    brain.innerHTML = '<header class="code-map-bar" data-app-titlebar></header><header class="brain-page-header" data-app-titlebar></header>';
+    document.getElementById('osAppsLayer')!.append(brain);
+    await settle();
+    assert.equal(brain.hasAttribute('data-layer-titlebar'), true);
+    brain.classList.add('is-graph-canvas-bg');
+    await settle();
+    assert.equal(brain.hasAttribute('data-layer-titlebar'), false, 'graph canvas header and brain code-map bar do not count');
+    stop();
+  });
 });

@@ -15,6 +15,7 @@ import { findPrimaryTurnChangesCard } from './chat-turn-changes';
 import { fetchGitCommitMessage } from './git-commit-message-client';
 import { chatShipFacts, refreshSidebarGitFacts, subscribeSidebarGitState } from './sidebar-git-state';
 import { createIcon } from './icon';
+import { setAttributeIfChanged } from './dom-write';
 import {
   deriveShipState,
   describePullRequestState,
@@ -390,6 +391,10 @@ export function syncCodeChangeStripActionsVisibility(chat?: Chat | null): void {
     pr.hidden = !(prOffered && forge?.supported);
     commit.title = showCommit && prOffered && unavailable ? `${COMMIT_TITLE}. ${unavailable}` : COMMIT_TITLE;
     if (ship) paintShipStatus(ship, visible ? state : { kind: 'none' }, cwd, prOffered ? unavailable : undefined);
+    // The card hides its controls row without this. Transcript CSS cannot ask with `:has(:not([hidden]))`:
+    // that made Chromium re-check `:has()` rules for every element a streaming reply inserted.
+    const controls = host.closest('.chat-turn-changes__controls');
+    if (controls) setAttributeIfChanged(controls, 'data-actions', !commit.hidden || !pr.hidden || ship?.hidden === false ? '' : null);
     if (!visible) {
       commit.disabled = true;
       pr.disabled = true;

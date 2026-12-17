@@ -163,12 +163,16 @@ html.minnow-os-enabled:has(.main-column--hub) .chat-area--hub {
   z-index: 30;
 }
 
-/* Context usage breakdown opens above the ring — same overflow escape as plan submenu */
-.input-bar--hub .composer-controls:has(.context-usage-breakdown:not(.hidden)) {
+/*
+ * Context usage breakdown opens above the ring — same overflow escape as plan submenu.
+ * One breakdown per toolbar. Asking for it and excluding `.hidden` keeps `:not()` out of the `:has()`, where it
+ * would re-check `:has()` rules for every inserted element. `:where()` keeps the old specificity.
+ */
+.input-bar--hub .composer-controls:where(:has(.context-usage-breakdown)):not(:has(.context-usage-breakdown.hidden)) {
   overflow: visible;
 }
 
-.input-bar--hub .composer-controls:has(.context-usage-breakdown:not(.hidden)) .context-usage-anchor {
+.input-bar--hub .composer-controls:where(:has(.context-usage-breakdown)):not(:has(.context-usage-breakdown.hidden)) .context-usage-anchor {
   z-index: 10;
 }
 

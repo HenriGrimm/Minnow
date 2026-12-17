@@ -21,7 +21,7 @@
 }
 .home-conversation:has(> .shared-chat-host) { min-height: 0; }
 
-/* Prompt hosts move with the composer, including a prompt already awaiting input. */
-:is(#mainColumn, .shared-chat-host):has(> .chat-viewport > .composer-notices > :is(#questionHost, #toolApprovalHost):not([hidden])) > .input-bar {
+/* Prompt hosts move with the composer, including a prompt already awaiting input. `data-prompt` comes from ui/composer-notices.ts. */
+:is(#mainColumn, .shared-chat-host):has(> .chat-viewport > .composer-notices[data-prompt] > :is(#questionHost, #toolApprovalHost)) > .input-bar {
   display: none;
 }

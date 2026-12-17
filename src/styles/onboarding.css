@@ -63,7 +63,8 @@
   padding: 12px 24px;
 }
 
-.mn-onboarding__footer:not(:has(button:not([hidden]))) {
+/* `data-shown` comes from onboarding/controller.ts. */
+footer.mn-onboarding__footer:not([data-shown]) {
   display: none;
 }
 

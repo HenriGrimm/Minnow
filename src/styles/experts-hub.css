@@ -511,11 +511,12 @@
   display: none;
 }
 
-.experts-page[data-step='browse']:has(.experts-empty:not(.hidden)) .experts-step--browse:not(.hidden-by-disabled) {
+/* `:where(:has(…)):not(:has(….hidden))` keeps `:not()` out of the `:has()` argument at the same specificity. */
+.experts-page[data-step='browse']:where(:has(.experts-empty)):not(:has(.experts-empty.hidden)) .experts-step--browse:not(.hidden-by-disabled) {
   display: none;
 }
 
-.experts-page[data-step='browse']:has(.experts-empty:not(.hidden)) .experts-empty {
+.experts-page[data-step='browse']:where(:has(.experts-empty)):not(:has(.experts-empty.hidden)) .experts-empty {
   display: block;
 }
 

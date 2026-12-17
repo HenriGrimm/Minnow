@@ -113,8 +113,9 @@
   box-shadow: var(--mn-graphite-popup, var(--shadow-popover-soft));
 }
 
-.app-dialog-panel:has(.graphite-resume-list) > :is(h2, p) { margin-inline-start: 44px; }
-.app-dialog-panel:has(.graphite-resume-list) > p { margin-top: -10px; font-size: 12.5px; }
+/* Classes, not `h2`/`p`: a `:has()` rule whose subject is a bare tag re-matches every such element on each DOM insert. */
+.app-dialog-panel:has(.graphite-resume-list) > :is(.app-dialog-panel__title, .app-dialog-panel__message) { margin-inline-start: 44px; }
+.app-dialog-panel:has(.graphite-resume-list) > .app-dialog-panel__message { margin-top: -10px; font-size: 12.5px; }
 .graphite-resume-body > .icon-svg {
   display: grid;
   place-items: center;

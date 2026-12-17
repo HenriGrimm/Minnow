@@ -1819,8 +1819,9 @@
   font-size: var(--mn-type-xs);
 }
 
+/* `data-shown` comes from splitFoot in ui/scc-shared.ts. */
 .scc-split__foot:empty,
-.scc-split__foot:not(:has(:not([hidden]))) {
+.scc-split__foot:not([data-shown]) {
   display: none;
 }
 
@@ -3159,7 +3160,8 @@ button.scc-prdetail__signal {
   font-size: var(--mn-type-xs);
 }
 
-.git-history-map__footer:not(:has(:not([hidden]):not(:empty))) {
+/* `data-shown` comes from ui/git-history-map/page.ts. */
+.git-history-map__footer:not([data-shown]) {
   display: none;
 }
 

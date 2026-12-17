@@ -56,11 +56,12 @@
   margin: 0;
 }
 
-.stats-summary:not(:has(> :nth-child(3 of .stat-cell:not([hidden])))) {
+/* `data-cells` (shown cells, at most 3) comes from ui/stats.ts. */
+.stats-summary:not([data-cells='3']) {
   max-inline-size: 328px;
 }
 
-.stats-summary:not(:has(> :nth-child(2 of .stat-cell:not([hidden])))) {
+.stats-summary:not([data-cells='2'], [data-cells='3']) {
   max-inline-size: 160px;
 }
 
@@ -174,7 +175,7 @@
 }
 
 /* Prompt cards replace the composer and its larger bottom margin. */
-.chat-viewport:has(> .composer-notices > :is(#questionHost, #toolApprovalHost):not([hidden])) ~ .graphite-metrics-trigger {
+.chat-viewport:has(> .composer-notices[data-prompt] > :is(#questionHost, #toolApprovalHost)) ~ .graphite-metrics-trigger {
   margin-top: 0;
 }
 
@@ -203,7 +204,8 @@
   white-space: nowrap;
 }
 
-.graphite-metrics-trigger__value:not(:has(> :not(:empty))) {
+/* `data-filled` comes from initStatsStrip in ui/stats.ts. */
+.graphite-metrics-trigger__value:not([data-filled]) {
   display: none;
 }
 

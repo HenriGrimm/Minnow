@@ -35,6 +35,8 @@ function refresh(mount: Mount): void {
         throw new Error('Mount must return a new detached element');
       }
       mount.nodes.set(target, node);
+      // Core CSS keys plugin content off this, e.g. a message metrics row shows once a plugin fills it.
+      node.element.setAttribute('data-plugin-mount', '');
       if (mount.position === 'before') target.before(node.element);
       else if (mount.position === 'after') target.after(node.element);
       else if (mount.position === 'prepend') target.prepend(node.element);

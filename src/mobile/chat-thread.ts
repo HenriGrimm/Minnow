@@ -16,6 +16,7 @@ import { getWorkspaceLabel } from '../state/workspace';
 import type { Chat } from '../types';
 import { screenHeader } from './chrome';
 import { el, emptyState, icon, iconButton } from './dom';
+import { isEmptyElement, setAttributeIfChanged } from '../ui/dom-write';
 import { modeGlyph, modeLabel, pickMode } from './modes';
 import { popScreen, type MobileScreen } from './nav';
 import { openActionSheet, promptSheet } from './sheet';
@@ -76,6 +77,7 @@ export function createChatThreadScreen(chatId: string, deps: {
   );
 
   let handle: ReturnType<typeof mountSharedChatHost> | null = null;
+  let stopEmptyWatch: (() => void) | undefined;
   let disposePanels: (() => void) | undefined;
   let visible = false;
   let disposed = false;
@@ -136,6 +138,8 @@ export function createChatThreadScreen(chatId: string, deps: {
     host.replaceChildren();
     handle = mountSharedChatHost(host, chat, 'code', { showJumpToLatest: false });
     host.append(emptyHint);
+    stopEmptyWatch?.();
+    stopEmptyWatch = watchEmptyTranscript(host);
     if (focusOnMount) {
       focusOnMount = false;
       const prompt = deps.initialPrompt;
@@ -255,8 +259,24 @@ export function createChatThreadScreen(chatId: string, deps: {
       window.clearTimeout(metaTimer);
       handle?.dispose();
       handle = null;
+      stopEmptyWatch?.();
       disposePanels?.();
       disposePanels = undefined;
     },
   };
+}
+
+/**
+ * Mark the thread host `data-transcript-empty` while its transcript has no messages; phone CSS shows
+ * the empty hint then. It asked with `:has(.shared-chat-host__transcript:empty)`, which Chromium
+ * re-checked for every element a streaming reply inserted.
+ */
+function watchEmptyTranscript(host: HTMLElement): () => void {
+  const transcript = host.querySelector('.shared-chat-host__transcript');
+  const sync = () => setAttributeIfChanged(host, 'data-transcript-empty', transcript && isEmptyElement(transcript) ? '' : null);
+  sync();
+  if (!transcript) return () => {};
+  const observer = new MutationObserver(sync);
+  observer.observe(transcript, { childList: true });
+  return () => observer.disconnect();
 }

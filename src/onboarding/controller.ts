@@ -22,6 +22,7 @@ import {
 import type { OnboardingContext, OnboardingStepActions } from './types';
 import { el } from './ui-helpers';
 import { holdNoticesForSetup } from './notice-hold';
+import { observeFlag } from '../ui/dom-write';
 
 let rootEl: HTMLElement | null = null;
 let dialogEl: HTMLElement | null = null;
@@ -111,6 +112,8 @@ async function mountOverlay(force: boolean): Promise<void> {
   actions.append(backBtn, restoreBtn, retryBtn, skipBtn, primaryBtn);
   const footer = el('footer', 'mn-onboarding__footer');
   footer.append(errorEl, actions);
+  // Onboarding CSS hides the footer until a button in it shows; `:has(button:not([hidden]))` re-checked per inserted element.
+  observeFlag(footer, 'data-shown', node => node.querySelector('button:not([hidden])') !== null);
 
   dialogEl.append(header, contentEl, footer);
   rootEl.append(dialogEl);

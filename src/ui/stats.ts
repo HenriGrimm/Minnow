@@ -14,6 +14,7 @@ import {
 import { formatStatCount } from '../usage/format-stat-count';
 import { formatUsd } from '../usage/token-ledger';
 import type { Chat, ModelInfo, Stats, Usage } from '../types';
+import { isEmptyElement, observeFlag, setAttributeIfChanged } from './dom-write';
 
 export { buildLastStatsSnapshot } from '../usage/chat-turn-metrics';
 
@@ -72,6 +73,9 @@ export function initStatsStrip(): void {
   document.getElementById('btnStats')?.addEventListener('click', () => {
     toggleStatsStrip();
   });
+  // Stats CSS hides the trigger's metric preview until a rate, a token count or plugin content fills it.
+  const preview = document.querySelector('.graphite-metrics-trigger__value');
+  if (preview) observeFlag(preview, 'data-filled', value => [...value.children].some(child => !isEmptyElement(child)));
 }
 
 /** Expand or collapse the detailed metrics panel inside an open strip. */
@@ -240,7 +244,14 @@ export function updateStrip(
     set('iQuant', knownText(m.quant)),
   ].some(Boolean);
   const hasDetails = hasTurnDetails || hasModelDetails;
-  document.getElementById('statsSummary')?.toggleAttribute('hidden', !hasSummary);
+  const summary = document.getElementById('statsSummary');
+  summary?.toggleAttribute('hidden', !hasSummary);
+  // The summary narrows below three cells. CSS cannot count shown cells without
+  // `:has(:nth-child(… of :not([hidden])))`, which re-checks `:has()` per streamed element.
+  if (summary) {
+    const cells = summary.querySelectorAll(':scope > .stat-cell:not([hidden])').length;
+    setAttributeIfChanged(summary, 'data-cells', String(Math.min(cells, 3)));
+  }
   document.getElementById('statsEmpty')?.toggleAttribute('hidden', hasSummary || hasTurnDetails);
   const details = document.querySelector<HTMLDetailsElement>('#statsDetails');
   if (details) {

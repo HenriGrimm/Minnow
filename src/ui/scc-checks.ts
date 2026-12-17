@@ -19,6 +19,7 @@ import {
   chip,
   detailHead,
   drillIn,
+  splitFoot,
   duration,
   durationLabel,
   el,
@@ -67,7 +68,7 @@ export function createChecksView(
   const listCol = el('div', 'scc-split__list');
   const toolbar = el('div', 'scc-split__filters');
   const listBody = el('div', 'scc-split__list-body');
-  const foot = el('div', 'scc-split__foot');
+  const foot = splitFoot();
   listCol.append(toolbar, listBody, foot);
 
   const detailCol = el('div', 'scc-split__detail');

@@ -334,7 +334,9 @@ html:not(.mn-narrow) .mn-os-code-layer:has(.graphite-surfaces) > #codeStatusBar 
   overflow: hidden;
 }
 
-.graphite-surface-body:has(> .graphite-surface-launcher:not([hidden])) {
+/* One launcher per body. Asking for it and excluding `[hidden]` keeps `:not()` out of the `:has()`, where it would
+   re-check `:has()` rules for every inserted element. `:where()` keeps the old specificity. */
+.graphite-surface-body:where(:has(> .graphite-surface-launcher)):not(:has(> .graphite-surface-launcher[hidden])) {
   container-type: inline-size;
   padding: var(--mn-space-5);
   overflow: auto;
@@ -407,7 +409,7 @@ html:not(.mn-narrow) .mn-os-code-layer:has(.graphite-surfaces) > #codeStatusBar 
   border-block-start: 1px solid var(--mn-border);
 }
 
-.graphite-surface-body:has(> .graphite-surface-launcher--compact:not([hidden])) {
+.graphite-surface-body:where(:has(> .graphite-surface-launcher--compact)):not(:has(> .graphite-surface-launcher--compact[hidden])) {
   padding: var(--mn-space-3) var(--mn-space-4);
 }
 
@@ -661,14 +663,18 @@ html:not(.mn-narrow) .mn-os-code-layer:has(.graphite-surfaces) > #codeStatusBar 
   display: none;
 }
 
-/* The surface header owns expand and close. Only reserve space for agent actions. */
-.graphite-surface-pane .terminal-header-actions:not(:has(> .terminal-header-btn:not(.hidden))) {
+/*
+ * The surface header owns expand and close. Only reserve space for agent actions.
+ * The row holds exactly the Stop and Clear buttons; naming both keeps `:not()` out of the `:has()`, where it would
+ * re-check `:has()` rules for every inserted element. The `:where()`s keep the old specificity.
+ */
+:where(.graphite-surface-pane) .terminal-header-actions:has(> .terminal-header-btn--danger.hidden):where(:has(> .terminal-header-btn--clear.hidden)) {
   display: none;
 }
 
 @media (max-width: 768px) {
   /* Clear output is also hidden at this width. */
-  .graphite-surface-pane .terminal-header-actions:not(:has(> .terminal-header-btn--danger:not(.hidden))) {
+  .graphite-surface-pane .terminal-header-actions:has(> .terminal-header-btn--danger.hidden) {
     display: none;
   }
 }
@@ -835,7 +841,7 @@ html:not(.mn-phone) .graphite-browser-host .preview-go {
   min-height: 52px;
 }
 
-:is(.graphite-surfaces--phone, .graphite-mobile-surfaces) .graphite-surface-body:has(> .graphite-surface-launcher:not([hidden])) {
+:is(.graphite-surfaces--phone, .graphite-mobile-surfaces) .graphite-surface-body:where(:has(> .graphite-surface-launcher)):not(:has(> .graphite-surface-launcher[hidden])) {
   padding: var(--mn-space-3) var(--mn-space-4);
 }
 

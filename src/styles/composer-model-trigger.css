@@ -502,7 +502,9 @@
 }
 
 @media (min-width: 700px) and (pointer: fine) {
-  .composer-model-menu--code:not(.hidden, .is-browsing-pools, [data-model-menu-constrained]):has(.composer-model-reasoning:not([hidden])) {
+  /* One reasoning section per menu. Asking for it and excluding `[hidden]` keeps `:not()` out of the `:has()`,
+     where it would re-check `:has()` rules for every inserted element. `:where()` keeps the old specificity. */
+  .composer-model-menu--code:not(.hidden, .is-browsing-pools, [data-model-menu-constrained]):where(:has(.composer-model-reasoning)):not(:has(.composer-model-reasoning[hidden])) {
     display: grid;
     grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 138px;
   }

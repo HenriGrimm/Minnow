@@ -354,7 +354,9 @@
   margin-top: 12px;
 }
 
-.welcome-page__open-feedback:not(:has(> :not([hidden]))) {
+/* The row holds the status and the error, in that order. Naming both keeps `:not()` out of the `:has()`, where it
+   would re-check `:has()` rules for every inserted element. */
+.welcome-page__open-feedback:where(:has(> .welcome-page__open-status[hidden] + .welcome-page__error[hidden])) {
   display: none;
 }
 

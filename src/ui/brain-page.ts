@@ -7,6 +7,7 @@ import { navigateToDesktop } from '../os/router';
 import { renderBrainSection } from './brain/sections';
 import { teardownMemoriesSection } from './brain/memories-section';
 import { revealInTabStrip } from './mobile-layout';
+import { setAttributeIfChanged } from './dom-write';
 import { fetchBrainUsage } from '../brain/client';
 
 export type BrainSectionId =
@@ -179,6 +180,9 @@ export function setBrainHeaderActions(...nodes: Node[]): void {
   const mount = document.getElementById('brainPageHeaderActions');
   if (!mount) return;
   mount.replaceChildren(...nodes);
+  // Brain CSS keys the graph-canvas header off this instead of `:has(.brain-page-header__actions > *)`.
+  const header = mount.closest('.brain-page-header');
+  if (header) setAttributeIfChanged(header, 'data-actions', mount.childElementCount ? '' : null);
 }
 
 export function clearBrainHeaderActions(): void {

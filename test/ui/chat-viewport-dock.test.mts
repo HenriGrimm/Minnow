@@ -31,7 +31,7 @@ describe('chat viewport float dock', () => {
     );
     assert.match(
       messagesCss,
-      /\.chat-viewport-dock:not\(:has\(\.chat-jump-latest:not\(\.hidden\)\)\)\s*\{[^}]*display:\s*none/s,
+      /\.chat-viewport-dock:is\(:not\(:has\(\.chat-jump-latest\)\), :has\(\.chat-jump-latest\.hidden\)\)\s*\{[^}]*display:\s*none/s,
     );
   });
 });

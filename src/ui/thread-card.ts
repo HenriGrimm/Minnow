@@ -20,6 +20,7 @@ import { getChatCodeChangeTotals } from '../usage/code-change-ledger';
 import { createButton } from './components/button';
 import { openPopover, type PopoverHandle } from './components/popover';
 import { mountGraphiteNewThread } from './graphite-new-thread';
+import { setAttributeIfChanged } from './dom-write';
 import { createIcon, type IconName } from './icon';
 import { createChatWithMode, renderSidebar, setChatsArchivedWithUndo, subscribeSidebarRender } from './sidebar';
 import { chatGitState, getWorkspaceGitSummary, refreshSidebarGitFacts, subscribeSidebarGitState, workspaceBranchLabel } from './sidebar-git-state';
@@ -523,6 +524,10 @@ export function mountGraphiteThreadHeader(): void {
     const isThreadView = route.appId === 'code' && (!route.codeSection || route.codeSection === 'chat');
     const hasThread = !!chat && (getChatMessageCount(chat) > 0 || getPendingTranscriptMessages(chat).length > 0);
     header!.hidden = !isThreadView;
+    // Thread CSS reads this from the split. A `:has(#graphiteThreadHeader:not([hidden]))` there
+    // was re-checked for every element a streaming reply inserted.
+    const split = header!.closest('#workspaceSplit');
+    if (split) setAttributeIfChanged(split, 'data-thread-header', isThreadView ? '' : null);
     syncNewThread(isThreadView && !hasThread);
     title.textContent = hasThread ? chat.name : 'New chat';
     if (currentCardChat && (currentCardChat !== chat || !isThreadView)) currentCard?.close();

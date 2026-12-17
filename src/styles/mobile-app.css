@@ -2149,7 +2149,8 @@ html.mn-mobile-app :is(.tool-approval-host--global, .question-host--global) {
   pointer-events: none;
 }
 
-.m-thread__host:has(.shared-chat-host__transcript:empty) .m-thread__empty {
+/* `data-transcript-empty` comes from mobile/chat-thread.ts. */
+.m-thread__host[data-transcript-empty] .m-thread__empty {
   display: flex;
 }
 
@@ -2656,7 +2657,8 @@ html.mn-mobile-app :is(.tool-approval-host--global, .question-host--global) {
   padding: 10px 12px 14px;
   border-top: 1px solid var(--mn-graphite-line);
 }
-.m-drawer__footer:not(:has(> :not([hidden]))) { display: none; }
+/* `data-shown` comes from mobile/shell.ts. */
+.m-drawer__footer:not([data-shown]) { display: none; }
 .m-drawer__footer .m-model-summary {
   margin: 0;
   border-radius: 10px;
@@ -2760,9 +2762,8 @@ html.mn-mobile-app :is(.tool-approval-host--global, .question-host--global) {
   gap: 6px;
 }
 
-.m-native-app-host .brain-page.is-graph-canvas-bg .brain-page-header:not(:has(
-  .brain-page-header__actions > *, .brain-page-header__usage:not(.hidden)
-)) {
+/* `data-actions` comes from setBrainHeaderActions in ui/brain-page.ts; the usage badge is always in the header. */
+.m-native-app-host .brain-page.is-graph-canvas-bg .brain-page-header:where(:not([data-actions])):has(.brain-page-header__usage.hidden) {
   display: none;
 }
 

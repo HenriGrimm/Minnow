@@ -18,7 +18,7 @@ import {
 } from './scc-action-form';
 import { confirmAction as appConfirm } from './scc-action-form';
 import { actionRow, selectActionRow } from './scc-action-layout';
-import { errorStrip, skeletonRows } from './scc-shared';
+import { errorStrip, skeletonRows, splitFoot } from './scc-shared';
 import { getReleaseWorkflow, setReleaseWorkflow } from '../state/release-workflow';
 import { renderRemoteWorkflowForm } from './scc-workflow-form';
 
@@ -82,7 +82,7 @@ export function createActionsView(
     drill = drillIn(wrap);
     const listCol = el('div', 'scc-split__list');
     const list = el('div', 'scc-split__list-body');
-    const foot = el('div', 'scc-split__foot');
+    const foot = splitFoot();
     const detail = el('div', 'scc-split__detail scc-action-detail');
     listCol.append(list, foot);
     wrap.append(listCol, detail);

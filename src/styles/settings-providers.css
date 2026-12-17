@@ -197,7 +197,8 @@
 .settings-providers-edit-form .settings-providers-remove:hover { color: var(--mn-danger-ink); }
 .settings-providers-edit-form [data-provider-test][aria-disabled='true'] { opacity: 0.65; cursor: wait; }
 .settings-providers-footer-feedback { order: -1; flex-basis: 100%; overflow-wrap: anywhere; }
-.settings-providers-footer-feedback:not(:has(p:not(:empty))),
+/* `data-shown` comes from ui/settings-providers.ts. */
+div.settings-providers-footer-feedback:not([data-shown]),
 .settings-providers-save-status:empty { display: none; }
 .settings-providers-save-status { margin: 0; }
 .settings-providers-empty { padding: 32px 16px; margin: 0; font-size: 14px; color: var(--mn-fg-muted); }

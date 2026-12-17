@@ -9,6 +9,9 @@ import { setAttributeIfChanged } from '../ui/dom-write';
  * an app layer, the wiki or a titlebar changes:
  * - `data-stage-titlebar`: the active app or the open wiki shows a titlebar.
  * - `data-stage-has-titlebar`: any titlebar exists on the stage, shown or not.
+ *
+ * Each `#osAppsLayer` child also gets `data-layer-titlebar` while it holds a titlebar that keeps
+ * the enter fade in place (was `:has([data-app-titlebar]:not(…))` on the layer).
  */
 const AFFECTS_TITLEBAR = '.product-wiki, .mn-os-app-layer, .brain-page, [data-app-titlebar]';
 
@@ -20,10 +23,17 @@ function isShownTitlebar(bar: Element): boolean {
   return Boolean(host?.closest('.product-wiki:not(.hidden)') || host?.closest('#osAppsLayer > .mn-os-app-layer.is-active'));
 }
 
+/** Titlebars that do not count for a layer's enter fade. */
+const NO_LAYER_TITLEBAR = '[hidden], .is-graph-canvas-bg .brain-page-header, .brain-page .code-map-bar';
+
 export function syncStageTitlebar(root: Element, stage: Element): void {
   const bars = [...stage.querySelectorAll('[data-app-titlebar]')];
   setAttributeIfChanged(root, 'data-stage-titlebar', bars.some(isShownTitlebar) ? '' : null);
   setAttributeIfChanged(root, 'data-stage-has-titlebar', bars.length ? '' : null);
+  const layerBars = bars.filter(bar => !bar.matches(NO_LAYER_TITLEBAR));
+  for (const layer of stage.querySelector('#osAppsLayer')?.children ?? []) {
+    setAttributeIfChanged(layer, 'data-layer-titlebar', layerBars.some(bar => layer.contains(bar)) ? '' : null);
+  }
 }
 
 const holdsTitlebar = (node: Node): boolean => node.nodeType === 1 &&

@@ -203,9 +203,9 @@ html.is-electron-shell #osAppsLayer > .mn-os-app-layer:not(.is-active):not(.mn-o
   }
 }
 
-/* Fade in titlebar apps without moving their native hit regions. */
+/* Fade in titlebar apps without moving their native hit regions. `data-layer-titlebar` comes from os/stage-titlebar.ts. */
 html.is-electron-shell:is(.mn-graphite-workspace, .mn-graphite-apps[data-app-window])
-  #osAppsLayer > .mn-os-app-enter:has([data-app-titlebar]:not([hidden], .is-graph-canvas-bg .brain-page-header, .brain-page .code-map-bar)) {
+  #osAppsLayer > .mn-os-app-enter[data-layer-titlebar] {
   --mn-app-enter-transform: none;
 }
 

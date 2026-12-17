@@ -19,18 +19,44 @@ afterEach(() => {
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('toast', () => {
-  test('notifications move left only while a desktop browser or diff surface is visible', () => {
+  test('the stack moves left on data-side="start", outside the phone app', () => {
     const css = readFileSync(new URL('../../src/styles/toast.css', import.meta.url), 'utf8');
-    // happy-dom cannot evaluate the nested :has/:is rule reliably; guard the
-    // visibility selectors here and check computed positioning in Chromium.
-    const [, selector, declarations] = css.match(/(html:not\(\.mn-mobile-app\)[\s\S]*?\.mn-toast-stack)\s*\{([^}]+)\}/);
+    const [, declarations] = css.match(/html:not\(\.mn-mobile-app\) \.mn-toast-stack\[data-side='start'\]\s*\{([^}]+)\}/);
     assert.match(declarations, /right:\s*auto/);
     assert.match(declarations, /left:\s*max\(1rem, env\(safe-area-inset-left\)\)/);
     assert.match(declarations, /align-items:\s*flex-start/);
-    assert.ok(selector.startsWith('html:not(.mn-mobile-app)'));
-    assert.ok(selector.includes('.graphite-surface-panel:not([hidden]) :is(#graphitePanel-changes, #graphitePanel-review):not([hidden])'));
-    assert.ok(selector.includes('#appBody:not(.hidden) #rightPaneColumn:not(.hidden) .file-viewer-pane--commit-diff:not(.hidden)'));
-    assert.ok(selector.includes('#desktopPreviewMount.is-active'));
+  });
+
+  test('notifications move left only while a desktop browser or diff surface is visible', async () => {
+    document.body.innerHTML = `<div id="appBody"><div id="rightPaneColumn">
+      <section class="preview-pane hidden"></section><section class="file-viewer-pane hidden"></section></div></div>
+      <div class="graphite-surface-panel"><div class="graphite-surface-pane"><div class="graphite-browser-host" hidden></div></div>
+      <div id="graphitePanel-changes" hidden></div></div><div id="desktopPreviewMount"></div>`;
+    showToast('Saved', 'success', 60_000);
+    const stack = document.querySelector('.mn-toast-stack');
+    const side = () => stack.getAttribute('data-side');
+    assert.equal(side(), null);
+    const settle = () => wait(0);
+    const reveal = [
+      [() => document.querySelector('.preview-pane').classList.remove('hidden'), () => document.querySelector('.preview-pane').classList.add('hidden')],
+      [() => { document.querySelector('.graphite-browser-host').hidden = false; }, () => { document.querySelector('.graphite-browser-host').hidden = true; }],
+      [() => document.getElementById('desktopPreviewMount').classList.add('is-active'), () => document.getElementById('desktopPreviewMount').classList.remove('is-active')],
+      [() => { document.getElementById('graphitePanel-changes').hidden = false; }, () => { document.getElementById('graphitePanel-changes').hidden = true; }],
+      [() => document.querySelector('.file-viewer-pane').classList.add('file-viewer-pane--commit-diff'), () => document.querySelector('.file-viewer-pane').classList.remove('hidden')],
+    ];
+    for (const [show, hide] of reveal.slice(0, 4)) {
+      show(); await settle();
+      assert.equal(side(), 'start');
+      hide(); await settle();
+      assert.equal(side(), null);
+    }
+    const [mark, unhide] = reveal[4];
+    mark(); await settle();
+    assert.equal(side(), null, 'a hidden commit diff does not count');
+    unhide(); await settle();
+    assert.equal(side(), 'start');
+    document.getElementById('rightPaneColumn').classList.add('hidden'); await settle();
+    assert.equal(side(), null);
   });
 
   test('phone toasts mount in the phone shell', () => {

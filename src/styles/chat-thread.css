@@ -328,8 +328,8 @@
 .chat-thread > .msg.user.msg--has-actions .msg-bubble { padding-right: 40px; }
 .chat-thread > .msg.user .message-actions__trigger { left: auto; right: 6px; top: calc(7px + var(--mn-density-step)); }
 
-/* Code and embedded chats can share the same right-aligned prompt bubbles. */
-:is(#workspaceSplit:has(#graphiteThreadHeader:not([hidden])) :is(#chatArea, .graphite-chat-panel__transcript), .chat-thread--bubble-prompts).chat-thread {
+/* Code and embedded chats can share the same right-aligned prompt bubbles. `data-thread-header` comes from thread-card.ts. */
+:is(#workspaceSplit[data-thread-header] :is(#chatArea, .graphite-chat-panel__transcript), .chat-thread--bubble-prompts).chat-thread {
   & > .msg.user {
     align-items: flex-end;
     margin-top: var(--mn-space-1);
@@ -347,27 +347,33 @@
       background: var(--mn-bubble, var(--mn-surface-2));
       font-size: var(--mn-type-base);
       overflow-wrap: anywhere;
+
+      /*
+       * The chip, the action trigger and its menu follow the bubble, so a sibling combinator places them.
+       * Under `.msg.user:has(> .msg-bubble)` they cost about 1 ms per streamed element on a long
+       * transcript: every streamed node lands inside a `.msg-bubble`, so Chromium re-styled every
+       * message's trigger for each one.
+       */
+      & ~ :is(.msg-goal-achieved-chip, .branch-picker__trigger) { grid-column: 1 / -1; }
+
+      & ~ .message-actions__trigger {
+        grid-area: 1 / 2;
+        inset-inline: auto calc(100% + var(--mn-space-1));
+      }
+
+      & ~ .message-actions__menu {
+        grid-area: 1 / 2;
+        inset-inline-end: max(var(--mn-space-1), calc(100% - var(--msg-actions-menu-min-width)));
+      }
     }
 
     /* Keep the action lane beside the bubble and within the transcript column. */
-    &:has(> .msg-bubble:not(.msg-bubble--issue-ticket, .msg-bubble--code-map)) {
+    &:has(> .msg-bubble):not(:has(> :is(.msg-bubble--issue-ticket, .msg-bubble--code-map))) {
       display: grid;
       grid-template-columns: minmax(0, 1fr) fit-content(min(85%, calc(100% - var(--msg-actions-lane, 0px))));
       column-gap: 0;
       align-items: start;
       justify-items: end;
-
-      & > :is(.msg-goal-achieved-chip, .branch-picker__trigger) { grid-column: 1 / -1; }
-
-      & > .message-actions__trigger {
-        grid-area: 1 / 2;
-        inset-inline: auto calc(100% + var(--mn-space-1));
-      }
-
-      & > .message-actions__menu {
-        grid-area: 1 / 2;
-        inset-inline-end: max(var(--mn-space-1), calc(100% - var(--msg-actions-menu-min-width)));
-      }
     }
   }
 
@@ -494,7 +500,8 @@
   gap: 4px;
   max-width: 100%;
 }
-.chat-turn-changes__controls:not(:has(button:not([hidden]), .chat-turn-changes__ship:not([hidden]))) { display: none; }
+/* `data-actions` comes from code-change-strip-actions.ts while a git action or the ship status shows. */
+.chat-turn-changes__controls:not([data-actions]) { display: none; }
 .chat-turn-changes__actions { display: contents; }
 .chat-turn-changes__actions[hidden] { display: none; }
 /* Where committed work went: "Committed to main", or the PR link and its browser arrow. */

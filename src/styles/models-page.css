@@ -154,7 +154,9 @@ html:not(.minnow-os-enabled) .models-page.is-open {
   overflow: hidden;
 }
 
-.models-content:has(.models-section.is-active:not(.models-section--flush)) {
+/* One section is active. Asking for it and excluding `--flush` keeps `:not()` out of the `:has()`, where it would
+   re-check `:has()` rules for every inserted element. `:where()` keeps the old specificity. */
+.models-content:where(:has(.models-section.is-active)):not(:has(.models-section.is-active.models-section--flush)) {
   overflow-y: auto;
 }
 

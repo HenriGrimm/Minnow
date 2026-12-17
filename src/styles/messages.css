@@ -53,14 +53,20 @@
   position: relative;
 }
 
-.chat-viewport:has(> :where(.chat-todo-panel), > :where(.composer-notices > :not([hidden]))) {
+/*
+ * Only the checklist switches the viewport to a grid. The rule used to list "a notice is shown" as well, as
+ * `> :where(.composer-notices > :not([hidden]))`, but that asks for a child of the viewport whose parent is the
+ * notices row, so it never matched; it was dropped rather than switched on in a performance change. The notices
+ * row needs no `display: none` gate either: it has no box of its own and every notice in it honours `[hidden]`.
+ */
+.chat-viewport:has(> :where(.chat-todo-panel)) {
   display: grid;
   grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr);
 }
 
 .chat-viewport:has(> .chat-todo-panel) { container-type: size; }
 
-.chat-viewport:has(> :where(.chat-todo-panel), > :where(.composer-notices > :not([hidden]))) > :is(.chat-area, .chat-viewport-dock) {
+.chat-viewport:has(> :where(.chat-todo-panel)) > :is(.chat-area, .chat-viewport-dock) {
   grid-area: 1 / 1;
 }
 
@@ -76,15 +82,13 @@
   grid-area: 2 / 1 / 3 / -1;
 }
 
-.composer-notices:not(:has(> :not([hidden]))) { display: none; }
-
 .composer-notices > .chat-read-only-notice {
   width: min(var(--chat-composer-max), calc(100% - 2 * var(--mn-space-4)));
   margin-inline: auto;
 }
 
 @container code-stage (width < 1280px) {
-  .chat-viewport:has(~ .input-bar):not(:has(> .composer-notices > :is(.question-host, .tool-approval-host):not([hidden]))) > .chat-todo-panel {
+  .chat-viewport:has(~ .input-bar):not(:has(> .composer-notices[data-prompt] > :is(.question-host, .tool-approval-host))) > .chat-todo-panel {
     --chat-todo-bottom-radius: 0px;
     margin-block-end: 0;
     border-block-end: 0;
@@ -135,8 +139,13 @@
   }
 }
 
-/* Soften the clipped transcript while leaving the jump button fully visible. */
-.chat-viewport > .chat-area.chat-thread:has(+ .chat-viewport-dock > .chat-jump-latest:not(.hidden)) {
+/*
+ * Soften the clipped transcript while leaving the jump button fully visible.
+ * The dock holds one jump button. Asking for it and then excluding `.hidden` keeps `:not()` out of
+ * the `:has()`: one there makes Chromium re-check `:has()` rules for every element a streaming
+ * reply inserts. `:where()` keeps the old specificity.
+ */
+.chat-viewport > .chat-area.chat-thread:where(:has(+ .chat-viewport-dock > .chat-jump-latest)):not(:has(+ .chat-viewport-dock > .chat-jump-latest.hidden)) {
   mask-image: linear-gradient(to bottom, var(--mn-fg) calc(100% - var(--mn-space-8)), transparent);
 }
 
@@ -159,7 +168,7 @@
   container-name: chat-float-dock;
 }
 
-.chat-viewport-dock:not(:has(.chat-jump-latest:not(.hidden))) {
+.chat-viewport-dock:is(:not(:has(.chat-jump-latest)), :has(.chat-jump-latest.hidden)) {
   display: none;
 }
 
@@ -1014,14 +1023,15 @@ html[data-theme$='-light'] :is(.msg-bubble, .thoughts-content, .issue-ticket__de
   display: none;
 }
 
-.msg-stats:has(> :not([data-message-metric]), > [data-message-metric] > :not(.msg-stat-value)) {
+/* Shown once a plugin mounts into the row or a metric chip (plugins/dom.ts marks its nodes `data-plugin-mount`). */
+.msg-stats:has(> [data-plugin-mount], > [data-message-metric] > [data-plugin-mount]) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--mn-space-2);
 }
 
-.msg-stats > [data-message-metric]:has(> :not(.msg-stat-value)) {
+.msg-stats > [data-message-metric]:has(> [data-plugin-mount]) {
   display: inline-flex;
   align-items: center;
   gap: var(--mn-space-1);

@@ -538,7 +538,8 @@
   font: 12px/1.5 var(--font-mono);
 }
 
-.mn-graphite-apps .brain-page.is-graph-canvas-bg .brain-page-header.brain-overlay-surface:not(:has(.brain-page-header__actions > *)) {
+/* `data-actions` comes from setBrainHeaderActions in ui/brain-page.ts. */
+.mn-graphite-apps .brain-page.is-graph-canvas-bg .brain-page-header.brain-overlay-surface:not([data-actions]) {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1356,7 +1357,7 @@
   background: var(--mn-graphite-raised, var(--mn-surface-1));
 }
 
-.mn-graphite-apps .issues-shell.is-detail-inline .issues-detail:has(> .issues-detail__scroll:not(.issues-work-content)[hidden]) > .issues-detail__workflow {
+.mn-graphite-apps .issues-shell.is-detail-inline .issues-detail:has(> .issues-detail__scroll.issues-detail__scroll--doc[hidden]) > .issues-detail__workflow {
   display: none;
 }
 

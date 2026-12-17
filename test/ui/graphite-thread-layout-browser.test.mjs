@@ -4,6 +4,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 import { discoverBrowser, launchBrowser } from '../../server/browser-driver/index.js';
 
 test('Code and Automations lay out their chat transcripts', { timeout: 30_000 }, async t => {
@@ -17,13 +19,18 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
     'tokens', 'scrollbars', 'global', 'code-chrome', 'input', 'chat-thread', 'messages', 'message-actions', 'mobile', 'thread-card', 'stats',
     'question-cards', 'tool-approval', 'shared-chat-host', 'graphite-context-surfaces', 'sidebar', 'sub-agent-drawer', 'mobile-app', 'automations',
   ].map(name => readFile(new URL(`../../src/styles/${name}.css`, import.meta.url), 'utf8')));
+  // The app keeps the notices row's `data-notice`/`data-prompt` current; the fixture runs the same observer.
+  const composerNotices = await build({
+    entryPoints: [fileURLToPath(new URL('../../src/ui/composer-notices.ts', import.meta.url))],
+    bundle: true, write: false, format: 'iife', globalName: 'composerNotices', platform: 'browser', target: 'chrome120',
+  });
   const server = http.createServer((_req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html' });
     res.end(`<!doctype html><style>${styles.join('\n').replace("@import './chat-thread.css';", '').replace("@import './scrollbars.css';", '')}
       * { box-sizing: border-box; } body { margin: 0; }
       #mainColumn { display: flex; flex-direction: column; width: calc(100vw - 300px); margin-left: 292px; }
       #workspaceSplit[data-side-open] > #mainColumn { width: calc(100vw - 740px); }
-    </style><main id="workspaceSplit">
+    </style><main id="workspaceSplit" data-thread-header>
       <header id="graphiteThreadHeader"></header>
       <section id="mainColumn" class="main-column">
         <div class="chat-viewport">
@@ -72,7 +79,8 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
           <div class="input-bar-send-stack"><button class="send-btn" aria-label="Send message"></button></div>
         </form>
       </section>
-    </main>`);
+    </main><script>${composerNotices.outputFiles[0].text}
+      composerNotices.observeComposerNotices(document.querySelector('.composer-notices'));</script>`);
   });
   let session;
   t.after(async () => {
@@ -134,7 +142,7 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
           </div>
           <span class="chat-turn-changes__branch"><span class="icon-svg" aria-hidden="true">⑂</span>backend/modularity-and-read-budget</span>
         </div>
-        <div class="chat-turn-changes__controls">
+        <div class="chat-turn-changes__controls" data-actions>
           <div class="chat-turn-changes__actions">
             <button class="chat-turn-changes__action"><span class="icon-svg" aria-hidden="true">⑂</span>Create PR</button>
             <button class="chat-turn-changes__action chat-turn-changes__action--primary"><span class="icon-svg" aria-hidden="true">◈</span>Commit</button>
@@ -197,20 +205,27 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
   assert.ok(smallestChanges.controls.top >= smallestChanges.heading.bottom);
   assert.equal(smallestChanges.buttons.length + smallestChanges.planButtons.length, 5);
   assert.ok([...smallestChanges.buttons, ...smallestChanges.planButtons].every(button => button.left >= smallestChanges.card.left && button.right <= smallestChanges.card.right));
-  await session.evaluate(`document.querySelectorAll('.chat-turn-changes__controls button').forEach(button => { button.hidden = true; })`);
+  // code-change-strip-actions.ts drops `data-actions` once no git action shows.
+  await session.evaluate(`(() => {
+    document.querySelectorAll('.chat-turn-changes__controls button').forEach(button => { button.hidden = true; });
+    document.querySelector('.chat-turn-changes__controls').removeAttribute('data-actions');
+  })()`);
   assert.equal((await measureChanges(220)).controls.height, 0);
   await session.evaluate(`document.querySelector('.chat-turn-changes').remove()`);
 
-  const promptSpacing = await session.evaluate(`['questionHost', 'toolApprovalHost'].map(id => {
+  // The notices observer runs as a microtask, before the next frame paints.
+  const promptSpacing = await session.evaluate(`(async () => { const out = []; for (const id of ['questionHost', 'toolApprovalHost']) {
     const prompt = document.getElementById(id);
     const composer = document.querySelector('.input-bar');
     const metrics = document.querySelector('.graphite-metrics-trigger');
     prompt.hidden = false;
+    await null;
     const gap = metrics.getBoundingClientRect().top - prompt.getBoundingClientRect().bottom;
     const composerHidden = getComputedStyle(composer).display === 'none';
     prompt.hidden = true;
-    return { id, gap, composerHidden };
-  })`);
+    await null;
+    out.push({ id, gap, composerHidden });
+  } return out; })()`, { awaitPromise: true });
   for (const { id, gap, composerHidden } of promptSpacing) {
     assert.ok(composerHidden, `${id} should replace the composer`);
     assert.ok(gap > 0, `${id} should have space above Metrics, got ${gap}px`);
