@@ -32,6 +32,18 @@ async function designateLead(chatId: string): Promise<LeadStatus & { created: bo
   return body;
 }
 
+/**
+ * Hand back the workspace Lead role (before archiving the Lead chat). The chat
+ * and the chats it started stay as ordinary chats; Start makes a fresh Lead.
+ */
+export async function releaseWorkspaceLead(chatId: string): Promise<void> {
+  const response = await fetch(`/api/chats/${encodeURIComponent(chatId)}/lead`, { method: 'DELETE', headers: CHAT_WRITE_HEADERS });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body?.error?.message || 'Could not release the Lead');
+  const chat = findChatById(chatId);
+  if (chat) delete chat.lead;
+}
+
 let starting: Promise<void> | null = null;
 
 export function startWorkspaceLead(): Promise<void> {

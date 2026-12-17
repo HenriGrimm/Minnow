@@ -72,6 +72,11 @@ const LEAD_TOOLS = new Set([
   'bug_add', 'bug_update', 'memory_save', 'memory_forget',
 ]);
 
+/** Command runners the Lead never uses, even read-only: investigating is a chat's job. */
+const LEAD_DENIED_COMMAND_TOOLS = new Set([
+  'execute_command', 'start_background_command', 'run_javascript', 'run_python', 'manage_dev_servers',
+]);
+
 /** One sentence the system prompt carries so the model knows how it is supervised. */
 export function permissionLevelPromptLine(level) {
   switch (normalizePermissionLevel(level)) {
@@ -92,7 +97,7 @@ export function turnClampPromptLine(clamp) {
     case 'plans':
       return 'This turn is planning only (/plan): investigate freely and run safe commands, but only write Markdown under documentation/plans/ and issues.';
     case 'lead':
-      return 'This turn coordinates (/lead): investigate freely and run safe commands, start and message chats, and keep issues, memory and plans under documentation/plans/. Other chats make the changes.';
+      return 'This turn coordinates (/lead): hand the work, investigation included, to other chats with chat_create and chat_send; keep issues, memory and plans under documentation/plans/. Read only what you need to write a good brief.';
     default:
       return '';
   }
@@ -1569,6 +1574,10 @@ export function grantKeysFor(action) {
 }
 
 function clampDenial(clamp, action) {
+  // The Lead briefs from a quick read; running commands to investigate is a chat's job.
+  if (clamp === 'lead' && LEAD_DENIED_COMMAND_TOOLS.has(action.tool)) {
+    return 'This chat is the workspace Lead: it does not run commands. Start a chat with chat_create to investigate or change this, and relay what it finds.';
+  }
   if (!clamp || (!action.mutates && action.clampedShellRead !== false)) return null;
   if (clamp === 'plans' && action.planScoped) return null;
   // Plans attach to Issues: filing and updating tracker cards stays allowed.

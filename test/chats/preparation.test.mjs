@@ -111,6 +111,20 @@ test('managed preparation forwards the live lazy setting without narrowing the a
   }
 });
 
+test('a workspace Lead turn loads its chat tools up front; other turns leave them deferred', async () => {
+  for (const cli of [false, true]) {
+    const f = fixture({ cli });
+    for (const name of ['chat_create', 'chat_send', 'chat_read']) { f.names.push(name); f.settings.tools.permissions.default[name] = 'full'; }
+    const plain = await f.prepare();
+    assert.equal(plain.runOptions.alwaysLoadedToolNames, undefined);
+    f.execution.captured.turnIntent = { intent: { version: 1 }, skillBody: null, turnClamp: 'lead' };
+    const lead = await f.prepare();
+    assert.equal(lead.policy.turnClamp, 'lead');
+    // chat_list and chat_stop are not in this catalog, so they are not pinned.
+    assert.deepEqual(lead.runOptions.alwaysLoadedToolNames, ['chat_create', 'chat_send', 'chat_read']);
+  }
+});
+
 test('delegated completion guidance reaches the system prompt and report schema for API and CLI models', async () => {
   for (const cli of [false, true]) {
     const f = fixture({ cli });

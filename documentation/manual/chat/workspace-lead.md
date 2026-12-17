@@ -1,6 +1,6 @@
 # Hand work to the workspace Lead
 
-The Lead is one chat per workspace that you talk to instead of juggling chats yourself. Tell it what you want done. It starts chats for the work, hears when each one finishes or needs you, and reports back in its own transcript. It does not edit files or run changes itself.
+The Lead is one chat per workspace that you talk to instead of juggling chats yourself. Tell it what you want done, or ask it a question about the code. It starts chats for the work and the digging, hears when each one finishes or needs you, and reports back in its own transcript. It does not edit files or run commands itself.
 
 ## Start the Lead
 
@@ -21,10 +21,10 @@ A chat's questions and approvals stay with that chat. In the Lead, **Answer** or
 ## What the Lead can do
 
 - It can start chats, send them follow-ups, read them, wait for them and stop them. It can create and update issues, save memory and write plans under `documentation/plans/`.
-- It cannot edit files or run commands that change anything. Chats it starts work under the Lead chat's permission level, never a higher one.
+- It cannot edit files or run commands. It reads only enough to brief a chat; questions that need investigating go to a chat too. Chats it starts work under the Lead chat's permission level, never a higher one.
 - At **Auto**, starting a chat from a message you sent needs no extra approval: starting the Lead was your go-ahead. At **Manual**, each new chat asks first. Updates from its chats never start new work on their own.
 - At most three of its chats work at once. After twenty automatic updates without a message from you, updates pause and the top of the Lead says so; your next message picks them up again.
 
 ## Stop using the Lead
 
-Delete the Lead chat to remove the role. Its chats stay in the list as ordinary chats. Select **Start** on the row to begin a new Lead.
+Right-click the Lead row for the usual chat actions: copy its link or transcript, export it, archive it or delete it. Archiving or deleting the Lead removes the role; its chats stay in the list as ordinary chats, and an archived Lead stays readable under Archive. Select **Start** on the row to begin a fresh Lead.

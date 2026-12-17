@@ -158,7 +158,10 @@ test('the lead clamp allows coordination, plans and issues, and refuses edits an
   assert.equal(decide('save_file', { path: 'documentation/plans/next.md', content: '#' }), 'allow');
   for (const [name, args] of [['save_file', { path: 'src/a.ts' }], ['apply_patch', { path: 'src/a.ts' }], ['git_commit', {}], ['issue_delete', {}],
     ['execute_command', { command: 'npm install' }]]) assert.equal(decide(name, args), 'deny', name);
-  assert.equal(decide('execute_command', { command: 'git status' }), 'allow');
+  // Investigating is a chat's job: the Lead runs no commands, read-only ones included.
+  for (const command of ['git status', 'git log --oneline -S codeSection -- src/ui']) assert.equal(decide('execute_command', { command }), 'deny', command);
+  for (const name of ['run_javascript', 'run_python', 'start_background_command']) assert.equal(decide(name, { code: '1' }), 'deny', name);
+  assert.equal(decidePermission('full', classifyToolCall('execute_command', { command: 'git status' }), { clamp: 'plans' }).decision, 'allow', 'other clamps keep read-only commands');
   const { intersectChatPolicies, createChatPolicy } = await import('../../server/chats/policy.js');
   const base = { modeId: 'build', permissionLevel: 'auto', workspaceIds: ['w'] };
   assert.equal(intersectChatPolicies(createChatPolicy({ ...base, turnClamp: 'lead' }), createChatPolicy({ ...base, turnClamp: 'plans' })).turnClamp, 'plans');

@@ -436,6 +436,8 @@ export async function captureChatProfile(chat, scope, options = {}) {
   };
 }
 
+/** Loaded up front for the workspace Lead, whose job is handing work to these. */
+const LEAD_DIRECT_TOOL_NAMES = Object.freeze(['chat_create', 'chat_send', 'chat_read', 'chat_list', 'chat_stop']);
 const LOCAL_PROVIDER_IDS = new Set(['lm-studio-local', 'vite-fallback', 'llama-cpp-local', 'mlx-lm-local', AGENT_LIBRARY_PROVIDER_ID]);
 /** True when inference runs on this machine or the LAN (local-model appendix `auto`). */
 function providerRunsLocally(providerId, provider) {
@@ -772,7 +774,9 @@ Today's date is ${today}.` : '';
   const exitContext = exitNotices ? '\n\n' + wrapUntrusted(exitNotices, { source: 'background-command-exit' }) : '';
   const turnContext = toLf((composed.cliTurnContext ?? '') + resumeGuidance + goalContext + enrichmentNotice + surfaceContext + exitContext + dateContext).trim();
   const prepared = { systemPrompt: toLf(composed.systemPrompt + taskGuidance),
-    runOptions: { lazyTools: live.settings.tools?.lazyTools !== false },
+    runOptions: { lazyTools: live.settings.tools?.lazyTools !== false,
+      // The workspace Lead delegates: its chat tools load up front, not behind search_tools.
+      ...(policy.turnClamp === 'lead' ? { alwaysLoadedToolNames: LEAD_DIRECT_TOOL_NAMES.filter(name => tools.some(tool => tool.function.name === name)) } : {}) },
     // Agent CLIs carry it in their own field; other providers get it on this
     // turn's user message, for the request only (run-turn applies it).
     ...(cli ? { cliTurnContext: turnContext } : turnContext ? { turnContext } : {}),

@@ -9,7 +9,7 @@ const chat = (id: string, extra: Partial<Chat> = {}) => ({ id, name: id, workspa
 
 beforeEach(() => {
   const win = new Window();
-  Object.assign(globalThis, { window: win, document: win.document, HTMLElement: win.HTMLElement, localStorage: win.localStorage, queueMicrotask });
+  Object.assign(globalThis, { window: win, document: win.document, HTMLElement: win.HTMLElement, MouseEvent: win.MouseEvent, localStorage: win.localStorage, queueMicrotask });
 });
 
 test('the workspace Lead is found by its server role, per workspace', () => {
@@ -51,6 +51,18 @@ test('the row offers to start a Lead, then opens it with a needs-you badge', () 
   opened.click();
   assert.deepEqual(calls, ['start', 'open:lead']);
   assert.equal(takeLeadRow(list, chats, '', null, hooks).hidden, true, 'no workspace, no row');
+
+  // Right-click on an existing Lead opens the chat actions; the Start row has none.
+  const menus: string[] = [];
+  const withMenu = { ...hooks, menu: (id: string, x: number, y: number) => menus.push(`${id}@${x},${y}`) };
+  const leadButton = takeLeadRow(list, chats, '/work/app', null, withMenu).querySelector<HTMLButtonElement>('.sidebar-lead__row')!;
+  const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 12, clientY: 34 });
+  leadButton.dispatchEvent(event);
+  assert.deepEqual(menus, ['lead@12,34']);
+  assert.equal(event.defaultPrevented, true);
+  takeLeadRow(list, [chat('a')], '/work/app', null, withMenu).querySelector<HTMLButtonElement>('.sidebar-lead__row')!
+    .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  assert.deepEqual(menus, ['lead@12,34'], 'no menu before a Lead exists');
 });
 
 test('a chat the Lead started carries a mark, removed when it no longer applies', () => {

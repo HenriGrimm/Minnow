@@ -1394,6 +1394,11 @@ export function renderSidebar(): void {
   const leadRow = takeLeadRow(list, sessionState.chats, ws, highlightChatId, {
     open: (chatId) => { void openSidebarChat(chatId); },
     start: () => { void import('./lead-start').then((module) => module.startWorkspaceLead()); },
+    menu: (chatId, x, y) => {
+      const lead = findChatById(chatId);
+      if (!lead) return;
+      showChatItemContextMenu(x, y, lead, document.createElement('span'), { workspaceLead: true });
+    },
   });
   desired.push(leadRow);
 
@@ -1619,6 +1624,11 @@ export interface ChatItemContextMenuOptions {
   onRenamed?: (chat: Chat) => void;
   /** Offer Pin to top / Unpin. */
   pinnable?: boolean;
+  /**
+   * The workspace Lead's row: no Rename or Pin (the row shows the workspace
+   * name), and Archive first hands back the Lead role so Start makes a fresh one.
+   */
+  workspaceLead?: boolean;
 }
 
 /** Shared chat-row actions, including portable transcript copy and export. */
@@ -1704,6 +1714,14 @@ export function showChatItemContextMenu(
       e.preventDefault();
       e.stopPropagation();
       closeMenu();
+      if (options?.workspaceLead && !archived) {
+        void import('./lead-start').then((module) => module.releaseWorkspaceLead(chat.id)).then(() => {
+          setChatArchived(chat, true);
+          clearChatSelection();
+          renderSidebar();
+        }, (error) => showToast(error instanceof Error ? error.message : 'Could not archive the Lead.', 'error'));
+        return;
+      }
       setChatArchived(chat, !archived);
       clearChatSelection();
       renderSidebar();
@@ -1711,7 +1729,7 @@ export function showChatItemContextMenu(
     menu.appendChild(archiveItem);
   }
   if (pinItem) menu.appendChild(pinItem);
-  menu.appendChild(renameItem);
+  if (!options?.workspaceLead) menu.appendChild(renameItem);
   const linkItem = document.createElement('button');
   linkItem.type = 'button'; linkItem.textContent = 'Copy chat link';
   linkItem.addEventListener('click', () => {

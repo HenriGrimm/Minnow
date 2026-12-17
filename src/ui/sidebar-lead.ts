@@ -56,6 +56,8 @@ function workspaceName(path: string): string {
 export interface LeadRowHooks {
   open: (chatId: string) => void;
   start: () => void;
+  /** Right-click on an existing Lead: the chat actions (archive, delete, copy, export). */
+  menu?: (chatId: string, x: number, y: number) => void;
 }
 
 /**
@@ -122,6 +124,10 @@ export function takeLeadRow(list: HTMLElement, chats: readonly Chat[], workspace
     button.title = `${name} Lead${text ? `\n${text}` : ''}`;
     button.setAttribute('aria-label', [`${name} Lead`, busy ? 'working' : '', text, lead.unread ? 'new reply' : ''].filter(Boolean).join(', '));
     button.addEventListener('click', () => hooks.open(lead.id));
+    if (hooks.menu) {
+      const menu = hooks.menu;
+      button.addEventListener('contextmenu', (event) => { event.preventDefault(); menu(lead.id, event.clientX, event.clientY); });
+    }
   }
   section.replaceChildren(button);
   return section;
