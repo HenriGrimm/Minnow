@@ -81,11 +81,17 @@ export async function runPrReview({ job, runId, runReviewer, isCancelled, gh = r
       await git(['worktree', 'remove', '--force', workspacePath]).catch(() => {});
     },
     runReviewer,
-    merge: async (number, { auto }) => {
-      await github(['pr', 'merge', String(number), '--repo', repository, '--squash', ...(auto ? ['--auto'] : [])]);
+    // Both verdicts are bound to the reviewed head: GitHub refuses the merge,
+    // or files the review against that commit, if the PR moved since (#1475).
+    merge: async (number, { auto, sha }) => {
+      if (!sha) throw new Error(`Not merging #${number}: the reviewed commit is unknown.`);
+      await github(['pr', 'merge', String(number), '--repo', repository, '--squash', '--match-head-commit', sha, ...(auto ? ['--auto'] : [])]);
     },
-    review: (number, event, body) => withBodyFile(body, (file) =>
-      github(['pr', 'review', String(number), '--repo', repository, event === 'approve' ? '--approve' : '--request-changes', '--body-file', file])),
+    review: (number, event, body, sha) => {
+      if (!sha) return Promise.reject(new Error(`Not reviewing #${number}: the reviewed commit is unknown.`));
+      return withBodyFile(body, (file) => github(['api', '-X', 'POST', `repos/${repository}/pulls/${number}/reviews`,
+        '-f', `commit_id=${sha}`, '-f', `event=${event === 'approve' ? 'APPROVE' : 'REQUEST_CHANGES'}`, '-F', `body=@${file}`]));
+    },
   });
 }
 

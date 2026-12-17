@@ -322,6 +322,8 @@ export function gitPush(input?: {
   repo?: string;
   setUpstream?: boolean;
   branch?: string;
+  /** Push exactly this commit to `branch`'s upstream, whatever HEAD is now (#1481). */
+  expectedSha?: string;
 }): Promise<GitOpResult> {
   return postGit('push', input ?? {});
 }

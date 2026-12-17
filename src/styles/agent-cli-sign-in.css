@@ -21,4 +21,4 @@
 .cli-sign-in__fallback label { display: grid; gap: 8px; width: 100%; }
 .cli-sign-in__fallback [role="alert"] { margin: 0; }
 .cli-sign-in__note { margin: 20px 0 0; color: var(--mn-fg-muted); font-size: 12px; line-height: 1.6; }
-.cli-sign-in :is(a, button, input, summary):focus-visible { outline: 2px solid var(--mn-focus-ring); outline-offset: 3px; }
+.cli-sign-in :is(a, button, input, summary):focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 3px; }

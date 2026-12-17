@@ -69,6 +69,35 @@ test('catalog polling never overlaps and leaving Settings cancels the pending re
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(mount.childElementCount, 0);
 });
+test('leaving Plugins stops polling with the DOM still connected, and returning starts one poller', async (t) => {
+  const { disposeSettingsSectionsExcept } = await import('../../src/ui/settings-section-lifecycle.ts');
+  let now = 1_000_000;
+  t.mock.method(Date, 'now', () => now);
+  const intervals = new Map();
+  let nextId = 1;
+  win.setInterval = callback => { const id = nextId++; intervals.set(id, callback); return id; };
+  win.clearInterval = id => { intervals.delete(id); };
+  let catalogReads = 0;
+  globalThis.fetch = async (url) => {
+    if (url !== '/api/plugins/packages') return Response.json({ tools: [], skills: [] });
+    catalogReads += 1;
+    return Response.json({ revision: 0, packages: [] });
+  };
+  const mount = document.getElementById('mount');
+  await renderPluginPackagesSection(mount);
+  assert.equal(intervals.size, 1, 'one poller while Plugins shows');
+  disposeSettingsSectionsExcept(new Set(['general']));
+  assert.equal(intervals.size, 0, 'leaving the section stops its poller');
+  assert.ok(mount.isConnected, 'the section DOM stays connected');
+  const readsAfterLeave = catalogReads;
+  now += 10_000;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(catalogReads, readsAfterLeave, 'no read after leaving');
+  await renderPluginPackagesSection(mount);
+  await renderPluginPackagesSection(mount);
+  assert.equal(intervals.size, 1, 'returning twice still leaves exactly one poller');
+  disposeSettingsSectionsExcept();
+});
 async function until(predicate) {
   for (let i = 0; i < 100; i++) {
     if (predicate()) return;

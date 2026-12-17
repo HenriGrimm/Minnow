@@ -20,13 +20,28 @@ const TAXONOMY_STORAGE_KEY = 'minnow-issues-taxonomy-v1';
 let taxonomyState: IssuesTaxonomy | null = null;
 let taxonomyLoaded = false;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+/** The write that is running now. Writes never overlap, so the last one to finish is the latest. */
+let saveInFlight: Promise<void> | null = null;
+/** A write waiting behind `saveInFlight`; it reads the taxonomy when it starts, so every save asked for meanwhile shares it. */
+let saveQueued: Promise<void> | null = null;
+
+function cancelDebouncedSave(): void {
+  if (!saveTimer) return;
+  clearTimeout(saveTimer);
+  saveTimer = null;
+}
+
+function reportSaveFailure(err: unknown): void {
+  const message = err instanceof Error ? err.message : 'Could not save issues taxonomy';
+  void import('../ui/status.ts').then((m) => m.setStatus('err', message));
+}
 
 function touchTaxonomyStore(): void {
   emitIssuesTaxonomyChange();
-  if (saveTimer) clearTimeout(saveTimer);
+  cancelDebouncedSave();
   saveTimer = setTimeout(() => {
     saveTimer = null;
-    void saveIssuesTaxonomyNow();
+    saveIssuesTaxonomyNow().catch(reportSaveFailure);
   }, 400);
 }
 
@@ -58,7 +73,7 @@ function persistIfSeeded(before: unknown, after: IssuesTaxonomy): void {
       ? (before as { boardSeedRevision?: unknown }).boardSeedRevision
       : undefined;
   if (after.typeSeedRevision === prevRev && after.boardSeedRevision === prevBoardRev) return;
-  void saveIssuesTaxonomyNow();
+  saveIssuesTaxonomyNow().catch(reportSaveFailure);
 }
 
 /** Load taxonomy from API or localStorage; seed defaults when missing. */
@@ -92,21 +107,39 @@ export async function loadIssuesTaxonomyFromStorage(): Promise<void> {
   }
 }
 
-/** Immediate persist of the in-memory taxonomy. */
-export async function saveIssuesTaxonomyNow(): Promise<void> {
-  if (!taxonomyState) return;
+async function writeTaxonomy(): Promise<void> {
+  const state = taxonomyState;
+  if (!state) return;
   if (isServerStorageMode()) {
-    try {
-      await putIssuesTaxonomy(taxonomyState);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Could not save issues taxonomy';
-      void import('../ui/status.ts').then((m) => m.setStatus('err', message));
-    }
+    await putIssuesTaxonomy(state);
     return;
   }
-  try {
-    localStorage.setItem(TAXONOMY_STORAGE_KEY, JSON.stringify(taxonomyState));
-  } catch {}
+  localStorage.setItem(TAXONOMY_STORAGE_KEY, JSON.stringify(state));
+}
+
+/**
+ * Persist the in-memory taxonomy now. Replaces a pending debounced save, runs
+ * after any write already in flight (so an older write can never land last),
+ * and writes the taxonomy as it is when the write starts. Rejects when storage
+ * rejects; the edit stays in memory, so the next save retries it.
+ */
+export function saveIssuesTaxonomyNow(): Promise<void> {
+  cancelDebouncedSave();
+  if (saveQueued) return saveQueued;
+  const previous = saveInFlight ?? Promise.resolve();
+  const run: Promise<void> = previous
+    .catch(() => undefined)
+    .then(async () => {
+      saveQueued = null;
+      saveInFlight = run;
+      try {
+        await writeTaxonomy();
+      } finally {
+        if (saveInFlight === run) saveInFlight = null;
+      }
+    });
+  saveQueued = run;
+  return run;
 }
 
 /** Replace taxonomy after validation (blocks in-use deletes). */
@@ -122,10 +155,9 @@ export function setIssuesTaxonomy(next: IssuesTaxonomy): void {
 
 /** Test harness: inject taxonomy without API. */
 export function setIssuesTaxonomyForTests(state: IssuesTaxonomy | null): void {
-  if (saveTimer) {
-    clearTimeout(saveTimer);
-    saveTimer = null;
-  }
+  cancelDebouncedSave();
+  saveInFlight = null;
+  saveQueued = null;
   taxonomyState = state;
   taxonomyLoaded = state !== null;
 }

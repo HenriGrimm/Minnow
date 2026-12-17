@@ -44,7 +44,7 @@ const LEDGER = {
   'server/git/repo-resolve.js': [2, 'all', 'resolves `@id` repos of added folders'],
   'server/godot/middleware.js': [1, 'main', 'Godot projects open from the main folder'],
   'server/godot/tool-handler.js': [2, 'main', 'Godot projects open from the main folder'],
-  'server/lsp/manager.js': [1, 'all', 'routes a file to the language server of its folder'],
+  'server/lsp/manager.js': [2, 'all', 'routes a file to the language server of its folder, and bounds the .editorconfig search for files outside any folder'],
   'server/lsp/paths.js': [2, 'main', 'default search path for language server binaries'],
   'server/lsp/resolve-command.js': [1, 'main', 'node_modules of the main folder for language server packages'],
   'server/model-routers/store.js': [2, 'main', 'model pools are set per workspace'],

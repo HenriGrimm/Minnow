@@ -91,6 +91,8 @@ body {
   --mn-icon-lg: 18px;
   --mn-focus-ring-width: 2px;
   --mn-focus-ring-offset: 2px;
+  /* Smallest hit area for a control (WCAG 2.5.8); 44px on touch screens. */
+  --mn-target-min: 24px;
   /* Layers. Values name the stacking the app already uses; popovers and tooltips sit above dialogs. */
   --mn-z-raised: 1;
   --mn-z-sticky: 20;
@@ -1718,6 +1720,7 @@ html[data-theme$="-light"],
 
 @media (pointer: coarse) {
   :root {
+    --mn-target-min: var(--touch-min);
     --mn-density-nav-row: var(--mn-density-touch-row);
     --mn-menu-item-height: var(--mn-density-touch-row);
   }

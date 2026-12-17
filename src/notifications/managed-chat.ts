@@ -1,3 +1,4 @@
+import { wasStoppedByUser } from '../app-state';
 import type { Chat } from '../types';
 import type { PushNotificationInput } from './types';
 import { resolveQuestionNotification } from './store';
@@ -41,12 +42,17 @@ export function createManagedChatNotificationProducer(options: {
       const awaitingAgents = next.status === 'completed' && (chat.agentTaskAttention?.pendingCount ?? 0) > 0;
       const delegatedCompletion = next.status === 'completed' && Boolean(chat.agentConversation?.parentChatId);
       if (!baseline && transitioned && !awaitingAgents && !delegatedCompletion && !observed.has(key)) {
-        const failed = next.status === 'failed' || next.status === 'recovery_required';
+        // The user's own Stop is neutral, even when it landed mid-edit and the
+        // server holds the turn for recovery.
+        const stopped = next.status === 'stopped' || (next.status === 'recovery_required' && wasStoppedByUser(next.executionId));
+        const failed = !stopped && (next.status === 'failed' || next.status === 'recovery_required');
         options.pushOutcome({ ...common, activityId: key, dedupeKey: key,
-          kind: failed ? 'chat_turn_error' : 'chat_turn_complete', activityStatus: next.status === 'stopped' ? 'stopped' : failed ? 'failed' : 'completed',
-          preview: next.status === 'recovery_required' ? 'Work was interrupted.' : failed ? 'Agent reply failed.' : next.status === 'stopped' ? 'Reply stopped.' : 'Agent reply completed.',
+          kind: failed ? 'chat_turn_error' : 'chat_turn_complete', activityStatus: stopped ? 'stopped' : failed ? 'failed' : 'completed',
+          preview: stopped
+            ? next.status === 'recovery_required' ? 'Reply stopped during a file change. Check the chat before continuing.' : 'Reply stopped.'
+            : next.status === 'recovery_required' ? 'Work was interrupted.' : failed ? 'Agent reply failed.' : 'Agent reply completed.',
           ...(typeof chat.agentExecution?.settledAt === 'number' ? { createdAt: chat.agentExecution.settledAt } : {}),
-          os: next.status !== 'stopped', silent: next.status === 'stopped' });
+          os: !stopped, silent: stopped });
       }
       observed.add(key);
     }

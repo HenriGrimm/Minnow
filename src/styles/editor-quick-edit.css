@@ -68,7 +68,7 @@
 }
 
 .editor-quick-edit-panel__input:focus {
-  outline: 2px solid color-mix(in srgb, var(--mn-accent) 45%, transparent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 

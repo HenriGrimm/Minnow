@@ -52,6 +52,27 @@ test('startup clears an orphaned running job and closes its history row', async 
   assert.equal((await listRunsForJob(job.id)).length, 1);
 });
 
+test('an orphan whose job flag was already cleared is still closed, exactly once (#1475)', async () => {
+  const job = await createJob({
+    label: 'Flag cleared, history not', schedule: { kind: 'manual' }, prompt: 'Say OK', modeId: 'build', channels: ['in_app'],
+  });
+  // A previous startup cleared the running flag, then failed to write history.
+  await mutateStoredJob(job.id, (stored) => ({ ...stored, running: false }));
+  const historyPath = schedulerRunHistoryPath(job.id);
+  await fs.mkdir(path.dirname(historyPath), { recursive: true });
+  const done = { id: 'done', jobId: job.id, status: 'completed', startedAt: '2026-12-01T00:00:00.000Z', completedAt: '2026-12-01T00:01:00.000Z' };
+  await fs.writeFile(historyPath, JSON.stringify({ version: 1, runs: [{ id: 'orphan', jobId: job.id, status: 'running', startedAt: new Date().toISOString() }, done] }));
+
+  await recoverInterruptedSchedulerRuns();
+  const [orphan, terminal] = await listRunsForJob(job.id);
+  assert.equal(orphan.status, 'failed');
+  const closedAt = orphan.completedAt;
+  assert.deepEqual(terminal, done, 'terminal rows are unchanged');
+
+  await recoverInterruptedSchedulerRuns();
+  assert.equal((await listRunsForJob(job.id))[0].completedAt, closedAt, 'closed once');
+});
+
 test('restarts keep a daily interval job on its last-run cadence', async () => {
   const job = await createJob({
     label: 'Daily digest',

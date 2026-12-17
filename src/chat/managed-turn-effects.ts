@@ -1,6 +1,8 @@
 import type { Chat } from '../types';
 import { normalizeModeId } from './modes/types';
 import { isGraphiteSideChat } from '../lib/graphite-side-chat.mjs';
+import { wasStoppedByUser } from '../app-state';
+import type { RunOutcome } from '../ui/run-announcer';
 
 /** Server executions this window saw running, keyed by chat id. */
 const running = new Map<string, string>();
@@ -22,14 +24,31 @@ export function noteManagedTurnExecution(
   effects: (chat: Chat) => Promise<void> = runManagedTurnEffects,
 ): void {
   if (chat.chatCommandVersion !== 1 || !execution?.executionId) return;
+  const seen = running.get(chat.id) === execution.executionId;
   if (execution.status !== 'completed') {
-    if (['failed', 'stopped', 'cancelled', 'recovery_required'].includes(execution.status)) running.delete(chat.id);
-    else running.set(chat.id, execution.executionId);
+    if (['failed', 'stopped', 'cancelled', 'recovery_required'].includes(execution.status)) {
+      running.delete(chat.id);
+      if (seen) announce(chat, execution.status === 'failed' || (execution.status === 'recovery_required' && !wasStoppedByUser(execution.executionId)) ? 'failed' : 'stopped');
+    } else {
+      running.set(chat.id, execution.executionId);
+      if (!seen) announce(chat, 'working');
+    }
     return;
   }
-  if (running.get(chat.id) !== execution.executionId) return;
+  if (!seen) return;
   running.delete(chat.id);
+  announce(chat, 'done');
   void effects(chat).catch(() => {});
+}
+
+/** Tell screen readers about a run in the chat on screen (run-announcer.ts). */
+function announce(chat: Chat, outcome: RunOutcome): void {
+  if (typeof document === 'undefined' || chat.agentConversation || isGraphiteSideChat(chat)) return;
+  void Promise.all([import('./streaming-state'), import('../ui/run-announcer')]).then(([{ isStreamDomVisible }, announcer]) => {
+    if (!isStreamDomVisible(chat.id)) return;
+    const edited = outcome === 'done' && chat.historyLoaded !== false ? announcer.editedFileCount(chat.history) : 0;
+    announcer.announceRunStatus(announcer.runAnnouncementText(outcome, edited));
+  }).catch(() => {});
 }
 
 async function runManagedTurnEffects(chat: Chat): Promise<void> {

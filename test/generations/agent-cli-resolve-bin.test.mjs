@@ -12,6 +12,7 @@ import {
   resolveWindowsNpmAgentCliUpdate,
   stripAnsiFromCliText,
   wellKnownAgentCliPaths,
+  windowsPathCandidates,
 } from '../../server/generations/agent-cli/resolve-bin.js';
 
 test('Windows npm updates target the shim prefix without launching the vendor CLI', async (t) => {
@@ -60,6 +61,17 @@ test('Windows npm command shims become shell-free Node script invocations', asyn
   assert.equal(resolved.command, process.execPath);
   assert.deepEqual(resolved.argsPrefix, [script]);
   assert.equal(resolved.display, shim);
+});
+
+test('Windows PATH candidates follow PATH then PATHEXT order, keeping only spawnable launchers', () => {
+  const env = { Path: 'C:\\npm\\prefix;"C:\\Program Files\\nodejs";;', PATHEXT: '.COM;.EXE;.BAT;.CMD;.VBS' };
+  assert.deepEqual(windowsPathCandidates('codex', env), [
+    'C:\\npm\\prefix\\codex.com', 'C:\\npm\\prefix\\codex.exe', 'C:\\npm\\prefix\\codex.cmd',
+    'C:\\Program Files\\nodejs\\codex.com', 'C:\\Program Files\\nodejs\\codex.exe', 'C:\\Program Files\\nodejs\\codex.cmd',
+  ]);
+  assert.deepEqual(windowsPathCandidates('codex.cmd', { PATH: 'D:\\bin' }), ['D:\\bin\\codex.cmd']);
+  assert.deepEqual(windowsPathCandidates('..\\codex', env), []);
+  assert.deepEqual(windowsPathCandidates('codex', {}), []);
 });
 
 test('Windows PATH discovery skips npm POSIX launchers and unwraps its command shim', { skip: process.platform !== 'win32' }, async t => {

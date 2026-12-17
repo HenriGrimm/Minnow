@@ -1186,6 +1186,20 @@ function normalizeExecutionFailure(raw) {
   return Object.keys(out).length ? out : undefined;
 }
 
+/**
+ * The automation run that owns a chat. Run chats live in Automations and stay
+ * out of the Code chat list.
+ * @param {unknown} value
+ * @returns {{ jobId: string, runId: string } | undefined}
+ */
+export function ensureAutomationRef(value) {
+  if (!value || typeof value !== 'object') return undefined;
+  const row = /** @type {Record<string, unknown>} */ (value);
+  const jobId = typeof row.jobId === 'string' ? row.jobId.trim() : '';
+  const runId = typeof row.runId === 'string' ? row.runId.trim() : '';
+  return jobId && runId ? { jobId, runId } : undefined;
+}
+
 export function normalizeChatRow(raw) {
   if (!raw || typeof raw !== 'object') {
     return {
@@ -1256,6 +1270,7 @@ export function normalizeChatRow(raw) {
         : PLACEHOLDER_CHAT_NAME,
     // Stored appScope 'calendar' / 'email' (removed apps) is dropped.
     ...(row.background === true ? { background: true } : {}),
+    ...(ensureAutomationRef(row.automation) ? { automation: ensureAutomationRef(row.automation) } : {}),
     ...(typeof row.backgroundKey === 'string' && row.backgroundKey.trim()
       ? { backgroundKey: row.backgroundKey.trim() }
       : {}),

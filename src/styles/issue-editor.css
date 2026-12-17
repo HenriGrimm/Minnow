@@ -44,7 +44,7 @@
 }
 
 .mn-editor__tool:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
   color: var(--mn-fg);
 }
@@ -73,7 +73,7 @@
 }
 
 :where(:root:not([data-pointer-focus])) .mn-editor__body:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -283,7 +283,7 @@
 }
 
 :where(:root:not([data-pointer-focus])) .mn-editor__raw-source:focus-visible {
-  outline: 1px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 

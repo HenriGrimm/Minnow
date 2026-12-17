@@ -121,7 +121,7 @@
 .models-cli-row__head:focus-visible,
 .models-cli-advanced > summary:focus-visible,
 .models-cli-input:focus-visible,
-.models-cli-helper__link:focus-visible { outline: 2px solid var(--mn-focus-ring); outline-offset: 2px; }
+.models-cli-helper__link:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 
 @media (hover: hover) and (pointer: fine) {
   .models-cli-row__head:hover { background: color-mix(in srgb, var(--mn-fg) 4%, transparent); }

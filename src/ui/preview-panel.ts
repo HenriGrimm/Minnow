@@ -23,6 +23,7 @@ import { withSessionToken } from '../api/session-token.ts';
 import { detectEmbedBlockedFrame } from './preview-embed-detect';
 import { resolveIsolatedPreviewLoadUrl, resolvePreviewLoadUrl, workspacePreviewUrl } from './preview-load-url';
 import { clearPreviewLoadError, isAbortedPreviewLoad, previewRetrySource, showPreviewLoadError } from './preview-load-error';
+import { localPreviewReachable, loopbackAddress } from './preview-reachability';
 import { getFileTreeListingWorkspaceRoot } from './file-tree-listing-root';
 import {
   canAgentRevealPreviewPanel,
@@ -1008,10 +1009,22 @@ function applySourceToFrame(tabId: string, source: PreviewSource, cacheBust?: nu
   }
 
   if (source.kind === 'url') {
-    frame.src = source.url;
-    if (tabId === getActivePreviewTabId()) {
-      scheduleFrameBlockedCheck(tabId);
+    const load = (): void => {
+      frame.src = source.url;
+      if (tabId === getActivePreviewTabId()) {
+        scheduleFrameBlockedCheck(tabId);
+      }
+    };
+    if (!loopbackAddress(source.url)) {
+      load();
+      return;
     }
+    // A stopped local server would leave a blank frame; say so instead.
+    void localPreviewReachable(source.url).then((reachable) => {
+      if (frameLoadVersions.get(tabId) !== version || !frame.isConnected) return;
+      if (reachable) load();
+      else onPreviewLoadFailed({ errorCode: -102, errorDescription: 'net::ERR_CONNECTION_REFUSED', url: source.url }, tabId);
+    });
     return;
   }
 

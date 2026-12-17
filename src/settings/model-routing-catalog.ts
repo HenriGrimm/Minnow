@@ -194,7 +194,7 @@ export async function loadModelRoutingCatalog(
     id: 'utility-tasks',
     group: 'background',
     label: 'Helper tasks',
-    description: 'Chat titles, prompt and issue expansion, and git commit messages.',
+    description: 'Chat titles, suggestions, prompt and issue expansion, and git commit messages. Unset, a paid provider uses its smallest model for these.',
     providerId: utilityModelConfig.providerId,
     modelId: utilityModelConfig.modelId,
     usesChatDefault: utilityUsesCurrentModel,

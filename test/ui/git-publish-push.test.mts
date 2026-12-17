@@ -53,3 +53,32 @@ test('a branch with an upstream pushes normally without prompting', async () => 
   assert.equal(result.ok, true);
   assert.deepEqual(pushes, [{ cwd: '/repo' }]);
 });
+
+test('Commit & push targets the acknowledged commit and branch, not the current checkout (#1481)', async () => {
+  const pushes: unknown[] = [];
+  const switched: GitBranchTreeResult = {
+    ok: true,
+    current: 'other',
+    branches: [
+      { name: 'feature', upstream: 'origin/feature', upstreamGone: false },
+      { name: 'other', upstream: null, upstreamGone: false },
+    ] as GitBranchTreeResult['branches'],
+  };
+  const result = await pushWithPublishPrompt('/repo', {
+    branchTree: async () => switched,
+    confirm: async () => { throw new Error('the acknowledged branch has an upstream'); },
+    push: async (input) => { pushes.push(input); return { ok: true }; },
+  }, undefined, { sha: 'abc1234', branch: 'feature' });
+  assert.equal(result.ok, true);
+  assert.deepEqual(pushes, [{ cwd: '/repo', branch: 'feature', expectedSha: 'abc1234' }]);
+});
+
+test('publishing the acknowledged branch keeps the commit pinned', async () => {
+  const pushes: unknown[] = [];
+  await pushWithPublishPrompt('/repo', {
+    branchTree: async () => tree(null),
+    confirm: async () => true,
+    push: async (input) => { pushes.push(input); return { ok: true }; },
+  }, undefined, { sha: 'abc1234', branch: 'feature' });
+  assert.deepEqual(pushes, [{ cwd: '/repo', setUpstream: true, branch: 'feature', expectedSha: 'abc1234' }]);
+});

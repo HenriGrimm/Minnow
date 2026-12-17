@@ -68,7 +68,7 @@
 .models-provider-test:disabled { cursor: wait; opacity: 0.65; }
 
 .settings-providers-form > details > summary:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
   border-radius: var(--radius-sm);
 }
@@ -238,7 +238,7 @@
 .settings-providers-add-mode-label { margin: 0; font-size: 16px; font-weight: 600; color: var(--mn-fg); }
 .settings-providers-add-back { padding-left: 0; }
 .settings-providers-preset-btn:focus-visible,
-.settings-providers-add-custom:focus-visible { outline: 2px solid var(--mn-accent); outline-offset: 2px; }
+.settings-providers-add-custom:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 
 @media (hover: hover) and (pointer: fine) {
   .settings-providers-preset-btn:hover,

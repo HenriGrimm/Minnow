@@ -64,9 +64,21 @@ export function normalizeTitle(raw: string): string | null {
   return text;
 }
 
-/** Deterministic sidebar title from the first user message when LLM title fails. */
+const SKILL_FOOTER_RE = /\n?\[skill:\s*([a-z0-9][a-z0-9-]*)\s*\]\s*$/i;
+
+/**
+ * Deterministic sidebar title from the first user message when LLM title fails.
+ * The `[skill: id]` audit footer never becomes the title; a message that was
+ * only a skill is titled by the skill ("/onboarding" → "Onboarding").
+ */
 export function fallbackTitleFromSeed(seed: string): string | null {
-  let text = seed.trim().replace(/\s+/g, ' ');
+  const footer = seed.match(SKILL_FOOTER_RE);
+  const body = footer ? seed.replace(SKILL_FOOTER_RE, '') : seed;
+  if (footer && !/[\p{L}\p{N}]/u.test(body)) {
+    const words = footer[1]!.split('-').filter(Boolean);
+    return words.map((word, index) => index === 0 ? word[0]!.toUpperCase() + word.slice(1) : word).join(' ');
+  }
+  let text = body.trim().replace(/\s+/g, ' ');
   if (!text || !/[\p{L}\p{N}]/u.test(text)) return null;
 
   if (text.length > AUTO_TITLE_MAX_LEN) {

@@ -158,7 +158,7 @@ textarea.scc-action-input {
 }
 
 .scc-actions :is(button, a, input, textarea, select, summary):focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 

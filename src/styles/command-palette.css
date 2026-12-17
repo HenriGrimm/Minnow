@@ -118,7 +118,7 @@
 
 .mn-palette__category:focus-visible,
 .mn-palette__close:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -190,6 +190,21 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Go to file: the name first, then its folder in muted text. */
+.mn-palette__row:has(.mn-palette__detail) .mn-palette__title {
+  flex: 0 1 auto;
+}
+
+.mn-palette__detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mn-fg-muted);
+  font-size: 12px;
 }
 
 .mn-palette__group-tag {

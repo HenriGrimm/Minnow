@@ -170,7 +170,7 @@
 .settings-chat-view__choice input { margin-top: 4px; accent-color: var(--mn-accent); }
 .settings-chat-view__choice strong, .settings-chat-view__choice .settings-field-hint { display: block; }
 .settings-chat-view__choice .settings-field-hint { margin: 4px 0 0; font-size: 13px; }
-.settings-chat-view__choice:focus-within { outline: 2px solid var(--mn-focus-ring); outline-offset: 2px; }
+.settings-chat-view__choice:focus-within { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 
 .graphite-appearance {
   max-width: 696px;

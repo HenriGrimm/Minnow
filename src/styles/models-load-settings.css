@@ -128,7 +128,7 @@
 }
 
 .models-load-levels__tab:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -305,7 +305,7 @@
 .lc-link:focus-visible,
 .lc-segmented__btn:focus-visible,
 .lc-nav__item:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -671,7 +671,7 @@
 }
 
 .lc-ctx__range:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
   border-radius: 6px;
 }

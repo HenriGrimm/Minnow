@@ -166,7 +166,7 @@ export function mountHomeActivity(host: HTMLElement, workspace: string, isCurren
     } catch {
       if (disposed || !isCurrent() || version !== generation) return;
       body.replaceChildren(text('p', 'Code activity is unavailable.', 'home-muted'));
-      const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Retry'; retry.onclick = () => void load(); body.append(retry);
+      const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Try again'; retry.onclick = () => void load(); body.append(retry);
     }
   }
   async function refreshActivity() {

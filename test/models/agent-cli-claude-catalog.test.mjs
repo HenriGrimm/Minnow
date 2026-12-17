@@ -118,3 +118,25 @@ test('Claude retains extra high defaults and never invents max for a restricted 
     assert.deepEqual(row.reasoning, { allowed_options: levels, default: 'xhigh' });
   }
 });
+
+test('Claude names always carry a version and each model lists once (#1500)', async () => {
+  const { claudeDisplayName } = await import('../../server/models/agent-cli-catalog.js');
+  assert.equal(claudeDisplayName('Opus', 'claude-opus-5-5'), 'Claude Opus 5.5');
+  assert.equal(claudeDisplayName('Sonnet (1M context)', 'claude-sonnet-4-5-20250929'), 'Claude Sonnet 4.5 (1M context)');
+  assert.equal(claudeDisplayName('Haiku 5.5', 'claude-haiku-5-5'), 'Claude Haiku 5.5');
+  assert.equal(claudeDisplayName('', 'claude-fable-5-2'), 'Claude Fable 5.2');
+  assert.equal(claudeDisplayName('Custom', 'my-model'), 'Claude Custom');
+
+  // The CLI lists a pinned id before the alias that resolves to it.
+  const rows = claudeCatalogRows([
+    { value: 'claude-opus-5-5', displayName: 'Opus 5.5', supportsEffort: false },
+    { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus', supportsEffort: false },
+  ]);
+  const visible = rows.filter(row => !row.alias_of);
+  assert.deepEqual(visible.map(row => [row.id, row.display_name]), [['opus', 'Claude Opus 5.5']]);
+  assert.equal(rows.find(row => row.id === 'claude-opus-5-5').alias_of, 'opus');
+
+  for (const row of listAgentCliModels('claude-code-cli', { cliVersion: '2.1.296' })) {
+    assert.match(row.display_name ?? '', /\d/, `${row.id} has a version in its name`);
+  }
+});

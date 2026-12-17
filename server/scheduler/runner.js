@@ -15,6 +15,7 @@ import { decryptSecretPayload, encryptSecretPayload } from '../security/secret-b
 import { getSessionToken } from '../runtime/session-token.js';
 import {
   getStoredJobById,
+  listJobs,
   mutateStoredJob,
   recoverInterruptedJobs,
 } from './store.js';
@@ -48,8 +49,29 @@ import { writeFileAtomic } from '../runtime/atomic-file.js';
 /** Default subprocess timeout per job run. */
 export const DEFAULT_RUN_TIMEOUT_MS = 10 * 60_000;
 
-/** Maximum persisted runs per job. */
-export const MAX_RUNS_PER_JOB = 20;
+/**
+ * Run history retention: each job keeps its newest MAX_RUNS_PER_JOB runs or
+ * every run from the last RUN_RETENTION_DAYS, whichever is more. Pinned and
+ * still-running runs are always kept.
+ */
+export const MAX_RUNS_PER_JOB = 50;
+export const RUN_RETENTION_DAYS = 30;
+const RUN_RETENTION_MS = RUN_RETENTION_DAYS * 24 * 60 * 60_000;
+
+/**
+ * Which runs a job keeps. Runs are newest first.
+ * @template {{ id?: string, startedAt?: string, status?: string, pinned?: boolean }} T
+ * @param {T[]} runs
+ * @param {number} [now]
+ * @returns {T[]}
+ */
+export function retainRuns(runs, now = Date.now()) {
+  return runs.filter((run, index) => {
+    if (index < MAX_RUNS_PER_JOB || run.pinned || run.status === 'running') return true;
+    const started = Date.parse(run.startedAt ?? '');
+    return Number.isFinite(started) && now - started <= RUN_RETENTION_MS;
+  });
+}
 
 /** Global concurrent scheduled runs. */
 export const MAX_CONCURRENT_RUNS = 2;
@@ -132,16 +154,29 @@ async function upsertRun(jobId, run) {
   } else {
     history.runs.unshift(run);
   }
-  let pruned = false;
-  if (history.runs.length > MAX_RUNS_PER_JOB) {
-    history.runs = history.runs.slice(0, MAX_RUNS_PER_JOB);
-    pruned = true;
-  }
+  const kept = retainRuns(history.runs);
+  const dropped = history.runs.filter((row) => !kept.includes(row)).map((row) => row.id).filter(Boolean);
+  history.runs = kept;
 
   await writeFileAtomic(filePath, `${JSON.stringify(history, null, 2)}\n`);
-  if (pruned) {
+  if (dropped.length) {
     await pruneRunTranscripts(jobId, history.runs.map((row) => row.id)).catch(() => {});
+    await import('./run-chats.js').then((mod) => mod.dropAutomationRunChats(jobId, dropped)).catch(() => {});
   }
+}
+
+/**
+ * Pin or unpin a run so retention keeps it.
+ * @param {string} jobId
+ * @param {string} runId
+ * @param {boolean} pinned
+ */
+export async function setRunPinned(jobId, runId, pinned) {
+  const history = await readRunHistory(jobId);
+  const run = history.runs.find((row) => row.id === runId);
+  if (!run) throw new Error('Run not found');
+  await upsertRun(jobId, { id: runId, pinned: Boolean(pinned) });
+  return { ...run, pinned: Boolean(pinned) };
 }
 
 /** @param {string} jobId */
@@ -151,12 +186,17 @@ export async function listRunsForJob(jobId) {
 }
 
 /** Reconcile persisted runs whose owning process no longer exists at startup. */
-export async function recoverInterruptedSchedulerRuns() {
+export async function recoverInterruptedSchedulerRuns({ jobIds = async () => (await listJobs()).map((job) => job.id) } = {}) {
   // Runs stamped with this boot are this process's own; only others' are reaped.
   const bootId = getHostBootId();
   const interrupted = await recoverInterruptedJobs(activeJobIds, { runHost: bootId });
-  for (const jobId of interrupted) {
-    const history = await readRunHistory(jobId);
+  // Orphans are found from run history, not from the job's running flag: if a
+  // previous startup cleared the flag and then failed to write history, the
+  // orphan is still closed now, and exactly once (#1475).
+  const candidates = new Set([...interrupted, ...await jobIds().catch(() => [])]);
+  for (const jobId of candidates) {
+    if (activeJobIds.has(jobId)) continue;
+    const history = await readRunHistory(jobId).catch(() => ({ runs: [] }));
     for (const run of history.runs.filter((row) => row.status === 'running' && row.runHost !== bootId)) {
       await upsertRun(jobId, {
         id: run.id,
@@ -207,7 +247,7 @@ function parseResultFromStdout(stdout) {
  * @param {{ storedJob: object; runId: string; baseUrl: string; timeoutMs: number; spawnImpl: typeof import('node:child_process').spawn; liveRunId?: string; persistChat?: boolean; chatName?: string }} params
  */
 async function executeJobRun({ storedJob, runId, baseUrl, timeoutMs, spawnImpl, liveRunId = runId, persistChat = true, chatName,
-  stopGraceMs = RUN_STOP_GRACE_MS, stopChatTurn = stopRunChatTurn }) {
+  stopGraceMs = RUN_STOP_GRACE_MS, stopChatTurn = stopRunChatTurn, isCancelled = () => cancelledRunIds.has(runId) }) {
   const entry = resolveHeadlessRunEntry();
   const prompt = await decryptSecretPayload(storedJob.promptEnc);
   // The result is written to --json-out below; stdout carries --stream-json events.
@@ -240,7 +280,8 @@ async function executeJobRun({ storedJob, runId, baseUrl, timeoutMs, spawnImpl, 
   const workspacePath = await resolveJobWorkspacePath(storedJob);
   args.push('--workspace', workspacePath);
   if (persistChat) {
-    args.push('--persist-chat', '--chat-id', runId, '--chat-name', chatName || storedJob.label || 'Scheduled job');
+    args.push('--persist-chat', '--chat-id', runId, '--chat-name', chatName || storedJob.label || 'Scheduled job',
+      '--automation-job', storedJob.id);
   }
   args.push('--scheduler-run');
   if (storedJob.allowChatCreation === true) args.push('--allow-chat-create');
@@ -285,6 +326,13 @@ async function executeJobRun({ storedJob, runId, baseUrl, timeoutMs, spawnImpl, 
 
   try {
     const result = await new Promise((resolve, reject) => {
+      // Stop can land while the prompt, model and workspace are still being
+      // prepared above. Checked here, synchronously before spawn, so a run that
+      // was stopped never starts a runner (#1482).
+      if (isCancelled()) {
+        resolve({ code: 1, stdout: '', stderr: 'Stopped before the run started.', timedOut: false });
+        return;
+      }
       const child = spawnImpl(process.execPath, args, {
         cwd: entry.cwd,
         // Packaged Electron: run the script as Node, not as a second app instance.
@@ -380,6 +428,7 @@ export async function runHeadlessSubRun(input) {
       timeoutMs: input.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS,
       spawnImpl: input.spawn ?? spawn,
       persistChat: false,
+      isCancelled: () => cancelledRunIds.has(input.parentRunId) || cancelledRunIds.has(runId),
     });
     const status = cancelledRunIds.has(input.parentRunId) ? 'cancelled'
       : result.timedOut ? 'timeout'

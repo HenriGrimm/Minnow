@@ -12,10 +12,9 @@ export {
   renewOnboardingOverlayClaim,
   releaseOnboardingOverlayClaim,
 } from './persistence';
-import { listProviders } from '../providers/store';
 import { sessionState } from '../state/sessions';
 import type { OnboardingPersistedState } from './types';
-import { hasExistingChatMessageHistory, hasUserConfiguredProviderIds } from './state-core';
+import { hasExistingChatMessageHistory } from './state-core';
 
 export {
   buildOnboardingContext,
@@ -30,18 +29,11 @@ function hasRealChatHistory(): boolean {
   return hasExistingChatMessageHistory(sessionState?.chats);
 }
 
-async function hasUserConfiguredProviders(): Promise<boolean> {
-  try {
-    const { providers } = await listProviders();
-    return hasUserConfiguredProviderIds(providers.map((p) => p.id));
-  } catch {
-    return false;
-  }
-}
-
 /**
- * Existing installs: silently mark complete when chats or custom providers exist.
- * Returns updated state (may be unchanged).
+ * Existing installs skip setup silently, but only once a model has answered
+ * here: a chat with messages. A registered provider alone is not enough; it
+ * may never have answered (wrong URL, server not running), which is exactly
+ * when the first-run setup helps.
  */
 export async function migrateExistingUsersIfNeeded(
   state: OnboardingPersistedState,
@@ -49,10 +41,6 @@ export async function migrateExistingUsersIfNeeded(
   if (state.completedAt) return state;
   if (state.lastStep || Object.keys(state.steps).length > 0) return state;
   if (state.overlayOwner && Number(state.overlayExpiresAt) > Date.now()) return state;
-  const [customProviders, chatHistory] = await Promise.all([
-    hasUserConfiguredProviders(),
-    Promise.resolve(hasRealChatHistory()),
-  ]);
-  if (!customProviders && !chatHistory) return state;
+  if (!hasRealChatHistory()) return state;
   return markOnboardingComplete(state);
 }

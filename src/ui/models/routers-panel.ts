@@ -219,8 +219,10 @@ export async function mountRoutersPanel(): Promise<void> {
       }));
       return (catalogs.find((catalog) => catalog.provider.id === provider.id)?.models || [])
         .filter((model) => model.type === 'llm' || model.type === 'vlm' || !model.type || isDecisionModelId(model.id))
+        // A pinned twin is listed once, through its alias, as in every other picker (#1500).
+        .filter((model) => !model.alias_of)
         .map((model) => ({ providerId: provider.id, modelId: model.id, providerLabel: provider.label,
-          label: formatModelLabel({ id: model.id, quantization: model.quantization }).optionText,
+          label: formatModelLabel({ id: model.id, display_name: model.display_name, quantization: model.quantization }).optionText,
           detail: isDecisionModelId(model.id) ? 'Task evaluator' : formatRouterTierLabel(guessRouterTier(model.id)),
         }));
     });
@@ -588,11 +590,11 @@ export async function mountRoutersPanel(): Promise<void> {
         const health = activity.availability[entry.id];
         if (health?.kind) {
           if (health.retryAt) card.append(node('span', `${health.resetAt ? 'Resets' : 'Retry available'} ${new Date(health.retryAt).toLocaleString()}`));
-          const retry = button('Retry now', () => {
+          const retry = button('Try again now', () => {
             retry.disabled = true;
             void routerApi<RouterActivity>(`/${router.id}/retry`, { entryId: entry.id }, 'POST')
               .then((updated) => { if (alive && selected === router.id && retry.isConnected) drawActivity(router, updated); })
-              .catch((error) => { if (alive && retry.isConnected) { retry.disabled = false; retry.textContent = 'Retry now'; card.append(node('span', `Could not enable retry: ${(error as Error).message}`)); } });
+              .catch((error) => { if (alive && retry.isConnected) { retry.disabled = false; retry.textContent = 'Try again now'; card.append(node('span', `Could not enable retry: ${(error as Error).message}`)); } });
           });
           retry.title = 'Allow one recovery attempt on the next request. No model request is sent now.';
           retry.disabled = health.reason === 'Checking whether usage is back';
@@ -620,5 +622,5 @@ export async function mountRoutersPanel(): Promise<void> {
     render();
     const tick = async (): Promise<void> => { if (!alive || !host.isConnected) return; await refresh(); if (alive) timer = setTimeout(() => { void tick(); }, 2500); };
     timer = setTimeout(() => { void tick(); }, 2500);
-  } catch (error) { if (alive) host.replaceChildren(node('p', `Could not load model pools: ${(error as Error).message}`), button('Retry', () => { void mountRoutersPanel(); })); }
+  } catch (error) { if (alive) host.replaceChildren(node('p', `Could not load model pools: ${(error as Error).message}`), button('Try again', () => { void mountRoutersPanel(); })); }
 }

@@ -101,6 +101,9 @@ export function upsertChatRow(db, chat, sortIndex, derived, opts = {}) {
     for (const key of opts.keepPriorMetaKeys ?? []) {
       if (meta[key] === undefined && prior[key] !== undefined) meta[key] = prior[key];
     }
+    // Run ownership is one-way: a save from a view loaded before the chat was
+    // tagged must not put an automation run back in the Code chat list.
+    if (meta.automation === undefined && prior.automation !== undefined) meta.automation = prior.automation;
     if (prior.superPlanRunId === meta.superPlanRunId && (prior.superPlanView?.seq ?? 0) > (meta.superPlanView?.seq ?? 0)) meta.superPlanView = prior.superPlanView;
   }
 

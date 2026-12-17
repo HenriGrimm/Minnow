@@ -50,7 +50,8 @@ describe('reap orphaned managed servers', () => {
   after(async () => {
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
-    await fsp.rm(tempHome, { recursive: true, force: true });
+    // Windows keeps a just-killed python.exe locked for a moment (EPERM on unlink).
+    await fsp.rm(tempHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('deletes run.json when the recorded PID is not alive', async () => {

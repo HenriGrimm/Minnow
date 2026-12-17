@@ -150,7 +150,7 @@ test('failed runtimes show remediation and retry without presenting a ready conn
   showModelInInspector(model.id);
   assert.match(document.querySelector('[role="alert"]')!.textContent!, /Reduce context/);
   assert.equal(document.querySelector('[aria-label="Copy base URL"]'), null);
-  assert.ok(button('Retry with suggested settings'));
+  assert.ok(button('Try again with suggested settings'));
 });
 
 test('incomplete models explain availability and do not offer launch actions', () => {

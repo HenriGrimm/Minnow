@@ -201,7 +201,7 @@
 }
 
 .preview-url:focus {
-  outline: 2px solid var(--mn-accent-soft);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -335,7 +335,7 @@
 .preview-browser-menu__item:focus-visible,
 .preview-browser-menu__zoom-button:focus-visible,
 .preview-browser-menu__zoom-value:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -618,7 +618,7 @@
 }
 
 .preview-context-menu__item:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -772,7 +772,7 @@
 }
 
 .browser-history__search:focus {
-  outline: 2px solid var(--mn-accent-soft);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 

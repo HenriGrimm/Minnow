@@ -7,6 +7,7 @@
  */
 
 import { gitBashSpawnEnvPatch } from './git-bash.js';
+import { isMinnowOwnedEnvKey } from './child-env.js';
 
 /** Keys that confuse an interactive line editor when inherited from the host. */
 const DROP_ENV_KEYS = [
@@ -30,7 +31,7 @@ export function buildPtySpawnEnv(baseEnv = process.env, options = {}) {
   /** @type {Record<string, string>} */
   const env = {};
   for (const [key, value] of Object.entries(baseEnv)) {
-    if (typeof value === 'string') {
+    if (typeof value === 'string' && !isMinnowOwnedEnvKey(key)) {
       env[key] = value;
     }
   }

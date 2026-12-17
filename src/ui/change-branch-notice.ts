@@ -1,5 +1,5 @@
 import type { Chat } from '../types';
-import { worktreePathsEqual } from '../lib/worktree-list-parse';
+import { normalizeWorktreePath, worktreePathsEqual } from '../lib/worktree-list-parse';
 import { gitBranches, gitCheckoutSwitch, type GitCheckoutSwitchInput } from '../state/git-api';
 import { getWorkspacePath } from '../state/workspace';
 import { appConfirm } from './app-dialog';
@@ -16,13 +16,48 @@ export function changeCheckoutRoot(checkout: ChangeCheckout, chat: Chat): string
   return checkout.workspacePath || chat.worktreeRoot || chat.workspacePath || getWorkspacePath();
 }
 
-/** Only chats using this shared checkout can be disrupted. Isolated chats are excluded. */
+/** True when `child` is `folder` itself or a checkout nested inside it (a workspace's child repository). */
+function inFolder(child: string, folder: string): boolean {
+  if (worktreePathsEqual(child, folder)) return true;
+  const base = normalizeWorktreePath(folder);
+  const target = normalizeWorktreePath(child);
+  if (!base || !target) return false;
+  const windows = /^[a-zA-Z]:\//.test(base);
+  const [a, b] = windows ? [target.toLowerCase(), base.toLowerCase()] : [target, base];
+  return a.startsWith(b.endsWith('/') ? b : `${b}/`);
+}
+
+/**
+ * Running chats whose files move when `cwd` switches branch: a chat working
+ * in that exact checkout (its own worktree included), or in the workspace
+ * that contains it. Chats in sibling checkouts are left out (#1473).
+ */
 export function runningChatsInCheckout(chats: readonly Chat[], cwd: string, running: (id: string) => boolean): Chat[] {
   return chats.filter(chat => {
-    const workspace = chat.workspacePath || getWorkspacePath();
-    if (chat.worktreeRoot && !worktreePathsEqual(chat.worktreeRoot, workspace)) return false;
-    return worktreePathsEqual(workspace, cwd) && running(chat.id);
+    const folder = chat.worktreeRoot?.trim() || chat.workspacePath || getWorkspacePath();
+    return inFolder(cwd, folder) && running(chat.id);
   });
+}
+
+/**
+ * Ask before switching a checkout running chats are using. Resolves true to
+ * go ahead. The caller checks it is still current before sending anything.
+ */
+export async function confirmRunningChatsSwitch(cwd: string, branch: string): Promise<boolean> {
+  const { refreshRemoteChatTurns } = await import('../chat/turn-ownership');
+  await refreshRemoteChatTurns(AbortSignal.timeout(5_000)).catch(() => false);
+  const { sessionState } = await import('../state/sessions');
+  const { isChatStreaming } = await import('../chat/streaming-state');
+  const chats = runningChatsInCheckout(sessionState?.chats ?? [], cwd, isChatStreaming);
+  if (!chats.length) return true;
+  return appConfirm(runningChatsMessage(chats.length, branch), {
+    title: 'Chats are still running',
+    confirmLabel: 'Switch anyway', cancelLabel: 'Keep current branch',
+  });
+}
+
+function runningChatsMessage(count: number, branch: string): string {
+  return `${count} ${count === 1 ? 'chat is' : 'chats are'} running in this checkout. Switching to ${branch} changes the files they are using and may disrupt their work.\n\nYou can wait for them to finish or switch anyway.`;
 }
 
 /** Reuses checkout's dirty-file choice and checks active chats immediately before switching. */
@@ -41,8 +76,7 @@ export async function switchToChangeBranch(checkout: Required<ChangeCheckout>): 
     const { isChatStreaming } = await import('../chat/streaming-state');
     const chats = runningChatsInCheckout(sessionState?.chats ?? [], cwd, isChatStreaming);
     if (!chats.some(chat => !warned.has(chat.id))) return true;
-    const proceed = await appConfirm(
-      `${chats.length} ${chats.length === 1 ? 'chat is' : 'chats are'} running in this checkout. Switching to ${branch} changes the files they are using and may disrupt their work.\n\nYou can wait for them to finish or switch anyway.`, {
+    const proceed = await appConfirm(runningChatsMessage(chats.length, branch), {
       title: 'Chats are still running',
       confirmLabel: 'Switch anyway', cancelLabel: 'Keep current branch',
     });

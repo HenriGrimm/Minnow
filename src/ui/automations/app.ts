@@ -3,7 +3,9 @@
  * Mounted into the Scheduler app's page (app id `scheduler`, shown as Automations).
  */
 
-import { workspaceNameForPath } from '../../state/workspace';
+import { getWorkspacePath, subscribeWorkspace, workspaceNameForPath } from '../../state/workspace';
+import { readAutomationScope, scopeAutomations, writeAutomationScope, type AutomationScope } from './scope';
+import { readAutomationsGroupPrefs, writeAutomationsGroupPrefs } from '../sidebar-automations';
 import {
   automationsPausedText,
   fetchAutomationsOverview,
@@ -24,12 +26,17 @@ import {
 } from './dom';
 import { renderJobView, type JobViewHandle } from './job-view';
 import { renderSetupView, type SetupDraft } from './setup-view';
+import { setBackTarget } from '../back-to-chat';
 
 export interface AutomationsChrome {
   count: HTMLElement | null;
   controls: HTMLElement | null;
   addButton: HTMLButtonElement | null;
   notify: (state: 'ok' | 'err', message: string) => void;
+  /** Section rail, like Brain's and Models': the overview, then each automation. */
+  nav?: HTMLElement | null;
+  /** Page root whose ← goes up one level from a nested view. */
+  backScope?: HTMLElement | null;
 }
 
 type View =
@@ -41,6 +48,8 @@ type View =
 export interface AutomationsApp {
   refresh(): Promise<void>;
   openGallery(): void;
+  /** Open one automation, at a run when given (its latest otherwise). */
+  openJob(jobId: string, runId?: string): Promise<void>;
   dispose(): void;
 }
 
@@ -115,9 +124,37 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
     return b;
   });
   filterSeg.append(...filterButtons);
+
+  let scope: AutomationScope = readAutomationScope();
+  const scopeSeg = el('div', 'auto-seg auto-seg--scope');
+  scopeSeg.setAttribute('role', 'group');
+  scopeSeg.setAttribute('aria-label', 'Which workspaces');
+  const scopeButtons = (['workspace', 'all'] as const).map((value) => {
+    const b = el('button', undefined, value === 'workspace' ? 'This workspace' : 'All workspaces');
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(scope === value));
+    b.addEventListener('click', () => setScope(value));
+    return b;
+  });
+  scopeSeg.append(...scopeButtons);
+  function setScope(next: AutomationScope): void {
+    scope = next;
+    writeAutomationScope(next);
+    scopeButtons.forEach((b, i) => b.setAttribute('aria-pressed', String((i === 0 ? 'workspace' : 'all') === next)));
+    if (overview && hub) hub.update(overview);
+    updateChrome();
+  }
+  function scoped(data: AutomationsOverview): { data: AutomationsOverview; elsewhere: number } {
+    const { shown, elsewhere } = scopeAutomations(data.jobs, scope, getWorkspacePath());
+    if (scope === 'all') return { data, elsewhere };
+    const ids = new Set(shown.map((job) => job.id));
+    return { data: { ...data, jobs: shown, activity: data.activity.filter((event) => !event.jobId || ids.has(event.jobId)) }, elsewhere };
+  }
+  const unsubscribeWorkspace = subscribeWorkspace(() => { if (overview && hub) hub.update(overview); updateChrome(); });
+
   if (chrome.controls) {
-    chrome.controls.querySelector('.auto-seg')?.remove();
-    chrome.controls.prepend(filterSeg);
+    chrome.controls.querySelectorAll('.auto-seg').forEach((node) => node.remove());
+    chrome.controls.prepend(scopeSeg, filterSeg);
   }
   if (chrome.addButton) {
     chrome.addButton.replaceChildren(icon('plus', 15), el('span', undefined, 'New automation'));
@@ -135,14 +172,70 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
     if (mount.firstElementChild !== pausedBanner) mount.prepend(pausedBanner);
   }
 
+  let navSignature = '';
+  /** Rail: Overview, then the automations in scope, with the current one marked. */
+  function renderNav(): void {
+    const nav = chrome.nav;
+    if (!nav) return;
+    const jobs = overview ? scoped(overview).data.jobs : [];
+    const currentJob = view.name === 'job' || (view.name === 'setup' && view.jobId) ? (view as { jobId: string }).jobId : null;
+    const signature = JSON.stringify([view.name, currentJob, jobs.map((job) => [job.id, job.label, jobTone(job)])]);
+    if (signature === navSignature) return;
+    navSignature = signature;
+    const restoreFocus = nav.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.autoNav : undefined;
+    const item = (key: string, label: string, onClick: () => void, current: boolean, lead: HTMLElement) => {
+      const b = el('button', 'auto-nav__item');
+      b.type = 'button';
+      b.dataset.autoNav = key;
+      b.title = label;
+      b.append(lead, el('span', 'auto-nav__label', label));
+      if (current) b.setAttribute('aria-current', 'page');
+      b.addEventListener('click', onClick);
+      return b;
+    };
+    const nodes: HTMLElement[] = [
+      item('hub', 'Overview', () => navigate({ name: 'hub' }), view.name === 'hub', icon('grid', 15)),
+    ];
+    if (jobs.length) {
+      const group = el('div', 'auto-nav__group');
+      group.setAttribute('role', 'group');
+      const heading = el('span', 'auto-nav__group-label', 'Automations');
+      heading.id = 'autoNavJobsLabel';
+      group.setAttribute('aria-labelledby', heading.id);
+      group.append(heading, ...jobs.map((job) => item(`job:${job.id}`, job.label, () => navigate({ name: 'job', jobId: job.id }), job.id === currentJob, liveDot(jobTone(job), true))));
+      nodes.push(group);
+    }
+    nav.replaceChildren(...nodes);
+    if (restoreFocus) nav.querySelector<HTMLElement>(`[data-auto-nav="${CSS.escape(restoreFocus)}"]`)?.focus();
+  }
+
+  /** ← goes up one level: run or automation → Overview, edit → its automation, new → templates. */
+  function syncBackTarget(): void {
+    const scope = chrome.backScope;
+    if (view.name === 'hub') { setBackTarget(scope, null); return; }
+    if (view.name === 'setup' && view.jobId) {
+      const jobId = view.jobId;
+      const name = overview?.jobs.find((job) => job.id === jobId)?.label ?? 'the automation';
+      setBackTarget(scope, { label: name, run: () => navigate({ name: 'job', jobId }) });
+      return;
+    }
+    if (view.name === 'setup') { setBackTarget(scope, { label: 'templates', run: () => navigate({ name: 'gallery' }) }); return; }
+    setBackTarget(scope, { label: 'Automations', run: () => navigate({ name: 'hub' }) });
+  }
+
   function updateChrome(): void {
     syncPausedBanner();
+    renderNav();
+    syncBackTarget();
     const onHub = view.name === 'hub';
-    filterSeg.hidden = !onHub || !overview?.jobs.length;
+    const shownJobs = overview ? scoped(overview).data.jobs.length : 0;
+    filterSeg.hidden = !onHub || !shownJobs;
+    // Offer the scope switch only when there is something in another workspace.
+    scopeSeg.hidden = !onHub || !overview || (scope === 'workspace' && scoped(overview).elsewhere === 0 && !overview.jobs.some((job) => job.workspacePath));
     if (chrome.addButton) chrome.addButton.hidden = view.name === 'setup' || view.name === 'gallery';
     if (chrome.count) {
       chrome.count.hidden = !overview;
-      const total = overview ? String(overview.jobs.length) : '';
+      const total = overview ? String(shownJobs) : '';
       if (chrome.count.textContent !== total) chrome.count.textContent = total;
     }
   }
@@ -241,7 +334,17 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
     const tableScroll = el('div', 'auto-table-scroll');
     tableScroll.append(table);
     const note = el('p', 'auto-note', 'Automations run while Minnow is open, including when it is hidden in the tray. Missed runs are not replayed.');
-    all.body.append(tableScroll, note);
+    const elsewhereLine = el('p', 'auto-note auto-note--elsewhere');
+    elsewhereLine.hidden = true;
+    const sidebarPref = el('div', 'auto-pref');
+    const sidebarLabel = el('span', 'auto-pref__label', 'Show automations in the Code sidebar');
+    sidebarLabel.id = 'autoSidebarPrefLabel';
+    const sidebarSwitch = toggleSwitch('Show automations in the Code sidebar', !readAutomationsGroupPrefs().hidden, (on) => {
+      writeAutomationsGroupPrefs({ hidden: !on });
+      void import('../sidebar').then((sidebar) => sidebar.scheduleRenderSidebar());
+    });
+    sidebarPref.append(sidebarLabel, sidebarSwitch);
+    all.body.append(tableScroll, elsewhereLine, note, sidebarPref);
 
     const empty = el('div', 'auto-empty');
     main.append(empty, needs.node, running.node, all.node);
@@ -287,7 +390,7 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
       body.append(title, text);
       const actions = el('div', 'auto-attn__actions');
       const open = button('Open', { small: true });
-      const retry = button('Retry', { small: true, variant: 'ghost' });
+      const retry = button('Try again', { small: true, variant: 'ghost' });
       actions.append(open, retry);
       node.append(mark, body, actions);
       let current = job;
@@ -466,14 +569,28 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
       }
     }
 
-    function update(data: AutomationsOverview): void {
+    function update(full: AutomationsOverview): void {
+      const { data, elsewhere } = scoped(full);
       const jobs = data.jobs;
-      const isEmpty = jobs.length === 0;
+      all.node.querySelector('h2')!.textContent = scope === 'all' ? 'All automations' : 'In this workspace';
+      elsewhereLine.replaceChildren();
+      elsewhereLine.hidden = elsewhere === 0;
+      if (elsewhere) {
+        const show = el('button', 'auto-link', 'Show all workspaces');
+        show.type = 'button';
+        show.addEventListener('click', () => setScope('all'));
+        elsewhereLine.append(el('span', undefined, `${elsewhere} more in other workspaces. `), show);
+      }
+      // The first-run empty state is for having no automations at all; an
+      // empty workspace with automations elsewhere keeps the list and its link.
+      const isEmpty = full.jobs.length === 0;
       empty.hidden = !isEmpty;
       if (isEmpty && !empty.childElementCount) renderEmpty();
       aside.hidden = isEmpty;
       root.classList.toggle('is-empty', isEmpty);
       all.node.hidden = isEmpty;
+      tableScroll.hidden = jobs.length === 0;
+      if (!isEmpty && jobs.length === 0) elsewhereLine.prepend(el('span', undefined, 'No automations in this workspace yet. '));
 
       const attention = jobs.filter((job) => job.attention);
       needs.node.hidden = attention.length === 0;
@@ -586,13 +703,28 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
   return {
     async refresh() { await poll(); },
     openGallery() { navigate({ name: 'gallery' }); },
+    async openJob(jobId, runId) {
+      if (!overview?.jobs.some((job) => job.id === jobId)) await poll();
+      if (overview?.jobs.some((job) => job.id === jobId)) {
+        // A job outside the open workspace stays reachable: show every workspace.
+        if (scope === 'workspace' && !scoped(overview).data.jobs.some((job) => job.id === jobId)) setScope('all');
+        navigate({ name: 'job', jobId, runId });
+      } else {
+        chrome.notify('err', 'That automation no longer exists.');
+        navigate({ name: 'hub' });
+      }
+    },
     dispose() {
       disposed = true;
       teardownView();
       if (pollTimer) window.clearTimeout(pollTimer);
       if (clockTimer) window.clearInterval(clockTimer);
       document.removeEventListener('visibilitychange', onVisible);
+      unsubscribeWorkspace();
       filterSeg.remove();
+      scopeSeg.remove();
+      chrome.nav?.replaceChildren();
+      setBackTarget(chrome.backScope, null);
     },
   };
 }

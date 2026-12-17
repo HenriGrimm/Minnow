@@ -163,7 +163,7 @@ describe('Models CLI panel', () => {
     input.checked = true; input.dispatchEvent(new window.Event('change', { bubbles: true })); await tick();
     assert.equal(input.checked, false);
     assert.match(document.body.textContent!, /Could not save: Profile disk full/);
-    assert.ok([...document.querySelectorAll<HTMLButtonElement>('button')].some(node => node.textContent === 'Retry' && !node.hidden));
+    assert.ok([...document.querySelectorAll<HTMLButtonElement>('button')].some(node => node.textContent === 'Try again' && !node.hidden));
   });
 
   test('loads quota for every CLI in summaries and details', async () => {
@@ -498,7 +498,7 @@ describe('Models CLI panel', () => {
     input.dispatchEvent(new win.Event('change', { bubbles: true }));
     await tick();
     assert.match(form.textContent!, /Could not save: Connection lost/);
-    const retry = [...form.querySelectorAll('button')].find((button) => button.textContent === 'Retry')!;
+    const retry = [...form.querySelectorAll('button')].find((button) => button.textContent === 'Try again')!;
     assert.equal(retry.hidden, false);
     assert.equal(input.value, '5');
     retry.click();

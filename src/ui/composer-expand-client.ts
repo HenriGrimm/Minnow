@@ -62,8 +62,10 @@ export async function resolveExpandPromptBinding(): Promise<ExpandPromptBinding>
     loadPromptExpanderConfig(),
     loadUtilityModelConfig(),
   ]);
-  const config = utilityModelOverride(utilityConfig) ?? legacyConfig;
   const chat = getActiveChat();
+  // An explicit Utility or expander model wins; otherwise a paid provider's small model.
+  const config = utilityModelOverride(utilityConfig)
+    ?? (legacyConfig.modelId.trim() ? legacyConfig : utilityModelOverride(utilityConfig, chat) ?? legacyConfig);
   const fallbackProviderId = (await resolveProvider()).id;
   return resolveExpandPromptBindingFromChat(config, chat, fallbackProviderId);
 }

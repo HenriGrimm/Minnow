@@ -27,6 +27,7 @@ import { createIcon, type IconName } from './icon';
 import { PERMISSION_LEVEL_ICON, openPermissionMenu } from './permission-level';
 import { markPreviewOccluder, unmarkPreviewOccluder } from './preview-occlusion';
 import { ALLOW_FOR_CHAT_LABEL, ALLOW_ONCE_LABEL, DENY_LABEL, approvalKeyHint, approvalToolName, createGrantCaption } from './approval-copy';
+import { approvalPreview } from './approval-preview';
 import {
   resolvePromptComposerShell,
   resolveToolApprovalHost,
@@ -158,6 +159,11 @@ export function showToolApprovalModal(request: ToolApprovalRequest): Promise<Too
       detail.id = 'tool-approval-detail';
       body.appendChild(detail);
     }
+    let parsedArgs: Record<string, unknown> | undefined;
+    try { parsedArgs = JSON.parse(request.argsJson) as Record<string, unknown>; } catch { parsedArgs = undefined; }
+    const preview = approvalPreview(request.toolName, parsedArgs,
+      request.workspace && !('hint' in request.workspace) ? request.workspace.path : undefined);
+    if (preview) body.appendChild(preview);
     const reasons = action?.reasons?.filter(Boolean) ?? [];
     if (reasons.length || risk !== 'low') {
       const chips = el('div', 'tool-approval-chips');

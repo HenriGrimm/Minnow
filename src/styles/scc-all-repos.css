@@ -34,7 +34,7 @@
 .scc-repogroup__include:focus-visible,
 .scc-repogroup__toggle:focus-visible,
 .scc-railrepo:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 

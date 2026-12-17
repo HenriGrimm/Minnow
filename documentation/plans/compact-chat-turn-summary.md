@@ -42,9 +42,11 @@ families count under `Other`; an unloaded history (`historyLoaded === false`) sh
 
 ## Failure detection
 
-Same rule as the tool row (`isToolResultFailure`): the result starts with `Error:`, except an
-Impeccable detect run with findings. A non-zero exit that the runner does not report as
-`Error:` is not a failure here either, so the tally never disagrees with the row it summarizes.
+Same rule as the tool row. A result that starts with `Error:` is a failure (`isToolResultFailure`),
+except an Impeccable detect run with findings. A command (`execute_command`,
+`start_background_command`, `run_javascript`, `run_python`) also fails when it exits non-zero or
+times out (`isFailedCommandResult`); one the person stopped does not. The row is coloured as a
+failure but stays visible, because its output matters, and the tally counts it under `N failed`.
 
 ## Not in scope
 

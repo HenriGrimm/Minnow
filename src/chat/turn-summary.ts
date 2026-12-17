@@ -1,5 +1,5 @@
 import type { Message, ToolCall, ToolResultMessage } from '../types';
-import { isToolResultFailure } from '../lib/tool-result-failure';
+import { isCommandTool, isFailedCommandResult, isToolResultFailure } from '../lib/tool-result-failure';
 import { formatWorkDuration } from './transcript-turns';
 import { unwrapFacadeToolCall } from '../lib/facade-tool-call';
 
@@ -10,7 +10,7 @@ import { unwrapFacadeToolCall } from '../lib/facade-tool-call';
  */
 
 export type TurnSummaryKind =
-  | 'read' | 'search' | 'edit' | 'run' | 'browse' | 'web' | 'agents' | 'asked' | 'other' | 'compacted' | 'thought';
+  | 'read' | 'search' | 'edit' | 'run' | 'failed' | 'browse' | 'web' | 'agents' | 'asked' | 'other' | 'compacted' | 'thought';
 
 export interface TurnSummaryEntry {
   kind: TurnSummaryKind;
@@ -33,7 +33,7 @@ export interface SummarizeTurnOptions {
 
 const MAX_ENTRIES = 4;
 
-const ORDER: TurnSummaryKind[] = ['read', 'search', 'edit', 'run', 'browse', 'web', 'agents', 'asked', 'other', 'compacted', 'thought'];
+const ORDER: TurnSummaryKind[] = ['read', 'search', 'edit', 'run', 'failed', 'browse', 'web', 'agents', 'asked', 'other', 'compacted', 'thought'];
 
 /** `null` = bookkeeping calls that say nothing about the work. */
 const KIND_BY_TOOL: Record<string, TurnSummaryKind | null> = {
@@ -67,6 +67,7 @@ function entryText(kind: TurnSummaryKind, count: number): string {
     case 'search': return plural(count, 'search', 'searches');
     case 'edit': return `Edited ${plural(count, 'file')}`;
     case 'run': return `Ran ${plural(count, 'command')}`;
+    case 'failed': return `${count} failed`;
     case 'browse': return plural(count, 'browser action');
     case 'web': return plural(count, 'web lookup');
     case 'agents': return `Spawned ${plural(count, 'agent')}`;
@@ -155,6 +156,9 @@ export function summarizeTurn(
   }
 
   const tallies = new Map<TurnSummaryKind, { targets: Set<string>; weight: number }>();
+  /** Commands that failed; one that later succeeded with the same target was recovered. */
+  const failedRuns = new Set<string>();
+  const countFailedRun = (target: string): void => { failedRuns.add(target); };
   let compacted = 0;
   let thought = false;
   let thinkingMs = 0;
@@ -163,10 +167,16 @@ export function summarizeTurn(
     if (!msg) continue;
     if (msg.role === 'user' && msg.provenance?.source === 'factory' && Array.isArray(msg.factoryTools)) {
       for (const tool of msg.factoryTools) {
-        if (tool.result === undefined || tool.failed || isToolResultFailure(tool.result)) continue;
+        if (tool.result === undefined) continue;
         const kind = tool.name === 'spawn_sub_agent' ? 'agents' : 'run';
+        const target = str(tool.args, 'command') ?? tool.id;
+        if (kind === 'run' && (tool.failed || isFailedCommandResult(tool.result))) {
+          countFailedRun(target);
+          continue;
+        }
+        if (tool.failed || isToolResultFailure(tool.result)) continue;
         const tally = tallies.get(kind) ?? { targets: new Set<string>(), weight: 0 };
-        tally.targets.add(str(tool.args, 'command') ?? tool.id);
+        tally.targets.add(target);
         tallies.set(kind, tally);
       }
       continue;
@@ -181,9 +191,14 @@ export function summarizeTurn(
     if (!('tool_calls' in msg) || !msg.tool_calls?.length) continue;
     for (const call of msg.tool_calls) {
       const result = results.get(call.id);
-      if (!result || isToolResultFailure(result.content)) continue;
+      if (!result) continue;
       // Facade calls (call_deferred_tool) count as the tool they ran.
       const { name, args } = unwrapFacadeToolCall(call.function.name, parseArgs(call));
+      if (isCommandTool(name) && isFailedCommandResult(result.content)) {
+        countFailedRun(str(args, 'command', 'code', 'script') ?? call.id);
+        continue;
+      }
+      if (isToolResultFailure(result.content)) continue;
       const kind = kindForTool(name, result);
       if (!kind) continue;
       const tally = tallies.get(kind) ?? { targets: new Set<string>(), weight: 0 };
@@ -191,6 +206,16 @@ export function summarizeTurn(
       tally.weight += kind === 'asked' ? questionCount(args) : 1;
       tallies.set(kind, tally);
     }
+  }
+
+  // An unrecovered failed command still ran: it counts in "Ran N" and in "N failed".
+  const succeededRuns = tallies.get('run')?.targets ?? new Set<string>();
+  const unrecovered = [...failedRuns].filter((target) => !succeededRuns.has(target));
+  if (unrecovered.length) {
+    const run = tallies.get('run') ?? { targets: new Set<string>(), weight: 0 };
+    for (const target of unrecovered) run.targets.add(target);
+    tallies.set('run', run);
+    tallies.set('failed', { targets: new Set(unrecovered), weight: unrecovered.length });
   }
 
   const all: TurnSummaryEntry[] = [];
@@ -204,7 +229,13 @@ export function summarizeTurn(
   }
   all.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
 
-  const entries = all.slice(0, MAX_ENTRIES);
+  // A failure is never folded into "+N more"; it keeps its "Ran N" beside it.
+  const failedAt = all.findIndex((entry) => entry.kind === 'failed');
+  const pinned = (entry: TurnSummaryEntry) => entry.kind === 'run' || entry.kind === 'failed';
+  const entries = failedAt >= MAX_ENTRIES
+    ? [...all.filter((entry) => !pinned(entry)).slice(0, MAX_ENTRIES - 2), ...all.filter(pinned)]
+      .sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))
+    : all.slice(0, MAX_ENTRIES);
   return { entries, overflow: all.length - entries.length };
 }
 

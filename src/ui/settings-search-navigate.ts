@@ -16,7 +16,7 @@ import {
 
 import { refreshSettingsSection } from './settings-sections';
 
-import { openSettings } from './settings-page';
+import { captureSettingsNavigation, openSettings } from './settings-page';
 
 import { resolveSettingsSectionNavigation } from './settings-section-navigation';
 
@@ -394,6 +394,8 @@ export async function navigateToSettingsSearchEntry(
   openSettings(resolved.sectionId, { searchKey: resolved.searchKey });
 
   await refreshSettingsSection(resolved.sectionId);
+  // Settings may open through the app host, so take the token once it shows.
+  const stillCurrent = captureSettingsNavigation();
 
   await new Promise<void>((resolve) => {
 
@@ -404,6 +406,9 @@ export async function navigateToSettingsSearchEntry(
     });
 
   });
+
+  // The user may have picked another section or closed Settings meanwhile.
+  if (!stillCurrent()) return;
 
   const target = resolveSettingsSearchDomTarget(
 

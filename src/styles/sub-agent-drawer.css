@@ -54,7 +54,7 @@
   text-decoration: none;
   cursor: pointer;
 }
-.sub-agent-card--persistent .sub-agent-card__body:focus-visible { outline: 2px solid var(--mn-accent); outline-offset: 3px; }
+.sub-agent-card--persistent .sub-agent-card__body:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 3px; }
 .sub-agent-card.sub-agent-card--persistent .sub-agent-card__mark.agent-mark { --agent-mark-size: 28px; min-height: 0; color: var(--mn-fg); }
 .sub-agent-card__heading { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .sub-agent-card--persistent .sub-agent-card__task { color: var(--mn-fg); font-size: 13px; font-weight: 500; }
@@ -161,7 +161,7 @@
 }
 .sub-agent-group__body > .sub-agent-card > .sub-agent-card__panel { width: 100%; }
 .sub-agent-group__summary:focus-visible,
-.sub-agent-card__result summary:focus-visible { outline: 2px solid var(--mn-accent); outline-offset: 2px; }
+.sub-agent-card__result summary:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 
 .agent-chat-context { align-self: center; width: 100%; max-width: min(var(--chat-msg-max), 100%); margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--mn-border); font-size: 12px; color: var(--mn-fg-muted); }
 .agent-chat-context__heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-weight: 500; color: var(--mn-fg); }
@@ -196,11 +196,11 @@
 .managed-chat-requests button { padding: 5px 9px; border: 1px solid var(--mn-border); border-radius: var(--radius-sm); background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .managed-chat-recovery button:not(:disabled):hover { background: var(--mn-surface-2); }
 .managed-chat-requests button:disabled { opacity: 0.5; cursor: default; }
-.managed-chat-requests button:focus-visible, .managed-chat-requests input:focus-visible, .managed-chat-requests textarea:focus-visible, .managed-chat-request summary:focus-visible { outline: 2px solid var(--mn-accent); outline-offset: 2px; }
+.managed-chat-requests button:focus-visible, .managed-chat-requests input:focus-visible, .managed-chat-requests textarea:focus-visible, .managed-chat-request summary:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 .managed-chat-request { padding: 10px 0 12px; border-top: 1px solid var(--mn-border); }
 .managed-chat-request h3 { margin: 0; font-size: 13px; font-weight: 600; }
 .managed-chat-request__status, .managed-chat-request__scope { margin: 5px 0; color: var(--mn-fg-muted); font-size: 11px; overflow-wrap: anywhere; }
-.managed-chat-request__status:focus { outline: 2px solid var(--mn-accent); outline-offset: 2px; }
+.managed-chat-request__status:focus { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 .managed-chat-request pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow-y: auto; font-size: 11px; }
 .managed-chat-request details { margin: 8px 0; }
 .managed-chat-request summary { cursor: pointer; }
@@ -227,9 +227,9 @@
 .agent-message__delivery,
 .agent-message time { font-size: 11px; color: var(--mn-fg-subtle); }
 .agent-message > .agent-message__body { max-width: 100%; background: transparent; border: 0; padding: 8px 0; }
-.agent-message > summary:focus-visible { outline: 2px solid var(--mn-accent); outline-offset: 2px; }
+.agent-message > summary:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 .agent-message__task-link { margin-top: 8px; padding: 5px 8px; border: 1px solid var(--mn-border); border-radius: var(--radius-sm); background: transparent; color: var(--mn-fg); font: inherit; cursor: pointer; }
-.agent-message__task-link:focus-visible { outline: 2px solid var(--mn-accent); outline-offset: 2px; }
+.agent-message__task-link:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 @media (pointer: coarse) {
   .sub-agent-card--persistent .sub-agent-card__body,
   .sub-agent-group__summary,
@@ -269,7 +269,7 @@
 .sub-agent-card__mark.agent-mark { --agent-mark-size: 18px; }
 
 .sub-agent-card:focus-visible .sub-agent-card__body {
-  outline: 2px solid var(--mn-focus-ring, var(--mn-accent));
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 

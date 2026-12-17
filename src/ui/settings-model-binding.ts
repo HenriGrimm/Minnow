@@ -88,6 +88,7 @@ export async function fetchAllCatalogRosterTargets(): Promise<CatalogRosterTarge
   for (const result of results) {
     for (const model of result.models) {
       if (model.type !== 'llm' && model.type !== 'vlm') continue;
+      if (model.alias_of) continue;
       out.push({ providerId: result.provider.id, modelId: model.id });
     }
   }

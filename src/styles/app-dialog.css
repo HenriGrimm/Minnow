@@ -151,7 +151,7 @@
 }
 
 .app-dialog-panel__input:focus {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -1px;
 }
 

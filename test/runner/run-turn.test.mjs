@@ -1687,6 +1687,11 @@ describe('P6-C runTurn interface (MIN-725)', () => {
           retryUser.includes(INTENT_TO_ACT_RETRY_INSTRUCTION),
           'retry completion must carry the intent-to-act control row',
         );
+        // The provider sees a plain user row; the saved row is hidden from the chat.
+        const wireRow = retryMessages.find((m) => m.role === 'user' && m.content === INTENT_TO_ACT_RETRY_INSTRUCTION);
+        assert.equal('hiddenFromTranscript' in wireRow, false);
+        const saved = (result.messages ?? []).find((m) => m.role === 'user' && m.content === INTENT_TO_ACT_RETRY_INSTRUCTION);
+        if (saved) assert.equal(saved.hiddenFromTranscript, true);
         assert.ok(
           retryMessages.some((m) => m.role === 'assistant' && m.content === announce),
           'visible announce preamble must stay on the retry transcript',

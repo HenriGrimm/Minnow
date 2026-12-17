@@ -111,6 +111,9 @@ test('workspace scoping includes every section and normalizes paths', () => {
   assert.equal(feed.runningCount, 1);
   assert.equal(feed.attention.length, 0);
   assert.equal(feed.recent.length, 0);
+  // The other workspace's question still counts, so the bell can say so.
+  assert.deepEqual(feed.elsewhere, { attention: 1, running: 0 });
+  assert.deepEqual(build({ workspacePath: '' }).elsewhere, { attention: 0, running: 0 });
 });
 
 test('title jobs are collapsed background work and stopped outcomes stay in history', () => {

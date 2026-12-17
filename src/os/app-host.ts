@@ -14,6 +14,8 @@ import type { SettingsSectionId } from '../ui/settings-page-types';
 import { shouldSuppressDesktopChrome } from './shell-chrome';
 import { mountOsMobileDrawerBackdrops } from '../ui/mobile-drawer-portal';
 import { createBackToChatButton } from '../ui/back-to-chat';
+import { scheduleViewEntryFocus } from '../ui/view-focus';
+import { clearAppEnterAnimation, markAppEnterAnimation } from './app-enter-animation';
 
 // ── Layers ───────────────────────────────────────────────────────────────────
 
@@ -129,27 +131,15 @@ function isAppPageLayerOpen(appId: AppId): boolean {
   return layer.classList.contains('is-open') && layer.classList.contains('is-active');
 }
 
-const APP_ENTER_CLASS = 'mn-os-app-enter';
-
+/**
+ * Show or hide an app layer. A hidden layer is also `inert`, so its controls
+ * leave the Tab order and the accessibility tree and the page has one live
+ * `<main>`. The Issues view embedded in Code is not a layer while embedded.
+ */
 function setLayerActive(el: HTMLElement | null, active: boolean): void {
   if (!el) return;
   el.classList.toggle('is-active', active);
-}
-
-function clearAppEnterAnimation(el: HTMLElement | null): void {
-  el?.classList.remove(APP_ENTER_CLASS);
-}
-
-/** Play the app enter animation once (desktop → fullscreen app). */
-function markAppEnterAnimation(el: HTMLElement | null): void {
-  if (!el) return;
-  el.classList.add(APP_ENTER_CLASS);
-  const onEnd = (event: AnimationEvent): void => {
-    if (event.target !== el || event.animationName !== 'mn-os-app-in') return;
-    el.removeEventListener('animationend', onEnd);
-    el.classList.remove(APP_ENTER_CLASS);
-  };
-  el.addEventListener('animationend', onEnd);
+  el.inert = !active && !el.classList.contains('issues-page--embedded') && !el.closest('.mn-os-window-body');
 }
 
 function hideAllLayers(): void {
@@ -356,6 +346,7 @@ export function showAppLayer(appId: AppId, animateEnter = false): void {
     mountOsMobileDrawerBackdrops();
     syncLegacyChromeVisibility();
   }
+  scheduleViewEntryFocus(next);
   void import('../ui/preview-electron-visibility').then((m) =>
     m.scheduleElectronPreviewHostVisibilitySync(),
   );

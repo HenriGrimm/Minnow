@@ -207,7 +207,7 @@ class VoicePage {
       card.dataset.state = 'error';
       title.textContent = 'Voice could not be reached';
       detail.textContent = 'Minnow’s voice service did not answer.';
-      actions.append(this.button('Retry', () => void this.render()));
+      actions.append(this.button('Try again', () => void this.render()));
       return;
     }
     const wanted = status.models.filter((m) => status.wanted.includes(m.id));
@@ -231,7 +231,7 @@ class VoicePage {
       card.dataset.state = 'error';
       title.textContent = 'Voice could not download';
       detail.textContent = failed.error ?? 'The download failed.';
-      actions.append(this.button('Retry', () => void this.download(), 'primary'));
+      actions.append(this.button('Try again', () => void this.download(), 'primary'));
     } else if (active.length) {
       card.dataset.state = 'busy';
       const total = missing.reduce((sum, m) => sum + (m.total || m.downloadBytes), 0);

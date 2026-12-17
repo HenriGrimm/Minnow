@@ -142,3 +142,15 @@ test('muted state leaves captured outcomes visible and shows a pressed mute butt
   assert.equal(panel.querySelector('[data-action="mute"]')!.getAttribute('aria-pressed'), 'true');
   assert.equal(panel.querySelectorAll('.activity-row').length, 1);
 });
+
+test('never says All caught up while another workspace needs you', () => {
+  const view = createActivityDropdown(panel, actions);
+  view.render(feed([notice({ workspacePath: '/elsewhere' })]), DEFAULT_NOTIFICATION_PREFS, 'Minnow', false);
+  assert.doesNotMatch(panel.textContent!, /All caught up/);
+  assert.match(panel.textContent!, /Nothing here needs you/);
+  assert.match(panel.querySelector('.activity-elsewhere')!.textContent!, /Other workspaces · 1 1 needs you/);
+  view.render(feed([]), DEFAULT_NOTIFICATION_PREFS, 'Minnow', false);
+  assert.match(panel.textContent!, /All caught up/);
+  assert.equal(panel.querySelector('.activity-elsewhere'), null);
+  view.destroy();
+});

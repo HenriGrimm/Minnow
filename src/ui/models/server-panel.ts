@@ -203,7 +203,7 @@ function statusBar(serves: ServeRecord[]): HTMLElement {
           : starting.length || getModelsState().loads.some((load) => !load.error) ? 'Preparing model weights and context'
           : unhealthy.length ? 'A runtime needs attention below'
           : crashed.length
-          ? 'The runtime exited. Retry with the suggested settings, or load another model from My Models.'
+          ? 'The runtime exited. Try again with the suggested settings, or load another model from My Models.'
           : 'Load a model to start serving.',
       ),
   );

@@ -14,7 +14,7 @@ If a repository needs a pull strategy, **Pull all** names it in the prompt. **Ca
 
 In Code, the Changes panel and the chat's **Checkout** picker also let you choose a repository for changes, branches, and pull requests. You can switch repositories while the editor and chat continue to use the full workspace. Minnow remembers the last repository you picked for each workspace. The first time, it picks the repository of the file open in the editor, when available.
 
-Commits, pushes and pull requests belong to one repository. To land a change that spans two, commit and open a pull request in each. Unsubmitted pull request drafts stay with their repository and branch while you switch between them in the current window. If repository discovery fails, use **Retry repository discovery**.
+Commits, pushes and pull requests belong to one repository. To land a change that spans two, commit and open a pull request in each. Unsubmitted pull request drafts stay with their repository and branch while you switch between them in the current window. If repository discovery fails, use **Look for repositories again**.
 
 ## Agents
 

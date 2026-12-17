@@ -2,6 +2,7 @@
  * Periodic tick loop that dispatches due scheduled jobs.
  */
 
+import { tagAutomationRunChats } from './run-chats.js';
 import { listJobs, getStoredJobById, recomputeAllNextRuns } from './store.js';
 import { startStoredJob, getActiveRunCount, MAX_CONCURRENT_RUNS, recoverInterruptedSchedulerRuns } from './runner.js';
 import { onHomeOwnershipChange, ownsHome } from '../runtime/host-lock.js';
@@ -93,6 +94,10 @@ export async function startSchedulerTickLoop(options = {}) {
   if (ownsHome()) {
     await recoverInterruptedSchedulerRuns();
     await recomputeAllNextRuns();
+    // Older run chats predate the automation tag; move them out of Code.
+    await tagAutomationRunChats().catch((err) => {
+      console.warn('[scheduler] tagging automation run chats failed:', err instanceof Error ? err.message : err);
+    });
   }
   stopWatchingOwnership?.();
   stopWatchingOwnership = onHomeOwnershipChange((state) => {

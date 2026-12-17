@@ -41,12 +41,12 @@
   letter-spacing: var(--mn-tracking-title);
 }
 
-.mn-graphite-apps :is(.models-nav, .brain-rail.brain-overlay-surface, .settings-nav, .scc-rail) {
+.mn-graphite-apps :is(.models-nav, .brain-rail.brain-overlay-surface, .settings-nav, .scc-rail, .auto-nav) {
   background: var(--mn-graphite-sheet, var(--mn-bg));
   border-inline-end-color: var(--mn-graphite-line, var(--mn-border));
 }
 
-.mn-graphite-apps :is(.models-nav button, .brain-page .brain-rail__btn, .settings-nav-group > .settings-nav__item, .scc-rail .scc-rail__item) {
+.mn-graphite-apps :is(.models-nav button, .brain-page .brain-rail__btn, .settings-nav-group > .settings-nav__item, .scc-rail .scc-rail__item, .auto-nav .auto-nav__item) {
   min-height: var(--mn-density-nav-row);
   padding: var(--mn-space-1) var(--mn-workbench-rail-inset);
   border: 0;
@@ -56,19 +56,19 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .mn-graphite-apps :is(.models-nav button, .brain-page .brain-rail__btn, .settings-nav-group > .settings-nav__item, .scc-rail .scc-rail__item):hover {
+  .mn-graphite-apps :is(.models-nav button, .brain-page .brain-rail__btn, .settings-nav-group > .settings-nav__item, .scc-rail .scc-rail__item, .auto-nav .auto-nav__item):hover {
     background: var(--mn-graphite-hover, var(--mn-surface-elevated));
     color: var(--mn-graphite-text, var(--mn-fg));
   }
 }
 
-.mn-graphite-apps :is(.models-nav button, .brain-page .brain-rail__btn, .settings-nav-group > .settings-nav__item, .scc-rail .scc-rail__item):is([aria-current='page'], .is-active, .is-selected),
+.mn-graphite-apps :is(.models-nav button, .brain-page .brain-rail__btn, .settings-nav-group > .settings-nav__item, .scc-rail .scc-rail__item, .auto-nav .auto-nav__item):is([aria-current='page'], .is-active, .is-selected),
 .mn-graphite-apps .models-library .models-row.is-selected {
   background: var(--mn-sel, var(--mn-surface-2));
   color: var(--mn-graphite-text, var(--mn-fg));
 }
 
-.mn-graphite-apps :is(.models-nav button, .brain-page .brain-rail__btn, .settings-nav-group > .settings-nav__item, .scc-rail .scc-rail__item) .icon-svg {
+.mn-graphite-apps :is(.models-nav button, .brain-page .brain-rail__btn, .settings-nav-group > .settings-nav__item, .scc-rail .scc-rail__item, .auto-nav .auto-nav__item) .icon-svg {
   --mn-icon-size: var(--mn-icon-sm);
   color: currentColor;
 }

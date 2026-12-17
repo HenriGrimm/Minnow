@@ -55,15 +55,13 @@ describe('file editor keymap', () => {
     assert.equal(view.state.doc.toString(), '  line');
   });
 
-  test('Escape blurs the editor', () => {
+  test('Escape lets the next Tab leave the editor', () => {
     setupDom();
     const view = mountEditor('x');
-    let blurCalled = false;
-    view.dom.blur = () => {
-      blurCalled = true;
-    };
+    let mode;
+    view.setTabFocusMode = (value) => { mode = value; };
     const handled = fileEditorEscapeBlurBinding.run(view);
     assert.equal(handled, true);
-    assert.equal(blurCalled, true);
+    assert.equal(mode, 2000);
   });
 });

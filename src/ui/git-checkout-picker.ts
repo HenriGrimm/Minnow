@@ -441,7 +441,7 @@ export function createGitCheckoutPicker(options: PickerOptions) {
         status.setAttribute('role', 'status');
         list.append(status);
         if (result) {
-          const retry = button('Retry', 'git-checkout__action', () => {
+          const retry = button('Try again', 'git-checkout__action', () => {
             pulls = undefined;
             renderRows(list);
             focusSearch();

@@ -79,7 +79,7 @@
 }
 
 .shell-keyboard-help__close-icon:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -276,6 +276,13 @@
 .shell-keyboard-help__row > dt { grid-area: 1 / 2; justify-self: end; min-width: 0; }
 .shell-keyboard-help__row > dd { grid-area: 1 / 1; margin: 0; padding: 0; border: 0; color: var(--mn-fg-muted); }
 .shell-keyboard-help__row .shell-keyboard-help__keys { justify-content: flex-end; }
+
+.shell-keyboard-help__where {
+  display: block;
+  color: var(--mn-fg-muted);
+  font-size: 11px;
+  opacity: 0.85;
+}
 
 .shell-keyboard-help-sheet--graphite :is(.shell-keyboard-help__intro, .shell-keyboard-help__footer) {
   display: none;

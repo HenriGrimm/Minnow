@@ -187,3 +187,59 @@ test('provider 401s on other routes only ask the monitor to double-check', async
   await fetch('/api/generations');
   assert.equal(checks, 1, 'upstream 401 without the gate marker is ignored');
 });
+
+test('a probe superseded while its body decodes publishes nothing and leaves bootstrap to its replacement', async () => {
+  let calls = 0;
+  let releaseBody: (() => void) | undefined;
+  fetchMock = async () => {
+    calls += 1;
+    if (calls === 1) {
+      // Headers arrive, then the body stalls (a phone waking from sleep).
+      const body = new ReadableStream({
+        start(controller) {
+          releaseBody = () => {
+            controller.enqueue(new TextEncoder().encode('{"hostName":"Old host"}'));
+            controller.close();
+          };
+        },
+      });
+      return new Response(body);
+    }
+    return new Response('{"hostName":"Studio Mac"}');
+  };
+  let settled: boolean | undefined;
+  void start().ready.then((value) => { settled = value; });
+  await flush();
+  assert.equal(calls, 1);
+  window.dispatchEvent(new Event('online'));
+  releaseBody?.();
+  await flush();
+  await flush();
+  assert.equal(calls, 2, 'the replacement probe ran');
+  assert.deepEqual(sessions, [{ hostName: 'Studio Mac' }], 'the superseded body is never published');
+  assert.deepEqual(changes, [true], 'only the replacement reports the connection');
+  assert.equal(settled, true);
+});
+
+test('Stop while a probe decodes its body publishes nothing and settles bootstrap as stopped', async () => {
+  let releaseBody: (() => void) | undefined;
+  fetchMock = async () => new Response(new ReadableStream({
+    start(controller) {
+      releaseBody = () => {
+        controller.enqueue(new TextEncoder().encode('{"hostName":"Studio Mac"}'));
+        controller.close();
+      };
+    },
+  }));
+  let settled: boolean | undefined;
+  const running = start();
+  void running.ready.then((value) => { settled = value; });
+  await flush();
+  running.stop();
+  releaseBody?.();
+  await flush();
+  await flush();
+  assert.deepEqual(sessions, []);
+  assert.deepEqual(changes, []);
+  assert.equal(settled, false);
+});

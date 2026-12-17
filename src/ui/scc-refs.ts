@@ -1389,7 +1389,7 @@ export function createWorktreesView(
       );
     } else {
       actions.append(button({
-        label: 'Retry',
+        label: 'Try again',
         variant: 'ghost',
         onClick: () => void removeWith(path, workspace, {}, 'Removing worktree…'),
       }));

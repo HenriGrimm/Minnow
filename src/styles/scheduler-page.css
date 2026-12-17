@@ -17,6 +17,115 @@
   display: flex;
 }
 
+/* ---------- layout: section rail + view ---------- */
+
+.scheduler-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.scheduler-layout > .scheduler-body {
+  min-width: 0;
+}
+
+/* Same rail as Brain and Models: Overview, then one row per automation. */
+.auto-nav {
+  display: flex;
+  flex: 0 0 var(--models-rail-w, 220px);
+  flex-direction: column;
+  gap: var(--mn-space-3);
+  padding: var(--mn-space-3) 10px;
+  overflow-y: auto;
+  background: var(--mn-surface-1);
+  border-inline-end: 1px solid var(--mn-border);
+}
+
+.auto-nav:empty {
+  display: none;
+}
+
+.auto-nav__group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.auto-nav__group-label {
+  padding: 0 10px 6px;
+  color: var(--mn-fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.auto-nav__item {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: var(--mn-density-nav-row);
+  padding: calc(7px + var(--mn-density-step)) 10px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--mn-fg-muted);
+  text-align: start;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+
+.auto-nav__item > .auto-dot {
+  flex: none;
+  margin-inline: 4px;
+}
+
+.auto-nav__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .auto-nav__item:hover {
+    background: var(--mn-surface-elevated);
+    color: var(--mn-fg);
+  }
+}
+
+.auto-nav__item[aria-current='page'] {
+  color: var(--mn-fg);
+  background: var(--mn-surface-2);
+}
+
+.auto-nav__item:focus-visible {
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
+  outline-offset: -2px;
+}
+
+@media (max-width: 720px) {
+  .scheduler-layout {
+    flex-direction: column;
+  }
+
+  .auto-nav {
+    flex: none;
+    flex-direction: row;
+    overflow-x: auto;
+    border-inline-end: 0;
+    border-bottom: 1px solid var(--mn-border);
+  }
+
+  .auto-nav__group {
+    flex-direction: row;
+  }
+
+  .auto-nav__group-label {
+    display: none;
+  }
+}
+
 /* ---------- page header ---------- */
 
 .scheduler-header {
@@ -95,7 +204,7 @@
 }
 
 .scheduler-btn:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 

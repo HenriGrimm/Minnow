@@ -178,7 +178,7 @@ describe('history controller', () => {
     const old = api.refresh();
     await api.refresh();
     assert.match(host.textContent ?? '', /Offline/);
-    btn(host, 'Retry').click();
+    btn(host, 'Try again').click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     resolveFirst({ ok: true, json: async () => ({ ok: true, commits: [commit(99)] }) } as Response);
     await old;

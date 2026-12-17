@@ -6,8 +6,30 @@ import { createIcon, type IconName } from './icon';
 
 export type { Command } from './command-registry';
 
+export interface PaletteOpenOptions {
+  /** Tab to start on; the dynamic source's tab opens Go to file. */
+  category?: PaletteCategory;
+  /** Initial query, such as ">" for commands only. */
+  query?: string;
+}
+
+/** Results computed per query, such as workspace files. */
+export interface DynamicPaletteSource {
+  category: CommandCategory;
+  /** Ranked results for the query; an empty query lists recent items. */
+  results: (query: string) => Command[];
+  /** Called on open. Call `refresh` when results change, e.g. an index finished loading. */
+  prepare?: (refresh: () => void) => void;
+  placeholder?: string;
+  /** Status line while results are still loading. */
+  pending?: () => string | null;
+}
+
+/** File matches shown under the commands in the All tab. */
+const DYNAMIC_IN_ALL = 5;
+
 export interface CommandPaletteHandle {
-  open: () => void;
+  open: (options?: PaletteOpenOptions) => void;
   close: () => void;
   isOpen: () => boolean;
   destroy: () => void;
@@ -27,11 +49,14 @@ export interface CommandPaletteOptions {
   categories?: boolean;
   /** Only the global palette participates in shell overlay coordination. */
   shellOverlayId?: string;
+  /** Query-driven results with their own tab (Files). */
+  dynamic?: DynamicPaletteSource;
 }
 
-const CATEGORIES = ['All', 'Chats', 'Code', 'Workspace', 'Models', 'Settings', 'Actions'] as const;
+const CATEGORIES = ['All', 'Files', 'Chats', 'Code', 'Workspace', 'Models', 'Settings', 'Actions'] as const;
+export type PaletteCategory = typeof CATEGORIES[number];
 const CATEGORY_ICONS: Record<CommandCategory, IconName> = {
-  Chats: 'appChat', Code: 'appCode', Workspace: 'folder', Models: 'appModels', Settings: 'appSettings', Actions: 'terminal',
+  Files: 'fileText', Chats: 'appChat', Code: 'appCode', Workspace: 'folder', Models: 'appModels', Settings: 'appSettings', Actions: 'terminal',
 };
 
 /** Subsequence match: "cpk" finds "Cherry-pick". */
@@ -88,7 +113,10 @@ export function createCommandPalette(
   let filtered: Command[] = [];
   let activeIndex = 0;
   let previousFocus: HTMLElement | null = null;
-  let category: typeof CATEGORIES[number] = 'All';
+  let category: PaletteCategory = 'All';
+  const dynamic = options.dynamic;
+  const categories = CATEGORIES.filter((name) => name !== 'Files' || dynamic?.category === 'Files');
+  const defaultPlaceholder = options.placeholder ?? 'Run a command';
 
   const overlay = el('div', `${prefix}-overlay`);
   if (options.shellOverlayId) overlay.dataset.shellPalette = options.shellOverlayId;
@@ -101,7 +129,7 @@ export function createCommandPalette(
 
   const input = el('input', `${prefix}__input`);
   input.type = 'text';
-  input.placeholder = options.placeholder ?? 'Run a command';
+  input.placeholder = defaultPlaceholder;
   input.setAttribute('aria-label', options.label);
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-expanded', 'true');
@@ -135,7 +163,7 @@ export function createCommandPalette(
   if (options.categories) {
     panel.id = `${listId}-panel`;
     panel.setAttribute('role', 'tabpanel');
-    for (const name of CATEGORIES) {
+    for (const name of categories) {
       const tab = el('button', `${prefix}__category`, name);
       tab.type = 'button';
       tab.id = `${listId}-category-${name.toLowerCase()}`;
@@ -143,15 +171,15 @@ export function createCommandPalette(
       tab.setAttribute('aria-controls', panel.id);
       tab.addEventListener('click', () => selectCategory(name));
       tab.addEventListener('keydown', (event) => {
-        const index = CATEGORIES.indexOf(name);
+        const index = categories.indexOf(name);
         let next: number | undefined;
-        if (event.key === 'ArrowRight') next = (index + 1) % CATEGORIES.length;
-        if (event.key === 'ArrowLeft') next = (index + CATEGORIES.length - 1) % CATEGORIES.length;
+        if (event.key === 'ArrowRight') next = (index + 1) % categories.length;
+        if (event.key === 'ArrowLeft') next = (index + categories.length - 1) % categories.length;
         if (event.key === 'Home') next = 0;
-        if (event.key === 'End') next = CATEGORIES.length - 1;
+        if (event.key === 'End') next = categories.length - 1;
         if (next !== undefined) {
           event.preventDefault();
-          selectCategory(CATEGORIES[next]);
+          selectCategory(categories[next]);
           tabs[next].focus();
         }
       });
@@ -185,17 +213,26 @@ export function createCommandPalette(
     }
   });
 
-  function selectCategory(name: typeof CATEGORIES[number]): void {
+  function selectCategory(name: PaletteCategory): void {
+    if (!categories.includes(name)) name = 'All';
     category = name;
     activeIndex = 0;
     tabs.forEach((tab, index) => {
-      const selected = CATEGORIES[index] === name;
+      const selected = categories[index] === name;
       tab.setAttribute('aria-selected', String(selected));
       tab.tabIndex = selected ? 0 : -1;
     });
-    panel.setAttribute('aria-labelledby', tabs[CATEGORIES.indexOf(name)].id);
-    tabs[CATEGORIES.indexOf(name)].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const tab = tabs[categories.indexOf(name)];
+    if (tab) {
+      panel.setAttribute('aria-labelledby', tab.id);
+      tab.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
+    input.placeholder = isDynamicTab() && dynamic?.placeholder ? dynamic.placeholder : defaultPlaceholder;
     render();
+  }
+
+  function isDynamicTab(): boolean {
+    return Boolean(dynamic) && category === dynamic!.category;
   }
 
   overlay.addEventListener('mousedown', (event) => {
@@ -204,6 +241,11 @@ export function createCommandPalette(
 
   input.addEventListener('input', () => {
     activeIndex = 0;
+    // As in VS Code, ">" in Go to file switches to commands.
+    if (isDynamicTab() && input.value.startsWith('>') && options.categories) {
+      selectCategory('All');
+      return;
+    }
     render();
   });
 
@@ -267,25 +309,35 @@ export function createCommandPalette(
   }
 
   function render(): void {
-    const query = input.value.trim();
+    const raw = input.value.trim();
+    const commandsOnly = raw.startsWith('>');
+    const query = commandsOnly ? raw.slice(1).trim() : raw;
 
-    const scored = commands
-      .filter((command) => command.available?.() !== false)
-      .filter((command) => category === 'All' || commandCategory(command) === category)
-      .map((command) => ({
-        command,
-        score: commandScore(command, query),
-      }))
-      .filter((entry) => Number.isFinite(entry.score));
+    if (isDynamicTab()) {
+      filtered = dynamic!.results(query);
+    } else {
+      const scored = commands
+        .filter((command) => command.available?.() !== false)
+        .filter((command) => category === 'All' || commandCategory(command) === category)
+        .map((command) => ({
+          command,
+          score: commandScore(command, query),
+        }))
+        .filter((entry) => Number.isFinite(entry.score));
 
-    scored.sort((a, b) => a.score - b.score);
-    filtered = scored.map((entry) => entry.command);
+      scored.sort((a, b) => a.score - b.score);
+      filtered = scored.map((entry) => entry.command);
+      if (dynamic && category === 'All' && query && !commandsOnly) {
+        filtered = [...filtered, ...dynamic.results(query).slice(0, DYNAMIC_IN_ALL)];
+      }
+    }
 
     if (filtered.length === 0) {
+      const pending = isDynamicTab() ? dynamic!.pending?.() : null;
       list.replaceChildren(
-        el('p', `${prefix}__empty`, query ? `No results for “${query}”` : `No ${category.toLowerCase()} available here`),
+        el('p', `${prefix}__empty`, pending ?? (query ? `No results for “${query}”` : `No ${category.toLowerCase()} available here`)),
       );
-      status.textContent = 'No matching results';
+      status.textContent = pending ?? 'No matching results';
       paintActive();
       return;
     }
@@ -305,7 +357,8 @@ export function createCommandPalette(
       row.dataset.index = String(index);
       if (options.categories) row.append(createIcon(CATEGORY_ICONS[commandCategory(command)], { size: 18, className: `${prefix}__icon` }));
       row.appendChild(el('span', `${prefix}__title`, command.title));
-      if (query) row.appendChild(el('span', `${prefix}__group-tag`, command.group));
+      if (command.detail) row.appendChild(el('span', `${prefix}__detail`, command.detail));
+      else if (query) row.appendChild(el('span', `${prefix}__group-tag`, command.group));
       if (command.shortcut) {
         row.appendChild(el('kbd', `${prefix}__shortcut`, command.shortcut));
       }
@@ -333,8 +386,23 @@ export function createCommandPalette(
     }
   }
 
-  function openPalette(): void {
-    if (open) return;
+  /** Escape closes the palette even if something else took focus. */
+  function onDocumentKeydown(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || !open || dialog.contains(event.target as Node)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  }
+
+  function openPalette(openOptions: PaletteOpenOptions = {}): void {
+    if (open) {
+      if (openOptions.category && options.categories && openOptions.category !== category) {
+        input.value = openOptions.query ?? '';
+        selectCategory(openOptions.category);
+      }
+      input.focus();
+      return;
+    }
     commands = options.getCommands();
     if (options.shellOverlayId) openShellOverlay(options.shellOverlayId, close);
     open = true;
@@ -342,9 +410,11 @@ export function createCommandPalette(
     const active = document.activeElement as HTMLElement | null;
     previousFocus = typeof active?.focus === 'function' ? active : null;
     overlay.hidden = false;
-    input.value = '';
+    input.value = openOptions.query ?? '';
     activeIndex = 0;
-    if (options.categories) selectCategory('All');
+    document.addEventListener('keydown', onDocumentKeydown, true);
+    dynamic?.prepare?.(() => { if (open) render(); });
+    if (options.categories) selectCategory(openOptions.category ?? 'All');
     else render();
     input.focus();
   }
@@ -352,6 +422,7 @@ export function createCommandPalette(
   function close(): void {
     if (!open) return;
     open = false;
+    document.removeEventListener('keydown', onDocumentKeydown, true);
     if (options.shellOverlayId) shellOverlayClosed(options.shellOverlayId);
     unmarkPreviewOccluder(overlay);
     overlay.hidden = true;
@@ -380,24 +451,41 @@ function paletteHost(): HTMLElement {
   return document.body;
 }
 
+let globalDynamic: DynamicPaletteSource | undefined;
+
+/** Workspace files for the global palette's Files tab (wired from main). */
+export function setGlobalPaletteFiles(source: DynamicPaletteSource): void {
+  globalDynamic = source;
+  if (globalPalette && !globalPalette.isOpen()) {
+    globalPalette.destroy();
+    globalPalette = null;
+  }
+}
+
 function ensureGlobalPalette(): CommandPaletteHandle {
   if (globalPalette) return globalPalette;
   globalPalette = createCommandPalette({
     host: paletteHost(),
     getCommands: listCommands,
-    label: 'Search chats and commands',
-    placeholder: 'Search chats and commands',
+    label: 'Search chats, commands and files',
+    placeholder: 'Search chats, commands and files',
     categories: true,
     shellOverlayId: 'search',
     classPrefix: 'mn-palette',
     listId: 'mnCommandPaletteList',
+    dynamic: globalDynamic,
   });
   return globalPalette;
 }
 
 /** Open the global command palette. */
-export function openCommandPalette(): void {
-  ensureGlobalPalette().open();
+export function openCommandPalette(options?: PaletteOpenOptions): void {
+  ensureGlobalPalette().open(options);
+}
+
+/** Go to file (Mod+P): the palette's Files tab. */
+export function openQuickOpen(): void {
+  openCommandPalette(globalDynamic ? { category: 'Files' } : { query: '' });
 }
 
 export function closeCommandPalette(): void {
@@ -416,13 +504,32 @@ function isPaletteChord(event: KeyboardEvent): boolean {
   return event.shiftKey && (event.key === 'p' || event.key === 'P');
 }
 
-/** Bind the global palette chord. */
+const isApplePlatform = () => /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? '');
+
+/**
+ * Go to file: Cmd+P on macOS, Ctrl+P elsewhere. Ctrl+P stays with the shell
+ * inside a terminal (previous command), as most shells expect.
+ */
+export function isQuickOpenChord(event: KeyboardEvent): boolean {
+  if (event.altKey || event.shiftKey || (event.key !== 'p' && event.key !== 'P')) return false;
+  const apple = isApplePlatform();
+  if (apple ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey) return false;
+  const target = event.target as { closest?: (selector: string) => unknown } | null;
+  return apple || !target?.closest?.('.xterm');
+}
+
+/** Bind the global palette chords. */
 export function initCommandPalette(): void {
   if (keyboardBound) return;
   keyboardBound = true;
 
   document.addEventListener('keydown', (event) => {
     if (event.defaultPrevented) return;
+    if (isQuickOpenChord(event)) {
+      event.preventDefault();
+      openQuickOpen();
+      return;
+    }
     if (!isPaletteChord(event)) return;
     event.preventDefault();
     if (isCommandPaletteOpen()) {

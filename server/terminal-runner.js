@@ -33,6 +33,8 @@ import {
   updateRunIndexEntry,
 } from './terminal/run-index.js';
 import { getEffectiveAddedFolders, getEffectiveWorkspaceRoot, isOutsideAccessAllowed } from './runtime/path-access.js';
+import { buildUserChildEnv } from './terminal/child-env.js';
+import { dropBackgroundExitNotice, recordBackgroundExit } from './terminal/exit-notices.js';
 
 export const MAX_TERMINAL_BUFFER_BYTES = 2 * 1024 * 1024;
 
@@ -82,6 +84,8 @@ const sandboxFolders = () => ({
  * @property {number | undefined} timeoutMs
  * @property {number | null} exitCode
  * @property {boolean} finished
+ * @property {boolean} [background] started with createBackgroundRun
+ * @property {boolean} [exitReported] the agent already heard how it ended
  * @property {string} logPath
  * @property {string} logRelPath
  * @property {Set<(event: object) => void>} listeners
@@ -134,19 +138,19 @@ function emit(state, event) {
 }
 
 /**
- * Merge Git Bash MSYS keys (and any other one-shot env) with caller overrides.
- * Undefined means inherit process.env unchanged.
+ * Environment for an agent or background command: Minnow's own keys are
+ * dropped (see child-env.js), then Git Bash MSYS keys and caller overrides
+ * are layered on top.
  * @param {NodeJS.ProcessEnv | Record<string, string> | undefined} spawnEnv
  * @param {Record<string, string> | undefined} envOverrides
- * @returns {NodeJS.ProcessEnv | undefined}
+ * @returns {Record<string, string>}
  */
 function mergeRunSpawnEnv(spawnEnv, envOverrides) {
   const fromSpawn =
     spawnEnv && typeof spawnEnv === 'object' ? spawnEnv : null;
   const fromCaller =
     envOverrides && typeof envOverrides === 'object' ? envOverrides : null;
-  if (!fromSpawn && !fromCaller) return undefined;
-  return { ...process.env, ...fromSpawn, ...fromCaller };
+  return buildUserChildEnv(process.env, fromSpawn, fromCaller);
 }
 
 /** @type {Map<string, Promise<void>>} */
@@ -376,6 +380,7 @@ export async function createRun({
         shell: spawnTarget.shell,
         killTree: killProcessTree,
         env: mergeRunSpawnEnv(spawnTarget.env, envOverrides),
+        inheritEnv: false,
         onSpawn: (child) => {
           state.child = child;
           if (child.pid) void updateRunIndexEntry(runId, { pid: child.pid });
@@ -494,6 +499,8 @@ export async function createBackgroundRun({
     resolveCompletion,
     sandbox: null,
     gracefulStop,
+    background: true,
+    exitReported: false,
   };
 
   activeRuns.set(runId, state);
@@ -543,8 +550,7 @@ export async function createBackgroundRun({
   const useShell = spawnTarget.shell;
   const spawnCwd = spawnTarget.cwd ?? cwd;
 
-  const mergedEnv = mergeRunSpawnEnv(spawnTarget.env, envOverrides);
-  const childEnv = mergedEnv ?? process.env;
+  const childEnv = mergeRunSpawnEnv(spawnTarget.env, envOverrides);
 
   const child = spawn(execCommand, execArgs, {
     cwd: spawnCwd,
@@ -643,6 +649,20 @@ export async function finishRun(runId) {
         state.sandbox,
       );
   state.resolveCompletion(formatted);
+
+  // A background command that dies after the agent was told it started: tell
+  // the chat that started it on its next turn (usability review item 2).
+  if (state.background && state.chatId && state.source === 'agent' && !state.stoppedByUser
+    && !state.exitReported && state.exitCode !== 0) {
+    state.exitReported = true;
+    recordBackgroundExit(state.chatId, {
+      runId,
+      command: state.command,
+      exitCode: state.exitCode ?? null,
+      finishedAt,
+      tail: lastLines(formatRunOutputTail(state), 15),
+    });
+  }
 
   const record = {
     id: runId,
@@ -975,6 +995,57 @@ export function waitForRunOutput(runId, maxMs) {
       }
     }, 50);
   });
+}
+
+/**
+ * How long a background command is watched after it starts. A dev server
+ * that dies on a taken port or a typo exits well inside this window; telling
+ * the agent then beats a green "started" row over a dead process.
+ */
+const EARLY_EXIT_WATCH_MS = 3_000;
+const EARLY_EXIT_TAIL_LINES = 40;
+
+function earlyExitWatchMs() {
+  const raw = Number(process.env.MINNOW_EARLY_EXIT_WATCH_MS);
+  return Number.isFinite(raw) && raw >= 0 ? raw : EARLY_EXIT_WATCH_MS;
+}
+
+/**
+ * @param {string} text
+ * @param {number} lines
+ */
+function lastLines(text, lines) {
+  const all = String(text ?? '').replace(/\s+$/, '').split(/\r?\n/);
+  return all.slice(-lines).join('\n');
+}
+
+/**
+ * Watch a just-started background run for its first seconds (or longer when
+ * the caller asked to block). A non-zero exit in that window becomes an
+ * `Error:` tool result with the exit code and the last lines of output.
+ *
+ * @param {string} runId
+ * @param {number} [blockUntilMs]
+ * @returns {Promise<{ failure: string | null, finished: boolean, output: string, tail: string }>}
+ */
+export async function watchBackgroundStart(runId, blockUntilMs = 0) {
+  const output = await waitForRunOutput(runId, Math.max(blockUntilMs, earlyExitWatchMs())).catch(() => '');
+  const state = activeRuns.get(runId);
+  const tail = lastLines(output, EARLY_EXIT_TAIL_LINES);
+  if (!state?.finished || state.stoppedByUser) {
+    return { failure: null, finished: false, output, tail };
+  }
+  const exitCode = state.exitCode ?? null;
+  if (exitCode === 0) return { failure: null, finished: true, output, tail };
+  // The tool result carries this exit; the next turn need not repeat it.
+  state.exitReported = true;
+  if (state.chatId) dropBackgroundExitNotice(state.chatId, runId);
+  const failure = [
+    `Error: The command exited with code ${exitCode ?? 'unknown'} right after it started, so nothing is running in the background.`,
+    `runId: ${runId} (read_command_log has the whole log)`,
+    tail ? `Last ${EARLY_EXIT_TAIL_LINES} lines:\n${tail}` : 'It printed nothing.',
+  ].join('\n');
+  return { failure, finished: true, output, tail };
 }
 
 /**

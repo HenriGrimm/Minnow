@@ -28,6 +28,7 @@ import { appConfirm } from './app-dialog';
 import { createIcon } from './icon';
 import { agentMarkStateFromLabel, fillProducerLogo, type AgentMarkState } from './agent-model-mark';
 import { chatGitState, initSidebarGitState, isChatWorkFinished, subscribeSidebarGitState, syncChatGitState } from './sidebar-git-state';
+import { automationSidebarRows, takeAutomationsGroup } from './sidebar-automations';
 import { syncSidebarNeedsYou } from './sidebar-needs-you';
 import { formatWorkDuration } from '../chat/transcript-turns';
 import { isChatAppForeground } from './chat-mount';
@@ -483,7 +484,8 @@ function buildChatRow(
   const modelLabel = routerChatModelLabel(chat) || 'No model selected';
   const codeChangeAria = inGroup ? '' : formatChatItemCodeChangeAria(chat);
   const isDraftOnly = getChatMessageCount(chat) === 0 && hasComposerDraft(chat);
-  const displayName = isDraftOnly ? formatDraftChatSidebarName(chat) : chat.name;
+  // Typing does not rename the row: an unsent chat keeps its name until a reply titles it.
+  const displayName = chat.name;
   const rowLabel = inGroup
     ? displayName
     : `${displayName}, ${modelLabel}${codeChangeAria ? `, ${codeChangeAria}` : ''}`;
@@ -827,7 +829,8 @@ export function initChatSidebarInteractions(): void {
 /** Update draft-only chat row labels without rebuilding the sidebar (composer typing). */
 export function syncComposerDraftSidebarLabels(chat: Chat): void {
   if (getChatMessageCount(chat) !== 0 || !hasComposerDraft(chat)) return;
-  const displayName = formatDraftChatSidebarName(chat);
+  // The row keeps the chat's name; only its draft styling changes while typing.
+  const displayName = chat.name;
   const modelLabel = routerChatModelLabel(chat) || 'No model selected';
   const rows = document.querySelectorAll<HTMLElement>(
     `.chat-item-row[data-chat-id="${chat.id}"]`,
@@ -866,7 +869,8 @@ function syncChatRow(
   const modelLabel = routerChatModelLabel(chat) || 'No model selected';
   const codeChangeAria = inGroup ? '' : formatChatItemCodeChangeAria(chat);
   const isDraftOnly = getChatMessageCount(chat) === 0 && hasComposerDraft(chat);
-  const displayName = isDraftOnly ? formatDraftChatSidebarName(chat) : chat.name;
+  // Typing does not rename the row: an unsent chat keeps its name until a reply titles it.
+  const displayName = chat.name;
   const rowLabel = inGroup
     ? displayName
     : `${displayName}, ${modelLabel}${codeChangeAria ? `, ${codeChangeAria}` : ''}`;
@@ -1396,6 +1400,13 @@ export function renderSidebar(): void {
   });
   desired.push(needsYou);
 
+  // Automations keep their runs out of this list; one collapsed row per automation links to its hub.
+  const automations = takeAutomationsGroup(list, automationSidebarRows(sessionState?.chats ?? [], ws), {
+    rerender: scheduleRenderSidebar,
+    open: (jobId, runId) => { void import('./scheduler-page').then((page) => page.openAutomationRun(jobId, runId)); },
+  });
+  desired.push(automations);
+
   if (pinned.length) {
     desired.push(takeSectionHead('Pinned'));
     for (const chat of pinned) {
@@ -1466,7 +1477,7 @@ export function renderSidebar(): void {
       desired.push(...takeBranch(chat, { draggable: false }));
     }
   }
-  if (desired.length === 1 && needsYou.hidden) {
+  if (desired.length === 2 && needsYou.hidden && automations.hidden) {
     desired.push(existingEmpty?.dataset.chatView === 'working' ? existingEmpty : buildChatListEmptyState());
   }
 

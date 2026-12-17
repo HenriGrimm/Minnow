@@ -65,7 +65,7 @@ test('failed save keeps input and wizard mounted, Retry saves it, completion fai
     assert.equal(win.document.querySelector('input'), input);
     assert.equal(input.value, 'my choice');
     failSave = false;
-    [...win.document.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent === 'Retry')!.click();
+    [...win.document.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent === 'Try again')!.click();
     await waitUntil(() => state.steps['provider-choice']?.data?.choice === 'my choice'
       && win.document.querySelector('h2')?.textContent === 'Local server');
     failSave = true;
@@ -312,4 +312,10 @@ test('shared Settings markers inside setup do not close onboarding on click', as
     setStorageModeForTests(null);
     win.close();
   }
+});
+
+test('a registered provider that never answered does not skip first-run setup', async () => {
+  const state = createDefaultOnboardingState();
+  // No chats with messages in this window's session state: setup still runs.
+  assert.equal((await migrateExistingUsersIfNeeded(state)).completedAt, null);
 });

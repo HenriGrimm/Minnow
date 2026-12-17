@@ -1,12 +1,13 @@
 import '../styles/git-no-repo.css';
 import { iconHtml } from './icon';
-import {
-  isGitSetupBackgroundBusy,
-  startGitSetupBackgroundChat,
-} from '../chat/git-setup-background';
+import { initializeWorkspaceGit } from '../state/initialize-git';
+import { getWorkspacePath } from '../state/workspace';
 
 const DEFAULT_HINT =
-  'This workspace is not tracked with git. Initialize to see branches, changes, and commit history.';
+  'This workspace is not tracked with git. Set up git to see branches, changes and history. Minnow runs git init, adds a .gitignore and makes a first commit.';
+
+/** Workspaces whose Set up git is running, so a re-render keeps the button busy. */
+const settingUp = new Set<string>();
 
 /** True when git status failed because the workspace root is not a repository. */
 export function isMissingGitRepositoryError(message?: string): boolean {
@@ -63,7 +64,7 @@ export function renderGitNoRepositoryState(
   const action = document.createElement('button');
   action.type = 'button';
   action.className = 'git-no-repo__btn';
-  applySetupButtonBusy(action, !options?.onSetupGit && isGitSetupBackgroundBusy());
+  applySetupButtonBusy(action, !options?.onSetupGit && settingUp.has(currentWorkspaceKey()));
   action.addEventListener('click', () => {
     if (options?.onSetupGit) {
       options.onSetupGit();
@@ -124,14 +125,42 @@ function renderGitUnavailableState(host: HTMLElement, kind: GitUnavailableKind, 
   host.appendChild(block);
 }
 
-/** Stay on the current surface; run /git-setup in a background chat. */
+function currentWorkspaceKey(): string {
+  return getWorkspacePath().trim();
+}
+
+/**
+ * Set up git without a model: git init, a baseline .gitignore and a first
+ * commit, on the server. The surfaces refresh as soon as it is done.
+ */
 async function handleDefaultSetupGitClick(action: HTMLButtonElement): Promise<void> {
   if (action.disabled) return;
+  const workspace = currentWorkspaceKey();
+  if (!workspace || settingUp.has(workspace)) return;
+  settingUp.add(workspace);
   applySetupButtonBusy(action, true);
-  const result = await startGitSetupBackgroundChat();
+  const result = await initializeWorkspaceGit(workspace).finally(() => settingUp.delete(workspace));
+  const { showToast } = await import('./toast');
   if (!result.ok) {
     applySetupButtonBusy(action, false);
+    showToast(`Could not set up git: ${result.error ?? 'unknown error'}`, 'error');
     return;
   }
-  if (!isGitSetupBackgroundBusy()) applySetupButtonBusy(action, false);
+  showToast(result.committed ? 'Git is set up with a first commit' : 'Git is set up', 'success');
+  await refreshGitSurfaces();
+  if (action.isConnected) applySetupButtonBusy(action, false);
+}
+
+async function refreshGitSurfaces(): Promise<void> {
+  try {
+    const [{ refreshSourceControlCenter }, gitPanel] = await Promise.all([
+      import('./source-control-center'),
+      import('./git-panel'),
+    ]);
+    refreshSourceControlCenter();
+    await gitPanel.refreshGitPanel();
+  } catch (error) {
+    const { reportBackgroundError } = await import('../boot/report-background-error');
+    reportBackgroundError('git-setup-refresh', error);
+  }
 }

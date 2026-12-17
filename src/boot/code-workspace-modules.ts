@@ -25,7 +25,12 @@ async function step(name: string, run: () => void | Promise<void>): Promise<void
 
 /** Wire file panel, terminal, and code overview once Code workspace is needed. */
 export function ensureCodeWorkspaceModules(): Promise<void> {
-  if (initialized) return Promise.resolve();
+  if (initialized) {
+    // The preview is optional at boot; a failed start is retried here.
+    return import('../ui/init-file-panel')
+      .then((m) => m.retryPreviewPanelInitIfFailed())
+      .catch((err: unknown) => console.error('[code-workspace] preview retry failed', err));
+  }
   if (!initPromise) {
     initPromise = (async () => {
       await step('server detection', async () => {

@@ -35,7 +35,7 @@ export function createGitHistoryBrowser(host: HTMLElement, options: GitGraphOpti
   more.addEventListener('click', () => void read(nextSkip));
   const retry = document.createElement('button');
   retry.type = 'button';
-  retry.textContent = 'Retry';
+  retry.textContent = 'Try again';
   retry.addEventListener('click', () => void read(retryOffset));
   footer.append(status, more, retry);
   root.append(toolbar, scroll, footer);
@@ -88,7 +88,7 @@ export function createGitHistoryBrowser(host: HTMLElement, options: GitGraphOpti
     more.hidden = nextSkip === null || Boolean(error);
     more.setAttribute('aria-disabled', String(busy));
     retry.hidden = !error;
-    retry.textContent = retryOffset === null && commits.length ? 'Refresh history' : 'Retry';
+    retry.textContent = retryOffset === null && commits.length ? 'Refresh history' : 'Try again';
     retry.setAttribute('aria-disabled', String(busy));
   }
 

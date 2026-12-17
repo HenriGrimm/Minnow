@@ -1138,7 +1138,7 @@ test('the latest compact reply has copy and remake controls while built-in metri
   assert.equal(feet.length, 1);
   assert.deepEqual(
     [...feet[0].querySelectorAll('button')].map((b) => b.getAttribute('aria-label')),
-    ['Copy reply', 'Remake reply'],
+    ['Copy reply', 'Try again'],
   );
   const cards = mount.querySelectorAll('.chat-turn-changes');
   assert.equal(cards[1].nextElementSibling, feet[0], 'the footer sits under the latest changes card');

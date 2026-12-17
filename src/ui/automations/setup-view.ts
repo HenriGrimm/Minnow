@@ -288,7 +288,7 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
     });
     void (async () => {
       await populateMultiProviderModelSelect(select, {
-        selectedProviderId: state.providerId, selectedModelId: state.modelId, includeEmptyOption: true, emptyLabel: 'Menubar default',
+        selectedProviderId: state.providerId, selectedModelId: state.modelId, includeEmptyOption: true, emptyLabel: 'Default model',
       });
       if (select.isConnected) syncAuxiliaryModelSelectCombobox(select);
     })();
@@ -302,8 +302,9 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
     parent.append(row);
   }
 
-  function chatCreationField(): void {
+  function chatCreationField(before?: (node: HTMLElement) => void): void {
     const node = section('Permissions');
+    before?.(node);
     const row = el('div', 'auto-toggle');
     const text = el('div', 'auto-toggle__text');
     const title = 'Start new chats without asking';
@@ -531,15 +532,16 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
     paintCount();
     scheduleField({ allowManual: true });
     checkoutField({ required: false, detectRepo: false });
-    const mode = section('Mode');
-    const select = el('select', 'settings-select auto-select');
-    select.setAttribute('aria-label', 'Mode');
-    select.innerHTML = '<option value="build">Build — can edit files and run commands</option><option value="general">General — read, search and write notes</option><option value="plan">Plan — writes plans only</option>';
-    select.value = ['build', 'general', 'plan'].includes(state.modeId) ? state.modeId : 'build';
-    select.addEventListener('change', () => { state.modeId = select.value; });
-    mode.append(select);
     modelField();
-    chatCreationField();
+    chatCreationField((node) => {
+      // What a run may change: the same words as the chat's Permissions menu.
+      const select = el('select', 'settings-select auto-select');
+      select.setAttribute('aria-label', 'What runs can change');
+      select.innerHTML = '<option value="build">Edit files and run commands</option><option value="general">Read and search; write notes only</option><option value="plan">Write plans only</option>';
+      select.value = ['build', 'general', 'plan'].includes(state.modeId) ? state.modeId : 'build';
+      select.addEventListener('change', () => { state.modeId = select.value; });
+      node.append(select);
+    });
 
     const card = el('div', 'auto-steps-card');
     card.append(el('div', 'auto-rail__eyebrow', 'Ready to run unattended?'));
@@ -625,7 +627,10 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
     try {
       const label = state.label.trim() || preset?.name || '';
       if (!label) throw new Error('Give it a name.');
-      const schedule = buildSchedule();
+      // "Run once now" runs it once: the automation is saved without a schedule
+      // (it shows under Only when I run it) instead of also starting the chosen one.
+      const runOnceOnly = startNow && !editing && !preset;
+      const schedule: SchedulerSchedule = runOnceOnly ? { kind: 'manual', value: 'manual' } : buildSchedule();
       const payload: Partial<ScheduledJob> & Record<string, unknown> = {
         label,
         schedule,
@@ -657,7 +662,7 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
       }
       let runId: string | null | undefined;
       if (startNow) runId = (await startAutomation(jobId)).runId;
-      options.notify('ok', editing ? 'Saved' : startNow ? `${label} started` : `${label} created`);
+      options.notify('ok', editing ? 'Saved' : runOnceOnly ? `${label} is running once. Edit it to give it a schedule.` : startNow ? `${label} started` : `${label} created`);
       await options.onSaved(jobId, runId);
     } catch (error) {
       status.textContent = error instanceof Error ? error.message : String(error);

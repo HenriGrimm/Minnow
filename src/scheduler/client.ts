@@ -83,6 +83,8 @@ export interface SchedulerRun {
   headline?: string;
   stats?: AutomationRunStats;
   reviewers?: { runId: string; role: string; label: string; status: string }[];
+  /** Kept past the retention window (newest 50 runs or 30 days). */
+  pinned?: boolean;
 }
 
 export interface SchedulerNotification {
@@ -430,6 +432,15 @@ export async function startAutomation(jobId: string): Promise<{ started: boolean
 export async function stopAutomationRun(runId: string): Promise<void> {
   const res = await fetch(`/api/scheduler/runs/${encodeURIComponent(runId)}/stop`, { method: 'POST' });
   if (!res.ok && res.status !== 409) throw new Error('Could not stop this run');
+}
+
+/** Pin a run so retention keeps it, or unpin it. */
+export async function pinAutomationRun(jobId: string, runId: string, pinned: boolean): Promise<SchedulerRun> {
+  const res = await fetch(`/api/scheduler/runs/${encodeURIComponent(jobId)}/${encodeURIComponent(runId)}/pin`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pinned }),
+  });
+  const body = await readJson<{ run: SchedulerRun }>(res, 'Could not update this run');
+  return body.run;
 }
 
 /** Server-validated schedule and its next run time. */

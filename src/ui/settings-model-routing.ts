@@ -226,7 +226,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
 
 function formatEffective(row: ModelRoutingRow): string {
   if (row.persistKind === 'utility' && row.usesChatDefault) {
-    return 'current model for each task';
+    return 'a paid provider’s smallest model, else the chat’s model';
   }
   if (row.usesChatDefault && row.persistKind !== 'ui-designer') {
     return `${row.effectiveModelId || '(chat default)'} · ${row.effectiveProviderId || '—'}`;

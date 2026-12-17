@@ -1,7 +1,9 @@
 import type { MinnowPreviewLoadFailedDetail } from '../electron';
 import type { PreviewSource } from '../state/file-panel';
-import { createButton } from './components/button';
+import { createButton, setButtonLabel } from './components/button';
 import { createIcon } from './icon';
+import { loopbackAddress } from './preview-reachability';
+import type { DevServerListItem } from '../config/dev-servers-api';
 
 const errorViews = new WeakMap<HTMLElement, {
   root: HTMLElement;
@@ -9,7 +11,11 @@ const errorViews = new WeakMap<HTMLElement, {
   message: HTMLElement;
   code: HTMLElement;
   external: HTMLButtonElement;
+  start: HTMLButtonElement;
 }>();
+
+/** Bumped per render so a slow dev-server lookup never updates a newer error. */
+let startLookup = 0;
 
 export function isAbortedPreviewLoad(failure: MinnowPreviewLoadFailedDetail): boolean {
   return failure.errorCode === -3 || /\bERR_ABORTED\b/.test(failure.errorDescription);
@@ -60,12 +66,19 @@ function getErrorView(body: HTMLElement, retry: () => void) {
       else window.open(url, '_blank', 'noopener,noreferrer');
     },
   });
-  actions.append(createButton({ label: 'Try again', icon: 'refresh', onClick: retry }), external);
+  const start = createButton({
+    label: 'Start server',
+    icon: 'appDevServer',
+    variant: 'primary',
+    onClick: () => { if (start.dataset.action) void runStartAction(start, retry); },
+  });
+  start.hidden = true;
+  actions.append(start, createButton({ label: 'Try again', icon: 'refresh', onClick: retry }), external);
   content.append(status, actions);
   root.append(content);
   body.append(root);
 
-  const view = { root, heading, message, code, external };
+  const view = { root, heading, message, code, external, start };
   errorViews.set(body, view);
   return view;
 }
@@ -98,10 +111,14 @@ export function showPreviewLoadError(
     message = 'Check that the file is available in this workspace and try again.';
   }
 
+  const local = code === 'ERR_CONNECTION_REFUSED' ? loopbackAddress(externalUrl) : null;
   const view = getErrorView(body, retry);
   view.root.hidden = false;
-  view.heading.textContent = 'Couldn’t load this page';
-  view.message.textContent = message;
+  view.heading.textContent = local ? `Can’t reach ${local.label}` : 'Couldn’t load this page';
+  view.message.textContent = local ? 'Nothing is answering on that port. Start the dev server, then the preview loads.' : message;
+  view.start.hidden = true;
+  delete view.start.dataset.action;
+  if (local) void offerStartServer(view.start, local.port);
   view.code.textContent = code ?? (description || `Error ${failure.errorCode}`);
   if (externalUrl) view.external.dataset.url = externalUrl;
   else delete view.external.dataset.url;
@@ -114,4 +131,63 @@ export function clearPreviewLoadError(body: HTMLElement | null): void {
   const view = errorViews.get(body);
   if (view) view.root.hidden = true;
   body.classList.remove('has-load-error');
+}
+
+/**
+ * "Start server" for the dev server on that port, or "Set up dev server"
+ * when none is configured for it.
+ */
+async function offerStartServer(button: HTMLButtonElement, port: number): Promise<void> {
+  const lookup = ++startLookup;
+  let servers: DevServerListItem[] = [];
+  try {
+    const { fetchDevServers } = await import('../config/dev-servers-api');
+    servers = await fetchDevServers();
+  } catch {
+    servers = [];
+  }
+  if (lookup !== startLookup || !button.isConnected) return;
+  const match = servers.find((server) => server.port === port || server.def?.port === port);
+  button.dataset.action = match ? `start:${match.id}` : 'setup';
+  button.dataset.port = String(port);
+  setButtonLabel(button, match ? 'Start server' : 'Set up dev server');
+  button.title = match ? `Start ${match.name}` : 'Open Dev servers to add a server for this port';
+  button.hidden = false;
+}
+
+const START_WAIT_MS = 30_000;
+
+async function runStartAction(button: HTMLButtonElement, retry: () => void): Promise<void> {
+  const action = button.dataset.action ?? '';
+  if (action === 'setup') {
+    const { navigateToCodeDevServers } = await import('../os/router');
+    navigateToCodeDevServers();
+    return;
+  }
+  const id = action.replace(/^start:/, '');
+  if (!id || button.disabled) return;
+  const port = Number(button.dataset.port);
+  button.disabled = true;
+  setButtonLabel(button, 'Starting…');
+  const api = await import('../config/dev-servers-api');
+  const started = await api.postDevServerStartById(id).catch((error: unknown) => ({ ok: false, error: String(error) }));
+  if (!started.ok) {
+    button.disabled = false;
+    setButtonLabel(button, 'Start server');
+    const { showToast } = await import('./toast');
+    showToast(`Could not start the dev server: ${started.error ?? 'unknown error'}`, 'error');
+    return;
+  }
+  // Load as soon as the port answers, rather than after a fixed delay.
+  const deadline = Date.now() + START_WAIT_MS;
+  while (Date.now() < deadline && button.isConnected) {
+    const servers = await api.fetchDevServers().catch(() => [] as DevServerListItem[]);
+    const server = servers.find((row) => row.id === id);
+    if (server?.status === 'error') break;
+    if (server?.portInUse || server?.healthOk || (server?.status === 'running' && server.port === port)) break;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+  button.disabled = false;
+  setButtonLabel(button, 'Start server');
+  retry();
 }

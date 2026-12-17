@@ -1,3 +1,4 @@
+import { setProviderCatalogResults } from '../providers/provider-health';
 import { setModelCatalogEntries } from '../models/selection';
 import { modelCache, modelsFetchAbort, setModelsFetchAbort } from '../app-state';
 import { isServerStorageMode } from '../config/storage-mode';
@@ -475,6 +476,8 @@ export async function populateMultiProviderModelSelect(
 
     let results = await fetchModelsForAllProviders(enabled, signal ?? new AbortController().signal, { refresh: options?.refresh });
     signal?.throwIfAborted();
+    // Unreachable providers stay listed, dimmed, with what to do about them.
+    setProviderCatalogResults(results);
     // Never list llama.cpp / mlx-lm catalogs — My Models is the only picker surface.
     results = omitLocalRuntimeCatalogModels(results);
 

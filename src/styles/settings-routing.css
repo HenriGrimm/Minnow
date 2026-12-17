@@ -131,7 +131,7 @@ details[open] > .settings-routing-fallback__summary::before {
 
 .settings-routing-advanced__summary:focus-visible,
 .settings-routing-fallback__summary:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 4px;
 }
 
@@ -318,7 +318,7 @@ details[open] > .settings-routing-fallback__summary::before {
 }
 
 .settings-routing-tab:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 

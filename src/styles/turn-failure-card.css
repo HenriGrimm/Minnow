@@ -170,3 +170,8 @@
 @media (prefers-reduced-motion: reduce) {
   .chat-turn-failure__btn { transition: none; }
 }
+
+/* Retry accepted: the card waits for the new turn to replace it. */
+.chat-turn-failure--restarting .chat-turn-failure__icon { opacity: 0.5; }
+.chat-turn-failure--restarting .chat-turn-failure__status { color: var(--mn-fg); }
+.chat-turn-failure__actions[hidden] { display: none; }

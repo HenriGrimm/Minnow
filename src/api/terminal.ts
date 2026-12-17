@@ -139,9 +139,10 @@ export async function cancelTerminalRun(runId: string): Promise<boolean> {
 }
 
 /** Fetch log tail for a prior run. */
-export async function fetchTerminalLog(runId: string): Promise<string | null> {
+export async function fetchTerminalLog(runId: string, signal?: AbortSignal): Promise<string | null> {
   const res = await fetch(`/api/terminal/log/${encodeURIComponent(runId)}`, {
     cache: 'no-store',
+    signal,
   });
   if (!res.ok) return null;
   const body = (await res.json()) as { text?: string };

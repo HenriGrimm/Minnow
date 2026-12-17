@@ -10,6 +10,13 @@ const RESULT_LIMIT = 2 * 1024 * 1024;
 const INPUT_LIMIT = 256 * 1024;
 const ACTIVE = new Set(['running', 'waiting_for_host', 'waiting_for_input', 'waiting_for_approval', 'waiting_for_model', 'loading_model', 'waiting_for_agents']);
 const notStartedErrors = new WeakSet();
+/**
+ * How long a call waits for a host that can run it before it fails without
+ * starting. A tool that needs the desktop app used to wait forever in the
+ * browser build, holding the chat (and the checkout lock other chats wait
+ * on) until someone pressed Stop (usability review item 4).
+ */
+export const HOST_WAIT_MS = 20_000;
 export const isHostToolNotStartedError = error => Boolean(error && typeof error === 'object' && notStartedErrors.has(error));
 
 /**
@@ -19,7 +26,8 @@ export const isHostToolNotStartedError = error => Boolean(error && typeof error 
  * drained by the generic outbox dispatcher.
  */
 export function createChatHostCapabilities({ repository, resolveProject, beforeDispatch, onChange, now = Date.now,
-  maxHosts = 32, maxPending = 128, resultLimit = RESULT_LIMIT, inputLimit = INPUT_LIMIT, retryMs = 3000 } = {}) {
+  maxHosts = 32, maxPending = 128, resultLimit = RESULT_LIMIT, inputLimit = INPUT_LIMIT, retryMs = 3000,
+  hostWaitMs = HOST_WAIT_MS } = {}) {
   if (!repository || typeof resolveProject !== 'function') throw new TypeError('Host capabilities require a repository and trusted project resolver');
   const hosts = new Map();
   const pending = new Map();
@@ -54,6 +62,7 @@ export function createChatHostCapabilities({ repository, resolveProject, beforeD
     }
     entry.finished = true;
     clearTimeout(entry.timer);
+    clearTimeout(entry.hostWait);
     pending.delete(entry.invocationId);
     changed(entry, error ? 'recovery_required' : 'settled');
     entry.input.signal?.removeEventListener('abort', entry.abort);
@@ -184,6 +193,21 @@ export function createChatHostCapabilities({ repository, resolveProject, beforeD
           complete(entry, input.signal?.reason ?? new DOMException('Stopped', 'AbortError'));
         };
         pending.set(invocationId, entry);
+        if (hostWaitMs > 0) {
+          entry.hostWait = setTimeout(() => {
+            // Only a call that never reached a host can fail this way; one
+            // pinned to a host keeps waiting for that host's answer.
+            let started = true;
+            try { started = Boolean(repository.getOutbox(invocationId)); } catch { /* Unknown: keep waiting. */ }
+            if (started || entry.finished) return;
+            const error = failure('capability_unavailable', `${input.name} needs the Minnow desktop app, and no desktop window is connected to this project. `
+              + 'Carry on without it: for a page preview, tell the person to open it in the Browser panel.');
+            error.hostUnavailable = true;
+            notStartedErrors.add(error); error.effectNotStarted = true;
+            complete(entry, error);
+          }, hostWaitMs);
+          entry.hostWait.unref?.();
+        }
         input.signal?.addEventListener('abort', entry.abort, { once: true });
         if (input.signal?.aborted) entry.abort(); else void dispatch(entry);
       });

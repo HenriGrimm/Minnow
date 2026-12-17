@@ -44,7 +44,21 @@ describe('summarizeTurn', () => {
     assert.deepEqual(summarize(history).entries, [{ kind: 'run', count: 1, text: 'Ran 1 command' }]);
   });
 
-  test('unrecovered failures are excluded before computing visible and overflow entries', () => {
+  test('an unrecovered failed command still counts as run and shows as failed', () => {
+    const history = turn(
+      call('execute_command', { command: 'npm install' }, 'npm install (exit 0)\n\n(no output)'),
+      call('execute_command', { command: 'npm test' }, 'npm test (exit 1)\n\nstderr:\n1 failing'),
+    );
+    assert.equal(texts(history), 'Ran 2 commands · 1 failed');
+    assert.deepEqual(summarize(history).entries.map((e) => e.kind), ['run', 'failed']);
+  });
+
+  test('a stopped command is not a failure, a timed out one is', () => {
+    assert.equal(texts(turn(call('execute_command', { command: 'npm run dev' }, 'npm run dev (stopped by user — process terminated, not a failure)'))), 'Ran 1 command');
+    assert.equal(texts(turn(call('execute_command', { command: 'npm test' }, 'npm test (timed out after 120s)'))), 'Ran 1 command · 1 failed');
+  });
+
+  test('unrecovered failures of other tools are excluded before computing visible and overflow entries', () => {
     const history = turn(
       call('read_file', { path: 'a.ts' }, 'a'),
       call('grep', { pattern: 'x' }, 'x'),
@@ -56,9 +70,9 @@ describe('summarizeTurn', () => {
       call('execute_command', { command: 'npm run build' }, 'ok'),
     );
     const summary = summarize(history);
-    assert.deepEqual(summary.entries.map((e) => e.kind), ['read', 'search', 'edit', 'run']);
-    assert.equal(summary.overflow, 1);
-    assert.equal(formatTurnSummary(summary), 'Read 1 file · 1 search · Edited 1 file · Ran 2 commands · +1 more');
+    assert.deepEqual(summary.entries.map((e) => e.kind), ['read', 'search', 'run', 'failed']);
+    assert.equal(summary.overflow, 2);
+    assert.equal(formatTurnSummary(summary), 'Read 1 file · 1 search · Ran 3 commands · 1 failed · +2 more');
   });
 
   test('only successful targets count even when the retry uses a different target', () => {

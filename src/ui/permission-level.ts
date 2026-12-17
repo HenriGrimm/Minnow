@@ -1,6 +1,7 @@
 /**
- * System-wide permission level: the composer pill + menu, Shift+Tab cycling,
- * and the shared Full-access confirmation.
+ * System-wide permission level: the composer pill + menu, Ctrl+Shift+M
+ * (Cmd+Shift+M on macOS) cycling, and the confirmation before any less safe level.
+ * Shift+Tab stays plain focus navigation (WCAG 2.1.1).
  *
  * The level is global (config.json → toolSecurity.permissionLevel). Picking
  * one in the composer changes the default everywhere — Settings, phones,
@@ -19,11 +20,10 @@ import {
   setPermissionLevel,
 } from '../config/tool-security-meta';
 import { appConfirm } from './app-dialog';
+import { isMacComposerPlatform } from './composer-shortcuts';
 import { createIcon, type IconName } from './icon';
 import { markPreviewOccluder, unmarkPreviewOccluder } from './preview-occlusion';
 import { setStatus } from './status';
-
-const FULL_ACCESS_ACK_KEY = 'minnow.permissions.fullAccessAcknowledged';
 
 export const PERMISSION_LEVEL_ICON: Readonly<Record<PermissionLevel, IconName>> = {
   manual: 'permManual',
@@ -31,36 +31,31 @@ export const PERMISSION_LEVEL_ICON: Readonly<Record<PermissionLevel, IconName>> 
   full: 'permFull',
 };
 
-function fullAccessAcknowledged(): boolean {
-  try {
-    return localStorage.getItem(FULL_ACCESS_ACK_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function rememberFullAccessAcknowledged(): void {
-  try {
-    localStorage.setItem(FULL_ACCESS_ACK_KEY, '1');
-  } catch {
-    /* private mode: ask again next time */
-  }
-}
-
-/** Ask once (per device) before switching to Full access. */
+/** Ask before switching to Full access, every time. */
 export async function confirmFullAccess(): Promise<boolean> {
-  if (fullAccessAcknowledged()) return true;
-  const ok = await appConfirm(
+  return appConfirm(
     'Agents will run commands, edit files anywhere on this computer, use the network, and call MCP servers and plugins without asking.\n\nMinnow still never lets an agent touch its own encryption key or stored secrets.',
     { title: 'Turn on Full access?', confirmLabel: 'Turn on Full access', danger: true },
   );
-  if (ok) rememberFullAccessAcknowledged();
-  return ok;
 }
 
-/** Change the level from any surface (pill, Settings, Shift+Tab, approval card). */
+/** Ask before Manual → Auto: one line on what stops being asked. */
+export async function confirmAutoFromManual(): Promise<boolean> {
+  return appConfirm(
+    'Agents will make routine edits and run routine commands without asking. They still ask before risky actions.',
+    { title: 'Switch to Auto?', confirmLabel: 'Switch to Auto' },
+  );
+}
+
+/** Any move to a less safe level is confirmed; a safer one never is. */
+export async function confirmPermissionChange(from: PermissionLevel, to: PermissionLevel): Promise<boolean> {
+  if (PERMISSION_LEVELS.indexOf(to) <= PERMISSION_LEVELS.indexOf(from)) return true;
+  return to === 'full' ? confirmFullAccess() : confirmAutoFromManual();
+}
+
+/** Change the level from any surface (pill, Settings, Ctrl+Shift+M, approval card). */
 export async function choosePermissionLevel(level: PermissionLevel): Promise<boolean> {
-  if (level === 'full' && level !== getPermissionLevelCached() && !(await confirmFullAccess())) return false;
+  if (!(await confirmPermissionChange(getPermissionLevelCached(), level))) return false;
   try {
     await setPermissionLevel(level);
     setStatus('ok', `Permissions: ${PERMISSION_LEVEL_META[level].label}`);
@@ -80,7 +75,7 @@ export function refreshPermissionLevelFromServer(): Promise<PermissionLevel> {
   return loadToolSecurityMeta({ refresh: true }).then((meta) => meta.permissionLevel);
 }
 
-/** Next level for Shift+Tab: Manual → Auto → Full → Manual. */
+/** Next level for Ctrl+Shift+M: Manual → Auto → Full → Manual. */
 export function nextPermissionLevel(level: PermissionLevel): PermissionLevel {
   const i = PERMISSION_LEVELS.indexOf(level);
   return PERMISSION_LEVELS[(i + 1) % PERMISSION_LEVELS.length]!;
@@ -150,8 +145,8 @@ export function openPermissionMenu(options: PermissionMenuOptions): void {
   header.textContent = 'Permissions';
   const hint = document.createElement('kbd');
   hint.className = 'permission-menu__kbd';
-  hint.textContent = '⇧Tab';
-  hint.title = 'Shift+Tab in the composer cycles levels';
+  hint.textContent = permissionShortcutLabel();
+  hint.title = `${permissionShortcutLabel()} in the composer cycles levels`;
   header.appendChild(hint);
 
   const list = buildPermissionLevelList(getPermissionLevelCached(), (level) => {
@@ -233,11 +228,21 @@ function syncPill(level: PermissionLevel): void {
   const meta = PERMISSION_LEVEL_META[level];
   pill.dataset.level = level;
   pill.replaceChildren(createIcon(PERMISSION_LEVEL_ICON[level], { className: 'permission-pill__icon' }));
-  pill.title = `${meta.label} — ${meta.description}. Shift+Tab to change.`;
+  pill.title = `${meta.label} — ${meta.description}. ${permissionShortcutLabel()} to change.`;
   pill.setAttribute('aria-label', `Permissions: ${meta.label}`);
 }
 
-/** Mount the pill into `#composerPermissionAnchor` and wire Shift+Tab on the composer. */
+/** `⌘⇧M` on macOS, `Ctrl+Shift+M` elsewhere. */
+export function permissionShortcutLabel(): string {
+  return isMacComposerPlatform() ? '⌘⇧M' : 'Ctrl+Shift+M';
+}
+
+/** True for Ctrl+Shift+M (Cmd+Shift+M on macOS), the composer's permission cycle. */
+export function isPermissionCycleKey(ev: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'metaKey' | 'altKey'>): boolean {
+  return ev.shiftKey && !ev.altKey && (ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'm';
+}
+
+/** Mount the pill into `#composerPermissionAnchor` and wire Ctrl+Shift+M on the composer. */
 export function initComposerPermissionPill(): void {
   const anchor = document.getElementById('composerPermissionAnchor');
   if (!anchor || pill) return;
@@ -263,9 +268,9 @@ export function initComposerPermissionPill(): void {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') resync(); });
 
   const input = document.getElementById('msgInput');
+  // Shift+Tab is left alone so keyboard users can leave the composer.
   input?.addEventListener('keydown', (ev) => {
-    if (ev.key !== 'Tab' || !ev.shiftKey || ev.metaKey || ev.ctrlKey || ev.altKey) return;
-    if (ev.isComposing) return;
+    if (!isPermissionCycleKey(ev) || ev.isComposing) return;
     ev.preventDefault();
     void choosePermissionLevel(nextPermissionLevel(getPermissionLevelCached()));
   });

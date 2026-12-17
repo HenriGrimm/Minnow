@@ -206,6 +206,29 @@
   margin-bottom: 12px;
 }
 
+/* "Initialize git" on a new folder. The row is a 24px target; the hint sits under the label text. */
+.welcome-page__check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.welcome-page__check input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--mn-accent);
+}
+
+.welcome-page__check-hint {
+  margin-left: 24px;
+  word-break: normal;
+}
+
 .welcome-page__folders > .welcome-page__field {
   margin-top: 0;
 }
@@ -256,6 +279,7 @@
 
 .welcome-page__link-btn {
   margin-left: 8px;
+  min-height: var(--mn-target-min);
   padding: 0;
   border: none;
   background: none;
@@ -270,7 +294,7 @@
 }
 
 .welcome-page__link-btn:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 4px;
   border-radius: var(--radius-sm);
 }
@@ -443,7 +467,7 @@
 }
 
 .welcome-page__recents-row:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
   z-index: 1;
 }
@@ -560,11 +584,12 @@
 }
 
 .welcome-page__recents-actions:has(.welcome-page__recents-move) {
-  grid-template-columns: repeat(3, var(--workspace-action-size));
+  grid-template-columns: repeat(4, var(--workspace-action-size));
 }
 
 .welcome-page__recents-new-window,
 .welcome-page__recents-close,
+.welcome-page__recents-rename,
 .welcome-page__recents-move,
 .welcome-page__recents-remove {
   grid-column: 1;
@@ -585,10 +610,15 @@
   grid-column: -2;
 }
 
-.welcome-page__recents-move {
+.welcome-page__recents-rename {
   grid-column: 2;
 }
 
+.welcome-page__recents-move {
+  grid-column: 3;
+}
+
+.welcome-page__recents-rename:disabled,
 .welcome-page__recents-move:disabled {
   opacity: 0.5;
   cursor: default;
@@ -605,9 +635,10 @@
 
 .welcome-page__recents-new-window:focus-visible,
 .welcome-page__recents-close:focus-visible,
+.welcome-page__recents-rename:focus-visible,
 .welcome-page__recents-move:focus-visible,
 .welcome-page__recents-remove:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 

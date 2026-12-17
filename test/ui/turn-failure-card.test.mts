@@ -108,7 +108,7 @@ describe('turn failure card', () => {
     const area = mountArea();
     syncTurnFailureCard(chat, area);
     assert.equal(card(area)!.dataset.kind, 'signed_out');
-    assert.deepEqual(labels(area), ['Sign in to Codex', 'Retry now', 'Manage subscriptions']);
+    assert.deepEqual(labels(area), ['Sign in to Codex', 'Try again now', 'Manage subscriptions']);
   });
 
   test('a signed-out card tells the app once, so the sign-out toast stays quiet and open Subscriptions re-read', async () => {
@@ -135,14 +135,14 @@ describe('turn failure card', () => {
     syncTurnFailureCard(chat, area);
     assert.equal(card(area)!.dataset.kind, 'usage_limit');
     const auto = card(area)!.querySelector<HTMLButtonElement>('[data-role="auto"]')!;
-    assert.match(auto.textContent ?? '', /^Retry automatically /);
+    assert.match(auto.textContent ?? '', /^Try again automatically /);
     auto.click();
     const saved = JSON.parse(win.localStorage.getItem('minnow.turnFailure.autoRetry.v1') ?? '{}');
     assert.equal(saved[CHAT_ID].executionId, 'exec-1');
     assert.ok(saved[CHAT_ID].at >= resetAt);
     const again = card(area)!.querySelector<HTMLButtonElement>('[data-role="auto"]')!;
     assert.equal(again.getAttribute('aria-pressed'), 'true');
-    assert.equal(again.textContent, 'Cancel automatic retry');
+    assert.equal(again.textContent, 'Cancel automatic try');
     again.click();
     assert.equal(win.localStorage.getItem('minnow.turnFailure.autoRetry.v1'), null);
 

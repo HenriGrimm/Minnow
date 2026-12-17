@@ -132,7 +132,7 @@
   }
 
   .mn-graphite-apps #modelsView .models-graphite-resize:focus-visible {
-    outline: 1px solid var(--mn-focus-ring);
+    outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
     outline-offset: -2px;
   }
 }

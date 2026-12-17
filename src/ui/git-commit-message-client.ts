@@ -559,7 +559,7 @@ async function fetchGitUtility(
     loadGitCommitMessageConfig(),
     loadUtilityModelConfig(),
   ]);
-  const utility = utilityModelOverride(utilityConfig);
+  const utility = utilityModelOverride(utilityConfig, chatBinding);
   let binding: EditorAiBinding;
   if (utility) {
     let resolved = await resolveLibraryRequestBinding(

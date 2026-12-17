@@ -294,7 +294,7 @@
 }
 
 .question-cards-option:has(input:focus-visible) {
-  outline: 2px solid var(--mn-accent-border);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 

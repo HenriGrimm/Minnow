@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 
 import { runProcess } from '../process-runner.js';
+import { moveToTrash } from '../lib/os-trash.js';
 import { mayHaveGitRepository } from './repository-probe.js';
 import { probeGitRepository } from '../tools/git-change-stats.js';
 import { invalidateRegisteredWorktreeCache } from '../worktree/allowlist.js';
@@ -755,12 +756,46 @@ export async function discard({ cwd, paths, stagedPaths = [] } = {}) {
         const tracked = [...new Set((await run(['ls-files', '--cached', '-z', '--', ...working])).split('\0').filter(Boolean))];
         if (tracked.length) await run(['restore', '--worktree', '--', ...tracked]);
       }
-      await run(['clean', '-f', '-d', '--', ...requested]);
+      // Untracked files go to the OS trash, so a discard can be undone from there.
+      // The dry run lists exactly what `git clean -d` would remove (ignored files stay).
+      const doomed = (await run(['-c', 'core.quotePath=false', 'clean', '-n', '-d', '--', ...requested]))
+        .split('\n')
+        .map((line) => /^Would remove (.+)$/.exec(line)?.[1])
+        .filter(Boolean)
+        .map((entry) => path.join(repo.cwd, unquoteGitPath(entry).replace(/\/$/, '')));
+      if (doomed.length) {
+        const trashed = await moveToTrash(doomed);
+        if (!trashed.ok) return { ok: false, error: trashed.error, trashed: trashed.trashed };
+        return { ok: true, trashed: trashed.trashed };
+      }
       return { ok: true };
     });
   } catch (error) {
     return { ok: false, error: error.message };
   }
+}
+
+/** Undo Git's C-style quoting of a path ("a\\tb" → a<TAB>b); plain paths pass through. */
+export function unquoteGitPath(text) {
+  if (!text.startsWith('"') || !text.endsWith('"')) return text;
+  const body = text.slice(1, -1);
+  const bytes = [];
+  const named = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13, '"': 34, '\\': 92 };
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (ch !== '\\') { bytes.push(...Buffer.from(ch, 'utf8')); continue; }
+    const next = body[i + 1];
+    if (/[0-7]/.test(next ?? '') && /^[0-7]{3}$/.test(body.slice(i + 1, i + 4))) {
+      bytes.push(parseInt(body.slice(i + 1, i + 4), 8));
+      i += 3;
+    } else if (next !== undefined && next in named) {
+      bytes.push(named[next]);
+      i += 1;
+    } else {
+      bytes.push(92);
+    }
+  }
+  return Buffer.from(bytes).toString('utf8');
 }
 
 /** Append literal paths or extension rules without removing files from the index. */
@@ -848,12 +883,55 @@ async function writeCommit(cwd, message) {
     return { ok: false, error: processError(shaResult) };
   }
 
-  return { ok: true, sha: (shaResult.stdout ?? '').trim() };
+  // The branch the commit landed on, so Commit & push pushes this commit to it (#1481).
+  const branchResult = await git(['symbolic-ref', '--short', '-q', 'HEAD'], cwd);
+  const branch = branchResult.code === 0 ? (branchResult.stdout ?? '').trim() : '';
+  return { ok: true, sha: (shaResult.stdout ?? '').trim(), ...(branch ? { branch } : {}) };
 }
 
-export async function push({ cwd, setUpstream, branch } = {}) {
+const SHA_RE = /^[0-9a-f]{7,64}$/i;
+
+/**
+ * Push one acknowledged commit to its branch's upstream, whatever HEAD is now.
+ * Commit & push passes the commit it just made: if the checkout switched
+ * branches in between, the new branch is never pushed (#1481).
+ */
+async function pushAcknowledged(cwd, { setUpstream, branch, sha }) {
+  const name = branch.trim();
+  if (!/^[A-Za-z0-9._/-]+$/.test(name) || name.startsWith('-') || name.includes('..')) return { ok: false, error: 'Invalid branch name' };
+  const onBranch = await git(['merge-base', '--is-ancestor', sha, `refs/heads/${name}`], cwd);
+  if (onBranch.code !== 0) {
+    return { ok: false, code: 'checkout_changed', error: `Committed, not pushed: ${name} no longer has that commit. Push it from Source Control when ready.` };
+  }
+  if (setUpstream) {
+    const pushed = await git(['push', 'origin', `${sha}:refs/heads/${name}`], cwd);
+    if (pushed.code !== 0) return { ok: false, error: processError(pushed) };
+    const tracked = await git(['branch', `--set-upstream-to=origin/${name}`, name], cwd);
+    if (tracked.code !== 0) return { ok: true, stdout: (pushed.stdout ?? '').trim(), warning: 'Pushed, but the upstream could not be set.' };
+    return { ok: true, stdout: (pushed.stdout ?? '').trim() };
+  }
+  const remote = await git(['config', '--get', `branch.${name}.remote`], cwd);
+  const merge = await git(['config', '--get', `branch.${name}.merge`], cwd);
+  const remoteName = (remote.stdout ?? '').trim();
+  const mergeRef = (merge.stdout ?? '').trim();
+  if (remote.code !== 0 || merge.code !== 0 || !remoteName || !mergeRef.startsWith('refs/heads/')) {
+    return { ok: false, code: 'no_upstream', error: `${name} has no upstream branch to push to.` };
+  }
+  const pushed = await git(['push', remoteName, `${sha}:${mergeRef}`], cwd);
+  if (pushed.code !== 0) return { ok: false, error: processError(pushed) };
+  return { ok: true, stdout: (pushed.stdout ?? '').trim() };
+}
+
+export async function push({ cwd, setUpstream, branch, expectedSha } = {}) {
   const repo = await requireGitRepo(cwd);
   if (!repo.ok) return repo;
+
+  if (expectedSha !== undefined) {
+    if (typeof expectedSha !== 'string' || !SHA_RE.test(expectedSha) || typeof branch !== 'string' || !branch.trim()) {
+      return { ok: false, error: 'A pinned push needs the commit and its branch' };
+    }
+    return pushAcknowledged(repo.cwd, { setUpstream: Boolean(setUpstream), branch, sha: expectedSha });
+  }
 
   const args = ['push'];
   if (setUpstream) {
@@ -1465,16 +1543,23 @@ export async function checkout({ cwd, branch, create, startPoint } = {}) {
   const name = create ? slugifyGitRefName(branch, 'branch') : branch.trim();
   const mirrorBranch = await mirrorBranchForCheckout(repo.cwd);
   if (mirrorBranch && (create || name !== mirrorBranch)) return { ok: false, error: `This chat’s worktree uses ${mirrorBranch}. Open another checkout to switch branches.` };
+  if (name.startsWith('-')) return { ok: false, error: 'Invalid branch name' };
+  // Branch-only: `git checkout <name>` would restore a file of that name over local edits (#1473).
   const args = create
-    ? ['checkout', '-b', name]
-    : ['checkout', name];
+    ? ['switch', '-c', name]
+    : ['switch', name];
   if (create && startPoint && typeof startPoint === 'string' && startPoint.trim()) {
+    if (startPoint.trim().startsWith('-')) return { ok: false, error: 'Invalid start point' };
     args.push(startPoint.trim());
   }
   const result = await withWorktreeMutation(repo.cwd, () => git(args, repo.cwd));
   if (result.code !== 0) {
-    return { ok: false, error: processError(result) };
+    const message = processError(result);
+    return { ok: false, error: message, ...(/invalid reference|not a valid (?:object name|ref)|did not match any/i.test(message) ? { code: 'missing_ref' } : {}) };
   }
+  const head = await git(['symbolic-ref', '--short', '-q', 'HEAD'], repo.cwd);
+  const actual = head.code === 0 ? (head.stdout ?? '').trim() : 'HEAD';
+  if (actual !== name) return { ok: false, code: 'partial', branch: actual, error: `The checkout is on ${actual}, not ${name}.` };
 
   return { ok: true, branch: name };
 }

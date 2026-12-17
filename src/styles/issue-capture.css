@@ -153,7 +153,7 @@
 .mn-capture__destination:focus-visible,
 .mn-capture__submit:focus-visible,
 .mn-capture__chip-remove:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -296,7 +296,7 @@
 }
 
 .mn-capture__expand-and-create:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 

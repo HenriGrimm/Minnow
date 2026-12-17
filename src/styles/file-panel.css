@@ -878,7 +878,7 @@
 
 .file-viewer-editor-mount .mn-editor-search__toggle-input:focus-visible + .mn-editor-search__toggle-label,
 .file-viewer-body .mn-editor-search__toggle-input:focus-visible + .mn-editor-search__toggle-label {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -1px;
 }
 
@@ -1214,7 +1214,7 @@
 }
 
 .file-viewer-recent__open:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -1275,7 +1275,7 @@
 }
 
 .file-viewer-recent__remove:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
   opacity: 1;
 }
@@ -1314,7 +1314,7 @@
 }
 
 .file-tree-readiness-action:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -1336,7 +1336,7 @@
 }
 
 .file-viewer-recent__clear:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -1789,7 +1789,7 @@
 
 .file-tree-folder-locate:focus-visible,
 .file-tree-add-folder:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -1910,7 +1910,7 @@
 }
 
 .file-tree-move-confirm__btn:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -1985,7 +1985,7 @@
 }
 
 .file-tree-row--focused {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -2023,7 +2023,7 @@
 }
 
 .file-tree-context-menu__item:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 

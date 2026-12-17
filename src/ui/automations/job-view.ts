@@ -9,6 +9,7 @@ import {
   fetchPrReviewQueue,
   fetchSchedulerRuns,
   fetchWatchedGithubIssues,
+  pinAutomationRun,
   retryPrReviewPull,
   retryWatchedGithubIssue,
   automationsPausedText,
@@ -24,16 +25,17 @@ import {
   type SchedulerRun,
   type WatchedGithubIssue,
 } from '../../scheduler/client';
-import { formatSchedulerRunSummary, resolveSchedulerRunChatId } from '../../scheduler/run-summary';
+import { formatSchedulerRunSummary } from '../../scheduler/run-summary';
 import { PR_PASS_ACTIONS, presetCapabilities } from '../../lib/automation-presets.mjs';
 import { formatModelLabel } from '../../lib/format-model-label';
 import { appConfirm } from '../app-dialog';
 import { createEmbeddedChatTranscript } from '../embedded-chat-transcript';
-import { findChatById, loadSessionsFromStorage, sessionState } from '../../state/sessions';
+import { runFailureView, runFollowUpDraft, runGroup, type RunFailureView, type RunGroup } from './run-follow-up';
+import '../../styles/turn-failure-card.css';
 import { setWorkspacePath } from '../../config/workspace-api';
 import { getWorkspacePath, setWorkspaceFromServer } from '../../state/workspace';
 import { launchApp } from '../../os/router';
-import { applyWorkspaceScopedSession, switchChat } from '../sidebar';
+import { applyWorkspaceScopedSession, createChat } from '../sidebar';
 import type { Chat, Message } from '../../types';
 import {
   button, chip, clockTime, displayPath, el, elapsedText, enter, icon, liveDot, runTone, statusWord, streamingText, untilText,
@@ -74,31 +76,33 @@ function phaseTone(phase: string): 'ok' | 'fail' | 'skip' | 'warn' | 'run' {
   return 'run';
 }
 
-async function openRunChatInCode(chatId: string, notify: JobViewOptions['notify']): Promise<void> {
-  try {
-    await loadSessionsFromStorage({ force: true });
-  } catch {
-    notify('err', 'Could not reload chats from the server.');
-    return;
-  }
-  const chat = findChatById(chatId);
-  if (!chat) {
-    notify('err', 'The chat for this run is not available yet.');
-    return;
-  }
-  const chatWorkspace = chat.workspacePath?.trim();
-  if (chatWorkspace && chatWorkspace !== getWorkspacePath()) {
+/**
+ * Follow a run up in a new Code chat. The run's own chat stays with the
+ * automation; the new chat starts with its last reply quoted in the composer.
+ */
+async function continueRunInNewChat(workspacePath: string | undefined, draft: string, notify: JobViewOptions['notify']): Promise<void> {
+  const target = workspacePath?.trim();
+  if (target && target !== getWorkspacePath()) {
     try {
-      setWorkspaceFromServer(await setWorkspacePath(chatWorkspace));
-      await applyWorkspaceScopedSession(chatWorkspace);
+      setWorkspaceFromServer(await setWorkspacePath(target));
+      await applyWorkspaceScopedSession(target);
     } catch (err) {
       notify('err', err instanceof Error ? err.message : String(err));
       return;
     }
   }
-  launchApp('code');
-  if (sessionState?.activeId !== chatId) await switchChat(chatId);
+  launchApp('code', { codeSection: 'chat' });
+  await createChat((input) => {
+    if (!input) return;
+    input.value = draft;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  });
 }
+
+/** Matches the server's retention: newest 50 runs or 30 days, whichever keeps more. */
+const RETENTION_TEXT = '50-run, 30-day';
 
 export function renderJobView(options: JobViewOptions): JobViewHandle {
   let job = options.job;
@@ -297,7 +301,7 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
       if (!issues.length) list.append(el('p', 'auto-list__none', 'No issues labeled minnow yet.'));
       for (const issue of issues.slice(0, 12)) {
         const tone = issue.phase === 'complete' ? 'ok' : issue.phase === 'blocked' ? 'warn' : 'run';
-        const retry = issue.phase === 'blocked' ? button('Retry', { small: true, variant: 'ghost' }) : undefined;
+        const retry = issue.phase === 'blocked' ? button('Try again', { small: true, variant: 'ghost' }) : undefined;
         retry?.addEventListener('click', (event) => {
           event.stopPropagation();
           void retryWatchedGithubIssue(job.id, issue.number).then(() => { options.notify('ok', `Issue #${issue.number} will retry on the next poll`); void loadSideData(true); })
@@ -308,22 +312,39 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
           onClick: issue.prUrl ? () => window.open(issue.prUrl, '_blank', 'noopener') : undefined }));
       }
     }
-    const visible = runs.filter((run) => showQuiet || !run.quiet || run.id === selectedRunId || run.status === 'running');
-    const quietCount = runs.filter((run) => run.quiet).length;
-    listSection('Runs', runs.length);
-    if (!runs.length) list.append(el('p', 'auto-list__none', job.schedule.kind === 'manual' ? 'No runs yet. Press Run now.' : 'No runs yet.'));
-    for (const run of visible) {
+    // Runs read like an inbox: what needs you first, then what found
+    // something, and the quiet checks folded into one line.
+    if (!runs.length) {
+      listSection('Runs', 0);
+      list.append(el('p', 'auto-list__none', job.schedule.kind === 'manual' ? 'No runs yet. Press Run now.' : 'No runs yet.'));
+      return;
+    }
+    const grouped: Record<RunGroup, SchedulerRun[]> = { running: [], needs: [], findings: [], quiet: [] };
+    for (const run of runs) grouped[runGroup(run)].push(run);
+    const runItem = (run: SchedulerRun): HTMLElement => {
       const tone = runTone({ status: run.status, quiet: Boolean(run.quiet) });
       const summary = run.status === 'running' ? (job.live?.headline || job.live?.step || 'Running') : run.headline || formatSchedulerRunSummary(run, 90);
       const when = run.completedAt ? `${clockTime(run.startedAt)} · ${elapsedText(run.startedAt, run.completedAt)}` : clockTime(run.startedAt);
-      list.append(listItem({ title: summary === '—' ? statusWord(run.status, run.quiet) : summary, sub: `${statusWord(run.status, run.quiet)} · ${when}${run.trigger === 'manual' ? ' · by you' : ''}`,
-        tone: tone === 'idle' ? undefined : tone, selected: run.id === selectedRunId, onClick: () => selectRun(run.id, null, true) }));
+      return listItem({ title: summary === '—' ? statusWord(run.status, run.quiet) : summary, sub: `${statusWord(run.status, run.quiet)} · ${when}${run.trigger === 'manual' ? ' · by you' : ''}${run.pinned ? ' · kept' : ''}`,
+        tone: tone === 'idle' ? undefined : tone, selected: run.id === selectedRunId, onClick: () => selectRun(run.id, null, true) });
+    };
+    const sections: [RunGroup, string][] = [['running', 'Running'], ['needs', 'Needs you'], ['findings', 'Findings']];
+    for (const [group, label] of sections) {
+      if (!grouped[group].length) continue;
+      listSection(label, grouped[group].length);
+      for (const run of grouped[group]) list.append(runItem(run));
     }
-    if (quietCount) {
-      const toggle = el('button', 'auto-list__toggle', showQuiet ? 'Hide quiet checks' : `${quietCount} quiet check${quietCount === 1 ? '' : 's'} had nothing to do`);
+    const quiet = grouped.quiet;
+    if (quiet.length) {
+      const selectedQuiet = quiet.some((run) => run.id === selectedRunId);
+      const open = showQuiet || selectedQuiet;
+      const toggle = el('button', 'auto-list__toggle', `Nothing to do · ${quiet.length}`);
       toggle.type = 'button';
-      toggle.addEventListener('click', () => { showQuiet = !showQuiet; renderList(); });
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.title = open ? 'Hide the quiet checks' : 'Show the checks that found nothing to do';
+      toggle.addEventListener('click', () => { showQuiet = !open; renderList(); });
       list.append(toggle);
+      if (open) for (const run of quiet) list.append(runItem(run));
     }
   }
 
@@ -331,7 +352,7 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
     const tone = phaseTone(row.phase);
     let trailing: HTMLElement | undefined;
     if (row.phase === 'blocked') {
-      trailing = button('Retry', { small: true, variant: 'ghost' });
+      trailing = button('Try again', { small: true, variant: 'ghost' });
       trailing.addEventListener('click', (event) => {
         event.stopPropagation();
         void retryPrReviewPull(job.id, row.number).then(() => { options.notify('ok', `#${row.number} will be reviewed again on the next run`); void loadSideData(true); })
@@ -535,14 +556,81 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
       if (counts.toolCalls) working.append(el('span', 'auto-muted', ` · ${counts.filesRead} read · ${counts.filesEdited} edited · ${counts.commands} commands`));
       footer.append(working, el('span', 'auto-spacer'), stop);
     } else if (run) {
-      const chatId = resolveSchedulerRunChatId(run);
+      const failure = runFailureView(run);
+      if (failure) runHead.append(runFailureCard(failure));
       footer.append(el('span', 'auto-muted', `${statusWord(run.status, run.quiet)}${run.completedAt ? ` · ${elapsedText(run.startedAt, run.completedAt)}` : ''}`), el('span', 'auto-spacer'));
-      if (chatId) {
-        const open = button('Continue in Code', { icon: 'appCode' });
-        open.addEventListener('click', () => void openRunChatInCode(chatId, options.notify));
-        footer.append(open);
-      }
+      const pin = button(run.pinned ? 'Kept' : 'Keep', { variant: 'ghost', icon: 'pin' });
+      pin.setAttribute('aria-pressed', String(Boolean(run.pinned)));
+      pin.title = run.pinned ? 'This run is kept until you unpin it' : `Keep this run past the ${RETENTION_TEXT} history`;
+      pin.addEventListener('click', () => {
+        pin.disabled = true;
+        void pinAutomationRun(job.id, run.id, !run.pinned).then((next) => {
+          runs = runs.map((row) => row.id === next.id ? { ...row, pinned: next.pinned } : row);
+          if (detail?.run?.id === next.id) detail = { ...detail, run: { ...detail.run, pinned: next.pinned } };
+          options.notify('ok', next.pinned ? 'This run will be kept' : 'This run follows the normal history again');
+          renderCenter();
+        }).catch((error) => {
+          pin.disabled = false;
+          options.notify('err', error instanceof Error ? error.message : String(error));
+        });
+      });
+      footer.append(pin);
+      const follow = button('Continue in a new chat', { icon: 'appCode' });
+      follow.title = 'Open a new Code chat that starts from this run\'s last reply';
+      follow.addEventListener('click', () => void continueRunInNewChat(job.workspacePath, runFollowUpDraft(job.label, run, messages), options.notify));
+      footer.append(follow);
     }
+  }
+
+  /** Same card a failed chat turn shows: what happened, Try again, and the raw error on request. */
+  function runFailureCard(view: RunFailureView): HTMLElement {
+    const card = el('section', 'chat-turn-failure auto-run-failure');
+    card.setAttribute('role', 'group');
+    card.setAttribute('aria-label', 'Run failed');
+    const ico = el('span', 'chat-turn-failure__icon');
+    ico.append(icon('warning', 16));
+    const textCol = el('div', 'chat-turn-failure__body');
+    textCol.append(el('p', 'chat-turn-failure__title', view.title), el('p', 'chat-turn-failure__text', view.body));
+    const actions = el('div', 'chat-turn-failure__actions');
+    const retry = el('button', 'chat-turn-failure__btn chat-turn-failure__btn--primary', 'Try again');
+    retry.type = 'button';
+    const statusLine = el('span', 'chat-turn-failure__status');
+    statusLine.setAttribute('role', 'status');
+    retry.addEventListener('click', () => {
+      retry.disabled = true;
+      void (async () => {
+        try {
+          const result = await startAutomation(job.id);
+          if (!result.started) {
+            retry.disabled = false;
+            statusLine.textContent = result.reason === 'concurrency_cap' ? 'Two automations are already running. This one starts when a slot frees up.'
+              : result.reason === 'home_not_owned' && result.paused ? automationsPausedText(result.paused) : 'It is already running.';
+            return;
+          }
+          statusLine.textContent = 'Starting again…';
+          actions.hidden = true;
+          if (result.runId) selectRun(result.runId);
+          options.onChanged();
+        } catch (error) {
+          retry.disabled = false;
+          statusLine.textContent = error instanceof Error ? error.message : String(error);
+        }
+      })();
+    });
+    actions.append(retry);
+    textCol.append(actions, statusLine);
+    if (view.detail) {
+      const details = document.createElement('details');
+      details.className = 'chat-turn-failure__details';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Technical details';
+      const pre = document.createElement('pre');
+      pre.textContent = view.detail;
+      details.append(summary, pre);
+      textCol.append(details);
+    }
+    card.append(ico, textCol);
+    return card;
   }
 
   function parseVerdictWord(text: string): 'pass' | 'fail' | null {
@@ -612,7 +700,7 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
       ['Runs', triggerText(job)],
       ['Next', job.live ? 'After this run' : !job.enabled ? 'Paused' : job.schedule.kind === 'manual' ? 'When you start it' : untilText(job.nextRunAt) || '—'],
       ['Recent', recentSummary()],
-      ['Model', job.modelId ? formatModelLabel({ id: job.modelId }).optionText : 'Menubar default'],
+      ['Model', job.modelId ? formatModelLabel({ id: job.modelId }).optionText : 'Default model'],
       ['Workspace', job.workspacePath ? describeWorkspace(job.workspacePath) : 'Automations workspace'],
       ['Can', can],
     ]));

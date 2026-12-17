@@ -90,7 +90,7 @@ describe('renderPrReviewPanel', () => {
     const err = host.querySelector('.pr-review__error');
     assert.ok(err);
     assert.equal(err.textContent, 'gh is signed out');
-    const retry = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Retry');
+    const retry = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Try again');
     assert.ok(retry);
   });
 

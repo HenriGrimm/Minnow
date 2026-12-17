@@ -5,6 +5,7 @@ import { COMMAND_TIMEOUT_MS, runProcess } from '../process-runner.js';
 import {
   cancelRun,
   createBackgroundRun,
+  watchBackgroundStart,
   getRun,
   killProcessTree,
   stopActiveRun,
@@ -864,6 +865,8 @@ export async function toolStartBackgroundCommand(args) {
       ...(spawnEnv ? { env: spawnEnv } : {}),
     });
     if (started.error) return started.error;
+    const watched = await watchBackgroundStart(started.runId);
+    if (watched.failure) return watched.failure;
 
     const root = path.resolve(getEffectiveWorkspaceRoot());
     const startup = await readStartupGuide(root);

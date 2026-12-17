@@ -401,7 +401,7 @@ html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:no
 }
 
 .mn-graphite-workspace #osAppRail .sidebar-resizer--chat:focus-visible::after {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -583,10 +583,6 @@ html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:no
   font: 400 13px/1.45 var(--font-ui);
 }
 
-.mn-graphite-workspace .mn-os-app-rail__nav .mn-os-app-rail__btn[data-app-id='code'] {
-  display: none;
-}
-
 .mn-graphite-workspace .mn-os-app-rail__nav .mn-os-app-rail__btn:is(:hover, .is-active) {
   color: var(--mn-graphite-text, var(--mn-fg));
   background: var(--mn-graphite-hover, var(--mn-surface-elevated));
@@ -712,7 +708,7 @@ html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:no
 }
 
 .mn-graphite-local-model:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 

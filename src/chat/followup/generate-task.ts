@@ -66,7 +66,7 @@ export async function generateFollowupTask(
 ): Promise<FollowupTaskResult> {
   try {
     const utility = await loadUtilityModelConfig();
-    const override = utilityModelOverride(utility);
+    const override = utilityModelOverride(utility, options.chat);
     const modelId = override?.modelId || options.chat.modelId?.trim() || '';
     if (!modelId) return { task: null };
 

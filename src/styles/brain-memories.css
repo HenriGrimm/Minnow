@@ -216,7 +216,7 @@
 }
 
 .bm-switch input:focus-visible + .bm-switch__track {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -336,7 +336,7 @@
 }
 
 :is(.bm-btn, .bm-icon-btn, .bm-chip, .bm-seg__btn, .bm-legend__item, .bm-row__btn, .bm-meter):focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 

@@ -93,7 +93,7 @@
 }
 
 .experts-hdr-btn:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -147,7 +147,7 @@
 }
 
 .experts-card:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -377,7 +377,7 @@
 
 .experts-btn-primary:focus-visible,
 .experts-btn-ghost:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -444,7 +444,7 @@
 }
 
 .experts-brief-input:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 0;
   border-color: var(--mn-accent);
 }
@@ -582,7 +582,7 @@
 }
 
 .expert-scope-back:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 

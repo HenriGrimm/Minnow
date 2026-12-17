@@ -282,7 +282,7 @@ export function createServerChatExecutionHost({
           if (effect === 'read') {
             try { return await dispatchTool(name, args, { ...ctx, approvalGranted: allowed.permission === 'ask' }); }
             catch (error) {
-              if (isHostToolNotStartedError(error) && isChatToolDenial(error)) return toolError(error);
+              if (isHostToolNotStartedError(error) && (isChatToolDenial(error) || error.hostUnavailable)) return toolError(error);
               throw error;
             }
           }

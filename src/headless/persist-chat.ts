@@ -18,6 +18,8 @@ export interface PersistHeadlessChatInput {
   modelId: string;
   workAgentId?: string | null;
   history: Message[];
+  /** The automation run that wrote this chat; keeps it in Automations, out of Code. */
+  automation?: { jobId: string; runId: string };
 }
 
 /** Upsert one chat via PATCH /api/config/sessions (no whole-blob read/write). */
@@ -55,6 +57,7 @@ export async function persistHeadlessChat(input: PersistHeadlessChatInput): Prom
     workAgentId: input.workAgentId ?? undefined,
     workAgentAuto: !input.workAgentId,
     history: input.history,
+    ...(input.automation ? { automation: { ...input.automation } } : {}),
     lastStats: null,
     modelInfo: {},
     updatedAt: now,

@@ -13,6 +13,15 @@ export interface ModelBrowserGroup<T> {
   local: boolean;
   entries: T[];
   hasFavorites: boolean;
+  /** Set when the provider could not be reached: the tab is dimmed and its pane says what to do. */
+  problem?: { title: string; hint: string };
+}
+
+export interface ModelBrowserHooks {
+  /** Try the provider again. */
+  retry?: () => void;
+  /** Open Providers settings. */
+  openProviders?: () => void;
 }
 
 interface BrowserState {
@@ -40,6 +49,7 @@ export function renderModelProviderBrowser<T>(
   appendEntry: (list: HTMLUListElement, entry: T) => void,
   rerender: () => void,
   selectedProviderId?: string,
+  hooks: ModelBrowserHooks = {},
 ): void {
   const state = browsers.get(menu) ?? {};
   browsers.set(menu, state);
@@ -78,7 +88,7 @@ export function renderModelProviderBrowser<T>(
   pane.setAttribute('role', 'tabpanel');
   const tabs = new Map<string | typeof FAVORITES, HTMLButtonElement>();
   const isPhone = document.documentElement.classList.contains('mn-phone');
-  const defaultProvider = groups.find(group => group.id === selectedProviderId)?.id ?? groups[0]?.id;
+  const defaultProvider = groups.find(group => group.id === selectedProviderId)?.id ?? groups.find(group => !group.problem)?.id ?? groups[0]?.id;
 
   const sort = document.createElement('select');
   sort.className = 'model-browser-sort';
@@ -133,6 +143,38 @@ export function renderModelProviderBrowser<T>(
     list.setAttribute('aria-label', group ? `${group.label} models` : 'Favorite models');
     for (const entry of group?.entries ?? favorites) appendEntry(list, entry);
     pane.append(heading, list);
+    if (group?.problem) {
+      const note = document.createElement('div');
+      note.className = 'model-browser-problem';
+      note.setAttribute('role', 'status');
+      const title = document.createElement('p');
+      title.className = 'model-browser-problem__title';
+      title.textContent = group.problem.title;
+      const hint = document.createElement('p');
+      hint.className = 'model-browser-problem__hint';
+      hint.textContent = group.problem.hint;
+      const actions = document.createElement('div');
+      actions.className = 'model-browser-problem__actions';
+      if (hooks.retry) {
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'model-browser-problem__btn';
+        retry.textContent = 'Check again';
+        retry.addEventListener('click', () => hooks.retry?.());
+        actions.append(retry);
+      }
+      if (hooks.openProviders) {
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'model-browser-problem__btn';
+        open.textContent = 'Providers';
+        open.addEventListener('click', () => hooks.openProviders?.());
+        actions.append(open);
+      }
+      note.append(title, hint);
+      if (actions.childElementCount) note.append(actions);
+      list.replaceWith(note);
+    }
     if (!group && !favorites.length) {
       const empty = document.createElement('p');
       empty.className = 'model-browser-favorites-empty';
@@ -188,6 +230,12 @@ export function renderModelProviderBrowser<T>(
       mark.textContent = group.label.slice(0, 2).toUpperCase();
     }
     addTab(group.id, group.label, mark);
+    if (group.problem) {
+      const tab = tabs.get(group.id)!;
+      tab.classList.add('model-browser-provider--problem');
+      tab.setAttribute('aria-label', `${group.label}, ${group.problem.title}`);
+      tab.title = `${group.problem.title}. ${group.problem.hint}`;
+    }
   }
   columns.append(rail, pane);
   browse.append(columns);

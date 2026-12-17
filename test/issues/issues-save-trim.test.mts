@@ -108,7 +108,7 @@ test('an oversized board keeps a notice with Retry up and does not retry on its 
     notice.textContent ?? '',
     /Issues couldn't be saved \(the board is larger than 64 MB\)\. Your changes are still in this window\./,
   );
-  assert.ok([...notice.querySelectorAll('button')].some((button) => button.textContent?.trim() === 'Retry'));
+  assert.ok([...notice.querySelectorAll('button')].some((button) => button.textContent?.trim() === 'Try again'));
 
   await tick(2_300);
   assert.equal(putBodies.length, 1, 'a 413 is not retried automatically');

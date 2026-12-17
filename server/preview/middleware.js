@@ -1,6 +1,7 @@
 /**
  * Workspace file preview routes for the in-app browser panel.
  * GET /api/preview/ping — health
+ * GET /api/preview/reachable?url= — does a loopback dev server answer
  * GET /api/preview/file/* — stream a workspace file with safe path resolution
  */
 
@@ -8,6 +9,7 @@ import { foldersForRoot } from '../workspace/checkout-folders.js';
 import fsp from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import path from 'node:path';
+import net from 'node:net';
 import { validateAllowedWorkspaceRoot } from '../chats-workspace/paths.js';
 import { getMinnowHome } from '../config/home.js';
 import { getEffectiveWorkspaceRoot, runWithToolContext } from '../runtime/path-access.js';
@@ -18,6 +20,31 @@ import {
   isDocumentHtmlPreviewPath,
   renderDocumentPreviewHtml,
 } from './document-html.js';
+
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+
+/** `{ host, port }` for an http(s) URL on this computer, else null. */
+export function loopbackTarget(value) {
+  let url;
+  try { url = new URL(String(value ?? '')); } catch { return null; }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  const hostname = url.hostname.toLowerCase();
+  if (!LOOPBACK_HOSTS.has(hostname)) return null;
+  const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80));
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) return null;
+  return { host: hostname === 'localhost' ? 'localhost' : hostname.replace(/^\[|\]$/g, ''), port };
+}
+
+/** True when something accepts a TCP connection on host:port within the timeout. */
+export function portAnswers(host, port, timeoutMs = 1500) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host, port });
+    const done = (answer) => { socket.destroy(); resolve(answer); };
+    socket.setTimeout(timeoutMs, () => done(false));
+    socket.once('connect', () => done(true));
+    socket.once('error', () => done(false));
+  });
+}
 
 const PREVIEW_FILE_PREFIX = '/api/preview/file/';
 const PREVIEW_DOCUMENT_HTML_PREFIX = '/api/preview/document-html/';
@@ -172,6 +199,18 @@ export async function handlePreviewRequest(req, res, pathname, searchParams, dep
 
   if (pathname === '/api/preview/ping') {
     sendJson(res, 200, { ok: true });
+    return true;
+  }
+
+  // Whether a local dev server answers, so the preview can say so instead of
+  // showing a blank frame. Loopback only: this is not a general port scanner.
+  if (pathname === '/api/preview/reachable' && !deps?.isolated) {
+    const target = loopbackTarget(searchParams?.get('url'));
+    if (!target) {
+      sendJson(res, 400, { ok: false, error: 'Only http(s) addresses on this computer can be checked.' });
+      return true;
+    }
+    sendJson(res, 200, { ok: true, reachable: await portAnswers(target.host, target.port) });
     return true;
   }
 

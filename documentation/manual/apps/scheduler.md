@@ -2,6 +2,8 @@
 
 Open **Automations** from the command palette. Jobs run while Minnow is running, including in the tray. Scheduled runs missed while fully quit are skipped.
 
+The rail on the left lists **Overview** and each automation in the open workspace. **←** goes up one level: from an automation or a run back to Overview, and from Overview back to your chat.
+
 ## Test a job before scheduling it
 
 1. Select **New automation**, then **Custom**. Pick the project folder and the model the job should use.
@@ -21,4 +23,4 @@ Connect GitHub and select a checkout whose `origin` matches the repository. In *
 
 ## Diagnose a job
 
-Open **Needs you** for failures and blocked runs. Check the transcript for the exact missing input, failing command, or authentication error. Use **Retry** when the cause is fixed. A quiet run that found nothing to do appears in history without a notification. Pause a job to stop future polls and use **Stop run** for a currently running job.
+Open **Needs you** for failures and blocked runs. Check the transcript for the exact missing input, failing command, or authentication error. Use **Try again** when the cause is fixed. A quiet run that found nothing to do appears in history without a notification. Pause a job to stop future polls and use **Stop run** for a currently running job.

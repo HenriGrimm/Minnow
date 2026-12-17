@@ -268,7 +268,7 @@ html:not(.mn-mobile-app) body:is(
 .mn-toast__dismiss:focus-visible,
 .mn-toast__expand:focus-visible,
 .mn-toast-more:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 .mn-toast__timer {

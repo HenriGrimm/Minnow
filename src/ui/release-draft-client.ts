@@ -20,8 +20,9 @@ export async function writeReleaseDraft(
   onProgress: (message: string) => void,
 ): Promise<string> {
   signal.throwIfAborted();
-  const utility = utilityModelOverride(await loadUtilityModelConfig());
-  const picked = utility ?? readDefaultModelBinding();
+  const fallback = readDefaultModelBinding();
+  const utility = utilityModelOverride(await loadUtilityModelConfig(), fallback);
+  const picked = utility ?? fallback;
   if (!picked.modelId.trim()) throw new Error('Choose a utility model in Settings or a default model in the top bar.');
   const providerId = picked.providerId || (await resolveProvider()).id;
   let binding = await resolveLibraryRequestBinding(providerId, picked.modelId);

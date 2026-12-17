@@ -43,7 +43,7 @@ export function settingsForServeRetry(
 
 /** Button label: one specific Retry when the server attached a payload. */
 export function retryLabelForServe(serve: ServeRecord): string {
-  return serve.failure?.suggestedSettings ? 'Retry with suggested settings' : 'Retry';
+  return serve.failure?.suggestedSettings ? 'Try again with suggested settings' : 'Try again';
 }
 
 /** Short title-case label for chips and the header. */

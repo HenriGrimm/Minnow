@@ -25,7 +25,7 @@
     {
       "id": "browser-automation",
       "label": "Browser Automation",
-      "description": "Drive Minnow's visible preview or isolated Agent Browser for login flows, SPAs, and screenshots. Use when fetch tools are insufficient or the user mentions browser automation.",
+      "description": "Browse in your own private browser (logins, SPAs, flows, screenshots) and show pages in the user's visible browser. Use when fetch tools are insufficient or the user mentions browser automation.",
       "source": "builtin",
       "disableModelInvocation": false
     },

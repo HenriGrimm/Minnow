@@ -207,3 +207,62 @@ describe('execute_command background lifecycle', () => {
     );
   });
 });
+
+describe('execute_command background early exit', () => {
+  let homeDir;
+
+  before(async () => {
+    homeDir = setTestHome(process.env, 'minnow-test-exec-early-exit');
+    await ensureMinnowLayout();
+    await initWorkspaceRoot();
+    await setWorkspaceRoot(repoRoot);
+  });
+
+  after(async () => {
+    await rmTestHome(homeDir);
+  });
+
+  it('reports a command that dies right after start as a failure with its output', async () => {
+    const { result } = await executeServerTool('execute_command', {
+      command: 'node -e "console.error(\'listen EADDRINUSE: address already in use :::4317\'); process.exit(1)"',
+      background: true,
+      cwd: '.',
+      allow_unsandboxed: true,
+    }, { workspaceRoot: repoRoot });
+    assert.match(result, /^Error: The command exited with code 1 right after it started/);
+    assert.match(result, /EADDRINUSE/);
+    assert.match(result, /runId: /);
+  });
+
+  it('reports a command that finishes cleanly during the watch with its pid and output', async () => {
+    const { result } = await executeServerTool('execute_command', {
+      command: 'node -e "console.log(\'quick-done\')"',
+      background: true,
+      cwd: '.',
+      allow_unsandboxed: true,
+    }, { workspaceRoot: repoRoot });
+    const done = JSON.parse(result);
+    assert.equal(done.ok, true);
+    assert.equal(done.finished, true);
+    assert.equal(done.exitCode, 0);
+    assert.ok(done.pid, 'pid is kept for a run that already ended');
+    assert.ok(done.startedAt);
+    assert.match(done.output, /quick-done/);
+  });
+
+  it('still reports a long-running command as started', async () => {
+    const { result } = await executeServerTool('execute_command', {
+      command: longRunningCommand(),
+      background: true,
+      cwd: '.',
+      allow_unsandboxed: true,
+    }, { workspaceRoot: repoRoot });
+    const started = JSON.parse(result);
+    try {
+      assert.equal(started.ok, true);
+      assert.equal(started.background, true);
+    } finally {
+      await stopActiveRun(started.runId);
+    }
+  });
+});

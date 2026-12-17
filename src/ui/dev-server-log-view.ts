@@ -28,6 +28,8 @@ interface ServerLogBuffer {
   label: string;
 }
 
+/** Bumped on teardown; a sync or stream from an older screen instance must not publish. */
+let viewGeneration = 0;
 const buffers = new Map<string, ServerLogBuffer>();
 let activeServerId: string | null = null;
 let tabsHost: HTMLElement | null = null;
@@ -177,6 +179,7 @@ export function setActiveLogServer(serverId: string): void {
 export async function syncDevServerLogs(
   servers: { id: string; name: string; runId: string | null; command: string | null }[],
 ): Promise<void> {
+  const generation = viewGeneration;
   syncEmptyState(servers.length > 0);
   renderTabs(servers.map((s) => ({ id: s.id, name: s.name })));
   if (!activeServerId || !servers.some((s) => s.id === activeServerId)) {
@@ -206,10 +209,13 @@ export async function syncDevServerLogs(
     }
     if (buf.runId === s.runId && buf.abort) continue;
     await attachServerStream(s.id, s.runId, s.command ?? s.name);
+    // The screen closed (or reopened) while history loaded: this sync is stale.
+    if (generation !== viewGeneration) return;
   }
 }
 
 async function attachServerStream(serverId: string, runId: string, label: string): Promise<void> {
+  const generation = viewGeneration;
   const buf = ensureBuffer(serverId);
   stopServerStream(serverId);
   buf.runId = runId;
@@ -218,16 +224,20 @@ async function attachServerStream(serverId: string, runId: string, label: string
   delete buf.el.dataset.truncated;
   buf.displayBytes = 0;
   buf.stickToBottom = true;
+  // Own the stream before the history fetch, so closing the screen during the
+  // fetch cancels it and no late subscription starts.
+  const abort = new AbortController();
+  buf.abort = abort;
+  const current = () => !abort.signal.aborted && generation === viewGeneration && buffers.get(serverId) === buf && buf.runId === runId;
 
-  const prior = await fetchTerminalLog(runId);
+  const prior = await fetchTerminalLog(runId, abort.signal).catch(() => null);
+  if (!current()) return;
   if (prior) {
     appendText(buf, prior.endsWith('\n') ? prior : `${prior}\n`, 'stdout');
   } else {
     appendText(buf, `$ ${label}\n`, 'stdout');
   }
 
-  const abort = new AbortController();
-  buf.abort = abort;
   const chatId = getActiveChat()?.id ?? '';
 
   void (async () => {
@@ -238,7 +248,7 @@ async function attachServerStream(serverId: string, runId: string, label: string
       await streamTerminalRun(
         runId,
         (ev) => {
-          if (buffers.get(serverId)?.runId !== runId) return;
+          if (!current()) return;
           if (ev.type === 'stdout') appendText(buf, ev.text, 'stdout');
           else if (ev.type === 'stderr') appendText(buf, ev.text, 'stderr');
           else if (ev.type === 'exit') {
@@ -290,8 +300,9 @@ function stopServerStream(serverId: string): void {
   buf.runId = null;
 }
 
-/** Tear down all streams when the screen closes. */
+/** Tear down all streams when the screen closes. Any sync still loading history becomes stale. */
 export function teardownDevServerLogView(): void {
+  viewGeneration += 1;
   for (const id of [...buffers.keys()]) {
     stopServerStream(id);
     buffers.get(id)?.el.remove();

@@ -154,7 +154,7 @@
 .dev-server-ports__scope:focus-visible,
 .dev-server-screen__form input:focus-visible,
 .dev-server-screen__form select:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -260,7 +260,7 @@
 }
 
 .dev-server-screen__section-toggle:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 
@@ -366,7 +366,7 @@
 }
 
 .dev-server-screen__row-main:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 3px;
   border-radius: 2px;
 }
@@ -637,7 +637,7 @@
 }
 
 .dev-server-screen__advanced summary:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 4px;
 }
 
@@ -684,7 +684,7 @@
 }
 
 .dev-server-screen__inline-check:has(input:focus-visible) {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
   border-radius: var(--mn-radius-sm);
 }
@@ -895,7 +895,7 @@
 }
 
 .dev-server-ports__sort:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
 }
 

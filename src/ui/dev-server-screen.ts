@@ -260,7 +260,11 @@ function resolveWorktreePathForServer(item: DevServerListItem): string {
   return item.folder?.path ?? ws;
 }
 
+/** Bumped on every lookup and on close: only the newest lookup, for the open screen, may publish. */
+let worktreeLookupGeneration = 0;
+
 async function refreshWorktreeOptions(): Promise<void> {
+  const generation = ++worktreeLookupGeneration;
   const ws = getWorkspacePath().trim();
   const found = new Map<string, ParsedWorktree[]>();
   if (ws) await Promise.all(getWorkspaceFolders().map(async (folder) => {
@@ -269,6 +273,9 @@ async function refreshWorktreeOptions(): Promise<void> {
       ? filterUserFacingWorktrees(parseWorktreeListPorcelain(list.output), folder.path)
       : [{ path: folder.path, head: '', detached: false }]);
   }));
+  // A slower lookup for workspace A must not overwrite B's options after a
+  // switch, or fill a screen that closed or reopened meanwhile.
+  if (generation !== worktreeLookupGeneration || !isDevServerScreenOpen() || getWorkspacePath().trim() !== ws) return;
   knownWorktrees.clear();
   for (const [key, list] of found) knownWorktrees.set(key, list);
 }
@@ -860,6 +867,7 @@ export function closeDevServerScreen(options?: {
   portsScopeFilter = 'all';
   portsSort = { ...DEFAULT_PORTS_LIST_SORT };
   knownWorktrees.clear();
+  worktreeLookupGeneration += 1;
   pendingWorktreeById.clear();
   syncRailButton();
 
@@ -925,4 +933,14 @@ export function initDevServerScreen(): void {
   if (window.location.hash === '#/app/code/dev-server') {
     void openDevServerScreen();
   }
+}
+
+/** Workspace folders whose worktree options are loaded (unit tests). */
+export function knownWorktreeFoldersForTests(): string[] {
+  return [...knownWorktrees.keys()];
+}
+
+/** Run the worktree lookup directly (unit tests). */
+export function refreshWorktreeOptionsForTests(): Promise<void> {
+  return refreshWorktreeOptions();
 }

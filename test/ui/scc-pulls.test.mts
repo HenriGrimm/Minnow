@@ -342,7 +342,7 @@ test('Source Control offers a repository discovery retry when the workspace scan
       ? { ok: false, error: 'not a git repository' }
       : { ok: true, current: 'main', local: ['main'] });
   }) as typeof fetch;
-  setWorkspaceFromServer({ path: workspace, label: 'Retry', isDefault: false });
+  setWorkspaceFromServer({ path: workspace, label: 'Try again', isDefault: false });
   const area = document.createElement('main');
   area.id = 'sourceControlView';
   document.body.append(area);

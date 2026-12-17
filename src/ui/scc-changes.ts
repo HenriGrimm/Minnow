@@ -60,6 +60,8 @@ export function createChangesView(ctx: SccContext): SccView {
 
   let selection: Selection | null = null;
   let busy = false;
+  /** True from the first click of Commit until its push (if any) settles. */
+  let committing = false;
   let destroyed = false;
   let generateAbort: AbortController | null = null;
   let showInitialDiff = true;
@@ -400,7 +402,7 @@ export function createChangesView(ctx: SccContext): SccView {
     if (paths.length === 0) return;
 
     const confirmed = await appConfirm(
-      `Discard changes to ${paths.length} file${paths.length === 1 ? '' : 's'}? This cannot be undone.`,
+      `Discard changes to ${paths.length} file${paths.length === 1 ? '' : 's'}? New files move to the trash. Edits to tracked files cannot be undone.`,
       { title: 'Discard all changes', confirmLabel: 'Discard all', danger: true },
     );
     if (!confirmed || destroyed || cwd !== effectiveCwd()) return;
@@ -428,25 +430,31 @@ export function createChangesView(ctx: SccContext): SccView {
 
   async function runCommit(andPush: boolean): Promise<void> {
     const message = messageInput.value.trim();
-    if (!message || busy || generateAbort) return;
+    // Claim the commit before the first await so a second click (or Enter)
+    // while staging is in flight cannot start a second commit.
+    if (!message || busy || committing || generateAbort) return;
+    committing = true;
+    const cwd = ctx.getCwd();
+    setCommitBusy(true, lastCounts.staged === 0 ? 'Staging…' : 'Committing…');
 
-    if (lastCounts.staged === 0) {
-      const staged = await runGitUiOp(() => gitStageAll(ctx.getCwd()), {
-        label: 'Staging…',
-        ctx: gitUiCtx(ctx.getCwd(), ctx.getBranch()),
-        skipSuccessToast: true,
-      });
-      if (!staged.ok) return;
-    }
-
-    setCommitBusy(true, andPush ? 'Committing…' : 'Committing…');
     try {
+      if (lastCounts.staged === 0) {
+        const staged = await runGitUiOp(() => gitStageAll(cwd), {
+          label: 'Staging…',
+          ctx: gitUiCtx(cwd, ctx.getBranch()),
+          skipSuccessToast: true,
+        });
+        if (!staged.ok || destroyed) return;
+      }
+
+      setCommitBusy(true, 'Committing…');
+      let made: GitOpResult | null = null;
       const committed = await run(
-        () => gitCommit({ message, cwd: ctx.getCwd() }),
+        async () => (made = await gitCommit({ message, cwd })),
         andPush ? undefined : 'Committed',
         'Committing…',
       );
-      if (!committed) return;
+      if (!committed || destroyed) return;
 
       messageInput.value = '';
       selection = null;
@@ -455,11 +463,23 @@ export function createChangesView(ctx: SccContext): SccView {
         return;
       }
 
+      // Push exactly the commit just made, to the branch it was made on, even
+      // if someone switches branches while the push is starting.
+      const sha = (made as GitOpResult | null)?.sha;
+      const branch = (made as GitOpResult | null)?.branch;
+      const acknowledged = sha && branch ? { sha, branch } : null;
       setCommitBusy(true, 'Pushing…');
-      await run(() => pushWithPublishPrompt(ctx.getCwd()), 'Committed and pushed', 'Pushing…');
+      await run(
+        () => pushWithPublishPrompt(cwd, undefined, undefined, acknowledged),
+        'Committed and pushed',
+        'Pushing…',
+      );
     } finally {
-      setCommitBusy(false);
-      syncCommitButtons();
+      committing = false;
+      if (!destroyed) {
+        setCommitBusy(false);
+        syncCommitButtons();
+      }
     }
   }
 

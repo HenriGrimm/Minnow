@@ -433,6 +433,7 @@ export async function openIssuesEmbeddedInCode(options?: { issueId?: string }): 
   area.classList.add(CHAT_AREA_ISSUES_CLASS);
   document.getElementById('mainColumn')?.classList.add(MAIN_COLUMN_ISSUES_CLASS);
   root.classList.add(ISSUES_EMBEDDED_CLASS);
+  root.inert = false;
 
   bindEmbedEscape();
   await openIssues({ issueId: options?.issueId, embedded: true });
@@ -1360,6 +1361,7 @@ function renderList(mount: HTMLElement, _issues: IssueCard[]): void {
   const ordered = visibleIssueOrder();
   const list = document.createElement('div');
   list.className = 'issues-list';
+  list.dataset.viewEntry = '.issues-row[tabindex="0"]';
 
   for (const group of grouped) {
     const section = document.createElement('section');

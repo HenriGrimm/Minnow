@@ -71,7 +71,7 @@ test('workspace update badge and popover track an in-app CLI install', async () 
   release();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.match(panel.textContent!, /Finish active Claude Code work/);
-  assert.equal(button.textContent, 'Retry');
+  assert.equal(button.textContent, 'Try again');
 
   fail = false;
   button.click();

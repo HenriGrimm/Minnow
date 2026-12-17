@@ -33,6 +33,8 @@ export interface HeadlessRunCliOptions {
   persistChat: boolean;
   chatId: string | null;
   chatName: string | null;
+  /** Automation job that owns the persisted chat (`--automation-job`). */
+  automationJobId?: string | null;
   /** Scheduled job subprocess — adds guidance to avoid routine memory_save calls. */
   schedulerRun: boolean;
   allowChatCreate: boolean;
@@ -90,6 +92,7 @@ Session:
   --client-request-id <id>  Retry an existing managed message receipt without duplicates
   --wait-timeout <s>      Managed command wait deadline; expiry keeps accepted work running
   --chat-name <label>     Sidebar title for the persisted chat (default: Headless run)
+  --automation-job <id>   Mark the persisted chat as a run of this automation (kept out of Code)
   --scheduler-run         Automations job context (suppress routine memory_save)
   --allow-chat-create     Let the agent open new top-level chats without asking (automations)
 
@@ -152,6 +155,7 @@ export function parseRunArgs(argv: string[]): { ok: true; options: HeadlessRunCl
       'persist-chat': { type: 'boolean', default: false },
       'chat-id': { type: 'string' },
       'chat-name': { type: 'string' },
+      'automation-job': { type: 'string' },
       'scheduler-run': { type: 'boolean', default: false },
       'allow-chat-create': { type: 'boolean', default: false },
       'chat-action': { type: 'string' },
@@ -198,6 +202,8 @@ export function parseRunArgs(argv: string[]): { ok: true; options: HeadlessRunCl
   if (values['stream-json'] && (values.json || values.stream)) return { ok: false, message: '--stream-json cannot be combined with --json or --stream; use --json-out for the result artifact' };
   const chatId = values['chat-id'] ? String(values['chat-id']).trim() : null;
   const chatName = values['chat-name'] ? String(values['chat-name']).trim() : null;
+  const automationJobId = values['automation-job'] ? String(values['automation-job']).trim() : null;
+  if (automationJobId && !/^[A-Za-z0-9_.:-]{1,160}$/.test(automationJobId)) return { ok: false, message: '--automation-job must be a job id' };
   const chatAction = values['chat-action'] ? String(values['chat-action']).trim() : undefined;
   const clientRequestId = values['client-request-id'] ? String(values['client-request-id']).trim() : null;
   const waitTimeoutSec = values['wait-timeout'] === undefined ? 0 : Number(values['wait-timeout']);
@@ -235,6 +241,7 @@ export function parseRunArgs(argv: string[]): { ok: true; options: HeadlessRunCl
       persistChat,
       chatId,
       chatName,
+      ...(automationJobId ? { automationJobId } : {}),
       schedulerRun: Boolean(values['scheduler-run']),
       allowChatCreate: Boolean(values['allow-chat-create']),
       token: values.token ? String(values.token).trim() : null,

@@ -76,7 +76,7 @@ export function createGitChangeSelection(options: Options) {
     const paths = [...new Set(changes.map((entry) => entry.path))];
     if (!current() || !paths.length || busy) return;
     const confirmed = await appConfirm(
-      `Discard ${paths.length === 1 ? `changes to ${paths[0]}` : `${paths.length} selected changes`}${options.repo ? ` in ${options.repo()}` : ''}? Untracked files will be deleted. This cannot be undone.`,
+      `Discard ${paths.length === 1 ? `changes to ${paths[0]}` : `${paths.length} selected changes`}${options.repo ? ` in ${options.repo()}` : ''}? New files move to the trash. Edits to tracked files cannot be undone.`,
       { title: 'Discard changes', confirmLabel: 'Discard', danger: true },
     );
     if (!confirmed || capturedRevision !== revision) return;

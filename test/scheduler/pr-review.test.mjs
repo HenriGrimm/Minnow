@@ -56,7 +56,7 @@ function harness({ pulls = [pull(1)], comments = {}, verdicts = {}, config = {},
     cleanupWorktree: async () => {},
     runReviewer: async ({ role }) => ({ runId: `run-${role}`, status: 'completed', assistantFinal: verdicts[role] ?? PASS }),
     merge: async (n, opts) => { merges.push({ n, ...opts }); },
-    review: async (n, event) => { reviews.push({ n, event }); },
+    review: async (n, event, _body, sha) => { reviews.push({ n, event, ...(sha ? {} : { missingSha: true }) }); },
     activity: (row) => activity.push(row),
   };
   return { job, deps, ledger, posted, deleted, merges, reviews, activity };
@@ -107,9 +107,44 @@ describe('pollPrReview', () => {
     assert.equal(h.posted.length, 2);
     assert.match(h.posted[0].body, /Review in progress/);
     assert.match(h.posted[1].body, /passed/);
-    assert.deepEqual(h.merges, [{ n: 1, auto: true }]);
+    assert.deepEqual(h.merges, [{ n: 1, auto: true, sha: 'sha1' }]);
     assert.equal(h.ledger.pulls[0].phase, 'queued');
     assert.deepEqual(h.ledger.pulls[0].reviewers.map((r) => r.role), ['correctness', 'tests']);
+  });
+
+  test('a Stop acknowledged while results post fences the verdict (#1475)', async () => {
+    let stopped = false;
+    const h = harness();
+    const comment = h.deps.comment;
+    h.deps.comment = async (n, body) => {
+      const id = await comment(n, body);
+      if (/passed/.test(body)) stopped = true; // Stop lands while results are posting.
+      return id;
+    };
+    h.deps.isCancelled = () => stopped;
+    const result = await pollPrReview(h.job, 'run-1', h.deps);
+    assert.equal(h.merges.length, 0);
+    assert.equal(h.reviews.length, 0);
+    assert.match(result.summary, /No verdict was acted on/);
+    assert.equal(h.ledger.pulls[0].phase, 'commented');
+    assert.equal(h.posted.length, 2, 'the posted results comment stays as the receipt');
+  });
+
+  test('a Stop before results post releases the claim and posts nothing', async () => {
+    let calls = 0;
+    const h = harness();
+    // Not stopped at the claim check, stopped once reviewers finish.
+    h.deps.isCancelled = () => ++calls > 1;
+    await pollPrReview(h.job, 'run-1', h.deps);
+    assert.equal(h.posted.length, 1);
+    assert.deepEqual(h.deleted, [100]);
+    assert.equal(h.merges.length, 0);
+  });
+
+  test('approve and merge verdicts carry the reviewed head', async () => {
+    const h = harness({ config: { onPass: 'approve' } });
+    await pollPrReview(h.job, 'run-1', h.deps);
+    assert.deepEqual(h.reviews, [{ n: 1, event: 'approve' }]);
   });
 
   test('backs off and deletes its claim when another agent claimed first', async () => {

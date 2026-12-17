@@ -26,7 +26,7 @@ import {
   activateSurfaceTab, closeSurfaceTab, contentTab, getPanelTabs, getSurfaceDock, getSurfacePanel, isPanelVisible,
   isSurfaceId, launcherPanelForKey, mergeSurfaceTabs, normalizeSurfaceState, openSurfaceTab, PANEL_SIZES,
   setPanelShown, splitSurfaceTabs, surfaceSize, surfaceSplitRatio, SURFACE_DOCKS, SURFACE_PANELS,
-  toggleMaximizedPanel, type ContentTabId, type LauncherSurfaceId, type SurfaceDock, type SurfaceId,
+  toggleMaximizedPanel, maximizeKeeps, type ContentTabId, type LauncherSurfaceId, type SurfaceDock, type SurfaceId,
   type SurfacePanel, type SurfaceTab, type ThreadSurfaceState,
 } from './surface-state';
 
@@ -525,6 +525,7 @@ function renderPanelChrome(panel: SurfacePanel, view: PanelElements, chat: Chat)
         const dot = element('span', 'graphite-surface-tab-dirty');
         dot.setAttribute('aria-hidden', 'true');
         tab.setAttribute('aria-description', 'Unsaved changes');
+        tab.title = `${tab.title} (unsaved)`;
         tab.append(dot);
       }
       tab.classList.toggle('is-loading', Boolean(details?.loading));
@@ -818,7 +819,7 @@ export function toggleSurfacePanel(panel: SurfacePanel): void {
   const wasVisible = isPanelVisible(state, dock);
   const animateClose = wasVisible && !state.maximized;
   setPanelShown(state, dock, !wasVisible);
-  if (!wasVisible && state.maximized !== dock) state.maximized = null;
+  if (!wasVisible && !maximizeKeeps(state, dock)) state.maximized = null;
   persist();
   render(animateClose ? dock : undefined);
   if (!wasVisible) focusSelected(panel);
@@ -1205,7 +1206,11 @@ function onShortcut(event: KeyboardEvent): void {
     toggleSurfacePanel('side');
   } else if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && !event.repeat && key === '\\' && panel) {
     event.preventDefault();
-    splitSurfacePanel(panel);
+    // From the editor, the file moves beside the panel and keeps the caret, as Split Editor does.
+    const fromEditor = Boolean(target?.closest('.cm-editor'));
+    if (splitSurfacePanel(panel) && fromEditor) {
+      requestAnimationFrame(() => mounted.get(state.focused)?.body.querySelector<HTMLElement>('.cm-content')?.focus());
+    }
   } else if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey &&
     !target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .xterm, .cm-editor')) {
     const panel = usePhonePresentation() ? mobileShown ?? undefined : launcherPanelForKey(state);

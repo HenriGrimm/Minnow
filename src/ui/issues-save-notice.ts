@@ -28,7 +28,7 @@ export function showIssuesSaveFailure(input: IssuesSaveFailureNotice): void {
     message: issuesSaveFailureMessage(input.reason),
     ...(input.detail ? { detail: input.detail } : {}),
     durationMs: null,
-    actions: [{ label: 'Retry', variant: 'primary', run: () => { input.onRetry(); } }],
+    actions: [{ label: 'Try again', variant: 'primary', run: () => { input.onRetry(); } }],
     onDismiss: () => { handle = null; },
   };
   if (handle?.isOpen && handle.element.isConnected) handle.replace(options);

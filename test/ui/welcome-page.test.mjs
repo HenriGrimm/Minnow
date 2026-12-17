@@ -215,6 +215,37 @@ describe('welcome-page recents open state', { concurrency: false }, () => {
   });
 });
 
+describe('welcome-page project rename (#1484)', { concurrency: false }, () => {
+  test('Rename on a recent row renames that project, not the open one', async () => {
+    setupWelcomeDom();
+    resetWelcomeStateForTests();
+    setLocalServerAvailable(true);
+    const base = globalThis.fetch;
+    const sent = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('/api/workspace/name') && init?.method === 'PUT') {
+        sent.push(JSON.parse(init.body));
+        return { ok: true, json: async () => ({ ok: true, path: '/projects/old', name: 'Old app', customName: true, folders: [] }) };
+      }
+      return base(url, init);
+    };
+    await renderWelcomeRecentsForTest();
+    const rename = document.querySelector('#welcomeRecentsList .welcome-page__recents-rename');
+    assert.ok(rename);
+    assert.equal(rename.getAttribute('aria-label'), 'Rename project: old');
+    rename.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const input = document.querySelector('.app-dialog input, [role="dialog"] input');
+    assert.ok(input, 'prompt opens');
+    input.value = 'Old app';
+    const confirm = [...document.querySelectorAll('[role="dialog"] button, .app-dialog button')].find((b) => b.textContent === 'Rename');
+    confirm.click();
+    for (let i = 0; i < 20 && !sent.length; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.deepEqual(sent, [{ name: 'Old app', workspace: '/projects/old' }]);
+    globalThis.fetch = base;
+  });
+});
+
 describe('welcome-page', { concurrency: false }, () => {
   test('Open project starts browsing at the configured project location', async () => {
     const window = setupWelcomeDom();
@@ -321,6 +352,53 @@ describe('welcome-page', { concurrency: false }, () => {
     assert.equal(document.getElementById('welcomeCreatePanel').classList.contains('hidden'), true);
     globalThis.fetch = originalFetch;
     setLocalServerAvailable(false);
+  });
+
+  test('a new folder is set up with git when Initialize git is on, and the choice is remembered', async () => {
+    const window = setupWelcomeDom();
+    resetWelcomeStateForTests();
+    resetWorkspaceStateForTests();
+    setLocalServerAvailable(true);
+    window.localStorage.clear();
+    globalThis.localStorage = window.localStorage;
+    const html = await fs.readFile(new URL('../../index.html', import.meta.url), 'utf8');
+    document.body.innerHTML = html.match(/<main id="welcomeView"[\s\S]*?<\/main>/)[0] + '<span id="sDot"></span><span id="sText"></span>';
+    const originalFetch = globalThis.fetch;
+    const inits = [];
+    globalThis.fetch = async (url, init) => {
+      if (String(url) === '/api/workspace/initialize-git') {
+        inits.push(JSON.parse(init.body));
+        return new Response(JSON.stringify({ ok: true, createdRepo: true, committed: true }), { status: 200 });
+      }
+      if (String(url) === '/api/workspace' && init?.method === 'PUT') {
+        return new Response(JSON.stringify({ error: 'stop here' }), { status: 400 });
+      }
+      return originalFetch(url, init);
+    };
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+    try {
+      initWelcomePage();
+      document.getElementById('btnWelcomeCreateRemote').click();
+      await tick();
+      assert.equal(document.getElementById('welcomeInitGitField').classList.contains('hidden'), true, 'clones bring their own history');
+      document.getElementById('btnWelcomeCreateCancel').click();
+      document.getElementById('btnWelcomeCreateProject').click();
+      await tick();
+      const box = document.getElementById('welcomeInitGit');
+      assert.equal(document.getElementById('welcomeInitGitField').classList.contains('hidden'), false);
+      assert.equal(box.checked, true, 'on by default');
+      box.checked = false;
+      box.dispatchEvent(new window.Event('change'));
+      assert.equal(window.localStorage.getItem('minnow.newWorkspace.initGit.v1'), '0');
+      document.getElementById('btnWelcomeCreateCancel').click();
+      document.getElementById('btnWelcomeCreateProject').click();
+      await tick();
+      assert.equal(document.getElementById('welcomeInitGit').checked, false, 'remembered');
+    } finally {
+      globalThis.fetch = originalFetch;
+      setLocalServerAvailable(false);
+    }
+    assert.deepEqual(inits, []);
   });
 
   test('a workspace made from several folders keeps the first as its main one', async () => {

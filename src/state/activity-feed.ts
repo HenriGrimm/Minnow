@@ -32,6 +32,8 @@ export interface ActivityFeed {
   recent: ActivityItem[];
   runningCount: number;
   unreadCount: number;
+  /** Work in workspaces other than the open one, so the bell never says "All caught up" while something elsewhere needs you. */
+  elsewhere: { attention: number; running: number };
 }
 
 export interface ActivityFeedInput {
@@ -195,8 +197,18 @@ export function buildActivityFeed(input: ActivityFeedInput): ActivityFeed {
   const running = all.filter((item) => item.status === 'running' && !item.background).sort((a, b) => a.timestamp - b.timestamp);
   const background = all.filter((item) => item.status === 'running' && item.background);
   const recent = all.filter((item) => item.status !== 'running' && !activityNeedsAttention(item)).sort((a, b) => b.timestamp - a.timestamp).slice(0, 100);
+  const runningCount = running.length + background.length;
+  let elsewhere = { attention: 0, running: 0 };
+  if (scope) {
+    const everywhere = buildActivityFeed({ ...input, workspacePath: '' });
+    elsewhere = {
+      attention: Math.max(0, everywhere.attention.length - attention.length),
+      running: Math.max(0, everywhere.running.length - running.length),
+    };
+  }
   return {
-    attention, running, background, recent, runningCount: running.length + background.length,
+    attention, running, background, recent, runningCount,
     unreadCount: recent.filter((item) => item.unread).length,
+    elsewhere,
   };
 }

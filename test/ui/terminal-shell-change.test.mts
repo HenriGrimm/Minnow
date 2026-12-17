@@ -21,6 +21,7 @@ let prevFetch: typeof fetch | undefined;
 let putBodies: unknown[] = [];
 let configuredDefault: string | undefined = 'powershell';
 let apiDefault = 'powershell';
+let savedTabs = true;
 
 /** Stub config, shell profiles, and PTY session creation. */
 function installFetchMock(): void {
@@ -69,15 +70,15 @@ function installFetchMock(): void {
         terminal: {
           open: true,
           heightPx: 240,
-          tabs: [
+          tabs: savedTabs ? [
             {
               id: PTY_TAB_ID,
               shellProfileId: 'powershell',
               title: 'PowerShell',
               order: 0,
             },
-          ],
-          activeTabId: PTY_TAB_ID,
+          ] : [],
+          activeTabId: savedTabs ? PTY_TAB_ID : undefined,
           defaultShellProfileId: configuredDefault,
         },
       });
@@ -152,6 +153,7 @@ describe('terminal new-tab shell menu (MIN-541)', () => {
     resetTerminalMetaCache();
     configuredDefault = 'powershell';
     apiDefault = 'powershell';
+    savedTabs = true;
     installFetchMock();
     installWebSocketMock();
     setLocalServerAvailableForTests(true);
@@ -178,6 +180,17 @@ describe('terminal new-tab shell menu (MIN-541)', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
+
+  test('opening the panel twice at once creates one first tab', async () => {
+    savedTabs = false;
+    const tabBar = document.getElementById('terminalTabBar')!;
+    const { initTerminalXterm } = await import('../../src/ui/terminal-xterm.ts');
+    initTerminalXterm(document.getElementById('terminalXtermHost')!);
+    await Promise.all([initTerminalTabs(tabBar), initTerminalTabs(tabBar)]);
+    await settle();
+    assert.equal(countPtyTabs(tabBar), 1);
+    assert.equal(getTerminalMetaCached().tabs?.length, 1);
+  });
 
   test('menu lists shells and opens a new tab without changing the default or existing tabs', async () => {
     const tabBar = await initTabs();

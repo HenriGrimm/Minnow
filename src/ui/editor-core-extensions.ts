@@ -6,8 +6,9 @@ import {
 } from '@codemirror/commands';
 import { bracketMatching, codeFolding, foldGutter, foldKeymap, indentOnInput, indentUnit } from '@codemirror/language';
 import { lintKeymap } from '@codemirror/lint';
-import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
+import { highlightSelectionMatches, openSearchPanel, search, searchKeymap, searchPanelOpen } from '@codemirror/search';
 import { createMinnowSearchPanel } from './editor-search-panel';
+import { EDITOR_EXIT_HINT } from './file-editor-keymap';
 import { EditorState, Prec, type Extension } from '@codemirror/state';
 import {
   crosshairCursor,
@@ -30,6 +31,16 @@ export interface EditorCoreExtensionOptions {
   renderWhitespace?: boolean;
 }
 
+/** Mod+H: open find and replace with the cursor in the replace field (read-only files get find only). */
+export function openReplacePanel(view: EditorView): boolean {
+  if (!searchPanelOpen(view.state)) openSearchPanel(view);
+  const replace = view.dom.querySelector<HTMLInputElement>('.cm-search input[name="replace"]');
+  if (!replace) return true;
+  replace.focus();
+  replace.select();
+  return true;
+}
+
 /** Shared CM6 baseline: undo, brackets, folding, find/replace, multi-cursor, selection niceties. */
 export function editorCoreExtensions(options: EditorCoreExtensionOptions): Extension[] {
   const tab = Math.min(8, Math.max(1, Math.round(options.tabSize)));
@@ -48,13 +59,14 @@ export function editorCoreExtensions(options: EditorCoreExtensionOptions): Exten
       ...historyKeymap,
       ...foldKeymap,
       ...searchKeymap,
+      { key: 'Mod-h', mac: 'Mod-Alt-f', run: openReplacePanel, preventDefault: true },
       ...completionKeymap,
       ...lintKeymap,
     ]),
   );
 
   return [
-    EditorView.contentAttributes.of({ 'aria-label': `Editor for ${options.filePath}` }),
+    EditorView.contentAttributes.of({ 'aria-label': `Editor for ${options.filePath}`, 'aria-description': EDITOR_EXIT_HINT }),
     history(),
     closeBrackets(),
     bracketMatching(),

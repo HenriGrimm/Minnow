@@ -41,6 +41,9 @@ mock.module('../../src/ui/init-file-panel.ts', {
     onFilePanelServerAvailabilityChanged: () => {
       calls.push('onFilePanelServerAvailabilityChanged');
     },
+    retryPreviewPanelInitIfFailed: async () => {
+      calls.push('retryPreviewPanelInitIfFailed');
+    },
   },
 });
 mock.module('../../src/ui/terminal-panel.ts', {
@@ -100,10 +103,10 @@ describe('code workspace module boot', { concurrency: false }, () => {
     await ensureCodeWorkspaceModules();
     calls.length = 0;
 
-    // Second foreground: the module is already initialized, so nothing re-runs
-    // and — crucially — awaiting it does not reject.
+    // Second foreground: the module is already initialized, so only a failed
+    // preview start is retried, and — crucially — awaiting it does not reject.
     await ensureCodeWorkspaceModules();
-    assert.deepEqual(calls, []);
+    assert.deepEqual(calls, ['retryPreviewPanelInitIfFailed']);
   });
 
   test('a clean boot wires every surface once', async () => {
@@ -115,6 +118,7 @@ describe('code workspace module boot', { concurrency: false }, () => {
       ['initCodeChangeStrip'],
     );
     assert.equal(calls[0], 'detectLocalServer');
-    assert.equal(calls.at(-1), 'registerTerminalKeyboardShortcut');
+    assert.equal(calls.at(-2), 'registerTerminalKeyboardShortcut');
+    assert.equal(calls.at(-1), 'retryPreviewPanelInitIfFailed', 'a later foreground only retries the preview');
   });
 });

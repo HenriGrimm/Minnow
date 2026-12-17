@@ -33,6 +33,7 @@ function setupSchedulerDom(win: import('happy-dom').Window): void {
     <main id="schedulerView" class="scheduler-page">
       <header class="scheduler-header"><div class="scheduler-header__controls"><button id="btnSchedulerAdd">New automation</button></div>
       <output id="schedulerCount" hidden></output></header>
+      <nav id="schedulerNav"></nav>
       <div id="schedulerPanelMount"></div>
     </main>
   `;
@@ -217,7 +218,11 @@ describe('scheduler workspace shell', () => {
         },
       ],
     };
+    // The PR Reviewer runs in /repo, so open that workspace for the hub to show it.
+    const { setWorkspaceFromServer, resetWorkspaceStateForTests } = await import('../../src/state/workspace.ts');
+    setWorkspaceFromServer({ path: '/repo', label: 'repo', isDefault: false });
     const mount = await mountApp();
+    resetWorkspaceStateForTests();
     assert.match(mount.querySelector('.auto-run__focus')?.textContent ?? '', /#142 Scatter radius/);
     assert.match(mount.querySelector('.auto-run__agents')?.textContent ?? '', /Tests/);
     assert.match(mount.querySelector('.auto-attn__text')?.textContent ?? '', /Model is not loaded/);
@@ -226,9 +231,50 @@ describe('scheduler workspace shell', () => {
     assert.match(rows[1].textContent ?? '', /Weekdays at 9:00 AM/);
     const count = document.getElementById('schedulerCount')!;
     assert.equal(count.textContent, '2');
-    document.querySelector<HTMLButtonElement>('.auto-seg button:nth-child(2)')!.click();
+    document.querySelector<HTMLButtonElement>('.auto-seg:not(.auto-seg--scope) button:nth-child(2)')!.click();
     assert.equal(mount.querySelectorAll('.auto-row:not(.auto-row--head):not([hidden])').length, 1);
     assert.equal(count.textContent, '2');
+    overview = { jobs: [], activity: [], now: new Date().toISOString() };
+  });
+
+  test('the rail lists each automation, and ← goes up one level before leaving', async () => {
+    const now = new Date().toISOString();
+    const job = (id: string, label: string) => ({
+      id, label, enabled: true, schedule: { kind: 'manual', value: '' }, modeId: 'general', channels: ['in_app'],
+      createdAt: '', updatedAt: '', recentRuns: [], live: null, attention: null,
+    });
+    overview = { now, activity: [], jobs: [job('a', 'Nightly tests'), job('b', 'Standup digest')] } as typeof overview;
+    setLocalServerAvailableForTests(true);
+    const { createBackToChatButton } = await import('../../src/ui/back-to-chat.ts');
+    const left: string[] = [];
+    const back = createBackToChatButton(() => left.push('chat'));
+    document.querySelector('.scheduler-header')!.prepend(back);
+    const mount = document.getElementById('schedulerPanelMount')!;
+    app = mountAutomationsApp(mount, {
+      count: document.getElementById('schedulerCount'),
+      controls: document.querySelector<HTMLElement>('.scheduler-header__controls'),
+      addButton: document.getElementById('btnSchedulerAdd') as HTMLButtonElement,
+      notify: () => {},
+      nav: document.getElementById('schedulerNav'),
+      backScope: document.getElementById('schedulerView'),
+    });
+    await app.refresh();
+    const nav = document.getElementById('schedulerNav')!;
+    const labels = () => [...nav.querySelectorAll('.auto-nav__item')].map((node) => node.textContent);
+    assert.deepEqual(labels(), ['Overview', 'Nightly tests', 'Standup digest']);
+    assert.equal(nav.querySelector('[aria-current="page"]')?.textContent, 'Overview');
+    assert.equal(back.getAttribute('aria-label'), 'Back to chat');
+
+    nav.querySelector<HTMLButtonElement>('[data-auto-nav="job:b"]')!.click();
+    assert.ok(mount.querySelector('.auto-job, .auto-crumbs'));
+    assert.equal(nav.querySelector('[aria-current="page"]')?.textContent, 'Standup digest');
+    assert.equal(back.getAttribute('aria-label'), 'Back to Automations');
+    back.click();
+    assert.equal(nav.querySelector('[aria-current="page"]')?.textContent, 'Overview');
+    assert.deepEqual(left, []);
+    back.click();
+    assert.deepEqual(left, ['chat']);
+    back.remove();
     overview = { jobs: [], activity: [], now: new Date().toISOString() };
   });
 

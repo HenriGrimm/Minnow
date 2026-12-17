@@ -181,10 +181,17 @@ export async function handleWorkspaceRequest(req, res, pathname, searchParams = 
 
     if (pathname === '/api/workspace/initialize-git' && req.method === 'POST') {
       const body = await readJsonBody(req);
-      const workspaceRoot =
+      const requested =
         typeof body?.workspaceRoot === 'string' && body.workspaceRoot.trim()
           ? body.workspaceRoot.trim()
           : undefined;
+      let workspaceRoot;
+      try {
+        workspaceRoot = requested ? await validateAllowedWorkspaceRoot(requested) : undefined;
+      } catch (error) {
+        sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) });
+        return true;
+      }
       const result = await initializeWorkspaceGit(workspaceRoot);
       invalidateWorkspaceRepos(workspaceRoot ?? getEffectiveWorkspaceRoot());
       if (!result.ok) {

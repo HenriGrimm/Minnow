@@ -1,0 +1,8 @@
+/* What an approval would change: first lines added, lines removed, or where a command runs. */
+.approval-preview { margin: 0 0 6px; }
+.approval-preview__caption { margin-bottom: 4px; color: var(--mn-fg-muted); font-size: 12px; }
+.approval-preview__body { margin: 0; max-height: 240px; overflow: auto; padding: 6px 0; border: 1px solid var(--mn-border); border-radius: var(--radius-sm); background: var(--mn-surface-1); font-family: var(--font-mono); font-size: 12px; line-height: 1.45; }
+.approval-preview__line { display: block; padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.approval-preview__line--add { background: var(--mn-success-soft); color: var(--mn-success-ink); }
+.approval-preview__line--del { background: var(--mn-danger-soft); color: var(--mn-danger-ink); }
+.approval-preview__line--more { color: var(--mn-fg-subtle); font-style: italic; }

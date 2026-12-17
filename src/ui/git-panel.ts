@@ -1300,6 +1300,15 @@ async function syncFileTreeGitPollCwd(force?: boolean): Promise<void> {
 
 async function switchPanelBranch(input: GitCheckoutSwitchInput): Promise<GitOpResult> {
   const generation = cwdGeneration;
+  // The same running-chat advisory as every other switch entry point, asked
+  // once: the dirty-files follow-up (dirtyHandling set) does not ask again (#1473).
+  if (!input.dirtyHandling) {
+    const { confirmRunningChatsSwitch } = await import('./change-branch-notice');
+    const label = input.pullRequest ? `PR #${input.pullRequest.number}` : input.branch;
+    const proceed = await confirmRunningChatsSwitch(input.cwd ?? getWorkspacePath(), label);
+    // Cancelled, or the panel moved to another checkout while asking: send nothing.
+    if (!proceed || generation !== cwdGeneration) return { ok: false, error: 'cancelled' };
+  }
   const result = await gitCheckoutSwitch(input);
   if (result.needsChoice) return result;
   if (generation === cwdGeneration) {
@@ -1558,7 +1567,8 @@ async function handleCommit(andPush: boolean): Promise<void> {
 
   try {
 
-    const ok = await runGitOp(() => gitCommit({ message, cwd }), {
+    let committed: GitOpResult | null = null;
+    const ok = await runGitOp(async () => (committed = await gitCommit({ message, cwd })), {
       successMessage: andPush ? undefined : 'Committed changes',
       sendToChat: 'commit',
     });
@@ -1571,7 +1581,10 @@ async function handleCommit(andPush: boolean): Promise<void> {
 
       setCommitActionsBusy(action, 'Pushing…');
 
-      await runGitOp(() => pushWithPublishPrompt(cwd), {
+      // Push the commit just made, on the branch it landed on (#1481).
+      const made = committed as GitOpResult | null;
+      const acknowledged = made?.sha && made.branch ? { sha: made.sha, branch: made.branch } : null;
+      await runGitOp(() => pushWithPublishPrompt(cwd, undefined, undefined, acknowledged), {
         successMessage: 'Committed and pushed',
         sendToChat: 'push',
         label: 'Pushing…',

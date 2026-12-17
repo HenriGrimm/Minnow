@@ -120,7 +120,7 @@ export function getPermissionLevelCached(): PermissionLevel {
   return (cached ?? DEFAULT_TOOL_SECURITY).permissionLevel;
 }
 
-/** Set the system-wide permission level (composer pill, Settings, Shift+Tab). */
+/** Set the system-wide permission level (composer pill, Settings, Ctrl+Shift+M). */
 export async function setPermissionLevel(level: PermissionLevel): Promise<void> {
   await saveToolSecurityMeta({ permissionLevel: level });
 }

@@ -92,6 +92,14 @@ export async function launchCodeWithChat(chatId: string): Promise<void> {
     return;
   }
 
+  // An automation run's chat lives in the Automations hub.
+  const automation = sessionState?.chats.find((row) => row.id === trimmed)?.automation;
+  if (automation) {
+    const { openAutomationRun } = await import('../ui/scheduler-page');
+    await openAutomationRun(automation.jobId, automation.runId);
+    return;
+  }
+
   const originHash = window.location.hash;
   const originApp = getForegroundAppId();
   const allowed = await ensureWorkspaceForCodeChat(trimmed);

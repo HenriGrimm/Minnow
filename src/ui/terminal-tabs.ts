@@ -37,6 +37,8 @@ let defaultShellProfileId: string | undefined;
 let profiles: ShellProfile[] = [];
 const liveTabs = new Map<string, TerminalTabSession>();
 let tabsInitialized = false;
+/** In-flight initialization, so overlapping opens restore or create tabs once. */
+let tabsInitializing: Promise<void> | null = null;
 let onActiveTabChange: ((tabId: string, kind: TerminalTabKind) => void) | null =
   null;
 /** When true, the Agent tab shows a pulse dot (agent command running off-tab). */
@@ -392,11 +394,21 @@ export async function detachAllTerminalTabs(): Promise<void> {
   if (tabBarEl) tabBarEl.innerHTML = '';
 }
 
-/** Initialize tab UI and restore persisted tabs. */
-export async function initTerminalTabs(
-  tabBar: HTMLElement,
-): Promise<void> {
-  if (tabsInitialized) return;
+/** Initialize tab UI and restore persisted tabs. Overlapping calls share one run. */
+export function initTerminalTabs(tabBar: HTMLElement): Promise<void> {
+  if (tabsInitialized) return Promise.resolve();
+  if (!tabsInitializing) {
+    const run = initTerminalTabsOnce(tabBar);
+    tabsInitializing = run;
+    void run.then(
+      () => { if (tabsInitializing === run) tabsInitializing = null; },
+      () => { if (tabsInitializing === run) tabsInitializing = null; },
+    );
+  }
+  return tabsInitializing;
+}
+
+async function initTerminalTabsOnce(tabBar: HTMLElement): Promise<void> {
   tabBarEl = tabBar;
 
   setTerminalSessionEndedHandler((tabId) => {

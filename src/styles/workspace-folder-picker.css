@@ -133,7 +133,7 @@
 }
 
 .workspace-picker__crumb-btn:focus-visible {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 
@@ -217,7 +217,7 @@
 }
 
 .workspace-picker__new-folder-input:focus {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 0;
   border-color: var(--mn-accent);
 }
@@ -263,7 +263,7 @@
 }
 
 .workspace-picker__path-input:focus {
-  outline: 2px solid var(--mn-focus-ring);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 0;
   border-color: var(--mn-accent);
 }
@@ -367,7 +367,7 @@
 }
 
 .workspace-picker__close-workspace:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
 }
 

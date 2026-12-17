@@ -30,7 +30,7 @@
   width: 100%; min-height: 30px; margin-top: 10px; padding: 5px 8px; border: 1px solid var(--mn-border);
   border-radius: var(--radius-sm); background: var(--mn-menu-hover-bg); color: var(--mn-fg); font: inherit; cursor: pointer;
 }
-.router-task-popover :focus-visible { outline: 2px solid var(--mn-focus-ring); outline-offset: 1px; }
+.router-task-popover :focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 1px; }
 @media (hover: hover) and (pointer: fine) {
   .router-task-popover .router-task-types__option:hover, .router-task-popover .router-task-types__any:hover { background: var(--mn-menu-hover-bg); }
 }

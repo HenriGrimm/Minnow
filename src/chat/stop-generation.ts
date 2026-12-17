@@ -1,4 +1,4 @@
-import { getChatAbort, setChatStopReason } from '../app-state';
+import { getChatAbort, noteUserStoppedExecution, setChatStopReason } from '../app-state';
 import type { ChatStopReason } from '../types';
 import { preservePendingSteer } from './message-queue';
 import { cancelGeneration } from '../api/generations';
@@ -43,6 +43,9 @@ export function stopGeneration(chatId?: string, reason: ChatStopReason = 'user',
   const chat = requestedId ? findChatById(requestedId) : getActiveChat();
   if (!chat) return;
   const id = chat.id;
+  if (reason === 'user' && chat.agentExecution && !['completed', 'failed', 'stopped', 'recovery_required'].includes(chat.agentExecution.status)) {
+    noteUserStoppedExecution(chat.agentExecution.executionId);
+  }
   if (!options.ownedByThisView && shouldRelayChat(id)) {
     void sendRemoteChatCommand(id, 'stop', {
       scope: 'tree',

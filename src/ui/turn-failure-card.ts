@@ -186,6 +186,10 @@ function buildCard(chat: Chat, view: TurnFailureView): HTMLElement {
   card.className = 'chat-turn-failure';
   card.dataset.kind = view.kind;
   card.dataset.chatId = chat.id;
+  // A model that failed this way is probed again the next time it is used.
+  if ((view.kind === 'model_unavailable' || view.kind === 'unreachable') && chat.providerId && chat.modelId) {
+    void import('../providers/first-load-probe').then((probe) => probe.forgetFirstLoadProbeAttempt(chat.providerId!, chat.modelId));
+  }
   card.dataset.executionId = executionId;
   card.setAttribute('role', 'group');
   card.setAttribute('aria-label', view.title);
@@ -227,7 +231,11 @@ function buildCard(chat: Chat, view: TurnFailureView): HTMLElement {
     setSchedule(chat.id, null);
     try {
       await retryTurn(current, mode);
-      status.textContent = '';
+      // The new turn can take a while to report in. Until it does (and this
+      // card is replaced), say it is starting and stop offering the retry.
+      status.textContent = mode === 'continue' ? 'Continuing…' : 'Starting again…';
+      card.classList.add('chat-turn-failure--restarting');
+      actions.hidden = true;
     } catch (error) {
       setBusy(false);
       status.textContent = error instanceof Error ? error.message : 'Could not retry. Try again.';
@@ -236,7 +244,7 @@ function buildCard(chat: Chat, view: TurnFailureView): HTMLElement {
 
   const mode = defaultMode(chat, view.kind);
   const hasWork = failedTurnHasWork(chat);
-  const primaryLabel = mode === 'continue' ? 'Continue' : view.kind === 'signed_out' || view.kind === 'usage_limit' ? 'Retry now' : 'Try again';
+  const primaryLabel = mode === 'continue' ? 'Continue' : view.kind === 'signed_out' || view.kind === 'usage_limit' ? 'Try again now' : 'Try again';
   const primary = actionButton(primaryLabel, {
     primary: view.kind !== 'signed_out',
     icon: 'refresh',
@@ -299,7 +307,7 @@ function buildCard(chat: Chat, view: TurnFailureView): HTMLElement {
   if ((view.kind === 'usage_limit' || view.kind === 'rate_limit') && view.availableAt) {
     const at = view.availableAt;
     const when = at - Date.now() < 90 * 60_000 ? formatWait(at - Date.now()) : formatAvailableAt(at);
-    const auto = actionButton(scheduled ? 'Cancel automatic retry' : `Retry automatically ${when}`, { icon: 'clock' });
+    const auto = actionButton(scheduled ? 'Cancel automatic try' : `Try again automatically ${when}`, { icon: 'clock' });
     auto.setAttribute('aria-pressed', String(Boolean(scheduled)));
     auto.addEventListener('click', () => {
       const current = getSchedule(chat.id);

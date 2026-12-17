@@ -6,6 +6,7 @@ import {
   startCompletion,
 } from '@codemirror/autocomplete';
 import { indentLess, indentMore } from '@codemirror/commands';
+import { searchPanelOpen } from '@codemirror/search';
 import { Prec, type Extension } from '@codemirror/state';
 import { keymap, type EditorView, type KeyBinding } from '@codemirror/view';
 import { shouldLspTabTakePrecedence } from './editor-completion-policy';
@@ -37,14 +38,23 @@ export const fileEditorTabBinding: KeyBinding = {
   shift: indentLess,
 };
 
-/** Blur the editor on Escape so Tab can navigate the rest of Minnow. */
+/**
+ * Escape, then Tab, leaves the editor (CodeMirror's convention, WCAG 2.1.2):
+ * Escape turns on tab-focus mode for two seconds, so the next Tab or
+ * Shift+Tab moves focus instead of indenting. An open completion menu or
+ * find panel gets Escape first. Ctrl+M (Shift+Alt+M on macOS) keeps the mode on.
+ */
 export const fileEditorEscapeBlurBinding: KeyBinding = {
   key: 'Escape',
   run: (view: EditorView) => {
-    view.dom.blur();
+    if (completionStatus(view.state) !== null || searchPanelOpen(view.state)) return false;
+    view.setTabFocusMode(2000);
     return true;
   },
 };
+
+/** Screen readers hear how to leave the editor. */
+export const EDITOR_EXIT_HINT = 'Press Escape then Tab to leave the editor. Ctrl+M toggles Tab moving focus.';
 
 /** Close the active viewer tab (scoped to the Code editor). */
 export const fileEditorCloseTabBinding: KeyBinding = {

@@ -14,11 +14,13 @@ The new top-level chat appears in the sidebar without switching your view. It us
 
 ## Find and edit a file
 
-1. Open **Side panel → Files**. Expand a folder and select a file to open an editor tab.
+1. Press **Ctrl+P** / **Cmd+P** and type part of the file's name, or open **Side panel → Files** and expand a folder. Recent files are listed first, and `name:42` opens the file at line 42. In **Files → Go to file**, **Enter** opens the top match.
 2. Edit the file and save with **Ctrl+S** / **Cmd+S**. Use the file's tab to return to it while keeping the conversation visible.
 3. To ask about a specific file, drag its tab into the composer or attach the file from the composer. Include the function, error, or expected behavior in the prompt. For a small replacement in the editor, select the text and use **Ctrl+K** / **Cmd+K** for Quick Edit.
-4. To view two files, open both and use the panel's split control or **Ctrl+\** / **Cmd+\**. Use a tab's context menu to move it between groups.
+4. To view two files, open both and use the panel's split control or **Ctrl+\** / **Cmd+\**: the active file moves beside the panel and keeps the caret. Use a tab's context menu to move it between groups. **Ctrl+H** (**Cmd+Option+F** on macOS) opens find and replace.
 5. To run a script, right-click it in **Files** and choose **Run**. Minnow opens a new terminal tab and runs the file with its usual runner: `bash`, `zsh`, `python`, `node`, `npx tsx`, `ruby`, `perl` or PowerShell. Windows batch files run directly. **Run** appears only for these script types and is unavailable when the terminal is not available.
+
+**Shift+Alt+F** formats the file with its language server. Formatting keeps the file's indentation: settings in `.editorconfig` win, otherwise Minnow keeps the tabs or spaces the file already uses.
 
 If completions, formatting, or **Go to definition** are missing, open **Settings**, search for **Language servers**, and check the language for that file. Mixed projects may need a server for each language.
 
@@ -34,13 +36,15 @@ Environment copies can still point to shared databases or services. Use the proj
 
 ## Terminal
 
-Open **Terminal** from the panel launcher or use **Ctrl+`**. Before running a command that writes files, check the working directory with `pwd` in a Unix shell or `Get-Location` in PowerShell. A chat on a worktree uses a different checkout from the main folder. To change shells, search **Default shell** in Settings. Interrupt a running command with **Ctrl+C**.
+Open **Terminal** from the panel launcher or use **Ctrl+`**. When the side panel is maximized, the terminal opens below it and the side panel stays maximized. Before running a command that writes files, check the working directory with `pwd` in a Unix shell or `Get-Location` in PowerShell. A chat on a worktree uses a different checkout from the main folder. To change shells, search **Default shell** in Settings. Interrupt a running command with **Ctrl+C**.
 
 ## Dev servers
 
 1. Start your project's ordinary dev command in **Terminal**, for example `npm run dev` if it is defined in `package.json`. Leave the process running.
 2. Copy the local URL printed by that command. Open **Browser** from the surface launcher and enter it.
 3. To manage a project server from Minnow, open **Dev servers** from the command palette. Select the server to view its logs or start and stop it from the server controls. The **Browser** surface can also show the selected dev server and its log.
+
+If nothing is answering on a local address, **Browser** shows **Can’t reach localhost:** and the port instead of an empty page. When a dev server is set up for that port, select **Start server**; the page loads once the server answers. Otherwise **Set up dev server** opens **Dev servers**.
 
 If the page is blank, open the same URL in the system browser and check the port and terminal output. If the system browser works and the embed does not, see [Preview troubleshooting](../reference/troubleshooting.md#the-preview-is-blank).
 
@@ -61,6 +65,12 @@ Open **Diff → History** to follow commits through forks and merges. Use **Hist
 
 Open **Source Control** from the workspace sidebar. The header shows the workspace, the selected repository in a multi-repo workspace, the checkout, and its current branch. **Changes** shows staged and unstaged files in that checkout. Open a diff, stage the intended files, enter a message, and select **Commit**. With an empty staged list, **Commit all files** stages and commits the changes in the selected repository. Check the branch before pushing.
 
+**Discard** restores edited files from the last commit. New files that Git does not track yet move to the system trash (the Recycle Bin on Windows), so you can get them back from there.
+
+**Commit & push** pushes the commit it just made to the branch it was made on, even if the checkout switches branches in between. If that branch no longer has the commit, Minnow keeps the commit and says it was not pushed.
+
+When the workspace is not a Git repository, select **Set up git**. Minnow runs `git init`, adds a `.gitignore` if there is none, and makes a first commit. No model is involved. A new workspace has an **Initialize git** checkbox that does the same when it is created. Until the first commit, the header shows the branch with **No commits yet**.
+
 Use **History** to find the commit that introduced a change. Use **Branches** or **Worktrees** to inspect or switch checkouts. A worktree has its own files and branch, so look for uncommitted changes there before removing it.
 
 **Branches** shows local branches and fetched remote branches in one tree. A local branch with a matching remote has a **remote** badge; hover over the badge to see the matching refs. Branches marked **No local copy** offer **Check out locally**. Deleting a local branch keeps its remote copies; use the row’s remote actions to delete a specific copy from the server.
@@ -74,6 +84,8 @@ Every switch control (the chat's **Checkout** row, the composer's worktree menu,
 - With uncommitted files, Minnow asks whether to **Bring my changes** or **Leave changes** on the current branch. Changes that stay behind are saved and offered for restore when you return to that branch.
 - Git keeps a branch in one worktree at a time. When the branch or pull request is already checked out in another worktree, Minnow offers **Open worktree** (side panel and Source Control) or **Use that checkout** (a chat) instead of failing. Fork pull requests are matched by their tracking branch or head commit.
 - Chats on **Local** share the workspace folder and its branches. Switching from a chat asks first if other unarchived chats listed in the sidebar use that checkout, even if they're idle. Where available, **Switch in a new worktree** keeps the change to the current chat. **Switch workspace anyway** changes the branch for everyone using the selected checkout.
+- When a chat is running in the checkout you switch, including a chat running in its own worktree, Minnow asks before switching. **Keep current branch** sends nothing to Git.
+- A switch only ever changes branches. If no branch has that name, nothing changes, even when a file has the same name.
 - When a switch fails, the message names the cause, such as local changes that would be overwritten, a branch that is not fetched yet, or a running local action, and offers the matching action. The original Git output stays under **Technical details**.
 - When a local action is using the checkout, the picker shows **Waiting for** the action's name, with **Stop and switch** and **Try again**.
 - The branch list starts with **Recent**: branches you last switched to or from in that checkout. Use the arrow keys to move, **Enter** to switch and the left and right arrows to change tabs.

@@ -148,7 +148,12 @@ export async function toolLoadSkill(args = {}, projectRoot) {
     const skill = (catalog.some(entry => entry.id === id) ? await getSkillById(projectRoot, id) : null)
       ?? await findCliSkill(id, projectRoot);
     if (!skill) throw new Error(`Unknown skill: ${id}. Call load_skill without an id to list the skills that exist.`);
-    if (skill.disableModelInvocation) throw new Error(`Skill "${id}" requires explicit user invocation with /${id}`);
+    // A user-only skill is not an error to look up: when the user typed /id this
+    // turn, its instructions are already in the conversation. Say so plainly
+    // instead of failing a tool call the user can see.
+    if (skill.disableModelInvocation) {
+      return { result: JSON.stringify({ id, user_invoked_only: true, note: `/${id} runs when the user types it. If they typed /${id} in this turn, its instructions are already in the conversation above: follow them. Otherwise suggest they type /${id}.` }) };
+    }
 
     const root = await fs.realpath(path.dirname(skill.path));
     const skillFile = await fs.realpath(skill.path);

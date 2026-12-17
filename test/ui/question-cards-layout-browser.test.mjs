@@ -23,7 +23,7 @@ test('multiline question options start beside their numbers', { timeout: 30_000 
     await session?.close();
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
-    await rm(scratch, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const result = await launchBrowser({ executablePath: browser.executablePath,

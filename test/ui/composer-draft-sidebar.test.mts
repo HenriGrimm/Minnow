@@ -34,13 +34,14 @@ test('draft rail work waits for a typing pause, including repeat-backspace throu
     await delay(450);
     assert.equal(renders, 1, 'pending membership change survives subsequent characters');
     const row = document.querySelector('.chat-item-row')!;
-    assert.equal(row.querySelector('.chat-item-name')?.textContent, 'hello world');
+    // Typing does not rename the row: an unsent chat keeps its name until a reply titles it.
+    assert.equal(row.querySelector('.chat-item-name')?.textContent, chat.name);
 
     type('hello worl');
     await delay(450);
     assert.equal(renders, 1, 'ordinary edits only patch the title');
     assert.equal(document.querySelector('.chat-item-row'), row);
-    assert.equal(row.querySelector('.chat-item-name')?.textContent, 'hello worl');
+    assert.equal(row.querySelector('.chat-item-name')?.textContent, chat.name);
 
     type('');
     await delay(250);

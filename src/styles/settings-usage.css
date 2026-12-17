@@ -337,7 +337,7 @@
 
 .usage-scope:focus-visible,
 .usage-recent-wrap:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 3px;
 }
 
@@ -454,7 +454,7 @@
 }
 
 .usage-reset:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 3px;
 }
 

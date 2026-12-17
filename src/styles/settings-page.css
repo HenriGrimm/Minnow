@@ -77,7 +77,7 @@
 }
 
 .settings-search-finder__input:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 1px;
   border-color: var(--mn-border-strong);
 }
@@ -1706,7 +1706,7 @@ label.settings-action-btn {
 }
 
 .settings-general .settings-tools-list .tool-group-summary:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -1973,7 +1973,7 @@ label.settings-action-btn {
 }
 
 .settings-phone-bar__back:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
 
@@ -2567,7 +2567,7 @@ html.mn-phone .settings-page-body > .settings-nav {
 }
 
 .settings-rules-row__body:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
@@ -2716,7 +2716,7 @@ html.mn-phone .settings-page-body > .settings-nav {
 .settings-nav-group__label:focus-visible,
 .settings-nav__item:focus-visible,
 .settings-advanced > summary:focus-visible {
-  outline: 2px solid var(--mn-accent);
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
   border-radius: var(--radius-sm);
 }

@@ -218,24 +218,37 @@ export async function pollPrReview(job, runId, deps) {
       const outcomes = results.map((r) => ({ label: r.label, verdict: /** @type {NonNullable<typeof r.verdict>} */ (r.verdict) }));
       const passed = outcomes.every((o) => o.verdict.verdict === 'pass');
       const findings = outcomes.flatMap((o) => o.verdict.findings.map((f) => ({ ...f, reviewer: o.label })));
+      if (deps.isCancelled?.()) { await deps.cleanupWorktree?.(workspacePath).catch(() => {}); await release('Stopped'); return { changed: true, summary: 'Stopped before posting results.' }; }
       headline(`Posting results on #${pull.number}`, pull, 'reporting');
       const resultBody = formatResultComment({ pull, outcomes, passed, sha: pull.headSha });
       await deps.comment(pull.number, resultBody);
       await touch('acting', { verdict: passed ? 'pass' : 'fail', findings: findings.slice(0, 40) });
 
+      // Stop is checked again at the last moment before a merge or review
+      // verdict, so a Stop acknowledged while results were posting fences the
+      // verdict. The posted results comment stays, and the row says so (#1475).
+      if (deps.isCancelled?.()) {
+        await deps.cleanupWorktree?.(workspacePath).catch(() => {});
+        const text = `Stopped after posting results on #${pull.number}. No verdict was acted on.`;
+        await touch('commented', { worktreePath: undefined, reason: 'Stopped before acting on the verdict' });
+        activity(text, 'skip', pull);
+        headline(text, pull, 'commented');
+        return { changed: true, summary: text };
+      }
+
       // 5. Act on the verdict.
       let phase;
       let text;
       if (passed) {
-        if (config.onPass === 'queue') { await deps.merge(pull.number, { auto: true }); phase = 'queued'; text = `#${pull.number} passed review and joined the merge queue`; }
-        else if (config.onPass === 'merge') { await deps.merge(pull.number, { auto: false }); phase = 'merged'; text = `#${pull.number} passed review and was merged`; }
-        else if (config.onPass === 'approve') { await deps.review(pull.number, 'approve', 'Approved by Minnow PR Reviewer. See the review comment for details.'); phase = 'approved'; text = `#${pull.number} passed review and was approved`; }
+        if (config.onPass === 'queue') { await deps.merge(pull.number, { auto: true, sha: pull.headSha }); phase = 'queued'; text = `#${pull.number} passed review and joined the merge queue`; }
+        else if (config.onPass === 'merge') { await deps.merge(pull.number, { auto: false, sha: pull.headSha }); phase = 'merged'; text = `#${pull.number} passed review and was merged`; }
+        else if (config.onPass === 'approve') { await deps.review(pull.number, 'approve', 'Approved by Minnow PR Reviewer. See the review comment for details.', pull.headSha); phase = 'approved'; text = `#${pull.number} passed review and was approved`; }
         else { phase = 'commented'; text = `#${pull.number} passed review`; }
       } else {
         const blocking = findings.filter((f) => f.severity === 'blocking').length;
         if (config.onFail === 'request_changes') {
           // GitHub refuses a change request on your own PR; the result comment still stands.
-          await deps.review(pull.number, 'request-changes', `Changes requested by Minnow PR Reviewer: ${blocking} blocking finding${blocking === 1 ? '' : 's'}. See the review comment.`).catch(() => {});
+          await deps.review(pull.number, 'request-changes', `Changes requested by Minnow PR Reviewer: ${blocking} blocking finding${blocking === 1 ? '' : 's'}. See the review comment.`, pull.headSha).catch(() => {});
         }
         phase = 'changes_requested';
         text = `#${pull.number} changes requested · ${blocking} blocking finding${blocking === 1 ? '' : 's'}`;

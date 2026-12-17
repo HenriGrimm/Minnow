@@ -31,6 +31,7 @@ export function getProcessSpawnCounts() {
  * @param {(text: string) => void} [options.onStderr]
  * @param {(child: import('node:child_process').ChildProcess) => void} [options.onSpawn]
  * @param {(child: import('node:child_process').ChildProcess) => void} [options.killTree]
+ * @param {boolean} [options.inheritEnv] false: `env` is the whole environment, not a patch over process.env
  * @returns {Promise<{ code: number, stdout: string, stderr: string, timedOut: boolean, accumulationTruncated?: boolean }>}
  */
 export function runProcess(command, args, options = {}) {
@@ -44,6 +45,7 @@ export function runProcess(command, args, options = {}) {
     onStderr,
     onSpawn,
     killTree,
+    inheritEnv = true,
     signal = getRequestAbortSignal(),
   } = options;
 
@@ -58,7 +60,7 @@ export function runProcess(command, args, options = {}) {
     }
     const child = spawn(command, args, {
       cwd,
-      env: { ...process.env, ...env },
+      env: inheritEnv ? { ...process.env, ...env } : { ...env },
       shell,
       ...(ignoreStdin ? { stdio: ['ignore', 'pipe', 'pipe'] } : {}),
       windowsHide: true,

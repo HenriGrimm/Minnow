@@ -130,7 +130,7 @@ function renderPanel(session: QuickEditSession, view: EditorView): void {
   const retryBtn = document.createElement('button');
   retryBtn.type = 'button';
   retryBtn.className = 'editor-quick-edit-btn editor-quick-edit-btn--retry';
-  retryBtn.textContent = 'Retry';
+  retryBtn.textContent = 'Try again';
   retryBtn.disabled = session.streaming;
 
   actions.append(rejectBtn, retryBtn, acceptBtn);

@@ -584,6 +584,41 @@ test('missing capability remains waiting and an unresolved tool intent stops aut
   assert.equal(repeated, 1);
 });
 
+test('a Stop pinned to a host-waiting execution holds its input until an explicit Resume', async t => {
+  const f = await fixture(t);
+  let runs = 0;
+  const unregister = f.service.registerHost({ id: 'first-host', kind: 'renderer', supportsSteer: true, capabilities: [],
+    async execute() { runs += 1; return { outcome: 'crashed', failure: { waitingForHost: true } }; } });
+  const waiting = await f.service.send(f.caller, { chatId: 'target', message: 'Paused for the host' });
+  await f.service.idle('target');
+  unregister();
+  const execution = f.repository.getLatestExecution('target');
+  assert.equal(execution.status, 'waiting_for_host');
+  const later = await f.service.send(f.caller, { chatId: 'target', message: 'Queued behind it' });
+  await f.service.idle('target');
+
+  await f.service.stop(f.caller, { chatId: 'target', executionId: execution.executionId, clientRequestId: 'stop-waiting' });
+  assert.equal(f.repository.getCommand(waiting.commandId).held, true, 'the paused input is held');
+  assert.equal(f.repository.getCommand(later.commandId).held, true, 'input queued behind it is held');
+
+  let resumed = 0;
+  f.host(async (input) => { resumed += 1; f.appendInitial(input); return { outcome: 'no_report' }; });
+  await f.service.idle('target');
+  assert.equal(resumed, 0, 'nothing runs when the host reconnects');
+  assert.equal(runs, 1);
+});
+
+test('a Stop pinned to an older execution does not hold a replacement waiting for its host', async t => {
+  const f = await fixture(t);
+  const unregister = f.service.registerHost({ id: 'first-host', kind: 'renderer', supportsSteer: true, capabilities: [],
+    async execute() { return { outcome: 'crashed', failure: { waitingForHost: true } }; } });
+  const waiting = await f.service.send(f.caller, { chatId: 'target', message: 'Paused for the host' });
+  await f.service.idle('target');
+  unregister();
+  await f.service.stop(f.caller, { chatId: 'target', executionId: 'execution-stale', clientRequestId: 'stop-stale' });
+  assert.equal(f.repository.getCommand(waiting.commandId).held, false, 'a stale pin cannot touch the waiting turn');
+});
+
 test('tree cancellation retries a durable control and never reports an unconfirmed subtree stop as settled', async t => {
   let failures = 1, calls = 0;
   const f = await fixture(t, { cancelTree: async ({ commandId, cancellationEpoch, throughPosition }) => {

@@ -22,6 +22,7 @@ import { SUB_AGENT_COMPLETION_GUIDANCE } from '../sub-agents/reporting.js';
 import { withSubAgentReportTool } from './sub-agent-report-tool.js';
 import { MTPLX_LOCAL_ID } from '../../src/models/engine-ids.mjs';
 import { foldersPromptBlock } from '../workspace/folders-prompt.js';
+import { formatBackgroundExitNotices, takeBackgroundExitNotices } from '../terminal/exit-notices.js';
 
 const appRoot = fileURLToPath(new URL('../../', import.meta.url));
 let composerPromise;
@@ -767,7 +768,9 @@ Today's date is ${today}.` : '';
   // one form so the model, and the provider's prompt cache, see the same bytes
   // on every machine.
   const toLf = text => text.replace(/\r\n?/g, '\n');
-  const turnContext = toLf((composed.cliTurnContext ?? '') + resumeGuidance + goalContext + enrichmentNotice + surfaceContext + dateContext).trim();
+  const exitNotices = formatBackgroundExitNotices(takeBackgroundExitNotices(chat.id));
+  const exitContext = exitNotices ? '\n\n' + wrapUntrusted(exitNotices, { source: 'background-command-exit' }) : '';
+  const turnContext = toLf((composed.cliTurnContext ?? '') + resumeGuidance + goalContext + enrichmentNotice + surfaceContext + exitContext + dateContext).trim();
   const prepared = { systemPrompt: toLf(composed.systemPrompt + taskGuidance),
     runOptions: { lazyTools: live.settings.tools?.lazyTools !== false },
     // Agent CLIs carry it in their own field; other providers get it on this
