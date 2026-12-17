@@ -20,6 +20,38 @@ describe('stall status', () => {
     assert.deepEqual(stallStatus(34_000), { label: 'Still no response', clock: '0:34', actions: true });
   });
 
+  test('prompt processing keeps its label beside the clock', () => {
+    assert.equal(stallStatus(4_000, 'prompt_processing'), null);
+    assert.deepEqual(stallStatus(15_000, 'prompt_processing'), { label: 'Processing prompt…', clock: '0:15', actions: false });
+    assert.deepEqual(stallStatus(34_000, 'prompt_processing'), { label: 'Still no response', clock: '0:34', actions: true });
+  });
+
+  test('a silent prefill shows Processing prompt with a clock, then a way out', () => {
+    const window = new Window();
+    globalThis.document = window.document;
+    globalThis.HTMLElement = window.HTMLElement;
+    globalThis.Node = window.Node;
+    mock.timers.enable({ apis: ['setInterval', 'Date'] });
+    try {
+      const wrap = document.createElement('div');
+      document.body.appendChild(wrap);
+      const handle = attachStreamStatus(wrap);
+      handle.setPhase('prompt_processing');
+      const status = wrap.querySelector('.stream-status')!;
+      mock.timers.tick(6_000);
+      assert.match(status.textContent ?? '', /Processing prompt…/);
+      assert.doesNotMatch(status.textContent ?? '', /Waiting for the model/);
+      assert.match(status.textContent ?? '', /0:0[56]/);
+      mock.timers.tick(30_000);
+      assert.match(status.textContent ?? '', /Still no response/);
+      assert.ok(status.querySelector('.stream-status__actions'));
+      handle.dispose();
+    } finally {
+      mock.timers.reset();
+      window.close();
+    }
+  });
+
   test('the live row shows the clock and actions, and a tool resets it', () => {
     const window = new Window();
     globalThis.document = window.document;

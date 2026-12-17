@@ -287,7 +287,7 @@ test('an idle accepted send appears in the transcript until its canonical input 
     await observer.receive({ chatId: CHAT, hostId: frame.hostId, sequence: 4, epoch: 'new-turn', running: true, live });
     assert.equal(document.querySelector('.msg--sending-status'), null);
     assert.ok(document.querySelector('.stream-status') === status, 'the first live frame adopts the same indicator');
-    assert.equal(status?.querySelector('.stream-status__label')?.textContent, 'Generating response…');
+    assert.equal(status?.querySelector('.stream-status__label')?.textContent, 'Processing prompt…');
     assert.ok(status?.querySelector('.activity-shimmer__visual--outgoing .activity-shimmer__char') === sendingLetter);
     assert.ok(status?.querySelector('.activity-shimmer__visual--incoming .activity-shimmer__char'));
     await observer.receive({ chatId: CHAT, hostId: frame.hostId, sequence: 5, epoch: 'new-turn', running: true,

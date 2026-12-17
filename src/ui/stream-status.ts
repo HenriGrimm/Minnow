@@ -68,11 +68,19 @@ export function formatWaitClock(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
-/** What the waiting row shows after `waitedMs` with no progress. */
-export function stallStatus(waitedMs: number): { label: string; clock: string; actions: boolean } | null {
+/**
+ * What the waiting row shows after `waitedMs` with no progress. Before the
+ * first token of a round the model is reading its prompt, so that phase keeps
+ * its own label beside the clock; most providers never report prefill progress.
+ */
+export function stallStatus(
+  waitedMs: number,
+  phase: 'generating' | 'prompt_processing' = 'generating',
+): { label: string; clock: string; actions: boolean } | null {
   if (waitedMs < STREAM_STALL_CLOCK_MS) return null;
   const actions = waitedMs >= STREAM_STALL_ACTIONS_MS;
-  return { label: actions ? STREAM_LABEL_NO_RESPONSE : STREAM_LABEL_WAITING_FOR_MODEL, clock: formatWaitClock(waitedMs), actions };
+  const waiting = phase === 'prompt_processing' ? STREAM_LABEL_PROMPT_PROCESSING : STREAM_LABEL_WAITING_FOR_MODEL;
+  return { label: actions ? STREAM_LABEL_NO_RESPONSE : waiting, clock: formatWaitClock(waitedMs), actions };
 }
 
 const LABEL_BY_PHASE: Record<
@@ -202,13 +210,14 @@ export function attachStreamStatus(wrap: HTMLElement): StreamingStatusHandle {
 
   const tickStall = (): void => {
     if (disposed) return;
-    const waiting = currentPhase === 'generating' && !hasRuntimeDetail;
-    if (!waiting) { clearStall(); return; }
-    const next = stallStatus(Date.now() - waitingSince);
+    const waitPhase = currentPhase === 'generating' || currentPhase === 'prompt_processing' ? currentPhase : null;
+    if (!waitPhase || hasRuntimeDetail) { clearStall(); return; }
+    const next = stallStatus(Date.now() - waitingSince, waitPhase);
     if (!next) return;
     if (!stallShown || stallShown.label !== next.label) {
       statusEl.classList.add('stream-status--stalled');
-      setActivityShimmerText(labelEl, next.label, '', { transition: true });
+      // "Processing prompt…" only gains a clock; re-running its shimmer would flicker.
+      if (labelEl.textContent !== next.label) setActivityShimmerText(labelEl, next.label, '', { transition: true });
     }
     elapsedEl.textContent = ` · ${next.clock}`;
     elapsedEl.hidden = false;

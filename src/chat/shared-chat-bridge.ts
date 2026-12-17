@@ -264,7 +264,9 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
     }
     const capacity = phase === 'waiting_for_capacity' && !lastDelta && !currentTool ? capacityWaitStatus(frame.live.capacity) : null;
     if (capacity) state.row.streamStatus.setPhase('waiting_for_capacity', capacity.label);
-    else if (!lastDelta) state.row.streamStatus.setPhase(phase === 'thinking' ? 'thinking' : phase === 'loading_model' ? 'loading_model' : 'generating');
+    else if (!lastDelta) state.row.streamStatus.setPhase(phase === 'thinking' ? 'thinking' : phase === 'loading_model' ? 'loading_model'
+      // Nothing back yet this round: the model is still reading the prompt (and any tool results).
+      : lastThinking || currentTool ? 'generating' : 'prompt_processing');
     const progress = frame.live.toolProgress;
     const size = progress?.argumentChars && progress.argumentChars > 1 ? ` · ${progress.argumentChars.toLocaleString()} characters` : '';
     // After prose the step is named under the text ("Calling Save file…"), so its

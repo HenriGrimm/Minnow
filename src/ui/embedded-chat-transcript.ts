@@ -102,7 +102,7 @@ export function createEmbeddedChatTranscript(mount: HTMLElement, scroller: HTMLE
         }
         if (capacityShown) { row.streamStatus.setRuntimeDetail(null); capacityShown = false; }
         if (!delta && !tool) row.streamStatus.setPhase(live.phase === 'loading_model' ? 'loading_model'
-          : live.phase === 'thinking' || thinking ? 'thinking' : 'generating');
+          : live.phase === 'thinking' || thinking ? 'thinking' : 'prompt_processing');
       },
       dispose() {
         painter.dispose();
