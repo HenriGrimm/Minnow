@@ -431,7 +431,12 @@ export async function syncIssueWithGithub(issueId: string, batch?: GithubBatchSn
       }
       signal?.throwIfAborted();
       const outcome = await runIssueSync(issueId, batch?.remote, signal);
+      // Persist inside the lock only after GitHub changed, so another window sees
+      // the new identity/watermark before it could create or push again. A no-op
+      // or pull is local-only: writeLink's debounced save coalesces a whole pass
+      // into one write instead of a full read-merge-PUT of the store per issue.
       if (
+        (outcome.action === 'create' || outcome.action === 'push') &&
         getIssuesGithubMode() !== 'off' &&
         typeof navigator !== 'undefined' &&
         navigator.locks
@@ -1091,6 +1096,8 @@ export async function syncAllIssuesWithGithub(options?: {
     outcomes.set(issue.id, outcome);
     retryAt = Math.max(retryAt, githubRetryAt(outcome.error));
   }, () => !signal?.aborted && Date.now() >= retryAt && getIssuesGithubMode() !== 'off');
+  // Per-issue no-ops and pulls only schedule a save; write the whole pass once.
+  if (outcomes.size && getIssuesGithubMode() !== 'off' && typeof navigator !== 'undefined' && navigator.locks) await saveIssuesNow().catch(() => {});
   if (Date.now() < retryAt) errors.push(`GitHub sync paused. Retry after ${new Date(retryAt).toISOString()}`);
   // Report in list order even when network requests complete out of order.
   for (const issue of eligible) {

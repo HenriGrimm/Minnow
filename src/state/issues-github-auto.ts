@@ -12,7 +12,7 @@ import { workspacePathsEqual } from '../lib/normalize-workspace-path';
 import { issueWorkspaceMatcher } from '../issues/workspace-scope';
 import { forgeScopeKey, type IssueForgeScope } from '../issues/github-repo-scope';
 import { getWorkspacePath } from './workspace';
-import { findIssueById, listIssues } from './issues-store';
+import { findIssueById, listIssues, saveIssuesNow } from './issues-store';
 import { subscribeGithubSyncedFieldWrite } from './issues-github-notify';
 import { runGithubSyncQueue } from '../issues/github-sync-queue';
 import { issueNeedsGithubPush } from '../issues/github-sync-plan';
@@ -269,6 +269,8 @@ export async function runGithubAutoSyncLinkedPass(): Promise<void> {
     await runGithubSyncQueue(multi, async (issue) => {
       if (!isGithubAutoSyncBusy(issue.id)) await runAutoSync(issue.id);
     }, shouldContinue);
+    // Per-issue no-ops and pulls only schedule a save; write the whole pass once.
+    if (issues.length && githubAutoSyncActive() && typeof navigator !== 'undefined' && navigator.locks) await saveIssuesNow().catch(() => {});
   } finally {
     pollerInFlight = false;
   }
