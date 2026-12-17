@@ -28,10 +28,44 @@ test('native observer forwards thinking immediately and leaves all model chunks 
     if (chunk.kind === 'thinking') assert.equal(JSON.parse(posts.at(-1).body).delta, chunk.text);
   }
   assert.equal((await stream.next()).value, result);
-  assert.deepEqual(posts.map(p => JSON.parse(p.body)), ['First', ' thought.'].map((delta, index) => ({
+  const bodies = posts.map(p => JSON.parse(p.body));
+  assert.deepEqual(bodies.filter(b => b.delta !== undefined), ['First', ' thought.'].map((delta, index) => ({
     session_id: 'session', cwd, turn_id: 'turn', step_index: 2, block_index: 0, index, delta,
   })));
+  assert.deepEqual(bodies.filter(b => b.text !== undefined).map(({ step_call, ...b }) => b), [{
+    session_id: 'session', cwd, turn_id: 'turn', step_index: 2, block_index: 1, index: 0, text: 'Reply',
+  }]);
   assert.ok(posts.every(p => p.headers.Authorization === 'Bearer test-token'));
+});
+
+test('native observer forwards reply text in order, per block, before Claude handles each chunk', async t => {
+  const { cwd, handler } = await observer(t);
+  const chunks = [{ kind: 'text', index: 0, text: 'Hello ' }, { kind: 'text', index: 0, text: '' },
+    { kind: 'tool', index: 1, id: 'call', name: 'mcp__minnow__ping' }, { kind: 'text', index: 2, text: 'After' },
+    { kind: 'text', index: 0, text: 'world.' }, { kind: 'text', index: 2, text: ' the tool.' }];
+  const posts = [];
+  const http = { fetch: async (url, options) => { posts.push(JSON.parse(options.body)); } };
+  const run = async (step, items) => {
+    const stream = handler({ http }, { turnId: 'turn', index: step }, async function* () { yield* items; return {}; });
+    for (const chunk of items) {
+      const before = posts.length;
+      assert.equal((await stream.next()).value, chunk);
+      if (chunk.kind === 'text' && chunk.text) assert.equal(posts.at(-1).text, chunk.text, 'posted before the chunk is yielded');
+      else if (chunk.kind === 'text') assert.equal(posts.length, before, 'empty text is not posted');
+    }
+    await stream.next();
+  };
+  await run(0, chunks);
+  await run(0, [{ kind: 'text', index: 0, text: 'Again.' }]);
+  const texts = posts.filter(p => p.text !== undefined);
+  assert.deepEqual(texts.map(({ step_call, ...p }) => p), [
+    { block_index: 0, index: 0, text: 'Hello ' }, { block_index: 2, index: 0, text: 'After' },
+    { block_index: 0, index: 1, text: 'world.' }, { block_index: 2, index: 1, text: ' the tool.' },
+    { block_index: 0, index: 0, text: 'Again.' },
+  ].map(p => ({ session_id: 'session', cwd, turn_id: 'turn', step_index: 0, ...p })));
+  const [first, second] = [texts[0].step_call, texts[4].step_call];
+  assert.ok(Number.isSafeInteger(first) && first >= 1 && texts.slice(0, 4).every(p => p.step_call === first));
+  assert.ok(second > first, 'a repeated step starts its own sequence');
 });
 
 test('observer delivery failure leaves native output available and cancellation closes the upstream iterator', async t => {
@@ -48,12 +82,12 @@ test('observer delivery failure leaves native output available and cancellation 
   assert.equal(closed, true);
 });
 
-test('observer leaves native subagents outside the parent reasoning stream', async t => {
+test('observer leaves native subagents outside the parent reasoning and reply stream', async t => {
   const { handler } = await observer(t);
-  const chunk = { kind: 'thinking', index: 0, text: 'Other agent.' };
-  const stream = handler({ http: { fetch: async () => assert.fail('must not publish subagent thoughts') } },
-    { agentId: 'child', turnId: 'turn', index: 0 }, async function* () { yield chunk; });
-  assert.equal((await stream.next()).value, chunk);
+  const chunks = [{ kind: 'thinking', index: 0, text: 'Other agent.' }, { kind: 'text', index: 1, text: 'Subagent reply.' }];
+  const stream = handler({ http: { fetch: async () => assert.fail('must not publish subagent output') } },
+    { agentId: 'child', turnId: 'turn', index: 0 }, async function* () { yield* chunks; });
+  for (const chunk of chunks) assert.equal((await stream.next()).value, chunk);
   assert.equal((await stream.next()).done, true);
 });
 

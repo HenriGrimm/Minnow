@@ -100,6 +100,10 @@ export async function openClaudeInteractive(invocation, { bridge, nativeId, conf
   child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.exitCode = null; child.signalCode = null;
   let terminal, closed = false, failure, expectedCommand, acceptedSubmission, currentPromptId, startupTimer, stopPromise;
   let displayText = '', emittedText = '', committedText = '', lastCommitted;
+  // Live reply text runs ahead of the display hook and the transcript, which
+  // stay the record: confirmedText is the part of emittedText they delivered.
+  let liveText = '', confirmedText = '', livePreview = true;
+  const streamedTexts = new Map();
   let output = '', trusted = false, themed = false, noted = false, startupComplete = false;
   bridge.ready.then(ready => { if (ready) startupComplete = true; });
   let inFlight = false, submitted = false;
@@ -151,11 +155,49 @@ export async function openClaudeInteractive(invocation, { bridge, nativeId, conf
     emit({ type: 'result', is_error: true, error: error.message });
     void stop();
   };
-  function emitText(value) {
+  function stopLivePreview(reason) {
+    if (!livePreview) return;
+    livePreview = false;
+    status(`Reply preview stopped (${reason}); the rest arrives as Claude displays it.`);
+  }
+  // Live text, the display hook and the transcript each pass the whole reply so
+  // far. Only text past what was already shown is emitted, so text reaching
+  // Minnow from several of them appears once.
+  function emitText(value, { live = false } = {}) {
     if (value.startsWith(emittedText)) {
-      const delta = value.slice(emittedText.length); emittedText = value;
+      const delta = value.slice(emittedText.length);
       if (delta) emit({ type: 'interactive_text', text: delta });
-    } else if (!emittedText.startsWith(value)) throw new Error('Claude display and native transcript disagree.');
+      emittedText = value;
+    } else if (!emittedText.startsWith(value)) {
+      if (live) { stopLivePreview('it disagreed with the shown reply'); return; }
+      // Shown preview text cannot be withdrawn. When only that unconfirmed
+      // part disagrees with Claude's record, continue with the record.
+      if (emittedText.length <= confirmedText.length || !value.startsWith(confirmedText)) throw new Error('Claude display and native transcript disagree.');
+      stopLivePreview('it disagreed with Claude\'s transcript');
+      const rest = value.slice(confirmedText.length);
+      if (rest) emit({ type: 'interactive_text', text: rest });
+      emittedText = value;
+    }
+    if (!live && value.length > confirmedText.length) confirmedText = value;
+  }
+  function receiveText(event) {
+    if (typeof event.turn_id !== 'string' || !event.turn_id || event.turn_id.length > 128
+      || ![event.step_index, event.step_call, event.block_index, event.index].every(value => Number.isSafeInteger(value) && value >= 0)
+      || typeof event.text !== 'string') throw new Error('Invalid Claude text event.');
+    if (!livePreview || !event.text) return;
+    const key = `${event.turn_id}:${event.step_index}:${event.step_call}:${event.block_index}`;
+    const stream = streamedTexts.get(key) ?? { next: 0 };
+    if (event.index < stream.next) return;
+    // A missing or oversized chunk would leave a hole in the preview. The
+    // display hook and transcript still deliver the whole reply.
+    if (event.index !== stream.next) { stopLivePreview('a chunk was missing'); throw new Error('Claude reply text arrived out of order.'); }
+    if (liveText.length + event.text.length > MAX_HOOK || (streamedTexts.size >= 4096 && !streamedTexts.has(key))) {
+      stopLivePreview('it exceeded its size limit'); throw new Error('Claude reply text exceeded its size limit.');
+    }
+    stream.next++;
+    streamedTexts.set(key, stream);
+    liveText += event.text;
+    emitText(liveText, { live: true });
   }
   function emitReasoning(message) {
     if (committed.has(message.id)) return;
@@ -173,6 +215,7 @@ export async function openClaudeInteractive(invocation, { bridge, nativeId, conf
   function receiveThinking(event) {
     if (event.session_id !== nativeId || path.resolve(event.cwd ?? '') !== path.resolve(invocation.cwd)) throw new Error('Interactive Claude thinking identity mismatch.');
     if (!inFlight) return;
+    if (event.text !== undefined) { receiveText(event); return; }
     if (event.tool !== undefined) {
       // Progress of a tool call's streaming input: its name, size and opening only.
       if (typeof event.tool !== 'string' || !event.tool || event.tool.length > 128
@@ -423,6 +466,7 @@ export async function openClaudeInteractive(invocation, { bridge, nativeId, conf
       status('Sending message.');
       displayText = ''; emittedText = ''; committedText = ''; batches.clear(); lastCommitted = null; acceptedSubmission = null;
       streamedThoughts.clear(); reasoningBytes = 0;
+      liveText = ''; confirmedText = ''; livePreview = true; streamedTexts.clear();
       expectedCommand = bridge.queuePrompt(content);
       inFlight = true;
       clearTimeout(transcriptTimer);

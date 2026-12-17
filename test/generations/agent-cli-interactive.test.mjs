@@ -37,6 +37,10 @@ async function fixture(t, invocationExtra = {}) {
     body: JSON.stringify({ session_id: id, cwd, turn_id: 'turn', step_index: 0, block_index: 0, index, delta, ...extra }),
     ...request,
   });
+  const text = (value, index = 0, extra = {}) => fetch(hook.url.replace('/hook', '/thinking'), {
+    method: 'POST', headers: hook.headers,
+    body: JSON.stringify({ session_id: id, cwd, turn_id: 'turn', step_index: 0, step_call: 1, block_index: 0, index, text: value, ...extra }),
+  });
   const begin = async () => { ready(true); await run.send('Payload stays out of the PTY'); await post({ hook_event_name: 'UserPromptSubmit', prompt: command }); await delay(10); };
   const row = (messageId, content, stop = 'tool_use', output = 17) => ({ type: 'assistant', uuid: randomUUID(),
     message: { id: messageId, role: 'assistant', model: 'claude-opus-5-5', stop_reason: stop, content,
@@ -48,8 +52,17 @@ async function fixture(t, invocationExtra = {}) {
     assert.ok(events.some(e => e.type === 'result'), 'completion must arrive');
     return events.find(e => e.type === 'result');
   };
-  return { root, cwd, file, run, events, commands, post, thinking, begin, row, append, waitResult, ready, exit: code => exit({ exitCode: code }), data: value => data(value), bridge, settings, spawnArgs };
+  const shown = () => events.filter(e => e.type === 'interactive_text').map(e => e.text);
+  const diagnostics = [];
+  run.child.stderr.on('data', chunk => diagnostics.push(chunk.toString()));
+  return { root, cwd, file, run, events, commands, post, thinking, text, shown, diagnostics, begin, row, append, waitResult, ready, exit: code => exit({ exitCode: code }), data: value => data(value), bridge, settings, spawnArgs };
 }
+
+const translated = events => {
+  const deltas = [], translator = createAgentCliTranslator('claude', delta => deltas.push(delta));
+  events.forEach(translator.consume);
+  return deltas.map(d => d.content ?? '').join('');
+};
 
 test('Fast mode rides in the one settings file the interactive session passes', async t => {
   const f = await fixture(t, { args: ['--model', 'opus'], claudeSettings: { fastMode: true } });
@@ -150,6 +163,101 @@ test('multi-block replies reconcile the final hook with all native text blocks',
   assert.equal((await f.waitResult()).subtype, 'success');
   assert.equal(f.events.filter(e => e.type === 'interactive_text').map(e => e.text).join(''), 'First. Last.');
   assert.equal(f.events.filter(e => e.event?.type === 'message_start').length, 1);
+});
+
+test('live reply text streams ahead of the line-batched display and is never repeated by the display or commit', async t => {
+  const f = await fixture(t); await f.begin();
+  assert.equal((await f.text('Hello ')).status, 200);
+  assert.deepEqual(f.shown(), ['Hello '], 'a partial line is visible before Claude displays it');
+  assert.equal(f.events.some(e => e.event?.type === 'message_start'), false, 'preview text does not finalize usage');
+  assert.equal((await f.text('Hello ')).status, 200, 'a repeated delivery is acknowledged');
+  await f.text('world.\nSec', 1);
+  await f.post({ hook_event_name: 'MessageDisplay', message_id: 'display', index: 0, delta: 'Hello world.\n', final: false });
+  await f.text('ond line.', 2);
+  await f.post({ hook_event_name: 'MessageDisplay', message_id: 'display', index: 1, delta: 'Second line.', final: true });
+  await f.append(f.row('live', [{ type: 'text', text: 'Hello world.\nSecond line.' }], 'end_turn'));
+  await f.post({ hook_event_name: 'Stop', last_assistant_message: 'Hello world.\nSecond line.' });
+  assert.equal((await f.waitResult()).subtype, 'success');
+  assert.deepEqual(f.shown(), ['Hello ', 'world.\nSec', 'ond line.']);
+  assert.equal(translated(f.events), 'Hello world.\nSecond line.');
+  assert.equal(f.run.completedText, 'Hello world.\nSecond line.');
+  assert.doesNotMatch(f.diagnostics.join(''), /preview stopped/);
+});
+
+test('live reply text keeps its order across steps and a tool handoff while commits catch up', async t => {
+  const f = await fixture(t); await f.begin();
+  await f.text('Checking.');
+  await f.append(f.row('first', [{ type: 'text', text: 'Checking.' }, { type: 'tool_use', id: 'call-1', name: 'mcp__minnow__ping', input: {} }]));
+  assert.equal((await f.run.beforeHandoff({ function: { name: 'ping', arguments: '{}' } })).id, 'first');
+  f.run.pauseOutput();
+  await f.text(' All', 0, { step_index: 1, step_call: 2 });
+  await f.text(' done', 1, { step_index: 1, step_call: 2 });
+  await f.text('.', 0, { step_index: 1, step_call: 2, block_index: 2 });
+  assert.deepEqual(f.shown(), ['Checking.'], 'text after the handoff waits for the next generation');
+  f.run.resumeOutput();
+  assert.deepEqual(f.shown(), ['Checking.', ' All', ' done', '.']);
+  await f.append(f.row('second', [{ type: 'text', text: ' All done' }, { type: 'thinking', thinking: 'Between.' }, { type: 'text', text: '.' }], 'end_turn', 25));
+  await f.post({ hook_event_name: 'Stop', last_assistant_message: '.' });
+  assert.equal((await f.waitResult()).subtype, 'success');
+  assert.deepEqual(f.shown(), ['Checking.', ' All', ' done', '.']);
+  assert.equal(translated(f.events), 'Checking. All done.');
+  assert.deepEqual(f.events.filter(e => e.event?.type === 'message_start').map(e => e.event.message.usage.output_tokens), [17, 25]);
+});
+
+test('reply text that arrives out of order stops the preview and Claude\'s display delivers the rest once', async t => {
+  const f = await fixture(t); await f.begin();
+  assert.equal((await f.text('Hel', 0, { session_id: 'other' })).status, 400);
+  assert.equal((await f.text('Hel', 0, { step_call: -1 })).status, 400);
+  assert.equal((await f.text(42)).status, 400);
+  assert.equal(f.shown().length, 0);
+  assert.equal((await f.text('Hel')).status, 200, 'rejected requests leave the preview running');
+  assert.equal((await f.text('world', 2)).status, 400);
+  assert.equal((await f.text('lo ', 1)).status, 200);
+  assert.deepEqual(f.shown(), ['Hel'], 'no text after a missing chunk');
+  await f.post({ hook_event_name: 'MessageDisplay', message_id: 'display', index: 0, delta: 'Hello world', final: true });
+  await f.append(f.row('gap', [{ type: 'text', text: 'Hello world' }], 'end_turn'));
+  await f.post({ hook_event_name: 'Stop', last_assistant_message: 'Hello world' });
+  assert.equal((await f.waitResult()).subtype, 'success');
+  assert.deepEqual(f.shown(), ['Hel', 'lo world']);
+  assert.equal(translated(f.events), 'Hello world');
+  assert.match(f.diagnostics.join(''), /Reply preview stopped \(a chunk was missing\)/);
+});
+
+test('reply text over the size limit stops the preview and the transcript completes the reply once', async t => {
+  const f = await fixture(t); await f.begin();
+  const limit = 16 * 1024 * 1024, head = 'x'.repeat(limit - 1000), tail = 'y'.repeat(2000);
+  assert.equal((await f.text(head)).status, 200);
+  assert.equal((await f.text(tail, 1)).status, 400);
+  assert.equal((await f.text('z', 0, { block_index: 1 })).status, 200);
+  assert.deepEqual(f.shown().map(text => text.length), [head.length]);
+  await f.append(f.row('large', [{ type: 'text', text: head + tail }], 'end_turn'));
+  const deadline = Date.now() + 5000;
+  while (f.shown().length < 2 && Date.now() < deadline) await delay(20);
+  assert.equal(f.shown().length, 2);
+  assert.equal(f.shown()[1], tail);
+  assert.match(f.diagnostics.join(''), /Reply preview stopped \(it exceeded its size limit\)/);
+});
+
+test('a preview that disagrees with Claude\'s record stops without failing the turn; display and transcript must still agree', async t => {
+  const f = await fixture(t); await f.begin();
+  await f.text('Here is the pl');
+  await f.post({ hook_event_name: 'MessageDisplay', message_id: 'display', index: 0, delta: 'Here\'s my plan.', final: true });
+  await f.append(f.row('restarted', [{ type: 'text', text: 'Here\'s my plan.' }], 'end_turn'));
+  await f.post({ hook_event_name: 'Stop', last_assistant_message: 'Here\'s my plan.' });
+  assert.equal((await f.waitResult()).subtype, 'success');
+  assert.deepEqual(f.shown(), ['Here is the pl', 'Here\'s my plan.'], 'shown text is never withdrawn; the record follows it');
+  assert.equal(f.run.completedText, 'Here\'s my plan.');
+  assert.match(f.diagnostics.join(''), /disagreed with Claude's transcript/);
+  const behind = await fixture(t); await behind.begin();
+  await behind.post({ hook_event_name: 'MessageDisplay', message_id: 'display', index: 0, delta: 'Shown first.\n', final: false });
+  await delay(20);
+  assert.equal((await behind.text('Shown later')).status, 200);
+  assert.deepEqual(behind.shown(), ['Shown first.\n']);
+  assert.match(behind.diagnostics.join(''), /disagreed with the shown reply/);
+  const strict = await fixture(t); await strict.begin();
+  await strict.post({ hook_event_name: 'MessageDisplay', message_id: 'display', index: 0, delta: 'Shown.\n', final: false });
+  await strict.append(strict.row('other', [{ type: 'text', text: 'Recorded.' }], 'end_turn'));
+  assert.match((await strict.waitResult()).error, /disagree/, 'without preview text a mismatch is still a failure');
 });
 
 test('hook authentication, origin and session checks reject unrelated requests', async t => {

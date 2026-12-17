@@ -46,9 +46,11 @@ async function respond(req, res) {
   await delay(1200);
   observations.push({ phase: 'thinking', visible: deltas().map(d => d.reasoning ?? '').join('').includes(`${thoughtPrefix} inputs.`) });
   send({ type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } });
-  send({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'First line.\n' } });
+  send({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'First ' } });
   await delay(1000);
-  observations.push({ phase: 'text', visible: deltas().map(d => d.content ?? '').join('').includes('First line.') });
+  // A partial line: Claude's MessageDisplay hook has not shown it yet.
+  observations.push({ phase: 'text', visible: deltas().map(d => d.content ?? '').join('').includes('First ') });
+  send({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'line.\n' } });
   send({ type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Second line.\n' } });
   send({ type: 'content_block_stop', index: 1 });
   if (tool) {
