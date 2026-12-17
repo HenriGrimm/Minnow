@@ -2437,7 +2437,8 @@ function attachNewFormSessionListeners(form: HTMLElement, backdrop: HTMLElement 
       if (!target?.closest('#btnIssuesNewCancel')) return;
       event.preventDefault();
       event.stopPropagation();
-      setNewFormOpen(false);
+      // Cancel discards the draft; Esc, the backdrop and an outside click keep it.
+      setNewFormOpen(false, { discard: true });
     },
     { signal },
   );
@@ -2825,13 +2826,25 @@ function bindNewIssueFormControls(): void {
     button.textContent = CREATE_AND_EXPAND_LABEL;
     button.title = CREATE_AND_EXPAND_TITLE;
     button.addEventListener('click', (event) => void submitNewIssue(event, true));
-    actions.insertBefore(button, document.getElementById('btnIssuesNewCancel'));
+    // Secondary create sits beside the primary one, after Cancel.
+    const create = actions.querySelector('button[type="submit"]');
+    actions.insertBefore(button, create && create.parentElement === actions ? create : null);
   }
   form.addEventListener('submit', submitNewIssue);
   newIssueFormBindingsDone = true;
 }
 
-function setNewFormOpen(open: boolean): void {
+/** Empty every field so the next New issue starts from the defaults. */
+function resetNewIssueDraft(): void {
+  setControlValue('issuesNewTitle', '');
+  resetNewIssueDescription();
+  resetNewIssueLabels();
+  setControlValue('issuesNewType', '');
+  setControlValue('issuesNewPriority', '');
+  syncNewIssuePropertyFields();
+}
+
+function setNewFormOpen(open: boolean, options: { discard?: boolean } = {}): void {
   bindNewIssueFormControls();
 
   const form = document.getElementById('issuesNewForm');
@@ -2842,6 +2855,10 @@ function setNewFormOpen(open: boolean): void {
   if (!open) {
     const session = quickIssueFormSession;
     quickIssueFormSession = null;
+    if (options.discard) {
+      cancelNewIssueExpand();
+      resetNewIssueDraft();
+    }
     session?.onClose({
       title: controlValue('issuesNewTitle'), description: getNewIssueDescription(),
       type: controlValue('issuesNewType'), priority: controlValue('issuesNewPriority'),
@@ -2911,9 +2928,7 @@ async function submitNewIssue(event: Event, expandInBackground = false): Promise
   syncNewIssueDescriptionRefs(issue.id, description);
   quickIssueFormSession?.onCreate(issue);
   quickIssueFormSession = null;
-  setControlValue('issuesNewTitle', '');
-  resetNewIssueDescription();
-  resetNewIssueLabels();
+  resetNewIssueDraft();
   setNewFormOpen(false);
   renderIssuesPanel();
   if (expandInBackground) {

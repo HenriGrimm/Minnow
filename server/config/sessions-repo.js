@@ -274,7 +274,9 @@ function getReadStmts(db) {
       json_extract(meta_json,'$.explicitOrdinaryRoot') AS explicit,
       json_extract(meta_json,'$.worktreeEnabled') AS enabled,
       json_extract(meta_json,'$.worktreeSetupRequired') AS required,
-      json_extract(meta_json,'$.chatWorktreeManaged') AS owned
+      json_extract(meta_json,'$.chatWorktreeManaged') AS owned,
+      json_extract(meta_json,'$.todos') AS todos,
+      json_extract(meta_json,'$.todosUpdatedAt') AS todos_updated_at
       FROM chat_conversation_state WHERE chat_id=?`),
   };
   readStmtsByDb.set(db, stmts);
@@ -386,6 +388,18 @@ function stitchChat(row, children) {
     })) {
       if (value === 1) chat[field] = true;
       else if (value === 0) chat[field] = false;
+    }
+    // todo_write saves the checklist in the conversation state, as chat frames
+    // read it. Project it so a sessions refresh cannot drop a live checklist
+    // (or bring back a stale one) until the next frame (#1506).
+    const todos = typeof flags?.todos === 'string' ? parseJson(flags.todos, null) : null;
+    if (Array.isArray(todos) && todos.length) {
+      chat.todos = todos;
+      if (typeof flags?.todos_updated_at === 'number') chat.todosUpdatedAt = flags.todos_updated_at;
+      else delete chat.todosUpdatedAt;
+    } else {
+      delete chat.todos;
+      delete chat.todosUpdatedAt;
     }
   }
   const profile = getReadStmts(db).lastChatProfile.get(row.id);

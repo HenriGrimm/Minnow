@@ -79,8 +79,12 @@ function closingGuidance(kind: GitErrorChatKind): string[] {
   ];
 }
 
-/** Chat messages are capped at 24 KB; leave room for the surrounding guidance. */
+/** Chat messages are capped at 24 KB (server/chats/service.js). */
+const CHAT_MESSAGE_MAX_BYTES = 24_000;
+/** Leave room for the surrounding guidance. */
 export const GIT_ERROR_SEED_ERROR_MAX_BYTES = 16_000;
+/** A parsed title or summary is one line of context, never a second copy of the error. */
+const SEED_CONTEXT_LINE_MAX_BYTES = 1_000;
 const MAX_SEED_CONFLICTED_FILES = 200;
 
 function utf8Bytes(text: string): number {
@@ -122,8 +126,8 @@ export function buildGitErrorFixSeedMessage(
   const trimmedError = boundGitErrorForChat(error.trim() || 'Unknown git error');
   const lines: string[] = [KIND_INTRO[kind] ?? KIND_INTRO.generic];
 
-  const title = ctx?.title?.trim();
-  const summary = ctx?.summary?.trim();
+  const title = boundContextLine(ctx?.title);
+  const summary = boundContextLine(ctx?.summary);
   if (title) {
     lines.push('', `Parsed as: ${title}`);
   }
@@ -164,7 +168,17 @@ export function buildGitErrorFixSeedMessage(
     lines.push('', ...closingGuidance(kind));
   }
 
-  return lines.join('\n');
+  const seed = lines.join('\n');
+  if (utf8Bytes(seed) <= CHAT_MESSAGE_MAX_BYTES) return seed;
+  // Long worktree paths or branch names can still push it over: keep the start.
+  const marker = '\n… [message shortened to fit the chat limit]';
+  return clipUtf8(seed, CHAT_MESSAGE_MAX_BYTES - utf8Bytes(marker)) + marker;
+}
+
+function boundContextLine(text: string | undefined): string {
+  const trimmed = text?.trim() ?? '';
+  if (utf8Bytes(trimmed) <= SEED_CONTEXT_LINE_MAX_BYTES) return trimmed;
+  return `${clipUtf8(trimmed, SEED_CONTEXT_LINE_MAX_BYTES - 3)}…`;
 }
 
 /** Ensure the Code chat composer is visible before starting a fixer chat. */

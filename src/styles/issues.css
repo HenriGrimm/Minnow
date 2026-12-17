@@ -551,11 +551,11 @@
   z-index: 95;
   display: none;
   flex-direction: column;
-  gap: 14px;
-  width: min(560px, calc(100vw - 32px));
+  gap: 0;
+  width: min(620px, calc(100vw - 32px));
   max-height: min(85vh, calc(100vh - 32px));
   overflow: auto;
-  padding: 20px;
+  padding: 0;
   border: 1px solid var(--mn-border);
   border-radius: var(--radius-md);
   background: var(--mn-surface-0);
@@ -587,19 +587,62 @@
   }
 }
 
+.issues-new-form__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px 0;
+}
+
+.issues-new-form__heading {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mn-fg-muted);
+}
+
+.issues-new-form__hint {
+  font-size: 11px;
+  color: var(--mn-fg-subtle);
+  text-align: right;
+}
+
+/* Title, description, then one row of property chips. */
 .issues-new-form__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px 10px;
-  align-items: start;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 20px 16px;
+  border-radius: var(--radius-sm);
 }
 
 .issues-new-form__title {
-  grid-column: 1 / -1;
+  order: 0;
 }
 
 .issues-new-form__workspace {
-  grid-column: 1 / -1;
+  order: 3;
+  flex-direction: row !important;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px !important;
+}
+
+.issues-new-form__workspace select {
+  width: auto !important;
+  max-width: 100%;
+  min-height: 28px !important;
+  padding: 3px 8px !important;
+}
+
+.issues-new-form__props {
+  order: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
 }
 
 .issues-new-form__workspace[hidden],
@@ -614,10 +657,7 @@
 }
 
 .issues-new-form__labels {
-  grid-column: 1 / -1;
   display: flex;
-  flex-direction: column;
-  gap: 6px;
   min-width: 0;
 }
 
@@ -633,16 +673,16 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  width: 100%;
-  min-height: 32px;
+  width: auto;
+  min-height: 28px;
   padding: 0 8px;
   border: 1px solid var(--mn-border);
   border-radius: var(--radius-sm);
-  background: var(--mn-bg);
+  background: transparent;
   color: var(--mn-fg);
   font-family: var(--font-ui);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   line-height: 1.2;
   cursor: pointer;
   box-sizing: border-box;
@@ -661,7 +701,7 @@
 }
 
 .issues-new-form__prop-btn.issues-type-chip {
-  width: 100%;
+  width: auto;
   height: auto;
   justify-content: flex-start;
 }
@@ -676,8 +716,8 @@
 }
 
 .issues-new-form__prop-btn.issues-type-chip .issues-type-chip__label {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   letter-spacing: normal;
   text-transform: none;
 }
@@ -703,13 +743,13 @@
 }
 
 .issues-new-form__prop-btn.issues-priority-chip {
-  width: 100%;
-  font-size: 13px;
+  width: auto;
+  font-size: 12px;
   color: var(--mn-fg-muted);
 }
 
 .issues-new-form__prop-btn.issues-priority-chip .issues-priority-chip__label {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: inherit;
   letter-spacing: normal;
   text-transform: none;
@@ -781,7 +821,27 @@
 }
 
 .issues-new-form__desc {
-  grid-column: 1 / -1;
+  order: 1;
+}
+
+/* Labels: a dashed "Add label" chip in the property row, chips grow beside it. */
+.issues-new-form .issues-labels-field--form {
+  min-height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.issues-new-form .issues-labels-field--form .issues-labels-field__add--text {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px dashed var(--mn-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
 }
 
 .issues-new-form label,
@@ -795,10 +855,8 @@
 
 .issues-new-form label,
 .issues-new-form__field-label {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--mn-fg-muted);
 }
 
@@ -816,15 +874,91 @@
   box-sizing: border-box;
 }
 
+/* The title reads as a heading, not a boxed input. */
+.issues-new-form .issues-new-form__title input[type='text'] {
+  min-height: 0;
+  padding: 4px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.issues-new-form .issues-new-form__title input[type='text']:focus,
+.issues-new-form .issues-new-form__title input[type='text']:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.issues-new-form .issues-new-form__title input[type='text']::placeholder {
+  color: var(--mn-fg-subtle);
+}
+
+/* The description flows under the title; its toolbar shows while editing. */
 .issues-new-form .issues-detail__desc-wrap {
-  min-height: 8rem;
+  min-height: 7rem;
   max-height: min(20rem, 40vh);
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.issues-new-form .mn-editor__toolbar {
+  order: 1;
+  padding: 4px 0 0;
+  border-bottom: none;
+  border-top: 1px solid var(--mn-border);
+  opacity: 0.55;
+  transition: opacity 0.15s ease;
+}
+
+.issues-new-form .mn-editor:focus-within .mn-editor__toolbar {
+  opacity: 1;
 }
 
 .issues-new-form__actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--mn-border);
+  background: color-mix(in oklch, var(--mn-fg) 2%, transparent);
+}
+
+.issues-new-form__actions-spacer {
+  flex: 1 1 auto;
+}
+
+.issues-new-form__actions .issues-btn {
+  min-height: 30px;
+  padding: 5px 12px;
+  font-size: 12px;
+}
+
+.issues-btn--ghost,
+.issues-new-form__actions .issues-btn--expand {
+  border-color: transparent;
+  background: transparent;
+  color: var(--mn-fg-muted);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .issues-btn--ghost:hover:not(:disabled),
+  .issues-new-form__actions .issues-btn--expand:hover:not(:disabled) {
+    background: color-mix(in oklch, var(--mn-fg) 7%, transparent);
+    color: var(--mn-fg);
+  }
+}
+
+.issues-new-form__expand-status,
+.issues-new-form__expand-model {
+  padding: 0 20px 12px;
+  background: color-mix(in oklch, var(--mn-fg) 2%, transparent);
 }
 
 /* Inline Undo beside the sparkles control after an in-place expansion. */
@@ -4340,9 +4474,6 @@ button.issues-detail__row-trigger:focus-visible {
     max-width: 100%;
   }
 
-  .issues-new-form__grid {
-    grid-template-columns: 1fr 1fr;
-  }
 
   .issues-projects-screen {
     padding: 24px 16px 40px;
@@ -4436,16 +4567,8 @@ button.issues-detail__row-trigger:focus-visible {
     scroll-snap-align: start;
   }
 
-  .issues-new-form__grid {
-    grid-template-columns: 1fr;
-  }
-
-  .issues-new-form__actions {
-    flex-wrap: wrap;
-  }
-
-  .issues-new-form__actions .issues-btn {
-    flex: 1 1 8rem;
+  .issues-new-form__hint {
+    display: none;
   }
 
   .issues-detail__icon-btn {
