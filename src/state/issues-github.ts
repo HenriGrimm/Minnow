@@ -1068,7 +1068,9 @@ export async function syncAllIssuesWithGithub(options?: {
         let outcome: SyncOutcome;
         const remote = issue.github ? remotes.get(issue.github.number) : undefined;
         if (issue.github && (!result.ok || !remote)) {
-          outcome = { ok: false, action: 'noop', error: result.error ?? `Could not read GitHub issue #${issue.github.number}` };
+          outcome = { ok: false, action: 'noop', error: result.ok
+            ? `GitHub issue #${issue.github.number} was not found. It may have been deleted or transferred; the local card is unchanged.`
+            : result.error ?? `Could not read GitHub issue #${issue.github.number}` };
         } else {
           outcome = await syncIssueWithGithub(issue.id, remote && issue.github ? {
             remote, workspacePath: cwd, syncedAt: issue.github.syncedAt,

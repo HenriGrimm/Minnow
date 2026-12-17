@@ -2,6 +2,31 @@ import { isGithubRateLimitError, githubRetryAt } from '../../src/lib/github-rate
 
 const PR_READ_TTL_MS = 25_000;
 
+/**
+ * The failure text of a gh result: stderr plus only the error parts of stdout.
+ * `gh api` prints the whole response on stdout even when it exits non-zero
+ * (e.g. a GraphQL batch with one deleted issue), so issue titles and bodies
+ * must never be scanned for rate-limit wording or shown as the error.
+ */
+export function ghFailureText(result) {
+  const stderr = String(result?.stderr ?? '').trim();
+  const stdout = String(result?.stdout ?? '').trim();
+  if (!stdout) return stderr;
+  let json;
+  try { json = JSON.parse(stdout); } catch { return `${stderr}\n${stdout}`.trim(); }
+  const messages = [];
+  if (json && typeof json === 'object' && !Array.isArray(json)) {
+    if (typeof json.message === 'string') messages.push(json.message);
+    if (Array.isArray(json.errors)) {
+      for (const error of json.errors) {
+        const message = typeof error === 'string' ? error : error?.message;
+        if (typeof message === 'string' && message && !stderr.includes(message)) messages.push(message);
+      }
+    }
+  }
+  return [stderr, ...messages].filter(Boolean).join('\n');
+}
+
 /** Shared by all forge callers, including separate renderers and workspaces. */
 export function createGhRequests({ run, now = Date.now }) {
   const reads = new Map();
@@ -43,7 +68,7 @@ export function createGhRequests({ run, now = Date.now }) {
     entry.promise = (async () => {
       try {
         const result = await run(args, options);
-        const message = `${result.stderr ?? ''}\n${result.stdout ?? ''}`;
+        const message = ghFailureText(result);
         if (result.code !== 0 && isGithubRateLimitError(message)) {
           const active = cooldowns.get(budget);
           if (active && now() < active.until) return active.result;

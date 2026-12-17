@@ -1,4 +1,5 @@
 import { gh, parseJson, processError, requireForge } from './forge-ops.js';
+import { ghFailureText } from './gh-requests.js';
 import { isGithubRateLimitError } from '../../src/lib/github-rate-limit.mjs';
 
 const ISSUE_FIELDS = [
@@ -55,14 +56,15 @@ export async function issueBatch({ cwd, numbers } = {}) {
     const [owner, name] = gate.status.repo.split('/');
     const result = await gh(['api', '--hostname', gate.status.hostname, 'graphql',
       '-f', `query=${query}`, '-f', `owner=${owner}`, '-f', `name=${name}`], gate.cwd);
-    if (result.code !== 0 && isGithubRateLimitError(`${result.stderr}\n${result.stdout}`)) {
-      return { ok: false, error: processError(result, 'Could not read the GitHub issue batch') };
-    }
     if (result.accumulationTruncated) return { ok: false, error: 'GitHub issue batch exceeded the response size limit' };
+    // gh exits 1 when any linked issue was deleted or transferred, but still
+    // prints the other issues; those NOT_FOUND entries are not a batch failure.
     try {
       return { ok: true, issues: parseIssueBatch(result.stdout, numbers) };
     } catch (err) {
-      if (result.code !== 0) return { ok: false, error: processError(result, 'Could not read the GitHub issue batch') };
+      if (result.code !== 0 || isGithubRateLimitError(ghFailureText(result))) {
+        return { ok: false, error: processError(result, 'Could not read the GitHub issue batch') };
+      }
       throw err;
     }
   } catch (err) {

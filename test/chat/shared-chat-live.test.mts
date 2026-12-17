@@ -26,6 +26,7 @@ import { hasCurrentChatSurface } from '../../src/ui/chat-surface-state';
 import { initChatScroll } from '../../src/ui/chat-scroll';
 import { refreshRemoteChatTurns } from '../../src/chat/turn-ownership';
 import { createComposerWave } from '../../src/ui/composer-wave';
+import { resetRunningToolClocks, tickRunningToolClocks } from '../../src/ui/running-tool-clock';
 
 const CHAT = '11111111-1111-1111-1111-111111111111';
 const originalFetch = globalThis.fetch;
@@ -557,6 +558,41 @@ test('a model that goes back to thinking or calls a tool after its prose says so
     assert.notEqual(caret()?.style.display, 'none');
     assert.equal(step(), null);
   } finally { observer.dispose(); }
+});
+
+test('a running tool shows its saved round once and a clock, not a second live "Thinking" copy', async () => {
+  const chat = setup(); chat.chatCommandVersion = 1;
+  globalThis.fetch = async () => Response.json({ runs: [] });
+  const prose = 'tsc passes. Next I will run the UI suites:';
+  chat.history.push({ role: 'assistant', content: prose, thinking: ['Run the suites next.'], tool_calls: [
+    { id: 'run-1', type: 'function', function: { name: 'execute_command', arguments: '{"command":"npm test"}' } },
+  ] } as any);
+  renderChatFromHistory(chat);
+  const observer = createSharedChatObserver(active => { if (active) renderChatFromHistory(chat); });
+  const copies = () => Array.from(document.querySelectorAll('.msg.assistant .msg-bubble'))
+    .filter(bubble => bubble.textContent?.includes('Next I will run')).length;
+  const frame: SharedChatFrame = { chatId: CHAT, hostId: 'minnow-server', sequence: 1, epoch: 'working', running: true,
+    live: { lastDelta: prose, lastThinking: 'Run the suites next.', toolCallCount: 1, phase: 'thinking' } };
+  try {
+    await observer.receive(frame);
+    await new Promise(resolve => window.requestAnimationFrame(resolve));
+    assert.equal(copies(), 2, 'a stale live frame repaints the saved round (what the server used to send)');
+
+    const startedAt = Date.now() - 65_000;
+    await observer.receive({ ...frame, sequence: 2, live: { lastDelta: '', lastThinking: '', toolCallCount: 1, phase: 'tools',
+      currentTool: 'execute_command', toolProgress: { stage: 'running', toolCallId: 'run-1', startedAt } } });
+    assert.equal(copies(), 1);
+    assert.equal(document.querySelector('.thoughts-panel-wrap--live'), null, 'no live Thinking stage under the tool row');
+    assert.equal(document.querySelectorAll('.msg.assistant .stream-status:not(.hidden)').length, 0);
+    const tool = document.querySelector<HTMLElement>('[data-tool-call-id="run-1"]')!;
+    assert.ok(tool.querySelector('.tool-call-summary--running'));
+    assert.equal(tool.querySelector('.tool-call-elapsed')?.textContent, '1m 5s');
+
+    await observer.receive({ ...frame, sequence: 3, live: null, history: { start: 2, length: 3,
+      messages: [{ role: 'tool', tool_call_id: 'run-1', content: 'ok' }] } });
+    tickRunningToolClocks();
+    assert.equal(tool.querySelector('.tool-call-elapsed'), null, 'the result replaces the clock');
+  } finally { observer.dispose(); resetRunningToolClocks(); }
 });
 
 test('phone paints live reasoning/prose, reconnects without duplicates, then displays the PC final result', async () => {

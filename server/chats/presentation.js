@@ -157,8 +157,11 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
         state.tool = event.name;
         state.toolProgress = { stage: 'preparing', argumentChars: event.argumentChars, fileName: event.fileName };
       } else if (event.type === 'tool_dispatch') {
+        // Tools run only after the round's message is in the transcript. Live
+        // prose or thinking kept past here repaints that message a second time.
+        Object.assign(state, { text: '', thinking: '', phase: 'tools' });
         state.tool = event.name;
-        state.toolProgress = { stage: 'running' };
+        state.toolProgress = { stage: 'running', startedAt: now(), ...(event.id ? { toolCallId: event.id } : {}) };
         state.activeTools.set(event.id, { name: event.name, progress: state.toolProgress });
       } else if (event.type === 'tool_result') {
         state.activeTools.delete(event.id);

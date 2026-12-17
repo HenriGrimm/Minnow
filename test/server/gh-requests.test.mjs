@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createGhRequests } from '../../server/git/gh-requests.js';
+import { createGhRequests, ghFailureText } from '../../server/git/gh-requests.js';
 
 const ok = { code: 0, stdout: '[]', stderr: '' };
 const limited = { code: 1, stdout: '', stderr: 'GraphQL: API rate limit already exceeded for user ID 123.' };
@@ -101,4 +101,28 @@ test('concurrent exhausted calls share their reset lookup and secondary limits w
   for (const result of await Promise.all(requests)) {
     assert.match(result.stderr, /Retry after 1970-01-01T00:01:01.000Z/);
   }
+});
+
+test('a failed GraphQL batch whose issue bodies mention rate limits is not a rate limit', async () => {
+  const calls = [];
+  const stdout = JSON.stringify({
+    data: { repository: { i1: null, i2: { number: 2, body: 'Handle the GitHub API rate limit and secondary limit' } } },
+    errors: [{ type: 'NOT_FOUND', path: ['repository', 'i1'], message: 'Could not resolve to an Issue with the number of 1.' }],
+  });
+  const client = createGhRequests({ run: async (args) => {
+    calls.push(args);
+    return { code: 1, stdout, stderr: 'gh: Could not resolve to an Issue with the number of 1.' };
+  } });
+  const result = await client.request(['api', 'graphql']);
+  assert.doesNotMatch(result.stderr, /Retry after/);
+  await client.request(['api', 'graphql']);
+  assert.equal(calls.length, 2);
+  assert.ok(!calls.some((args) => args.includes('rate_limit')));
+});
+
+test('ghFailureText keeps stderr and JSON error messages, never response data', () => {
+  const text = ghFailureText({ stderr: 'gh: boom', stdout: JSON.stringify({ data: { secret: 'body text' }, errors: [{ message: 'boom' }, { message: 'other' }] }) });
+  assert.equal(text, 'gh: boom\nother');
+  assert.equal(ghFailureText({ stderr: '', stdout: '{"message":"API rate limit exceeded"}' }), 'API rate limit exceeded');
+  assert.equal(ghFailureText({ stderr: 'x', stdout: 'plain failure' }), 'x\nplain failure');
 });
