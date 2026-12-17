@@ -94,6 +94,22 @@ export function createAgentCliTranslator(kind, emit, { tools = [] } = {}) {
     lastActivity = key;
     emit({ activity: { phase, ...(toolName ? { toolName } : {}) } });
   }
+  // A Minnow tool call's input streams for as long as the model writes it (a
+  // whole file can take minutes). Report its size and opening characters, never
+  // the body, so the row can say "Preparing index.html · 40,000 characters".
+  let streamingTool = null;
+  const TOOL_INPUT_HEAD = 512;
+  const TOOL_INPUT_STEP = 2048;
+  function toolInputProgress(partial) {
+    if (!streamingTool || typeof partial !== 'string' || !partial) return;
+    streamingTool.chars += partial.length;
+    if (streamingTool.head.length < TOOL_INPUT_HEAD) streamingTool.head = (streamingTool.head + partial).slice(0, TOOL_INPUT_HEAD);
+    if (streamingTool.chars < streamingTool.nextReport) return;
+    streamingTool.nextReport = streamingTool.chars + TOOL_INPUT_STEP;
+    lastActivity = `tools:${streamingTool.name}`;
+    emit({ activity: { phase: 'tools', toolName: streamingTool.name,
+      argumentChars: streamingTool.chars, argumentsHead: streamingTool.head } });
+  }
   function snapshotDelta(key, value, sink) {
     if (typeof value !== 'string' || !value) return;
     const previous = itemText.get(key) ?? '';
@@ -140,12 +156,15 @@ export function createAgentCliTranslator(kind, emit, { tools = [] } = {}) {
         if (part.type === 'content_block_start' && part.content_block?.type === 'thinking') activity('thinking');
         if (part.type === 'content_block_start' && part.content_block?.type === 'tool_use') {
           const toolName = minnowToolName(part.content_block.name);
+          streamingTool = toolName ? { name: toolName, chars: 0, head: '', nextReport: 1 } : null;
           if (toolName) activity('tools', toolName);
         }
         if (part.type === 'content_block_delta') {
           if (part.delta?.type === 'text_delta') { streamedMessageText = true; text(part.delta.text); }
           if (part.delta?.type === 'thinking_delta') { streamedMessageReasoning = true; activity('thinking'); reasoning(part.delta.thinking); }
+          if (part.delta?.type === 'input_json_delta') toolInputProgress(part.delta.partial_json);
         }
+        if (part.type === 'content_block_stop' || part.type === 'message_start') streamingTool = null;
         if (part.type === 'message_delta') {
           claudeUsage = { ...claudeUsage, ...part.usage };
           usage = mapAgentCliUsage(claudeUsage, kind);

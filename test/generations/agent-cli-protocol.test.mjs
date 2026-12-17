@@ -336,6 +336,26 @@ test('Claude fails closed on bare tool names when no permitted catalog is suppli
   assert.deepEqual(emitted, [{ forbiddenTool: 'browser_eval' }, { forbiddenTool: 'Bash' }]);
 });
 
+test('Claude reports a streaming Minnow tool input by size and opening, never its body', () => {
+  const emitted = [];
+  const translator = createAgentCliTranslator('claude', delta => emitted.push(delta));
+  const event = part => translator.consume({ type: 'stream_event', event: part });
+  event({ type: 'content_block_start', content_block: { type: 'tool_use', name: 'mcp__minnow__save_file' } });
+  const opening = '{"path":"index.html","content":"';
+  const body = '<p>' + 'x'.repeat(5000) + '</p>';
+  event({ type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: opening } });
+  for (let i = 0; i < body.length; i += 500) event({ type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: body.slice(i, i + 500) } });
+  event({ type: 'content_block_stop' });
+  event({ type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: 'after stop' } });
+  const progress = emitted.filter(delta => delta.activity?.argumentChars);
+  assert.equal(emitted[0].activity.toolName, 'save_file');
+  assert.ok(progress.length >= 2 && progress.length < 10, 'reports are throttled, not one per delta');
+  assert.equal(progress[0].activity.argumentChars, opening.length);
+  assert.ok(progress.every(delta => delta.activity.argumentsHead.length <= 512 && delta.activity.argumentsHead.startsWith(opening)));
+  assert.ok(progress.at(-1).activity.argumentChars <= opening.length + body.length);
+  assert.ok(progress.at(-1).activity.argumentChars > 4000, 'later reports keep counting the whole input');
+});
+
 test('Claude can recover from a bare advertised Minnow name without dispatching it', () => {
   const emitted = [];
   const tools = buildAgentCliToolCatalog({ tools: [{ type: 'function', function: { name: 'browser_eval' } }] });

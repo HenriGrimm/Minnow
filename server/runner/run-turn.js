@@ -1108,7 +1108,9 @@ export async function runTurn(options) {
           lastStreamingTool = toolName;
           lastToolProgressAt = now;
           // Never forward partial argument bodies to presentation subscribers.
-          const progress = typeof args === 'string' ? { argumentChars: args.length } : {};
+          const fullChars = activity?.streamingArgumentChars;
+          const progress = typeof args === 'string'
+            ? { argumentChars: Number.isFinite(fullChars) ? fullChars : args.length } : {};
           if (toolName === 'save_file' && typeof args === 'string') {
             const path = /^\s*\{\s*"path"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(args.slice(0, 512));
             if (path) {

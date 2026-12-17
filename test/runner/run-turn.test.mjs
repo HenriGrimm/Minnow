@@ -318,6 +318,25 @@ test('streamed write progress exposes only a basename and size', async () => {
   });
 });
 
+test('agent CLI tool input progress reports the full size and file name, not the opening alone', async () => {
+  const cli = value => `data: ${JSON.stringify({ minnow_agent_cli: value, choices: [{ delta: {} }] })}\n\n`;
+  const updates = [];
+  const result = await runTurn({ chatId: CHAT_UUID, seed: 'Write', tools: [],
+    model: { providerId: 'claude-cli', id: 'fixture' }, streamToolProgress: true,
+    injectReportTool: false, nudgeToolUse: false, finalizeStructuredOutcome: false,
+    deps: stubDeps('', {
+      resolveProvider: async () => ({ id: 'claude-cli', apiKind: 'agent-cli-v1' }),
+      postChatCompletions: async () => new Response([
+        cli({ phase: 'tools', toolName: 'save_file', argumentChars: 40960, argumentsHead: '{"path":"site\\\\index.html","content":"<!doc' }),
+        ...proseSseChunks('Done.'),
+      ].join(''), { headers: { 'Content-Type': 'text/event-stream' } }),
+    }),
+    onEvent: event => { if (event.type === 'tool_streaming') updates.push(event); },
+  });
+  assert.equal(result.outcome, 'no_report', result.error);
+  assert.deepEqual(updates[0], { type: 'tool_streaming', name: 'save_file', argumentChars: 40960, fileName: 'index.html' });
+});
+
 test('runner timings cover model, tools, refresh and between-round gaps without payloads', async () => {
   await withFake([
     { match: { nth: 0 }, emit: functionCallChunks('read_file', { path: 'private-path' }) },

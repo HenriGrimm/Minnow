@@ -209,3 +209,19 @@ test('setRuntimeDetail paints beside the loading-model label', () => {
   handle.dispose();
 });
 });
+
+describe('latestThoughtDetail', async () => {
+  const { latestThoughtDetail } = await import('../../src/ui/stream-status.ts');
+  test('shows the newest thought paragraph on one line', () => {
+    assert.equal(latestThoughtDetail('Planning the page.\n\nStill writing the map,\n  now on the woods.'),
+      'Still writing the map, now on the woods.');
+  });
+  test('caps a long thought and ignores empty thinking', () => {
+    const detail = latestThoughtDetail('x'.repeat(400));
+    assert.equal(detail.length, 140);
+    assert.ok(detail.endsWith('…'));
+    assert.equal(latestThoughtDetail(''), null);
+    assert.equal(latestThoughtDetail('\n\n  \n'), null);
+    assert.equal(latestThoughtDetail(undefined), null);
+  });
+});

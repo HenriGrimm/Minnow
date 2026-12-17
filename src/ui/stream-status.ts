@@ -29,6 +29,20 @@ export function capacityWaitStatus(capacity: StreamCapacityWait | null | undefin
   return { label, detail: [busy, ahead].filter(Boolean).join(' · ') || null };
 }
 
+const THOUGHT_DETAIL_MAX = 140;
+
+/**
+ * One line from the newest thought, for the live row's detail while a model
+ * thinks. Claude narrates long writes in its thought summaries ("Still writing
+ * the map…"), so this is the only sign of progress until the tool call lands.
+ */
+export function latestThoughtDetail(thinking: string | null | undefined): string | null {
+  const paragraphs = String(thinking ?? '').split(/\n\s*\n/).map(p => p.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const latest = paragraphs.at(-1);
+  if (!latest) return null;
+  return latest.length > THOUGHT_DETAIL_MAX ? `${latest.slice(0, THOUGHT_DETAIL_MAX - 1).trimEnd()}…` : latest;
+}
+
 /** Visible while llama.cpp is still feeding the prompt through. */
 export const STREAM_LABEL_PROMPT_PROCESSING = 'Processing prompt…';
 

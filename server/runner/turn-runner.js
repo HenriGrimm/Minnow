@@ -586,7 +586,10 @@ function createTurnRunner(deps) {
           thinkingBudgetTracker?.endSession();
           emitReasoningEnd();
         }
-        streamOptions?.onToolCallDelta?.(cliToolName);
+        // Argument progress carries the input's size and opening characters only.
+        const head = typeof cliActivity.argumentsHead === 'string' ? cliActivity.argumentsHead : undefined;
+        const chars = Number.isFinite(cliActivity.argumentChars) ? cliActivity.argumentChars : undefined;
+        streamOptions?.onToolCallDelta?.(cliToolName, head, chars);
       }
       if (chunk.minnow_router) {
         const route = chunk.minnow_router;
@@ -1565,13 +1568,15 @@ function createTurnRunner(deps) {
               currentToolName: null
             });
           },
-          onToolCallDelta: (toolName, args) => {
+          onToolCallDelta: (toolName, args, argumentChars) => {
             // Argument streaming can last minutes; flush prose before "Calling…".
             emitLiveDelta(streamingAssistant, true);
             emitLiveActivity({
               phase: "tools",
               currentToolName: toolName,
-              streamingArguments: args
+              streamingArguments: args,
+              // Agent CLIs send only the opening characters plus the full size.
+              streamingArgumentChars: argumentChars
             });
           }
         };
