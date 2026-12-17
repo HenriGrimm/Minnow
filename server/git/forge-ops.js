@@ -1,7 +1,7 @@
 import { runProcess } from '../process-runner.js';
 import { runGh } from './gh-cli.js';
 import { ghInstallHint } from './gh-install-hint.js';
-import { createGhRequests } from './gh-requests.js';
+import { createGhRequests, ghFailureText } from './gh-requests.js';
 import { isGitRepository } from '../tools/git-change-stats.js';
 import { getEffectiveWorkspaceRoot } from '../runtime/path-access.js';
 import { parseRemoteHost } from './remote-url.js';
@@ -40,11 +40,14 @@ export async function gh(args, cwd, timeout = GH_TIMEOUT_MS) {
   }
 }
 
+const MAX_ERROR_LINE_CHARS = 400;
+
 export function processError(result, fallback) {
-  const text = `${result.stderr ?? ''}\n${result.stdout ?? ''}`.trim();
+  const text = ghFailureText(result);
   if (!text) return fallback;
   const retry = text.match(/Retry after \d{4}-\d{2}-\d{2}T[\d:.]+Z/i)?.[0];
-  const lines = text.replace(/^[Xx✗]\s+/, '').split('\n').filter((line) => line !== retry);
+  const lines = text.replace(/^[Xx✗]\s+/, '').split('\n').filter((line) => line !== retry)
+    .map((line) => line.length > MAX_ERROR_LINE_CHARS ? `${line.slice(0, MAX_ERROR_LINE_CHARS)}…` : line);
   return [...lines.slice(0, retry ? 5 : 6), ...(retry ? [retry] : [])].join('\n');
 }
 

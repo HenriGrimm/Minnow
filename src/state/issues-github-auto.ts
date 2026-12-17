@@ -258,7 +258,7 @@ export async function runGithubAutoSyncLinkedPass(): Promise<void> {
           if (isGithubAutoSyncBusy(issue.id)) return;
           const remote = remotes.get(issue.github.number);
           if (!remote) {
-            await handleAutoOutcome({ ok: false, action: 'noop', error: `Could not read GitHub issue #${issue.github.number}` });
+            await handleAutoOutcome({ ok: false, action: 'noop', error: `GitHub issue #${issue.github.number} was not found. It may have been deleted or transferred; the local card is unchanged.` });
             return;
           }
           await runAutoSync(issue.id, { remote, workspacePath: issue.workspacePath, syncedAt: issue.github.syncedAt });

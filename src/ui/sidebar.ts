@@ -2057,7 +2057,19 @@ function syncCreateChatChrome(chatId: string): void {
 /** Send a new chat's opening message through the server engine. */
 async function kickoffSeededChatTurn(chat: Chat, message: string): Promise<void> {
   const { sendProgrammaticChatText } = await import('../chat/messaging');
-  await sendProgrammaticChatText(chat, message, { clearComposerOnSend: false, titleSeed: message });
+  try {
+    await sendProgrammaticChatText(chat, message, { clearComposerOnSend: false, titleSeed: message });
+  } catch (error) {
+    // A rejected opening message must not leave an empty chat: keep it as the
+    // draft so the user can edit and resend it.
+    if (!chat.history?.length && !hasComposerDraft(chat)) {
+      const { persistComposerDraftOnChat, applyComposerDraftForChat, flushComposerDraftSessionSave } = await import('./composer-draft');
+      persistComposerDraftOnChat(chat, message);
+      if (sessionState?.activeId === chat.id) applyComposerDraftForChat(chat);
+      flushComposerDraftSessionSave(chat.id);
+    }
+    throw error;
+  }
 }
 
 export interface CreateChatWithModeResult {

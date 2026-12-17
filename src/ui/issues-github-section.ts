@@ -198,10 +198,10 @@ export async function runIssuesGithubSyncAll(
     signal.throwIfAborted();
 
     if (errors.length > 0) {
-      const first = userFacingGithubError(errors[0]);
-      const extra = errors.length > 1 ? ` (+${errors.length - 1} more)` : '';
+      const shown = errors.slice(0, 20).map((error) => userFacingGithubError(error));
+      const extra = errors.length > shown.length ? [`(+${errors.length - shown.length} more)`] : [];
       finishGitActivityError(activity, {
-        error: `${first}${extra}`,
+        error: [...shown, ...extra].join('\n'),
         chatKind: 'github',
       });
     } else if (conflicts.length === 0) {

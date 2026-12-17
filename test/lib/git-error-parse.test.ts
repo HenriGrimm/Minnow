@@ -27,6 +27,21 @@ describe('parseGitError', () => {
     assert.equal(parsed.kind, 'gh_missing');
     assert.equal(parsed.title, 'GitHub CLI is not installed');
     assert.equal(parsed.summary, 'Install GitHub CLI (gh) and restart Minnow.');
+    for (const text of [
+      'spawn gh ENOENT',
+      'zsh: command not found: gh',
+      '/bin/sh: line 1: gh: command not found',
+      'exec: "gh": executable file not found in $PATH',
+      'The GitHub CLI (gh) is not installed. Install it to manage pull requests and CI.',
+    ]) assert.equal(parseGitError(text).kind, 'gh_missing', text);
+  });
+
+  test('missing GitHub issues and payload text never read as a missing gh binary', () => {
+    for (const text of [
+      'gh: Could not resolve to an Issue with the number of 1432.\nCould not resolve to an Issue with the number of 1433.',
+      'MIN-12: {"body":"gh issue view says the label was not found"}',
+      'GitHub issue #1433 was not found. It may have been deleted or transferred; the local card is unchanged.',
+    ]) assert.notEqual(parseGitError(text).kind, 'gh_missing', text);
   });
 
   test('maps non-fast-forward push to rejected', () => {
