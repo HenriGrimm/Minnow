@@ -177,9 +177,15 @@ html.is-electron-shell #osAppsLayer > .mn-os-app-layer:not(.is-active):not(.mn-o
   display: none !important;
 }
 
-/* Keep the sheet and its chrome on one row, even when the workspace rail is collapsed. */
+/*
+ * Keep the sheet and its chrome on one row, even when the workspace rail is collapsed.
+ * `data-stage-titlebar` and `data-stage-has-titlebar` come from os/stage-titlebar.ts, and
+ * `data-menubar-view` from os/menubar.ts: a `:has()` over the shell would be re-checked for
+ * every element a streaming chat inserts.
+ * `#minnowOsRoot` keeps these rules above the shell's ID-based defaults, as the `:has()` did.
+ */
 :is(.mn-graphite-workspace, .mn-graphite-apps[data-app-window]):not(.os-workspace-gate-open)
-  .mn-os:has(> #osMenubar[data-view='app']):has(#osStage :is(.product-wiki:not(.hidden), #osAppsLayer > .mn-os-app-layer.is-active) [data-app-titlebar]:not([hidden], .brain-page .code-map-bar)) {
+  #minnowOsRoot.mn-os[data-stage-titlebar][data-menubar-view='app'] {
   > #osWorkspace::before { content: none; }
   #osStage.is-in-app {
     margin-block-start: var(--mn-graphite-window-inset);
@@ -203,7 +209,7 @@ html.is-electron-shell:is(.mn-graphite-workspace, .mn-graphite-apps[data-app-win
   --mn-app-enter-transform: none;
 }
 
-.mn-graphite-apps[data-app-window] .mn-os:has(#osStage [data-app-titlebar]) {
+.mn-graphite-apps[data-app-window] #minnowOsRoot.mn-os[data-stage-has-titlebar] {
   #osStage.is-in-app {
     margin-inline: var(--mn-graphite-window-inset);
     margin-block-end: var(--mn-graphite-window-inset);
@@ -228,7 +234,7 @@ html.is-electron-shell:is(.mn-graphite-workspace, .mn-graphite-apps[data-app-win
 }
 
 .mn-graphite-workspace:not(.mn-graphite-sidebar-open, .os-workspace-gate-open)
-  .mn-os:has(#osStage :is(.product-wiki:not(.hidden), #osAppsLayer > .mn-os-app-layer.is-active) [data-app-titlebar]:not([hidden], .brain-page .code-map-bar)) {
+  #minnowOsRoot.mn-os[data-stage-titlebar] {
   --mn-titlebar-navigation-width: var(--mn-titlebar-measured-navigation-width, calc(var(--os-window-btn-size) + 9rem + var(--mn-space-5)));
   --mn-titlebar-start-inset: calc(var(--mn-graphite-menubar-start) + var(--mn-titlebar-navigation-width));
   --mn-titlebar-actions-width: calc(7 * var(--os-window-btn-size) + 7 * var(--mn-space-1));
@@ -296,13 +302,13 @@ html.is-electron-shell:is(.mn-graphite-workspace, .mn-graphite-apps[data-app-win
 
 /* The menubar supplies a drag region for stages without a titlebar header. */
 html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:not(.os-workspace-gate-open)
-  .mn-os:not(:has(#osStage :is(.product-wiki:not(.hidden), #osAppsLayer > .mn-os-app-layer.is-active) [data-app-titlebar]:not([hidden], .brain-page .code-map-bar))) > #osMenubar {
+  #minnowOsRoot.mn-os:not([data-stage-titlebar]) > #osMenubar {
   width: 100%;
   padding-inline-end: calc(100% - var(--mn-graphite-sidebar-width) + 10px);
 }
 
 html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:not(.os-workspace-gate-open)
-  .mn-os-stage.is-in-app:not(:has(:is(.product-wiki:not(.hidden), #osAppsLayer > .mn-os-app-layer.is-active) [data-app-titlebar]:not([hidden], .brain-page .code-map-bar))) {
+  #minnowOsRoot.mn-os:not([data-stage-titlebar]) #osStage.mn-os-stage.is-in-app {
   margin-block-start: var(--os-menubar-h);
 }
 

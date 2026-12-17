@@ -3,7 +3,9 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { build } from 'esbuild';
 import { discoverBrowser, launchBrowser } from '../../server/browser-driver/index.js';
 
 test('Graphite titlebar layout and hit targets across sidebar states and platforms', { timeout: 30_000 }, async t => {
@@ -13,6 +15,11 @@ test('Graphite titlebar layout and hit targets across sidebar states and platfor
     'settings-page', 'source-control-center', 'models-page', 'brain-page', 'brain-memories', 'scheduler-page',
     'issues', 'dev-server-screen', 'product-wiki', 'graphite-apps', 'surfaces'].map(name =>
     readFile(new URL(`../../src/styles/${name}.css`, import.meta.url), 'utf8')));
+  // The shell keeps the root's titlebar attributes current; the fixture runs the same sync.
+  const stageTitlebar = await build({
+    entryPoints: [fileURLToPath(new URL('../../src/os/stage-titlebar.ts', import.meta.url))],
+    bundle: true, write: false, format: 'iife', globalName: 'stageTitlebar', platform: 'browser', target: 'chrome120',
+  });
   const scratch = await mkdtemp(path.join(os.tmpdir(), 'minnow-graphite-sidebar-'));
   const server = http.createServer((_request, response) => {
     response.writeHead(200, { 'Content-Type': 'text/html' });
@@ -20,7 +27,8 @@ test('Graphite titlebar layout and hit targets across sidebar states and platfor
       <style>${styles.join('\n').replace(/^@import .*;$/gm, '')}
         * { box-sizing: border-box; } body { margin: 0; }
       </style>
-      <div class="mn-os">
+      <script>${stageTitlebar.outputFiles[0].text}</script>
+      <div class="mn-os" id="minnowOsRoot" data-menubar-view="app">
         <header id="osMenubar" class="mn-os-menubar mn-os-menubar--shell-frameless" data-view="app">
           <div class="mn-os-mb-left"><div class="mn-os-mb-workspace-slot"><button>Project</button></div><button class="mn-os-mb-icon mn-os-mb-chat-toggle" id="sidebarToggle">☰</button></div>
           <div class="mn-os-mb-right">
@@ -132,6 +140,7 @@ test('Graphite titlebar layout and hit targets across sidebar states and platfor
           </main>
         </div>
       </div>
+      <script>stageTitlebar.syncStageTitlebar(document.getElementById('minnowOsRoot'), document.getElementById('osStage'));</script>
     </html>`);
   });
   let session;
@@ -272,7 +281,8 @@ test('Graphite titlebar layout and hit targets across sidebar states and platfor
     const rail = document.getElementById('osAppRail');
     const bounds = selector => document.querySelector(selector).getBoundingClientRect();
     const measure = () => {
-      // Mirror the shell's ResizeObserver measurement in this CSS-only fixture.
+      // Mirror the shell's ResizeObserver measurement and titlebar sync in this CSS-only fixture.
+      stageTitlebar.syncStageTitlebar(document.getElementById('minnowOsRoot'), stage);
       document.querySelector('.mn-os').style.setProperty('--mn-titlebar-measured-navigation-width', bounds('.mn-os-mb-left').width + 'px');
       const { left, right, top } = stage.getBoundingClientRect();
       const controls = bounds('.mn-os-mb-window-controls');

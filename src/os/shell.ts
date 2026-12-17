@@ -10,6 +10,7 @@ import { isOsShellEnabled } from './page-bridge';
 import { isAppWindowRenderer } from './app-window';
 import { initGraphiteWorkspace } from './graphite-workspace';
 import { initGraphiteAppChrome } from './graphite-app-chrome';
+import { observeStageTitlebar } from './stage-titlebar';
 
 let shellCleanup: (() => void) | null = null;
 
@@ -112,6 +113,9 @@ export function initOsShell(): void {
     ? () => {}
     : initGraphiteWorkspace(railEl, menubar);
   const cleanupAppChrome = initGraphiteAppChrome();
+  const shellRoot = document.getElementById('minnowOsRoot');
+  const stage = document.getElementById('osStage');
+  const cleanupStageTitlebar = shellRoot && stage ? observeStageTitlebar(shellRoot, stage) : () => {};
   if (appWindow && railEl) {
     railEl.hidden = true;
     railEl.replaceChildren();
@@ -123,6 +127,7 @@ export function initOsShell(): void {
     window.removeEventListener('beforeunload', disposeOsShell);
     cleanupGraphiteWorkspace();
     cleanupAppChrome();
+    cleanupStageTitlebar();
     cleanupMenubar();
     cleanupRail();
   };

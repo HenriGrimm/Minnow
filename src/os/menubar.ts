@@ -201,6 +201,8 @@ export function renderMenubar(root: HTMLElement): () => void {
     const fgApp = getForegroundAppId();
     const onWorkspaces = view === 'workspaces';
     root.dataset.view = onWorkspaces ? 'workspaces' : 'app';
+    // Shell CSS keys off this on the root: a `:has(> #osMenubar…)` there restyles the whole shell per inserted element.
+    root.parentElement?.setAttribute('data-menubar-view', root.dataset.view);
     sep.hidden = onWorkspaces;
     appName.hidden = onWorkspaces;
 
