@@ -116,7 +116,7 @@
     {
       "id": "frontend-design",
       "label": "Frontend Design",
-      "description": "Design, build, or refine frontend interfaces with project-specific art direction, working interactions, and rendered verification. Use for websites, apps, components, and focused UI repairs.",
+      "description": "Design, build, or refine frontend interfaces with a distinctive, intentional visual direction instead of templated defaults, then verify the rendered result. Use for websites, apps, components, and focused UI repairs.",
       "source": "builtin",
       "disableModelInvocation": false
     },

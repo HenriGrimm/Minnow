@@ -17,6 +17,7 @@ Minnow is distributed under the **GNU Affero General Public License v3** (AGPL-3
 | **electron-updater** | In-app update downloads | MIT | https://github.com/electron-userland/electron-builder |
 | **ai** (Vercel AI SDK) | Provider / streaming helpers | Apache-2.0 | https://github.com/vercel/ai |
 | **Impeccable** | Local design detector | Apache-2.0 (packaged under `licenses/impeccable-LICENSE`) | https://github.com/pbakaus/impeccable |
+| **frontend-design skill** (Anthropic) | Built-in `/frontend-design` skill, adapted | Apache-2.0 (shipped as `src/skills/frontend-design/LICENSE.txt`) | https://github.com/anthropics/claude-plugins-official |
 | **CodeMirror** (`@codemirror/*`) | Code editor | MIT | https://github.com/codemirror |
 | **@xterm/xterm** | Terminal emulator | MIT | https://github.com/xtermjs/xterm.js |
 | **@xenova/transformers** | On-device embeddings (Brain) | Apache-2.0 | https://github.com/xenova/transformers.js |

@@ -382,14 +382,14 @@
     {
       "path": "documentation/ROADMAP.md",
       "title": "Minnow roadmap",
-      "summary": "Minnow develops as one full agentic development workspace: plan, build, run agents, track work, and keep knowledge without a cloud account. Depth in the build loop and tighter integration between surfaces come before breadth across new surfaces. This page describes product direct",
+      "summary": "Minnow is one full agentic development workspace: plan, build, run agents, track work, and keep knowledge without a cloud account. The feature set is complete. Work now goes into hardening, cleanup, and polish of what ships, not into new surfaces. This page describes product dire",
       "headings": [
         "Shipped",
         "Active direction",
         "How priorities are chosen"
       ],
       "section": "Roadmap",
-      "hash": "9e399fde1c43215d88bb510f84e830662b4bf489215d8cf4a8d2ada4222c35eb"
+      "hash": "a11a686b012cacfe700dd23ca4efcd96510de9a6a7389e28198d5fc5f25350a4"
     },
     {
       "path": "documentation/THIRD_PARTY_NOTICES.md",
@@ -404,7 +404,7 @@
         "Provider logos"
       ],
       "section": "Legal",
-      "hash": "7a55a5331616197b10f17ca8ec75030acbc4fa07395761f91fe590541eaed47c"
+      "hash": "09c566d4b199640438e8ae37def59e80c00c2531b7c5a7204e44f05d8d48792a"
     },
     {
       "path": "documentation/manual/concepts/multi-repo-workspaces.md",
@@ -456,7 +456,7 @@
     {
       "path": "documentation/manual/chat/workspace-lead.md",
       "title": "Hand work to the workspace Lead",
-      "summary": "The Lead is one chat per workspace that you talk to instead of juggling chats yourself. Tell it what you want done. It starts chats for the work, hears when each one finishes or needs you, and reports back in its own transcript. It does not edit files or run changes itself. Start",
+      "summary": "The Lead is one chat per workspace that you talk to instead of juggling chats yourself. Tell it what you want done, or ask it a question about the code. It starts chats for the work and the digging, hears when each one finishes or needs you, and reports back in its own transcript",
       "headings": [
         "Start the Lead",
         "Follow the work",
@@ -465,7 +465,7 @@
         "Stop using the Lead"
       ],
       "section": "Chat",
-      "hash": "2624c54ab1b01cae5b94603f169eb1e1031ddb9dc6033af2c9e1f7ac4b15f9c9"
+      "hash": "be0eba4dd64241ba6be18276d7df2b93c62d81a81ed5d01d9f2137e45d2b9149"
     }
   ]
 }

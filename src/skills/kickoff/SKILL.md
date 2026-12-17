@@ -99,12 +99,12 @@ Otherwise call `load_skill` with `id: "impeccable"` and `reference: "reference/i
 
 ## Stage 4: Design
 
-1. **Direction (frontend-design).** Call `load_skill` with `id: "frontend-design"` and `reference: "reference/frontend-aesthetics.md"`, following `next_offset` through **Discover the Brief**, **Creative Direction**, **Match the Surface**, and **The Specificity Ladder**. Then run only the skill's first two workflow steps, *Understand the task* and *Choose a direction*, with the PRD and `PRODUCT.md` as inputs. For a new experience, propose 2–3 meaningfully different directions and let the user pick one with `ask_question`; for an existing app, the direction extends `DESIGN.md` rather than replacing it. If the guide can't be loaded, say so and continue with the workflow steps alone.
+1. **Direction (frontend-design).** Call `load_skill` with `id: "frontend-design"` to read the skill, including its calibration list of generated-design defaults. Then call it again with `reference: "reference/frontend-aesthetics.md"`, following `next_offset` through **Discover the Brief**, **Creative Direction**, **Match the Surface**, and **The Specificity Ladder**. Then run only the skill's first two workflow steps, *Understand the task* and *Choose a direction*, with the PRD and `PRODUCT.md` as inputs. For a new experience, propose 2–3 meaningfully different directions and let the user pick one with `ask_question`; for an existing app, the direction extends `DESIGN.md` rather than replacing it. If the guide can't be loaded, say so and continue with the workflow steps alone.
 2. **Record (Impeccable).** Write the chosen direction down:
    - **No `DESIGN.md` yet:** load `reference/document.md` from the `impeccable` skill and follow it, using the chosen direction for its answers. It chooses seed mode before implementation and scan mode when code exists. For a `project`, `DESIGN.md` is the design artifact.
    - **`feature`:** after `DESIGN.md` exists, load `reference/shape.md` and run its discovery for this feature, with the PRD, `DESIGN.md`, and the chosen direction as inputs. After the user confirms the brief, save it to `documentation/plans/references/<slug>-design.md`.
 
-Do not implement anything: skip frontend-design's implement, inspect, and deliver steps, and don't run `craft`. The design feeds the plan.
+Do not implement anything: skip frontend-design's build, inspect, and report steps, and don't run `craft`. The design feeds the plan.
 
 **Done when:** the user has picked a direction, the design artifact for the Kind exists with the direction recorded in it, and the user has confirmed it in Impeccable's flow.
 

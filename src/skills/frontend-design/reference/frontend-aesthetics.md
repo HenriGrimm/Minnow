@@ -1,6 +1,6 @@
 # Frontend Aesthetics
 
-> **Project-neutral design reference.** Bundled with Minnow's `frontend-design` skill and shared by the `load_aesthetics_reference` tool. Original synthesis of the primary sources listed below, not a vendor skill, verbatim extract, or claim of human review. Applies to any project's interface; it does not prescribe the host application's visual identity.
+> **Project-neutral design reference.** Optional deeper verification material for Minnow's `frontend-design` skill (the skill itself is adapted from Anthropic's Apache-2.0 skill), shared by the `load_aesthetics_reference` tool. This reference is an original synthesis of the primary sources listed below, not a vendor skill, verbatim extract, or claim of human review. Applies to any project's interface; it does not prescribe the host application's visual identity.
 
 ## How to Use This Reference
 
