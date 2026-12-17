@@ -393,3 +393,19 @@ test('managed /goal state persists without advancing the presentation fence and 
   assert.equal((await f.request('/api/config/sessions', 'PATCH', patch({ composerDraft: 'Draft', activeGoal: { conditionText: '   ' } }, 1))).status, 200);
   assert.equal((await f.request('/api/config/sessions')).body.chats.find(chat => chat.id === 'managed').activeGoal, undefined);
 });
+
+test('a sessions refresh projects managed reasoning from the profile, not a stale window save', async t => {
+  const f = await fixture(t);
+  const profile = (effort) => ({ profileId: 'profile', profileVersion: 2, snapshot: { prompt: 'Private captured prompt',
+    modelSelection: { providerId: 'provider', modelId: 'model', options: { reasoningEffort: effort } } } });
+  // A window saved "low" before the user picked "high" through configuration.
+  const saved = await f.request('/api/config/sessions', 'PATCH', patch({ reasoningEffort: 'low' }, 0));
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  f.repository.configureChat('managed', {}, { expectedProfileVersion: 1, profile: profile('high') });
+  const summary = () => f.request('/api/config/sessions/summaries').then(r => r.body.chats.find(chat => chat.id === 'managed'));
+  assert.equal((await summary()).reasoningEffort, 'high');
+  assert.equal((await f.request('/api/chats/managed')).body.frame.fields.reasoningEffort, 'high');
+  // Clearing back to Default must clear the projection too.
+  f.repository.configureChat('managed', {}, { expectedProfileVersion: 2, profile: { ...profile(undefined), profileVersion: 3 } });
+  assert.equal((await summary()).reasoningEffort, undefined);
+});
