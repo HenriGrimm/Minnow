@@ -156,12 +156,16 @@ function classify(text: string): GitErrorKind {
   if (isLocalServerOfflineError(text) || /^HTTP 50[023]$/i.test(text)) {
     return 'server_off';
   }
+  // Only the shell/OS wording for a missing executable: any line that merely
+  // mentions gh and later says "not found" (e.g. a missing issue) is not it.
   if (
-    /github cli is not installed/i.test(text) ||
-    /could not find gh/i.test(text) ||
-    /\bgh(?:\.exe)?\b.+(?:not found|not recognized|ENOENT)/i.test(text) ||
-    /'gh' is not recognized/i.test(text) ||
-    /exec:\s*"?gh"?/i.test(text)
+    /github cli (?:\(gh\) )?is not installed/i.test(text) ||
+    /could not find (?:the )?gh(?:\.exe)?\b/i.test(text) ||
+    /(?:^|\n)(?:\S+: )?(?:line \d+: )?gh(?:\.exe)?: (?:command )?not found/i.test(text) ||
+    /\bcommand not found: gh\b/i.test(text) ||
+    /\bspawn gh(?:\.exe)? ENOENT\b/i.test(text) ||
+    /'gh(?:\.exe)?' is not recognized/i.test(text) ||
+    /exec:\s*"gh(?:\.exe)?":\s*executable file not found/i.test(text)
   ) {
     return 'gh_missing';
   }

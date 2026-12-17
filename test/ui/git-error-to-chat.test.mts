@@ -2,10 +2,25 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
+  boundGitErrorForChat,
   buildGitErrorFixSeedMessage,
 } from '../../src/ui/git-error-to-chat.ts';
 
 describe('buildGitErrorFixSeedMessage', () => {
+  it('keeps a huge error within the 24 KB chat message limit (MIN-1102)', () => {
+    const lines = Array.from({ length: 3000 }, (_, i) => `MIN-${i}: Could not resolve to an Issue with the number of ${1000 + i}. é`);
+    const error = lines.join('\n');
+    const seed = buildGitErrorFixSeedMessage('github', error, {
+      title: 'Git operation failed', summary: lines[0], conflictedFiles: Array.from({ length: 1000 }, (_, i) => `src/f${i}.ts`),
+    });
+    assert.ok(new TextEncoder().encode(seed).length <= 24_000);
+    assert.match(seed, /MIN-0: Could not resolve/);
+    assert.match(seed, /MIN-2999: Could not resolve/);
+    assert.match(seed, /KB of error output omitted/);
+    assert.match(seed, /and 800 more/);
+    assert.equal(boundGitErrorForChat('short'), 'short');
+  });
+
   it('includes commit failure context and error text', () => {
     const seed = buildGitErrorFixSeedMessage('commit', 'error: pathspec did not match', {
       branch: 'feature/test',

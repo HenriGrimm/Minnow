@@ -79,13 +79,47 @@ function closingGuidance(kind: GitErrorChatKind): string[] {
   ];
 }
 
+/** Chat messages are capped at 24 KB; leave room for the surrounding guidance. */
+export const GIT_ERROR_SEED_ERROR_MAX_BYTES = 16_000;
+const MAX_SEED_CONFLICTED_FILES = 200;
+
+function utf8Bytes(text: string): number {
+  return new TextEncoder().encode(text).length;
+}
+
+/** Longest prefix (or suffix) of `text` within `maxBytes`, without splitting a character. */
+function clipUtf8(text: string, maxBytes: number, fromEnd = false): string {
+  const chars = Array.from(text);
+  const out: string[] = [];
+  let bytes = 0;
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[fromEnd ? chars.length - 1 - i : i];
+    const size = utf8Bytes(ch);
+    if (bytes + size > maxBytes) break;
+    bytes += size;
+    out.push(ch);
+  }
+  return fromEnd ? out.reverse().join('') : out.join('');
+}
+
+/** Keep the start and end of a long error, noting how much was left out. */
+export function boundGitErrorForChat(error: string, maxBytes = GIT_ERROR_SEED_ERROR_MAX_BYTES): string {
+  const total = utf8Bytes(error);
+  if (total <= maxBytes) return error;
+  const marker = `\n… [${Math.ceil((total - maxBytes) / 1024)} KB of error output omitted; the full text was too long to send] …\n`;
+  const budget = Math.max(0, maxBytes - utf8Bytes(marker));
+  const head = clipUtf8(error, Math.floor(budget * 0.75));
+  const tail = clipUtf8(error, budget - utf8Bytes(head), true);
+  return `${head}${marker}${tail}`;
+}
+
 /** Build the seeded user message for an agent to fix a git or GitHub failure. */
 export function buildGitErrorFixSeedMessage(
   kind: GitErrorChatKind,
   error: string,
   ctx?: GitErrorChatContext,
 ): string {
-  const trimmedError = error.trim() || 'Unknown git error';
+  const trimmedError = boundGitErrorForChat(error.trim() || 'Unknown git error');
   const lines: string[] = [KIND_INTRO[kind] ?? KIND_INTRO.generic];
 
   const title = ctx?.title?.trim();
@@ -114,7 +148,11 @@ export function buildGitErrorFixSeedMessage(
   if (ctx?.targetBranch) lines.push(`Target branch: ${ctx.targetBranch}`);
   if (ctx?.prNumber) lines.push(`Pull request: #${ctx.prNumber}`);
   if (ctx?.prNumber && ctx.sourceBranch) lines.push(`Resolve the PR on its source branch (${ctx.sourceBranch}), using its existing checkout when available. Preserve any dirty checkout before switching branches.`);
-  if (ctx?.conflictedFiles?.length) lines.push('', 'Conflicted files:', ...ctx.conflictedFiles.map(path => `- ${path}`));
+  if (ctx?.conflictedFiles?.length) {
+    const files = ctx.conflictedFiles.slice(0, MAX_SEED_CONFLICTED_FILES);
+    lines.push('', 'Conflicted files:', ...files.map(path => `- ${path}`));
+    if (ctx.conflictedFiles.length > files.length) lines.push(`- … and ${ctx.conflictedFiles.length - files.length} more`);
+  }
 
   if (ctx?.reviewBeforeFinish) {
     lines.push('', 'Inspect the current git status and branch in the specified checkout before editing. The saved failure may be out of date.',

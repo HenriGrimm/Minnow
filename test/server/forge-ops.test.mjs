@@ -115,3 +115,14 @@ describe('rollupConclusion', () => {
     assert.equal(rollupConclusion(rollup), 'success');
   });
 });
+
+test('errors leave out JSON response data and bound long lines', () => {
+  const stdout = JSON.stringify({
+    data: { repository: { i9: { body: 'gh not found rate limit '.repeat(2000) } } },
+    errors: [{ type: 'NOT_FOUND', message: 'Could not resolve to an Issue with the number of 1433.' }],
+  });
+  const message = processError({ stderr: 'gh: Could not resolve to an Issue with the number of 1433.', stdout }, 'fallback');
+  assert.equal(message, 'gh: Could not resolve to an Issue with the number of 1433.');
+  const long = processError({ stderr: 'x'.repeat(5000), stdout: '' }, 'fallback');
+  assert.ok(long.length <= 401);
+});

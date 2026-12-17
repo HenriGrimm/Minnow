@@ -20,6 +20,7 @@ import { createRunnerTiming } from '../../server/runner/timing.js';
 import { ThoughtBubbleController } from '../ui/thought-bubbles';
 import { capacityWaitStatus, liveProseActivityLabel, syncLiveProseActivity } from '../ui/stream-status';
 import { registerStreamDomRemount, type StreamDomHandles } from '../tools/stream-chat-dom';
+import { noteRunningToolStart } from '../ui/running-tool-clock';
 import { isRenderIdle } from '../boot/render-idle';
 import { scheduleChatFollow } from '../ui/chat-scroll';
 import { syncComposerFromStreamingState } from '../ui/composer-send';
@@ -222,9 +223,12 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
   function paint(state: Observation, receivedAt?: number): void {
     cancelPaint(state);
     const frame = state.frame;
-    if (!frame.running || !frame.live || (state.row && !state.row.wrap.isConnected)) {
+    // Once tools run, the round's prose and thoughts are in the transcript and
+    // the tool row carries the spinner. A live row here would repeat both.
+    const toolsOnly = frame.live?.phase === 'tools' && !frame.live.lastDelta && !frame.live.lastThinking;
+    if (!frame.running || !frame.live || toolsOnly || (state.row && !state.row.wrap.isConnected)) {
       discardRow(state);
-      if (!frame.running || !frame.live) return;
+      if (!frame.running || !frame.live || toolsOnly) return;
     }
     if (!isStreamDomVisible(frame.chatId)) return;
     if (!state.row?.wrap.isConnected) {
@@ -347,6 +351,8 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
     } else if (liveChanged && state.paintHandle === undefined && isStreamDomVisible(frame.chatId)) {
       state.paintHandle = window.requestAnimationFrame(() => paint(state, receivedAt));
     }
+    const progress = next.running ? next.live?.toolProgress : undefined;
+    if (progress?.stage === 'running') noteRunningToolStart(progress.toolCallId, progress.startedAt);
     if (!isRenderIdle() && (transition || frame.fields || frame.history) && getActiveChat().id === frame.chatId) syncComposerFromStreamingState();
     // Observed turns have no local painter to publish activity for the composer.
     if (next.running && (next.live || next.completedModelRounds) && !state.unregisterStreamText) {
