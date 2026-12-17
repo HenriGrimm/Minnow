@@ -50,7 +50,8 @@ const LIVE_TEXT_LEAVES = '.stream-status__label, .stream-status__detail, .stream
 
 const controllers = new WeakMap<HTMLElement, { chat: Chat; sync: () => void; dispose: () => void }>();
 const expandedByChat = new WeakMap<Chat, Set<number>>();
-const todoDisclosureByChat = new WeakMap<Chat, boolean>();
+/** Keyed by id: a sessions refresh can replace the Chat object mid-run (#1506). */
+const todoDisclosureByChat = new Map<string, boolean>();
 let nextId = 0;
 
 /**
@@ -171,7 +172,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
       todoPanel?.remove();
       todoPanel = null;
       todoPanelKey = undefined;
-      todoDisclosureByChat.delete(chat);
+      todoDisclosureByChat.delete(chat.id);
       return;
     }
     const key = JSON.stringify(todos);
@@ -181,11 +182,11 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     } else {
       todoPanel = createTurnTodoPanel(todos, true)!;
       const panel = todoPanel;
-      panel.querySelector('summary')!.addEventListener('click', () => todoDisclosureByChat.set(chat, !panel.open));
+      panel.querySelector('summary')!.addEventListener('click', () => todoDisclosureByChat.set(chat.id, !panel.open));
       markPreviewOccluder(panel);
       todoViewport.append(panel);
     }
-    todoPanel.open = todoDisclosureByChat.get(chat) ?? todos.some(item => item.status !== 'completed');
+    todoPanel.open = todoDisclosureByChat.get(chat.id) ?? todos.some(item => item.status !== 'completed');
     todoPanelKey = key;
   }
 
