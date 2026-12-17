@@ -177,7 +177,8 @@ export async function createCodexSession({ key, state, candidate, runtime, ident
       '[skills.bundled]', 'enabled = false',
       '[orchestrator.skills]', 'enabled = false',
     ].join('\n'), { mode: 0o600 });
-    const bin = await resolveAgentCliBin({ kind: 'codex', binPath: runtime.profile.agentCli.binPath });
+    // A test invocation needs no installed CLI (resolving one runs where.exe on Windows).
+    const bin = invocationFactory ? null : await resolveAgentCliBin({ kind: 'codex', binPath: runtime.profile.agentCli.binPath });
     const env = {};
     for (const name of ['PATH', 'Path', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'COMSPEC', 'TEMP', 'TMP']) {
       if (process.env[name]) env[name] = process.env[name];

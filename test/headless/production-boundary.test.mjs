@@ -32,7 +32,7 @@ async function awaitModel(run) {
 
 function ipc(type, requestId) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => finish(() => reject(new Error(`Host ${type} timeout`))), 15000);
+    const timer = setTimeout(() => finish(() => reject(new Error(`Host ${type} timeout`))), 15000 * SLOW);
     function receive(message) {
       if (message.type === type && (!requestId || message.requestId === requestId)) finish(() => resolve(message));
     }
