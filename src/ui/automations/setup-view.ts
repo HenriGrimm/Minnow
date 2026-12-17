@@ -31,12 +31,16 @@ import { mountAuxiliaryModelSelectCombobox, syncAuxiliaryModelSelectCombobox, un
 import { openWorkspaceFolderPicker } from '../workspace-folder-picker';
 import { getWorkspacePath } from '../../state/workspace';
 import { button, describeWorkspace, el, enter, icon, toggleSwitch } from './dom';
+import { createTriggerBuilder, type TriggerBuilder } from './trigger-builder';
+import { EVENT_PLACEHOLDERS, describeTrigger, type AutomationTrigger } from '../../lib/automation-triggers.mjs';
 
 export interface SetupDraft {
   label?: string;
   prompt?: string;
   scheduleText?: string;
   guidance?: string;
+  /** A description that opened with an event ("When CI fails, …"). */
+  trigger?: Partial<AutomationTrigger> & { source: AutomationTrigger['source'] };
 }
 
 interface SetupOptions {
@@ -99,12 +103,13 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
     config: { ...defaultPresetConfig(preset?.id ?? ''), ...(job?.preset?.config ?? {}) } as Record<string, any>,
     customInstructions: Boolean(job?.preset?.customInstructions),
     scheduleText: options.draft?.scheduleText ?? (job ? scheduleToText(job.schedule) : preset ? scheduleToText(preset.schedule) : 'every weekday at 9am'),
-    manual: job?.schedule.kind === 'manual',
+    whenMode: (job?.schedule.kind === 'manual' ? 'manual' : job?.schedule.kind === 'event' || (!job && options.draft?.trigger) ? 'event' : 'schedule') as 'schedule' | 'event' | 'manual',
     allowChatCreation: job?.allowChatCreation === true,
   };
   if (options.draft?.guidance && preset?.id === 'pr-review') state.config.guidance = options.draft.guidance;
   if (job?.githubWatch && !state.config.repository) state.config.repository = job.githubWatch.repository;
 
+  let triggerBuilder: TriggerBuilder | null = null;
   const refreshers: (() => void)[] = [];
   const refreshAll = () => { for (const fn of refreshers) fn(); };
 
@@ -187,6 +192,7 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
         if (result.cancelled || !result.path || disposed) return;
         state.workspacePath = result.path;
         if (opts.detectRepo) { repoInput.value = ''; state.config.repository = ''; }
+        triggerBuilder?.workspaceChanged();
         paint();
         refreshAll();
         void detect();
@@ -202,28 +208,40 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
     if (state.workspacePath) void detect();
   }
 
-  function scheduleField(opts: { allowManual: boolean }): void {
-    const node = section('When does it run?');
+  function scheduleField(opts: { allowManual: boolean; title?: string }): void {
+    const node = section(opts.title ?? 'When does it run?');
+    let eventPanel: HTMLElement | null = null;
     if (opts.allowManual) {
       const tabs = el('div', 'auto-tabs');
       tabs.setAttribute('role', 'radiogroup');
       tabs.setAttribute('aria-label', 'Trigger');
-      const make = (manual: boolean, title: string, sub: string) => {
+      const make = (mode: typeof state.whenMode, title: string, sub: string) => {
         const tab = el('button', 'auto-tab');
         tab.type = 'button';
         tab.setAttribute('role', 'radio');
         tab.append(el('b', undefined, title), el('span', undefined, sub));
-        tab.addEventListener('click', () => { state.manual = manual; paintTabs(); refreshAll(); });
-        return tab;
+        tab.addEventListener('click', () => { state.whenMode = mode; paintTabs(); refreshAll(); });
+        return [mode, tab] as const;
       };
-      const scheduled = make(false, 'On a schedule', 'A time or an interval');
-      const manualTab = make(true, 'Only when I run it', 'From the hub, with Run now');
+      const all = [
+        make('schedule', 'On a schedule', 'A time or an interval'),
+        make('event', 'When something happens', 'Commits, PRs, issues, CI'),
+        make('manual', 'Only when I run it', 'From the hub, with Run now'),
+      ];
+      eventPanel = el('div', 'auto-when');
+      triggerBuilder = createTriggerBuilder({
+        initial: job?.trigger ?? (options.draft?.trigger as AutomationTrigger | undefined) ?? null,
+        workspacePath: () => state.workspacePath || getWorkspacePath() || '',
+        onChange: () => refreshAll(),
+        isDisposed: () => disposed,
+      });
+      eventPanel.append(triggerBuilder.root);
       const paintTabs = () => {
-        scheduled.setAttribute('aria-checked', String(!state.manual));
-        manualTab.setAttribute('aria-checked', String(state.manual));
-        when.hidden = state.manual;
+        for (const [mode, tab] of all) tab.setAttribute('aria-checked', String(state.whenMode === mode));
+        when.hidden = state.whenMode !== 'schedule';
+        eventPanel!.hidden = state.whenMode !== 'event';
       };
-      tabs.append(scheduled, manualTab);
+      tabs.append(...all.map(([, tab]) => tab));
       node.append(tabs);
       refreshers.push(paintTabs);
     }
@@ -240,6 +258,7 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
     parsed.setAttribute('aria-live', 'polite');
     when.append(label, box, parsed, el('p', 'auto-field__help', 'Runs while Minnow is open, including from the tray. Missed runs are not replayed.'));
     node.append(when);
+    if (eventPanel) node.append(eventPanel);
     let timer: number | undefined;
     let request = 0;
     const paint = () => {
@@ -514,7 +533,8 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
 
   function buildCustom(): void {
     nameField('Standup digest');
-    const what = section('What should it do each run?', 'Nobody is there to answer questions, so say what to produce and where it goes.');
+    scheduleField({ allowManual: true, title: 'When' });
+    const what = section('Then', 'What an agent does each run. Nobody is there to answer questions, so say what to produce and where it goes.');
     const box = el('div', 'auto-composer');
     const area = el('textarea', 'auto-composer__input');
     area.rows = 6;
@@ -526,11 +546,31 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
     count.append(chars);
     box.append(area, count);
     what.append(box);
+    // Event runs: fill in the event's details where the instructions name them.
+    const vars = el('div', 'auto-trigger__vars');
+    vars.append(el('span', 'auto-field__help', 'Insert from the event:'));
+    for (const placeholder of EVENT_PLACEHOLDERS) {
+      const chip = el('button', 'auto-trigger__var auto-mono', `{{${placeholder.key}}}`);
+      chip.type = 'button';
+      chip.title = placeholder.label;
+      chip.addEventListener('click', () => {
+        const token = `{{${placeholder.key}}}`;
+        const start = area.selectionStart ?? area.value.length;
+        const end = area.selectionEnd ?? start;
+        area.setRangeText(token, start, end, 'end');
+        state.prompt = area.value;
+        paintCount();
+        area.focus();
+        refreshAll();
+      });
+      vars.append(chip);
+    }
+    what.append(vars);
+    refreshers.push(() => { vars.hidden = state.whenMode !== 'event'; });
     const paintCount = () => { chars.textContent = `${area.value.length.toLocaleString()} / 32,000`; };
     area.addEventListener('input', () => { state.prompt = area.value; paintCount(); refreshAll(); });
     if (job) void fetchFullJob(job.id).then((full) => { if (full && !disposed) { state.prompt = full.prompt; area.value = full.prompt; paintCount(); refreshAll(); } });
     paintCount();
-    scheduleField({ allowManual: true });
     checkoutField({ required: false, detectRepo: false });
     modelField();
     chatCreationField((node) => {
@@ -563,7 +603,10 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
         return li;
       }));
       const parsed = parseNaturalSchedule(state.scheduleText);
-      const when = state.manual ? 'When you run it' : parsed.ok ? parsed.description : 'On a schedule you still need to set';
+      const trig = triggerBuilder?.read();
+      const when = state.whenMode === 'manual' ? 'When you run it'
+        : state.whenMode === 'event' ? (trig?.ok ? describeTrigger(trig.trigger) : 'When an event you still need to set up happens')
+          : parsed.ok ? parsed.description : 'On a schedule you still need to set';
       summary.textContent = `${when}, an agent in ${state.workspacePath ? describeWorkspace(state.workspacePath) : 'the Automations workspace'} follows these instructions${state.prompt.trim() ? '' : ' (not written yet)'}.`;
     });
   }
@@ -604,6 +647,8 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
   primary.type = 'submit';
   const runOnce = button('Run once now', {});
   runOnce.hidden = editing || Boolean(preset);
+  // Run once saves it without a trigger, so it is offered for schedules only.
+  refreshers.push(() => { runOnce.hidden = editing || Boolean(preset) || state.whenMode === 'event'; });
   const cancel = button('Cancel', { variant: 'ghost' });
   const status = el('span', 'auto-setup__status');
   status.setAttribute('role', 'status');
@@ -616,7 +661,12 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
 
   function buildSchedule(): SchedulerSchedule {
     if (preset?.id === 'pr-review') return { kind: 'interval', value: state.config.interval ?? '2m' };
-    if (!preset && state.manual) return { kind: 'manual', value: 'manual' };
+    if (!preset && state.whenMode === 'manual') return { kind: 'manual', value: 'manual' };
+    if (!preset && state.whenMode === 'event') {
+      const trig = triggerBuilder?.read();
+      if (!trig?.ok) throw new Error(trig?.error ?? 'Set up what it watches.');
+      return { kind: 'event', value: trig.trigger.source };
+    }
     const parsed = parseNaturalSchedule(state.scheduleText);
     if (!parsed.ok) throw new Error(parsed.error);
     return parsed.schedule as SchedulerSchedule;
@@ -641,6 +691,10 @@ export function renderSetupView(options: SetupOptions): { root: HTMLElement; dis
         channels: ['in_app'],
         allowChatCreation: state.allowChatCreation,
       };
+      if (schedule.kind === 'event') {
+        const trig = triggerBuilder?.read();
+        if (trig?.ok) payload.trigger = trig.trigger;
+      }
       if (preset) {
         if (preset.group === 'github' && !state.workspacePath) throw new Error('Choose the local checkout of the repository.');
         const config = normalizePresetConfig(preset.id, state.config);

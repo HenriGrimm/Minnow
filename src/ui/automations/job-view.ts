@@ -42,6 +42,7 @@ import {
   describeWorkspace,
 } from './dom';
 import { jobIcon, jobSubtitle, presetFor, triggerText } from './app';
+import { eventHeadline } from '../../lib/automation-triggers.mjs';
 
 export interface JobViewHandle {
   root: HTMLElement;
@@ -67,6 +68,15 @@ const PHASE_LABEL: Record<string, string> = {
   queued: 'Passed · in merge queue', merged: 'Passed · merged', approved: 'Passed · approved', commented: 'Passed · commented',
   changes_requested: 'Changes requested', skipped: 'Skipped', blocked: 'Needs attention',
 };
+
+/** Status line for an event automation: how its trigger is doing. */
+function watchingText(job: AutomationJob): string {
+  const state = job.triggerState;
+  if (!state?.watching) return 'Starts watching within a minute or two';
+  if (state.lastError) return `Can’t check: ${state.lastError}`;
+  if (state.pending) return `${state.pending} ${state.pending === 1 ? 'event' : 'events'} waiting to run`;
+  return state.lastPollAt ? `Watching · checked ${clockTime(state.lastPollAt)}` : 'Watching';
+}
 
 function phaseTone(phase: string): 'ok' | 'fail' | 'skip' | 'warn' | 'run' {
   if (['queued', 'merged', 'approved', 'commented'].includes(phase)) return 'ok';
@@ -243,7 +253,8 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
       status.append(liveDot('idle'), el('span', undefined, 'Paused'));
       status.className = 'auto-job__status';
     } else {
-      status.append(liveDot('ok'), el('span', undefined, job.schedule.kind === 'manual' ? 'Runs when you start it' : `Next ${untilText(job.nextRunAt) || 'soon'}`));
+      status.append(liveDot('ok'), el('span', undefined, job.schedule.kind === 'manual' ? 'Runs when you start it'
+        : job.schedule.kind === 'event' ? watchingText(job) : `Next ${untilText(job.nextRunAt) || 'soon'}`));
       status.className = 'auto-job__status';
     }
     stats.textContent = recentSummary();
@@ -316,7 +327,8 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
     // something, and the quiet checks folded into one line.
     if (!runs.length) {
       listSection('Runs', 0);
-      list.append(el('p', 'auto-list__none', job.schedule.kind === 'manual' ? 'No runs yet. Press Run now.' : 'No runs yet.'));
+      list.append(el('p', 'auto-list__none', job.schedule.kind === 'manual' ? 'No runs yet. Press Run now.'
+        : job.schedule.kind === 'event' ? 'No runs yet. A run starts when a matching event happens.' : 'No runs yet.'));
       return;
     }
     const grouped: Record<RunGroup, SchedulerRun[]> = { running: [], needs: [], findings: [], quiet: [] };
@@ -325,7 +337,8 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
       const tone = runTone({ status: run.status, quiet: Boolean(run.quiet) });
       const summary = run.status === 'running' ? (job.live?.headline || job.live?.step || 'Running') : run.headline || formatSchedulerRunSummary(run, 90);
       const when = run.completedAt ? `${clockTime(run.startedAt)} · ${elapsedText(run.startedAt, run.completedAt)}` : clockTime(run.startedAt);
-      return listItem({ title: summary === '—' ? statusWord(run.status, run.quiet) : summary, sub: `${statusWord(run.status, run.quiet)} · ${when}${run.trigger === 'manual' ? ' · by you' : ''}${run.pinned ? ' · kept' : ''}`,
+      const fromEvent = run.event && summary !== eventHeadline(run.event) ? ` · ${eventHeadline(run.event).slice(0, 80)}` : '';
+      return listItem({ title: summary === '—' ? statusWord(run.status, run.quiet) : summary, sub: `${statusWord(run.status, run.quiet)} · ${when}${run.trigger === 'manual' ? ' · by you' : ''}${fromEvent}${run.pinned ? ' · kept' : ''}`,
         tone: tone === 'idle' ? undefined : tone, selected: run.id === selectedRunId, onClick: () => selectRun(run.id, null, true) });
     };
     const sections: [RunGroup, string][] = [['running', 'Running'], ['needs', 'Needs you'], ['findings', 'Findings']];
@@ -447,7 +460,9 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
       const ico = el('span', 'auto-ico auto-ico--lg');
       ico.append(icon(jobIcon(job), 18));
       transcriptEmpty.append(ico, el('p', 'auto-transcript__empty-title', 'No runs yet'),
-        el('p', 'auto-muted', job.schedule.kind === 'manual' ? 'Press Run now to start it.' : `First run ${untilText(job.nextRunAt) || 'soon'}. Press Run now to start it sooner.`));
+        el('p', 'auto-muted', job.schedule.kind === 'manual' ? 'Press Run now to start it.'
+          : job.schedule.kind === 'event' ? `${triggerText(job)}, a run starts here. Events from before it was switched on are not replayed.`
+            : `First run ${untilText(job.nextRunAt) || 'soon'}. Press Run now to start it sooner.`));
       return;
     }
 
@@ -698,7 +713,8 @@ export function renderJobView(options: JobViewOptions): JobViewHandle {
     for (const c of capabilities) can.append(el('span', 'auto-can', c));
     about.append(kv([
       ['Runs', triggerText(job)],
-      ['Next', job.live ? 'After this run' : !job.enabled ? 'Paused' : job.schedule.kind === 'manual' ? 'When you start it' : untilText(job.nextRunAt) || '—'],
+      ['Next', job.live ? 'After this run' : !job.enabled ? 'Paused' : job.schedule.kind === 'manual' ? 'When you start it'
+        : job.schedule.kind === 'event' ? watchingText(job) : untilText(job.nextRunAt) || '—'],
       ['Recent', recentSummary()],
       ['Model', job.modelId ? formatModelLabel({ id: job.modelId }).optionText : 'Default model'],
       ['Workspace', job.workspacePath ? describeWorkspace(job.workspacePath) : 'Automations workspace'],

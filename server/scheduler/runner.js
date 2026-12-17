@@ -45,6 +45,7 @@ import { NOTHING_TO_DO } from '../../src/lib/automation-presets.mjs';
 import { killProcessTreeAndWait } from '../terminal-runner.js';
 import { getHostBootId, ownsHome } from '../runtime/host-lock.js';
 import { writeFileAtomic } from '../runtime/atomic-file.js';
+import { eventHeadline, renderEventPrompt } from '../../src/lib/automation-triggers.mjs';
 
 /** Default subprocess timeout per job run. */
 export const DEFAULT_RUN_TIMEOUT_MS = 10 * 60_000;
@@ -246,10 +247,11 @@ function parseResultFromStdout(stdout) {
  * uniform preparation failure.
  * @param {{ storedJob: object; runId: string; baseUrl: string; timeoutMs: number; spawnImpl: typeof import('node:child_process').spawn; liveRunId?: string; persistChat?: boolean; chatName?: string }} params
  */
-async function executeJobRun({ storedJob, runId, baseUrl, timeoutMs, spawnImpl, liveRunId = runId, persistChat = true, chatName,
+async function executeJobRun({ storedJob, runId, baseUrl, timeoutMs, spawnImpl, liveRunId = runId, persistChat = true, chatName, event = null,
   stopGraceMs = RUN_STOP_GRACE_MS, stopChatTurn = stopRunChatTurn, isCancelled = () => cancelledRunIds.has(runId) }) {
   const entry = resolveHeadlessRunEntry();
-  const prompt = await decryptSecretPayload(storedJob.promptEnc);
+  // A triggered run gets the event that started it (automation-triggers.mjs).
+  const prompt = renderEventPrompt(await decryptSecretPayload(storedJob.promptEnc), event);
   // The result is written to --json-out below; stdout carries --stream-json events.
   // The prompt goes over stdin (see src/headless/control-stdin.ts): a Windows
   // command line ends at 32,767 characters, and ending stdin is how this host
@@ -314,8 +316,8 @@ async function executeJobRun({ storedJob, runId, baseUrl, timeoutMs, spawnImpl, 
       lineBuffer = lineBuffer.slice(newline + 1);
       if (line.startsWith('{') && line.includes('"type"')) {
         try {
-          const event = JSON.parse(line);
-          if (event && typeof event.type === 'string' && event.version === undefined) applyLiveEvent(liveRunId, event);
+          const streamEvent = JSON.parse(line);
+          if (streamEvent && typeof streamEvent.type === 'string' && streamEvent.version === undefined) applyLiveEvent(liveRunId, streamEvent);
         } catch {
           /* not an event line */
         }
@@ -637,7 +639,12 @@ async function completeStoredJob(storedJob, options) {
   const timeoutMs = options.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS;
   const baseUrl = options.baseUrl ?? getSchedulerServerBaseUrl();
   const spawnImpl = options.spawn ?? spawn;
-  const trigger = options.trigger === 'manual' ? 'manual' : 'schedule';
+  const trigger = options.trigger === 'manual' ? 'manual' : options.trigger === 'event' ? 'event' : 'schedule';
+  const event = trigger === 'event' && options.event ? options.event : null;
+  // What the run record and hub keep of the event: enough to show and link it.
+  const eventSummary = event
+    ? { id: event.id, source: event.source, action: event.action, title: event.title, url: event.url, number: event.number, ref: event.ref }
+    : undefined;
   const engine = engineFor(storedJob);
   const stopOptions = {
     ...(options.stopGraceMs != null ? { stopGraceMs: options.stopGraceMs } : {}),
@@ -651,7 +658,7 @@ async function completeStoredJob(storedJob, options) {
 
   try {
     if (engine === 'prompt') {
-      try { setLiveRunOpening(runId, await decryptSecretPayload(storedJob.promptEnc)); } catch { /* the run reports it */ }
+      try { setLiveRunOpening(runId, renderEventPrompt(await decryptSecretPayload(storedJob.promptEnc), event)); } catch { /* the run reports it */ }
     }
     await mutateStoredJob(jobId, (job) => ({
       ...job,
@@ -666,6 +673,7 @@ async function completeStoredJob(storedJob, options) {
       startedAt,
       status: 'running',
       trigger,
+      event: eventSummary,
       runHost: getHostBootId(),
     });
 
@@ -680,7 +688,10 @@ async function completeStoredJob(storedJob, options) {
         ? await executeGithubWatch({ storedJob, runId, baseUrl, timeoutMs, spawnImpl })
         : engine === 'pr-review'
           ? await executePrReview({ storedJob, runId, baseUrl, timeoutMs, spawnImpl })
-          : await executeJobRun({ storedJob, runId, baseUrl, timeoutMs, spawnImpl, ...stopOptions });
+          : await executeJobRun({
+            storedJob, runId, baseUrl, timeoutMs, spawnImpl, ...stopOptions, event,
+            chatName: event ? `${storedJob.label} · ${eventHeadline(event)}`.slice(0, 200) : undefined,
+          });
       stdout = result.stdout;
       stderr = result.stderr;
       exitCode = result.exitCode;
@@ -700,6 +711,7 @@ async function completeStoredJob(storedJob, options) {
         exitCode: 1,
         error: errorText,
         trigger,
+        event: eventSummary,
       });
       return {
         started: true,
@@ -745,8 +757,9 @@ async function completeStoredJob(storedJob, options) {
         error: errorText,
         chatId,
         trigger,
+        event: eventSummary,
         quiet: quiet || undefined,
-        headline: liveEntry?.headline,
+        headline: liveEntry?.headline ?? (event ? eventHeadline(event) : undefined),
         stats: liveEntry?.stats,
         reviewers: liveEntry?.children?.length
           ? liveEntry.children.map((child) => ({ runId: child.runId, role: child.role, label: child.roleLabel, status: child.status }))

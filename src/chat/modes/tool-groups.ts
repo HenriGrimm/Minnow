@@ -1,4 +1,5 @@
 import { ACTION_READ_TOOLS, ACTION_WRITE_TOOLS } from '../../../server/tools/action-catalog.js';
+import { AUTOMATION_READ_TOOLS, AUTOMATION_WRITE_TOOLS } from '../../../server/tools/automation-catalog.js';
 import type { ModeId, ModeToolPolicy } from './types';
 
 // ── IDs ──────────────────────────────────────────────────────────────────────
@@ -72,6 +73,7 @@ export const TOOL_GROUP_IDS = {
     'issue_unlink',
     'issue_move',
   ],
+  automations: [...AUTOMATION_READ_TOOLS, ...AUTOMATION_WRITE_TOOLS],
   'mode-mgmt': [
     'set_chat_mode',
     'create_chat_with_mode',
@@ -143,6 +145,7 @@ export const MODE_ALLOWED_GROUPS: Record<RegisteredModeId, readonly ToolGroupId[
     'lsp',
     'sub-agents',
     'issues',
+    'automations',
     'mode-mgmt',
     'ask',
     'browser',
@@ -166,6 +169,7 @@ export const MODE_ALLOWED_GROUPS: Record<RegisteredModeId, readonly ToolGroupId[
     'lsp',
     'sub-agents',
     'issues',
+    'automations',
     'mode-mgmt',
     'ask',
     'browser',
@@ -186,6 +190,7 @@ export const MODE_ALLOWED_GROUPS: Record<RegisteredModeId, readonly ToolGroupId[
     'lsp',
     'sub-agents',
     'issues',
+    'automations',
     'mode-mgmt',
     'ask',
     'browser',
@@ -204,6 +209,7 @@ export const MODE_ALLOWED_GROUPS: Record<RegisteredModeId, readonly ToolGroupId[
     'lsp',
     'sub-agents',
     'issues',
+    'automations',
     'mode-mgmt',
     'ask',
     'browser',
@@ -237,6 +243,7 @@ export const MODE_ALLOWED_GROUPS: Record<RegisteredModeId, readonly ToolGroupId[
     'lsp',
     'sub-agents',
     'issues',
+    'automations',
     'mode-mgmt',
     'ask',
     'browser',

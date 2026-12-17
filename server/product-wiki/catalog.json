@@ -213,12 +213,14 @@
       "summary": "Open Automations from the command palette. Jobs run while Minnow is running, including in the tray. Scheduled runs missed while fully quit are skipped. The rail on the left lists Overview and each automation in the open workspace. ← goes up one level: from an automation or a run ",
       "headings": [
         "Test a job before scheduling it",
+        "Run a job when something happens",
+        "Let an agent set up a job",
         "Let a job start new chats",
         "Use a GitHub preset",
         "Diagnose a job"
       ],
       "section": "Apps",
-      "hash": "fe0809763b8c41ea588e9653828850e4af7d975fdd80d6bd451d649cff007530"
+      "hash": "f9ee19f95f64fe32bb150f041eee71d1fa5fda8eb2e2790c9312440aade90851"
     },
     {
       "path": "documentation/manual/apps/settings.md",

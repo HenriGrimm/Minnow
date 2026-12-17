@@ -1,6 +1,7 @@
 import { defaultAskQuestionTool } from '../runner/ask-question-tool.js';
 import { AGENT_BROWSER_TOOL_DEFINITIONS, AGENT_BROWSER_TOOL_LABELS } from './agent-browser-tool-defs.js';
 import { ACTION_TOOLS } from './action-catalog.js';
+import { AUTOMATION_TOOLS } from './automation-catalog.js';
 import { CHAT_COORDINATION_TOOLS } from './chat-catalog.js';
 import { TAVILY_SEARCH_PROPERTIES } from './tavily-options.js';
 import { MAP_PROPERTIES, EXTRACT_PROPERTIES } from './tavily-tool-schemas.js';
@@ -69,6 +70,7 @@ function withFullResult(properties) {
 export const BUILT_IN_TOOLS = [
   ...CHAT_COORDINATION_TOOLS,
   ...ACTION_TOOLS,
+  ...AUTOMATION_TOOLS,
   {
     id: 'plugin_inspect', label: 'Inspect plugins', category: 'utility', serverRequired: true,
     description: 'List installed plugins, validate a workspace package, or read the plugin authoring API.',

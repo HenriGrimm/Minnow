@@ -19,6 +19,7 @@ import { retryPrReview } from './pr-review.js';
 import { getLiveRun, listLiveRuns, readRunTranscript, removeJobTranscripts } from './live-runs.js';
 import { forgetJobActivity, listActivity } from './activity.js';
 import { computeNextRun, validateSchedule } from './schedule.js';
+import { describeTriggerState, removeTriggerState } from './triggers.js';
 import { getSchedulerServerBaseUrl } from './server-base-url.js';
 import {
   ackNotification,
@@ -61,6 +62,13 @@ function readJsonBody(req) {
   });
 }
 
+/** Only the agent tools mark an automation as agent-made; the hub's own saves never do. */
+function fromPerson(input) {
+  if (!input || typeof input !== 'object') return input;
+  const { createdBy: _createdBy, ...rest } = input;
+  return rest;
+}
+
 /** What needs a person, newest first: blocked work items, then a failed last run. */
 async function attentionFor(job, runs) {
   if (job.githubWatch) {
@@ -72,6 +80,10 @@ async function attentionFor(job, runs) {
     const ledger = await readReviewLedger(job.preset.config.repository).catch(() => ({ pulls: [] }));
     const blocked = [...ledger.pulls].reverse().find((row) => row.jobId === job.id && row.phase === 'blocked');
     if (blocked) return { kind: 'pr', number: blocked.number, title: blocked.title, url: blocked.url, text: blocked.error ?? 'Needs attention', runId: blocked.runId };
+  }
+  if (job.schedule?.kind === 'event') {
+    const state = await describeTriggerState(job.id).catch(() => null);
+    if (state?.lastError) return { kind: 'trigger', text: `Can’t check for events: ${state.lastError}` };
   }
   const last = runs.find((run) => run.status !== 'running' && !run.quiet);
   // A run in progress is the retry; its outcome decides whether this still needs you.
@@ -92,8 +104,9 @@ async function buildOverview() {
       prompt: undefined,
       recentRuns: runs.map((run) => ({
         id: run.id, status: run.status, quiet: Boolean(run.quiet), startedAt: run.startedAt, completedAt: run.completedAt,
-        headline: run.headline, trigger: run.trigger,
+        headline: run.headline, trigger: run.trigger, event: run.event,
       })),
+      triggerState: job.schedule?.kind === 'event' ? await describeTriggerState(job.id).catch(() => null) : undefined,
       live: live.find((row) => row.jobId === job.id) ?? null,
       attention: job.enabled || job.running ? await attentionFor(job, runs) : null,
     });
@@ -165,7 +178,7 @@ export function createSchedulerMiddleware() {
 
       if (url === '/api/scheduler/jobs' && req.method === 'POST') {
         const body = await readJsonBody(req);
-        const job = await createJob(body?.job ?? body);
+        const job = await createJob(fromPerson(body?.job ?? body));
         sendJson(res, 201, { job });
         return;
       }
@@ -175,13 +188,14 @@ export function createSchedulerMiddleware() {
         const jobId = decodeURIComponent(jobMatch[1]);
         if (req.method === 'PUT') {
           const body = await readJsonBody(req);
-          const job = await updateJob(jobId, body?.job ?? body);
+          const job = await updateJob(jobId, fromPerson(body?.job ?? body));
           sendJson(res, 200, { job });
           return;
         }
         if (req.method === 'DELETE') {
           await deleteJob(jobId);
           await removeJobTranscripts(jobId).catch(() => {});
+          await removeTriggerState(jobId).catch(() => {});
           await forgetJobActivity(jobId);
           sendJson(res, 200, { ok: true });
           return;

@@ -1,4 +1,5 @@
 import { ACTION_TOOL_HANDLERS } from '../git/action-tools.js';
+import { AUTOMATION_TOOL_HANDLERS } from '../scheduler/agent-tools.js';
 import { toolFluidEvents, toolFluidRewatch } from '../fluid/tools.js';
 import { toolGetDatetime, toolCalculate, parseWaitDuration, formatWaitDuration, waitWithSignal } from '../tools/utility-core.js';
 import { withWorktreeMutation, withCoordinatedWorktreeMutations } from '../git/action-run-lock.js';
@@ -1573,6 +1574,8 @@ const SERVER_TOOL_HANDLERS = {
     return `Waited ${formatWaitDuration(parsed.ms)}. ${typeof args.reason === 'string' ? args.reason.trim() : ''}`.trim();
   },
   ...Object.fromEntries(Object.entries(ACTION_TOOL_HANDLERS).map(([name, handler]) => [name, async (args, options) => JSON.stringify(await handler({ ...args, chatId: options?.activityChatId || args?.chatId }))])),
+  ...Object.fromEntries(Object.entries(AUTOMATION_TOOL_HANDLERS).map(([name, handler]) => [name, async (args, options) =>
+    JSON.stringify(await handler(args ?? {}, { workspaceRoot: options?.workspaceRoot || getEffectiveWorkspaceRoot() }), null, 2)])),
   web_search_ddg: toolWebSearchDdg,
   web_search_tavily: toolWebSearchTavily,
   web_map: async (args, options) => runTavilyMap(args, await readTavilyApiKeyFromConfig(), options?.abortSignal),
