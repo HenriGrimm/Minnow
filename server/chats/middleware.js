@@ -8,6 +8,7 @@ import { ChatContractError, CHAT_MIN_CLIENT_VERSION } from './contracts.js';
 import { assertCallerCanTarget } from './caller.js';
 import { exportChatArchive, importChatArchive } from './archive.js';
 import { enterChatReadScope } from './preparation.js';
+import { leadStatus } from './lead.js';
 
 const ID = /^[A-Za-z0-9_-]{1,160}$/;
 function fail(message) { throw new ChatContractError('invalid_request', message); }
@@ -136,7 +137,7 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
         send(200, { receipt: await service.readCommand(caller, record.commandId) }); return;
       }
       const legacy = /^\/api\/chats\/([A-Za-z0-9_-]{1,160})\/legacy\/([A-Za-z0-9_-]{1,160})\/continue$/.exec(url.pathname);
-      const match = legacy ? [legacy[0], legacy[1], 'legacy-continue', legacy[2]] : /^\/api\/chats\/([A-Za-z0-9_-]{1,160})(?:\/(commands|configuration|fork|history|requests|ack|recovery|workspace)(?:\/([A-Za-z0-9_-]{1,160})\/respond)?)?$/.exec(url.pathname);
+      const match = legacy ? [legacy[0], legacy[1], 'legacy-continue', legacy[2]] : /^\/api\/chats\/([A-Za-z0-9_-]{1,160})(?:\/(commands|configuration|fork|history|requests|ack|recovery|workspace|lead)(?:\/([A-Za-z0-9_-]{1,160})\/respond)?)?$/.exec(url.pathname);
       if (!match) { send(404, { error: { code: 'chat_not_found', message: 'Conversation operation does not exist', retryable: false } }); return; }
       const [, chatId, operation, requestId] = match;
       if (!operation && req.method === 'DELETE') {
@@ -193,6 +194,23 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
         workspaceRecovery: operation === 'workspace' && !requestId,
       });
       assertCallerCanTarget(caller, target, { operation: 'read', currentPolicy: target.currentPolicy, registry: target.registry });
+      if (operation === 'lead' && !requestId) {
+        if (!runtime.leads) throw new ChatContractError('capability_unavailable', 'The workspace Lead is unavailable');
+        if (req.method === 'GET') { send(200, leadStatus(repository, runtime.leads, chatId)); return; }
+        if (!['host', 'device'].includes(req.minnowAuth?.kind) || caller.actor !== 'human') throw new ChatContractError('caller_denied', 'Only the person can choose the workspace Lead');
+        if (req.method === 'POST') {
+          const body = await readBody(req, 1024); fields(body, ['clientRequestId']);
+          if (target.chat.agentConversation || target.chat.kind && target.chat.kind !== 'chat' || target.chat.automation || runtime.leads.getWatch(chatId)) {
+            throw new ChatContractError('invalid_request', 'Only an ordinary top-level chat can be the workspace Lead');
+          }
+          const result = repository.atomic(() => runtime.leads.designate(target.scope.projectId, chatId));
+          presentation.changed(result.chatId); send(result.created ? 201 : 200, { ...result, ...leadStatus(repository, runtime.leads, result.chatId) }); return;
+        }
+        if (req.method === 'DELETE') {
+          const released = runtime.leads.release(target.scope.projectId, chatId);
+          presentation.changed(chatId); send(200, { chatId, released }); return;
+        }
+      }
       if (operation === 'recovery' && !requestId) {
         if (req.minnowAuth?.kind !== 'host' || caller.actor !== 'human') throw new ChatContractError('caller_denied', 'Recovery requires the authenticated local user.');
         assertCallerCanTarget(caller, target, { operation: 'stop', currentPolicy: target.currentPolicy, registry: target.registry });

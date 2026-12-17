@@ -15,7 +15,7 @@ export interface ToolApprovalContext {
   /** Legacy persisted mode id; ignored by the permission system. */
   modeId?: string;
   /** Turn clamp from a skill's `access` front matter (`/ask`, `/plan`). */
-  turnClamp?: 'read-only' | 'plans' | null;
+  turnClamp?: 'read-only' | 'plans' | 'lead' | null;
   /** Override workspace for path checks (benchmark sandbox, worktree, etc.). */
   workspaceRoot?: string;
   /** @deprecated Compatibility marker; never bypasses the global permission mode. */

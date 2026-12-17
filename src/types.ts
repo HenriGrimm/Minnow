@@ -1277,6 +1277,10 @@ export interface SessionSummariesState {
 export interface Chat {
   /** Set on a chat an automation run wrote: it belongs to Automations, not the Code chat list. */
   automation?: { jobId: string; runId: string };
+  /** Server-owned: this chat is its workspace's Lead (one per project). */
+  lead?: { version: 1; projectId: string } | null;
+  /** Server-owned: the Lead chat that started this one; it hears when this chat finishes or needs you. */
+  startedByLead?: string | null;
   /** Server-only transcript version paired with the loaded canonical history. */
   historyDigest?: string;
   historyRewriteRevision?: number;

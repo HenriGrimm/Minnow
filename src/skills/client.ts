@@ -59,10 +59,10 @@ export function getSkillCatalog(): readonly SkillListItem[] {
 
 /** Full catalog including disabled skills (settings UI). */
 /** Turn clamp a skill applies (`access:` front matter), or null. */
-export function getSkillTurnClamp(id: string | null | undefined): 'read-only' | 'plans' | null {
+export function getSkillTurnClamp(id: string | null | undefined): 'read-only' | 'plans' | 'lead' | null {
   if (!id) return null;
   const row = getAllSkillCatalog().find((s) => s.id === id) ?? getBuiltinListFromManifest().find((s) => s.id === id);
-  return row?.access === 'read-only' || row?.access === 'plans' ? row.access : null;
+  return row?.access === 'read-only' || row?.access === 'plans' || row?.access === 'lead' ? row.access : null;
 }
 
 export function getAllSkillCatalog(): readonly SkillListItem[] {
@@ -116,7 +116,7 @@ export async function fetchSkillById(id: string): Promise<SkillDetail | null> {
         description: meta.description.trim(),
         source: 'builtin',
         disableModelInvocation: meta['disable-model-invocation'] === 'true',
-        ...(meta.access === 'read-only' || meta.access === 'plans' ? { access: meta.access } : {}),
+        ...(meta.access === 'read-only' || meta.access === 'plans' || meta.access === 'lead' ? { access: meta.access } : {}),
         ...(meta.goal?.trim() ? { goal: meta.goal.trim().slice(0, 4000) } : {}),
         body,
         raw,

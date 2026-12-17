@@ -22,7 +22,7 @@ export interface ExecuteInProcessToolOptions {
   /** Granted by the durable interactive host for this exact invocation only. */
   interactiveApproval?: boolean;
   permissionLevel?: 'manual' | 'auto' | 'full';
-  turnClamp?: 'read-only' | 'plans' | null;
+  turnClamp?: 'read-only' | 'plans' | 'lead' | null;
 }
 
 export interface InProcessToolResult {
@@ -53,7 +53,7 @@ export interface CreateInProcessToolDispatchOptions {
   shellSandboxMode?: 'off' | 'prefer' | 'require';
   interactiveApproval?: boolean;
   permissionLevel?: 'manual' | 'auto' | 'full';
-  turnClamp?: 'read-only' | 'plans' | null;
+  turnClamp?: 'read-only' | 'plans' | 'lead' | null;
 }
 
 export interface InProcessToolDispatch {

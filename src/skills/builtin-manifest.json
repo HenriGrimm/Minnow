@@ -149,6 +149,14 @@
       "disableModelInvocation": false
     },
     {
+      "id": "lead",
+      "label": "Lead",
+      "description": "Coordinate work across chats without editing anything yourself: split the request, start a chat for each piece, follow up and report back. The workspace Lead runs every turn this way.",
+      "source": "builtin",
+      "disableModelInvocation": true,
+      "access": "lead"
+    },
+    {
       "id": "onboarding",
       "label": "Onboarding",
       "description": "First-run tour: introduce Minnow, learn about the user, demo tools live and save a short profile to Brain.",

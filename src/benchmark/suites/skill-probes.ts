@@ -62,6 +62,11 @@ export const SKILL_PROBES: Record<string, SkillProbe> = {
     passKind: 'tool', expectedTools: ['ask_question'], toolIds: ['ask_question'],
     expectToolArgs: (_, args) => askQuestionArgsValid(args) && /orchestrate/i.test(JSON.stringify(args.questions)),
   },
+  lead: {
+    skillId: 'lead',
+    prompt: 'Fix the failing login test and add a test for empty passwords. Hand the work to a chat and tell me when it is done.',
+    passKind: 'tool', expectedTools: ['chat_create'], toolIds: ['chat_create'],
+  },
   debug: {
     skillId: 'debug',
     prompt: 'The app exits when an empty settings file is loaded. Outline how you would reproduce the crash and isolate its cause.',

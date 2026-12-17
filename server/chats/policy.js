@@ -22,7 +22,8 @@ const SHELL_SCOPES = ['off', 'prefer', 'require'];
 const EFFECTS = new Set(['read', 'file-write', 'git-write', 'shell', 'external-write', 'unknown']);
 const CAPABILITIES = new Set(['chat.read', 'chat.send', 'chat.stop', 'agent.spawn', 'request.respond', 'execution.host']);
 const POLICY_KEYS = new Set(['version', 'modeId', 'permissionLevel', 'turnClamp', 'toolPermissions', 'toolEffects', 'workspaceIds', 'filesystemAccess', 'fileWriteScope', 'shellSandboxMode', 'capabilities']);
-const CLAMP_RANK = [null, 'plans', 'read-only'];
+// Narrowest last: a Lead may also coordinate chats, /plan only writes plans, /ask changes nothing.
+const CLAMP_RANK = [null, 'lead', 'plans', 'read-only'];
 const FILE_WRITES = new Set(['save_file', 'make_directory', 'append_file', 'insert_at_line', 'replace_text_in_file', 'apply_patch', 'delete_path', 'move_file', 'copy_file', 'create_pdf', 'create_spreadsheet', 'create_word_document']);
 const GIT_WRITES = new Set(['git_commit', 'git_add', 'git_checkout', 'git_switch', 'git_reset', 'git_restore', 'git_clean', 'git_merge', 'git_rebase', 'git_cherry_pick', 'git_stash', 'git_push', 'git_tag']);
 const SHELL_TOOLS = new Set(['execute_command', 'execute_code']);

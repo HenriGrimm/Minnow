@@ -7,6 +7,7 @@ import { subscribeIssuesChanges } from '../state/issues-events';
 import { collectIssues, getOpenIssueStatuses, isIssuesStoreLoaded } from '../state/issues-store';
 import { getIssuesTaxonomySync } from '../state/issues-taxonomy-store';
 import { getWorkspaceLabel, getWorkspacePath } from '../state/workspace';
+import { getActiveChat } from '../state/sessions';
 import { isHubMounted, teardownHub } from './hub';
 import { createIcon } from './icon';
 
@@ -48,7 +49,11 @@ export function mountGraphiteNewThread(): (visible: boolean) => void {
   function refresh(): void {
     if (!main?.classList.contains('graphite-new-thread')) return;
     const path = getWorkspacePath();
-    workspace.textContent = getWorkspaceLabel() || 'Workspace';
+    const label = getWorkspaceLabel() || 'Workspace';
+    // An empty Lead chat explains itself instead of the ordinary new-chat prompt.
+    const lead = getActiveChat()?.lead?.version === 1;
+    heading.textContent = lead ? 'What should the Lead take on?' : 'What should we build?';
+    workspace.textContent = lead ? `${label} Lead. It starts chats for the work and tells you here when they finish or need you.` : label;
     const readyHeading = document.createElement('div');
     readyHeading.className = 'graphite-new-thread__section-title';
     const readyTitle = document.createElement('h3');

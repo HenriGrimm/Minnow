@@ -3,6 +3,7 @@ import { setActivityShimmerText } from './activity-shimmer';
 import { notifyManagedChatView } from '../chat/managed-chat-view';
 import { captureAgentConversationFocus, createAttributedAgentMessage, isAttributedAgentMessage, syncAgentConversationHeader } from './agent-conversation';
 import { syncManagedChatRequests } from './managed-chat-requests';
+import { createLeadUpdateMessage, isLeadUpdateMessage, syncLeadContext } from './lead-transcript';
 import { getSharedChatHost } from './shared-chat-host-state';
 import { showToast } from './toast';
 import { isHubMounted, renderHub, refreshHubLiveData, teardownHub } from './hub';
@@ -375,8 +376,8 @@ function syncPendingUserMessages(chat: Chat, host: HTMLElement, messages: Queued
     if (mountedIds.has(pending.id)) continue;
     const message: UserMessage = { role: 'user', content: pending.text, provenance: pending.provenance, commandId: pending.id };
     if (isHiddenTranscriptUserMessage(message)) continue;
-    if (isAttributedAgentMessage(message)) {
-      const row = createAttributedAgentMessage(chat, message, -1);
+    if (isLeadUpdateMessage(message) || isAttributedAgentMessage(message)) {
+      const row = isLeadUpdateMessage(message) ? createLeadUpdateMessage(chat, message, -1) : createAttributedAgentMessage(chat, message, -1);
       row.removeAttribute('data-history-index');
       row.classList.add('msg--sending'); row.dataset.pendingCommandId = pending.id;
       host.insertBefore(row, statusRow);
@@ -561,6 +562,7 @@ function appendHistoryMessageRowAt(host: HTMLElement, ctx: HistoryRenderContext,
       }
       return;
     }
+    if (isLeadUpdateMessage(userMsg)) { host.append(createLeadUpdateMessage(chat, userMsg, i)); return; }
     if (isAttributedAgentMessage(userMsg)) { host.append(createAttributedAgentMessage(chat, userMsg, i)); return; }
     const { wrap } = appendBubble('user', apiMessageContentToText(userMsg.content), {
       historyIndex: i,
@@ -943,6 +945,7 @@ export function renderChatFromHistory(chat: Chat, mount?: string | HTMLElement):
     suppressBubbleScroll = false;
     syncComposerMessageQueue();
     syncAgentConversationHeader(chat, area);
+    syncLeadContext(chat, area);
     syncManagedChatRequests(chat, area);
     restoreAgentFocus();
     syncChatWorktreeSetup(chat, area);

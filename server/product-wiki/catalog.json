@@ -10,7 +10,7 @@
         "Find the steps for what you want to do"
       ],
       "section": "Overview",
-      "hash": "83976add771068777735dd37ab1fb991d4820aff16336095b8c26bfe15e329ac"
+      "hash": "bfc9bd636ad8b057cd58b75a50ed8f54b92f8127ae2e4e72934bae85031cc2d3"
     },
     {
       "path": "documentation/manual/get-started/install.md",
@@ -452,6 +452,20 @@
       ],
       "section": "Chat",
       "hash": "2b23a64572b6445d906336e8c27e5853d7295a4ab5c8453a16b2358e2113d2a5"
+    },
+    {
+      "path": "documentation/manual/chat/workspace-lead.md",
+      "title": "Hand work to the workspace Lead",
+      "summary": "The Lead is one chat per workspace that you talk to instead of juggling chats yourself. Tell it what you want done. It starts chats for the work, hears when each one finishes or needs you, and reports back in its own transcript. It does not edit files or run changes itself. Start",
+      "headings": [
+        "Start the Lead",
+        "Follow the work",
+        "Answer questions and approvals",
+        "What the Lead can do",
+        "Stop using the Lead"
+      ],
+      "section": "Chat",
+      "hash": "2624c54ab1b01cae5b94603f169eb1e1031ddb9dc6033af2c9e1f7ac4b15f9c9"
     }
   ]
 }

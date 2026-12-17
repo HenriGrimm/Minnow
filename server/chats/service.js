@@ -65,7 +65,8 @@ export function createChatCommandService({
   captureNativeSelection, defaultOrdinaryModel,
   feature = getAgentConversationsFeature, ordinaryFeature = getOrdinaryChatExecutionFeature, now = Date.now, id = randomUUID,
   hasExternalOwner = () => false, getExternalOwner, stopExternalOwner, isExternalExecutionActive, cancelTree, admitChildTask, admitCausality,
-  onEvent, onCommand, canResumeQuestionExecution = () => false, onError = (error) => console.error('[chats] command execution failed:', error),
+  onEvent, onCommand, canResumeQuestionExecution = () => false,
+  leadAuthority = () => null, captureRoleIntent, beforeLeadWork, leadCreation, onError = (error) => console.error('[chats] command execution failed:', error),
   leaseMs = 30000, maxPendingCommands = 100,
 } = {}) {
   if (!context || typeof context.resolveTarget !== 'function') throw new TypeError('Chat service requires a trusted context resolver');
@@ -114,7 +115,13 @@ export function createChatCommandService({
     const readSource = caller.actor === 'agent' && operation === 'read' ? await context.resolveTarget(caller.chatId) : null;
     const target = await context.resolveTarget(chatId, readSource ? { project: readSource.project } : {});
     const source = readSource ?? (caller.actor === 'agent' ? await context.resolveTarget(caller.chatId) : null);
-    if (!allowAssignment || !ordinaryRoot.ordinaryAssignment(caller, source, target, operation)) {
+    // A chat the workspace Lead started: its watch is the standing grant.
+    const lead = allowAssignment ? leadAuthority(caller, source, target) : null;
+    if (lead) {
+      assertCallerCanTarget(lead.caller, { chatId, scope: target.scope, policy: target.policy }, {
+        operation, currentPolicy: source.currentPolicy, registry: target.registry,
+      });
+    } else if (!allowAssignment || !ordinaryRoot.ordinaryAssignment(caller, source, target, operation)) {
       assertCallerCanTarget(caller, { chatId, scope: target.scope, policy: target.policy }, {
         operation, currentPolicy: source?.currentPolicy ?? caller.policy, registry: target.registry,
       });
@@ -150,6 +157,10 @@ export function createChatCommandService({
         sourceChatId: caller.chatId, sourceTurnId: caller.executionId, commandId,
         causalRootId: origin?.captured?.causalRootId ?? caller.executionId ?? commandId,
         ...(input.replyToCommandId ? { replyToCommandId: input.replyToCommandId } : {}) };
+    }
+    if (caller.actor === 'system' && input.leadUpdate) {
+      return { version: 1, actor: 'system', source: 'lead_watch', kind: 'chat_update', commandId,
+        deliveryId: input.leadUpdate.deliveryId, causalRootId: commandId };
     }
     if (caller.actor === 'system') {
       if (!input.delivery) failure('policy_denied', 'System input requires an explicit task delivery');
@@ -224,6 +235,7 @@ export function createChatCommandService({
         || operation === 'send' && input.mode === 'steer' && !input.executionId) {
       failure('invalid_request', 'Choose turn scope and the exact execution ID to stop or steer');
     }
+    if (leadAuthority(caller, source, target)) return null;
     if (operation !== 'read' && fullOrdinaryWrite(caller, source)) {
       ordinaryChatConsentHash(repository, caller, null); // Still a human-started turn.
       return null;
@@ -237,6 +249,9 @@ export function createChatCommandService({
     proof?.signal?.throwIfAborted();
     if (!ordinaryPeer(caller, target)) return;
     if (operation !== 'read' && target.chat.chatCommandVersion !== 1) failure('capability_unavailable', 'The target is not a managed ordinary chat');
+    // The person approved this chat's creation; the Lead's own tool gate (its
+    // permission level) already decided this call.
+    if (!proof?.requestId && leadAuthority(caller, source, target)) return;
     if (operation !== 'read' && !proof?.requestId && fullOrdinaryWrite(caller, source)) {
       assertChatToolAllowed(caller.policy, 'chat_' + operation, input, { currentPolicy: source.policy });
       ordinaryChatConsentHash(repository, caller, null);
@@ -265,7 +280,12 @@ export function createChatCommandService({
     };
     assertLegacyAdmission();
     if (legacyCompletion && (caller.actor !== 'system' || !input?.delivery)) failure('policy_denied', 'Legacy completions require the trusted task delivery ingress');
-    fields(input, ['chatId', 'message', 'mode', 'clientRequestId', 'images', 'fluid', 'intent', 'replyToCommandId', 'delivery', 'executionId']);
+    fields(input, ['chatId', 'message', 'mode', 'clientRequestId', 'images', 'fluid', 'intent', 'replyToCommandId', 'delivery', 'executionId', 'leadUpdate']);
+    if (input.leadUpdate !== undefined) {
+      if (caller.actor !== 'system' || input.delivery || legacyCompletion || input.mode !== 'queue') failure('policy_denied', 'Only the Lead delivery can queue chat updates');
+      fields(input.leadUpdate, ['deliveryId', 'events']);
+      checked(validateChatId(input.leadUpdate.deliveryId));
+    }
     if (input.intent !== undefined) {
       if (caller.actor !== 'human' || input.mode === 'steer') failure('policy_denied', 'Only human sends can select per-turn context');
       input = { ...input, intent: checked(validateChatSendIntent(input.intent)) };
@@ -278,6 +298,7 @@ export function createChatCommandService({
     // A recording is a message on its own: the text may be empty when one is attached.
     if (typeof input.message !== 'string' || (!input.message.trim() && !input.fluid?.length) || input.message.length > 120000) failure('invalid_request', 'Expected a nonempty message of at most 120000 characters');
     if (input.delivery && caller.actor !== 'system') failure('policy_denied', 'Only task delivery can provide result provenance');
+    if (caller.actor === 'system' && !input.delivery && !input.leadUpdate) failure('policy_denied', 'System input requires an explicit delivery');
     if (input.delivery) {
       fields(input.delivery, ['runId', 'deliveryId', 'causalRootId', 'causalDepth', 'cancellationEpoch']);
       for (const key of ['runId', 'deliveryId']) checked(validateChatId(input.delivery[key]));
@@ -324,8 +345,11 @@ export function createChatCommandService({
       const modelSelection = mode === 'steer' ? live.command.modelSelection : await selectionFor(target, caller, input);
       const nativeExecution = mode !== 'steer' && typeof captureNativeSelection === 'function'
         ? await captureNativeSelection(modelSelection) : undefined;
-      const turnIntent = input.delivery ? delegatingTurnIntent(input.chatId, input.delivery.runId)
+      let turnIntent = input.delivery ? delegatingTurnIntent(input.chatId, input.delivery.runId)
         : input.intent !== undefined ? await captureTurnIntent(input.intent, target.chat, input.message) : null;
+      // A role (the workspace Lead) applies its instructions and clamp to every turn.
+      if (mode !== 'steer' && typeof captureRoleIntent === 'function') turnIntent = await captureRoleIntent({ chat: target.chat, turnIntent, message: input.message }) ?? turnIntent;
+      if (mode !== 'steer' && typeof beforeLeadWork === 'function') await beforeLeadWork({ caller, source, target });
       const captureTarget = turnIntent?.uiDesigner?.active
         ? { ...target, chat: { ...target.chat, workAgentAuto: false, workAgentId: turnIntent.uiDesigner.agentId } } : target;
       const capturedSettings = (caller.actor === 'human' && mode !== 'steer' || !target.profile) && typeof captureProfile === 'function'
@@ -1199,7 +1223,7 @@ export function createChatCommandService({
   }
   const ordinaryRoot = createOrdinaryRootAdmission({ repository, context, enabled, ordinaryFeature, now, requireCaller, producer,
     keyFor, provenance, selectionFor, captureProfile, captureNativeSelection, defaultOrdinaryModel,
-    captureWorkspacePreparation, admitWorkspacePreparation, admitCausality, emit, announce, schedule });
+    captureWorkspacePreparation, admitWorkspacePreparation, admitCausality, emit, announce, schedule, leadCreation });
   const retryAssignedWorktree = (caller, input, signal) => serialized(input.chatId, async () => {
     requireCaller(caller);
     enabled(caller);
@@ -1242,6 +1266,7 @@ export function createChatCommandService({
     },
     ...ordinaryRoot, retryAssignedWorktree,
     describeOrdinaryAction, verifyOrdinaryAction,
+    leadAuthority: (caller, source, target) => leadAuthority(caller, source, target),
     send, configure, fork, rewriteHistory, chooseWorkspace, recoverMissingWorktree, admitLegacyCompletion, stop, startAdmittedChildTask, settleChildTask,
     stopExecution(executionId) {
       checked(validateChatId(executionId));

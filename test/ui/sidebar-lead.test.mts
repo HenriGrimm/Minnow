@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import { beforeEach, test } from 'node:test';
+import { Window } from 'happy-dom';
+import { findWorkspaceLead, leadChildState, leadSummaryText, summarizeLeadChats, syncChatItemLeadMark, takeLeadRow } from '../../src/ui/sidebar-lead.ts';
+import { isLeadUpdateMessage, parseLeadUpdate } from '../../src/ui/lead-transcript.ts';
+import type { Chat, UserMessage } from '../../src/types.ts';
+
+const chat = (id: string, extra: Partial<Chat> = {}) => ({ id, name: id, workspacePath: '/work/app', history: [], ...extra }) as unknown as Chat;
+
+beforeEach(() => {
+  const win = new Window();
+  Object.assign(globalThis, { window: win, document: win.document, HTMLElement: win.HTMLElement, localStorage: win.localStorage, queueMicrotask });
+});
+
+test('the workspace Lead is found by its server role, per workspace', () => {
+  const chats = [chat('a'), chat('lead', { lead: { version: 1, projectId: 'p' } }), chat('other', { workspacePath: '/work/other', lead: { version: 1, projectId: 'q' } })];
+  assert.equal(findWorkspaceLead(chats, '/work/app')?.id, 'lead');
+  assert.equal(findWorkspaceLead(chats, '/work/none'), undefined);
+});
+
+test('child states roll up into the Lead row', () => {
+  const chats = [
+    chat('lead', { lead: { version: 1, projectId: 'p' } }),
+    chat('c1', { startedByLead: 'lead', agentRequestSummary: [{ requestId: 'r1', kind: 'approval' }] }),
+    chat('c2', { startedByLead: 'lead', agentExecution: { status: 'completed' } as Chat['agentExecution'], unread: true }),
+    chat('c3', { startedByLead: 'someone-else', agentRequestSummary: [{ requestId: 'r2', kind: 'question' }] }),
+  ];
+  assert.equal(leadChildState(chats[1]!), 'needs_you');
+  assert.equal(leadChildState(chats[2]!), 'ready');
+  const summary = summarizeLeadChats(chats, 'lead');
+  assert.deepEqual(summary, { working: 0, needsYou: 1, ready: 1 });
+  assert.equal(leadSummaryText(summary), '1 needs you · 1 ready');
+});
+
+test('the row offers to start a Lead, then opens it with a needs-you badge', () => {
+  const list = document.createElement('div');
+  const calls: string[] = [];
+  const hooks = { open: (id: string) => calls.push(`open:${id}`), start: () => calls.push('start') };
+  let row = takeLeadRow(list, [chat('a')], '/work/app', null, hooks);
+  const button = row.querySelector<HTMLButtonElement>('.sidebar-lead__row')!;
+  assert.equal(button.dataset.leadState, 'none');
+  assert.equal(row.querySelector('.sidebar-lead__name')!.textContent, 'app');
+  button.click();
+  assert.deepEqual(calls, ['start']);
+
+  const chats = [chat('lead', { lead: { version: 1, projectId: 'p' } }), chat('c1', { startedByLead: 'lead', agentRequestSummary: [{ requestId: 'r1', kind: 'approval' }] })];
+  row = takeLeadRow(list, chats, '/work/app', 'lead', hooks);
+  const opened = row.querySelector<HTMLButtonElement>('.sidebar-lead__row')!;
+  assert.equal(opened.getAttribute('aria-current'), 'page');
+  assert.equal(row.querySelector('.sidebar-lead__badge')!.textContent, '1');
+  opened.click();
+  assert.deepEqual(calls, ['start', 'open:lead']);
+  assert.equal(takeLeadRow(list, chats, '', null, hooks).hidden, true, 'no workspace, no row');
+});
+
+test('a chat the Lead started carries a mark, removed when it no longer applies', () => {
+  const row = document.createElement('div');
+  const titleRow = document.createElement('div'); titleRow.className = 'chat-item-title-row';
+  const name = document.createElement('span'); name.className = 'chat-item-name';
+  titleRow.append(name); row.append(titleRow);
+  syncChatItemLeadMark(row, chat('c1', { startedByLead: 'lead' }));
+  assert.ok(row.querySelector('.chat-item-lead-mark'));
+  syncChatItemLeadMark(row, chat('c1'));
+  assert.equal(row.querySelector('.chat-item-lead-mark'), null);
+});
+
+test('Lead updates parse into one entry per chat and skip anything malformed', () => {
+  const text = '[Updates from chats you started] Read each chat.\n\n'
+    + JSON.stringify({ chat_id: 'c1', title: 'Fix login', state: 'needs_you', requests: [{ request_id: 'r1', kind: 'approval' }] }) + '\n'
+    + 'not json\n{"title":"no id"}\n'
+    + JSON.stringify({ chat_id: 'c2', title: '', state: 'ready', summary: 'Done.' });
+  assert.deepEqual(parseLeadUpdate(text), [
+    { chatId: 'c1', title: 'Fix login', state: 'needs_you', requests: [{ requestId: 'r1', kind: 'approval' }] },
+    { chatId: 'c2', title: 'Untitled chat', state: 'ready', summary: 'Done.', requests: [] },
+  ]);
+  const message = { role: 'user', content: text, provenance: { version: 1, actor: 'system', source: 'lead_watch', kind: 'chat_update' } } as unknown as UserMessage;
+  assert.equal(isLeadUpdateMessage(message), true);
+  assert.equal(isLeadUpdateMessage({ role: 'user', content: text } as UserMessage), false);
+});
+
+test('loaded chats keep the server-owned Lead fields', async () => {
+  const { normalizeChatRow } = await import('../../src/state/session-schema.mjs');
+  const row = normalizeChatRow({ id: 'c1', name: 'Fix', lead: { version: 1, projectId: 'p1' }, startedByLead: 'lead-1' });
+  assert.deepEqual(row.lead, { version: 1, projectId: 'p1' });
+  assert.equal(row.startedByLead, 'lead-1');
+  const bad = normalizeChatRow({ id: 'c2', name: 'x', lead: { version: 2 }, startedByLead: 42 });
+  assert.equal(bad.lead, undefined);
+  assert.equal(bad.startedByLead, undefined);
+});

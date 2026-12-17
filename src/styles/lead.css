@@ -1,0 +1,54 @@
+/* Workspace Lead in the transcript: update lines, the Lead strip, the child strip. */
+.lead-update,
+.lead-context {
+  align-self: center;
+  /* Same measure as the transcript column. */
+  width: var(--chat-reading-width, 100%);
+  max-width: min(var(--chat-msg-max), 100%);
+  box-sizing: border-box;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  color: var(--mn-fg-muted);
+}
+.msg.lead-update { display: flex; flex-direction: row; align-items: flex-start; gap: 10px; padding: 4px 0; }
+.lead-update__list,
+.lead-context__relay { flex: 1; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.lead-update__item,
+.lead-context__relay > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 26px; }
+.lead-update__arrow { color: var(--mn-fg-subtle); }
+.lead-update a,
+.lead-context a { color: var(--mn-accent-ink); font-weight: 500; }
+.lead-update__state { color: var(--mn-fg-subtle); }
+.lead-update__item[data-state='needs_you'] .lead-update__state { color: var(--mn-warning); font-weight: 500; }
+.lead-update__item[data-state='failed'] .lead-update__state { color: var(--mn-danger); }
+.lead-update__time { flex: none; padding-top: 5px; font-size: 11px; color: var(--mn-fg-subtle); }
+.lead-update__answer {
+  min-height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--mn-border);
+  border-radius: var(--radius-sm);
+  background: var(--mn-bg);
+  color: var(--mn-fg);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.lead-update__answer:hover { background: var(--mn-menu-hover-bg); }
+.lead-update__answer:focus-visible,
+.lead-update a:focus-visible,
+.lead-context a:focus-visible {
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
+  outline-offset: var(--mn-focus-ring-offset);
+}
+.lead-context { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--mn-border); }
+.lead-context__heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.lead-context__icon { flex: none; color: var(--mn-accent); }
+.lead-context__title { font-weight: 600; color: var(--mn-fg); }
+.lead-context__summary { flex: 1; min-width: 0; }
+.lead-context__relay { margin-top: 6px; }
+.lead-context__notice { margin: 6px 0 0; color: var(--mn-warning); }
+@media (pointer: coarse) {
+  .lead-update__answer,
+  .lead-context a,
+  .lead-update a { min-height: 44px; }
+}

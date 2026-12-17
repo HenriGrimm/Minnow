@@ -47,6 +47,8 @@ export function isChatArchived(chat: Chat): boolean {
  */
 export function chatHasListableContent(chat: Chat): boolean {
   if (chat.agentConversation?.version === 1) return true;
+  // The workspace Lead is a place, not a draft: it lists before its first message.
+  if (chat.lead?.version === 1) return true;
   if (chat.chatCommandVersion === 1 && chat.explicitOrdinaryRoot === true) return true;
   // A history rewrite can temporarily or permanently empty a saved chat.
   if (chat.chatCommandVersion === 1 && (chat.historyRewriteRevision ?? 0) > 0) return true;

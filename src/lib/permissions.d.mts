@@ -1,6 +1,6 @@
 import type { NetworkCategory } from './network-target.mjs';
 export type PermissionLevel = 'manual' | 'auto' | 'full';
-export type TurnClamp = 'read-only' | 'plans';
+export type TurnClamp = 'read-only' | 'plans' | 'lead';
 export type ActionKind =
   | 'none' | 'read' | 'edit' | 'shell' | 'git' | 'app' | 'network' | 'browser'
   | 'integration' | 'settings' | 'unknown';

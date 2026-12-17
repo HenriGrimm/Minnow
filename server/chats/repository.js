@@ -1,3 +1,4 @@
+import { readChatLeadProjection } from './lead-schema.js';
 import { createHash } from 'node:crypto';
 import { getSessionsDb, readSessionMeta, writeSessionMeta } from '../config/sessions-db.js';
 import { hashPayload, messageTextContent, upsertChatRow, upsertMessageRow } from '../config/sessions-import.js';
@@ -277,6 +278,8 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
     };
     delete output.agentConversation;
     if (stateMeta.explicitOrdinaryRoot !== true) delete output.explicitOrdinaryRoot;
+    delete output.lead; delete output.startedByLead;
+    Object.assign(output, readChatLeadProjection(db, chatId));
     const relation = readAgentConversationProjection(db, chatId);
     if (relation) output.agentConversation = relation;
     if (isManagedConversation(db, chatId)) output.chatCommandVersion = 1;

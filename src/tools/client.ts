@@ -179,7 +179,7 @@ export interface ExecuteToolContext {
   /** @deprecated Compatibility marker; the global permission mode still applies. */
   benchmarkAutonomous?: boolean;
   /** Turn clamp from the turn's skill (`/ask` read-only, `/plan` plans). */
-  turnClamp?: 'read-only' | 'plans' | null;
+  turnClamp?: 'read-only' | 'plans' | 'lead' | null;
   /** Abort when the user stops the chat turn (server tools). */
   signal?: AbortSignal;
 }

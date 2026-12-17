@@ -11,7 +11,7 @@ export interface SkillListItem {
   version?: string;
   disableModelInvocation?: boolean;
   /** Turn clamp from `access:` front matter (`/ask` read-only, `/plan` plans). */
-  access?: 'read-only' | 'plans';
+  access?: 'read-only' | 'plans' | 'lead';
   /** `/goal` condition armed when the skill is invoked from the composer (`goal:` front matter). */
   goal?: string;
 }
