@@ -21,6 +21,16 @@ describe('buildGitErrorFixSeedMessage', () => {
     assert.equal(boundGitErrorForChat('short'), 'short');
   });
 
+  it('stays under the limit when the parsed summary repeats a huge error (#1505)', () => {
+    const error = Array.from({ length: 2000 }, (_, i) => `Could not resolve to an Issue with the number of ${i}.`).join('\n');
+    const seed = buildGitErrorFixSeedMessage('github', error, {
+      title: 'GitHub sync failed', summary: error, cwd: `/${'deep/'.repeat(3000)}repo`, branch: 'main',
+    });
+    assert.ok(new TextEncoder().encode(seed).length <= 24_000);
+    assert.match(seed, /GitHub sync failed/);
+    assert.match(seed, /Could not resolve to an Issue with the number of 0\./);
+  });
+
   it('includes commit failure context and error text', () => {
     const seed = buildGitErrorFixSeedMessage('commit', 'error: pathspec did not match', {
       branch: 'feature/test',

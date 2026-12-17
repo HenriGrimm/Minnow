@@ -160,6 +160,8 @@ function intervalResult(ms) {
 export function describeAnySchedule(schedule) {
   if (!schedule) return '';
   if (schedule.kind === 'manual') return 'Only when you run it';
+  // The trigger has the words (automation-triggers.mjs describeTrigger).
+  if (schedule.kind === 'event') return 'When something happens';
   if (schedule.kind === 'interval') {
     const parsed = parseNaturalSchedule(schedule.value);
     return parsed.ok ? parsed.description : `Every ${schedule.value}`;

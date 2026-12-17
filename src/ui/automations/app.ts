@@ -20,6 +20,7 @@ import {
 } from '../../scheduler/client';
 import { AUTOMATION_PRESETS, getAutomationPreset, type AutomationPreset } from '../../lib/automation-presets.mjs';
 import { describeAnySchedule } from '../../lib/natural-schedule.mjs';
+import { describeTrigger, getTriggerSource, type AutomationTrigger } from '../../lib/automation-triggers.mjs';
 import { isLocalServerAvailable } from '../../tools/config';
 import {
   button, clockTime, el, elapsedText, enter, icon, liveDot, renderTicks, setStreamingText, streamingText, toggleSwitch, untilText,
@@ -62,8 +63,8 @@ export function presetFor(job: Pick<AutomationJob, 'preset' | 'githubWatch'>): A
   return null;
 }
 
-export function jobIcon(job: Pick<AutomationJob, 'preset' | 'githubWatch'>): string {
-  return presetFor(job)?.icon ?? 'automations';
+export function jobIcon(job: Pick<AutomationJob, 'preset' | 'githubWatch' | 'trigger'>): string {
+  return presetFor(job)?.icon ?? getTriggerSource(job.trigger?.source)?.icon ?? 'automations';
 }
 
 export function jobSubtitle(job: AutomationJob): string {
@@ -73,7 +74,8 @@ export function jobSubtitle(job: AutomationJob): string {
   return job.workspacePath ? workspaceNameForPath(job.workspacePath) : 'Automations workspace';
 }
 
-export function triggerText(job: Pick<AutomationJob, 'schedule' | 'preset' | 'githubWatch'>): string {
+export function triggerText(job: Pick<AutomationJob, 'schedule' | 'preset' | 'githubWatch' | 'trigger'>): string {
+  if (job.schedule.kind === 'event') return describeTrigger(job.trigger);
   const preset = presetFor(job);
   const when = describeAnySchedule(job.schedule);
   if (preset?.id === 'pr-review') return `New or updated PRs · ${when.toLowerCase()}`;
@@ -85,6 +87,10 @@ function nextText(job: AutomationJob): { text: string; tone: string } {
   if (job.live || job.running) return { text: 'Running', tone: 'run' };
   if (!job.enabled) return { text: 'Paused', tone: 'idle' };
   if (job.schedule.kind === 'manual') return { text: 'Manual', tone: 'idle' };
+  if (job.schedule.kind === 'event') {
+    const waiting = job.triggerState?.pending ?? 0;
+    return waiting ? { text: `${waiting} queued`, tone: 'run' } : { text: 'Watching', tone: 'idle' };
+  }
   return { text: untilText(job.nextRunAt) || '—', tone: 'idle' };
 }
 
@@ -731,7 +737,7 @@ export function mountAutomationsApp(mount: HTMLElement, chrome: AutomationsChrom
 
 // ---------- gallery ----------
 
-const DESCRIBE_SUGGESTIONS = ['When a PR opens, ', 'Every night at 2, ', 'Every weekday at 9, '];
+const DESCRIBE_SUGGESTIONS = ['When a PR opens, ', 'When CI fails, ', 'Every night at 2, ', 'Every weekday at 9, '];
 
 function renderGallery(options: { onPick: (presetId: string, draft?: SetupDraft) => void; onBack: () => void }): HTMLElement {
   const root = el('div', 'auto-gallery');
@@ -757,7 +763,7 @@ function renderGallery(options: { onPick: (presetId: string, draft?: SetupDraft)
     const s = el('button', 'auto-suggest', text.replace(/, $/, '…'));
     s.type = 'button';
     s.addEventListener('click', () => {
-      area.value = text + area.value.replace(/^(When a PR opens|Every night at 2|Every weekday at 9),\s*/i, '');
+      area.value = text + area.value.replace(/^(When a PR opens|When CI fails|Every night at 2|Every weekday at 9),\s*/i, '');
       area.focus();
       area.setSelectionRange(area.value.length, area.value.length);
     });
@@ -809,9 +815,9 @@ function presetCard(preset: AutomationPreset | null, onPick: () => void, delayMs
   ico.append(icon(preset?.icon ?? 'plus', 17));
   top.append(ico, icon('chevronRight', 16, 'auto-preset__go'));
   const name = el('h3', 'auto-preset__name', preset?.name ?? 'Custom');
-  const text = el('p', 'auto-preset__text', preset?.summary ?? 'Your own instructions on a schedule, or only when you run it.');
+  const text = el('p', 'auto-preset__text', preset?.summary ?? 'Your own instructions on a schedule, when something happens, or only when you run it.');
   const meta = el('div', 'auto-preset__meta');
-  meta.append(el('span', undefined, preset?.trigger ?? 'Any schedule'));
+  meta.append(el('span', undefined, preset?.trigger ?? 'Any schedule or event'));
   for (const can of preset?.can ?? []) meta.append(el('span', 'auto-can', can));
   card.append(top, name, text, meta);
   card.addEventListener('click', onPick);
@@ -819,7 +825,21 @@ function presetCard(preset: AutomationPreset | null, onPick: () => void, delayMs
 }
 
 /** Pull a schedule phrase out of a description: "Every weekday at 9, do X". */
+/** "When CI fails, …" and similar openings: the event a description starts with. */
+const EVENT_OPENINGS: [RegExp, Partial<AutomationTrigger> & { source: AutomationTrigger['source'] }][] = [
+  [/^when (?:ci|checks?|the build|a build|tests?) (?:fails?|breaks?|is red)/i, { source: 'checks', actions: ['failed'], branch: 'main' }],
+  [/^when (?:a |an )?(?:new )?(?:github )?issue (?:is )?(?:opened|filed|created|comes in)/i, { source: 'issue', actions: ['opened'] }],
+  [/^when (?:a |an )?(?:pr|pull request) (?:is )?merged/i, { source: 'pull_request', actions: ['merged'] }],
+  [/^when (?:someone pushes|code is pushed|commits? (?:land|lands|are pushed|is pushed)|a commit (?:lands|is pushed))/i, { source: 'commit', actions: ['pushed'], branch: 'main', remote: true }],
+];
+
 export function draftFromDescription(text: string): SetupDraft {
+  for (const [opening, trigger] of EVENT_OPENINGS) {
+    const hit = opening.exec(text.trim());
+    if (!hit) continue;
+    const rest = text.trim().slice(hit[0].length).replace(/^[^,.:]{0,40}[,.:]\s*/, '').trim() || text.trim();
+    return { ...draftFromDescription(rest), trigger: { ...trigger } };
+  }
   const match = /^((?:every|each|daily|weekly|hourly|weekdays?|weekends?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|nightly|at)\b[^,.:]*?)[,:.]\s*(.+)$/is.exec(text.trim());
   const scheduleText = match?.[1]?.trim();
   const body = (match?.[2] ?? text).trim();

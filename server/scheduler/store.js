@@ -17,6 +17,7 @@ import { schedulerJobsPath } from './paths.js';
 import { writeFileAtomic } from '../runtime/atomic-file.js';
 import { normalizeGithubWatch } from './github-watch-config.js';
 import { readWatchLedger } from './github-watch-store.js';
+import { normalizeTrigger } from '../../src/lib/automation-triggers.mjs';
 import {
   buildPresetPrompt,
   getAutomationPreset,
@@ -90,6 +91,8 @@ async function toPublicJob(stored) {
     allowChatCreation: stored.allowChatCreation === true ? true : undefined,
     githubWatch: stored.githubWatch ?? undefined,
     preset: stored.preset ?? undefined,
+    trigger: stored.trigger ?? undefined,
+    createdBy: stored.createdBy ?? undefined,
     channels: Array.isArray(stored.channels) ? [...stored.channels] : ['in_app'],
     lastRunAt: stored.lastRunAt ?? undefined,
     nextRunAt: stored.nextRunAt ?? undefined,
@@ -154,7 +157,16 @@ async function normalizeJobInput(input, existingId) {
     throw new Error('prompt must be 32,000 characters or fewer');
   }
 
-  const schedule = validateSchedule(input.schedule);
+  let schedule = validateSchedule(input.schedule);
+  // Event automations: the trigger decides when it runs; the schedule only
+  // records that, so the tick loop leaves the job to the trigger poller.
+  let trigger;
+  if (schedule.kind === 'event') {
+    if (preset) throw new Error('Presets keep their own schedule; use a custom automation for an event trigger');
+    if (githubWatch) throw new Error('The Issue Watcher cannot take an event trigger');
+    trigger = normalizeTrigger(input.trigger);
+    schedule = { kind: 'event', value: trigger.source };
+  }
   const modeId = String(input.modeId ?? (preset ? getAutomationPreset(preset.id)?.modeId : undefined) ?? 'build').trim().toLowerCase();
   if (!VALID_MODES.has(modeId)) {
     throw new Error(`modeId must be one of: ${[...VALID_MODES].join(', ')}`);
@@ -185,6 +197,9 @@ async function normalizeJobInput(input, existingId) {
     promptEnc,
     githubWatch,
     preset,
+    trigger,
+    // 'agent' when an agent tool created it; the hub says so.
+    createdBy: input.createdBy === 'agent' ? 'agent' : undefined,
     modeId,
     workAgentId: input.workAgentId ? String(input.workAgentId).trim() : undefined,
     providerId: input.providerId ? String(input.providerId).trim() : undefined,

@@ -162,6 +162,30 @@ describe('session summaries and chat detail', () => {
     assert.equal(local.worktreeSetupRequired, false);
   });
 
+  test('a managed chat summary carries the checklist todo_write saved, not the legacy row copy (#1506)', async () => {
+    const db = getSessionsDb();
+    const id = 'managed-todos';
+    createChatRepository({ db }).createChat({ id, name: 'Todos', workspacePath: '/ws/detail' });
+    const load = async () => {
+      const response = await httpRequest(baseUrl, 'GET', '/api/config/sessions/summaries?view=compact');
+      assert.equal(response.status, 200);
+      return response.json.chats.find(chat => chat.id === id);
+    };
+    const todos = [{ text: 'Reproduce', status: 'completed' }, { text: 'Fix', status: 'in_progress' }];
+    db.prepare('UPDATE chat_conversation_state SET meta_json=json_set(meta_json,\'$.todos\',json(?),\'$.todosUpdatedAt\',?) WHERE chat_id=?')
+      .run(JSON.stringify(todos), 1234, id);
+    const live = await load();
+    assert.deepEqual(live.todos, todos);
+    assert.equal(live.todosUpdatedAt, 1234);
+    // A window's stale save in the legacy row must not override the live list, or bring a cleared one back.
+    db.prepare("UPDATE chats SET meta_json=json_set(meta_json,'$.todos',json('[{\"text\":\"Old\",\"status\":\"pending\"}]')) WHERE id=?").run(id);
+    assert.deepEqual((await load()).todos, todos);
+    db.prepare("UPDATE chat_conversation_state SET meta_json=json_remove(meta_json,'$.todos','$.todosUpdatedAt') WHERE chat_id=?").run(id);
+    const cleared = await load();
+    assert.equal(cleared.todos, undefined);
+    assert.equal(cleared.todosUpdatedAt, undefined);
+  });
+
   test('compact full and delta summaries preserve totals while Usage reads the saved ledger', async () => {
     const before = await httpRequest(baseUrl, 'GET', '/api/config/sessions/summaries?view=compact');
     assert.equal(before.status, 200);

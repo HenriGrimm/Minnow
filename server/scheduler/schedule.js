@@ -65,8 +65,14 @@ export function validateSchedule(schedule) {
     // Manual automations never run on their own; Run now starts them.
     return { kind, value: 'manual' };
   }
+  if (kind === 'event') {
+    // Event automations run when their trigger reports an event
+    // (server/scheduler/triggers.js); the value names the trigger's source.
+    if (!/^[a-z_]+$/.test(value)) throw new Error('schedule.value must name the trigger source');
+    return { kind, value };
+  }
   if (kind !== 'interval' && kind !== 'cron') {
-    throw new Error('schedule.kind must be interval, cron or manual');
+    throw new Error('schedule.kind must be interval, cron, event or manual');
   }
   if (!value) {
     throw new Error('schedule.value is required');
@@ -83,11 +89,11 @@ export function validateSchedule(schedule) {
  * Compute the next ISO run timestamp from now (no backfill of missed runs).
  * @param {{ schedule: { kind: 'interval' | 'cron'; value: string }; lastRunAt?: string }} job
  * @param {Date} [now]
- * @returns {string | undefined} undefined for manual schedules
+ * @returns {string | undefined} undefined for manual and event schedules
  */
 export function computeNextRun(job, now = new Date()) {
   const schedule = validateSchedule(job.schedule);
-  if (schedule.kind === 'manual') {
+  if (schedule.kind === 'manual' || schedule.kind === 'event') {
     return undefined;
   }
   if (schedule.kind === 'interval') {
@@ -111,7 +117,7 @@ export function computeNextRun(job, now = new Date()) {
  * clock, so they resolve exactly as computeNextRun does.
  * @param {{ schedule: { kind: 'interval' | 'cron' | 'manual'; value: string }; lastRunAt?: string; createdAt?: string }} job
  * @param {Date} [now]
- * @returns {string | undefined} undefined for manual schedules
+ * @returns {string | undefined} undefined for manual and event schedules
  */
 export function computeResumedNextRun(job, now = new Date()) {
   const schedule = validateSchedule(job.schedule);

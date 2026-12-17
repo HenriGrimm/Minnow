@@ -349,6 +349,59 @@ describe('scheduler workspace shell', () => {
     globalThis.fetch = previousFetch;
   });
 
+  test('custom setup builds an event trigger and saves it with the instructions', async () => {
+    const previousFetch = globalThis.fetch;
+    let saved: Record<string, any> | undefined;
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url === '/api/scheduler/jobs' && init?.method === 'POST') {
+        saved = JSON.parse(String(init.body)).job;
+        return Response.json({ job: { ...saved, id: 'saved-event' } });
+      }
+      if (url === '/api/scheduler/github/detect') return Response.json({ repository: 'acme/app', pushMatches: true, ghReady: true, error: null });
+      if (url === '/api/scheduler/schedule/preview') return Response.json({ schedule: { kind: 'cron', value: '0 9 * * 1-5' }, nextRunAt: new Date().toISOString() });
+      return previousFetch(input, init);
+    };
+    const mount = await mountApp();
+    app!.openGallery();
+    [...mount.querySelectorAll<HTMLButtonElement>('.auto-preset')].find(card => card.textContent?.includes('Custom'))!.click();
+    const tab = [...mount.querySelectorAll<HTMLButtonElement>('.auto-tab')].find(node => node.textContent?.includes('When something happens'))!;
+    tab.click();
+    assert.equal(tab.getAttribute('aria-checked'), 'true');
+    const sentence = () => mount.querySelector('.auto-trigger .auto-parsed')?.textContent ?? '';
+    assert.match(sentence(), /Choose the GitHub repository/);
+    const repo = mount.querySelector<HTMLInputElement>('.auto-trigger input[placeholder="owner/repository"]')!;
+    repo.value = 'acme/app';
+    repo.dispatchEvent(new window.Event('input'));
+    assert.match(sentence(), /When a pull request on acme\/app is opened or gets new commits/);
+    // Run once is for schedules only: it would save the job without its trigger.
+    assert.equal(mount.querySelector<HTMLElement>('.auto-setup__footer .auto-btn:not(.auto-btn--primary):not(.auto-btn--ghost)')?.hidden, true);
+    [...mount.querySelectorAll<HTMLButtonElement>('.auto-trigger__source')].find(node => node.textContent?.includes('CI runs'))!.click();
+    assert.match(sentence(), /When a CI run on main failed/);
+    const name = mount.querySelector<HTMLInputElement>('.auto-name__input')!;
+    const prompt = mount.querySelector<HTMLTextAreaElement>('.auto-setup .auto-composer__input')!;
+    name.value = 'Fix CI';
+    prompt.value = 'Find why ';
+    for (const field of [name, prompt]) field.dispatchEvent(new window.Event('input'));
+    prompt.setSelectionRange(prompt.value.length, prompt.value.length);
+    [...mount.querySelectorAll<HTMLButtonElement>('.auto-trigger__var')].find(node => node.textContent === '{{event.url}}')!.click();
+    assert.equal(prompt.value, 'Find why {{event.url}}');
+    mount.querySelector<HTMLButtonElement>('.auto-setup__footer .auto-btn--primary')!.click();
+    await until(() => Boolean(saved));
+    assert.deepEqual(saved?.schedule, { kind: 'event', value: 'checks' });
+    assert.deepEqual(saved?.trigger, { source: 'checks', actions: ['failed'], every: '2m', repository: 'acme/app', branch: 'main' });
+    assert.equal(saved?.prompt, 'Find why {{event.url}}');
+    globalThis.fetch = previousFetch;
+  });
+
+  test('a description that opens with an event drafts a trigger', () => {
+    const draft = draftFromDescription('When CI fails, open a PR that fixes it.');
+    assert.deepEqual(draft.trigger, { source: 'checks', actions: ['failed'], branch: 'main' });
+    assert.match(draft.prompt ?? '', /^Open a PR that fixes it/);
+    assert.equal(draftFromDescription('When a new issue is opened, label it.').trigger?.source, 'issue');
+    assert.equal(draftFromDescription('Every weekday at 9, summarize.').trigger, undefined);
+  });
+
   test('PR Reviewer setup previews each run from its options', async () => {
     const mount = await mountApp();
     app!.openGallery();

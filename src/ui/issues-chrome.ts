@@ -214,21 +214,28 @@ export function buildNewForm(): HTMLElement {
         type: 'button',
         id: 'issuesNewFormBackdrop',
         class: 'issues-new-form__backdrop',
-        'aria-label': 'Dismiss new issue',
+        'aria-label': 'Close new issue and keep the draft',
       });
       document.body.insertBefore(backdrop, existing);
     }
     return existing;
   }
 
+  // Title and description read as the document; properties sit in one chip
+  // row under them, and the footer holds the actions. Field names stay for
+  // screen readers instead of an uppercase label over every control.
+  const header = el('div', { class: 'issues-new-form__header' }, [
+    el('h2', { id: 'issuesNewFormHeading', class: 'issues-new-form__heading', text: 'New issue' }),
+    el('span', { class: 'issues-new-form__hint', text: 'Esc or click outside to keep the draft' }),
+  ]);
   const title = el('label', { class: 'issues-new-form__title' }, [
-    el('span', { class: 'issues-new-form__field-label', text: 'Title' }),
+    el('span', { class: 'issues-new-form__field-label visually-hidden', text: 'Title' }),
     el('input', {
       type: 'text',
       id: 'issuesNewTitle',
       required: '',
       autocomplete: 'off',
-      placeholder: 'What needs doing?',
+      placeholder: 'Issue title',
     }),
   ]);
   const workspace = el('label', {
@@ -241,38 +248,51 @@ export function buildNewForm(): HTMLElement {
     el('span', { id: 'issuesNewWorkspaceHint', class: 'issues-new-form__workspace-hint', hidden: '' }),
   ]);
   const type = el('label', { class: 'issues-new-form__prop' }, [
-    el('span', { class: 'issues-new-form__field-label', text: 'Type' }),
+    el('span', { class: 'issues-new-form__field-label visually-hidden', text: 'Type' }),
     el('input', { type: 'hidden', id: 'issuesNewType', value: 'task' }),
     el('div', { id: 'issuesNewTypeHost', class: 'issues-new-form__prop-host' }),
   ]);
   const priority = el('label', { class: 'issues-new-form__prop' }, [
-    el('span', { class: 'issues-new-form__field-label', text: 'Priority' }),
+    el('span', { class: 'issues-new-form__field-label visually-hidden', text: 'Priority' }),
     el('input', { type: 'hidden', id: 'issuesNewPriority', value: 'none' }),
     el('div', { id: 'issuesNewPriorityHost', class: 'issues-new-form__prop-host' }),
   ]);
   const labels = el('div', { class: 'issues-new-form__labels' }, [
-    el('span', { class: 'issues-new-form__field-label', text: 'Labels' }),
+    el('span', { class: 'issues-new-form__field-label visually-hidden', text: 'Labels' }),
     el('div', { id: 'issuesNewLabelsHost', class: 'issues-new-form__labels-host' }),
   ]);
   const desc = el('div', { class: 'issues-new-form__desc' }, [
-    el('span', { class: 'issues-new-form__field-label', text: 'Description' }),
+    el('span', { class: 'issues-new-form__field-label visually-hidden', text: 'Description' }),
     el('div', {
       id: 'issuesNewDescriptionHost',
       class: 'issues-detail__desc-wrap is-editing',
     }),
   ]);
-  const grid = el('div', { class: 'issues-new-form__grid' }, [title, workspace, type, priority, labels, desc]);
+  const props = el('div', { class: 'issues-new-form__props', role: 'group', 'aria-label': 'Properties' }, [type, priority, labels]);
+  const grid = el('div', { class: 'issues-new-form__grid' }, [title, workspace, desc, props]);
   const actions = el('div', { class: 'issues-new-form__actions' }, [
-    el('button', { type: 'submit', class: 'issues-btn issues-btn--primary', text: 'Create issue' }),
-    el('button', { type: 'button', class: 'issues-btn', id: 'btnIssuesNewCancel', text: 'Cancel' }),
+    el('span', { class: 'issues-new-form__actions-spacer', 'aria-hidden': 'true' }),
+    el('button', {
+      type: 'button',
+      class: 'issues-btn issues-btn--ghost',
+      id: 'btnIssuesNewCancel',
+      text: 'Cancel',
+      title: 'Discard this draft and close',
+    }),
+    el('button', { type: 'submit', class: 'issues-btn issues-btn--primary', id: 'btnIssuesNewCreate', text: 'Create issue' }),
   ]);
   const backdrop = el('button', {
     type: 'button',
     id: 'issuesNewFormBackdrop',
     class: 'issues-new-form__backdrop',
-    'aria-label': 'Dismiss new issue',
+    'aria-label': 'Close new issue and keep the draft',
   });
-  const form = el('form', { id: 'issuesNewForm', class: 'issues-new-form', 'aria-label': 'New issue' }, [
+  const form = el('form', {
+    id: 'issuesNewForm',
+    class: 'issues-new-form',
+    'aria-labelledby': 'issuesNewFormHeading',
+  }, [
+    header,
     grid,
     actions,
   ]);

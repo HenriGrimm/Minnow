@@ -39,6 +39,7 @@ export const BRAIN_DESTRUCTIVE_TOOL_ID_SET = new Set(BRAIN_DESTRUCTIVE_TOOL_IDS)
 
 export const ALL_TOOL_IDS = [
   'action_inspect', 'release_inspect', 'action_run', 'action_cancel', 'action_command', 'release_manage', 'release_asset',
+  'automation_list', 'automation_create', 'automation_update', 'automation_run', 'automation_delete',
   'plugin_inspect',
   'plugin_manage',
   'web_search',

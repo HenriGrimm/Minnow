@@ -3,7 +3,7 @@ import { after, test } from 'node:test';
 import { Window } from 'happy-dom';
 
 const dom = new Window({ url: 'http://localhost/' });
-for (const name of ['window', 'document', 'HTMLElement', 'HTMLLabelElement', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLTextAreaElement', 'HTMLFormElement', 'HTMLParagraphElement', 'Node', 'NodeFilter', 'Element', 'SVGElement', 'AbortController', 'AbortSignal'] as const) {
+for (const name of ['window', 'document', 'HTMLElement', 'HTMLLabelElement', 'HTMLButtonElement', 'HTMLInputElement', 'HTMLSelectElement', 'HTMLTextAreaElement', 'HTMLFormElement', 'HTMLParagraphElement', 'KeyboardEvent', 'PointerEvent', 'Node', 'NodeFilter', 'Element', 'SVGElement', 'AbortController', 'AbortSignal'] as const) {
   (globalThis as Record<string, unknown>)[name] = name === 'window' ? dom : dom[name];
 }
 globalThis.getComputedStyle = dom.getComputedStyle.bind(dom) as typeof getComputedStyle;
@@ -193,7 +193,9 @@ test('reopening a draft preserves its description and labels', async () => {
   }));
   click('issuesNewExpand');
   await until(() => Boolean(document.getElementById('issuesNewLabelsHost')?.textContent?.includes('regression')));
-  click('btnIssuesNewCancel');
+  // Clicking outside the dialog closes it and keeps the draft.
+  click('issuesNewFormBackdrop');
+  assert.equal(form().classList.contains('is-open'), false);
   assert.equal(form().classList.contains('mn-occludes-preview'), false);
   assert.equal(form().getAttribute('data-occluder-kind'), null);
   click('btnIssuesNew');
@@ -207,4 +209,50 @@ test('reopening a draft preserves its description and labels', async () => {
   assert.equal(issue?.title, 'Keep my draft');
   assert.match(issue?.description ?? '', /Details that should survive closing/);
   assert.deepEqual(issue?.labels, ['regression']);
+});
+
+test('Cancel clears the draft; Escape and an outside click keep it (#1504)', async () => {
+  click('btnIssuesNew');
+  input('issuesNewTitle').value = 'Half-written';
+  input('issuesNewType').value = 'bug';
+  input('issuesNewPriority').value = 'medium';
+  body().querySelector('p')!.textContent = 'Some notes.';
+
+  document.dispatchEvent(new dom.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }) as unknown as Event);
+  assert.equal(form().classList.contains('is-open'), false);
+  click('btnIssuesNew');
+  assert.equal(input('issuesNewTitle').value, 'Half-written');
+  assert.equal(input('issuesNewType').value, 'bug');
+  assert.equal(input('issuesNewPriority').value, 'medium');
+
+  document.body.dispatchEvent(new dom.PointerEvent('pointerdown', { bubbles: true }) as unknown as Event);
+  assert.equal(form().classList.contains('is-open'), false);
+  click('btnIssuesNew');
+  assert.equal(input('issuesNewTitle').value, 'Half-written');
+
+  const before = store.listIssues().length;
+  click('btnIssuesNewCancel');
+  assert.equal(form().classList.contains('is-open'), false);
+  click('btnIssuesNew');
+  assert.equal(input('issuesNewTitle').value, '');
+  assert.equal(input('issuesNewType').value, 'task');
+  assert.equal(input('issuesNewPriority').value, 'none');
+  assert.doesNotMatch(body().textContent ?? '', /Some notes/);
+  assert.equal(store.listIssues().length, before);
+  click('btnIssuesNewCancel');
+});
+
+test('a created issue does not leave its type and priority on the next draft', async () => {
+  click('btnIssuesNew');
+  input('issuesNewTitle').value = 'First';
+  input('issuesNewType').value = 'bug';
+  input('issuesNewPriority').value = 'high';
+  form().dispatchEvent(new dom.Event('submit', { cancelable: true }) as unknown as Event);
+  await until(() => !form().classList.contains('is-open'));
+  assert.equal(store.listIssues().at(-1)?.type, 'bug');
+  click('btnIssuesNew');
+  assert.equal(input('issuesNewTitle').value, '');
+  assert.equal(input('issuesNewType').value, 'task');
+  assert.equal(input('issuesNewPriority').value, 'none');
+  click('btnIssuesNewCancel');
 });

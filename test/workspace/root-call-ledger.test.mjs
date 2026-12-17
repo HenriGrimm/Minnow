@@ -53,7 +53,7 @@ const LEDGER = {
   'server/preview/middleware.js': [1, 'all', 'previews files of any folder of the workspace'],
   'server/runtime/middlewares.js': [2, 'main', 'default root handed to the LSP and terminal routes'],
   'server/runtime/path-access.js': [6, 'all', 'defines the root and its added folders'],
-  'server/runtime/tools-middleware.js': [19, 'all', 'tools resolve paths against the main folder and the added folders'],
+  'server/runtime/tools-middleware.js': [20, 'all', 'tools resolve paths against the main folder and the added folders; automation tools default a new automation to the main folder'],
   'server/system/external-connections.js': [1, 'main', 'the shell profile of the workspace'],
   'server/terminal-runner.js': [2, 'all', 'commands may run in any folder of the workspace'],
   'server/terminal/sandbox/policy.js': [1, 'all', 'write and read rules cover the added folders'],

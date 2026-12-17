@@ -165,9 +165,16 @@ html.is-electron-shell :is(.product-wiki:not(.hidden), #osAppsLayer > .mn-os-app
   -webkit-app-region: no-drag;
 }
 
-/* Drop the inactive Issues layout so Electron discards its native drag region. */
-html.is-electron-shell #osAppsLayer > #issuesView:not(.is-active) {
-  display: none;
+/*
+ * Inactive layers skip rendering (content-visibility: hidden), so Chromium keeps the native
+ * drag regions they had when last shown. A page left behind (Brain, Automations, Source
+ * Control…) then swallows clicks on the chat header's buttons until a reload. Drop inactive
+ * layouts so Electron discards their regions. The Code layer is first in the stack, so the
+ * page drawn over it replaces its regions, and it keeps its rendering state (MIN-794).
+ * !important beats the `.is-open` pages' own `display: flex !important` in minnowos-shell.css.
+ */
+html.is-electron-shell #osAppsLayer > .mn-os-app-layer:not(.is-active):not(.mn-os-code-layer) {
+  display: none !important;
 }
 
 /* Keep the sheet and its chrome on one row, even when the workspace rail is collapsed. */

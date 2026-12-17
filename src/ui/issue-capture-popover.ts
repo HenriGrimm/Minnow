@@ -695,7 +695,9 @@ export function openIssueCapture(options: OpenIssueCaptureOptions): void {
     cancel.type = 'button';
     cancel.className = 'mn-capture__cancel';
     cancel.textContent = 'Cancel';
-    cancel.addEventListener('click', () => closeIssueCapture());
+    cancel.title = 'Discard this draft and close';
+    // Cancel discards; Esc and an outside click keep the draft for next time.
+    cancel.addEventListener('click', () => closeIssueCapture({ clearDraft: true }));
     submitBtn.textContent = 'Capture';
     foot.append(hint, cancel);
     if (expandAndCreateBtn) foot.append(expandAndCreateBtn);
