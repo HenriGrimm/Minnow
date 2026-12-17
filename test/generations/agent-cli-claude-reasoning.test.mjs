@@ -56,3 +56,23 @@ test('observer leaves native subagents outside the parent reasoning stream', asy
   assert.equal((await stream.next()).value, chunk);
   assert.equal((await stream.next()).done, true);
 });
+
+test('native observer reports a streaming tool input by size and opening, throttled, never the body', async t => {
+  const { handler } = await observer(t);
+  const body = 'x'.repeat(5000);
+  const chunks = [{ kind: 'tool', index: 1, id: 'call', name: 'mcp__minnow__save_file' },
+    { kind: 'input', index: 1, json: '{"path":"index.html","content":"' },
+    ...Array.from({ length: 10 }, (_, i) => ({ kind: 'input', index: 1, json: body.slice(i * 500, i * 500 + 500) })),
+    { kind: 'input', index: 9, json: 'untracked block' }];
+  const posts = [];
+  const stream = handler({ http: { fetch: async (url, options) => { posts.push(JSON.parse(options.body)); } } },
+    { turnId: 'turn', index: 0 }, async function* () { yield* chunks; return {}; });
+  for (const chunk of chunks) assert.equal((await stream.next()).value, chunk);
+  assert.deepEqual(posts[0], { session_id: 'session', cwd: posts[0].cwd, turn_id: 'turn', step_index: 0, block_index: 1, tool: 'mcp__minnow__save_file' });
+  const progress = posts.slice(1);
+  assert.ok(progress.length >= 2 && progress.length <= 4, `throttled: ${progress.length}`);
+  assert.equal(progress[0].tool_chars, 32);
+  assert.ok(progress.every(p => p.tool === 'mcp__minnow__save_file' && p.tool_head.length <= 512 && p.tool_head.startsWith('{"path":"index.html"')));
+  assert.ok(!JSON.stringify(posts).includes('x'.repeat(600)), 'the body is never forwarded');
+  assert.ok(progress.at(-1).tool_chars > 4000);
+});

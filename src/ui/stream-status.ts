@@ -32,9 +32,9 @@ export function capacityWaitStatus(capacity: StreamCapacityWait | null | undefin
 const THOUGHT_DETAIL_MAX = 140;
 
 /**
- * One line from the newest thought, for the live row's detail while a model
- * thinks. Claude narrates long writes in its thought summaries ("Still writing
- * the map…"), so this is the only sign of progress until the tool call lands.
+ * One line from the newest thought, for the live thinking toggle. Claude
+ * narrates long writes in its thought summaries ("Still writing the map…"), so
+ * this is the only sign of progress until the tool call lands.
  */
 export function latestThoughtDetail(thinking: string | null | undefined): string | null {
   const paragraphs = String(thinking ?? '').split(/\n\s*\n/).map(p => p.replace(/\s+/g, ' ').trim()).filter(Boolean);

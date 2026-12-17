@@ -173,6 +173,15 @@ export async function openClaudeInteractive(invocation, { bridge, nativeId, conf
   function receiveThinking(event) {
     if (event.session_id !== nativeId || path.resolve(event.cwd ?? '') !== path.resolve(invocation.cwd)) throw new Error('Interactive Claude thinking identity mismatch.');
     if (!inFlight) return;
+    if (event.tool !== undefined) {
+      // Progress of a tool call's streaming input: its name, size and opening only.
+      if (typeof event.tool !== 'string' || !event.tool || event.tool.length > 128
+        || (event.tool_chars !== undefined && !(Number.isSafeInteger(event.tool_chars) && event.tool_chars >= 0))
+        || (event.tool_head !== undefined && (typeof event.tool_head !== 'string' || event.tool_head.length > 512))) throw new Error('Invalid Claude tool progress event.');
+      emit({ type: 'interactive_tool', name: event.tool,
+        ...(event.tool_chars !== undefined ? { chars: event.tool_chars, head: event.tool_head ?? '' } : {}) });
+      return;
+    }
     if (typeof event.turn_id !== 'string' || !event.turn_id || event.turn_id.length > 128
       || ![event.step_index, event.block_index, event.index].every(value => Number.isSafeInteger(value) && value >= 0)
       || typeof event.delta !== 'string') throw new Error('Invalid Claude thinking event.');

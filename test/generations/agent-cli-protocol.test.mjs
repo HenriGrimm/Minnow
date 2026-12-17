@@ -356,6 +356,18 @@ test('Claude reports a streaming Minnow tool input by size and opening, never it
   assert.ok(progress.at(-1).activity.argumentChars > 4000, 'later reports keep counting the whole input');
 });
 
+test('interactive Claude tool progress becomes Minnow tool activity with its size', () => {
+  const emitted = [];
+  const translator = createAgentCliTranslator('claude', delta => emitted.push(delta));
+  translator.consume({ type: 'interactive_tool', name: 'mcp__minnow__save_file' });
+  translator.consume({ type: 'interactive_tool', name: 'mcp__minnow__save_file', chars: 4096, head: '{"path":"index.html"' });
+  translator.consume({ type: 'interactive_tool', name: 'Bash', chars: 10, head: '{}' });
+  assert.deepEqual(emitted, [
+    { activity: { phase: 'tools', toolName: 'save_file' } },
+    { activity: { phase: 'tools', toolName: 'save_file', argumentChars: 4096, argumentsHead: '{"path":"index.html"' } },
+  ]);
+});
+
 test('Claude can recover from a bare advertised Minnow name without dispatching it', () => {
   const emitted = [];
   const tools = buildAgentCliToolCatalog({ tools: [{ type: 'function', function: { name: 'browser_eval' } }] });

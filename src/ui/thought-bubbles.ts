@@ -3,6 +3,7 @@ import { splitThinkingSegments } from '../api/reasoning';
 import { scanReasoningHeading } from '../api/reasoning-heading';
 import { formatThinkingDuration } from './thinking-duration';
 import { setActivityShimmerText } from './activity-shimmer';
+import { latestThoughtDetail } from './stream-status';
 import {
   cancelAssistantBubbleRenderDebounce,
   flushAssistantBubbleRender,
@@ -23,6 +24,8 @@ export interface ThoughtPhaseCallbacks {
 export class ThoughtBubbleController {
   /** Segments finalized by `\n\n` or by `endReasoningPhase` / `flushOpen`. */
   private finalizedSegments: string[] = [];
+  /** First segment of the current think; a live label never reaches back past it. */
+  private thinkSegmentStart = 0;
 
   /** Current open reasoning fragment (no trailing `\n\n` yet). */
   private openBuffer = '';
@@ -296,18 +299,32 @@ export class ThoughtBubbleController {
   }
 
   private resetHeading(): void {
+    this.thinkSegmentStart = this.finalizedSegments.length;
     this.settledHeading = undefined;
     this.headingInFence = false;
     this.liveHeading = '';
   }
 
-  /** Show the latest step title, or nothing; any parse miss leaves plain "Thinking…". */
+  /**
+   * Show the latest step title. Reasoning without titles (Claude's summaries:
+   * "Still writing the map…") shows its newest finished paragraph instead, so a
+   * long collapsed think still says what it is doing. Open text counts once it
+   * ends a sentence, so token-by-token reasoning changes the label per sentence.
+   */
   private syncLiveHeading(): void {
     let heading = this.settledHeading ?? '';
     try {
       heading = scanReasoningHeading(this.openBuffer, this.headingInFence, true).heading ?? heading;
     } catch {
       // Titles are decoration; never let a parse problem touch the stream.
+    }
+    if (!heading) {
+      // Only this think's paragraphs, never code, and without markdown marks.
+      const open = this.openBuffer.trim();
+      const candidates = [...this.finalizedSegments.slice(this.thinkSegmentStart)].reverse();
+      if (/[.!?…:]["'”’)\]]?$/.test(open)) candidates.unshift(open);
+      const prose = candidates.find(text => !text.includes('```') && !/^\s*(#|[-*+] |\d+\. |\||>)/.test(text));
+      heading = latestThoughtDetail(prose?.replace(/[*_`]+/g, '')) ?? '';
     }
     if (heading === this.liveHeading) return;
     this.liveHeading = heading;

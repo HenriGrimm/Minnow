@@ -212,6 +212,21 @@ test('live thinking retains identical blocks and transcript fallback across a pa
     'Check.Check.Next. More.Transcript only.');
 });
 
+test('streaming tool input reaches the stream as its name, size and opening only', async t => {
+  const f = await fixture(t); await f.begin();
+  assert.equal((await f.thinking('', 0, { tool: 'mcp__minnow__save_file' })).status, 200);
+  assert.equal((await f.thinking('', 0, { tool: 'mcp__minnow__save_file', tool_chars: 4096, tool_head: '{"path":"index.html"' })).status, 200);
+  assert.deepEqual(f.events.filter(e => e.type === 'interactive_tool'), [
+    { type: 'interactive_tool', name: 'mcp__minnow__save_file' },
+    { type: 'interactive_tool', name: 'mcp__minnow__save_file', chars: 4096, head: '{"path":"index.html"' },
+  ]);
+  assert.equal((await f.thinking('', 0, { tool: 'x'.repeat(129) })).status, 400);
+  assert.equal((await f.thinking('', 0, { tool: 'save_file', tool_chars: -1 })).status, 400);
+  assert.equal((await f.thinking('', 0, { tool: 'save_file', tool_chars: 1, tool_head: 'x'.repeat(513) })).status, 400);
+  assert.equal((await f.thinking('', 0, { tool: 'save_file', session_id: 'other' })).status, 400);
+  assert.equal(f.events.filter(e => e.type === 'interactive_tool').length, 2);
+});
+
 test('thinking delivery rejects another session, invalid sequence and an unauthenticated request', async t => {
   const f = await fixture(t); await f.begin();
   assert.equal((await f.thinking('wrong', 0, { session_id: 'other' })).status, 400);

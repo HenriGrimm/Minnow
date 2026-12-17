@@ -489,17 +489,28 @@ describe('live reasoning step titles', { concurrency: false }, () => {
     assert.ok(!wrap.querySelector('.thoughts-toggle__heading'), 'settled toggle carries no live title');
   });
 
-  test('stays plain Thinking… when the reasoning has no titles', () => {
+  test('without titles shows the newest finished prose paragraph, never code', () => {
     setupDom();
     const wrap = assistantWrap();
     document.body.append(wrap);
     const ctrl = new ThoughtBubbleController(wrap);
     ctrl.appendReasoningDelta('The user wants a fix. I should **really** check\n\n```py\n# not a title\n');
     ctrl.appendReasoningDelta('\n\n## still code\n```\nok');
-    assert.equal(heading(wrap).hidden, true);
-    assert.equal(heading(wrap).textContent, '');
+    assert.equal(heading(wrap).hidden, false);
+    assert.equal(heading(wrap).querySelector('.thoughts-toggle__heading-text').textContent, 'The user wants a fix. I should really check');
     assert.equal(label(wrap), 'Thinking…');
-    assert.equal(wrap.querySelector('.thoughts-toggle').getAttribute('aria-label'), 'Show reasoning');
+    assert.equal(wrap.querySelector('.thoughts-toggle').getAttribute('aria-label'), 'Show reasoning: The user wants a fix. I should really check');
+  });
+
+  test('stays plain Thinking… until a paragraph or sentence is finished', () => {
+    setupDom();
+    const wrap = assistantWrap();
+    document.body.append(wrap);
+    const ctrl = new ThoughtBubbleController(wrap);
+    ctrl.appendReasoningDelta('Still writing the map, now on');
+    assert.equal(heading(wrap).hidden, true);
+    ctrl.appendReasoningDelta(' the woods.');
+    assert.equal(heading(wrap).querySelector('.thoughts-toggle__heading-text').textContent, 'Still writing the map, now on the woods.');
   });
 
   test('moves the elapsed time after the title', () => {

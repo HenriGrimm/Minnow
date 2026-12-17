@@ -856,10 +856,10 @@ test('compact summary activity reports Working and keeps the summary disclosure 
   try {
     controller.setReasoningFormat('summary');
     controller.appendReasoningDelta('Reviewing the files.');
-    for (let i = 0; i < 40 && mount.querySelector('.chat-work__activity')?.textContent !== 'Working'; i++) {
+    for (let i = 0; i < 40 && mount.querySelector('.chat-work__activity')?.textContent !== 'Working: Reviewing the files.'; i++) {
       await new Promise(resolve => setTimeout(resolve, 25));
     }
-    assert.equal(mount.querySelector('.chat-work__activity').textContent, 'Working');
+    assert.equal(mount.querySelector('.chat-work__activity').textContent, 'Working: Reviewing the files.');
     assert.equal(row.wrap.querySelector('.thoughts-toggle__label').textContent, 'Reasoning summary');
     assert.ok(!row.wrap.classList.contains('chat-work-hidden'));
     assert.ok(row.wrap.querySelector('.reasoning-summary-activity'));

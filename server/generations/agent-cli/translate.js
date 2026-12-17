@@ -142,6 +142,13 @@ export function createAgentCliTranslator(kind, emit, { tools = [] } = {}) {
     if (kind === 'claude') {
       if (event.type === 'interactive_text') text(event.text);
       if (event.type === 'interactive_reasoning') { activity('thinking'); reasoning(event.text); }
+      if (event.type === 'interactive_tool') {
+        const toolName = minnowToolName(event.name);
+        if (toolName && Number.isSafeInteger(event.chars)) {
+          lastActivity = `tools:${toolName}`;
+          emit({ activity: { phase: 'tools', toolName, argumentChars: event.chars, argumentsHead: String(event.head ?? '').slice(0, 512) } });
+        } else if (toolName) activity('tools', toolName);
+      }
       if (event.type === 'system' && event.subtype === 'api_retry' && [401, 403].includes(event.status ?? event.status_code)) finish(false, 'Authentication failed.');
       if (event.type === 'stream_event') {
         const part = event.event ?? {};

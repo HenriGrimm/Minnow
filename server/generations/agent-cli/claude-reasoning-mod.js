@@ -16,11 +16,31 @@ export function register(on) {
     if (event.agentId) return yield* next(event);
     const stream = next(event);
     const indices = new Map();
+    const tools = new Map();
+    const post = body => $.http.fetch(${JSON.stringify(url)}, {
+      method: 'POST', headers: { Authorization: ${JSON.stringify(`Bearer ${token}`)} },
+      body: JSON.stringify({ session_id: ${JSON.stringify(sessionId)}, cwd: ${JSON.stringify(cwd)},
+        turn_id: event.turnId, step_index: event.index, ...body }),
+    });
     try {
       while (true) {
         const item = await stream.next();
         if (item.done) return item.value;
         const chunk = item.value;
+        // A tool call's input can stream for minutes. Report its size and
+        // opening characters, never the body, at most once per 2,048 characters.
+        if (chunk.kind === 'tool' && typeof chunk.name === 'string') {
+          tools.set(chunk.index, { name: chunk.name, chars: 0, head: '', next: 1 });
+          try { await post({ block_index: chunk.index, tool: chunk.name }); } catch {}
+        } else if (chunk.kind === 'input' && typeof chunk.json === 'string' && tools.has(chunk.index)) {
+          const tool = tools.get(chunk.index);
+          tool.chars += chunk.json.length;
+          if (tool.head.length < 512) tool.head = (tool.head + chunk.json).slice(0, 512);
+          if (tool.chars >= tool.next) {
+            tool.next = tool.chars + 2048;
+            try { await post({ block_index: chunk.index, tool: tool.name, tool_chars: tool.chars, tool_head: tool.head }); } catch {}
+          }
+        }
         if (chunk.kind === 'thinking' && chunk.text) {
           const index = indices.get(chunk.index) ?? 0;
           indices.set(chunk.index, index + 1);
