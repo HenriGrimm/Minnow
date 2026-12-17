@@ -265,7 +265,11 @@ function getReadStmts(db) {
       `SELECT ${RUN_STUB_PAYLOAD_SQL} AS payload_json FROM chat_runs WHERE chat_id = ? ORDER BY run_id ASC`,
     ),
     runForChat: db.prepare('SELECT payload_json FROM chat_runs WHERE chat_id = ? AND run_id = ?'),
-    lastChatProfile: db.prepare('SELECT profile_id,profile_version FROM chat_execution_profiles WHERE chat_id=? ORDER BY rowid DESC LIMIT 1'),
+    lastChatProfile: db.prepare(`SELECT profile_id, profile_version,
+      CASE WHEN json_valid(payload_json) THEN json_type(payload_json, '$.modelSelection') END AS selection_type,
+      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.modelSelection.options.reasoningEffort') END AS reasoning_effort,
+      CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.modelSelection.options.thinkingMode') END AS thinking_mode
+      FROM chat_execution_profiles WHERE chat_id=? ORDER BY rowid DESC LIMIT 1`),
     managedWorkspaceFlags: db.prepare(`SELECT
       json_extract(meta_json,'$.explicitOrdinaryRoot') AS explicit,
       json_extract(meta_json,'$.worktreeEnabled') AS enabled,
@@ -386,6 +390,15 @@ function stitchChat(row, children) {
   }
   const profile = getReadStmts(db).lastChatProfile.get(row.id);
   if (profile) chat.profileReference = { profileId: profile.profile_id, profileVersion: profile.profile_version };
+  // A managed chat's reasoning lives in its execution profile; the row's meta copy
+  // is whatever a window last saved and can trail a configure. Project the profile,
+  // as chat frames do, so a sessions refresh cannot revert the composer's choice.
+  if (chat.chatCommandVersion === 1 && profile?.selection_type === 'object') {
+    for (const [field, value] of [['reasoningEffort', profile.reasoning_effort], ['thinkingMode', profile.thinking_mode]]) {
+      if (typeof value === 'string' && value) chat[field] = value;
+      else delete chat[field];
+    }
+  }
 
   if (row.kind) chat.kind = row.kind;
   // Stored app_scope calendar/email (removed apps) is dropped.
