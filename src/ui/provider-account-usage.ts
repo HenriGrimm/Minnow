@@ -36,9 +36,11 @@ export function createProviderAccountUsageView(id: string, options: {
   let active = false;
   let revision = 0;
   let loading = false;
+  let refreshedAt = -Infinity, probedAt = -Infinity;
   const visible = () => !document.hidden && (options.visible?.() ?? root.isConnected);
   async function refresh(force = false): Promise<void> {
     if (!active || loading || !visible()) return;
+    refreshedAt = Date.now();
     loading = true;
     const current = ++revision;
     button.disabled = true;
@@ -80,6 +82,13 @@ export function createProviderAccountUsageView(id: string, options: {
     root, refresh,
     start() {
       if (!active) { active = true; document.addEventListener('visibilitychange', onVisible); }
+      else {
+        // The composer re-syncs its model trigger many times a turn, and each visibility
+        // probe forces layout mid-stream: probe every few seconds, refetch once a minute.
+        const now = Date.now();
+        if (now - refreshedAt < 60_000 || now - probedAt < 5_000) return;
+      }
+      probedAt = Date.now();
       void refresh();
     },
     stop() {

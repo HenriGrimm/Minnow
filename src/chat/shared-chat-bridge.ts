@@ -224,8 +224,12 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
     cancelPaint(state);
     const frame = state.frame;
     // Once tools run, the round's prose and thoughts are in the transcript and
-    // the tool row carries the spinner. A live row here would repeat both.
-    const toolsOnly = frame.live?.phase === 'tools' && !frame.live.lastDelta && !frame.live.lastThinking;
+    // the tool row carries the spinner. A live row here would repeat both. While
+    // the model is still writing a call (preparing) or it awaits dispatch (pending),
+    // nothing is saved yet: the live row is the turn's only sign of progress.
+    const stage = frame.live?.toolProgress?.stage;
+    const toolsOnly = frame.live?.phase === 'tools' && !frame.live.lastDelta && !frame.live.lastThinking &&
+      stage !== 'preparing' && stage !== 'pending';
     if (!frame.running || !frame.live || toolsOnly || (state.row && !state.row.wrap.isConnected)) {
       discardRow(state);
       if (!frame.running || !frame.live || toolsOnly) return;

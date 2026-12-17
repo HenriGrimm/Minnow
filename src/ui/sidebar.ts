@@ -74,7 +74,7 @@ import {
 import { notifyAskQuestionDisplayContextChanged } from '../chat/ask-question-display';
 import { syncAskQuestionModalOnChatSwitch } from './question-cards-modal';
 import {
-  paintChatHistoryPendingInForegroundShell,
+  scheduleChatHistoryPendingPaint,
   renderChatFromHistory,
   renderChatInForegroundShell,
   renderStatsForChat,
@@ -146,6 +146,7 @@ import {
 import { isMainColumnOverlaySuppressingChatDom } from './main-column-overlay';
 import { isShellOverlayOpen } from './shell-overlay-state';
 import { isTypingTarget } from './a11y/typing-target';
+import { setAttributeIfChanged } from './dom-write';
 
 /** Pointer dwell on a chat row before its transcript is prefetched. */
 const HOVER_PREFETCH_DELAY_MS = 150;
@@ -283,6 +284,20 @@ interface AppendChatRowOptions {
   onActivate?: (chat: Chat) => void;
   /** Override default deleteChat (e.g. Experts hub detail list refresh). */
   onDelete?: (chat: Chat) => void;
+  /** Extra description an agent row adds to its accessible label and tooltip. */
+  detail?: { label: string; title: string };
+}
+
+/** Accessible label and tooltip of a chat row. */
+function chatRowLabels(chat: Chat, options?: AppendChatRowOptions): { label: string; title: string } {
+  const inGroup = options?.inGroup === true;
+  const modelLabel = routerChatModelLabel(chat) || 'No model selected';
+  const codeChangeAria = inGroup ? '' : formatChatItemCodeChangeAria(chat);
+  // Typing does not rename the row: an unsent chat keeps its name until a reply titles it.
+  const label = inGroup ? chat.name : `${chat.name}, ${modelLabel}${codeChangeAria ? `, ${codeChangeAria}` : ''}`;
+  const title = [chat.name, modelLabel, codeChangeAria].filter(Boolean).join('\n');
+  const detail = options?.detail;
+  return detail ? { label: `${label}, ${detail.label}`, title: `${title}\n${detail.title}` } : { label, title };
 }
 
 /** Sidebar row highlight id. */
@@ -302,7 +317,10 @@ let agentClockTimer: ReturnType<typeof setInterval> | null = null;
 
 function tickAgentClocks(): void {
   const clocks = document.querySelectorAll<HTMLElement>('.chat-item-agent-clock[data-started-at]');
-  for (const clock of clocks) clock.textContent = formatWorkDuration(Math.max(0, Date.now() - Number(clock.dataset.startedAt)));
+  for (const clock of clocks) {
+    const text = formatWorkDuration(Math.max(0, Date.now() - Number(clock.dataset.startedAt)));
+    if (clock.textContent !== text) clock.textContent = text;
+  }
   if (!clocks.length && agentClockTimer != null) { clearInterval(agentClockTimer); agentClockTimer = null; }
 }
 
@@ -310,23 +328,21 @@ function tickAgentClocks(): void {
 function syncAgentClock(clock: HTMLElement, chat: Chat, state: AgentMarkState, label: string): void {
   const execution = chat.agentExecution;
   const startedAt = execution?.createdAt;
-  delete clock.dataset.startedAt;
-  clock.textContent = '';
-  if (state === 'queued' || state === 'waiting') {
-    clock.textContent = label;
-    return;
-  }
-  if (!startedAt) return;
-  if (state === 'running') {
-    clock.dataset.startedAt = String(startedAt);
-    clock.textContent = formatWorkDuration(Math.max(0, Date.now() - startedAt));
+  let text = '';
+  let ticking: string | null = null;
+  if (state === 'queued' || state === 'waiting') text = label;
+  else if (startedAt && state === 'running') {
+    ticking = String(startedAt);
+    text = formatWorkDuration(Math.max(0, Date.now() - startedAt));
     if (agentClockTimer == null && typeof setInterval === 'function') {
       agentClockTimer = setInterval(tickAgentClocks, 1000);
       (agentClockTimer as { unref?: () => void }).unref?.();
     }
-  } else if (execution?.settledAt && execution.settledAt >= startedAt) {
-    clock.textContent = formatWorkDuration(execution.settledAt - startedAt);
+  } else if (startedAt && execution?.settledAt && execution.settledAt >= startedAt) {
+    text = formatWorkDuration(execution.settledAt - startedAt);
   }
+  setAttributeIfChanged(clock, 'data-started-at', ticking);
+  if (clock.textContent !== text) clock.textContent = text;
 }
 
 /** The provider logo leads every row; the status dot rides on its corner. */
@@ -378,7 +394,7 @@ function syncChatItemTrailing(row: HTMLElement, chat: Chat): void {
     if (archived) action.append('Restore');
     action.title = archived ? 'Restore to Working' : 'Archive';
   }
-  action.setAttribute('aria-label', `${archived ? 'Restore' : 'Archive'} ${chat.name}`);
+  setAttributeIfChanged(action, 'aria-label', `${archived ? 'Restore' : 'Archive'} ${chat.name}`);
   // Archive view: the logo turns into a checkbox for bulk restore.
   if (!archived) { select?.remove(); return; }
   if (!select) {
@@ -395,8 +411,8 @@ function syncChatItemTrailing(row: HTMLElement, chat: Chat): void {
     titleRow.prepend(select);
   }
   const selected = selectedChatIds.has(chat.id);
-  select.setAttribute('aria-pressed', String(selected));
-  select.setAttribute('aria-label', `${selected ? 'Deselect' : 'Select'} ${chat.name}`);
+  setAttributeIfChanged(select, 'aria-pressed', String(selected));
+  setAttributeIfChanged(select, 'aria-label', `${selected ? 'Deselect' : 'Select'} ${chat.name}`);
 }
 
 // ── Archive feedback ─────────────────────────────────────────────────────────
@@ -482,14 +498,9 @@ function buildChatRow(
   const isActive = highlightChatId != null && chat.id === highlightChatId;
   const isSelected = selectedChatIds.has(chat.id);
   const inGroup = options?.inGroup === true;
-  const modelLabel = routerChatModelLabel(chat) || 'No model selected';
-  const codeChangeAria = inGroup ? '' : formatChatItemCodeChangeAria(chat);
   const isDraftOnly = getChatMessageCount(chat) === 0 && hasComposerDraft(chat);
-  // Typing does not rename the row: an unsent chat keeps its name until a reply titles it.
   const displayName = chat.name;
-  const rowLabel = inGroup
-    ? displayName
-    : `${displayName}, ${modelLabel}${codeChangeAria ? `, ${codeChangeAria}` : ''}`;
+  const labels = chatRowLabels(chat, options);
 
   const row = document.createElement('div');
   row.dataset.chatId = chat.id;
@@ -500,8 +511,8 @@ function buildChatRow(
     (isSelected ? ' chat-item-row--selected' : '') +
     (isDraftOnly ? ' chat-item-row--draft' : '');
   row.setAttribute('role', 'listitem');
-  row.setAttribute('aria-label', rowLabel);
-  row.title = [displayName, modelLabel, codeChangeAria].filter(Boolean).join('\n');
+  row.setAttribute('aria-label', labels.label);
+  row.title = labels.title;
   row.tabIndex = 0;
   const currentChat = () => sessionState?.chats.find(entry => entry.id === chat.id) ?? chat;
   const prefetchHistoryOnIntent = () => {
@@ -868,27 +879,22 @@ function syncChatRow(
   const isActive = highlightChatId != null && chat.id === highlightChatId;
   const isSelected = selectedChatIds.has(chat.id);
   const inGroup = options?.inGroup === true;
-  const modelLabel = routerChatModelLabel(chat) || 'No model selected';
-  const codeChangeAria = inGroup ? '' : formatChatItemCodeChangeAria(chat);
   const isDraftOnly = getChatMessageCount(chat) === 0 && hasComposerDraft(chat);
-  // Typing does not rename the row: an unsent chat keeps its name until a reply titles it.
   const displayName = chat.name;
-  const rowLabel = inGroup
-    ? displayName
-    : `${displayName}, ${modelLabel}${codeChangeAria ? `, ${codeChangeAria}` : ''}`;
+  const labels = chatRowLabels(chat, options);
 
   row.classList.toggle('active', isActive);
   row.classList.toggle('chat-item-row--in-group', inGroup);
   row.classList.toggle('chat-item-row--selected', isSelected);
   row.classList.toggle('chat-item-row--draft', isDraftOnly);
-  row.setAttribute('aria-label', rowLabel);
-  row.title = [displayName, modelLabel, codeChangeAria].filter(Boolean).join('\n');
+  setAttributeIfChanged(row, 'aria-label', labels.label);
+  setAttributeIfChanged(row, 'title', labels.title);
 
   const nameSpan = row.querySelector<HTMLElement>('.chat-item-name');
   if (nameSpan) {
-    nameSpan.textContent = displayName;
-    if (isDraftOnly) nameSpan.title = 'Unsent draft';
-    else nameSpan.removeAttribute('title');
+    // Rewriting equal text still swaps the text node, which restyles the page.
+    if (nameSpan.textContent !== displayName) nameSpan.textContent = displayName;
+    setAttributeIfChanged(nameSpan, 'title', isDraftOnly ? 'Unsent draft' : null);
   }
 
   syncChatItemWorktreeIcon(row, chat);
@@ -1108,12 +1114,13 @@ function agentSidebarBranches(list: HTMLElement, relationships: ChatRelationship
   }
   const take = (key: string, tag = 'div'): HTMLElement => {
     const node = existing.get(key) ?? document.createElement(tag);
-    node.dataset.agentKey = key; existing.delete(key); return node;
+    setAttributeIfChanged(node, 'data-agent-key', key); existing.delete(key); return node;
   };
   const button = (key: string, text: string, expanded: boolean | null, action: () => void): HTMLButtonElement => {
     const node = take(key, 'button') as HTMLButtonElement;
-    node.type = 'button'; node.className = 'chat-agent-disclosure'; node.textContent = text;
-    if (expanded !== null) node.setAttribute('aria-expanded', String(expanded));
+    setAttributeIfChanged(node, 'type', 'button'); node.className = 'chat-agent-disclosure';
+    if (node.textContent !== text) node.textContent = text;
+    if (expanded !== null) setAttributeIfChanged(node, 'aria-expanded', String(expanded));
     node.onclick = event => { event.stopPropagation(); action(); renderSidebar(); };
     return node;
   };
@@ -1126,18 +1133,24 @@ function agentSidebarBranches(list: HTMLElement, relationships: ChatRelationship
     for (let i = 0; i < jobs.length; i++) {
       const { chat, options, depth, output: nodes } = jobs[i]!;
       const child = Boolean(chat.agentConversation);
-      const row = takeRow(chat, child ? { ...options, draggable: false, pinnable: false } : options);
+      const status = child ? agentChatStatusLabel(chat, running) : '';
+      let rowOptions = options;
+      if (child) {
+        const missing = !relationships.parentById.has(chat.id) && Boolean(chat.agentConversation?.parentChatId || chat.agentConversation?.missingParent);
+        const described = [chat.agentTypeId, routerChatModelLabel(chat) || null, status, missing ? 'Parent unavailable' : null].filter(Boolean).join(' · ');
+        rowOptions = { ...options, draggable: false, pinnable: false, detail: { label: described, title: chatReadOnlyReason(chat) ?? described } };
+      }
+      const row = takeRow(chat, rowOptions);
       nodes.push(row);
       row.classList.toggle('chat-item-row--agent', child);
-      row.style.setProperty('--agent-depth', String(Math.min(depth, AGENT_VISUAL_DEPTH_LIMIT)));
+      const agentDepth = String(Math.min(depth, AGENT_VISUAL_DEPTH_LIMIT));
+      if (row.style.getPropertyValue('--agent-depth') !== agentDepth) row.style.setProperty('--agent-depth', agentDepth);
       if (child) {
         row.querySelector(':scope > .chat-item-agent-meta')?.remove();
         const titleRow = row.querySelector<HTMLElement>('.chat-item-title-row');
-        const missing = !relationships.parentById.has(chat.id) && Boolean(chat.agentConversation?.parentChatId || chat.agentConversation?.missingParent);
-        const status = agentChatStatusLabel(chat, running);
         const state = agentMarkStateFromLabel(status);
         // The logo carries the state; the right edge reads time, then a check once done.
-        row.dataset.agentState = state;
+        setAttributeIfChanged(row, 'data-agent-state', state);
         let clock = row.querySelector<HTMLElement>('.chat-item-agent-clock');
         if (!clock && titleRow) {
           clock = document.createElement('span'); clock.className = 'chat-item-agent-clock';
@@ -1149,9 +1162,6 @@ function agentSidebarBranches(list: HTMLElement, relationships: ChatRelationship
           done = createIcon('check', { className: 'chat-item-agent-done', size: 12 });
           titleRow.insertBefore(done, titleRow.querySelector('.chat-item-trailing'));
         } else if (state !== 'done') done?.remove();
-        const described = [chat.agentTypeId, routerChatModelLabel(chat) || null, status, missing ? 'Parent unavailable' : null].filter(Boolean).join(' · ');
-        row.setAttribute('aria-label', `${row.getAttribute('aria-label')}, ${described}`);
-        row.title += `\n${chatReadOnlyReason(chat) ?? described}`;
       } else {
         delete row.dataset.agentState;
         row.querySelector('.chat-item-agent-clock')?.remove();
@@ -1166,12 +1176,14 @@ function agentSidebarBranches(list: HTMLElement, relationships: ChatRelationship
       const toggle = button(`toggle:${chat.id}`, `${expanded ? '▾' : '▸'} ${children.length}`, expanded,
         () => expandedAgentChats.set(chat.id, !expanded));
       toggle.classList.add('chat-agent-toggle');
-      toggle.setAttribute('aria-label', `${expanded ? 'Collapse' : 'Expand'} ${children.length} agents of ${chat.name}`);
+      setAttributeIfChanged(toggle, 'aria-label', `${expanded ? 'Collapse' : 'Expand'} ${children.length} agents of ${chat.name}`);
       const titleRow = row.querySelector<HTMLElement>('.chat-item-title-row');
       if (titleRow && toggle.parentElement !== titleRow) titleRow.insertBefore(toggle, titleRow.querySelector('.chat-item-trailing'));
       if (!expanded) continue;
       const group = take(`children:${chat.id}`);
-      group.className = 'chat-agent-children'; group.style.setProperty('--agent-depth', String(Math.min(depth, AGENT_VISUAL_DEPTH_LIMIT))); group.setAttribute('role', 'group'); group.setAttribute('aria-label', `Agents of ${chat.name}`);
+      group.className = 'chat-agent-children';
+      if (group.style.getPropertyValue('--agent-depth') !== agentDepth) group.style.setProperty('--agent-depth', agentDepth);
+      setAttributeIfChanged(group, 'role', 'group'); setAttributeIfChanged(group, 'aria-label', `Agents of ${chat.name}`);
       nodes.push(group);
       const groupNodes: HTMLElement[] = [];
       pending.push({ parent: group, children: groupNodes });
@@ -1185,7 +1197,7 @@ function agentSidebarBranches(list: HTMLElement, relationships: ChatRelationship
           const more = button(`more:${key}`, `Show ${Math.min(AGENT_CHILD_PAGE_SIZE, sorted.length - limit)} more agents`, null,
             () => agentPageSizes.set(key, limit + AGENT_CHILD_PAGE_SIZE));
           more.classList.add('chat-agent-show-more');
-          more.dataset.agentMore = key;
+          setAttributeIfChanged(more, 'data-agent-more', key);
           trailing.push({ target, more });
         }
       };
@@ -1199,7 +1211,8 @@ function agentSidebarBranches(list: HTMLElement, relationships: ChatRelationship
         const previousNodes: HTMLElement[] = [previous];
         if (open) {
           const body = take(`previous-body:${chat.id}`);
-          body.className = 'chat-agent-previous'; body.setAttribute('role', 'group'); body.setAttribute('aria-label', `Previous agents of ${chat.name}`);
+          body.className = 'chat-agent-previous';
+          setAttributeIfChanged(body, 'role', 'group'); setAttributeIfChanged(body, 'aria-label', `Previous agents of ${chat.name}`);
           previousNodes.push(body);
           const bodyNodes: HTMLElement[] = [];
           pending.push({ parent: body, children: bodyNodes });
@@ -1271,14 +1284,14 @@ function syncSidebarChatViews(list: HTMLElement, workingCount: number, archivedC
     else list.after(nav);
   }
   const selected = list.dataset.chatView ?? 'working';
-  list.setAttribute('aria-label', selected === 'archive' ? 'Archived chats' : 'Working chats');
+  setAttributeIfChanged(list, 'aria-label', selected === 'archive' ? 'Archived chats' : 'Working chats');
   for (const button of nav.querySelectorAll<HTMLButtonElement>('button[data-chat-view]')) {
     const archived = button.dataset.chatView === 'archive';
     const count = archived ? archivedCount : workingCount;
-    button.setAttribute('aria-pressed', String(button.dataset.chatView === selected));
-    button.setAttribute('aria-label', `${archived ? 'Archive' : 'Working'} (${count})`);
+    setAttributeIfChanged(button, 'aria-pressed', String(button.dataset.chatView === selected));
+    setAttributeIfChanged(button, 'aria-label', `${archived ? 'Archive' : 'Working'} (${count})`);
     const badge = button.querySelector('.chat-list-view__count');
-    if (badge) badge.textContent = String(count);
+    if (badge && badge.textContent !== String(count)) badge.textContent = String(count);
   }
 }
 
@@ -1996,8 +2009,8 @@ export async function switchChat(id: string, isCurrent: () => boolean = () => tr
   rememberActivatedChat(chat);
   const historyPending = chat.historyLoaded === false;
   if (historyPending) {
-    paintChatHistoryPendingInForegroundShell();
-    await ensureChatHistoryLoaded(id);
+    const cancelPending = scheduleChatHistoryPendingPaint(() => sessionState?.activeId === id && isCurrent());
+    try { await ensureChatHistoryLoaded(id); } finally { cancelPending(); }
     if (!sessionState || sessionState.activeId !== id || !isCurrent()) return;
   }
   syncAskQuestionModalOnChatSwitch(prevActiveId, id);

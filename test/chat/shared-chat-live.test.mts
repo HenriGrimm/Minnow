@@ -11,7 +11,8 @@ import { setStorageModeForTests } from '../../src/config/storage-mode.ts';
 import { persistComposerDraftOnChat, applyComposerDraftForChat } from '../../src/ui/composer-draft.ts';
 import { sendMessageWithTools } from '../../src/chat/messaging.ts';
 import { stopGeneration } from '../../src/chat/stop-generation.ts';
-import { renderChatFromHistory } from '../../src/ui/messages.ts';
+import { renderChatFromHistory, scheduleChatHistoryPendingPaint } from '../../src/ui/messages.ts';
+import { beginFirstMessageSubmission, finishFirstMessageSubmission } from '../../src/chat/first-message-submission.ts';
 import { mountGraphiteNewThread } from '../../src/ui/graphite-new-thread.ts';
 import type { SharedChatFrame } from '../../src/chat/shared-chat-protocol.ts';
 import type { RemoteChatCommand } from '../../src/chat/remote-chat-client.ts';
@@ -319,6 +320,43 @@ test('pending input keeps human attribution and exact command identity when rend
   }
 });
 
+test('settling a turn keeps its painted rows and fills in the round stats in place', () => {
+  const chat = setup(); chat.chatCommandVersion = 1;
+  globalThis.fetch = async () => Response.json({ runs: [] });
+  chat.history = [{ role: 'user', content: 'Build it', commandId: 'c1' },
+    { role: 'assistant', content: 'Reading first.', tool_calls: [{ id: 't1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.ts"}' } }] },
+    { role: 'tool', tool_call_id: 't1', content: 'body' }];
+  renderChatFromHistory(chat);
+  const area = document.getElementById('chatArea')!;
+  const user = area.querySelector('.msg.user');
+  const round = area.querySelector('.msg.assistant[data-history-index="1"]');
+  assert.ok(user && round);
+  chat.history = [{ ...chat.history[0], workStatus: 'completed', workDurationMs: 4200 } as never,
+    { ...chat.history[1], stats: { tokens_per_second: 42.5 } } as never, chat.history[2],
+    { role: 'assistant', content: 'All done.' }];
+  renderChatFromHistory(chat);
+  assert.ok(area.querySelector('.msg.user') === user, 'settlement stamps append instead of rebuilding');
+  assert.ok(area.querySelector('.msg.assistant[data-history-index="1"]') === round);
+  assert.match(round!.querySelector('.msg-stats')?.textContent ?? '', /42\.5 tok\/s/);
+  assert.match(area.textContent ?? '', /All done\./);
+});
+
+test('a first message listed by the server before its send receipt returns is shown once', () => {
+  const chat = setup(); chat.chatCommandVersion = 1; chat.history = [];
+  globalThis.fetch = async () => Response.json({ runs: [] });
+  const provenance = { version: 1 as const, actor: 'human' as const, source: 'composer' as const, kind: 'human_message' as const };
+  beginFirstMessageSubmission(chat, { id: 'local-echo', text: 'Build it', createdAt: 1 });
+  try {
+    renderChatFromHistory(chat);
+    const echo = document.querySelector('.msg.user');
+    chat.pendingMessageQueue = [{ id: 'command-1', text: 'Build it', createdAt: 1, provenance }];
+    chat.agentPendingCommand = { commandId: 'command-1', runId: null, state: 'accepted', held: false };
+    renderChatFromHistory(chat);
+    assert.equal(document.querySelectorAll('.msg.user').length, 1);
+    assert.ok(document.querySelector('.msg.user') === echo, 'the painted echo stays in place');
+  } finally { finishFirstMessageSubmission(chat, 'local-echo'); }
+});
+
 test('running managed steering shows separate image bubbles immediately and replaces them once', () => {
   const chat = setup(); chat.chatCommandVersion = 1;
   globalThis.fetch = async () => Response.json({ runs: [] });
@@ -558,6 +596,53 @@ test('a model that goes back to thinking or calls a tool after its prose says so
     assert.notEqual(caret()?.style.display, 'none');
     assert.equal(step(), null);
   } finally { observer.dispose(); }
+});
+
+test('a tool call still being written keeps the live row up after its round prose is saved', async () => {
+  setup();
+  const observer = createSharedChatObserver(() => {});
+  const live = { lastDelta: '', lastThinking: '', toolCallCount: 1, phase: 'tools' as const, currentTool: 'save_file' };
+  const frame: SharedChatFrame = { chatId: CHAT, hostId: 'pc', sequence: 1, epoch: 'turn', running: true,
+    live: { ...live, toolProgress: { stage: 'preparing', argumentChars: 1200, fileName: 'night.ts' } } };
+  const detail = () => document.querySelector('.msg.assistant .stream-status:not(.hidden) .stream-status__detail')?.textContent?.trim() ?? null;
+  const frameDone = () => new Promise(resolve => window.requestAnimationFrame(resolve));
+  try {
+    await observer.receive(frame);
+    assert.equal(detail(), 'Preparing night.ts · 1,200 characters', 'nothing is saved yet: the live row is the only sign of progress');
+    await observer.receive({ ...frame, sequence: 2, live: { ...live, toolProgress: { stage: 'pending' } } });
+    await frameDone();
+    assert.equal(detail(), 'Pending save_file');
+    await observer.receive({ ...frame, sequence: 3, live: { ...live, toolProgress: { stage: 'running' } } });
+    await frameDone();
+    assert.equal(document.querySelector('.msg.assistant .stream-status'), null, 'a running tool carries its own spinner');
+  } finally { observer.dispose(); }
+});
+
+test('switching to a chat shows the loading placeholder only when its history takes longer than 150 ms', async () => {
+  const chat = setup();
+  renderChatFromHistory(chat);
+  const area = document.getElementById('chatArea')!;
+  const pending = () => area.querySelector('.chat-history-pending');
+  const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+  const cancelFast = scheduleChatHistoryPendingPaint(() => true);
+  await wait(100);
+  cancelFast();
+  await wait(100);
+  assert.equal(pending(), null, 'a fast read paints the chat without flashing the placeholder');
+  assert.match(area.textContent ?? '', /Build it/);
+
+  let current = false;
+  const cancelStale = scheduleChatHistoryPendingPaint(() => current);
+  await wait(200);
+  assert.equal(pending(), null, 'a switch that was superseded paints nothing');
+  cancelStale();
+
+  current = true;
+  const cancelSlow = scheduleChatHistoryPendingPaint(() => current);
+  await wait(200);
+  assert.ok(pending(), 'a slow read shows the placeholder');
+  cancelSlow();
 });
 
 test('a running tool shows its saved round once and a clock, not a second live "Thinking" copy', async () => {

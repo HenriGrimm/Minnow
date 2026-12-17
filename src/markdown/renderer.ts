@@ -259,7 +259,7 @@ function renderFull(
 
   if (streaming && streamCursor) {
     removeStreamingCarets(bubble);
-    bubble.appendChild(streamCursor);
+    placeStreamCursor(bubble, streamCursor);
   } else {
     removeStreamingCarets(bubble);
   }
@@ -359,7 +359,31 @@ function renderIncremental(
 
   initMarkdownLinkRouting();
 
-  if (streamCursor) bubble.appendChild(streamCursor);
+  if (streamCursor) placeStreamCursor(bubble, streamCursor);
+}
+
+const TEXT_BLOCK_TAGS = /^(?:P|LI|UL|OL|BLOCKQUOTE|H[1-6])$/;
+
+const ELEMENT_NODE = 1;
+const TEXT_NODE = 3;
+
+function lastContentChild(parent: Element): ChildNode | null {
+  let node = parent.lastChild;
+  while (node && node.nodeType === TEXT_NODE && !node.textContent?.trim()) node = node.previousSibling;
+  return node;
+}
+
+/**
+ * End the caret on the last line of text. After a block it would take a line of
+ * its own, and the reply would lose that line the moment it settles.
+ */
+function placeStreamCursor(bubble: HTMLElement, cursor: HTMLElement): void {
+  let host: Element = bubble;
+  for (let last = lastContentChild(host); last?.nodeType === ELEMENT_NODE && TEXT_BLOCK_TAGS.test((last as Element).tagName);
+    last = lastContentChild(host)) {
+    host = last as Element;
+  }
+  (/^(?:P|LI|H[1-6])$/.test(host.tagName) ? host : bubble).appendChild(cursor);
 }
 
 // ── Source blocks ────────────────────────────────────────────────────────────

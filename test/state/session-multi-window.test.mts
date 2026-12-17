@@ -47,6 +47,8 @@ class FakeSessionsStore {
   readonly writes: PatchBody[] = [];
   readonly recoveries: string[] = [];
   readonly summaryRequests: string[] = [];
+  /** Server-run chats and their transcript rewrite revisions, as summaries report them. */
+  readonly managed = new Map<string, number>();
 
   /** Another window wrote: the shared revision counter moves on. */
   advance(): void {
@@ -79,7 +81,8 @@ class FakeSessionsStore {
           chats: live
             .filter(([id]) => since == null || this.chatRevisions.get(id)! > since)
             .map(([id, name]) => ({ id, name,
-              workspacePath: id === THEIRS ? '/b' : '/a', modelId: 'm', updatedAt: 2, messageCount: 1 })),
+              workspacePath: id === THEIRS ? '/b' : '/a', modelId: 'm', updatedAt: 2, messageCount: 1,
+              ...(this.managed.has(id) ? { chatCommandVersion: 1, historyRewriteRevision: this.managed.get(id) } : {}) })),
         });
       }
       if (url.includes('/api/config/sessions/history/')) {
@@ -617,6 +620,21 @@ describe('multi-window session writes', () => {
   });
 });
 
+
+test('a background edit keeps a loaded server-run transcript until it is rewritten', async () => {
+  const store = new FakeSessionsStore(); store.managed.set(THEIRS, 0); await bootWindow(store);
+  await ensureChatHistoryLoaded(THEIRS);
+  const theirs = sessionState!.chats.find(chat => chat.id === THEIRS)!;
+  applySharedChatFrame(THEIRS, undefined, { start: 0, length: 1, messages: [{ role: 'assistant', content: 'Loaded reply' }] });
+  store.advanceChat(THEIRS);
+  assert.deepEqual(await refreshSessionsFromServer(), { changed: true, activeChanged: false });
+  assert.equal(theirs.name, 'Theirs updated elsewhere');
+  assert.equal(theirs.historyLoaded, true, 'switching back paints the loaded transcript, not a skeleton');
+  assert.equal(theirs.history[0].content, 'Loaded reply');
+  store.managed.set(THEIRS, 1); store.advanceChat(THEIRS);
+  await refreshSessionsFromServer();
+  assert.equal(theirs.historyLoaded, false, 'a rewritten transcript is read again');
+});
 
 test('a pre-promotion summary cannot downgrade a canonical root or replace its transcript', async () => {
   const store = new FakeSessionsStore(); await bootWindow(store);

@@ -1,6 +1,7 @@
 import { getActiveLoops, sessionState } from '../state/sessions';
 import type { Chat } from '../types';
 import { createIcon } from './icon';
+import { setAttributeIfChanged } from './dom-write';
 
 export type ChatItemLoopIconState = 'hidden' | 'running' | 'paused';
 
@@ -38,16 +39,11 @@ export function applyChatItemLoopIcon(
   state: ChatItemLoopIconState,
   chat?: Chat,
 ): void {
-  el.dataset.loopState = state;
-  el.hidden = state === 'hidden';
-  if (state === 'hidden' || !chat) {
-    el.removeAttribute('title');
-    el.removeAttribute('aria-label');
-    return;
-  }
-  const title = loopIconTitle(chat);
-  el.title = title;
-  el.setAttribute('aria-label', title);
+  setAttributeIfChanged(el, 'data-loop-state', state);
+  if (el.hidden !== (state === 'hidden')) el.hidden = state === 'hidden';
+  const title = state === 'hidden' || !chat ? null : loopIconTitle(chat);
+  setAttributeIfChanged(el, 'title', title);
+  setAttributeIfChanged(el, 'aria-label', title);
 }
 
 /** Refresh loop icons on every sidebar / rail chat row without rebuilding the list. */

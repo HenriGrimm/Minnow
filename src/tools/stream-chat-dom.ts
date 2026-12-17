@@ -9,7 +9,7 @@ import type { ThoughtBubbleController } from '../ui/thought-bubbles';
 export interface StreamDomHandles {
   wrap: HTMLDivElement;
   bubble: HTMLDivElement;
-  cursor: HTMLDivElement;
+  cursor: HTMLElement;
   streamStatus: StreamingStatusHandle;
 }
 

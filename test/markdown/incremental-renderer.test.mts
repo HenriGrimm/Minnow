@@ -352,6 +352,20 @@ describe('incremental assistant markdown render', () => {
     assert.equal(bubble.querySelector('.cursor--prose'), cursor);
   });
 
+  it('ends the streaming caret on the last line of text instead of a line of its own', async () => {
+    installWindow();
+    const { setAssistantBubbleContent } = await import('../../src/markdown/renderer.ts');
+    for (const [markdown, host] of [['One.\n\nTwo', 'P'], ['- a\n- b', 'LI'], ['1. a\n   - nested', 'LI'], ['## Heading', 'H2'],
+      ['> quoted', 'P'], ['```js\nconst x = 1;\n```', 'bubble'], ['| a |\n| - |\n| 1 |', 'bubble']]) {
+      const bubble = win.document.createElement('div');
+      const cursor = win.document.createElement('span');
+      cursor.className = 'cursor cursor--prose';
+      setAssistantBubbleContent(bubble, markdown, { streaming: true, streamCursor: cursor });
+      assert.equal(cursor.parentElement === bubble ? 'bubble' : cursor.parentElement?.tagName, host, markdown);
+      assert.equal(bubble.querySelectorAll('.cursor--prose').length, 1);
+    }
+  });
+
   it('finishStreamingBubbleRender strips the caret and a cancelled flush cannot restore it', async () => {
     installWindow();
     const {

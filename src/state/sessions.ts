@@ -26,7 +26,7 @@ import { DEFAULT_MODE_ID, normalizeModeId } from '../chat/modes/types';
 import { normalizePlanPath } from '../chat/plans/plan-path';
 import { normalizeWorkspacePath } from '../lib/normalize-workspace-path';
 import { isMinnowSandboxWorkspacePath } from '../lib/workspace-sandbox';
-import { paintChatHistoryPendingInForegroundShell } from '../ui/messages';
+import { scheduleChatHistoryPendingPaint } from '../ui/messages';
 import { notifySessionCreated } from '../webhooks/client';
 import { decodeModelSelectKey, type ModelSelectChatBinding } from '../lib/model-select-key';
 import {
@@ -889,6 +889,27 @@ export function applyChatDetail(chat: Chat, detail: ChatDetail): void {
   if (chat.tokenLedger === undefined && detail.tokenLedger !== undefined) chat.tokenLedger = detail.tokenLedger;
 }
 
+const LOADED_TRANSCRIPT_KEYS = ['history', 'historyLoaded', 'historyDigest', 'historyRewriteRevision', 'messageCount'] as const;
+const LOADED_DETAIL_KEYS = ['runs', 'subAgentRuns', 'terminalHistory', 'injectedContext', 'runnerTiming', 'tokenLedger'] as const;
+
+/**
+ * What a loaded server-run chat holds beyond its summary. Its saves carry only
+ * presentation fields, and the next frame it is watched by catches its transcript
+ * up (a tail splice, or a full read past a gap or rewrite), so a background edit
+ * must not unload it: switching back then paints at once instead of a skeleton.
+ */
+function loadedManagedDetail(local: Chat, incoming: Chat): PropertyDescriptorMap {
+  if (local.chatCommandVersion !== 1 || incoming.chatCommandVersion !== 1 || local.historyLoaded === false) return {};
+  if ((incoming.historyRewriteRevision ?? 0) > (local.historyRewriteRevision ?? 0)) return {};
+  const kept: PropertyDescriptorMap = {};
+  for (const key of [...LOADED_TRANSCRIPT_KEYS, ...LOADED_DETAIL_KEYS]) {
+    const fromSummary = (LOADED_DETAIL_KEYS as readonly string[]).includes(key) && Object.hasOwn(incoming, key);
+    const descriptor = Object.getOwnPropertyDescriptor(local, key);
+    if (descriptor && !fromSummary) kept[key] = descriptor;
+  }
+  return kept;
+}
+
 /** Mark every chat as fully loaded (whole-blob boot / flag-off path). */
 function markAllHistoriesLoaded(chats: Chat[]): void {
   for (const chat of chats) {
@@ -1241,8 +1262,8 @@ export async function activateChatById(id: string): Promise<void> {
   rememberActivatedChat(chat);
   scheduleSaveSessions();
   if (chat.historyLoaded === false) {
-    paintChatHistoryPendingInForegroundShell();
-    await ensureChatHistoryLoaded(id);
+    const cancelPending = scheduleChatHistoryPendingPaint(() => sessionState?.activeId === id);
+    try { await ensureChatHistoryLoaded(id); } finally { cancelPending(); }
   }
 }
 
@@ -1786,9 +1807,10 @@ export async function refreshSessionsFromServer(signal?: AbortSignal): Promise<{
     if (local?.chatCommandVersion === 1 && chat.chatCommandVersion !== 1) { deferred = true; continue; }
     if (local && protectedChat(local)) { deferred = true; continue; }
     if (local) {
+      const kept = id === activeId ? {} : loadedManagedDetail(local, chat);
       for (const key of Object.keys(local)) delete (local as unknown as Record<string, unknown>)[key];
       // Copy descriptors, not values: an unloaded row keeps its lazy `history` accessor unread.
-      Object.defineProperties(local, Object.getOwnPropertyDescriptors(chat));
+      Object.defineProperties(local, { ...Object.getOwnPropertyDescriptors(chat), ...kept });
     } else {
       state.chats.push(chat);
     }

@@ -52,8 +52,11 @@ export function getPendingTranscriptMessages(chat: Chat): QueuedComposerMessage[
     !chat.history.some(message => message.role === 'user' && message.commandId === item.id));
   if (chat.pendingSteerMessage?.trim()) items.unshift({ id: 'legacy-steer', text: chat.pendingSteerMessage.trim(), createdAt: 0, kind: 'steer' });
   const sending = getSendingManagedMessage(chat);
-  if (sending && !items.includes(sending)) items.unshift(sending);
   const submitted = getFirstMessageSubmission(chat);
+  // The first message's local echo is that same input: until the send's receipt
+  // returns it still has its local id, while a server frame may already list the
+  // input under its command id. Show it once, in the bubble already painted.
+  if (sending && !submitted && !items.includes(sending)) items.unshift(sending);
   if (submitted && !items.some(item => item.id === submitted.id)) items.unshift(submitted);
   return items;
 }

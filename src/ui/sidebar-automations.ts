@@ -64,6 +64,8 @@ export interface AutomationsGroupHooks {
   rerender: () => void;
 }
 
+const builtSignatures = new WeakMap<HTMLElement, string>();
+
 /** The group, reused across renders; hidden when there is nothing to show or the person hid it. */
 export function takeAutomationsGroup(list: HTMLElement, rows: readonly AutomationSidebarRow[], hooks: AutomationsGroupHooks): HTMLElement {
   let section = list.querySelector<HTMLElement>(':scope > #sidebarAutomations');
@@ -74,8 +76,13 @@ export function takeAutomationsGroup(list: HTMLElement, rows: readonly Automatio
     section.setAttribute('aria-label', 'Automations');
   }
   const prefs = readAutomationsGroupPrefs();
-  section.hidden = prefs.hidden || rows.length === 0;
-  if (section.hidden) { section.replaceChildren(); return section; }
+  const hidden = prefs.hidden || rows.length === 0;
+  if (section.hidden !== hidden) section.hidden = hidden;
+  // The sidebar repaints several times a second while chats run; rebuild only when the group changed.
+  const signature = hidden ? '' : JSON.stringify([prefs, rows]);
+  if (builtSignatures.get(section) === signature) return section;
+  builtSignatures.set(section, signature);
+  if (hidden) { section.replaceChildren(); return section; }
 
   const head = document.createElement('div');
   head.className = 'sidebar-automations__head';

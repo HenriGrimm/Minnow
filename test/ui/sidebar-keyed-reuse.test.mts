@@ -180,4 +180,34 @@ describe('sidebar keyed reuse (MIN-584)', () => {
     assert.equal(second?.querySelector('.chat-item-name')?.textContent, 'Alpha renamed');
     assert.equal(list.querySelectorAll('.chat-item-row').length, 2);
   });
+
+  test('repainting rows that have not changed writes nothing to them', () => {
+    const list = setupList();
+    setWorkspaceFromServer({ path: WS, label: 'ws', isDefault: false });
+    const idle = listedChat('Idle', 'idle');
+    const running = listedChat('Running', 'running');
+    running.chatCommandVersion = 1;
+    running.agentExecution = { executionId: 'run', status: 'running', startedAt: Date.now() - 5_000 } as Chat['agentExecution'];
+    const agent = listedChat('Agent', 'agent');
+    agent.chatCommandVersion = 1;
+    agent.agentConversation = { version: 1, childChatId: agent.id, parentChatId: running.id,
+      rootChatId: running.id, journalOwnerId: running.id, origin: 'delegated', createdAt: 1 };
+    agent.agentExecution = { executionId: 'agent-run', status: 'running', startedAt: Date.now() - 2_000 } as Chat['agentExecution'];
+    setSessionStateForTests({ ...defaultSessionState(), chats: [idle, running, agent], activeId: idle.id });
+    renderSidebar();
+    syncChatItemDotsInDom();
+    const agentRow = list.querySelector<HTMLElement>('[data-chat-id="agent"]')!;
+    const agentLabel = agentRow.getAttribute('aria-label');
+    const observer = new activeWindow!.MutationObserver(() => {});
+    observer.observe(list, { subtree: true, attributes: true, childList: true, characterData: true });
+    renderSidebar();
+    syncChatItemDotsInDom();
+    // happy-dom's classList.toggle rewrites `class` even when nothing changes; Chromium does not.
+    const writes = observer.takeRecords().filter(record => record.attributeName !== 'class')
+      .map(record => `${(record.target as unknown as Element).className} ${record.type} ${record.attributeName ?? ''}`);
+    observer.disconnect();
+    assert.deepEqual(writes, [], 'a streaming chat re-syncs every row several times a second');
+    assert.equal(agentRow.getAttribute('aria-label'), agentLabel);
+    assert.equal(agentLabel?.split('Agent, ').length, 2, 'the agent description is added once');
+  });
 });

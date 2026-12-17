@@ -10,7 +10,7 @@ import { isHubMounted, renderHub, refreshHubLiveData, teardownHub } from './hub'
 import { compactAppendedWork, createWorkRange, indexWorkRanges, type WorkRange } from './history-work-range';
 import { switchHistoryPosition } from './history-position';
 import { mountHistoryPager } from './history-pager';
-import { chatHistoryAppendStart, forgetChatSurface, rememberChatSurface, retainedChatHistoryStart } from './chat-surface-state';
+import { chatHistoryAppendStart, forgetChatSurface, rememberChatSurface, retainedChatHistoryStart, settledMetricRows } from './chat-surface-state';
 import { getTranscriptScroller } from './transcript-scroll';
 import { teardownCodeBrainMapBeforeChatPaint } from './code-brain-map';
 import { queryCodeMapChatHost } from './code-map/chat-state';
@@ -226,6 +226,15 @@ export function paintChatTranscriptHistoryPending(mount?: string | HTMLElement):
     area.classList.remove('chat-area--hub');
     area.replaceChildren(buildChatHistoryPendingMarker());
   });
+}
+
+/** A read that lands within this keeps the previous transcript up instead of flashing a placeholder. */
+const HISTORY_PENDING_GRACE_MS = 150;
+
+/** Paint the pending-history marker only if the read outlasts a short grace; returns its cancel. */
+export function scheduleChatHistoryPendingPaint(isCurrent: () => boolean): () => void {
+  const timer = window.setTimeout(() => { if (isCurrent()) paintChatHistoryPendingInForegroundShell(); }, HISTORY_PENDING_GRACE_MS);
+  return () => window.clearTimeout(timer);
 }
 
 /** Route pending transcript paint to the active foreground shell (Code / Chat app / desktop). */
@@ -858,6 +867,11 @@ export function renderChatFromHistory(chat: Chat, mount?: string | HTMLElement):
   if (appendStart !== undefined) {
     const update = () => {
       const sending = area.querySelector(':scope > .msg--sending-status');
+      for (const index of settledMetricRows(area, chat)) {
+        const message = chat.history[index];
+        const row = area.querySelector<HTMLElement>(`.msg.assistant[data-history-index="${index}"]`);
+        if (row && message.role === 'assistant') refreshMessageMetricSlots(row, message.stats, message.usage);
+      }
       if (chat.history.length > appendStart) {
         removeStaleLiveStreamingRows(area);
         const [renderCtx, ranges] = refreshMountedContext(area, chat);
@@ -1249,7 +1263,7 @@ export function appendBubble(
 export interface StreamingAssistantRow {
   wrap: HTMLDivElement;
   bubble: HTMLDivElement;
-  cursor: HTMLDivElement;
+  cursor: HTMLElement;
   streamStatus: StreamingStatusHandle;
 }
 
@@ -1356,7 +1370,8 @@ export function createChatStreamingRow(
   const bubble = document.createElement('div');
   bubble.className = 'msg-bubble msg-bubble--awaiting';
 
-  const cursor = document.createElement('div');
+  // Inline: the renderer ends it inside the last paragraph or list item.
+  const cursor = document.createElement('span');
   cursor.className = `cursor ${STREAMING_CARET_CLASS}`;
   cursor.setAttribute('aria-hidden', 'true');
 
@@ -1460,6 +1475,16 @@ export function appendMessageMetricSlots(wrap: HTMLElement, stats?: Stats, usage
     row.append(chip);
   }
   if (row.childElementCount) wrap.append(row);
+}
+
+/** Settle a painted row's metrics in place: a round's stats arrive after its row is shown. */
+function refreshMessageMetricSlots(wrap: HTMLElement, stats?: Stats, usage?: Usage): void {
+  const previous = wrap.querySelector(':scope > .msg-stats');
+  const before = previous?.nextSibling ?? wrap.querySelector(':scope > .message-actions__trigger');
+  previous?.remove();
+  appendMessageMetricSlots(wrap, stats, usage);
+  const row = wrap.querySelector(':scope > .msg-stats');
+  if (row && before?.parentNode === wrap) wrap.insertBefore(row, before);
 }
 
 /** Clear the active chat's message history (session row remains). */

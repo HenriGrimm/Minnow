@@ -76,3 +76,22 @@ test('hidden requests skipped and stopped views ignore late replies', async () =
     assert.equal(view.root.querySelector('strong'), null);
   } finally { view.stop(); win.close(); Reflect.deleteProperty(globalThis, 'document'); }
 });
+
+test('repeated starts from composer syncs probe visibility sparingly and refetch once a minute', async () => {
+  const win = new Window();
+  globalThis.document = win.document as unknown as Document;
+  const now = Date.now;
+  let time = now(), probes = 0, calls = 0;
+  Date.now = () => time;
+  const view = createProviderAccountUsageView('sync', { visible: () => { probes++; return true; },
+    request: async () => { calls++; return snapshot; } });
+  try {
+    view.start(); await tick();
+    for (let i = 0; i < 50; i++) view.start();
+    await tick();
+    assert.deepEqual({ probes, calls }, { probes: 1, calls: 1 });
+    time += 60_001;
+    view.start(); await tick();
+    assert.deepEqual({ probes, calls }, { probes: 2, calls: 2 });
+  } finally { Date.now = now; view.stop(); win.close(); Reflect.deleteProperty(globalThis, 'document'); }
+});

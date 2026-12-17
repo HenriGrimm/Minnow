@@ -16,6 +16,21 @@ interface MountedChat {
 
 const mounted = new WeakMap<HTMLElement, MountedChat>();
 const contentOf = (row: Message | undefined): unknown => row && 'content' in row ? row.content : undefined;
+// Fields settled after a row is first shown: the turn's outcome and duration on its
+// opening input (read only by the work summary, which the append path re-syncs), and
+// a round's stats and usage on its assistant row (updated in place).
+const SETTLED_LATER: Partial<Record<Message['role'], readonly string[]>> = {
+  user: ['workStatus', 'workDurationMs'], assistant: ['stats', 'usage'],
+};
+const withoutSettled = (row: Message | undefined): unknown => {
+  const keys = row && SETTLED_LATER[row.role];
+  if (!keys) return row;
+  const rest: Record<string, unknown> = { ...row };
+  for (const key of keys) delete rest[key];
+  return rest;
+};
+const sameMessage = (prior: Message | undefined, next: Message | undefined): boolean => prior === next ||
+  JSON.stringify(withoutSettled(prior)) === JSON.stringify(withoutSettled(next));
 
 /** Track only the currently mounted view; no detached transcript DOM is retained. */
 export function rememberChatSurface(area: HTMLElement, chat: Chat): void {
@@ -41,10 +56,24 @@ export function chatHistoryAppendStart(area: HTMLElement, chat: Chat): number | 
     const prior = messages[i - start];
     // Only the transmitted tail normally changes identity. Avoid duplicating
     // the entire loaded transcript as JSON on every cold mount.
-    if (prior !== chat.history[i] && JSON.stringify(prior) !== JSON.stringify(chat.history[i])) return;
+    if (!sameMessage(prior, chat.history[i])) return;
   }
   if (chat.history.slice(state.length).some(message => message.role === 'context' || message.role === 'injection')) return;
   return state.length;
+}
+
+/** Mounted assistant rows whose stats or usage settled after they were painted. */
+export function settledMetricRows(area: HTMLElement, chat: Chat): number[] {
+  const state = mounted.get(area);
+  if (!state?.transcript || state.chat !== chat) return [];
+  const { start, messages } = state.transcript;
+  const rows: number[] = [];
+  for (let i = start; i < Math.min(state.length, chat.history.length); i++) {
+    const prior = messages[i - start], next = chat.history[i];
+    if (prior === next || next?.role !== 'assistant' || prior?.role !== 'assistant') continue;
+    if (JSON.stringify(prior.stats) !== JSON.stringify(next.stats) || JSON.stringify(prior.usage) !== JSON.stringify(next.usage)) rows.push(i);
+  }
+  return rows;
 }
 
 export function forgetChatSurface(area: HTMLElement): void {

@@ -245,6 +245,29 @@ test('running tools drop the saved round prose and thinking from the live frame 
   assert.equal(live(), null);
 });
 
+test('dispatch and each tool result publish the saved round with the live frame that drops its prose', async t => {
+  const f = fixture(t), fence = f.claim();
+  const event = value => f.presentation.onEvent({ chatId: 'chat', executionId: fence.executionId, event: value });
+  f.presentation.subscribe({ projectId: 'project', chatId: 'chat', send: () => {} });
+  event({ type: 'round_start' });
+  event({ type: 'delta', text: 'Reading the file first.' });
+  event({ type: 'tool_call', id: 'call-1', name: 'read_file' });
+  await new Promise(resolve => setTimeout(resolve, 20)); // the round-start frame has gone out
+  f.repository.appendMessage('chat', { role: 'assistant', content: 'Reading the file first.',
+    tool_calls: [{ id: 'call-1', type: 'function', function: { name: 'read_file', arguments: '{}' } }] }, { fence, messageId: 'round' });
+  const dispatched = notification(f.presentation, { projectId: 'project', chatId: 'chat' }, value => value.frame?.live?.phase === 'tools');
+  event({ type: 'tool_dispatch', id: 'call-1', name: 'read_file' });
+  const frame = (await dispatched.promise).frame; dispatched.dispose();
+  assert.equal(frame.live.lastDelta, '');
+  assert.equal(frame.history.messages.at(-1).content, 'Reading the file first.', 'the saved round replaces the dropped live prose');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  f.repository.appendMessage('chat', { role: 'tool', tool_call_id: 'call-1', content: 'file body' }, { fence, messageId: 'result' });
+  const settled = notification(f.presentation, { projectId: 'project', chatId: 'chat' }, value => value.frame?.history?.messages.at(-1)?.role === 'tool');
+  event({ type: 'tool_result', id: 'call-1', name: 'read_file' });
+  assert.equal((await settled.promise).frame.history.messages.at(-1).content, 'file body');
+  settled.dispose();
+});
+
 test('a round queued behind busy CLI slots says so until the CLI starts', t => {
   const f = fixture(t), fence = f.claim();
   const event = value => f.presentation.onEvent({ chatId: 'chat', executionId: fence.executionId, event: value });

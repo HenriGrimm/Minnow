@@ -15,6 +15,7 @@ import { buildAnswerEntries, type AskQuestionAnswerDraft } from './question-card
 import { syncChatItemDotsInDom } from './chat-item-dot';
 import { fillProducerLogo } from './agent-model-mark';
 import { createIcon } from './icon';
+import { setAttributeIfChanged } from './dom-write';
 
 export interface NeedsYouHooks {
   /** Repaint the sidebar once requests load or an answer lands. */
@@ -279,16 +280,17 @@ export function syncSidebarNeedsYou(section: HTMLElement, chats: readonly Chat[]
     nodes.push(line);
   }
 
-  section.hidden = nodes.length === 0;
+  // The sidebar re-syncs this every few frames while chats run: write only what changed.
+  if (section.hidden !== (nodes.length === 0)) section.hidden = nodes.length === 0;
   let header = section.querySelector<HTMLElement>(':scope > .needs-you__head');
   if (!header) {
     header = el('div', 'needs-you__head');
     header.append(el('span', 'needs-you__title', 'Needs you'), el('span', 'needs-you__count'));
   }
   const count = header.querySelector<HTMLElement>('.needs-you__count')!;
-  count.textContent = String(openCount);
-  count.hidden = openCount === 0;
-  section.setAttribute('aria-label', openCount ? `Needs you, ${openCount} waiting` : 'Needs you');
+  if (count.textContent !== String(openCount)) count.textContent = String(openCount);
+  if (count.hidden !== (openCount === 0)) count.hidden = openCount === 0;
+  setAttributeIfChanged(section, 'aria-label', openCount ? `Needs you, ${openCount} waiting` : 'Needs you');
   const desired = [header, ...nodes];
   if (desired.length !== section.children.length || desired.some((node, index) => section.children[index] !== node)) {
     section.replaceChildren(...desired);

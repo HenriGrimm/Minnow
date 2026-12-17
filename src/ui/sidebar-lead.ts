@@ -72,7 +72,7 @@ export function takeLeadRow(list: HTMLElement, chats: readonly Chat[], workspace
     section.className = 'sidebar-lead';
     section.setAttribute('aria-label', 'Workspace Lead');
   }
-  section.hidden = !workspacePath;
+  if (section.hidden !== !workspacePath) section.hidden = !workspacePath;
   if (section.hidden) { section.replaceChildren(); return section; }
   const lead = findWorkspaceLead(chats, workspacePath);
   const name = workspaceName(workspacePath);
@@ -129,6 +129,10 @@ export function takeLeadRow(list: HTMLElement, chats: readonly Chat[], workspace
       button.addEventListener('contextmenu', (event) => { event.preventDefault(); menu(lead.id, event.clientX, event.clientY); });
     }
   }
+  // The sidebar repaints several times a second while chats run. Keep the painted row when it
+  // reads the same: its listeners call the same hooks for the same Lead.
+  const current = section.firstElementChild;
+  if (section.childElementCount === 1 && current?.isEqualNode(button)) return section;
   section.replaceChildren(button);
   return section;
 }

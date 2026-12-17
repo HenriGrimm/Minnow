@@ -201,6 +201,7 @@ import { hasViewWorkspace } from './state/view-workspace';
 import { applyAppWindowBoot, isAppWindowRenderer } from './os/app-window';
 import { initElectronTrayBridge } from './electron-tray-bridge';
 import { installAppDialogs } from './ui/app-dialog';
+import { createPaintThrottle } from './ui/paint-throttle';
 import { initializeCompanionAccess } from './companion/bootstrap';
 import { applyMobileShellRootClass, isMobileShell } from './mobile/mode';
 import { registerShellServiceWorker } from './boot/service-worker';
@@ -357,16 +358,17 @@ export async function initApp(): Promise<void> {
       document.documentElement.classList.remove('welcome-pending');
     }
   }
-  let chromePending = false;
-  const scheduleChrome = () => {
-    if (chromePending || isRenderIdle()) return;
-    chromePending = true;
+  // A streaming chat sends a frame every 40 ms. The sidebar and hub only show its
+  // state and re-sync every row, so they follow at most five times a second: the
+  // first change paints at once, later ones land together at the end of the interval.
+  // Chat switches and sends repaint the sidebar themselves.
+  const CHROME_INTERVAL_MS = 200;
+  const paintChrome = createPaintThrottle(CHROME_INTERVAL_MS, () => {
+    if (isRenderIdle()) return;
     scheduleRenderSidebar();
-    requestAnimationFrame(() => {
-      chromePending = false;
-      if (!isRenderIdle()) refreshHubLiveData();
-    });
-  };
+    requestAnimationFrame(() => { if (!isRenderIdle()) refreshHubLiveData(); });
+  });
+  const scheduleChrome = () => { if (!isRenderIdle()) paintChrome(); };
   subscribeRenderIdle(idle => { if (!idle) scheduleChrome(); });
   const renderSharedSessionChanges = (activeChanged: boolean) => {
     scheduleChrome();

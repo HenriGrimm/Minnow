@@ -176,7 +176,10 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
         state.roundOpen = false;
         state.tool = null;
       }
-      changed(chatId, event.type === 'round_end' || event.type === 'round_start');
+      // Dispatch drops the live prose because the round's message is saved: send that
+      // message with it, or viewers see neither until the tools finish. Results land
+      // in the transcript one by one, so their rows can settle as they arrive.
+      changed(chatId, ['round_end', 'round_start', 'tool_dispatch', 'tool_result'].includes(event.type));
     },
     onServiceEvent(event) {
       // Configuration changes placement/model controls, never transcript content.

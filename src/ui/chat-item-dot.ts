@@ -3,6 +3,7 @@ import { chatAwaitingUserInputTool } from '../chat/incomplete-tool-batch';
 import { getActiveChat, markChatDirty, sessionState } from '../state/sessions';
 import type { Chat } from '../types';
 import { projectChatRelationships } from '../state/chat-relationships';
+import { setAttributeIfChanged } from './dom-write';
 
 /** Ephemeral "last time user viewed this chat" for unread detection (not persisted). */
 const chatLastOpenedAt = new Map<string, number>();
@@ -143,20 +144,12 @@ export function applyChatItemDotClasses(
   state: ChatItemDotState,
   rowEl?: HTMLElement | null,
 ): void {
-  dotEl.dataset.dotState = state;
-  dotEl.hidden = state === 'idle';
+  // The sidebar re-syncs every row while chats run: write only what changed.
+  setAttributeIfChanged(dotEl, 'data-dot-state', state);
+  if (dotEl.hidden !== (state === 'idle')) dotEl.hidden = state === 'idle';
   if (rowEl) {
-    if (state === 'idle') {
-      delete rowEl.dataset.dotState;
-      rowEl.removeAttribute('aria-busy');
-    } else {
-      rowEl.dataset.dotState = state;
-      if (state === 'working') {
-        rowEl.setAttribute('aria-busy', 'true');
-      } else {
-        rowEl.removeAttribute('aria-busy');
-      }
-    }
+    setAttributeIfChanged(rowEl, 'data-dot-state', state === 'idle' ? null : state);
+    setAttributeIfChanged(rowEl, 'aria-busy', state === 'working' ? 'true' : null);
   }
   const existing = dotEl.querySelector('.chat-item-dot__spinner');
   if (state === 'working') {
@@ -220,22 +213,14 @@ export function syncChatItemDotsInDom(): void {
     const chat = chatById.get(id);
     if (!chat) continue;
     const dotState = attention.get(chat.id) ?? resolveChatItemDotState(chat, ctx);
-    row.dataset.agentAttention = dotState;
+    setAttributeIfChanged(row, 'data-agent-attention', dotState);
     const inGroup = row.classList.contains('chat-item-row--in-group');
     const dot = row.querySelector('.chat-item-dot');
     if (inGroup) {
       dot?.remove();
-      if (isChatItemDotVisible(dotState) || dotState === 'working') {
-        row.dataset.dotState = dotState;
-        if (dotState === 'working') {
-          row.setAttribute('aria-busy', 'true');
-        } else {
-          row.removeAttribute('aria-busy');
-        }
-      } else {
-        delete row.dataset.dotState;
-        row.removeAttribute('aria-busy');
-      }
+      const shown = isChatItemDotVisible(dotState) || dotState === 'working';
+      setAttributeIfChanged(row, 'data-dot-state', shown ? dotState : null);
+      setAttributeIfChanged(row, 'aria-busy', dotState === 'working' ? 'true' : null);
       continue;
     }
     if (!(dot instanceof HTMLElement)) continue;
