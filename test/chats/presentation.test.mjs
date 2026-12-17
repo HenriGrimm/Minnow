@@ -223,6 +223,28 @@ test('argument generation, pending approval and actual dispatch have separate li
   assert.equal(live().currentTool, null);
 });
 
+test('running tools drop the saved round prose and thinking from the live frame and stamp the call', t => {
+  const f = fixture(t), fence = f.claim();
+  const event = value => f.presentation.onEvent({ chatId: 'chat', executionId: fence.executionId, event: value });
+  const live = () => f.presentation.frame('chat').live;
+  event({ type: 'round_start' });
+  event({ type: 'phase', phase: 'thinking' });
+  event({ type: 'thinking', text: 'Run the suites next.' });
+  event({ type: 'delta', text: 'tsc passes. Next I will run the UI suites:' });
+  event({ type: 'tool_call', id: 'call-1', name: 'execute_command' });
+  assert.equal(live().lastDelta, 'tsc passes. Next I will run the UI suites:', 'the message is not saved until dispatch');
+  event({ type: 'tool_dispatch', id: 'call-1', name: 'execute_command' });
+  assert.equal(live().lastDelta, '');
+  assert.equal(live().lastThinking, '');
+  assert.equal(live().phase, 'tools');
+  assert.equal(live().currentTool, 'execute_command');
+  assert.deepEqual(live().toolProgress, { stage: 'running', startedAt: 1000, toolCallId: 'call-1' });
+  event({ type: 'tool_result', id: 'call-1', name: 'execute_command' });
+  assert.equal(live().phase, 'tools', 'no stale "Thinking" between the result and the next round');
+  event({ type: 'round_end', text: 'tsc passes.', toolCallCount: 1 });
+  assert.equal(live(), null);
+});
+
 test('a round queued behind busy CLI slots says so until the CLI starts', t => {
   const f = fixture(t), fence = f.claim();
   const event = value => f.presentation.onEvent({ chatId: 'chat', executionId: fence.executionId, event: value });

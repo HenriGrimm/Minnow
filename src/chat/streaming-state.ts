@@ -90,7 +90,9 @@ export interface ChatStreamText {
   reasoningFormat?: 'summary';
   phase?: string;
   currentTool?: string | null;
-  toolProgress?: { stage: 'preparing' | 'pending' | 'running'; argumentChars?: number; fileName?: string };
+  toolProgress?: { stage: 'preparing' | 'pending' | 'running'; argumentChars?: number; fileName?: string;
+    /** Set while running: the call being executed and when the server dispatched it. */
+    toolCallId?: string; startedAt?: number };
   /** Set while phase is `waiting_for_capacity`: every slot of a CLI provider is busy. */
   capacity?: { cli: string; limit: number | null; ahead: number };
   epoch?: string;
