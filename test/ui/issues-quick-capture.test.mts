@@ -175,7 +175,9 @@ test('thread capture uses Issues taxonomy and keeps the chosen properties in the
     assert.equal(document.querySelector('.issues-labels-popover'), null);
     assert.ok(panel.isConnected);
     panel.querySelector<HTMLInputElement>('[type="checkbox"]')!.checked = false;
-    panel.querySelector<HTMLButtonElement>('.mn-capture__cancel')!.click();
+    // Esc keeps the draft for next time; Cancel discards it.
+    document.dispatchEvent(new dom.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }) as unknown as Event);
+    assert.equal(panel.isConnected, false);
 
     const restored = openThreadCapture();
     assert.ok(restored.querySelector('[aria-label="Type: Incident"]'));
