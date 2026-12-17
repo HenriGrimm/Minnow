@@ -70,6 +70,8 @@ const LEAD_TOOLS = new Set([
   'chat_create', 'chat_send', 'chat_stop', 'chat_retry_worktree',
   'issue_add', 'issue_update', 'issue_link', 'issue_comment', 'issue_assign', 'issue_unlink', 'issue_move',
   'bug_add', 'bug_update', 'memory_save', 'memory_forget',
+  // Standing work for the workspace is coordination too; each change still needs approval.
+  'automation_create', 'automation_update', 'automation_run', 'automation_delete',
 ]);
 
 /** Command runners the Lead never uses, even read-only: investigating is a chat's job. */
@@ -118,6 +120,7 @@ const NO_EFFECT_TOOLS = new Set([
   'agent_capabilities', 'chat_list', 'chat_read', 'chat_wait',
   'spawn_sub_agent', 'cancel_sub_agent', 'list_sub_agents', 'get_sub_agent_status', 'agent',
   'issue_get_state', 'issue_search', 'bug_get_state',
+  'automation_list',
   'memory_search', 'memory_read',
   'minnow_docs_search', 'minnow_docs_read', 'minnow_docs_list',
   'fluid_rewatch', 'fluid_events',
@@ -186,6 +189,8 @@ const NETWORK_TARGET_RISK = {
 const REMOTE_WRITE_TOOLS = new Set([
   'action_run', 'action_cancel', 'action_command', 'release_manage', 'release_asset',
 ]);
+
+const AUTOMATION_WRITE_TOOLS = new Set(['automation_create', 'automation_update', 'automation_run', 'automation_delete']);
 
 const SETTINGS_TOOLS = new Set(['update_settings', 'update_appearance', 'upload_appearance_asset', 'plugin_manage']);
 
@@ -1230,6 +1235,25 @@ export function classifyToolCall(name, args = {}, options = {}) {
     action.title = name === 'chat_create' ? 'Create a new chat' : name === 'chat_send' ? 'Send work to another chat'
       : name === 'chat_stop' ? 'Stop another chat' : 'Retry assigned worktree setup';
     action.detail = shortArgs(a);
+    return action;
+  }
+
+  // Automations keep running after the chat ends, so every change is high risk:
+  // Manual and Auto always ask, with no chat grant to skip it; Full access allows (#1472).
+  if (AUTOMATION_WRITE_TOOLS.has(name)) {
+    action.kind = 'app';
+    action.mutates = true;
+    const label = str(a.name) || str(a.id) || 'an automation';
+    action.title = name === 'automation_create' ? `Set up the automation “${label}”`
+      : name === 'automation_update' ? `Change the automation ${label}`
+        : name === 'automation_run' ? `Run the automation ${label} now` : `Delete the automation ${label}`;
+    const when = a.trigger && typeof a.trigger === 'object'
+      ? `When: ${str(a.trigger.source)} ${Array.isArray(a.trigger.actions) ? a.trigger.actions.map(str).join('/') : ''}${a.trigger.repository ? ` on ${str(a.trigger.repository)}` : ''}${a.trigger.branch ? ` (${str(a.trigger.branch)})` : ''}`
+      : str(a.when) ? `When: ${str(a.when)}` : '';
+    action.detail = [when, str(a.can_change) ? `Can: ${str(a.can_change)}` : '', str(a.workspace) ? `In: ${str(a.workspace)}` : '',
+      a.enabled === false ? 'Saved paused' : '', str(a.instructions)].filter(Boolean).join('\n');
+    bump('high', name === 'automation_delete' ? 'Deletes an automation and its history' : 'Sets up work that runs without you');
+    action.grant = { key: 'app:automations', label: 'automation changes' };
     return action;
   }
 

@@ -6,6 +6,7 @@ import { tagAutomationRunChats } from './run-chats.js';
 import { listJobs, getStoredJobById, recomputeAllNextRuns } from './store.js';
 import { startStoredJob, getActiveRunCount, MAX_CONCURRENT_RUNS, recoverInterruptedSchedulerRuns } from './runner.js';
 import { onHomeOwnershipChange, ownsHome } from '../runtime/host-lock.js';
+import { peekPendingEvent, pollDueTriggers, takePendingEvent } from './triggers.js';
 
 /** Poll interval for due jobs. */
 export const TICK_INTERVAL_MS = 15_000;
@@ -19,9 +20,39 @@ let ticking = false;
 /** @type {(() => void) | null} */
 let stopWatchingOwnership = null;
 
+/** The trigger poll runs beside the tick: gh calls can take seconds. */
+let triggerPoll = null;
+
+/**
+ * Start a run for the oldest queued event of each idle event automation.
+ * @param {any[]} jobs
+ * @param {{ baseUrl?: string; spawn?: typeof import('node:child_process').spawn }} options
+ */
+async function dispatchTriggeredRuns(jobs, options) {
+  let dispatched = 0;
+  for (const job of jobs) {
+    if (job.schedule?.kind !== 'event' || !job.enabled || job.running) continue;
+    if (getActiveRunCount() >= MAX_CONCURRENT_RUNS) break;
+    const event = await peekPendingEvent(job.id);
+    if (!event) continue;
+    const stored = await getStoredJobById(job.id);
+    if (!stored || !stored.enabled || stored.running || stored.schedule?.kind !== 'event') continue;
+    try {
+      const result = startStoredJob(stored, { baseUrl: options.baseUrl, spawn: options.spawn, trigger: 'event', event });
+      if (result.started) {
+        await takePendingEvent(job.id, event.id);
+        dispatched += 1;
+      }
+    } catch (err) {
+      console.warn('[scheduler] triggered run threw for job', job.id, err instanceof Error ? err.message : err);
+    }
+  }
+  return dispatched;
+}
+
 /**
  * Find enabled jobs whose next run is due and start them.
- * @param {{ baseUrl?: string; now?: Date; spawn?: typeof import('node:child_process').spawn }} [options]
+ * @param {{ baseUrl?: string; now?: Date; spawn?: typeof import('node:child_process').spawn; triggerSources?: any; awaitTriggerPoll?: boolean }} [options]
  */
 export async function runSchedulerTick(options = {}) {
   // Another Minnow owns this home (or its lock cannot be written): its runs
@@ -74,6 +105,16 @@ export async function runSchedulerTick(options = {}) {
         );
       }
     }
+
+    // Event automations: queue what their sources report, then start idle ones.
+    if (!triggerPoll && jobs.some((job) => job.schedule?.kind === 'event')) {
+      const sources = options.triggerSources ?? (await import('./trigger-sources.js')).triggerSources;
+      triggerPoll = pollDueTriggers({ jobs, now, sources })
+        .catch((err) => { console.warn('[scheduler] trigger poll failed:', err instanceof Error ? err.message : err); })
+        .finally(() => { triggerPoll = null; });
+    }
+    if (options.awaitTriggerPoll && triggerPoll) await triggerPoll;
+    dispatched += await dispatchTriggeredRuns(jobs, options);
   } finally {
     ticking = false;
   }

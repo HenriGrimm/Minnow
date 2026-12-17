@@ -2,7 +2,9 @@
  * Browser client for scheduled jobs API (/api/scheduler/*).
  */
 
-export type SchedulerScheduleKind = 'interval' | 'cron' | 'manual';
+import type { AutomationEvent, AutomationTrigger } from '../lib/automation-triggers.mjs';
+
+export type SchedulerScheduleKind = 'interval' | 'cron' | 'manual' | 'event';
 
 export interface SchedulerSchedule {
   kind: SchedulerScheduleKind;
@@ -27,6 +29,10 @@ export interface ScheduledJob {
   githubWatch?: { repository: string; label?: string } | null;
   /** Automation preset this job was created from. */
   preset?: { id: string; config: Record<string, any>; customInstructions?: boolean } | null;
+  /** What starts it when its schedule kind is 'event'. */
+  trigger?: AutomationTrigger | null;
+  /** 'agent' when a chat set it up with the automation tools. */
+  createdBy?: 'agent';
   channels: SchedulerChannel[];
   lastRunAt?: string;
   nextRunAt?: string;
@@ -77,7 +83,9 @@ export interface SchedulerRun {
   error?: string;
   /** Session chat id when the run was persisted via --persist-chat. */
   chatId?: string;
-  trigger?: 'schedule' | 'manual';
+  trigger?: 'schedule' | 'manual' | 'event';
+  /** The event that started a triggered run. */
+  event?: RunEvent;
   /** The run found nothing to do. */
   quiet?: boolean;
   headline?: string;
@@ -284,7 +292,7 @@ export interface AutomationLiveRun {
 }
 
 export interface AutomationAttention {
-  kind: 'run' | 'pr' | 'issue';
+  kind: 'run' | 'pr' | 'issue' | 'trigger';
   text: string;
   runId?: string;
   number?: number;
@@ -299,13 +307,27 @@ export interface AutomationRunSummary {
   startedAt: string;
   completedAt?: string;
   headline?: string;
-  trigger?: 'schedule' | 'manual';
+  trigger?: 'schedule' | 'manual' | 'event';
+  event?: RunEvent;
+}
+
+/** What a run record keeps of the event that started it. */
+export type RunEvent = Pick<AutomationEvent, 'id' | 'source' | 'action' | 'title' | 'url' | 'number' | 'ref'>;
+
+/** How an event automation's trigger is doing. */
+export interface AutomationTriggerState {
+  lastPollAt: string | null;
+  lastError: string | null;
+  pending: number;
+  watching: boolean;
+  dropped: number;
 }
 
 export interface AutomationJob extends Omit<ScheduledJob, 'prompt'> {
   recentRuns: AutomationRunSummary[];
   live: AutomationLiveRun | null;
   attention: AutomationAttention | null;
+  triggerState?: AutomationTriggerState | null;
 }
 
 export interface AutomationActivity {
