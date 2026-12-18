@@ -240,13 +240,17 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
     await null;
     const gap = metrics.getBoundingClientRect().top - prompt.getBoundingClientRect().bottom;
     const composerHidden = getComputedStyle(composer).display === 'none';
+    const detail = { marginTop: getComputedStyle(metrics).marginTop, prompt: prompt.getBoundingClientRect().toJSON(),
+      metrics: metrics.getBoundingClientRect().toJSON(), notices: document.querySelector('.composer-notices').getBoundingClientRect().toJSON() };
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    detail.gapAfterFrames = metrics.getBoundingClientRect().top - prompt.getBoundingClientRect().bottom;
     prompt.hidden = true;
     await null;
-    out.push({ id, gap, composerHidden });
+    out.push({ id, gap, composerHidden, detail });
   } return out; })()`, { awaitPromise: true });
-  for (const { id, gap, composerHidden } of promptSpacing) {
+  for (const { id, gap, composerHidden, detail } of promptSpacing) {
     assert.ok(composerHidden, `${id} should replace the composer`);
-    assert.ok(gap > 0, `${id} should have space above Metrics, got ${gap}px`);
+    assert.ok(gap > 0, `${id} should have space above Metrics, got ${gap}px: ${JSON.stringify(detail)}`);
   }
 
   const bubbles = () => session.evaluate(`[...document.querySelectorAll('.msg.user')].map(row => {
