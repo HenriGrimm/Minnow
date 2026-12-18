@@ -27,9 +27,9 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
   const server = http.createServer((_req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html' });
     res.end(`<!doctype html><style>${styles.join('\n').replace("@import './chat-thread.css';", '').replace("@import './scrollbars.css';", '')}
-      * { box-sizing: border-box; } body { margin: 0; }
-      #mainColumn { display: flex; flex-direction: column; width: calc(100vw - 300px); margin-left: 292px; }
-      #workspaceSplit[data-side-open] > #mainColumn { width: calc(100vw - 740px); }
+      * { box-sizing: border-box; } body { margin: 0; } :root { --viewport: 100vw; }
+      #mainColumn { display: flex; flex-direction: column; width: calc(var(--viewport) - 300px); margin-left: 292px; }
+      #workspaceSplit[data-side-open] > #mainColumn { width: calc(var(--viewport) - 740px); }
     </style><main id="workspaceSplit" data-thread-header>
       <header id="graphiteThreadHeader"></header>
       <section id="mainColumn" class="main-column">
@@ -99,10 +99,10 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
 
   for (const [viewport, sideOpen, expected] of [[1440, false, 660], [1728, false, 821], [1440, true, 628], [1100, true, 328]]) {
     await session.client.send('Emulation.setDeviceMetricsOverride', { width: viewport, height: 900, mobile: false, deviceScaleFactor: 1 });
-    // The override can return before the page is resized on a loaded macOS or Windows runner.
-    await session.evaluate(`new Promise(resolve => { const check = () => innerWidth === ${viewport} ? resolve() : requestAnimationFrame(check); check(); })`,
-      { awaitPromise: true, timeoutMs: 5_000 });
     const { composer, transcript, metrics, group, summary, cards, jump } = await session.evaluate(`(() => {
+      // Columns are sized from the width under test, not 100vw: on macOS and
+      // Windows runners the 1728px case measured the 1440px layout.
+      document.documentElement.style.setProperty('--viewport', '${viewport}px');
       document.getElementById('workspaceSplit').toggleAttribute('data-side-open', ${sideOpen});
       const measure = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
       // Measure the settled button: its entrance animation scales it, and a
@@ -115,7 +115,7 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
         cards: [...document.querySelectorAll('.sub-agent-card__panel')].map(card => card.getBoundingClientRect().toJSON()),
       };
     })()`);
-    assert.ok(Math.abs(composer.width - expected) < 1, JSON.stringify(composer));
+    assert.ok(Math.abs(composer.width - expected) < 1, `${viewport}px, side ${sideOpen}: ${JSON.stringify(composer)}`);
     assert.equal(composer.width, transcript.width);
     assert.equal(composer.left, transcript.left);
     assert.equal(jump.width, 36);
@@ -135,6 +135,7 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
   })()`), ['Jump to latest messages', '', true]);
 
   await session.client.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, mobile: false, deviceScaleFactor: 1 });
+  await session.evaluate(`document.documentElement.style.removeProperty('--viewport')`);
   await session.evaluate(`document.querySelector('#chatArea').insertAdjacentHTML('beforeend', \`
     <section class="chat-turn-changes">
       <div class="chat-turn-changes__header">
