@@ -72,3 +72,8 @@ resources/bin/
 /minnow-issues-backup-*/
 /output/pdf/
 /tmp/pdfs/
+
+# Tool caches and scratch Minnow homes that were committed by accident
+/tsx-*/
+/node-compile-cache/
+/minnow-issues-backup-*/
