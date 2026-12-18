@@ -99,6 +99,9 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
 
   for (const [viewport, sideOpen, expected] of [[1440, false, 660], [1728, false, 821], [1440, true, 628], [1100, true, 328]]) {
     await session.client.send('Emulation.setDeviceMetricsOverride', { width: viewport, height: 900, mobile: false, deviceScaleFactor: 1 });
+    // The override can return before the page is resized on a loaded macOS or Windows runner.
+    await session.evaluate(`new Promise(resolve => { const check = () => innerWidth === ${viewport} ? resolve() : requestAnimationFrame(check); check(); })`,
+      { awaitPromise: true, timeoutMs: 5_000 });
     const { composer, transcript, metrics, group, summary, cards, jump } = await session.evaluate(`(() => {
       document.getElementById('workspaceSplit').toggleAttribute('data-side-open', ${sideOpen});
       const measure = selector => document.querySelector(selector).getBoundingClientRect().toJSON();

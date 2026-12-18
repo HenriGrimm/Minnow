@@ -18,6 +18,7 @@ export async function createProductionRuntimeTestEnvironment() {
     import('../../server/chat-turns/middleware.js'), import('../../server/runtime/path-access.js'),
     import('../../server/chats/middleware.js'), import('../../server/tools/builtin-catalog.js'),
     import('../../server/chats/policy.js'), import('../../server/generations/store.js'), import('../../server/config/sessions-db.js'),
+    import('../../server/runtime/chat-preparation-artifact.js'),
   ]);
   const modules = Object.assign({}, ...imports);
   modules.resetMinnowHomeCache(); await modules.ensureMinnowLayout();
@@ -29,6 +30,8 @@ export async function createProductionRuntimeTestEnvironment() {
     // realAdapters: read settings, tools, agents, prompts and the provider catalog
     // the way production does, from this scratch home, instead of the stubs below.
     async fixture(t, { respond, toolNames, chats, install, loadSkill, agentMiddleware, runtimeOptions, subAgentTypes, usage, prepareWorkspace, realAdapters = false } = {}) {
+      // Production preparation imports the app's own bundle, as npm start builds it.
+      if (realAdapters) await modules.ensureChatPreparationArtifact({ appRoot: path.resolve(import.meta.dirname, '../..') });
       const workspace = await fs.mkdtemp(path.join(root, 'workspace-'));
       await prepareWorkspace?.(workspace);
       const foreign = await fs.mkdtemp(path.join(root, 'foreign-'));

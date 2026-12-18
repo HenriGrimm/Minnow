@@ -39,10 +39,10 @@ test('ephemeral grant allows one external navigation check', () => {
   assert.equal(isNavigationAllowed(url, PATTERNS), false);
 });
 
-test('assertNavigationAllowed error mentions ask_question flow', () => {
+test('assertNavigationAllowed error says where the user can allow the site', () => {
   resetEphemeralNavigation();
   assert.throws(
     () => assertNavigationAllowed('https://evil.example', PATTERNS),
-    /ask_question/,
+    /Settings → Browser/,
   );
 });

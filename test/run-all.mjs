@@ -10,6 +10,8 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 import process from 'node:process';
 import { resolveTestConcurrency } from './test-config.mjs';
 import {
@@ -63,6 +65,15 @@ function printHelp() {
 Runs all discoverable test/**/*.test.{js,mjs,mts,ts} files, grouped by runner profile.
 Orphan detection: npm run test:check-coverage`);
 }
+
+/**
+ * Scratch folders at their real path. macOS's temp folder is under /var, a
+ * symlink to /private/var, and Windows' can be an 8.3 short name (RUNNER~1),
+ * while Git and the server report the long real path, so fixtures that compare
+ * paths would fail for reasons no user folder has.
+ */
+const realTemp = fs.realpathSync.native(os.tmpdir());
+const testEnv = { ...process.env, TMPDIR: realTemp, TMP: realTemp, TEMP: realTemp };
 
 /** Headroom under Windows CreateProcess's 32767-char command-line limit. */
 const ARGV_CHAR_BUDGET = 24_000;
@@ -132,6 +143,7 @@ function runBatch(runnerId, files) {
     const result = spawnSync(profile.command, args, {
       stdio: 'inherit',
       cwd: process.cwd(),
+      env: testEnv,
     });
 
     if (result.error) {

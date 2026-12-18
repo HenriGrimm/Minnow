@@ -93,6 +93,9 @@ test('model picker tabs keep catalogs, favorites and controls reachable at every
   const result = await launchBrowser({
     executablePath: browser.executablePath, profileDir: path.join(scratch, 'profile'),
     allowedOriginPatterns: ['http://127.0.0.1:*'], viewport: { width: 1440, height: 900 }, hardTimeoutMs: 25_000,
+    // Headless Chrome on Linux reports `pointer: none`, which hides the desktop
+    // layout; report the mouse a desktop has.
+    extraArgs: ['--blink-settings=primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2'],
   });
   assert.ok(result.ok, result.detail);
   session = result.session;
@@ -105,7 +108,9 @@ test('model picker tabs keep catalogs, favorites and controls reachable at every
     [390, 340, 158, 'above', 'above'],
   ]) {
     await session.client.send('Emulation.setDeviceMetricsOverride', { width, height, mobile: false, deviceScaleFactor: 1 });
-    await session.client.send('Emulation.setTouchEmulationEnabled', { enabled: width < 700 });
+    // Turning touch emulation off resets the pointer to the host's, which is
+    // `none` on headless Linux, so it is only ever turned on (desktop rows come first).
+    if (width < 700) await session.client.send('Emulation.setTouchEmulationEnabled', { enabled: true });
     const phone = width < 700;
     const state = await session.evaluate(`window.measurePicker(${anchorTop}, '${preferred}', ${phone}, false)`);
     assert.equal(state.placement, expected, JSON.stringify(state));
