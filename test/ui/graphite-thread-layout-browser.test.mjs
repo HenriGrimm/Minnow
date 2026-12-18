@@ -99,8 +99,16 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
   session = result.session;
   await session.navigate(`http://127.0.0.1:${server.address().port}/`);
 
+  // On macOS and Windows the override lands a frame or two later, and parts of
+  // the page measured mid-update (composer at the new width, transcript at the old).
+  const settleViewport = width => session.evaluate(`new Promise(resolve => {
+    const check = () => innerWidth === ${width} ? requestAnimationFrame(() => requestAnimationFrame(resolve)) : requestAnimationFrame(check);
+    check();
+  })`, { awaitPromise: true, timeoutMs: 5_000 });
+
   for (const [viewport, sideOpen, expected] of [[1440, false, 660], [1728, false, 821], [1440, true, 628], [1100, true, 328]]) {
     await session.client.send('Emulation.setDeviceMetricsOverride', { width: viewport, height: 900, mobile: false, deviceScaleFactor: 1 });
+    await settleViewport(viewport);
     const { composer, transcript, metrics, group, summary, cards, jump } = await session.evaluate(`(() => {
       document.getElementById('workspaceSplit').toggleAttribute('data-side-open', ${sideOpen});
       const measure = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
@@ -134,6 +142,7 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
   })()`), ['Jump to latest messages', '', true]);
 
   await session.client.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, mobile: false, deviceScaleFactor: 1 });
+  await settleViewport(1440);
   await session.evaluate(`document.querySelector('#chatArea').insertAdjacentHTML('beforeend', \`
     <section class="chat-turn-changes">
       <div class="chat-turn-changes__header">

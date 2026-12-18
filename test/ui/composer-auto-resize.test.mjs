@@ -32,16 +32,19 @@ describe('autoResize', () => {
     Object.defineProperty(el, 'scrollHeight', { configurable: true, value: 900 });
     Object.defineProperty(el, 'clientHeight', { configurable: true, value: 320 });
     autoResize(el);
-    const height = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el.style), 'height');
-    let heightWrites = 0;
-    Object.defineProperty(el.style, 'height', {
-      get() { return height.get.call(this); },
-      set(value) { heightWrites++; height.set.call(this, value); },
-    });
+    // Watch the style attribute (happy-dom's style is a proxy that cannot be
+    // redefined): every state it passed through must keep the pinned height.
+    const styleWrites = new window.MutationObserver(() => {});
+    styleWrites.observe(el, { attributes: true, attributeFilter: ['style'], attributeOldValue: true });
+    const heightIn = style => /(?:^|;)\s*height:\s*([^;]*)/.exec(style ?? '')?.[1].trim() ?? '';
+    const pinned = el.style.height;
     for (let i = 0; i < 20; i++) {
       el.value += 'a';
       autoResize(el);
     }
+    const heightWrites = styleWrites.takeRecords().filter(record => heightIn(record.oldValue) !== pinned).length;
+    styleWrites.disconnect();
+    assert.equal(el.style.height, pinned);
     assert.equal(heightWrites, 0, 'an overflowing draft must keep its fixed height while typing');
     Object.defineProperty(el, 'scrollHeight', { value: 320 });
     autoResize(el);
