@@ -303,10 +303,17 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
     transcript.style.width = '220px';
     document.documentElement.classList.add('mn-touch');
   })()`);
-  for (const message of (await bubbles()).filter(message => message.trigger)) {
+  // The 220px touch layout reflows every row at once; on the macOS runner two frames were not
+  // always enough for it to settle, so read it once two reads in a row agree.
+  let touchRows = await bubbles();
+  for (let reads = 0, previous = ''; reads < 20 && JSON.stringify(touchRows) !== previous; reads++) {
+    previous = JSON.stringify(touchRows);
+    touchRows = await bubbles();
+  }
+  for (const message of touchRows.filter(message => message.trigger)) {
     assert.equal(message.trigger.width, 44);
-    assert.ok(message.trigger.left >= message.row.left);
-    assert.ok(message.trigger.right < message.bubble.left);
+    assert.ok(message.trigger.left >= message.row.left, `touch ⋮ stays inside its row: ${JSON.stringify(message)}`);
+    assert.ok(message.trigger.right < message.bubble.left, `touch ⋮ stays left of the bubble: ${JSON.stringify(message)}`);
   }
 
   const [main, side] = await session.evaluate(`Array.from(document.querySelectorAll('.input-bar'), bar => {
