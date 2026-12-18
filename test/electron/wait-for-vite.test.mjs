@@ -24,8 +24,13 @@ test('waitForVite resolves when the dev server returns 200', async () => {
 });
 
 test('waitForVite times out when nothing is listening', async () => {
+  // A fixed port can be taken on a busy machine (59999 is in Windows' ephemeral range); use one just released.
+  const probe = createServer();
+  await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+  const port = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
   await assert.rejects(
-    () => waitForVite(59999, { timeoutMs: 300, intervalMs: 50 }),
+    () => waitForVite(port, { timeoutMs: 300, intervalMs: 50 }),
     /Timed out waiting for Vite/,
   );
 });

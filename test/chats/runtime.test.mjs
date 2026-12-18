@@ -196,7 +196,8 @@ test('an interrupted command that keeps running is stopped after the grace perio
   assert.equal(f.repository.getExecution(executionId).status, 'recovery_required', 'the grace period has not elapsed');
   assert.equal(alive(), true);
   clock += INTERRUPTED_RUN_GRACE_MS;
-  for (let attempt = 0; attempt < 100 && f.repository.getExecution(executionId).status === 'recovery_required'; attempt++) {
+  // On Windows the process tree is killed through taskkill, which returns before the process is gone.
+  for (let attempt = 0; attempt < 200 && (f.repository.getExecution(executionId).status === 'recovery_required' || alive()); attempt++) {
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   assert.equal(alive(), false);
