@@ -69,6 +69,9 @@ export function httpRequest(baseUrl, method, pathname, body) {
       {
         method,
         headers: payload ? { 'Content-Type': 'application/json' } : undefined,
+        // A fresh socket per request: Node's default agent keeps sockets alive, and
+        // one the server closed while a slow sync call blocked it fails with ECONNRESET.
+        agent: false,
       },
       (res) => {
         const chunks = [];
