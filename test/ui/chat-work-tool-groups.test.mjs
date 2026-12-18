@@ -156,7 +156,8 @@ test('all 45 grouped calls remain reachable in order through paged search and re
   const seen = [];
   for (let i = 0; i < 45; i++) {
     await new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => reject(new Error('Missing call ' + i)), 2000);
+      // Generous: the first visit pages history in and took over 2 s on a macOS runner.
+      const timeout = setTimeout(() => reject(new Error('Missing call ' + i)), 10_000);
       visitHistoryRow(mount, mount, 1 + 2 * i, row => {
         clearTimeout(timeout);
         assert.ok(row.closest('.tool-call-batch').open);
