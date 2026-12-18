@@ -31,8 +31,9 @@ const LIMITS = {
 // Admitting one send with the production readers took about 770 filesystem
 // calls and two provider catalog fetches before they were shared (~390 and 0).
 // On a busy host every call waits behind the event loop, so counts are gated
-// exactly rather than by time.
-const ADMISSION_FS_OPS = 500;
+// exactly rather than by time. Windows resolves the same paths with more
+// requests (538 on a CI runner where Linux issues 362), so it gets its own limit.
+const ADMISSION_FS_OPS = process.platform === 'win32' ? 600 : 500;
 
 test('chat speed gate', { timeout: 300_000 }, async () => {
   const report = await runBench({ scenarios: ['plain-chat', 'save-git', 'ten-saves-git', 'deferred-tool', 'admission-large-store'], runs: RUNS, warmup: 1 });
