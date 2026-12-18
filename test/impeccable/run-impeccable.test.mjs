@@ -104,7 +104,7 @@ describe('toolRunImpeccable', () => {
       assert.doesNotMatch(text, /timed out/i);
       assert.doesNotMatch(text, /is a harness command/i);
     } finally {
-      await rm(tinyRoot, { recursive: true, force: true });
+      await rm(tinyRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -130,7 +130,7 @@ describe('toolRunImpeccable', () => {
       assert.doesNotMatch(text, /timed out/i);
       assert.doesNotMatch(text, /decoy\.ts/);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -173,7 +173,7 @@ describe('resolveDetectTargets', () => {
       assert.ok(!targets.includes('.'));
       assert.ok(!targets.includes('server'));
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -184,7 +184,7 @@ describe('resolveDetectTargets', () => {
       await writeFile(path.join(root, 'src', 'main.ts'), 'export {}\n', 'utf8');
       assert.deepEqual(resolveDetectTargets(root, ''), ['src']);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -201,8 +201,8 @@ describe('resolveDetectTargets', () => {
       assert.deepEqual(resolveDetectTargets(emptyRoot, ''), ['.']);
       assert.deepEqual(resolveDetectTargets(htmlRoot, '.'), ['.']);
     } finally {
-      await rm(htmlRoot, { recursive: true, force: true });
-      await rm(emptyRoot, { recursive: true, force: true });
+      await rm(htmlRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      await rm(emptyRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });
@@ -292,7 +292,7 @@ describe('detect findings exit (live CLI)', () => {
       assert.doesNotMatch(text, /timed out/i);
       assert.doesNotMatch(text, /is a harness command/i);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

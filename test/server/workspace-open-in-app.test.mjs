@@ -18,7 +18,7 @@ test('open-in accepts only named applications', async () => {
 
 test('open-in canonicalizes workspace paths and refuses symlink and parent escapes', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-open-in-'));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const workspace = path.join(dir, 'workspace');
   const checkout = path.join(workspace, 'nested');
   await fs.mkdir(checkout, { recursive: true });

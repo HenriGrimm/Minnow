@@ -109,8 +109,8 @@ describe('Godot TCP LSP transport', () => {
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
     invalidateLspConfigCache();
-    await fs.rm(workspace, { recursive: true, force: true });
-    await fs.rm(home, { recursive: true, force: true });
+    await fs.rm(workspace, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('uses the standard hover bridge over the managed Godot socket', async () => {

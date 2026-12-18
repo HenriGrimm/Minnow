@@ -39,7 +39,7 @@ function venvPythonPath() {
 /** Create a real venv for tests that need a working interpreter. */
 async function ensureTestVenv() {
   const venvDir = getServerVenvDir('searxng');
-  await fsp.rm(venvDir, { recursive: true, force: true });
+  await fsp.rm(venvDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   const systemPython =
     process.env.SEARXNG_TEST_PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');
   await createVenv(systemPython, venvDir);
@@ -53,14 +53,14 @@ describe('searxng provisioner', () => {
     tempHome = path.join(os.tmpdir(), 'minnow-searxng-prov-test');
     process.env.MINNOW_HOME = tempHome;
     resetMinnowHomeCache();
-    await fsp.rm(tempHome, { recursive: true, force: true });
+    await fsp.rm(tempHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await ensureMinnowLayout();
   });
 
   after(async () => {
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
-    await fsp.rm(tempHome, { recursive: true, force: true });
+    await fsp.rm(tempHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('verifyStandalonePythonExe rejects venv template stubs', async () => {
@@ -201,7 +201,7 @@ describe('searxng provisioner', () => {
   });
 
   it('getInstallStatus reports not installed when venv python is missing', async () => {
-    await fsp.rm(getServerVenvDir('searxng'), { recursive: true, force: true });
+    await fsp.rm(getServerVenvDir('searxng'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     const status = await getInstallStatus();
     assert.equal(status.installed, false);
     assert.equal(status.version, null);
@@ -222,7 +222,7 @@ describe('searxng provisioner', () => {
 
   it('getSpawnSpec rejects corrupted venv without pyvenv.cfg', async () => {
     const python = venvPythonPath();
-    await fsp.rm(getServerVenvDir('searxng'), { recursive: true, force: true });
+    await fsp.rm(getServerVenvDir('searxng'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await fsp.mkdir(path.dirname(python), { recursive: true });
     await fsp.writeFile(python, '', 'utf8');
 

@@ -103,7 +103,7 @@ SectionEnd
       assert.equal(run.status, 0, `${run.error ?? ''}\n${run.stderr}`);
       assert.equal(fs.readFileSync(output, 'utf8'), `${scenario.attempts}|${scenario.inner ? 0 : scenario.attempts}|${scenario.inner ? scenario.attempts : 0}|${scenario.failed ? 'yes' : 'no'}|saved-zero|saved-one`);
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 }
@@ -140,6 +140,6 @@ SectionEnd
       assert.equal(result.status, 0, `${result.error ?? ''}\n${result.stdout}\n${result.stderr}`);
     }
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

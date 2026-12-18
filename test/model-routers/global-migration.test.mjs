@@ -31,7 +31,7 @@ test('global migration preserves conflicting project pools, assignments and orig
     const saved = JSON.parse(await fs.readFile(path.join(directory, 'global-v2.json'), 'utf8'));
     assert.equal(saved.version, 2); assert.equal(saved.defaultRouterId, null);
     await assert.rejects(global.save({ routers: [], revision: -1 }), /another window/);
-  } finally { if (previous === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previous; resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true }); }
+  } finally { if (previous === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previous; resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('a corrupt legacy input is retained and prevents committing a partial catalog', async () => {
@@ -46,7 +46,7 @@ test('a corrupt legacy input is retained and prevents committing a partial catal
     await assert.rejects(fs.access(path.join(directory, 'global-v2.json')));
     await fs.writeFile(source, JSON.stringify({ routers: [pool('fixed')] }));
     assert.equal((await getRouterWorkspace()).routers.length, 1);
-  } finally { if (previous === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previous; resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true }); }
+  } finally { if (previous === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previous; resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('global admission shares the strictest provider capacity and only definition writes advance revision', async () => {
@@ -77,7 +77,7 @@ test('global admission shares the strictest provider capacity and only definitio
   } finally {
     releaseFirst?.(); releaseSecond?.();
     if (previous === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previous;
-    resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true });
+    resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -97,6 +97,6 @@ test('migration retains more than one former workspace limit of pools and disamb
     await store.save({ routers: store.routers, revision: store.revision });
   } finally {
     if (previous === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previous;
-    resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true });
+    resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

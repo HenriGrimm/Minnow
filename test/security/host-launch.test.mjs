@@ -45,7 +45,7 @@ after(() => {
   if (previousDevFlag === undefined) delete process.env.MINNOW_DEV_TOKEN_IN_HTML;
   else process.env.MINNOW_DEV_TOKEN_IN_HTML = previousDevFlag;
   resetMinnowHomeCache();
-  fs.rmSync(scratchHome, { recursive: true, force: true });
+  fs.rmSync(scratchHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 beforeEach(() => hostLaunch.resetHostLaunchForTests());

@@ -78,7 +78,7 @@ describe('code index integration', () => {
     closeCodeDbForTests();
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
-    await fs.rm(homeDir, { recursive: true, force: true });
+    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('reindex stores symbols with stable ids', async () => {
@@ -270,6 +270,6 @@ describe('code index integration', () => {
     closeCodeDbForTests();
     process.env.MINNOW_HOME = prevHome;
     resetMinnowHomeCache();
-    await fs.rm(migHome, { recursive: true, force: true });
+    await fs.rm(migHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 });

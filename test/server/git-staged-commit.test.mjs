@@ -24,7 +24,7 @@ beforeEach(async () => {
 afterEach(async () => {
   assert.equal(path.dirname(cwd), path.resolve(os.tmpdir()));
   assert.ok(path.basename(cwd).startsWith('minnow-staged-commit-'));
-  await fs.rm(cwd, { recursive: true, force: true });
+  await fs.rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test('a guarded initial commit includes the staged version and preserves other working changes', async () => {

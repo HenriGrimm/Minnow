@@ -255,6 +255,6 @@ test('a failed gateway request writes no conversation or response payload (#1474
   } finally {
     if (previousHome !== undefined) process.env.MINNOW_HOME = previousHome;
     resetMinnowHomeCache();
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

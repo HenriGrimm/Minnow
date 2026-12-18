@@ -37,8 +37,8 @@ before(async () => {
 after(async () => {
   delete process.env.MINNOW_HOME;
   delete process.env.MINNOW_TEST;
-  await fs.rm(root, { recursive: true, force: true }).catch(() => {});
-  await fs.rm(tempHome, { recursive: true, force: true }).catch(() => {});
+  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
+  await fs.rm(tempHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
 });
 
 describe('resetDefaultWorkspaceRootForTests', () => {

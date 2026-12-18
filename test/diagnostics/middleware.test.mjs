@@ -78,7 +78,7 @@ describe('diagnostics middleware', () => {
   after(async () => {
     await new Promise((resolve) => server.close(resolve));
     delete process.env.MINNOW_HOME;
-    await fs.rm(testHome, { recursive: true, force: true });
+    await fs.rm(testHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('GET /api/diagnostics/ping', async () => {

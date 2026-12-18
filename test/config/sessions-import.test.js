@@ -46,7 +46,7 @@ describe('sessions JSON→SQLite import', () => {
     closeSessionsDb();
     deleteSessionsDb();
     const sessionsDir = path.join(homeDir, 'sessions');
-    fs.rmSync(sessionsDir, { recursive: true, force: true });
+    fs.rmSync(sessionsDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     fs.mkdirSync(sessionsDir, { recursive: true });
   });
 

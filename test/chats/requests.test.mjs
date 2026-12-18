@@ -86,7 +86,7 @@ test('accepted answers remain canonical through a real database close and reopen
   } finally {
     if (first?.db.open) first.db.close(); if (second?.db.open) second.db.close();
     assert.ok(path.resolve(scratch).startsWith(path.resolve(os.tmpdir()) + path.sep));
-    fs.rmSync(scratch, { recursive: true, force: true });
+    fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

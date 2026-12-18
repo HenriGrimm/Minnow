@@ -54,7 +54,7 @@ describe('ensureImpeccableSkillInstalled', () => {
   });
 
   afterEach(() => {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('copies the payload and rewrites markdown paths to the install dir', () => {
@@ -110,7 +110,7 @@ describe('ensureImpeccableSkillInstalled', () => {
 
   it('reinstalls when the installed copy is deleted mid-process', () => {
     ensureImpeccableSkillInstalled(PROJECT_ROOT, { seedDir, installDir });
-    fs.rmSync(installDir, { recursive: true, force: true });
+    fs.rmSync(installDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     ensureImpeccableSkillInstalled(PROJECT_ROOT, { seedDir, installDir });
     assert.equal(fs.existsSync(path.join(installDir, 'SKILL.md')), true);
   });
@@ -129,7 +129,7 @@ describe('installed Impeccable content', () => {
   });
 
   afterEach(() => {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('no markdown file points agents at repo-relative or app-bundle skill paths', () => {

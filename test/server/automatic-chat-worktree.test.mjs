@@ -102,6 +102,6 @@ test('automatic chat setup isolates, coalesces, reuses the actual branch, and av
   } finally {
     if (oldHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = oldHome;
     resetMinnowHomeCache();
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

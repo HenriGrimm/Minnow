@@ -29,7 +29,7 @@ describe('scheduler runner', () => {
     closeSessionsDb();
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
-    await fs.rm(homeDir, { recursive: true, force: true });
+    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('bounds verbose output during collection and retains its tail', () => {

@@ -22,7 +22,7 @@ const turbo3 = listApprovedForks().find((f) => f.id === 'turbo3');
 describe('CUDA toolkit discovery', () => {
   async function fixture(t) {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-cuda-'));
-    t.after(() => fs.rm(root, { recursive: true, force: true }));
+    t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
     const binary = process.platform === 'win32' ? 'nvcc.exe' : 'nvcc';
     async function toolkit(name, complete = true) {
       const dir = path.join(root, name);
@@ -169,7 +169,7 @@ describe('Windows fixes for turbo3', () => {
       await applySourcePatches({ ...turbo3, origin: 'custom' }, dir, () => {}, 'win32');
       assert.equal(await fs.readFile(file, 'utf8'), before);
     } finally {
-      await fs.rm(dir, { recursive: true, force: true });
+      await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

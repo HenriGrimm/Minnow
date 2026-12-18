@@ -133,7 +133,7 @@ test('actual broker and renderer replay a missed receipt without repeating a rea
     assert.equal(repository.listOutbox({ states: ['applied'] }).filter(row => row.kind === 'host.tool.result').length, 1);
   } finally {
     clearTimeout(timeout); processor.dispose(); broker.dispose(); db.close();
-    assert.ok(path.resolve(scratch).startsWith(path.resolve(os.tmpdir()) + path.sep)); fs.rmSync(scratch, { recursive: true, force: true });
+    assert.ok(path.resolve(scratch).startsWith(path.resolve(os.tmpdir()) + path.sep)); fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

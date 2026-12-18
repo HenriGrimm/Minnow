@@ -24,7 +24,7 @@ const INSTALLED_DIR = path.join(TEST_HOME, 'skills', 'impeccable');
 const FORBIDDEN_OKLCH = 'oklch(88.769% 0.2563 138.508';
 
 describe('Impeccable built-in (Step 14)', () => {
-  after(() => fs.rmSync(TEST_HOME, { recursive: true, force: true }));
+  after(() => fs.rmSync(TEST_HOME, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
 
   it('skill directory and SKILL.md exist', () => {
     assert.equal(fs.existsSync(SKILL_MD), true);

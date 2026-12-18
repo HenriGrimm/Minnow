@@ -42,7 +42,7 @@ const FIXED_HEALTH_PORT = 17788;
 /** Mark SearXNG as installed without downloading bundles. */
 async function seedSearxngInstalled() {
   const venvDir = getServerVenvDir('searxng');
-  await fsp.rm(venvDir, { recursive: true, force: true });
+  await fsp.rm(venvDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   const systemPython =
     process.env.SEARXNG_TEST_PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');
   await createVenv(systemPython, venvDir);
@@ -116,7 +116,7 @@ describe('server manager', () => {
     tempHome = path.join(os.tmpdir(), 'minnow-servers-mgr-test');
     process.env.MINNOW_HOME = tempHome;
     resetMinnowHomeCache();
-    await fsp.rm(tempHome, { recursive: true, force: true });
+    await fsp.rm(tempHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await ensureMinnowLayout();
   });
 
@@ -127,7 +127,7 @@ describe('server manager', () => {
     resetInstallProvisionOverrideForTests();
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
-    await fsp.rm(tempHome, { recursive: true, force: true });
+    await fsp.rm(tempHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   afterEach(() => {
@@ -308,9 +308,9 @@ describe('server manager', () => {
   });
 
   it('autoProvisionEnabledServers installs then starts enabled+autoStart when not installed', async () => {
-    await fsp.rm(getServerVenvDir('searxng'), { recursive: true, force: true });
+    await fsp.rm(getServerVenvDir('searxng'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await fsp.rm(getServerMetaPath('searxng'), { force: true });
-    await fsp.rm(path.join(getServerDir('searxng'), 'src', 'searx'), { recursive: true, force: true });
+    await fsp.rm(path.join(getServerDir('searxng'), 'src', 'searx'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 
     const config = await readResource('servers');
     config.searxng.enabled = true;

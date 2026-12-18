@@ -420,7 +420,7 @@ describe('workspace API', () => {
     const newName = 'mkdir-test-folder';
     const expectedPath = path.join(workspaceDir, newName);
     try {
-      await fs.rm(expectedPath, { recursive: true, force: true });
+      await fs.rm(expectedPath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     } catch {
       /* absent */
     }
@@ -549,7 +549,7 @@ describe('workspace API', () => {
       ),
     );
 
-    await fs.rm(junk, { recursive: true, force: true });
+    await fs.rm(junk, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('GET recents do not prepend the current folder unless it is in the MRU', async () => {

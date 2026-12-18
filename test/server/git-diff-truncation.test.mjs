@@ -88,7 +88,7 @@ describe('git_diff integration', () => {
   });
 
   after(async () => {
-    await fs.rm(repoDir, { recursive: true, force: true });
+    await fs.rm(repoDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('per-file git diff returns full patch when scoped', async () => {

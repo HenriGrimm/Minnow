@@ -109,7 +109,7 @@ describe('landlock device write allowlist', () => {
       assert.ok(writes <= LANDLOCK_HELPER_MAX_PATHS, `too many --write: ${writes}`);
       assert.ok(argv.includes('--'));
     } finally {
-      await fs.rm(fakeTmp, { recursive: true, force: true });
+      await fs.rm(fakeTmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

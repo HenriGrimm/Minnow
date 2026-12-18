@@ -26,7 +26,7 @@ before(async () => {
 after(async () => {
   delete process.env.MINNOW_HOME;
   resetMinnowHomeCache();
-  if (tempHome) await rm(tempHome, { recursive: true, force: true });
+  if (tempHome) await rm(tempHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('work agent registry with packs', () => {

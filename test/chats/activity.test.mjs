@@ -19,7 +19,7 @@ function fixture(t, disk = false) {
     for (const id of ['parent', 'child']) if (!db.prepare('SELECT 1 FROM chats WHERE id=?').get(id)) repository.createChat({ id, name: id,
       providerId: 'provider', modelId: 'configured-next', modeId: 'build', workspacePath: '/fixture' });
   }
-  open(); t.after(() => { if (db.open) db.close(); if (scratch) rmSync(scratch, { recursive: true, force: true }); });
+  open(); t.after(() => { if (db.open) db.close(); if (scratch) rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   return { get db() { return db; }, get repository() { return repository; },
     reopen() { db.close(); open(); },
     claim(executionId, extra = {}) { return repository.claimExecution({ chatId: 'child', executionId, ownerId: 'host',

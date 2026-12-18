@@ -56,7 +56,7 @@ describe('plugins API', () => {
     process.env.MINNOW_HOME = homeDir;
     resetMinnowHomeCache();
 
-    await fs.rm(homeDir, { recursive: true, force: true });
+    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await fs.mkdir(path.join(homeDir, 'tools'), { recursive: true });
     await fs.cp(
       path.join(FIXTURE_ROOT, 'echo'),
@@ -95,7 +95,7 @@ describe('plugins API', () => {
     await new Promise((resolve) => server.close(resolve));
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
-    await fs.rm(homeDir, { recursive: true, force: true });
+    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('GET /api/plugins/ping', async () => {

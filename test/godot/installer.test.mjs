@@ -37,7 +37,7 @@ describe('managed Godot installer', () => {
     if (previousConfigured == null) delete process.env.MINNOW_GODOT_PATH;
     else process.env.MINNOW_GODOT_PATH = previousConfigured;
     resetMinnowHomeCache();
-    await fs.rm(home, { recursive: true, force: true });
+    await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('selects the newest stable Godot 4 build and platform archive', () => {

@@ -39,7 +39,7 @@ afterEach(async () => {
 after(async () => {
   for (const [key, value] of Object.entries(saved)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
   resetMinnowHomeCache();
-  await fs.rm(home, { recursive: true, force: true });
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 function oneShot(scenario, kind = 'claude') {

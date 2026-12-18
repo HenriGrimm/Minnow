@@ -18,7 +18,7 @@ async function batchFixture(t, toolChoice) {
   const called = new Promise(resolve => { received = resolve; });
   const bridge = await createAgentCliBridge({ tools, tempDir, readBatch: true, toolChoice,
     onCall: call => { calls.push(call); if (calls.length === 2) received(); } });
-  t.after(async () => { await bridge.close(); await rm(tempDir, { recursive: true, force: true }); });
+  t.after(async () => { await bridge.close(); await rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   const env = bridge.config.env;
   const request = calls => fetch(env.MINNOW_CLI_BRIDGE_URL, { method: 'POST',
     headers: { authorization: `Bearer ${env.MINNOW_CLI_BRIDGE_TOKEN}` },
@@ -98,7 +98,7 @@ async function fixture(t, onCall = () => {}) {
     name: 'plugin.read/file', description: 'Read one file', parameters: { type: 'object', properties: { path: { type: 'string' } } },
   } }] });
   const bridge = await createAgentCliBridge({ tools, tempDir, onCall });
-  t.after(async () => { await bridge.close(); await rm(tempDir, { recursive: true, force: true }); });
+  t.after(async () => { await bridge.close(); await rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   const env = bridge.config.env;
   const request = (payload, headers = {}, url = env.MINNOW_CLI_BRIDGE_URL) => fetch(url, {
     method: 'POST', headers: { authorization: `Bearer ${env.MINNOW_CLI_BRIDGE_TOKEN}`, ...headers }, body: JSON.stringify(payload),

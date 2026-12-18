@@ -63,7 +63,7 @@ describe('refreshDependencies + unremovable dep link', () => {
     assert.match(res.failed[0], /node_modules/);
     assert.match(res.failed[0], /refusing to install through it/);
 
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('runs the install when the link was removed', async (t) => {
@@ -97,7 +97,7 @@ describe('refreshDependencies + unremovable dep link', () => {
     assert.deepEqual(res.ran, ['npm install']);
     assert.deepEqual(res.failed, []);
 
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 });
 
@@ -130,7 +130,7 @@ describe('refreshDependencies failure details', () => {
         assert.match(res.failed[0], expected);
         assert.ok(res.failed[0].length < 2100);
       } finally {
-        await fs.rm(root, { recursive: true, force: true });
+        await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
     });
   }
@@ -149,7 +149,7 @@ describe('refreshDependencies failure details', () => {
       assert.deepEqual(res.ran, []);
       assert.match(res.failed[0], /cannot read package manager/);
     } finally {
-      await fs.rm(root, { recursive: true, force: true });
+      await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

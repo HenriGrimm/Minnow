@@ -58,7 +58,7 @@ describe('split GGUF helpers', () => {
     });
 
     after(async () => {
-      await fsp.rm(dir, { recursive: true, force: true });
+      await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     });
 
     test('no-ops when splitCount is 1', async () => {

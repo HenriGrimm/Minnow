@@ -33,7 +33,7 @@ describe('workspace browse input', () => {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('marks dot-folders hidden and lists them after the rest', async () => {

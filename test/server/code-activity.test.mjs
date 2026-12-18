@@ -50,7 +50,7 @@ test('activity persists across reads, deduplicates delivery, and isolates projec
     assert.equal(readCodeActivity(b).days[0].additions, 1, 'an unchanged retry adds no activity');
   } finally {
     if (previous === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previous;
-    resetMinnowHomeCache(); fs.rmSync(home, { recursive: true, force: true });
+    resetMinnowHomeCache(); fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -78,7 +78,7 @@ test('agent edits link only a real chat, never the runtime owner key', async () 
     assert.equal(events.find(e => e.paths[0] === 'chat.txt')?.chatId, 'chat-1');
   } finally {
     if (previous === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previous;
-    resetMinnowHomeCache(); fs.rmSync(home, { recursive: true, force: true });
+    resetMinnowHomeCache(); fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -102,6 +102,6 @@ test('a workspace adds up its folders without creating ledgers for quiet ones', 
     closeActivityDatabases();
     if (previous === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previous;
     resetMinnowHomeCache();
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

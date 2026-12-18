@@ -19,7 +19,7 @@ before(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-cli-
 afterEach(async () => { await __resetAgentCliSessionMocksForTests(); for (const state of states) clearTimeout(state.evictTimer); states.length = 0; });
 after(async () => { for (const [key, value] of [['MINNOW_HOME', previous.home], ['CLAUDE_CONFIG_DIR', previous.claude]]) {
   if (value == null) delete process.env[key]; else process.env[key] = value;
-} resetMinnowHomeCache(); await fs.rm(root, { recursive: true, force: true }); });
+} resetMinnowHomeCache(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 function setup(nextKind = 'claude', extraEnv = {}) {
   kind = nextKind; processes = 0; invocations = [];
   __setAgentCliSessionMocksForTests({ prepareInvocation: async input => {

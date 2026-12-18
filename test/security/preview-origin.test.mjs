@@ -100,6 +100,6 @@ test('workspace preview JavaScript cannot obtain host authority', async (t) => {
     if (oldHome === undefined) delete process.env.MINNOW_HOME;
     else process.env.MINNOW_HOME = oldHome;
     resetMinnowHomeCache();
-    await fs.rm(home, { recursive: true, force: true });
+    await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

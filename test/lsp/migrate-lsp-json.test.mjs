@@ -85,7 +85,7 @@ describe('loadMergedLspConfig migration on disk', () => {
     process.env.MINNOW_HOME = homeDir;
     resetMinnowHomeCache();
     invalidateLspConfigCache();
-    await fs.rm(homeDir, { recursive: true, force: true });
+    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await fs.mkdir(homeDir, { recursive: true });
     await fs.copyFile(
       path.join(STALE_FIXTURE, 'lsp.json'),
@@ -98,7 +98,7 @@ describe('loadMergedLspConfig migration on disk', () => {
     resetMinnowHomeCache();
     invalidateLspConfigCache();
     if (homeDir) {
-      await fs.rm(homeDir, { recursive: true, force: true });
+      await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

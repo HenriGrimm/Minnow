@@ -103,7 +103,7 @@ test('context notes escape source fencing and keep only bounded visible text rat
 test('production source loading prefers the owning saved audit, falls back to capped snapshots, and rejects live or already managed tasks', async t => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-legacy-import-')), previous = process.env.MINNOW_HOME;
   process.env.MINNOW_HOME = home; resetMinnowHomeCache(); journal.resetJournalCache();
-  t.after(async () => { if (previous === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previous; resetMinnowHomeCache(); journal.resetJournalCache(); await fs.rm(home, { recursive: true, force: true }); });
+  t.after(async () => { if (previous === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previous; resetMinnowHomeCache(); journal.resetJournalCache(); await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   const parent = { id: 'source', subAgentRuns: [{ runId: 'old-run', type: 'explore', task: 'Saved assignment', status: 'completed', summary: 'Fallback summary', messages: [{ role: 'assistant', content: 'Capped snapshot answer' }] }] };
   await journal.appendEvents('source', [makeEvent('run.requested', { runId: 'old-run', agentType: 'explore', task: 'Journal assignment', parentChatId: 'source', cwd: home, requestedAt: 1 }),
     makeEvent('attempt.started', { runId: 'old-run', attemptId: 'old-attempt', seed: {} }), makeEvent('attempt.ended', { runId: 'old-run', attemptId: 'old-attempt', outcome: 'pass' })]);

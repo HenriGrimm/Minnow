@@ -43,7 +43,7 @@ afterEach(async () => {
   else process.env.MINNOW_HOME = previousHome;
   resetMinnowHomeCache();
   invalidateCachedModelsCache();
-  await fsp.rm(home, { recursive: true, force: true });
+  await fsp.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test('deletes selected downloaded quantization and invalidates the cached list', async () => {

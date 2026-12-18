@@ -27,8 +27,8 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   delete process.env.MINNOW_TRASH_DIR;
-  await fs.rm(cwd, { recursive: true, force: true });
-  await fs.rm(trash, { recursive: true, force: true });
+  await fs.rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await fs.rm(trash, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 async function baseline() {
@@ -76,7 +76,7 @@ test('discard keeps an untracked file it cannot move to the trash, and says so',
   await baseline();
   await write('draft.txt', 'keep me');
   // A file where the trash folder should be makes the move fail.
-  await fs.rm(trash, { recursive: true, force: true });
+  await fs.rm(trash, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   await fs.writeFile(trash, 'not a folder');
   const result = await discard({ cwd, paths: ['draft.txt'] });
   assert.equal(result.ok, false);

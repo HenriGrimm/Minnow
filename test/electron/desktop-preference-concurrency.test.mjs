@@ -13,7 +13,7 @@ test('concurrent Electron IPC preference updates persist together', async t => {
   t.after(async () => {
     if (previous === undefined) delete process.env.MINNOW_HOME;
     else process.env.MINNOW_HOME = previous;
-    await fs.rm(home, { recursive: true, force: true });
+    await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   const persist = patch => writeResource('meta', { desktopShell: patch });
   await Promise.all([

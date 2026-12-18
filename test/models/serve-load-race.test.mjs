@@ -48,7 +48,7 @@ describe('serve list first load', () => {
 
   afterEach(async () => {
     await resetServesForTests();
-    await fs.rm(homeDir, { recursive: true, force: true });
+    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   after(() => {

@@ -25,7 +25,7 @@ describe('LSP spawn ENOENT', () => {
     resetMinnowHomeCache();
     invalidateLspConfigCache();
     shutdownAllLsp();
-    await fs.rm(homeDir, { recursive: true, force: true });
+    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await fs.mkdir(homeDir, { recursive: true });
     const lspJson = {
       enabled: true,

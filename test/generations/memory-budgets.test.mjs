@@ -22,7 +22,7 @@ process.env.MINNOW_HOME = home; resetMinnowHomeCache();
 afterEach(() => { deleteGenerationsForProviderShutdown(); mock.timers.reset(); });
 after(() => {
   if (oldHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = oldHome;
-  resetMinnowHomeCache(); fs.rmSync(home, { recursive: true, force: true });
+  resetMinnowHomeCache(); fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 function response(slow = false) {
   return Object.assign(new EventEmitter(), {

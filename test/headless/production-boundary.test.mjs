@@ -198,7 +198,7 @@ after(async () => {
   await stopHost();
   model?.closeAllConnections();
   if (model) await new Promise(resolve => model.close(resolve));
-  if (home) await fs.rm(home, { recursive: true, force: true });
+  if (home) await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 async function parentStream(parentChatId) {

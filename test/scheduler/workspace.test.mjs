@@ -27,7 +27,7 @@ describe('scheduler workspace', () => {
   after(async () => {
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
-    await fs.rm(homeDir, { recursive: true, force: true });
+    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('ensureSchedulerWorkspace creates directory and README', async () => {

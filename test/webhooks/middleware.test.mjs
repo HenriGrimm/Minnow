@@ -27,7 +27,7 @@ afterEach(async () => {
   if (server) await new Promise((resolve) => server.close(resolve));
   resetMinnowHomeCache();
   delete process.env.MINNOW_HOME;
-  if (homeDir) await fs.rm(homeDir, { recursive: true, force: true });
+  if (homeDir) await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test('rejects oversized webhook API request bodies', async () => {

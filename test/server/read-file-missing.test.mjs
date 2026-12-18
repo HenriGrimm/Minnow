@@ -17,7 +17,7 @@ before(async () => {
   await fs.writeFile(path.join(root, 'src', 'chat', 'loop.ts'), 'export const loop = 1;\n');
 });
 
-after(async () => { if (root) await fs.rm(root, { recursive: true, force: true }); });
+after(async () => { if (root) await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 describe('read_file on a missing path', () => {
   it('suggests workspace files with the same name', async () => {

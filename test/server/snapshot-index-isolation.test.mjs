@@ -10,7 +10,7 @@ import { snapshotCreate } from '../../server/git/git-ops.js';
 const exec = promisify(execFile);
 async function scratch(t) {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-index-isolation-'));
-  t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+  t.after(() => fs.rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const git = async (...args) => (await exec('git', args, { cwd, windowsHide: true })).stdout.trim();
   await git('init');
   await git('config', 'user.name', 'Snapshot fixture');

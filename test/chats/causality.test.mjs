@@ -53,7 +53,7 @@ async function fixture(t, options = {}) {
   }
   async function close() { await service?.dispose(); causality?.dispose(); if (db?.open) db.close(); }
   open();
-  t.after(async () => { await close(); if (folder) rmSync(folder, { recursive: true, force: true }); });
+  t.after(async () => { await close(); if (folder) rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   function agent(chatId, captured = {}, executionId = 'source-' + chatId) {
     // An ordinary source runs a turn a human started from the composer.
     let commandId;

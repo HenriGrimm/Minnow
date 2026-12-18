@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 
 async function scratch(t) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-git-probe-')));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const nested = path.join(root, 'sub', 'folder');
   await fs.mkdir(nested, { recursive: true });
   return { root, nested };

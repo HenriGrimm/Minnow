@@ -52,7 +52,7 @@ function setup({ workspaceScratch = false } = {}) {
   const execution = repository.getExecution('execution');
   let policy = createChatPolicy({ modeId: 'build', toolPermissions: { save_file: 'full', read_file: 'full', ask_question: 'ask' },
     toolEffects: { ask_question: 'read' }, fileWriteScope: 'workspace', workspaceIds: ['project'], capabilities: ['execution.host', 'request.respond'] });
-  const cleanup = () => { if (db.open) db.close(); assert.ok(path.resolve(scratch).startsWith(path.resolve(parent) + path.sep)); fs.rmSync(scratch, { recursive: true, force: true }); };
+  const cleanup = () => { if (db.open) db.close(); assert.ok(path.resolve(scratch).startsWith(path.resolve(parent) + path.sep)); fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); };
   const prepare = (post, extra = {}) => async () => ({
     systemPrompt: 'Normal chat prompt from the injected production seam.', tools: [schema('save_file'), schema('read_file'), schema('ask_question')],
     model: { providerId: 'fixture', id: 'model' }, cwd: scratch, policy, deps: dependencies(post),

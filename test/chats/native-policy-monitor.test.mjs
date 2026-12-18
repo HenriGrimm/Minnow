@@ -16,7 +16,7 @@ async function fixture(t) {
       const emitter = new EventEmitter(); emitter.close = () => emitter.emit('close');
       watches.push({ root, options, change, emitter }); return emitter;
     } });
-  t.after(async () => { dispose(); await fs.rm(root, { recursive: true, force: true }); });
+  t.after(async () => { dispose(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   return { watches, cwd, dispose, get invalidations() { return invalidations; } };
 }
 

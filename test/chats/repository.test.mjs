@@ -401,7 +401,7 @@ it('reopens the actual SQLite file with commands, ownership fences, message iden
     second.db.close();
   } finally {
     for (const db of opened) if (db.open) db.close();
-    fs.rmSync(folder, { recursive: true, force: true });
+    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -463,6 +463,6 @@ it('legacy session saves cannot erase managed history, forge lineage, prune chil
     if (priorStore === undefined) delete process.env.MINNOW_SESSIONS_STORE;
     else process.env.MINNOW_SESSIONS_STORE = priorStore;
     resetMinnowHomeCache();
-    fs.rmSync(folder, { recursive: true, force: true });
+    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

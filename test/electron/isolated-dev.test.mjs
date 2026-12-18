@@ -63,7 +63,7 @@ test('isolated launcher owns its checkout profile and uses its child’s bound U
   t.after(async () => {
     for (const { child } of runs) if (child.connected) child.send({ type: 'minnow-dev-stop' }, () => {});
     await Promise.all(runs.map(run => run.closed));
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   const first = launch();

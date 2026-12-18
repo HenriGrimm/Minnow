@@ -22,7 +22,7 @@ process.env.MINNOW_HOME = home;
 after(() => {
   // Restore, never unset: a late write must not fall through to the real home.
   if (previousHome !== undefined) process.env.MINNOW_HOME = previousHome;
-  fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const call = (args, id = 'call_1', name = 'read_file') => ({ id, type: 'function', function: { name, arguments: args } });

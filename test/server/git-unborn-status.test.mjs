@@ -31,6 +31,6 @@ test('status of a freshly initialised repository is the branch, flagged unborn',
     assert.equal(result.unborn, true);
     assert.deepEqual(result.untracked.map((entry) => entry.path), ['README.md']);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

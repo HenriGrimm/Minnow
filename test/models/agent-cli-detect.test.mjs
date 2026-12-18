@@ -49,7 +49,7 @@ process.stdout.write((process.env.MINNOW_PROBE_VERSION ?? 'fixture 1.0') + '\\n'
 
 afterEach(async () => {
   resetAgentCliDetectionCacheForTests();
-  await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+  await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })));
 });
 
 describe('agent CLI passive detection', () => {

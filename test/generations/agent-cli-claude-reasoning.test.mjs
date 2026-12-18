@@ -8,7 +8,7 @@ import { prepareClaudeReasoningMod } from '../../server/generations/agent-cli/cl
 
 async function observer(t) {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-thinking-mod-'));
-  t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+  t.after(() => fs.rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const dir = await prepareClaudeReasoningMod(cwd, { url: 'http://127.0.0.1:1234/thinking', token: 'test-token', sessionId: 'session' });
   const { register } = await import(pathToFileURL(path.join(dir, 'hooks', 'register.js')));
   let handler;

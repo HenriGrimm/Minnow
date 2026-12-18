@@ -52,6 +52,6 @@ test('Home approvals preserve dirty checkout files, stop conflicts before main, 
     });
   } finally {
     if (oldHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = oldHome;
-    resetMinnowHomeCache(); await fs.rm(root, { recursive: true, force: true });
+    resetMinnowHomeCache(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

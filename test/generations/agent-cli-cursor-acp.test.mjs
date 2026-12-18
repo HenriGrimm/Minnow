@@ -15,7 +15,7 @@ test('Cursor ACP registers the authorized bridge before starting the session', a
       args: [fileURLToPath(new URL('../fixtures/fake-cursor-acp.mjs', import.meta.url))], cwd: root,
       env: { ...process.env, CURSOR_DATA_DIR: root, ACP_EXPECT_MCP: JSON.stringify(mcpServers) }, selectedModel: 'fixture', mcpServers });
     assert.equal(run.method, 'new');
-  } finally { await run?.stop(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await run?.stop(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('Cursor MCP identity matches the rows the real CLI emits', () => {
@@ -61,7 +61,7 @@ async function fixture(env, check) {
       }
     });
     await check({ run, root, log, rows, terminal, diagnostics });
-  } finally { await run?.stop(); await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await run?.stop(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 }
 
 for (const env of [{ ACP_EDIT_PERMISSION: '1', ACP_LATE_TEXT: '1' }, { ACP_CANCEL_ERROR: '1' }]) {

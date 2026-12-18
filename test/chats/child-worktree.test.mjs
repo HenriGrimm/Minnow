@@ -438,6 +438,6 @@ test('owned setup process confirms shutdown before Stop returns and cannot write
       await new Promise(resolve => { child.once('exit', resolve); setTimeout(resolve, 500); });
     }
     assert.ok(path.resolve(root).startsWith((await fs.realpath(os.tmpdir())) + path.sep));
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

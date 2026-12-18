@@ -56,7 +56,7 @@ describe('pairing code guess budget', () => {
     reset();
     if (previousHome === undefined) delete process.env.MINNOW_HOME;
     else process.env.MINNOW_HOME = previousHome;
-    fs.rmSync(homeDir, { recursive: true, force: true });
+    fs.rmSync(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('ten wrong codes from ten addresses burn the live code; its QR ticket still works', () => {

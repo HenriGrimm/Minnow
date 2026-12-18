@@ -165,5 +165,5 @@ test('consecutive real Git windows have no overlap and include remote-only histo
     git('commit', '--allow-empty', '-m', 'New head');
     const changed = await log({ cwd, count: 3, skip: first.nextSkip, historyKey: first.historyKey });
     assert.equal(changed.historyChanged, true);
-  } finally { await fs.rm(cwd, { recursive: true, force: true }); }
+  } finally { await fs.rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });

@@ -10,7 +10,7 @@ test('a preview grant hides encoded hidden paths and links into hidden directori
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-preview-hidden-'));
   t.after(async () => {
     await stopIsolatedPreviewHost();
-    await fs.rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   await fs.mkdir(path.join(root, '.private'));
   await fs.writeFile(path.join(root, '.private', 'note.txt'), 'secret');

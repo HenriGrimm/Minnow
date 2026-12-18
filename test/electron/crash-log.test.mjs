@@ -44,7 +44,7 @@ describe('crash-log', () => {
       process.env.MINNOW_HOME = savedHome;
     }
     try {
-      fs.rmSync(testDir, { recursive: true, force: true });
+      fs.rmSync(testDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     } catch {
       /* ignore */
     }

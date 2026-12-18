@@ -28,7 +28,7 @@ function chat(id) {
 
 after(() => {
   closeSessionsDb();
-  fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('fluid chat delete hook', () => {

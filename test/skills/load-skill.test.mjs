@@ -51,7 +51,7 @@ after(async () => {
   if (previousHome === undefined) delete process.env.MINNOW_HOME;
   else process.env.MINNOW_HOME = previousHome;
   resetMinnowHomeCache();
-  await fs.rm(scratch, { recursive: true, force: true });
+  await fs.rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 const load = async args => (await toolLoadSkill(args, appRoot)).result;

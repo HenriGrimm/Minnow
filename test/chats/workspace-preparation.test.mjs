@@ -92,7 +92,7 @@ async function fixture(t, options = {}) {
   t.after(async () => {
     db.close();
     if (previousHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previousHome;
-    resetMinnowHomeCache(); await fs.rm(root, { force: true, recursive: true });
+    resetMinnowHomeCache(); await fs.rm(root, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 });
   });
   return { root, repo, git, db, repository, context, admit, reserve, release, setupCalls: () => setupCalls,
     get adapter() { return adapter; }, reload(extra) { adapter = makeAdapter(extra); return adapter; } };

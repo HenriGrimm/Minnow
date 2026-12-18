@@ -28,7 +28,7 @@ before(async () => {
 after(async () => {
   setLibraryBindingDepsForTests(null); server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   if (previousHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previousHome;
-  resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true });
+  resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 const bind = body => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 test('binding an already adopted model reuses its actual runtime and upstream identity', async () => {

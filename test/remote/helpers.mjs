@@ -45,7 +45,7 @@ export async function useScratchHome(prefix = 'minnow-remote') {
       resetRemoteState();
       setActiveNetworkAccess('local');
       delete process.env.MINNOW_HOME;
-      await fs.rm(home, { recursive: true, force: true });
+      await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
 }

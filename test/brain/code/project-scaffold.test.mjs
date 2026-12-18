@@ -25,7 +25,7 @@ describe('brain index project scaffold', () => {
   });
 
   after(async () => {
-    await fs.rm(tempRoot, { recursive: true, force: true });
+    await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('buildBrainJsConfig includes parent include paths and marker', () => {

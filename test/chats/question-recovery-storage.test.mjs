@@ -33,7 +33,7 @@ function fixture(t, { effect = false, toolName = 'ask_question', proof = true, d
   const recovery = createChatQuestionRecovery({ repository, requests, verifyQuiescence: () => proof
     ? { verified: true, source: 'isolated-replacement-process', checkedAt: Date.now() } : null });
   t.after(() => { db.close(); if (directory) {
-    assert.ok(path.resolve(directory).startsWith(path.resolve(os.tmpdir()) + path.sep)); fs.rmSync(directory, { recursive: true, force: true });
+    assert.ok(path.resolve(directory).startsWith(path.resolve(os.tmpdir()) + path.sep)); fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   } });
   return { repository, requests, recovery, old };
 }

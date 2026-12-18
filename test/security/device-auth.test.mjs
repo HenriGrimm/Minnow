@@ -60,7 +60,7 @@ async function rmTestHome() {
   resetAll();
   setActiveNetworkAccess('local');
   delete process.env.MINNOW_HOME;
-  await fs.rm(homeDir, { recursive: true, force: true });
+  await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
 function mockRes() {

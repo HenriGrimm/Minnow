@@ -154,7 +154,7 @@ describe('sessions.db snapshots', () => {
     closeSessionsDb();
     deleteSessionsDb();
     const sessionsDir = path.join(homeDir, 'sessions');
-    fs.rmSync(sessionsDir, { recursive: true, force: true });
+    fs.rmSync(sessionsDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     fs.mkdirSync(sessionsDir, { recursive: true });
   });
 
@@ -342,7 +342,7 @@ describe('sessions.db snapshots', () => {
   test('corrupt sessions.db with no snapshot falls back to state.json.migrated', () => {
     seed();
     corruptSessionsDb();
-    fs.rmSync(sessionsSnapshotsDir(), { recursive: true, force: true });
+    fs.rmSync(sessionsSnapshotsDir(), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     fs.writeFileSync(
       sessionsJsonMigratedPath(),
       JSON.stringify(makeState([makeChat(ALPHA, 'Alpha', [{ role: 'user', content: 'hello' }])])),

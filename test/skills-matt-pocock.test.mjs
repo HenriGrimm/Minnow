@@ -61,7 +61,7 @@ describe('Matt Pocock Skills Library pack', () => {
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
     if (isolatedHome) {
-      await fs.promises.rm(isolatedHome, { recursive: true, force: true });
+      await fs.promises.rm(isolatedHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -144,7 +144,7 @@ Use /setup-matt-pocock-skills and ask-matt. Call /review when done.
       assert.match(patched, /Minnow has no `\/compact` command/);
       assert.match(patched, /Upstream: https:\/\/github.com\/mattpocock\/skills/);
     } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -169,7 +169,7 @@ Run /review after each slice.
       assert.match(patched, /\/code-review/);
       assert.equal(/\b\/review\b/.test(patched), false);
     } finally {
-      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

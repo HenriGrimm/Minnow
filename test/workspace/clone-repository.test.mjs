@@ -50,7 +50,7 @@ describe('workspace clone', { concurrency: false }, () => {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }
-    await fs.rm(scratch, { recursive: true, force: true });
+    await fs.rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('clones files and history into the chosen folder without switching workspace', async () => {

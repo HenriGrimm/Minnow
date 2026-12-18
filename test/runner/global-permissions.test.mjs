@@ -39,7 +39,7 @@ after(async () => {
   if (previousHome === undefined) delete process.env.MINNOW_HOME;
   else process.env.MINNOW_HOME = previousHome;
   resetMinnowHomeCache();
-  await fs.rm(home, { recursive: true, force: true });
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test('built-ins and discovered plugin tools follow each global level despite legacy Off', async () => {

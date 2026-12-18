@@ -43,7 +43,7 @@ async function fixture(t, options = {}) {
       retryDelayMs: 0, deliverToParent: async () => { sends++; }, onDeliverError: error => errors.push(error) });
   }
   await open();
-  t.after(async () => { await close(); resetProductionDelivery(); closeSessionsDb(); journal.resetJournalCache(); if (prior === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = prior; resetMinnowHomeCache(); await fs.rm(root, { recursive: true, force: true }); });
+  t.after(async () => { await close(); resetProductionDelivery(); closeSessionsDb(); journal.resetJournalCache(); if (prior === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = prior; resetMinnowHomeCache(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
   async function seed(runId, extra = {}) {
     await journal.appendEvent('parent', makeEvent('run.requested', { runId, agentType: 'explore', task: 'Legacy task', parentChatId: 'parent', cwd: 'C:/fixture', requestedAt: Date.now(), ...extra }));
     await journal.appendEvent('parent', makeEvent('attempt.started', { runId, attemptId: 'attempt-' + runId, seed: { kind: 'initial' } }));

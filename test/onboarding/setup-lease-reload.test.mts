@@ -39,7 +39,7 @@ after(async () => {
   if (previousSessionStorage) Object.defineProperty(globalThis, 'sessionStorage', previousSessionStorage);
   else Reflect.deleteProperty(globalThis, 'sessionStorage');
   setStorageModeForTests(null);
-  await fs.rm(home, { recursive: true, force: true });
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 /** Route the renderer's setup calls to the real server lease logic. */

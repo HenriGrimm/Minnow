@@ -13,7 +13,7 @@ test('same-name issue uploads retain every payload and sequential suffixes', asy
   t.after(async () => {
     if (previous === undefined) delete process.env.MINNOW_HOME;
     else process.env.MINNOW_HOME = previous;
-    await fs.rm(home, { force: true, recursive: true });
+    await fs.rm(home, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 });
   });
   const server = http.createServer(createIssueAttachmentsMiddleware());
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

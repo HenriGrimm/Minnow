@@ -38,7 +38,7 @@ before(async () => {
 after(async () => {
   await resetServesForTests();
   if (previousHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previousHome;
-  resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true });
+  resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test('MTPLX hardware gate requires macOS 14 and Apple Silicon', () => {

@@ -12,7 +12,7 @@ test('run_javascript keeps the user\'s own node when PATH has one', async () => 
     await fs.writeFile(path.join(dir, name), '', { mode: 0o755 });
     assert.deepEqual(resolveUserCodeNode({ PATH: dir }), { command: 'node' });
     assert.deepEqual(resolveUserCodeNode({ Path: dir }), { command: 'node' });
-  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('without node on PATH it runs the bundled runtime instead of failing to spawn', () => {

@@ -27,7 +27,7 @@ async function fixture(t) {
     const key = value => process.platform === 'win32' ? value.toLowerCase() : value;
     assert.equal(key(path.dirname(actual)), key(temporary));
     assert.ok(path.basename(actual).startsWith('minnow-packaged-check-test-'));
-    await fs.rm(actual, { recursive: true, force: true });
+    await fs.rm(actual, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   return directory;
 }

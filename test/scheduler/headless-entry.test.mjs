@@ -72,8 +72,8 @@ describe('scheduler headless entry', () => {
     if (priorHome === undefined) delete process.env.MINNOW_HOME;
     else process.env.MINNOW_HOME = priorHome;
     resetMinnowHomeCache();
-    await fsp.rm(homeDir, { recursive: true, force: true });
-    await fsp.rm(installDir, { recursive: true, force: true });
+    await fsp.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fsp.rm(installDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   async function writeBundle() {

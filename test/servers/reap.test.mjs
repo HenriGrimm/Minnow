@@ -38,10 +38,10 @@ describe('reap orphaned managed servers', () => {
     tempHome = path.join(os.tmpdir(), 'minnow-servers-reap-test');
     process.env.MINNOW_HOME = tempHome;
     resetMinnowHomeCache();
-    await fsp.rm(tempHome, { recursive: true, force: true });
+    await fsp.rm(tempHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await ensureMinnowLayout();
     const venvDir = getServerVenvDir('searxng');
-    await fsp.rm(venvDir, { recursive: true, force: true });
+    await fsp.rm(venvDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     const systemPython =
       process.env.SEARXNG_TEST_PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3');
     await createVenv(systemPython, venvDir);

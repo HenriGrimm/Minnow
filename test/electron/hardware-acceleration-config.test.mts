@@ -26,7 +26,7 @@ afterEach(() => {
   if (originalHome === undefined) delete process.env.MINNOW_HOME;
   else process.env.MINNOW_HOME = originalHome;
   while (tempHomes.length) {
-    fs.rmSync(tempHomes.pop() as string, { recursive: true, force: true });
+    fs.rmSync(tempHomes.pop() as string, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 

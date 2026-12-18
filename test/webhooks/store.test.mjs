@@ -32,7 +32,7 @@ afterEach(async () => {
   resetMinnowHomeCache();
   resetSecretBoxCacheForTests();
   delete process.env.MINNOW_HOME;
-  if (homeDir) await fs.rm(homeDir, { recursive: true, force: true });
+  if (homeDir) await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('webhook subscription store security', () => {

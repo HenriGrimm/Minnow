@@ -18,7 +18,7 @@ describe('TypeScript project fingerprint', () => {
   const tempDirs = [];
 
   after(async () => {
-    await Promise.all(tempDirs.map((dir) => fs.rm(dir, { recursive: true, force: true })));
+    await Promise.all(tempDirs.map((dir) => fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })));
   });
 
   test('recognizes Vite and solution-style tsconfig names', () => {

@@ -86,7 +86,7 @@ test('native credential fingerprints invalidate snapshots while guarded Codex to
     await fs.writeFile(file, '{"tokens":{"account_id":"account-b","access_token":"other"}}');
     await service.get('codex', options);
     assert.equal(calls, 2, 'a different account never receives the previous snapshot');
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('account changes cannot reuse or paint another login snapshot, and sign-out clears old measurements', async () => {
@@ -153,7 +153,7 @@ test('Claude credentials follow inference auth configuration and expired logins 
       return { code: 0, stdout: '{"claudeAiOauth":{"accessToken":"keychain-token"}}' };
     } });
     assert.equal(keychain.token, 'keychain-token');
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('Claude endpoint uses bounded authenticated GET, never follows redirects, and redacts provider errors', async () => {
@@ -208,7 +208,7 @@ test('Codex usage only initializes and reads account RPCs in a private home, syn
     } }), error => error.status === 'unsupported');
     assert.equal(closed, true);
     await assert.rejects(fs.access(privateHome), { code: 'ENOENT' });
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 const jwt = claims => `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.sig`;
@@ -250,7 +250,7 @@ test('Cursor credentials mirror the CLI store per platform and never refresh an 
       error => error.status === 'unavailable' && !error.message.includes(expired));
     await fs.writeFile(file, 'not json');
     await assert.rejects(readCursorUsageCredentials(options), error => error.status === 'error');
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });
 
 test('Cursor endpoint posts the dashboard RPCs, tolerates a missing plan and redacts provider errors', async () => {
@@ -299,5 +299,5 @@ test('Cursor token refresh by the CLI keeps the same-subject snapshot while anot
     await write('user-a', 4);
     time += 61_000;
     assert.equal((await service.get('cursor', options)).status, 'unavailable');
-  } finally { await fs.rm(root, { recursive: true, force: true }); }
+  } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });

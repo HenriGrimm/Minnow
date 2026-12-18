@@ -24,7 +24,7 @@ before(async () => {
 after(async () => {
   if (previousHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previousHome;
   resetMinnowHomeCache(); resetSecretBoxCacheForTests();
-  await fs.rm(temp, { recursive: true, force: true });
+  await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 test('scaffold, inspect, install, dispatch, invalid update rollback and live reload', async () => scope(async () => {

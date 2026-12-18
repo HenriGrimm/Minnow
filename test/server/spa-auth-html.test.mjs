@@ -51,6 +51,6 @@ test('HTML middleware does not inject a host credential for a LAN peer with a lo
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.includes('__MINNOW_SESSION_TOKEN__'), false);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

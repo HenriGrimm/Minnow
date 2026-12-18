@@ -175,7 +175,7 @@ test('a single checkout gains a copy without moving, and the next turn uses it',
   const next = await f.context.resolveTarget('ordinary');
   assert.deepEqual([next.chat.worktreeRoot, next.workspaceFolders[0].path, next.workspaceFolders[0].shared], [checkout, copied.path, false]);
   assert.equal(next.checkoutIdentity, target.checkoutIdentity);
-  await fs.rm(path.dirname(copied.path), { recursive: true, force: true });
+  await fs.rm(path.dirname(copied.path), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   await assert.rejects(f.context.resolveTarget('ordinary'), { code: 'workspace_denied' });
 });
 

@@ -9,7 +9,7 @@ import { assertReleaseOutputReady, cleanRelease, prepareReleaseOutput } from '..
 
 test('packaging and cleanup leave a running unpacked app and sibling files intact', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-package-check-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const pkg = path.join(root, 'release', 'pkg');
   const directory = path.join(pkg, 'win-unpacked');
   const other = path.join(pkg, 'win-unpacked-archive');
@@ -61,7 +61,7 @@ test('packaging and cleanup leave a running unpacked app and sibling files intac
 
 test('cleanup refuses a release/pkg link into another directory', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-package-link-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const outside = path.join(root, 'other', 'win-unpacked');
   await fs.mkdir(outside, { recursive: true });
   await fs.mkdir(path.join(root, 'release'));

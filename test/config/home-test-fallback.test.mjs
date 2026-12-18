@@ -34,7 +34,7 @@ function runChild(script, env) {
     assert.equal(result.status, 0, result.stderr);
     return { output: result.stdout.trim(), fakeUserHome };
   } finally {
-    fs.rmSync(fakeUserHome, { recursive: true, force: true });
+    fs.rmSync(fakeUserHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 

@@ -40,7 +40,7 @@ after(async () => {
   if (server) await new Promise(resolve => server.close(resolve));
   if (previousHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previousHome;
   resetMinnowHomeCache(); resetSecretBoxCacheForTests();
-  await fs.rm(home, { recursive: true, force: true });
+  await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 async function request(endpoint, body, method = 'POST') {
   const response = await fetch(base + endpoint, body === undefined ? {} : {

@@ -8,7 +8,7 @@ import { turnEventsToMessages } from '../../server/sub-agents/transcript-message
 
 test('cold recovery keeps long call arguments independent of display and marks missing legacy arguments', async (t) => {
   const entryDir = await fs.mkdtemp(path.join(os.tmpdir(), 'mn-args-'));
-  t.after(() => fs.rm(entryDir, { recursive: true, force: true }));
+  t.after(() => fs.rm(entryDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const attemptId = 'work';
   const args = { path: 'file.txt', content: 'x'.repeat(10_000) };
   for (const event of [

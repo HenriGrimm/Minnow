@@ -148,7 +148,7 @@ describe('issueList fail-closed', () => {
       assert.equal(result.ok, false);
       assert.ok(result.error);
     } finally {
-      await fs.rm(tmpDir, { recursive: true, force: true });
+      await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

@@ -11,7 +11,7 @@ import { setRequestIngress } from '../../server/network/ingress.js';
 const result = (code = 0) => ({ code, stdout: '', stderr: '', timedOut: false });
 async function fixture(t, existing = []) {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-dev-tools-'));
-  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  t.after(() => fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const installed = new Set(existing);
   const calls = [];
   const downloads = [];

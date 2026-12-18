@@ -21,10 +21,10 @@ before(async () => { base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpd
 after(async () => {
   if (previousHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previousHome;
   resetMinnowHomeCache();
-  await fs.rm(base, { recursive: true, force: true });
+  await fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 beforeEach(async () => {
-  await fs.rm(base, { recursive: true, force: true });
+  await fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   home = await dir('home');
   process.env.MINNOW_HOME = home;
   resetMinnowHomeCache();

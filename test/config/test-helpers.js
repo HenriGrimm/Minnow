@@ -26,7 +26,7 @@ export function setTestHome(env, suffix = TEST_HOME_SUFFIX) {
 export async function rmTestHome(dir) {
   resetMinnowHomeCache();
   try {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   } catch {
     /* ignore */
   }

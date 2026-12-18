@@ -22,7 +22,7 @@ before(async () => {
 });
 after(async () => {
   assert.ok(path.resolve(directory).startsWith(path.resolve(os.tmpdir()) + path.sep));
-  await fs.rm(directory, { recursive: true, force: true });
+  await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 function fixture(file = ':memory:') {
   const db = new Database(file); initSessionsSchema(db);

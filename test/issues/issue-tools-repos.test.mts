@@ -101,7 +101,7 @@ describe('MCP issue hub with repos', () => {
     delete process.env.MINNOW_HOME;
     const { resetMinnowHomeCache } = await import('../../server/config/home.js');
     resetMinnowHomeCache();
-    await fs.rm(home, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
   });
 
   test('create validates repos and list filters by repo', async () => {
@@ -118,7 +118,7 @@ describe('MCP issue hub with repos', () => {
   test('the hub covers every folder, and leaves the store as it was when one is removed', async (t) => {
     const { addWorkspaceFolder, removeWorkspaceFolder } = await import('../../server/workspace/folders.js');
     const code = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'mn-hub-folders-')));
-    t.after(() => fs.rm(code, { recursive: true, force: true }).catch(() => {}));
+    t.after(() => fs.rm(code, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {}));
     const main = path.join(code, 'web');
     const added = path.join(code, 'billing-api');
     for (const dir of [main, added]) {

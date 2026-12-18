@@ -69,7 +69,7 @@ describe('dep-symlinks', () => {
     const content = await fs.readFile(path.join(linkPath, 'pkg.txt'), 'utf8');
     assert.equal(content, 'installed\n');
 
-    await fs.rm(wtDir, { recursive: true, force: true });
+    await fs.rm(wtDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   // ── repair (the ELOOP class) ─────────────────────────────────────────────
@@ -79,7 +79,7 @@ describe('dep-symlinks', () => {
   /** Fresh empty worktree-ish dir next to the repo. */
   async function makeWorkDir(name) {
     const dir = path.join(path.dirname(repoDir), name);
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await fs.mkdir(dir, { recursive: true });
     return dir;
   }
@@ -92,10 +92,10 @@ describe('dep-symlinks', () => {
   async function makeBrokenCycle(linkPath) {
     const other = `${linkPath}.cycle`;
     await fs.rm(linkPath, { force: true });
-    await fs.rm(other, { recursive: true, force: true });
+    await fs.rm(other, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await fs.mkdir(other);
     await fs.symlink(other, linkPath, LINK_TYPE);
-    await fs.rm(other, { recursive: true, force: true });
+    await fs.rm(other, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await fs.symlink(linkPath, other, LINK_TYPE);
   }
 
@@ -105,7 +105,7 @@ describe('dep-symlinks', () => {
     await fs.mkdir(deadTarget);
     const linkPath = path.join(wtDir, 'node_modules');
     await fs.symlink(deadTarget, linkPath, LINK_TYPE);
-    await fs.rm(deadTarget, { recursive: true, force: true });
+    await fs.rm(deadTarget, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 
     // lstat-based checks still see it — that is the bug this replaces.
     await fs.lstat(linkPath);
@@ -113,7 +113,7 @@ describe('dep-symlinks', () => {
     assert.equal(await inspectDepDir(path.join(wtDir, 'nope')), 'missing');
     assert.equal(await inspectDepDir(repoDir), 'real-dir');
 
-    await fs.rm(wtDir, { recursive: true, force: true });
+    await fs.rm(wtDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('ensureDependencyDirs repairs a dangling node_modules link', async () => {
@@ -122,7 +122,7 @@ describe('dep-symlinks', () => {
     await fs.mkdir(deadTarget);
     const linkPath = path.join(wtDir, 'node_modules');
     await fs.symlink(deadTarget, linkPath, LINK_TYPE);
-    await fs.rm(deadTarget, { recursive: true, force: true });
+    await fs.rm(deadTarget, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 
     const res = await ensureDependencyDirs(repoDir, wtDir);
 
@@ -135,7 +135,7 @@ describe('dep-symlinks', () => {
     );
     assert.equal(await fs.readFile(path.join(linkPath, 'pkg.txt'), 'utf8'), 'installed\n');
 
-    await fs.rm(wtDir, { recursive: true, force: true });
+    await fs.rm(wtDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('ensureDependencyDirs repairs a cyclic link (the reported spawn ELOOP)', async () => {
@@ -154,7 +154,7 @@ describe('dep-symlinks', () => {
       await fs.realpath(path.join(repoDir, 'node_modules')),
     );
 
-    await fs.rm(wtDir, { recursive: true, force: true });
+    await fs.rm(wtDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('ensureDependencyDirs leaves a healthy link alone', async () => {
@@ -167,7 +167,7 @@ describe('dep-symlinks', () => {
     assert.deepEqual(second.linked, []);
     assert.deepEqual(second.repaired, []);
 
-    await fs.rm(wtDir, { recursive: true, force: true });
+    await fs.rm(wtDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('ensureDependencyDirs refuses a self-link', async () => {
@@ -202,8 +202,8 @@ describe('dep-symlinks', () => {
       await fs.realpath(path.join(repoDir, 'node_modules')),
     );
 
-    await fs.rm(wtDir, { recursive: true, force: true });
-    await fs.rm(otherSource, { recursive: true, force: true });
+    await fs.rm(wtDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(otherSource, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('ensureDependencyDirs removes a broken target when the source is also broken', async () => {
@@ -224,8 +224,8 @@ describe('dep-symlinks', () => {
     // Target ELOOP is gone even though there was nothing healthy to copy.
     assert.equal(await inspectDepDir(wtNm), 'missing');
 
-    await fs.rm(srcDir, { recursive: true, force: true });
-    await fs.rm(wtDir, { recursive: true, force: true });
+    await fs.rm(srcDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(wtDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('materializeDepDirs converts seed junction to absent dir without deleting main target', async () => {
@@ -290,7 +290,7 @@ describe('dep-symlinks', () => {
       assert.equal(loaded.stdout.trim(), 'task-only-export');
       assert.equal(await fs.realpath(path.join(source, 'node_modules/@fixture/core')), await fs.realpath(path.join(source, 'packages/core')));
       assert.equal((await ensureDependencyDirs(source, wt, { installNpm: () => assert.fail('healthy worktree must not reinstall') })).ok, true);
-    } finally { await fs.rm(base, { recursive: true, force: true }); }
+    } finally { await fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   test('npm workspace setup repairs foreign links even inside a real modules directory', async () => {
@@ -302,7 +302,7 @@ describe('dep-symlinks', () => {
       const res = await ensureDependencyDirs(source, wt);
       assert.equal(res.ok, true, JSON.stringify(res.failed));
       assert.equal(await fs.realpath(path.join(wt, 'node_modules/@fixture/core')), await fs.realpath(path.join(wt, 'packages/core')));
-    } finally { await fs.rm(base, { recursive: true, force: true }); }
+    } finally { await fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   test('npm workspaces without a lockfile install locally without creating a tracked lockfile', async () => {
@@ -314,7 +314,7 @@ describe('dep-symlinks', () => {
       await assert.rejects(fs.access(path.join(wt, 'package-lock.json')));
       assert.equal(await fs.realpath(path.join(wt, 'node_modules/@fixture/core')), await fs.realpath(path.join(wt, 'packages/core')));
       assert.equal((await ensureDependencyDirs(source, wt, { installNpm: () => assert.fail('must reuse local links') })).ok, true);
-    } finally { await fs.rm(base, { recursive: true, force: true }); }
+    } finally { await fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   test('a failed npm workspace install never falls back to integration sources and can retry', async () => {
@@ -329,7 +329,7 @@ describe('dep-symlinks', () => {
       assert.match(res.failed[0].reason, /offline fixture/);
       assert.equal(await inspectDepDir(path.join(wt, 'node_modules')), 'real-dir');
       assert.equal((await ensureDependencyDirs(source, wt)).ok, true);
-    } finally { await fs.rm(base, { recursive: true, force: true }); }
+    } finally { await fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   test('concurrent npm workspace setup shares one install', async () => {
@@ -345,7 +345,7 @@ describe('dep-symlinks', () => {
       const results = await Promise.all([ensureDependencyDirs(source, wt, options), ensureDependencyDirs(source, wt, options)]);
       assert.equal(installs, 1);
       assert.ok(results.every(result => result.ok));
-    } finally { await fs.rm(base, { recursive: true, force: true }); }
+    } finally { await fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   test('npm workspace setup refuses to install into its own source checkout', async () => {
@@ -354,7 +354,7 @@ describe('dep-symlinks', () => {
       const res = await ensureDependencyDirs(source, source, { installNpm: () => assert.fail('must not install') });
       assert.equal(res.ok, false);
       assert.match(res.failed[0].reason, /source checkout itself/);
-    } finally { await fs.rm(base, { recursive: true, force: true }); }
+    } finally { await fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   /** A pnpm-workspace source with its own `node_modules`, plus an empty worktree dir. */
@@ -393,7 +393,7 @@ describe('dep-symlinks', () => {
       installPnpm: async () => assert.fail('must not reinstall over a real node_modules'),
     });
     assert.deepEqual(again.installed, []);
-    await fs.rm(base, { recursive: true, force: true });
+    await fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('a failed pnpm workspace install falls back to the shared link', async () => {
@@ -403,7 +403,7 @@ describe('dep-symlinks', () => {
     });
     assert.deepEqual(res.linked, ['node_modules']);
     assert.equal(await inspectDepDir(path.join(wt, 'node_modules')), 'link-ok');
-    await fs.rm(base, { recursive: true, force: true });
+    await fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   test('cancelling a pnpm setup kills its process and retries its partial installation', async () => {
@@ -440,7 +440,7 @@ describe('dep-symlinks', () => {
       await ensureDependencyDirs(source, wt, { installPnpm: async () => assert.fail('successful setup should be reused') });
     } finally {
       controller.abort();
-      await fs.rm(base, { recursive: true, force: true });
+      await fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -474,6 +474,6 @@ describe('dep-symlinks', () => {
       await link();
       assert.deepEqual(await unlinkSharedDepsBeforeInstall(command, wt), { unlinked: true }, command);
     }
-    await fs.rm(base, { recursive: true, force: true });
+    await fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 });

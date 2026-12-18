@@ -15,7 +15,7 @@ import { normalizeToolConfig } from '../../server/config/validators.js';
 const patch = body => `*** Begin Patch\n${body}\n*** End Patch`;
 async function workspace(t, fn) {
   const root = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'minnow-patch-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   return pathAccessStore.run({ workspaceRootOverride: root, allowOutsideWorkspace: false }, () => fn(root));
 }
 

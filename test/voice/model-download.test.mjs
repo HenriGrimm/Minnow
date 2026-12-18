@@ -23,7 +23,7 @@ afterEach(() => {
   globalThis.fetch = previousFetch;
 });
 after(async () => {
-  await fsp.rm(dir, { recursive: true, force: true });
+  await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 /** A server that honours Range requests and records them. */

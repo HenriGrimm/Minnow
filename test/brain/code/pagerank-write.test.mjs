@@ -41,7 +41,7 @@ describe('writePageRanks', () => {
 
   after(() => {
     closeCodeDbForTests();
-    fs.rmSync(homeDir, { recursive: true, force: true });
+    fs.rmSync(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('persists scores from a Map (not just a plain object)', () => {

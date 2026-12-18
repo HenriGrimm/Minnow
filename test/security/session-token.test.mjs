@@ -38,7 +38,7 @@ async function rmTestHome(dir) {
   resetSessionTokenCache();
   delete process.env.MINNOW_HOME;
   try {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   } catch {
     /* ignore */
   }

@@ -7,7 +7,7 @@ import { createLegacyBrainUpgrade, createLegacyBrainUpgradeMiddleware } from '..
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-wiki-upgrade-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   async function put(rel) {
     const file = path.join(root, rel);
     await fs.mkdir(path.dirname(file), { recursive: true });

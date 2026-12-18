@@ -39,7 +39,7 @@ after(async () => {
 });
 beforeEach(() => {
   db.closeSessionsDb();
-  fs.rmSync(path.join(home.dir, 'sessions'), { recursive: true, force: true });
+  fs.rmSync(path.join(home.dir, 'sessions'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   fs.mkdirSync(path.join(home.dir, 'sessions'), { recursive: true });
 });
 

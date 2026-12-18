@@ -379,7 +379,7 @@ describe('git API', () => {
     } finally {
       await git(['remote', 'remove', 'delete-test']);
       await git(['branch', '-D', 'feature/remote-delete']);
-      await fs.rm(remoteDir, { recursive: true, force: true });
+      await fs.rm(remoteDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 
@@ -454,7 +454,7 @@ describe('git API', () => {
     const gone = path.join(repoDir, '.worktrees', 'wt-gone-locked');
     await git(['worktree', 'add', '--detach', gone]);
     await git(['worktree', 'lock', '--reason', 'initializing', gone]);
-    await fs.rm(gone, { recursive: true, force: true });
+    await fs.rm(gone, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     const refused = await worktreeRemove({ cwd: repoDir, path: gone });
     assert.equal(refused.ok, false);
     assert.equal(refused.code, 'locked');
@@ -627,7 +627,7 @@ describe('git API', () => {
       assert.equal(res.status, 400);
       assert.match(res.json?.error ?? '', /not in the allowlist/);
     } finally {
-      await fs.rm(outside, { recursive: true, force: true });
+      await fs.rm(outside, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

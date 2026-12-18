@@ -166,7 +166,7 @@ test('MCP discovery only refreshes on notification, configuration, explicit refr
     if (previousHome === undefined) delete process.env.MINNOW_HOME;
     else process.env.MINNOW_HOME = previousHome;
     resetMinnowHomeCache();
-    await fs.rm(home, { recursive: true, force: true });
+    await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -218,6 +218,6 @@ test('MCP events publish revisions without discovery and expose an explicit serv
     if (previousHome === undefined) delete process.env.MINNOW_HOME;
     else process.env.MINNOW_HOME = previousHome;
     resetMinnowHomeCache();
-    await fs.rm(home, { recursive: true, force: true });
+    await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

@@ -109,7 +109,7 @@ test('stable release rejects duplicates and downgrades across all existing tags'
 
 function releaseFixture(t, version = '0.1.7') {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'minnow-release-'));
-  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const bytes = Buffer.from('installer fixture');
   const hash = createHash('sha512').update(bytes).digest('base64');
   for (const [feed, extensions] of [

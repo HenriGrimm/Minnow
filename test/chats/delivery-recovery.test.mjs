@@ -65,7 +65,7 @@ async function fixture(t) {
   t.after(async () => {
     await delivery.dispose(); unregister(); await service.dispose(); db.close(); journal.resetCache();
     if (previousHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previousHome;
-    resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true });
+    resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   async function spawn(runId, { local = false, inline = false, childChatId = 'child-' + runId, parentChatId = 'parent' } = {}) {
     const completionPolicy = local ? { version: 1, kind: 'local_only' } : { version: 1, kind: 'wake_delegator',

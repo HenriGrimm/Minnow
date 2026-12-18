@@ -27,10 +27,10 @@ before(() => store.setFluidChatLookup(lookup));
 after(() => {
   stopFluidRetention();
   store.setFluidChatLookup(null);
-  fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 beforeEach(() => {
-  fs.rmSync(paths.fluidRoot(), { recursive: true, force: true });
+  fs.rmSync(paths.fluidRoot(), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 async function clip(chatId, { createdAt, state = 'ready', video = 0, videoAge = 0, now } = {}) {

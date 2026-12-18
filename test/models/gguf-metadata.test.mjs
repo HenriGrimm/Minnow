@@ -87,7 +87,7 @@ before(async () => {
 
 after(async () => {
   clearGgufMetadataCache();
-  await fsp.rm(tmpDir, { recursive: true, force: true });
+  await fsp.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 async function writeGguf(name, spec) {

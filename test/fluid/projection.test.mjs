@@ -53,7 +53,7 @@ const sendCommand = extra => ({
 before(() => store.setFluidChatLookup(async chatId => chatId === 'chat-a' || chatId === 'chat-b'));
 after(() => {
   store.setFluidChatLookup(null);
-  fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe('fluid command contract', () => {

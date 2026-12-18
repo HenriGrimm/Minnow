@@ -126,7 +126,7 @@ describe('engine resolution', () => {
 
   beforeEach(async () => {
     await fs.rm(path.join(homeDir, 'llama-cpp.json'), { force: true });
-    await fs.rm(path.join(homeDir, 'models-runtime'), { recursive: true, force: true });
+    await fs.rm(path.join(homeDir, 'models-runtime'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   after(async () => {

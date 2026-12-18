@@ -28,7 +28,7 @@ describe('MCP registry', () => {
     homeDir = path.join(__dirname, '../fixtures/mcp-home');
     process.env.MINNOW_HOME = homeDir;
     resetMinnowHomeCache();
-    await fs.rm(homeDir, { recursive: true, force: true });
+    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     await ensureMcpSeed();
     await reloadMcp();
   });

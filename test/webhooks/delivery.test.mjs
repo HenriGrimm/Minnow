@@ -72,7 +72,7 @@ async function rmTestHome() {
   delete process.env.MINNOW_HOME;
   if (homeDir) {
     try {
-      await fs.rm(homeDir, { recursive: true, force: true });
+      await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     } catch {
       /* ignore */
     }

@@ -84,8 +84,8 @@ describe('cli launcher cwd', () => {
     await new Promise((resolve, reject) => {
       server?.close((err) => (err ? reject(err) : resolve()));
     });
-    fs.rmSync(callerDir, { recursive: true, force: true });
-    fs.rmSync(tempHome, { recursive: true, force: true });
+    fs.rmSync(callerDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    fs.rmSync(tempHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('registers the caller cwd, not the Minnow install directory', { timeout: 60000 }, async () => {

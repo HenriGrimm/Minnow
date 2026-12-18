@@ -18,7 +18,7 @@ before(async () => {
 
 after(async () => {
   if (tempRoot) {
-    await fs.rm(tempRoot, { recursive: true, force: true });
+    await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
@@ -145,7 +145,7 @@ describe('read_file office documents', () => {
       const { result } = await executeServerTool('read_file', { path: 'linked-skill/SKILL.md' }, { workspaceRoot: tempRoot, filesystemAccessCeiling: 'workspace' });
       assert.match(result, /outside the workspace.*load_skill/);
       for (const forbidden of [external, 'private content', 'full disk access', 'list_directory']) assert.ok(!result.includes(forbidden));
-    } finally { await fs.rm(external, { recursive: true, force: true }); }
+    } finally { await fs.rm(external, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
   });
 
   it('preserves literal replacement strings and the legacy omitted deletion', async () => {
