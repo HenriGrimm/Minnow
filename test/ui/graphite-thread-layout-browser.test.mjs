@@ -98,6 +98,15 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
     viewport: { width: 1728, height: 900 }, hardTimeoutMs: 25_000 });
   assert.ok(result.ok, result.detail);
   session = result.session;
+  // Chrome on the macOS and Windows runners applies some style changes (container queries,
+  // :has() siblings, class toggles) only at the next frame, even to a forced layout in a later
+  // task. Let two frames pass before every evaluate, so each one reads settled layout.
+  const evaluateNow = session.evaluate.bind(session);
+  session.evaluate = async (expression, options) => {
+    await evaluateNow('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
+      { awaitPromise: true, timeoutMs: 5_000 });
+    return evaluateNow(expression, options);
+  };
   await session.navigate(`http://127.0.0.1:${server.address().port}/`);
 
   // On macOS and Windows the override lands a frame or two later.
@@ -366,9 +375,9 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
       column.style.marginInlineStart = ${mobile} ? '0' : '';
     })()`);
     for (const selector of ['.managed-chat-requests', '#toolApprovalHost', '#questionHost']) {
+      await session.evaluate(`document.querySelector(${JSON.stringify(selector)}).hidden = false`);
       const { visible, belowTranscript, aboveChecklist, wide } = await session.evaluate(`(() => {
         const notice = document.querySelector(${JSON.stringify(selector)});
-        notice.hidden = false;
         const panel = document.querySelector('.chat-todo-panel').getBoundingClientRect();
         const rect = notice.getBoundingClientRect();
         const transcript = document.querySelector('#chatArea').getBoundingClientRect();
