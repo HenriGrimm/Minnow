@@ -174,10 +174,8 @@
   font: 400 11.5px/1.4 var(--font-ui);
 }
 
-/* Prompt cards replace the composer and its larger bottom margin. Matched from the
-   column, like the composer rule in shared-chat-host.css: Chrome on macOS and Windows
-   did not restyle the trigger for a `.chat-viewport:has(...) ~` sibling rule. */
-:is(#mainColumn, .shared-chat-host):has(> .chat-viewport > .composer-notices[data-prompt] > :is(#questionHost, #toolApprovalHost)) > .graphite-metrics-trigger {
+/* Prompt cards replace the composer and its larger bottom margin. */
+.chat-viewport:has(> .composer-notices[data-prompt] > :is(#questionHost, #toolApprovalHost)) ~ .graphite-metrics-trigger {
   margin-top: 0;
 }
 

@@ -231,26 +231,24 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
   assert.equal((await measureChanges(220)).controls.height, 0);
   await session.evaluate(`document.querySelector('.chat-turn-changes').remove()`);
 
-  // The notices observer runs as a microtask, before the next frame paints.
+  // The notices observer runs as a microtask, so the composer is hidden before the next frame paints.
+  // Chrome on macOS and Windows restyles the Metrics margin only at the next frame, so read the gap then.
   const promptSpacing = await session.evaluate(`(async () => { const out = []; for (const id of ['questionHost', 'toolApprovalHost']) {
     const prompt = document.getElementById(id);
     const composer = document.querySelector('.input-bar');
     const metrics = document.querySelector('.graphite-metrics-trigger');
     prompt.hidden = false;
     await null;
-    const gap = metrics.getBoundingClientRect().top - prompt.getBoundingClientRect().bottom;
     const composerHidden = getComputedStyle(composer).display === 'none';
-    const detail = { marginTop: getComputedStyle(metrics).marginTop, prompt: prompt.getBoundingClientRect().toJSON(),
-      metrics: metrics.getBoundingClientRect().toJSON(), notices: document.querySelector('.composer-notices').getBoundingClientRect().toJSON() };
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    detail.gapAfterFrames = metrics.getBoundingClientRect().top - prompt.getBoundingClientRect().bottom;
+    const gap = metrics.getBoundingClientRect().top - prompt.getBoundingClientRect().bottom;
     prompt.hidden = true;
     await null;
-    out.push({ id, gap, composerHidden, detail });
+    out.push({ id, gap, composerHidden });
   } return out; })()`, { awaitPromise: true });
-  for (const { id, gap, composerHidden, detail } of promptSpacing) {
+  for (const { id, gap, composerHidden } of promptSpacing) {
     assert.ok(composerHidden, `${id} should replace the composer`);
-    assert.ok(gap > 0, `${id} should have space above Metrics, got ${gap}px: ${JSON.stringify(detail)}`);
+    assert.ok(gap > 0, `${id} should have space above Metrics, got ${gap}px`);
   }
 
   const bubbles = () => session.evaluate(`[...document.querySelectorAll('.msg.user')].map(row => {
