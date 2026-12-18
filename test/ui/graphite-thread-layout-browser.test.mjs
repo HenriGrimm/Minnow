@@ -24,13 +24,14 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
     entryPoints: [fileURLToPath(new URL('../../src/ui/composer-notices.ts', import.meta.url))],
     bundle: true, write: false, format: 'iife', globalName: 'composerNotices', platform: 'browser', target: 'chrome120',
   });
-  const server = http.createServer((_req, res) => {
+  const server = http.createServer((req, res) => {
+    const sideOpen = new URL(req.url, 'http://localhost').searchParams.has('side');
     res.writeHead(200, { 'Content-Type': 'text/html' });
     res.end(`<!doctype html><style>${styles.join('\n').replace("@import './chat-thread.css';", '').replace("@import './scrollbars.css';", '')}
       * { box-sizing: border-box; } body { margin: 0; }
       #mainColumn { display: flex; flex-direction: column; width: calc(100vw - 300px); margin-left: 292px; }
       #workspaceSplit[data-side-open] > #mainColumn { width: calc(100vw - 740px); }
-    </style><main id="workspaceSplit" data-thread-header>
+    </style><main id="workspaceSplit" data-thread-header${sideOpen ? ' data-side-open' : ''}>
       <header id="graphiteThreadHeader"></header>
       <section id="mainColumn" class="main-column">
         <div class="chat-viewport">
@@ -108,12 +109,12 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
   for (const [viewport, sideOpen, expected] of [[1440, false, 660], [1728, false, 821], [1440, true, 628], [1100, true, 328]]) {
     await session.client.send('Emulation.setDeviceMetricsOverride', { width: viewport, height: 900, mobile: false, deviceScaleFactor: 1 });
     await settleViewport(viewport);
-    // Lay each width out fresh. On the macOS runner's Chrome a resize left the
-    // transcript at the old container width while the composer followed (both
-    // read the same cqi custom property); this test is about each width's layout.
-    await session.navigate(`http://127.0.0.1:${server.address().port}/`);
+    // Lay each width and side state out fresh. On the macOS and Windows runners'
+    // Chrome a resize or a side-panel toggle followed by a forced layout kept some
+    // boxes at the old container width (they read the same cqi custom property);
+    // this test is about each state's layout, so the page loads in that state.
+    await session.navigate(`http://127.0.0.1:${server.address().port}/${sideOpen ? '?side' : ''}`);
     const { composer, transcript, metrics, group, summary, cards, jump } = await session.evaluate(`(() => {
-      document.getElementById('workspaceSplit').toggleAttribute('data-side-open', ${sideOpen});
       const measure = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
       // Measure the settled button: its entrance animation scales it, and a
       // mid-animation rect reads 35.9999 instead of 36 on a loaded machine.
