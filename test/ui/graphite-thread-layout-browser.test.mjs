@@ -209,7 +209,7 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
     assert.ok(controls.top < heading.bottom && controls.bottom > heading.top);
   }
   const narrowChanges = await measureChanges(328);
-  assert.ok(narrowChanges.controls.top >= narrowChanges.heading.bottom);
+  assert.ok(narrowChanges.controls.top >= narrowChanges.heading.bottom, `controls wrap below the heading at 328px: ${JSON.stringify(narrowChanges)}`);
   assert.equal(narrowChanges.controls.left, narrowChanges.heading.left);
   assert.ok(narrowChanges.file.top >= narrowChanges.controls.bottom);
   assert.ok(narrowChanges.bar.top >= narrowChanges.file.bottom);
