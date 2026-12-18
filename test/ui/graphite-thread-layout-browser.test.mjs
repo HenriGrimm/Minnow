@@ -179,10 +179,13 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
         </div>
       </div>
     </section>\`)`);
-  const measureChanges = (width, allActions = false) => session.evaluate(`(() => {
+  // Container queries settle in the next frames: the Windows runner's Chrome
+  // measured a forced layout right after the width change at the old width.
+  const measureChanges = (width, allActions = false) => session.evaluate(`(async () => {
     const card = document.querySelector('.chat-turn-changes');
     card.style.width = '${width}px';
     if (${allActions}) card.querySelectorAll('[hidden]').forEach(element => { element.hidden = false; });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const heading = card.querySelector('.chat-turn-changes__heading');
     const branch = card.querySelector('.chat-turn-changes__branch');
     const controls = card.querySelector('.chat-turn-changes__controls');
@@ -197,7 +200,7 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
       buttons: [...controls.querySelectorAll('button')].filter(button => button.getClientRects().length).map(measure),
       planButtons: [...bar.querySelectorAll('button')].filter(button => button.getClientRects().length).map(measure),
     };
-  })()`);
+  })()`, { awaitPromise: true, timeoutMs: 5_000 });
   for (const width of [660, 540]) {
     const { heading, summary, branch, controls, branchLines } = await measureChanges(width);
     assert.ok(branch.top >= summary.bottom);
@@ -324,13 +327,14 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
       '<details class="chat-turn-todos chat-todo-panel" open><summary class="chat-turn-todos__header">Todo list</summary>' +
       '<ul class="chat-turn-todos__list"><li>Review the checklist</li></ul></details>');
   })()`);
-  const measureChecklist = () => session.evaluate(`(() => {
+  const measureChecklist = () => session.evaluate(`(async () => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
     const area = document.querySelector('#chatArea');
     return { panel: rect('.chat-todo-panel'), composer: rect('#mainColumn > .input-bar'),
       status: rect('.composer-run-status'), scrollport: rect('#chatArea'), message: rect('#chatArea > .msg'),
       column: rect('#mainColumn'), jump: rect('.chat-jump-latest'), overflowing: area.scrollHeight > area.clientHeight };
-  })()`);
+  })()`, { awaitPromise: true, timeoutMs: 5_000 });
   for (const width of [1440, 1100]) {
     await session.client.send('Emulation.setDeviceMetricsOverride', { width, height: 900, mobile: false, deviceScaleFactor: 1 });
     for (const running of [false, true]) {
