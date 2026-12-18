@@ -57,7 +57,7 @@ test('bundled CLI continues an existing ordinary chat through durable server adm
 });
 after(async () => {
   if (server) await new Promise(resolve => server.close(resolve));
-  if (directory) await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  if (directory) await fs.rm(directory, { recursive: true, force: true });
 });
 
 async function run(extra) {

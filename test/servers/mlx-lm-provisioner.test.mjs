@@ -170,7 +170,7 @@ describe('mlx-lm install status', () => {
   });
 
   test('a meta marker without a working venv is not installed either', async () => {
-    await fsp.rm(getServerVenvDir('mlx-lm'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fsp.rm(getServerVenvDir('mlx-lm'), { recursive: true, force: true });
     await fsp.mkdir(path.dirname(getServerMetaPath('mlx-lm')), { recursive: true });
     await fsp.writeFile(
       getServerMetaPath('mlx-lm'),

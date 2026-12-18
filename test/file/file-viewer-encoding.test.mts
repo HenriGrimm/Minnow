@@ -72,6 +72,6 @@ test('the editor opens non-UTF-8 files read-only and never saves over them', asy
     viewer.closeFileViewerForce();
     globalThis.fetch = originalFetch;
     await teardownHappyDomAsync(win);
-    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(dir, { recursive: true, force: true });
   }
 });

@@ -18,7 +18,7 @@ const poolA = createCliSessionPool('fixture-A', closingA, closeA), poolB = creat
 before(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-cli-checkpoints-')); process.env.MINNOW_HOME = root; resetMinnowHomeCache(); });
 afterEach(() => { for (const row of [...poolA.values(), ...poolB.values()]) clearTimeout(row.timer); poolA.clear(); poolB.clear(); closingA.clear(); closingB.clear(); closed.length = 0; });
 after(async () => { if (previous == null) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previous;
-  resetMinnowHomeCache(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+  resetMinnowHomeCache(); await fs.rm(root, { recursive: true, force: true }); });
 
 test('checkpoint writes are ordered, atomic and independent of transient credentials', async () => {
   const providerId = 'fixture', chatId = 'atomic', session = { cacheDir: cliCacheDir(providerId, chatId), secretValues: ['transient-bridge-token'] };

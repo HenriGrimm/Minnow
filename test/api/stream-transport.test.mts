@@ -87,7 +87,7 @@ after(async () => {
   if (previousHome === undefined) delete process.env.MINNOW_HOME;
   else process.env.MINNOW_HOME = previousHome;
   resetMinnowHomeCache(); resetSessionTokenCache();
-  await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await rm(home, { recursive: true, force: true });
 });
 
 test('a slow browser receives a full 9 MiB generation replay and its terminal event through the tunnel', async () => {

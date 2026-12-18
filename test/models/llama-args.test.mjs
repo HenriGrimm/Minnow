@@ -322,7 +322,7 @@ describe('llama args', () => {
     await fsp.writeFile(path.join(dir, 'mmproj-F16.gguf'), '');
     const found = await findSiblingMmproj(path.join(dir, 'Qwen3.8-27B-Q4_K_M.gguf'));
     assert.equal(found, path.join(dir, 'mmproj-F16.gguf'));
-    await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fsp.rm(dir, { recursive: true, force: true });
   });
 
   test('--alias uses libraryId unless extra_args already set it', () => {

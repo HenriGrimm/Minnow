@@ -36,7 +36,7 @@ after(async () => {
   for (const [key, value] of Object.entries(previous)) {
     if (value == null) delete process.env[key]; else process.env[key] = value;
   }
-  resetMinnowHomeCache(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  resetMinnowHomeCache(); await fs.rm(root, { recursive: true, force: true });
 });
 async function until(predicate, message) {
   const deadline = Date.now() + 3000;

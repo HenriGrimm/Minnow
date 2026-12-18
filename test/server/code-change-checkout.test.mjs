@@ -10,7 +10,7 @@ import { resetMinnowHomeCache } from '../../server/config/home.js';
 
 test('mutation provenance survives later branch changes and records the actual worktree', async t => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-change-branch-'));
-  t.after(() => fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rm(temp, { recursive: true, force: true }));
   const root = path.join(temp, 'repo');
   const slot = path.join(temp, 'slot');
   await fs.mkdir(root);

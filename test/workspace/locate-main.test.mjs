@@ -51,7 +51,7 @@ after(async () => {
     if (value === undefined) delete process.env[name]; else process.env[name] = value;
   }
   resetMinnowHomeCache();
-  await fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
+  await fs.rm(base, { recursive: true, force: true }).catch(() => {});
 });
 
 async function project(name = 'Shop') {

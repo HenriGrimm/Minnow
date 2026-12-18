@@ -12,7 +12,7 @@ const { executeServerTool } = await import('../../server/runtime/tools-middlewar
 const { handleConfigRequest } = await import('../../server/config/middleware.js');
 
 afterEach(() => mock.restoreAll());
-after(async () => { await fs.rm(scratchHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+after(async () => { await fs.rm(scratchHome, { recursive: true, force: true }); });
 
 test('Real server handlers resolve the saved key and share the tool contract', async () => {
   await writeResource('search', { provider: 'duckduckgo', keys: { tavilyApiKey: 'server-test-key' }, resultCount: 12 });

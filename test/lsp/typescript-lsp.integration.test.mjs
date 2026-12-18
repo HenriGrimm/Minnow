@@ -61,7 +61,7 @@ describe('typescript LSP integration', () => {
     resetMinnowHomeCache();
     invalidateLspConfigCache();
     shutdownAllLsp();
-    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(homeDir, { recursive: true, force: true });
     await fs.mkdir(homeDir, { recursive: true });
     await fs.writeFile(
       path.join(homeDir, 'lsp.json'),

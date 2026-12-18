@@ -25,7 +25,7 @@ const { checkoutPlan, checkoutSwitch, checkoutSavedChanges, checkoutRestoreChang
 
 async function fixture(t) {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-checkout-'));
-  t.after(() => fs.rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rm(cwd, { recursive: true, force: true }));
   const git = async (...args) => (await exec('git', args, { cwd, windowsHide: true })).stdout.trim();
   await git('init', '-b', 'main');
   await git('config', 'user.email', 'test@example.com');

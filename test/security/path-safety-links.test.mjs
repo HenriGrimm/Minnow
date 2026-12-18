@@ -50,7 +50,7 @@ after(() => {
   if (previousHome === undefined) delete process.env.MINNOW_HOME;
   else process.env.MINNOW_HOME = previousHome;
   resetMinnowHomeCache();
-  fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  fs.rmSync(base, { recursive: true, force: true });
 });
 
 const inWorkspace = (fn) => runWithToolContext(async () => fn(), { workspaceRoot: ws, allowOutsideWorkspace: false, enforceWorkspace: true });

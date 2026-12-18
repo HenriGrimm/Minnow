@@ -7,7 +7,7 @@ import { moveToTrash, trashLocation } from '../../server/lib/os-trash.js';
 
 async function scratch(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-os-trash-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
   return root;
 }
 

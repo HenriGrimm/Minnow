@@ -13,7 +13,7 @@ async function fixture(run) {
   try { await run({ root, write, artifact: path.join(root, 'dist-headless/chat-preparation.mjs') }); }
   finally {
     assert.ok(path.resolve(root).startsWith(path.resolve(os.tmpdir()) + path.sep));
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(root, { recursive: true, force: true });
   }
 }
 

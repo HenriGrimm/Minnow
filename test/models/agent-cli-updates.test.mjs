@@ -109,7 +109,7 @@ test('Windows Update verifies and stages the public Cursor package before switch
   process.env.LOCALAPPDATA = local;
   t.after(async () => {
     process.env.LOCALAPPDATA = originalLocal;
-    await fs.rm(local, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(local, { recursive: true, force: true });
   });
   const root = path.join(local, 'cursor-agent');
   const versions = path.join(root, 'versions');
@@ -170,7 +170,7 @@ test('Windows Update repairs a Codex shim whose version probe fails', { skip: pr
   const originalPath = process.env.PATH;
   t.after(async () => {
     process.env.PATH = originalPath;
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(root, { recursive: true, force: true });
   });
   const shim = path.join(root, 'codex.cmd');
   const packageRoot = path.join(root, 'node_modules', '@openai', 'codex');

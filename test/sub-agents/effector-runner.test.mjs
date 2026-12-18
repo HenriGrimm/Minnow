@@ -483,7 +483,7 @@ describe('sub-agent runner effector', { concurrency: false }, () => {
       await setWorkspaceRoot(originalRoot);
       await writeConfigJson('config.json', originalMeta);
       await writeConfigJson('tools.json', originalTools);
-      await fs.promises.rm(pluginDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      await fs.promises.rm(pluginDir, { recursive: true, force: true });
       await reloadPlugins();
     }
   });

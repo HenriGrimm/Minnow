@@ -15,7 +15,7 @@ async function fixture(t) {
   t.after(async () => {
     const absolute = path.resolve(root), temporary = path.resolve(os.tmpdir());
     assert.equal(path.dirname(absolute).toLowerCase(), temporary.toLowerCase()); assert.ok(path.basename(absolute).startsWith('minnow-smoke-test-'));
-    await fs.rm(absolute, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(absolute, { recursive: true, force: true });
   });
   const provider = path.join(root, 'providers', 'fixture'); await fs.mkdir(provider, { recursive: true });
   return { root, provider };

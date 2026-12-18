@@ -20,7 +20,7 @@ async function git(cwd, ...args) {
 
 async function setup(t, { localChange = true, conflict = false } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-pull-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
   const remote = path.join(root, 'remote');
   const writer = path.join(root, 'writer');
   const cwd = path.join(root, 'checkout');

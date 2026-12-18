@@ -55,7 +55,7 @@ after(() => {
   for (const server of servers) server.close();
   if (previousHome === undefined) delete process.env.MINNOW_HOME;
   else process.env.MINNOW_HOME = previousHome;
-  fs.rmSync(scratchHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  fs.rmSync(scratchHome, { recursive: true, force: true });
 });
 
 const loopback = () => ({ origin, category: 'loopback' });

@@ -13,7 +13,7 @@ import { status } from '../../server/git/git-ops.js';
 
 test('status names the repository root, also from a subfolder', async (t) => {
   const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'minnow-status-root-')));
-  t.after(() => fs.rmSync(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'] });
   git('init', '-b', 'main');
   fs.mkdirSync(path.join(repo, 'app'));

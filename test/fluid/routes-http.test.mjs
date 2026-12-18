@@ -39,7 +39,7 @@ before(async () => {
 after(async () => {
   store.setFluidChatLookup(null);
   await new Promise(resolve => server.close(resolve));
-  fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  fs.rmSync(home, { recursive: true, force: true });
 });
 
 const call = (pathname, init = {}) => fetch(`${base}${pathname}`, init);

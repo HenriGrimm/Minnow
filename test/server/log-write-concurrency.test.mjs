@@ -41,7 +41,7 @@ describe('serialized log write concurrency', () => {
   });
 
   after(async () => {
-    await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(tmpDir, { recursive: true, force: true });
   });
 
   it('should handle 500 rapid concurrent writes to the same file without EMFILE', async () => {

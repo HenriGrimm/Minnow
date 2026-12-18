@@ -22,7 +22,7 @@ after(async () => {
   closeSessionsDb();
   if (originalHome === undefined) delete process.env.MINNOW_HOME;
   else process.env.MINNOW_HOME = originalHome;
-  await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await fs.rm(root, { recursive: true, force: true });
 });
 const present = files => runWithToolContext(() => toolPresentFiles({ files }), { workspaceRoot: root, allowOutsideWorkspace: false });
 

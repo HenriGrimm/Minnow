@@ -43,6 +43,6 @@ test('worktree status follows real HEAD ancestry, dirtiness, and later commits',
     git(['update-ref', 'refs/remotes/origin/main', 'trunk']);
     assert.equal((await worktreeStatus({ cwd: worktree })).trunk, 'origin/main');
   } finally {
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(root, { recursive: true, force: true });
   }
 });

@@ -50,7 +50,7 @@ after(async () => {
   if (previousHome === undefined) delete process.env.MINNOW_HOME;
   else process.env.MINNOW_HOME = previousHome;
   resetMinnowHomeCache();
-  await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await fs.rm(home, { recursive: true, force: true });
 });
 
 function post(route, payload, headers = {}) {

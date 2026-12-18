@@ -19,7 +19,7 @@ before(async () => {
   await fs.writeFile(path.join(main, 'AGENTS.md'), 'Main rules.');
   await fs.writeFile(path.join(api, 'AGENTS.md'), 'Api rules.');
 });
-after(() => fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+after(() => fs.rm(base, { recursive: true, force: true }));
 
 const slash = (value) => value.replaceAll('\\', '/');
 function setup({ cli = false } = {}) {

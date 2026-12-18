@@ -17,7 +17,7 @@ import {
 
 test('Windows npm updates target the shim prefix without launching the vendor CLI', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow npm update-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
   const npmDir = path.join(root, 'node runtime');
   const npmCli = path.join(npmDir, 'node_modules', 'npm', 'bin', 'npm-cli.js');
   await fs.mkdir(path.dirname(npmCli), { recursive: true });
@@ -42,7 +42,7 @@ test('Windows npm updates target the shim prefix without launching the vendor CL
 
 test('Windows npm command shims become shell-free Node script invocations', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-agent-cli-shim-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
   const script = path.join(root, 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
   const shim = path.join(root, 'codex.cmd');
   await fs.mkdir(path.dirname(script), { recursive: true });
@@ -77,7 +77,7 @@ test('Windows PATH candidates follow PATH then PATHEXT order, keeping only spawn
 test('Windows PATH discovery skips npm POSIX launchers and unwraps its command shim', { skip: process.platform !== 'win32' }, async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-agent-cli-path-'));
   const original = process.env.PATH;
-  t.after(async () => { process.env.PATH = original; await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+  t.after(async () => { process.env.PATH = original; await fs.rm(root, { recursive: true, force: true }); });
   const script = path.join(root, 'cli.mjs');
   await fs.writeFile(script, '// fixture');
   await fs.writeFile(path.join(root, 'minnow-test-cli'), '#!/bin/sh\n');
@@ -92,7 +92,7 @@ test('Windows PATH discovery skips npm POSIX launchers and unwraps its command s
 
 test('current npm _prog command shims unwrap to the package JS entry', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-agent-cli-npm-prog-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
   const script = path.join(root, 'node_modules', '@openai', 'codex', 'bin', 'codex.js');
   const shim = path.join(root, 'codex.cmd');
   await fs.mkdir(path.dirname(script), { recursive: true });
@@ -123,7 +123,7 @@ test('current npm _prog command shims unwrap to the package JS entry', async (t)
 
 test('Cursor Windows launchers unwrap to the newest bundled node.exe', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-cursor-agent-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
   const versionDir = path.join(root, 'versions', '2026.09.08-6caf4ff');
   const nodePath = path.join(versionDir, 'node.exe');
   const indexPath = path.join(versionDir, 'index.js');
@@ -149,7 +149,7 @@ for (const layout of ['nested', 'hoisted', 'legacy', 'missing', 'custom']) {
     skip: !['x64', 'arm64'].includes(process.arch),
   }, async t => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-codex-native-'));
-    t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+    t.after(() => fs.rm(root, { recursive: true, force: true }));
     const packageRoot = path.join(root, 'node_modules', '@openai', 'codex');
     const script = path.join(packageRoot, 'bin', 'codex.js');
     await fs.mkdir(path.dirname(script), { recursive: true });
@@ -186,7 +186,7 @@ test('Cursor discovery uses the vendor install dir when PATH misses it', async (
   const originalPath = process.env.PATH;
   t.after(async () => {
     process.env.PATH = originalPath;
-    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(homeDir, { recursive: true, force: true });
   });
   process.env.PATH = process.platform === 'win32'
     ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')
@@ -217,7 +217,7 @@ test('capture env disables inherited FORCE_COLOR and stripAnsi removes CSI', () 
 test('POSIX resolution finds well-known installs under a bare GUI PATH and spawns them by absolute path', { skip: process.platform === 'win32' }, async (t) => {
   const homeDir = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-agent-cli-home-'));
   const originalPath = process.env.PATH;
-  t.after(async () => { process.env.PATH = originalPath; await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+  t.after(async () => { process.env.PATH = originalPath; await fs.rm(homeDir, { recursive: true, force: true }); });
   const bin = path.join(homeDir, '.local', 'bin', 'cursor-agent');
   await fs.mkdir(path.dirname(bin), { recursive: true });
   await fs.writeFile(bin, '#!/bin/sh\n', { mode: 0o755 });

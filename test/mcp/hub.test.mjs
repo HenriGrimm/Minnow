@@ -40,7 +40,7 @@ test('MCP hub: authenticated HTTP and stdio share live workspace Issues and memo
     await new Promise(resolve => host.close(resolve));
     const { closeCodeDbForTests } = await import('../../server/brain/code/schema.js');
     closeCodeDbForTests();
-    await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(home, { recursive: true, force: true });
   });
   async function clientFor(ws = workspace, suffix = '') {
     const client = new Client({ name: 'test-agent', version: '1' });

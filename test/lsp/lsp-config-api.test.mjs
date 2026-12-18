@@ -82,7 +82,7 @@ describe('GET /api/config/lsp catalog', () => {
     resetMinnowHomeCache();
     invalidateLspConfigCache();
     shutdownAllLsp();
-    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(homeDir, { recursive: true, force: true });
     await fs.mkdir(homeDir, { recursive: true });
     await fs.copyFile(
       path.join(STALE_FIXTURE, 'lsp.json'),
@@ -109,7 +109,7 @@ describe('GET /api/config/lsp catalog', () => {
     resetMinnowHomeCache();
     invalidateLspConfigCache();
     if (homeDir) {
-      await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      await fs.rm(homeDir, { recursive: true, force: true });
     }
   });
 
@@ -150,7 +150,7 @@ describe('GET /api/config/lsp catalog', () => {
     resetMinnowHomeCache();
     invalidateLspConfigCache();
     shutdownAllLsp();
-    await fs.rm(fakeHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(fakeHome, { recursive: true, force: true });
     await fs.mkdir(fakeHome, { recursive: true });
     await fs.writeFile(
       path.join(fakeHome, 'lsp.json'),
@@ -195,7 +195,7 @@ describe('GET /api/config/lsp through config + LSP middleware stack', () => {
     resetMinnowHomeCache();
     invalidateLspConfigCache();
     shutdownAllLsp();
-    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(homeDir, { recursive: true, force: true });
     await fs.mkdir(homeDir, { recursive: true });
 
     const lspMiddleware = createLspMiddleware(PROJECT_ROOT);
@@ -222,7 +222,7 @@ describe('GET /api/config/lsp through config + LSP middleware stack', () => {
     resetMinnowHomeCache();
     invalidateLspConfigCache();
     if (homeDir) {
-      await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      await fs.rm(homeDir, { recursive: true, force: true });
     }
   });
 

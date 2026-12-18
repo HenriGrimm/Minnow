@@ -28,7 +28,7 @@ before(async () => {
 
 after(async () => {
   if (tempRoot) {
-    await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(tempRoot, { recursive: true, force: true });
   }
 });
 

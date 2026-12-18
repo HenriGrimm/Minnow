@@ -21,7 +21,7 @@ before(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-app-
 afterEach(async () => { await shutdownCodexSessions(); __setCodexInvocationForTests(); for (const state of states) clearTimeout(state.evictTimer); states.length = 0; });
 after(async () => { if (oldHome == null) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = oldHome;
   if (oldCodexHome == null) delete process.env.CODEX_HOME; else process.env.CODEX_HOME = oldCodexHome;
-  resetMinnowHomeCache(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+  resetMinnowHomeCache(); await fs.rm(root, { recursive: true, force: true }); });
 function setup(sequence, env = {}) {
   processes = 0; scripts = sequence;
   __setCodexInvocationForTests(session => { processes++; return { command: process.execPath, argsPrefix: [fixture], cwd: session.home,

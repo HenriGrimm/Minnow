@@ -108,7 +108,7 @@ test('reopening SQLite preserves saved result, hold, coalesced membership and ad
     if (f.db.open) f.db.close();
     const relative = path.relative(os.tmpdir(), root);
     assert.ok(relative && !relative.startsWith('..') && !path.isAbsolute(relative));
-    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 

@@ -78,5 +78,5 @@ try {
   await bridge?.close();
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));
-  await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await rm(scratch, { recursive: true, force: true });
 }

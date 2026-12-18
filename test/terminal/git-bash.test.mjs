@@ -69,7 +69,7 @@ describe('git-bash helpers', () => {
       });
       assert.equal(found, path.resolve(bash));
     } finally {
-      fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
@@ -87,7 +87,7 @@ describe('git-bash helpers', () => {
       });
       assert.equal(found, null);
     } finally {
-      fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 
@@ -108,7 +108,7 @@ describe('git-bash helpers', () => {
       });
       assert.equal(found, path.resolve(bash));
     } finally {
-      fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });

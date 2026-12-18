@@ -63,7 +63,7 @@ after(async () => {
   delete process.env.MINNOW_HOME;
   resetMinnowHomeCache();
   invalidateLspConfigCache();
-  if (baseDir) await fs.rm(baseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  if (baseDir) await fs.rm(baseDir, { recursive: true, force: true });
 });
 
 test('all file-scoped LSP routes reject sibling and traversal paths', async () => {

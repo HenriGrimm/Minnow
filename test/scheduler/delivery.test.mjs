@@ -28,7 +28,7 @@ describe('scheduler delivery', () => {
   after(async () => {
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
-    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(homeDir, { recursive: true, force: true });
   });
 
   test('queues and acknowledges notifications', async () => {

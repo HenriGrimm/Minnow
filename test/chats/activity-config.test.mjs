@@ -13,7 +13,7 @@ test('summary-only restart preserves canonical activity and old session writers 
   const home = mkdtempSync(join(tmpdir(), 'minnow-activity-config-')), previousHome = process.env.MINNOW_HOME;
   process.env.MINNOW_HOME = home; resetMinnowHomeCache();
   t.after(() => { closeSessionsDb(); if (previousHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previousHome;
-    resetMinnowHomeCache(); rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+    resetMinnowHomeCache(); rmSync(home, { recursive: true, force: true }); });
   let db = getSessionsDb(), repository = createChatRepository({ db, now: () => 1000 });
   repository.createChat({ id: 'child', name: 'Child', workspacePath: '/fixture', providerId: 'provider', modelId: 'model' });
   const fence = repository.claimExecution({ chatId: 'child', executionId: 'failed-child', ownerId: 'host', captured: { secret: 'PRIVATE PROFILE' } });

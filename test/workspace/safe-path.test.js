@@ -21,7 +21,7 @@ describe('realpathForBoundaryCheck', () => {
   });
 
   after(async () => {
-    await fs.rm(tmpDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(tmpDir, { recursive: true, force: true });
   });
 
   test('resolves existing files through realpath', async () => {
@@ -55,7 +55,7 @@ describe('isResolvedPathUnderRoot', () => {
   });
 
   after(async () => {
-    await fs.rm(path.dirname(workspace), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(path.dirname(workspace), { recursive: true, force: true });
   });
 
   test('allows normal paths under workspace', async () => {

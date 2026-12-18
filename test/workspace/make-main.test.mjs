@@ -47,7 +47,7 @@ after(async () => {
     if (value === undefined) delete process.env[name]; else process.env[name] = value;
   }
   resetMinnowHomeCache();
-  await fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
+  await fs.rm(base, { recursive: true, force: true }).catch(() => {});
 });
 
 /** A workspace `Web` with `api` and `docs` added. Names keep their case, so keys and paths differ on Windows. */

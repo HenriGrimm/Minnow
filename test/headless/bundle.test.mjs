@@ -25,7 +25,7 @@ before(async () => {
 });
 
 after(async () => {
-  if (dir) await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  if (dir) await fs.rm(dir, { recursive: true, force: true });
 });
 
 function runBundle(args) {

@@ -17,7 +17,7 @@ before(async () => {
   composer = await import(pathToFileURL(outfile).href);
   await fs.writeFile(path.join(directory, 'AGENTS.md'), 'Workspace instructions only.');
 });
-after(async () => { await fs.rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+after(async () => { await fs.rm(directory, { recursive: true, force: true }); });
 
 const raw = (kind, id, body) => `---\nid: ${id}\nkind: ${kind}\nlabel: ${id}\nversion: 1\n---\n${body}`;
 const definition = name => ({ type: 'function', function: { name, parameters: { type: 'object', properties: {} } } });
@@ -732,7 +732,7 @@ test('the server prompt names the host OS and carries PR guidance only in a git 
     invalidateWorkspaceRepos(directory);
     assert.match((await f.prepare()).systemPrompt, /PR SECTIONS/);
   } finally {
-    await fs.rm(repo, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(repo, { recursive: true, force: true });
     invalidateWorkspaceRepos(directory);
   }
 });

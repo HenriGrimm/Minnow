@@ -19,5 +19,5 @@ test('shared chat composer bundle imports outside checkout with no modules, TS, 
     assert.equal(imported.status, 0, imported.stderr);
     assert.equal(imported.stdout.trim(), 'read_file,git_commit,execute_command');
     assert.equal(imported.stderr, '');
-  } finally { await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });

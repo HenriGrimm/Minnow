@@ -50,7 +50,7 @@ describe('resolveLspSpawnArgv managed dir', () => {
   after(async () => {
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
-    await fsp.rm(tempHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fsp.rm(tempHome, { recursive: true, force: true });
   });
 
   it('exposes managed lsp-servers directory under MINNOW_HOME', () => {

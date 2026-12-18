@@ -50,7 +50,7 @@ describe('agent-packs builtin export', () => {
       const result = validatePackManifest(manifest, packRoot, builtinIds);
       assert.equal(result.ok, true, result.errors?.join('; '));
     } finally {
-      await rm(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      await rm(tempRoot, { recursive: true, force: true });
     }
   });
 

@@ -29,7 +29,7 @@ test('EditorConfig globs match like EditorConfig', () => {
 
 test('.editorconfig wins over the file, nearer files win, and root stops the walk', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-editorconfig-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.mkdir(path.join(root, 'project/packages/go'), { recursive: true });
   await fs.writeFile(path.join(root, '.editorconfig'), '[*]\nindent_style = tab\n');
   await fs.writeFile(path.join(root, 'project/.editorconfig'), 'root = true\n\n[*]\nindent_style = space\nindent_size = 4\n\n[*.{json,yml}]\nindent_size = 2\n');

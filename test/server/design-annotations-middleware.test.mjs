@@ -91,7 +91,7 @@ describe('design annotations middleware', () => {
   });
 
   beforeEach(async () => {
-    await fs.rm(path.join(workspaceDir, '.minnow'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(path.join(workspaceDir, '.minnow'), { recursive: true, force: true });
   });
 
   test('GET without a page returns 400', async () => {

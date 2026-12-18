@@ -34,7 +34,7 @@ describe('saved Godot scene outline', () => {
     await fs.writeFile(path.join(project, 'scenes', 'player.gd'), 'extends Node\n');
     await fs.writeFile(path.join(temp, 'outside.tscn'), scene);
   });
-  after(async () => { await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+  after(async () => { await fs.rm(temp, { recursive: true, force: true }); });
 
   test('extracts nodes, script reference, resources, connections and source lines', () => {
     const outline = parseSceneOutline(scene);

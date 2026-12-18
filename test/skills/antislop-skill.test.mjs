@@ -19,7 +19,7 @@ test('Antislop is discoverable online and offline and ships readable references'
     if (previousHome === undefined) delete process.env.MINNOW_HOME;
     else process.env.MINNOW_HOME = previousHome;
     resetMinnowHomeCache();
-    await fs.rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(scratch, { recursive: true, force: true });
   });
 
   const load = async args => {

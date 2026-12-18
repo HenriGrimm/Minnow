@@ -38,7 +38,7 @@ after(async () => {
   modules?.deleteGenerationsForProviderShutdown(); modules?.closeSessionsDb();
   for (const [key, value] of Object.entries(savedEnv)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
   modules?.resetMinnowHomeCache();
-  if (root) await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  if (root) await fs.rm(root, { recursive: true, force: true });
 });
 const raw = (kind, id, body) => '---\nid: ' + id + '\nkind: ' + kind + '\nlabel: ' + id + '\nversion: 1\n---\n' + body;
 const toolCall = (name, args, id = 'call') => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });

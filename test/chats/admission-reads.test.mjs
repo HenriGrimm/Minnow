@@ -151,7 +151,7 @@ test('reading a missing optional config file does not rebuild the home layout', 
   t.after(async () => {
     if (saved === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = saved;
     resetMinnowHomeCache();
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(root, { recursive: true, force: true });
   });
   resetMinnowHomeCache();
   assert.equal(await readConfigJson('sub-agents.json'), null);

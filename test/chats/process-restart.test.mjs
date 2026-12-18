@@ -70,7 +70,7 @@ test('an actual server crash resumes the original child question and attempt, re
   t.after(async () => {
     await killOwned(host?.child); upstream.closeAllConnections(); if (upstream.listening) await new Promise(resolve => upstream.close(resolve));
     const absolute = path.resolve(root); assert.equal(path.dirname(absolute).toLowerCase(), path.resolve(os.tmpdir()).toLowerCase());
-    assert.ok(path.basename(absolute).startsWith('minnow-process-restart-')); await fs.rm(absolute, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    assert.ok(path.basename(absolute).startsWith('minnow-process-restart-')); await fs.rm(absolute, { recursive: true, force: true });
   });
   await new Promise((resolve, reject) => { upstream.once('error', reject); upstream.listen(0, '127.0.0.1', resolve); });
   const address = 'http://127.0.0.1:' + upstream.address().port;

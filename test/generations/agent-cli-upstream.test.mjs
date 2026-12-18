@@ -17,7 +17,7 @@ const states = [];
 let home;
 const oldHome = process.env.MINNOW_HOME;
 before(async () => { home = await mkdtemp(join(tmpdir(), 'minnow-cli-test-')); process.env.MINNOW_HOME = home; resetMinnowHomeCache(); });
-after(async () => { if (oldHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = oldHome; resetMinnowHomeCache(); await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+after(async () => { if (oldHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = oldHome; resetMinnowHomeCache(); await rm(home, { recursive: true, force: true }); });
 afterEach(async () => { for (const state of states) clearTimeout(state.evictTimer); states.length = 0; __resetAgentCliPumpMocksForTests(); await __resetAgentCliSessionMocksForTests(); });
 
 function setup(scenario, kind = 'claude', body = {}, options = {}) {

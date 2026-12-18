@@ -217,7 +217,7 @@ describe('issues schema backup before a revision change', () => {
 
   afterEach(async () => {
     for (const dir of homes.splice(0)) {
-      await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      await fs.rm(dir, { recursive: true, force: true });
     }
     if (previousHome === undefined) delete process.env.MINNOW_HOME;
     else process.env.MINNOW_HOME = previousHome;

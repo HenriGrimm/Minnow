@@ -86,7 +86,7 @@ test('lost tool-result persistence fails the execution and never repeats its rea
     assert.equal(memory.load('chat').messages.some(row => row.role === 'tool'), false);
   } finally {
     assert.ok(path.resolve(scratch).startsWith(path.resolve(os.tmpdir()) + path.sep));
-    fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    fs.rmSync(scratch, { recursive: true, force: true });
   }
 });
 

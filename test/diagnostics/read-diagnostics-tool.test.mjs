@@ -21,7 +21,7 @@ describe('read_diagnostics tool', () => {
 
   after(async () => {
     delete process.env.MINNOW_HOME;
-    await fs.rm(testHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(testHome, { recursive: true, force: true });
   });
 
   test('returns JSON summary with errors', async () => {

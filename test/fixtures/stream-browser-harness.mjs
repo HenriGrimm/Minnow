@@ -48,6 +48,6 @@ server.listen(0, '127.0.0.1', () => console.log(`http://127.0.0.1:${server.addre
 process.on('SIGINT', async () => {
   for (const ws of wss.clients) ws.terminate();
   server.closeAllConnections(); server.close();
-  await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await rm(home, { recursive: true, force: true });
   process.exit();
 });

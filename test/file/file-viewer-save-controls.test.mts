@@ -62,6 +62,6 @@ test('Ctrl+S and the toolbar save a file from the Code editor without SubtleCryp
     viewer.closeFileViewerForce();
     globalThis.fetch = originalFetch;
     await teardownHappyDomAsync(win);
-    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(dir, { recursive: true, force: true });
   }
 });

@@ -54,7 +54,7 @@ describe('headless preflight', () => {
       server?.close((err) => (err ? reject(err) : resolve()));
     });
     if (tempHome) {
-      rmSync(tempHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      rmSync(tempHome, { recursive: true, force: true });
     }
     if (previousMinnowHome === undefined) {
       delete process.env.MINNOW_HOME;

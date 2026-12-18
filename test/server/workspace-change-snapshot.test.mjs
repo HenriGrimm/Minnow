@@ -16,7 +16,7 @@ import { MAX_CODE_CHANGE_DIFF_LINES } from '../../server/tools/line-diff-stats.j
 
 async function repo(t) {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-chat-diff-'));
-  t.after(() => fs.rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rm(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   git('init', '-b', 'main');
   git('config', 'user.name', 'Minnow Test');
@@ -98,7 +98,7 @@ test('real tool dispatch isolates overlapping chat commands and a following read
     closeSessionsDb();
     if (previousHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previousHome;
     resetMinnowHomeCache();
-    await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(home, { recursive: true, force: true });
   });
   const { executeServerTool } = await import('../../server/runtime/tools-middleware.js');
   await write('user.txt', 'pre-existing user edit\n');
@@ -131,7 +131,7 @@ test('subdirectory snapshots retain relative literal filenames and exclude sibli
 
 test('unborn repositories work without creating a real index or requiring a commit', async t => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-chat-diff-unborn-'));
-  t.after(() => fs.rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rm(cwd, { recursive: true, force: true }));
   assert.equal(await captureWorkspaceSnapshot(cwd), null);
   execFileSync('git', ['init', '-b', 'main'], { cwd, stdio: 'ignore' });
   const before = await captureWorkspaceSnapshot(cwd);

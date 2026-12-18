@@ -155,7 +155,7 @@ describe('applying', () => {
     assert.equal(await homeHas(home, `restore-staging/${staged.id}/tree/sessions/sessions.db`), true);
 
     // Clear the obstacle: the same pending restore goes through on the next start.
-    await fs.rm(path.join(home, 'pre-restore'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(path.join(home, 'pre-restore'), { recursive: true, force: true });
     assert.equal(applyPendingRestore({ home }).applied, true);
     assert.deepEqual(readChats(home).map((chat) => chat.name), ['Tide tables']);
   });
@@ -174,7 +174,7 @@ describe('applying', () => {
     assert.deepEqual(applyPendingRestore({ home }), { applied: false }, 'a failed restore is left alone');
     assert.equal((await describeRestoreState(home)).pending.failed, true);
 
-    await fs.rm(path.join(home, 'pre-restore'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(path.join(home, 'pre-restore'), { recursive: true, force: true });
     await retryPendingRestore(home);
     assert.equal(applyPendingRestore({ home }).applied, true);
   });
@@ -245,7 +245,7 @@ describe('undoing', () => {
     const { home, out } = await homeWithOlderBackup();
     await stageRestore({ home, archivePath: out });
     applyPendingRestore({ home });
-    await fs.rm(path.join(home, 'pre-restore'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(path.join(home, 'pre-restore'), { recursive: true, force: true });
     assert.equal((await describeRestoreState(home)).last.canUndo, false);
     await assert.rejects(() => scheduleRollback(home), /no restore to undo/);
   });

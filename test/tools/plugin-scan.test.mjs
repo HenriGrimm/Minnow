@@ -27,7 +27,7 @@ describe('plugin scan', () => {
 
   test('rejects reserved built-in id', async () => {
     const tmp = path.join(os.tmpdir(), `minnow-plugin-scan-${process.pid}`);
-    await fs.rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(tmp, { recursive: true, force: true });
     await fs.mkdir(path.join(tmp, 'read_file'), { recursive: true });
     await fs.writeFile(
       path.join(tmp, 'read_file', 'tool.json'),
@@ -46,18 +46,18 @@ describe('plugin scan', () => {
     const items = await scanPluginDir(tmp);
     assert.equal(items.length, 0);
 
-    await fs.rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(tmp, { recursive: true, force: true });
   });
 
   test('skips directories starting with underscore', async () => {
     const tmp = path.join(os.tmpdir(), `minnow-plugin-scan-us-${process.pid}`);
-    await fs.rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(tmp, { recursive: true, force: true });
     await fs.mkdir(path.join(tmp, '_template'), { recursive: true });
     await fs.writeFile(path.join(tmp, '_template', 'tool.json'), '{}', 'utf8');
 
     const items = await scanPluginDir(tmp);
     assert.equal(items.length, 0);
 
-    await fs.rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(tmp, { recursive: true, force: true });
   });
 });

@@ -23,7 +23,7 @@ after(async () => {
   closeSessionsDb();
   delete process.env.MINNOW_HOME;
   resetMinnowHomeCache();
-  await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await fs.rm(home, { recursive: true, force: true });
 });
 
 test('automation tools are in the catalog and the tool id list', () => {

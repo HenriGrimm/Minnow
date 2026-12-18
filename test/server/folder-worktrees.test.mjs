@@ -276,7 +276,7 @@ describe('worktree chats across workspace folders', () => {
     // An unrelated repository in its place is not the copy.
     await makeRepo(at);
     await assert.rejects(verifyFolderCopies(web, checkout), /own copy of api/);
-    await fs.rm(at, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(at, { recursive: true, force: true });
     const dropped = await removeCheckouts({ main: web, checkout, folders: ['api'] });
     assert.equal(dropped.ok, true, dropped.error);
     assert.equal(copy().shared, true);
@@ -287,7 +287,7 @@ describe('worktree chats across workspace folders', () => {
     await saveSharedChoice(web, 'c1', ['api']);
     const { path: checkout } = await enable('c1');
     const { path: copy } = await copyFolder({ main: web, checkout, folderId: 'api' });
-    await fs.rm(path.dirname(copy), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(path.dirname(copy), { recursive: true, force: true });
     assert.deepEqual(foldersBeside(web, checkout), []);
     await assert.rejects(verifyFolderCopies(web, checkout), /missing or damaged/);
     const status = await folderCopiesStatus(web, checkout);

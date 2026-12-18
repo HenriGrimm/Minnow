@@ -46,7 +46,7 @@ async function fixture(t: any) {
     setAgentConversationsCapabilityForTests(); sessionStorage.clear(); globalThis.fetch = realFetch;
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); closeSessionsDb();
     if (prior === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = prior;
-    resetMinnowHomeCache(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    resetMinnowHomeCache(); fs.rmSync(root, { recursive: true, force: true });
   });
   await loadSessionsFromStorage({ force: true });
   return { repository, parent: findChatById(PARENT)!, other: findChatById(OTHER)! };

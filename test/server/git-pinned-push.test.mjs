@@ -22,7 +22,7 @@ async function remoteRef(remote, ref) {
 
 async function setup(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-pinned-push-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
   const remote = path.join(root, 'remote');
   const cwd = path.join(root, 'checkout');
   await git(root, 'init', '--bare', '--initial-branch=main', remote);

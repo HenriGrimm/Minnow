@@ -6,7 +6,7 @@ import test from 'node:test';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'minnow-shot-'));
 process.env.MINNOW_HOME = home;
-test.after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 
 const { BrowserPage, FULL_PAGE_MAX_HEIGHT } = await import('../../server/browser-driver/session.js');
 const { AGENT_BROWSER_TOOL_DEFINITIONS } = await import('../../server/tools/agent-browser-tool-defs.js');

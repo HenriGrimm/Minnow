@@ -53,7 +53,7 @@ function httpRequest(baseUrl, method, pathname, body) {
 async function startMemoryServer(homeDir) {
   process.env.MINNOW_HOME = homeDir;
   resetMinnowHomeCache();
-  await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await fs.rm(homeDir, { recursive: true, force: true });
   await fs.mkdir(homeDir, { recursive: true });
   await initMemoryApi();
 

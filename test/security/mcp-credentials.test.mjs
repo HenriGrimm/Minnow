@@ -18,7 +18,7 @@ test('MCP credentials persist across processes, fail closed and bind to canonica
   fs.mkdirSync(other);
   t.after(() => {
     if (previousHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previousHome;
-    fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    fs.rmSync(home, { recursive: true, force: true });
   });
   const { token, connection } = createMcpConnection({ name: 'External reader', workspace, access: 'read' });
   assert.equal(authenticateMinnowToken(token), null, 'global APIs and WebSockets never accept an MCP token');

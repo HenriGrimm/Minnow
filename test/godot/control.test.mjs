@@ -23,7 +23,7 @@ describe('Godot control API', () => {
   after(async () => {
     if (previousGodotPath == null) delete process.env.MINNOW_GODOT_PATH;
     else process.env.MINNOW_GODOT_PATH = previousGodotPath;
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(root, { recursive: true, force: true });
   });
 
   test('reports project and missing configured engine without launching', async () => {

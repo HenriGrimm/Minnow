@@ -38,7 +38,7 @@ describe('resolveAttemptModel', () => {
     if (savedStore === undefined) delete process.env.MINNOW_SESSIONS_STORE;
     else process.env.MINNOW_SESSIONS_STORE = savedStore;
     resetMinnowHomeCache();
-    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(homeDir, { recursive: true, force: true });
   });
 
   it('prefers an override that already has both ids', async () => {

@@ -52,7 +52,7 @@ async function fixture(t, serviceOptions = {}) {
   t.after(async () => {
     await service.dispose(); presentation.dispose(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); closeSessionsDb();
     if (prior === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = prior;
-    resetMinnowHomeCache(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    resetMinnowHomeCache(); fs.rmSync(root, { recursive: true, force: true });
   });
   return { db, repository, request, canonicalReply, counter: () => readChatPresentationRevision(db, 'managed') };
 }

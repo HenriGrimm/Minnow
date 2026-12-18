@@ -29,7 +29,7 @@ test('revocation disconnects open PTYs for only the affected credential or devic
     server.close();
     if (previous === undefined) delete process.env.MINNOW_HOME;
     else process.env.MINNOW_HOME = previous;
-    await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(home, { recursive: true, force: true });
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');

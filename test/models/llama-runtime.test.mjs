@@ -56,7 +56,7 @@ describe('llama runtime', () => {
     await copyFlattenedExtractContents(extractDir, managedRoot);
     const dll = path.join(managedRoot, 'cudart64_12.dll');
     assert.ok(await fsp.stat(dll));
-    await fsp.rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fsp.rm(tmp, { recursive: true, force: true });
   });
 });
 

@@ -68,7 +68,7 @@ test('nested repo wins over the root repo for its paths, even below several fold
 
 test('does not discover GitHub remotes for embedded gitlinks or ignored clones', async (t) => {
   const root = await tempDir();
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
   const datasets = path.join(root, 'evals', 'datasets');
   const gitlink = path.join(datasets, 'tracked dataset');
   const ignored = path.join(datasets, 'local');

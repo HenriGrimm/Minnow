@@ -123,7 +123,7 @@ export async function createProductionRuntimeTestEnvironment() {
     async dispose() {
       modules.deleteGenerationsForProviderShutdown(); modules.closeSessionsDb();
       for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
-      modules.resetMinnowHomeCache(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      modules.resetMinnowHomeCache(); await fs.rm(root, { recursive: true, force: true });
     },
   };
 }

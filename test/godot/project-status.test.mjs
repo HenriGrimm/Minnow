@@ -28,7 +28,7 @@ describe('Godot project status', () => {
   });
 
   after(async () => {
-    await fs.rm(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(temp, { recursive: true, force: true });
   });
 
   test('discovers a nested project, excluding Godot cache', async () => {

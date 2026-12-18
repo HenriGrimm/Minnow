@@ -68,6 +68,6 @@ test('an abrupt process exit retains the active caller on disk', () => {
     assert.match(breadcrumb, /active JSON.stringify/);
     assert.match(breadcrumb, /saveIssueState/);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

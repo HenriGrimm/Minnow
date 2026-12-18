@@ -91,7 +91,7 @@ for (const count of [10, 100, 2500]) test(`managed metadata saves preserve ${cou
 
 test('managed metadata writes retain the full settled transcript and row identities across reopen', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'minnow-managed-save-'));
-  t.after(() => { if (db?.open) db.close(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+  t.after(() => { if (db?.open) db.close(); fs.rmSync(root, { recursive: true, force: true }); });
   const filename = path.join(root, 'sessions.sqlite');
   fixture(longChatHistory(2500), filename);
   createChatRepository({ db }).ensureManagedChat('chat');

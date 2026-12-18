@@ -24,7 +24,7 @@ describe('effective dev-server guide', () => {
   });
 
   after(async () => {
-    await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(tempDir, { recursive: true, force: true });
   });
 
   test('rewriteHealthUrlForProbe keeps localhost and updates port', () => {

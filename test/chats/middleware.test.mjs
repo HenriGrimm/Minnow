@@ -88,7 +88,7 @@ async function fixture(t, options = {}) {
   const base = 'http://127.0.0.1:' + server.address().port;
   t.after(async () => {
     await service.dispose(); presentation.dispose(); capabilities.dispose(); server.closeAllConnections();
-    await new Promise(resolve => server.close(resolve)); db.close(); await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await new Promise(resolve => server.close(resolve)); db.close(); await fs.rm(root, { recursive: true, force: true });
     if (previousHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previousHome;
     resetMinnowHomeCache();
   });

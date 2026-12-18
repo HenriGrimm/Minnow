@@ -12,7 +12,7 @@ const exec = promisify(execFile);
 
 async function fixture(t) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-chat-context-')));
-  t.after(() => fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
   const dirs = Object.fromEntries(['main', 'child', 'other', 'common', 'other-common'].map(name => [name, path.join(root, name)]));
   await Promise.all(Object.values(dirs).map(dir => fs.mkdir(dir)));
   const runGit = async (args, cwd) => {

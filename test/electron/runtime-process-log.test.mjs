@@ -40,7 +40,7 @@ test('terminal filter bounds buffering for long native diagnostics', async () =>
 
 function scratch(t) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'minnow-runtime-log-'));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
   return { MINNOW_HOME: home };
 }
 

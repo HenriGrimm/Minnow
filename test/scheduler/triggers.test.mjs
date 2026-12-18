@@ -28,7 +28,7 @@ after(async () => {
   closeSessionsDb();
   delete process.env.MINNOW_HOME;
   resetMinnowHomeCache();
-  await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await fs.rm(home, { recursive: true, force: true });
 });
 
 const at = (iso) => new Date(iso);

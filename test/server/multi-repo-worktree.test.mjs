@@ -49,7 +49,7 @@ describe('multi-repo chat worktrees', () => {
     if (oldHome === undefined) delete process.env.MINNOW_HOME;
     else process.env.MINNOW_HOME = oldHome;
     resetMinnowHomeCache();
-    await fs.rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
+    await fs.rm(tmp, { recursive: true, force: true }).catch(() => {});
   });
 
   test('enable creates one worktree per repo, mirrored, on one branch', async () => {

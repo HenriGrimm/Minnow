@@ -29,7 +29,7 @@ test('conditional editor save rejects external edits and preserves their bytes',
     assert.match(String(saved.result ?? saved), /Saved draft.txt/);
     assert.equal(await fs.readFile(file, 'utf8'), 'my edit\r\n');
   } finally {
-    await fs.rm(workspaceRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(workspaceRoot, { recursive: true, force: true });
   }
 });
 
@@ -46,7 +46,7 @@ test('two saves from the same loaded revision cannot both overwrite', async () =
     assert.equal(messages.filter((message) => message.includes('FILE_VERSION_CONFLICT')).length, 1);
     assert.ok(['first', 'second'].includes(await fs.readFile(file, 'utf8')));
   } finally {
-    await fs.rm(workspaceRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(workspaceRoot, { recursive: true, force: true });
   }
 });
 
@@ -74,6 +74,6 @@ test('editor revisions match UTF-8 BOM files and saves keep the BOM and CRLF', a
     assert.match(String(stale.result ?? stale), /FILE_VERSION_CONFLICT/);
     assert.equal(await fs.readFile(file, 'utf8'), '\ufeffexternal\r\n');
   } finally {
-    await fs.rm(workspaceRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(workspaceRoot, { recursive: true, force: true });
   }
 });

@@ -21,7 +21,7 @@ after(async () => {
   if (previousHome === undefined) delete process.env.MINNOW_HOME;
   else process.env.MINNOW_HOME = previousHome;
   resetMinnowHomeCache();
-  await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await fs.rm(homeDir, { recursive: true, force: true });
 });
 
 function options(skillId, body = 'initial') {

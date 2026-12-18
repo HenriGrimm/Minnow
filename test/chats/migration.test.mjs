@@ -42,7 +42,7 @@ function fixture(t) {
   t.after(() => {
     closeSessionsDb(); for (const db of opened) if (db.open) db.close(); journal.resetJournalCache();
     if (prior === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = prior;
-    resetMinnowHomeCache(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    resetMinnowHomeCache(); fs.rmSync(root, { recursive: true, force: true });
   });
   return { root, useHome, database };
 }
@@ -223,7 +223,7 @@ test('journal restoration serializes with appends, replays lost ACKs and refuses
 
 test('one recovery entry repairs SQL-ahead/journal-ahead skew before execution and graph recovery', async t => {
   const f = fixture(t), target = f.database(); await seed(target.repository);
-  fs.rmSync(journal.agentsDir('family'), { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); journal.resetJournalCache();
+  fs.rmSync(journal.agentsDir('family'), { recursive: true, force: true }); journal.resetJournalCache();
   target.db.prepare("UPDATE chat_outbox SET state='applied' WHERE outbox_id='request-task'").run();
   const sequence = [];
   const recovery = createChatRecovery({ repository: target.repository, requests: { expireUnownedLegacyApprovals() { sequence.push('requests'); } },

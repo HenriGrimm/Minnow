@@ -162,7 +162,7 @@ describe('Skills Library API', () => {
     globalThis.fetch = originalFetch;
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
-    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(homeDir, { recursive: true, force: true });
   });
 
   test('GET /api/skills/library/packs returns registry with counts', async () => {
@@ -316,7 +316,7 @@ describe('Skills Library API', () => {
     assert.equal(again.status, 207);
     assert.ok(again.json.skipped.some((row) => row.skillId === 'ask-minnow'));
 
-    await fs.rm(collision, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(collision, { recursive: true, force: true });
     const grill = await httpRequest(baseUrl, 'POST', '/api/skills/library/install', {
       pack: 'matt-pocock', skillIds: ['grill-me'],
     });

@@ -110,5 +110,5 @@ try {
   for (const [name, value] of [['MINNOW_HOME', previous.home], ['CLAUDE_CONFIG_DIR', previous.claude], ['MINNOW_AGENT_CLI_REPLAY', previous.replay]]) {
     if (value == null) delete process.env[name]; else process.env[name] = value;
   }
-  resetMinnowHomeCache(); await fs.rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  resetMinnowHomeCache(); await fs.rm(scratch, { recursive: true, force: true });
 }

@@ -28,7 +28,7 @@ before(() => {
 
 after(() => {
   store.setFluidChatLookup(null);
-  fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  fs.rmSync(home, { recursive: true, force: true });
 });
 
 /** A storyboard that `validateStoryboard` accepts, with its images uploaded. */

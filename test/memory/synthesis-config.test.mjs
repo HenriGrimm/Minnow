@@ -71,7 +71,7 @@ describe('synthesis config API', () => {
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
     await new Promise((resolve) => server.close(resolve));
-    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(homeDir, { recursive: true, force: true });
   });
 
   test('GET returns default throttle', async () => {

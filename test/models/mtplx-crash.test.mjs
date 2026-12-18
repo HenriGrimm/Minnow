@@ -44,7 +44,7 @@ after(async () => {
   await serve.waitForServeCrashHandlersForTests(); await serve.waitForServeRestartsForTests();
   await serve.resetServesForTests();
   if (previousHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previousHome;
-  resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true });
 });
 async function running(id) {
   for (let i = 0; i < 100; i++) {

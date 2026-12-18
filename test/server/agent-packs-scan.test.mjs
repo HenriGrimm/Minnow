@@ -29,7 +29,7 @@ before(async () => {
 after(async () => {
   delete process.env.MINNOW_HOME;
   resetMinnowHomeCache();
-  if (tempHome) await rm(tempHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  if (tempHome) await rm(tempHome, { recursive: true, force: true });
 });
 
 describe('agent-packs scan', () => {
@@ -118,7 +118,7 @@ describe('ensureAgentPacksLayout', () => {
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
     await Promise.all(
-      tempHomes.map((home) => rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })),
+      tempHomes.map((home) => rm(home, { recursive: true, force: true })),
     );
   });
 

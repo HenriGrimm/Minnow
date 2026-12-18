@@ -41,7 +41,7 @@ after(async () => {
   await new Promise((resolve) => server.close(resolve));
   if (previousHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previousHome;
   resetMinnowHomeCache();
-  await fs.rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await fs.rm(base, { recursive: true, force: true });
 });
 
 describe('/api/workspace/folders', () => {

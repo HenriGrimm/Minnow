@@ -21,7 +21,7 @@ after(async () => {
   if (priorHome === undefined) delete process.env.MINNOW_HOME;
   else process.env.MINNOW_HOME = priorHome;
   resetMinnowHomeCache();
-  if (home) await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  if (home) await fs.rm(home, { recursive: true, force: true });
 });
 
 test('startup clears an orphaned running job and closes its history row', async () => {

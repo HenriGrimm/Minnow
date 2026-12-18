@@ -21,5 +21,5 @@ test('Home git totals include staged edits, exclude untracked lines, and support
     assert.deepEqual(await diffSummary({ cwd: root }), { ok: true, additions: 2, deletions: 1 });
     fs.appendFileSync(path.join(root, 'tracked.txt'), 'fourth\n');
     assert.deepEqual(await diffSummary({ cwd: root }), { ok: true, additions: 3, deletions: 1 });
-  } finally { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

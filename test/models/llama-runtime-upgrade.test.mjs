@@ -107,7 +107,7 @@ describe('llama runtime version drift', () => {
     if (prevHome === undefined) delete process.env.MINNOW_HOME;
     else process.env.MINNOW_HOME = prevHome;
     resetMinnowHomeCache();
-    await fsp.rm(homeDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fsp.rm(homeDir, { recursive: true, force: true });
   });
 
   beforeEach(() => {

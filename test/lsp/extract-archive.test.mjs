@@ -25,7 +25,7 @@ describe('extractArchive', () => {
 
   after(async () => {
     resetLspBundleSpawnOverride();
-    await fsp.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fsp.rm(tempDir, { recursive: true, force: true });
   });
 
   it('buildTarExtractArgs appends --exclude globs', () => {

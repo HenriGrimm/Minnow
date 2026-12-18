@@ -17,7 +17,7 @@ afterEach(async () => {
   resetMinnowHomeCache();
   if (savedHome === undefined) delete process.env.MINNOW_HOME;
   else process.env.MINNOW_HOME = savedHome;
-  if (home) await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  if (home) await fs.rm(home, { recursive: true, force: true });
   home = undefined;
 });
 
@@ -56,7 +56,7 @@ test('config ping reuses coalesced initialization without disabling repair calls
 
 test('failed startup layout initialization can be retried', async () => {
   home = path.join(os.tmpdir(), `minnow-layout-retry-${process.pid}`);
-  await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await fs.rm(home, { recursive: true, force: true });
   await fs.writeFile(home, 'blocks directory creation', 'utf8');
   process.env.MINNOW_HOME = home;
   resetMinnowHomeCache();

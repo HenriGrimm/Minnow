@@ -21,7 +21,7 @@ async function withHome(t, fn) {
   t.after(() => {
     closeCodeDbForTests();
     if (previous === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previous;
-    resetMinnowHomeCache(); fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    resetMinnowHomeCache(); fs.rmSync(home, { recursive: true, force: true });
   });
   const root = path.join(home, 'ws'); fs.mkdirSync(root);
   return fn(root);
@@ -41,7 +41,7 @@ test('file tools say whether they created, edited or deleted the file', t => wit
 
 test('a shell command\'s change says which files it created or deleted', async (t) => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'minnow-file-status-git-'));
-  t.after(() => fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   git('init', '-b', 'main'); git('config', 'user.name', 'Minnow Test');
   git('config', 'user.email', 'test@example.test'); git('config', 'core.autocrlf', 'false');

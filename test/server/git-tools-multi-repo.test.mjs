@@ -52,7 +52,7 @@ describe('git tools across repos', () => {
   after(async () => {
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
-    await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(() => {});
+    await fs.rm(home, { recursive: true, force: true }).catch(() => {});
   });
 
   test('status with repo shows only that repo', async () => {

@@ -359,7 +359,7 @@ describe('MIN-B10 cascade', () => {
       } else {
         process.env.MINNOW_BRAIN_INDEX_IN_PROCESS = previous;
       }
-      await fs.rm(bulkDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      await fs.rm(bulkDir, { recursive: true, force: true });
       await reindexCode({ files: many }).catch(() => {});
     }
   });

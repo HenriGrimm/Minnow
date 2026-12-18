@@ -17,7 +17,7 @@ for (const file of ['server.js', 'package.json', 'AGENTS.md', 'index.html', '.DS
 }
 fs.writeFileSync(path.join(root, 'public/icons/icon-192.png'), '');
 const viteFsRoot = '/@fs/' + root.replaceAll('\\', '/');
-after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 describe('dev remote path policy', () => {
   const allowed = createDevRemotePathPolicy({ root });

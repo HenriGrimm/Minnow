@@ -53,5 +53,5 @@ test('discovery recognizes the Mac app launcher and retains a separate PATH CLI'
     assert.deepEqual(discovered.candidates.slice(0, 2), [
       { path: binary, source: 'path' }, { path: cli, source: 'app' },
     ]);
-  } finally { await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  } finally { await fs.rm(home, { recursive: true, force: true }); }
 });

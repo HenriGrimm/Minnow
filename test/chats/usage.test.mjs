@@ -23,7 +23,7 @@ function fixture(t) {
   }
   open(); const fence = repository.claimExecution({ chatId: 'child', executionId: 'execution', ownerId: 'host', runId: 'task', captured: {
     modelSelection: { providerId: 'minnow-router', modelId: 'requested-pool' } } });
-  t.after(() => { if (db.open) db.close(); rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
+  t.after(() => { if (db.open) db.close(); rmSync(scratch, { recursive: true, force: true }); });
   return { get db() { return db; }, get repository() { return repository; }, get usage() { return usage; }, fence,
     get pricingReads() { return pricingReads; }, reopen() { db.close(); open(); },
     input(index = 0, extra = {}) { return { executionId: 'execution', fence, roundIndex: index, turn,

@@ -31,7 +31,7 @@ async function rmTestHome(dir) {
   resetSecretBoxCacheForTests();
   delete process.env.MINNOW_HOME;
   try {
-    await fs.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(dir, { recursive: true, force: true });
   } catch {
     /* ignore */
   }

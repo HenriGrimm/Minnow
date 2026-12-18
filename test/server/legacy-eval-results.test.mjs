@@ -15,7 +15,7 @@ test('retired Evals can read historical artifacts but no longer write or configu
     if (original === undefined) delete process.env.MINNOW_HOME;
     else process.env.MINNOW_HOME = original;
     resetMinnowHomeCache();
-    await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(home, { recursive: true, force: true });
   });
   const run = path.join(home, 'evals', 'runs', 'suite-fixture');
   await fs.mkdir(path.join(run, 'cells'), { recursive: true });

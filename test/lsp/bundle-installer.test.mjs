@@ -35,7 +35,7 @@ async function useEmptyAppRoot() {
   setAppRoot(emptyApp);
   return async () => {
     setAppRoot(APP_ROOT);
-    await fsp.rm(emptyApp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fsp.rm(emptyApp, { recursive: true, force: true });
   };
 }
 
@@ -56,7 +56,7 @@ describe('bundle-installer', () => {
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
     resetBundlesCatalogCache();
-    await fsp.rm(tempHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fsp.rm(tempHome, { recursive: true, force: true });
   });
 
   it('lists catalog categories from bundles.json', async () => {
@@ -207,7 +207,7 @@ describe('bundle-installer', () => {
           if (event === 'spawn') queueMicrotask(() => cb());
           if (event === 'close') {
             queueMicrotask(async () => {
-              await fsp.rm(pkgDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+              await fsp.rm(pkgDir, { recursive: true, force: true });
               cb(0);
             });
           }

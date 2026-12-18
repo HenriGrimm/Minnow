@@ -102,7 +102,7 @@ test('committed transcript survives an actual database close and reopen with sta
   } finally {
     if (db?.open) db.close();
     assert.ok(path.resolve(scratch).startsWith(path.resolve(os.tmpdir()) + path.sep));
-    fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    fs.rmSync(scratch, { recursive: true, force: true });
   }
 });
 

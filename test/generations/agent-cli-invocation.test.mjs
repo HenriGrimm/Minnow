@@ -123,7 +123,7 @@ test('explicit context windows use provider-supported controls', async () => {
 });
 
 test.after(async () => {
-  await fs.rm(tempDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await fs.rm(tempDir, { recursive: true, force: true });
 });
 
 test('Claude carries bounded base64 images in its user content', async () => {

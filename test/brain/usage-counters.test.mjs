@@ -22,7 +22,7 @@ before(async () => {
 });
 
 after(async () => {
-  await fs.rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  await fs.rm(home, { recursive: true, force: true });
 });
 
 describe('isoWeekKey', () => {

@@ -24,7 +24,7 @@ describe('diagnostics ring-log', () => {
   afterEach(async () => {
     resetDiagnosticWriteQueuesForTests();
     delete process.env.MINNOW_HOME;
-    await fs.rm(testHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(testHome, { recursive: true, force: true });
   });
 
   test('appendDiagnosticEntry writes JSONL under MINNOW_HOME/logs', async () => {

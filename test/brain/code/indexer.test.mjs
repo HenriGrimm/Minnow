@@ -91,7 +91,7 @@ describe('listIndexableFiles', () => {
   });
 
   after(async () => {
-    await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.rm(tempRoot, { recursive: true, force: true });
   });
 
   it('returns empty array when no files match include globs (ripgrep exit 1)', async () => {
