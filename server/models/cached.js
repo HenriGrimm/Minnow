@@ -219,6 +219,53 @@ function ggufRole(name) {
 // ── Scan ─────────────────────────────────────────────────────────────────────
 
 /**
+ * Record one GGUF file, folding `-0000N-of-0000M` shards into a single entry
+ * named after shard 1 with the summed size (llama.cpp loads shard 1 and finds
+ * the rest), so a split model is one loadable file, not one row per shard.
+ * @param {CachedGgufFile[]} files
+ * @param {Map<string, CachedGgufFile>} splitGroups
+ * @param {string} dir directory holding the file (shards group per directory)
+ * @param {string} name
+ * @param {string} rel
+ * @param {number} size
+ */
+function addGgufFile(files, splitGroups, dir, name, rel, size) {
+  const splitMatch = name.match(/^(.+)-(\d+)-of-(\d+)\.gguf$/i);
+  if (!splitMatch) {
+    files.push({
+      name,
+      rel_path: rel,
+      size_bytes: size,
+      role: ggufRole(name),
+      quant: ggufQuant(name),
+    });
+    return;
+  }
+  const [, prefix, partS, totalS] = splitMatch;
+  const key = `${dir}\0${prefix}\0${totalS}`;
+  let g = splitGroups.get(key);
+  if (!g) {
+    g = {
+      name,
+      rel_path: rel,
+      size_bytes: 0,
+      role: ggufRole(name),
+      quant: ggufQuant(name),
+      parts: Number(totalS),
+      split: true,
+    };
+    splitGroups.set(key, g);
+  }
+  g.size_bytes += size;
+  if (Number(partS) === 1) {
+    g.name = name;
+    g.rel_path = rel;
+    g.role = ggufRole(name);
+    g.quant = ggufQuant(name);
+  }
+}
+
+/**
  * @param {string} base
  * @returns {Promise<CachedGgufFile[]>}
  */
@@ -257,40 +304,7 @@ async function collectGgufs(base) {
       } catch {
       }
 
-      const splitMatch = entry.name.match(/^(.+)-(\d+)-of-(\d+)\.gguf$/i);
-      if (splitMatch) {
-        const [, prefix, partS, totalS] = splitMatch;
-        const key = `${dir}\0${prefix}\0${totalS}`;
-        let g = splitGroups.get(key);
-        if (!g) {
-          g = {
-            name: entry.name,
-            rel_path: rel,
-            size_bytes: 0,
-            role: ggufRole(entry.name),
-            quant: ggufQuant(entry.name),
-            parts: Number(totalS),
-            split: true,
-          };
-          splitGroups.set(key, g);
-        }
-        g.size_bytes += size;
-        if (Number(partS) === 1) {
-          g.name = entry.name;
-          g.rel_path = rel;
-          g.role = ggufRole(entry.name);
-          g.quant = ggufQuant(entry.name);
-        }
-        continue;
-      }
-
-      files.push({
-        name: entry.name,
-        rel_path: rel,
-        size_bytes: size,
-        role: ggufRole(entry.name),
-        quant: ggufQuant(entry.name),
-      });
+      addGgufFile(files, splitGroups, dir, entry.name, rel, size);
     }
   }
 
@@ -589,6 +603,8 @@ async function scanMinnowArtifacts(seen) {
   const artifacts = await scanInstalledArtifacts({ includeCustomDirs: false });
   /** @type {Map<string, CachedModelRow>} */
   const byRepo = new Map();
+  /** @type {Map<CachedModelRow, Map<string, CachedGgufFile>>} */
+  const splitsByRow = new Map();
 
   for (const art of artifacts) {
     let row = byRepo.get(art.repoId);
@@ -610,13 +626,16 @@ async function scanMinnowArtifacts(seen) {
     row.size_bytes += art.sizeBytes;
     row.nb_files += 1;
     const relPath = path.relative(row.path, art.path).split(path.sep).join('/') || art.filename;
-    row.gguf_files.push({
-      name: art.filename,
-      rel_path: relPath,
-      size_bytes: art.sizeBytes,
-      role: ggufRole(art.filename),
-      quant: ggufQuant(art.filename),
-    });
+    let splitGroups = splitsByRow.get(row);
+    if (!splitGroups) {
+      splitGroups = new Map();
+      splitsByRow.set(row, splitGroups);
+    }
+    addGgufFile(row.gguf_files, splitGroups, path.dirname(art.path), art.filename, relPath, art.sizeBytes);
+  }
+
+  for (const [row, splitGroups] of splitsByRow) {
+    row.gguf_files.push(...splitGroups.values());
   }
 
   return [...byRepo.values()];
