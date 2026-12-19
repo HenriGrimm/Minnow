@@ -34,14 +34,12 @@ import {
 const exe = process.platform === 'win32' ? 'llama-server.exe' : 'llama-server';
 
 describe('fork catalog', () => {
-  test('ships turbo3 pinned to a commit with its KV types', () => {
-    const turbo3 = listApprovedForks().find((f) => f.id === 'turbo3');
-    assert.ok(turbo3);
-    assert.equal(turbo3.repo, 'Madreag/turbo3-cuda');
-    assert.match(turbo3.pinnedSha ?? '', /^[0-9a-f]{40}$/);
-    assert.equal(turbo3.backend, 'cuda');
-    assert.ok(turbo3.kvCacheTypes && 'turbo3' in turbo3.kvCacheTypes);
-    assert.equal(turbo3.asymmetricKv, true);
+  test('no longer ships TurboQuant (turbo3)', () => {
+    assert.equal(listApprovedForks().find((f) => f.id === 'turbo3'), undefined);
+  });
+
+  test('a config that still selects turbo3 falls back to upstream', () => {
+    assert.equal(readEngineConfig({ engine: { active: 'turbo3' } }).active, 'upstream');
   });
 
   test('fork installs never live under the upstream managed root', () => {
@@ -135,26 +133,30 @@ describe('engine resolution', () => {
     await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
   });
 
+  const cudaFork = { id: 'custom-cuda', label: 'CUDA fork', origin: 'custom', source: 'github', repo: 'a/b', backend: 'cuda', cmakeFlags: [] };
+
   test('an unbuilt active fork resolves to no binary, never to upstream', async () => {
-    // Plant an upstream managed binary: it must not be picked while turbo3 is selected.
+    // Plant an upstream managed binary: it must not be picked while the fork is selected.
     await fs.mkdir(getManagedLlamaRoot(), { recursive: true });
     await fs.writeFile(path.join(getManagedLlamaRoot(), exe), '');
-    await setActiveLlamaEngine('turbo3');
+    await writeLlamaCppConfig({ engine: { active: 'upstream', customForks: [cudaFork] } });
+    await setActiveLlamaEngine('custom-cuda');
 
     const resolved = await resolveLlamaServer();
     assert.equal(resolved.path, null);
-    assert.equal(resolved.engineId, 'turbo3');
+    assert.equal(resolved.engineId, 'custom-cuda');
     assert.match(resolved.reason ?? '', /not built/);
   });
 
   test('a built fork resolves to its bin/ and reports its backend variant', async () => {
-    await fs.mkdir(getForkBinDir('turbo3'), { recursive: true });
-    await fs.writeFile(path.join(getForkBinDir('turbo3'), exe), '');
-    await setActiveLlamaEngine('turbo3');
+    await fs.mkdir(getForkBinDir('custom-cuda'), { recursive: true });
+    await fs.writeFile(path.join(getForkBinDir('custom-cuda'), exe), '');
+    await writeLlamaCppConfig({ engine: { active: 'upstream', customForks: [cudaFork] } });
+    await setActiveLlamaEngine('custom-cuda');
 
     const resolved = await resolveLlamaServer();
     assert.equal(resolved.source, 'fork');
-    assert.equal(resolved.path, path.join(getForkBinDir('turbo3'), exe));
+    assert.equal(resolved.path, path.join(getForkBinDir('custom-cuda'), exe));
     assert.equal(await getInstalledLlamaVariant(), 'cuda');
   });
 

@@ -15,9 +15,38 @@ import {
   parseBuildProgress,
   parseComputeCaps,
 } from '../../server/models/llama-fork-build.js';
-import { listApprovedForks, normalizeCustomFork } from '../../server/models/llama-forks-catalog.js';
+import { normalizeCustomFork } from '../../server/models/llama-forks-catalog.js';
 
-const turbo3 = listApprovedForks().find((f) => f.id === 'turbo3');
+/** An approved CUDA fork with the host-specific fixes only approved forks may carry. */
+const approvedCuda = {
+  id: 'approved-cuda',
+  label: 'Approved CUDA fork',
+  origin: 'approved',
+  source: 'github',
+  repo: 'example/llama-cuda',
+  pinnedSha: '0'.repeat(40),
+  backend: 'cuda',
+  minCudaSm: 86,
+  cmakeFlags: [],
+  platformCmakeFlags: {
+    win32: ['-DCMAKE_C_FLAGS=/DWIN32 /D_WINDOWS /D_USE_MATH_DEFINES'],
+  },
+  sourcePatches: {
+    win32: [
+      {
+        file: 'ggml/src/ggml-cpu/ops.cpp',
+        why: 'C global declared from C++ without extern "C"',
+        edits: [
+          {
+            find: '#include "ops.h"\n',
+            replace: '#include "ops.h"\n\nextern "C" int fork_group_size;\n',
+          },
+          { find: '        extern int fork_group_size;\n', replace: '' },
+        ],
+      },
+    ],
+  },
+};
 
 describe('CUDA toolkit discovery', () => {
   async function fixture(t) {
@@ -71,17 +100,17 @@ describe('cmake arguments', () => {
   test('passes the detected toolkit and compiler to CMake, including Windows paths with spaces', () => {
     const nvcc = 'C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.4\\bin\\nvcc.exe';
     const opts = { sourceDir: 's', buildDir: 'b', platform: 'win32', nvcc };
-    const args = buildCmakeArgs(turbo3, opts).configure;
+    const args = buildCmakeArgs(approvedCuda, opts).configure;
     assert.ok(args.includes(`-DCMAKE_CUDA_COMPILER=${nvcc}`));
     assert.ok(args.includes('-DCUDAToolkit_ROOT=C:\\Program Files\\NVIDIA GPU Computing Toolkit\\CUDA\\v13.4'));
-    const custom = { ...turbo3, cmakeFlags: ['-DCUDAToolkit_ROOT=custom', '-DCMAKE_CUDA_COMPILER=custom-nvcc'] };
+    const custom = { ...approvedCuda, cmakeFlags: ['-DCUDAToolkit_ROOT=custom', '-DCMAKE_CUDA_COMPILER=custom-nvcc'] };
     const overrides = buildCmakeArgs(custom, opts).configure;
     assert.deepEqual(overrides.filter((a) => a.startsWith('-DCUDAToolkit_ROOT=')), ['-DCUDAToolkit_ROOT=custom']);
     assert.deepEqual(overrides.filter((a) => a.startsWith('-DCMAKE_CUDA_COMPILER=')), ['-DCMAKE_CUDA_COMPILER=custom-nvcc']);
   });
 
   test('CUDA fork gets the backend flag, the detected arch and a lean release build', () => {
-    const { configure, build } = buildCmakeArgs(turbo3, {
+    const { configure, build } = buildCmakeArgs(approvedCuda, {
       sourceDir: 'src',
       buildDir: 'build',
       computeCaps: ['86', '120'],
@@ -106,7 +135,7 @@ describe('cmake arguments', () => {
   });
 
   test('falls back to native CUDA arch when nvidia-smi reported none', () => {
-    const { configure } = buildCmakeArgs(turbo3, { sourceDir: 's', buildDir: 'b', computeCaps: [] });
+    const { configure } = buildCmakeArgs(approvedCuda, { sourceDir: 's', buildDir: 'b', computeCaps: [] });
     assert.ok(configure.includes('-DCMAKE_CUDA_ARCHITECTURES=native'));
   });
 
@@ -132,10 +161,10 @@ describe('cmake arguments', () => {
   });
 });
 
-describe('Windows fixes for turbo3', () => {
+describe('Windows fixes for approved forks', () => {
   test('MSVC gets _USE_MATH_DEFINES on Windows only', () => {
-    const win = buildCmakeArgs(turbo3, { sourceDir: 's', buildDir: 'b', platform: 'win32' }).configure;
-    const linux = buildCmakeArgs(turbo3, { sourceDir: 's', buildDir: 'b', platform: 'linux' }).configure;
+    const win = buildCmakeArgs(approvedCuda, { sourceDir: 's', buildDir: 'b', platform: 'win32' }).configure;
+    const linux = buildCmakeArgs(approvedCuda, { sourceDir: 's', buildDir: 'b', platform: 'linux' }).configure;
     assert.ok(win.some((f) => f.startsWith('-DCMAKE_C_FLAGS=') && f.includes('/D_USE_MATH_DEFINES')));
     assert.ok(!linux.some((f) => f.startsWith('-DCMAKE_C_FLAGS=')));
   });
@@ -148,25 +177,25 @@ describe('Windows fixes for turbo3', () => {
       // CRLF on disk, as a Windows checkout would have it.
       await fs.writeFile(
         file,
-        '#include "ops.h"\r\n\r\nvoid f() {\r\n        extern int turbo3_cpu_wht_group_size;\r\n}\r\n',
+        '#include "ops.h"\r\n\r\nvoid f() {\r\n        extern int fork_group_size;\r\n}\r\n',
       );
       const logs = [];
-      await applySourcePatches(turbo3, dir, (t) => logs.push(t), 'win32');
+      await applySourcePatches(approvedCuda, dir, (t) => logs.push(t), 'win32');
       const patched = await fs.readFile(file, 'utf8');
       // `extern "C"` is only legal at file scope: the local declaration moves up there.
-      assert.match(patched, /^#include "ops.h"\r\n\r\n.*\r\nextern "C" int turbo3_cpu_wht_group_size;\r\n/);
-      assert.doesNotMatch(patched, /^\s+extern int turbo3_cpu_wht_group_size;/m);
+      assert.match(patched, /^#include "ops.h"\r\n\r\nextern "C" int fork_group_size;\r\n/);
+      assert.doesNotMatch(patched, /^\s+extern int fork_group_size;/m);
       assert.ok(!/[^\r]\n/.test(patched), 'line endings stay CRLF');
       assert.match(logs.join('\n'), /patched ggml\/src\/ggml-cpu\/ops.cpp/);
 
       // Already fixed (e.g. building the branch head): logged, not an error.
-      await applySourcePatches(turbo3, dir, (t) => logs.push(t), 'win32');
+      await applySourcePatches(approvedCuda, dir, (t) => logs.push(t), 'win32');
       assert.match(logs.at(-1), /text not found/);
 
       // Other hosts and custom forks never get patched.
       const before = await fs.readFile(file, 'utf8');
-      await applySourcePatches(turbo3, dir, () => {}, 'linux');
-      await applySourcePatches({ ...turbo3, origin: 'custom' }, dir, () => {}, 'win32');
+      await applySourcePatches(approvedCuda, dir, () => {}, 'linux');
+      await applySourcePatches({ ...approvedCuda, origin: 'custom' }, dir, () => {}, 'win32');
       assert.equal(await fs.readFile(file, 'utf8'), before);
     } finally {
       await fs.rm(dir, { recursive: true, force: true });
@@ -185,16 +214,16 @@ describe('build progress and GPU probes', () => {
     assert.deepEqual(parseComputeCaps('12.0\r\n8.6\n8.6\nnot a cap\n'), ['86', '120']);
   });
 
-  test('turbo3 needs an SM 8.6+ NVIDIA GPU', async () => {
+  test('a fork with minCudaSm 86 needs an SM 8.6+ NVIDIA GPU', async () => {
     if (process.platform === 'darwin') {
-      const r = await checkForkSupport(turbo3, { computeCaps: [] });
+      const r = await checkForkSupport(approvedCuda, { computeCaps: [] });
       assert.equal(r.supported, false);
       return;
     }
-    assert.equal((await checkForkSupport(turbo3, { computeCaps: [] })).supported, false);
-    const old = await checkForkSupport(turbo3, { computeCaps: ['75'] });
+    assert.equal((await checkForkSupport(approvedCuda, { computeCaps: [] })).supported, false);
+    const old = await checkForkSupport(approvedCuda, { computeCaps: ['75'] });
     assert.equal(old.supported, false);
     assert.match(old.reason ?? '', /8\.6/);
-    assert.equal((await checkForkSupport(turbo3, { computeCaps: ['75', '89'] })).supported, true);
+    assert.equal((await checkForkSupport(approvedCuda, { computeCaps: ['75', '89'] })).supported, true);
   });
 });

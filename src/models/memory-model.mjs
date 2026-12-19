@@ -16,7 +16,7 @@ export const KV_TYPE_BYTES = {
   q4_1: 20 / 32,
   q4_0: 18 / 32,
   iq4_nl: 18 / 32,
-  // TurboQuant fork types (Models → Engine → turbo3), bits per value / 8.
+  // TurboQuant cache types from llama.cpp forks such as turbo3-cuda, bits per value / 8.
   turbo4: 4.25 / 8,
   turbo3: 3.125 / 8,
   turbo3_tcq: 3.25 / 8,

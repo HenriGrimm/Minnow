@@ -43,54 +43,15 @@ export const UPSTREAM_ENGINE_ID = 'upstream';
  * @property {string} [homepage]
  */
 
-/** @type {Record<string, Omit<ForkDef, 'id' | 'origin' | 'source' | 'cmakeFlags'> & { cmakeFlags?: string[] }>} */
-const APPROVED = {
-  turbo3: {
-    label: 'TurboQuant (turbo3-cuda)',
-    description:
-      'TurboQuant KV cache compression for NVIDIA GPUs: turbo2/3/4 cache types keep 4–8× more context in the same VRAM.',
-    repo: 'Madreag/turbo3-cuda',
-    branch: 'release/cuda-optimized',
-    pinnedSha: '369a73549d9862c47981fe51bb2c5dd3cd2bab7e',
-    backend: 'cuda',
-    minCudaSm: 86,
-    kvCacheTypes: {
-      turbo4: 4.25,
-      turbo3: 3.125,
-      turbo3_tcq: 3.25,
-      turbo2: 2.125,
-      turbo2_tcq: 2.25,
-      'turbo1.5': 2.0,
-    },
-    asymmetricKv: true,
-    // Developed on Linux/WSL, where GCC accepts two things MSVC does not. Both fixes
-    // are pinned to pinnedSha; drop them once the fork builds on Windows as-is.
-    platformCmakeFlags: {
-      win32: [
-        // ggml-turbo-quant.c uses M_PI, which MSVC only defines with _USE_MATH_DEFINES.
-        '-DCMAKE_C_FLAGS=/DWIN32 /D_WINDOWS /D_USE_MATH_DEFINES',
-        '-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /EHsc /D_USE_MATH_DEFINES',
-      ],
-    },
-    sourcePatches: {
-      win32: [
-        {
-          file: 'ggml/src/ggml-cpu/ops.cpp',
-          why: 'C global declared from C++ without extern "C" (MSVC mangles it; GCC does not)',
-          edits: [
-            {
-              find: '#include "ops.h"\n',
-              replace:
-                '#include "ops.h"\n\n// Minnow (MSVC): defined in ggml-turbo-quant.c, so it needs C linkage.\nextern "C" int turbo3_cpu_wht_group_size;\n',
-            },
-            { find: '        extern int turbo3_cpu_wht_group_size;\n', replace: '' },
-          ],
-        },
-      ],
-    },
-    homepage: 'https://github.com/Madreag/turbo3-cuda',
-  },
-};
+/**
+ * Forks Minnow has tested and offers by name. Empty for now: TurboQuant (turbo3) was
+ * dropped in Dec 2026, and anyone can still add a fork under Models → Engine.
+ * @type {Record<string, Omit<ForkDef, 'id' | 'origin' | 'source' | 'cmakeFlags'> & { cmakeFlags?: string[] }>}
+ */
+const APPROVED = {};
+
+/** Approved forks that were removed; a config still selecting one falls back to upstream. */
+const RETIRED_ENGINE_IDS = new Set(['turbo3']);
 
 /** @returns {ForkDef[]} */
 export function listApprovedForks() {
@@ -121,7 +82,8 @@ export function readEngineConfig(config) {
       /* drop malformed rows rather than failing every status read */
     }
   }
-  const active = typeof engine.active === 'string' && engine.active ? engine.active : UPSTREAM_ENGINE_ID;
+  const picked = typeof engine.active === 'string' && engine.active ? engine.active : UPSTREAM_ENGINE_ID;
+  const active = RETIRED_ENGINE_IDS.has(picked) ? UPSTREAM_ENGINE_ID : picked;
   return { active, customForks };
 }
 
