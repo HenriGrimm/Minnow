@@ -71,9 +71,11 @@ test('tick fills two slots, returns before completion, and admits oldest waiting
     assert.deepEqual(startStoredJob(await getStoredJobById(jobs[0].id), { spawn: fake.spawn }), { started: false, reason: 'already_running' });
     assert.deepEqual(startStoredJob(await getStoredJobById(jobs[2].id), { spawn: fake.spawn }), { started: false, reason: 'concurrency_cap' });
     await until(() => fake.children.length === 2);
-    assert.deepEqual(fake.children.map(child => child.prompt), ['Z oldest', 'Y second']);
+    // Both slots go to the two oldest jobs; their preparations run concurrently,
+    // so the order the children spawn in is not part of the contract.
+    assert.deepEqual(fake.children.map(child => child.prompt).sort(), ['Y second', 'Z oldest']);
     assert.deepEqual(await runSchedulerTick({ now, spawn: fake.spawn }), { dispatched: 0 });
-    fake.children[0].finish(1);
+    fake.children.find(child => child.prompt === 'Z oldest').finish(1);
     await until(() => getActiveRunCount() === 1);
     assert.deepEqual(await runSchedulerTick({ now, spawn: fake.spawn }), { dispatched: 1 });
     await until(() => fake.children.length === 3);

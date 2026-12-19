@@ -163,7 +163,11 @@ test('production delegation runs two independent durable child requests, coalesc
   assert.equal(replayApproval.status, 200);
   assert.equal(f.repository.readTranscript(approval.chatId).messages.filter(row => row.role === 'tool' && row.tool_call_id === 'child-write').length, 1);
   assert.equal(await fs.readFile(path.join(f.workspace, 'evidence.txt'), 'utf8'), 'Canonical evidence from the actual file tool.');
-  const events = await modules.readEvents('workflow-parent');
+  // The delivery events are appended after the wake settles; a slow Windows runner read the log first.
+  const events = await until(async () => {
+    const all = await modules.readEvents('workflow-parent');
+    return assignments.every(row => all.some(event => event.type === 'result.delivered' && event.runId === row.runId)) && all;
+  }, 'result delivery events');
   for (const obsolete of [removeRecord, pushRecord]) {
     assert.equal(events.filter(event => event.type === 'attempt.started' && event.runId === obsolete.runId).length, 0);
     assert.equal(events.filter(event => event.type === 'run.cancelled' && event.runId === obsolete.runId).length, 1);

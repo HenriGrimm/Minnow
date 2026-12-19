@@ -19,6 +19,8 @@ test('Graphite panels open before the first message and restore each thread', as
       <section id="mainColumn"><div class="input-bar"><textarea id="msgInput"></textarea></div></section>
     </main>
     <section id="mobile"></section>`;
+  // happy-dom 20.14 has getAnimations, so a closing panel would wait for its slide.
+  document.documentElement.setAttribute('data-reduce-motion', '');
   const stage = document.getElementById('workspaceSplit')!;
   Object.defineProperty(stage, 'getClientRects', { value: () => [{}] });
   Object.defineProperty(stage, 'clientWidth', { value: 1440 });

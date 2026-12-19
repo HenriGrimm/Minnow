@@ -24,13 +24,14 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
     entryPoints: [fileURLToPath(new URL('../../src/ui/composer-notices.ts', import.meta.url))],
     bundle: true, write: false, format: 'iife', globalName: 'composerNotices', platform: 'browser', target: 'chrome120',
   });
-  const server = http.createServer((_req, res) => {
+  const server = http.createServer((req, res) => {
+    const sideOpen = new URL(req.url, 'http://localhost').searchParams.has('side');
     res.writeHead(200, { 'Content-Type': 'text/html' });
     res.end(`<!doctype html><style>${styles.join('\n').replace("@import './chat-thread.css';", '').replace("@import './scrollbars.css';", '')}
       * { box-sizing: border-box; } body { margin: 0; }
       #mainColumn { display: flex; flex-direction: column; width: calc(100vw - 300px); margin-left: 292px; }
       #workspaceSplit[data-side-open] > #mainColumn { width: calc(100vw - 740px); }
-    </style><main id="workspaceSplit" data-thread-header>
+    </style><main id="workspaceSplit" data-thread-header${sideOpen ? ' data-side-open' : ''}>
       <header id="graphiteThreadHeader"></header>
       <section id="mainColumn" class="main-column">
         <div class="chat-viewport">
@@ -92,15 +93,37 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const result = await launchBrowser({ executablePath: browser.executablePath,
     profileDir: path.join(scratch, 'profile'), allowedOriginPatterns: ['http://127.0.0.1:*'],
-    viewport: { width: 1440, height: 900 }, hardTimeoutMs: 25_000 });
+    // Open the window at the widest case: on macOS and Windows a metrics override
+    // wider than the window kept laying out at the window's width.
+    viewport: { width: 1728, height: 900 }, hardTimeoutMs: 25_000 });
   assert.ok(result.ok, result.detail);
   session = result.session;
+  // Chrome on the macOS and Windows runners applies some style changes (container queries,
+  // :has() siblings, class toggles) only at the next frame, even to a forced layout in a later
+  // task. Let two frames pass before every evaluate, so each one reads settled layout.
+  const evaluateNow = session.evaluate.bind(session);
+  session.evaluate = async (expression, options) => {
+    await evaluateNow('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))',
+      { awaitPromise: true, timeoutMs: 5_000 });
+    return evaluateNow(expression, options);
+  };
   await session.navigate(`http://127.0.0.1:${server.address().port}/`);
+
+  // On macOS and Windows the override lands a frame or two later.
+  const settleViewport = width => session.evaluate(`new Promise(resolve => {
+    const check = () => innerWidth === ${width} ? requestAnimationFrame(() => requestAnimationFrame(resolve)) : requestAnimationFrame(check);
+    check();
+  })`, { awaitPromise: true, timeoutMs: 5_000 });
 
   for (const [viewport, sideOpen, expected] of [[1440, false, 660], [1728, false, 821], [1440, true, 628], [1100, true, 328]]) {
     await session.client.send('Emulation.setDeviceMetricsOverride', { width: viewport, height: 900, mobile: false, deviceScaleFactor: 1 });
+    await settleViewport(viewport);
+    // Lay each width and side state out fresh. On the macOS and Windows runners'
+    // Chrome a resize or a side-panel toggle followed by a forced layout kept some
+    // boxes at the old container width (they read the same cqi custom property);
+    // this test is about each state's layout, so the page loads in that state.
+    await session.navigate(`http://127.0.0.1:${server.address().port}/${sideOpen ? '?side' : ''}`);
     const { composer, transcript, metrics, group, summary, cards, jump } = await session.evaluate(`(() => {
-      document.getElementById('workspaceSplit').toggleAttribute('data-side-open', ${sideOpen});
       const measure = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
       // Measure the settled button: its entrance animation scales it, and a
       // mid-animation rect reads 35.9999 instead of 36 on a loaded machine.
@@ -112,7 +135,7 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
         cards: [...document.querySelectorAll('.sub-agent-card__panel')].map(card => card.getBoundingClientRect().toJSON()),
       };
     })()`);
-    assert.ok(Math.abs(composer.width - expected) < 1, JSON.stringify(composer));
+    assert.ok(Math.abs(composer.width - expected) < 1, `${viewport}px, side ${sideOpen}: ${JSON.stringify(composer)}`);
     assert.equal(composer.width, transcript.width);
     assert.equal(composer.left, transcript.left);
     assert.equal(jump.width, 36);
@@ -132,6 +155,7 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
   })()`), ['Jump to latest messages', '', true]);
 
   await session.client.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, mobile: false, deviceScaleFactor: 1 });
+  await settleViewport(1440);
   await session.evaluate(`document.querySelector('#chatArea').insertAdjacentHTML('beforeend', \`
     <section class="chat-turn-changes">
       <div class="chat-turn-changes__header">
@@ -164,10 +188,13 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
         </div>
       </div>
     </section>\`)`);
-  const measureChanges = (width, allActions = false) => session.evaluate(`(() => {
+  // Container queries settle in the next frames: the Windows runner's Chrome
+  // measured a forced layout right after the width change at the old width.
+  const measureChanges = (width, allActions = false) => session.evaluate(`(async () => {
     const card = document.querySelector('.chat-turn-changes');
     card.style.width = '${width}px';
     if (${allActions}) card.querySelectorAll('[hidden]').forEach(element => { element.hidden = false; });
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const heading = card.querySelector('.chat-turn-changes__heading');
     const branch = card.querySelector('.chat-turn-changes__branch');
     const controls = card.querySelector('.chat-turn-changes__controls');
@@ -182,7 +209,7 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
       buttons: [...controls.querySelectorAll('button')].filter(button => button.getClientRects().length).map(measure),
       planButtons: [...bar.querySelectorAll('button')].filter(button => button.getClientRects().length).map(measure),
     };
-  })()`);
+  })()`, { awaitPromise: true, timeoutMs: 5_000 });
   for (const width of [660, 540]) {
     const { heading, summary, branch, controls, branchLines } = await measureChanges(width);
     assert.ok(branch.top >= summary.bottom);
@@ -191,7 +218,7 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
     assert.ok(controls.top < heading.bottom && controls.bottom > heading.top);
   }
   const narrowChanges = await measureChanges(328);
-  assert.ok(narrowChanges.controls.top >= narrowChanges.heading.bottom);
+  assert.ok(narrowChanges.controls.top >= narrowChanges.heading.bottom, `controls wrap below the heading at 328px: ${JSON.stringify(narrowChanges)}`);
   assert.equal(narrowChanges.controls.left, narrowChanges.heading.left);
   assert.ok(narrowChanges.file.top >= narrowChanges.controls.bottom);
   assert.ok(narrowChanges.bar.top >= narrowChanges.file.bottom);
@@ -213,15 +240,17 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
   assert.equal((await measureChanges(220)).controls.height, 0);
   await session.evaluate(`document.querySelector('.chat-turn-changes').remove()`);
 
-  // The notices observer runs as a microtask, before the next frame paints.
+  // The notices observer runs as a microtask, so the composer is hidden before the next frame paints.
+  // Chrome on macOS and Windows restyles the Metrics margin only at the next frame, so read the gap then.
   const promptSpacing = await session.evaluate(`(async () => { const out = []; for (const id of ['questionHost', 'toolApprovalHost']) {
     const prompt = document.getElementById(id);
     const composer = document.querySelector('.input-bar');
     const metrics = document.querySelector('.graphite-metrics-trigger');
     prompt.hidden = false;
     await null;
-    const gap = metrics.getBoundingClientRect().top - prompt.getBoundingClientRect().bottom;
     const composerHidden = getComputedStyle(composer).display === 'none';
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const gap = metrics.getBoundingClientRect().top - prompt.getBoundingClientRect().bottom;
     prompt.hidden = true;
     await null;
     out.push({ id, gap, composerHidden });
@@ -274,10 +303,17 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
     transcript.style.width = '220px';
     document.documentElement.classList.add('mn-touch');
   })()`);
-  for (const message of (await bubbles()).filter(message => message.trigger)) {
+  // The 220px touch layout reflows every row at once; on the macOS runner two frames were not
+  // always enough for it to settle, so read it once two reads in a row agree.
+  let touchRows = await bubbles();
+  for (let reads = 0, previous = ''; reads < 20 && JSON.stringify(touchRows) !== previous; reads++) {
+    previous = JSON.stringify(touchRows);
+    touchRows = await bubbles();
+  }
+  for (const message of touchRows.filter(message => message.trigger)) {
     assert.equal(message.trigger.width, 44);
-    assert.ok(message.trigger.left >= message.row.left);
-    assert.ok(message.trigger.right < message.bubble.left);
+    assert.ok(message.trigger.left >= message.row.left, `touch ⋮ stays inside its row: ${JSON.stringify(message)}`);
+    assert.ok(message.trigger.right < message.bubble.left, `touch ⋮ stays left of the bubble: ${JSON.stringify(message)}`);
   }
 
   const [main, side] = await session.evaluate(`Array.from(document.querySelectorAll('.input-bar'), bar => {
@@ -309,13 +345,14 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
       '<details class="chat-turn-todos chat-todo-panel" open><summary class="chat-turn-todos__header">Todo list</summary>' +
       '<ul class="chat-turn-todos__list"><li>Review the checklist</li></ul></details>');
   })()`);
-  const measureChecklist = () => session.evaluate(`(() => {
+  const measureChecklist = () => session.evaluate(`(async () => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
     const area = document.querySelector('#chatArea');
     return { panel: rect('.chat-todo-panel'), composer: rect('#mainColumn > .input-bar'),
       status: rect('.composer-run-status'), scrollport: rect('#chatArea'), message: rect('#chatArea > .msg'),
       column: rect('#mainColumn'), jump: rect('.chat-jump-latest'), overflowing: area.scrollHeight > area.clientHeight };
-  })()`);
+  })()`, { awaitPromise: true, timeoutMs: 5_000 });
   for (const width of [1440, 1100]) {
     await session.client.send('Emulation.setDeviceMetricsOverride', { width, height: 900, mobile: false, deviceScaleFactor: 1 });
     for (const running of [false, true]) {
@@ -345,9 +382,9 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
       column.style.marginInlineStart = ${mobile} ? '0' : '';
     })()`);
     for (const selector of ['.managed-chat-requests', '#toolApprovalHost', '#questionHost']) {
+      await session.evaluate(`document.querySelector(${JSON.stringify(selector)}).hidden = false`);
       const { visible, belowTranscript, aboveChecklist, wide } = await session.evaluate(`(() => {
         const notice = document.querySelector(${JSON.stringify(selector)});
-        notice.hidden = false;
         const panel = document.querySelector('.chat-todo-panel').getBoundingClientRect();
         const rect = notice.getBoundingClientRect();
         const transcript = document.querySelector('#chatArea').getBoundingClientRect();

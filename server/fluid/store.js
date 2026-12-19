@@ -18,6 +18,8 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 
+import { writeFileAtomic } from '../runtime/atomic-file.js';
+
 import {
   canonicalStoryboardJson,
   storyboardAssetIds,
@@ -149,16 +151,8 @@ function withClip(clipId, work) {
  * @param {string} file
  * @param {string | Buffer} data
  */
-async function writeAtomic(file, data) {
-  await fsp.mkdir(path.dirname(file), { recursive: true });
-  const temp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  try {
-    await fsp.writeFile(temp, data);
-    await fsp.rename(temp, file);
-  } catch (error) {
-    await fsp.rm(temp, { force: true }).catch(() => {});
-    throw error;
-  }
+function writeAtomic(file, data) {
+  return writeFileAtomic(file, data);
 }
 
 /** @param {Buffer} bytes */

@@ -23,11 +23,14 @@ test('cancelling a turn gives the CLI time to finish what it is writing', async 
   const marker = path.join(dir, 'cancel-marker');
   // Stands in for a CLI that is saving a renewed login when the user presses Stop.
   const script = `process.on('SIGINT', () => {});
+process.stdout.write('ready');
 setTimeout(() => { require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'saved'); process.exit(0); }, 800);
 setInterval(() => {}, 1000);`;
   const controller = new AbortController();
   const run = spawnAgentCli({ kind: 'codex', command: process.execPath, args: ['-e', script], cwd: dir, env: process.env, signal: controller.signal });
-  await new Promise((resolve) => run.child.once('spawn', resolve));
+  // 'spawn' fires before Node has run the script; a SIGINT then would kill it
+  // before its handler exists.
+  await new Promise((resolve) => run.child.stdout.once('data', resolve));
   controller.abort();
   const exit = await run.done;
   assert.equal(read(marker), 'saved');

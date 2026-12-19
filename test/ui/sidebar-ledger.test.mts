@@ -56,6 +56,12 @@ afterEach(() => {
   globalThis.fetch = originalFetch; win?.close(); win = undefined;
 });
 
+/** Wait for a condition instead of a fixed sleep: a loaded Windows runner can take longer than any fixed delay. */
+async function until(condition: () => unknown, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+}
+
 test('git state: a PR outranks edits, unshipped edits outrank commits, and a fresh branch never reads as merged', () => {
   resetSidebarGitStateForTests({ cwd: WS, branches: [branch('feat/a', { ahead: 3, upstream: 'origin/feat/a', upstreamAhead: 2 }), branch('fresh', { merged: true })],
     prs: [pr('feat/pr', 'open', { checks: 'failure' }), pr('feat/done', 'merged')], changed: 2 });
@@ -212,8 +218,7 @@ test('Needs you answers a single-choice question from the sidebar and leaves a r
   const section = list.querySelector<HTMLElement>('#sidebarNeedsYou')!;
   assert.equal(section.hidden, false);
   assert.match(section.textContent!, /Loading/);
-  await new Promise(resolve => setTimeout(resolve, 20));
-  renderSidebar();
+  await until(() => { renderSidebar(); return section.querySelector('.needs-you-card[data-request-id="q1"]'); });
   const card = section.querySelector<HTMLElement>('.needs-you-card[data-request-id="q1"]')!;
   assert.match(card.textContent!, /Keep the legacy cookie\?/);
   assert.equal(card.querySelector('.needs-you-card__age')!.textContent, '2m');
@@ -224,8 +229,7 @@ test('Needs you answers a single-choice question from the sidebar and leaves a r
   assert.equal(section.querySelector('.needs-you-card__input'), input, 'a reply being typed survives repaint');
 
   [...card.querySelectorAll<HTMLButtonElement>('.needs-you-card__option')].find(button => button.textContent === 'Remove it now')!.click();
-  await new Promise(resolve => setTimeout(resolve, 20));
-  renderSidebar();
+  await until(() => { renderSidebar(); return answered !== undefined && !section.querySelector('.needs-you-card'); });
   assert.deepEqual(answered, { status: 'answered', answers: [{ questionId: 'keep', selectedIds: ['no'], otherText: null }] });
   assert.deepEqual(asking.agentRequestSummary, []);
   assert.equal(section.querySelector('.needs-you-card'), null);

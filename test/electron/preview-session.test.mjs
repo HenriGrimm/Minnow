@@ -17,7 +17,8 @@ test('native preview preserves the origin of app POSTs and refuses the shell lis
   delete env.ELECTRON_RUN_AS_NODE;
   try {
     const fixture = fileURLToPath(new URL('../fixtures/electron-preview-origin.cjs', import.meta.url));
-    await promisify(execFile)(electron, [fixture, home], { env, windowsHide: true, timeout: 30_000 });
+    // A cold Electron start on a busy Windows runner has taken over 30 s.
+    await promisify(execFile)(electron, [fixture, home], { env, windowsHide: true, timeout: 90_000 });
   } finally {
     await fs.rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
   }

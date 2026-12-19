@@ -1,7 +1,7 @@
 {
   "name": "minnow",
   "private": true,
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "A full agentic development workspace: editor, agents, git, issues, planning and local model hosting in one open source app",
   "author": "Henri Grimm <henri@grimmedia.org>",
   "license": "AGPL-3.0-or-later",
@@ -201,7 +201,7 @@
     "electron": "^43.8.2",
     "electron-builder": "^26.15.3",
     "esbuild": "^0.28.1",
-    "happy-dom": "^20.11.1",
+    "happy-dom": "^20.14.6",
     "hyparquet": "^1.26.2",
     "impeccable": "^3.3.1",
     "png-to-ico": "^3.0.2",

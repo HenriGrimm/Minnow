@@ -36,7 +36,13 @@ describe('toast', () => {
     const stack = document.querySelector('.mn-toast-stack');
     const side = () => stack.getAttribute('data-side');
     assert.equal(side(), null);
-    const settle = () => wait(0);
+    // The stack follows the panes through a MutationObserver; wait for it
+    // rather than a single turn, which a loaded runner can miss.
+    const settle = async (expected) => {
+      const deadline = Date.now() + 1_000;
+      await wait(0);
+      while (side() !== expected && Date.now() < deadline) await wait(5);
+    };
     const reveal = [
       [() => document.querySelector('.preview-pane').classList.remove('hidden'), () => document.querySelector('.preview-pane').classList.add('hidden')],
       [() => { document.querySelector('.graphite-browser-host').hidden = false; }, () => { document.querySelector('.graphite-browser-host').hidden = true; }],
@@ -45,17 +51,17 @@ describe('toast', () => {
       [() => document.querySelector('.file-viewer-pane').classList.add('file-viewer-pane--commit-diff'), () => document.querySelector('.file-viewer-pane').classList.remove('hidden')],
     ];
     for (const [show, hide] of reveal.slice(0, 4)) {
-      show(); await settle();
+      show(); await settle('start');
       assert.equal(side(), 'start');
-      hide(); await settle();
+      hide(); await settle(null);
       assert.equal(side(), null);
     }
     const [mark, unhide] = reveal[4];
-    mark(); await settle();
+    mark(); await wait(20);
     assert.equal(side(), null, 'a hidden commit diff does not count');
-    unhide(); await settle();
+    unhide(); await settle('start');
     assert.equal(side(), 'start');
-    document.getElementById('rightPaneColumn').classList.add('hidden'); await settle();
+    document.getElementById('rightPaneColumn').classList.add('hidden'); await settle(null);
     assert.equal(side(), null);
   });
 

@@ -10,6 +10,12 @@ import { createEmptyChatObject, setSessionStateForTests, sessionState } from '..
 import type { Chat } from '../../src/types';
 import { createGraphiteSideChat, sideChatContext } from '../../src/ui/surfaces/graphite-side-chat';
 
+/** Wait for a condition instead of a fixed sleep: a loaded Windows runner can take longer than any fixed delay. */
+async function until(condition: () => unknown, timeoutMs = 2_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (!condition() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+}
+
 test('Side Chat gives the model quoted conversation context and omits hidden turns', () => {
   const context = sideChatContext({
     name: 'Release review',
@@ -88,7 +94,7 @@ test('Side Chat keeps one primary control and paints the shared live transcript 
   assert.ok(panel.root.querySelector('.input-bar .input-wrap > .composer-textarea'));
   streamingChatIds.add(child.id);
   notifyChatStreamActivity(child.id);
-  await new Promise(resolve => setTimeout(resolve, 30));
+  await until(() => primary.getAttribute('aria-label') === 'Stop generating' && panel.root.querySelector('.thoughts-toggle--live'));
   assert.equal(primary.getAttribute('aria-label'), 'Stop generating');
   assert.ok(panel.root.querySelector('.thoughts-toggle--live'));
 
@@ -97,7 +103,7 @@ test('Side Chat keeps one primary control and paints the shared live transcript 
   { role: 'tool', tool_call_id: 'read-1', content: 'The project description.' });
   text = { lastThinking: '', lastDelta: '**Here is what happened.**', toolCallCount: 1 };
   notifyChatStreamActivity(child.id);
-  await new Promise(resolve => setTimeout(resolve, 30));
+  await until(() => panel.root.querySelector('.msg.assistant strong') && panel.root.querySelector('.tool-call-msg[data-tool-call-id="read-1"]'));
   assert.equal(panel.root.querySelector('.msg.assistant strong')?.textContent, 'Here is what happened.');
   assert.ok(panel.root.querySelector('.cursor--prose'));
   assert.ok(panel.root.querySelector('.tool-call-msg[data-tool-call-id="read-1"]'));

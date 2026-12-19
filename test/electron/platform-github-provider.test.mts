@@ -30,7 +30,9 @@ test('macOS and Linux beta checks skip a Windows-only release using the installe
     const info = await h.provider.getLatestVersion();
     assert.equal(info.tag, tags[1]);
     assert.equal(h.requests.filter(url => url.includes('releases.atom')).length, 1);
-    assert.ok(h.requests.some(url => url.includes(platform === 'darwin' ? 'beta-mac.yml' : 'beta-linux.yml')));
+    // electron-updater names Linux manifests by the host's arch (beta-linux-arm64.yml on an arm64 Mac).
+    const linux = process.arch === 'x64' ? 'beta-linux.yml' : `beta-linux-${process.arch}.yml`;
+    assert.ok(h.requests.some(url => url.includes(platform === 'darwin' ? 'beta-mac.yml' : linux)));
     assert.equal(h.provider.resolveFiles(info)[0].url.pathname.includes(tags[1]), true);
     await h.provider.getLatestVersion();
     assert.equal(h.requests.filter(url => url.includes('releases.atom')).length, 2, 'new checks refresh selection');

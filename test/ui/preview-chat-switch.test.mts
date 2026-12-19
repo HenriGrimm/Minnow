@@ -62,7 +62,11 @@ test('chat switching restores a live browser page without reloading it', async (
   const unused = createEmptyChatObject('', '/workspace');
   const state = { version: 6 as const, activeId: a.id, sidebarCollapsed: false, chats: [a, b, unused] };
   setSessionStateForTests(state);
-  const settle = () => new Promise(resolve => setTimeout(resolve, 120));
+  // A loaded runner can need more than the usual 120 ms before the guest is shown; wait for the expected paint.
+  const settle = async (done: () => boolean = () => true) => {
+    await new Promise(resolve => setTimeout(resolve, 120));
+    for (let waited = 0; !done() && waited < 3_000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20));
+  };
   try {
     const terminal = document.createElement('div');
     registerSurface('terminal', { render: () => terminal });
@@ -72,7 +76,7 @@ test('chat switching restores a live browser page without reloading it', async (
     assert.equal(openSurface('terminal'), true);
     assert.equal(isSidebarListedChat(a), true, 'a lone non-Browser surface also keeps an unsent chat in the sidebar');
     assert.equal(openSurface('preview', { panel: 'side', target: { url: 'http://localhost:1234/page' } }), true);
-    await settle();
+    await settle(() => painted !== undefined && painted === listPreviewTabs()[0]?.id);
     const [tab] = listPreviewTabs();
     assert.ok(tab);
     assert.equal(painted, tab.id, calls.join('\n'));
@@ -84,7 +88,7 @@ test('chat switching restores a live browser page without reloading it', async (
     state.activeId = b.id;
     pruneEphemeralEmptyChats(state, b.id);
     refreshSurfacePanels();
-    await settle();
+    await settle(() => painted === undefined);
     assert.deepEqual(state.chats.map(chat => chat.id), [a.id, b.id], 'only the unused chat should be pruned');
     assert.equal(isSidebarListedChat(b), false);
     assert.equal(painted, undefined, 'the open browser belongs to the chat we left');
@@ -92,7 +96,7 @@ test('chat switching restores a live browser page without reloading it', async (
 
     state.activeId = a.id;
     refreshSurfacePanels();
-    await settle();
+    await settle(() => painted === tab.id);
     assert.equal(painted, tab.id, calls.join('\n'));
     assert.equal(stage.querySelector('#surfaceBottom')?.contains(terminal), true);
     assert.deepEqual(navigations, [tab.id], 'returning to the unsent chat must not reload its page');
@@ -104,7 +108,7 @@ test('chat switching restores a live browser page without reloading it', async (
     for (const chat of [b, a, b, a]) {
       state.activeId = chat.id;
       refreshSurfacePanels();
-      await settle();
+      await settle(() => painted === tab.id);
       assert.equal(painted, tab.id, calls.join('\n'));
     }
     assert.equal(stage.querySelector('.graphite-preview-servers'), null);
@@ -119,7 +123,7 @@ test('chat switching restores a live browser page without reloading it', async (
     guests.clear();
     state.activeId = b.id;
     refreshSurfacePanels();
-    await settle();
+    await settle(() => painted === tab.id);
     assert.equal(painted, tab.id);
     assert.equal(guests.get(tab.id)?.url, 'http://localhost:1234/page', 'an evicted page must recover without manual reload');
     assert.deepEqual(navigations, [tab.id, tab.id], 'only the lost guest needs loading again');
