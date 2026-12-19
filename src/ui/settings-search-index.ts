@@ -54,8 +54,6 @@ const MODELS_ENGINE_SEARCH: SettingsSearchEntry = {
     'llama-server',
     'llama cpp',
     'fork',
-    'turbo3',
-    'turboquant',
     'mlx',
     'mlx-lm',
     'runtime',
