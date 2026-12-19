@@ -23,6 +23,7 @@ import { diagnoseLlamaFailure } from './diagnose-llama-failure.js';
  * @property {number | null} [exitCode]
  * @property {string} [logTail]
  * @property {object | null} [plan]
+ * @property {import('./diagnose-llama-failure.js').DiagnoseRuntime | null} [runtime]
  */
 
 /** @type {((input: ClassifyServeExitInput) => ServeExitClassification) | null} */
@@ -44,5 +45,5 @@ export function classifyServeExit(input = {}) {
   if (classifyOverrideForTests) {
     return classifyOverrideForTests(input);
   }
-  return diagnoseLlamaFailure(input.logTail ?? '', input.exitCode ?? null, input.plan ?? null);
+  return diagnoseLlamaFailure(input.logTail ?? '', input.exitCode ?? null, input.plan ?? null, input.runtime ?? null);
 }

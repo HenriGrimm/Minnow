@@ -27,7 +27,7 @@ import {
   variantForFork,
 } from './llama-forks-catalog.js';
 
-export const LLAMA_CPP_RELEASE_TAG = 'b12973';
+export const LLAMA_CPP_RELEASE_TAG = 'b13524';
 const QWEN4_MIN_LLAMA_BUILD = 12969;
 
 const BINARY_BASE = 'llama-server';
@@ -376,7 +376,7 @@ function normalizeLlamaReleaseTag(tag) {
 /**
  * @returns {Promise<Record<string, unknown> | null>}
  */
-async function readManagedLlamaMeta() {
+export async function readManagedLlamaMeta() {
   try {
     const meta = JSON.parse(await fsp.readFile(getManagedLlamaMetaPath(), 'utf8'));
     return meta && typeof meta === 'object' ? meta : null;

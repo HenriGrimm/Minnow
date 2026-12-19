@@ -103,6 +103,8 @@ import {
   detectLlamaThinkingBudgetSupport,
   assertLlamaServerMatchesHostArch,
   assertLlamaTokenizerSupport,
+  LLAMA_CPP_RELEASE_TAG,
+  readManagedLlamaMeta,
   listLlamaGpuDevices,
   readLlamaGpuFreeMemory,
 } from './llama-runtime.js';
@@ -1217,6 +1219,8 @@ async function startServeWithFiles(body) {
   let llamaVariant = 'cpu';
   let llamaEngineId = null;
   let llamaAsymmetricKv = false;
+  /** @type {import('./diagnose-llama-failure.js').DiagnoseRuntime | null} */
+  let llamaRuntimeInfo = null;
   if (runtime === 'llama-cpp') {
     for (const [id, handle] of pendingRestarts) {
       const pending = servesCache.find((row) => row.id === id);
@@ -1234,7 +1238,15 @@ async function startServeWithFiles(body) {
     await assertLlamaTokenizerSupport(resolvedLlama, target.ggufMeta?.tokenizerPre);
     llamaVariant = (await getInstalledLlamaVariant()) ?? 'cpu';
     llamaEngineId = resolvedLlama.engineId;
-    llamaAsymmetricKv = (await getActiveLlamaFork())?.asymmetricKv === true;
+    const activeFork = await getActiveLlamaFork();
+    llamaAsymmetricKv = activeFork?.asymmetricKv === true;
+    const managedMeta = resolvedLlama.source === 'managed' ? await readManagedLlamaMeta() : null;
+    llamaRuntimeInfo = {
+      source: resolvedLlama.source,
+      installedVersion: typeof managedMeta?.version === 'string' ? managedMeta.version : null,
+      pinnedVersion: LLAMA_CPP_RELEASE_TAG,
+      engineLabel: resolvedLlama.source === 'fork' ? (activeFork?.label ?? null) : null,
+    };
   }
   if (runtime === 'ollama' && !runtimes.ollama.serving) {
     throw new Error('Ollama is not running on http://127.0.0.1:11434');
@@ -1462,6 +1474,7 @@ async function startServeWithFiles(body) {
         healthy.logTail ?? '',
         healthy.exitCode ?? null,
         row.launchPlan ?? currentLaunch.plan,
+        llamaRuntimeInfo,
       );
 
     let healthy = await waitForHealth(currentBaseUrl, MODEL_LOAD_TIMEOUT_MS, currentRun.runId);
