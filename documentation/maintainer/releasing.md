@@ -15,6 +15,21 @@ How updates flow through Minnow — **releasing** a new version (for maintainers
 
 ## Part 1 — Releasing a new version (maintainers)
 
+### Stable release at a glance
+
+The usual path for a Stable release, in order:
+
+1. **CI is green on `main`.** Don't release a commit with failing checks.
+2. **Write the release notes** in `documentation/releases/v<version>.md` and merge them to
+   `main` *before* running the workflow, so the draft picks them up instead of
+   GitHub's generated notes. Write them for users (see [`v0.2.4.md`](../releases/v0.2.4.md)).
+3. **Run the version release workflow** on `main` with the version, **Publish immediately**
+   unchecked, so it creates a draft ([details below](#build-a-version-release-on-github)).
+4. **Review the draft** on GitHub: check the notes and the attached installers and feeds.
+5. **Publish it** with **Set as the latest release** checked and **pre-release** unchecked.
+   Installed apps on the Stable channel only see it once it is published.
+6. **Announce it on Discord** in #releases ([below](#announce-on-discord)).
+
 ### Build a version release on GitHub
 
 Open **Actions → version release → Run workflow**:
@@ -153,6 +168,26 @@ Before enabling its macOS job, add these repository Actions secrets:
 The macOS job intentionally fails when these are absent: unsigned macOS builds disable the
 in-app updater and are not suitable for the beta release channel.
 
+### Announce on Discord
+
+After the GitHub release is published, post an announcement in **#releases** on the
+[Minnow Discord](https://discord.gg/U4FPzv9K4X). Keep a copy in
+`documentation/releases/v<version>-discord.md`; [`v0.2.4-discord.md`](../releases/v0.2.4-discord.md)
+is the current model. The format, used since 0.2.3:
+
+- A bold title line: `**🐟 Minnow X.Y.Z**`.
+- A short, casual intro of one or two sentences ("This one brings…") naming the headline changes.
+- `**Update Overview:**`, then one bold section per theme with an emoji, such as
+  `**🧭 Workspace Lead**`, each followed by a one or two sentence paragraph. Group the
+  smaller fixes into sections like **Clearer chats**, **Safer data and security** and **Polish**.
+- The line `Existing installs update automatically on the Stable channel.`
+- The release tag URL on its own line:
+  `https://github.com/HenriGrimm/Minnow/releases/tag/vX.Y.Z`.
+
+Draw it from the release notes but keep it shorter and friendlier, and stay under Discord's
+2,000 character limit. #releases is an announcement channel, so use **Publish** on the
+message if you also want it to reach servers that follow the channel.
+
 ### Release checklist
 
 ```
@@ -163,6 +198,7 @@ in-app updater and are not suitable for the beta release channel.
 [ ] All platform feed files and installers attached
 [ ] Release notes written for users
 [ ] Pre-release flag set correctly (unchecked = Stable, checked = Beta)
+[ ] Stable release announced in #releases on Discord, copy saved as v<version>-discord.md
 ```
 
 ### Signing caveat (Windows)
