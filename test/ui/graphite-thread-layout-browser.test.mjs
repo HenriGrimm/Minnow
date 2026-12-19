@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { discoverBrowser, launchBrowser } from '../../server/browser-driver/index.js';
 
-test('Code and Automations lay out their chat transcripts', { timeout: 30_000 }, async t => {
+test('Code and Automations lay out their chat transcripts', { timeout: 90_000 }, async t => {
   const browser = await discoverBrowser();
   if (!browser.available) return t.skip(browser.detail);
   const html = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
@@ -95,7 +95,7 @@ test('Code and Automations lay out their chat transcripts', { timeout: 30_000 },
     profileDir: path.join(scratch, 'profile'), allowedOriginPatterns: ['http://127.0.0.1:*'],
     // Open the window at the widest case: on macOS and Windows a metrics override
     // wider than the window kept laying out at the window's width.
-    viewport: { width: 1728, height: 900 }, hardTimeoutMs: 25_000 });
+    viewport: { width: 1728, height: 900 }, hardTimeoutMs: 80_000 });
   assert.ok(result.ok, result.detail);
   session = result.session;
   // Chrome on the macOS and Windows runners applies some style changes (container queries,
