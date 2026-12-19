@@ -8,6 +8,7 @@ import {
   findAgentCliOnPath,
   resolveAgentCliBin,
   stripAnsiFromCliText,
+  agentCliBinKind,
 } from '../generations/agent-cli/resolve-bin.js';
 import { getAgentCliDefinition, getAgentCliInstallCommand } from './agent-cli-catalog.js';
 import { codexSourceHome } from '../generations/agent-cli/codex-auth.js';
@@ -22,7 +23,7 @@ const STATUS_INFLIGHT = new Map();
  * file metadata at that moment. A vendor status command can still read "logged in"
  * from the local file, so only a new login (changed file), Minnow's own sign-in,
  * a successful turn or the user's "Check sign-in" lifts it.
- * @type {Map<'claude'|'codex'|'cursor', { stamp: string, at: number }>}
+ * @type {Map<'claude'|'codex'|'cursor'|'antigravity', { stamp: string, at: number }>}
  */
 const AUTH_REJECTIONS = new Map();
 
@@ -30,6 +31,8 @@ const TOKEN_ENV_KEYS = Object.freeze({
   claude: ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
   codex: ['CODEX_API_KEY', 'OPENAI_API_KEY'],
   cursor: ['CURSOR_API_KEY'],
+  // Antigravity reads a Gemini API key only when settings.json selects it; Minnow uses the Google login.
+  antigravity: [],
 });
 
 /** @param {string} filePath */
@@ -47,12 +50,12 @@ function firstSafeLine(text) {
   return stripAnsiFromCliText(text).split(/\r?\n/).map((line) => line.trim()).find(Boolean)?.slice(0, 200);
 }
 
-/** @param {'claude'|'codex'|'cursor'} kind */
+/** @param {'claude'|'codex'|'cursor'|'antigravity'} kind */
 function adapterKind(kind) {
-  return kind === 'cursor' ? 'cursor-agent' : kind;
+  return agentCliBinKind(kind);
 }
 
-/** @param {'claude'|'codex'|'cursor'} kind @param {string} homeDir @param {NodeJS.ProcessEnv} env */
+/** @param {'claude'|'codex'|'cursor'|'antigravity'} kind @param {string} homeDir @param {NodeJS.ProcessEnv} env */
 function credentialFiles(kind, homeDir, env) {
   if (kind === 'claude') {
     const root = env.CLAUDE_CONFIG_DIR?.trim() || path.join(homeDir, '.claude');
@@ -62,6 +65,8 @@ function credentialFiles(kind, homeDir, env) {
     const root = env.CODEX_HOME?.trim() || path.join(homeDir, '.codex');
     return [path.join(root, 'auth.json')];
   }
+  // Antigravity stores its Google login in the OS keyring, never in a file.
+  if (kind === 'antigravity') return [];
   return [cursorAuthPath({ env, homeDir })];
 }
 
@@ -71,7 +76,7 @@ async function credentialStampOf(files) {
   return { stamp: JSON.stringify(stamps), present: stamps.some(Boolean) };
 }
 
-/** @param {'claude'|'codex'|'cursor'} kind @param {{ cliToken?: string, env?: NodeJS.ProcessEnv }} options */
+/** @param {'claude'|'codex'|'cursor'|'antigravity'} kind @param {{ cliToken?: string, env?: NodeJS.ProcessEnv }} options */
 function usesToken(kind, options) {
   const env = options.env ?? process.env;
   return Boolean((typeof options.cliToken === 'string' && options.cliToken.trim())
@@ -85,7 +90,7 @@ function dropCachedStatus(kind) {
 /**
  * Remember that the CLI refused a chat because its login is gone. Token users are
  * left alone: signing in again cannot fix a rejected API key.
- * @param {'claude'|'codex'|'cursor'} kind
+ * @param {'claude'|'codex'|'cursor'|'antigravity'} kind
  * @param {{ cliToken?: string, homeDir?: string, env?: NodeJS.ProcessEnv }} [options]
  */
 export async function noteAgentCliAuthRejected(kind, options = {}) {
@@ -95,7 +100,7 @@ export async function noteAgentCliAuthRejected(kind, options = {}) {
   dropCachedStatus(kind);
 }
 
-/** @param {'claude'|'codex'|'cursor'} kind */
+/** @param {'claude'|'codex'|'cursor'|'antigravity'} kind */
 export function clearAgentCliAuthRejection(kind) {
   if (AUTH_REJECTIONS.delete(kind)) dropCachedStatus(kind);
 }
@@ -103,7 +108,7 @@ export function clearAgentCliAuthRejection(kind) {
 /**
  * Pre-flight: true while the recorded rejection still describes the current login.
  * Costs one stat per credential file, and nothing when no rejection is recorded.
- * @param {'claude'|'codex'|'cursor'} kind
+ * @param {'claude'|'codex'|'cursor'|'antigravity'} kind
  * @param {{ cliToken?: string, homeDir?: string, env?: NodeJS.ProcessEnv }} [options]
  */
 export async function agentCliAuthRejected(kind, options = {}) {
@@ -188,7 +193,7 @@ async function codexAccountEmail(options) {
 /**
  * Passive detection checks PATH, environment names, and credential-file existence only.
  * It never reads credential contents and never sends an inference request.
- * @param {'claude'|'codex'|'cursor'} kind
+ * @param {'claude'|'codex'|'cursor'|'antigravity'} kind
  * @param {{ binPath?: string, cliToken?: string, fresh?: boolean, homeDir?: string, env?: NodeJS.ProcessEnv }} [options]
  */
 export async function detectAgentCli(kind, options = {}) {
@@ -284,7 +289,7 @@ async function readAgentCliStatus(kind, options, { definition, env, homeDir, has
 
 /**
  * Run the CLI's documented account-status command. These commands do not invoke a model.
- * @param {'claude'|'codex'|'cursor'} kind
+ * @param {'claude'|'codex'|'cursor'|'antigravity'} kind
  * @param {{ binPath?: string, cliToken?: string, homeDir?: string, env?: NodeJS.ProcessEnv }} [options]
  */
 export async function verifyAgentCliAuth(kind, options = {}) {
@@ -316,7 +321,12 @@ export async function verifyAgentCliAuth(kind, options = {}) {
         killTree: stopAgentCliAfterTimeout(kind === 'claude' ? { credentialsFile: claudeCredentialsFile(env) } : {}),
       },
     );
-    authStatus = parseAgentCliAuthStatus(`${result.stdout}\n${result.stderr}`);
+    authStatus = kind === 'antigravity'
+      // `agy login --status` documents its answer as the exit code: 0 signed in, 1 not.
+      // A crash also reports 1, so "signed out" also needs the CLI to say so.
+      ? result.code === 0 ? 'signed-in'
+        : result.code === 1 && /\b(?:not signed in|sign in|signed out|login)\b/i.test(`${result.stdout}\n${result.stderr}`) ? 'signed-out' : 'unknown'
+      : parseAgentCliAuthStatus(`${result.stdout}\n${result.stderr}`);
     if (authStatus === 'signed-in') {
       accountEmail = kind === 'codex'
         ? await codexAccountEmail(options)

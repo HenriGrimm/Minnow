@@ -1,7 +1,7 @@
 import { appendChunk } from '../store.js';
 import { admitAgentCli } from './admission.js';
 
-const CLI_NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', 'cursor-agent': 'Cursor' };
+const CLI_NAMES = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', 'cursor-agent': 'Cursor', antigravity: 'Antigravity' };
 
 function emit(state, body, activity) {
   if (body?.stream === false) return;

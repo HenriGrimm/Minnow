@@ -23,20 +23,29 @@ import { launchApp } from '../../os/router';
 import { installDevTool } from '../../api/dev-tools';
 import { runCommandInNewTerminal } from '../terminal-command-launcher';
 
-const CLI_ORDER: AgentCliKind[] = ['claude', 'codex', 'cursor'];
+const CLI_ORDER: AgentCliKind[] = ['claude', 'codex', 'cursor', 'antigravity'];
 const LOGIN_COMMANDS: Record<AgentCliKind, string> = {
   claude: 'claude auth login',
   codex: 'codex -c cli_auth_credentials_store=file login',
   cursor: 'cursor-agent login',
+  antigravity: 'agy login',
 };
 const INSTALL_COMMANDS: Record<AgentCliKind, string> = {
   claude: 'npm install -g @anthropic-ai/claude-code',
   codex: 'npm install -g @openai/codex',
   cursor: 'curl https://cursor.com/install -fsS | bash',
+  antigravity: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
 };
-const CURSOR_INSTALL_POWERSHELL = "irm 'https://cursor.com/install?win32=true' | iex";
-const CURSOR_INSTALL_CMD =
-  "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm 'https://cursor.com/install?win32=true' | iex\"";
+const WINDOWS_INSTALL_COMMANDS: Partial<Record<AgentCliKind, { powershell: string; cmd: string }>> = {
+  cursor: {
+    powershell: "irm 'https://cursor.com/install?win32=true' | iex",
+    cmd: "powershell -NoProfile -ExecutionPolicy Bypass -Command \"irm 'https://cursor.com/install?win32=true' | iex\"",
+  },
+  antigravity: {
+    powershell: 'irm https://antigravity.google/cli/install.ps1 | iex',
+    cmd: 'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://antigravity.google/cli/install.ps1 | iex"',
+  },
+};
 
 interface CliPanelDeps {
   login: typeof agentCliLoginRequest;
@@ -53,6 +62,7 @@ const LOGIN_ARGS: Record<AgentCliKind, string> = {
   claude: 'auth login',
   codex: '-c cli_auth_credentials_store=file login',
   cursor: 'login',
+  antigravity: 'login',
 };
 
 function isPowerShellShell(shell: string | undefined): boolean {
@@ -85,13 +95,14 @@ export function buildAgentCliLoginCommand(
 
 /** Vendor install command matched to the destination terminal shell. */
 export function buildAgentCliInstallCommand(kind: AgentCliKind, shell?: string): string {
-  if (kind !== 'cursor') return INSTALL_COMMANDS[kind];
-  if (isPowerShellShell(shell)) return CURSOR_INSTALL_POWERSHELL;
-  if (isCmdShell(shell)) return CURSOR_INSTALL_CMD;
+  const windows = WINDOWS_INSTALL_COMMANDS[kind];
+  if (!windows) return INSTALL_COMMANDS[kind];
+  if (isPowerShellShell(shell)) return windows.powershell;
+  if (isCmdShell(shell)) return windows.cmd;
   if (!shell && typeof navigator !== 'undefined' && /windows/i.test(navigator.userAgent)) {
-    return CURSOR_INSTALL_POWERSHELL;
+    return windows.powershell;
   }
-  return INSTALL_COMMANDS.cursor;
+  return INSTALL_COMMANDS[kind];
 }
 
 async function defaultLaunchSignIn(status: AgentCliStatus): Promise<boolean> {
@@ -101,7 +112,7 @@ async function defaultLaunchSignIn(status: AgentCliStatus): Promise<boolean> {
 }
 
 async function defaultLaunchInstall(status: AgentCliStatus): Promise<void> {
-  if (status.installable) {
+  if (status.installable && status.kind !== 'antigravity') {
     await installDevTool(status.kind, actionControllers.get(status.kind)!.signal, message => {
       if (mounted) { notice = message; render(); }
     });
@@ -251,7 +262,7 @@ function renderSettingsForm(status: AgentCliStatus): {
   contextWindow.value = status.contextWindowTokens === undefined ? '' : String(status.contextWindowTokens);
   grid.append(
     field('Requests at once', maxConcurrent, 'From 1 to 16. Extra requests wait their turn.'),
-    field('Context window (tokens)', contextWindow, status.kind === 'cursor'
+    field('Context window (tokens)', contextWindow, status.kind === 'cursor' || status.kind === 'antigravity'
       ? 'Automatic uses the model’s full size. A smaller number makes Minnow shorten long chats sooner.'
       : status.kind === 'claude'
         ? 'Automatic uses the model default. Above 200,000 requires extended context for Sonnet or Opus. Haiku stays at 200,000.'
@@ -582,7 +593,9 @@ function renderCli(status: AgentCliStatus): CliView {
         : 'Install in Terminal, then scan again. You can also set its program location in Advanced settings.'
       : next.kind === 'codex'
         ? `Sign in with your ChatGPT account to use Codex in Minnow. ${sessionHint}`
-        : sessionHint;
+        : next.kind === 'antigravity'
+          ? `Sign in with the Google account that has your Google AI plan. Chats use its Antigravity quota. ${sessionHint}`
+          : sessionHint;
     // The CLI's own reason stays available, but only on hover.
     if (next.fallbackReason && next.installed && next.authReason !== 'rejected') info.title = next.fallbackReason;
     else info.removeAttribute('title');

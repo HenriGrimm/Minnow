@@ -33,7 +33,7 @@ export function __setAgentCliPumpMocksForTests(mocks = {}) {
 export function __resetAgentCliPumpMocksForTests() {
   prepareInvocation = defaultPrepareInvocation;
   spawn = defaultSpawn;
-  for (const kind of ['claude', 'codex', 'cursor']) clearAgentCliAuthRejection(kind);
+  for (const kind of ['claude', 'codex', 'cursor', 'antigravity']) clearAgentCliAuthRejection(kind);
 }
 
 /** Helper tasks (titles, summaries) are off for this subscription. */
@@ -97,7 +97,8 @@ async function pumpAgentCliUpstreamOnce({ state, runtime, candidate, index, idle
     markError(state, message); return { outcome: 'fatal', message, hostSuspect: false };
   }
   const interactiveClaude = settings.kind === 'claude' && settings.interactive !== false && process.env.MINNOW_CLAUDE_LEGACY_PRINT !== '1' && process.env.MINNOW_AGENT_CLI_REPLAY !== '1';
-  if ((state.chatId || interactiveClaude) && prepareInvocation === defaultPrepareInvocation && spawn === defaultSpawn) {
+  // Antigravity runs only over ACP, so even a one-off helper turn is a (non-persistent) session.
+  if ((state.chatId || interactiveClaude || settings.kind === 'antigravity') && prepareInvocation === defaultPrepareInvocation && spawn === defaultSpawn) {
     return pumpAgentCliSession({ state, runtime, candidate, index, idleMs, maxMs, canFailover, reportUsage });
   }
   const controller = new AbortController();

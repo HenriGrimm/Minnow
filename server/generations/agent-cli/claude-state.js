@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { cliHash } from './checkpoints.js';
-import { resolveAgentCliBin } from './resolve-bin.js';
+import { resolveAgentCliBin, agentCliBinKind } from './resolve-bin.js';
 import { getEffectiveWorkspaceRoot } from '../../runtime/path-access.js';
 import { cliAccountIdentity } from './auth-identity.js';
 
@@ -23,9 +23,10 @@ function nativeInputText(content, session) {
 }
 export async function agentCliIdentity(settings, secrets = {}) {
   const kind = settings.kind === 'cursor-agent' ? 'cursor' : settings.kind;
-  const bin = await resolveAgentCliBin({ kind: kind === 'cursor' ? 'cursor-agent' : kind, binPath: settings.binPath });
+  const bin = await resolveAgentCliBin({ kind: agentCliBinKind(kind), binPath: settings.binPath });
   const stat = await fs.stat(bin.command).catch(() => ({}));
-  const authFiles = kind === 'claude'
+  // Antigravity keeps its Google login in the OS keyring: there is no file to fingerprint.
+  const authFiles = kind === 'antigravity' ? [] : kind === 'claude'
     ? [path.join(configRoot(), '.credentials.json'), path.join(configRoot(), '.claude.json'), path.join(os.homedir(), '.claude.json')]
     : [path.join(process.env.CURSOR_CONFIG_DIR || path.join(os.homedir(), '.cursor'), 'auth.json')];
   const auth = await Promise.all(authFiles.map(async file => {

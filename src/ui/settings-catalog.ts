@@ -156,7 +156,7 @@ const SETTINGS_FIELD_CATALOG_ALL: SettingsFieldEntry[] = [
     description: 'Set up the Clerk CLI and sign in to manage application authentication.',
   }),
   field('general.updates', 'Software updates', 'general', 'general', {
-    keywords: ['update', 'version', 'upgrade', 'beta', 'release', 'restart', 'auto-update', 'cli', 'codex', 'claude', 'cursor'],
+    keywords: ['update', 'version', 'upgrade', 'beta', 'release', 'restart', 'auto-update', 'cli', 'codex', 'claude', 'cursor', 'antigravity'],
     description: 'Check Minnow and installed CLI providers for new releases.',
   }),
   field('general.updates.channel', 'Release channel', 'general', 'general', {

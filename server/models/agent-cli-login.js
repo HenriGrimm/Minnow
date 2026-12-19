@@ -1,17 +1,22 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { resolveAgentCliBin, applyAgentCliCaptureEnv, stripAnsiFromCliText } from '../generations/agent-cli/resolve-bin.js';
+import { resolveAgentCliBin, applyAgentCliCaptureEnv, stripAnsiFromCliText, agentCliBinKind } from '../generations/agent-cli/resolve-bin.js';
 import { killProcessTreeAndWait } from '../terminal-runner.js';
 
 const LOGIN_ARGS = {
   claude: ['auth', 'login'],
   codex: ['-c', 'cli_auth_credentials_store=file', 'login'],
   cursor: ['login'],
+  // Prints a Google sign-in URL, then reads the authorization code from stdin.
+  antigravity: ['login', '--no-browser'],
 };
+/** CLIs that finish sign-in from a code (or callback URL) the user pastes back. */
+const PASTED_CODE_KINDS = new Set(['claude', 'antigravity']);
 const LOGIN_HOSTS = {
   claude: ['claude.ai', 'claude.com', 'platform.claude.com', 'console.anthropic.com'],
   codex: ['auth.openai.com', 'auth0.openai.com', 'chatgpt.com'],
   cursor: ['cursor.com', 'www.cursor.com', 'authenticator.cursor.sh', 'accounts.cursor.com', 'accounts.x.ai', 'accounts.spacex.ai'],
+  antigravity: ['accounts.google.com'],
 };
 
 export function agentCliLoginUrl(kind, value) {
@@ -19,7 +24,8 @@ export function agentCliLoginUrl(kind, value) {
     const url = new URL(value);
     if (url.protocol === 'https:' && !url.username && !url.password && !url.port
       && LOGIN_HOSTS[kind]?.includes(url.hostname)
-      && (kind !== 'claude' || url.pathname.endsWith('/oauth/authorize'))) return url.href;
+      && (kind !== 'claude' || url.pathname.endsWith('/oauth/authorize'))
+      && (kind !== 'antigravity' || url.pathname.startsWith('/o/oauth2/'))) return url.href;
   } catch { /* Ignore partial URLs and terminal diagnostics. */ }
   return null;
 }
@@ -33,7 +39,7 @@ export function createAgentCliLoginService({ resolveBin = resolveAgentCliBin, sp
   let shuttingDown = false;
   const snapshot = (session) => session ? {
     id: session.id, state: session.state, verificationUrl: session.verificationUrl,
-    code: session.code, acceptsCode: session.kind === 'claude' && session.state === 'waiting',
+    code: session.code, acceptsCode: PASTED_CODE_KINDS.has(session.kind) && session.state === 'waiting',
     error: session.error,
   } : null;
   const current = (kind, id) => {
@@ -49,7 +55,7 @@ export function createAgentCliLoginService({ resolveBin = resolveAgentCliBin, sp
     const previous = sessions.get(kind);
     if (pending(previous)) return snapshot(previous);
     await previous?.stopped;
-    const bin = await resolveBin({ kind: kind === 'cursor' ? 'cursor-agent' : kind, binPath: options.binPath });
+    const bin = await resolveBin({ kind: agentCliBinKind(kind), binPath: options.binPath });
     if (shuttingDown) throw new Error('Minnow is shutting down.');
     const session = { id: randomUUID(), kind, state: 'starting', verificationUrl: null, code: null, error: null };
     sessions.set(kind, session);
@@ -96,7 +102,7 @@ export function createAgentCliLoginService({ resolveBin = resolveAgentCliBin, sp
       }
       partial[stream] = buffer.match(/\S+$/)?.[0] ?? '';
       const code = output.match(/(?:code[:\s]+)[`'"\s]*([A-Z0-9]{4}-[A-Z0-9]{4})(?![A-Z0-9])/i)?.[1];
-      if (code && kind !== 'claude') session.code = code;
+      if (code && !PASTED_CODE_KINDS.has(kind)) session.code = code;
     };
     child.stdout.on('data', chunk => capture('stdout', chunk));
     child.stderr.on('data', chunk => capture('stderr', chunk));
@@ -105,7 +111,7 @@ export function createAgentCliLoginService({ resolveBin = resolveAgentCliBin, sp
     child.once('close', async (code) => {
       if (!pending(session)) return;
       if (code !== 0) {
-        const label = { claude: 'Claude Code', codex: 'Codex CLI', cursor: 'Cursor Agent' }[kind];
+        const label = { claude: 'Claude Code', codex: 'Codex CLI', cursor: 'Cursor Agent', antigravity: 'Antigravity' }[kind];
         if (kind === 'codex' && /Missing optional dependency @openai\/codex-win32-/i.test(output)) {
           fail('The Codex Windows executable is missing. Run Update for Codex CLI in Settings → Updates, then try signing in again.');
         } else if (/\b(?:ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED)\b/i.test(output)) {
@@ -144,8 +150,9 @@ export function createAgentCliLoginService({ resolveBin = resolveAgentCliBin, sp
     poll(kind, id) { return snapshot(current(kind, id)); },
     submit(kind, id, code) {
       const session = current(kind, id);
-      if (kind !== 'claude' || session.state !== 'waiting') throw new Error('This sign-in is not waiting for a code.');
-      if (typeof code !== 'string' || !code.trim() || code.length > 2048 || /[\r\n\0]/.test(code)) {
+      if (!PASTED_CODE_KINDS.has(kind) || session.state !== 'waiting') throw new Error('This sign-in is not waiting for a code.');
+      // Antigravity also accepts the whole callback URL, which can run long.
+      if (typeof code !== 'string' || !code.trim() || code.length > 4096 || /[\r\n\0]/.test(code)) {
         throw new Error('Paste the sign-in code from your browser.');
       }
       session.child.stdin.write(`${code.trim()}\n`);

@@ -29,6 +29,7 @@ describe('agent CLI provider seam and static catalog', () => {
       'claude-code-cli',
       'codex-cli',
       'cursor-agent-cli',
+      'antigravity-cli',
     ]);
     assert.equal(isAgentCliProviderId('codex-cli'), true);
     assert.equal(isAgentCliProviderId('custom-codex-cli'), false);
@@ -45,6 +46,15 @@ describe('agent CLI provider seam and static catalog', () => {
       getAgentCliInstallCommand('cursor', { platform: 'win32' }),
       "irm 'https://cursor.com/install?win32=true' | iex",
     );
+    assert.equal(
+      getAgentCliInstallCommand('antigravity', { platform: 'darwin', shell: '/bin/zsh' }),
+      'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+    );
+    assert.equal(
+      getAgentCliInstallCommand('antigravity', { platform: 'win32' }),
+      'irm https://antigravity.google/cli/install.ps1 | iex',
+    );
+    assert.deepEqual(AGENT_CLI_DEFINITIONS.antigravity.authArgs, ['login', '--status']);
     assert.deepEqual(
       AGENT_CLI_DEFINITIONS.codex.authArgs,
       ['-c', 'cli_auth_credentials_store=file', 'login', 'status'],
@@ -103,7 +113,7 @@ describe('agent CLI provider seam and static catalog', () => {
         assert.equal(row.state, 'loaded');
         assert.equal(row.api, 'agent-cli-v1');
         assert.ok(row.max_context_length > 0);
-        assert.equal(row.catalogVision, kind !== 'cursor');
+        assert.equal(row.catalogVision, kind !== 'cursor' && kind !== 'antigravity');
         assert.ok(Array.isArray(row.reasoning.allowed_options));
       }
       const capabilities = agentCliCapabilityPatches(providerId);
@@ -111,7 +121,7 @@ describe('agent CLI provider seam and static catalog', () => {
       for (const cap of Object.values(capabilities)) {
         assert.equal(cap.tools, true);
         assert.equal(cap.streaming, true);
-        assert.equal(cap.vision, kind !== 'cursor');
+        assert.equal(cap.vision, kind !== 'cursor' && kind !== 'antigravity');
         assert.equal(cap.api, 'agent-cli-v1');
       }
     }

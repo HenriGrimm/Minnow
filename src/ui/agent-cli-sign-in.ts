@@ -53,18 +53,23 @@ export function createAgentCliSignIn(kind: AgentCliKind, label: string, options:
   browserStatus.className = 'cli-sign-in__message';
   browserStatus.setAttribute('role', 'status');
   browserStatus.hidden = true;
+  // Antigravity always finishes on a page that shows an authorization code.
+  const codeFirst = kind === 'antigravity';
   const fallback = document.createElement('details');
   fallback.className = 'cli-sign-in__fallback';
+  fallback.open = codeFirst;
   const summary = document.createElement('summary');
-  summary.textContent = 'Browser gave you a sign-in code?';
+  summary.textContent = codeFirst ? 'Paste the code from your browser' : 'Browser gave you a sign-in code?';
   const form = document.createElement('form');
   const codeLabel = document.createElement('label');
-  codeLabel.textContent = 'Paste the code shown after browser approval';
+  codeLabel.textContent = codeFirst
+    ? 'Paste the authorization code (or the whole page address) shown after you approve'
+    : 'Paste the code shown after browser approval';
   const code = document.createElement('input');
   code.className = 'models-cli-input';
   code.autocomplete = 'off';
   code.spellcheck = false;
-  code.maxLength = 2048;
+  code.maxLength = 4096;
   code.required = true;
   codeLabel.append(code);
   const submit = document.createElement('button');

@@ -52,6 +52,8 @@ function sameLogin(before, after) {
 /** Opaque account identity for allowance cooldowns; never fetches account usage. */
 export async function getAgentCliAllowanceIdentity(kind, options = {}) {
   const env = options.env ?? process.env;
+  // Antigravity's login is in the OS keyring, out of Minnow's reach: one identity per binary.
+  if (kind === 'antigravity') return createHash('sha256').update(JSON.stringify([kind, options.binPath])).digest('hex');
   const keys = kind === 'claude' ? ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_BASE_URL']
     : kind === 'codex' ? ['CODEX_API_KEY', 'OPENAI_API_KEY'] : ['CURSOR_API_KEY', 'CURSOR_API_ENDPOINT'];
   const configured = keys.map(key => env[key] || '');

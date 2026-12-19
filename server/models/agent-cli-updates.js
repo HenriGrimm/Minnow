@@ -18,10 +18,18 @@ import { installWindowsCursorRelease, windowsCursorVersionsDir } from './cursor-
 const VERSION = /(?:^|\s)v?(\d+\.\d+\.\d+(?:-[\w.-]+)?)(?=\s|$)/i;
 const CURSOR_VERSION = /\b(\d{4}\.\d{1,2}\.\d{1,2}(?:-\d{2}-\d{2}-\d{2})?-[a-f0-9]{6,40})\b/i;
 const CURSOR_WINDOWS_UPDATE_URL = 'https://cursor.com/install?win32=true&update=true&channel=prod';
+/** The manifest Antigravity's own installers read (`manifests/<os>_<arch>.json`). */
+export function antigravityManifestUrl(platform = process.platform, arch = process.arch) {
+  const os = { darwin: 'darwin', linux: 'linux', win32: 'windows' }[platform];
+  const cpu = { x64: 'amd64', arm64: 'arm64' }[arch];
+  return os && cpu ? `https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/${os}_${cpu}.json` : null;
+}
+
 const FEEDS = {
   claude: 'https://registry.npmjs.org/@anthropic-ai%2fclaude-code/latest',
   codex: 'https://registry.npmjs.org/@openai%2fcodex/latest',
   cursor: process.platform === 'win32' ? CURSOR_WINDOWS_UPDATE_URL : 'https://cursor.com/install',
+  antigravity: antigravityManifestUrl(),
 };
 
 export function parseCliVersion(kind, text) {
@@ -52,6 +60,7 @@ async function detect(kind, fresh, verify = false) {
 }
 
 async function readLatestVersion(kind, request) {
+  if (!FEEDS[kind]) return null;
   const response = await request(FEEDS[kind], { signal: AbortSignal.timeout(8_000) });
   if (!response.ok || !response.body) return null;
   const reader = response.body.getReader();

@@ -64,7 +64,7 @@ export function mapAgentCliUsage(raw, kind) {
 
 /** Per-invocation state prevents SDK snapshots and terminal summaries from duplicating deltas. */
 export function createAgentCliTranslator(kind, emit, { tools = [] } = {}) {
-  if (!['claude', 'codex', 'cursor'].includes(kind)) throw new Error('Unsupported agent CLI.');
+  if (!['claude', 'codex', 'cursor', 'antigravity'].includes(kind)) throw new Error('Unsupported agent CLI.');
   // Native tools are disabled at invocation. A bare advertised Minnow name is
   // an unavailable-tool mistake: let Claude receive its error and retry through
   // MCP. Never turn an observed transcript block into an executable handoff.

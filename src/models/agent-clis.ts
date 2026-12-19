@@ -1,7 +1,7 @@
 /** Fired on window when a chat found a subscription signed out; open Subscriptions panels re-read it. */
 export const AGENT_CLI_AUTH_CHANGED_EVENT = 'minnow:agent-cli-auth-changed';
 
-export type AgentCliKind = 'claude' | 'codex' | 'cursor';
+export type AgentCliKind = 'claude' | 'codex' | 'cursor' | 'antigravity';
 
 export type AgentCliAuthStatus = 'signed-in' | 'token' | 'unknown' | 'signed-out';
 
@@ -63,11 +63,11 @@ export interface AgentCliAccountUsage {
   message: string | null;
 }
 
-export const AGENT_CLI_USAGE_NAMES: Record<AgentCliKind, string> = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor' };
+export const AGENT_CLI_USAGE_NAMES: Record<AgentCliKind, string> = { claude: 'Claude', codex: 'Codex', cursor: 'Cursor', antigravity: 'Antigravity' };
 
 export function agentCliUsageKind(providerId: string | undefined): AgentCliKind | null {
   return providerId === 'codex-cli' ? 'codex' : providerId === 'claude-code-cli' ? 'claude'
-    : providerId === 'cursor-agent-cli' ? 'cursor' : null;
+    : providerId === 'cursor-agent-cli' ? 'cursor' : providerId === 'antigravity-cli' ? 'antigravity' : null;
 }
 
 export interface AgentCliStatus {

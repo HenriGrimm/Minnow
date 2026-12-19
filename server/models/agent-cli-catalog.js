@@ -6,6 +6,7 @@ import { fetchCodexModelCatalog, clearCodexModelCatalogCache, resetCodexModelCat
 import { fetchClaudeModelCatalog, clearClaudeModelCatalogCache } from './claude-cli-catalog.js';
 import { applyAgentCliContextWindow } from './agent-cli-context.js';
 import {
+  agentCliBinKind,
   applyAgentCliCaptureEnv,
   findAgentCliOnPath,
   resolveAgentCliBin,
@@ -15,11 +16,16 @@ import {
   CLAUDE_CODE_CLI_ID,
   CODEX_CLI_ID,
   CURSOR_AGENT_CLI_ID,
+  ANTIGRAVITY_CLI_ID,
 } from '../../src/models/runtime-ids.mjs';
 import { cursorReasoningForModels } from '../../src/models/cursor-variants.mjs';
 
 const CURSOR_INSTALL_POSIX = 'curl https://cursor.com/install -fsS | bash';
 const CURSOR_INSTALL_POWERSHELL = "irm 'https://cursor.com/install?win32=true' | iex";
+const ANTIGRAVITY_INSTALL_POSIX = 'curl -fsSL https://antigravity.google/cli/install.sh | bash';
+const ANTIGRAVITY_INSTALL_POWERSHELL = 'irm https://antigravity.google/cli/install.ps1 | iex';
+const ANTIGRAVITY_INSTALL_CMD =
+  'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://antigravity.google/cli/install.ps1 | iex"';
 const CURSOR_INSTALL_CMD =
   'powershell -NoProfile -ExecutionPolicy Bypass -Command "irm \'https://cursor.com/install?win32=true\' | iex"';
 
@@ -57,6 +63,18 @@ export const AGENT_CLI_DEFINITIONS = Object.freeze({
     versionArgs: ['--version'],
     authArgs: ['status'],
   }),
+  antigravity: Object.freeze({
+    kind: 'antigravity',
+    providerId: ANTIGRAVITY_CLI_ID,
+    label: 'Antigravity',
+    command: 'agy',
+    installCommand: ANTIGRAVITY_INSTALL_POSIX,
+    loginCommand: 'agy login',
+    updateCommand: 'agy update',
+    versionArgs: ['--version'],
+    // Exits 0 when signed in and 1 otherwise; the login lives in the OS keyring.
+    authArgs: ['login', '--status'],
+  }),
 });
 
 function isPowerShellShell(shell) {
@@ -75,13 +93,18 @@ function isCmdShell(shell) {
  */
 export function getAgentCliInstallCommand(kind, options = {}) {
   const definition = getAgentCliDefinition(kind);
-  if (definition.kind !== 'cursor') return definition.installCommand;
+  const commands = definition.kind === 'cursor'
+    ? { posix: CURSOR_INSTALL_POSIX, powershell: CURSOR_INSTALL_POWERSHELL, cmd: CURSOR_INSTALL_CMD }
+    : definition.kind === 'antigravity'
+      ? { posix: ANTIGRAVITY_INSTALL_POSIX, powershell: ANTIGRAVITY_INSTALL_POWERSHELL, cmd: ANTIGRAVITY_INSTALL_CMD }
+      : null;
+  if (!commands) return definition.installCommand;
   const shell = options.shell;
-  if (isPowerShellShell(shell)) return CURSOR_INSTALL_POWERSHELL;
-  if (isCmdShell(shell)) return CURSOR_INSTALL_CMD;
+  if (isPowerShellShell(shell)) return commands.powershell;
+  if (isCmdShell(shell)) return commands.cmd;
   const platform = options.platform ?? process.platform;
-  if (!shell && platform === 'win32') return CURSOR_INSTALL_POWERSHELL;
-  return CURSOR_INSTALL_POSIX;
+  if (!shell && platform === 'win32') return commands.powershell;
+  return commands.posix;
 }
 
 const PROVIDER_TO_KIND = new Map(
@@ -123,6 +146,11 @@ const CATALOGS = Object.freeze({
     Object.freeze({ id: 'claude-sonnet-5-thinking-high', max_context_length: 1_000_000, reasoning: 'none' }),
     Object.freeze({ id: 'gpt-5.6-sol-high', max_context_length: 1_000_000, reasoning: 'none' }),
     Object.freeze({ id: 'gemini-3.7-flash-high', max_context_length: 200_000, reasoning: 'none' }),
+  ]),
+  // `agy models` lists the account's models once signed in. Until then, `auto`
+  // keeps whatever model Antigravity itself selects for the account.
+  antigravity: Object.freeze([
+    Object.freeze({ id: 'auto', max_context_length: 200_000, reasoning: 'none' }),
   ]),
 });
 
@@ -213,6 +241,36 @@ export function parseCursorListModels(text) {
   return rows;
 }
 
+/** `agy models` prints `slug - Display Name` rows under "Available models:". */
+const ANTIGRAVITY_MODEL_LINE = /^([a-z0-9][a-z0-9._-]*)(?:\s+-\s+|\s{2,})(\S.*)$/i;
+
+/**
+ * Parse `agy models` text into catalog entries. Effort is part of each slug
+ * (`gemini-4-neon-high`), so every row is its own model with no effort picker.
+ * @param {unknown} text
+ */
+export function parseAntigravityModels(text) {
+  const rows = [];
+  const seen = new Set();
+  for (const raw of stripAnsiFromCliText(text).split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || /^(?:available models|fetching available models)/i.test(line) || /^error\b/i.test(line)) continue;
+    const match = ANTIGRAVITY_MODEL_LINE.exec(line);
+    if (!match || !/[a-z]/i.test(match[1]) || seen.has(match[1])) continue;
+    seen.add(match[1]);
+    const label = match[2].replace(/\s+\((?:default|current)\)\s*$/i, '').trim();
+    const text = `${match[1]} ${label}`;
+    rows.push({
+      id: match[1],
+      ...(label ? { display_name: label } : {}),
+      // Antigravity documents 512K for Gemini Neon and Helium; others use the default window.
+      max_context_length: /\b1m\b/i.test(text) ? 1_000_000 : /\b(?:neon|helium)\b/i.test(text) ? 512_000 : 200_000,
+      reasoning: 'none',
+    });
+  }
+  return rows;
+}
+
 export function resetAgentCliCatalogCacheForTests() {
   clearAgentCliModelCatalogCache();
   resetCodexModelCatalogForTests();
@@ -223,21 +281,24 @@ export function resetAgentCliCatalogCacheForTests() {
 export function clearAgentCliModelCatalogCache(kind) {
   if (!kind || kind === 'claude') clearClaudeModelCatalogCache();
   if (!kind || kind === 'codex') clearCodexModelCatalogCache();
-  if (!kind || kind === 'cursor') cursorListCache.clear();
+  // One cache holds both list-models texts; entries are keyed by binary and kind.
+  if (!kind || kind === 'cursor' || kind === 'antigravity') cursorListCache.clear();
 }
 
 /**
- * Ask the installed Cursor CLI for the account catalog. Never starts a chat.
+ * Ask the installed Cursor or Antigravity CLI for the account catalog. Never starts a chat.
  * @param {{ binPath?: string, cliToken?: string, env?: NodeJS.ProcessEnv, homeDir?: string }} [options]
+ * @param {'cursor'|'antigravity'} [kind]
  */
-async function fetchCursorListModelsText(options = {}) {
+async function fetchCursorListModelsText(options = {}, kind = 'cursor') {
   const env = options.env ?? process.env;
   const homeDir = options.homeDir ?? os.homedir();
   const requested = typeof options.binPath === 'string' ? options.binPath.trim() : '';
-  const binPath = requested || await findAgentCliOnPath('cursor-agent', { env, homeDir });
+  const binKind = agentCliBinKind(kind);
+  const binPath = requested || await findAgentCliOnPath(binKind, { env, homeDir });
   if (!binPath) return '';
   const cacheKey = createHash('sha256').update(JSON.stringify([
-    binPath, homeDir, options.cliVersion, options.cliToken, env.CURSOR_CONFIG_DIR, env.CURSOR_API_KEY,
+    kind, binPath, homeDir, options.cliVersion, options.cliToken, env.CURSOR_CONFIG_DIR, env.CURSOR_API_KEY,
   ])).digest('hex');
   const cached = cursorListCache.get(cacheKey);
   if (!options.refresh && cached && Date.now() - cached.at < CURSOR_LIST_MODELS_TTL_MS) return cached.text;
@@ -247,24 +308,26 @@ async function fetchCursorListModelsText(options = {}) {
   const work = (async () => {
     let resolved;
     try {
-      resolved = await resolveAgentCliBin({ kind: 'cursor-agent', binPath, env, homeDir });
+      resolved = await resolveAgentCliBin({ kind: binKind, binPath, env, homeDir });
     } catch {
       return '';
     }
     const runEnv = applyAgentCliCaptureEnv(env, resolved.command);
     const cliToken = typeof options.cliToken === 'string' ? options.cliToken.trim() : '';
-    if (cliToken) runEnv.CURSOR_API_KEY = cliToken;
+    if (cliToken && kind === 'cursor') runEnv.CURSOR_API_KEY = cliToken;
+    const parse = kind === 'cursor' ? parseCursorListModels : parseAntigravityModels;
     try {
       const result = await runProcess(
         resolved.command,
-        [...resolved.argsPrefix, '--list-models'],
+        [...resolved.argsPrefix, ...(kind === 'cursor' ? ['--list-models'] : ['models'])],
         { timeout: CURSOR_LIST_MODELS_TIMEOUT_MS, env: runEnv },
       );
       const stdout = stripAnsiFromCliText(result.stdout);
       const stderr = stripAnsiFromCliText(result.stderr);
-      const text = result.code === 0
+      // A signed-out `agy models` still exits 0, with only an error line.
+      const text = result.code === 0 && kind === 'cursor'
         ? (stdout || stderr)
-        : (parseCursorListModels(stdout).length > 0 ? stdout : '');
+        : (parse(stdout).length > 0 ? stdout : '');
       if (text) cursorListCache.set(cacheKey, { at: Date.now(), text });
       return text;
     } catch {
@@ -284,6 +347,7 @@ const REASONING = Object.freeze({
   claude: Object.freeze({ allowed_options: ['low', 'medium', 'high', 'xhigh', 'max'], default: 'high' }),
   codex: Object.freeze({ allowed_options: ['low', 'medium', 'high', 'xhigh'], default: 'medium' }),
   cursor: Object.freeze({ allowed_options: [], default: 'off' }),
+  antigravity: Object.freeze({ allowed_options: [], default: 'off' }),
 });
 
 /**
@@ -299,9 +363,9 @@ export function listAgentCliModels(providerId, options = {}) {
     ...entry,
     type: 'llm',
     state: 'loaded',
-    owned_by: kind === 'claude' ? 'anthropic' : kind === 'codex' ? 'openai' : 'cursor',
+    owned_by: kind === 'claude' ? 'anthropic' : kind === 'codex' ? 'openai' : kind === 'antigravity' ? 'google' : 'cursor',
     api: 'agent-cli-v1',
-    catalogVision: kind !== 'cursor',
+    catalogVision: kind !== 'cursor' && kind !== 'antigravity',
     reasoning: entry.reasoning === 'adaptive'
       ? { ...REASONING[kind], ...(reasoningDefault ? { default: reasoningDefault,
         allowed_options: REASONING[kind].allowed_options.filter(value => value !== 'off') } : {}) }
@@ -362,6 +426,23 @@ export async function listAgentCliModelsWithConfig(providerId, options = {}) {
       catalogVision: false,
       reasoning: REASONING.cursor,
     }))));
+  }
+  if (providerId === ANTIGRAVITY_CLI_ID) {
+    const text = typeof options.listModelsText === 'string'
+      ? options.listModelsText
+      : await fetchCursorListModelsText(options, 'antigravity');
+    const parsed = parseAntigravityModels(text);
+    if (parsed.length === 0) return applyContext(staticRows);
+    // `auto` stays first: it follows the model selected in Antigravity itself.
+    return applyContext([...staticRows, ...parsed.filter(entry => entry.id !== 'auto').map((entry) => ({
+      ...entry,
+      type: 'llm',
+      state: 'loaded',
+      owned_by: 'google',
+      api: 'agent-cli-v1',
+      catalogVision: false,
+      reasoning: REASONING.antigravity,
+    }))]);
   }
   if (providerId !== CODEX_CLI_ID) return applyContext(staticRows);
   return applyContext(codexCatalogRows(await fetchCodexModelCatalog(options)));

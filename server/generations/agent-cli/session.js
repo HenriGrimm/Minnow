@@ -22,6 +22,7 @@ import { cliHash, cliCacheDir, readCliCheckpoint, queueCliCheckpoint, checkpoint
 import { canonicalCliMessages, cliContinuation, cliRebuildReason, withCliTurnContext } from './conversation.js';
 import { agentCliIdentity, snapshotClaudeSession, verifyClaudeSnapshot, verifyClaudeContinuation, removeOwnedClaudeTranscript } from './claude-state.js';
 import { openCursorAcp } from './cursor-acp.js';
+import { openAntigravityAcp } from './antigravity-acp.js';
 import { openClaudeInteractive } from './claude-interactive.js';
 import { isToolImageFollowUpMessage } from '../../runner/tool-image-follow-up.js';
 import { assertMinnowToolMode } from '../../models/agent-cli-native.js';
@@ -167,6 +168,9 @@ async function receiveToolCall(session, call) {
   round.scheduleHandoff();
 }
 
+/** Checkpoint adapter of a native ACP session; Cursor's name predates Antigravity. */
+const acpAdapter = kind => kind === 'antigravity' ? 'antigravity-acp-v1' : 'cursor-acp-v1';
+
 async function createSession({ key, state, runtime, candidate, body, settings, controller, identity, fingerprint, method }) {
   await Promise.all([...closing].filter(row => row.key === key).map(row => row.closePromise?.catch(() => {})));
   const kind = settings.kind === 'cursor-agent' ? 'cursor' : settings.kind;
@@ -200,15 +204,18 @@ async function createSession({ key, state, runtime, candidate, body, settings, c
     const acpFailure = acpUnavailable.get(acpKey);
     if (acpFailure && Date.now() - acpFailure.at >= ACP_RETRY_MS) acpUnavailable.delete(acpKey);
     const skipAcp = kind === 'cursor' && acpUnavailable.has(acpKey);
-    const persistent = Boolean(state.chatId) && ['claude', 'cursor'].includes(kind) && process.env.MINNOW_AGENT_CLI_REPLAY !== '1' && !skipAcp;
+    // Antigravity has no replay transport: ACP is its only way in, for every turn.
+    const persistent = Boolean(state.chatId) && (['claude', 'cursor'].includes(kind) && process.env.MINNOW_AGENT_CLI_REPLAY !== '1' && !skipAcp
+      || kind === 'antigravity');
     // A mocked invocation decides its own transport; only the real one must
     // never start native ACP beside a mocked spawn.
-    const acp = kind === 'cursor' && persistent && (prepareInvocation !== prepareAgentCliInvocation || !agentCliSessionIsMocked());
+    const acp = (kind === 'cursor' && persistent || kind === 'antigravity')
+      && (prepareInvocation !== prepareAgentCliInvocation || !agentCliSessionIsMocked());
     let saved = persistent ? await readCliCheckpoint(candidate.providerId, state.chatId) : null;
     if (saved?.nativeEnded) throw new Error('Claude ended this conversation. Start a new chat to continue.');
     if (kind === 'claude' && saved?.recovery) saved = { ...saved.recovery, dir: saved.dir };
     if (saved && checkpointMatches(saved, fingerprint, session.messages)
-      && (kind === 'claude' ? ['claude-stream-json-v1', 'claude-interactive-v1'].includes(saved.adapter) && await verifyClaudeSnapshot(saved) : saved.adapter === 'cursor-acp-v1')) {
+      && (kind === 'claude' ? ['claude-stream-json-v1', 'claude-interactive-v1'].includes(saved.adapter) && await verifyClaudeSnapshot(saved) : saved.adapter === acpAdapter(kind))) {
       // Claude reports cumulative spend for this process, even on disk resume.
       // Restored conversation spend must not be subtracted from a fresh run.
       session.resume = saved; session.nativeId = saved.nativeId; session.method = 'resumed';
@@ -278,7 +285,8 @@ async function createSession({ key, state, runtime, candidate, body, settings, c
     session.secretValues.push(...(session.invocation.redactionSecrets ?? []));
     if (session.transport === 'acp') {
       try {
-        session.processRun = await openCursorAcp(session.invocation, { tools: buildAgentCliToolCatalog(body), saved: session.resume,
+        const openAcp = kind === 'antigravity' ? openAntigravityAcp : openCursorAcp;
+        session.processRun = await openAcp(session.invocation, { tools: buildAgentCliToolCatalog(body), saved: session.resume,
           signal: controller.signal, onNativeData: chunk => appendAgentCliOutput(session.capture, chunk) });
         session.nativeId = session.processRun.nativeId;
         session.method = session.processRun.method === 'new' && session.method === 'rebuilt' ? 'rebuilt' : session.processRun.method;
@@ -289,6 +297,8 @@ async function createSession({ key, state, runtime, candidate, body, settings, c
         // A refused login fails replay too. Report it now, and keep ACP for the
         // next turn: it is the login that is broken, not Cursor's session support.
         if (isAgentCliSignedOutMessage(error.message)) throw error;
+        // Antigravity has no isolated print adapter to fall back to.
+        if (kind === 'antigravity') throw error;
         // Any other sign-in step failure still falls back for this turn, but does
         // not mark ACP unavailable for the next half hour.
         const contractFailure = !error.acpAuthenticateFailed;
@@ -536,7 +546,7 @@ export async function pumpAgentCliSession({ state, runtime, candidate, index, id
     const budget = Number(settings.maxBudgetUsd) > 0 || Number(body.max_budget_usd) > 0;
     const nativeMatches = !session || waiting || (session.kind === 'claude' && session.clean
       ? await verifyClaudeContinuation(session)
-      : session.kind !== 'cursor' || !session.clean || session.processRun.digest() === session.cleanRecord?.nativeDigest);
+      : !['cursor', 'antigravity'].includes(session.kind) || !session.clean || session.processRun.digest() === session.cleanRecord?.nativeDigest);
     let rebuildReason;
     if (session && (!nativeMatches || session.signature !== fingerprint || !canResume(session, body) || budget && !waiting)) {
       if (!nativeMatches) rebuildReason = 'Saved native history failed verification.';
@@ -683,7 +693,7 @@ export async function pumpAgentCliSession({ state, runtime, candidate, index, id
             }
             session.clean = Boolean(nativeDigest);
             session.cleanRecord = { providerId: session.providerId, chatId: session.chatId, workspace: session.workspace,
-              adapter: session.kind === 'claude' ? (session.transport === 'claude-interactive' ? 'claude-interactive-v1' : 'claude-stream-json-v1') : 'cursor-acp-v1', fingerprint: session.signature, clean: session.clean,
+              adapter: session.kind === 'claude' ? (session.transport === 'claude-interactive' ? 'claude-interactive-v1' : 'claude-stream-json-v1') : acpAdapter(session.kind), fingerprint: session.signature, clean: session.clean,
               acceptedCount: session.messages.length, acceptedHash: cliHash(session.messages), nativeId: session.nativeId,
               nativeDigest, costBaseline: session.lastCost };
             session.cleanRecord.nativeBytes = session.nativeVerifiedPrefix?.bytes;

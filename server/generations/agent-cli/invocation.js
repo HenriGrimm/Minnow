@@ -3,7 +3,7 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import os from 'node:os';
-import { resolveAgentCliBin, applyAgentNodeEnv } from './resolve-bin.js';
+import { resolveAgentCliBin, applyAgentNodeEnv, agentCliBinKind } from './resolve-bin.js';
 import { MAX_TRANSCRIPT_BYTES } from './prompt.js';
 import { prepareCodexAuth } from './codex-auth.js';
 import { agentCliContextWindowTokens, supportsClaudeExtendedContext } from '../../models/agent-cli-context.js';
@@ -139,23 +139,29 @@ function scopedEnv(bridgeConfig = {}, kind, secrets = {}) {
   if (typeof bridgeConfig.cursorConfigDir === 'string' && bridgeConfig.cursorConfigDir) env.CURSOR_CONFIG_DIR = bridgeConfig.cursorConfigDir;
   // Linux login state is separate from Cursor's private session config.
   if (kind === 'cursor' && process.env.XDG_CONFIG_HOME) env.XDG_CONFIG_HOME = process.env.XDG_CONFIG_HOME;
+  // Antigravity reads its Google login from the OS keyring (Secret Service on Linux).
+  if (kind === 'antigravity') {
+    for (const key of ['DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE']) {
+      if (typeof process.env[key] === 'string') env[key] = process.env[key];
+    }
+  }
   if (typeof bridgeConfig.claudeConfigDir === 'string' && bridgeConfig.claudeConfigDir) env.CLAUDE_CONFIG_DIR = bridgeConfig.claudeConfigDir;
   const cliToken = typeof secrets.cliToken === 'string' ? secrets.cliToken.trim() : '';
   const authKeys = kind === 'claude'
     ? ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']
-    : kind === 'codex' ? ['OPENAI_API_KEY', 'CODEX_API_KEY'] : ['CURSOR_API_KEY'];
+    : kind === 'codex' ? ['OPENAI_API_KEY', 'CODEX_API_KEY'] : kind === 'cursor' ? ['CURSOR_API_KEY'] : [];
   for (const key of authKeys) if (typeof process.env[key] === 'string' && process.env[key]) env[key] = process.env[key];
-  if (cliToken) env[authKeys[0]] = cliToken;
+  if (cliToken && authKeys.length) env[authKeys[0]] = cliToken;
   return env;
 }
 
 /**
- * @param {{ kind: 'claude'|'codex'|'cursor-agent', profile?: object, body?: object, tempDir: string, prompt: string, systemPrompt?: string, bridgeConfig?: object, secrets?: object, signal?: AbortSignal }} input
+ * @param {{ kind: 'claude'|'codex'|'cursor-agent'|'antigravity', profile?: object, body?: object, tempDir: string, prompt: string, systemPrompt?: string, bridgeConfig?: object, secrets?: object, signal?: AbortSignal }} input
  */
 export async function prepareAgentCliInvocation(input) {
   const kind = input.kind === 'cursor-agent' ? 'cursor' : input.kind;
   const profile = input.profile && typeof input.profile === 'object' ? input.profile : {};
-  const bin = await resolveAgentCliBin({ kind: kind === 'cursor' ? 'cursor-agent' : kind, binPath: profile.binPath });
+  const bin = await resolveAgentCliBin({ kind: agentCliBinKind(kind), binPath: profile.binPath });
   const cwd = path.resolve(safeString(input.tempDir, 'tempDir', 4096));
   const prompt = safeString(input.prompt, 'prompt', MAX_TRANSCRIPT_BYTES);
   const systemPrompt = safeString(input.systemPrompt ?? '', 'systemPrompt', MAX_TRANSCRIPT_BYTES);
@@ -249,6 +255,13 @@ export async function prepareAgentCliInvocation(input) {
     args.push('exec', '--json', '--ephemeral', '--skip-git-repo-check', '--ignore-rules', '-');
     stdin = systemPrompt ? `${systemPrompt}\n\n${prompt}\n` : `${prompt}\n`;
     input.bridgeConfig = { ...(input.bridgeConfig ?? {}), codexHome };
+  } else if (kind === 'antigravity') {
+    // Antigravity runs only as an ACP server: Minnow drives the session, and the
+    // model is picked per session (session/set_config_option), not on argv.
+    // The prompt is sent with session/prompt, never on stdin or argv.
+    bridgeParts(input.bridgeConfig ?? {});
+    input.acp = true;
+    args.push('acp', '--disable-telemetry');
   } else {
     // Cursor's --print mode treats --print as a boolean and the prompt as an
     // optional positional. When that positional is omitted and stdin is not a

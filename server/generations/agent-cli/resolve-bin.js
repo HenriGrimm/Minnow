@@ -15,10 +15,16 @@ const DEFAULT_BINS = Object.freeze({
   claude: 'claude',
   codex: 'codex',
   'cursor-agent': 'cursor-agent',
+  agy: 'agy',
 });
 
 /** Cursor version folders are YYYY.MM.DD[-HH-MM-SS]-commit. */
 const CURSOR_VERSION_DIR = /^\d{4}\.\d{1,2}\.\d{1,2}(?:-\d{2}-\d{2}-\d{2})?-[a-f0-9]+$/i;
+
+/** The executable family for a provider kind: `cursor` runs `cursor-agent`, `antigravity` runs `agy`. */
+export function agentCliBinKind(kind) {
+  return kind === 'cursor' ? 'cursor-agent' : kind === 'antigravity' ? 'agy' : kind;
+}
 
 function assertKind(kind) {
   if (!Object.prototype.hasOwnProperty.call(DEFAULT_BINS, kind)) {
@@ -40,7 +46,7 @@ async function fileExists(filePath) {
  * Default install locations used when PATH does not include the vendor bin dir.
  * Cursor's Windows installer writes to %LOCALAPPDATA%\cursor-agent and does not
  * always update the PATH inherited by Electron / the tool server.
- * @param {'claude'|'codex'|'cursor-agent'} kind
+ * @param {'claude'|'codex'|'cursor-agent'|'agy'} kind
  * @param {{ env?: NodeJS.ProcessEnv, homeDir?: string }} [options]
  */
 export function wellKnownAgentCliPaths(kind, options = {}) {
@@ -53,6 +59,12 @@ export function wellKnownAgentCliPaths(kind, options = {}) {
     return process.platform === 'win32'
       ? [path.join(local, 'cursor-agent', 'cursor-agent.cmd')]
       : [path.join(homeDir, '.local', 'bin', 'cursor-agent')];
+  }
+  if (kind === 'agy') {
+    // Antigravity's installers write ~/.local/bin/agy and %LOCALAPPDATA%\agy\bin\agy.exe.
+    return process.platform === 'win32'
+      ? [path.join(local, 'agy', 'bin', 'agy.exe')]
+      : [path.join(homeDir, '.local', 'bin', 'agy')];
   }
   if (kind === 'codex') {
     return process.platform === 'win32'
@@ -70,7 +82,7 @@ export function wellKnownAgentCliPaths(kind, options = {}) {
 /**
  * Resolve a configured CLI to a shell-free command and argv prefix.
  * Windows npm shims use their native Codex payload or Node script when possible.
- * @param {{ kind: 'claude'|'codex'|'cursor-agent', binPath?: string, env?: NodeJS.ProcessEnv, homeDir?: string, forUpdate?: boolean }} input
+ * @param {{ kind: 'claude'|'codex'|'cursor-agent'|'agy', binPath?: string, env?: NodeJS.ProcessEnv, homeDir?: string, forUpdate?: boolean }} input
  * @returns {Promise<{ command: string, argsPrefix: string[], display: string }>}
  */
 export async function resolveAgentCliBin(input) {
@@ -357,7 +369,7 @@ async function findCommandOnPath(command, options = {}) {
 
 /**
  * Resolve a known agent command on PATH, then vendor default install locations.
- * @param {'claude'|'codex'|'cursor-agent'} kind
+ * @param {'claude'|'codex'|'cursor-agent'|'agy'} kind
  * @param {{ env?: NodeJS.ProcessEnv, homeDir?: string }} [options]
  */
 export async function findAgentCliOnPath(kind, options = {}) {

@@ -31,7 +31,7 @@ test('checks only installed CLIs and treats unparseable or ambiguous feeds as un
 test('background checks skip the release feed of a CLI not used in Minnow; an explicit check reads it', async () => {
   const requested = [];
   const deps = {
-    detect: async kind => kind === 'cursor' ? { installed: false }
+    detect: async kind => ['cursor', 'antigravity'].includes(kind) ? { installed: false }
       : { installed: true, version: '2.9.0', enabled: kind === 'claude' },
     fetch: async url => { requested.push(url); return Response.json({ version: '2.10.0' }); },
   };

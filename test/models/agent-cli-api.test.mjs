@@ -64,10 +64,10 @@ describe('agent CLI model routes', () => {
     const unknown = await httpRequest(baseUrl, 'GET', '/api/models/agent-clis/unknown/usage');
     assert.equal(unknown.status, 400);
   });
-  test('lists three passive statuses without creating provider rows', async () => {
+  test('lists four passive statuses without creating provider rows', async () => {
     const response = await httpRequest(baseUrl, 'GET', '/api/models/agent-clis');
     assert.equal(response.status, 200);
-    assert.deepEqual(response.json.agentClis.map((row) => row.kind), ['claude', 'codex', 'cursor']);
+    assert.deepEqual(response.json.agentClis.map((row) => row.kind), ['claude', 'codex', 'cursor', 'antigravity']);
     assert.ok(response.json.agentClis.every((row) => row.enabled === false));
     const codex = response.json.agentClis.find(row => row.kind === 'codex');
     assert.equal(codex.nativeCodingTools, false);
