@@ -98,6 +98,46 @@ async function prepareCodexHome(tempDir, bridgeConfig, secrets) {
 const CURSOR_CACHED_CONFIG_KEYS = ['authInfo', 'privacyCache', 'model', 'selectedModel', 'modelParameters',
   'modelSelectionHistory', 'hasChangedDefaultModel', 'maxMode', 'network'];
 
+const ANTIGRAVITY_AGENT = `---
+name: minnow
+description: Minnow chat agent
+excludeDefaultComponents: true
+mainAgent: true
+subagent: false
+tools: []
+---
+You are the agent behind a Minnow chat. The only tools you may call come from the minnow MCP server.
+`;
+const ANTIGRAVITY_SETTINGS = {
+  permissions: { deny: ['read_file(*)', 'write_file(*)', 'command(*)', 'read_url(*)', 'execute_url(*)'] },
+};
+
+/**
+ * Private Antigravity config. agy's own agent edits files in its working folder
+ * and reads any schema file without asking, so Minnow runs one that has no native
+ * tools, and denies them in settings as well. The login stays in the OS keyring.
+ * @param {string} cwd
+ * @param {string} home private `--gemini-dir`; kept between turns for session/load
+ */
+async function prepareAntigravityFiles(cwd, home) {
+  const dataDir = path.join(home, 'antigravity-cli');
+  const agentDir = path.join(cwd, '.agents', 'agents');
+  await fs.mkdir(dataDir, { recursive: true, mode: 0o700 });
+  await fs.mkdir(agentDir, { recursive: true, mode: 0o700 });
+  await writePrivate(path.join(dataDir, 'settings.json'), `${JSON.stringify(ANTIGRAVITY_SETTINGS, null, 2)}\n`);
+  await writePrivate(path.join(agentDir, 'minnow.md'), ANTIGRAVITY_AGENT);
+  // agy normally writes each MCP schema to <data>/mcp/<server>/ for the model to
+  // read before calling it. A file in that folder's place makes it fall back to
+  // registering every tool directly, as `mcp_minnow_<tool>` with its full schema.
+  await writePrivate(path.join(dataDir, 'mcp'), '');
+  // Without a keyring (headless Linux) agy keeps its login in a file beside its
+  // settings. Link to it, so a refreshed login is never forked into a copy.
+  const token = path.join(os.homedir(), '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
+  if (await fs.stat(token).catch(() => null)) {
+    await fs.symlink(token, path.join(dataDir, 'antigravity-oauth-token')).catch(() => {});
+  }
+}
+
 async function prepareCursorFiles(tempDir, bridgeConfig, configDir = path.join(tempDir, 'cursor-config')) {
   const { command, args } = bridgeParts(bridgeConfig);
   const projectDir = path.join(tempDir, '.cursor');
@@ -144,6 +184,8 @@ function scopedEnv(bridgeConfig = {}, kind, secrets = {}) {
     for (const key of ['DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE']) {
       if (typeof process.env[key] === 'string') env[key] = process.env[key];
     }
+    // Minnow updates the CLI from its own Updates row, never under a live chat.
+    env.AGY_CLI_DISABLE_AUTO_UPDATE = '1';
   }
   if (typeof bridgeConfig.claudeConfigDir === 'string' && bridgeConfig.claudeConfigDir) env.CLAUDE_CONFIG_DIR = bridgeConfig.claudeConfigDir;
   const cliToken = typeof secrets.cliToken === 'string' ? secrets.cliToken.trim() : '';
@@ -261,7 +303,9 @@ export async function prepareAgentCliInvocation(input) {
     // The prompt is sent with session/prompt, never on stdin or argv.
     bridgeParts(input.bridgeConfig ?? {});
     input.acp = true;
-    args.push('acp', '--disable-telemetry');
+    const home = path.resolve(input.agentHome ?? path.join(cwd, 'antigravity-home'));
+    await prepareAntigravityFiles(cwd, home);
+    args.push('acp', '--disable-telemetry', '--agent', 'minnow', '--gemini-dir', home);
   } else {
     // Cursor's --print mode treats --print as a boolean and the prompt as an
     // optional positional. When that positional is omitted and stdin is not a
@@ -349,7 +393,7 @@ export async function prepareAgentCliInvocation(input) {
     kind, command: bin.command, args, env, cwd, stdin, redactionSecrets,
     transport: input.interactive ? 'claude-interactive' : input.acp ? 'acp' : 'stream-json',
     ...(claudeSettings && input.interactive ? { claudeSettings } : {}),
-    ...(input.acp ? { selectedModel: model, mcpServers: [{ name: 'minnow', ...bridgeParts(input.bridgeConfig ?? {}),
+    ...(input.acp ? { selectedModel: model, selectedEffort: effort, mcpServers: [{ name: 'minnow', ...bridgeParts(input.bridgeConfig ?? {}),
       env: Object.entries(input.bridgeConfig?.env ?? {}).map(([name, value]) => ({ name, value })) }] } : {}),
     keepStdinOpen: Boolean(input.acp) || kind === 'claude' && Boolean(input.sessionId || input.resumeId),
     shell: false, windowsHide: true, signal: input.signal,

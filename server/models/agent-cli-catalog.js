@@ -2,7 +2,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { runProcess } from '../process-runner.js';
-import { fetchCodexModelCatalog, clearCodexModelCatalogCache, resetCodexModelCatalogForTests } from './codex-cli-catalog.js';
+import {
+  fetchCodexModelCatalog, clearCodexModelCatalogCache, readCatalogSnapshot, resetCodexModelCatalogForTests, writeCatalogSnapshot,
+} from './codex-cli-catalog.js';
+import { getMinnowHome } from '../config/home.js';
 import { fetchClaudeModelCatalog, clearClaudeModelCatalogCache } from './claude-cli-catalog.js';
 import { applyAgentCliContextWindow } from './agent-cli-context.js';
 import {
@@ -242,15 +245,18 @@ export function parseCursorListModels(text) {
 }
 
 /** `agy models` prints `slug - Display Name` rows under "Available models:". */
-const ANTIGRAVITY_MODEL_LINE = /^([a-z0-9][a-z0-9._-]*)(?:\s+-\s+|\s{2,})(\S.*)$/i;
+const ANTIGRAVITY_MODEL_LINE = /^([a-z0-9][a-z0-9._-]*)(?:\s+-\s+|\t\s*|\s{2,})(\S.*)$/i;
+const ANTIGRAVITY_EFFORT = /-(low|medium|high|xhigh|max)$/i;
 
 /**
- * Parse `agy models` text into catalog entries. Effort is part of each slug
- * (`gemini-4-neon-high`), so every row is its own model with no effort picker.
+ * Parse `agy models` text into catalog entries. agy lists one tab-separated row
+ * per effort (`gemini-helium-high<TAB>Gemini Helium (High)`) while its sessions take
+ * the model and the effort apart, so those rows fold into one model with a
+ * reasoning control. The level agy lists first is the account's default.
  * @param {unknown} text
  */
 export function parseAntigravityModels(text) {
-  const rows = [];
+  const found = [];
   const seen = new Set();
   for (const raw of stripAnsiFromCliText(text).split(/\r?\n/)) {
     const line = raw.trim();
@@ -259,13 +265,26 @@ export function parseAntigravityModels(text) {
     if (!match || !/[a-z]/i.test(match[1]) || seen.has(match[1])) continue;
     seen.add(match[1]);
     const label = match[2].replace(/\s+\((?:default|current)\)\s*$/i, '').trim();
-    const text = `${match[1]} ${label}`;
+    const effort = ANTIGRAVITY_EFFORT.exec(match[1])?.[1].toLowerCase();
+    found.push({ slug: match[1], label, effort, base: effort ? match[1].slice(0, -effort.length - 1) : match[1] });
+  }
+  const order = ['low', 'medium', 'high', 'xhigh', 'max'];
+  const rows = [];
+  const folded = new Set();
+  for (const entry of found) {
+    const levels = found.filter(row => row.base === entry.base && row.effort).map(row => row.effort);
+    const fold = levels.length > 1;
+    if (fold && (!entry.effort || folded.has(entry.base))) continue;
+    if (fold) folded.add(entry.base);
+    const id = fold ? entry.base : entry.slug;
+    const label = fold ? entry.label.replace(/\s*\([^()]*\)\s*$/, '') : entry.label;
     rows.push({
-      id: match[1],
+      id,
       ...(label ? { display_name: label } : {}),
-      // Antigravity documents 512K for Gemini Neon and Helium; others use the default window.
-      max_context_length: /\b1m\b/i.test(text) ? 1_000_000 : /\b(?:neon|helium)\b/i.test(text) ? 512_000 : 200_000,
-      reasoning: 'none',
+      // agy's sessions report a 1,048,576-token window for Gemini Helium and Hydrogen.
+      // Its docs give Neon 512K; anything else keeps the default until it is known.
+      max_context_length: /\b(?:helium|hydrogen)\b/i.test(`${id} ${label}`) ? 1_048_576 : /\bneon\b/i.test(`${id} ${label}`) ? 512_000 : 200_000,
+      reasoning: fold ? { allowed_options: order.filter(level => levels.includes(level)), default: levels[0] } : 'none',
     });
   }
   return rows;
@@ -365,7 +384,7 @@ export function listAgentCliModels(providerId, options = {}) {
     state: 'loaded',
     owned_by: kind === 'claude' ? 'anthropic' : kind === 'codex' ? 'openai' : kind === 'antigravity' ? 'google' : 'cursor',
     api: 'agent-cli-v1',
-    catalogVision: kind !== 'cursor' && kind !== 'antigravity',
+    catalogVision: kind !== 'cursor',
     reasoning: entry.reasoning === 'adaptive'
       ? { ...REASONING[kind], ...(reasoningDefault ? { default: reasoningDefault,
         allowed_options: REASONING[kind].allowed_options.filter(value => value !== 'off') } : {}) }
@@ -431,17 +450,26 @@ export async function listAgentCliModelsWithConfig(providerId, options = {}) {
     const text = typeof options.listModelsText === 'string'
       ? options.listModelsText
       : await fetchCursorListModelsText(options, 'antigravity');
-    const parsed = parseAntigravityModels(text);
+    let parsed = parseAntigravityModels(text);
+    if (typeof options.listModelsText !== 'string') {
+      // Signed out, `agy models` lists nothing. Keep the last list so a chat on
+      // one of those models still reaches agy and gets its sign-in error.
+      const snapshot = path.join(getMinnowHome(), 'models-runtime', 'antigravity-catalog-v1.json');
+      if (parsed.length) await writeCatalogSnapshot(snapshot, 'antigravity', parsed).catch(() => {});
+      else parsed = await readCatalogSnapshot(snapshot, 'antigravity') ?? [];
+    }
     if (parsed.length === 0) return applyContext(staticRows);
-    // `auto` stays first: it follows the model selected in Antigravity itself.
-    return applyContext([...staticRows, ...parsed.filter(entry => entry.id !== 'auto').map((entry) => ({
+    // `auto` stays first: agy picks its default model for the account, so it
+    // gets the smallest window that pick could have.
+    const autoContext = Math.min(...parsed.map(entry => entry.max_context_length));
+    return applyContext([...staticRows.map(row => ({ ...row, max_context_length: autoContext })), ...parsed.filter(entry => entry.id !== 'auto').map((entry) => ({
       ...entry,
       type: 'llm',
       state: 'loaded',
       owned_by: 'google',
       api: 'agent-cli-v1',
-      catalogVision: false,
-      reasoning: REASONING.antigravity,
+      catalogVision: true,
+      reasoning: typeof entry.reasoning === 'object' ? entry.reasoning : REASONING.antigravity,
     }))]);
   }
   if (providerId !== CODEX_CLI_ID) return applyContext(staticRows);

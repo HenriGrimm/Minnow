@@ -77,7 +77,7 @@ export const providerChoiceStep: OnboardingStep = {
 
     grid.appendChild(createChoiceCard({
       title: 'Subscriptions',
-      description: 'Use Claude Code, Codex, or Cursor with your existing account.',
+      description: 'Use Claude Code, Codex, Cursor, or Antigravity with your existing account.',
       selected: ctx.providerPath === 'cli',
       onSelect: () => choosePath('cli', actions),
     }));

@@ -113,7 +113,7 @@ describe('agent CLI provider seam and static catalog', () => {
         assert.equal(row.state, 'loaded');
         assert.equal(row.api, 'agent-cli-v1');
         assert.ok(row.max_context_length > 0);
-        assert.equal(row.catalogVision, kind !== 'cursor' && kind !== 'antigravity');
+        assert.equal(row.catalogVision, kind !== 'cursor');
         assert.ok(Array.isArray(row.reasoning.allowed_options));
       }
       const capabilities = agentCliCapabilityPatches(providerId);
@@ -121,7 +121,7 @@ describe('agent CLI provider seam and static catalog', () => {
       for (const cap of Object.values(capabilities)) {
         assert.equal(cap.tools, true);
         assert.equal(cap.streaming, true);
-        assert.equal(cap.vision, kind !== 'cursor' && kind !== 'antigravity');
+        assert.equal(cap.vision, kind !== 'cursor');
         assert.equal(cap.api, 'agent-cli-v1');
       }
     }

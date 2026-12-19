@@ -147,3 +147,47 @@ test('shutdown stops live attempts immediately and prevents late process startup
   await closed;
   assert.equal(late.children.length, 0);
 });
+
+const PLAN_PROMPT = names => `\nSelect a plan for person@example.com:\n${names.map((name, i) => `  ${i + 1}. ${name}\n`).join('')}Enter plan number (1-${names.length}, or q to cancel): `;
+
+async function antigravityAtPlan() {
+  const kit = harness();
+  const flow = await kit.service.start('antigravity');
+  const child = kit.children[0];
+  let input = '';
+  child.stdin.on('data', chunk => { input += chunk; });
+  child.stdout.write('https://accounts.google.com/o/oauth2/auth?state=test\n');
+  kit.service.submit('antigravity', flow.id, 'code');
+  return { ...kit, flow, child, input: () => input };
+}
+
+test('Antigravity answers the plan prompt itself when the account has one plan', async () => {
+  const { service, flow, child, input } = await antigravityAtPlan();
+  const prompt = PLAN_PROMPT(['Antigravity Starter Quota']);
+  child.stdout.write(prompt.slice(0, 40));
+  assert.equal(input(), 'code\n');
+  child.stdout.write(prompt.slice(40));
+  assert.equal(input(), 'code\n1\n');
+  assert.equal(service.poll('antigravity', flow.id).acceptsCode, false);
+  // Refused once: show it rather than answering forever.
+  child.stdout.write(prompt);
+  assert.equal(input(), 'code\n1\n');
+  assert.deepEqual(service.poll('antigravity', flow.id).choices, [{ id: '1', label: 'Antigravity Starter Quota' }]);
+  child.emit('close', 0);
+  await tick();
+  assert.equal(service.poll('antigravity', flow.id).state, 'signed-in');
+});
+
+test('Antigravity offers several plans as choices without exposing the account', async () => {
+  const { service, flow, child, input } = await antigravityAtPlan();
+  child.stdout.write(PLAN_PROMPT(['Google AI Ultra', 'Antigravity Starter Quota']));
+  const waiting = service.poll('antigravity', flow.id);
+  assert.deepEqual(waiting.choices.map(row => row.label), ['Google AI Ultra', 'Antigravity Starter Quota']);
+  assert.equal(waiting.acceptsCode, false);
+  assert.equal(JSON.stringify(waiting).includes('person@'), false);
+  assert.throws(() => service.submit('antigravity', flow.id, 'code'));
+  assert.throws(() => service.choose('antigravity', flow.id, '3'));
+  assert.equal(service.choose('antigravity', flow.id, '2').choices, null);
+  assert.equal(input(), 'code\n2\n');
+  assert.throws(() => service.choose('antigravity', flow.id, '2'));
+});

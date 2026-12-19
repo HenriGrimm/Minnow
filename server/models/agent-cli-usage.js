@@ -5,9 +5,10 @@ import { codexSourceHome } from '../generations/agent-cli/codex-auth.js';
 import { getAgentCliProviderConfig } from '../providers/store.js';
 import { readCodexAccountUsage } from './codex-cli-usage.js';
 import { CliUsageError, readClaudeUsageCredentials, readClaudeAccountUsage } from './claude-cli-usage.js';
+import { readAntigravityAccountUsage } from './antigravity-cli-usage.js';
 import { readCursorUsageCredentials, readCursorAccountUsage } from './cursor-cli-usage.js';
 
-const NAMES = { codex: 'Codex', claude: 'Claude', cursor: 'Cursor' };
+const NAMES = { codex: 'Codex', claude: 'Claude', cursor: 'Cursor', antigravity: 'Antigravity' };
 
 const TTL_MS = 60_000;
 const MAX_STALE_MS = 60 * 60_000;
@@ -25,6 +26,8 @@ async function loadCredentials(kind, options) {
     const credentials = await readClaudeUsageCredentials(options);
     return { key: identity.update(credentials.token).digest('hex'), credentials };
   }
+  // The login is in the OS keyring; only the CLI can tell accounts apart.
+  if (kind === 'antigravity') return { key: identity.digest('hex'), credentials: null };
   if (kind === 'cursor') {
     const credentials = await readCursorUsageCredentials(options);
     const accountScope = credentials.accountKey && identity.copy().update(credentials.accountKey).digest('hex');
@@ -73,6 +76,7 @@ export function createAgentCliUsageService(deps = {}) {
   const now = deps.now ?? Date.now;
   const credentials = deps.loadCredentials ?? loadCredentials;
   const read = deps.readUsage ?? ((kind, login, options) => kind === 'codex' ? readCodexAccountUsage(options)
+    : kind === 'antigravity' ? readAntigravityAccountUsage(options)
     : kind === 'cursor' ? readCursorAccountUsage(login, options) : readClaudeAccountUsage(login, options));
   const cache = new Map();
   const inflight = new Map();

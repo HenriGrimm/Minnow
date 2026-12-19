@@ -6,7 +6,7 @@
 
 ## Setup screen
 
-- **Subscriptions** finds Claude Code, Codex and Cursor. Sign in to one, then select **Use Claude Code** (or the agent you signed in to) under **Use for new chats**.
+- **Subscriptions** finds Claude Code, Codex, Cursor and Antigravity. Sign in to one, then select **Use Claude Code** (or the agent you signed in to) under **Use for new chats**.
 - **Run with Minnow** recommends one model that fits this computer. Select **Download and start** to download and run it, or open **Choose a different model** to pick another model that fits. To use model files you already have, open **Use existing model storage**.
 - **Cloud API**: choose a provider, paste its API key, then select **Test and save**. Choose **Custom** to enter the base URL of another OpenAI-compatible service.
 - **Local server** connects to LM Studio, Ollama or another server already running on this computer.

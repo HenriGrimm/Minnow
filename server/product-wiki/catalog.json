@@ -22,7 +22,7 @@
         "Keep work running or quit"
       ],
       "section": "Get started",
-      "hash": "7938d89d4784f49a9f4f872ac01668068068121807e4cabb5d60a603b3015ec9"
+      "hash": "0470ac851b7179597f7d27300f2a39dfeed1cd963b7499f8f65ff95d7aa08b33"
     },
     {
       "path": "documentation/manual/get-started/connect-a-model.md",
@@ -37,7 +37,7 @@
         "When the picker stays empty"
       ],
       "section": "Get started",
-      "hash": "0d7b150441f3e7f125ee05d06fc5fd66fbcbc85932ccecd02172340a674baa85"
+      "hash": "52031b69e0ac54816d2f9a79024b3468bd950bd00e55deb8f837c1f6cff16e88"
     },
     {
       "path": "documentation/manual/get-started/first-chat.md",
@@ -99,7 +99,7 @@
         "Return to earlier work"
       ],
       "section": "Chat",
-      "hash": "e70d9c8e8dff09bfc757a5ea7fa1eda8f40521289f7999d7f382f1026c6f374f"
+      "hash": "bed2fdcbde50ef027aaa8f25d16a06ae83a553df726b59b0adc532d7c2b5ffbb"
     },
     {
       "path": "documentation/manual/chat/persistent-agent-chats.md",
@@ -179,7 +179,7 @@
         "Usage and cost"
       ],
       "section": "Apps",
-      "hash": "344f3e1cabe87bee5e0eefbd7dc261641379821eaa0c3e4f04f629a744b0ef71"
+      "hash": "8cc4ae2b0209a5d55453b9083b6b16549ac5a38e43a4a6a802ce53c40feb1b70"
     },
     {
       "path": "documentation/manual/apps/issues.md",

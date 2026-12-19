@@ -4,6 +4,13 @@ import { cliHash } from './checkpoints.js';
 
 const MAX_NATIVE_TOOL_RECOVERIES = 2;
 
+/** Text, or the text and image blocks `buildAgentCliPrompt` returns, as ACP content. */
+function acpContent(content) {
+  if (typeof content === 'string') return [{ type: 'text', text: content }];
+  return content.map(part => part.type === 'image'
+    ? { type: 'image', mimeType: part.source.media_type, data: part.source.data } : { type: 'text', text: part.text });
+}
+
 /**
  * One ACP agent session whose only tools are Minnow's, reached through the
  * MCP bridge. Output rows use the stream-json shape the agent translator reads.
@@ -17,6 +24,7 @@ const MAX_NATIVE_TOOL_RECOVERIES = 2;
  * - `unnamedMcpCall(update)`: true for a tool row that names its tool later.
  * - `prepareSession(rpc, { sessionId, result, invocation, signal })`: confirm or
  *   select the model (and effort) once a session is created or loaded.
+ * - `usage(update)`: optional; token usage of one model request, from a `usage_update`.
  * - `mapError(error)`: optional rewrite of a preflight RPC error (sign-in messages).
  */
 export async function openAcpAgent(invocation, profile, { tools = [], saved, onNativeData, signal } = {}) {
@@ -31,7 +39,7 @@ export async function openAcpAgent(invocation, profile, { tools = [], saved, onN
     if (row.method === 'session/request_permission' && row.params?.sessionId === sessionId) {
       const call = row.params.toolCall;
       const known = ledger.findLast(entry => entry.toolId === call?.toolCallId);
-      const identity = { title: known?.title, rawInput: known?.input, ...call };
+      const identity = { name: known?.name, title: known?.title, rawInput: known?.input, ...call };
       if (!stopping && !activePrompt?.rejection && profile.permissionAllowed({ toolCall: identity }, names)) {
         const allow = row.params.options?.find(option => option.kind === 'allow_once');
         if (allow) { await rpc.respond(row.id, { outcome: { outcome: 'selected', optionId: allow.optionId } }); return; }
@@ -69,14 +77,16 @@ export async function openAcpAgent(invocation, profile, { tools = [], saved, onN
     activePrompt.cancellation = rpc.notify('session/cancel', { sessionId });
     void activePrompt.cancellation.catch(fail);
   }
-  async function prompt(text, sendSignal) {
+  async function prompt(content, sendSignal) {
+    let blocks = acpContent(content);
     for (let recoveries = 0; !stopping && !failure && !sendSignal?.aborted; recoveries++) {
       const turn = {};
       activePrompt = turn;
-      record({ role: 'user', text });
+      record({ role: 'user', text: blocks.filter(block => block.type === 'text').map(block => block.text).join('') });
+      profile.startPrompt?.();
       let result;
       try {
-        result = await rpc.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] }, { signal: sendSignal, timeoutMs: 0 });
+        result = await rpc.request('session/prompt', { sessionId, prompt: blocks }, { signal: sendSignal, timeoutMs: 0 });
       } catch (error) {
         // Some agents acknowledge cancellation with the JSON-RPC cancelled
         // error rather than a PromptResponse. Other failures remain terminal.
@@ -90,7 +100,7 @@ export async function openAcpAgent(invocation, profile, { tools = [], saved, onN
         if (recoveries >= MAX_NATIVE_TOOL_RECOVERIES) {
           throw new Error(`${turn.rejection} ${name} exceeded ${MAX_NATIVE_TOOL_RECOVERIES} recovery attempts.`);
         }
-        text = `${turn.rejection}\nContinue the original task using only the advertised tools from the minnow MCP server. Do not use native ${name} tools. Keep completed work and tool results; do not repeat successful calls.`;
+        blocks = acpContent(`${turn.rejection}\nContinue the original task using only the advertised tools from the minnow MCP server. Do not use native ${name} tools. Keep completed work and tool results; do not repeat successful calls.`);
         continue;
       }
       if (result.stopReason !== 'end_turn') throw new Error(`${name} prompt stopped (${result.stopReason}).`);
@@ -108,7 +118,12 @@ export async function openAcpAgent(invocation, profile, { tools = [], saved, onN
       if (previous) Object.assign(previous, row); else ledger.push(row);
     } else ledger.push(row);
   }
-  function digest() { return cliHash(ledger.map(({ toolId, ...row }) => row)); }
+  // Fixed field order: a live call learns its status before its output, while a
+  // loaded one reports both in one row. The order must not change the digest.
+  function digest() {
+    return cliHash(ledger.map(({ role, text, title, kind, input, status, output }) =>
+      role ? { role, text } : { title, kind, input, status, output }));
+  }
   rpc.subscribe(row => {
     if (row.method !== 'session/update') return;
     const p = row.params ?? {}, u = p.update ?? {};
@@ -123,6 +138,9 @@ export async function openAcpAgent(invocation, profile, { tools = [], saved, onN
         if (!loading && started && !activePrompt?.rejection) emit({ type: 'assistant', message: { content: [{ type: 'text', text: u.content.text }] } });
       } else if (type === 'agent_thought_chunk') {
         if (!loading && started && u.content?.type === 'text') emit({ type: 'thinking', text: u.content.text });
+      } else if (type === 'usage_update') {
+        const usage = !loading && started ? profile.usage?.(u) : null;
+        if (usage) emit({ type: 'usage', usage });
       } else if (type === 'tool_call' || type === 'tool_call_update') {
         // Check every identity the agent reports, not only the first row: an
         // MCP placeholder can stay unnamed until a later tool_call_update.
@@ -131,7 +149,7 @@ export async function openAcpAgent(invocation, profile, { tools = [], saved, onN
           rejectNativeTool(u);
         }
         const known = ledger.findLast(entry => entry.toolId === u.toolCallId);
-        record({ ...(known ?? {}), toolId: u.toolCallId, ...(u.title ? { title: u.title } : {}),
+        record({ ...(known ?? {}), toolId: u.toolCallId, ...(u.name ? { name: u.name } : {}), ...(u.title ? { title: u.title } : {}),
           ...(u.kind ? { kind: u.kind } : {}), ...(u.rawInput != null ? { input: u.rawInput } : {}),
           ...(u.rawOutput != null ? { output: u.rawOutput } : {}), ...(u.status ? { status: u.status } : {}) });
       }

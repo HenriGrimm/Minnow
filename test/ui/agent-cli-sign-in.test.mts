@@ -135,3 +135,29 @@ test('browser open failure offers the same full URL and one failed poll keeps th
   assert.equal(await result, true);
   assert.equal(cancelled, false);
 });
+
+test('Antigravity opens the code box first and offers account plans as buttons', async () => {
+  const sent: Array<string | undefined> = [];
+  const choices = [{ id: '1', label: 'Google AI Ultra' }, { id: '2', label: 'Antigravity Starter Quota' }];
+  let polls = 0;
+  let finish!: (value: AgentCliLogin) => void;
+  view = createAgentCliSignIn('antigravity', 'Antigravity', { retry() {}, request: async (_kind, action, options) => {
+    if (action === 'start') return flow({ acceptsCode: true });
+    if (action === 'choose') { sent.push(options?.choice); finish(flow({ state: 'signed-in', verificationUrl: null })); return flow(); }
+    if (++polls === 1) return flow({ acceptsCode: false, verificationUrl: null, choices });
+    return new Promise(resolve => { finish = resolve; });
+  } });
+  document.body.append(view.root);
+  const result = view.start();
+  assert.equal(view.root.querySelector('details')!.open, true);
+  await tick();
+  await tick();
+  const group = view.root.querySelector('[role="group"]') as HTMLElement;
+  assert.equal(group.hidden, false);
+  assert.match(view.root.textContent!, /Choose the plan/);
+  await new Promise(resolve => setTimeout(resolve, 1050));
+  group.querySelectorAll('button')[1].click();
+  assert.equal(await result, true);
+  assert.deepEqual(sent, ['2']);
+  assert.equal(group.hidden, true);
+});

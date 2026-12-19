@@ -145,7 +145,7 @@ test('the Subscriptions step shows one heading and one intro; the Models page ke
     assert.deepEqual([...container.querySelectorAll('h2')].map((h) => h.textContent), ['Subscriptions']);
     assert.equal(container.querySelectorAll('.models-lead').length, 0);
     assert.deepEqual([...container.querySelectorAll('.mn-onboarding-step-desc')].map((p) => p.textContent),
-      ['Sign in with Claude Code, Codex or Cursor, then turn on the one you want to use.']);
+      ['Sign in with Claude Code, Codex, Cursor or Antigravity, then turn on the one you want to use.']);
     if (typeof cleanup === 'function') cleanup();
     await mountCliPanel({ container: models, onStatusChange() {} });
     assert.deepEqual([...models.querySelectorAll('h2')].map((h) => h.textContent), ['Subscriptions']);

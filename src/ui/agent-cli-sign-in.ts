@@ -80,10 +80,16 @@ export function createAgentCliSignIn(kind: AgentCliKind, label: string, options:
   codeError.setAttribute('role', 'alert');
   form.append(codeLabel, submit, codeError);
   fallback.append(summary, form);
+  const plans = document.createElement('div');
+  plans.className = 'cli-sign-in__actions';
+  plans.setAttribute('role', 'group');
+  plans.setAttribute('aria-label', `${label} plan`);
+  plans.hidden = true;
+  let planKey = '';
   const note = document.createElement('p');
   note.className = 'cli-sign-in__note';
   note.textContent = `Sign in directly with ${label}. Your login stays in the CLI’s credential store on this computer.`;
-  root.append(heading, steps, message, deviceCode, actions, browserStatus, fallback, note);
+  root.append(heading, steps, message, deviceCode, plans, actions, browserStatus, fallback, note);
   let disposed = false;
   let flow: AgentCliLogin | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -98,6 +104,37 @@ export function createAgentCliSignIn(kind: AgentCliKind, label: string, options:
     browserStatus.hidden = !text;
   }
 
+  function renderPlans(choices: AgentCliLogin['choices']): void {
+    plans.hidden = !choices?.length;
+    // Polls repeat the same choices; keep the buttons so focus survives.
+    const key = choices?.length ? JSON.stringify(choices) : '';
+    if (key === planKey) return;
+    planKey = key;
+    plans.replaceChildren(...(choices ?? []).map(choice => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'models-inline-btn';
+      button.textContent = choice.label;
+      button.addEventListener('click', () => void choosePlan(choice.id));
+      return button;
+    }));
+  }
+
+  async function choosePlan(choice: string): Promise<void> {
+    if (!flow) return;
+    const attempt = revision;
+    const buttons = [...plans.querySelectorAll('button')];
+    for (const button of buttons) button.disabled = true;
+    reportBrowserStatus('');
+    try {
+      await request(kind, 'choose', { id: flow.id, choice, signal: controller?.signal });
+    } catch {
+      if (disposed || attempt !== revision) return;
+      for (const button of buttons) button.disabled = false;
+      reportBrowserStatus('Could not send that choice. Try again.');
+    }
+  }
+
   function render(): void {
     const state = flow?.state ?? 'starting';
     const terminal = ['signed-in', 'failed', 'cancelled'].includes(state);
@@ -106,12 +143,13 @@ export function createAgentCliSignIn(kind: AgentCliKind, label: string, options:
       : state === 'failed' ? 'Sign-in needs another try'
         : state === 'cancelled' ? 'Sign-in cancelled' : `Connect ${label}`;
     message.textContent = flow?.error ?? (state === 'starting' ? 'Preparing your secure sign-in page…'
-      : state === 'waiting' ? 'Continue in your browser. This page updates when you finish.'
+      : state === 'waiting' ? (flow?.choices?.length ? 'Choose the plan to use with this account.' : 'Continue in your browser. This page updates when you finish.')
         : state === 'verifying' ? 'Checking your login…'
           : state === 'signed-in' ? 'Your account is ready to use in Minnow.' : 'You can start again whenever you are ready.');
     link.hidden = copyLink.hidden = !flow?.verificationUrl || state !== 'waiting';
     if (flow?.verificationUrl && !link.hidden) link.href = flow.verificationUrl;
-    else { link.removeAttribute('href'); reportBrowserStatus(''); }
+    else { link.removeAttribute('href'); if (!flow?.choices?.length) reportBrowserStatus(''); }
+    renderPlans(state === 'waiting' ? flow?.choices : null);
     deviceCode.textContent = flow?.code ? `Enter this code in your browser: ${flow.code}` : '';
     deviceCode.hidden = !flow?.code || terminal;
     cancel.hidden = terminal;
@@ -225,7 +263,7 @@ export function createAgentCliSignIn(kind: AgentCliKind, label: string, options:
       root.hidden = false;
       flow = null;
       pollFailures = 0;
-      fallback.open = false;
+      fallback.open = codeFirst;
       codeError.textContent = '';
       controller = new AbortController();
       render();

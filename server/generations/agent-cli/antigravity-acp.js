@@ -9,37 +9,27 @@ const EFFORT_NAMES = Object.freeze({
   none: ['none', 'off'], low: ['low'], medium: ['medium'], high: ['high'],
   xhigh: ['xhigh', 'extra', 'extra-high', 'extra_high', 'extra high'], max: ['max', 'maximum'],
 });
-const SERVER_KEYS = ['serverName', 'server', 'mcpServer', 'mcpServerName', 'providerIdentifier'];
-const TOOL_KEYS = ['toolName', 'tool', 'mcpToolName'];
-// Antigravity names MCP tools `mcp_<server>_<tool>` internally; accept the
-// common ACP renderings of a server-qualified name, never a bare tool name.
-const QUALIFIED_TITLE = /^(?:mcp_minnow_|mcp__minnow__|minnow__|minnow\s*[:/›>]\s*|mcp:\s*minnow\s*[:/›>]\s*)([A-Za-z0-9_.-]+)$/i;
+const EFFORT_ORDER = ['none', 'low', 'medium', 'high', 'xhigh', 'max'];
+/** A tool agy registered directly: `name: "mcp_minnow_read_file"`, arguments in `rawInput`. */
+const REGISTERED_TOOL = /^mcp_minnow_([A-Za-z0-9_.-]+)$/;
 
-function identityFields(source) {
-  if (!source || typeof source !== 'object') return {};
-  const server = SERVER_KEYS.map(key => source[key]).find(value => typeof value === 'string');
-  const tool = TOOL_KEYS.map(key => source[key]).find(value => typeof value === 'string');
-  return { server, tool };
-}
-
-/** True only when the call names the minnow MCP server and an exposed tool. */
+/**
+ * True only for an exposed tool of the minnow MCP server. `name` is the tool agy
+ * runs; `title` and `rawInput` can carry text the model wrote, so on their own
+ * they prove nothing. agy 1.6 reports either of:
+ * - `name: "mcp_minnow_<tool>"`, `title: "Run mcp_minnow_<tool>"`
+ * - `name: "call_mcp_tool"`, `rawInput: { ServerName, ToolName, Arguments }`
+ */
 export function antigravityPermissionAllowed(params, names) {
   const call = params?.toolCall;
-  const sources = [call?.rawInput, call?._meta, call?._meta?.antigravity].map(identityFields);
-  const named = sources.filter(row => row.server != null || row.tool != null);
-  if (named.length) {
-    // Every identity the call carries must agree: a second server name wins nothing.
-    return named.every(row => (row.server == null || row.server === 'minnow') && (row.tool == null || names.has(row.tool)))
-      && named.some(row => row.server === 'minnow') && named.some(row => row.tool != null);
-  }
-  const title = typeof call?.title === 'string' ? call.title.trim() : '';
-  const match = QUALIFIED_TITLE.exec(title);
+  if (call?.name === 'call_mcp_tool') return call.rawInput?.ServerName === 'minnow' && names.has(call.rawInput?.ToolName);
+  const match = typeof call?.name === 'string' ? REGISTERED_TOOL.exec(call.name) : null;
   return Boolean(match && names.has(match[1]));
 }
 
 /** A first `tool_call` row with no title and no input names its tool in a later update. */
 export function antigravityUnnamedMcpCall(update) {
-  return update?.sessionUpdate === 'tool_call' && !update.title
+  return update?.sessionUpdate === 'tool_call' && !update.title && !update.name
     && (update.rawInput == null || (typeof update.rawInput === 'object' && Object.keys(update.rawInput).length === 0));
 }
 
@@ -77,11 +67,35 @@ function currentModel(result) {
   return option?.currentValue ?? result?.models?.currentModelId;
 }
 
-/** Pick the `thought_level` value Antigravity lists for an effort. */
+/** Pick the `thought_level` value Antigravity lists for an effort, or the nearest one (lower first). */
 export function antigravityEffortValue(effort, result) {
   const option = (Array.isArray(result?.configOptions) ? result.configOptions : []).find(row => row?.id === 'thought_level');
-  const names = EFFORT_NAMES[effort] ?? [effort];
-  return selectOptions(option).find(row => names.some(name => same(row.value, name) || same(row.name, name)))?.value ?? null;
+  const valueOf = level => selectOptions(option).find(row => (EFFORT_NAMES[level] ?? [level])
+    .some(name => same(row.value, name) || same(row.name, name)))?.value;
+  const index = EFFORT_ORDER.indexOf(effort);
+  const order = index < 0 ? [effort] : [...EFFORT_ORDER.slice(0, index + 1).reverse(), ...EFFORT_ORDER.slice(index + 1)];
+  return order.map(valueOf).find(value => value != null) ?? null;
+}
+
+/**
+ * `turnUsage` grows over a prompt; the growth since the last update is one model
+ * request. `inputTokens` leaves out cached tokens and `outputTokens` includes thoughts.
+ */
+export function createAntigravityUsageReader() {
+  let previous = {};
+  return {
+    reset() { previous = {}; },
+    read(update) {
+      const turn = update?._meta?.antigravity?.turnUsage;
+      if (!turn || typeof turn !== 'object') return null;
+      const since = key => Math.max(0, (Number(turn[key]) || 0) - (Number(previous[key]) || 0));
+      const cached = since('cachedReadTokens');
+      const usage = { input_tokens: since('inputTokens') + cached + since('cachedWriteTokens'), output_tokens: since('outputTokens'),
+        cached_input_tokens: cached, reasoning_output_tokens: since('thoughtTokens') };
+      previous = turn;
+      return usage.input_tokens || usage.output_tokens ? usage : null;
+    },
+  };
 }
 
 const ANTIGRAVITY_PROFILE = Object.freeze({
@@ -109,7 +123,12 @@ const ANTIGRAVITY_PROFILE = Object.freeze({
     }
     const selected = invocation.selectedModel;
     const choice = antigravityModelChoice(selected, state);
-    if (!choice) return;
+    const setEffort = async effort => {
+      const value = effort ? antigravityEffortValue(effort, state) : null;
+      const option = state.configOptions?.find(row => row?.id === 'thought_level');
+      if (value && option?.currentValue !== value) await set('thought_level', value);
+    };
+    if (!choice) { await setEffort(invocation.selectedEffort); return; }
     if (!choice.value) throw new Error(`Antigravity does not offer the model "${selected}" for this account. Refresh the model list in Models → Subscriptions.`);
     if (currentModel(state) !== choice.value) {
       if (choice.via === 'config') await set('model', choice.value);
@@ -118,16 +137,13 @@ const ANTIGRAVITY_PROFILE = Object.freeze({
         state = { ...state, models: { ...state.models, currentModelId: choice.value } };
       }
     }
-    if (choice.effort) {
-      const value = antigravityEffortValue(choice.effort, state);
-      if (!value) throw new Error(`Antigravity does not offer ${choice.effort} effort for "${selected}".`);
-      await set('thought_level', value);
-    }
+    await setEffort(invocation.selectedEffort || choice.effort);
     const confirmed = currentModel(state);
     if (confirmed != null && confirmed !== choice.value) throw new Error('Antigravity ACP did not confirm the selected model.');
   },
 });
 
 export function openAntigravityAcp(invocation, options = {}) {
-  return openAcpAgent(invocation, ANTIGRAVITY_PROFILE, options);
+  const usage = createAntigravityUsageReader();
+  return openAcpAgent(invocation, { ...ANTIGRAVITY_PROFILE, startPrompt: usage.reset, usage: usage.read }, options);
 }

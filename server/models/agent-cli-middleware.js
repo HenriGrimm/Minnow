@@ -229,6 +229,7 @@ export async function handleAgentCliModelsRequest(req, res, pathname) {
         let flow;
         if (body.action === 'cancel') flow = await login.cancel(kind, body.id);
         else if (body.action === 'code') flow = login.submit(kind, body.id, body.code);
+        else if (body.action === 'choose') flow = login.choose(kind, body.id, body.choice);
         else if (body.action === 'start') {
           const { profile, secrets } = await getAgentCliProviderConfig(kind);
           const status = await getAgentCliStatus(kind);

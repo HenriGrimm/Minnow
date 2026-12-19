@@ -619,7 +619,7 @@ function render(): void {
     if (showHeading) {
       heading.append(
         el('h2', undefined, 'Subscriptions'),
-        el('p', 'models-lead', 'Use your existing Claude Code, Codex, or Cursor account in Minnow.'),
+        el('p', 'models-lead', 'Use your existing Claude Code, Codex, Cursor, or Antigravity account in Minnow.'),
       );
     }
     const scan = makeButton('Scan again');

@@ -25,19 +25,21 @@ export interface AgentCliLogin {
   verificationUrl: string | null;
   code: string | null;
   acceptsCode: boolean;
+  /** Account plans the CLI asks the user to pick from after browser approval. */
+  choices?: Array<{ id: string; label: string }> | null;
   error: string | null;
 }
 
 export async function agentCliLoginRequest(
   kind: AgentCliKind,
-  action: 'start' | 'poll' | 'cancel' | 'code',
-  options: { id?: string; code?: string; signal?: AbortSignal } = {},
+  action: 'start' | 'poll' | 'cancel' | 'code' | 'choose',
+  options: { id?: string; code?: string; choice?: string; signal?: AbortSignal } = {},
 ): Promise<AgentCliLogin> {
   const body = await requestJson<{ login: AgentCliLogin }>(
     `${cliUrl(kind, 'login')}${action === 'poll' ? `?id=${encodeURIComponent(options.id ?? '')}` : ''}`,
     { method: action === 'poll' ? 'GET' : 'POST', cache: 'no-store', signal: options.signal,
       ...(action === 'poll' ? {} : { headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, id: options.id, code: options.code }) }) },
+        body: JSON.stringify({ action, id: options.id, code: options.code, choice: options.choice }) }) },
   );
   return body.login;
 }

@@ -19,6 +19,25 @@ const LOGIN_HOSTS = {
   antigravity: ['accounts.google.com'],
 };
 
+/**
+ * Plans offered by `agy login` once the browser step is done:
+ *   Select a plan for <email>:
+ *     1. Antigravity Starter Quota
+ *   Enter plan number (1-1, or q to cancel):
+ * Returns null until the whole prompt has arrived. The email never leaves here.
+ * @param {string} output
+ */
+export function parseAntigravityPlanPrompt(output) {
+  const start = output.lastIndexOf('Select a plan for ');
+  if (start < 0) return null;
+  const prompt = output.slice(start);
+  const end = prompt.search(/Enter plan number \(/i);
+  if (end < 0) return null;
+  const choices = [...prompt.slice(0, end).matchAll(/^[ \t]*(\d{1,2})\.[ \t]+(\S[^\r\n]*)$/gm)]
+    .map(match => ({ id: match[1], label: match[2].trim().slice(0, 120) }));
+  return choices.length ? choices : null;
+}
+
 export function agentCliLoginUrl(kind, value) {
   try {
     const url = new URL(value);
@@ -39,13 +58,19 @@ export function createAgentCliLoginService({ resolveBin = resolveAgentCliBin, sp
   let shuttingDown = false;
   const snapshot = (session) => session ? {
     id: session.id, state: session.state, verificationUrl: session.verificationUrl,
-    code: session.code, acceptsCode: PASTED_CODE_KINDS.has(session.kind) && session.state === 'waiting',
+    code: session.code, choices: session.choices,
+    acceptsCode: PASTED_CODE_KINDS.has(session.kind) && session.state === 'waiting' && !session.choices && !session.planSent,
     error: session.error,
   } : null;
   const current = (kind, id) => {
     const session = sessions.get(kind);
     if (!session || session.id !== id) throw new Error('This sign-in attempt is no longer available. Start again.');
     return session;
+  };
+  const sendPlan = (session, choice) => {
+    session.choices = null;
+    session.planSent = true;
+    session.child.stdin.write(`${choice}\n`);
   };
   const pending = (session) => ['starting', 'waiting', 'verifying'].includes(session?.state);
 
@@ -57,7 +82,7 @@ export function createAgentCliLoginService({ resolveBin = resolveAgentCliBin, sp
     await previous?.stopped;
     const bin = await resolveBin({ kind: agentCliBinKind(kind), binPath: options.binPath });
     if (shuttingDown) throw new Error('Minnow is shutting down.');
-    const session = { id: randomUUID(), kind, state: 'starting', verificationUrl: null, code: null, error: null };
+    const session = { id: randomUUID(), kind, state: 'starting', verificationUrl: null, code: null, choices: null, planSent: false, error: null };
     sessions.set(kind, session);
     const runEnv = applyAgentCliCaptureEnv(env, bin.command);
     if (kind === 'claude') runEnv.DISABLE_AUTOUPDATER = '1';
@@ -80,6 +105,7 @@ export function createAgentCliLoginService({ resolveBin = resolveAgentCliBin, sp
       output = partial.stdout = partial.stderr = '';
       session.verificationUrl = null;
       session.code = null;
+      session.choices = null;
       clearTimeout(session.timer);
     };
     session.clear = clear;
@@ -101,6 +127,16 @@ export function createAgentCliLoginService({ resolveBin = resolveAgentCliBin, sp
         if (url) { session.verificationUrl = url; session.state = 'waiting'; }
       }
       partial[stream] = buffer.match(/\S+$/)?.[0] ?? '';
+      const plans = kind === 'antigravity' ? parseAntigravityPlanPrompt(output) : null;
+      if (plans) {
+        // Each prompt is answered once; a repeated prompt arrives as new output.
+        output = '';
+        session.state = 'waiting';
+        session.verificationUrl = null;
+        session.choices = plans;
+        // A single plan is no choice. Ask only if the CLI did not accept it.
+        if (plans.length === 1 && !session.planSent) sendPlan(session, plans[0].id);
+      }
       const code = output.match(/(?:code[:\s]+)[`'"\s]*([A-Z0-9]{4}-[A-Z0-9]{4})(?![A-Z0-9])/i)?.[1];
       if (code && !PASTED_CODE_KINDS.has(kind)) session.code = code;
     };
@@ -150,12 +186,20 @@ export function createAgentCliLoginService({ resolveBin = resolveAgentCliBin, sp
     poll(kind, id) { return snapshot(current(kind, id)); },
     submit(kind, id, code) {
       const session = current(kind, id);
-      if (!PASTED_CODE_KINDS.has(kind) || session.state !== 'waiting') throw new Error('This sign-in is not waiting for a code.');
+      if (!snapshot(session).acceptsCode) throw new Error('This sign-in is not waiting for a code.');
       // Antigravity also accepts the whole callback URL, which can run long.
       if (typeof code !== 'string' || !code.trim() || code.length > 4096 || /[\r\n\0]/.test(code)) {
         throw new Error('Paste the sign-in code from your browser.');
       }
       session.child.stdin.write(`${code.trim()}\n`);
+      return snapshot(session);
+    },
+    choose(kind, id, choice) {
+      const session = current(kind, id);
+      if (session.state !== 'waiting' || !session.choices?.some(row => row.id === choice)) {
+        throw new Error('This sign-in is not waiting for that plan.');
+      }
+      sendPlan(session, choice);
       return snapshot(session);
     },
     async cancel(kind, id) {

@@ -33,7 +33,7 @@ When a turn fails, a card at the end of the chat says what happened and how to r
 
 | Card | What to do |
 | --- | --- |
-| **Signed out** | Select **Sign in** to renew your Claude Code, Codex or Cursor login in place, then **Try again now**. |
+| **Signed out** | Select **Sign in** to renew your Claude Code, Codex, Cursor or Antigravity login in place, then **Try again now**. |
 | **Out of usage** | Select **Try again now** to try anyway, or **Try again automatically** to have Minnow try again when the allowance resets. Minnow must stay open for the automatic retry. You can also pick another model in the composer. |
 | **Busy or unreachable provider** | Wait a moment, check the provider under **Models** if needed, then retry. |
 | **Credentials, model or conversation length** | Fix the API key under **Models → Providers**, pick another model, or start a new chat with a short handover, then retry. |

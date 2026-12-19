@@ -32,6 +32,13 @@ createInterface({ input: process.stdin }).on('line', async line => {
   } else if (row.method?.startsWith('session/') && row.method !== 'session/cancel' && signedOut) {
     send({ id: row.id, error: { code: -32000, message: 'Authentication required' } });
   } else if (row.method === 'session/new') respond(sessionResult());
+  else if (row.method === 'session/load') {
+    // agy replays a finished call as one `tool_call` row, with status and output together.
+    update({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'TOOL' } });
+    update({ sessionUpdate: 'tool_call', toolCallId: 'mcp-1', name: 'mcp_minnow_read_file', title: 'Run mcp_minnow_read_file', kind: 'other', rawInput: { path: 'a', toolSummary: 'Read a' }, rawOutput: 'contents', status: 'completed' });
+    update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: process.env.AGY_CHANGED_HISTORY ? 'Changed.' : 'Tool selected.' } });
+    respond(sessionResult());
+  }
   else if (row.method === 'session/set_mode') { mode = p.modeId; respond({}); }
   else if (row.method === 'session/set_config_option') {
     if (p.configId === 'model') model = p.value;
@@ -43,25 +50,28 @@ createInterface({ input: process.stdin }).on('line', async line => {
     const text = p.prompt[0].text;
     if (text.includes('NATIVE') && !text.startsWith('Antigravity rejected')) {
       pending = row.id;
-      update({ sessionUpdate: 'tool_call', toolCallId: 'native-1', title: 'run_command', kind: 'execute', status: 'pending', rawInput: { CommandLine: 'touch forbidden' } });
+      update({ sessionUpdate: 'tool_call', toolCallId: 'native-1', name: 'run_command', title: 'touch forbidden', kind: 'execute', status: 'pending', rawInput: { CommandLine: 'touch forbidden' } });
       send({ id: 99, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId: 'native-1' },
         options: [{ kind: 'allow_once', optionId: 'allow' }, { kind: 'reject_once', optionId: 'deny' }] } });
       return;
     }
     if (text.includes('TOOL')) {
-      update({ sessionUpdate: 'tool_call', toolCallId: 'mcp-1', title: 'mcp_minnow_read_file', kind: 'other', status: 'pending', rawInput: { path: 'a' } });
+      update({ sessionUpdate: 'tool_call', toolCallId: 'mcp-1', name: 'mcp_minnow_read_file', title: 'Run mcp_minnow_read_file', kind: 'other', status: 'pending', rawInput: { path: 'a', toolSummary: 'Read a' } });
       send({ id: 98, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId: 'mcp-1' },
         options: [{ kind: 'allow_once', optionId: 'allow' }, { kind: 'reject_once', optionId: 'deny' }] } });
       pending = row.id;
       return;
     }
+    const turnUsage = (inputTokens, cachedReadTokens, outputTokens, thoughtTokens) => update({ sessionUpdate: 'usage_update', used: 0, size: 1048576,
+      _meta: { antigravity: { turnUsage: { inputTokens, outputTokens, cachedReadTokens, cachedWriteTokens: 0, thoughtTokens } } } });
+    if (text.includes('USAGE')) { turnUsage(100, 0, 20, 5); turnUsage(110, 100, 50, 9); }
     update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking.' } });
     update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `Reply with ${model}/${thought}.` } });
     respond({ stopReason: 'end_turn' });
   } else if (row.id === 99 || row.id === 98) {
     if (row.result?.outcome?.outcome === 'selected' && row.id === 99) fs.writeFileSync(path.join(root, 'forbidden'), 'unexpected approval');
     if (row.id === 98 && pending) {
-      update({ sessionUpdate: 'tool_call_update', toolCallId: 'mcp-1', status: 'completed' });
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'mcp-1', status: 'completed', rawOutput: 'contents' });
       update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `Tool ${row.result?.outcome?.outcome}.` } });
       send({ id: pending, result: { stopReason: 'end_turn' } }); pending = null;
     }

@@ -127,7 +127,7 @@ function canResume(session, body) {
     const row = appended[i];
     if (row.role !== 'tool' || typeof row.content !== 'string' || results.has(row.tool_call_id)) return false;
     results.set(row.tool_call_id, row.content);
-    if (session.kind === 'claude' && isToolImageFollowUpMessage(original[i + 1] ?? {})) {
+    if (['claude', 'antigravity'].includes(session.kind) && isToolImageFollowUpMessage(original[i + 1] ?? {})) {
       // Deliver screenshot pixels in the pending MCP result, retaining the
       // native history instead of replaying it as a fresh user prompt.
       buildAgentCliPrompt({ messages: [original[++i]] }, 'claude');
@@ -277,6 +277,8 @@ async function createSession({ key, state, runtime, candidate, body, settings, c
       // one-shot helpers. Only chat-bound sessions receive durable checkpoints.
       ...((persistent || interactive) && kind === 'claude' ? { sessionId: session.nativeId } : {}),
       acp,
+      // Outside the work folder, which each close clears: session/load needs it.
+      ...(kind === 'antigravity' && persistent ? { agentHome: join(session.cacheDir, 'antigravity-home') } : {}),
       interactive,
       ...(session.resume && kind === 'claude' ? { resumeId: session.resumePath } : {}),
       bridgeConfig: session.bridge.config, secrets: runtime.secrets,
@@ -752,8 +754,9 @@ export async function pumpAgentCliSession({ state, runtime, candidate, index, id
       if (session.transport === 'acp') {
         const appended = session.resume ? canonicalCliMessages(body.messages).slice(session.resume.acceptedCount) : null;
         const replay = buildAgentCliPrompt(body, session.kind);
-        const text = appended ? buildAgentCliPrompt({ ...body, messages: appended }, session.kind).prompt : `${replay.systemPrompt}\n\n${replay.prompt}`;
-        await session.processRun.send(text, controller.signal);
+        const next = appended ? buildAgentCliPrompt({ ...body, messages: appended }, session.kind) : replay;
+        const text = appended ? next.prompt : `${replay.systemPrompt}\n\n${replay.prompt}`;
+        await session.processRun.send(next.images.length ? [{ type: 'text', text }, ...next.images] : text, controller.signal);
       }
     }
     else if (waiting) {
@@ -762,7 +765,7 @@ export async function pumpAgentCliSession({ state, runtime, candidate, index, id
       const results = new Map();
       for (let i = 1; i < appended.length; i++) {
         const row = appended[i];
-        const followUp = session.kind === 'claude' && isToolImageFollowUpMessage(appended[i + 1] ?? {}) ? appended[++i] : null;
+        const followUp = ['claude', 'antigravity'].includes(session.kind) && isToolImageFollowUpMessage(appended[i + 1] ?? {}) ? appended[++i] : null;
         results.set(row.tool_call_id, { content: row.content,
           images: followUp ? buildAgentCliPrompt({ messages: [followUp] }, 'claude').images : [] });
       }
