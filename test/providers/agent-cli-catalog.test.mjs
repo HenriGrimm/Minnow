@@ -29,6 +29,7 @@ describe('agent CLI provider seam and static catalog', () => {
       'claude-code-cli',
       'codex-cli',
       'cursor-agent-cli',
+      'antigravity-cli',
     ]);
     assert.equal(isAgentCliProviderId('codex-cli'), true);
     assert.equal(isAgentCliProviderId('custom-codex-cli'), false);
@@ -45,6 +46,15 @@ describe('agent CLI provider seam and static catalog', () => {
       getAgentCliInstallCommand('cursor', { platform: 'win32' }),
       "irm 'https://cursor.com/install?win32=true' | iex",
     );
+    assert.equal(
+      getAgentCliInstallCommand('antigravity', { platform: 'darwin', shell: '/bin/zsh' }),
+      'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+    );
+    assert.equal(
+      getAgentCliInstallCommand('antigravity', { platform: 'win32' }),
+      'irm https://antigravity.google/cli/install.ps1 | iex',
+    );
+    assert.deepEqual(AGENT_CLI_DEFINITIONS.antigravity.authArgs, ['login', '--status']);
     assert.deepEqual(
       AGENT_CLI_DEFINITIONS.codex.authArgs,
       ['-c', 'cli_auth_credentials_store=file', 'login', 'status'],

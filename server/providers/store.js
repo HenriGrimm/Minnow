@@ -32,6 +32,7 @@ import {
   CLAUDE_CODE_CLI_ID,
   CODEX_CLI_ID,
   CURSOR_AGENT_CLI_ID,
+  ANTIGRAVITY_CLI_ID,
   LLAMA_CPP_LOCAL_ID,
   MLX_LM_LOCAL_ID,
   MTPLX_LOCAL_ID,
@@ -42,12 +43,13 @@ const DEFAULT_LM_STUDIO_URL = 'http://localhost:1234';
 const LM_STUDIO_LOCAL_ID = 'lm-studio-local';
 // Re-export so `import { LLAMA_CPP_LOCAL_ID } from './store.js'` keeps working.
 export { LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID, MTPLX_LOCAL_ID };
-export { CLAUDE_CODE_CLI_ID, CODEX_CLI_ID, CURSOR_AGENT_CLI_ID };
+export { CLAUDE_CODE_CLI_ID, CODEX_CLI_ID, CURSOR_AGENT_CLI_ID, ANTIGRAVITY_CLI_ID };
 
 const AGENT_CLI_DEFAULTS = Object.freeze({
   claude: Object.freeze({ id: CLAUDE_CODE_CLI_ID, label: 'Claude Code' }),
   codex: Object.freeze({ id: CODEX_CLI_ID, label: 'Codex CLI' }),
   cursor: Object.freeze({ id: CURSOR_AGENT_CLI_ID, label: 'Cursor Agent' }),
+  antigravity: Object.freeze({ id: ANTIGRAVITY_CLI_ID, label: 'Antigravity' }),
 });
 
 /** Synthetic id on serve records / model picker for Minnow-hosted My Models (not a registry row). */

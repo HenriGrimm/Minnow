@@ -1,4 +1,4 @@
-import { CLAUDE_CODE_CLI_ID, CODEX_CLI_ID, CURSOR_AGENT_CLI_ID } from '../models/runtime-ids.mjs';
+import { ANTIGRAVITY_CLI_ID, CLAUDE_CODE_CLI_ID, CODEX_CLI_ID, CURSOR_AGENT_CLI_ID } from '../models/runtime-ids.mjs';
 import type { ChatExecutionFailure } from '../../server/chats/activity';
 import type { AgentCliKind } from '../models/agent-clis';
 
@@ -46,6 +46,7 @@ const CLI_KINDS: Record<string, { kind: AgentCliKind; label: string }> = {
   [CLAUDE_CODE_CLI_ID]: { kind: 'claude', label: 'Claude Code' },
   [CODEX_CLI_ID]: { kind: 'codex', label: 'Codex' },
   [CURSOR_AGENT_CLI_ID]: { kind: 'cursor', label: 'Cursor' },
+  [ANTIGRAVITY_CLI_ID]: { kind: 'antigravity', label: 'Antigravity' },
 };
 
 const AUTH_RE = /unauthori[sz]ed|unauthenticated|not (?:logged|signed) in|log ?in required|login required|please (?:log|sign) ?in|(?:session|token|credentials?|login) (?:has )?expired|authentication[ _](?:failed|required|error)|invalid (?:api[ _-]?key|x-api-key|token|credentials?)|incorrect api key|\bHTTP 40[13]\b|\(auth\)|\b401\b/i;

@@ -5,7 +5,7 @@ import { renderReleaseNotesMarkdown } from './release-notes-markdown';
 import { iconHtml } from './icon';
 import { MINNOW_GLYPH_HEADER_HTML } from './minnow-glyph';
 
-const CLI_PROVIDER_IDS = { claude: 'claude-code-cli', codex: 'codex-cli', cursor: 'cursor-agent-cli' } as const;
+const CLI_PROVIDER_IDS = { claude: 'claude-code-cli', codex: 'codex-cli', cursor: 'cursor-agent-cli', antigravity: 'antigravity-cli' } as const;
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);

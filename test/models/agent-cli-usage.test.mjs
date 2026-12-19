@@ -7,6 +7,7 @@ import { normalizeCodexUsage, normalizeClaudeUsage, normalizeCursorUsage } from 
 import { CliUsageError, readClaudeUsageCredentials, readClaudeAccountUsage } from '../../server/models/claude-cli-usage.js';
 import { readCodexAccountUsage } from '../../server/models/codex-cli-usage.js';
 import { cursorAuthPath, readCursorUsageCredentials, readCursorAccountUsage } from '../../server/models/cursor-cli-usage.js';
+import { readAntigravityAccountUsage } from '../../server/models/antigravity-cli-usage.js';
 import { createAgentCliUsageService } from '../../server/models/agent-cli-usage.js';
 
 const data = { plan: 'pro', windows: [{ id: 'weekly', label: 'Weekly', usedPercent: 29,
@@ -300,4 +301,21 @@ test('Cursor token refresh by the CLI keeps the same-subject snapshot while anot
     time += 61_000;
     assert.equal((await service.get('cursor', options)).status, 'unavailable');
   } finally { await fs.rm(root, { recursive: true, force: true }); }
+});
+
+test('Antigravity reads its quota from agy usage --json and reports a missing login', async () => {
+  // Recorded from agy 1.6.1.
+  const bucket = { id: 'gemini-weekly', name: 'Weekly Limit Remaining', window: 'weekly', remaining_fraction: 0.755, reset_time: '2026-12-26T15:45:03Z' };
+  const reply = groups => JSON.stringify({ status: 'SUCCESS', command: { name: 'usage', data: { groups } } });
+  let calls = [];
+  const read = stdout => readAntigravityAccountUsage({ binPath: process.execPath,
+    run: async (_command, args) => { calls = args; return { code: 0, stdout, stderr: '' }; } });
+  assert.deepEqual(await read(reply([{ name: 'Gemini Models', buckets: [bucket] }])), { plan: null, windows: [
+    { id: 'gemini-weekly', label: 'Weekly', usedPercent: 24.5, windowMinutes: 10_080, resetsAt: '2026-12-26T15:45:03.000Z' }] });
+  assert.deepEqual(calls.slice(-2), ['usage', '--json']);
+  const two = await read(reply([{ name: 'Gemini Models', buckets: [bucket] }, { name: 'Claude', buckets: [{ ...bucket, id: 'c', window: '5h' }, { id: 'bad' }] }]));
+  assert.deepEqual(two.windows.map(row => row.label), ['Gemini Models · Weekly', 'Claude · 5-hour']);
+  await assert.rejects(read('Error: Please sign in to view account usage.'), error => error.status === 'signed-out');
+  await assert.rejects(read('oops'), error => error.status === 'error');
+  await assert.rejects(read(reply([])), error => error.status === 'unavailable');
 });

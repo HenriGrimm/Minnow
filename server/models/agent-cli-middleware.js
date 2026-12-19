@@ -63,7 +63,7 @@ function readJsonBody(req) {
   });
 }
 
-/** @param {'claude'|'codex'|'cursor'} kind @param {{ verify?: boolean }} [options] */
+/** @param {'claude'|'codex'|'cursor'|'antigravity'} kind @param {{ verify?: boolean }} [options] */
 export async function getAgentCliStatus(kind, options = {}) {
   const definition = getAgentCliDefinition(kind);
   const { profile, secrets } = await getAgentCliProviderConfig(kind);
@@ -87,7 +87,8 @@ export async function getAgentCliStatus(kind, options = {}) {
     providerId: definition.providerId,
     label: definition.label,
     installed: detection.installed,
-    installable: process.platform === 'darwin',
+    // Settings → Developer tools installs Claude, Codex and Cursor; Antigravity uses its own installer.
+    installable: process.platform === 'darwin' && kind !== 'antigravity',
     authStatus: detection.authStatus,
     ...(detection.authReason ? { authReason: detection.authReason } : {}),
     enabled: profile?.enabled === true,
@@ -104,7 +105,7 @@ export async function getAgentCliStatus(kind, options = {}) {
       ? { maxBudgetUsd: agentCli.maxBudgetUsd }
       : {}),
     sessionMode: 'auto',
-    transport: kind === 'codex' ? 'app-server' : kind === 'claude' ? 'stream-json' : 'replay',
+    transport: kind === 'codex' ? 'app-server' : kind === 'claude' ? 'stream-json' : kind === 'antigravity' ? 'acp' : 'replay',
     restartResumeSupported: kind !== 'cursor',
     ...getCliCapability(definition.providerId),
     nativeCodingTools: agentCli.nativeCodingTools === true,
@@ -228,6 +229,7 @@ export async function handleAgentCliModelsRequest(req, res, pathname) {
         let flow;
         if (body.action === 'cancel') flow = await login.cancel(kind, body.id);
         else if (body.action === 'code') flow = login.submit(kind, body.id, body.code);
+        else if (body.action === 'choose') flow = login.choose(kind, body.id, body.choice);
         else if (body.action === 'start') {
           const { profile, secrets } = await getAgentCliProviderConfig(kind);
           const status = await getAgentCliStatus(kind);

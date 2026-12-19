@@ -42,14 +42,14 @@ function authIdentity(auth) {
   return createHash('sha256').update(auth).digest('hex');
 }
 
-async function readCatalogSnapshot(file, identity) {
+export async function readCatalogSnapshot(file, identity) {
   try {
     const saved = JSON.parse(await fs.readFile(file, 'utf8'));
     if (saved?.identity === identity && Array.isArray(saved.models)) return saved.models;
   } catch { /* An absent or unreadable snapshot is a cache miss. */ }
 }
 
-async function writeCatalogSnapshot(file, identity, models) {
+export async function writeCatalogSnapshot(file, identity, models) {
   const temp = `${file}.${randomUUID()}.tmp`;
   try {
     await fs.mkdir(path.dirname(file), { recursive: true });

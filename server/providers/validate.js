@@ -6,7 +6,7 @@ import { normalizeProviderBaseUrl } from '../../src/lib/normalize-provider-base-
 
 const PROVIDER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const API_KINDS = new Set(['lm-studio-v0', 'openai-v1', 'anthropic-v1', 'agent-cli-v1']);
-const AGENT_CLI_KINDS = new Set(['claude', 'codex', 'cursor']);
+const AGENT_CLI_KINDS = new Set(['claude', 'codex', 'cursor', 'antigravity']);
 const AUTH_STYLES = new Set(['bearer', 'api-key', 'x-api-key']);
 const SAFE_PROVIDER_PATH_RE = /^\/[a-zA-Z0-9._~!$&'()*+,;=:@/-]*$/;
 
@@ -48,7 +48,7 @@ export function validateAgentCliKind(kind) {
   if (typeof kind !== 'string' || !AGENT_CLI_KINDS.has(kind)) {
     throw new Error('Invalid agent CLI kind');
   }
-  return /** @type {'claude' | 'codex' | 'cursor'} */ (kind);
+  return /** @type {'claude' | 'codex' | 'cursor' | 'antigravity'} */ (kind);
 }
 
 /**

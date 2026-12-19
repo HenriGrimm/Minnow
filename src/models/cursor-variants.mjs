@@ -32,7 +32,7 @@ export function reasoningFavoriteKey(value) {
 }
 
 export function usesCliReasoningFavorite(id) {
-  return ['codex-cli', 'claude-code-cli', 'cursor-agent-cli'].includes(id);
+  return ['codex-cli', 'claude-code-cli', 'cursor-agent-cli', 'antigravity-cli'].includes(id);
 }
 
 /** Use only IDs advertised by this account; never manufacture a Cursor model ID. */

@@ -23,6 +23,7 @@ export function providerLogoId(provider: Pick<ProviderPublic, 'id' | 'label' | '
     if (kind === 'codex') return 'openai';
     if (kind === 'claude' || kind === 'claude-code') return 'claude';
     if (kind === 'cursor' || kind === 'cursor-agent') return 'cursor';
+    if (kind === 'antigravity') return 'google';
   }
   try {
     const host = new URL(provider.baseUrl).hostname.toLowerCase();

@@ -25,7 +25,7 @@ export const providerCliStep: OnboardingStep = {
     container.className = 'mn-onboarding-step';
     renderStepHeader(container, providerCliStep, actions.stepIndex, actions.totalSteps);
     container.appendChild(el('p', 'mn-onboarding-step-desc',
-      'Sign in with Claude Code, Codex or Cursor, then turn on the one you want to use.'));
+      'Sign in with Claude Code, Codex, Cursor or Antigravity, then turn on the one you want to use.'));
     const panel = el('div', 'mn-onboarding-cli-panel');
     const choice = el('section', 'mn-onboarding-cli-choice');
     const choiceTitle = el('h3', 'mn-onboarding-subtitle', 'Use for new chats');

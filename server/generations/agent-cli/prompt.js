@@ -42,7 +42,9 @@ export function escapeTranscriptText(value) {
 /** Replay caller-owned roles and tool results; private reasoning is never part of the prompt. */
 export function buildAgentCliPrompt(body, kind) {
   if (!Array.isArray(body.messages) || body.messages.length === 0) throw new Error('Agent CLI requires a conversation.');
-  const messages = kind === 'claude' ? keepNewestImages(body.messages) : body.messages;
+  const acceptsImages = kind === 'claude' || kind === 'antigravity';
+  const label = kind === 'antigravity' ? 'Antigravity' : 'Claude CLI';
+  const messages = acceptsImages ? keepNewestImages(body.messages) : body.messages;
   const systems = [];
   const transcript = [];
   const images = [];
@@ -57,9 +59,9 @@ export function buildAgentCliPrompt(body, kind) {
     return content.map(part => {
       if (part.type === 'text') return String(part.text ?? '');
       if (part.type !== 'image_url') throw new Error(`Agent CLI does not support ${part.type ?? 'this content type'}.`);
-      if (kind !== 'claude') throw new Error('Images are supported by the Claude Code CLI provider only.');
+      if (!acceptsImages) throw new Error('This CLI provider does not support images.');
       const url = typeof part.image_url === 'string' ? part.image_url : part.image_url?.url;
-      const source = validateAgentCliImageUrl(url, 'Claude CLI');
+      const source = validateAgentCliImageUrl(url, label);
       if (images.length >= MAX_IMAGES) throw new Error('Agent CLI accepts at most 12 images per request.');
       images.push({ type: 'image', source: { type: 'base64', ...source } });
       return `[Attached image ${images.length}]`;

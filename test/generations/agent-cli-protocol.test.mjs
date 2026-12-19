@@ -246,12 +246,13 @@ test('replay keeps tool ids/results, escapes role boundaries, and excludes priva
   assert.equal((replay.prompt.match(/<conversation>/g) ?? []).length, 1);
 });
 
-test('images use native base64 content only for Claude and invalid content fails explicitly', () => {
+test('images use native base64 content only for Claude and Antigravity, and invalid content fails explicitly', () => {
   const messages = [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'data:image/png;base64,YWJjZA==' } }] }];
   const result = buildAgentCliPrompt({ messages }, 'claude');
   assert.equal(result.images[0].source.data, 'YWJjZA==');
   assert.ok(!result.prompt.includes('YWJjZA=='));
-  assert.throws(() => buildAgentCliPrompt({ messages }, 'codex'), /Claude Code/);
+  assert.equal(buildAgentCliPrompt({ messages }, 'antigravity').images[0].source.data, 'YWJjZA==');
+  assert.throws(() => buildAgentCliPrompt({ messages }, 'codex'), /does not support images/);
   assert.throws(() => buildAgentCliPrompt({ messages: [{ role: 'user', content: [{ type: 'image_url', image_url: { url: 'http://localhost/private' } }] }] }, 'claude'), /data URLs/);
 });
 

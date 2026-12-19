@@ -27,7 +27,7 @@ In **Models → Providers**, choose a preset or add your own connection. Use the
 
 ## Subscriptions
 
-Open **Models → Subscriptions** to find supported installed CLIs such as Claude Code, Codex, and Cursor. Use **Install** if offered, then **Sign in** or **Verify** and enable the connection. The CLI's models appear in the composer picker after the connection is ready. Vendor account access and usage limits apply.
+Open **Models → Subscriptions** to find supported installed CLIs such as Claude Code, Codex, Cursor, and Antigravity. Use **Install** if offered, then **Sign in** or **Verify** and enable the connection. The CLI's models appear in the composer picker after the connection is ready. Vendor account access and usage limits apply.
 
 ## When the picker stays empty
 

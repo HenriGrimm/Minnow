@@ -9,7 +9,7 @@ import { resolveModelProducer } from '../providers/model-producer';
  * same one the picker's provider rail uses.
  */
 
-const CLI_PROVIDER = /^(codex|claude|claude-code|cursor|cursor-agent)(-cli)?$/;
+const CLI_PROVIDER = /^(codex|claude|claude-code|cursor|cursor-agent|antigravity)(-cli)?$/;
 
 /** Logo id for a provider, from the cached registry when it is loaded. */
 export function providerLogoForId(providerId: string, label = providerId): string | null {

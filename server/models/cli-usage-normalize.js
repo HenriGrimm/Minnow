@@ -89,3 +89,23 @@ export function normalizeCursorUsage(data, planInfo) {
   }
   return { windows, plan: text(planInfo?.planName) };
 }
+
+const ANTIGRAVITY_WINDOW_MINUTES = { weekly: 10_080, daily: 1_440, '5h': 300, five_hour: 300 };
+
+/** `agy usage --json`: model groups, each with buckets that report the fraction still left. */
+export function normalizeAntigravityUsage(data) {
+  const groups = Array.isArray(data?.command?.data?.groups) ? data.command.data.groups.slice(0, 16) : [];
+  const windows = [];
+  for (const group of groups) {
+    for (const bucket of Array.isArray(group?.buckets) ? group.buckets.slice(0, 16) : []) {
+      const left = percent(bucket?.remaining_fraction);
+      const id = text(bucket?.id);
+      if (left == null || !id) continue;
+      const windowMinutes = ANTIGRAVITY_WINDOW_MINUTES[String(bucket.window ?? '').toLowerCase()] ?? null;
+      const window = windowMinutes ? durationLabel(windowMinutes) : text(bucket.name, 'Usage window').replace(/ Limit Remaining$/i, '');
+      windows.push({ id, label: groups.length > 1 && text(group.name) ? `${text(group.name)} · ${window}` : window,
+        usedPercent: Math.round((1 - Math.min(1, left)) * 10_000) / 100, windowMinutes, resetsAt: reset(bucket.reset_time) });
+    }
+  }
+  return { windows, plan: null };
+}

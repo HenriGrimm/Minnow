@@ -5,7 +5,7 @@
 import type { ProviderPricing } from '../usage/types';
 
 export type ApiKind = 'lm-studio-v0' | 'openai-v1' | 'anthropic-v1' | 'agent-cli-v1';
-export type AgentCliKind = 'claude' | 'codex' | 'cursor';
+export type AgentCliKind = 'claude' | 'codex' | 'cursor' | 'antigravity';
 export type AgentCliAuthStatus = 'signed-in' | 'token' | 'unknown' | 'signed-out';
 
 export interface AgentCliSettings {

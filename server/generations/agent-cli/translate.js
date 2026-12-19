@@ -43,6 +43,16 @@ export function mapClaudeRateLimit(raw) {
   return result;
 }
 
+function addUsage(total, next) {
+  if (!total) return next;
+  const sum = { ...total };
+  for (const [key, value] of Object.entries(next)) {
+    if (typeof value === 'number') sum[key] = (total[key] ?? 0) + value;
+    else if (value && typeof value === 'object') sum[key] = addUsage(total[key], value);
+  }
+  return sum;
+}
+
 export function mapAgentCliUsage(raw, kind) {
   if (!raw || typeof raw !== 'object') return undefined;
   if (!['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cached_input_tokens', 'cache_creation_input_tokens']
@@ -64,7 +74,7 @@ export function mapAgentCliUsage(raw, kind) {
 
 /** Per-invocation state prevents SDK snapshots and terminal summaries from duplicating deltas. */
 export function createAgentCliTranslator(kind, emit, { tools = [] } = {}) {
-  if (!['claude', 'codex', 'cursor'].includes(kind)) throw new Error('Unsupported agent CLI.');
+  if (!['claude', 'codex', 'cursor', 'antigravity'].includes(kind)) throw new Error('Unsupported agent CLI.');
   // Native tools are disabled at invocation. A bare advertised Minnow name is
   // an unavailable-tool mistake: let Claude receive its error and retry through
   // MCP. Never turn an observed transcript block into an executable handoff.
@@ -254,8 +264,13 @@ export function createAgentCliTranslator(kind, emit, { tools = [] } = {}) {
       if (event.type === 'result') {
         if (event.is_error === true || (event.subtype && event.subtype !== 'success')) { finish(false, event.error ?? event.result ?? event.subtype); return; }
         if (!sawText) text(event.result);
-        usage = mapAgentCliUsage(event.usage, kind);
+        usage = mapAgentCliUsage(event.usage, kind) ?? usage;
         finish(true);
+      }
+      // One model request. A round can hold several; its context is the last one's.
+      if (event.type === 'usage') {
+        const request = mapAgentCliUsage(event.usage, kind);
+        if (request) { usage = addUsage(usage, request); lastRequestUsage = request; }
       }
       if (event.type === 'error') finish(false, event.error ?? event.message);
     }
