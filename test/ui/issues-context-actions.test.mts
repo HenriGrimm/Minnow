@@ -316,7 +316,7 @@ test('a workspace with several folders filters by folder and files new issues in
   openWith(folders);
   await openIssues({ screen: 'issues' });
   await fetchWorkspaceRepos({ workspacePath: web });
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  for (let waited = 0; rows().length < 3 && waited < 2_000; waited += 10) await new Promise((resolve) => setTimeout(resolve, 10));
   assert.deepEqual(rows(), ['API-1', 'WEB-1', 'WEB-2']);
   assert.deepEqual(['WEB-1', 'API-1', 'WEB-2'].map(label), ['shop-web', 'shop-api', 'shop-api']);
   assert.equal(subWorkspace.textContent?.trim(), 'All folders');
@@ -345,6 +345,9 @@ test('a workspace with several folders filters by folder and files new issues in
   scope.value = 'all';
   scope.dispatchEvent(new dom.Event('change', { bubbles: true }));
   await fetchWorkspaceRepos({ workspacePath: web });
-  await new Promise((resolve) => setTimeout(resolve, 10));
+  // The list re-renders after the repository fetch settles; a busy macOS runner needed more than 10 ms.
+  for (let waited = 0; !/api \(not in this workspace\)/.test(label('WEB-2') ?? '') && waited < 2_000; waited += 10) {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
   assert.match(label('WEB-2') ?? '', /api \(not in this workspace\)/);
 });
