@@ -69,6 +69,79 @@ function unsignedExit(exitCode) {
 }
 
 /**
+ * @typedef {object} DiagnoseRuntime
+ * @property {'managed' | 'fork' | 'vendor' | 'path' | string | null} [source]
+ * @property {string | null} [installedVersion]
+ * @property {string | null} [pinnedVersion]
+ * @property {string | null} [engineLabel]
+ */
+
+/** @param {string | null | undefined} tag */
+function releaseBuild(tag) {
+  const m = /^b?(\d+)$/i.exec(String(tag ?? '').trim());
+  return m ? Number.parseInt(m[1], 10) : null;
+}
+
+/**
+ * llama.cpp rejects a GGUF whose architecture or pre-tokenizer it was built
+ * without. Telling the user to "upgrade to the pinned build" when they already
+ * run it sends them round a loop (Upgrade reinstalls the same tag), so the
+ * remediation depends on which llama-server is installed.
+ *
+ * @param {string} log
+ * @param {DiagnoseRuntime | null} runtime
+ * @returns {LlamaFailureDiagnosis}
+ */
+function unsupportedArchDiagnosis(log, runtime) {
+  const archMatch = /unknown model architecture:\s*'?([\w.-]+)'?/i.exec(log);
+  const tokMatch = /unknown pre-tokenizer type:\s*'?([\w.-]+)'?/i.exec(log);
+  const what = archMatch
+    ? `the \`${archMatch[1]}\` architecture`
+    : tokMatch
+      ? `the \`${tokMatch[1]}\` tokenizer`
+      : 'an architecture or tokenizer';
+  const installed = runtime?.installedVersion || null;
+  const pinned = runtime?.pinnedVersion || null;
+  const build = installed ? `llama.cpp ${installed}` : 'the installed llama-server build';
+  const base = {
+    code: 'unsupported_arch',
+    title: 'Needs a newer llama.cpp',
+    detail: `This GGUF uses ${what}, which ${build} does not know.`,
+    retryable: false,
+  };
+
+  if (runtime?.source === 'fork') {
+    const label = runtime.engineLabel || 'The selected llama.cpp fork';
+    return {
+      ...base,
+      remediation: `${label} does not support this model. In Models → Engine, build its latest commit or switch back to upstream llama.cpp, then load the model again.`,
+    };
+  }
+
+  const installedBuild = releaseBuild(installed);
+  const pinnedBuild = releaseBuild(pinned);
+  if (runtime?.source === 'managed' && installedBuild != null && pinnedBuild != null) {
+    if (installedBuild < pinnedBuild) {
+      return {
+        ...base,
+        remediation: `Open Models → Engine and Upgrade llama.cpp from ${installed} to ${pinned}, then load the model again.`,
+      };
+    }
+    return {
+      ...base,
+      title: `Not supported by llama.cpp ${installed} yet`,
+      remediation: `${installed} is the newest llama.cpp this version of Minnow installs, so Upgrade will not help. Update Minnow to get a newer llama.cpp, or pick a different model.`,
+    };
+  }
+
+  return {
+    ...base,
+    remediation:
+      'Open Models → Engine and Upgrade llama.cpp if an upgrade is offered, then load the model again. If llama.cpp is already up to date, this model needs a newer Minnow.',
+  };
+}
+
+/**
  * @param {string} haystack
  * @param {RegExp} pattern
  */
@@ -158,7 +231,7 @@ function splitCountOf(plan) {
  * @param {DiagnosePlan | null | undefined} plan
  * @returns {LlamaFailureDiagnosis | null}
  */
-function matchFailure(log, exit, plan) {
+function matchFailure(log, exit, plan, runtime) {
   if (
     has(log, /cudaMalloc failed:\s*out of memory/i) ||
     has(log, /ggml_backend_cuda_buffer_type_alloc_buffer/i) ||
@@ -240,14 +313,7 @@ function matchFailure(log, exit, plan) {
   }
 
   if (has(log, /unknown model architecture/i) || has(log, /unknown pre-tokenizer type/i)) {
-    return {
-      code: 'unsupported_arch',
-      title: 'Needs a newer llama.cpp',
-      detail: 'This GGUF uses an architecture or tokenizer the installed llama-server build does not know.',
-      remediation:
-        'Open Models → Engine and Upgrade llama.cpp to the pinned build, then load the model again.',
-      retryable: false,
-    };
+    return unsupportedArchDiagnosis(log, runtime);
   }
 
   if (
@@ -329,12 +395,13 @@ function matchFailure(log, exit, plan) {
  * @param {string | null | undefined} logTail
  * @param {number | null | undefined} exitCode
  * @param {DiagnosePlan | null | undefined} plan
+ * @param {DiagnoseRuntime | null | undefined} [runtime]
  * @returns {LlamaFailureDiagnosis}
  */
-export function diagnoseLlamaFailure(logTail, exitCode, plan) {
+export function diagnoseLlamaFailure(logTail, exitCode, plan, runtime) {
   const log = String(logTail ?? '');
   const exit = unsignedExit(exitCode);
-  const matched = matchFailure(log, exit, plan ?? null);
+  const matched = matchFailure(log, exit, plan ?? null, runtime ?? null);
   if (matched) return matched;
 
   const excerpt = summarizeLlamaLogTail(log);

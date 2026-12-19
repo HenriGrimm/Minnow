@@ -288,4 +288,35 @@ describe('diagnoseLlamaFailure', () => {
     assert.equal(result.code, 'unknown');
     assert.match(result.detail, /fatal: something obscure/);
   });
+  test('unsupported_arch names the architecture and the installed build', () => {
+    const log = "E llama_model_load: error loading model: unknown model architecture: 'nemochonk'";
+    const result = diagnoseLlamaFailure(log, 1, null, {
+      source: 'managed', installedVersion: 'b12973', pinnedVersion: 'b13524',
+    });
+    assert.equal(result.code, 'unsupported_arch');
+    assert.match(result.detail, /`nemochonk` architecture/);
+    assert.match(result.detail, /llama\.cpp b12973/);
+    assert.match(result.remediation, /Upgrade llama\.cpp from b12973 to b13524/);
+  });
+
+  test('unsupported_arch on the pinned build does not send the user to Upgrade', () => {
+    const log = "error loading model: unknown model architecture: 'nemochonk'";
+    const result = diagnoseLlamaFailure(log, 1, null, {
+      source: 'managed', installedVersion: 'b13524', pinnedVersion: 'b13524',
+    });
+    assert.equal(result.code, 'unsupported_arch');
+    assert.match(result.title, /b13524/);
+    assert.match(result.remediation, /Upgrade will not help/);
+    assert.match(result.remediation, /Update Minnow/);
+  });
+
+  test('unsupported_arch on a fork points at the fork, not the upstream pin', () => {
+    const log = "unknown pre-tokenizer type: 'qwen4'";
+    const result = diagnoseLlamaFailure(log, 1, null, {
+      source: 'fork', engineLabel: 'TurboQuant (turbo3-cuda)', pinnedVersion: 'b13524',
+    });
+    assert.match(result.detail, /`qwen4` tokenizer/);
+    assert.match(result.remediation, /^TurboQuant \(turbo3-cuda\) does not support/);
+    assert.match(result.remediation, /build its latest commit or switch back to upstream/);
+  });
 });
