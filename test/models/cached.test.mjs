@@ -25,6 +25,11 @@ describe('cached model scan', () => {
     const repoDir = path.join(homeDir, 'models', 'artifacts', 'org--demo');
     await fsp.mkdir(repoDir, { recursive: true });
     await fsp.writeFile(path.join(repoDir, 'model-Q4_K_M.gguf'), Buffer.alloc(1024));
+
+    const splitDir = path.join(homeDir, 'models', 'artifacts', 'org--split');
+    await fsp.mkdir(splitDir, { recursive: true });
+    await fsp.writeFile(path.join(splitDir, 'Big-UD-Q4_K_XL-00001-of-00002.gguf'), Buffer.alloc(2048));
+    await fsp.writeFile(path.join(splitDir, 'Big-UD-Q4_K_XL-00002-of-00002.gguf'), Buffer.alloc(512));
   });
 
   after(async () => {
@@ -40,6 +45,19 @@ describe('cached model scan', () => {
     assert.ok(hit, 'expected org/demo artifact');
     assert.equal(hit.is_gguf, true);
     assert.ok(hit.gguf_files?.some((g) => g.name === 'model-Q4_K_M.gguf'));
+  });
+
+  test('folds split GGUF shards in Minnow downloads into one file', async () => {
+    const { models } = await listCachedModels();
+    const hit = models.find((m) => m.repo_id === 'org/split');
+    assert.ok(hit, 'expected org/split artifact');
+    const modelFiles = (hit.gguf_files ?? []).filter((g) => g.role === 'model');
+    assert.equal(modelFiles.length, 1);
+    assert.equal(modelFiles[0].name, 'Big-UD-Q4_K_XL-00001-of-00002.gguf');
+    assert.equal(modelFiles[0].rel_path, 'Big-UD-Q4_K_XL-00001-of-00002.gguf');
+    assert.equal(modelFiles[0].size_bytes, 2560);
+    assert.equal(modelFiles[0].parts, 2);
+    assert.equal(modelFiles[0].split, true);
   });
 });
 
