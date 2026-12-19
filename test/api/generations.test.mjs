@@ -188,11 +188,9 @@ function createMockUpstreamServer(hooks = {}) {
         }
         res.write(fixture[index]);
         index += 1;
-        if (hooks.slowStream) {
-          setTimeout(writeNext, 50);
-        } else {
-          writeNext();
-        }
+        // Even the quick fixture spaces its chunks, so a status poll can see `streaming`
+        // before `complete`; written back to back, a busy macOS runner saw only pending -> complete.
+        setTimeout(writeNext, hooks.slowStream ? 50 : 40);
       };
       writeNext();
       return;
