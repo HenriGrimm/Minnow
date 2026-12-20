@@ -26,6 +26,72 @@ const envelope: HostToolEnvelope = { version: 1, type: 'execute', invocationId: 
   context: { modeId: 'plan', workspaceRoot: 'C:/project', runId: 'assignment', agentId: 'execution' } };
 const tick = () => new Promise(resolve => setTimeout(resolve, 5));
 
+test('a large preview screenshot fits the host receipt and replays without recapturing or resizing', async t => {
+  const bytes = Buffer.alloc(2_740_000);
+  const prefix = 'data:image/png;base64,';
+  const original = prefix + bytes.toString('base64');
+  const url = '/api/browser/screenshot/shot-1';
+  const image = { type: 'image', mime: 'image/png', url, dataUrl: original };
+  const widths: number[] = [];
+  const globals = {
+    createImageBitmap: async (blob: Blob) => {
+      assert.equal(blob.size, bytes.length);
+      return { width: 2400, height: 1600, close() {} };
+    },
+    document: { createElement: () => ({
+      width: 0, getContext: () => ({ drawImage() {} }),
+      toBlob(callback: BlobCallback, type: string) {
+        widths.push(this.width);
+        callback(new Blob([widths.length === 1 ? bytes : 'fitted'], { type }));
+      },
+    }) },
+    FileReader: class {
+      result = ''; onload?: () => void;
+      async readAsDataURL(blob: Blob) {
+        this.result = 'data:' + blob.type + ';base64,' + Buffer.from(await blob.arrayBuffer()).toString('base64');
+        this.onload?.();
+      }
+    },
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    t.after(() => { if (previous) Object.defineProperty(globalThis, name, previous); else Reflect.deleteProperty(globalThis, name); });
+  }
+  const request = { ...envelope, name: 'user_browser_read', args: { mode: 'screenshot' } };
+  const storage = new StorageFixture();
+  let calls = 0;
+  const replies: any[] = [];
+  const processor = createChatHostCapabilityProcessor({ hostId: 'host', capabilities: ['tool:user_browser_read'], storage,
+    execute: async () => { calls++; return { content: 'Screenshot saved', attachments: [image] }; },
+    respond: async reply => { replies.push(reply); if (replies.length === 1) throw new Error('Lost acknowledgement'); } });
+  t.after(() => processor.dispose());
+  await assert.rejects(processor.handle(request), /Lost acknowledgement/);
+  await processor.handle(request);
+  assert.equal(calls, 1);
+  assert.equal(widths.length, 2);
+  assert.ok(widths[1] < widths[0]);
+  assert.equal(image.dataUrl, original);
+  assert.deepEqual(replies[0].result.attachments, [{ ...image, dataUrl: prefix + Buffer.from('fitted').toString('base64') }]);
+  assert.deepEqual(replies[1], replies[0]);
+  assert.equal(JSON.parse(storage.getItem('minnow.hostTool.v1.invocation')!).state, 'done');
+});
+
+test('a saved preview with unusable oversized pixels still returns its link, while other unknown effects require recovery', async () => {
+  const saved = { type: 'image', mime: 'image/png', url: '/api/browser/screenshot/shot2' };
+  const dataUrl = 'data:image/png;base64,' + '!'.repeat(2 * 1024 * 1024);
+  const replies: any[] = [];
+  const processor = createChatHostCapabilityProcessor({ hostId: 'host', capabilities: ['tool:user_browser_read', 'tool:browser_click'],
+    storage: new StorageFixture(), execute: async () => ({ content: 'Screenshot saved', attachments: [{ ...saved, dataUrl }] }),
+    respond: async reply => { replies.push(reply); } });
+  await processor.handle({ ...envelope, name: 'user_browser_read', args: { mode: 'screenshot' } });
+  assert.deepEqual(replies[0].result.attachments, [saved]);
+  assert.match(replies[0].result.content, /could not be included inline/);
+  await processor.handle({ ...envelope, invocationId: 'click' });
+  assert.equal(replies[1].indeterminate, true);
+  processor.dispose();
+});
+
 test('renderer persists started before the actual tool and done before acknowledgement; a lost receipt never repeats the effect', async () => {
   const storage = new StorageFixture(); let calls = 0; let responses = 0; let context;
   const processor = createChatHostCapabilityProcessor({ hostId: 'host', capabilities: ['tool:browser_click'], storage,

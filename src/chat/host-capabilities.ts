@@ -1,4 +1,5 @@
 import type { HostToolEnvelope, HostToolCancel, HostToolResult } from '../../server/chats/host-capabilities';
+import { fitScreenshotDataUrl } from '../attachments/fit-screenshot';
 import type { ExecuteToolContext } from '../tools/client';
 import type { ToolDefinition } from '../tools/definitions';
 import { createServerToolAdmission } from '../tools/server-admission';
@@ -26,6 +27,24 @@ function stable(value: unknown): string {
 async function fingerprint(value: unknown): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(stable(value)));
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** The preview has already uploaded the original PNG. Only the model copy needs to fit the receipt. */
+async function fitPreviewResult(result: HostToolResult, signal: AbortSignal): Promise<HostToolResult> {
+  if (!Array.isArray(result.attachments) || result.attachments.length !== 1) return result;
+  const image = result.attachments[0];
+  if (image?.type !== 'image' || !/^\/api\/browser\/screenshot\/[\w-]+$/.test(image.url) ||
+      typeof image.dataUrl !== 'string') return result;
+  const { dataUrl, ...saved } = image;
+  const fitted = { ...result, attachments: [{ ...saved, dataUrl: '' }] };
+  const budget = MAX_RESULT - JSON.stringify(fitted).length;
+  try {
+    fitted.attachments[0].dataUrl = await fitScreenshotDataUrl(dataUrl, budget, signal);
+    return fitted;
+  } catch {
+    signal.throwIfAborted();
+    return { ...result, attachments: [saved], content: result.content + '\nThe screenshot was saved, but the image could not be included inline.' };
+  }
 }
 
 /**
@@ -99,6 +118,9 @@ export function createChatHostCapabilityProcessor(options: {
       result = await options.execute(envelope.name, envelope.args, { ...envelope.context,
         chatId: envelope.chatId, executionId: envelope.executionId, toolCallId: envelope.toolCallId,
         serverAdmission, signal: controller.signal });
+      if (!disposed && envelope.name === 'user_browser_read' && envelope.args.mode === 'screenshot') {
+        result = await fitPreviewResult(result, controller.signal);
+      }
     } catch {
       if (disposed) return;
       await options.respond({ hostId: options.hostId, invocationId: envelope.invocationId, indeterminate: true }); return;

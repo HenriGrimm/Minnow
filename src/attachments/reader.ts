@@ -7,6 +7,7 @@ import { randomUUID } from '../lib/random-id.ts';
 import { escapeGuardMarkers, unwrapUntrusted } from '../lib/untrusted.mjs';
 import { isOfficeExtension, OFFICE_EXTENSIONS } from './document-extensions.mjs';
 import { MAX_PERSISTED_IMAGE_BYTES } from './attachment-image';
+import { readFileAsDataUrl } from './read-file-as-data-url';
 import { fitScreenshot } from './fit-screenshot';
 import type { Attachment } from './types';
 
@@ -135,21 +136,6 @@ function isTextFile(file: File): boolean {
   if (TEXT_EXTENSIONS.has(ext)) return true;
   const lower = file.name.toLowerCase();
   return lower === 'dockerfile' || lower === 'makefile' || lower === 'license';
-}
-
-/** Reads a File as a data URL (used for images). */
-function readFileAsDataUrl(file: Blob, signal?: AbortSignal): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    const onAbort = () => reader.abort();
-    const cleanup = () => signal?.removeEventListener('abort', onAbort);
-    reader.onload = () => { cleanup(); resolve(String(reader.result ?? '')); };
-    reader.onerror = () => { cleanup(); reject(reader.error ?? new Error('Failed to read file')); };
-    reader.onabort = () => { cleanup(); reject(new DOMException('File read canceled', 'AbortError')); };
-    if (signal?.aborted) { reject(new DOMException('File read canceled', 'AbortError')); return; }
-    signal?.addEventListener('abort', onAbort, { once: true });
-    reader.readAsDataURL(file);
-  });
 }
 
 /** Reads a File as UTF-8 text. */
