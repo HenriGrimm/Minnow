@@ -1107,22 +1107,42 @@ function createTurnRunner(deps) {
         emitTurnEvent({ type: "round_start", index: currentRoundIndex });
       };
       const isCodexCli = input.providerId === CODEX_CLI_PROVIDER_ID;
-      const usesCodexCompaction = isCodexCli &&
+      const compactsOnMeasurement =
         (normalizeContextEnforcementPolicy(contextBudget.enforcementPolicy) ?? DEFAULT_CONTEXT_ENFORCEMENT_POLICY) === "compact";
-      let codexMeasurement = null;
-      const recordCodexMeasurement = (turnResult) => {
-        if (!usesCodexCompaction) return;
-        const native = turnResult.streamMeta?.minnow_cli?.context;
-        if (!(Number.isFinite(native?.used) && native.used > 0 && Number.isFinite(native.limit) && native.limit > 0)) {
-          codexMeasurement = null;
+      const usesCodexCompaction = isCodexCli && compactsOnMeasurement;
+      /**
+       * The last provider-measured prompt size. The local estimate can run far
+       * below the real prompt (tokenizer density, CLI system prompts, images),
+       * so compaction also watches this reading. Codex reports native window
+       * occupancy; every other provider reports per-request prompt usage.
+       */
+      let contextMeasurement = null;
+      const readContextMeasurement = (turnResult) => {
+        const native = turnResult?.streamMeta?.minnow_cli?.context;
+        if (Number.isFinite(native?.used) && native.used > 0 && Number.isFinite(native.limit) && native.limit > 0) {
+          return { used: native.used, input: native.input, limit: native.limit };
+        }
+        if (isCodexCli) return null;
+        const usage = turnResult?.streamMeta?.usage;
+        const request = usage?.last_request_usage === undefined ? usage : usage.last_request_usage;
+        const prompt = request?.prompt_tokens;
+        if (!(Number.isFinite(prompt) && prompt > 0)) return null;
+        const completion = Number.isFinite(request.completion_tokens) && request.completion_tokens > 0 ? request.completion_tokens : 0;
+        return { used: prompt + completion, input: prompt, limit: null };
+      };
+      const recordContextMeasurement = (turnResult) => {
+        if (!compactsOnMeasurement) return;
+        const reading = readContextMeasurement(turnResult);
+        if (!reading) {
+          contextMeasurement = null;
           return;
         }
-        // Several tool handoffs can replay the same native tokenUsage notification.
+        // Several tool handoffs can replay the same usage notification.
         // Keep its original baseline so intervening tool results still count.
-        if (codexMeasurement?.used === native.used && codexMeasurement.input === native.input &&
-            codexMeasurement.limit === native.limit) return;
-        codexMeasurement = {
-          ...native,
+        if (contextMeasurement?.used === reading.used && contextMeasurement.input === reading.input &&
+            contextMeasurement.limit === reading.limit) return;
+        contextMeasurement = {
+          ...reading,
           estimated: estimateApiMessagesTokens(messages) + estimateToolsTokens(input.tools)
         };
       };
@@ -1228,7 +1248,7 @@ function createTurnRunner(deps) {
           originalOf: (id) => originalRows.get(id)
         });
         if (out.changed) {
-          codexMeasurement = null;
+          contextMeasurement = null;
           adoptProjection(out);
           if (out.checkpoint && !sameCheckpoint(out.checkpoint, compaction)) {
             compaction = out.checkpoint;
@@ -1281,14 +1301,23 @@ function createTurnRunner(deps) {
         // Add only locally estimated growth since that reading. The compactor
         // sizes its projection in estimated message tokens, so convert the
         // measured window to those units only after testing the watermark.
-        if (codexMeasurement && effectiveLimitOverride == null) {
-          const { effectiveLimit: window } = resolveContextBudget({ agentConfig: contextBudget, modelLimit: codexMeasurement.limit });
-          const estimated = estimateApiMessagesTokens(messages);
-          const used = codexMeasurement.used + Math.max(0, estimated + reservedTokens - codexMeasurement.estimated);
-          const config = resolveCompactionConfig(contextBudget, window);
-          if (used <= Math.floor(window * config.highWater)) return true;
-          const limit = Math.max(1, Math.floor(estimated * window / used));
-          return compactContext(turnIndex, limit, false);
+        if (contextMeasurement && effectiveLimitOverride == null) {
+          const { effectiveLimit: window } = resolveContextBudget({
+            agentConfig: contextBudget,
+            modelLimit: contextMeasurement.limit ?? modelContextLimit
+          });
+          if (window != null) {
+            const estimated = estimateApiMessagesTokens(messages);
+            const used = contextMeasurement.used + Math.max(0, estimated + reservedTokens - contextMeasurement.estimated);
+            const config = resolveCompactionConfig(contextBudget, window);
+            if (used > Math.floor(window * config.highWater)) {
+              const limit = Math.max(1, Math.floor(estimated * window / used));
+              return compactContext(turnIndex, limit, false);
+            }
+            // Codex's transcript estimate is not comparable to its native
+            // window; other providers still fall through to the estimate.
+            if (usesCodexCompaction) return true;
+          }
         }
         const calibrated = usesCodexCompaction ? null : contextCalibratedMessageLimit(
           input.modelId,
@@ -1835,7 +1864,7 @@ function createTurnRunner(deps) {
           messages.push(
             buildSubAgentToolAssistantMessage(input.modelId, turnResult)
           );
-          recordCodexMeasurement(turnResult);
+          recordContextMeasurement(turnResult);
           const firstTool = turnResult.toolCalls[0]?.function?.name?.trim();
           emitLiveActivity(
             {
@@ -1926,7 +1955,7 @@ function createTurnRunner(deps) {
           }
           continue;
         }
-        recordCodexMeasurement(turnResult);
+        recordContextMeasurement(turnResult);
         emitRoundEnd(turnResult);
         if (subStreamEnd.kind === "incomplete" && !turnResult.fullText.trim()) {
           // Only reasoning arrived before the stream closed. Re-send the same
