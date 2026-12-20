@@ -240,8 +240,8 @@ class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
     });
     const view = new WorkspaceOwner(this.win, folder, child);
     this.add(view);
-    child.setVisible(view === this.active);
-    this.win.contentView.addChildView(child);
+    view.contentView.setVisible(view === this.active);
+    this.win.contentView.addChildView(view.contentView);
     view.fit();
     const wc = view.webContents;
     wireWorkspaceRenderer(view);
