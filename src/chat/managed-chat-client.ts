@@ -2,6 +2,7 @@ import type { InterruptedExecutionReview } from '../../server/chats/repository';
 import { buildHistoryUserContent, persistableUserImages } from './build-api-messages';
 import { decodeModelSelectKey } from '../lib/model-select-key';
 import { randomUUID } from '../lib/random-id';
+import { sha256Hex } from '../lib/sha256-hex';
 import { adoptManagedChatConfiguration, adoptManagedChatPresentation, applySharedChatFrame, canArmSkillGoal, findChatById, setActiveGoal, touchChat, scheduleSaveSessions } from '../state/sessions';
 import { parseSlashCommand, formatHistoryWithSkillTag } from '../skills/parse-slash';
 import { resolveTurnSkill, normalizeCavemanUserText } from '../skills/pinned-skill';
@@ -201,9 +202,8 @@ export async function stopLegacyConversationScope(chatId: string, ownerId: strin
 }
 
 async function fingerprint(value: unknown): Promise<string> {
-  const bytes = new TextEncoder().encode(JSON.stringify(value));
-  const hash = await crypto.subtle.digest('SHA-256', bytes);
-  return [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  // Paired phones on the home network run on plain HTTP, without SubtleCrypto.
+  return sha256Hex(new TextEncoder().encode(JSON.stringify(value)));
 }
 
 function errorMessage(body: any): string {

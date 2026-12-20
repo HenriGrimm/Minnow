@@ -3,7 +3,7 @@ import { randomUUID } from '../lib/random-id';
 import { getViewId } from '../state/view-workspace';
 import { isChatRunningRemotely } from './remote-turn-state';
 import type { Attachment } from '../attachments/types';
-import { findChatById } from '../state/sessions';
+import { findChatById, isChatUnknownToServer } from '../state/sessions';
 
 export type RemoteChatAction = 'send' | 'steer' | 'stop' | 'push' | 'remove' | 'edit' | 'cancel-steer' | 'configure';
 export interface RemoteChatCommand {
@@ -39,7 +39,11 @@ export function getChatHostId(): string {
 }
 
 export function shouldRelayChat(chatId: string): boolean {
-  return findChatById(chatId)?.chatCommandVersion === 1 || isPairedDevice() || isChatRunningRemotely(chatId);
+  if (findChatById(chatId)?.chatCommandVersion === 1 || isChatRunningRemotely(chatId)) return true;
+  // A paired device relays the computer's chats, but a new chat it just created
+  // is an unsaved draft the computer does not know: relaying its settings fails
+  // with "Chat not found". It stays local until its first send adopts it.
+  return isPairedDevice() && !isChatUnknownToServer(chatId);
 }
 
 const results = new Map<string, { ok?: boolean; error?: string }>();
