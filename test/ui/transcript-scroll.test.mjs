@@ -103,6 +103,50 @@ test('growth after downward intent at the tail cannot turn a delayed follow even
   assert.equal(root.scrollTop, root.scrollHeight - root.clientHeight);
 });
 
+test('jump interrupts remaining native Page Up motion but not a new upward gesture', () => {
+  win = new Window();
+  const { root, scroller, scroll, wheel, grow } = surface();
+  root.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'PageUp' }));
+  scroll(300);
+  scroller.toBottom();
+  // Chromium can deliver more than one remaining step of the original page scroll.
+  scroll(525);
+  root.dispatchEvent(new win.Event('scrollend'));
+  scroll(558);
+  grow(0, 100);
+  scroller.follow();
+  assert.equal(root.scrollTop, 700);
+  wheel(-40);
+  scroll(660);
+  assert.equal(scroller.isPinned(), false);
+  assert.equal(root.scrollTop, 660);
+});
+
+test('continuing to wheel down during pending growth keeps following', () => {
+  win = new Window();
+  const { root, scroller, scroll, wheel, grow } = surface();
+  scroller.toBottom();
+  grow(0, 200);
+  wheel(40);
+  scroll(640);
+  scroller.follow();
+  assert.equal(root.scrollTop, root.scrollHeight - root.clientHeight);
+  assert.equal(scroller.isPinned(), true);
+});
+
+test('a native scrollbar return to the bottom resumes follow even as content grows', () => {
+  win = new Window();
+  const { root, scroller, scroll, grow } = surface();
+  scroll(300);
+  assert.equal(scroller.isPinned(), false);
+  grow(0, 200);
+  scroll(800);
+  grow(0, 100);
+  scroller.follow();
+  assert.equal(root.scrollTop, root.scrollHeight - root.clientHeight);
+  assert.equal(scroller.isPinned(), true);
+});
+
 test('revealing an older search result releases follow and preserves the requested offset at zoom', () => {
   win = new Window();
   const { root, row, scroller, grow } = surface({ scale: 1.25 });

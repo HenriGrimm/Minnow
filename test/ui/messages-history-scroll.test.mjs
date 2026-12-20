@@ -14,6 +14,8 @@ const { renderChatFromHistory } = await import('../../src/ui/messages.ts');
 const {
   initChatScroll,
   isChatScrollPinned,
+  scheduleChatFollow,
+  scrollChatIfPinned,
   scrollChatToBottom,
 } = await import('../../src/ui/chat-scroll.ts');
 
@@ -34,7 +36,7 @@ function setupCodeTranscriptDom() {
   Object.defineProperty(chatArea, 'scrollTop', {
     get: () => scrollTop,
     set: (v) => {
-      scrollTop = v;
+      scrollTop = Math.min(v, chatArea.scrollHeight - chatArea.clientHeight);
     },
     configurable: true,
   });
@@ -96,6 +98,39 @@ describe('renderChatFromHistory scroll preservation', { concurrency: false }, ()
     assert.equal(isChatScrollPinned(), false);
   });
 
+  for (const action of ['jump', 'scroll']) {
+    test(`history rebuild before queued follow preserves ${action} to latest`, () => {
+      const { chatArea, chat } = setupCodeTranscriptDom();
+      chat.chatCommandVersion = 1;
+      renderChatFromHistory(chat);
+      chatArea.dispatchEvent(new domWindow.WheelEvent('wheel', { deltaY: -100 }));
+      chatArea.scrollTop -= 100;
+      chatArea.dispatchEvent(new domWindow.Event('scroll'));
+      assert.equal(isChatScrollPinned(), false);
+
+      const chip = document.getElementById('chatJumpLatest');
+      if (action === 'jump') chip.click();
+      else {
+        chatArea.dispatchEvent(new domWindow.WheelEvent('wheel', { deltaY: 100 }));
+        chatArea.scrollTop += 100;
+        chatArea.dispatchEvent(new domWindow.Event('scroll'));
+      }
+      assert.equal(isChatScrollPinned(), true);
+
+      // A streaming row grows, then a changed history entry forces a
+      // repaint before the scheduled follow frame can catch up.
+      Object.defineProperty(chatArea, 'scrollHeight', { value: 3200 });
+      scheduleChatFollow();
+      chat.history[2] = { role: 'user', content: 'Revised question' };
+      renderChatFromHistory(chat);
+      Object.defineProperty(chatArea, 'scrollHeight', { value: 3400 });
+      scrollChatIfPinned();
+      assert.equal(chatArea.scrollTop, chatArea.scrollHeight - chatArea.clientHeight);
+      assert.equal(isChatScrollPinned(), true);
+      assert.ok(chip.classList.contains('hidden'));
+    });
+  }
+
   test('history rebuild follows tail when pinned near bottom', () => {
     const { chatArea, chat, getScrollTop } = setupCodeTranscriptDom();
     scrollChatToBottom();
@@ -103,7 +138,7 @@ describe('renderChatFromHistory scroll preservation', { concurrency: false }, ()
 
     renderChatFromHistory(chat);
 
-    assert.equal(getScrollTop(), chatArea.scrollHeight);
+    assert.equal(getScrollTop(), chatArea.scrollHeight - chatArea.clientHeight);
     assert.equal(isChatScrollPinned(), true);
   });
 });

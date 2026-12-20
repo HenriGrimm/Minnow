@@ -1,4 +1,5 @@
 /** One owner for each transcript's follow state and programmatic scroll writes. */
+export const CHAT_PIN_THRESHOLD_PX = 80;
 const END_TOLERANCE_PX = 1;
 const TOUCH_INTENT_PX = 2;
 
@@ -23,8 +24,10 @@ export function getTranscriptScroller(root: HTMLElement): TranscriptScroller {
 }
 
 class TranscriptScroller {
-  private pinned = true;
-  private intent: 'up' | 'down' | null = null;
+  // A fresh viewport follows by default, but may already have a reading
+  // position when first captured, before any scroll or jump.
+  private pinned?: boolean;
+  private intent: 'up' | 'down' | 'jump' | null = null;
   private lastDirection: 'up' | 'down' | null = null;
   private position: { top: number; height: number; viewport: number };
   private listeners = new Set<() => void>();
@@ -60,6 +63,7 @@ class TranscriptScroller {
     root.addEventListener('touchend', endTouch, { passive: true });
     root.addEventListener('touchcancel', endTouch, { passive: true });
     root.addEventListener('pointerdown', event => {
+      if (this.intent === 'jump') this.intent = null;
       if (event.pointerType === 'touch' || this.scrubbing) return;
       this.scrubbing = true;
       const doc = root.ownerDocument;
@@ -78,7 +82,7 @@ class TranscriptScroller {
   }
 
   subscribe(listener: () => void): void { this.listeners.add(listener); }
-  isPinned(): boolean { return this.pinned; }
+  isPinned(): boolean { return this.pinned ?? true; }
   private atEnd(): boolean { return transcriptBottomDistance(this.root) <= END_TOLERANCE_PX; }
   private notify(): void { for (const listener of this.listeners) listener(); }
   private readPosition() {
@@ -87,7 +91,7 @@ class TranscriptScroller {
 
   private userIntent(direction: 'up' | 'down'): void {
     this.intent = this.lastDirection = direction;
-    this.pinned = direction === 'down' && this.atEnd();
+    this.pinned = direction === 'down' && (this.isPinned() || this.atEnd());
     this.notify();
   }
 
@@ -98,19 +102,19 @@ class TranscriptScroller {
     const up = next.top < previous.top;
     const down = next.top > previous.top;
     const intent = this.intent;
+    // A native Page Up can keep moving after an instant jump. Reassert the
+    // jump until its write lands; fresh input replaces the intent immediately.
+    if (intent === 'jump' && up && !this.scrubbing && !this.atEnd()) return this.follow();
     this.intent = null;
     if (intent === 'up' || up && (sameLayout || this.scrubbing)) {
       this.pinned = false;
       this.lastDirection = 'up';
-    } else if (intent === 'down' && this.pinned && !sameLayout && !up) {
-      // The user reached the tail, then content grew before the queued scroll
-      // event arrived. Keep following that growth unless the reader moved up.
-      if (!this.atEnd()) this.writeTo(this.root.scrollHeight);
-    } else if (intent === 'down' || this.scrubbing || down && sameLayout) {
+    } else if (this.isPinned()) {
+      // Downward input and delayed scroll events must not cancel a pending follow.
+      return this.follow();
+    } else if (intent === 'down' || this.scrubbing || down) {
       this.pinned = this.atEnd();
       this.lastDirection = 'down';
-    } else if (this.pinned && !this.atEnd()) {
-      this.writeTo(this.root.scrollHeight);
     }
     this.notify();
   }
@@ -135,18 +139,24 @@ class TranscriptScroller {
 
   toBottom(): void {
     this.pinned = true;
-    this.intent = this.lastDirection = null;
+    this.intent = this.lastDirection === 'up' && !this.atEnd() ? 'jump' : null;
+    this.lastDirection = null;
     this.writeTo(this.root.scrollHeight);
     this.notify();
   }
 
   follow(): void {
+    this.pinned ??= true;
     if (this.pinned && !this.atEnd()) this.writeTo(this.root.scrollHeight);
     this.notify();
   }
 
   capture(): TranscriptScrollAnchor {
-    return { pinned: this.pinned, distanceFromBottom: transcriptBottomDistance(this.root) };
+    const distanceFromBottom = transcriptBottomDistance(this.root);
+    // Once follow is established, a gap can just mean the transcript grew
+    // before the scheduled follow frame. Don't turn it into a scroll-up.
+    const pinned = this.pinned ?? (distanceFromBottom <= CHAT_PIN_THRESHOLD_PX);
+    return { pinned, distanceFromBottom };
   }
 
   restore(anchor: TranscriptScrollAnchor): void {
@@ -172,7 +182,7 @@ class TranscriptScroller {
 
   /** Apply a prepend/disclosure change and its scroll policy as one synchronous operation. */
   preserve(mount: HTMLElement, mutate: () => void): void {
-    if (this.pinned) {
+    if (this.isPinned()) {
       mutate();
       this.writeTo(this.root.scrollHeight);
       this.notify();
