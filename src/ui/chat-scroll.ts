@@ -1,9 +1,9 @@
 import { getSharedChatHost } from './shared-chat-host-state';
 import { isChatAppForeground } from './chat-mount';
 import { queryCodeMapChatHost } from './code-map/chat-state';
-import { getTranscriptScroller, transcriptBottomDistance, type TranscriptScrollAnchor } from './transcript-scroll';
+import { CHAT_PIN_THRESHOLD_PX, getTranscriptScroller, transcriptBottomDistance, type TranscriptScrollAnchor } from './transcript-scroll';
 
-export const CHAT_PIN_THRESHOLD_PX = 80;
+export { CHAT_PIN_THRESHOLD_PX };
 export const CHAT_JUMP_CHIP_ID = 'chatJumpLatest';
 export const CHAT_APP_JUMP_CHIP_ID = 'chatAppJumpLatest';
 
@@ -134,9 +134,7 @@ export function refreshChatJumpChipVisibility(): void { updateJumpChipVisibility
 
 export function captureChatScrollAnchor(): ChatScrollAnchor | null {
   const root = getChatScrollRoot();
-  if (!root) return null;
-  const anchor = getTranscriptScroller(root).capture();
-  return { ...anchor, pinned: anchor.pinned && anchor.distanceFromBottom <= CHAT_PIN_THRESHOLD_PX };
+  return root ? getTranscriptScroller(root).capture() : null;
 }
 
 export function restoreChatScrollAnchor(anchor: ChatScrollAnchor | null): void {
