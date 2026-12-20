@@ -39,7 +39,8 @@ import {
 } from './issues-store';
 import { isClosedStatus } from '../issues/taxonomy';
 import { getIssuesTaxonomySync, setIssuesTaxonomy } from './issues-taxonomy-store';
-import { decodeGithubIssueBody, encodeGithubIssueBody, type GithubIssueMetadata } from '../issues/github-metadata';
+import { decodeGithubIssueBody, type GithubIssueMetadata } from '../issues/github-metadata';
+import { encodeWithImages, needsImageBackfill, restoreGithubImages } from '../issues/github-images';
 import { validateParentLink } from '../issues/hierarchy';
 import { issueGithubSlug } from '../issues/repo-scope';
 import { isLocalServerAvailable } from '../tools/config';
@@ -459,7 +460,7 @@ async function runIssueSync(issueId: string, snapshot?: RemoteIssueSnapshot, sig
   if (!initial) return { ok: false, action: 'noop', error: 'Issue not found' };
   const captured = { ...initial };
   const scopes = await scopesForIssue(captured);
-  const targets: { scope: IssueForgeScope; remote: RemoteIssueSnapshot | null; prefersPull: boolean }[] = [];
+  const targets: { scope: IssueForgeScope; remote: RemoteIssueSnapshot | null; prefersPull: boolean; backfill: boolean }[] = [];
   const errors: string[] = [];
   let outcome: SyncOutcome = { ok: true, action: 'noop' };
   function recordError(scope: IssueForgeScope, error: string) {
@@ -470,7 +471,9 @@ async function runIssueSync(issueId: string, snapshot?: RemoteIssueSnapshot, sig
     const link = githubLinkInScope(captured, scope);
     try {
       const remote = link ? (scopes.length === 1 && snapshot ? snapshot : await readScopedRemote(link.number, scope)) : null;
-      targets.push({ scope, remote, prefersPull: false });
+      const restored = remote ? { ...remote, body: await restoreGithubImages(remote.body, captured) } : null;
+      targets.push({ scope, remote: restored, prefersPull: false,
+        backfill: !!remote && needsImageBackfill(captured, remote.body) });
     } catch (err) {
       recordError(scope, userFacingGithubError(err instanceof Error ? err.message : String(err)));
       if (githubRetryAt(errors.at(-1)) > Date.now()) break;
@@ -496,13 +499,13 @@ async function runIssueSync(issueId: string, snapshot?: RemoteIssueSnapshot, sig
     targets.sort((a, b) => Number(b.prefersPull) - Number(a.prefersPull) ||
       (b.remote?.updatedAt ?? -1) - (a.remote?.updatedAt ?? -1));
   }
-  for (const { scope, remote } of targets) {
+  for (const { scope, remote, backfill } of targets) {
     if (signal?.aborted || githubRetryAt(errors.at(-1)) > Date.now() || getIssuesGithubMode() === 'off') break;
     try {
       const current = findIssueById(issueId);
       if (!current || current.workspacePath !== captured.workspacePath ||
           current.repos !== captured.repos && JSON.stringify(current.repos) !== JSON.stringify(captured.repos)) break;
-      const result = await syncIssueTarget(issueId, scope, remote, scopes.length > 1, signal);
+      const result = await syncIssueTarget(issueId, scope, remote, scopes.length > 1, signal, backfill);
       if (result.ok && result.action === 'pull' && scopes.length > 1) {
         // The other snapshots participated in this decision. A failed push
         // must leave the winning revision pending instead of pulling one of
@@ -541,7 +544,7 @@ function issueForTarget(issue: NonNullable<ReturnType<typeof findIssueById>>, sc
   } };
 }
 
-async function syncIssueTarget(issueId: string, scope: IssueForgeScope, remote: RemoteIssueSnapshot | null, multi: boolean, signal?: AbortSignal): Promise<SyncOutcome> {
+async function syncIssueTarget(issueId: string, scope: IssueForgeScope, remote: RemoteIssueSnapshot | null, multi: boolean, signal?: AbortSignal, backfill = false): Promise<SyncOutcome> {
   let current = findIssueById(issueId);
   if (!current) return { ok: false, action: 'noop', error: 'Issue not found' };
   const remoteParentNumber = remote && decodeGithubIssueBody(remote.body).metadata?.parent;
@@ -569,7 +572,7 @@ async function syncIssueTarget(issueId: string, scope: IssueForgeScope, remote: 
   if (local.metadata && remoteParentNumber && !parentId && !issue.parentId) {
     local.metadata.parent = remoteParentNumber;
   }
-  const action = planIssueSync({
+  let action = planIssueSync({
     mode: getIssuesGithubMode(),
     issue,
     isClosed: localIsClosed(issue.status),
@@ -577,6 +580,7 @@ async function syncIssueTarget(issueId: string, scope: IssueForgeScope, remote: 
     local,
   });
 
+  if (backfill && action.kind === 'noop' && getIssuesGithubMode() !== 'off') action = { kind: 'push', fields: local };
   switch (action.kind) {
     case 'noop':
       if (remote && issue.github) {
@@ -588,7 +592,7 @@ async function syncIssueTarget(issueId: string, scope: IssueForgeScope, remote: 
       const res = await forge('issueCreate', {
         ...forgeScopeArgs(scope),
         title: issue.title,
-        body: encodeGithubIssueBody(issue.description, local.metadata),
+        body: await encodeWithImages(issue, issue.description, local.metadata),
         labels: issue.labels,
       });
       if (!res.ok || !res.number) {
@@ -613,7 +617,7 @@ async function syncIssueTarget(issueId: string, scope: IssueForgeScope, remote: 
     case 'push': {
       const number = issue.github?.number;
       if (!number) return { ok: false, action: 'push', error: 'Not linked to a GitHub issue' };
-      const res = await pushSyncedFieldsToGithub(number, action.fields, remote, forgeScopeArgs(scope));
+      const res = await pushSyncedFieldsToGithub(issue, number, action.fields, remote, forgeScopeArgs(scope));
       if (!res.ok) return { ok: false, action: 'push', error: res.error };
       const after = await readScopedRemote(number, scope);
       writeLink(issueId, number, issue.github?.url ?? '', after.updatedAt, revision, scope);
@@ -682,7 +686,7 @@ export async function resolveSyncConflict(
     return { ok: true, action: 'pull' };
   }
 
-  const res = await pushSyncedFieldsToGithub(conflict.number, conflict.local, {
+  const res = await pushSyncedFieldsToGithub(issue, conflict.number, conflict.local, {
     labels: conflict.remote.labels,
     state: conflict.remote.closed ? 'closed' : 'open',
   }, forgeScopeArgs(scope));
@@ -699,6 +703,7 @@ export async function resolveSyncConflict(
  * diff. Missing repo labels are created server-side before attach.
  */
 async function pushSyncedFieldsToGithub(
+  issue: NonNullable<ReturnType<typeof findIssueById>>,
   number: number,
   fields: SyncFields,
   remote: Pick<RemoteIssueSnapshot, 'labels' | 'state'> | null,
@@ -709,7 +714,7 @@ async function pushSyncedFieldsToGithub(
     ...target,
     number,
     title: fields.title,
-    body: encodeGithubIssueBody(fields.body, fields.metadata),
+    body: await encodeWithImages(issue, fields.body, fields.metadata),
     addLabels: add,
     removeLabels: remove,
   });
@@ -844,9 +849,10 @@ async function ensureRemoteParent(
   if (ancestor === number || ancestor === childNumber) throw new Error('The GitHub issue hierarchy contains a cycle.');
   if (ancestor) return;
   // Another worker may have imported this same parent while the read was pending.
+  const body = await restoreGithubImages(parent.body);
   const restored = findLinked(number);
   if (restored) return usable(restored);
-  const card = importRemoteIssue(parent, scope);
+  const card = importRemoteIssue({ ...parent, body }, scope);
   imported.add(card.id);
   return card;
 }
@@ -946,9 +952,10 @@ export async function importGithubIssues(options?: {
               const parent = await ensureRemoteParent(
                 remote.number, decodeGithubIssueBody(remote.body).metadata?.parent, scope, available, imported, options?.signal,
               );
+              const body = await restoreGithubImages(remote.body);
               options?.signal?.throwIfAborted();
               if (!findLinked(remote.number)) {
-                imported.add(importRemoteIssue(remote, scope, parent?.id).id);
+                imported.add(importRemoteIssue({ ...remote, body }, scope, parent?.id).id);
                 linked.add(remote.number);
               }
             } catch (err) {

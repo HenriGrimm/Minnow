@@ -20,6 +20,8 @@ Minnow issue links in chat open the issue directly in **Issues**, not in a brows
 
 ## Sync with GitHub
 
+Inline screenshots attached to an issue travel in its GitHub body. Anyone with access to the issue can read the embedded bytes, even though the pictures display in Minnow rather than on github.com. Large images sync as compressed previews to fit GitHub’s 65,536-character limit. The original stays on the source machine. For older broken links, sync the issue from that machine first, then sync on the other machine.
+
 Sign in under **Settings → Code and workspace → External Connections** and check that the workspace points at the intended GitHub repository. Find GitHub sync options by searching Settings for **Issues**. Use import to bring open issues into triage or push a local issue from its **Git** section. Review the direction and repository before enabling **Two-way mirror** or **Sync automatically**.
 
 If a row says **Needs push** or **Conflict**, open its Git section and inspect sync status before editing both copies. When deleting a linked issue, choose **Local only** to retain the GitHub issue or **Delete everywhere** to remove both copies.

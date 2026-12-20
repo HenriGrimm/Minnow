@@ -201,6 +201,65 @@ describe('GitHub label push', () => {
     assert.deepEqual(edit?.removeLabels, ['docs']);
   });
 
+  test('a draft screenshot survives push, pull into an empty store and repeat sync', async () => {
+    const url = '/api/issues/attachments?key=draft-123%2Fimage.png';
+    const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+    const source = card({ description: `![image](${url})`, attachments: [
+      { id: 'a', name: 'image.png', path: '/home/draft-123/image.png', addedAt: 1 },
+    ] });
+    setIssuesStateForTests({ version: 2, nextId: 2, issues: [source], workspaces: {} });
+    const normal = globalThis.fetch;
+    const files = new Map([[url, data]]);
+    let remote = '';
+    let uploads = 0;
+    globalThis.fetch = async (input, init) => {
+      if (String(input).startsWith('/api/issues/attachments')) {
+        if (init?.method === 'POST') {
+          uploads++;
+          const { issueId, name, data } = JSON.parse(String(init.body));
+          const key = issueId + '/' + name;
+          files.set('/api/issues/attachments?key=' + encodeURIComponent(key), data);
+          return gitJsonResponse({ attachment: { key, path: '/store/' + key, name } });
+        }
+        const bytes = files.get(String(input));
+        return bytes ? new Response(Buffer.from(bytes, 'base64'), { headers: { 'Content-Type': 'image/png' } })
+          : new Response(null, { status: 404 });
+      }
+      if (remote && JSON.parse(String(init?.body ?? '{}')).op === 'issueView') {
+        return gitJsonResponse({ ok: true, issue: { number: 5, title: source.title, body: remote,
+          state: 'open', labels: source.labels, updatedAt: SYNCED_AT + 100, url: source.github!.url } });
+      }
+      return normal(input, init);
+    };
+    assert.equal((await syncIssueWithGithub('MIN-1')).action, 'push');
+    remote = String(forgeCalls.find(call => call.op === 'issueEdit')?.body);
+    assert.ok(remote.includes(data));
+    assert.ok(!remote.includes('draft-123'));
+    assert.equal((await syncIssueWithGithub('MIN-1')).action, 'noop');
+    files.clear();
+    setIssuesStateForTests({ version: 2, nextId: 2, issues: [card({ updatedAt: SYNCED_AT })], workspaces: {} });
+    assert.equal((await syncIssueWithGithub('MIN-1')).action, 'pull');
+    const description = findIssueById('MIN-1')!.description;
+    assert.equal(files.get(description.slice('![image]('.length, -1)), data);
+    assert.equal((await syncIssueWithGithub('MIN-1')).action, 'noop');
+    assert.equal(uploads, 1);
+    updateIssue('MIN-1', { title: 'Changed elsewhere' });
+    assert.equal((await syncIssueWithGithub('MIN-1')).action, 'push');
+    assert.equal(forgeCalls.filter(call => call.op === 'issueEdit').at(-1)?.body, remote);
+  });
+
+  test('an unowned attachment URL cannot cause a local file upload', async () => {
+    const description = '![private](/api/issues/attachments?key=OTHER-1%2Fprivate.png)';
+    setIssuesStateForTests({ version: 2, nextId: 2, issues: [card({ description })], workspaces: {} });
+    const normal = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      assert.ok(!String(input).startsWith('/api/issues/attachments'));
+      return normal(input, init);
+    };
+    assert.equal((await syncIssueWithGithub('MIN-1')).action, 'push');
+    assert.equal(decodeGithubIssueBody(String(forgeCalls.find(call => call.op === 'issueEdit')?.body)).images, undefined);
+  });
+
   test('create still includes the local label names', async () => {
     setIssuesStateForTests({
       version: 2,
