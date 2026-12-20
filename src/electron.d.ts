@@ -307,7 +307,7 @@ export interface MinnowAppApi {
 export interface MinnowShellApi {
   /** Native desktop delivery; absent until an older shell is restarted. */
   showNotification?(
-    input: { title: string; body: string; tag?: string },
+    input: { title: string; body: string; tag?: string; icon?: string },
     onClick?: () => void,
   ): Promise<{ ok: true } | { ok: false; error: string }>;
   revealInExplorer(
@@ -348,6 +348,10 @@ export interface MinnowWindowApi {
   openWorkspace?: (
     workspacePath: string,
   ) => Promise<{ ok: true; focused: boolean } | { ok: false; error: string }>;
+  workspaceDeck?: (action: import('../electron/workspace-deck').WorkspaceAction) =>
+    Promise<import('../electron/workspace-deck').WorkspaceSnapshot>;
+  onWorkspaceDeck?: (fn: (state: import('../electron/workspace-deck').WorkspaceSnapshot) => void) => () => void;
+  onWorkspaceNavigate?: (fn: (action: import('../electron/workspace-deck').WorkspaceAction) => void) => () => void;
   /** Folders currently open in some window. */
   listWorkspaces?: () => Promise<string[]>;
   /** The same list with window ids and whether each window is on screen. */

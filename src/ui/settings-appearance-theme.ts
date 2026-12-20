@@ -29,7 +29,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-function appearanceRow(title: string, description?: string): HTMLDivElement {
+export function appearanceRow(title: string, description?: string): HTMLDivElement {
   const row = el('div', 'graphite-appearance-row');
   const copy = el('div', 'graphite-appearance-row__copy');
   copy.append(el('span', 'graphite-appearance-row__title', title));

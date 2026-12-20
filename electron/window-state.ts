@@ -82,11 +82,12 @@ async function persistLiveWindows(): Promise<void> {
 export function trackWindowState(
   win: BrowserWindow,
   getWorkspacePath: () => string = () => '',
-): void {
+  getViews?: () => { paths: string[]; restore: boolean; url: string },
+): () => void {
   let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
   const getRoute = (workspacePath: string): PersistedWindowState['route'] =>
-    workspacePath && URL.parse(win.webContents.getURL())?.hash === SOURCE_CONTROL_ROUTE
+    workspacePath && URL.parse(getViews?.().url ?? win.webContents.getURL())?.hash === SOURCE_CONTROL_ROUTE
       ? SOURCE_CONTROL_ROUTE
       : undefined;
 
@@ -95,6 +96,7 @@ export function trackWindowState(
     const bounds = win.getBounds();
     const workspacePath = getWorkspacePath();
     const route = getRoute(workspacePath);
+    const views = getViews?.();
     liveWindowState.set(win.id, {
       width: bounds.width,
       height: bounds.height,
@@ -102,6 +104,8 @@ export function trackWindowState(
       y: bounds.y,
       isMaximized: win.isMaximized(),
       workspacePath,
+      ...(views ? { workspacePaths: views.restore ? views.paths : [], restoreWorkspaces: views.restore }
+        : !workspacePath ? { workspacePaths: [] } : {}),
       ...(route ? { route } : {}),
       // Backgrounding is reported explicitly by the caller rather than read off
       // `isVisible()`: a window is invisible before its first paint and, on
@@ -143,6 +147,7 @@ export function trackWindowState(
     liveWindowState.delete(win.id);
     void enqueueWrite(persistLiveWindows);
   });
+  return persist;
 }
 
 /**

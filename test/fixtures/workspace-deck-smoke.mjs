@@ -1,0 +1,99 @@
+// Run with Electron against a scratch dev server, never a real Minnow home.
+import { app, BrowserWindow, webContents } from 'electron';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import fs from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+const home = process.env.MINNOW_HOME;
+if (!home || !path.basename(home).startsWith('minnow-deck-qa-') || !process.env.MINNOW_DEV_USER_DATA ||
+    process.env.MINNOW_ELECTRON_DEV !== '1') throw new Error('Use a disposable dev profile');
+const folders = ['Alpha', 'Beta'].map(name => path.join(home, name));
+for(const folder of folders) fs.mkdirSync(folder,{recursive:true});
+await import('../../electron/dist/main.js');
+app.whenReady().then(run);
+async function waitFor(predicate) {
+  for (let i=0;i<200;i++) {
+    const value=await predicate();
+    if(value) return value;
+    await delay(150);
+  }
+  throw new Error('Desktop view did not become ready: '+predicate.toString().slice(0,100));
+}
+async function shell(folder) {
+  return waitFor(async()=>{
+    for (const wc of webContents.getAllWebContents()) {
+      if (!wc.getURL().startsWith(process.env.MINNOW_DEV_URL)) continue;
+      const info=await wc.executeJavaScript('window.minnow?.viewContext?.workspacePath').catch(()=>undefined);
+      if (folder === undefined ? typeof info==='string' : folder===info) return wc;
+    }
+  });
+}
+const command=(wc,action)=>wc.executeJavaScript('window.minnow.window.workspaceDeck('+JSON.stringify(action)+')');
+async function run() {
+try {
+  const gate=await shell();
+  if (!await gate.executeJavaScript('window.minnow.viewContext.workspacePath')) {
+    void gate.executeJavaScript('window.minnow.window.switchWorkspace('+JSON.stringify(folders[0])+')').catch(()=>{});
+  }
+  const a=await shell(folders[0]);
+  if (process.env.DECK_EDGES === '1') {
+    const { checkWorkspaceEdges } = await import('./workspace-deck-edges.mjs');
+    await checkWorkspaceEdges({ a, home, shell, waitFor, command });
+    console.log('Workspace edge regressions passed');
+    app.exit(0);
+    return;
+  }
+  if (process.env.DECK_RESTORE === 'verify') {
+    await shell(folders[1]);
+    await waitFor(()=>a.executeJavaScript('document.querySelectorAll(".ws-heading").length===2'));
+    const snapshot = await command(a, {kind:'list'});
+    assert.deepEqual(snapshot.paths, [folders[1],folders[0]]);
+    assert.equal(snapshot.active, folders[0]);
+    assert.equal(BrowserWindow.getAllWindows().length,1);
+    console.log('Restart restored the window, workspace order and selection');
+    app.exit(0);
+    return;
+  }
+  await waitFor(()=>a.executeJavaScript('!!document.querySelector(".ws-heading")'));
+  await command(a,{kind:'open',path:folders[1],app:'issues'});
+  const b=await shell(folders[1]);
+  await waitFor(()=>b.executeJavaScript('location.hash.startsWith("#/app/issues")'));
+  assert.equal(BrowserWindow.getAllWindows().length,1);
+  assert.equal(await a.executeJavaScript('window.minnow.viewContext.workspacePath'),folders[0]);
+  assert.deepEqual((await command(b,{kind:'move',path:folders[1],before:folders[0]})).paths,[folders[1],folders[0]]);
+  await command(b,{kind:'activate',path:folders[0],app:'issues'});
+  await waitFor(()=>a.executeJavaScript('location.hash.startsWith("#/app/issues")'));
+  if (process.env.DECK_RESTORE === 'save') {
+    const file = path.join(app.getPath('userData'), 'minnow-window-state.json');
+    await waitFor(() => {
+      try {
+        const entry = JSON.parse(fs.readFileSync(file,'utf8')).windows[0];
+        return entry.workspacePath === folders[0] && entry.workspacePaths[0] === folders[1];
+      } catch { return false; }
+    });
+    console.log('Workspace set saved');
+    app.quit();
+    return;
+  }
+  await command(a,{kind:'activate',path:folders[1],app:'code',task:'lead'});
+  const leadId = await waitFor(()=>b.executeJavaScript('document.querySelector(".sidebar-lead__row.active")?.dataset.chatId'));
+  await command(b,{kind:'activate',path:folders[0],app:'code'});
+  await waitFor(async ()=>await a.executeJavaScript('document.querySelector(".sidebar-lead__row")?.dataset.chatId') === leadId);
+  await a.executeJavaScript('window.minnow.window.sendCodeCommand('+JSON.stringify({kind:'chat',workspacePath:folders[1],chatId:leadId})+')');
+  await waitFor(async ()=>(await command(b,{kind:'list'})).active===folders[1]);
+  await command(a,{kind:'close',path:folders[1]});
+  assert.deepEqual((await command(a,{kind:'list'})).paths,[folders[0]]);
+  await command(a,{kind:'open',path:folders[1]});
+  const reopened=await shell(folders[1]);
+  await waitFor(()=>reopened.executeJavaScript('document.querySelectorAll(".ws-heading").length===2'));
+  await waitFor(async ()=>await reopened.executeJavaScript('document.querySelector(".sidebar-lead__row")?.dataset.chatId') === leadId);
+  console.log('Lead synchronized across projects, routed to Code and survived reopen');
+  await command(a,{kind:'detach',path:folders[1]});
+  assert.equal(BrowserWindow.getAllWindows().length,2);
+  console.log('Workspace deck smoke passed');
+  app.exit(0);
+} catch(error) {
+  console.error(error.stack);
+  app.exit(1);
+}
+}

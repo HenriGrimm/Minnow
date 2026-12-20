@@ -30,6 +30,8 @@ import { addSetupFolder, getSetupFolders, resetSetupFolders, saveSetup, setupFol
 import { setStatus } from './status';
 import { MINNOW_GLYPH_HEADER_HTML } from './minnow-glyph';
 import { createIcon } from './icon';
+import { changeWorkspaceIcon, rememberFavicon, workspaceGlyph } from './workspace-icon';
+import { hasDeck, inWindow, activate } from './workspace-deck';
 import { getWorkspaceGitSummary, workspaceBranchLabel } from './sidebar-git-state';
 import { parseRemoteRepository, validateRemoteFolderName } from '../lib/remote-repository.mjs';
 
@@ -174,6 +176,11 @@ async function setWorkspaceGateOpening(opening: boolean): Promise<void> {
 async function completeWorkspaceActivation(): Promise<void> {
   if (isOsShellEnabled()) {
     const gate = await import('../os/workspace-gate');
+    if (hasDeck()) {
+      gateSwitchMode = false;
+      gate.closeWorkspaceGate();
+      return;
+    }
     if (gateSwitchMode) {
       gateSwitchMode = false;
       await gate.onWorkspaceGateChosen();
@@ -484,22 +491,12 @@ function createRecentRow(item: WorkspaceRecentItem, options: RecentRowOptions = 
   glyph.setAttribute('aria-hidden', 'true');
   if (options.glyphHtml) glyph.innerHTML = options.glyphHtml;
   else {
-    const initials = item.label.trim().slice(0, 2);
-    glyph.textContent = initials;
-    if (item.exists && item.iconDataUrl) {
-      const icon = document.createElement('img');
-      icon.className = 'welcome-page__recents-icon';
-      icon.alt = '';
-      icon.decoding = 'async';
-      icon.hidden = true;
-      icon.addEventListener('load', () => {
-        glyph.replaceChildren(icon);
-        icon.hidden = false;
-      }, { once: true });
-      icon.addEventListener('error', () => icon.remove(), { once: true });
-      glyph.appendChild(icon);
-      icon.src = item.iconDataUrl;
-    }
+    rememberFavicon(item.path, item.exists ? item.iconDataUrl : undefined);
+    glyph.append(workspaceGlyph(item.path, item.label));
+    li.oncontextmenu = event => {
+      event.preventDefault();
+      changeWorkspaceIcon(item.path, item.label, () => void renderRecentsList());
+    };
   }
 
   const copy = document.createElement('span');
@@ -626,7 +623,7 @@ function decorateOpenRecentRow(
   openElsewhere: OpenWorkspaceMap,
 ): void {
   const openWindow = openElsewhere.get(normalizeWorkspacePath(item.path));
-  if (!openWindow) return;
+  if (!openWindow || inWindow(item.path)) return;
 
   row.dataset.openInWindow = 'true';
   const backgrounded = openWindow.visible === false;
@@ -819,6 +816,11 @@ async function activateRecentWorkspace(absPath: string, label?: string): Promise
     return;
   }
 
+  if (inWindow(absPath)) {
+    await completeWorkspaceActivation();
+    activate(absPath);
+    return;
+  }
   // A folder already open somewhere just gets focused — two views on one folder
   // would fight over the same `sessions.db` rows.
   const openWorkspace = window.minnow?.window?.openWorkspace;

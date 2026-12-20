@@ -1,3 +1,4 @@
+import { type PreviewOwner } from './workspace-owner.js';
 import {
   BrowserWindow,
   clipboard,
@@ -30,14 +31,14 @@ export interface PreviewContextMenuEntry {
 }
 
 export interface PreviewContextMenuHost {
-  windowFromEvent(event: IpcMainInvokeEvent): BrowserWindow | null;
+  windowFromEvent(event: IpcMainInvokeEvent): PreviewOwner | null;
   getEntry(
     event: IpcMainInvokeEvent,
     tabId?: string,
     instanceId?: string,
   ): PreviewContextMenuEntry | null;
   openDevTools(
-    win: BrowserWindow,
+    win: PreviewOwner,
     tabId: string,
     entry: PreviewContextMenuEntry,
     instanceId?: string,
@@ -79,7 +80,7 @@ function serializeParams(params: ContextMenuParams): PreviewContextMenuParams {
   };
 }
 
-function sendToRenderer(win: BrowserWindow, channel: string, ...args: unknown[]): void {
+function sendToRenderer(win: PreviewOwner, channel: string, ...args: unknown[]): void {
   if (win.isDestroyed()) return;
   win.webContents.send(channel, ...args);
 }
@@ -118,7 +119,7 @@ function buildElectronContextMenu(
 
 async function dispatchContextMenuRole(
   host: PreviewContextMenuHost,
-  win: BrowserWindow,
+  win: PreviewOwner,
   tabId: string,
   instanceId: string,
   entry: PreviewContextMenuEntry,
@@ -161,7 +162,7 @@ async function dispatchContextMenuRole(
 // ── Guest handler ────────────────────────────────────────────────────────────
 
 export function handleGuestContextMenu(
-  win: BrowserWindow,
+  win: PreviewOwner,
   tabId: string,
   instanceId: string,
   entry: PreviewContextMenuEntry,
@@ -207,7 +208,7 @@ export function handleGuestContextMenu(
   const menu = buildElectronContextMenu(items, (role, suggestion) => {
     void dispatchContextMenuRole(host, win, tabId, instanceId, entry, menuPayload, role, suggestion);
   });
-  menu.popup({ window: win, x, y });
+  menu.popup({ window: "host" in win ? win.host : win, x, y });
 }
 
 // ── Context actions ──────────────────────────────────────────────────────────

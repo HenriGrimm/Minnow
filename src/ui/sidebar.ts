@@ -6,7 +6,7 @@ import { isChatsWorkspacePath } from '../lib/chats-workspace';
 import { clearAttachments } from '../attachments/store';
 import { decodeModelSelectKey } from '../lib/model-select-key';
 import { routerChatModelLabel, getRouterConfigSync, saveRouterConfig } from '../models/routers';
-import { normalizeWorkspacePath } from '../lib/normalize-workspace-path';
+import { normalizeWorkspacePath, workspacePathsEqual } from '../lib/normalize-workspace-path';
 import { isChatStreaming } from '../chat/streaming-state';
 import { subscribeFirstMessageSubmission } from '../chat/first-message-submission';
 import { isChatArchived, setChatArchived } from '../state/chat-archive';
@@ -61,7 +61,9 @@ import {
   scheduleSaveSessions,
   type RemoveChatResult,
 } from '../state/sessions';
-import { getWorkspacePath } from '../state/workspace';
+import { getWorkspacePath, workspaceNameForPath } from '../state/workspace';
+import * as deck from './workspace-deck';
+import { changeWorkspaceIcon } from './workspace-icon';
 import { getCurrentRoute } from '../os/router';
 import { getChatLastMessageAt } from '../state/session-workspace-scope';
 import { normalizeModeId, workflowSkillForMode, type ModeId } from '../chat/modes/types';
@@ -111,7 +113,7 @@ import {
 } from './default-model';
 import { syncActiveChatModelUi, onActiveChatModelChange } from './chat-model-ui';
 import { setStatus } from './status';
-import { syncChatItemLeadMark, takeLeadRow } from './sidebar-lead';
+import { findWorkspaceLead, syncChatItemLeadMark, takeLeadRow } from './sidebar-lead';
 import { getActiveComposerSurface } from './composer-surface';
 import type { ComposerDrop } from './composer-drop';
 import {
@@ -479,6 +481,11 @@ export function appendChatRow(
 }
 
 export async function openSidebarChat(id: string): Promise<void> {
+  const path = findChatById(id)?.workspacePath;
+  if (path && deck.inWindow(path) && !workspacePathsEqual(path, getWorkspacePath())) {
+    const { launchCodeWithChat } = await import('../os/chat-launch');
+    return launchCodeWithChat(id);
+  }
   if (document.documentElement.classList.contains('mn-graphite-sidebar-open')) {
     const route = getCurrentRoute();
     if (route.appId !== 'code' || (route.codeSection ?? 'chat') !== 'chat') {
@@ -966,7 +973,10 @@ function syncSectionFinishedAction(head: HTMLElement, finished: readonly Chat[])
     action.title = 'Archive chats whose pull request merged or closed';
     head.append(action);
   }
-  action.replaceChildren(createIcon('archive', { size: 12 }), `Archive ${finished.length} finished`);
+  const label = `Archive ${finished.length} finished`;
+  action.setAttribute('aria-label', label);
+  action.replaceChildren(createIcon('archive', { size: 12 }));
+  if (!head.classList.contains('ws-heading')) action.append(label);
   action.onclick = () => setChatsArchivedWithUndo(finished, true, `Archived ${finished.length} finished ${finished.length === 1 ? 'chat' : 'chats'}`);
 }
 
@@ -1335,7 +1345,10 @@ export function renderSidebar(): void {
   const excludeAssistantChats = (chat: { workspacePath?: string }) =>
     !isChatsWorkspacePath(chat.workspacePath ?? '');
   // The Lead lists once, as the workspace row above the chats.
-  const workspaceCandidates = getChatsForWorkspace(ws, sessionState)
+  const combined = deck.integrated() && deck.windowPaths().length > 0;
+  const paths = combined ? deck.windowPaths() : [ws];
+  deck.syncTabActivity(sessionState.chats);
+  const workspaceCandidates = paths.flatMap(path => getChatsForWorkspace(path, sessionState!))
     .filter((c) => !isHiddenFromMainSidebar(c) && !c.lead)
     .filter(excludeAssistantChats);
   const unassignedCandidates = getUnassignedChats(sessionState)
@@ -1361,10 +1374,7 @@ export function renderSidebar(): void {
   const highlightChatId = sidebarHighlightChatId();
   // A pinned chat lists once, up top — lifted out of its group until it is unpinned.
   const { pinned, rest: unpinnedChats } = splitPinnedChats(workspaceChats);
-  const sidebarEntries = buildSortedWorkspaceSidebarEntries(
-    getGroupsForWorkspace(ws),
-    unpinnedChats,
-  );
+  const sidebarEntries = combined ? [] : buildSortedWorkspaceSidebarEntries(getGroupsForWorkspace(ws), unpinnedChats);
 
   const desired: HTMLElement[] = [];
 
@@ -1404,16 +1414,30 @@ export function renderSidebar(): void {
   }
   list.classList.remove('chat-list--selecting');
 
-  const leadRow = takeLeadRow(list, sessionState.chats, ws, highlightChatId, {
-    open: (chatId) => { void openSidebarChat(chatId); },
-    start: () => { void import('./lead-start').then((module) => module.startWorkspaceLead()); },
-    menu: (chatId, x, y) => {
-      const lead = findChatById(chatId);
-      if (!lead) return;
-      showChatItemContextMenu(x, y, lead, document.createElement('span'), { workspaceLead: true });
-    },
-  });
-  desired.push(leadRow);
+  const leadPaths = combined ? paths.filter(path => findWorkspaceLead(sessionState!.chats,path)) : [ws];
+  if (combined && leadPaths.length) {
+    const title = deck.fold('Leads', '@leads');
+    title.className = 'ws-leads';
+    title.prepend('Leads');
+    desired.push(title);
+  }
+  if (!combined || !deck.folded('@leads')) {
+    for (const [index, path] of leadPaths.entries()) {
+      desired.push(takeLeadRow(list, sessionState.chats, path, highlightChatId, {
+        identity: deck.hasDeck() ? {
+          id: combined ? 'sidebarLead' + index : 'sidebarLead',
+          name: deck.workspaceDisplayName(path),
+          iconLabel: workspaceNameForPath(path),
+        } : undefined,
+        open: (chatId) => { void openSidebarChat(chatId); },
+        start: () => { void import('./lead-start').then((module) => module.startWorkspaceLead()); },
+        menu: (chatId, x, y) => {
+          const lead = findChatById(chatId);
+          if (lead) showChatItemContextMenu(x, y, lead, document.createElement('span'), { workspaceLead: true });
+        },
+      }));
+    }
+  }
 
   const needsYou = takeNeedsYouSection(list);
   syncSidebarNeedsYou(needsYou, candidates, {
@@ -1435,7 +1459,7 @@ export function renderSidebar(): void {
   });
   desired.push(automations);
 
-  if (pinned.length) {
+  if (!combined && pinned.length) {
     desired.push(takeSectionHead('Pinned'));
     for (const chat of pinned) {
       desired.push(...takeBranch(chat, { draggable: false, pinnable: true }));
@@ -1478,24 +1502,46 @@ export function renderSidebar(): void {
     desired.push(...takeBranch(entry.chat, { pinnable: true }));
   };
 
-  // Today, then everything older; a group sits where its latest chat does.
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const activityAt = (entry: (typeof sidebarEntries)[number]) =>
-    entry.kind === 'group' ? getGroupActivityAt(entry.group, entry.members) : getChatLastMessageAt(entry.chat);
-  const today = sidebarEntries.filter(entry => activityAt(entry) >= startOfToday.getTime());
-  const older = sidebarEntries.filter(entry => activityAt(entry) < startOfToday.getTime());
-  const cwd = getWorkspacePath();
-  for (const [title, entries] of [['Today', today], ['Older', older]] as const) {
-    if (!entries.length) continue;
-    const finished = entries
-      .filter((entry): entry is Extract<typeof entry, { kind: 'chat' }> => entry.kind === 'chat')
-      .map(entry => entry.chat)
-      .filter(chat => isChatWorkFinished(chatGitState(chat, cwd)));
-    const head = takeSectionHead(title);
-    syncSectionFinishedAction(head, finished);
-    desired.push(head);
-    for (const entry of entries) pushEntry(entry);
+  if (combined) {
+    for (const path of paths) {
+      const belongs = (chat: Chat) => workspacePathsEqual(chat.workspacePath ?? '', path);
+      const head = deck.projectHeader(list, path, leadPaths.includes(path));
+      const entries = buildSortedWorkspaceSidebarEntries(getGroupsForWorkspace(path), unpinnedChats.filter(belongs));
+      const finished = entries.flatMap(entry => entry.kind === 'chat' &&
+        isChatWorkFinished(chatGitState(entry.chat, path)) ? [entry.chat] : []);
+      syncSectionFinishedAction(head, finished);
+      desired.push(head);
+      if (deck.folded(path)) continue;
+      for (const chat of pinned.filter(belongs)) {
+        desired.push(...takeBranch(chat, { draggable: false, pinnable: true }));
+      }
+      const more = entries.length > 5 ? deck.moreChats(path, entries.length) : null;
+      for (const entry of more && !more.all ? entries.slice(0,5) : entries) pushEntry(entry);
+      if (more) desired.push(more.button);
+    }
+    const add = deck.addWorkspace();
+    add.className = 'ws-add';
+    add.append('Open workspace');
+    desired.push(add);
+  } else {
+    // Today, then everything older; a group sits where its latest chat does.
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const activityAt = (entry: (typeof sidebarEntries)[number]) =>
+      entry.kind === 'group' ? getGroupActivityAt(entry.group, entry.members) : getChatLastMessageAt(entry.chat);
+    const today = sidebarEntries.filter(entry => activityAt(entry) >= startOfToday.getTime());
+    const older = sidebarEntries.filter(entry => activityAt(entry) < startOfToday.getTime());
+    for (const [title, entries] of [['Today', today], ['Older', older]] as const) {
+      if (!entries.length) continue;
+      const finished = entries
+        .filter((entry): entry is Extract<typeof entry, { kind: 'chat' }> => entry.kind === 'chat')
+        .map(entry => entry.chat)
+        .filter(chat => isChatWorkFinished(chatGitState(chat, ws)));
+      const head = takeSectionHead(title);
+      syncSectionFinishedAction(head, finished);
+      desired.push(head);
+      for (const entry of entries) pushEntry(entry);
+    }
   }
 
   const unassigned = listedRoots.filter(chat => !workspaceIds.has(chat.id));
@@ -1505,7 +1551,7 @@ export function renderSidebar(): void {
       desired.push(...takeBranch(chat, { draggable: false }));
     }
   }
-  if (desired.length === 3 && needsYou.hidden && automations.hidden) {
+  if (!combined && desired.length === 3 && needsYou.hidden && automations.hidden) {
     desired.push(existingEmpty?.dataset.chatView === 'working' ? existingEmpty : buildChatListEmptyState());
   }
 
@@ -1743,6 +1789,14 @@ export function showChatItemContextMenu(
   }
   if (pinItem) menu.appendChild(pinItem);
   if (!options?.workspaceLead) menu.appendChild(renameItem);
+  else if (chat.workspacePath) {
+    const path = chat.workspacePath;
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.textContent = 'Change icon…';
+    edit.onclick = () => { closeMenu(); changeWorkspaceIcon(path, deck.workspaceDisplayName(path), renderSidebar); };
+    menu.append(edit);
+  }
   const linkItem = document.createElement('button');
   linkItem.type = 'button'; linkItem.textContent = 'Copy chat link';
   linkItem.addEventListener('click', () => {

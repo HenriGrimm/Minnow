@@ -1,4 +1,5 @@
 import { getAppById } from './app-registry';
+import { mountWorkspaceDeck } from '../ui/workspace-deck';
 import { subscribeAppPreferences } from './app-preferences';
 import {
   getForegroundAppId,
@@ -174,6 +175,7 @@ export function renderMenubar(root: HTMLElement): () => void {
   root.append(left, right);
 
   const cleanupShellChrome = initShellMenubarChrome(root);
+  const cleanupDeck = mountWorkspaceDeck(root);
 
   function syncSidebarToggle(): void {
     const desktop = document.documentElement.classList.contains('mn-graphite-workspace');
@@ -239,6 +241,7 @@ export function renderMenubar(root: HTMLElement): () => void {
     cleanupActivity();
     cleanupQuickCapture();
     cleanupUpdatePill();
+    cleanupDeck();
     cleanupShellChrome();
     cleanupPluginMenu();
   };

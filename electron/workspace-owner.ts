@@ -1,0 +1,58 @@
+import { BrowserWindow, type WebContents, type WebContentsView } from 'electron';
+import { EventEmitter } from 'node:events';
+import type { WorkspaceAction } from './workspace-deck.js';
+
+const owners = new Map<number, WorkspaceOwner>();
+
+/** Native previews belong to the view, not the containing window. Negative
+ * ids keep preview and tray keys disjoint from native BrowserWindow ids. */
+export class WorkspaceOwner extends EventEmitter {
+  readonly id: number;
+  readonly webContents: WebContents;
+  ready = false;
+  pending?: WorkspaceAction;
+  constructor(public host: BrowserWindow, readonly path: string, readonly contentView: WebContentsView) {
+    super();
+    this.webContents = contentView.webContents;
+    this.id = -this.webContents.id;
+    owners.set(this.id, this);
+  }
+  getBounds() { return this.host.getBounds(); }
+  isDestroyed() { return this.host.isDestroyed() || this.webContents.isDestroyed(); }
+  isVisible() { return this.host.isVisible() && this.contentView.getVisible(); }
+  isMinimized() { return this.host.isMinimized(); }
+  /** A close received during boot must still run the renderer's draft guard. */
+  whenReady(): Promise<boolean> {
+    if (this.ready || this.isDestroyed()) return Promise.resolve(this.ready && !this.isDestroyed());
+    return new Promise(resolve => {
+      const finish = () => {
+        this.off('ready', finish);
+        this.off('closed', finish);
+        resolve(this.ready);
+      };
+      this.once('ready', finish);
+      this.once('closed', finish);
+    });
+  }
+  fit() {
+    const [width, height] = this.host.getContentSize();
+    this.contentView.setBounds({ x: 0, y: 0, width, height });
+  }
+  dispose() {
+    if (!owners.delete(this.id)) return;
+    if (!this.host.isDestroyed()) this.host.contentView.removeChildView(this.contentView);
+    this.emit('closed');
+    if (!this.webContents.isDestroyed()) this.webContents.close();
+  }
+}
+export type PreviewOwner = BrowserWindow | WorkspaceOwner;
+export function viewById(id: number): PreviewOwner | null {
+  return id < 0 ? owners.get(id) ?? null : BrowserWindow.fromId(id);
+}
+export function workspaceOwner(sender: WebContents) { return owners.get(-sender.id); }
+export function viewForSender(sender: WebContents) {
+  return workspaceOwner(sender) ?? BrowserWindow.fromWebContents(sender);
+}
+export function hostForSender(sender: WebContents) {
+  return workspaceOwner(sender)?.host ?? BrowserWindow.fromWebContents(sender);
+}

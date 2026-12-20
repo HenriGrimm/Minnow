@@ -133,7 +133,8 @@ export async function applyCodeLaunchOptions(
   if (targetPath && !isCurrentWindowWorkspace(targetPath)) {
     try {
       await executeWorkspaceSwitch(targetPath);
-    } catch {}
+    } catch (error) { return { error: String(error) }; }
+    if (!isCurrentWindowWorkspace(targetPath)) return { error: 'Open this request in its workspace.' };
   }
 
   if (!shouldSend) {

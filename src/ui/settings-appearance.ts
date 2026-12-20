@@ -2,10 +2,12 @@ import '../styles/settings-general.css';
 import '../styles/settings-appearance.css';
 
 import { appendSettingsGroup } from './settings-layout';
-import { appendAppearanceThemePresets } from './settings-appearance-theme';
+import { appendAppearanceThemePresets, appearanceRow } from './settings-appearance-theme';
+import { createSegmentedControl, createSwitch } from './components';
 import { appendAppearanceCustomColors } from './settings-appearance-colors';
 import { appendAppearanceFonts } from './settings-appearance-fonts';
 import { getChatView, setChatView } from '../appearance/chat-view';
+import { hasDeck, integrated, setLayout, deckRestore, setRestore, subscribeWorkspacePreferences } from './workspace-deck';
 import { mountDesktopZoomControl } from './desktop-zoom-control';
 
 let cleanupZoom: (() => void) | undefined;
@@ -22,6 +24,53 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+export function appendWorkspaceAppearance(mount: HTMLElement): (() => void) | undefined {
+  if (!hasDeck()) return;
+  const card = el('section', 'graphite-appearance-card workspace-appearance');
+  card.setAttribute('aria-label', 'Workspaces');
+  card.dataset.settingsSearchKey = 'appearance.workspaceLayout';
+
+  const layoutRow = appearanceRow('Workspace layout', '');
+  const hint = layoutRow.querySelector<HTMLElement>('.graphite-appearance-row__hint')!;
+  hint.id = 'workspaceLayoutHint';
+  const layout = createSegmentedControl({
+    className: 'graphite-appearance-segment',
+    ariaLabel: 'Workspace layout',
+    size: 'sm',
+    options: [
+      { value: 'integrated', label: 'Integrated', icon: 'sidebar' },
+      { value: 'tabs', label: 'Tabs', icon: 'browser' },
+    ],
+    onChange: setLayout,
+  });
+  layout.root.setAttribute('aria-describedby', hint.id);
+  layoutRow.append(layout.root);
+
+  const restoreLabel = 'Reopen workspaces on startup';
+  const restoreRow = appearanceRow(restoreLabel, 'Reopen all workspaces in this window instead of just the active one.');
+  const restore = createSwitch({
+    id: 'restoreWorkspaceViews',
+    className: 'graphite-appearance-switch',
+    ariaLabel: restoreLabel,
+    size: 'sm',
+    onChange: setRestore,
+  });
+  restoreRow.append(restore.root);
+  card.append(layoutRow, restoreRow);
+  mount.append(card);
+
+  function sync(): void {
+    const shared = integrated();
+    layout.setValue(shared ? 'integrated' : 'tabs', { silent: true });
+    hint.textContent = shared
+      ? 'Chats share one sidebar. Switching workspaces keeps the current app open.'
+      : 'Each workspace has its own tab and remembers its last app.';
+    restore.input.checked = deckRestore();
+  }
+  sync();
+  return subscribeWorkspacePreferences(sync);
+}
+
 /** Render full Appearance settings section. */
 export function renderAppearanceSettingsSection(mount: HTMLElement): void {
   cleanupZoom?.();
@@ -33,6 +82,7 @@ export function renderAppearanceSettingsSection(mount: HTMLElement): void {
   mount.appendChild(shell);
 
   const cleanupAccents = appendAppearanceThemePresets(shell);
+  const cleanupWorkspace = appendWorkspaceAppearance(shell);
 
   const content = el('div', 'settings-general__content');
   shell.appendChild(content);
@@ -47,6 +97,7 @@ export function renderAppearanceSettingsSection(mount: HTMLElement): void {
   const cleanupOverrides = appendAppearanceCustomColors(customColors);
   cleanupColors = () => {
     cleanupAccents();
+    cleanupWorkspace?.();
     cleanupOverrides();
   };
 

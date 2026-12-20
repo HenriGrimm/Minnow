@@ -1,0 +1,21 @@
+{
+  "cwd": ".",
+  "plan": "documentation/plans/window-workspaces.md",
+  "features": [
+    {
+      "paths": [
+        "electron"
+      ],
+      "check": "switch two isolated workspace views; restore order",
+      "result": "passed: Electron lifecycle and restart smoke checks in a disposable Windows profile"
+    },
+    {
+      "paths": [
+        "src/os",
+        "src/ui"
+      ],
+      "check": "toggle layouts, open chats, close and reopen, customize icons",
+      "result": "passed: sidebar and archive tests, cross-view Lead reopen and visual check of both layouts and the icon dialog"
+    }
+  ]
+}

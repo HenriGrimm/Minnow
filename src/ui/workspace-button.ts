@@ -32,7 +32,8 @@ function getWorkspacePathLabel(): HTMLElement | null {
 }
 
 function isGraphiteWorkspaceTrigger(btn: HTMLElement): boolean {
-  return btn.closest('#osGraphiteWorkspaceSlot') !== null;
+  return btn.closest('#osGraphiteWorkspaceSlot') !== null ||
+    Boolean(window.minnow?.window?.workspaceDeck && window.minnow.viewContext?.workspacePath && !window.minnow.viewContext.appId);
 }
 
 /** Reflect current workspace on the top bar button and folder name label. */

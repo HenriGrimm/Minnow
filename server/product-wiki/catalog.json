@@ -191,7 +191,7 @@
         "Sync with GitHub"
       ],
       "section": "Apps",
-      "hash": "b14e713e5f9aee00e6575bba020335c8a22237f20087c6280cf326132f99b300"
+      "hash": "51d83c9d17615ea534a631957e9b31e926d9dc24a3d8852e003216eadb8e9f81"
     },
     {
       "path": "documentation/manual/apps/brain.md",
@@ -427,6 +427,7 @@
       "title": "Workspaces with several folders",
       "summary": "A workspace can cover more than one folder: a web app in one place, an api in another, shared docs on a second drive. The folders don't need a common parent. Files, search, the terminal, Source Control, Issues, Brain and the agent see all of them, while each folder keeps its own ",
       "headings": [
+        "Open separate workspaces in one desktop window",
         "Make a workspace from several folders",
         "Work across folders",
         "Agents",
@@ -439,7 +440,7 @@
         "Limits"
       ],
       "section": "Core concepts",
-      "hash": "bbd065382e6c56caa7c50713e3b3502c5cdf63eb24c4288add4d0216fe614f12"
+      "hash": "bae1b0dd53bfcd969ba433083b475d9e8e5dbee1dae0dad524bb12908cba4de0"
     },
     {
       "path": "documentation/manual/chat/screen-recordings.md",

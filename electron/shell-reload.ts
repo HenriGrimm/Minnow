@@ -1,7 +1,7 @@
 import type { BrowserWindow } from 'electron';
 
 /** Keep the renderer alive until its ordinary, acknowledged session save finishes. */
-export function wireShellReload(win: BrowserWindow, offerHungRendererRestart = () => false): void {
+export function wireShellReload(win: Pick<BrowserWindow, 'webContents' | 'isDestroyed'>, offerHungRendererRestart = () => false): void {
   const contents = win.webContents;
   let preparing: symbol | undefined;
   contents.on('render-process-gone', () => { preparing = undefined; });

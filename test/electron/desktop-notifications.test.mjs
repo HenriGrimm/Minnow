@@ -13,6 +13,7 @@ class FakeNotification extends EventEmitter {
 }
 mock.module('electron', { namedExports: {
   Notification: FakeNotification,
+  nativeImage: { createFromDataURL: url => ({ url }) },
   BrowserWindow: { fromWebContents: (sender) => sender.win },
 } });
 mock.module('../../electron/trusted-ipc.ts', { namedExports: {
@@ -42,6 +43,17 @@ test('native notification restores its owning window and routes clicks', async (
   notifications[0].emit('click');
   assert.equal(focused, sender.win);
   assert.ok(sender.sent.some((event) => event[1] === input.id && event[2] === 'click'));
+});
+
+test('project icons must be embedded PNGs and clicks follow a detached workspace', async () => {
+  await handler({ sender }, { ...input, icon: 'file:///not-a-workspace-icon' });
+  assert.equal(notifications[0].options.icon, 'minnow.png');
+  const url = 'data:image/png;base64,AA==';
+  await handler({ sender }, { ...input, icon: url });
+  assert.deepEqual(notifications[1].options.icon, { url });
+  sender.win = { isDestroyed: () => false };
+  notifications[1].emit('click');
+  assert.equal(focused, sender.win);
 });
 
 test('OS failure is returned to the renderer', async () => {

@@ -1,3 +1,4 @@
+import { viewForSender, type PreviewOwner } from './workspace-owner.js';
 /**
  * Fluid's capture broker: what the composer can record, and the only path by
  * which a shell window gets a display-media stream.
@@ -146,8 +147,8 @@ function clampThumbSize(raw: unknown): { width: number; height: number } {
   return { width: Math.min(width, MAX_THUMB.width), height: Math.min(height, MAX_THUMB.height) };
 }
 
-function shellWindowFor(sender: WebContents): BrowserWindow | null {
-  const win = BrowserWindow.fromWebContents(sender);
+function shellWindowFor(sender: WebContents): PreviewOwner | null {
+  const win = viewForSender(sender);
   return win && !win.isDestroyed() ? win : null;
 }
 

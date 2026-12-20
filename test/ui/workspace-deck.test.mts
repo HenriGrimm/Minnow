@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Window } from 'happy-dom';
+import { installHappyDomGlobals, setupMinimalComposerDom, teardownHappyDomAsync } from '../os/dom-helpers.mts';
+import { defaultSessionState } from '../../src/config/defaults.ts';
+import { createEmptyChatObject, setSessionStateForTests } from '../../src/state/sessions.ts';
+import { resetWorkspaceStateForTests, setWorkspaceFromServer } from '../../src/state/workspace.ts';
+import { renderSidebar } from '../../src/ui/sidebar.ts';
+import { mountWorkspaceDeck, projectHeader, setLayout } from '../../src/ui/workspace-deck.ts';
+import { appendWorkspaceAppearance } from '../../src/ui/settings-appearance.ts';
+import { rememberFavicon, workspaceGlyph } from '../../src/ui/workspace-icon.ts';
+
+test('drag workspace headers and tabs to reorder without changing selection', async () => {
+  const win = new Window();
+  const original = globalThis.fetch;
+  installHappyDomGlobals(win, { fetch: async () => Response.json({}) });
+  const paths = ['/work/Alpha', '/work/Beta', '/work/Gamma'];
+  const moves: unknown[] = [];
+  Object.assign(win, { minnow: { viewContext: { workspacePath: paths[0] }, window: {
+    workspaceDeck: async (action: { kind: string }) => {
+      if (action.kind !== 'list') moves.push(action);
+      return { paths, active: paths[0], restore: true };
+    },
+  } } });
+  const bar = document.createElement('div');
+  const root = document.createElement('div');
+  const list = document.createElement('div');
+  root.append(bar, list);
+  document.body.append(root);
+  const cleanup = mountWorkspaceDeck(bar);
+  try {
+    await Promise.resolve();
+    const headers = paths.map(path => projectHeader(list, path, false));
+    list.append(...headers);
+    function drag(source: HTMLElement, target: HTMLElement, edge: string, cancel = false) {
+      const dataTransfer = new win.DataTransfer();
+      const event = (name: string) => {
+        const e = new win.Event(name, { bubbles: true, cancelable: true });
+        return Object.defineProperty(e, 'dataTransfer', { value: dataTransfer });
+      };
+      assert.equal(source.draggable, true);
+      source.dispatchEvent(event('dragstart'));
+      target.dispatchEvent(event('dragover'));
+      assert.equal(target.dataset.dropEdge, edge);
+      if (!cancel) target.dispatchEvent(event('drop'));
+      source.dispatchEvent(event('dragend'));
+      assert.equal(target.dataset.dropEdge, undefined);
+    }
+    drag(headers[0], headers[1], 'after', true);
+    assert.deepEqual(moves, []);
+    drag(headers[0], headers[1], 'after');
+    setLayout('tabs');
+    const tabs = document.querySelectorAll<HTMLElement>('.ws-tab');
+    drag(tabs[2], tabs[0], 'before');
+    assert.deepEqual(moves, [
+      { kind: 'move', path: paths[0], before: paths[2] },
+      { kind: 'move', path: paths[2], before: paths[0] },
+    ]);
+  } finally {
+    cleanup();
+    globalThis.fetch = original;
+    await teardownHappyDomAsync(win);
+  }
+});
+
+test('Integrated lists only open projects, keeps archive separate and changes layout without losing chats', async () => {
+  const win = new Window();
+  const original = globalThis.fetch;
+  installHappyDomGlobals(win, {fetch:async () => Response.json({})});
+  const paths = ['/work/client/projects/website','/work/personal/projects/website'];
+  const actions: any[] = [];
+  let publish: (state: { paths: string[]; active: string; restore: boolean }) => void;
+  Object.assign(win,{minnow:{viewContext:{workspacePath:paths[0]},window:{
+    onWorkspaceDeck: (fn: typeof publish) => { publish = fn; },
+    workspaceDeck:async (action: any) => { actions.push(action); return { paths, active:paths[0],restore:true }; }
+  }}});
+  setupMinimalComposerDom(document);
+  const list = document.createElement('div');
+  list.id = 'chatList';
+  const bar = document.createElement('div');
+  const root = document.createElement('div');
+  root.append(bar,list);
+  document.body.append(root);
+  setWorkspaceFromServer({ path:paths[0],label:'website',isDefault:false });
+  const chats = [...paths,'/work/Closed'].flatMap(path => Array.from({length:8},(_,i) => ({
+    ...createEmptyChatObject('model',path), id:path+i, name:path+i,
+    composerDraft:'draft', lastMessageAt:i+1, ...(i===0?{archivedAt:5}:{}),
+    ...(i===1?{lead:{version:1 as const,projectId:path}}:{})
+  })));
+  setSessionStateForTests({...defaultSessionState(),chats,activeId:chats[3].id});
+  const cleanup = mountWorkspaceDeck(bar);
+  const cleanupAppearance = appendWorkspaceAppearance(root);
+  try {
+    await Promise.resolve();
+    renderSidebar();
+    assert.equal(list.querySelectorAll('.ws-heading').length,2);
+    assert.equal(list.querySelectorAll('.sidebar-lead__row').length,2);
+    const labels = ['client/projects/website', 'personal/projects/website'];
+    const titles = (selector: string) => Array.from(document.querySelectorAll(selector), row => row.textContent);
+    assert.deepEqual(titles('.ws-heading .ws-title'), labels);
+    assert.deepEqual(titles('.sidebar-lead__name'), labels);
+    assert.equal(list.querySelectorAll('.chat-item-row').length,10);
+    assert.equal(list.textContent?.includes('Closed'),false);
+    list.querySelectorAll<HTMLButtonElement>('.ws-title')[1].click();
+    assert.equal(actions.at(-1).path,paths[1]);
+    assert.equal(actions.at(-1).app,'code');
+    list.querySelector<HTMLButtonElement>('.ws-more')!.click();
+    renderSidebar();
+    assert.equal(list.querySelectorAll('.chat-item-row').length,11);
+    document.querySelector<HTMLButtonElement>('button[data-chat-view="archive"]')!.click();
+    assert.ok(list.querySelector('#chatArchiveSearch'));
+    assert.equal(list.querySelectorAll('.ws-heading').length,0);
+    document.querySelector<HTMLButtonElement>('button[data-chat-view="working"]')!.click();
+    const layouts = root.querySelector('[aria-label="Workspace layout"]')!;
+    const selected = () => layouts.querySelector('[aria-checked="true"]')?.textContent;
+    const restore = root.querySelector<HTMLInputElement>('#restoreWorkspaceViews')!;
+    assert.equal(selected(), 'Integrated');
+    assert.equal(restore.checked, true);
+    const first = layouts.querySelector<HTMLButtonElement>('[data-value="integrated"]')!;
+    first.focus();
+    first.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    assert.equal(selected(), 'Tabs');
+    assert.match(root.querySelector('#workspaceLayoutHint')!.textContent, /own tab/);
+    restore.click();
+    assert.deepEqual(actions.at(-1), { kind: 'restore', restore: false });
+    publish!({ paths, active: paths[0], restore: false });
+    assert.equal(restore.checked, false);
+    assert.equal(selected(), 'Tabs');
+    renderSidebar();
+    assert.equal(document.querySelectorAll('.ws-tab').length,2);
+    assert.deepEqual(titles('.ws-tab .ws-title > span:last-of-type'), labels);
+    assert.ok(document.querySelector('[aria-label="Close personal/projects/website"]'));
+    assert.equal(list.querySelectorAll('.ws-heading').length,0);
+    assert.equal(list.querySelectorAll('.chat-item-row').length,6);
+    setLayout('integrated');
+    assert.equal(selected(), 'Integrated');
+    assert.equal(restore.checked, false);
+    rememberFavicon(paths[0],'data:image/png;base64,AA==');
+    assert.ok(workspaceGlyph(paths[0],'Minnow').querySelector('img'));
+    assert.equal(workspaceGlyph(paths[1],'Coltiva').textContent,'Co');
+    publish!({ paths: [paths[0]], active: paths[0], restore: false });
+    renderSidebar();
+    assert.deepEqual(titles('.ws-heading .ws-title'), ['website']);
+  } finally {
+    cleanupAppearance?.();
+    cleanup();
+    setSessionStateForTests(null);
+    resetWorkspaceStateForTests();
+    globalThis.fetch = original;
+    await teardownHappyDomAsync(win);
+  }
+});

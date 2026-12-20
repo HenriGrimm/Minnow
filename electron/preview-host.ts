@@ -1,3 +1,4 @@
+import { viewById, viewForSender, type PreviewOwner } from './workspace-owner.js';
 import {
   BrowserWindow,
   WebContentsView,
@@ -91,7 +92,7 @@ const captureVisibility = createPreviewCaptureVisibility(captureGate, previewSur
 
 const PLACEHOLDER_CAPTURE_TIMEOUT_MS = 250;
 
-function resolveDevToolsDock(win: BrowserWindow): DevToolsDockPosition {
+function resolveDevToolsDock(win: PreviewOwner): DevToolsDockPosition {
   return devtoolsDockByWindow.get(win.id) ?? 'bottom';
 }
 
@@ -104,7 +105,7 @@ function isEntryDevToolsOpen(entry: PreviewHostEntry): boolean {
   return Boolean(entry.devtools) || Boolean(entry.devtoolsPopout);
 }
 
-function relayoutAllVisibleEntries(win: BrowserWindow): void {
+function relayoutAllVisibleEntries(win: PreviewOwner): void {
   if (win.isDestroyed()) return;
   const zoom = hostZoomFactor(win);
   for (const instanceId of previewInstances.listInstanceIds(win.id)) {
@@ -123,7 +124,7 @@ function boundsKey(windowId: number, instanceId: string): string {
   return `${windowId}::${instanceId}`;
 }
 
-function rememberPreviewBounds(win: BrowserWindow, bounds: PreviewBounds, instanceId?: string): void {
+function rememberPreviewBounds(win: PreviewOwner, bounds: PreviewBounds, instanceId?: string): void {
   if (isValidPreviewBounds(bounds)) {
     const id = PreviewInstanceRegistry.resolveInstanceId(instanceId);
     lastBoundsByInstance.set(boundsKey(win.id, id), bounds);
@@ -132,7 +133,7 @@ function rememberPreviewBounds(win: BrowserWindow, bounds: PreviewBounds, instan
 
 // ── Window wiring ────────────────────────────────────────────────────────────
 
-function ensureWindowWiring(win: BrowserWindow): void {
+function ensureWindowWiring(win: PreviewOwner): void {
   if (wiredWindowIds.has(win.id)) return;
   wiredWindowIds.add(win.id);
   win.webContents.on('did-finish-load', () => {
@@ -143,23 +144,23 @@ function ensureWindowWiring(win: BrowserWindow): void {
   });
 }
 
-function windowState(win: BrowserWindow, instanceId?: string): WindowPreviewState {
+function windowState(win: PreviewOwner, instanceId?: string): WindowPreviewState {
   ensureWindowWiring(win);
   return previewInstances.ensure(win.id, instanceId);
 }
 
-function windowFromInvoke(event: IpcMainInvokeEvent): BrowserWindow | null {
-  const win = BrowserWindow.fromWebContents(event.sender);
+function windowFromInvoke(event: IpcMainInvokeEvent): PreviewOwner | null {
+  const win = viewForSender(event.sender);
   if (!win || win.isDestroyed()) return null;
   return win;
 }
 
-function sendToRenderer(win: BrowserWindow, channel: string, ...args: unknown[]): void {
+function sendToRenderer(win: PreviewOwner, channel: string, ...args: unknown[]): void {
   if (win.isDestroyed()) return;
   win.webContents.send(channel, ...args);
 }
 
-function resolveTabId(win: BrowserWindow, tabId: string | undefined, instanceId?: string): string | null {
+function resolveTabId(win: PreviewOwner, tabId: string | undefined, instanceId?: string): string | null {
   const state = windowState(win, instanceId);
   if (typeof tabId === 'string' && tabId.trim()) return tabId.trim();
   if (state.activeTabId) return state.activeTabId;
@@ -183,7 +184,7 @@ function attachPermissionHandler(wc: WebContents): void {
 // ── DevTools ─────────────────────────────────────────────────────────────────
 
 // closeDevTools() is a no-op when DevTools uses setDevToolsWebContents; destroy the view instead.
-function teardownEntryDevTools(win: BrowserWindow | null, entry: PreviewHostEntry): void {
+function teardownEntryDevTools(win: PreviewOwner | null, entry: PreviewHostEntry): void {
   const popout = entry.devtoolsPopout;
   if (popout && !popout.isDestroyed()) {
     entry.devtoolsPopout = null;
@@ -218,7 +219,7 @@ function teardownEntryDevTools(win: BrowserWindow | null, entry: PreviewHostEntr
 }
 
 function closeEntryDevTools(
-  win: BrowserWindow,
+  win: PreviewOwner,
   tabId: string,
   entry: PreviewHostEntry,
   instanceId?: string,
@@ -230,7 +231,7 @@ function closeEntryDevTools(
   sendToRenderer(win, channels.PREVIEW_DEVTOOLS_STATE, tabId, false, id);
 }
 
-function relayoutInstanceEntry(win: BrowserWindow, entry: PreviewHostEntry, instanceId?: string): void {
+function relayoutInstanceEntry(win: PreviewOwner, entry: PreviewHostEntry, instanceId?: string): void {
   if (!entry.visible || win.isDestroyed()) return;
   const id = PreviewInstanceRegistry.resolveInstanceId(instanceId);
   const bounds = lastBoundsByInstance.get(boundsKey(win.id, id));
@@ -238,7 +239,7 @@ function relayoutInstanceEntry(win: BrowserWindow, entry: PreviewHostEntry, inst
   applyPreviewViewBounds(entry, bounds, hostZoomFactor(win), resolveDevToolsDock(win));
 }
 
-function positionPopoutDevToolsWindow(parent: BrowserWindow, popout: BrowserWindow): void {
+function positionPopoutDevToolsWindow(parent: PreviewOwner, popout: BrowserWindow): void {
   const parentBounds = parent.getBounds();
   popout.setBounds({
     x: parentBounds.x + Math.min(parentBounds.width - 200, 80),
@@ -262,7 +263,7 @@ function createPopoutDevToolsWindow(): BrowserWindow {
 }
 
 function wirePopoutDevToolsClosed(
-  win: BrowserWindow,
+  win: PreviewOwner,
   tabId: string,
   entry: PreviewHostEntry,
   instanceId: string,
@@ -286,7 +287,7 @@ function wirePopoutDevToolsClosed(
 }
 
 function openPopoutEntryDevTools(
-  win: BrowserWindow,
+  win: PreviewOwner,
   tabId: string,
   entry: PreviewHostEntry,
   instanceId: string,
@@ -305,7 +306,7 @@ function openPopoutEntryDevTools(
 }
 
 function migrateEntryDevToolsDock(
-  win: BrowserWindow,
+  win: PreviewOwner,
   tabId: string,
   entry: PreviewHostEntry,
   instanceId: string,
@@ -371,7 +372,7 @@ function migrateEntryDevToolsDock(
 }
 
 function openEntryDevTools(
-  win: BrowserWindow,
+  win: PreviewOwner,
   tabId: string,
   entry: PreviewHostEntry,
   instanceId?: string,
@@ -402,7 +403,7 @@ function openEntryDevTools(
 
 // ── Guest events ─────────────────────────────────────────────────────────────
 
-function wirePreviewGuestEvents(win: BrowserWindow, tabId: string, entry: PreviewHostEntry, instanceId: string): void {
+function wirePreviewGuestEvents(win: PreviewOwner, tabId: string, entry: PreviewHostEntry, instanceId: string): void {
   const wc = entry.view.webContents;
   let suppressNavigationUntilFailHandled = false;
 
@@ -492,7 +493,7 @@ function wirePreviewGuestEvents(win: BrowserWindow, tabId: string, entry: Previe
 
 // ── Destroy guests ───────────────────────────────────────────────────────────
 
-function destroyGuestEntry(win: BrowserWindow | null, entry: PreviewHostEntry): void {
+function destroyGuestEntry(win: PreviewOwner | null, entry: PreviewHostEntry): void {
   teardownEntryDevTools(win, entry);
   if (win && !win.isDestroyed()) {
     try {
@@ -506,7 +507,7 @@ function destroyGuestEntry(win: BrowserWindow | null, entry: PreviewHostEntry): 
 }
 
 function handleTabGuestCrash(
-  win: BrowserWindow,
+  win: PreviewOwner,
   tabId: string,
   reason: string,
   exitCode: number,
@@ -525,7 +526,7 @@ function handleTabGuestCrash(
   }, PreviewInstanceRegistry.resolveInstanceId(instanceId));
 }
 
-function destroyTabGuest(win: BrowserWindow, tabId: string, instanceId?: string): void {
+function destroyTabGuest(win: PreviewOwner, tabId: string, instanceId?: string): void {
   const state = windowState(win, instanceId);
   const entry = state.tabs.get(tabId);
   if (!entry) return;
@@ -537,14 +538,14 @@ function destroyTabGuest(win: BrowserWindow, tabId: string, instanceId?: string)
 }
 
 function evictInstanceState(windowId: number, instanceId: string, state: WindowPreviewState): void {
-  const win = BrowserWindow.fromId(windowId);
+  const win = viewById(windowId);
   for (const entry of state.tabs.values()) {
     destroyGuestEntry(win && !win.isDestroyed() ? win : null, entry);
   }
   lastBoundsByInstance.delete(boundsKey(windowId, instanceId));
 }
 
-function destroyInstance(win: BrowserWindow, instanceId?: string): void {
+function destroyInstance(win: PreviewOwner, instanceId?: string): void {
   const state = previewInstances.delete(win.id, instanceId);
   if (!state) return;
   for (const entry of state.tabs.values()) {
@@ -553,7 +554,7 @@ function destroyInstance(win: BrowserWindow, instanceId?: string): void {
   lastBoundsByInstance.delete(boundsKey(win.id, PreviewInstanceRegistry.resolveInstanceId(instanceId)));
 }
 
-function destroyHostForWindow(win: BrowserWindow): void {
+function destroyHostForWindow(win: PreviewOwner): void {
   const removed = previewInstances.deleteWindow(win.id);
   for (const [, state] of removed) {
     for (const entry of state.tabs.values()) {
@@ -603,7 +604,7 @@ function isValidPreviewBounds(bounds: PreviewBounds | undefined): bounds is Prev
   );
 }
 
-function hostZoomFactor(win: BrowserWindow | null): number {
+function hostZoomFactor(win: PreviewOwner | null): number {
   if (!win || win.isDestroyed()) return 1;
   try {
     const z = win.webContents.getZoomFactor();
@@ -671,7 +672,7 @@ function hidePreviewHostEntry(entry: PreviewHostEntry, afterHidden?: () => void)
   });
 }
 
-function isChildView(win: BrowserWindow, view: WebContentsView): boolean {
+function isChildView(win: PreviewOwner, view: WebContentsView): boolean {
   return win.contentView.children.includes(view);
 }
 
@@ -680,7 +681,7 @@ function isChildView(win: BrowserWindow, view: WebContentsView): boolean {
  * first) drops keyboard focus from the guest, so a layout sync that re-attached
  * on every call stole focus from whatever the user was typing into.
  */
-function attachPreviewHostEntry(win: BrowserWindow, entry: PreviewHostEntry): void {
+function attachPreviewHostEntry(win: PreviewOwner, entry: PreviewHostEntry): void {
   if (!isChildView(win, entry.view)) {
     try {
       win.contentView.addChildView(entry.view);
@@ -696,7 +697,7 @@ function attachPreviewHostEntry(win: BrowserWindow, entry: PreviewHostEntry): vo
 }
 
 function detachAllTabViews(
-  win: BrowserWindow,
+  win: PreviewOwner,
   instanceId?: string,
   keep?: PreviewHostEntry,
 ): void {
@@ -720,7 +721,7 @@ function detachAllTabViews(
   }
 }
 
-function detachAllInstanceViews(win: BrowserWindow): void {
+function detachAllInstanceViews(win: PreviewOwner): void {
   for (const instanceId of previewInstances.listInstanceIds(win.id)) {
     detachAllTabViews(win, instanceId);
   }
@@ -728,7 +729,7 @@ function detachAllInstanceViews(win: BrowserWindow): void {
 
 // ── Tabs ─────────────────────────────────────────────────────────────────────
 
-function createTabGuest(win: BrowserWindow, tabId: string, instanceId: string): PreviewHostEntry {
+function createTabGuest(win: PreviewOwner, tabId: string, instanceId: string): PreviewHostEntry {
   const view = new WebContentsView({
     webPreferences: {
       partition: PREVIEW_SESSION_PARTITION,
@@ -747,7 +748,7 @@ function createTabGuest(win: BrowserWindow, tabId: string, instanceId: string): 
   return entry;
 }
 
-function getOrCreateTab(win: BrowserWindow, tabId: string, instanceId?: string): PreviewHostEntry {
+function getOrCreateTab(win: PreviewOwner, tabId: string, instanceId?: string): PreviewHostEntry {
   const state = windowState(win, instanceId);
   const existing = state.tabs.get(tabId);
   if (existing) return existing;
@@ -756,7 +757,7 @@ function getOrCreateTab(win: BrowserWindow, tabId: string, instanceId?: string):
   return entry;
 }
 
-function showActiveTab(win: BrowserWindow, bounds?: PreviewBounds, instanceId?: string): PreviewHostEntry | null {
+function showActiveTab(win: PreviewOwner, bounds?: PreviewBounds, instanceId?: string): PreviewHostEntry | null {
   const id = PreviewInstanceRegistry.resolveInstanceId(instanceId);
   const state = windowState(win, id);
   const tabId = resolveTabId(win, state.activeTabId ?? undefined, id);
@@ -850,7 +851,7 @@ async function capturePreviewEntryBase64(
   }
 }
 
-function reopenOpenDevToolsForDockChange(win: BrowserWindow): void {
+function reopenOpenDevToolsForDockChange(win: PreviewOwner): void {
   const dock = resolveDevToolsDock(win);
   for (const instanceId of previewInstances.listInstanceIds(win.id)) {
     const state = previewInstances.get(win.id, instanceId);
@@ -1362,7 +1363,7 @@ export interface PreviewGuestRef {
 }
 
 function previewGuestRef(
-  win: BrowserWindow,
+  win: PreviewOwner,
   instanceId: string,
   tabId: string,
   entry: PreviewHostEntry,
@@ -1388,7 +1389,7 @@ function previewGuestRef(
 }
 
 /** Every live guest of a shell window. Never creates an instance or a tab. */
-export function listPreviewGuests(win: BrowserWindow): PreviewGuestRef[] {
+export function listPreviewGuests(win: PreviewOwner): PreviewGuestRef[] {
   if (win.isDestroyed()) return [];
   const out: PreviewGuestRef[] = [];
   for (const instanceId of previewInstances.listInstanceIds(win.id)) {
@@ -1403,7 +1404,7 @@ export function listPreviewGuests(win: BrowserWindow): PreviewGuestRef[] {
 }
 
 /** One guest by instance and tab, or null when it is gone. Never creates one. */
-export function findPreviewGuest(win: BrowserWindow, instanceId: string, tabId: string): PreviewGuestRef | null {
+export function findPreviewGuest(win: PreviewOwner, instanceId: string, tabId: string): PreviewGuestRef | null {
   if (win.isDestroyed()) return null;
   const id = PreviewInstanceRegistry.resolveInstanceId(instanceId);
   const state = previewInstances.get(win.id, id);

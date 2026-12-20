@@ -374,6 +374,22 @@
   .graphite-appearance-preview__row .activity-shimmer__char::before { animation: none; }
 }
 
+.workspace-appearance .graphite-appearance-row__copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.workspace-appearance .mn-segmented__option { gap: 6px; }
+
+@container settings-content (max-width: 480px) {
+  .workspace-appearance .graphite-appearance-row:first-child {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  .workspace-appearance .mn-segmented__option { flex: 1; }
+}
+
 @container settings-content (max-width: 440px) {
   .graphite-appearance-row { flex-wrap: wrap; gap: 10px; }
 }

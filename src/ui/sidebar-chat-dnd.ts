@@ -2,6 +2,7 @@ import { normalizeWorkspacePath } from '../lib/normalize-workspace-path';
 import { assignChatToGroup } from '../state/chat-groups';
 import { sessionState } from '../state/sessions';
 import { getWorkspacePath } from '../state/workspace';
+import { inWindow, integrated } from './workspace-deck';
 import { renderSidebar } from './sidebar';
 import { chatReadOnlyReason } from '../state/chat-relationships';
 import { applyChatReferenceDrop, hasChatDrag } from './chat-reference-drop';
@@ -49,7 +50,14 @@ function isWorkspaceChatDraggable(chatId: string): boolean {
   const chat = sessionState.chats.find((c) => c.id === chatId);
   if (!chat || chat.agentConversation) return false;
   const ws = normalizeWorkspacePath(getWorkspacePath());
-  return normalizeWorkspacePath(chat.workspacePath ?? '') === ws;
+  return normalizeWorkspacePath(chat.workspacePath ?? '') === ws ||
+    (integrated() && inWindow(chat.workspacePath ?? ''));
+}
+
+function sameProject(chatId: string, groupId: string): boolean {
+  const chat = sessionState?.chats.find(c => c.id === chatId);
+  const group = sessionState?.groups?.find(g => g.id === groupId);
+  return Boolean(chat && group && normalizeWorkspacePath(chat.workspacePath ?? '') === normalizeWorkspacePath(group.workspacePath));
 }
 
 function bindChatList(host: HTMLElement): void {
@@ -57,6 +65,7 @@ function bindChatList(host: HTMLElement): void {
     'dragstart',
     (event) => {
       if (!(event.target instanceof HTMLElement)) return;
+      if (event.target.closest('.ws-heading')) return;
       if (event.target.closest('.chat-rename-input')) {
         event.preventDefault();
         return;
@@ -104,7 +113,7 @@ function bindChatList(host: HTMLElement): void {
       row.classList.add(LINK_TARGET_CLASS);
       return;
     }
-    if (!header?.dataset.groupId) return;
+    if (!header?.dataset.groupId || !sameProject(chatId, header.dataset.groupId)) return;
 
     event.preventDefault();
     if (event.dataTransfer) {
@@ -143,7 +152,7 @@ function bindChatList(host: HTMLElement): void {
 
     const chatId =
       activeDragChatId?.trim() ?? chatIdFromDataTransfer(event.dataTransfer)?.trim();
-    if (!chatId || !isWorkspaceChatDraggable(chatId)) return;
+    if (!chatId || !isWorkspaceChatDraggable(chatId) || !sameProject(chatId, groupId)) return;
 
     const chat = sessionState?.chats.find((c) => c.id === chatId);
     if (chat?.groupId === groupId) return;

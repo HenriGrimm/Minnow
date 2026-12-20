@@ -99,6 +99,8 @@ export const WINDOW_CLOSE_WORKSPACE = 'minnow:window:close-workspace';
 export const WINDOW_WORKSPACES_CHANGED = 'minnow:window:workspaces-changed';
 /** Point this window at a different folder, then reload it. */
 export const WINDOW_SWITCH_WORKSPACE = 'minnow:window:switch-workspace';
+export const WORKSPACE_DECK = 'minnow:window:workspace-deck';
+export const WORKSPACE_NAVIGATE = 'minnow:window:workspace-navigate';
 /** Open (or focus) a dedicated window for one released app. */
 export const WINDOW_OPEN_APP = 'minnow:window:open-app';
 /** Whether that app already has a dedicated window (for menu labels). */

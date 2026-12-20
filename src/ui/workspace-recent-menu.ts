@@ -13,6 +13,8 @@ import {
 import { markPreviewOccluder, unmarkPreviewOccluder } from './preview-occlusion';
 import { openShellOverlay, shellOverlayClosed } from './shell-overlay-state';
 import { createIcon } from './icon';
+import { activate, inWindow, windowPaths, workspaceDisplayName } from './workspace-deck';
+import { rememberFavicon, workspaceGlyph } from './workspace-icon';
 import { placeFloating } from './components/position';
 import { isContextMenuOpen, openContextMenu } from './context-menu';
 import { getWorkspaceFolders, type WorkspaceFolder } from '../state/workspace-folders';
@@ -218,12 +220,13 @@ function createRecentRow(item: WorkspaceRecentItem): HTMLLIElement {
   check.setAttribute('aria-hidden', 'true');
   const mark = document.createElement('span');
   mark.className = 'workspace-menu__mark';
-  mark.textContent = item.label.trim().slice(0, 2).toUpperCase();
+  if (item.iconDataUrl) rememberFavicon(item.path,item.iconDataUrl);
+  mark.append(workspaceGlyph(item.path,item.label));
   mark.setAttribute('aria-hidden', 'true');
 
   const label = document.createElement('span');
   label.className = 'workspace-menu__label';
-  label.textContent = item.label;
+  label.textContent = inWindow(item.path) ? workspaceDisplayName(item.path) : item.label;
 
   const pathLine = document.createElement('span');
   pathLine.className = 'workspace-menu__path';
@@ -236,7 +239,7 @@ function createRecentRow(item: WorkspaceRecentItem): HTMLLIElement {
   li.appendChild(pathLine);
 
   const openWindow = openWorkspaces.get(normalizeWorkspacePath(item.path));
-  const alreadyOpen = Boolean(openWindow);
+  const alreadyOpen = Boolean(openWindow) && !inWindow(item.path);
   const backgrounded = openWindow?.visible === false;
   if (alreadyOpen) {
     li.dataset.openInWindow = 'true';
@@ -290,7 +293,7 @@ function createRecentRow(item: WorkspaceRecentItem): HTMLLIElement {
   }
 
   // Nothing to offer on the row for this window's own folder.
-  if (window.minnow?.window?.openWorkspace && !item.isCurrent) {
+  if (window.minnow?.window?.openWorkspace && !item.isCurrent && !inWindow(item.path)) {
     const newWindowBtn = document.createElement('button');
     newWindowBtn.type = 'button';
     newWindowBtn.className = 'workspace-menu__new-window';
@@ -309,12 +312,12 @@ function createRecentRow(item: WorkspaceRecentItem): HTMLLIElement {
 
   // A window can only be released from outside itself, so the row that reports
   // a folder as open is also the place that closes it.
-  if (alreadyOpen && !item.isCurrent && window.minnow?.window?.closeWorkspace) {
+  if ((inWindow(item.path) || (alreadyOpen && !item.isCurrent)) && window.minnow?.window?.closeWorkspace) {
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'workspace-menu__close-workspace';
     closeBtn.textContent = '×';
-    const closeLabel = `Close the window on ${item.label}`;
+    const closeLabel = inWindow(item.path) ? `Close workspace ${workspaceDisplayName(item.path)}` : `Close the window on ${item.label}`;
     closeBtn.title = closeLabel;
     closeBtn.setAttribute('aria-label', closeLabel);
     closeBtn.addEventListener('click', (e) => {
@@ -327,6 +330,11 @@ function createRecentRow(item: WorkspaceRecentItem): HTMLLIElement {
   li.addEventListener('click', () => {
     if (item.isCurrent) {
       closeWorkspaceMenu();
+      return;
+    }
+    if (inWindow(item.path)) {
+      closeWorkspaceMenu();
+      activate(item.path);
       return;
     }
     // A folder open elsewhere is focused, never switched into this window —
@@ -491,11 +499,17 @@ function paintWorkspaceMenuList(menu: HTMLUListElement, recent: WorkspaceRecentI
   const action = focused?.className;
   menu.innerHTML = '';
   paintCurrentWorkspace(menu);
-  menu.appendChild(createHeading('Recent workspaces'));
-
-  for (const item of recent) {
-    menu.appendChild(createRecentRow(item));
+  if (windowPaths().length) {
+    menu.appendChild(createHeading('Open in this window'));
+    for (const path of windowPaths()) {
+      const item = recent.find(r => normalizeWorkspacePath(r.path) === normalizeWorkspacePath(path));
+      menu.appendChild(createRecentRow(item ?? { path, label: path.split(/[\\/]/).pop() || path, exists:true,
+        isCurrent: normalizeWorkspacePath(path) === normalizeWorkspacePath(getWorkspacePath()) }));
+    }
   }
+  const other = recent.filter(item => !inWindow(item.path));
+  if (other.length || !windowPaths().length) menu.appendChild(createHeading('Recent workspaces'));
+  for (const item of other) menu.appendChild(createRecentRow(item));
 
   menu.appendChild(createDivider());
 
@@ -550,7 +564,7 @@ export async function renderMenuList(): Promise<void> {
   }
 
   await refreshOpenWorkspaces();
-  const info = await fetchWorkspace();
+  const info = await fetchWorkspace({ includeIcons:true });
   if (info) {
     setWorkspaceFromServer(info);
   }

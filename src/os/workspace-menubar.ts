@@ -48,8 +48,9 @@ export function mountWorkspaceToMenubar(): void {
   menubarSlot.appendChild(control);
   control.classList.toggle('is-in-menubar', menubarSlot.id === MENUBAR_SLOT_ID);
   const button = control.querySelector('#btnWorkspace');
-  button?.setAttribute('aria-haspopup', menubarSlot.id === MENUBAR_SLOT_ID ? 'dialog' : 'menu');
-  button?.setAttribute('aria-controls', menubarSlot.id === MENUBAR_SLOT_ID ? 'osWorkspaceGate' : 'workspaceMenu');
+  const picker = menubarSlot.id === MENUBAR_SLOT_ID && !window.minnow?.window?.workspaceDeck;
+  button?.setAttribute('aria-haspopup', picker ? 'dialog' : 'menu');
+  button?.setAttribute('aria-controls', picker ? 'osWorkspaceGate' : 'workspaceMenu');
   if (menubarSlot.id !== MENUBAR_SLOT_ID) {
     const legacySlot = getMenubarSlot();
     if (legacySlot) legacySlot.hidden = true;

@@ -10,10 +10,8 @@ let retargetInProgress = false;
 /**
  * Switch this window's workspace.
  *
- * In a workspace-bound Electron window the switch is "tell main this view is now
- * folder X", and main replaces the view. Everything the old in-renderer teardown
- * rebuilt — file panel, terminal tabs, chats, issues — is persisted per workspace
- * on disk, so a fresh renderer is strictly safer than a partial reset.
+ * In a bound desktop view, select or open another view without retargeting
+ * this renderer. Only picker and legacy windows need to be replaced.
  *
  * The browser and any older shell still have a single global workspace, so they
  * keep the in-place refresh.
@@ -31,6 +29,17 @@ export async function executeWorkspaceSwitch(
   const retarget = window.minnow?.window?.switchWorkspace;
   if (retarget) {
     if (retargetInProgress) return null;
+    if (window.minnow?.window?.workspaceDeck && window.minnow.viewContext?.workspacePath && !window.minnow.viewContext.appId) {
+      retargetInProgress = true;
+      try {
+        const deck = await import('./workspace-deck');
+        const info = deck.inWindow(absPath)
+          ? { path: absPath, label: (await import('../state/workspace')).workspaceNameForPath(absPath), isDefault: false }
+          : await setWorkspacePath(absPath);
+        await window.minnow.window.workspaceDeck({ kind: 'open', path: info.path, app: deck.currentApp() });
+        return info;
+      } finally { retargetInProgress = false; }
+    }
     retargetInProgress = true;
     const wasInert = document.body.inert;
     try {

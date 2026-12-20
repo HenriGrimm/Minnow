@@ -7,6 +7,7 @@ import { markPreviewOccluder, unmarkPreviewOccluder } from './preview-occlusion'
 import { createIcon, type IconName } from './icon';
 import { trapTabKey } from './components/internal';
 import { normalizeWorkspacePath } from '../lib/normalize-workspace-path';
+import { inWindow } from './workspace-deck';
 import {
   closeOpenWorkspace,
   readOpenWorkspaceWindows,
@@ -290,15 +291,15 @@ function decorateOpenWorkspaceRow(
   btn.insertBefore(badge, btn.querySelector('.workspace-picker__chevron'));
   btn.title = backgrounded
     ? `${absPath} — running in the background`
-    : `${absPath} — already open in another window`;
+    : inWindow(absPath) ? `${absPath} — open in this window` : `${absPath} — already open in another window`;
 
   if (!window.minnow?.window?.closeWorkspace) return;
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'workspace-picker__close-workspace';
   closeBtn.textContent = 'Close';
-  closeBtn.title = `Close the window on ${folderDisplayName(absPath)}`;
-  closeBtn.setAttribute('aria-label', `Close the window on ${folderDisplayName(absPath)}`);
+  closeBtn.title = inWindow(absPath) ? `Close workspace ${folderDisplayName(absPath)}` : `Close the window on ${folderDisplayName(absPath)}`;
+  closeBtn.setAttribute('aria-label', closeBtn.title);
   closeBtn.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();

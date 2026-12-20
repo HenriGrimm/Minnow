@@ -1,4 +1,4 @@
-import { BrowserWindow, Notification, type WebContents } from 'electron';
+import { BrowserWindow, Notification, nativeImage, type WebContents } from 'electron';
 import * as channels from './ipc-channels.js';
 import { trustedIpc } from './trusted-ipc.js';
 
@@ -9,6 +9,7 @@ interface DesktopNotificationInput {
   title: string;
   body: string;
   tag?: string;
+  icon?: string;
 }
 
 function parseInput(raw: unknown): DesktopNotificationInput | null {
@@ -22,19 +23,21 @@ function parseInput(raw: unknown): DesktopNotificationInput | null {
     title: input.title.slice(0, 200),
     body: input.body.slice(0, 4000),
     tag: typeof input.tag === 'string' ? input.tag.slice(0, 500) : undefined,
+    icon: typeof input.icon === 'string' && input.icon.length < 65536 && input.icon.startsWith('data:image/png;base64,') ? input.icon : undefined,
   };
 }
 
 /** Native delivery avoids Chromium's origin permission and restores the owning window. */
 export function registerDesktopNotificationIpc(
-  focusWindow: (win: BrowserWindow) => void,
+  focusWindow: (win: BrowserWindow, sender: WebContents) => void,
   icon: string,
+  ownerOf: (sender: WebContents) => BrowserWindow | null = (sender) => BrowserWindow.fromWebContents(sender),
 ): void {
   const activeBySender = new WeakMap<WebContents, Map<string, () => void>>();
   trustedIpc.handle(channels.SHELL_SHOW_NOTIFICATION, (event, raw: unknown): Promise<DesktopNotificationResult> | DesktopNotificationResult => {
     const input = parseInput(raw);
     if (!input) return { ok: false, error: 'Invalid desktop notification' };
-    const win = BrowserWindow.fromWebContents(event.sender);
+    const win = ownerOf(event.sender);
     if (!win || win.isDestroyed()) return { ok: false, error: 'Minnow window is closed' };
     if (!Notification.isSupported()) return { ok: false, error: 'Desktop notifications are unavailable on this system' };
 
@@ -82,13 +85,15 @@ export function registerDesktopNotificationIpc(
         try { notification.close(); } finally { cleanup(); }
       };
       try {
-        notification = new Notification({ title: input.title, body: input.body, silent: true, icon });
+        notification = new Notification({ title: input.title, body: input.body, silent: true,
+          icon: input.icon ? nativeImage.createFromDataURL(input.icon) : icon });
         // Keep the native object alive until it closes, including after the IPC resolves.
         owned.set(key, close);
         notification.once('show', () => finish({ ok: true }));
         notification.once('click', () => {
           try {
-            if (!win.isDestroyed()) focusWindow(win);
+            const current = ownerOf(event.sender);
+            if (current && !current.isDestroyed()) focusWindow(current, event.sender);
             sendEvent('click');
           } finally { close(); }
         });

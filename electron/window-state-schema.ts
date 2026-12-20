@@ -14,6 +14,8 @@ export interface PersistedWindowState {
   isMaximized?: boolean;
   /** Absolute workspace folder this window was on, or `''` for the gate. */
   workspacePath?: string;
+  workspacePaths?: string[];
+  restoreWorkspaces?: boolean;
   /** The workspace surface to reopen after an app restart. */
   route?: typeof SOURCE_CONTROL_ROUTE;
   /**
@@ -36,7 +38,7 @@ export const DEFAULT_WINDOW_STATE: PersistedWindowState = {
 };
 
 function coerceWindowState(raw: unknown): PersistedWindowState {
-  const { route, ...parsed } = (raw ?? {}) as Partial<PersistedWindowState>;
+  const { route, workspacePaths, restoreWorkspaces, ...parsed } = (raw ?? {}) as Partial<PersistedWindowState>;
   const workspacePath = typeof parsed.workspacePath === 'string' ? parsed.workspacePath : '';
   return {
     ...DEFAULT_WINDOW_STATE,
@@ -44,6 +46,8 @@ function coerceWindowState(raw: unknown): PersistedWindowState {
     width: Number(parsed.width) || DEFAULT_WINDOW_STATE.width,
     height: Number(parsed.height) || DEFAULT_WINDOW_STATE.height,
     workspacePath,
+    ...(Array.isArray(workspacePaths) ? { workspacePaths: workspacePaths.filter(p => typeof p === 'string' && p.trim()) } : {}),
+    ...(restoreWorkspaces === false ? { restoreWorkspaces: false } : {}),
     ...(workspacePath.trim() && route === SOURCE_CONTROL_ROUTE ? { route } : {}),
     hidden: parsed.hidden === true,
   };

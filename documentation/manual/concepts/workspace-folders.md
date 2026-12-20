@@ -4,6 +4,15 @@ A workspace can cover more than one folder: a `web` app in one place, an `api` i
 
 One folder is the **main folder**. It gives the workspace its place in the workspace list, and new chats, worktrees and issues start there unless you choose another folder. Relative paths such as `src/app.ts` mean files in the main folder.
 
+## Open separate workspaces in one desktop window
+
+Choose **Open workspace** in the sidebar or use the **+** beside the tabs. Unlike **Add folder**, this keeps each project's chats, files and terminals separate. Select **Settings → Appearance → Workspace layout** to switch layouts without closing projects.
+
+- **Integrated** groups chats by workspace and lists started Leads together. Select a workspace name to keep using the current app in that project, or choose a conversation to open it in Code. Select the icon beside a project to collapse or expand its chats.
+- **Tabs** remembers each project's app independently. Middle-click a tab to close it. In either layout, use **Ctrl+Alt+Page Up/Page Down** (Mac: **Cmd+Option+Page Up/Page Down**) to switch projects.
+
+Drag projects to reorder them. Right-click a workspace header or tab to change its icon, move it to its own window, or close it. **Use project favicon** resets the icon to the project's detected favicon or initials. **Close workspace** removes a project from this window without deleting chats, groups, pins or archived conversations. Reopen it from Recents.
+
 ## Make a workspace from several folders
 
 - **New workspace:** in the workspace picker, choose **New workspace**, give it a name and use **Add folder…** for each folder. The first folder you add is the main folder. To change that, choose another folder's **Make main** button before you create the workspace. Leave the list empty to start with a new folder in your projects folder.

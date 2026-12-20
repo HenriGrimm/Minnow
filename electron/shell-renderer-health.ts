@@ -15,7 +15,7 @@ interface Hang {
 }
 
 /** A frozen renderer cannot paint a dialog or acknowledge a session save. */
-export function wireShellRendererHealth(win: BrowserWindow, options: {
+export function wireShellRendererHealth(win: BrowserWindow | import('./workspace-owner.js').WorkspaceOwner, options: {
   isQuitting: () => boolean;
   confirmRestart: (signal: AbortSignal) => Promise<boolean>;
   record: (kind: HangEvent, details: { windowId: number; webContentsId: number; rendererPid: number; elapsedMs: number }) => void;

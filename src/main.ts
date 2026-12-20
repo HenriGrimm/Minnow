@@ -648,6 +648,11 @@ async function startApp(): Promise<void> {
   initWindowClosePromptBridge();
   initElectronTrayBridge();
   await initApp();
+  // A newly hosted view must finish booting its own workspace before an
+  // incoming app or Lead selection can safely override the startup route.
+  if (hasViewWorkspace() && !isAppWindowRenderer()) {
+    await window.minnow?.window?.workspaceDeck?.({ kind: 'ready' });
+  }
   // Devices asking to connect get an approval card in the main host window.
   if (!isAppWindowRenderer()) {
     void import('./ui/device-request-prompt').then(({ initDeviceRequestPrompt }) => initDeviceRequestPrompt());

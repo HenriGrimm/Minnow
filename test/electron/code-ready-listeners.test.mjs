@@ -9,11 +9,18 @@ test('repeated Code-ready notifications do not accumulate close listeners', () =
   const win = Object.assign(new EventEmitter(), { id: 1 });
   const ready = new Set();
   const pending = new Map();
-  const handler = new Function('BrowserWindow', 'shellWindows', 'codeCommandReady', 'pendingCodeCommands', 'event', body);
+  const handler = new Function('hostForSender', 'shellWindows', 'codeCommandReady', 'pendingCodeCommands', 'event', 'channels', body);
+  const delivered = [];
+  pending.set(10, ['first']);
+  pending.set(11, ['other']);
   for (let i = 0; i < 25; i++) {
-    handler({ fromWebContents: () => win }, new Map([[1, {}]]), ready, pending, { sender: {} });
+    handler(() => win, new Map([[1, {}]]), ready, pending, {
+      sender: { id: 10, send: (_, value) => delivered.push(value) },
+    }, { WINDOW_CODE_COMMAND: 'command' });
   }
   assert.equal(win.listenerCount('closed'), 0);
-  assert.equal(ready.has(1), true);
-  assert.match(source, /win.on\('closed', \(\) => \{\s*revokeShellTrust\(\);\s*clearTimeout\(showFallbackTimer\);\s*codeCommandReady.delete\(win.id\);\s*pendingCodeCommands.delete\(win.id\);/);
+  assert.deepEqual([...ready], [10]);
+  assert.deepEqual(delivered, ['first']);
+  assert.deepEqual([...pending], [[11, ['other']]]);
+  assert.match(source, /function disposeWorkspace[\s\S]*?codeCommandReady.delete\(id\);\s*pendingCodeCommands.delete\(id\);/);
 });

@@ -82,7 +82,7 @@ export type ShellZoomWireDeps = {
   notifyPercentChanged: (percent: number) => void;
 };
 
-export function wireShellZoom(win: BrowserWindow, deps: ShellZoomWireDeps): void {
+export function wireShellZoom(win: Pick<BrowserWindow, 'webContents'>, deps: ShellZoomWireDeps): void {
   const contents = win.webContents;
 
   const applyConfigured = (): void => {

@@ -1,4 +1,7 @@
 import './json-runtime.js';
+import { WebContentsView, webContents } from 'electron';
+import { WorkspaceDeck, type WorkspaceAction } from './workspace-deck.js';
+import { hostForSender, workspaceOwner, WorkspaceOwner, type PreviewOwner, viewById } from './workspace-owner.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -158,7 +161,7 @@ let desktopBackend: DesktopBackend | undefined;
 let backendExited = false;
 let quitInProgress = false;
 let quitReady = false;
-let quitCleanup: Promise<void> | undefined;
+let checkingQuit = false;
 let closeToTrayEnabled = true;
 let windowCloseAction: WindowCloseAction = 'ask';
 /**
@@ -180,6 +183,222 @@ let normalizeWorkspaceKey: (absPath: string) => string = (absPath) => absPath;
 const shellWindows = new ShellWindowRegistry({
   normalizeKey: (absPath) => normalizeWorkspaceKey(absPath),
 });
+
+class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
+  persist = () => {};
+  constructor(readonly win: BrowserWindow) {
+    super(normalizeWorkspaceKey);
+    decks.set(win.id, this);
+    win.on('resize', () => this.active?.fit());
+    win.on('focus', () => this.active?.emit('focus'));
+    win.once('closed', () => {
+      decks.delete(win.id);
+      for (const view of this.views) disposeWorkspace(view);
+    });
+  }
+
+  publish(focus = false) {
+    if (this.win.isDestroyed()) return;
+    const state = this.snapshot();
+    shellWindows.retarget(this.win.id, state.active);
+    for (const view of this.views) {
+      const selected = view === this.active;
+      if (selected) view.fit();
+      view.contentView.setVisible(selected);
+      view.webContents.send(channels.WORKSPACE_DECK, state);
+      view.webContents.send(channels.WINDOW_VISIBILITY_CHANGED, selected && this.win.isVisible() && !this.win.isMinimized());
+    }
+    if (focus) this.active?.webContents.focus();
+    this.persist();
+    notifyWorkspaceWindowsChanged();
+  }
+
+  select(view: WorkspaceOwner, action?: WorkspaceAction) {
+    if (!this.views.includes(view)) throw new Error('Workspace was closed');
+    this.requestSelection();
+    this.active = view;
+    this.publish(true);
+    view.pending = undefined;
+    if (action?.app || action?.task) {
+      if (view.ready) view.webContents.send(channels.WORKSPACE_NAVIGATE, action);
+      else view.pending = action;
+    }
+  }
+
+  async open(folder: string, route = '') {
+    const existing = this.find(folder);
+    if (existing) return existing;
+    if (findView(folder) || !path.isAbsolute(folder)) throw new Error('Choose an available workspace folder');
+    const id = shellWindows.nextViewId();
+    const child = new WebContentsView({
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.mjs'), sandbox: false, contextIsolation: true,
+        nodeIntegration: false, webviewTag: false, backgroundThrottling: false,
+        zoomFactor: shellZoomFactorFromPercent(shellZoomPercent),
+        additionalArguments: [`--minnow-workspace=${folder}`, `--minnow-view-id=${id}`],
+      },
+    });
+    const view = new WorkspaceOwner(this.win, folder, child);
+    this.add(view);
+    child.setVisible(view === this.active);
+    this.win.contentView.addChildView(child);
+    view.fit();
+    const wc = view.webContents;
+    wireWorkspaceRenderer(view);
+    wc.on('did-navigate-in-page', () => decks.get(view.host.id)?.persist());
+    wc.on('did-start-navigation', details => {
+      if (!details.isMainFrame || details.isSameDocument) return;
+      view.ready = false;
+      codeCommandReady.delete(wc.id);
+    });
+    try {
+      await claimWorkspaceOnServer(folder);
+      if (view.isDestroyed()) {
+        void releaseWorkspaceOnServer(folder);
+        throw new Error('Window closed');
+      }
+      claimedViews.add(view);
+      await wc.loadURL(shellBaseUrl + route);
+      if (!this.views.includes(view)) throw new Error('Workspace closed');
+      return view;
+    } catch (error) {
+      this.remove(view);
+      disposeWorkspace(view);
+      if (this.active) this.publish();
+      throw error;
+    }
+  }
+}
+
+const decks = new Map<number, DesktopDeck>();
+const claimedViews = new Set<WorkspaceOwner>();
+function disposeWorkspace(view: WorkspaceOwner) {
+  if (claimedViews.delete(view)) void releaseWorkspaceOnServer(view.path);
+  const id = -view.id;
+  codeCommandReady.delete(id);
+  pendingCodeCommands.delete(id);
+  rendererCrashTimestamps.delete(view.id);
+  view.dispose();
+}
+function findView(folder: string) {
+  for (const deck of decks.values()) {
+    const view = deck.find(folder);
+    if (view) return view;
+  }
+}
+function activeContents(win: BrowserWindow) {
+  return decks.get(win.id)?.active?.webContents ?? win.webContents;
+}
+function renderers(win: BrowserWindow): PreviewOwner[] {
+  return decks.get(win.id)?.views ?? [win];
+}
+function focusView(view: WorkspaceOwner) {
+  decks.get(view.host.id)?.select(view);
+  focusWindow(view.host);
+}
+
+// Native window close doesn't run beforeunload in child WebContentsViews.
+// Flush each view, revealing only projects with a decision for the user.
+async function prepareWindowClose(deck: DesktopDeck): Promise<boolean> {
+  const original = deck.active;
+  const views = [...deck.views];
+  for (const view of views) {
+    if (view.isDestroyed() || view.host !== deck.win || deck.isClosing(view)) return false;
+    if (view.webContents.isCrashed()) continue;
+    if (!view.ready) {
+      // During boot the editor may be mounted before the final ready signal.
+      const mounted = await view.webContents.executeJavaScript('typeof globalThis.__minnowCloseWorkspace === "function"');
+      if (!mounted) continue;
+    }
+    const saved = await view.webContents.executeJavaScript('globalThis.__minnowCloseWorkspace?.(true)');
+    if (saved) continue;
+    focusView(view);
+    if (!await view.webContents.executeJavaScript('globalThis.__minnowCloseWorkspace?.(false, true)', true)) {
+      if (deck.active === view && original && deck.views.includes(original)) deck.select(original);
+      return false;
+    }
+  }
+  if (deck.views.length !== views.length || views.some(v => !deck.views.includes(v))) return false;
+  if (original && original !== deck.active) deck.select(original);
+  return true;
+}
+
+async function closeView(view: WorkspaceOwner) {
+  const deck = decks.get(view.host.id);
+  if (!deck || checkingQuit || quitInProgress) return false;
+  return deck.closeOnce(view, async () => {
+    if (!await view.whenReady() || view.isDestroyed() || !deck.views.includes(view)) return false;
+    const previous = deck.active;
+    focusView(view);
+    try {
+      const saved = await view.webContents.executeJavaScript('globalThis.__minnowCloseWorkspace?.()', true);
+      if (!saved || deck.active !== view || view.isDestroyed() || view.host !== deck.win) return false;
+      if (deck.views.length === 1) {
+        await openShellWindow({ replacing: deck.win });
+      } else {
+        deck.remove(view);
+        disposeWorkspace(view);
+        if (previous && deck.views.includes(previous)) deck.active = previous;
+        deck.publish(true);
+      }
+      return true;
+    } finally {
+      // Cancel or a failed save should not strand the user in a background tab.
+      if (deck.active === view && previous && previous !== view && deck.views.includes(previous) && !deck.win.isDestroyed()) {
+        deck.select(previous);
+      }
+    }
+  });
+}
+
+async function handleDeck(sender: Electron.WebContents, action: WorkspaceAction) {
+  const source = workspaceOwner(sender);
+  const deck = source && decks.get(source.host.id);
+  if (!source || !deck || !action) throw new Error('No workspace in this window');
+  if (action.kind === 'ready') {
+    source.ready = true;
+    source.emit('ready');
+    if (source.pending && !deck.isClosing(source)) sender.send(channels.WORKSPACE_NAVIGATE, source.pending);
+    source.pending = undefined;
+  } else if (action.kind === 'restore') {
+    deck.restore = action.restore !== false;
+    deck.publish();
+  } else if (action.kind !== 'list') {
+    const folder = typeof action.path === 'string' ? action.path.trim() : '';
+    if (!folder) throw new Error('Choose a workspace');
+    const stillCurrent = action.kind === 'open' ? deck.requestSelection() : undefined;
+    const view = action.kind === 'open' ? await deck.open(folder) : deck.find(folder);
+    if (!view) throw new Error('Workspace no longer open');
+    if (action.kind === 'move') {
+      deck.move(view, action.before ? deck.find(action.before) : undefined);
+      deck.publish();
+    } else if (action.kind === 'close') {
+      await closeView(view);
+    } else if (action.kind === 'detach') {
+      if (deck.views.length < 2 || deck.isClosing(view)) return deck.snapshot();
+      const other = await createShellWindow({ workspacePath: view.path });
+      if (view.isDestroyed() || !deck.views.includes(view) || deck.views.length < 2 || deck.isClosing(view)) {
+        other.destroy();
+        throw new Error('Workspace closed');
+      }
+      deck.remove(view);
+      deck.win.contentView.removeChildView(view.contentView);
+      view.host = other;
+      other.contentView.addChildView(view.contentView);
+      const target = decks.get(other.id)!;
+      target.restore = deck.restore;
+      trayStateFor(other.id).ready = view.ready;
+      target.add(view);
+      deck.publish(true);
+      other.show();
+      target.publish(true);
+    } else if (action.kind === 'activate' || action.kind === 'open') {
+      if (deck.isClosing(view) || (stillCurrent && !stillCurrent())) deck.publish();
+      else deck.select(view, action);
+    }
+  }
+  return deck.snapshot();
+}
 
 /** Tray command queue per window — a window is not ready until its renderer says so. */
 const trayReadyByWindow = new Map<number, { ready: boolean; queue: TrayRendererCommand[] }>();
@@ -219,7 +438,7 @@ function askRendererWindowClose(
   copy: WindowClosePromptCopy,
 ): Promise<WindowClosePromptReply | null> {
   return new Promise((resolve) => {
-    if (win.isDestroyed() || win.webContents.isDestroyed()) {
+    if (win.isDestroyed() || activeContents(win).isDestroyed()) {
       resolve(null);
       return;
     }
@@ -242,7 +461,7 @@ function askRendererWindowClose(
     });
     win.once('closed', onClosed);
     try {
-      win.webContents.send(channels.WINDOW_CLOSE_PROMPT, { requestId, ...copy });
+      activeContents(win).send(channels.WINDOW_CLOSE_PROMPT, { requestId, ...copy });
     } catch {
       settleClosePrompt(win.id, requestId, null);
     }
@@ -262,7 +481,7 @@ function listShellWindows(): BrowserWindow[] {
 /** Send to every shell window — for app-wide prefs and notifications. */
 function broadcastToShellWindows(channel: string, ...args: unknown[]): void {
   for (const win of listShellWindows()) {
-    win.webContents.send(channel, ...args);
+    for (const view of renderers(win)) view.webContents.send(channel, ...args);
   }
 }
 
@@ -286,11 +505,13 @@ function listWorkspaceWindows(): TrayWorkspaceEntry[] {
     if (record.appId) continue;
     const win = BrowserWindow.fromId(record.windowId);
     if (!win || win.isDestroyed()) continue;
-    out.push({
-      windowId: record.windowId,
-      workspacePath: record.workspacePath,
-      visible: win.isVisible(),
-    });
+    for (const view of renderers(win)) {
+      out.push({
+        windowId: view.id,
+        workspacePath: view instanceof WorkspaceOwner ? view.path : record.workspacePath,
+        visible: win.isVisible(),
+      });
+    }
   }
   return out;
 }
@@ -318,9 +539,11 @@ function closeWorkspaceWindow(windowId: number): boolean {
 }
 
 /** Close whichever window holds this folder, if any. */
-function closeWorkspaceByPath(
+async function closeWorkspaceByPath(
   workspacePath: string,
-): { ok: true; closed: boolean } | { ok: false; error: string } {
+): Promise<{ ok: true; closed: boolean } | { ok: false; error: string }> {
+  const view = findView(workspacePath);
+  if (view) return { ok: true, closed: await closeView(view) };
   const record = shellWindows.findByWorkspace(workspacePath);
   if (!record) return { ok: true, closed: false };
   return { ok: true, closed: closeWorkspaceWindow(record.windowId) };
@@ -333,7 +556,7 @@ const rendererCrashTimestamps = new Map<number, number[]>();
 const RENDERER_CRASH_WINDOW_MS = 60_000;
 const RENDERER_CRASH_RELOAD_CAP = 3;
 
-function recoverRenderer(win: BrowserWindow): void {
+function recoverRenderer(win: PreviewOwner): void {
   if (win.isDestroyed()) return;
 
   const now = Date.now();
@@ -367,7 +590,7 @@ function recoverRenderer(win: BrowserWindow): void {
   <button type="button" onclick="location.reload()">Reload</button>
 </body>
 </html>`;
-    void win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(recoveryHtml)}`);
+    void win.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(recoveryHtml)}`);
     return;
   }
 
@@ -387,7 +610,12 @@ function wirePowerWakeNotifications(): void {
 function registerIpcHandlers(): void {
   registerPreviewHostIpc();
   installFluidCapture();
-  registerDesktopNotificationIpc(focusWindow, appIconPath());
+  registerDesktopNotificationIpc((win, sender) => {
+    const view = workspaceOwner(sender);
+    if (view) focusView(view);
+    else focusWindow(win);
+  }, appIconPath(), hostForSender);
+  trustedIpc.handle(channels.WORKSPACE_DECK, (event, action: WorkspaceAction) => handleDeck(event.sender, action));
   trustedIpc.handle(channels.APP_OPEN_EXTERNAL, async (_event, rawUrl: unknown) => {
     const url = allowedExternalUrl(rawUrl);
     if (!url) throw new Error('Unsupported external URL');
@@ -446,32 +674,32 @@ function registerIpcHandlers(): void {
   });
 
   trustedIpc.handle(channels.WINDOW_MINIMIZE, (event) => {
-    BrowserWindow.fromWebContents(event.sender)?.minimize();
+    hostForSender(event.sender)?.minimize();
   });
 
   trustedIpc.handle(channels.WINDOW_MAXIMIZE, (event) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
+    const win = hostForSender(event.sender);
     if (!win) return;
     if (win.isMaximized()) win.unmaximize();
     else win.maximize();
   });
 
   trustedIpc.handle(channels.WINDOW_CLOSE, (event) => {
-    BrowserWindow.fromWebContents(event.sender)?.close();
+    hostForSender(event.sender)?.close();
   });
 
   trustedIpc.handle(channels.WINDOW_IS_MAXIMIZED, (event) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
+    const win = hostForSender(event.sender);
     return win?.isMaximized() ?? false;
   });
 
   trustedIpc.handle(channels.WINDOW_IS_FULL_SCREEN, (event) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
+    const win = hostForSender(event.sender);
     return win?.isFullScreen() ?? false;
   });
 
   trustedIpc.handle(channels.WINDOW_RESTORE_FOCUS, (event) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
+    const win = hostForSender(event.sender);
     if (!win) return;
     restoreShellWindowFocus(win);
     setTimeout(() => restoreShellWindowFocus(win), 0);
@@ -492,14 +720,14 @@ function registerIpcHandlers(): void {
   });
 
   trustedIpc.on(channels.TRAY_NOTIFY_READY, (event) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
+    const win = hostForSender(event.sender);
     if (!win || win.isDestroyed()) return;
     trayStateFor(win.id).ready = true;
     flushQueuedTrayCommands(win);
   });
 
   trustedIpc.on(channels.WINDOW_CLOSE_PROMPT_RESULT, (event, payload: unknown) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
+    const win = hostForSender(event.sender);
     if (!win || win.isDestroyed()) return;
     const parsed = parseWindowClosePromptIpc(payload);
     settleClosePrompt(win.id, parsed.requestId, parsed);
@@ -541,7 +769,7 @@ function registerIpcHandlers(): void {
   });
 
   trustedIpc.handle(channels.APP_RESTART, async () => {
-    await prepareQuitForUpdate();
+    if (!await prepareDesktopQuit()) return;
     app.relaunch();
     app.exit(0);
   });
@@ -554,17 +782,11 @@ function registerIpcHandlers(): void {
   trustedIpc.handle(channels.SHELL_SET_ZOOM_PERCENT, async (event, percent: unknown) => {
     if (typeof percent !== 'number' || !Number.isFinite(percent)) return shellZoomPercent;
     shellZoomPercent = await writeShellZoomPercent(percent, persistDesktopShell);
-    const sender = BrowserWindow.fromWebContents(event.sender);
-    if (sender && !sender.isDestroyed()) {
-      applyShellZoom(sender.webContents, shellZoomPercent);
-    }
     for (const win of listShellWindows()) {
-      if (sender && win.id === sender.id) {
-        win.webContents.send(channels.SHELL_ZOOM_PERCENT_CHANGED, shellZoomPercent);
-        continue;
+      for (const view of renderers(win)) {
+        applyShellZoom(view.webContents, shellZoomPercent);
+        view.webContents.send(channels.SHELL_ZOOM_PERCENT_CHANGED, shellZoomPercent);
       }
-      applyShellZoom(win.webContents, shellZoomPercent);
-      win.webContents.send(channels.SHELL_ZOOM_PERCENT_CHANGED, shellZoomPercent);
     }
     return shellZoomPercent;
   });
@@ -572,21 +794,21 @@ function registerIpcHandlers(): void {
   trustedIpc.handle(channels.WINDOW_NEW, async () => openNewShellWindow());
 
   trustedIpc.handle(channels.WINDOW_CODE_READY, (event) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
+    const win = hostForSender(event.sender);
     if (!win || shellWindows.get(win.id)?.appId) return;
-    codeCommandReady.add(win.id);
-    for (const command of pendingCodeCommands.get(win.id) ?? []) {
+    codeCommandReady.add(event.sender.id);
+    for (const command of pendingCodeCommands.get(event.sender.id) ?? []) {
       event.sender.send(channels.WINDOW_CODE_COMMAND, command);
     }
-    pendingCodeCommands.delete(win.id);
+    pendingCodeCommands.delete(event.sender.id);
   });
 
   trustedIpc.handle(channels.WINDOW_CODE_LINK, (event, requestId: string, chatId: string) => {
     const source = codeCommandOrigins.get(requestId);
     if (!source || source.targetId !== event.sender.id || typeof chatId !== 'string') return;
     codeCommandOrigins.delete(requestId);
-    const origin = BrowserWindow.getAllWindows().find((win) => win.webContents.id === source.originId);
-    if (origin && !origin.isDestroyed()) origin.webContents.send(channels.WINDOW_CODE_LINK, source.issueId, chatId);
+    const origin = webContents.fromId(source.originId);
+    if (origin && !origin.isDestroyed()) origin.send(channels.WINDOW_CODE_LINK, source.issueId, chatId);
   });
 
   trustedIpc.handle(channels.WINDOW_CODE_COMMAND, async (event, command: CodeWindowCommand) => {
@@ -596,17 +818,16 @@ function registerIpcHandlers(): void {
     }
     const opened = await openOrFocusWorkspaceWindow(command.workspacePath.trim());
     if (!opened.ok) return opened;
-    const record = shellWindows.findByWorkspace(command.workspacePath.trim());
-    const win = record && BrowserWindow.fromId(record.windowId);
-    if (!win || win.isDestroyed()) return { ok: false, error: 'Code window unavailable' };
+    const target = findView(command.workspacePath.trim())?.webContents;
+    if (!target || target.isDestroyed()) return { ok: false, error: 'Code window unavailable' };
     if (command.kind === 'seed' && command.issueId) {
       const requestId = String(++codeCommandSequence);
-      codeCommandOrigins.set(requestId, { originId: event.sender.id, targetId: win.webContents.id, issueId: command.issueId });
+      codeCommandOrigins.set(requestId, { originId: event.sender.id, targetId: target.id, issueId: command.issueId });
       command = { ...command, requestId };
       setTimeout(() => codeCommandOrigins.delete(requestId), 60 * 60 * 1000).unref();
     }
-    if (codeCommandReady.has(win.id)) win.webContents.send(channels.WINDOW_CODE_COMMAND, command);
-    else pendingCodeCommands.set(win.id, [...(pendingCodeCommands.get(win.id) ?? []), command]);
+    if (codeCommandReady.has(target.id)) target.send(channels.WINDOW_CODE_COMMAND, command);
+    else pendingCodeCommands.set(target.id, [...(pendingCodeCommands.get(target.id) ?? []), command]);
     return { ok: true };
   });
 
@@ -618,10 +839,7 @@ function registerIpcHandlers(): void {
   });
 
   trustedIpc.handle(channels.WINDOW_LIST_WORKSPACES, () =>
-    shellWindows
-      .list()
-      .filter((record) => record.workspacePath && !record.appId)
-      .map((record) => record.workspacePath),
+    listWorkspaceWindows().map(record => record.workspacePath).filter(Boolean),
   );
 
   trustedIpc.handle(channels.WINDOW_LIST_WORKSPACE_WINDOWS, () => listWorkspaceWindows());
@@ -637,13 +855,29 @@ function registerIpcHandlers(): void {
     if (typeof workspacePath !== 'string' || !workspacePath.trim()) {
       return { ok: false, error: 'workspacePath is required' };
     }
-    const win = BrowserWindow.fromWebContents(event.sender);
+    const win = hostForSender(event.sender);
     if (!win || win.isDestroyed()) return { ok: false, error: 'No window' };
+    const source = workspaceOwner(event.sender);
+    if (source) {
+      // A main-folder change rebinds this workspace, unlike adding a folder via the picker.
+      try {
+        const deck = decks.get(win.id)!;
+        const destination = workspacePath.trim();
+        if (deck.find(destination) === source) return { ok: true };
+        if (findView(destination)) return { ok:false, error:'This workspace is already open.' };
+        const replacement = await deck.open(destination);
+        deck.move(replacement, source);
+        deck.remove(source);
+        deck.select(replacement);
+        setImmediate(() => disposeWorkspace(source));
+        return { ok: true };
+      } catch (err) { return { ok: false, error: String(err) }; }
+    }
     return retargetShellWindow(win, workspacePath.trim());
   });
 
   trustedIpc.handle(channels.WINDOW_OPEN_APP, async (event, appId: unknown) => {
-    return openOrFocusAppWindow(appId, BrowserWindow.fromWebContents(event.sender));
+    return openOrFocusAppWindow(appId, hostForSender(event.sender));
   });
 
   trustedIpc.handle(channels.WINDOW_HAS_APP, (_event, appId: unknown) => {
@@ -657,8 +891,10 @@ function registerIpcHandlers(): void {
 function wireShellWindowState(win: BrowserWindow): void {
   const emit = (): void => {
     if (win.isDestroyed()) return;
-    win.webContents.send(channels.WINDOW_MAXIMIZED_CHANGED, win.isMaximized());
-    win.webContents.send(channels.WINDOW_FULL_SCREEN_CHANGED, win.isFullScreen());
+    for (const view of renderers(win)) {
+      view.webContents.send(channels.WINDOW_MAXIMIZED_CHANGED, win.isMaximized());
+      view.webContents.send(channels.WINDOW_FULL_SCREEN_CHANGED, win.isFullScreen());
+    }
   };
 
   win.on('maximize', emit);
@@ -672,7 +908,9 @@ function wireShellWindowVisibility(win: BrowserWindow): void {
   const emit = (): void => {
     if (win.isDestroyed()) return;
     const visible = win.isVisible() && !win.isMinimized();
-    win.webContents.send(channels.WINDOW_VISIBILITY_CHANGED, visible);
+    for (const view of renderers(win)) {
+      view.webContents.send(channels.WINDOW_VISIBILITY_CHANGED, visible && view.webContents === activeContents(win));
+    }
   };
 
   // Minimizing is not backgrounding: only hide/show move a window in and out of
@@ -692,7 +930,7 @@ function wireShellWindowVisibility(win: BrowserWindow): void {
   win.webContents.on('did-finish-load', emit);
 }
 
-async function pauseOrchestrateBoardsInRenderer(win: BrowserWindow): Promise<void> {
+async function pauseOrchestrateBoardsInRenderer(win: PreviewOwner): Promise<void> {
   if (win.isDestroyed()) return;
   try {
     win.webContents.send(channels.BOARD_PAUSE_FOR_SHUTDOWN);
@@ -719,7 +957,7 @@ async function shutdownRuntime(): Promise<void> {
       let deadline: ReturnType<typeof setTimeout> | undefined;
       try {
         await Promise.race([
-          Promise.all(listShellWindows().map(pauseOrchestrateBoardsInRenderer)),
+          Promise.all(listShellWindows().flatMap(renderers).map(pauseOrchestrateBoardsInRenderer)),
           new Promise<void>(resolve => { deadline = setTimeout(resolve, 5_000); }),
         ]);
       } finally {
@@ -741,17 +979,27 @@ async function shutdownRuntime(): Promise<void> {
   }
 }
 
-async function prepareQuitForUpdate(): Promise<void> {
-  if (!quitCleanup) {
+/** Quit, settings restart and update installation must all allow cancellation
+ * before any service is stopped. Only the first caller owns the final exit. */
+async function prepareDesktopQuit(): Promise<boolean> {
+  if (checkingQuit || quitInProgress) return false;
+  checkingQuit = true;
+  try {
+    for (const deck of decks.values()) {
+      if (!await prepareWindowClose(deck)) return false;
+    }
     quitInProgress = true;
     setWindowStateQuitting(true);
+    chatPowerGuard.dispose();
+    disposeFluidCapture();
+    trayManager?.destroyTray();
     disposeUpdater();
-    quitCleanup = shutdownRuntime();
-  }
-  try {
-    await quitCleanup;
-  } finally {
+    // Once shutdown starts, finish exiting even if a service fails to stop.
+    await shutdownRuntime().catch(err => console.error('[electron] shutdown error:', err));
     quitReady = true;
+    return true;
+  } finally {
+    checkingQuit = false;
   }
 }
 
@@ -760,7 +1008,7 @@ function restoreShellWindowFocus(win: BrowserWindow): void {
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
-  win.webContents.focus();
+  activeContents(win).focus();
 }
 
 /** Focus a specific window, else the most recently focused one. */
@@ -779,7 +1027,7 @@ function sendTrayCommand(command: TrayRendererCommand): void {
     state.queue.push(command);
     return;
   }
-  win.webContents.send(channels.TRAY_COMMAND, command);
+  activeContents(win).send(channels.TRAY_COMMAND, command);
 }
 
 function flushQueuedTrayCommands(win: BrowserWindow): void {
@@ -787,7 +1035,7 @@ function flushQueuedTrayCommands(win: BrowserWindow): void {
   const state = trayStateFor(win.id);
   while (state.queue.length > 0) {
     const command = state.queue.shift();
-    if (command) win.webContents.send(channels.TRAY_COMMAND, command);
+    if (command) activeContents(win).send(channels.TRAY_COMMAND, command);
   }
 }
 
@@ -819,7 +1067,10 @@ async function promptWindowClose(
   const record = shellWindows.get(win.id);
   const folder = record?.workspacePath?.trim() ?? '';
   const name = folder ? workspaceMenuLabel(folder) : 'this window';
-  const copy = buildWindowClosePromptCopy(folder, name);
+  const count = decks.get(win.id)?.views.length ?? 0;
+  const copy = count > 1
+    ? buildWindowClosePromptCopy('', 'this window with ' + count + ' workspaces')
+    : buildWindowClosePromptCopy(folder, name);
 
   if (!win.isDestroyed() && trayStateFor(win.id).ready) {
     restoreShellWindowFocus(win);
@@ -879,12 +1130,16 @@ function ensureTrayManager(): TrayManager {
       setLoginItem: writeLoginItemOpenAtLogin,
       isQuitInProgress: () => quitInProgress,
       listWorkspaceWindows,
+      countWindows: () => listShellWindows().filter(win => !shellWindows.get(win.id)?.appId).length,
       focusWorkspaceWindow: (windowId) => {
-        const win = BrowserWindow.fromId(windowId);
-        if (win && !win.isDestroyed()) focusWindow(win);
+        const view = viewById(windowId);
+        if (view instanceof WorkspaceOwner) focusView(view);
+        else if (view && !view.isDestroyed()) focusWindow(view);
       },
       closeWorkspaceWindow: (windowId) => {
-        closeWorkspaceWindow(windowId);
+        const view = viewById(windowId);
+        if (view instanceof WorkspaceOwner) void closeView(view).catch(console.error);
+        else closeWorkspaceWindow(windowId);
       },
       isForceClosing: (windowId) => forceClosingWindowIds.has(windowId),
       getWindowCloseAction: () => windowCloseAction,
@@ -895,6 +1150,95 @@ function ensureTrayManager(): TrayManager {
 }
 
 // ── Main window ──────────────────────────────────────────────────────────────
+
+function wireWorkspaceRenderer(win: PreviewOwner) {
+  const host = () => win instanceof WorkspaceOwner ? win.host : win;
+  // Window-local, not a `globalShortcut` — that would take Ctrl/Cmd+Shift+N
+  // away from every other app on the machine.
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown' || input.key?.toLowerCase() !== 'n') return;
+    if (!input.shift) return;
+    const modifier = process.platform === 'darwin' ? input.meta : input.control;
+    if (!modifier) return;
+    event.preventDefault();
+    void openNewShellWindow();
+  });
+
+  const offerHungRendererRestart = wireShellRendererHealth(win, {
+    isQuitting: () => quitInProgress,
+    confirmRestart: async (signal) => {
+      const { response } = await dialog.showMessageBox(host(), {
+        type: 'warning', title: 'Minnow is unresponsive', message: 'This Minnow window has stopped responding.',
+        detail: 'Restart the renderer to reopen this workspace. Unsaved changes in affected views may be lost.',
+        buttons: ['Keep waiting', 'Restart renderer'], defaultId: 0, cancelId: 0, noLink: true, signal,
+      });
+      return response === 1;
+    },
+    record: (kind, details) => {
+      const metric = app.getAppMetrics().find(process => process.pid === details.rendererPid);
+      crashLog.logCrash({
+        source: 'renderer', kind,
+        extra: {
+          ...details,
+          cumulativeCPUSeconds: metric?.cpu.cumulativeCPUUsage,
+          workingSetKiB: metric?.memory.workingSetSize,
+        },
+      });
+    },
+  });
+  wireShellReload(win, offerHungRendererRestart);
+  win.webContents.on('context-menu', (_event, params) => {
+    const items = buildShellEditMenu(params);
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: host() });
+  });
+  wireChatPowerGuard(win.webContents, chatPowerGuard);
+  wireShellNavigation(win.webContents, shellBaseUrl, {
+    trust: trustShellWebContents,
+    untrust: untrustShellWebContents,
+    openExternal: (url) => shell.openExternal(url),
+  });
+  wireShellZoom(win, {
+    readPercent: async () => shellZoomPercent,
+    writePercent: async (percent) => {
+      shellZoomPercent = await writeShellZoomPercent(percent, persistDesktopShell);
+      return shellZoomPercent;
+    },
+    notifyPercentChanged: (percent) => {
+      if (win.isDestroyed()) return;
+      win.webContents.send(channels.SHELL_ZOOM_PERCENT_CHANGED, percent);
+    },
+  });
+  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
+    console.error(
+      `[electron] Failed to load ${validatedURL}: ${errorDescription} (${errorCode})`,
+    );
+    if (!(win instanceof WorkspaceOwner) && !win.isDestroyed() && !host().isVisible()) {
+      host().show();
+    }
+  });
+
+  win.webContents.on('render-process-gone', (_event, details) => {
+    crashLog.logCrash({
+      source: 'renderer',
+      kind: 'render-process-gone',
+      reason: details.reason,
+      exitCode: details.exitCode,
+      message: `Renderer process gone: ${details.reason}`,
+    });
+    crashLog.writeLastCrashMarker({
+      kind: 'render-process-gone',
+      reason: details.reason,
+      exitCode: details.exitCode,
+      message: `Renderer process gone: ${details.reason}`,
+    });
+    if (details.reason === 'oom') {
+      crashLog.writeOomPauseMarker();
+    }
+    crashLog.flushCrashLogSync();
+    if (details.reason === 'clean-exit' || win.isDestroyed()) return;
+    recoverRenderer(win);
+  });
+}
 
 /**
  * One SPA renderer per workspace.
@@ -920,6 +1264,7 @@ async function createShellWindow(
   ];
   if (appId) extraArgs.push(`--minnow-app-window=${appId}`);
 
+  const hosted = Boolean(workspacePath && !appId);
   const win = new BrowserWindow({
     width: saved.width,
     height: saved.height,
@@ -934,7 +1279,7 @@ async function createShellWindow(
         }
       : { frame: false, thickFrame: true }),
     backgroundColor: '#0e0e10',
-    webPreferences: {
+    webPreferences: hosted ? { sandbox: true, contextIsolation: true } : {
       preload: preloadPath,
       sandbox: false,
       contextIsolation: true,
@@ -946,51 +1291,9 @@ async function createShellWindow(
     },
   });
 
-  // Window-local, not a `globalShortcut` — that would take Ctrl/Cmd+Shift+N
-  // away from every other app on the machine.
-  win.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown' || input.key?.toLowerCase() !== 'n') return;
-    if (!input.shift) return;
-    const modifier = process.platform === 'darwin' ? input.meta : input.control;
-    if (!modifier) return;
-    event.preventDefault();
-    void openNewShellWindow();
-  });
-
-  const offerHungRendererRestart = wireShellRendererHealth(win, {
-    isQuitting: () => quitInProgress,
-    confirmRestart: async (signal) => {
-      const { response } = await dialog.showMessageBox(win, {
-        type: 'warning', title: 'Minnow is unresponsive', message: 'This Minnow window has stopped responding.',
-        detail: 'Restart the renderer to reopen this workspace. Unsaved changes in affected views may be lost.',
-        buttons: ['Keep waiting', 'Restart renderer'], defaultId: 0, cancelId: 0, noLink: true, signal,
-      });
-      return response === 1;
-    },
-    record: (kind, details) => {
-      const metric = app.getAppMetrics().find(process => process.pid === details.rendererPid);
-      crashLog.logCrash({
-        source: 'renderer', kind,
-        extra: {
-          ...details,
-          cumulativeCPUSeconds: metric?.cpu.cumulativeCPUUsage,
-          workingSetKiB: metric?.memory.workingSetSize,
-        },
-      });
-    },
-  });
-  wireShellReload(win, offerHungRendererRestart);
-  win.webContents.on('context-menu', (_event, params) => {
-    const items = buildShellEditMenu(params);
-    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
-  });
-  wireChatPowerGuard(win.webContents, chatPowerGuard);
   shellWindows.register(win.id, workspacePath, viewId, appId);
-  const revokeShellTrust = wireShellNavigation(win.webContents, shellBaseUrl, {
-    trust: trustShellWebContents,
-    untrust: untrustShellWebContents,
-    openExternal: (url) => shell.openExternal(url),
-  });
+  const deck = hosted ? new DesktopDeck(win) : undefined;
+  if (!deck) wireWorkspaceRenderer(win);
   if (devUserData) {
     const title = appId ? `Minnow Dev — ${appId.charAt(0).toUpperCase()}${appId.slice(1)}` : 'Minnow Dev';
     win.setTitle(title);
@@ -998,43 +1301,21 @@ async function createShellWindow(
   } else if (appId) {
     win.setTitle(`Minnow — ${appId.charAt(0).toUpperCase()}${appId.slice(1)}`);
   }
-  // App windows ride the main window's filesystem claim. Claiming here would
-  // bump the refcount; releasing on close could drop the allowlist while Code
-  // is still open. v1 does not persist app windows across restarts.
-  // The renderer's first API requests already carry X-Minnow-Workspace, so the
-  // server must admit this folder before the page starts loading.
-  if (workspacePath && !appId) {
-    try {
-      await claimWorkspaceOnServer(workspacePath);
-    } catch (err) {
-      shellWindows.unregister(win.id);
-      win.destroy();
-      throw err;
-    }
-  }
-  notifyWorkspaceWindowsChanged();
+  if (!deck) notifyWorkspaceWindowsChanged();
   win.on('focus', () => shellWindows.markFocused(win.id));
 
   wireShellWindowVisibility(win);
 
-  wireShellZoom(win, {
-    readPercent: async () => shellZoomPercent,
-    writePercent: async (percent) => {
-      shellZoomPercent = await writeShellZoomPercent(percent, persistDesktopShell);
-      return shellZoomPercent;
-    },
-    notifyPercentChanged: (percent) => {
-      if (win.isDestroyed()) return;
-      win.webContents.send(channels.SHELL_ZOOM_PERCENT_CHANGED, percent);
-    },
-  });
 
   if (saved.isMaximized) {
     win.maximize();
   }
 
   if (!appId) {
-    trackWindowState(win, () => shellWindows.get(win.id)?.workspacePath ?? '');
+    const persist = trackWindowState(win, () => shellWindows.get(win.id)?.workspacePath ?? '', deck ? () => ({
+      ...deck.snapshot(), url: activeContents(win).getURL(),
+    }) : undefined);
+    if (deck) deck.persist = persist;
   }
   wireShellWindowState(win);
 
@@ -1045,57 +1326,37 @@ async function createShellWindow(
     }
   }, 15_000);
 
+  win.once('show', () => clearTimeout(showFallbackTimer));
   win.once('ready-to-show', () => {
     clearTimeout(showFallbackTimer);
     win.show();
   });
 
   win.on('closed', () => {
-    revokeShellTrust();
     clearTimeout(showFallbackTimer);
-    codeCommandReady.delete(win.id);
-    pendingCodeCommands.delete(win.id);
-    const record = shellWindows.unregister(win.id);
+    shellWindows.unregister(win.id);
     trayReadyByWindow.delete(win.id);
     rendererCrashTimestamps.delete(win.id);
     forceClosingWindowIds.delete(win.id);
-    if (record?.workspacePath && !record.appId) void releaseWorkspaceOnServer(record.workspacePath);
     notifyWorkspaceWindowsChanged();
   });
 
   ensureTrayManager().wireWindowClose(win);
-
-  win.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedURL) => {
-    console.error(
-      `[electron] Failed to load ${validatedURL}: ${errorDescription} (${errorCode})`,
-    );
-    if (!win.isDestroyed() && !win.isVisible()) {
-      win.show();
-    }
-  });
-
-  win.webContents.on('render-process-gone', (_event, details) => {
-    crashLog.logCrash({
-      source: 'renderer',
-      kind: 'render-process-gone',
-      reason: details.reason,
-      exitCode: details.exitCode,
-      message: `Renderer process gone: ${details.reason}`,
+  if (deck) {
+    let approved = false;
+    let checking = false;
+    win.on('close', event => {
+      if (event.defaultPrevented || approved || quitInProgress) return;
+      event.preventDefault();
+      if (checking) return;
+      checking = true;
+      void prepareWindowClose(deck).then(saved => {
+        if (!saved || win.isDestroyed()) return;
+        approved = true;
+        win.close();
+      }).catch(console.error).finally(() => { checking = false; });
     });
-    crashLog.writeLastCrashMarker({
-      kind: 'render-process-gone',
-      reason: details.reason,
-      exitCode: details.exitCode,
-      message: `Renderer process gone: ${details.reason}`,
-    });
-    if (details.reason === 'oom') {
-      crashLog.writeOomPauseMarker();
-    }
-    crashLog.flushCrashLogSync();
-    if (details.reason === 'clean-exit' || win.isDestroyed()) return;
-    recoverRenderer(win);
-  });
-
+  }
   return win;
 }
 
@@ -1216,6 +1477,11 @@ async function openNewShellWindow(): Promise<
 async function openOrFocusWorkspaceWindow(
   workspacePath: string,
 ): Promise<{ ok: true; focused: boolean } | { ok: false; error: string }> {
+  const view = findView(workspacePath);
+  if (view) {
+    focusView(view);
+    return { ok: true, focused: true };
+  }
   const existing = shellWindows.findByWorkspace(workspacePath);
   if (existing) {
     const win = BrowserWindow.fromId(existing.windowId);
@@ -1251,7 +1517,7 @@ async function openOrFocusWorkspaceWindow(
 
 /**
  * One dedicated window per app. Opening again focuses the existing window.
- * App windows share the caller's folder but do not claim it on the server.
+ * App windows keep their own reference to the caller's folder until closed.
  */
 async function openOrFocusAppWindow(
   appId: unknown,
@@ -1311,6 +1577,11 @@ async function retargetShellWindow(
     return { ok: true };
   }
 
+  const bound = findView(workspacePath);
+  if (bound) {
+    focusView(bound);
+    return { ok: false, error: 'That folder is already open in another window' };
+  }
   const clash = shellWindows.findByWorkspace(workspacePath);
   if (clash && clash.windowId !== win.id) {
     const other = BrowserWindow.fromId(clash.windowId);
@@ -1447,7 +1718,7 @@ async function bootstrapInner(): Promise<void> {
   if (!isDev) await applyStagedRestoreBeforeBoot();
   registerIpcHandlers();
   wirePowerWakeNotifications();
-  initUpdater({ prepareQuitForUpdate });
+  initUpdater({ prepareQuitForUpdate: prepareDesktopQuit });
 
   closeToTrayEnabled = await readCloseToTrayPreference();
   windowCloseAction = await readWindowCloseAction();
@@ -1455,7 +1726,7 @@ async function bootstrapInner(): Promise<void> {
   if (process.platform === 'darwin') {
     // Traffic lights are native (screen points); keep them centered on the zoomed menubar.
     onShellZoomApplied((contents, factor) => {
-      const win = BrowserWindow.fromWebContents(contents);
+      const win = hostForSender(contents);
       if (win && !win.isDestroyed()) win.setWindowButtonPosition(macTrafficLightPosition(factor));
     });
   }
@@ -1513,7 +1784,46 @@ async function openShellWindow(
     appId: options.appId,
   });
   const hash = options.appId ? `#/app/${options.appId}` : (bounds?.route ?? '');
-  await win.loadURL(`${baseUrl}${hash}`);
+  const deck = decks.get(win.id);
+  if (deck && options.workspacePath) {
+    deck.restore = bounds?.restoreWorkspaces !== false;
+    try {
+      const first = await deck.open(options.workspacePath, hash);
+      win.show();
+      deck.select(first);
+      const paths = deck.restore ? bounds?.workspacePaths ?? [] : [];
+      for (const folder of paths) {
+        if (findView(folder) || !path.isAbsolute(folder)) continue;
+        try { await deck.open(folder); }
+        catch (error) { console.warn('[electron] Could not restore workspace', error); }
+      }
+      for (const folder of paths) {
+        const item = deck.find(folder);
+        if (item) deck.move(item);
+      }
+      if (paths.length) deck.publish();
+    } catch (error) {
+      if (!win.isDestroyed()) win.destroy();
+      throw error;
+    }
+  } else if (options.appId && options.workspacePath) {
+    const folder = options.workspacePath;
+    try {
+      // A standalone app can outlive every Code view of this workspace.
+      await claimWorkspaceOnServer(folder);
+      if (win.isDestroyed()) {
+        await releaseWorkspaceOnServer(folder);
+        throw new Error('App window closed');
+      }
+      win.once('closed', () => { void releaseWorkspaceOnServer(folder); });
+      await win.loadURL(`${baseUrl}${hash}`);
+    } catch (error) {
+      if (!win.isDestroyed()) win.destroy();
+      throw error;
+    }
+  } else {
+    await win.loadURL(`${baseUrl}${hash}`);
+  }
   if (replacing && !replacing.isDestroyed()) {
     // Drop the old view only once its replacement is live, so the user never
     // sees the app with no window.
@@ -1558,11 +1868,13 @@ async function restoreShellWindows(): Promise<void> {
       usable.push(entry);
       continue;
     }
-    try {
-      const stat = await fsPromises.stat(folder);
-      if (stat.isDirectory()) usable.push(entry);
-    } catch {
-      // The folder was moved or deleted since last run — skip it silently.
+    const candidates = entry.restoreWorkspaces === false ? [folder] : [folder, ...entry.workspacePaths ?? []];
+    for (const candidate of new Set(candidates)) {
+      if (!path.isAbsolute(candidate)) continue;
+      const stat = await fsPromises.stat(candidate).catch(() => null);
+      if (!stat?.isDirectory()) continue;
+      usable.push(candidate === folder ? entry : { ...entry, workspacePath: candidate, route: undefined });
+      break;
     }
   }
 
@@ -1574,7 +1886,7 @@ async function restoreShellWindows(): Promise<void> {
   // A v1 window-state file names no folder. Upgrading users should still boot
   // into their persisted workspace rather than being sent back to the gate.
   const soleUnbound = usable.length === 1 && !usable[0]!.workspacePath?.trim();
-  if (soleUnbound) {
+  if (soleUnbound && !Array.isArray(usable[0].workspacePaths)) {
     await openShellWindow({
       workspacePath: readPersistedDefaultWorkspace(),
       bounds: usable[0],
@@ -1584,7 +1896,7 @@ async function restoreShellWindows(): Promise<void> {
 
   for (const entry of usable) {
     const folder = entry.workspacePath?.trim() ?? '';
-    if (folder && shellWindows.findByWorkspace(folder)) continue;
+    if (folder && (findView(folder) || shellWindows.findByWorkspace(folder))) continue;
     await openShellWindow({ workspacePath: folder, bounds: entry });
   }
 }
@@ -1738,21 +2050,11 @@ if (!gotSingleInstanceLock) {
   });
 
   app.on('before-quit', (event) => {
-    chatPowerGuard.dispose();
-    disposeFluidCapture();
     if (quitReady) return;
     event.preventDefault();
-    if (quitInProgress) return;
-    trayManager?.destroyTray();
-    prepareQuitForUpdate()
-      .catch((err) => {
-        console.error('[electron] shutdown error:', err);
-      })
-      .finally(() => {
-        // app.exit skips the `quit` event electron-updater uses to run the
-        // downloaded NSIS installer. A second app.quit() is a no-op loop
-        // because quitReady is already true.
-        app.quit();
-      });
+    void prepareDesktopQuit().then(approved => {
+      // app.exit skips the quit event used to run the downloaded installer.
+      if (approved) app.quit();
+    }).catch(console.error);
   });
 }

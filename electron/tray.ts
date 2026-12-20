@@ -81,6 +81,7 @@ export interface TrayManagerDeps {
   isQuitInProgress: () => boolean;
   /** Every shell window, most recently focused first. */
   listWorkspaceWindows: () => TrayWorkspaceEntry[];
+  countWindows?: () => number;
   /** Show and focus one window by `BrowserWindow.id`. */
   focusWorkspaceWindow: (windowId: number) => void;
   /** Really close one window — never hide it to the tray. */
@@ -288,7 +289,7 @@ export function createTrayManager(deps: TrayManagerDeps): TrayManager {
         explicitQuit: deps.isQuitInProgress(),
         quitInProgress: deps.isQuitInProgress(),
         forceClose: deps.isForceClosing(win.id),
-        openWindowCount: deps.listWorkspaceWindows().length,
+        openWindowCount: deps.countWindows?.() ?? deps.listWorkspaceWindows().length,
         preference: deps.getWindowCloseAction(),
       });
       if (outcome === 'close') return;

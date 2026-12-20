@@ -8,6 +8,7 @@ import type { Chat } from '../types';
 import { workspacePathsEqual } from '../lib/normalize-workspace-path';
 import { hasUnsettledAgentWork } from '../state/chat-relationships';
 import { createIcon } from './icon';
+import { workspaceGlyph } from './workspace-icon';
 
 export type LeadChildState = 'working' | 'needs_you' | 'ready' | 'idle';
 
@@ -54,6 +55,7 @@ function workspaceName(path: string): string {
 }
 
 export interface LeadRowHooks {
+  identity?: { id: string; name: string; iconLabel?: string };
   open: (chatId: string) => void;
   start: () => void;
   /** Right-click on an existing Lead: the chat actions (archive, delete, copy, export). */
@@ -65,23 +67,25 @@ export interface LeadRowHooks {
  * the same place then opens it.
  */
 export function takeLeadRow(list: HTMLElement, chats: readonly Chat[], workspacePath: string, highlightChatId: string | null, hooks: LeadRowHooks): HTMLElement {
-  let section = list.querySelector<HTMLElement>(':scope > #sidebarLead');
+  const id = hooks.identity?.id ?? 'sidebarLead';
+  let section = list.querySelector<HTMLElement>(':scope > #' + id);
   if (!section) {
     section = document.createElement('section');
-    section.id = 'sidebarLead';
+    section.id = id;
     section.className = 'sidebar-lead';
     section.setAttribute('aria-label', 'Workspace Lead');
   }
   if (section.hidden !== !workspacePath) section.hidden = !workspacePath;
   if (section.hidden) { section.replaceChildren(); return section; }
   const lead = findWorkspaceLead(chats, workspacePath);
-  const name = workspaceName(workspacePath);
+  const name = hooks.identity?.name || workspaceName(workspacePath);
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'sidebar-lead__row';
   button.dataset.leadState = lead ? 'ready' : 'none';
   if (lead) button.dataset.chatId = lead.id;
-  const icon = createIcon('lead', { size: 14, className: 'sidebar-lead__icon' });
+  const icon = workspaceGlyph(workspacePath, hooks.identity?.iconLabel ?? name);
+  icon.classList.add('sidebar-lead__icon');
   const label = document.createElement('span');
   label.className = 'sidebar-lead__label';
   const title = document.createElement('span');

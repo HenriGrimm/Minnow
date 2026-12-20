@@ -27,7 +27,7 @@ const CHANNEL_FILE = 'updater.json';
 const FIRST_CHECK_DELAY_MS = 15_000;
 
 let status: UpdaterStatus | null = null;
-let prepareQuit: (() => Promise<void>) | null = null;
+let prepareQuit: (() => Promise<boolean>) | null = null;
 let manualCheckInFlight = false;
 let checkInFlight = false;
 let restartInFlight = false;
@@ -199,10 +199,9 @@ function registerUpdaterIpc(): void {
     if (!status?.supported || status.state !== 'ready' || restartInFlight) return false;
     restartInFlight = true;
     try {
-      try {
-        await prepareQuit?.();
-      } catch (err) {
-        console.error('[updater] shutdown before install failed:', err);
+      if (!await prepareQuit?.()) {
+        restartInFlight = false;
+        return false;
       }
       // Apply the downloaded update without an NSIS wizard, then relaunch Minnow.
       autoUpdater.quitAndInstall(true, true);
@@ -218,7 +217,7 @@ function registerUpdaterIpc(): void {
 // ── Lifecycle ────────────────────────────────────────────────────────────────
 
 // Safe to call again; IPC must register once (macOS activate re-runs bootstrap).
-export function initUpdater(options: { prepareQuitForUpdate: () => Promise<void> }): void {
+export function initUpdater(options: { prepareQuitForUpdate: () => Promise<boolean> }): void {
   if (status) return;
   prepareQuit = options.prepareQuitForUpdate;
   const { supported, reason } = detectSupport();

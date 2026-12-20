@@ -50,7 +50,10 @@ async function deliverNotification(input: OsNotificationInput): Promise<Delivery
   const shell = typeof window !== 'undefined' ? window.minnow?.shell : undefined;
   if (shell?.showNotification) {
     try {
-      return await shell.showNotification({ title: input.title, body: input.body, tag: input.tag }, input.onClick);
+      const path = window.minnow?.viewContext?.workspacePath;
+      const icon = path ? await import('../ui/workspace-icon')
+        .then(m => m.notificationIcon(path, path.split(/[\\/]/).pop() || path)).catch(() => undefined) : undefined;
+      return await shell.showNotification({ title: input.title, body: input.body, tag: input.tag, ...(icon ? {icon} : {}) }, input.onClick);
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }

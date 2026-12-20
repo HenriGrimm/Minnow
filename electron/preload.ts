@@ -432,7 +432,7 @@ const minnowBridge = {
   fluid,
   shell: {
     showNotification: async (
-      input: { title: string; body: string; tag?: string },
+      input: { title: string; body: string; tag?: string; icon?: string },
       onClick?: () => void,
     ): Promise<{ ok: true } | { ok: false; error: string }> => {
       const id = `notification-${Date.now()}-${++notificationSequence}`;
@@ -514,6 +514,18 @@ const minnowBridge = {
     newWindow: (): Promise<{ ok: true } | { ok: false; error: string }> =>
       ipcRenderer.invoke(channels.WINDOW_NEW),
     /** Open a folder in a window, or focus the window already on it. */
+    workspaceDeck: (action: import('./workspace-deck.js').WorkspaceAction) =>
+      ipcRenderer.invoke(channels.WORKSPACE_DECK, action),
+    onWorkspaceDeck: (fn: (state: import('./workspace-deck.js').WorkspaceSnapshot) => void) => {
+      const listener = (_: IpcRendererEvent, state: import('./workspace-deck.js').WorkspaceSnapshot) => fn(state);
+      ipcRenderer.on(channels.WORKSPACE_DECK, listener);
+      return () => ipcRenderer.removeListener(channels.WORKSPACE_DECK, listener);
+    },
+    onWorkspaceNavigate: (fn: (action: import('./workspace-deck.js').WorkspaceAction) => void) => {
+      const listener = (_: IpcRendererEvent, action: import('./workspace-deck.js').WorkspaceAction) => fn(action);
+      ipcRenderer.on(channels.WORKSPACE_NAVIGATE, listener);
+      return () => ipcRenderer.removeListener(channels.WORKSPACE_NAVIGATE, listener);
+    },
     openWorkspace: (
       workspacePath: string,
     ): Promise<{ ok: true; focused: boolean } | { ok: false; error: string }> =>
