@@ -67,6 +67,7 @@ export function createEmbeddedChatTranscript(mount: HTMLElement, scroller: HTMLE
     const key = String(chat.history.length);
     row.wrap.dataset.historyIndex = key;
     const options = {
+      providerId: chat.providerId,
       expanded: presentation.isThoughtExpanded(key),
       onExpandedChange: (open: boolean) => {
         options.expanded = open;

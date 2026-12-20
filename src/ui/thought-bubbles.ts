@@ -1,6 +1,7 @@
 import { resolveChatMount } from './chat-mount';
 import { splitThinkingSegments } from '../api/reasoning';
 import { scanReasoningHeading } from '../api/reasoning-heading';
+import { CLAUDE_CODE_CLI_ID, CODEX_CLI_ID } from '../models/runtime-ids.mjs';
 import { formatThinkingDuration } from './thinking-duration';
 import { setActivityShimmerText } from './activity-shimmer';
 import { latestThoughtDetail } from './stream-status';
@@ -77,7 +78,10 @@ export class ThoughtBubbleController {
   /** Title shown beside "Thinking…"; empty when the reasoning has none. */
   private liveHeading = '';
 
+  private readonly showLiveHeading: boolean;
+
   constructor(assistantWrap: HTMLElement, phaseCallbacks: ThoughtPhaseCallbacks = {}, private options: ThoughtsToggleOptions = {}) {
+    this.showLiveHeading = options.providerId === CLAUDE_CODE_CLI_ID || options.providerId === CODEX_CLI_ID;
     this.assistantWrap = assistantWrap;
     this.phaseCallbacks = phaseCallbacks;
     this.expanded = options.expanded ?? false;
@@ -293,6 +297,7 @@ export class ThoughtBubbleController {
 
   /** Each finalized segment is scanned once, so long thinks cost O(delta) per chunk. */
   private settleHeading(segment: string): void {
+    if (!this.showLiveHeading) return;
     const scan = scanReasoningHeading(segment, this.headingInFence);
     this.headingInFence = scan.inFence;
     if (scan.heading) this.settledHeading = scan.heading;
@@ -312,6 +317,7 @@ export class ThoughtBubbleController {
    * ends a sentence, so token-by-token reasoning changes the label per sentence.
    */
   private syncLiveHeading(): void {
+    if (!this.showLiveHeading) return;
     let heading = this.settledHeading ?? '';
     try {
       heading = scanReasoningHeading(this.openBuffer, this.headingInFence, true).heading ?? heading;
@@ -537,6 +543,7 @@ export function syncThoughtsCaretPulse(scope: HTMLElement | null): void {
 
 /** Renders the "Thoughts" control and expandable flow above the assistant bubble. */
 export interface ThoughtsToggleOptions {
+  providerId?: string;
   reasoningFormat?: 'summary';
   expanded?: boolean;
   durationMs?: number;

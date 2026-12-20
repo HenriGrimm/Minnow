@@ -238,7 +238,7 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
     if (!state.row?.wrap.isConnected) {
       state.row = appendStreamingAssistantRow(frame.chatId);
       state.thoughts?.abort();
-      state.thoughts = new ThoughtBubbleController(state.row.wrap);
+      state.thoughts = new ThoughtBubbleController(state.row.wrap, {}, { providerId: findChatById(frame.chatId)?.providerId });
       state.thinking = '';
     }
     const { lastDelta, lastThinking, phase, currentTool } = frame.live;
@@ -346,7 +346,11 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
     }
     if (transition) registerStreamDomRemount(frame.chatId, next.running && next.live ? row => {
       if (state.row?.wrap !== row.wrap) discardRow(state);
-      state.row = row; state.thoughts?.abort(); state.thoughts = new ThoughtBubbleController(row.wrap); state.thinking = ''; paint(state);
+      state.row = row;
+      state.thoughts?.abort();
+      state.thoughts = new ThoughtBubbleController(row.wrap, {}, { providerId: findChatById(frame.chatId)?.providerId });
+      state.thinking = '';
+      paint(state);
     } : null);
     if (frame.fields || frame.history) onChange(getActiveChat().id === frame.chatId);
     // First text, phase changes and terminal transitions remain synchronous. A burst

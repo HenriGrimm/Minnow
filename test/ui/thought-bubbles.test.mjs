@@ -468,11 +468,32 @@ describe('live reasoning step titles', { concurrency: false }, () => {
   const heading = (wrap) => wrap.querySelector('.thoughts-panel-wrap--live .thoughts-toggle__heading');
   const label = (wrap) => wrap.querySelector('.thoughts-panel-wrap--live .thoughts-toggle__label .activity-shimmer__text')?.textContent;
 
+  for (const providerId of [undefined, 'lmstudio', 'openai', 'anthropic', 'cursor-agent-cli']) {
+    test(`keeps reasoning behind the toggle for ${providerId ?? 'unknown providers'}`, () => {
+      setupDom();
+      const wrap = assistantWrap();
+      document.body.append(wrap);
+      const ctrl = new ThoughtBubbleController(wrap, {}, { providerId });
+      ctrl.setThinkingElapsed(4000);
+      ctrl.appendReasoningDelta('Checking the files.');
+      assert.equal(heading(wrap).hidden, true);
+      ctrl.appendReasoningDelta('\n\n**Reading files**\n\nDetails.');
+      assert.equal(heading(wrap).hidden, true);
+      assert.equal(label(wrap), 'Thinking…');
+      assert.match(wrap.querySelector('.activity-shimmer__suffix').textContent, /4/);
+      const toggle = wrap.querySelector('.thoughts-toggle');
+      assert.doesNotMatch(toggle.getAttribute('aria-label'), /files|Details/);
+      toggle.click();
+      assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+      ctrl.abort();
+    });
+  }
+
   test('shows the latest bold or markdown title beside Thinking…', () => {
     setupDom();
     const wrap = assistantWrap();
     document.body.append(wrap);
-    const ctrl = new ThoughtBubbleController(wrap);
+    const ctrl = new ThoughtBubbleController(wrap, {}, { providerId: 'codex-cli' });
     ctrl.appendReasoningDelta('**Inspecting PR');
     assert.equal(heading(wrap).hidden, true, 'a half-streamed title must not show');
     ctrl.appendReasoningDelta(' workflow**\n\nLooking at CI.');
@@ -493,7 +514,7 @@ describe('live reasoning step titles', { concurrency: false }, () => {
     setupDom();
     const wrap = assistantWrap();
     document.body.append(wrap);
-    const ctrl = new ThoughtBubbleController(wrap);
+    const ctrl = new ThoughtBubbleController(wrap, {}, { providerId: 'claude-code-cli' });
     ctrl.appendReasoningDelta('The user wants a fix. I should **really** check\n\n```py\n# not a title\n');
     ctrl.appendReasoningDelta('\n\n## still code\n```\nok');
     assert.equal(heading(wrap).hidden, false);
@@ -506,7 +527,7 @@ describe('live reasoning step titles', { concurrency: false }, () => {
     setupDom();
     const wrap = assistantWrap();
     document.body.append(wrap);
-    const ctrl = new ThoughtBubbleController(wrap);
+    const ctrl = new ThoughtBubbleController(wrap, {}, { providerId: 'claude-code-cli' });
     ctrl.appendReasoningDelta('Still writing the map, now on');
     assert.equal(heading(wrap).hidden, true);
     ctrl.appendReasoningDelta(' the woods.');
@@ -517,7 +538,7 @@ describe('live reasoning step titles', { concurrency: false }, () => {
     setupDom();
     const wrap = assistantWrap();
     document.body.append(wrap);
-    const ctrl = new ThoughtBubbleController(wrap);
+    const ctrl = new ThoughtBubbleController(wrap, {}, { providerId: 'codex-cli' });
     ctrl.setThinkingElapsed(4000);
     ctrl.appendReasoningDelta('thinking');
     const suffix = () => wrap.querySelector('.thoughts-toggle__label .activity-shimmer__suffix').textContent;
@@ -531,7 +552,7 @@ describe('live reasoning step titles', { concurrency: false }, () => {
     setupDom();
     const wrap = assistantWrap();
     document.body.append(wrap);
-    const ctrl = new ThoughtBubbleController(wrap);
+    const ctrl = new ThoughtBubbleController(wrap, {}, { providerId: 'codex-cli' });
     ctrl.appendReasoningDelta('**Old step**\n\nbody');
     ctrl.endReasoningPhase();
     ctrl.appendReasoningDelta('fresh thinking without a title');

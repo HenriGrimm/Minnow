@@ -876,7 +876,7 @@ test('compact summary activity reports Working and keeps the summary disclosure 
   setStreaming(true, chat.id);
   renderChatFromHistory(chat);
   const row = appendStreamingAssistantRow(chat.id);
-  const controller = new ThoughtBubbleController(row.wrap);
+  const controller = new ThoughtBubbleController(row.wrap, {}, { providerId: 'codex-cli' });
   try {
     controller.setReasoningFormat('summary');
     controller.appendReasoningDelta('Reviewing the files.');
