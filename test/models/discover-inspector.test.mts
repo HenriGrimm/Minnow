@@ -10,7 +10,7 @@ test('Discover starts with one download and keeps an explicit quant selection', 
     return Response.json({
       files: [
         { filename: 'small.gguf', quant: 'Q3_K_M', sizeBytes: 2 * 1024 ** 3, files: ['small.gguf'], error: null },
-        { filename: 'balanced.gguf', quant: 'Q4_K_M', sizeBytes: 4 * 1024 ** 3, files: ['balanced.gguf'], error: null },
+        { filename: 'balanced.gguf', quant: 'Q4_K_M', sizeBytes: 4 * 1024 ** 3, files: ['balanced.gguf'], projector: 'mmproj-F16.gguf', projectorSizeBytes: 1024, error: null },
         { filename: 'large.gguf', quant: 'Q8_0', sizeBytes: 14 * 1024 ** 3, files: ['large.gguf'], error: null },
       ],
     });
@@ -35,6 +35,7 @@ test('Discover starts with one download and keeps an explicit quant selection', 
 
   await inspector.select(model);
   assert.equal(variant(), 'Q4_K_M');
+  assert.match(host.textContent!, /Includes the vision projector \(mmproj-F16.gguf\)/);
   assert.equal(toggle().textContent, 'Show all quants');
   assert.equal(toggle().getAttribute('aria-expanded'), 'false');
   assert.equal(radios().length, 0);
@@ -71,6 +72,24 @@ test('Discover starts with one download and keeps an explicit quant selection', 
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(host.querySelector('[role=alert]')?.textContent, 'Disk full');
   assert.equal(host.querySelector<HTMLButtonElement>('[aria-label="Download Q4_K_M"]')?.disabled, false);
+
+  const { getModelsState } = await import('../../src/ui/models/store.ts');
+  const { buildLibrary } = await import('../../src/models/library.ts');
+  const state = getModelsState();
+  state.library = await buildLibrary([{
+    repo_id: model.repoId, path: '/models', status: 'downloaded', size_bytes: 100, nb_files: 2, has_incomplete: false,
+    gguf_files: [
+      { name: 'balanced.gguf', rel_path: 'balanced.gguf', has_projector: false, role: 'model', size_bytes: 90, quant: 'Q4_K_M' },
+      { name: 'mmproj.gguf', rel_path: 'other/mmproj.gguf', role: 'projector', size_bytes: 10, quant: 'F16' },
+    ],
+  }]);
+  inspector.refresh();
+  assert.match(host.textContent!, /Download vision projector/);
+  state.library[0].hasProjector = true;
+  inspector.refresh();
+  assert.doesNotMatch(host.textContent!, /Download vision projector/);
+  assert.match(host.textContent!, /Open in My Models/);
+  state.library = [];
 
   await inspector.select({ ...model, repoId: 'test/another-gguf' });
   assert.equal(toggle().getAttribute('aria-expanded'), 'false');

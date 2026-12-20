@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { getModelsConfig } from './models-config.js';
 import { getModelsRoot, repoDownloadDir } from './paths.js';
+import { matchingProjector } from './gguf-projector.js';
 import { scanInstalledArtifacts } from './installed.js';
 import { contextLengthFromTransformersConfig } from './mlx-context-length.js';
 import { getMinnowHome } from '../config/home.js';
@@ -22,6 +23,7 @@ const BLOCKED_ROOTS = ['/sys', '/proc', '/dev', '/run', '/var/run'];
  * @property {string} quant
  * @property {boolean} [split]
  * @property {number} [parts]
+ * @property {boolean} [has_projector]
  */
 
 /**
@@ -636,6 +638,14 @@ async function scanMinnowArtifacts(seen) {
 
   for (const [row, splitGroups] of splitsByRow) {
     row.gguf_files.push(...splitGroups.values());
+    // A different quant directory in this repo may have its own projector.
+    const projectors = row.gguf_files.filter((file) => file.role === 'projector' && file.size_bytes > 0);
+    for (const file of row.gguf_files) {
+      if (file.role !== 'model') continue;
+      const dir = path.posix.dirname(file.rel_path);
+      const siblings = projectors.filter((p) => path.posix.dirname(p.rel_path) === dir);
+      file.has_projector = Boolean(matchingProjector(file.name, siblings.map((p) => p.name)));
+    }
   }
 
   return [...byRepo.values()];

@@ -53,7 +53,7 @@ async function libraryAvailabilityForEntry(entry, body, capabilitiesByProvider) 
 
   const vision = (body.messages || []).some((m) => Array.isArray(m.content) && m.content.some((c) => c.type === 'image_url'));
   const row = await findLibraryCachedRow(libraryId);
-  const catalogVision = libraryCachedRowHasVision(row);
+  const catalogVision = libraryCachedRowHasVision(row, libraryId);
   const runtimeId = PROVIDER_ID_BY_ENGINE[target.runtime] ?? LLAMA_CPP_LOCAL_ID;
   const capabilities =
     capabilitiesByProvider.get(MINNOW_LIBRARY_PROVIDER_ID)?.models?.[libraryId] ||

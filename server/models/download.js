@@ -13,7 +13,8 @@ import {
   pickGgufFilenames,
   validateRepoFilePath,
 } from './hf-client.js';
-import { expandSplitGgufFilenames, parseSplitGgufFilename } from './split-gguf.js';
+import { isProjector, matchingProjector } from './gguf-projector.js';
+import { expandSplitGgufFilenames } from './split-gguf.js';
 import { isMlxSupported, MLX_UNSUPPORTED_MESSAGE } from '../servers/mlx-lm.js';
 import { getDownloadsIndexPath, getModelsRoot, repoDownloadDir } from './paths.js';
 import { validateJobId, validateRepoId } from './validate.js';
@@ -44,6 +45,7 @@ const INTERRUPTED_DOWNLOAD_ERROR = 'Download interrupted (server restarted)';
  * @property {string} filename
  * @property {string} repoFilePath
  * @property {string[]} [repoFilePaths]
+ * @property {string[]} [existingFiles] Completed files reused when repairing an installation.
  * @property {string} quant
  * @property {DownloadFormat} [format]
  * @property {DownloadStatus} status
@@ -144,16 +146,18 @@ async function cleanupJobArtifacts(job) {
     await fsp.rm(job.destPath, { recursive: true, force: true }).catch(() => {});
     return;
   }
-  await fsp.rm(job.destPath, { force: true }).catch(() => {});
-  await fsp.rm(`${job.destPath}.partial`, { force: true }).catch(() => {});
-  if (Array.isArray(job.repoFilePaths)) {
-    const dir = path.dirname(job.destPath);
-    for (const file of job.repoFilePaths) {
-      const dest = path.join(dir, path.basename(file));
-      if (dest === job.destPath) continue;
+  for (const file of job.repoFilePaths ?? [job.filename]) {
+    const dest = path.join(path.dirname(job.destPath), path.basename(file));
+    // Other quants in the same folder can share an installed projector.
+    if (job.existingFiles?.includes(file)) continue;
+    if (isProjector(file)) {
+      if (jobsCache.some((other) => other !== job && other.repoId === job.repoId &&
+          ['running', 'queued', 'paused', 'interrupted'].includes(other.status) &&
+          path.dirname(other.destPath) === path.dirname(job.destPath) && other.repoFilePaths?.includes(file))) continue;
+    } else {
       await fsp.rm(dest, { force: true }).catch(() => {});
-      await fsp.rm(`${dest}.partial`, { force: true }).catch(() => {});
     }
+    await fsp.rm(`${dest}.partial`, { force: true }).catch(() => {});
   }
 }
 
@@ -348,7 +352,7 @@ async function downloadGgufJobFiles(job, signal, onProgress) {
   const destDir = path.dirname(job.destPath);
   let completedBytes = 0;
   const knownTotal = job.totalBytes;
-  for (const file of files) {
+  for (const [index, file] of files.entries()) {
     if (signal.aborted) throw new Error('Download cancelled');
     const destPath = path.join(destDir, path.basename(file));
     const result = await downloadHfFile({
@@ -358,19 +362,14 @@ async function downloadGgufJobFiles(job, signal, onProgress) {
       signal,
       onProgress: (received, fileTotal) => {
         const overall = completedBytes + received;
-        const overallTotal =
-          knownTotal != null
-            ? knownTotal
-            : fileTotal != null
-              ? completedBytes + fileTotal
-              : null;
-        onProgress(overall, overallTotal);
+        const last = index === files.length - 1;
+        onProgress(overall, knownTotal ?? (last && fileTotal != null ? completedBytes + fileTotal : null));
       },
     });
     completedBytes += result.bytesReceived;
-    onProgress(completedBytes, knownTotal ?? completedBytes);
+    onProgress(completedBytes, knownTotal);
   }
-  return { bytesReceived: completedBytes, totalBytes: knownTotal ?? completedBytes };
+  return { bytesReceived: completedBytes, totalBytes: completedBytes };
 }
 
 /**
@@ -464,7 +463,7 @@ async function createDownload(body) {
   if (body.engine != null && (body.engine !== 'mtplx' || body.format !== 'mlx')) throw new Error('MTPLX downloads require MLX snapshots');
   if (body.filename) {
     validateRepoFilePath(body.filename);
-    if (!/\.gguf$/i.test(body.filename)) throw new Error('Select a GGUF model file');
+    if (!/\.gguf$/i.test(body.filename) || isProjector(body.filename)) throw new Error('Select a GGUF model file');
   }
   const duplicate = jobsCache.find((job) => job.repoId === repoId
     && (job.engine ?? null) === (body.engine ?? null)
@@ -511,45 +510,38 @@ async function createDownload(body) {
   const given =
     typeof body.filename === 'string' && body.filename.trim() ? body.filename.trim() : '';
 
-  /** @type {string[]} */
-  let files;
-  /** @type {number | null} */
-  let totalBytes = null;
-
-  if (given && !parseSplitGgufFilename(given)) {
-    files = [given];
-    try {
-      totalBytes = await fetchRemoteSize(repoId, files[0]);
-    } catch {
-    }
-  } else {
-    const listed = await listRepoFilesRecursive(repoId);
-    const ggufs = listed
-      .map((row) => row.path)
-      .filter((p) => p.toLowerCase().endsWith('.gguf'));
-    if (!ggufs.length) {
-      throw new Error(`No GGUF files found in ${repoId}`);
-    }
-    files = given ? expandSplitGgufFilenames(given, ggufs) : pickGgufFilenames(ggufs, quant);
-    const summed = files.reduce((sum, filePath) => {
-      const row = listed.find((item) => item.path === filePath);
-      return sum + (typeof row?.size === 'number' ? row.size : 0);
-    }, 0);
-    totalBytes = summed > 0 ? summed : null;
-    if (totalBytes == null) {
-      try {
-        totalBytes = await fetchRemoteSize(repoId, files[0]);
-      } catch {
-      }
-    }
-  }
+  // Explicit single-file selections also need the listing: a HEAD on the
+  // weights alone cannot tell us whether the publisher supplies vision.
+  const listed = await listRepoFilesRecursive(repoId);
+  const ggufs = listed.map((row) => row.path).filter((file) => /\.gguf$/i.test(file));
+  const files = given ? expandSplitGgufFilenames(given, ggufs) : pickGgufFilenames(ggufs, quant);
+  const repoFilePath = files[0];
+  const projector = matchingProjector(repoFilePath, ggufs);
+  if (projector) files.push(projector);
+  for (const file of files) validateRepoFilePath(file);
 
   const destDir = repoDownloadDir(repoId);
-  const repoFilePath = files[0];
   const localFilename = path.basename(repoFilePath);
   const destPath = path.join(destDir, repoFilePath);
-
-  await assertDiskSpace(destDir, totalBytes != null ? totalBytes + MIN_FREE_BYTES : MIN_FREE_BYTES);
+  const existingFiles = [];
+  let existingBytes = 0;
+  let totalBytes = 0;
+  let sizeKnown = true;
+  for (const file of files) {
+    const dest = path.join(path.dirname(destPath), path.basename(file));
+    const stat = await fsp.stat(dest).catch(() => null);
+    if (stat?.isFile() && stat.size > 0) {
+      existingFiles.push(file);
+      existingBytes += stat.size;
+      totalBytes += stat.size;
+      continue;
+    }
+    const listedSize = listed.find((row) => row.path === file)?.size;
+    const size = listedSize > 0 ? listedSize : await fetchRemoteSize(repoId, file).catch(() => null);
+    if (size > 0) totalBytes += size;
+    else sizeKnown = false;
+  }
+  await assertDiskSpace(destDir, totalBytes - existingBytes + MIN_FREE_BYTES);
 
   const job = /** @type {DownloadJob} */ ({
     id: crypto.randomUUID(),
@@ -557,11 +549,12 @@ async function createDownload(body) {
     filename: localFilename,
     repoFilePath,
     repoFilePaths: files,
+    existingFiles,
     quant,
     format: 'gguf',
     status: 'queued',
-    bytesReceived: 0,
-    totalBytes,
+    bytesReceived: existingBytes,
+    totalBytes: sizeKnown ? totalBytes : null,
     destPath,
     createdAt: Date.now(),
   });

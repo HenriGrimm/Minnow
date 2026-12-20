@@ -27,6 +27,8 @@ export interface TurnSummary {
 }
 
 export interface SummarizeTurnOptions {
+  /** The workspace Lead leaves file review to the chats doing the work. */
+  omitEdits?: boolean;
   /** History indices of checkpoints still drawn as the active divider. Defaults to the last one in history. */
   activeCompactions?: ReadonlySet<number>;
 }
@@ -200,7 +202,7 @@ export function summarizeTurn(
       }
       if (isToolResultFailure(result.content)) continue;
       const kind = kindForTool(name, result);
-      if (!kind) continue;
+      if (!kind || (options.omitEdits && kind === 'edit')) continue;
       const tally = tallies.get(kind) ?? { targets: new Set<string>(), weight: 0 };
       for (const target of targetsFor(kind, name, call, args, result)) tally.targets.add(target);
       tally.weight += kind === 'asked' ? questionCount(args) : 1;

@@ -118,7 +118,7 @@ export function createDiscoverInspector(
     const env = environment();
     const variants = files.map((file) => ({
       file,
-      fit: discoverFit({ ...env, ...model, sizeBytes: file.sizeBytes, gguf: ggufFacts }),
+      fit: discoverFit({ ...env, ...model, sizeBytes: file.sizeBytes, projectorSizeBytes: file.projectorSizeBytes, gguf: ggufFacts }),
     }));
     const suggested = recommendDiscoverVariant(variants, model.preferredFilename);
     let variant = variants.find(({ file }) => file.filename === chosenFilename) ?? suggested;
@@ -226,14 +226,15 @@ export function createDiscoverInspector(
   }
 
   function appendDownload(summary: HTMLElement, model: DiscoverSelection, file?: HubFile): void {
-    const exactInstalled = file && getModelsState().library.some(
+    const exactInstalled = file && getModelsState().library.find(
       (row) => row.repoId === model.repoId && row.path?.replace(/\\/g, '/').endsWith(`/${file.filename}`),
     );
+    const repair = exactInstalled?.source === 'downloaded' && file?.projector && !exactInstalled.hasProjector;
     if (exactInstalled) {
-      const open = textButton('Open in My Models', openDownloadedModels, 'primary');
-      open.dataset.discoverFocus = 'download';
+      const open = textButton('Open in My Models', openDownloadedModels, repair ? undefined : 'primary');
+      open.dataset.discoverFocus = repair ? 'open-installed' : 'download';
       summary.append(open);
-      return;
+      if (!repair) return;
     }
     const active = getModelsState().downloads.find(
       (job) => job.repoId === model.repoId &&
@@ -243,7 +244,7 @@ export function createDiscoverInspector(
     const pending = pendingRepos.has(model.repoId);
     const button = textButton(
       active ? (active.status === 'paused' ? 'Paused in downloads' : 'In download queue')
-        : pending ? 'Adding to downloads…' : 'Download',
+        : pending ? 'Adding to downloads…' : repair ? 'Download vision projector' : 'Download',
       () => {
         pendingRepos.add(model.repoId);
         downloadError = '';
@@ -265,13 +266,21 @@ export function createDiscoverInspector(
       'primary',
     );
     button.disabled = pending || Boolean(active);
-    if (file && !button.disabled) button.setAttribute('aria-label', `Download ${quantName(file)}`);
+    if (file && !repair && !button.disabled) button.setAttribute('aria-label', `Download ${quantName(file)}`);
     button.dataset.discoverFocus = 'download';
     summary.append(button);
     if (downloadError) {
       const feedback = el('p', 'discover-error', downloadError);
       feedback.setAttribute('role', 'alert');
       summary.append(feedback);
+    }
+    if (repair) {
+      const size = file.projectorSizeBytes ? ` (${formatBytes(file.projectorSizeBytes)})` : '';
+      summary.append(el('p', 'models-muted', `Only the projector${size} is missing. Reload the model after downloading it.`));
+      return;
+    }
+    if (file?.projector) {
+      summary.append(el('p', 'models-muted', `Includes the vision projector (${file.projector.split('/').pop()}).`));
     }
     if (file && file.files.length > 1) {
       summary.append(el('p', 'models-muted', `Includes all ${file.files.length} parts of this model.`));

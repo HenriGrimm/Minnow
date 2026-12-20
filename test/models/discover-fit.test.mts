@@ -40,6 +40,13 @@ test('actual selected bytes affect memory and RAM fallback is explicit', () => {
   assert.match(large.detail, /CPU execution/);
 });
 
+test('a vision download budgets projector memory separately from its GGUF weights', () => {
+  const plain = discoverFit(input);
+  const projectorSizeBytes = 1024 ** 3;
+  const vision = discoverFit({ ...input, sizeBytes: input.sizeBytes + projectorSizeBytes, projectorSizeBytes });
+  assert.ok(vision.memoryGb! > plain.memoryGb! + 1);
+});
+
 test('unified memory cannot exceed currently available system memory', () => {
   const fit = discoverFit({
     ...input,

@@ -75,6 +75,30 @@ test('sending another message does not reopen the finished turn before its user 
 });
 
 for (const view of ['compact', 'full']) {
+  test(`${view} hides edit summaries and plan actions only in the workspace Lead`, (t) => {
+    setChatView(view);
+    t.after(() => setChatView('compact'));
+    chat.history.splice(1, 2, ...tool('a', 'documentation/plans/chat.md'));
+    renderChatFromHistory(chat);
+    const final = mount.querySelector('.chat-turn-final');
+    const work = mount.querySelector('.chat-work');
+    assert.ok(mount.querySelector('.chat-turn-changes__plan-bar'));
+
+    chat.lead = { version: 1, projectId: 'project' };
+    installChatWorkView(mount, chat, () => false);
+    assert.ok(final.isConnected);
+    assert.equal(mount.querySelectorAll('.chat-turn-changes, .chat-turn-changes__plan-bar').length, 0);
+    assert.doesNotMatch(work.textContent, /Edited/);
+    assert.doesNotMatch(work.getAttribute('aria-label'), /Edited/);
+    if (view === 'compact') assert.ok(final.nextElementSibling.matches('.chat-reply-foot'));
+
+    chat.lead = null;
+    chat.startedByLead = 'lead';
+    installChatWorkView(mount, chat, () => false);
+    assert.ok(mount.querySelector('.chat-turn-changes .chat-turn-changes__plan-bar'));
+    if (view === 'compact') assert.match(work.textContent, /Edited 1 file/);
+  });
+
   test(`${view} keeps the next pending message after the completed turn's edited files`, (t) => {
     setChatView(view);
     t.after(() => setChatView('compact'));

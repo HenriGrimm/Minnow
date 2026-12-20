@@ -1,6 +1,6 @@
 import type { HubFile } from './api-client';
 import { defaultSharedSlots, launchBudgetBytes } from './launch-plan.mjs';
-import { estimateRunMemory, GIB } from './memory-model.mjs';
+import { estimateRunMemory, GIB, projectorBytesFor } from './memory-model.mjs';
 import { geometryFromGgufMetadata } from './model-geometry.mjs';
 import { estimateServeMemory, type GgufGeometryFacts } from './serve-memory-estimate';
 import type { HardwareSnapshot } from './types';
@@ -36,6 +36,7 @@ const RAM_FRACTION = 0.85;
 export function discoverFit(input: {
   name: string;
   sizeBytes: number | null;
+  projectorSizeBytes?: number | null;
   params: number | null;
   arch?: string;
   context: number;
@@ -75,8 +76,9 @@ export function discoverFit(input: {
   const ctxText = input.context.toLocaleString();
   const caveat = 'Other apps and runtime settings affect actual fit.';
 
+  const weightsBytes = input.sizeBytes - (input.projectorSizeBytes ?? 0);
+  const projectorBytes = projectorBytesFor(input.projectorSizeBytes ?? 0);
   if (geometry) {
-    const weightsBytes = input.sizeBytes;
     const roles = (geometry.layerBytes ?? 0) + (geometry.fixedBytes ?? 0) + (geometry.hostResidentBytes ?? 0);
     const scale = roles > 0 ? weightsBytes / roles : 1;
     const tableBytes = (geometry.hostResidentBytes ?? 0) * scale;
@@ -86,7 +88,7 @@ export function discoverFit(input: {
     const sharedSlots = defaultSharedSlots(geometry, hw.backend, hw.totalRamGb);
     const run = (nGpuLayers: number | undefined, expertsOnHostBytes = 0) =>
       estimateRunMemory({
-        geometry, weightsBytes, ctx: input.context, backend: hw.backend, nGpuLayers, expertsOnHostBytes, mtp,
+        geometry, weightsBytes, projectorBytes, ctx: input.context, backend: hw.backend, nGpuLayers, expertsOnHostBytes, mtp,
         parallel: sharedSlots || 1, kvUnified: sharedSlots > 0,
       });
     const gb = (bytes: number) => (bytes * HEADROOM) / GIB;
@@ -145,7 +147,7 @@ export function discoverFit(input: {
   }
 
   const memory = estimateServeMemory({
-    weightsGb: input.sizeBytes / 1024 ** 3,
+    weightsGb: weightsBytes / GIB,
     paramsB: input.params,
     name: input.name,
     arch: input.arch,
@@ -153,7 +155,7 @@ export function discoverFit(input: {
     backend: hw.backend,
     nGpuLayers: gpu ? 999 : 0,
   });
-  const memoryGb = memory.totalGb * HEADROOM;
+  const memoryGb = (memory.totalGb + projectorBytes / GIB) * HEADROOM;
   const fitsGpu = gpu && memoryGb <= gpuBudgetGb;
   const fitsRam = memoryGb <= ramBudgetGb;
   const label = fitsGpu

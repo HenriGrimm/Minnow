@@ -29,7 +29,7 @@ Every change is saved as you make it and applies the next time the model loads. 
 
 Some models carry a large n-gram table that always runs on the CPU. **Advanced → GPU & placement → N-gram table** chooses where it lives. **disk** reads the parts each reply needs from the model file, so the model loads faster and holds no RAM; Auto picks it for tables over 4 GB. **RAM** reads the whole table at load, so no reply waits on the disk. The memory key on **Basic** shows which one is in use.
 
-For image input, enable vision in the load settings and keep the model's projector file (`mmproj`) beside the model file, or beside every shard of a split model. Then reload.
+Discover includes a matching vision projector (`mmproj`) in the download size when it finds one in the same Hugging Face repository. Minnow saves it beside the GGUF weights, including split models. For an older download, select the installed variant in Discover and choose **Download vision projector** if the projector is missing. Minnow reuses the installed weights. For an imported model, place the matching projector beside the weights. Enable vision in the load settings and reload the model.
 
 ### Recommended settings for a model family
 

@@ -1,6 +1,7 @@
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { matchingProjector } from './gguf-projector.js';
 import { getMinnowHome } from '../config/home.js';
 import { DEFAULT_UBATCH, estimateRunMemory, GIB, isQwen4Metal, projectorBytesFor } from '../../src/models/memory-model.mjs';
 import { geometryFromGgufMetadata, resolveGeometry } from '../../src/models/model-geometry.mjs';
@@ -1074,13 +1075,8 @@ export async function findSiblingMmproj(modelPath) {
   } catch {
     return null;
   }
-  const hits = names.filter((name) => {
-    const n = name.toLowerCase();
-    return n.endsWith('.gguf') && n.includes('mmproj');
-  });
-  if (!hits.length) return null;
-  const preferred = hits.find((name) => /mmproj-f16\.gguf$/i.test(name));
-  return path.join(dir, preferred ?? hits.sort((a, b) => a.localeCompare(b))[0]);
+  const match = matchingProjector(path.basename(modelPath), names);
+  return match ? path.join(dir, match) : null;
 }
 
 // ── Spawn env ────────────────────────────────────────────────────────────────
