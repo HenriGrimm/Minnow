@@ -31,10 +31,10 @@ async function modelCatalog(providerId) {
 
 /**
  * Per-chat window of a running serve. `llamaSettings.ctx` is the `-c` total the
- * planner multiplied by `--parallel`, so one slot gets the quotient. Same rule
+ * slots share with unified KV or divide evenly otherwise. Same rule
  * as `servedContextLength` in src/models/model-select-library.ts.
  *
- * @param {{ status?: string, llamaSettings?: { ctx?: unknown, parallel?: unknown } | null, mlxSettings?: { contextLength?: unknown } | null } | null | undefined} serve
+ * @param {{ status?: string, llamaSettings?: { ctx?: unknown, parallel?: unknown, kv_unified?: boolean } | null, mlxSettings?: { contextLength?: unknown } | null } | null | undefined} serve
  * @returns {number | null}
  */
 export function servedContextLength(serve) {
@@ -47,6 +47,7 @@ export function servedContextLength(serve) {
   if (!settings || typeof settings !== 'object') return null;
   const ctx = Number(settings.ctx);
   if (!Number.isFinite(ctx) || ctx <= 0) return null;
+  if (settings.kv_unified === true) return Math.floor(ctx) || null;
   const parallel = Math.max(1, Math.trunc(Number(settings.parallel) || 1));
   return Math.floor(ctx / parallel) || null;
 }

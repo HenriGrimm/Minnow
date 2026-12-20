@@ -1,4 +1,5 @@
 // Shared hooks avoid importing subprocess implementations into storage modules.
+import { DEFAULT_CLI_CONCURRENCY } from '../../providers/agent-cli-defaults.js';
 const adapters = new Map();
 const capabilities = new Map();
 const pools = new Map();
@@ -42,7 +43,7 @@ function closeManagedSession(session, fallback) {
 
 /** Reserve closing children until their exit is confirmed. */
 export async function reserveCliProcess(pool, closing, providerId, concurrency, close) {
-  const limit = Math.max(1, Math.min(16, Number(concurrency) || 1)) + CLI_IDLE_LIMIT;
+  const limit = Math.max(1, Math.min(16, Number(concurrency) || DEFAULT_CLI_CONCURRENCY)) + CLI_IDLE_LIMIT;
   const owned = () => [...new Set([...pool.values(), ...closing, ...managedSessions()])]
     .filter(row => row.providerId === providerId);
   const idle = owned().filter(row => !row.active && !row.waiting && !row.closed && !lockedChats.has(row.key)).sort((a, b) => a.idleAt - b.idleAt);

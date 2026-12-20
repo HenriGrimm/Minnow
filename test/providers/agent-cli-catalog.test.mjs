@@ -87,7 +87,7 @@ describe('agent CLI provider seam and static catalog', () => {
       kind: 'claude',
       sessionMode: 'auto',
       allowUtilityRoles: true,
-      maxConcurrent: 1,
+      maxConcurrent: 10,
     });
   });
 
