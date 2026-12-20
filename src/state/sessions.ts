@@ -645,6 +645,11 @@ export function setSessionStateForTests(state: SessionState | null): void {
   }
 }
 
+/** Test hook: record a server-acknowledged revision for one chat. */
+export function setChatRevisionForTests(chatId: string, revision: number): void {
+  chatRevisions.set(chatId, revision);
+}
+
 /** Reset persistence guards between unit tests. */
 export function resetSessionPersistenceForTests(): void {
   clearSessionRetry();
@@ -2556,6 +2561,16 @@ export function saveSessionsNow(options?: SaveSessionsOptions): SaveSessionsResu
     }
     return 'ok';
   }
+}
+
+/**
+ * A chat this renderer created that no server read or save has acknowledged
+ * yet. Nothing on the computer knows it, so commands addressed to it there
+ * fail with "Chat not found" until it is saved.
+ */
+export function isChatUnknownToServer(chatId: string): boolean {
+  return isServerStorageMode() && sessionsHydratedFromServer && !chatRevisions.has(chatId) &&
+    Boolean(sessionState?.chats.some(chat => chat.id === chatId));
 }
 
 /** A promotion may use only the acknowledged, currently clean legacy revision. */

@@ -1,4 +1,4 @@
-import { BrowserWindow, type WebContents, type WebContentsView } from 'electron';
+import { BrowserWindow, View, type WebContents, type WebContentsView } from 'electron';
 import { EventEmitter } from 'node:events';
 import type { WorkspaceAction } from './workspace-deck.js';
 
@@ -11,9 +11,13 @@ export class WorkspaceOwner extends EventEmitter {
   readonly webContents: WebContents;
   ready = false;
   pending?: WorkspaceAction;
-  constructor(public host: BrowserWindow, readonly path: string, readonly contentView: WebContentsView) {
+  // On Windows a WebContentsView can paint over its native children. Keep
+  // previews above the renderer as siblings that move and hide together.
+  readonly contentView = new View();
+  constructor(public host: BrowserWindow, readonly path: string, private readonly renderer: WebContentsView) {
     super();
-    this.webContents = contentView.webContents;
+    this.contentView.addChildView(renderer);
+    this.webContents = renderer.webContents;
     this.id = -this.webContents.id;
     owners.set(this.id, this);
   }
@@ -36,7 +40,9 @@ export class WorkspaceOwner extends EventEmitter {
   }
   fit() {
     const [width, height] = this.host.getContentSize();
-    this.contentView.setBounds({ x: 0, y: 0, width, height });
+    const bounds = { x: 0, y: 0, width, height };
+    this.contentView.setBounds(bounds);
+    this.renderer.setBounds(bounds);
   }
   dispose() {
     if (!owners.delete(this.id)) return;

@@ -545,6 +545,11 @@
   min-width: 0;
 }
 
+.chat-item-pin {
+  flex-shrink: 0;
+  color: var(--mn-fg-muted);
+}
+
 /* Worktree indicator; local chats have no leading icon. */
 .chat-item-icon {
   display: none;

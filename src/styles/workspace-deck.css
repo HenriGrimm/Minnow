@@ -28,7 +28,7 @@ button:is(.ws-leads,.ws-more,.ws-add) {
   min-width: 26px;
   -webkit-app-region: no-drag;
 }
-.ws-picker button[hidden], .ws-glyph img[hidden] { display: none; }
+.ws-picker button[hidden] { display: none; }
 :is(.ws-strip,.ws-heading,.ws-picker,.ws-menu) button:hover,
 button:is(.ws-leads,.ws-more,.ws-add):hover {
   color: var(--mn-fg);
@@ -59,6 +59,9 @@ html .ws-strip:not([hidden]) + #minnowOsRoot {
   top: var(--mn-workspace-strip-height);
   height: calc(100dvh - var(--mn-workspace-strip-height));
 }
+/* The caption buttons sit in the tab row, so the sheet's header row no longer
+   reserves room for them: header actions run to the sheet edge. */
+html .ws-strip:not([hidden]) + #minnowOsRoot { --mn-titlebar-end-inset: initial; }
 html .ws-strip:not([hidden]) + #minnowOsRoot #osMenubar .mn-os-mb-right {
   top: calc(var(--mn-workspace-strip-height) + var(--mn-caption-top));
 }
@@ -91,6 +94,20 @@ html.is-electron-shell .ws-strip:not([hidden]) + #minnowOsRoot #osMenubar[data-v
 .ws-title > span:last-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ws-title small { flex: none; width: 6px; height: 6px; background: var(--mn-accent); border-radius: 50%; }
 .ws-title small[data-status='Needs you'] { background: var(--mn-warning); }
+/* Work in progress is not a notification: a turning ring, never a dot.
+   @keyframes tool-call-spin from messages.css */
+.ws-title small[data-status='Working'] {
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--mn-graphite-line, var(--mn-border));
+  border-top-color: var(--mn-accent);
+  background: transparent;
+  animation: tool-call-spin 0.75s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ws-title small[data-status='Working'] { animation: none; }
+}
 
 /* The disclosure and the project icon share one column. */
 .ws-heading {

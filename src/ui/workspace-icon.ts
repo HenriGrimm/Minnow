@@ -35,18 +35,16 @@ export function workspaceGlyph(path: string, label: string, choice = read(path))
   } else {
     const url = choice.image || favicons.get(key(path));
     const initials = Array.from(label.trim()).slice(0, 2).join('');
-    glyph.textContent = initials;
     if (url) {
+      // Sidebar updates rebuild glyphs mid-chat. Don't flash initials while a cached load event waits.
       const image = document.createElement('img');
       image.alt = '';
-      image.hidden = true;
-      image.addEventListener('error', () => image.remove(), { once: true });
-      image.addEventListener('load', () => {
-        if (glyph.firstChild?.nodeType === 3) glyph.firstChild.remove();
-        image.hidden = false;
-      }, { once: true });
+      image.decoding = 'sync';
+      image.addEventListener('error', () => { glyph.textContent = initials; }, { once: true });
       glyph.append(image);
       image.src = url;
+    } else {
+      glyph.textContent = initials;
     }
   }
   return glyph;

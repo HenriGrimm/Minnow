@@ -177,7 +177,9 @@ export function attachStreamStatus(wrap: HTMLElement): StreamingStatusHandle {
       actionsEl = null;
       const text = LABEL_BY_PHASE[currentPhase as keyof typeof LABEL_BY_PHASE];
       if (text) setActivityShimmerText(labelEl, text, '', { transition: true });
-      if (currentPhase !== 'thinking') elapsedEl.hidden = true;
+      // The stall clock is not a thinking duration; don't let `thinking` re-show it.
+      elapsedEl.textContent = '';
+      elapsedEl.hidden = true;
     }
   };
 
@@ -299,7 +301,10 @@ export function attachStreamStatus(wrap: HTMLElement): StreamingStatusHandle {
     }
     if (wrap.dataset.streamPhase !== phase) wrap.dataset.streamPhase = phase;
     if (phase !== 'thinking') {
-      elapsedEl.hidden = true;
+      // Live frames re-sync the same phase between clock ticks; hiding a shown
+      // stall clock here made it flash on and off (MIN-1305). A real phase
+      // change already cleared the stall through noteProgress above.
+      if (!stallShown) elapsedEl.hidden = true;
     } else {
       syncElapsedVisibility();
     }

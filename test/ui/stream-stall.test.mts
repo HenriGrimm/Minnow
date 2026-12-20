@@ -52,6 +52,37 @@ describe('stall status', () => {
     }
   });
 
+  test('repeated live frames for the same phase keep the clock visible (MIN-1305)', () => {
+    const window = new Window();
+    globalThis.document = window.document;
+    globalThis.HTMLElement = window.HTMLElement;
+    globalThis.Node = window.Node;
+    mock.timers.enable({ apis: ['setInterval', 'Date'] });
+    try {
+      const wrap = document.createElement('div');
+      document.body.appendChild(wrap);
+      const handle = attachStreamStatus(wrap);
+      handle.setPhase('prompt_processing');
+      const elapsed = wrap.querySelector<HTMLElement>('.stream-status__elapsed')!;
+      mock.timers.tick(6_000);
+      assert.equal(elapsed.hidden, false);
+      // Shared/managed bridges re-sync the phase on every frame, between clock ticks.
+      for (let i = 0; i < 5; i++) {
+        handle.setPhase('prompt_processing');
+        handle.setRuntimeDetail(null);
+        assert.equal(elapsed.hidden, false, `clock hidden after frame ${i}`);
+        mock.timers.tick(200);
+      }
+      // A real phase change still clears the clock.
+      handle.setPhase('thinking');
+      assert.equal(elapsed.hidden, true);
+      handle.dispose();
+    } finally {
+      mock.timers.reset();
+      window.close();
+    }
+  });
+
   test('the live row shows the clock and actions, and a tool resets it', () => {
     const window = new Window();
     globalThis.document = window.document;

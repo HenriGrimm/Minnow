@@ -2,7 +2,8 @@ import '../tools/install-dom-before-imports.mts';
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { createHostChatCommandHandler, createSharedChatObserver, createSharedChatPublisher } from '../../src/chat/shared-chat-bridge.ts';
-import { applySharedChatFrame, createEmptyChatObject, getSessionDirtyTrackingForTests, resetSessionPersistenceForTests, setSessionStateForTests } from '../../src/state/sessions.ts';
+import { applySharedChatFrame, createEmptyChatObject, getSessionDirtyTrackingForTests, resetSessionPersistenceForTests, setChatRevisionForTests, setSessionStateForTests } from '../../src/state/sessions.ts';
+import { shouldRelayChat } from '../../src/chat/remote-chat-client.ts';
 import { readChatStreamText, registerChatStreamText, notifyChatStreamEnded, subscribeChatStreamActivity } from '../../src/chat/streaming-state.ts';
 import { setChatAbort, setStreaming, streamingChatIds } from '../../src/app-state.ts';
 import { setPairedDevice } from '../../src/api/session-token.ts';
@@ -859,6 +860,26 @@ test('phone chat settings use PC commands instead of racing its transcript persi
   assert.ok(chat.pinnedAt! > 0, 'pin placement is reflected after the PC acknowledges it');
   assert.ok(chat.archivedAt! > 0, 'archive placement is reflected after the PC acknowledges it');
   assert.deepEqual(getSessionDirtyTrackingForTests().dirtyChatIds, [], 'the observer does not save the PC transcript');
+});
+
+test('a new phone chat the computer has not saved keeps its model locally instead of relaying "Chat not found" (MIN-1302)', async () => {
+  const chat = setup();
+  chat.history = [];
+  setPairedDevice(true);
+  setStorageModeForTests('server');
+  const relayed: string[] = [];
+  globalThis.fetch = async (input) => {
+    if (String(input).includes('/api/chat-sync/')) relayed.push(String(input));
+    return Response.json({ ok: true, revision: 1 });
+  };
+  assert.equal(shouldRelayChat(CHAT), false, 'an unsaved draft does not exist on the computer');
+  onActiveChatModelChange('another-model');
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(relayed, []);
+  assert.equal(chat.modelId, 'another-model', 'the draft keeps the chosen model for its first send');
+
+  setChatRevisionForTests(CHAT, 3);
+  assert.equal(shouldRelayChat(CHAT), true, 'once the computer knows the chat, the phone relays its settings again');
 });
 
 test('host archive commands publish metadata and leave the active transcript intact', async () => {
