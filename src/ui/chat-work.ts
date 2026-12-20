@@ -137,6 +137,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
   }
 
   function primaryTurnFork(turns: TranscriptTurn[], live: boolean): number | null {
+    if (chat.lead?.version === 1) return null;
     let fork: number | null = null;
     for (const turn of turns) {
       if (live && turn === turns.at(-1)) continue;
@@ -290,9 +291,10 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     paintStatus(group, outcome);
     group.button.dataset.outcome = outcome;
 
-    const summaryKey = `${turn.end}:${run?.runId ?? ''}:${run?.endedAt ?? ''}:${activeKey}`;
+    const omitEdits = chat.lead?.version === 1;
+    const summaryKey = `${turn.end}:${run?.runId ?? ''}:${run?.endedAt ?? ''}:${activeKey}:${omitEdits}`;
     if (live || group.summaryKey !== summaryKey) {
-      group.summary = summarizeTurn(chat.history, turn.fork, turn.end, { activeCompactions });
+      group.summary = summarizeTurn(chat.history, turn.fork, turn.end, { activeCompactions, omitEdits });
       group.summaryKey = summaryKey;
     }
     const runningAgents = rows.reduce((n, row) =>
@@ -370,7 +372,8 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     if (group.shots && lastRow.nextElementSibling !== group.shots) lastRow.after(group.shots);
     const filesAnchor = group.shots ?? lastRow;
     if (group.presentedFiles && filesAnchor.nextElementSibling !== group.presentedFiles) filesAnchor.after(group.presentedFiles);
-    if (!ongoing) {
+    const last = group.presentedFiles ?? group.shots ?? lastRow;
+    if (!ongoing && primaryFork !== null) {
       const key = `${turn.end}:${run?.endedAt ?? ''}:${turn.fork === primaryFork ? 'primary' : ''}`;
       if (group.cardKey !== key) {
         group.card?.remove();
@@ -380,15 +383,13 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
         group.cardKey = key;
         if (turn.fork === primaryFork) syncTurnChangeActions();
       }
-      const last = group.presentedFiles ?? group.shots ?? lastRow;
       if (group.card && last.nextElementSibling !== group.card) last.after(group.card);
-      syncReplyFoot(group, replies, latest && !full, group.card ?? last, chat);
     } else {
       group.card?.remove();
       group.card = null;
       group.cardKey = undefined;
-      syncReplyFoot(group, [], false, null, chat);
     }
+    syncReplyFoot(group, replies, !ongoing && latest && !full, group.card ?? last, chat);
   }
 
   // A repaint can detach rows before disposal. Keep ownership independent of the DOM.

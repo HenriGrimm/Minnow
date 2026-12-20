@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { getModelsConfig } from './models-config.js';
+import { isProjector } from './gguf-projector.js';
 import { expandSplitGgufFilenames } from './split-gguf.js';
 import { validateGgufFilename, validateRepoId } from './validate.js';
 
@@ -103,6 +104,7 @@ export function nextHfPage(link, pathname) {
  * @returns {string[]}
  */
 export function pickGgufFilenames(ggufs, quant = 'Q4_K_M') {
+  ggufs = ggufs.filter((file) => !isProjector(file));
   if (!ggufs.length) {
     throw new Error('No GGUF files found');
   }

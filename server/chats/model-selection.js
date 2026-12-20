@@ -168,7 +168,7 @@ export function libraryCatalogModels(rows) {
     if (!row?.repo_id || row.is_diffusion || row.has_incomplete) continue;
     for (const file of row.gguf_files ?? []) {
       if (!file?.rel_path || file.role === 'projector' || /mmproj/i.test(file.name ?? '') || !/\.gguf$/i.test(file.rel_path) || (file.parts > 1 && file.part > 1)) continue;
-      models.push({ id: `gguf:${row.repo_id}:${file.rel_path}`, name: `${row.repo_id} · ${file.quant ?? file.name ?? file.rel_path}`, catalogVision: (row.gguf_files ?? []).some((candidate) => candidate.role === 'projector' || /mmproj/i.test(candidate.name ?? '')), ...('reasoning' in row ? { reasoning: row.reasoning } : {}) });
+      models.push({ id: `gguf:${row.repo_id}:${file.rel_path}`, name: `${row.repo_id} · ${file.quant ?? file.name ?? file.rel_path}`, catalogVision: file.has_projector ?? (row.gguf_files ?? []).some((candidate) => candidate.role === 'projector' || /mmproj/i.test(candidate.name ?? '')), ...('reasoning' in row ? { reasoning: row.reasoning } : {}) });
     }
     if (row.mtplx_validated) models.push({ id: `mtplx:${row.repo_id}`, name: row.repo_id, ...('reasoning' in row ? { reasoning: row.reasoning } : {}) });
     else if (row.mlx_root) models.push({ id: `mlx:${row.repo_id}`, name: row.repo_id, ...('reasoning' in row ? { reasoning: row.reasoning } : {}) });

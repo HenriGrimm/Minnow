@@ -26,6 +26,10 @@ describe('cached model scan', () => {
     await fsp.mkdir(repoDir, { recursive: true });
     await fsp.writeFile(path.join(repoDir, 'model-Q4_K_M.gguf'), Buffer.alloc(1024));
 
+    await fsp.mkdir(path.join(repoDir, 'other'));
+    await fsp.writeFile(path.join(repoDir, 'other', 'model-Q8_0.gguf'), Buffer.alloc(16));
+    await fsp.writeFile(path.join(repoDir, 'other', 'mmproj-F16.gguf'), Buffer.alloc(16));
+
     const splitDir = path.join(homeDir, 'models', 'artifacts', 'org--split');
     await fsp.mkdir(splitDir, { recursive: true });
     await fsp.writeFile(path.join(splitDir, 'Big-UD-Q4_K_XL-00001-of-00002.gguf'), Buffer.alloc(2048));
@@ -44,7 +48,8 @@ describe('cached model scan', () => {
     const hit = models.find((m) => m.repo_id === 'org/demo');
     assert.ok(hit, 'expected org/demo artifact');
     assert.equal(hit.is_gguf, true);
-    assert.ok(hit.gguf_files?.some((g) => g.name === 'model-Q4_K_M.gguf'));
+    assert.equal(hit.gguf_files.find((g) => g.name === 'model-Q4_K_M.gguf').has_projector, false);
+    assert.equal(hit.gguf_files.find((g) => g.name === 'model-Q8_0.gguf').has_projector, true);
   });
 
   test('folds split GGUF shards in Minnow downloads into one file', async () => {

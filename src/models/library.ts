@@ -305,7 +305,7 @@ export async function buildLibrary(cached: CachedModelRow[]): Promise<LibraryMod
     const source = sourceOf(row);
     const publisher = publisherOf(row.repo_id, source);
     const modelFiles = (row.gguf_files ?? []).filter((f) => f.role === 'model');
-    const hasProjector = (row.gguf_files ?? []).some((f) => f.role === 'projector');
+    const repoHasProjector = (row.gguf_files ?? []).some((f) => f.role === 'projector');
 
     if (!modelFiles.length) {
       const entry = matchCatalogEntry(row.repo_id);
@@ -346,6 +346,7 @@ export async function buildLibrary(cached: CachedModelRow[]): Promise<LibraryMod
     }
 
     for (const file of modelFiles) {
+      const hasProjector = file.has_projector ?? repoHasProjector;
       const entry = matchCatalogEntry(row.repo_id, file.name);
       const path = ggufPath(row, file.rel_path, source);
       const name = displayNameFromFile(file.name);

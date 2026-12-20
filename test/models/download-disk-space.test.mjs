@@ -29,7 +29,7 @@ function sizedRepo(sizes) {
   globalThis.fetch = async (input, init) => {
     const url = String(input);
     const name = Object.keys(sizes).find((key) => url.includes(key));
-    if (init?.method === 'HEAD') return new Response(null, { headers: { 'Content-Length': String(sizes[name] ?? 20) } });
+    if (url.includes('/tree/main')) return Response.json(Object.entries(sizes).map(([path, size]) => ({ path, size })));
     // Hold the body open: the job stays running with its bytes still owed.
     return new Response(new ReadableStream({ pull: () => new Promise(() => {}) }), { headers: { 'Content-Length': String(sizes[name] ?? 20) } });
   };
@@ -83,6 +83,12 @@ test('space reserved for root does not count as free', async () => {
   assert.equal((await listDownloads()).length, 0);
 });
 
+test('admission counts the projector even when the weights alone fit', async () => {
+  sizedRepo({ 'vision.gguf': 2 * GB, 'mmproj-F16.gguf': GB });
+  fakeDisk({ availBytes: 3 * GB });
+  await assert.rejects(startDownload({ repoId: 'org/vision', filename: 'vision.gguf' }), { code: 'insufficient_disk_space' });
+});
+
 test('bytes another download still needs are reserved', async () => {
   sizedRepo({ 'first.gguf': 20 * GB, 'second.gguf': 15 * GB });
   fakeDisk({ availBytes: 30 * GB });
@@ -114,6 +120,7 @@ test('a disk that fills mid-download pauses the job, keeps its bytes, and resume
     return stream;
   };
   globalThis.fetch = async (_input, init) => {
+    if (String(_input).includes('/tree/main')) return Response.json([]);
     if (init?.method === 'HEAD') return new Response(null, { headers: { 'Content-Length': '20' } });
     const range = new Headers(init?.headers).get('Range');
     if (range) return new Response(full.subarray(8), { status: 206, headers: { 'Content-Range': 'bytes 8-19/20', 'Content-Length': '12' } });

@@ -83,6 +83,7 @@ test('ENOSPC after committed bytes pauses cleanly, frees admission, and retries 
   injectDiskFullAfterFirstWrite('disk-fault', committed);
   const ranges = [];
   globalThis.fetch = async (input, init) => {
+    if (String(input).includes('/tree/main')) return Response.json([]);
     if (init?.method === 'HEAD') return new Response(null, { headers: { 'Content-Length': '20' } });
     if (!String(input).includes('disk-fault')) return new Response(full, { headers: { 'Content-Length': '20' } });
     const range = new Headers(init?.headers).get('Range');
@@ -168,6 +169,7 @@ test('cancel wins over pending pause/resume and waits for transfer close before 
     return stream;
   };
   globalThis.fetch = async (_input, init) => {
+    if (String(_input).includes('/tree/main')) return Response.json([]);
     if (init?.method === 'HEAD') return new Response(null, { headers: { 'Content-Length': '20' } });
     return new Response(new ReadableStream({
       start(controller) { controller.enqueue(prefix); },

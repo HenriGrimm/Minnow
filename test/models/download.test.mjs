@@ -9,6 +9,7 @@ import path from 'node:path';
 import { after, afterEach, before, describe, test } from 'node:test';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
 import {
+  cancelDownload,
   listDownloads,
   MAX_CONCURRENT_DOWNLOADS,
   resetDownloadsForTests,
@@ -17,7 +18,8 @@ import {
   resumeDownload,
 } from '../../server/models/download.js';
 import { downloadHfFile, parseLinkedEtag } from '../../server/models/hf-client.js';
-import { getDownloadsIndexPath } from '../../server/models/paths.js';
+import { findSiblingMmproj } from '../../server/models/llama-args.js';
+import { getDownloadsIndexPath, repoDownloadDir } from '../../server/models/paths.js';
 import { scanInstalledArtifacts } from '../../server/models/installed.js';
 
 const ORIGINAL_FETCH = globalThis.fetch;
@@ -102,7 +104,7 @@ describe('model downloads', () => {
   test('pause keeps bytes, duplicate requests reuse the job, and resume completes it', async () => {
     const ranges = [];
     globalThis.fetch = async (_input, init) => {
-      if (init?.method === 'HEAD') return new Response(null, { headers: { 'Content-Length': '20' } });
+      if (String(_input).includes('/tree/main')) return Response.json([{ path: 'nested/model-Q4_K_M.gguf', size: 20 }]);
       const range = getHeader(init, 'Range');
       ranges.push(range);
       if (range) return new Response(FULL20_REST, { status: 206, headers: { 'Content-Range': 'bytes 8-19/20', 'Content-Length': '12' } });
@@ -365,7 +367,7 @@ describe('model downloads', () => {
       const url = String(input);
       if (url.includes('/api/models/') && url.includes('/tree/main')) {
         return new Response(
-          JSON.stringify([{ path: 'model-Q4_K_M.gguf', size: 10, type: 'file' }]),
+          JSON.stringify([{ path: 'hello.gguf', size: 10, type: 'file' }]),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
@@ -436,6 +438,90 @@ describe('model downloads', () => {
     assert.deepEqual(await fs.readFile(path.join(dir, 'model-Q4_K_M-00003-of-00003.gguf')), shard3);
   });
 
+  test('explicit split download places the preferred root projector beside both shards', async () => {
+    const shard = 'UD-Q4_K_XL/Vista-UD-Q4_K_XL-00001-of-00002.gguf';
+    const second = shard.replace('00001', '00002');
+    const requests = [];
+    const paths = ['mmproj-BF16.gguf', second, 'mmproj-F32.gguf', shard, 'mmproj-F16.gguf'];
+    globalThis.fetch = async (input) => {
+      if (input.includes('/tree/main')) return Response.json(paths.map(path => ({ path, size: 10 })));
+      requests.push(input.split('/resolve/main/')[1]);
+      return new Response(HELLO_GGUF, { headers: { 'Content-Length': '10' } });
+    };
+    const job = await startDownload({ repoId: 'org/split-vision', filename: shard });
+    assert.equal(job.totalBytes, 30);
+    const final = await waitForJob(job.id, row => row.status === 'completed');
+    assert.equal(final.status, 'completed');
+    assert.equal(final.bytesReceived, 30);
+    assert.deepEqual(requests, [shard, second, 'mmproj-F16.gguf']);
+    assert.ok(final.destPath.endsWith(path.normalize(shard)));
+    const projector = await findSiblingMmproj(final.destPath);
+    assert.equal(projector, path.join(path.dirname(final.destPath), 'mmproj-F16.gguf'));
+    assert.deepEqual(await fs.readFile(projector), HELLO_GGUF);
+  });
+
+  test('explicit single-file download retries failed vision without fetching the weights twice', async () => {
+    const requests = [];
+    const model = 'Model-Q4_K_M.gguf';
+    const projector = 'mmproj/Model-mmproj-F16.gguf';
+    globalThis.fetch = async (input) => {
+      if (input.includes('/tree/main')) return Response.json([projector, model].map(path => ({ path, size: 10 })));
+      requests.push(input.split('/resolve/main/')[1]);
+      if (requests.length === 2) return new Response('failed', { status: 503 });
+      return new Response(HELLO_GGUF);
+    };
+    const job = await startDownload({ repoId: 'org/retry-vision', filename: model });
+    assert.equal(job.totalBytes, 20);
+    const failed = await waitForJob(job.id, row => row.status === 'failed');
+    assert.equal(failed.resumeAt, 10);
+    await resumeDownload(job.id);
+    const final = await waitForJob(job.id, row => row.status === 'completed');
+    assert.equal(final.status, 'completed');
+    assert.equal(final.bytesReceived, 20);
+    assert.deepEqual(requests, [model, projector, projector]);
+    assert.deepEqual(await fs.readFile(await findSiblingMmproj(final.destPath)), HELLO_GGUF);
+  });
+
+  test('quant selection ignores projectors as weights and reuses a shared projector', async () => {
+    const repoId = 'org/shared-vision';
+    const dir = repoDownloadDir(repoId);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'mmproj-Q4_K_M.gguf'), HELLO_GGUF);
+    const requests = [];
+    globalThis.fetch = async (input) => {
+      if (input.includes('/tree/main')) return Response.json([
+        { path: 'mmproj-Q4_K_M.gguf', size: 10 }, { path: 'Vista-Q4_K_M.gguf', size: 10 },
+      ]);
+      requests.push(input.split('/resolve/main/')[1]);
+      return new Response(HELLO_GGUF);
+    };
+    await assert.rejects(startDownload({ repoId, filename: 'mmproj-Q4_K_M.gguf' }), /Select a GGUF model/);
+    const job = await startDownload({ repoId, quant: 'Q4_K_M' });
+    const final = await waitForJob(job.id, row => row.status === 'completed');
+    assert.equal(final.filename, 'Vista-Q4_K_M.gguf');
+    assert.equal(final.bytesReceived, 20);
+    assert.deepEqual(requests, ['Vista-Q4_K_M.gguf']);
+  });
+
+  test('cancelling a projector repair keeps installed weights intact', async () => {
+    const repoId = 'org/repair';
+    const dir = repoDownloadDir(repoId);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'Vista.gguf'), HELLO_GGUF);
+    const { promise, resolve } = Promise.withResolvers();
+    globalThis.fetch = async (input, init) => {
+      if (input.includes('/tree/main')) return Response.json([
+        { path: 'Vista.gguf', size: 10 }, { path: 'mmproj.gguf', size: 20 },
+      ]);
+      resolve(input);
+      return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason)));
+    };
+    const job = await startDownload({ repoId, filename: 'Vista.gguf' });
+    assert.match(await promise, /mmproj.gguf$/);
+    assert.equal((await cancelDownload(job.id)).status, 'cancelled');
+    assert.deepEqual(await fs.readFile(job.destPath), HELLO_GGUF);
+  });
+
   test('split GGUF listing with missing shards is refused', async () => {
     await resetDownloadsForTests();
     globalThis.fetch = async (input) => {
@@ -465,6 +551,7 @@ describe('model downloads', () => {
     globalThis.fetch = async (input, init) => {
       const url = String(input);
       const method = String(init?.method || 'GET').toUpperCase();
+      if (url.includes('/tree/main')) return Response.json([]);
       if (url.includes('/resolve/main/') && method === 'HEAD') {
         return new Response(null, { status: 200, headers: { 'Content-Length': '100' } });
       }

@@ -242,8 +242,13 @@ export async function resolveLibraryCachedTarget(libraryId, deps = {}) {
 }
 
 /** True when a cached HF/library row has a projector sibling (VLM). */
-export function libraryCachedRowHasVision(row) {
+export function libraryCachedRowHasVision(row, libraryId = '') {
   const files = Array.isArray(row?.gguf_files) ? row.gguf_files : [];
+  const parsed = parseLibraryId(libraryId);
+  if (parsed?.kind === 'gguf') {
+    const model = files.find((file) => file?.rel_path === parsed.relPath);
+    if (typeof model?.has_projector === 'boolean') return model.has_projector;
+  }
   return files.some(
     (file) =>
       file?.role === 'projector' ||

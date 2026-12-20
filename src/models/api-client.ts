@@ -232,6 +232,7 @@ export interface CachedModelRow {
     rel_path: string;
     size_bytes: number;
     role: string;
+    has_projector?: boolean;
     quant: string;
   }>;
 }
@@ -518,6 +519,8 @@ export interface HubFile {
   filename: string;
   quant: string;
   files: string[];
+  projector?: string;
+  projectorSizeBytes?: number | null;
   sizeBytes: number | null;
   error: string | null;
 }
