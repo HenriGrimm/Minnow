@@ -858,12 +858,14 @@ export async function fetchServeLog(
 
 // ── Streams ──────────────────────────────────────────────────────────────────
 
-/** Replay a serve's complete runtime log in chunks, then follow appended output. */
+/** Follow runtime output. The viewer requests a tail, load tracking replays from the start. */
 export function subscribeServeLog(
   serveId: string,
   onChunk: (event: { text: string; offset: number; initial?: boolean }) => void,
+  options: { tail?: boolean } = {},
 ): () => void {
-  const source = new EventSource(withSessionToken(`/api/models/serve/${serveId}/logs/stream`));
+  const suffix = options.tail ? '?tail=1' : '';
+  const source = new EventSource(withSessionToken(`/api/models/serve/${serveId}/logs/stream${suffix}`));
   source.onmessage = (msg) => {
     try {
       onChunk(JSON.parse(msg.data));

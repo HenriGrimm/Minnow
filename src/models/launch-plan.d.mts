@@ -9,6 +9,7 @@ export declare const PREFERRED_CONTEXT_TOKENS: 32768;
 /** Context Auto works toward on a GPU (q8_0 KV, projector in RAM) before settling for less. */
 export declare const AUTO_CONTEXT_GOAL_TOKENS: 131072;
 export declare const AUTO_CONTEXT_GOAL_LARGE_TOKENS: 262144;
+export declare function defaultSharedSlots(geometry: ModelGeometry, backend: string, totalRamGb?: number | null): number;
 export declare const LARGE_CARD_VRAM_GB: 30;
 /** Context Auto aims for: 256k on a 32 GB-class card or bigger, 128k below. */
 export declare function autoContextGoal(hardware: LaunchHardware | null | undefined): number;
@@ -71,6 +72,9 @@ export interface LaunchPlanInput {
   parallel?: number;
   /** Slots share one context pool instead of fixed partitions. */
   kvUnified?: boolean;
+  ubatch?: number;
+  mtp?: boolean;
+  draftCacheType?: import('./memory-model.d.mts').KvCacheType;
   requested?: LaunchRequested;
   /** Attached vision projector, weights plus compute buffer; 0 or unset when vision is off. */
   projectorBytes?: number;
@@ -105,6 +109,8 @@ export interface LaunchPlanClampedFrom {
 }
 
 export interface LlamaLaunchPlan {
+  parallel?: number;
+  kvUnified?: boolean;
   /** Total tokens for llama.cpp `-c` (one pool when KV is unified). */
   ctx: number;
   ctxPerSlot: number;
@@ -133,7 +139,7 @@ export interface LlamaLaunchPlan {
   vramGb?: number;
   /** MoE expert weights planned in system RAM (`--fit` moves them); 0 when none. */
   expertsOnHostGb?: number;
-  /** `-b` / `-ub` for the run, when the plan needs more than llama.cpp's default (MoE spill). */
+  /** Physical micro-batch used for this plan, or null for the runtime default. */
   ubatch?: number | null;
   /** Weights with MTP heads that fit: Auto runs `--spec-type draft-mtp`. */
   mtp?: boolean;

@@ -29,6 +29,8 @@ export interface MemoryEstimateInput {
   backend?: string;
   deviceCount?: number;
   ubatch?: number;
+  parallel?: number;
+  kvUnified?: boolean;
   /** `--swa-full`: sliding-window layers hold the full context. */
   swaFull?: boolean;
   /** Speculative draft model file size, when one is set. */
@@ -87,6 +89,7 @@ export interface MemoryEstimate {
 }
 
 export declare function kvElementBytes(cacheType?: string | null): number;
+export declare function isQwen4Metal(geometry: ModelGeometry, backend?: string): boolean;
 export declare function kvElementBytesPair(
   cacheType?: KvCacheType | null,
 ): { k: number; v: number };

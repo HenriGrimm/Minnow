@@ -1,5 +1,5 @@
 import { subscribeServeLog, type ServeRecord } from '../../models/api-client';
-import { classifyLogLine, foldServeLogEvent, toLogLines } from '../../models/serve-log';
+import { classifyLogLine, runtimeLogTail, toLogLines } from '../../models/serve-log';
 import { isLiveServeStatus, isRetryableServeStatus, retryLabelForServe, serveStatusLabel } from '../../models/serve-status';
 import { setStatus } from '../status';
 import {
@@ -47,7 +47,7 @@ const ENDPOINTS: Array<{ method: string; path: string; note: string }> = [
   { method: 'GET', path: '/health', note: 'Readiness probe' },
 ];
 
-let bound = false;
+let storeUnsub: (() => void) | null = null;
 let overlayUnsub: (() => void) | null = null;
 let logSource: string | null = null;
 /** Last `runId` we opened EventSource for — null until spawn assigns the log file. */
@@ -102,26 +102,33 @@ function bindLogStream(serve: ServeRecord | null): void {
   if (sourceSelect && serveId) sourceSelect.value = serveId;
   const snapshot = mount()?.querySelector<HTMLElement>('.models-runtime-snapshot__body');
   if (snapshot) paintRuntimeSnapshot(snapshot, serve);
-  if (!serveId) {
-    renderLogBody();
-    return;
-  }
+  renderLogBody();
+  if (!serveId) return;
   logUnsub = subscribeServeLog(serveId, (event) => {
-    logBuffer = foldServeLogEvent(logBuffer, event);
-    renderLogBody();
-  });
+    const text = (event.initial ? '' : logBuffer) + event.text;
+    logBuffer = runtimeLogTail(text);
+    renderLogBody(event.initial ? 0 : text.length - logBuffer.length);
+  }, { tail: true });
 }
 
-function renderLogBody(): void {
+function renderLogBody(trimmed = 0): void {
   const body = document.getElementById('modelsLogBody');
   if (!body) return;
   if (body === renderedLogBody && logBuffer === renderedLogBuffer) return;
-  const scrollTop = body.scrollTop;
+  let scrollTop = body.scrollTop;
   const previousBuffer = renderedLogBuffer;
-  const appending = body === renderedLogBody && previousBuffer !== null && previousBuffer.length > 0 && logBuffer.startsWith(previousBuffer);
+  const appending = body === renderedLogBody && previousBuffer !== null &&
+    previousBuffer.length > trimmed && (!trimmed || previousBuffer[trimmed - 1] === '\n') &&
+    logBuffer.startsWith(previousBuffer.slice(trimmed));
   let start = 0;
   if (appending) {
-    start = previousBuffer.lastIndexOf('\n') + 1;
+    if (trimmed) {
+      const oldHeight = autoScroll ? 0 : body.scrollHeight;
+      const dropped = previousBuffer.slice(0, trimmed).split('\n').length - 1;
+      for (let i = 0; i < dropped; i++) body.firstElementChild?.remove();
+      if (!autoScroll) scrollTop = Math.max(0, scrollTop - (oldHeight - body.scrollHeight));
+    }
+    start = previousBuffer.lastIndexOf('\n') + 1 - trimmed;
     // Only replace the unfinished line; completed lines keep their DOM and selection.
     body.lastElementChild?.remove();
   }
@@ -776,12 +783,12 @@ function logsBlock(serves: ServeRecord[]): HTMLElement {
   });
   scrollBtn.classList.toggle('is-active', autoScroll);
   scrollBtn.setAttribute('aria-pressed', String(autoScroll));
-  const copy = iconButton('copy', 'Copy log', () => void copyText(logBuffer));
+  const copy = iconButton('copy', 'Copy recent log', () => void copyText(logBuffer));
   const clear = iconButton('broom', 'Clear view', () => {
     logBuffer = '';
     renderLogBody();
   });
-  copy.append(el('span', 'models-logs__control-label', 'Copy log'));
+  copy.append(el('span', 'models-logs__control-label', 'Copy recent log'));
   clear.append(el('span', 'models-logs__control-label', 'Clear view'));
   controls.append(copy, clear, scrollBtn);
   head.appendChild(controls);
@@ -928,9 +935,8 @@ export function render(): void {
 
 /** Mount Local Server (idempotent). */
 export function mountServerSection(): void {
-  if (!bound) {
-    bound = true;
-    subscribeModelsStore(() => {
+  if (!storeUnsub) {
+    storeUnsub = subscribeModelsStore(() => {
       if (isActive()) render();
     });
   }
@@ -952,10 +958,14 @@ export function mountServerSection(): void {
 
 /** Stop streaming when the app closes. */
 export function teardownServerSection(): void {
+  storeUnsub?.();
+  storeUnsub = null;
   renderedHost = null;
   structureKey = '';
   renderedLogBody = null;
   renderedLogBuffer = null;
+  logBuffer = '';
+  document.getElementById('modelsLogBody')?.replaceChildren();
   mount()?.querySelector<HTMLElement>('.models-endpoints__popover:popover-open')?.hidePopover();
   logUnsub?.();
   logUnsub = null;

@@ -141,6 +141,40 @@ describe('serve log tail', () => {
     }
   });
 
+  test('viewer skips old history and oversized bursts, then follows UTF-8 deltas', async () => {
+    const runId = 'run-viewer';
+    const file = path.join(modelsLogDir(), runId + '.log');
+    const limit = 128 * 1024;
+    const history = 'old\n'.repeat(100000) + '€' + 'x'.repeat(limit - 2);
+    await fs.writeFile(file, history);
+    const events = [];
+    const stop = subscribeServeLogForServe({ runId }, (event) => {
+      if (event.text) events.push(event);
+    }, true);
+    const waitFor = async (count) => {
+      const deadline = Date.now() + 3000;
+      while (events.length < count && Date.now() < deadline) await new Promise(r => setTimeout(r, 20));
+      assert.equal(events.length, count);
+    };
+    try {
+      await waitFor(1);
+      assert.equal(events[0].text, 'x'.repeat(limit - 2));
+      assert.equal(events[0].offset, Buffer.byteLength(history));
+      await fs.appendFile(file, 'y'.repeat(limit + 500) + '終');
+      await waitFor(2);
+      assert.equal(events[1].initial, true);
+      assert.equal(Buffer.byteLength(events[1].text), limit);
+      assert.ok(events[1].text.endsWith('終'));
+      await fs.appendFile(file, '続');
+      await waitFor(3);
+      assert.equal(events[2].text, '続');
+      assert.ok(!events[2].initial);
+      assert.ok((await fs.readFile(file, 'utf8')).startsWith(history));
+    } finally {
+      stop();
+    }
+  });
+
   test('follow does not skip checkpoints after a dump larger than one read', async () => {
     // Qwen3.8 dumps tokenizer.ggml.tokens (~248k strings) before `loading model
     // tensors`. Returning EOF as the follow offset used to jump past that suffix.

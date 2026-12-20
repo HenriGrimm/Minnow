@@ -7,7 +7,7 @@
  * precision factor that the ranking path did not, on top of a KV term that was wrong in both.
  */
 
-import { estimateRunMemory, kvBytesPerToken, GIB } from './memory-model.mjs';
+import { estimateRunMemory, GIB } from './memory-model.mjs';
 import type { KvCacheType } from './memory-model.d.mts';
 import { geometryFromGgufMetadata, resolveGeometry } from './model-geometry.mjs';
 import type { GeometrySource, ModelGeometry } from './model-geometry.d.mts';
@@ -74,6 +74,11 @@ export interface ServeMemoryInput {
   name?: string | null;
   backend?: string | null;
   deviceCount?: number;
+  parallel?: number;
+  kvUnified?: boolean;
+  ubatch?: number;
+  mtp?: boolean;
+  draftCacheType?: KvCacheType;
   /** `--swa-full`: sliding-window layers hold the full context. */
   swaFull?: boolean;
   /** Speculative draft model size on disk, when `spec_draft_model` is set. */
@@ -120,6 +125,11 @@ export function estimateServeMemory(input: ServeMemoryInput): ServeMemoryEstimat
     nGpuLayers: input.nGpuLayers,
     backend: input.backend ?? undefined,
     deviceCount: input.deviceCount,
+    parallel: input.parallel,
+    kvUnified: input.kvUnified,
+    ubatch: input.ubatch,
+    mtp: input.mtp,
+    draftCacheType: input.draftCacheType,
     swaFull: input.swaFull,
     draftWeightsBytes: Math.max(0, input.draftWeightsGb ?? 0) * GIB,
   });
@@ -128,7 +138,7 @@ export function estimateServeMemory(input: ServeMemoryInput): ServeMemoryEstimat
     vramGb: estimate.vramGb,
     ramGb: estimate.ramGb,
     totalGb: estimate.totalGb,
-    kvGbPer1kTokens: Math.round((kvBytesPerToken(geometry, cacheType) * 1000) / GIB * 100) / 100,
+    kvGbPer1kTokens: Math.round((estimate.kvBytesPerToken * 1000) / GIB * 100) / 100,
     layerCount: geometry.nLayers,
     geometrySource: geometry.source,
   };

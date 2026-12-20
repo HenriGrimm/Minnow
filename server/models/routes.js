@@ -697,13 +697,14 @@ export async function handleModelsRequest(req, res, pathname) {
       Connection: 'keep-alive',
     });
     const serveId = serve.id;
+    const tailOnly = new URL(req.url ?? '', 'http://localhost').searchParams.get('tail') === '1';
     const unsubscribe = subscribeServeLogForServe(() => getServe(serveId), (event) => {
       try {
         res.write(`data: ${JSON.stringify(event)}\n\n`);
       } catch {
         unsubscribe();
       }
-    });
+    }, tailOnly);
     req.on('close', () => unsubscribe());
     return true;
   }

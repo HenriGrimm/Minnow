@@ -114,6 +114,7 @@ function renderHeaderStatus(): void {
 // ── Sections ─────────────────────────────────────────────────────────────────
 
 function setActiveSection(section: ModelsSectionId): void {
+  if (activeSection === 'server' && section !== 'server') teardownServerSection();
   if (section !== 'providers') closeProviderEditor();
   closeLoadSettingsPopover();
   activeSection = section;

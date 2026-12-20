@@ -1,7 +1,9 @@
 import {
+  DEFAULT_UBATCH,
   estimateRunMemory,
   GIB,
   HOST_OVERHEAD_GIB,
+  isQwen4Metal,
   maxContextForBudget,
 } from './memory-model.mjs';
 import { GEOMETRY_UNCERTAINTY } from './model-geometry.mjs';
@@ -21,6 +23,11 @@ export const AUTO_CONTEXT_GOAL_TOKENS = 131_072;
 
 /** The goal on a card of LARGE_CARD_VRAM_GB or more: 256k. */
 export const AUTO_CONTEXT_GOAL_LARGE_TOKENS = 262_144;
+
+/** Slot layout for an unconfigured Qwen4-35B Metal launch on a large Mac. */
+export function defaultSharedSlots(geometry, backend, totalRamGb) {
+  return isQwen4Metal(geometry, backend) && Number(totalRamGb) >= 128 ? 4 : 0;
+}
 
 /**
  * Cards at least this big aim for AUTO_CONTEXT_GOAL_LARGE_TOKENS. Below the 32 GB marketing
@@ -138,6 +145,9 @@ const MISSING_TRAIN_CTX = 8192;
  * @property {string} [variant] llama.cpp variant id (`cuda-12.4`, `vulkan`, `cpu`, …).
  * @property {number} [parallel]
  * @property {boolean} [kvUnified] Slots share one context pool instead of fixed partitions.
+ * @property {number} [ubatch] Effective micro-batch if explicitly configured.
+ * @property {boolean} [mtp] False when disabled by the engine or launch settings.
+ * @property {import('./memory-model.d.mts').KvCacheType} [draftCacheType]
  * @property {LaunchRequested} [requested]
  * @property {number} [projectorBytes] Attached vision projector, weights plus compute buffer
  *   (`projectorBytesFor`); 0 or unset when vision is off.
@@ -154,6 +164,8 @@ const MISSING_TRAIN_CTX = 8192;
 
 /**
  * @typedef {object} LlamaLaunchPlan
+ * @property {number} [parallel]
+ * @property {boolean} [kvUnified]
  * @property {number} ctx Total tokens for `-c` (one pool when KV is unified).
  * @property {number} ctxPerSlot
  * @property {number | null} n_gpu_layers `null` on GPU auto (leave `-ngl` unset); `0` on CPU.
@@ -345,6 +357,7 @@ export function planLlamaLaunch(input) {
   const cpu = isCpuLlamaVariant(variant);
   const n_gpu_layers = cpu ? 0 : null;
   const backend = backendForVariant(variant);
+  const qwenMetal = isQwen4Metal(geometry, backend);
   const flash_attn = flashAttnForVariant(variant);
 
   const budgetBytes = launchBudgetBytes(hardware, variant);
@@ -364,6 +377,8 @@ export function planLlamaLaunch(input) {
   // CPU runs keep the comfortable default: a full-window KV cache would commit gigabytes of
   // RAM for context the CPU could not get through at a usable speed anyway.
   let target = cpu ? Math.min(trainCeiling, PREFERRED_CONTEXT_TOKENS) : trainCeiling;
+  // Unified slots share this limit. A pin and the GPU fit marker still use trainCeiling.
+  if (qwenMetal) target = Math.min(target, AUTO_CONTEXT_GOAL_LARGE_TOKENS);
   if (Number(requested.ctx) > 0) {
     target = Math.min(target, Math.trunc(Number(requested.ctx)));
   }
@@ -374,11 +389,15 @@ export function planLlamaLaunch(input) {
 
   const moe = Number(geometry.expertBytes) > 0 || Number(geometry.nExperts) > 0;
   // Auto runs MTP on any weights with heads; without them llama.cpp never loads the block.
-  const wantsMtp = Number(geometry.nextnPredictLayers) > 0;
+  const wantsMtp = input.mtp !== false && Number(geometry.nextnPredictLayers) > 0;
   const projectorBytes = Math.max(0, Number(input.projectorBytes) || 0);
   const tableOnDisk = hostTableOnDisk(geometry, input.lazyMode, input.mmap !== false);
   /** @type {number | undefined} micro-batch of the on-GPU plan; undefined = llama.cpp's 512 */
   let gpuUbatch;
+  // The large CUDA MoE batches are expensive on Metal, especially with a shared pool.
+  const fixedBatch = input.ubatch ?? (qwenMetal ? DEFAULT_UBATCH : undefined);
+  const batchFor = (/** @type {number} */ spill) =>
+    fixedBatch ?? (spill > 0 ? SPILL_UBATCH : gpuUbatch);
   /** Projector on the GPU (llama.cpp's default) for the attempt being planned. */
   let projectorOffload = true;
 
@@ -396,10 +415,12 @@ export function planLlamaLaunch(input) {
       backend,
       nGpuLayers: cpu ? 0 : undefined,
       expertsOnHostBytes,
-      ubatch: expertsOnHostBytes > 0 ? SPILL_UBATCH : gpuUbatch,
+      parallel,
+      kvUnified: input.kvUnified,
+      ubatch: batchFor(expertsOnHostBytes),
       mtp: wantsMtp,
       // Auto runs the draft cache at the main KV type (`--spec-draft-type-k/v`).
-      draftCacheType: cacheType,
+      draftCacheType: input.draftCacheType ?? cacheType,
       projectorBytes,
       projectorOffload,
       hostTableOnDisk: tableOnDisk,
@@ -458,7 +479,8 @@ export function planLlamaLaunch(input) {
       return estimateAt(ctx, cacheType, spillAt(ctx, cacheType, spill)).ramBytes <= ramBudget;
     };
     const kvBudget = effectiveBudget - estimateAt(0, cacheType, spill).fitBytes;
-    const fittedTotal = maxContextForBudget(geometry, kvBudget, cacheType, {
+    // Metal scratch grows with context too. Check the full estimate at each rung.
+    const fittedTotal = qwenMetal ? cap * contextSlots : maxContextForBudget(geometry, kvBudget, cacheType, {
       snap: 'none',
       minCtx: MIN_LADDER,
       maxCtx: cap * contextSlots,
@@ -507,7 +529,7 @@ export function planLlamaLaunch(input) {
 
     // A MoE on the GPU reads prompts faster with a bigger micro-batch. Context comes first: take
     // the bigger batch only when it costs no context, or the plan still reaches the goal.
-    if (!cpu && moe && ctxPerSlot >= floor) {
+    if (!fixedBatch && !cpu && moe && ctxPerSlot >= floor) {
       gpuUbatch = MOE_GPU_UBATCH;
       const batched = pickCacheType(target, 0, goal);
       const keeps = batched.cache_type === cache_type &&
@@ -632,6 +654,8 @@ export function planLlamaLaunch(input) {
   return {
     ctx,
     ctxPerSlot,
+    parallel,
+    kvUnified: input.kvUnified === true,
     n_gpu_layers,
     cache_type,
     flash_attn,
@@ -639,7 +663,7 @@ export function planLlamaLaunch(input) {
     estimateGb: estimate.totalGb,
     vramGb: estimate.vramGb,
     expertsOnHostGb: spillGb,
-    ubatch: !fits ? null : expertsOnHost > 0 ? SPILL_UBATCH : gpuUbatch ?? null,
+    ubatch: !fits ? null : batchFor(expertsOnHost) ?? null,
     mtp,
     // A CPU run has nowhere to offload the projector to, so it carries no placement.
     ...(projectorBytes > 0 ? { projectorBytes, ...(cpu ? {} : { mmprojOffload: projectorOffload }) } : {}),
