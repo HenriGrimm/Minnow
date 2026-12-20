@@ -136,7 +136,15 @@ test('Integrated lists only open projects, keeps archive separate and changes la
     assert.equal(selected(), 'Integrated');
     assert.equal(restore.checked, false);
     rememberFavicon(paths[0],'data:image/png;base64,AA==');
-    assert.ok(workspaceGlyph(paths[0],'Minnow').querySelector('img'));
+    for (let redraw = 0; redraw < 2; redraw++) {
+      const glyph = workspaceGlyph(paths[0], 'Minnow');
+      const image = glyph.querySelector('img')!;
+      assert.equal(image.hidden, false);
+      assert.equal(glyph.textContent, '');
+      image.dispatchEvent(new win.Event('error') as unknown as Event);
+      assert.equal(glyph.textContent, 'Mi');
+      assert.equal(glyph.querySelector('img'), null);
+    }
     assert.equal(workspaceGlyph(paths[1],'Coltiva').textContent,'Co');
     publish!({ paths: [paths[0]], active: paths[0], restore: false });
     renderSidebar();

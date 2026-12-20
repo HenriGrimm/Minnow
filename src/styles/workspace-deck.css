@@ -28,7 +28,7 @@ button:is(.ws-leads,.ws-more,.ws-add) {
   min-width: 26px;
   -webkit-app-region: no-drag;
 }
-.ws-picker button[hidden], .ws-glyph img[hidden] { display: none; }
+.ws-picker button[hidden] { display: none; }
 :is(.ws-strip,.ws-heading,.ws-picker,.ws-menu) button:hover,
 button:is(.ws-leads,.ws-more,.ws-add):hover {
   color: var(--mn-fg);
