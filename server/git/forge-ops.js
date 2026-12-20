@@ -20,13 +20,17 @@ function resolveCwd(cwd) {
   return cwd && String(cwd).trim() ? String(cwd).trim() : getEffectiveWorkspaceRoot();
 }
 
-export async function gh(args, cwd, timeout = GH_TIMEOUT_MS) {
+export async function gh(args, cwd, timeout = GH_TIMEOUT_MS, stdin) {
   try {
     const hostIndex = args.indexOf('--hostname');
     const hostname = (hostIndex >= 0 ? args[hostIndex + 1] : statusCache.get(cwd)?.value?.hostname) || process.env.GH_HOST || 'github.com';
     return await ghRequests.request(args, {
       cwd,
       timeout,
+      ...(stdin === undefined ? {} : { onSpawn(child) {
+        child.stdin.on('error', () => {}); // gh can exit before consuming the body.
+        child.stdin.end(stdin);
+      } }),
       env: { GH_PAGER: 'cat', PAGER: 'cat', NO_COLOR: '1', CLICOLOR: '0' },
     }, hostname);
   } catch (err) {

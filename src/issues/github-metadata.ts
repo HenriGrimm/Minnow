@@ -22,28 +22,31 @@ export function githubMetadataKey(metadata: GithubIssueMetadata): string {
   });
 }
 
-export function encodeGithubIssueBody(body: string, metadata?: GithubIssueMetadata): string {
+export function encodeGithubIssueBody(body: string, metadata?: GithubIssueMetadata, images?: Record<string, string>): string {
   if (!metadata) return body;
   // Untrusted comment text must never terminate the HTML comment.
-  const json = JSON.stringify(metadata).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+  const json = JSON.stringify(images ? { ...metadata, images } : metadata).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
   return `${decodeGithubIssueBody(body).body}${MARKER}${json}\n-->`;
 }
 
 /** Invalid/unknown blocks remain ordinary text; never erase a user's description. */
-export function decodeGithubIssueBody(body: string): { body: string; metadata?: GithubIssueMetadata } {
+type DecodedBody = { body: string; metadata?: GithubIssueMetadata; images?: Record<string, string> };
+
+export function decodeGithubIssueBody(body: string): DecodedBody {
   let decoded = decodeTrailingMetadata(body);
   if (!decoded.metadata) return decoded;
   // Older clients could push a transport block as description, then append another.
   // The last block is authoritative; peel older valid copies without restoring them.
   const metadata = decoded.metadata;
+  const images = decoded.images;
   while (true) {
     const previous = decodeTrailingMetadata(decoded.body);
-    if (!previous.metadata) return { body: decoded.body, metadata };
+    if (!previous.metadata) return { body: decoded.body, metadata, ...(images ? { images } : {}) };
     decoded = previous;
   }
 }
 
-function decodeTrailingMetadata(body: string): { body: string; metadata?: GithubIssueMetadata } {
+function decodeTrailingMetadata(body: string): DecodedBody {
   const markers = [...body.matchAll(/\r?\n\r?\n<!-- minnow-issue:v1\r?\n/g)];
   const marker = markers[markers.length - 1];
   if (!marker) return { body };
@@ -73,7 +76,9 @@ function decodeTrailingMetadata(body: string): { body: string; metadata?: Github
     });
     if (raw.project !== null && (!raw.project || typeof raw.project.id !== 'string' || !raw.project.id || typeof raw.project.name !== 'string' || !raw.project.name.trim())) return { body };
     if (raw.parent !== null && (!Number.isSafeInteger(raw.parent) || raw.parent <= 0)) return { body };
-    return { body: body.slice(0, start), metadata: {
+    return { body: body.slice(0, start),
+      ...(raw.images && typeof raw.images === 'object' && !Array.isArray(raw.images) ? { images: raw.images } : {}),
+      metadata: {
       version: 1, type: item(raw.type), priority: item(raw.priority), status,
       project: raw.project === null ? null : { id: raw.project.id, name: raw.project.name },
       parent: raw.parent, comments,
