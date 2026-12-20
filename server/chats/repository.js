@@ -577,6 +577,61 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         return revision;
       });
     },
+    /**
+     * Manual "Compact now" on an idle chat: store the new checkpoint as the
+     * transcript's compaction (the next turn projects through it) and append a
+     * UI-only `context` row so the transcript shows the divider. `build` is
+     * synchronous and receives the model-visible rows with their row ids.
+     */
+    compactTranscript({ chatId, messageId, build }) {
+      return transaction(() => {
+        const chat = getChat(chatId);
+        if (chat.chatCommandVersion !== 1 || chat.agentConversation || isGraphiteSideChat(chat)) {
+          fail('capability_unavailable', 'Compaction requires an ordinary server-owned chat');
+        }
+        const id = identity(messageId);
+        const prior = db.prepare('SELECT seq FROM chat_message_identities WHERE chat_id=? AND message_id=?').get(chatId, id);
+        if (prior) return { rowId: prior.seq, messageId: id, revision: revision(chatId), replayed: true };
+        const latest = repository.getLatestExecution(chatId);
+        if (latest?.status === 'recovery_required' || db.prepare("SELECT 1 FROM chat_tool_invocations WHERE chat_id=? AND state!='settled' LIMIT 1").get(chatId)) {
+          fail('recovery_required', 'Resolve the interrupted execution before compacting this chat');
+        }
+        if (repository.getLease(chatId)?.state === 'active' || latest && !TERMINAL_EXECUTIONS.has(latest.status) ||
+            repository.listCommands({ chatId, states: ['accepted', 'queued', 'waiting_for_host', 'running'], limit: 1 }).length ||
+            repository.listRequests(chatId).length) {
+          fail('ownership_conflict', 'Wait for the current reply to finish before compacting');
+        }
+        if (chat.lastNativeContext || db.prepare("SELECT 1 FROM chat_executions WHERE chat_id=? AND json_extract(captured_json,'$.nativeExecution.requestedMode')='native' LIMIT 1").get(chatId)) {
+          fail('capability_unavailable', 'This chat keeps its context in the native agent, which compacts on its own');
+        }
+        const transcript = readTranscript(chatId);
+        const rows = [];
+        const rowIds = [];
+        (transcript?.messages ?? []).forEach((row, index) => {
+          if (row?.role === 'context' || row?.role === 'injection') return;
+          rows.push(row);
+          rowIds.push(transcript.rowIds?.[index] ?? index);
+        });
+        const built = build({ messages: rows, rowIds, compaction: transcript?.compaction ?? null });
+        if (!built?.checkpoint) return null;
+        const { checkpoint, notice } = built;
+        const current = parse(db.prepare('SELECT meta_json FROM chat_conversation_state WHERE chat_id=?').get(chatId)?.meta_json, {});
+        db.prepare('UPDATE chat_conversation_state SET meta_json=? WHERE chat_id=?').run(json({ ...current, compaction: checkpoint }), chatId);
+        // The transcript view numbers rows by position; the runner by seq.
+        const position = (seq) => {
+          if (seq == null) return null;
+          const at = (transcript?.rowIds ?? []).indexOf(seq);
+          return at === -1 ? seq : at;
+        };
+        const message = { ...notice, messageId: id,
+          compaction: { ...notice.compaction, foldThroughIndex: position(checkpoint.foldThroughRow),
+            ...(checkpoint.elideThroughRow != null ? { elideThroughIndex: position(checkpoint.elideThroughRow) } : {}) } };
+        const rowId = nextMessageSeq(chatId);
+        upsertMessageRow(db, chatId, rowId, message);
+        db.prepare('INSERT INTO chat_message_identities(chat_id,message_id,seq,input_hash) VALUES(?,?,?,?)').run(chatId, id, rowId, hashChatPayload(message));
+        return { rowId, messageId: id, revision: updateMessageDerived(chatId), replayed: false };
+      });
+    },
     /** Copy observations only. No execution leases, tool intents or results are replayed. */
     forkChat({ sourceChatId, messageId, expectedRevision, chat, profile, projectId }) {
       return transaction(() => {

@@ -10,6 +10,7 @@ import { resolveAgentModelSelection } from './model-selection.js';
 import { assertOrdinaryChatConsent, ordinaryChatConsentHash } from './ordinary-consent.js';
 import { createOrdinaryRootAdmission, newRootBlocker } from './ordinary-create.js';
 import { createChatTaskRepository } from './task-repository.js';
+import { compactMessages, formatCompactionStatus, projectMessages, resolveCompactionConfig, toPersistedCompaction } from '../runner/compaction/index.js';
 
 const ACTIVE = new Set(['running', 'waiting', 'waiting_for_model', 'loading_model', 'waiting_for_agents', 'waiting_for_input', 'waiting_for_approval']);
 const PENDING = ['accepted', 'queued', 'waiting_for_host'];
@@ -476,6 +477,55 @@ export function createChatCommandService({
     return Boolean(observed && !busy() && detachMissingWorktree(observed));
   });
   /** A same-chat replay admits a fresh command in the same transaction as the rewind. */
+  /**
+   * "Compact now": fold every turn but the most recent ones into the
+   * deterministic summary while the chat is idle. No completion call; the next
+   * send projects through the new checkpoint.
+   */
+  async function compactHistory(caller, input) {
+    requireCaller(caller);
+    if (caller.actor !== 'human' || !['renderer', 'device'].includes(caller.ingress)) failure('caller_denied', 'Compaction requires an authenticated human');
+    fields(input, ['chatId', 'clientRequestId']);
+    checked(validateChatId(input.chatId)); checked(validateChatId(input.clientRequestId));
+    const { chatId, clientRequestId } = input;
+    const messageId = hashId('compact', [caller.scope.projectId, chatId, caller.ingress, clientRequestId].join(':'));
+    return serialized(chatId, async () => {
+      if (disposed) failure('capability_unavailable', 'Compaction is unavailable on this host');
+      await authorize(caller, chatId, 'send');
+      if (externallyOwned(chatId) || active.has(chatId)) failure('ownership_conflict', 'Wait for the current reply to finish before compacting');
+      let status = '';
+      let recentTurns = 0;
+      const result = repository.atomic(() => {
+        if (externallyOwned(chatId) || active.has(chatId)) failure('ownership_conflict', 'Wait for the current reply to finish before compacting');
+        return repository.compactTranscript({ chatId, messageId, build: ({ messages, rowIds, compaction }) => {
+          const config = resolveCompactionConfig(null, null);
+          recentTurns = config.recentTurns;
+          if (!messages.length) return null;
+          const originals = new Map();
+          messages.forEach((row, i) => originals.set(rowIds[i], row));
+          const projected = projectMessages(messages, rowIds, compaction);
+          const byRow = new Map();
+          projected.messages.forEach((row, i) => byRow.set(row, projected.ids[i] ?? null));
+          const out = compactMessages({
+            messages: projected.messages, limit: Number.MAX_SAFE_INTEGER, window: null, config,
+            prev: compaction, trigger: 'manual',
+            idOf: row => byRow.get(row), originalOf: id => originals.get(id),
+          });
+          if (!out.changed || !out.checkpoint) return null;
+          status = formatCompactionStatus(out);
+          return { checkpoint: out.checkpoint, notice: {
+            role: 'context', policy: 'compact', droppedTurns: out.droppedTurns,
+            ...(out.droppedRounds > 0 ? { droppedRounds: out.droppedRounds } : {}),
+            summaryText: out.checkpoint.summary, createdAt: now(),
+            compaction: toPersistedCompaction(out.checkpoint),
+          } };
+        } });
+      });
+      if (!result) failure('invalid_request', `Nothing to compact: the last ${recentTurns} turn${recentTurns === 1 ? '' : 's'} always stay in context`);
+      return { chatId, ...result, status };
+    });
+  }
+
   async function rewriteHistory(caller, input) {
     requireCaller(caller);
     if (caller.actor !== 'human' || !['renderer', 'device'].includes(caller.ingress)) failure('caller_denied', 'History changes require an authenticated human');
@@ -1271,7 +1321,7 @@ export function createChatCommandService({
     ...ordinaryRoot, retryAssignedWorktree,
     describeOrdinaryAction, verifyOrdinaryAction,
     leadAuthority: (caller, source, target) => leadAuthority(caller, source, target),
-    send, configure, fork, rewriteHistory, chooseWorkspace, recoverMissingWorktree, admitLegacyCompletion, stop, startAdmittedChildTask, settleChildTask,
+    send, configure, fork, rewriteHistory, compactHistory, chooseWorkspace, recoverMissingWorktree, admitLegacyCompletion, stop, startAdmittedChildTask, settleChildTask,
     stopExecution(executionId) {
       checked(validateChatId(executionId));
       const entry = [...active.values()].find(value => value.execution.executionId === executionId);
