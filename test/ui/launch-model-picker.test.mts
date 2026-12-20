@@ -18,7 +18,11 @@ async function waitFor(check: () => boolean): Promise<void> {
 
 test('issue launch picker opens with the chat model picker surface', async () => {
   const win = new Window({ url: 'http://localhost/' });
-  installHappyDomGlobals(win, { fetch: emptyCatalogFetch });
+  installHappyDomGlobals(win, { fetch: async (input, init) =>
+    String(input).endsWith('/api/generations/routers')
+      ? Response.json({ routers: [{ id: 'team', name: 'Team pool', enabled: true }] })
+      : emptyCatalogFetch(input, init),
+  });
   try {
     const anchor = document.createElement('button');
     anchor.textContent = 'Model';
@@ -38,9 +42,85 @@ test('issue launch picker opens with the chat model picker surface', async () =>
     // Reasoning lives beside the list, as in chat, never as a separate select.
     assert.ok(panel.querySelector(':scope > .model-select-menu + .composer-model-reasoning'));
     assert.equal(panel.querySelector('.composer-model-reasoning select'), null);
+    const search = panel.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'Team';
+    search.dispatchEvent(new win.Event('input') as unknown as Event);
+    await waitFor(() => !!panel.querySelector('.model-select-option:not(.model-select-reset)'));
+    assert.match(panel.textContent!, /Team pool/);
+    assert.equal(search.value, 'Team');
+    assert.equal(panel.querySelector('[aria-busy="true"]'), null);
+    assert.ok(panel.isConnected);
     panel.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }) as unknown as Event);
     await waitFor(() => closed);
   } finally {
+    await teardownHappyDomAsync(win);
+  }
+});
+
+test('issue launch picker opens and accepts Escape before catalog requests finish', async () => {
+  const win = new Window({ url: 'http://localhost/' });
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  installHappyDomGlobals(win, { fetch: async (...args) => {
+    await pending;
+    return emptyCatalogFetch(...args);
+  } });
+  try {
+    const anchor = document.createElement('button');
+    document.body.append(anchor);
+    const { openLaunchModelPicker } = await import('../../src/ui/launch-model-picker.ts');
+    let closes = 0;
+    openLaunchModelPicker(anchor, '', () => {}, {
+      reasoning: () => undefined, onReasoning: () => {}, onClose: () => { closes++; },
+    });
+    const panel = document.querySelector('.auxiliary-model-popover:not(.hidden)');
+    assert.ok(panel, 'menu should open without waiting for the catalog');
+    assert.match(panel.textContent!, /Loading models/);
+    panel.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }) as unknown as Event);
+    release();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(closes, 1);
+    assert.equal(document.querySelector('.auxiliary-model-popover'), null);
+  } finally {
+    release();
+    await teardownHappyDomAsync(win);
+  }
+});
+
+test('issue launch picker can select a known chat model immediately without changing the chat default', async () => {
+  const win = new Window({ url: 'http://localhost/' });
+  installHappyDomGlobals(win, { fetch: emptyCatalogFetch });
+  const originalEvent = globalThis.Event;
+  globalThis.Event = win.Event as unknown as typeof Event;
+  try {
+    const { encodeModelSelectKey } = await import('../../src/lib/model-select-key.ts');
+    const { openLaunchModelPicker } = await import('../../src/ui/launch-model-picker.ts');
+    const key = encodeModelSelectKey('cloud', 'flash');
+    const anchor = document.createElement('button');
+    const catalog = document.createElement('select');
+    catalog.id = 'modelSelect';
+    catalog.innerHTML = '<option value="">Default</option><optgroup label="Cloud"><option>Flash</option></optgroup>';
+    catalog.options[1].value = key;
+    catalog.options[1].dataset.providerId = 'cloud';
+    document.body.append(anchor, catalog);
+    let picked: string | undefined;
+    openLaunchModelPicker(anchor, '', value => { picked = value; }, {
+      reasoning: () => undefined, onReasoning: () => {}, onClose: () => {},
+    });
+    const panel = document.querySelector('.auxiliary-model-popover:not(.hidden)');
+    assert.ok(panel);
+    const search = panel.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'Flash';
+    search.dispatchEvent(new win.Event('input') as unknown as Event);
+    const row = panel.querySelector<HTMLElement>('.model-select-option:not(.model-select-reset)');
+    assert.ok(row, 'the existing catalog is searchable immediately');
+    row.dispatchEvent(new win.MouseEvent('mousedown', { bubbles: true }) as unknown as Event);
+    assert.equal(picked, key);
+    assert.equal(catalog.value, '');
+    assert.ok(panel.isConnected);
+    panel.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }) as unknown as Event);
+  } finally {
+    globalThis.Event = originalEvent;
     await teardownHappyDomAsync(win);
   }
 });
