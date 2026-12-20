@@ -1,5 +1,5 @@
 import type { HubFile } from './api-client';
-import { launchBudgetBytes } from './launch-plan.mjs';
+import { defaultSharedSlots, launchBudgetBytes } from './launch-plan.mjs';
 import { estimateRunMemory, GIB } from './memory-model.mjs';
 import { geometryFromGgufMetadata } from './model-geometry.mjs';
 import { estimateServeMemory, type GgufGeometryFacts } from './serve-memory-estimate';
@@ -83,8 +83,12 @@ export function discoverFit(input: {
     const expertBytes = (geometry.expertBytes ?? 0) * scale;
     // Matches the Load planner: MTP (its block and draft context) for any weights with heads.
     const mtp = Number(geometry.nextnPredictLayers) > 0;
+    const sharedSlots = defaultSharedSlots(geometry, hw.backend, hw.totalRamGb);
     const run = (nGpuLayers: number | undefined, expertsOnHostBytes = 0) =>
-      estimateRunMemory({ geometry, weightsBytes, ctx: input.context, backend: hw.backend, nGpuLayers, expertsOnHostBytes, mtp });
+      estimateRunMemory({
+        geometry, weightsBytes, ctx: input.context, backend: hw.backend, nGpuLayers, expertsOnHostBytes, mtp,
+        parallel: sharedSlots || 1, kvUnified: sharedSlots > 0,
+      });
     const gb = (bytes: number) => (bytes * HEADROOM) / GIB;
     // Exact geometry: judge the GPU tiers against the Load planner's own budget, so Discover
     // never calls a model too big that Auto then loads fully on the card.

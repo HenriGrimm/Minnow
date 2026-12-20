@@ -1377,7 +1377,7 @@ async function startServeWithFiles(body) {
     hardware,
     variant: llamaVariant,
     trainCtx: ggufMeta?.trainCtx,
-    parallel: launch.settings?.parallel ?? 1,
+    parallel: launch.plan.parallel ?? launch.settings?.parallel ?? 1,
     splitCount: ggufMeta?.splitCount ?? 1,
   };
   await admitServe(launchPlan);

@@ -166,7 +166,7 @@ describe('models local server loading card', () => {
     let source: { onmessage: ((msg: MessageEvent) => void) | null } | undefined;
     class FakeEventSource {
       onmessage: ((msg: MessageEvent) => void) | null = null;
-      constructor() { source = this; }
+      constructor(public url: string) { source = this; }
       close() {}
     }
     globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
@@ -174,6 +174,7 @@ describe('models local server loading card', () => {
     const { getModelsState } = await import('../../src/ui/models/store.ts');
     getModelsState().serves = [sampleStartingServe({ runId: 'run-tokens' })];
     render();
+    assert.match((source as FakeEventSource).url, /logs\/stream\?tail=1/);
     const emit = (text: string, initial = false) => {
       source?.onmessage?.({ data: JSON.stringify({ text, initial }) } as MessageEvent);
     };
@@ -186,6 +187,23 @@ describe('models local server loading card', () => {
     assert.equal(body.firstElementChild, first);
     assert.equal(body.children[601].textContent, 'next token: hello');
     assert.equal(body.children[602].textContent, 'srv update_slots: all slots are idle');
+    emit('trace\n'.repeat(20000) + 'keep\npartial', true);
+    assert.equal(body.children.length, 1000);
+    const keep = body.children[998];
+    emit(' line\nlast');
+    assert.equal(body.children.length, 1000);
+    assert.equal(body.children[997], keep);
+    assert.equal(body.children[998].textContent, 'partial line');
+    assert.equal(body.lastElementChild?.textContent, 'last');
+    emit('z'.repeat(300000));
+    assert.equal(body.children.length, 1);
+    assert.equal(body.textContent?.length, 128 * 1024);
+    emit('end');
+    assert.ok(body.textContent?.endsWith('end'));
+    assert.equal(body.textContent?.length, 128 * 1024);
+    document.querySelector<HTMLButtonElement>('[aria-label="Clear view"]')!.click();
+    emit('new');
+    assert.equal(body.textContent, 'new');
     emit('fresh run\n', true);
     assert.equal(body.firstElementChild?.textContent, 'fresh run');
     assert.equal(body.children.length, 2);

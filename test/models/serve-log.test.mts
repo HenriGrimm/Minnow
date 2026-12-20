@@ -10,8 +10,16 @@ import {
   foldServeLogEvent,
   matchServeLoadPhase,
   parseLoadProgress,
+  runtimeLogTail,
   toLogLines,
 } from '../../src/models/serve-log.ts';
+
+test('recent output retains UTF-16 boundaries and caps long runs of blank lines', () => {
+  const text = 'x'.repeat(128 * 1024 - 1);
+  assert.equal(runtimeLogTail('🐟' + text), text);
+  assert.equal(runtimeLogTail('\n'.repeat(20000) + 'end'), '\n'.repeat(999) + 'end');
+  assert.equal(foldServeLogEvent('x'.repeat(512 * 1024), { text: 'tail' }).length, 512 * 1024);
+});
 
 describe('parseLoadProgress', () => {
   test('reads a percentage the runtime printed', () => {
@@ -46,6 +54,14 @@ describe('parseLoadProgress', () => {
 });
 
 describe('classifyLogLine', () => {
+  test('uses llama.cpp severity even when a generated token or tool argument says error', () => {
+    assert.equal(classifyLogLine("1.18.504.519 D slot process_toke: next token: 815 'error'"), 'debug');
+    assert.equal(classifyLogLine('1.18.504.729 D srv operator(): data: {"content":"failed"}'), 'debug');
+    assert.equal(classifyLogLine('4.29.701.644 I srv update_slots: all slots are idle'), 'info');
+    assert.equal(classifyLogLine('0.01.614.499 W srv load_model: cache_reuse is not supported'), 'warn');
+    assert.equal(classifyLogLine('0.00.164.901 E srv server_run_i: exiting'), 'error');
+  });
+
   test('tags severities', () => {
     assert.equal(classifyLogLine('[ERROR] failed to load model'), 'error');
     assert.equal(classifyLogLine('warning: deprecated flag'), 'warn');

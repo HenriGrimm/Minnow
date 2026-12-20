@@ -185,7 +185,9 @@ function buildView(preview: LlamaLaunchPreview, draft: LlamaServeSettings): View
   const plan = preview.plan;
   const b = plan.breakdown;
   const cpu = /^cpu/i.test(preview.variant);
-  const slots = hasArg(preview.args, '--kv-unified') ? 1 : Math.max(1, Number(argText(preview.args, '4', '--parallel')) || 1);
+  const unified = plan.kvUnified ?? hasArg(preview.args, '--kv-unified');
+  const parallel = plan.parallel ?? argText(preview.args, '4', '--parallel', '-np');
+  const slots = unified ? 1 : Math.max(1, Number(parallel) || 1);
   const free = preview.hardware.freeVramGb;
   const measured = !cpu && free != null;
   const totalGb = cpu ? preview.hardware.ramGb : preview.hardware.gpuVramGb;

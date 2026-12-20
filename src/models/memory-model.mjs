@@ -259,6 +259,50 @@ export function computeBufferBytes(geometry, opts = {}) {
 /** Draft-context compute buffer as a share of the target's at the default micro-batch. */
 const MTP_DRAFT_COMPUTE_SHARE = 0.56;
 
+/** Only use the Metal calibration for the measured Qwen4-35B sparse attention layout. */
+export function isQwen4Metal(geometry, backend) {
+  return String(backend).toLowerCase().includes('metal') && geometry.indexerKeyLength === 128 &&
+    geometry.nEmbd === 2048 && geometry.nKvHeads === 2 && geometry.headDim === 256;
+}
+
+/**
+ * llama.cpp b12973 on M5 Max reserves sparse attention scratch for the longest
+ * sequence each slot can see. With a 2048 micro-batch, moving a shared four-slot
+ * pool from 576 Ki to 1024 Ki tokens added 7427 MiB (target) and 5627 MiB (draft).
+ * Approximate bytes per sequence-token × batch-token from those slopes and the
+ * one-slot trace. Separate partitions only need their own sequence length.
+ * @param {MemoryEstimateInput} input
+ * @param {number} ctx
+ * @param {number} ubatch
+ */
+function qwen4MetalBuffers(input, ctx, ubatch) {
+  const { geometry } = input;
+  const slots = Math.max(1, Math.trunc(Number(input.parallel) || 1));
+  const sequence = input.kvUnified ? ctx : Math.ceil(ctx / slots);
+  // Scratch does not fall in proportion to smaller batches. At -ub 512, two
+  // shared slots and 278528 tokens, both graphs still reserved ~1.35 GiB each.
+  const cells = sequence * Math.max(1024, ubatch);
+  const target = cells * (2 + 1.5 * slots);
+  const draft = cells * Math.max(3.5, 2.25 + slots);
+
+  // GGUF includes the prediction block in its full-attention count. Charge
+  // that cache once, only when MTP runs, and use its own cache precision.
+  const heads = geometry.nextnPredictLayers || 0;
+  const mainLayers = Math.max(0, fullAttentionLayers(geometry) - heads);
+  const cache = (/** @type {KvCacheType | undefined} */ type) => {
+    const { k, v } = kvElementBytesPair(type);
+    return (k + v) * geometry.nKvHeads * geometry.headDim +
+      geometry.indexerKeyLength * INDEXER_ELEMENT_BYTES;
+  };
+  const mtp = input.mtp === true && heads > 0;
+  return {
+    kvPerToken: mainLayers * cache(input.cacheType) + (mtp ? heads * cache(input.draftCacheType) : 0),
+    // The recurrent layers reserve ~68 MiB per slot independent of context.
+    compute: computeBufferBytes(geometry, { ubatch }) + target + slots * 68 * 1024 ** 2 +
+      (mtp ? draft + computeBufferBytes(geometry) * MTP_DRAFT_COMPUTE_SHARE : 0),
+  };
+}
+
 /**
  * The second llama.cpp context `--spec-type draft-mtp` creates: a KV cache (plus indexer keys)
  * for each MTP block at the full `-c`, and its own compute graph. The cache is f16 unless
@@ -309,6 +353,8 @@ export function weightsBytesFor(paramsB, quant) {
  * @property {string} [backend] cuda | rocm | vulkan | metal | cpu.
  * @property {number} [deviceCount]
  * @property {number} [ubatch]
+ * @property {number} [parallel]
+ * @property {boolean} [kvUnified]
  * @property {boolean} [swaFull] `--swa-full`: sliding-window layers hold the full context.
  * @property {number} [draftWeightsBytes] Speculative draft model file size, when one is set.
  * @property {number} [expertsOnHostBytes] MoE expert bytes moved to system RAM (`--n-cpu-moe`,
@@ -419,7 +465,9 @@ export function estimateRunMemory(input) {
   const offloadOutput = input.nGpuLayers == null || requested > geometry.nLayers;
   const onGpu = gpuLayers > 0;
 
-  const kvTotal = kvCacheBytes(geometry, ctx, input.cacheType, {
+  const metal = onGpu && isQwen4Metal(geometry, input.backend)
+    ? qwen4MetalBuffers(input, ctx, ubatch) : null;
+  const kvTotal = metal ? ctx * metal.kvPerToken : kvCacheBytes(geometry, ctx, input.cacheType, {
     ubatch,
     swaFull: input.swaFull === true,
   });
@@ -440,14 +488,14 @@ export function estimateRunMemory(input) {
   const weightsVram = split.weightsVram + (onGpu ? draftWeights : 0);
   const weightsRam = split.weightsRam - tableOnDisk + (onGpu ? 0 : draftWeights);
 
-  const compute = computeBufferBytes(geometry, { ubatch });
+  const compute = metal?.compute ?? computeBufferBytes(geometry, { ubatch });
   const backendOverhead = backendOverheadBytes(
     onGpu ? (input.backend ?? 'cuda') : 'cpu',
     input.deviceCount ?? 1,
   );
   const hostOverhead = HOST_OVERHEAD_GIB * GIB;
 
-  const draftContext = input.mtp === true
+  const draftContext = !metal && input.mtp === true
     ? mtpDraftContextBytes(geometry, ctx, input.draftCacheType ?? 'f16')
     : 0;
   const projector = Math.max(0, input.projectorBytes || 0);
@@ -471,7 +519,7 @@ export function estimateRunMemory(input) {
     ramBytes,
     totalBytes: vramBytes + ramBytes,
     fitBytes: vramBytes + ramBytes - hostOnly,
-    kvBytesPerToken: kvBytesPerToken(geometry, input.cacheType),
+    kvBytesPerToken: metal?.kvPerToken ?? kvBytesPerToken(geometry, input.cacheType),
     gpuLayers,
     nLayers: geometry.nLayers,
     geometrySource: geometry.source,

@@ -7,6 +7,7 @@ import { modelsLogDir } from './paths.js';
 const POLL_MS = 200;
 const DEFAULT_TAIL_BYTES = 64 * 1024;
 const MAX_TAIL_BYTES = 512 * 1024;
+const VIEW_TAIL_BYTES = 128 * 1024;
 
 export const MLX_LM_MANAGED_SERVER_ID = 'mlx-lm';
 
@@ -66,19 +67,26 @@ async function readLogFileTail(logPath, maxBytes = DEFAULT_TAIL_BYTES) {
  * @param {number} offset
  * @returns {Promise<{ text: string, size: number, more: boolean, bytes?: Buffer, reset?: boolean } | null>}
  */
-async function readLogFileSince(logPath, offset) {
+async function readLogFileSince(logPath, offset, tailOnly = false) {
   let handle;
   try {
     const stat = await fsp.stat(logPath);
-    const reset = stat.size < offset;
-    if (reset) offset = 0;
+    // The viewer can fall behind during a verbose burst or reconnect to a huge log.
+    const reset = stat.size < offset || (tailOnly && stat.size - offset > VIEW_TAIL_BYTES);
+    if (reset) offset = tailOnly ? Math.max(0, stat.size - VIEW_TAIL_BYTES) : 0;
     if (stat.size === offset) return { text: '', size: stat.size, more: false, reset };
     handle = await fsp.open(logPath, 'r');
     const toRead = Math.min(stat.size - offset, MAX_TAIL_BYTES);
     const buf = Buffer.alloc(toRead);
-    await handle.read(buf, 0, buf.length, offset);
-    const end = offset + buf.length;
-    return { text: buf.toString('utf8'), bytes: buf, reset, size: end, more: end < stat.size };
+    const { bytesRead } = await handle.read(buf, 0, buf.length, offset);
+    const end = offset + bytesRead;
+    let start = 0;
+    if (reset && offset > 0) {
+      // Drop a split UTF-8 code point at the left edge. StringDecoder handles the right edge.
+      while (start < bytesRead && (buf[start] & 0xc0) === 0x80) start++;
+    }
+    const bytes = buf.subarray(start, bytesRead);
+    return { text: bytes.toString('utf8'), bytes, reset, size: end, more: bytesRead > 0 && end < stat.size };
   } catch {
     return null;
   } finally {
@@ -117,9 +125,10 @@ async function readServeLogSince(runId, offset) {
 /**
  * @param {string} logPath
  * @param {(event: { text: string, offset: number, initial?: boolean }) => void} onChunk
+ * @param {boolean} [tailOnly]
  * @returns {() => void}
  */
-function subscribeLogFile(logPath, onChunk) {
+function subscribeLogFile(logPath, onChunk, tailOnly = false) {
   let offset = 0;
   let stopped = false;
   let timer = null;
@@ -128,7 +137,7 @@ function subscribeLogFile(logPath, onChunk) {
   const tick = async () => {
     if (stopped) return;
     for (;;) {
-      const chunk = await readLogFileSince(logPath, offset);
+      const chunk = await readLogFileSince(logPath, offset, tailOnly);
       if (stopped) return;
       if (!chunk) break;
       offset = chunk.size;
@@ -140,7 +149,7 @@ function subscribeLogFile(logPath, onChunk) {
     if (!stopped) timer = setTimeout(tick, POLL_MS);
   };
 
-  // Replay the complete file in bounded chunks, then follow newly appended output.
+  // Progress tracking needs the complete replay. Viewers opt into the recent tail.
   void Promise.resolve().then(() => {
     if (stopped) return;
     onChunk({ text: '', offset: 0, initial: true });
@@ -165,9 +174,10 @@ export function subscribeServeLog(runId, onChunk) {
 /**
  * @param {{ runId?: string | null, runtime?: string } | (() => { runId?: string | null, runtime?: string } | null | undefined | Promise<{ runId?: string | null, runtime?: string } | null | undefined>)} serveOrLookup
  * @param {(event: { text: string, offset: number, initial?: boolean }) => void} onChunk
+ * @param {boolean} [tailOnly]
  * @returns {() => void}
  */
-export function subscribeServeLogForServe(serveOrLookup, onChunk) {
+export function subscribeServeLogForServe(serveOrLookup, onChunk, tailOnly = false) {
   const lookup =
     typeof serveOrLookup === 'function' ? serveOrLookup : () => serveOrLookup;
 
@@ -188,7 +198,7 @@ export function subscribeServeLogForServe(serveOrLookup, onChunk) {
         innerUnsub?.();
         innerUnsub = null;
         currentPath = logPath;
-        if (logPath) innerUnsub = subscribeLogFile(logPath, onChunk);
+        if (logPath) innerUnsub = subscribeLogFile(logPath, onChunk, tailOnly);
       }
     } catch {
     } finally {

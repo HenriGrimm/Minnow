@@ -11,6 +11,8 @@ Open **Models** from the command palette. To connect a provider for the first ti
 
 If loading fails, keep the model selected in **Local server** while you read the log. Missing GGUF shards, an incompatible runtime, and memory exhaustion call for different fixes. For memory pressure, lower the context or load a smaller model. For a split GGUF, keep every shard together.
 
+**Runtime log** shows up to 1,000 recent lines. **Copy recent log** copies the displayed output. **Clear view** leaves the recorded file intact. For llama.cpp, add `--verbose` under **Load settings → Advanced → Extra arguments** if you need token traces. Remove it after troubleshooting because it can produce large logs.
+
 ### Load settings
 
 **Load settings** opens on **Basic**. The graphics memory bar shows what the model, its working memory, the image encoder and the conversation will take on your GPU, measured against the memory that is free right now. Minnow leaves a safety buffer so the desktop keeps running.
@@ -18,6 +20,8 @@ If loading fails, keep the model selected in **Local server** while you read the
 - **Context length** starts on **Auto**, which aims for 128,000 tokens, or 256,000 on a GPU with 32 GB or more. Drag it to set your own length, up to what the model was trained for (as much as 1 million tokens). The **fits** marker shows the most that stays on the GPU; past it, part of the model moves to system RAM and replies slow down. Select **Back to Auto** to undo.
 - **Fast images** keeps the image encoder on the GPU when the model has vision.
 - **Memory detail** sets how precisely the conversation is stored. **Compact** fits the most context, **Exact** the least, and **Auto** chooses for you.
+
+On Apple Silicon, Auto limits Qwen4-35B to 262,144 tokens per shared pool or fixed slot and uses a micro-batch of 512. On Macs with at least 128 GB of memory, the default setup uses four slots sharing one pool. You can still set a longer context. With **Unified KV** on, a single chat can use the whole pool. With it off, each slot has a fixed share. The memory bar includes an estimate of the extra working memory for long conversations and speculative decoding.
 
 Every change is saved as you make it and applies the next time the model loads. Anything you leave alone stays on Auto and adjusts to your hardware. **Use defaults** puts every setting back on Auto.
 

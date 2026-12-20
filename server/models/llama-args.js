@@ -2,12 +2,13 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { getMinnowHome } from '../config/home.js';
-import { estimateRunMemory, GIB, projectorBytesFor } from '../../src/models/memory-model.mjs';
+import { DEFAULT_UBATCH, estimateRunMemory, GIB, isQwen4Metal, projectorBytesFor } from '../../src/models/memory-model.mjs';
 import { geometryFromGgufMetadata, resolveGeometry } from '../../src/models/model-geometry.mjs';
 import { normalizeExtraArgs } from '../../src/models/argv-tokenize.mjs';
 import { SPEC_TYPES } from '../../src/models/spec-decode.mjs';
 import {
   CONTEXT_LADDER,
+  defaultSharedSlots,
   flashAttnForVariant,
   FIT_TARGET_MIB,
   hostTableOnDisk,
@@ -418,6 +419,9 @@ function planOrPreferredFallback(opts, variant, parallel, kvUnified) {
     variant,
     parallel,
     kvUnified,
+    ubatch: opts.ubatch,
+    mtp: opts.mtp,
+    draftCacheType: opts.draftCacheType,
     projectorBytes: Number(opts.projectorBytes) || 0,
     fastImages: opts.fastImages === true,
     pins: opts.pins,
@@ -443,7 +447,8 @@ function applyAutoPlan(merged, plan) {
   // Experts in RAM are uploaded per micro-batch; a large one keeps prompt reading off the PCIe
   // floor. A batch size the user set wins.
   if (Number(plan.ubatch) > 0 && merged.batch_size == null && merged.ubatch_size == null) {
-    merged.batch_size = plan.ubatch;
+    // Keep the logical batch at llama.cpp's 2048 default for a smaller physical batch.
+    if (plan.ubatch > DEFAULT_UBATCH) merged.batch_size = plan.ubatch;
     merged.ubatch_size = plan.ubatch;
     planBatched.add(merged);
   }
@@ -486,7 +491,7 @@ function applyManualFit(merged) {
  * @param {LlamaLaunchPlan} plan
  * @returns {string | null}
  */
-function manualOverBudgetWarning(opts, variant, merged, plan) {
+function applyManualEstimate(opts, variant, merged, plan) {
   const hardware = opts.hardware && typeof opts.hardware === 'object' ? opts.hardware : {};
   const budgetBytes = launchBudgetBytes(hardware, variant);
   if (!(budgetBytes > 0)) return null;
@@ -496,21 +501,41 @@ function manualOverBudgetWarning(opts, variant, merged, plan) {
   const kv = pairKvCacheTypes({
     ...merged,
     cache_type: merged.cache_type || plan.cache_type,
-  });
+  }, opts);
+  const ctx = Number(merged.ctx) > 0 ? Number(merged.ctx) : plan.ctx;
   const estimate = estimateRunMemory({
     geometry,
     weightsBytes,
-    ctx: Number(merged.ctx) > 0 ? Number(merged.ctx) : plan.ctx,
-    cacheType: { k: kv.type, v: kv.type },
+    ctx,
+    cacheType: { k: kv.typeK, v: kv.typeV },
+    parallel: plan.parallel,
+    kvUnified: plan.kvUnified,
+    ubatch: opts.ubatch,
+    mtp: opts.mtp,
+    draftCacheType: opts.draftCacheType,
     swaFull: merged.swa_full === true,
     draftWeightsBytes: Number(opts.draftWeightsBytes) || 0,
     nGpuLayers: merged.n_gpu_layers == null ? undefined : merged.n_gpu_layers,
-    backend: typeof hardware.backend === 'string' ? hardware.backend : undefined,
+    backend: opts.qwenMetal ? 'metal' : hardware.backend,
     projectorBytes: Number(opts.projectorBytes) || 0,
     projectorOffload: opts.projectorOffload !== false,
     hostTableOnDisk: hostTableOnDisk(geometry, opts.lazyMode, opts.mmap !== false),
   });
 
+  if (opts.qwenMetal) {
+    // Manual mode can use a different total context and placement from Auto.
+    plan.ctx = ctx;
+    plan.ctxPerSlot = Math.floor(ctx / (plan.kvUnified ? 1 : plan.parallel));
+    plan.n_gpu_layers = merged.n_gpu_layers ?? null;
+    plan.cache_type = kv.type;
+    plan.estimateGb = estimate.totalGb;
+    plan.vramGb = estimate.vramGb;
+    plan.breakdown = estimate.breakdown;
+    plan.kvBytesPerToken = estimate.kvBytesPerToken;
+    plan.fits = estimate.fitBytes <= budgetBytes;
+    plan.overflowGb = Math.max(0, estimate.fitBytes - budgetBytes) / GIB;
+    plan.reason = `Manual context of ${ctx} tokens at ${kv.type} KV.`;
+  }
   if (estimate.totalBytes <= budgetBytes * FIT_PLANNER_OVERBUDGET_RATIO) return null;
 
   return `warning: you overrode the fit planner; estimate ~${estimate.totalGb} GB vs ~${gbLabel(budgetBytes)} GB budget`;
@@ -582,6 +607,12 @@ export function buildLlamaServerLaunch(opts) {
   const extraArgs = normalizeExtraArgs(merged.extra_args);
   const extraHasFlag = (flag) =>
     extraArgs.some((token) => token === flag || token.startsWith(`${flag}=`));
+  const extraValue = (...flags) => {
+    for (let i = extraArgs.length - 1; i >= 0; i--) {
+      const [key, value] = extraArgs[i].split('=', 2);
+      if (flags.includes(key)) return value ?? extraArgs[i + 1];
+    }
+  };
   const extraHasDevice = extraHasFlag('--device') || extraHasFlag('-dev');
   const inventory =
     Array.isArray(llamaDevices) && llamaDevices.length
@@ -601,7 +632,19 @@ export function buildLlamaServerLaunch(opts) {
   }
 
   const fitMode = merged.fit_mode === 'manual' ? 'manual' : 'auto';
-  const parallel = Math.max(1, Math.trunc(Number(merged.parallel) || 1));
+  const qwenMetal = isQwen4Metal(ggufMeta ?? {}, variant);
+  const parallelArg = positiveInt(extraValue('--parallel', '-np'));
+  const explicitPool = extraHasFlag('--kv-unified') || extraHasFlag('--no-kv-unified');
+  // A new large Apple Silicon setup can run four agents in one bounded pool.
+  // Keep explicit slot layouts. Moving the context slider must not change parallelism.
+  const sharedSlots = defaultSharedSlots(ggufMeta ?? {}, variant, launchHardware.totalRamGb);
+  if (sharedSlots && fitMode === 'auto' &&
+      merged.parallel == null && merged.kv_unified == null && !parallelArg &&
+      !explicitPool) {
+    merged.parallel = sharedSlots;
+    merged.kv_unified = true;
+  }
+  const parallel = parallelArg ?? positiveInt(merged.parallel) ?? 1;
   // Vision off: the sibling projector is never attached (`--no-mmproj` in extra_args counts too).
   // A projector passed in extra_args is the user's own; its size is unknown, so it is not budgeted.
   const skipMmproj = merged.no_mmproj === true || extraHasFlag('--no-mmproj');
@@ -611,13 +654,27 @@ export function buildLlamaServerLaunch(opts) {
     (!extraArgs.includes('--no-kv-unified') && merged.kv_unified === true);
   merged.kv_unified = kvUnified;
   // Pins are the user's choices on top of Auto. A manual launch already owns ctx and cache_type.
-  const pinCtx = fitMode === 'auto' ? positiveInt(merged.ctx_pin) : undefined;
+  const extraCtx = positiveInt(extraValue('-c', '--ctx-size'));
+  const pinCtx = fitMode === 'auto' ? extraCtx ?? positiveInt(merged.ctx_pin) : undefined;
   const pinCacheType = fitMode === 'auto' && typeof merged.cache_type_pin === 'string' && merged.cache_type_pin.trim()
     ? merged.cache_type_pin.trim()
     : undefined;
   const pinNgl = fitMode === 'auto' ? finiteInt(merged.n_gpu_layers_pin) : undefined;
+  const spec = extraValue('--spec-type') ?? merged.spec_type;
+  const mtp = Number(ggufMeta?.nextnPredictLayers) > 0 &&
+    (spec == null ? opts.defaultMtp !== false : spec === 'draft-mtp');
+  const draftK = extraValue('--spec-draft-type-k', '-ctkd', '--cache-type-k-draft');
+  const draftV = extraValue('--spec-draft-type-v', '-ctvd', '--cache-type-v-draft');
+  const batch = positiveInt(extraValue('-b', '--batch-size') ?? merged.batch_size);
+  const micro = positiveInt(extraValue('-ub', '--ubatch-size') ?? merged.ubatch_size);
   const planOpts = {
     ...opts,
+    qwenMetal,
+    mtp,
+    draftCacheType: draftK || draftV || fitMode === 'manual' || opts.defaultMtp === false
+      ? { k: draftK ?? 'f16', v: draftV ?? 'f16' } : undefined,
+    ubatch: micro || batch || fitMode === 'manual'
+      ? Math.min(micro ?? DEFAULT_UBATCH, batch ?? 2048) : undefined,
     hardware: launchHardware,
     projectorBytes: attachMmproj ? projectorBytesFor(Number(opts.mmprojBytes) || 0) : 0,
     projectorOffload: !extraHasFlag('--no-mmproj-offload'),
@@ -633,12 +690,13 @@ export function buildLlamaServerLaunch(opts) {
 
   let warning = null;
   if (fitMode === 'manual') {
+    if (extraCtx) merged.ctx = extraCtx;
     const userSetNgl = settings?.n_gpu_layers != null || defaults?.n_gpu_layers != null;
     if (!userSetNgl && merged.n_gpu_layers === LEGACY_OFFLOAD_ALL) {
       delete merged.n_gpu_layers;
     }
     applyManualFit(merged);
-    warning = manualOverBudgetWarning(planOpts, variant, merged, plan);
+    warning = applyManualEstimate(planOpts, variant, merged, plan);
   } else {
     applyAutoPlan(merged, plan);
     // Pinned GPU layers: the user's split, so --fit must not move it.
@@ -685,7 +743,7 @@ export function buildLlamaServerLaunch(opts) {
     }
   }
 
-  if (merged.ctx != null) {
+  if (merged.ctx != null && !extraCtx) {
     args.push('-c', String(merged.ctx));
   }
 
@@ -717,15 +775,15 @@ export function buildLlamaServerLaunch(opts) {
     args.push('--n-cpu-moe', String(merged.n_cpu_moe));
   }
 
-  if (merged.batch_size != null) {
+  if (merged.batch_size != null && !extraHasFlag('-b') && !extraHasFlag('--batch-size')) {
     args.push('-b', String(merged.batch_size));
   }
 
-  if (merged.ubatch_size != null) {
+  if (merged.ubatch_size != null && !extraHasFlag('-ub') && !extraHasFlag('--ubatch-size')) {
     args.push('-ub', String(merged.ubatch_size));
   }
 
-  if (!extraHasFlag('--parallel')) {
+  if (!extraHasFlag('--parallel') && !extraHasFlag('-np')) {
     args.push('--parallel', String(parallel));
   }
 
@@ -898,11 +956,6 @@ export function buildLlamaServerLaunch(opts) {
 
   if (!extraHasFlag('--slots') && !extraHasFlag('--no-slots')) {
     args.push('--slots');
-  }
-
-  if (!extraHasFlag('-lv') && !extraHasFlag('--verbosity') && !extraHasFlag('--log-verbosity') && !extraHasFlag('-v') && !extraHasFlag('--verbose') && !extraHasFlag('--log-verbose')) {
-    // Include per-token generation traces in the Local Server runtime log.
-    args.push('--verbose');
   }
 
   if (!extraHasFlag('--cont-batching') && !extraHasFlag('--no-cont-batching')) {

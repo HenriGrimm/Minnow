@@ -1,7 +1,7 @@
 import { isLocalServeProviderId } from '../../src/models/engine-ids.mjs';
 import path from 'node:path';
 import { isCpuLlamaVariant, launchBudgetBytes } from '../../src/models/launch-plan.mjs';
-import { estimateRunMemory, GIB } from '../../src/models/memory-model.mjs';
+import { estimateRunMemory, GIB, isQwen4Metal } from '../../src/models/memory-model.mjs';
 
 export const SERVE_IDLE_TTL_MS = 20 * 60 * 1000;
 
@@ -71,6 +71,14 @@ export function estimatePlanMemoryBytes(plan) {
   if (!plan || typeof plan !== 'object') return 0;
   const isCpu = isCpuLlamaVariant(plan.variant);
   if (plan.geometry && typeof plan.geometry === 'object') {
+    const backend = backendFromVariant(plan.variant);
+    // The calibrated plan already includes both MTP graphs. Reusing it keeps the
+    // placement and draft precision and avoids charging the speculative context twice.
+    const calibrated = isQwen4Metal(plan.geometry, backend);
+    if (calibrated && plan.kvUnified != null && plan.vramGb > 0 &&
+        !plan.draftWeightsBytes && (!plan.specContextBytes || plan.spec_type === 'draft-mtp')) {
+      return plan.vramGb * GIB;
+    }
     const est = estimateRunMemory({
       geometry: plan.geometry,
       weightsBytes: Number(plan.weightsBytes) || 0,
@@ -80,7 +88,11 @@ export function estimatePlanMemoryBytes(plan) {
         v: typeof plan.cache_type_v === 'string' ? plan.cache_type_v : plan.cache_type,
       },
       nGpuLayers: plan.n_gpu_layers == null ? undefined : Number(plan.n_gpu_layers),
-      backend: backendFromVariant(plan.variant),
+      backend,
+      parallel: plan.parallel,
+      kvUnified: plan.kvUnified ?? (plan.ctx === plan.ctxPerSlot),
+      ubatch: plan.ubatch ?? undefined,
+      mtp: calibrated && !plan.specContextBytes ? plan.spec_type === 'draft-mtp' : undefined,
       swaFull: plan.swa_full === true,
       draftWeightsBytes:
         (Number(plan.draftWeightsBytes) || 0) + (Number(plan.specContextBytes) || 0),

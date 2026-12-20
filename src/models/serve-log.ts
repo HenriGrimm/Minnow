@@ -29,7 +29,26 @@ export type ServeLogChunk = {
  */
 export function foldServeLogEvent(previous: string, event: ServeLogChunk): string {
   const chunk = typeof event.text === 'string' ? event.text : '';
-  return event.initial ? chunk : `${previous}${chunk}`;
+  // A slow or stuck load can keep reporting progress indefinitely.
+  return (event.initial ? chunk : previous + chunk).slice(-512 * 1024);
+}
+
+const VIEW_LINES = 1000;
+const VIEW_CHARS = 128 * 1024;
+
+/** Keep complete rows when possible, including a partial final line for the next delta. */
+export function runtimeLogTail(text: string): string {
+  const floor = Math.max(0, text.length - VIEW_CHARS);
+  let start = text.length;
+  for (let i = 0; i < VIEW_LINES && start > floor; i++) {
+    start = text.lastIndexOf('\n', start - 1);
+    if (start >= floor && i === VIEW_LINES - 1) return text.slice(start + 1);
+  }
+  if (!floor || text[floor - 1] === '\n') return text.slice(floor);
+  const newline = text.indexOf('\n', floor);
+  if (newline >= 0 && newline < text.length - 1) return text.slice(newline + 1);
+  // A single line can exceed the entire window. Avoid splitting a surrogate pair.
+  return text.slice(floor + (/[\uDC00-\uDFFF]/.test(text[floor]) ? 1 : 0));
 }
 
 /** Percent forms llama.cpp has used across builds. `loader` and jinja `{%` are not progress. */
@@ -69,6 +88,13 @@ export function parseLoadProgress(text: string): number | null {
 
 /** Coarse severity for log-line tinting. */
 export function classifyLogLine(line: string): LogLevel {
+  // llama.cpp prints generated tokens and tool arguments verbatim in debug traces.
+  // Their contents must not override the runtime's timestamped severity.
+  const level = /^\s*\d+\.\d{2}\.\d{3}\.\d{3}\s+([EWID])\s/.exec(line)?.[1];
+  if (level === 'E') return 'error';
+  if (level === 'W') return 'warn';
+  if (level === 'I') return 'info';
+  if (level === 'D') return 'debug';
   if (/\b(error|failed|fatal|panic|terminate called)\b/i.test(line)) return 'error';
   if (/\b(warn|warning|deprecated)\b/i.test(line)) return 'warn';
   if (/\b(debug|verbose|trace)\b/i.test(line)) return 'debug';
@@ -78,7 +104,7 @@ export function classifyLogLine(line: string): LogLevel {
 
 /**
  * Split raw output without filtering messages or withholding partial writes.
- * Consumers can request a trailing line limit; the runtime pane shows all output.
+ * Consumers can request a trailing line limit.
  */
 export function toLogLines(text: string, maxLines = Infinity): string[] {
   const lines = text.split(/\r?\n/);

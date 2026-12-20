@@ -677,7 +677,7 @@ describe('llama args', () => {
     }
   });
 
-  test('verbose logging includes token traces, unless extra_args sets verbosity', () => {
+  test('token traces are opt-in and extra_args controls verbosity', () => {
     const args = buildLlamaServerArgs({
       modelPath: '/tmp/model.gguf',
       port: 8085,
@@ -687,7 +687,7 @@ describe('llama args', () => {
       ggufMeta: GGUF_8B,
       settings: {},
     });
-    assert.ok(args.includes('--verbose'));
+    assert.equal(args.includes('--verbose'), false);
     assert.equal(args.includes('-lv'), false);
     // The activity poller depends on /slots; do not rely on it staying default-on.
     assert.ok(args.includes('--slots'));
@@ -715,6 +715,7 @@ describe('llama args', () => {
       settings: { extra_args: ['-v'] },
     });
     assert.equal(verbose.includes('-lv'), false);
+    assert.ok(verbose.includes('-v'));
     assert.equal(verbose.includes('--verbose'), false);
   });
 
