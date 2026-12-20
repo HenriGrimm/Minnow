@@ -5,6 +5,7 @@ import '../styles/models-load-settings.css';
 import '../styles/models-inspector.css';
 import '../styles/settings-sampler.css';
 import '../styles/models-graphite.css';
+import '../styles/models-server.css';
 
 import { getForegroundAppId } from '../os/instances';
 import { isOsAppHash, isOsEmbedded } from '../os/page-bridge';

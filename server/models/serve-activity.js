@@ -16,6 +16,33 @@ const STALE_AFTER_MS = 10_000;
  * @property {number | null} remaining
  * @property {number | null} tokensPerSecond
  * @property {number | null} promptTokensPerSecond
+ * @property {number | null} contextSize Per-slot context (`n_ctx`).
+ * @property {number | null} contextUsed Tokens the slot holds in its KV cache, idle slots included.
+ */
+
+/**
+ * Cumulative `/metrics` counters since the runtime loaded (`--metrics`).
+ * @typedef {object} ServeTotals
+ * @property {number} promptTokens Prompt tokens evaluated (cached prefixes excluded).
+ * @property {number} promptSeconds
+ * @property {number} generatedTokens
+ * @property {number} generatedSeconds
+ * @property {number} draftTokens Speculative tokens drafted; 0 without speculative decoding.
+ * @property {number} acceptedTokens Drafted tokens the model accepted.
+ */
+
+/**
+ * The most recent request a slot finished. Token counts are exact (an idle slot keeps
+ * its last task's figures); rates come from `/metrics` deltas when the request ran
+ * alone, else from consecutive `/slots` samples, else null.
+ * @typedef {object} ServeLastRequest
+ * @property {number} slot
+ * @property {number} promptTokens Evaluated prompt tokens.
+ * @property {number} cachedTokens Prompt prefix reused from the cache.
+ * @property {number} outputTokens
+ * @property {number | null} promptTokS
+ * @property {number | null} decodeTokS
+ * @property {number} finishedAt
  */
 
 /**
@@ -28,9 +55,31 @@ const STALE_AFTER_MS = 10_000;
  * @property {boolean} stale
  * @property {number} queued
  * @property {ServeActivitySlot[]} slots
+ * @property {ServeTotals | null} [totals]
+ * @property {ServeLastRequest | null} [lastRequest]
  */
 
-/** @type {Map<string, { timer: NodeJS.Timeout | null, stopped: boolean, last: ServeActivity | null, prev: Map<number, { taskId: number | null, decoded: number, at: number }> }>} */
+/**
+ * @typedef {object} RequestWatch
+ * @property {number | null} taskId
+ * @property {ServeTotals | null} before Counters from the poll before the task was first seen.
+ * @property {boolean} solo No other slot was busy while it ran.
+ * @property {{ at: number, n: number } | null} promptFirst
+ * @property {{ at: number, n: number } | null} promptLast
+ * @property {{ at: number, n: number } | null} genFirst
+ * @property {{ at: number, n: number } | null} genLast
+ * @property {{ processed: number, cached: number, decoded: number }} counts
+ */
+
+/**
+ * @typedef {object} RequestTracker
+ * @property {Map<number, RequestWatch>} watches
+ * @property {Map<number, number>} summarised Last task id summarised per slot.
+ * @property {ServeLastRequest | null} last
+ * @property {number} [busyBefore] Busy slots at the previous poll.
+ */
+
+/** @type {Map<string, { timer: NodeJS.Timeout | null, stopped: boolean, last: ServeActivity | null, prev: Map<number, { taskId: number | null, decoded: number, promptProcessed: number, at: number }>, tracker: RequestTracker, totals: ServeTotals | null }>} */
 const pollers = new Map();
 
 /** @type {Set<(activity: ServeActivity) => void>} */
@@ -103,6 +152,12 @@ export function normalizeSlots(raw, prev, now) {
     const decoded = generating && nextToken ? asInt(nextToken.n_decoded) : 0;
 
     const promptProcessed = busy ? asInt(entry.n_prompt_tokens_processed) : 0;
+    const promptCached = busy ? asInt(entry.n_prompt_tokens_cache) : 0;
+    const contextSize = asInt(entry.n_ctx) > 0 ? asInt(entry.n_ctx) : null;
+    // `n_prompt_tokens` is the slot's cached sequence. While busy, count the
+    // request's own figures too, in case a build appends output elsewhere.
+    const held = asInt(entry.n_prompt_tokens);
+    const contextUsed = busy ? Math.max(held, promptProcessed + promptCached + decoded) : held;
     const before = prev.get(id);
     const sameTask = Boolean(before) && before.taskId === taskId;
     const deltaMs = before ? now - before.at : 0;
@@ -120,11 +175,13 @@ export function normalizeSlots(raw, prev, now) {
       taskId,
       state: !busy ? 'idle' : generating ? 'generating' : 'prompt',
       promptProcessed,
-      promptCached: busy ? asInt(entry.n_prompt_tokens_cache) : 0,
+      promptCached,
       decoded,
       remaining: generating ? remaining : null,
       tokensPerSecond,
       promptTokensPerSecond,
+      contextSize,
+      contextUsed: contextSize ? Math.min(contextUsed, contextSize) : contextUsed,
     });
 
     prev.set(id, { taskId, decoded, promptProcessed, at: now });
@@ -138,18 +195,157 @@ export function normalizeSlots(raw, prev, now) {
  * @returns {number}
  */
 export function parseLlamaCppDeferred(text) {
-  if (typeof text !== 'string' || !text) return 0;
+  const n = parseLlamaCppMetrics(text).get('requests_deferred');
+  return n == null ? 0 : Math.max(0, Math.trunc(n));
+}
+
+/**
+ * First sample of each `llamacpp:*` series, keyed without the prefix. Labelled
+ * per-position series repeat a name; only the first is kept.
+ * @param {unknown} text
+ * @returns {Map<string, number>}
+ */
+export function parseLlamaCppMetrics(text) {
+  /** @type {Map<string, number>} */
+  const out = new Map();
+  if (typeof text !== 'string' || !text) return out;
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line || line.startsWith('#')) continue;
-    const match = line.match(
-      /^llamacpp(?::|_)requests_deferred(?:\{[^}]*\})?\s+([0-9]+(?:\.[0-9]+)?)\b/,
-    );
-    if (!match) continue;
-    const n = Number(match[1]);
-    return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0;
+    const match = line.match(/^llamacpp(?::|_)([a-z0-9_]+)(?:\{[^}]*\})?\s+(-?[0-9.]+(?:e[+-]?[0-9]+)?)\b/i);
+    if (!match || out.has(match[1])) continue;
+    const n = Number(match[2]);
+    if (Number.isFinite(n)) out.set(match[1], n);
   }
-  return 0;
+  return out;
+}
+
+/**
+ * Cumulative counters, or null when the runtime has no `/metrics` (no `--metrics`).
+ * @param {Map<string, number>} metrics
+ * @returns {ServeTotals | null}
+ */
+export function totalsFromMetrics(metrics) {
+  if (!metrics.has('prompt_tokens_total') && !metrics.has('tokens_predicted_total')) return null;
+  const read = (name) => Math.max(0, metrics.get(name) ?? 0);
+  return {
+    promptTokens: read('prompt_tokens_total'),
+    promptSeconds: read('prompt_seconds_total'),
+    generatedTokens: read('tokens_predicted_total'),
+    generatedSeconds: read('tokens_predicted_seconds_total'),
+    draftTokens: read('spec_decode_num_draft_tokens_total'),
+    acceptedTokens: read('spec_decode_num_accepted_tokens_total'),
+  };
+}
+
+/** @returns {RequestTracker} */
+export function createRequestTracker() {
+  return { watches: new Map(), summarised: new Map(), last: null };
+}
+
+/** @param {number} tokens @param {number} seconds */
+function rate(tokens, seconds) {
+  return tokens > 0 && seconds > 0 ? tokens / seconds : null;
+}
+
+/** @param {{ at: number, n: number } | null} first @param {{ at: number, n: number } | null} last */
+function sampledRate(first, last) {
+  if (!first || !last || last.at <= first.at || last.n <= first.n) return null;
+  return ((last.n - first.n) / (last.at - first.at)) * 1000;
+}
+
+/**
+ * Follow each slot's task so the one that just finished can be summarised.
+ *
+ * `before` is the previous poll's counters: the task was not running then, so the
+ * delta to the counters after it finished is exactly its own work — provided no
+ * other slot was busy meanwhile.
+ *
+ * @param {unknown} raw `/slots` body
+ * @param {RequestTracker} tracker
+ * @param {number} now
+ * @param {ServeTotals | null} before Counters from the previous poll.
+ * @param {ServeTotals | null} after Counters from this poll.
+ * @returns {ServeLastRequest | null}
+ */
+export function observeRequests(raw, tracker, now, before, after) {
+  if (!Array.isArray(raw)) return tracker.last;
+  const entries = raw.filter((entry) => entry && typeof entry === 'object');
+  const busyCount = entries.filter((entry) => entry.is_processing === true).length;
+
+  const busyBefore = tracker.busyBefore ?? 0;
+  tracker.busyBefore = busyCount;
+
+  const finish = (slot, counts, watch) => {
+    const solo = (watch ? watch.solo : busyCount === 0 && busyBefore === 0) &&
+      Boolean(watch ? watch.before : before) && Boolean(after);
+    const start = watch ? watch.before : before;
+    const exact = solo && start && after
+      ? {
+          prompt: rate(after.promptTokens - start.promptTokens, after.promptSeconds - start.promptSeconds),
+          decode: rate(after.generatedTokens - start.generatedTokens, after.generatedSeconds - start.generatedSeconds),
+        }
+      : null;
+    tracker.last = {
+      slot,
+      promptTokens: counts.processed,
+      cachedTokens: counts.cached,
+      outputTokens: counts.decoded,
+      promptTokS: exact?.prompt ?? (watch ? sampledRate(watch.promptFirst, watch.promptLast) : null),
+      decodeTokS: exact?.decode ?? (watch ? sampledRate(watch.genFirst, watch.genLast) : null),
+      finishedAt: now,
+    };
+  };
+
+  for (const entry of entries) {
+    const id = asInt(entry.id);
+    const busy = entry.is_processing === true;
+    const taskId = entry.id_task == null ? null : asInt(entry.id_task);
+    const nextToken = Array.isArray(entry.next_token) ? entry.next_token[0] : null;
+    const remaining = nextToken && nextToken.n_remain != null ? asInt(nextToken.n_remain) : null;
+    const generating = busy && remaining != null && remaining > 0;
+    // `n_decoded` is the previous task's until the new one starts generating.
+    const counts = {
+      processed: asInt(entry.n_prompt_tokens_processed),
+      cached: asInt(entry.n_prompt_tokens_cache),
+      decoded: !busy || generating ? asInt(nextToken?.n_decoded) : 0,
+    };
+
+    const watch = tracker.watches.get(id);
+    if (watch && (!busy || watch.taskId !== taskId)) {
+      // Idle with the same task: the slot still holds its final, exact figures.
+      finish(id, !busy && watch.taskId === taskId ? counts : watch.counts, watch);
+      tracker.summarised.set(id, watch.taskId ?? -1);
+      tracker.watches.delete(id);
+    }
+
+    if (busy) {
+      let current = tracker.watches.get(id);
+      if (!current) {
+        current = {
+          taskId, before, solo: busyBefore === 0,
+          promptFirst: null, promptLast: null, genFirst: null, genLast: null,
+          counts,
+        };
+        tracker.watches.set(id, current);
+      }
+      if (busyCount > 1) current.solo = false;
+      current.counts = counts;
+      const sample = { at: now, n: generating ? counts.decoded : counts.processed };
+      if (generating) {
+        current.genFirst ??= sample;
+        current.genLast = sample;
+      } else {
+        current.promptFirst ??= sample;
+        current.promptLast = sample;
+      }
+    } else if (taskId != null && tracker.summarised.get(id) !== taskId) {
+      // Started and finished between two polls.
+      finish(id, counts, null);
+      tracker.summarised.set(id, taskId);
+    }
+  }
+  return tracker.last;
 }
 
 /**
@@ -206,7 +402,7 @@ export function startServeActivity(serve) {
     libraryId: serve.libraryId ? String(serve.libraryId) : null,
   };
 
-  const entry = { timer: null, stopped: false, last: null, prev: new Map() };
+  const entry = { timer: null, stopped: false, last: null, prev: new Map(), tracker: createRequestTracker(), totals: null };
   pollers.set(serve.id, entry);
 
   const tick = async () => {
@@ -229,12 +425,15 @@ export function startServeActivity(serve) {
     if (entry.stopped) return;
 
     const now = Date.now();
-    const queued =
-      metricsText != null ? parseLlamaCppDeferred(metricsText) : (entry.last?.queued ?? 0);
+    const metrics = metricsText != null ? parseLlamaCppMetrics(metricsText) : null;
+    const queued = metrics
+      ? Math.max(0, Math.trunc(metrics.get('requests_deferred') ?? 0))
+      : (entry.last?.queued ?? 0);
+    const totals = metrics ? totalsFromMetrics(metrics) : null;
     let activity;
     if (raw == null) {
       activity = entry.last
-        ? { ...entry.last, queued, stale: true }
+        ? { ...entry.last, queued, stale: true, totals: totals ?? entry.last.totals ?? null }
         : {
             serveId: serve.id,
             ...identity,
@@ -243,8 +442,11 @@ export function startServeActivity(serve) {
             stale: true,
             queued,
             slots: [],
+            totals,
+            lastRequest: null,
           };
     } else {
+      const lastRequest = observeRequests(raw, entry.tracker, now, entry.totals, totals);
       activity = {
         serveId: serve.id,
         ...identity,
@@ -253,8 +455,11 @@ export function startServeActivity(serve) {
         stale: false,
         queued,
         slots: normalizeSlots(raw, entry.prev, now),
+        totals,
+        lastRequest,
       };
     }
+    if (totals) entry.totals = totals;
 
     entry.last = activity;
     publish(activity);

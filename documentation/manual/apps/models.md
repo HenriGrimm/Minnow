@@ -7,7 +7,20 @@ Open **Models** from the command palette. To connect a provider for the first ti
 1. In **Discover**, pick a recommendation or search Hugging Face, then choose **View model**. Discover selects one GGUF download based on your hardware and context size. Choose **Show all quants** to compare variants. A checkmark means the variant fits the estimated memory budget. On Apple Silicon, you can also search for MLX snapshots.
 2. Download the variant and watch its progress in the download shelf. To use an existing model file, add its folder in **Storage** and check **My models**.
 3. In **My models**, open the model's **Load settings**. Auto picks the context, memory detail and GPU placement for your hardware, so you can select **Load model** without changing anything.
-4. Open **Local server** to see whether the runtime is starting or ready and to inspect logs. Select the ready model in the composer. Use **Unload** to free its memory.
+4. Open **Local server** to see whether the runtime is starting or ready and to inspect logs. Select the ready model in the composer. Use **Eject** to free its memory.
+
+### Local server
+
+**Local server** shows one loaded model at a time. When more than one is loaded, a strip of tabs across the top switches between them, and each tab shows its model's current speed or state.
+
+- The live reading says whether the model is **Reading prompt** or **Generating** and gives the speed of that phase. Prompt speed runs far higher than generation speed, so the trace below plots generation speed only. While a chat in Minnow is reading its prompt, the reading also shows how far through the prompt it is.
+- **Slots** lists each llama.cpp slot: what it is doing, its speed, and how much of its context it holds. Idle slots keep their last conversation cached, so a slot can be idle and still nearly full. A slot near its context limit turns amber. A queued count means every slot is busy and requests are waiting. MTPLX shows active requests instead of slots.
+- **Last request** gives the prompt and generation speed and the token counts of the most recently finished request. **Since load** gives averages and totals since the model started.
+- **Connection** has the base URL and model id for other tools on this computer, the supported endpoints, and a ready-to-paste cURL request. **Launch settings** lists what the runtime started with; the sliders button opens the full settings.
+
+If a llama.cpp model shows **Reload this model to see queue depth and averages since load**, its runtime was started without metrics. Eject it and load it again.
+
+The sidebar card under the chat list shows the same reading for the running model: its phase and speed, one bar per slot filled by how much context it holds, and the fullest slot's context. Select it to open **Local server**.
 
 If loading fails, keep the model selected in **Local server** while you read the log. Missing GGUF shards, an incompatible runtime, and memory exhaustion call for different fixes. For memory pressure, lower the context or load a smaller model. For a split GGUF, keep every shard together.
 

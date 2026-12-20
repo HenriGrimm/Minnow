@@ -323,172 +323,7 @@
   justify-content: center;
 }
 
-.models-server {
-  overflow-y: auto;
-  container: model-server / inline-size;
-}
-
-.models-server .models-status-bar {
-  border-bottom: 1px solid var(--mn-border);
-}
-
-.models-server .models-status-bar__state {
-  grid-column: 1 / -1;
-  gap: 12px;
-}
-
-.models-server .models-status-bar__label {
-  flex-shrink: 0;
-  padding: 4px 9px;
-  background: var(--mn-surface-2);
-  border: 1px solid var(--mn-border);
-  border-radius: 6px;
-  font-size: 12px;
-}
-
-.models-server-dashboard {
-  display: grid;
-  flex: 0 0 auto;
-  grid-template-columns: minmax(0, 1fr) 290px;
-  border-bottom: 1px solid var(--mn-border);
-}
-
-.models-server .models-server-sessions {
-  min-width: 0;
-  padding: 24px var(--models-gutter);
-  border-bottom: 0;
-}
-
-.models-server-sessions__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 5px 14px;
-  margin-bottom: 16px;
-}
-
-.models-server-section-title {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.models-server-sessions__hint,
-.models-server-connection__intro,
-.models-server-connection__note {
-  color: var(--mn-fg-muted);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.models-server .models-loaded-list {
-  gap: 0;
-}
-
-.models-server .models-loaded {
-  gap: 12px;
-  padding: 18px 0;
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--mn-border);
-  border-radius: 0;
-}
-
-.models-server .models-loaded:first-child {
-  padding-top: 4px;
-}
-
-.models-server .models-loaded:last-child {
-  border-bottom: 0;
-  padding-bottom: 4px;
-}
-
-.models-server .models-loaded.is-selected {
-  background: var(--mn-accent-soft);
-  outline: 1px solid var(--mn-border-strong);
-  outline-offset: 8px;
-}
-
-.models-server .models-loaded__head {
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.models-server .models-loaded__name {
-  order: -1;
-  flex: 1 1 100%;
-  font-family: var(--font-ui);
-  font-size: 16px;
-  font-weight: 600;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.models-server .models-loaded__state {
-  padding: 2px 7px;
-  font-size: 10px;
-}
-
-.models-server .models-loaded__actions {
-  margin-left: auto;
-}
-
-.models-server .models-loaded__facts {
-  gap: 2px 0;
-}
-
-
-.models-server-connection {
-  min-width: 0;
-  padding: 24px 22px;
-  background: var(--mn-surface-1);
-  border-left: 1px solid var(--mn-border);
-}
-
-.models-server-connection__intro {
-  margin: 8px 0 20px;
-}
-
-.models-server-connection .models-field-label {
-  margin: 16px 0 6px;
-  font-size: 10px;
-}
-
-.models-server-connection__note {
-  margin: 16px 0;
-}
-
-.models-server .models-logs {
-  flex: 1 0 240px;
-  min-height: 240px;
-}
-
-.models-server .models-logs__head {
-  flex-wrap: wrap;
-  padding-block: 14px;
-  border-bottom: 1px solid var(--mn-border);
-}
-
-.models-server .models-logs__head > .icon-svg {
-  --mn-icon-size: 15px;
-  color: var(--mn-fg-muted);
-}
-
-.models-server .models-logs__body {
-  flex: 1 1 0;
-  padding-top: 18px;
-  border-top: 0;
-}
-
-.models-log-empty {
-  color: var(--mn-fg-muted);
-  white-space: normal;
-}
-
-.models-library-tabs__button:focus-visible,
-.models-server .models-loaded:focus-visible,
-.models-server .models-logs__body:focus-visible {
+.models-library-tabs__button:focus-visible {
   outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: -2px;
 }
@@ -496,10 +331,6 @@
 @media (hover: hover) and (pointer: fine) {
   .models-library-tabs__button:hover {
     color: var(--mn-fg);
-  }
-
-  .models-server .models-loaded.is-selectable:hover {
-    background: var(--mn-surface-1);
   }
 }
 
@@ -573,22 +404,6 @@
   }
 }
 
-@container model-server (max-width: 820px) {
-  .models-server-dashboard {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .models-server-connection {
-    border-left: 0;
-    border-top: 1px solid var(--mn-border);
-    padding: 20px var(--models-gutter);
-  }
-
-  .models-workspace-heading {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 @container models (max-width: 1040px) {
   .models-page.is-runtime-workspace .models-page-body {
     --models-rail-w: 160px;
@@ -635,20 +450,10 @@
     min-width: 0;
   }
 
-  .models-server .models-status-bar__state {
-    flex-wrap: wrap;
-  }
-
-  .models-server .models-loaded__actions {
-    flex-wrap: wrap;
-  }
-
   .models-library .models-btn,
   .models-library .models-icon-btn,
   .models-library .models-select,
-  .models-library .models-search,
-  .models-server .models-btn,
-  .models-server .models-icon-btn {
+  .models-library .models-search {
     min-height: 44px;
   }
 }

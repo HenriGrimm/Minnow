@@ -9,12 +9,6 @@
   display: none;
 }
 
-.models-loaded__live-dot,
-.models-runtime-inspect,
-.models-runtime-snapshot {
-  display: none;
-}
-
 .mn-graphite-apps #modelsView .models-page-body {
   --models-rail-w: var(--models-graphite-rail-width, var(--mn-workbench-rail-w));
   --models-gutter: var(--mn-workbench-gutter);
@@ -200,97 +194,6 @@
 /* Local server */
 .mn-graphite-apps #modelsView[data-models-section='server']:not(.is-runtime-inspector) #modelsInspector {
   display: none;
-}
-
-.mn-graphite-apps #modelsView .models-server > .models-status-bar {
-  min-height: 62px;
-  border-bottom: 0;
-}
-
-.mn-graphite-apps #modelsView .models-server .models-loaded {
-  position: relative;
-  gap: 12px;
-}
-
-.mn-graphite-apps #modelsView .models-loaded__head {
-  align-items: center;
-  gap: 6px;
-}
-
-.mn-graphite-apps #modelsView .models-loaded__live-dot {
-  display: inline-block;
-  flex: none;
-  order: -2;
-}
-
-.mn-graphite-apps #modelsView .models-loaded__name {
-  flex: 1 1 160px;
-}
-
-.mn-graphite-apps #modelsView .models-runtime-inspect {
-  display: inline-grid;
-}
-
-.models-server-stopped {
-  padding: 18px;
-  border: 1px solid var(--mn-graphite-line, var(--mn-border));
-  border-radius: var(--mn-radius-md);
-  background: var(--mn-graphite-raised, var(--mn-surface-1));
-}
-
-.models-server-stopped p {
-  margin: 4px 0 13px;
-  color: var(--mn-graphite-text-muted, var(--mn-fg-muted));
-}
-
-.models-server-stopped__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.models-server-connection__fields {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: center;
-  gap: 5px 12px;
-  margin: 8px 0 0;
-}
-
-.models-server-connection__fields dt {
-  color: var(--mn-graphite-text-subtle, var(--mn-fg-subtle));
-  font-size: 12px;
-}
-
-.models-server-connection__fields dd { min-width: 0; margin: 0; }
-
-.mn-graphite-apps #modelsView .models-server-connection__fields .models-copy-field {
-  padding-block: 2px;
-  border: 0;
-  background: transparent;
-}
-
-.mn-graphite-apps #modelsView .models-runtime-snapshot {
-  display: block;
-  border-top: 1px solid var(--mn-graphite-line, var(--mn-border));
-}
-
-.models-runtime-snapshot summary {
-  padding: 10px 14px;
-  color: var(--mn-graphite-text-muted, var(--mn-fg-muted));
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.models-runtime-snapshot__body {
-  max-height: 160px;
-  margin: 0;
-  padding: 0 14px 12px;
-  overflow: auto;
-  color: var(--mn-graphite-text-muted, var(--mn-fg-muted));
-  font: 11px/1.55 var(--font-mono);
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 
 /* Discover */

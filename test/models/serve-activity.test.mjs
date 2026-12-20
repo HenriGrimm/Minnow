@@ -12,10 +12,14 @@ import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 
 import {
+  createRequestTracker,
   getServeActivity,
   listServeActivity,
   normalizeSlots,
+  observeRequests,
   parseLlamaCppDeferred,
+  parseLlamaCppMetrics,
+  totalsFromMetrics,
   resetServeActivityFetchForTests,
   setServeActivityFetchForTests,
   startServeActivity,
@@ -61,8 +65,28 @@ describe('normalizeSlots', () => {
         remaining: null,
         tokensPerSecond: null,
         promptTokensPerSecond: null,
+        contextSize: 16384,
+        contextUsed: 0,
       },
     ]);
+  });
+
+  it('reports how much of its context each slot holds, idle slots included', () => {
+    const [busy, idle] = normalizeSlots(
+      [
+        {
+          id: 0, n_ctx: 32768, is_processing: true, id_task: 9,
+          n_prompt_tokens: 18000, n_prompt_tokens_processed: 6000, n_prompt_tokens_cache: 12000,
+          next_token: [{ n_remain: 400, n_decoded: 600 }],
+        },
+        // An idle slot keeps its last sequence cached for the next request.
+        { id: 1, n_ctx: 32768, is_processing: false, id_task: 4, n_prompt_tokens: 9100 },
+      ],
+      new Map(),
+      1_000,
+    );
+    assert.deepEqual([busy.contextSize, busy.contextUsed], [32768, 18600]);
+    assert.deepEqual([idle.contextSize, idle.contextUsed], [32768, 9100]);
   });
 
   it('derives a prompt rate from consecutive prefill samples of the same task', () => {
@@ -195,6 +219,91 @@ describe('parseLlamaCppDeferred', () => {
     assert.equal(parseLlamaCppDeferred('llamacpp:requests_processing 1\n'), 0);
     assert.equal(parseLlamaCppDeferred(null), 0);
     assert.equal(parseLlamaCppDeferred(''), 0);
+  });
+});
+
+const METRICS = (prompt, promptSeconds, generated, generatedSeconds) => [
+  '# HELP llamacpp:prompt_tokens_total Number of prompt tokens processed.',
+  '# TYPE llamacpp:prompt_tokens_total counter',
+  `llamacpp:prompt_tokens_total ${prompt}`,
+  `llamacpp:prompt_seconds_total ${promptSeconds}`,
+  `llamacpp:tokens_predicted_total ${generated}`,
+  `llamacpp:tokens_predicted_seconds_total ${generatedSeconds}`,
+  'llamacpp:spec_decode_num_draft_tokens_total 400',
+  'llamacpp:spec_decode_num_accepted_tokens_total 300',
+  'llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="0"} 200',
+  'llamacpp:requests_deferred 0',
+].join('\n');
+
+describe('/metrics totals', () => {
+  it('reads cumulative counters since load', () => {
+    assert.deepEqual(totalsFromMetrics(parseLlamaCppMetrics(METRICS(12000, 10, 900, 20))), {
+      promptTokens: 12000, promptSeconds: 10, generatedTokens: 900, generatedSeconds: 20,
+      draftTokens: 400, acceptedTokens: 300,
+    });
+  });
+
+  it('is null for a runtime started without --metrics', () => {
+    assert.equal(totalsFromMetrics(parseLlamaCppMetrics('')), null);
+    assert.equal(totalsFromMetrics(parseLlamaCppMetrics('error: metrics disabled')), null);
+  });
+});
+
+describe('observeRequests', () => {
+  const totals = (prompt, promptSeconds, generated, generatedSeconds) =>
+    totalsFromMetrics(parseLlamaCppMetrics(METRICS(prompt, promptSeconds, generated, generatedSeconds)));
+  const prefill = (task, processed, cached = 0) => ({
+    id: 0, is_processing: true, id_task: task,
+    n_prompt_tokens_processed: processed, n_prompt_tokens_cache: cached,
+    next_token: [{ n_remain: 0, n_decoded: 77 }],
+  });
+  const decode = (task, processed, decoded, cached = 0) => ({
+    id: 0, is_processing: true, id_task: task,
+    n_prompt_tokens_processed: processed, n_prompt_tokens_cache: cached,
+    next_token: [{ n_remain: 100, n_decoded: decoded }],
+  });
+  const done = (task, processed, decoded, cached = 0) => ({
+    id: 0, is_processing: false, id_task: task,
+    n_prompt_tokens_processed: processed, n_prompt_tokens_cache: cached,
+    next_token: [{ n_remain: 0, n_decoded: decoded }],
+  });
+
+  it('summarises a finished request with exact counter deltas when it ran alone', () => {
+    const tracker = createRequestTracker();
+    const t0 = totals(0, 0, 0, 0);
+    observeRequests([{ id: 0, is_processing: false }], tracker, 0, null, t0);
+    observeRequests([prefill(5, 2000, 6000)], tracker, 400, t0, t0);
+    observeRequests([decode(5, 4000, 10, 6000)], tracker, 800, t0, totals(4000, 2, 0, 0));
+    const last = observeRequests([done(5, 4000, 500, 6000)], tracker, 1200, totals(4000, 2, 0, 0), totals(4000, 2, 500, 10));
+    assert.deepEqual(last, {
+      slot: 0, promptTokens: 4000, cachedTokens: 6000, outputTokens: 500,
+      promptTokS: 2000, decodeTokS: 50, finishedAt: 1200,
+    });
+  });
+
+  it('falls back to sampled rates without /metrics, and never reuses a stale n_decoded', () => {
+    const tracker = createRequestTracker();
+    observeRequests([prefill(8, 1000)], tracker, 0, null, null);
+    observeRequests([prefill(8, 3000)], tracker, 1000, null, null);
+    observeRequests([decode(8, 3000, 20)], tracker, 1500, null, null);
+    observeRequests([decode(8, 3000, 60)], tracker, 2500, null, null);
+    const last = observeRequests([done(8, 3000, 64)], tracker, 2600, null, null);
+    assert.deepEqual(
+      [last.promptTokens, last.outputTokens, last.promptTokS, last.decodeTokS],
+      [3000, 64, 2000, 40],
+    );
+  });
+
+  it('records a request that started and finished between two polls, without rates when slots overlapped', () => {
+    const tracker = createRequestTracker();
+    const busyOther = { id: 1, is_processing: true, id_task: 99, next_token: [{ n_remain: 5, n_decoded: 1 }] };
+    observeRequests([{ id: 0, is_processing: false }, busyOther], tracker, 0, null, totals(0, 0, 0, 0));
+    const last = observeRequests([done(3, 800, 40, 100), busyOther], tracker, 400, totals(0, 0, 0, 0), totals(800, 1, 40, 1));
+    assert.deepEqual([last.promptTokens, last.cachedTokens, last.outputTokens], [800, 100, 40]);
+    assert.equal(last.promptTokS, null, 'another slot was busy, so the deltas are not this request alone');
+    // The same idle slot on the next poll is not summarised twice.
+    const again = observeRequests([done(3, 800, 40, 100), busyOther], tracker, 800, null, null);
+    assert.equal(again.finishedAt, 400);
   });
 });
 

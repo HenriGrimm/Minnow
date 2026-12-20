@@ -959,6 +959,11 @@ export function buildLlamaServerLaunch(opts) {
     args.push('--slots');
   }
 
+  // Local Server reads queue depth and since-load throughput from `/metrics`.
+  if (!extraHasFlag('--metrics')) {
+    args.push('--metrics');
+  }
+
   if (!extraHasFlag('--cont-batching') && !extraHasFlag('--no-cont-batching')) {
     args.push('--cont-batching');
   }

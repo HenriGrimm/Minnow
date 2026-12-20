@@ -1,13 +1,23 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import type { ServeActivity } from '../../src/models/api-client';
-import { runtimeFigures, runtimeNow } from '../../src/ui/models/runtime-telemetry';
+import type { ServeActivity, ServeActivitySlot } from '../../src/models/api-client';
+import {
+  fullestSlot,
+  lastRequestFigures,
+  occupancy,
+  runtimeNow,
+  sinceLoadFigures,
+} from '../../src/models/runtime-readout';
 
 const base: ServeActivity = { serveId: 's', modelLabel: 'm', libraryId: null, updatedAt: 1, available: true, stale: false, queued: 0, slots: [] };
 const mtplx = (activeRequests: number, live: NonNullable<ServeActivity['mtplx']>['live']): ServeActivity => ({
   ...base,
-  mtplx: { activeRequests, live, latest: { decode_tok_s: 51, prefill_tok_s: 95.8, ttft_s: 0.35, cached_tokens: 85564, prompt_tokens: 85600 } as never },
+  mtplx: { activeRequests, requestsCompleted: 214, live, latest: { decode_tok_s: 51, prefill_tok_s: 95.8, ttft_s: 0.35, cached_tokens: 85564, prompt_tokens: 85600 } as never },
+});
+const slot = (overrides: Partial<ServeActivitySlot>): ServeActivitySlot => ({
+  id: 0, taskId: 1, state: 'idle', promptProcessed: 0, promptCached: 0, decoded: 0, remaining: null, tokensPerSecond: null,
+  contextSize: 32768, contextUsed: 0, ...overrides,
 });
 
 describe('runtimeNow', () => {
@@ -28,18 +38,68 @@ describe('runtimeNow', () => {
   });
 });
 
-describe('runtimeFigures', () => {
-  it('labels MTPLX figures as the last request', () => {
-    const set = runtimeFigures(mtplx(0, null));
-    assert.equal(set?.caption, 'Last request');
+describe('occupancy', () => {
+  it('describes every llama.cpp slot with its work, rate and context fill', () => {
+    const view = occupancy({
+      ...base,
+      queued: 2,
+      slots: [
+        slot({ state: 'generating', decoded: 612, tokensPerSecond: 41, contextUsed: 16384 }),
+        slot({ id: 1, state: 'prompt', promptProcessed: 8100, promptTokensPerSecond: 1200, contextUsed: 8100 }),
+        slot({ id: 2, contextUsed: 9100 }),
+        slot({ id: 3, contextUsed: 30000 }),
+      ],
+    });
+    assert.equal(view?.kind, 'slots');
+    if (view?.kind !== 'slots') return;
+    assert.equal(view.summary, '2 of 4 slots busy · 2 queued');
+    assert.deepEqual(view.slots.map((s) => [s.label, s.work, s.rate]), [
+      ['Generating', '612 out', 41],
+      ['Reading prompt', '8.1K read', 1200],
+      ['Idle', '9.1K cached', null],
+      ['Idle', '30K cached', null],
+    ]);
+    assert.equal(view.slots[0].fill, 0.5);
+    assert.equal(fullestSlot(view)?.id, 3, 'the slot nearest its limit, busy or not');
+  });
+
+  it('counts MTPLX requests instead of slots', () => {
+    assert.deepEqual(occupancy(mtplx(1, null)), { kind: 'requests', active: 1, queued: 0, summary: '1 request active' });
+  });
+
+  it('says nothing until the runtime has answered', () => {
+    assert.equal(occupancy({ ...base, available: false }), null);
+  });
+});
+
+describe('request figures', () => {
+  it('labels MTPLX figures from the last completed request', () => {
+    const set = lastRequestFigures(mtplx(0, null));
+    assert.deepEqual(set?.figures.map((f) => `${f.label} ${f.value}${f.note ? ` (${f.note})` : ''}`), [
+      'Prompt 95.8 tok/s', 'Generation 51.0 tok/s', 'First token 0.35 s', 'Prompt tokens 85.6K (85.6K cached)',
+    ]);
+    assert.deepEqual(sinceLoadFigures(mtplx(0, null)), [{ label: 'Requests', value: '214' }]);
+  });
+
+  it('summarises the last llama.cpp request, counting cached tokens in the prompt', () => {
+    const set = lastRequestFigures({
+      ...base,
+      lastRequest: { slot: 0, promptTokens: 3100, cachedTokens: 18400, outputTokens: 642, promptTokS: 1318, decodeTokS: null, finishedAt: 99 },
+    });
+    assert.equal(set?.finishedAt, 99);
     assert.deepEqual(set?.figures.map((f) => `${f.label} ${f.value}`), [
-      'Generation 51.0 tok/s', 'Prompt 95.8 tok/s', 'First token 0.35 s', 'From cache 85.6K of 85.6K',
+      'Prompt 1,318 tok/s', 'Generation —', 'Prompt tokens 21.5K', 'Output tokens 642',
     ]);
   });
 
-  it('shows llama.cpp slot occupancy', () => {
-    const slot = { id: 0, taskId: 1, promptProcessed: 0, promptCached: 0, decoded: 0, remaining: null, tokensPerSecond: null };
-    const set = runtimeFigures({ ...base, slots: [{ ...slot, state: 'generating' }, { ...slot, id: 1, state: 'idle' }] });
-    assert.deepEqual(set, { caption: 'Slots', figures: [{ label: 'Busy', value: '1 of 2' }] });
+  it('averages since load from /metrics, with draft acceptance when speculating', () => {
+    const figures = sinceLoadFigures({
+      ...base,
+      totals: { promptTokens: 12000, promptSeconds: 10, generatedTokens: 900, generatedSeconds: 20, draftTokens: 400, acceptedTokens: 300 },
+    });
+    assert.deepEqual(figures?.map((f) => `${f.label} ${f.value}`), [
+      'Prompt 1,200 tok/s', 'Generation 45.0 tok/s', 'Prompt tokens 12K', 'Output tokens 900', 'Draft acceptance 75%',
+    ]);
+    assert.equal(sinceLoadFigures({ ...base, totals: null }), null, 'no --metrics, no averages');
   });
 });

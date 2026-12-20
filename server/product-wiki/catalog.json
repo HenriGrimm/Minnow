@@ -171,6 +171,7 @@
       "summary": "Open Models from the command palette. To connect a provider for the first time, follow Connect a model. Download, load, and unload a local model 1. In Discover , pick a recommendation or search Hugging Face, then choose View model . Discover selects one GGUF download based on you",
       "headings": [
         "Download, load, and unload a local model",
+        "Local server",
         "Load settings",
         "Recommended settings for a model family",
         "Providers and subscriptions",
@@ -179,7 +180,7 @@
         "Usage and cost"
       ],
       "section": "Apps",
-      "hash": "eec7bc3ad753a2831e598f2e9d955842c1562e68ba1b763bd914eb5e8c84ce12"
+      "hash": "afc2144e41d5188c19d385c156a66367170d702440980999b31526bd7a5da5e2"
     },
     {
       "path": "documentation/manual/apps/issues.md",

@@ -703,8 +703,11 @@ html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:no
 
 .mn-graphite-local-model {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
+  box-sizing: border-box;
   width: 100%;
+  min-width: 0;
   padding: 9px 10px 8px;
   border: 1px solid var(--mn-graphite-line, var(--mn-border));
   border-radius: 10px;
@@ -769,6 +772,7 @@ html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:no
 
 .mn-graphite-local-model__meta {
   display: flex;
+  min-width: 0;
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
@@ -839,6 +843,94 @@ html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:no
 
 .mn-graphite-local-model[data-activity='generating'] .mn-graphite-local-model__spark-line { stroke: var(--mn-accent); }
 .mn-graphite-local-model[data-activity='generating'] .mn-graphite-local-model__spark-area { fill: color-mix(in srgb, var(--mn-accent) 12%, transparent); }
+
+.mn-graphite-local-model[data-activity] .mn-graphite-local-model__detail { color: var(--mn-accent-ink); }
+.mn-graphite-local-model[data-stale] .mn-graphite-local-model__detail { color: var(--mn-warning); }
+.mn-graphite-local-model[data-stale] .mn-graphite-local-model__dot { background: var(--mn-warning); }
+
+/* Other live models, beside the one shown. */
+.mn-graphite-local-model__more {
+  flex: none;
+  padding: 0 5px;
+  border-radius: var(--mn-radius-pill);
+  background: var(--mn-graphite-hover, var(--mn-surface-elevated));
+  color: var(--mn-graphite-text-muted, var(--mn-fg-muted));
+  font: 10.5px/16px var(--font-mono);
+}
+
+/* Slot use: one pip per slot, filled by how much context it holds. */
+.mn-graphite-local-model__slots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  min-width: 0;
+  margin: 4px 0 0 13px;
+  color: var(--mn-graphite-text-subtle, var(--mn-fg-subtle));
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.mn-graphite-local-model:not([data-state='running']) .mn-graphite-local-model__slots { display: none; }
+
+.mn-graphite-local-model__pips {
+  display: flex;
+  flex: 1 1 100%;
+  gap: 3px;
+}
+
+.mn-graphite-local-model__pip {
+  position: relative;
+  flex: 1 1 0;
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--mn-radius-pill);
+  background: color-mix(in srgb, var(--mn-graphite-text-subtle, var(--mn-fg-subtle)) 28%, transparent);
+}
+
+.mn-graphite-local-model__pip::after {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--mn-graphite-text-muted, var(--mn-fg-muted)) 75%, transparent);
+  content: '';
+  transform: scaleX(var(--mn-local-model-fill, 0));
+  transform-origin: left center;
+  transition: transform var(--duration-normal) var(--ease-out);
+}
+
+.mn-graphite-local-model__pip:is([data-state='prompt'], [data-state='generating'])::after { background: var(--mn-accent); }
+.mn-graphite-local-model__slots[data-near-full] .mn-graphite-local-model__context { color: var(--mn-warning); }
+
+.mn-graphite-local-model__usage,
+.mn-graphite-local-model__context {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mn-graphite-local-model__queued {
+  color: var(--mn-warning);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.mn-graphite-local-model__queued::before {
+  padding-inline-end: 6px;
+  color: var(--mn-graphite-text-subtle, var(--mn-fg-subtle));
+  content: '·';
+}
+
+.mn-graphite-local-model__context {
+  margin-inline-start: auto;
+  color: var(--mn-graphite-text-muted, var(--mn-fg-muted));
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mn-graphite-local-model__pip::after,
+  .mn-graphite-local-model__progress::after { transition: none; }
+}
 
 .mn-graphite-local-model[data-state='unavailable'] {
   border-style: dashed;

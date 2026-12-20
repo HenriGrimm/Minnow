@@ -6,8 +6,8 @@ import {
   copyField,
   copyText,
   el,
-  formatCount,
   formatElapsed,
+  formatParams,
   icon,
   iconButton,
   textButton,
@@ -16,8 +16,8 @@ import { showServeInInspector } from './inspector';
 import { serveFailureBlock } from './serve-failure-view';
 import {
   attentionServes,
-  getInspectedServe,
   getModelsState,
+  libraryModelForServe,
   refreshModels,
   retryServe,
   runningServes,
@@ -27,16 +27,25 @@ import {
   type LoadProgress,
 } from './store';
 import type { ServeActivity } from '../../models/api-client';
-import { serveActivityChipLabels } from '../../models/serve-activity-chips';
 import { activityForLoadedServe } from '../../models/mlx-serve-activity';
 import { mtplxHostLabel } from '../../models/mtplx-loaded-with';
 import { runtimeDisplayName } from '../../models/runtime-names';
 import {
+  formatTokens,
+  formatTokS,
+  lastRequestFigures,
+  occupancy,
+  runtimeNow,
+  sinceLoadFigures,
+  type Occupancy,
+  type RuntimeFigure,
+  type SlotView,
+} from '../../models/runtime-readout';
+import {
   getInFlightPromptOverlay,
   subscribeInFlightPromptOverlay,
 } from '../../models/in-flight-prompt';
-import { usesGraphiteModels } from './graphite-chrome';
-import { createRuntimeTelemetry } from './runtime-telemetry';
+import { createRuntimeTelemetry, forgetRuntimeTrace, formatAgo } from './runtime-telemetry';
 
 /** OpenAI-compatible surface llama-server exposes. */
 const ENDPOINTS: Array<{ method: string; path: string; note: string }> = [
@@ -60,7 +69,15 @@ let renderedHost: HTMLElement | null = null;
 let structureKey = '';
 let renderedLogBody: HTMLElement | null = null;
 let renderedLogBuffer: string | null = null;
-const telemetryByCard = new WeakMap<HTMLElement, ReturnType<typeof createRuntimeTelemetry>>();
+/** Live patchers for the mounted structure; rebuilt with it. */
+let tabPatchers = new Map<string, () => void>();
+let detailPatcher: (() => void) | null = null;
+
+/** One row in the session strip: a load in progress, a live serve, or one that needs attention. */
+type SessionEntry =
+  | { kind: 'loading'; id: string; load: LoadProgress; serve: ServeRecord | undefined }
+  | { kind: 'running'; id: string; serve: ServeRecord }
+  | { kind: 'attention'; id: string; serve: ServeRecord };
 
 function dedupeServes(serves: ServeRecord[]): ServeRecord[] {
   const seen = new Set<string>();
@@ -81,9 +98,41 @@ function isActive(): boolean {
   return Boolean(document.getElementById('modelsSection-server')?.classList.contains('is-active'));
 }
 
-/** Live row whose log the pane should follow (sticky selection, else newest). */
-function preferredLogServe(serves: ServeRecord[]): ServeRecord | undefined {
-  return serves.find((s) => s.id === logSource) ?? serves[0];
+function sessionEntries(): SessionEntry[] {
+  const state = getModelsState();
+  const serves = runningServes();
+  const entries: SessionEntry[] = [];
+  const loadIds = new Set(state.loads.map((load) => load.serveId));
+  for (const load of state.loads) {
+    entries.push({ kind: 'loading', id: load.serveId, load, serve: state.serves.find((s) => s.id === load.serveId) });
+  }
+  for (const serve of serves) {
+    if (serve.status === 'running' && !loadIds.has(serve.id)) entries.push({ kind: 'running', id: serve.id, serve });
+  }
+  for (const serve of attentionServes()) {
+    if (loadIds.has(serve.id)) continue;
+    // A newer serve of the same model supersedes an old failure.
+    if (serves.some((s) => isLiveServeStatus(s.status) && s.modelPath === serve.modelPath && s.id !== serve.id)) continue;
+    entries.push({ kind: 'attention', id: serve.id, serve });
+  }
+  return entries;
+}
+
+/** Sticky selection, else the first live model, else whatever is first. */
+function selectedEntry(entries: SessionEntry[]): SessionEntry | undefined {
+  const selected = getModelsState().selectedServeId;
+  return entries.find((entry) => entry.id === selected)
+    ?? entries.find((entry) => entry.kind === 'running')
+    ?? entries[0];
+}
+
+function activityFor(serve: ServeRecord): ServeActivity | undefined {
+  return activityForLoadedServe(serve, getModelsState().activity.get(serve.id), getInFlightPromptOverlay());
+}
+
+/** The log the pane should follow: the sticky source, else the selected session, else the first. */
+function preferredLogServe(serves: ServeRecord[], selectedId: string | undefined): ServeRecord | undefined {
+  return serves.find((s) => s.id === logSource) ?? serves.find((s) => s.id === selectedId) ?? serves[0];
 }
 
 /** Follow the log of whichever serve is selected in the log header. */
@@ -100,8 +149,6 @@ function bindLogStream(serve: ServeRecord | null): void {
   logRunId = runId;
   const sourceSelect = mount()?.querySelector<HTMLSelectElement>('.models-logs select');
   if (sourceSelect && serveId) sourceSelect.value = serveId;
-  const snapshot = mount()?.querySelector<HTMLElement>('.models-runtime-snapshot__body');
-  if (snapshot) paintRuntimeSnapshot(snapshot, serve);
   renderLogBody();
   if (!serveId) return;
   logUnsub = subscribeServeLog(serveId, (event) => {
@@ -151,119 +198,163 @@ function renderLogBody(trimmed = 0): void {
   else body.scrollTop = scrollTop;
 }
 
-function statusBar(serves: ServeRecord[]): HTMLElement {
-  const running = serves.filter((s) => s.status === 'running');
-  const starting = serves.filter((s) => s.status === 'starting');
-  const unhealthy = serves.filter((s) => s.status === 'unhealthy');
+/** `47m 03s`, `3h 12m`, `2d 4h`: precise while short, coarse once a model has been up a while. */
+export function formatUptime(sinceMs: number, now = Date.now()): string {
+  const minutes = Math.floor(Math.max(0, now - sinceMs) / 60_000);
+  if (minutes < 60) return formatElapsed(sinceMs);
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ${minutes % 60}m`;
+  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
+}
+
+function setText(node: Element | null | undefined, text: string): void {
+  if (node && node.textContent !== text) node.textContent = text;
+}
+
+function reportError(fallback: string): (err: unknown) => void {
+  return (err) => setStatus('err', err instanceof Error ? err.message : fallback);
+}
+
+/* ------------------------------------------------------------------ header */
+
+function statusBar(entries: SessionEntry[]): HTMLElement {
   const crashed = getModelsState().serves.filter((s) => s.status === 'crashed');
-  const isUp = running.length > 0 || unhealthy.length > 0;
+  const running = entries.filter((entry) => entry.kind === 'running');
+  const loading = entries.filter((entry) => entry.kind === 'loading' && !entry.load.error);
+  const unhealthy = entries.filter((entry) => entry.kind === 'attention' && entry.serve.status === 'unhealthy');
 
   let tone: 'running' | 'starting' | 'unhealthy' | 'crashed' | 'stopped' = 'stopped';
   let label = 'Stopped';
+  let hint = 'Load a model to serve chats and OpenAI-compatible requests.';
   if (running.length) {
     tone = 'running';
-    label = 'Healthy';
-  } else if (starting.length || getModelsState().loads.some((load) => !load.error)) {
+    label = 'Serving';
+    hint = `${running.length} ${running.length === 1 ? 'model' : 'models'} ready for requests`;
+    if (loading.length) hint += ` · ${loading.length} loading`;
+  } else if (loading.length) {
     tone = 'starting';
     label = 'Starting';
+    hint = 'Preparing model weights and context';
   } else if (unhealthy.length) {
     tone = 'unhealthy';
     label = 'Unhealthy';
+    hint = 'A runtime needs attention';
   } else if (crashed.length) {
     tone = 'crashed';
     label = 'Crashed';
+    hint = 'The runtime exited. Retry with the suggested settings, or load another model.';
   }
 
-  const bar = el('header', 'models-status-bar models-workspace-heading');
+  const bar = el('header', 'models-status-bar models-server-head');
   bar.dataset.state = tone;
-  const main = el('div', 'models-workspace-heading__main');
-  main.append(
-    el('p', 'models-workspace-heading__eyebrow', 'Local inference'),
-    el('h2', 'models-workspace-heading__title', 'Local server'),
-    el('p', 'models-workspace-heading__description', 'Manage the models serving your workspace.'),
-  );
-  const actions = el('div', 'models-workspace-heading__actions');
-  if (isUp) {
+  const title = el('div', 'models-server-head__title');
+  const state = el('span', 'models-status-bar__label', label);
+  state.setAttribute('role', 'status');
+  state.prepend(el('span', `models-dot models-dot--${tone}`));
+  title.append(el('h2', 'models-server-head__name', 'Local server'), state);
+
+  const actions = el('div', 'models-server-head__actions');
+  const live = entries.flatMap((entry) => entry.kind !== 'loading' && isLiveServeStatus(entry.serve.status) ? [entry.serve] : []);
+  if (live.length > 1) {
     const stop = textButton('Stop all', () => {
       stop.disabled = true;
-      void Promise.all([...running, ...unhealthy].map((s) => unloadServe(s.id)))
-        .catch((err: unknown) => {
-          setStatus('err', err instanceof Error ? err.message : 'Could not stop the server');
-        })
-        .finally(() => {
-          stop.disabled = false;
-        });
+      void Promise.all(live.map((s) => unloadServe(s.id)))
+        .catch(reportError('Could not stop the server'))
+        .finally(() => { stop.disabled = false; });
     });
     stop.prepend(icon('stop'));
-    actions.appendChild(stop);
+    actions.append(stop);
   }
-  const state = el('div', 'models-status-bar__state');
-  const labelEl = el('span', 'models-status-bar__label', label);
-  labelEl.setAttribute('role', 'status');
-  labelEl.prepend(el('span', `models-dot models-dot--${tone}`));
-  state.appendChild(labelEl);
-  state.appendChild(
-      el(
-        'p',
-        'models-status-bar__hint',
-        running.length ? `${running.length} ${running.length === 1 ? 'model' : 'models'} available for requests`
-          : starting.length || getModelsState().loads.some((load) => !load.error) ? 'Preparing model weights and context'
-          : unhealthy.length ? 'A runtime needs attention below'
-          : crashed.length
-          ? 'The runtime exited. Try again with the suggested settings, or load another model from My Models.'
-          : 'Load a model to start serving.',
-      ),
-  );
-
-  const loadBtn = textButton(
-    'Load model',
-    () => {
-      void import('../models-page').then((m) => m.openModels('installed'));
-    },
-    'primary',
-  );
+  const loadBtn = textButton('Load model', () => {
+    void import('../models-page').then((m) => m.openModels('installed'));
+  }, running.length ? undefined : 'primary');
   loadBtn.prepend(icon('plus-small'));
-  actions.prepend(loadBtn);
-  bar.append(main, actions, state);
+  actions.append(loadBtn);
+
+  bar.append(title, el('p', 'models-status-bar__hint', hint), actions);
   return bar;
 }
 
-function connectionServe(serves: ServeRecord[]): ServeRecord | undefined {
-  const inspected = getInspectedServe();
-  return serves.find((row) => row.id === inspected?.id && row.status === 'running')
-    ?? serves.find((row) => row.status === 'running');
+/* ------------------------------------------------------------ session strip */
+
+function entryName(entry: SessionEntry): string {
+  return entry.serve?.modelLabel ?? 'Model';
 }
 
-function connectionBlock(serves: ServeRecord[]): HTMLElement {
-  const block = el('section', 'models-server-connection');
-  block.setAttribute('aria-label', 'Server connection');
-  const serve = connectionServe(serves);
-  block.dataset.serveId = serve?.id ?? '';
-  block.appendChild(el('h3', 'models-server-section-title', 'Connection'));
-  if (serve) {
-    const fields = el('dl', 'models-server-connection__fields');
-    for (const [name, field] of [
-      ['Base URL', copyField(`${serve.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '')}/v1`, 'Copy server URL')],
-      ['Model id', copyField(serve.modelLabel, 'Copy connection model identifier')],
-      ['Endpoints', endpointsControl(serve.baseUrl.replace(/\/v1\/?$/, ''))],
-    ] as const) {
-      const cell = el('dd');
-      cell.append(field);
-      fields.append(el('dt', undefined, name), cell);
-    }
-    block.append(fields);
-  } else {
-    block.appendChild(el('p', 'models-server-connection__note', 'Connection details appear when a model is ready.'));
-    block.appendChild(endpointsControl(null));
+/** `Loading 42%`, `Crashed`, `44.8 tok/s`, `Reading prompt`, `Ready`. */
+function entryStatus(entry: SessionEntry): { tone: string; text: string } {
+  if (entry.kind === 'loading') {
+    if (entry.load.error) return { tone: 'error', text: 'Failed' };
+    const percent = shownLoadPercent(entry.load);
+    return { tone: 'loading', text: percent == null ? 'Loading' : `Loading ${percent}%` };
   }
-  return block;
+  if (entry.kind === 'attention') {
+    return { tone: entry.serve.status === 'unhealthy' ? 'warning' : 'error', text: serveStatusLabel(entry.serve.status) };
+  }
+  const now = runtimeNow(activityFor(entry.serve), getInFlightPromptOverlay());
+  if (now.phase === 'idle') return { tone: activityFor(entry.serve)?.stale ? 'warning' : 'ready', text: now.label === 'Ready' ? 'Ready' : 'No response' };
+  if (now.phase === 'prompt') {
+    // A bare rate here would read as generation speed; prompt rates run far higher.
+    const percent = now.progress == null ? null : Math.min(99, Math.floor(now.progress * 100));
+    return { tone: 'busy', text: percent == null ? 'Reading prompt' : `Prompt ${percent}%` };
+  }
+  return { tone: 'busy', text: formatTokS(now.rate) ?? 'Generating' };
 }
 
-/** `CSS.escape` with a fallback — happy-dom and older runtimes may omit it. */
-function cssEscape(value: string): string {
-  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(value);
-  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+function sessionStrip(entries: SessionEntry[], selected: SessionEntry | undefined): HTMLElement {
+  const strip = el('div', 'models-server-tabs');
+  strip.setAttribute('role', 'tablist');
+  strip.setAttribute('aria-label', 'Loaded models');
+  for (const entry of entries) {
+    const tab = el('button', 'models-server-tab');
+    tab.type = 'button';
+    tab.dataset.serveId = entry.id;
+    tab.id = `modelsServerTab-${entry.id}`;
+    tab.setAttribute('role', 'tab');
+    const isSelected = entry.id === selected?.id;
+    tab.setAttribute('aria-selected', String(isSelected));
+    tab.setAttribute('aria-controls', 'modelsServerSession');
+    tab.tabIndex = isSelected ? 0 : -1;
+    const dot = el('span', 'models-server-tab__dot');
+    dot.setAttribute('aria-hidden', 'true');
+    const status = el('span', 'models-server-tab__status');
+    tab.append(dot, el('span', 'models-server-tab__name', entryName(entry)), status);
+    const patch = (): void => {
+      const next = entryStatus(entry);
+      tab.dataset.tone = next.tone;
+      setText(status, next.text);
+    };
+    patch();
+    tabPatchers.set(entry.id, patch);
+    tab.addEventListener('click', () => chooseSession(entry.id));
+    strip.append(tab);
+  }
+  strip.addEventListener('keydown', (event) => {
+    const tabs = Array.from(strip.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    const index = tabs.indexOf(document.activeElement as HTMLButtonElement);
+    if (index < 0) return;
+    const next = event.key === 'ArrowRight' ? tabs[(index + 1) % tabs.length]
+      : event.key === 'ArrowLeft' ? tabs[(index - 1 + tabs.length) % tabs.length]
+        : event.key === 'Home' ? tabs[0]
+          : event.key === 'End' ? tabs.at(-1)
+            : undefined;
+    if (!next) return;
+    event.preventDefault();
+    chooseSession(next.dataset.serveId ?? '');
+    mount()?.querySelector<HTMLElement>(`.models-server-tab[data-serve-id="${cssEscape(next.dataset.serveId ?? '')}"]`)?.focus();
+  });
+  return strip;
 }
+
+function chooseSession(serveId: string): void {
+  if (!serveId) return;
+  const serve = getModelsState().serves.find((row) => row.id === serveId);
+  if (serve) bindLogStream(serve);
+  selectServe(serveId);
+  render();
+}
+
+/* --------------------------------------------------------- loading session */
 
 /** "~12s left" for a predicted remainder. */
 function formatEta(etaMs: number | null): string | null {
@@ -294,272 +385,390 @@ function loadMetaText(load: LoadProgress): string {
   return parts.join(' · ');
 }
 
-/** Update percent / phase / bar on an existing loading card without replacing it. */
-function applyLoadProgress(
-  card: HTMLElement,
-  load: LoadProgress,
-  serve: ServeRecord | undefined,
-): void {
-  const label = card.querySelector('.models-loaded__state-label');
-  if (label) {
-    const next = loadChipLabel(load);
-    if (label.textContent !== next) label.textContent = next;
-  }
-
-  const name = card.querySelector('.models-loaded__name');
-  if (name && serve?.modelLabel && name.textContent !== serve.modelLabel) {
-    name.textContent = serve.modelLabel;
-  }
-
-  const meta = card.querySelector('.models-loaded__meta');
-  if (meta) {
-    const next = loadMetaText(load);
-    if (meta.textContent !== next) meta.textContent = next;
-  }
-
-  const fill = card.querySelector('.models-progress__fill') as HTMLElement | null;
-  if (!fill) return;
-  const percent = shownLoadPercent(load);
-  if (percent != null) {
-    fill.classList.remove('is-indeterminate');
-    const progress = String(Math.min(100, percent) / 100);
-    if (fill.style.getPropertyValue('--progress') !== progress) {
-      fill.style.setProperty('--progress', progress);
-    }
-  } else if (!fill.classList.contains('is-indeterminate')) {
-    fill.classList.add('is-indeterminate');
-    fill.style.removeProperty('--progress');
-  }
-}
-
-/** True when every in-flight load already has a card we can patch. */
-function tryPatchInFlightLoads(
-  host: HTMLElement,
-  loads: LoadProgress[],
-  serves: ServeRecord[],
-): boolean {
-  if (!loads.length || loads.some((entry) => entry.error)) return false;
-  const list = host.querySelector('.models-loaded-list');
-  if (!list) return false;
-  const existing = list.querySelectorAll('.models-loaded.is-loading');
-  if (existing.length !== loads.length) return false;
-  for (const load of loads) {
-    const card = list.querySelector(
-      `.models-loaded.is-loading[data-serve-id="${cssEscape(load.serveId)}"]`,
-    );
-    if (!card) return false;
-  }
-  for (const load of loads) {
-    const card = list.querySelector(
-      `.models-loaded.is-loading[data-serve-id="${cssEscape(load.serveId)}"]`,
-    ) as HTMLElement;
-    applyLoadProgress(
-      card,
-      load,
-      serves.find((row) => row.id === load.serveId),
-    );
-  }
-  return true;
-}
-
-/** Local Server cards open the inspector by serve id. */
-function makeServeCardSelectable(card: HTMLElement, serveId: string): void {
-  card.classList.add('is-selectable');
-  card.tabIndex = 0;
-  card.querySelector('.models-loaded__actions')?.prepend(iconButton('settings-sliders', 'Inspect model runtime', () => showServeInInspector(serveId), 'models-runtime-inspect'));
-  const select = (): void => {
-    bindLogStream(getModelsState().serves.find((serve) => serve.id === serveId) ?? null);
-    if (usesGraphiteModels()) selectServe(serveId);
-    else showServeInInspector(serveId);
-    render();
-    renderLogBody();
-  };
-  if (getInspectedServe()?.id === serveId) card.classList.add('is-selected');
-  card.addEventListener('click', (event) => {
-    if ((event.target as HTMLElement).closest('button, a, input, select, details')) return;
-    select();
-  });
-  card.addEventListener('keydown', (event) => {
-    if (event.target !== card || (event.key !== 'Enter' && event.key !== ' ')) return;
-    event.preventDefault();
-    select();
-  });
-}
-
-function loadingCard(load: LoadProgress, serve: ServeRecord | undefined): HTMLElement {
-  const card = el('article', 'models-loaded is-loading');
-  card.dataset.serveId = load.serveId;
-
-  const head = el('div', 'models-loaded__head');
-  const stateChip = el('span', 'models-loaded__state');
-  if (load.error) {
-    stateChip.classList.add('is-error');
-    stateChip.textContent = 'Failed';
-  } else {
-    const spinner = el('span', 'models-spinner');
-    spinner.setAttribute('aria-hidden', 'true');
-    stateChip.append(el('span', 'models-loaded__state-label', loadChipLabel(load)), spinner);
-  }
-  head.appendChild(stateChip);
-  head.appendChild(el('span', 'models-loaded__name', serve?.modelLabel ?? 'Model'));
-
-  const actions = el('div', 'models-loaded__actions');
-  if (load.error) {
-    if (serve && isRetryableServeStatus(serve.status)) {
-      actions.appendChild(
-        textButton(
-          retryLabelForServe(serve),
-          () => {
-            void retryServe(serve).catch((err: unknown) => {
-              setStatus('err', err instanceof Error ? err.message : 'Retry failed');
-            });
-          },
-          'primary',
-        ),
-      );
-    }
-    actions.appendChild(
-      textButton('Clear', () => {
-        void unloadServe(load.serveId).catch((err: unknown) => {
-          setStatus('err', err instanceof Error ? err.message : 'Clear failed');
-        });
-      }),
-    );
-  } else {
-    actions.appendChild(
-      textButton('Cancel', () => {
-        void unloadServe(load.serveId).catch((err: unknown) => {
-          setStatus('err', err instanceof Error ? err.message : 'Cancel failed');
-        });
-      }),
-    );
-  }
-  head.appendChild(actions);
-  card.appendChild(head);
-
+function loadingBody(entry: Extract<SessionEntry, { kind: 'loading' }>): { element: HTMLElement; patch: () => void } {
+  const { load, serve } = entry;
+  const body = el('div', 'models-session__loading');
   if (load.error) {
     const failure = serve ? serveFailureBlock(serve) : null;
-    if (failure) card.appendChild(failure);
-    else card.appendChild(el('p', 'models-loaded__meta', load.error));
-  } else {
-    card.appendChild(el('p', 'models-loaded__meta', loadMetaText(load)));
+    body.append(failure ?? el('p', 'models-session__note', load.error));
+    return { element: body, patch: () => {} };
   }
-
-  if (!load.error) {
-    const track = el('div', 'models-progress');
-    const fill = el('div', 'models-progress__fill');
-    const percent = shownLoadPercent(load);
+  const head = el('div', 'models-session__load-head');
+  const spinner = el('span', 'models-spinner');
+  spinner.setAttribute('aria-hidden', 'true');
+  const label = el('span', 'models-session__load-label', loadChipLabel(load));
+  label.setAttribute('role', 'status');
+  const meta = el('span', 'models-session__load-meta', loadMetaText(load));
+  head.append(spinner, label, meta);
+  const track = el('div', 'models-progress');
+  const fill = el('div', 'models-progress__fill');
+  track.append(fill);
+  body.append(head, track);
+  const patch = (): void => {
+    const current = getModelsState().loads.find((row) => row.serveId === load.serveId) ?? load;
+    setText(label, loadChipLabel(current));
+    setText(meta, loadMetaText(current));
+    const percent = shownLoadPercent(current);
     if (percent != null) {
-      fill.style.setProperty('--progress', String(Math.min(100, percent) / 100));
-    } else {
+      fill.classList.remove('is-indeterminate');
+      const progress = String(Math.min(100, percent) / 100);
+      if (fill.style.getPropertyValue('--progress') !== progress) fill.style.setProperty('--progress', progress);
+    } else if (!fill.classList.contains('is-indeterminate')) {
       fill.classList.add('is-indeterminate');
+      fill.style.removeProperty('--progress');
     }
-    track.appendChild(fill);
-    card.appendChild(track);
-  }
-  makeServeCardSelectable(card, serve?.id ?? load.serveId);
-  return card;
+  };
+  patch();
+  return { element: body, patch };
 }
 
-/** One chip per working slot, Ready when idle, plus queue depth when the host is deferring requests. */
-function activityChips(activity: ServeActivity | undefined): HTMLElement[] {
-  return serveActivityChipLabels(activity, getInFlightPromptOverlay()).map((label) => {
-    const queued = /\bqueued$/i.test(label);
-    const ready = /^Ready/i.test(label);
-    const chipEl = el(
-      'span',
-      `models-loaded__state${queued ? ' is-queued' : ready ? ' is-ready' : ' is-busy'}`,
-      label,
-    );
-    if (!queued && !ready) {
-      chipEl.appendChild(el('span', 'models-spinner'));
-    }
-    return chipEl;
-  });
+/* ------------------------------------------------------------ live session */
+
+function slotRow(): { element: HTMLElement; paint: (slot: SlotView) => void } {
+  const row = el('li', 'models-slot');
+  const id = el('span', 'models-slot__id');
+  const state = el('span', 'models-slot__state');
+  const work = el('span', 'models-slot__work');
+  const bar = el('span', 'models-slot__bar');
+  bar.setAttribute('aria-hidden', 'true');
+  const context = el('span', 'models-slot__context');
+  row.append(id, state, work, bar, context);
+  return {
+    element: row,
+    paint(slot) {
+      row.dataset.state = slot.state;
+      setText(id, String(slot.id));
+      setText(state, slot.label);
+      const rate = slot.rate != null ? formatTokS(slot.rate) : null;
+      setText(work, [slot.work, rate].filter(Boolean).join(' · '));
+      bar.hidden = slot.fill == null;
+      if (slot.fill != null) bar.style.setProperty('--models-slot-fill', String(slot.fill));
+      // A nearly full slot is about to shift or truncate context; worth a glance.
+      row.toggleAttribute('data-near-full', slot.fill != null && slot.fill >= 0.9);
+      const ctx = slot.contextSize
+        ? `${formatTokens(slot.contextUsed ?? 0)} / ${formatTokens(slot.contextSize)}`
+        : '';
+      setText(context, ctx);
+      context.title = slot.contextSize ? 'Tokens held in this slot’s context' : '';
+      row.setAttribute('aria-label', [`Slot ${slot.id}`, slot.label, slot.work, rate, ctx && `context ${ctx}`].filter(Boolean).join(', '));
+    },
+  };
 }
 
-function loadedCard(serve: ServeRecord): HTMLElement {
-  const card = el('article', 'models-loaded');
-  card.dataset.serveId = serve.id;
-  const overlay = getInFlightPromptOverlay();
-  const activity = activityForLoadedServe(
-    serve,
-    getModelsState().activity.get(serve.id),
-    overlay,
+function slotsSection(): { element: HTMLElement; update: (view: Occupancy | null) => void } {
+  const section = el('section', 'models-slots');
+  section.setAttribute('aria-label', 'Slots');
+  const head = el('header', 'models-session__section-head');
+  const title = el('h4', 'models-session__section-title', 'Slots');
+  const summary = el('span', 'models-slots__summary');
+  head.append(title, summary);
+  const list = el('ol', 'models-slots__list');
+  section.append(head, list);
+  const rows: Array<ReturnType<typeof slotRow>> = [];
+  return {
+    element: section,
+    update(view) {
+      section.hidden = !view;
+      if (!view) return;
+      setText(title, view.kind === 'slots' ? 'Slots' : 'Requests');
+      setText(summary, view.summary);
+      summary.classList.toggle('is-queued', view.queued > 0);
+      const slots = view.kind === 'slots' ? view.slots : [];
+      while (rows.length > slots.length) rows.pop()!.element.remove();
+      slots.forEach((slot, index) => {
+        let row = rows[index];
+        if (!row) {
+          row = slotRow();
+          rows.push(row);
+          list.append(row.element);
+        }
+        row.paint(slot);
+      });
+      list.hidden = !slots.length;
+    },
+  };
+}
+
+function figureList(): { element: HTMLElement; paint: (figures: RuntimeFigure[]) => void } {
+  const list = el('dl', 'models-figures');
+  return {
+    element: list,
+    paint(figures) {
+      while (list.children.length > figures.length) list.lastElementChild!.remove();
+      figures.forEach((figure, index) => {
+        let row = list.children[index] as HTMLElement | undefined;
+        if (!row) {
+          row = el('div', 'models-figure');
+          const value = el('dd');
+          value.append(el('span', 'models-figure__value'), el('span', 'models-figure__note'));
+          row.append(el('dt'), value);
+          list.append(row);
+        }
+        setText(row.querySelector('dt'), figure.label);
+        setText(row.querySelector('.models-figure__value'), figure.value);
+        const note = row.querySelector<HTMLElement>('.models-figure__note')!;
+        setText(note, figure.note ?? '');
+        note.hidden = !figure.note;
+      });
+    },
+  };
+}
+
+function requestsSection(serve: ServeRecord): { element: HTMLElement; update: (activity: ServeActivity | undefined) => void } {
+  const section = el('section', 'models-requests');
+  section.setAttribute('aria-label', 'Request figures');
+
+  const last = el('div', 'models-requests__group');
+  const lastHead = el('header', 'models-session__section-head');
+  const lastWhen = el('span', 'models-requests__when');
+  lastHead.append(el('h4', 'models-session__section-title', 'Last request'), lastWhen);
+  const lastFigures = figureList();
+  last.append(lastHead, lastFigures.element);
+
+  const since = el('div', 'models-requests__group');
+  const sinceHead = el('header', 'models-session__section-head');
+  sinceHead.append(el('h4', 'models-session__section-title', 'Since load'), el('span', 'models-requests__when', `up ${formatUptime(serve.startedAt)}`));
+  const sinceFigures = figureList();
+  since.append(sinceHead, sinceFigures.element);
+
+  const note = el('p', 'models-session__note');
+  section.append(last, since, note);
+
+  return {
+    element: section,
+    update(activity) {
+      const lastSet = lastRequestFigures(activity);
+      const sinceSet = sinceLoadFigures(activity);
+      last.hidden = !lastSet;
+      if (lastSet) {
+        lastFigures.paint(lastSet.figures);
+        setText(lastWhen, lastSet.finishedAt ? formatAgo(lastSet.finishedAt) : '');
+      }
+      since.hidden = !sinceSet;
+      if (sinceSet) {
+        sinceFigures.paint(sinceSet);
+        setText(sinceHead.lastElementChild, `up ${formatUptime(serve.startedAt)}`);
+      }
+      let message = '';
+      // Runtimes started before Minnow passed `--metrics` have no counters to read.
+      if (serve.runtime === 'llama-cpp' && activity?.available && activity.totals == null) {
+        message = 'Reload this model to see queue depth and averages since load.';
+      } else if (!lastSet && !sinceSet && activity?.available) {
+        message = 'Request figures appear after the first request.';
+      }
+      setText(note, message);
+      note.hidden = !message;
+      section.hidden = !activity?.available || serve.runtime === 'mlx-lm';
+    },
+  };
+}
+
+function launchRows(serve: ServeRecord, activity: ServeActivity | undefined): Array<[string, string]> {
+  const settings = (serve.llamaSettings ?? {}) as Record<string, unknown>;
+  const rows: Array<[string, string]> = [];
+  const add = (label: string, value: unknown): void => {
+    if (typeof value === 'number' && Number.isFinite(value)) rows.push([label, value.toLocaleString('en-US')]);
+    else if (typeof value === 'string' && value.trim()) rows.push([label, value]);
+    else if (typeof value === 'boolean') rows.push([label, value ? 'On' : 'Off']);
+  };
+  const slots = activity?.slots ?? [];
+  const perSlot = slots.find((slot) => slot.contextSize)?.contextSize ?? null;
+  const contextSetting = serve.mtplxSettings?.context_window ?? (settings.ctx as number | undefined) ?? serve.mlxSettings?.contextLength;
+  if (perSlot && slots.length > 1) add('Context per slot', perSlot);
+  else add('Context', perSlot ?? contextSetting);
+  if (serve.runtime === 'llama-cpp') add('Parallel slots', slots.length || (settings.parallel as number | undefined));
+  add('GPU layers', settings.n_gpu_layers);
+  const k = settings.cache_type_k ?? settings.cache_type;
+  const v = settings.cache_type_v ?? settings.cache_type;
+  if (k || v) add('KV cache', k === v ? k : `K ${k ?? 'f16'} · V ${v ?? 'f16'}`);
+  add('Flash attention', settings.flash_attn);
+  if (settings.spec_type && settings.spec_type !== 'none') add('Speculative', settings.spec_type);
+  add('Batch', settings.batch_size && settings.ubatch_size ? `${settings.batch_size} / ${settings.ubatch_size}` : settings.batch_size);
+  add('Threads', settings.threads);
+  if (serve.mtplxSettings?.depth) add('MTP depth', serve.mtplxSettings.depth);
+  if (serve.runtime === 'mtplx') add('Server', mtplxHostLabel(serve));
+  // Identifiers, not quantities: no thousands separators.
+  add('Port', String(serve.port));
+  if (serve.pid != null) add('Process', String(serve.pid));
+  return rows;
+}
+
+function launchSection(serve: ServeRecord): { element: HTMLElement; update: (activity: ServeActivity | undefined) => void } {
+  const section = el('section', 'models-launch');
+  section.setAttribute('aria-label', 'Launch settings');
+  const head = el('header', 'models-session__section-head');
+  head.append(
+    el('h4', 'models-session__section-title', 'Launch settings'),
+    iconButton('settings-sliders', 'Inspect launch settings', () => showServeInInspector(serve.id), 'models-launch__inspect'),
   );
+  const list = el('dl', 'models-launch__list');
+  const path = el('p', 'models-launch__path', serve.modelPath.split(/[\\/]/).filter(Boolean).at(-1) ?? serve.modelPath);
+  path.title = serve.modelPath;
+  section.append(head, list, path);
+  let shown = '';
+  return {
+    element: section,
+    update(activity) {
+      const rows = launchRows(serve, activity);
+      const key = JSON.stringify(rows);
+      if (key === shown) return;
+      shown = key;
+      list.replaceChildren(...rows.flatMap(([label, value]) => [el('dt', undefined, label), el('dd', undefined, value)]));
+    },
+  };
+}
 
-  const head = el('div', 'models-loaded__head');
-  const dot = el('span', 'models-dot models-dot--running models-loaded__live-dot');
-  dot.setAttribute('aria-hidden', 'true');
-  head.append(dot);
-  for (const chipEl of activityChips(activity)) head.appendChild(chipEl);
-  head.appendChild(el('span', 'models-loaded__name', serve.modelLabel));
-
-  const actions = el('div', 'models-loaded__actions');
-  const copyId = iconButton('copy', 'Copy model identifier', (): void => {
-    void copyText(serve.modelLabel, copyId);
-  });
-  const copyCurl = iconButton('code-simple', 'Copy a cURL request', (): void => {
-    const curl = [
-      `curl ${serve.baseUrl}/v1/chat/completions \\`,
+function connectionSection(serve: ServeRecord): HTMLElement {
+  const block = el('section', 'models-server-connection');
+  block.setAttribute('aria-label', 'Connection');
+  block.dataset.serveId = serve.id;
+  const root = serve.baseUrl.replace(/\/+$/, '').replace(/\/v1$/, '');
+  const head = el('header', 'models-session__section-head');
+  head.append(el('h4', 'models-session__section-title', 'Connection'));
+  const fields = el('dl', 'models-server-connection__fields');
+  for (const [name, field] of [
+    ['Base URL', copyField(`${root}/v1`, 'Copy server URL')],
+    ['Model id', copyField(serve.modelLabel, 'Copy connection model identifier')],
+  ] as const) {
+    const cell = el('dd');
+    cell.append(field);
+    fields.append(el('dt', undefined, name), cell);
+  }
+  const actions = el('div', 'models-server-connection__actions');
+  const curl = textButton('Copy cURL', () => {
+    void copyText([
+      `curl ${root}/v1/chat/completions \\`,
       `  -H "Content-Type: application/json" \\`,
       `  -d '{"model":"${serve.modelLabel}","messages":[{"role":"user","content":"Hello"}]}'`,
-    ].join('\n');
-    void copyText(curl, copyCurl);
+    ].join('\n'), curl);
   });
-  actions.append(
-    copyId,
-    copyCurl,
-    textButton(
-      'Eject',
-      () => {
-        void unloadServe(serve.id).catch((err: unknown) => {
-          setStatus('err', err instanceof Error ? err.message : 'Eject failed');
-        });
-      },
-      'danger',
-    ),
-  );
-  head.appendChild(actions);
-  card.appendChild(head);
-
-  card.appendChild(loadedFacts(serve));
-  const telemetry = createRuntimeTelemetry();
-  telemetryByCard.set(card, telemetry);
-  telemetry.update(activity, overlay);
-  card.append(telemetry.element);
-
-  if (activity?.mtplx) {
-    const details = el('details', 'models-advanced');
-    details.append(el('summary', 'models-advanced__summary', 'MTPLX performance details'));
-    details.append(el('pre', 'models-muted', performanceDetails(activity)));
-    details.addEventListener('click', (event) => event.stopPropagation());
-    card.append(details);
-  }
-
-  card.appendChild(copyField(serve.baseUrl, 'Copy base URL'));
-
-  makeServeCardSelectable(card, serve.id);
-  return card;
+  curl.prepend(icon('code-simple'));
+  actions.append(endpointsControl(root), curl);
+  block.append(head, fields, actions);
+  return block;
 }
 
-/** Static facts about the serve. Live figures belong to the telemetry block, not here. */
-function loadedFacts(serve: ServeRecord): HTMLElement {
-  const meta = el('div', 'models-loaded__facts');
-  const runtime = runtimeDisplayName(serve.runtime);
-  const facts = [serve.runtime === 'mtplx' && serve.mtplxVersion ? `${runtime} ${serve.mtplxVersion}` : runtime];
-  if (serve.runtime === 'mtplx') facts.push(mtplxHostLabel(serve));
-  const settings = serve.llamaSettings as
-    | { ctx?: number; parallel?: number; spec_type?: string }
-    | null;
-  const context = serve.mtplxSettings?.context_window ?? settings?.ctx ?? serve.mlxSettings?.contextLength;
-  if (context) facts.push(`${formatCount(context)} context`);
-  if (serve.mtplxSettings?.depth) facts.push(`MTP depth ${serve.mtplxSettings.depth}`);
-  if (settings?.parallel) facts.push(`${settings.parallel} parallel`);
-  if (settings?.spec_type && settings.spec_type !== 'none') facts.push(settings.spec_type);
-  facts.push(`port ${serve.port}`, `up ${formatElapsed(serve.startedAt)}`);
-  meta.append(...facts.map((fact) => el('span', 'models-loaded__fact', fact)));
-  return meta;
+function identityFacts(serve: ServeRecord | undefined): string[] {
+  if (!serve) return [];
+  const facts = [serve.runtime === 'mtplx' && serve.mtplxVersion ? `MTPLX ${serve.mtplxVersion}` : runtimeDisplayName(serve.runtime)];
+  const model = libraryModelForServe(serve);
+  if (model?.quant) facts.push(model.quant);
+  if (model?.paramsB) facts.push(formatParams(model.paramsB));
+  if (model?.sizeBytes) facts.push(`${(model.sizeBytes / 1e9).toFixed(1)} GB`);
+  return facts;
+}
+
+function sessionHead(entry: SessionEntry): { element: HTMLElement; patch: () => void } {
+  const serve = entry.serve;
+  const head = el('header', 'models-session__head');
+  const identity = el('div', 'models-session__identity');
+  const name = el('h3', 'models-session__name', entryName(entry));
+  name.title = entryName(entry);
+  const facts = el('p', 'models-session__facts');
+  for (const fact of identityFacts(serve)) facts.append(el('span', undefined, fact));
+  const uptime = el('span', 'models-session__uptime');
+  if (entry.kind === 'running') facts.append(uptime);
+  identity.append(name, facts);
+
+  const actions = el('div', 'models-session__actions');
+  if (entry.kind === 'running') {
+    const copyId = iconButton('copy', 'Copy model identifier', () => void copyText(entry.serve.modelLabel, copyId));
+    actions.append(
+      copyId,
+      textButton('Eject', () => void unloadServe(entry.serve.id).catch(reportError('Eject failed')), 'danger'),
+    );
+  } else if (entry.kind === 'loading') {
+    if (entry.load.error && serve && isRetryableServeStatus(serve.status)) {
+      actions.append(textButton(retryLabelForServe(serve), () => void retryServe(serve).catch(reportError('Retry failed')), 'primary'));
+    }
+    actions.append(textButton(entry.load.error ? 'Clear' : 'Cancel', () => {
+      void unloadServe(entry.load.serveId).catch(reportError(entry.load.error ? 'Clear failed' : 'Cancel failed'));
+    }));
+  } else {
+    if (isRetryableServeStatus(entry.serve.status)) {
+      actions.append(textButton(retryLabelForServe(entry.serve), () => void retryServe(entry.serve).catch(reportError('Retry failed')), 'primary'));
+    }
+    actions.append(entry.serve.status === 'unhealthy'
+      ? textButton('Eject', () => void unloadServe(entry.serve.id).catch(reportError('Eject failed')), 'danger')
+      : textButton('Clear', () => void unloadServe(entry.serve.id).catch(reportError('Clear failed'))));
+  }
+  head.append(identity, actions);
+  const patch = (): void => {
+    if (entry.kind === 'running') setText(uptime, `up ${formatUptime(entry.serve.startedAt)}`);
+  };
+  patch();
+  return { element: head, patch };
+}
+
+function sessionDetail(entry: SessionEntry, tabbed: boolean): HTMLElement {
+  const section = el('section', 'models-session');
+  section.id = 'modelsServerSession';
+  section.dataset.serveId = entry.id;
+  section.dataset.kind = entry.kind;
+  if (tabbed) {
+    section.setAttribute('role', 'tabpanel');
+    section.setAttribute('aria-labelledby', `modelsServerTab-${entry.id}`);
+  } else {
+    section.setAttribute('aria-label', entryName(entry));
+  }
+  const head = sessionHead(entry);
+  section.append(head.element);
+
+  if (entry.kind === 'loading') {
+    const body = loadingBody(entry);
+    section.append(body.element);
+    detailPatcher = () => { head.patch(); body.patch(); };
+    return section;
+  }
+  if (entry.kind === 'attention') {
+    const failure = serveFailureBlock(entry.serve);
+    if (failure) section.append(failure);
+    else {
+      const bits: string[] = [runtimeDisplayName(entry.serve.runtime)];
+      if (entry.serve.exitCode != null) bits.push(`exit ${entry.serve.exitCode}`);
+      if (entry.serve.failure?.code && entry.serve.failure.code !== 'unknown') bits.push(entry.serve.failure.code);
+      if (entry.serve.error) bits.push(entry.serve.error);
+      section.append(el('p', 'models-session__note', bits.join(' · ')));
+    }
+    detailPatcher = head.patch;
+    return section;
+  }
+
+  const serve = entry.serve;
+  const grid = el('div', 'models-session__grid');
+  const primary = el('div', 'models-session__primary');
+  const live = createRuntimeTelemetry(serve.id);
+  const slots = slotsSection();
+  const requests = requestsSection(serve);
+  primary.append(live.element, slots.element, requests.element);
+
+  let details: HTMLElement | null = null;
+  let detailsText: HTMLElement | null = null;
+  const side = el('aside', 'models-session__side');
+  const launch = launchSection(serve);
+  side.append(connectionSection(serve), launch.element);
+  if (getModelsState().activity.get(serve.id)?.mtplx) {
+    details = el('details', 'models-advanced');
+    details.append(el('summary', 'models-advanced__summary', 'MTPLX performance details'));
+    detailsText = el('pre', 'models-muted');
+    details.append(detailsText);
+    side.append(details);
+  }
+  grid.append(primary, side);
+  section.append(grid);
+
+  detailPatcher = () => {
+    const overlay = getInFlightPromptOverlay();
+    const activity = activityForLoadedServe(serve, getModelsState().activity.get(serve.id), overlay);
+    head.patch();
+    live.update(activity, overlay);
+    slots.update(occupancy(activity));
+    requests.update(activity);
+    launch.update(activity);
+    if (detailsText && activity?.mtplx) setText(detailsText, performanceDetails(activity));
+  };
+  detailPatcher();
+  return section;
 }
 
 function performanceDetails(activity: ServeActivity): string {
@@ -575,103 +784,27 @@ function performanceDetails(activity: ServeActivity): string {
   }, null, 2);
 }
 
-/** Keep buttons, disclosures and busy spinners mounted through telemetry ticks. */
-function patchLoadedCard(card: HTMLElement, serve: ServeRecord): void {
-  const overlay = getInFlightPromptOverlay();
-  const activity = activityForLoadedServe(serve, getModelsState().activity.get(serve.id), overlay);
-  const head = card.querySelector('.models-loaded__head')!;
-  const existing = Array.from(head.querySelectorAll<HTMLElement>('.models-loaded__state'));
-  const next = activityChips(activity);
-  next.forEach((chipEl, index) => {
-    const current = existing[index];
-    if (!current) head.insertBefore(chipEl, head.querySelector('.models-loaded__name'));
-    else if (current.className !== chipEl.className) current.replaceWith(chipEl);
-    else if (current.firstChild?.textContent !== chipEl.firstChild?.textContent) {
-      current.firstChild!.textContent = chipEl.firstChild!.textContent;
-    }
-  });
-  existing.slice(next.length).forEach((chipEl) => chipEl.remove());
+/* ---------------------------------------------------------------- empty */
 
-  const facts = card.querySelector('.models-loaded__facts')!;
-  const nextFacts = loadedFacts(serve);
-  const factChips = Array.from(nextFacts.children);
-  factChips.forEach((chipEl, index) => {
-    const current = facts.children[index];
-    if (!current) facts.appendChild(chipEl);
-    else if (current.textContent !== chipEl.textContent) current.textContent = chipEl.textContent;
-  });
-  while (facts.children.length > factChips.length) facts.lastElementChild!.remove();
-  const details = card.querySelector('details pre');
-  const text = activity?.mtplx ? performanceDetails(activity) : '';
-  if (details && details.textContent !== text) details.textContent = text;
-  telemetryByCard.get(card)?.update(activity, overlay);
+function emptySession(): HTMLElement {
+  const empty = el('section', 'models-server-empty');
+  empty.append(
+    el('h3', 'models-server-empty__title', 'No model is running'),
+    el('p', undefined, 'Load a local model to serve your chats and agents. It also answers OpenAI-compatible requests from other tools on this machine.'),
+  );
+  const actions = el('div', 'models-server-empty__actions');
+  actions.append(
+    textButton('My models', () => void import('../models-page').then((m) => m.openModels('installed')), 'primary'),
+    textButton('Discover models', () => void import('../models-page').then((m) => m.openModels('recommend'))),
+  );
+  empty.append(actions);
+  return empty;
 }
 
-/** Crashed / unhealthy / error — distinct from Stopped (user eject) and load Failed. */
-function attentionCard(serve: ServeRecord): HTMLElement {
-  const card = el('article', `models-loaded is-${serve.status}`);
-  card.dataset.serveId = serve.id;
-  const head = el('div', 'models-loaded__head');
-  const toneClass =
-    serve.status === 'unhealthy'
-      ? 'is-unhealthy'
-      : serve.status === 'crashed'
-        ? 'is-crashed'
-        : 'is-error';
-  head.appendChild(el('span', `models-loaded__state ${toneClass}`, serveStatusLabel(serve.status)));
-  head.appendChild(el('span', 'models-loaded__name', serve.modelLabel));
-
-  const actions = el('div', 'models-loaded__actions');
-  if (isRetryableServeStatus(serve.status)) {
-    actions.appendChild(
-      textButton(
-        retryLabelForServe(serve),
-        () => {
-          void retryServe(serve).catch((err: unknown) => {
-            setStatus('err', err instanceof Error ? err.message : 'Retry failed');
-          });
-        },
-        'primary',
-      ),
-    );
-  }
-  if (serve.status === 'error' || serve.status === 'crashed') {
-    actions.appendChild(
-      textButton('Clear', () => {
-        void unloadServe(serve.id).catch((err: unknown) => {
-          setStatus('err', err instanceof Error ? err.message : 'Clear failed');
-        });
-      }),
-    );
-  } else if (serve.status === 'unhealthy') {
-    actions.appendChild(
-      textButton(
-        'Eject',
-        () => {
-          void unloadServe(serve.id).catch((err: unknown) => {
-            setStatus('err', err instanceof Error ? err.message : 'Eject failed');
-          });
-        },
-        'danger',
-      ),
-    );
-  }
-  head.appendChild(actions);
-  card.appendChild(head);
-
-  const failure = serveFailureBlock(serve);
-  if (failure) {
-    card.appendChild(failure);
-  } else {
-    const bits: string[] = [serve.runtime];
-    if (serve.exitCode != null) bits.push(`exit ${serve.exitCode}`);
-    if (serve.failure?.code && serve.failure.code !== 'unknown') bits.push(serve.failure.code);
-    if (serve.error) bits.push(serve.error);
-    card.appendChild(el('p', 'models-loaded__meta', bits.join(' · ')));
-  }
-
-  makeServeCardSelectable(card, serve.id);
-  return card;
+/** `CSS.escape` with a fallback — happy-dom and older runtimes may omit it. */
+function cssEscape(value: string): string {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') return CSS.escape(value);
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
 function endpointsControl(baseUrl: string | null): HTMLElement {
@@ -732,23 +865,6 @@ function endpointsControl(baseUrl: string | null): HTMLElement {
   return control;
 }
 
-function paintRuntimeSnapshot(host: HTMLElement, serve: ServeRecord | null): void {
-  if (!serve) {
-    host.textContent = 'Select a loaded model to see its launch settings.';
-    return;
-  }
-  const pairs: Array<[string, unknown]> = [
-    ['Runtime', serve.runtime], ['Model', serve.modelLabel], ['Port', serve.port],
-    ['Server owner', serve.runtime === 'mtplx' ? mtplxHostLabel(serve) : undefined], ['Runtime version', serve.mtplxVersion],
-    ['Context', serve.llamaSettings?.ctx ?? serve.mlxSettings?.contextLength ?? serve.mtplxSettings?.context_window],
-    ['Parallel slots', serve.llamaSettings?.parallel], ['GPU layers', serve.llamaSettings?.n_gpu_layers],
-    ['Cache type', serve.llamaSettings?.cache_type], ['Flash attention', serve.llamaSettings?.flash_attn],
-  ];
-  host.textContent = pairs.flatMap(([label, value]) =>
-    typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'
-      ? [`${label}  ${value}`] : []).join('\n');
-}
-
 function logsBlock(serves: ServeRecord[]): HTMLElement {
   const block = el('section', 'models-logs');
 
@@ -788,8 +904,6 @@ function logsBlock(serves: ServeRecord[]): HTMLElement {
     logBuffer = '';
     renderLogBody();
   });
-  copy.append(el('span', 'models-logs__control-label', 'Copy recent log'));
-  clear.append(el('span', 'models-logs__control-label', 'Clear view'));
   controls.append(copy, clear, scrollBtn);
   head.appendChild(controls);
   block.appendChild(head);
@@ -800,136 +914,73 @@ function logsBlock(serves: ServeRecord[]): HTMLElement {
   body.setAttribute('aria-label', 'Runtime log output');
   body.tabIndex = 0;
   block.appendChild(body);
-  const snapshot = el('details', 'models-runtime-snapshot');
-  const snapshotBody = el('pre', 'models-runtime-snapshot__body');
-  paintRuntimeSnapshot(snapshotBody, preferredLogServe(serves) ?? null);
-  snapshot.append(el('summary', undefined, 'Runtime snapshot'), snapshotBody);
-  block.append(snapshot);
   return block;
 }
 
-/** Redraw Local Server from store state. */
+/* ---------------------------------------------------------------- render */
+
+function serveKey(serve: ServeRecord | undefined): unknown {
+  if (!serve) return null;
+  return [
+    serve.id, serve.status, serve.runtime, serve.ownership, serve.mtplxHost, serve.mtplxVersion,
+    serve.modelLabel, serve.modelPath, serve.port, serve.baseUrl, serve.startedAt, serve.pid,
+    serve.llamaSettings, serve.mlxSettings, serve.mtplxSettings, serve.error, serve.exitCode, serve.failure,
+  ];
+}
+
+/** Redraw Local Server from store state; live ticks patch the mounted nodes. */
 export function render(): void {
   const host = mount();
   if (!host) return;
 
   const state = getModelsState();
   host.classList.add('models-server');
+  const entries = sessionEntries();
+  const selected = selectedEntry(entries);
+  const logServes = dedupeServes([...runningServes(), ...attentionServes()]);
   const nextKey = JSON.stringify({
-    serves: state.serves.map((serve) => ({
-      id: serve.id,
-      status: serve.status,
-      runtime: serve.runtime,
-      ownership: serve.ownership,
-      mtplxHost: serve.mtplxHost,
-      mtplxVersion: serve.mtplxVersion,
-      modelLabel: serve.modelLabel,
-      modelPath: serve.modelPath,
-      port: serve.port,
-      baseUrl: serve.baseUrl,
-      startedAt: serve.startedAt,
-      llamaSettings: serve.llamaSettings,
-      mlxSettings: serve.mlxSettings,
-      mtplxSettings: serve.mtplxSettings,
-      error: serve.error,
-      exitCode: serve.exitCode,
-      failure: serve.failure,
-      performanceDetails: Boolean(state.activity.get(serve.id)?.mtplx),
-    })),
-    loads: state.loads.map((load) => [load.serveId, load.error]),
+    entries: entries.map((entry) => [entry.kind, entry.id, entry.kind === 'loading' ? entry.load.error : null, serveKey(entry.serve)]),
+    selected: selected?.id ?? null,
+    performanceDetails: selected?.kind === 'running' && Boolean(state.activity.get(selected.id)?.mtplx),
+    library: selected?.serve ? libraryModelForServe(selected.serve)?.id ?? null : null,
+    logs: logServes.map((serve) => [serve.id, serve.modelLabel]),
   });
+
   if (renderedHost === host && host.childElementCount && structureKey === nextKey) {
-    tryPatchInFlightLoads(host, state.loads, state.serves);
-    for (const serve of runningServes().filter((row) => row.status === 'running')) {
-      const card = host.querySelector<HTMLElement>(`.models-loaded[data-serve-id="${cssEscape(serve.id)}"]`);
-      if (card) patchLoadedCard(card, serve);
-    }
-    for (const card of host.querySelectorAll<HTMLElement>('.models-loaded[data-serve-id]')) {
-      card.classList.toggle('is-selected', card.dataset.serveId === state.selectedServeId);
-    }
-    const connection = host.querySelector<HTMLElement>('.models-server-connection');
-    if (connection && connection.dataset.serveId !== (connectionServe(runningServes())?.id ?? '')) {
-      connection.replaceWith(connectionBlock(runningServes()));
-    }
-    bindLogStream(preferredLogServe(dedupeServes([...runningServes(), ...attentionServes()])) ?? null);
+    for (const patch of tabPatchers.values()) patch();
+    detailPatcher?.();
+    bindLogStream(preferredLogServe(logServes, selected?.id) ?? null);
     return;
   }
   renderedHost = host;
   structureKey = nextKey;
+  tabPatchers = new Map();
+  detailPatcher = null;
+  forgetRuntimeTrace(new Set(state.serves.map((serve) => serve.id)));
 
-  const serves = runningServes();
-  const running = serves.filter((s) => s.status === 'running');
-  const attention = attentionServes();
-  const loadIds = new Set(state.loads.map((l) => l.serveId));
   const endpointsOpen = host.querySelector('.models-endpoints__popover:popover-open') != null;
-  const snapshotOpen = host.querySelector<HTMLDetailsElement>('.models-runtime-snapshot')?.open ?? false;
-  const focusedEndpoint = host.querySelector('.models-endpoints button:focus');
-  const endpointFocus = focusedEndpoint?.getAttribute('aria-label') ?? focusedEndpoint?.textContent;
+  const detailsOpen = host.querySelector<HTMLDetailsElement>('.models-session details')?.open ?? false;
+  const focusedTab = (document.activeElement as HTMLElement | null)?.closest?.('.models-server-tab') as HTMLElement | null;
+  const focusedTabId = host.contains(focusedTab) ? focusedTab?.dataset.serveId : undefined;
 
   const fragment = document.createDocumentFragment();
-  fragment.appendChild(statusBar(serves));
+  fragment.appendChild(statusBar(entries));
 
-  const dashboard = el('div', 'models-server-dashboard');
-  const loadedBlock = el('section', 'models-block models-server-sessions');
-  const sessionsHead = el('header', 'models-server-sessions__head');
-  sessionsHead.append(
-    el('h3', 'models-server-section-title', 'Sessions'),
-    el('span', 'models-server-sessions__hint', 'Select a model to inspect its settings and log'),
-  );
-  loadedBlock.appendChild(sessionsHead);
-  const list = el('div', 'models-loaded-list');
-
-  for (const load of state.loads) {
-    list.appendChild(loadingCard(load, state.serves.find((s) => s.id === load.serveId)));
-  }
-  for (const serve of running) {
-    list.appendChild(loadedCard(serve));
-  }
-  for (const serve of attention) {
-    if (serve.status === 'error' && loadIds.has(serve.id)) continue;
-    if (
-      serves.some(
-        (s) => isLiveServeStatus(s.status) && s.modelPath === serve.modelPath && s.id !== serve.id,
-      )
-    ) {
-      continue;
-    }
-    list.appendChild(attentionCard(serve));
-  }
-
-  if (!list.childElementCount) {
-    const empty = el('div', 'models-server-stopped');
-    empty.append(el('strong', undefined, 'No model is running on this device'), el('p', undefined, 'Load a local model to serve chats and OpenAI-compatible requests from Minnow.'));
-    const actions = el('div', 'models-server-stopped__actions');
-    actions.append(
-      textButton('My models', () => void import('../models-page').then((m) => m.openModels('installed'))),
-      textButton('Discover models', () => void import('../models-page').then((m) => m.openModels('recommend'))),
-    );
-    empty.append(actions);
-    list.append(empty);
-  }
-  loadedBlock.appendChild(list);
-  dashboard.append(loadedBlock, connectionBlock(serves));
-  fragment.appendChild(dashboard);
-
-  const logServes = dedupeServes([...serves, ...attention]);
+  const main = el('div', 'models-server-main');
+  if (entries.length > 1) main.append(sessionStrip(entries, selected));
+  main.append(selected ? sessionDetail(selected, entries.length > 1) : emptySession());
+  fragment.appendChild(main);
   fragment.appendChild(logsBlock(logServes));
 
   host.replaceChildren(fragment);
-  if (snapshotOpen) {
-    const snapshot = host.querySelector<HTMLDetailsElement>('.models-runtime-snapshot');
-    if (snapshot) snapshot.open = true;
+  if (detailsOpen) {
+    const details = host.querySelector<HTMLDetailsElement>('.models-session details');
+    if (details) details.open = true;
   }
-  if (endpointsOpen) {
-    host.querySelector<HTMLElement>('.models-endpoints__popover')?.showPopover();
-    if (endpointFocus) {
-      const copyButton = Array.from(host.querySelectorAll<HTMLButtonElement>('.models-endpoints button'))
-        .find((button) => (button.getAttribute('aria-label') ?? button.textContent) === endpointFocus);
-      copyButton?.focus();
-    }
-  }
+  if (endpointsOpen) host.querySelector<HTMLElement>('.models-endpoints__popover')?.showPopover();
+  if (focusedTabId) host.querySelector<HTMLElement>(`.models-server-tab[data-serve-id="${cssEscape(focusedTabId)}"]`)?.focus();
 
-  bindLogStream(preferredLogServe(logServes) ?? null);
+  bindLogStream(preferredLogServe(logServes, selected?.id) ?? null);
   renderLogBody();
 }
 
@@ -965,6 +1016,8 @@ export function teardownServerSection(): void {
   renderedLogBody = null;
   renderedLogBuffer = null;
   logBuffer = '';
+  tabPatchers = new Map();
+  detailPatcher = null;
   document.getElementById('modelsLogBody')?.replaceChildren();
   mount()?.querySelector<HTMLElement>('.models-endpoints__popover:popover-open')?.hidePopover();
   logUnsub?.();

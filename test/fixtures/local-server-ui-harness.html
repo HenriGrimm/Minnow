@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en" data-theme="swamp-dark" class="mn-graphite-apps">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local server UI fixture</title>
+  <link rel="stylesheet" href="/src/styles/tokens.css">
+  <link rel="stylesheet" href="/src/styles/icons.css">
+  <link rel="stylesheet" href="/src/styles/surface-icon.css">
+  <link rel="stylesheet" href="/src/styles/models-page.css">
+  <link rel="stylesheet" href="/src/styles/models-workspace.css">
+  <link rel="stylesheet" href="/src/styles/models-inspector.css">
+  <link rel="stylesheet" href="/src/styles/models-graphite.css">
+  <link rel="stylesheet" href="/src/styles/models-server.css">
+  <link rel="stylesheet" href="/src/styles/graphite-apps.css">
+  <link rel="stylesheet" href="/src/styles/graphite-workspace.css">
+  <style>
+    :root { --font-ui: Geist, system-ui; --font-mono: 'Geist Mono', ui-monospace, monospace; --radius-sm: 6px; --radius-md: 10px; }
+    body { margin: 0; height: 100dvh; overflow: hidden; background: var(--mn-graphite-ground, var(--mn-bg)); color: var(--mn-fg); font: 14px var(--font-ui); }
+    .fixture-controls { height: 40px; display: flex; align-items: center; gap: 12px; padding: 0 16px; font-size: 12px; }
+    .fixture-stage { display: grid; grid-template-columns: 248px minmax(0, 1fr); height: calc(100dvh - 40px); }
+    .fixture-rail { display: flex; flex-direction: column; justify-content: flex-end; padding: 8px; border-right: 1px solid var(--mn-border); background: var(--mn-surface-0); }
+    .fixture-stage { grid-template-rows: minmax(0, 1fr); }
+    #modelsView { display: flex; height: auto; min-width: 0; min-height: 0; }
+    #modelsSection-server { display: flex; flex: 1; min-width: 0; min-height: 0; }
+    @media (max-width: 700px) { .fixture-stage { grid-template-columns: minmax(0, 1fr); } .fixture-rail { display: none; } }
+  </style>
+</head>
+<body>
+  <div class="fixture-controls">
+    <span>Local server fixture</span>
+    <select aria-label="Fixture theme"><option value="swamp-dark">Dark</option><option value="swamp-light">Light</option><option value="ocean-dark">Ocean dark</option></select>
+    <select aria-label="Fixture scenario">
+      <option value="multi">Two models, four slots busy</option>
+      <option value="single">One model, one slot</option>
+      <option value="mtplx">MTPLX</option>
+      <option value="loading">Loading</option>
+      <option value="crashed">Crashed</option>
+      <option value="empty">Nothing loaded</option>
+    </select>
+    <label><input type="checkbox" aria-label="Pause simulation"> Pause</label>
+  </div>
+  <div class="fixture-stage">
+    <aside class="fixture-rail" aria-label="Sidebar"></aside>
+    <div id="modelsView" class="models-page is-open">
+      <section id="modelsSection-server" class="models-section models-section--flush is-active">
+        <div id="modelsServerBody" class="models-surface"></div>
+      </section>
+    </div>
+  </div>
+  <script type="module">
+    import { getModelsState } from '/src/ui/models/store.ts';
+    import { render } from '/src/ui/models/server-panel.ts';
+    import { createLocalModelCard } from '/src/os/local-model-card.ts';
+    import { setInFlightPromptOverlay } from '/src/models/in-flight-prompt.ts';
+
+    window.EventSource = class { onmessage = null; close() {} };
+    window.WebSocket = class { static OPEN = 1; readyState = 0; send() {} close() {} };
+    window.fetch = async () => Response.json({});
+
+    const state = getModelsState();
+    const model = (id, name, extras = {}) => ({ id, name, format: 'GGUF', repoId: 'Fixture/' + name, quant: 'Q4_K_M', paramsB: 9, sizeBytes: 5.6e9, path: '/models/' + name + '.gguf', servable: true, ...extras });
+    state.library = [
+      model('gguf:qwen', 'Qwen3.5-9B-Instruct'),
+      model('mtplx:qwen', 'Qwen3.8-27B', { format: 'MLX', quant: '4-bit', paramsB: 27, sizeBytes: 15.8e9 }),
+    ];
+    const started = Date.now() - 47 * 60_000;
+    const llama = {
+      id: 'serve-qwen', libraryId: 'gguf:qwen', runtime: 'llama-cpp', modelPath: 'C:/Users/me/.minnow/models/Qwen3.5-9B-Instruct-Q4_K_M.gguf',
+      modelLabel: 'Qwen3.5-9B-Instruct', status: 'running', baseUrl: 'http://127.0.0.1:8085', port: 8085, pid: 41820,
+      providerId: 'llama-cpp-local', startedAt: started, runId: 'run-1', error: null, stoppedAt: null,
+      llamaSettings: { ctx: 131072, parallel: 4, n_gpu_layers: 99, cache_type: 'q8_0', flash_attn: 'on', batch_size: 2048, ubatch_size: 512 },
+    };
+    const mtplx = {
+      id: 'serve-mtplx', libraryId: 'mtplx:qwen', runtime: 'mtplx', mtplxVersion: '0.6.2', mtplxHost: 'minnow', modelPath: '/Users/me/.cache/mtplx/Qwen3.8-27B',
+      modelLabel: 'Qwen3.8-27B', status: 'running', baseUrl: 'http://127.0.0.1:8086', port: 8086, pid: 41901,
+      providerId: 'mtplx-local', startedAt: started + 20 * 60_000, runId: 'run-2', error: null, stoppedAt: null,
+      mtplxSettings: { context_window: 65536, depth: 3 },
+    };
+
+    // Four llama.cpp slots following a scripted day at the bench.
+    const slots = [
+      { ctx: 32768, held: 6200, task: 1, mode: 'prompt', done: 0, total: 22000, out: 0, phaseAt: 0 },
+      { ctx: 32768, held: 24800, task: 2, mode: 'gen', done: 0, total: 0, out: 410, phaseAt: 0 },
+      { ctx: 32768, held: 9100, task: 3, mode: 'idle', done: 0, total: 0, out: 0, phaseAt: 0 },
+      { ctx: 32768, held: 31200, task: 4, mode: 'gen', done: 0, total: 0, out: 1880, phaseAt: 0 },
+    ];
+    let totals = { promptTokens: 1_284_000, promptSeconds: 1061, generatedTokens: 96_400, generatedSeconds: 2290, draftTokens: 0, acceptedTokens: 0 };
+    let lastRequest = { slot: 2, promptTokens: 3100, cachedTokens: 18400, outputTokens: 642, promptTokS: 1318, decodeTokS: 43.6, finishedAt: Date.now() - 38_000 };
+    let mtplxPhase = { phase: 'generating', done: 0, total: 18000, out: 120 };
+    let scenario = 'multi';
+    let paused = false;
+
+    function llamaActivity(count) {
+      const now = Date.now();
+      const view = slots.slice(0, count).map((slot, id) => {
+        const busy = slot.mode !== 'idle';
+        return {
+          id, taskId: slot.task, state: slot.mode === 'gen' ? 'generating' : slot.mode === 'prompt' ? 'prompt' : 'idle',
+          promptProcessed: slot.mode === 'prompt' ? slot.done : 0, promptCached: 0, decoded: slot.mode === 'gen' ? slot.out : 0,
+          remaining: slot.mode === 'gen' ? 2000 : null,
+          tokensPerSecond: slot.mode === 'gen' ? 38 + Math.sin(now / 900 + id) * 6 : null,
+          promptTokensPerSecond: slot.mode === 'prompt' ? 1240 + Math.sin(now / 700) * 60 : null,
+          contextSize: slot.ctx, contextUsed: Math.min(slot.ctx, slot.held + (slot.mode === 'prompt' ? slot.done : 0) + (slot.mode === 'gen' ? slot.out : 0)),
+        };
+      });
+      return { serveId: llama.id, modelLabel: llama.modelLabel, libraryId: llama.libraryId, updatedAt: now, available: true, stale: false, queued: count > 1 && Math.floor(now / 6000) % 3 === 0 ? 2 : 0, slots: view, totals, lastRequest };
+    }
+
+    function mtplxActivity() {
+      const live = mtplxPhase.phase === 'prompt'
+        ? { phase: 'prompt', promptTotal: mtplxPhase.total, promptDone: mtplxPhase.done, promptTokS: 812, decodeTokS: null, completionTokens: null }
+        : { phase: 'generating', promptTotal: mtplxPhase.total, promptDone: null, promptTokS: null, decodeTokS: 51 + Math.sin(Date.now() / 800) * 4, completionTokens: mtplxPhase.out };
+      return { serveId: mtplx.id, modelLabel: mtplx.modelLabel, libraryId: mtplx.libraryId, updatedAt: Date.now(), available: true, stale: false, queued: 0, slots: [],
+        mtplx: { activeRequests: 1, requestsCompleted: 214, live, latest: { decode_tok_s: 52.4, prefill_tok_s: 806.1, ttft_s: 0.41, cached_tokens: 61200, prompt_tokens: 64010, completion_tokens: 702, accepted_by_depth: [412, 301, 188] } } };
+    }
+
+    function step() {
+      for (const slot of slots) {
+        if (slot.mode === 'prompt') {
+          slot.done += 500;
+          if (slot.done >= slot.total) { slot.held += slot.done; slot.mode = 'gen'; slot.out = 0; }
+        } else if (slot.mode === 'gen') {
+          slot.out += 16;
+          if (slot.out > 900 && slot === slots[0]) {
+            lastRequest = { slot: 0, promptTokens: slot.total, cachedTokens: 6200, outputTokens: slot.out, promptTokS: 1236.4, decodeTokS: 41.8, finishedAt: Date.now() };
+            totals = { ...totals, promptTokens: totals.promptTokens + slot.total, promptSeconds: totals.promptSeconds + 17.8, generatedTokens: totals.generatedTokens + slot.out, generatedSeconds: totals.generatedSeconds + 21.5 };
+            slot.mode = 'idle'; slot.phaseAt = Date.now();
+          }
+        } else if (slot === slots[0] && Date.now() - slot.phaseAt > 4000) {
+          slot.mode = 'prompt'; slot.task += 10; slot.done = 0; slot.held = 6200;
+        }
+      }
+      if (mtplxPhase.phase === 'prompt') {
+        mtplxPhase.done += 400;
+        if (mtplxPhase.done >= mtplxPhase.total) mtplxPhase = { phase: 'generating', done: 0, total: 18000, out: 0 };
+      } else {
+        mtplxPhase.out += 20;
+        if (mtplxPhase.out > 700) mtplxPhase = { phase: 'prompt', done: 0, total: 18000, out: 0 };
+      }
+      const prompting = slots[0].mode === 'prompt' && scenario !== 'mtplx';
+      setInFlightPromptOverlay(prompting ? { serveId: llama.id, libraryId: llama.libraryId, modelLabel: llama.modelLabel, processed: slots[0].done, total: slots[0].total, cache: 0, predictedN: 0 } : null);
+    }
+
+    const card = createLocalModelCard(() => {});
+    document.querySelector('.fixture-rail').append(card.element);
+
+    function paint() {
+      state.activity.clear();
+      if (scenario === 'multi' || scenario === 'single') state.activity.set(llama.id, llamaActivity(scenario === 'single' ? 1 : 4));
+      if (scenario === 'multi' || scenario === 'mtplx') state.activity.set(mtplx.id, mtplxActivity());
+      render();
+      const shown = state.serves.find((serve) => serve.status === 'running') ?? state.serves[0] ?? null;
+      const live = state.serves.filter((serve) => ['running', 'starting', 'unhealthy'].includes(serve.status));
+      card.setServe(shown && ['running', 'starting', 'unhealthy'].includes(shown.status) ? shown : null, Math.max(0, live.length - 1));
+      if (shown) { const sample = state.activity.get(shown.id); if (sample) card.paint(sample); }
+    }
+
+    function setScenario(value) {
+      scenario = value;
+      state.selectedServeId = null;
+      const single = { ...llama, llamaSettings: { ...llama.llamaSettings, ctx: 32768, parallel: 1 } };
+      state.serves = value === 'multi' ? [llama, mtplx]
+        : value === 'single' ? [single]
+          : value === 'mtplx' ? [mtplx]
+            : value === 'loading' ? [{ ...llama, status: 'starting' }]
+              : value === 'crashed' ? [{ ...llama, status: 'crashed', exitCode: 1, error: 'llama-server exited with code 1', failure: { code: 'oom', title: 'Out of GPU memory', detail: 'The model and its 131K context did not fit in 24 GB of VRAM.', fix: 'Lower the context, or offload fewer layers to the GPU.' } }]
+                : [];
+      state.loads = value === 'loading' ? [{ serveId: llama.id, modelId: 'gguf:qwen', phase: 'Loading weights', phaseKey: 'weights', percent: 42, etaMs: 12000, startedAt: Date.now() - 8000, error: null, bytesTotal: 5.6e9 }] : [];
+      paint();
+    }
+
+    document.querySelector('[aria-label="Fixture theme"]').onchange = (event) => { document.documentElement.dataset.theme = event.target.value; };
+    document.querySelector('[aria-label="Fixture scenario"]').onchange = (event) => setScenario(event.target.value);
+    document.querySelector('[aria-label="Pause simulation"]').onchange = (event) => { paused = event.target.checked; };
+    window.fixture = { setScenario, step, paint, pause: (value = true) => { paused = value; } };
+    setScenario(new URLSearchParams(location.search).get('scenario') ?? 'multi');
+    setInterval(() => { if (!paused) { step(); paint(); } }, 400);
+  </script>
+</body>
+</html>

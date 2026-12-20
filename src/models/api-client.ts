@@ -917,6 +917,36 @@ export interface ServeActivitySlot {
   tokensPerSecond: number | null;
   /** Prompt (prefill) rate from consecutive `promptProcessed` samples; null outside prefill. */
   promptTokensPerSecond?: number | null;
+  /** Per-slot context (`n_ctx`). */
+  contextSize?: number | null;
+  /** Tokens the slot holds in its KV cache; idle slots keep their last sequence. */
+  contextUsed?: number | null;
+}
+
+/** Cumulative llama.cpp `/metrics` counters since the runtime loaded. */
+export interface ServeTotals {
+  /** Prompt tokens evaluated; cached prefixes are not counted. */
+  promptTokens: number;
+  promptSeconds: number;
+  generatedTokens: number;
+  generatedSeconds: number;
+  /** Speculative tokens drafted; 0 without speculative decoding. */
+  draftTokens: number;
+  acceptedTokens: number;
+}
+
+/**
+ * The most recent request a llama.cpp slot finished. Counts are exact; rates are
+ * exact when the request ran alone, sampled otherwise, null when neither is known.
+ */
+export interface ServeLastRequest {
+  slot: number;
+  promptTokens: number;
+  cachedTokens: number;
+  outputTokens: number;
+  promptTokS: number | null;
+  decodeTokS: number | null;
+  finishedAt: number;
 }
 
 /** Oldest in-flight MTPLX request; `latest` only describes completed requests. */
@@ -948,6 +978,9 @@ export interface ServeActivity {
    */
   queued: number;
   slots: ServeActivitySlot[];
+  /** Null when the runtime has no `/metrics` (started without `--metrics`). */
+  totals?: ServeTotals | null;
+  lastRequest?: ServeLastRequest | null;
 }
 
 /** Live `/slots` telemetry for every running llama.cpp serve. */

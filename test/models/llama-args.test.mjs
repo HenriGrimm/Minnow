@@ -691,6 +691,8 @@ describe('llama args', () => {
     assert.equal(args.includes('-lv'), false);
     // The activity poller depends on /slots; do not rely on it staying default-on.
     assert.ok(args.includes('--slots'));
+    // Queue depth and since-load throughput come from /metrics, which is off by default.
+    assert.equal(args.filter((token) => token === '--metrics').length, 1);
 
     const pinned = buildLlamaServerArgs({
       modelPath: '/tmp/model.gguf',

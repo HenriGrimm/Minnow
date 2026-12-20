@@ -78,6 +78,7 @@ describe('models local server loading card', () => {
     getModelsState().loads.length = 0;
     getModelsState().serves.length = 0;
     getModelsState().activity.clear();
+    getModelsState().selectedServeId = null;
     globalThis.EventSource = previousEventSource;
     document.body.innerHTML = '';
   });
@@ -91,19 +92,19 @@ describe('models local server loading card', () => {
 
     const spinner = document.querySelector('.models-spinner');
     assert.ok(spinner, 'loading chip should include a spinner');
-    assert.equal(document.querySelector('.models-loaded__state-label')?.textContent, 'Loading');
+    assert.equal(document.querySelector('.models-session__load-label')?.textContent, 'Loading');
 
     getModelsState().loads[0].percent = 42;
     getModelsState().loads[0].phase = 'Loading weights';
     render();
 
     assert.equal(document.querySelector('.models-spinner'), spinner);
-    assert.equal(document.querySelector('.models-loaded__state-label')?.textContent, 'Loading 42%');
+    assert.equal(document.querySelector('.models-session__load-label')?.textContent, 'Loading 42%');
     const fill = document.querySelector('.models-progress__fill') as HTMLElement | null;
     assert.ok(fill);
     assert.equal(fill?.classList.contains('is-indeterminate'), false);
     assert.equal(fill?.style.getPropertyValue('--progress'), '0.42');
-    assert.match(document.querySelector('.models-loaded__meta')?.textContent ?? '', /Loading weights/);
+    assert.match(document.querySelector('.models-session__load-meta')?.textContent ?? '', /Loading weights/);
   });
 
   test('a failed load rebuilds the card instead of patching', async () => {
@@ -119,7 +120,8 @@ describe('models local server loading card', () => {
     render();
 
     assert.equal(document.querySelector('.models-spinner'), null);
-    assert.equal(document.querySelector('.models-loaded__state')?.textContent, 'Failed');
+    assert.match(document.querySelector('.models-session')?.textContent ?? '', /Runtime crashed/);
+    assert.ok(Array.from(document.querySelectorAll('.models-session button')).some((b) => b.textContent === 'Clear'));
   });
 
   test('runId appearing during a patched load reconnects the runtime log stream', async () => {
@@ -223,39 +225,66 @@ describe('models local server loading card', () => {
     state.serves = [serve];
     state.activity.set(serve.id, activity);
     render();
-    const card = document.querySelector('.models-loaded');
-    const spinner = card?.querySelector('.models-spinner');
-    const eject = card?.querySelector<HTMLButtonElement>('.models-btn--danger');
+    const session = document.querySelector('.models-session');
+    const live = session?.querySelector('.models-live');
+    const eject = session?.querySelector<HTMLButtonElement>('.models-btn--danger');
     const log = document.getElementById('modelsLogBody')!;
     log.scrollTop = 37;
     eject!.focus();
 
     activity.slots[0].decoded = 25;
     activity.slots[0].tokensPerSecond = 30;
+    activity.updatedAt += 400;
     state.serves = [{ ...serve }];
     state.selectedServeId = serve.id;
     render();
 
-    assert.equal(document.querySelector('.models-loaded'), card);
-    assert.equal(card?.querySelector('.models-spinner'), spinner);
+    assert.equal(document.querySelector('.models-session'), session);
+    assert.equal(session?.querySelector('.models-live'), live);
     assert.equal(document.activeElement, eject);
     assert.equal(document.getElementById('modelsLogBody'), log);
     assert.equal(log.scrollTop, 37);
-    assert.equal(card?.classList.contains('is-selected'), true);
-    assert.match(card?.querySelector('.models-loaded__state')?.textContent ?? '', /GEN 25 tok/);
-    assert.match(card?.querySelector('.models-runtime-telemetry')?.textContent ?? '', /Generating.*30\.0 tok\/s/);
-    assert.doesNotMatch(card?.querySelector('.models-loaded__facts')?.textContent ?? '', /tok\/s/);
+    assert.match(live?.textContent ?? '', /Generating\s*30\.0\s*tok\/s/);
+    assert.match(session?.querySelector('.models-slot')?.textContent ?? '', /Generating.*25 out · 30\.0 tok\/s/);
+    assert.match(session?.querySelector('.models-slots__summary')?.textContent ?? '', /Slot busy/);
+    assert.doesNotMatch(session?.querySelector('.models-session__facts')?.textContent ?? '', /tok\/s/);
 
     activity.slots[0].state = 'idle';
+    activity.updatedAt += 400;
     render();
-    assert.equal(card?.querySelector('.models-loaded__state')?.textContent, 'Ready');
-    assert.equal(card?.querySelector('.models-spinner'), null);
+    assert.equal(live?.querySelector('.models-live__label')?.textContent, 'Ready');
+    assert.equal(live?.getAttribute('data-phase'), 'idle');
     assert.equal(document.activeElement, eject);
 
     state.serves = [{ ...serve, status: 'stopped' }];
     render();
-    assert.equal(document.querySelector('.models-loaded'), null);
+    assert.equal(document.querySelector('.models-session'), null);
+    assert.ok(document.querySelector('.models-server-empty'));
     assert.match(document.querySelector('.models-status-bar__label')?.textContent ?? '', /Stopped/);
+  });
+
+  test('slot rows show context in use and flag a nearly full slot', async () => {
+    const { render } = await import('../../src/ui/models/server-panel.ts');
+    const { getModelsState } = await import('../../src/ui/models/store.ts');
+    const state = getModelsState();
+    const serve = sampleStartingServe({ status: 'running', llamaSettings: { ctx: 65536, parallel: 2 } });
+    const idle = { taskId: 1, promptProcessed: 0, promptCached: 0, decoded: 0, remaining: null, tokensPerSecond: null, contextSize: 32768 };
+    state.serves = [serve];
+    state.activity.set(serve.id, {
+      serveId: serve.id, modelLabel: serve.modelLabel, libraryId: null,
+      available: true, stale: false, queued: 1, updatedAt: Date.now(),
+      slots: [{ ...idle, id: 0, state: 'idle', contextUsed: 4096 }, { ...idle, id: 1, state: 'generating', decoded: 12, contextUsed: 31000 }],
+      totals: null,
+    });
+    render();
+    const rows = document.querySelectorAll<HTMLElement>('.models-slot');
+    assert.equal(rows.length, 2);
+    assert.match(rows[0].textContent ?? '', /4\.1K cached.*4\.1K \/ 32\.8K/);
+    assert.equal(rows[0].hasAttribute('data-near-full'), false);
+    assert.equal(rows[1].hasAttribute('data-near-full'), true);
+    assert.equal(document.querySelector('.models-slots__summary')?.textContent, '1 of 2 slots busy · 1 queued');
+    assert.match(document.querySelector('.models-launch')?.textContent ?? '', /Context per slot32,768.*Parallel slots2/);
+    assert.match(document.querySelector('.models-requests')?.textContent ?? '', /Reload this model to see queue depth and averages since load/);
   });
 
   test('MTPLX metrics keep performance details expanded', async () => {
@@ -271,30 +300,33 @@ describe('models local server loading card', () => {
     state.serves = [serve];
     state.activity.set(serve.id, activity);
     render();
-    const details = document.querySelector<HTMLDetailsElement>('.models-loaded details')!;
+    const details = document.querySelector<HTMLDetailsElement>('.models-session details')!;
     details.open = true;
     activity.mtplx!.latest = { decode_tok_s: 15, accepted_by_depth: [9] };
     render();
-    assert.equal(document.querySelector('.models-loaded details'), details);
+    assert.equal(document.querySelector('.models-session details'), details);
     assert.equal(details.open, true);
     assert.match(details.querySelector('pre')?.textContent ?? '', /9/);
-    assert.match(document.querySelector('.models-runtime-telemetry__last')?.textContent ?? '', /Last request.*Generation15.0 tok\/s/);
+    assert.match(document.querySelector('.models-requests')?.textContent ?? '', /Last request.*Generation15\.0 tok\/s/);
+    assert.match(document.querySelector('.models-slots')?.textContent ?? '', /Requests.*1 request active/);
   });
 
-  test('a second model completing its load updates the list during another load', async () => {
+  test('a second model completing its load updates the session strip during another load', async () => {
     const { render } = await import('../../src/ui/models/server-panel.ts');
     const { getModelsState } = await import('../../src/ui/models/store.ts');
     const state = getModelsState();
     state.loads = [sampleLoad()];
-    state.serves = [sampleStartingServe(), sampleStartingServe({ id: 'serve-2' })];
+    state.serves = [sampleStartingServe(), sampleStartingServe({ id: 'serve-2', modelLabel: 'Gemma' })];
     render();
+    assert.equal(document.querySelectorAll('.models-server-tab').length, 0, 'one session needs no strip');
     state.serves[1].status = 'running';
     render();
-    assert.equal(document.querySelectorAll('.models-loaded').length, 2);
-    assert.equal(document.querySelectorAll('.models-loaded.is-loading').length, 1);
+    const tabs = Array.from(document.querySelectorAll<HTMLElement>('.models-server-tab'));
+    assert.deepEqual(tabs.map((tab) => tab.dataset.tone), ['loading', 'ready']);
+    assert.equal(document.querySelector('.models-session')?.getAttribute('data-serve-id'), 'serve-2', 'a ready model is shown before a loading one');
   });
 
-  test('keyboard selection follows the session log and connection without remounting telemetry', async () => {
+  test('keyboard selection in the session strip follows the log and connection', async () => {
     const { render } = await import('../../src/ui/models/server-panel.ts');
     const { getModelsState } = await import('../../src/ui/models/store.ts');
     const state = getModelsState();
@@ -303,15 +335,17 @@ describe('models local server loading card', () => {
       id: 'serve-second', status: 'running', modelLabel: 'Second model', port: 8086, baseUrl: 'http://127.0.0.1:8086',
     })];
     render();
-    const card = document.querySelector<HTMLElement>('[data-serve-id="serve-second"].models-loaded')!;
-    const log = document.getElementById('modelsLogBody');
-    card.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const first = document.querySelector<HTMLElement>('.models-server-tab[data-serve-id="serve-load-1"]')!;
+    assert.equal(first.getAttribute('aria-selected'), 'true');
+    first.focus();
+    first.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     assert.equal(state.selectedServeId, 'serve-second');
-    assert.equal(document.querySelector('.models-logs select')?.getAttribute('aria-label'), 'Log source');
+    const second = document.querySelector<HTMLElement>('.models-server-tab[data-serve-id="serve-second"]')!;
+    assert.equal(second.getAttribute('aria-selected'), 'true');
+    assert.equal(document.activeElement, second);
+    assert.equal(document.querySelector('.models-session')?.getAttribute('aria-labelledby'), second.id);
     assert.equal((document.querySelector('.models-logs select') as HTMLSelectElement).value, 'serve-second');
     assert.match(document.querySelector('.models-server-connection')?.textContent ?? '', /127\.0\.0\.1:8086/);
-    assert.equal(document.querySelector('[data-serve-id="serve-second"].models-loaded'), card);
-    assert.equal(document.getElementById('modelsLogBody'), log);
   });
 
   test('a crashed runtime remains available as a log source', async () => {
@@ -320,7 +354,15 @@ describe('models local server loading card', () => {
     getModelsState().serves = [sampleStartingServe({ status: 'crashed', runId: 'crashed-run' })];
     render();
     assert.match(document.querySelector('.models-status-bar__label')?.textContent ?? '', /Crashed/);
-    assert.equal(document.querySelector('.models-server-connection')?.getAttribute('data-serve-id'), '');
+    assert.equal(document.querySelector('.models-server-connection'), null);
+    assert.equal(document.querySelector('.models-session')?.getAttribute('data-kind'), 'attention');
     assert.match(document.getElementById('modelsLogBody')?.textContent ?? '', /Waiting for runtime output/);
   });
+});
+
+test('uptime rolls over into hours and days', async () => {
+  const { formatUptime } = await import('../../src/ui/models/server-panel.ts');
+  const now = 1_000_000_000;
+  assert.equal(formatUptime(now - (3 * 60 + 12) * 60_000, now), '3h 12m');
+  assert.equal(formatUptime(now - (52 * 60) * 60_000, now), '2d 4h');
 });

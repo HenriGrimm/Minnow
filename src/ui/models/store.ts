@@ -177,6 +177,10 @@ export function libraryModelForServe(serve: ServeRecord): LibraryModel | undefin
     const byPath = state.library.find((m) => m.path && normalizeServePath(m.path) === want);
     if (byPath) return byPath;
   }
+  if (serve.libraryId) {
+    const byLibraryId = state.library.find((m) => m.id === serve.libraryId);
+    if (byLibraryId) return byLibraryId;
+  }
   const load = state.loads.find((l) => l.serveId === serve.id);
   if (load?.modelId) {
     const byId = state.library.find((m) => m.id === load.modelId);

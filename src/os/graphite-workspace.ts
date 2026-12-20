@@ -7,22 +7,12 @@ import { isNarrowLayout, NARROW_MQ } from '../ui/mobile-layout';
 import { buildMenuItems, openRegisteredMenu } from '../ui/menu-registry';
 import { closeWorkspaceMenu } from '../ui/workspace-recent-menu';
 import { subscribeModelInventory } from '../models/inventory-events';
-import type { ServeActivity } from '../models/api-client';
-import { subscribeServeActivityFeed } from '../models/serve-activity-feed';
-import { getInFlightPromptOverlay } from '../models/in-flight-prompt';
-import { localModelPhase, type LocalModelPhase } from '../models/local-model-phase';
-import { runtimeDisplayName } from '../models/runtime-names';
+import type { ServeRecord } from '../models/api-client';
+import { getServeActivityMap, subscribeServeActivityFeed } from '../models/serve-activity-feed';
 import { getOsView, subscribeInstances } from './instances';
+import { createLocalModelCard } from './local-model-card';
 import { launchApp, navigateToCodeChat, navigateToCodeDevServers, navigateToCodeMap } from './router';
 import { syncWorkspaceMenubarPlacement } from './workspace-menubar';
-
-const SPARK_SLOTS = 32;
-
-/** `mtplx-inkling-2` reads as `inkling-2`; the runtime is already implied by the serve. */
-function stripRuntimePrefix(label: string, runtime: string): string {
-  const prefix = `${runtime}-`;
-  return label.toLowerCase().startsWith(prefix) && label.length > prefix.length ? label.slice(prefix.length) : label;
-}
 
 function move(element: HTMLElement, target: HTMLElement, before: Element | null = null): void {
   if (element.parentElement !== target) target.insertBefore(element, before);
@@ -92,48 +82,8 @@ export function initGraphiteWorkspace(rail: HTMLElement, menubar: HTMLElement): 
   const workspaceActions = menubar.querySelector<HTMLElement>('.mn-os-workspace-actions');
   const modelsTrigger = workspaceActions?.querySelector<HTMLButtonElement>('[aria-controls="modelsSystemPopover"]');
 
-  const modelCard = document.createElement('button');
-  modelCard.type = 'button';
-  modelCard.className = 'mn-graphite-local-model';
-  modelCard.hidden = true;
-  const modelDot = document.createElement('span');
-  modelDot.className = 'mn-graphite-local-model__dot';
-  modelDot.setAttribute('aria-hidden', 'true');
-  const modelTitle = document.createElement('span');
-  modelTitle.className = 'mn-graphite-local-model__title';
-  const modelLink = createIcon('chevronRight', { size: 12 });
-  modelLink.classList.add('mn-graphite-local-model__link');
-  const modelHead = document.createElement('span');
-  modelHead.className = 'mn-graphite-local-model__head';
-  modelHead.append(modelDot, modelTitle, modelLink);
-  const modelDetail = document.createElement('span');
-  modelDetail.className = 'mn-graphite-local-model__detail';
-  const modelRate = document.createElement('span');
-  modelRate.className = 'mn-graphite-local-model__rate';
-  modelRate.hidden = true;
-  const modelMeta = document.createElement('span');
-  modelMeta.className = 'mn-graphite-local-model__meta';
-  modelMeta.append(modelDetail, modelRate);
-  const svgNs = 'http://www.w3.org/2000/svg';
-  const spark = document.createElementNS(svgNs, 'svg');
-  spark.classList.add('mn-graphite-local-model__spark');
-  spark.setAttribute('viewBox', `0 0 ${SPARK_SLOTS - 1} 16`);
-  spark.setAttribute('preserveAspectRatio', 'none');
-  spark.setAttribute('aria-hidden', 'true');
-  const sparkArea = document.createElementNS(svgNs, 'path');
-  sparkArea.classList.add('mn-graphite-local-model__spark-area');
-  const sparkLine = document.createElementNS(svgNs, 'path');
-  sparkLine.classList.add('mn-graphite-local-model__spark-line');
-  sparkLine.setAttribute('vector-effect', 'non-scaling-stroke');
-  spark.append(sparkArea, sparkLine);
-  const modelProgress = document.createElement('span');
-  modelProgress.className = 'mn-graphite-local-model__progress';
-  modelProgress.setAttribute('aria-hidden', 'true');
-  const modelMeter = document.createElement('span');
-  modelMeter.className = 'mn-graphite-local-model__meter';
-  modelMeter.append(spark, modelProgress);
-  modelCard.append(modelHead, modelMeta, modelMeter);
-  modelCard.addEventListener('click', () => launchApp('models', { modelsSection: 'server' }));
+  const localModel = createLocalModelCard(() => launchApp('models', { modelsSection: 'server' }));
+  const modelCard = localModel.element;
 
   const auxiliary = document.createElement('div');
   auxiliary.className = 'mn-graphite-auxiliary';
@@ -150,72 +100,20 @@ export function initGraphiteWorkspace(rail: HTMLElement, menubar: HTMLElement): 
   let stageMotion: Animation | undefined;
   const menubarMotion: Animation[] = [];
   let modelRequest: AbortController | null = null;
-  let serveId: string | undefined;
   let stopModelActivity: (() => void) | undefined;
-  let lastSample = 0;
-  const samples: number[] = [];
-  let shownPhase: LocalModelPhase['phase'] = 'idle';
-  let heldRate: number | null = null;
-  const paintSpark = (): void => {
-    // Newest sample sits at the right edge; with no samples the trace is a flat baseline.
-    const peak = Math.max(1, ...samples) * 1.25;
-    const start = samples.length > 1 ? SPARK_SLOTS - samples.length : 0;
-    const values = samples.length > 1 ? samples : [samples[0] ?? 0, samples[0] ?? 0];
-    const step = samples.length > 1 ? 1 : SPARK_SLOTS - 1;
-    const line = values.map((value, index) =>
-      `${index ? 'L' : 'M'}${start + index * step} ${(15 - value / peak * 12).toFixed(2)}`).join('');
-    sparkLine.setAttribute('d', line);
-    sparkArea.setAttribute('d', `${line}V16H${start}Z`);
-  };
-  const setTrackedModel = (id: string | undefined): void => {
-    if (serveId === id) return;
-    stopModelActivity?.();
-    stopModelActivity = undefined;
-    serveId = id;
-    lastSample = 0;
-    samples.length = 0;
-    modelRate.hidden = true;
-    shownPhase = 'idle';
-    heldRate = null;
-    delete modelCard.dataset.activity;
-    delete modelCard.dataset.progress;
-    paintSpark();
-    if (id) stopModelActivity = subscribeServeActivityFeed(paintModelActivity);
-  };
-  function paintModelActivity(activity: ServeActivity): void {
-    if (activity.serveId !== serveId || activity.updatedAt <= lastSample) return;
-    lastSample = activity.updatedAt;
-    const { phase, rate, progress } = localModelPhase(activity, getInFlightPromptOverlay());
-    // Samples without a fresh rate keep the last one for the same phase, so the figure doesn't blink.
-    if (phase !== shownPhase) heldRate = null;
-    shownPhase = phase;
-    if (rate != null) heldRate = rate;
-    // The trace plots decode speed only; prompt rates run an order of magnitude higher.
-    if (phase === 'idle') samples.push(0);
-    else if (phase === 'generating' && heldRate != null) samples.push(heldRate);
-    if (samples.length > SPARK_SLOTS) samples.shift();
-    if (samples.every(sample => sample === 0)) samples.length = 0;
-    paintSpark();
-    if (phase === 'idle') {
-      modelDetail.textContent = 'Ready';
-      delete modelCard.dataset.activity;
-      delete modelCard.dataset.progress;
-      modelRate.hidden = true;
-      return;
-    }
-    modelCard.dataset.activity = phase;
-    if (phase === 'prompt' && progress != null) {
-      const percent = Math.min(99, Math.floor(progress * 100));
-      modelCard.dataset.progress = '';
-      modelProgress.style.setProperty('--mn-local-model-progress', String(progress));
-      modelDetail.textContent = `Reading prompt ${percent}%`;
+  /** Subscribe to the activity feed only while a running model is on the card. */
+  const syncModelActivity = (): void => {
+    if (localModel.trackedServeId()) {
+      stopModelActivity ??= subscribeServeActivityFeed(localModel.paint);
     } else {
-      delete modelCard.dataset.progress;
-      modelDetail.textContent = phase === 'prompt' ? 'Reading prompt' : 'Generating';
+      stopModelActivity?.();
+      stopModelActivity = undefined;
     }
-    modelRate.hidden = heldRate == null;
-    if (heldRate != null) modelRate.textContent = `${Math.round(heldRate).toLocaleString()} tok/s`;
-  }
+  };
+  const setModelServe = (serve: ServeRecord | null, others = 0): void => {
+    localModel.setServe(serve, others);
+    syncModelActivity();
+  };
   const refreshModel = async () => {
     if (!sidebarShown || document.hidden || modelRequest) return;
     const controller = new AbortController();
@@ -224,31 +122,23 @@ export function initGraphiteWorkspace(rail: HTMLElement, menubar: HTMLElement): 
       const { listModelServes } = await import('../models/api-client');
       const rows = await listModelServes(AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]));
       if (controller.signal.aborted || !sidebarShown) return;
-      const running = rows.find((row) => row.status === 'running');
-      const starting = rows.find((row) => row.status === 'starting');
-      const unhealthy = rows.find((row) => row.status === 'unhealthy');
-      const serve = running ?? starting ?? unhealthy;
-      modelCard.hidden = !serve;
-      if (!serve) {
-        setTrackedModel(undefined);
-        return;
+      const live = rows.filter((row) => row.status === 'running' || row.status === 'starting' || row.status === 'unhealthy');
+      const serve = live.find((row) => row.status === 'running')
+        ?? live.find((row) => row.status === 'starting')
+        ?? live[0]
+        ?? null;
+      const wasTracked = localModel.trackedServeId();
+      setModelServe(serve, Math.max(0, live.length - 1));
+      // Replay the cached sample so a newly shown model paints at once.
+      const tracked = localModel.trackedServeId();
+      if (tracked && tracked !== wasTracked) {
+        const sample = getServeActivityMap().get(tracked);
+        if (sample) localModel.paint(sample);
       }
-      modelCard.dataset.state = serve.status;
-      const label = serve.modelLabel || 'Local model';
-      const runtime = runtimeDisplayName(serve.runtime);
-      modelTitle.textContent = stripRuntimePrefix(label, serve.runtime);
-      modelCard.title = `${label} · ${runtime} · port ${serve.port}`;
-      modelCard.setAttribute('aria-label', `${label}, ${runtime}. Open Models`);
-      if (!running || serveId !== running.id) modelDetail.textContent = running ? 'Ready' : starting ? 'Loading…' : 'Unhealthy';
-      setTrackedModel(running?.id);
     } catch {
       if (!controller.signal.aborted && !modelCard.hidden) {
-        setTrackedModel(undefined);
-        modelCard.dataset.state = 'unavailable';
-        modelCard.removeAttribute('title');
-        modelCard.removeAttribute('aria-label');
-        modelTitle.textContent = 'Local server unavailable';
-        modelDetail.textContent = 'Open Models';
+        localModel.setUnavailable();
+        syncModelActivity();
       }
     } finally {
       if (modelRequest === controller) modelRequest = null;
@@ -399,7 +289,7 @@ export function initGraphiteWorkspace(rail: HTMLElement, menubar: HTMLElement): 
     if (visibilityChanged && sidebarShown) void refreshModel();
     if (!sidebarShown) {
       modelRequest?.abort();
-      setTrackedModel(undefined);
+      setModelServe(null);
     }
   };
 
@@ -431,7 +321,7 @@ export function initGraphiteWorkspace(rail: HTMLElement, menubar: HTMLElement): 
     unsubscribeModelInventory();
     unregisterCommands();
     modelRequest?.abort();
-    setTrackedModel(undefined);
+    setModelServe(null);
     stopStageMotion();
     stopMenubarMotion();
     rail.removeAttribute('inert');
