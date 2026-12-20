@@ -26,6 +26,21 @@ const THEME_STORAGE_KEY = 'minnow.theme';
 const THEME_FOLLOW_SYSTEM_KEY = 'minnow.theme.followSystem';
 const THEME_FAMILY_KEY = 'minnow.theme.family';
 
+const appearanceKeys = new Set<string>([
+  THEME_STORAGE_KEY, THEME_FOLLOW_SYSTEM_KEY, THEME_FAMILY_KEY,
+  ...Object.values(APPEARANCE_STORAGE_KEYS),
+]);
+
+/** Storage events reach the other workspace renderers, never the writer. */
+export function subscribeSharedAppearance(refresh: (key: string | null) => void): () => void {
+  function onStorage(event: StorageEvent): void {
+    if (event.storageArea !== localStorage) return;
+    if (event.key === null || appearanceKeys.has(event.key)) refresh(event.key);
+  }
+  window.addEventListener('storage', onStorage);
+  return () => window.removeEventListener('storage', onStorage);
+}
+
 const SAVE_DEBOUNCE_MS = 300;
 const APPEARANCE_PATH = '/api/config/appearance';
 

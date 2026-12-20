@@ -9,6 +9,7 @@ import { appendAppearanceFonts } from './settings-appearance-fonts';
 import { getChatView, setChatView } from '../appearance/chat-view';
 import { hasDeck, integrated, setLayout, deckRestore, setRestore, subscribeWorkspacePreferences } from './workspace-deck';
 import { mountDesktopZoomControl } from './desktop-zoom-control';
+import { subscribeSharedAppearance } from '../appearance/persist';
 
 let cleanupZoom: (() => void) | undefined;
 let cleanupColors: (() => void) | undefined;
@@ -95,7 +96,12 @@ export function renderAppearanceSettingsSection(mount: HTMLElement): void {
     { emphasis: true },
   );
   const cleanupOverrides = appendAppearanceCustomColors(customColors);
+  const unsubscribe = subscribeSharedAppearance(() => {
+    if (!shell.isConnected) return;
+    renderAppearanceSettingsSection(mount);
+  });
   cleanupColors = () => {
+    unsubscribe();
     cleanupAccents();
     cleanupWorkspace?.();
     cleanupOverrides();

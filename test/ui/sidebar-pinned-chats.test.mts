@@ -84,12 +84,17 @@ describe('sidebar pinned chats', () => {
     setChatPinned(chat, true);
     renderSidebar();
     assert.deepEqual(paintOrder(list), ['#pinned', 'managed']);
+    const pinnedRow = list.querySelector('[data-chat-id="managed"]')!;
+    assert.ok(pinnedRow.querySelector('.chat-item-pin.fi-rr-thumbtack'));
+    assert.match(pinnedRow.getAttribute('aria-label')!, /\bPinned\b/);
     assert.equal(chat.pinnedAt, undefined);
     for (let i = 0; i < 100 && !requests.length; i++) await new Promise(resolve => setTimeout(resolve, 5));
     assert.equal(requests.length, 1);
     setChatPinned(chat, false);
     renderSidebar();
     assert.deepEqual(paintOrder(list), ['#older', 'managed']);
+    assert.equal(list.querySelector('.chat-item-pin'), null);
+    assert.doesNotMatch(list.querySelector('[data-chat-id="managed"]')!.getAttribute('aria-label')!, /\bPinned\b/);
     assert.equal(requests.length, 1);
     requests[0]!.resolve(Response.json({}));
     for (let i = 0; i < 100 && requests.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 5));
@@ -101,6 +106,7 @@ describe('sidebar pinned chats', () => {
       if (paintOrder(list)[0] === '#pinned') break;
     }
     assert.deepEqual(paintOrder(list), ['#pinned', 'managed'], 'failed unpin restores acknowledged pin');
+    assert.ok(list.querySelector('[data-chat-id="managed"] .chat-item-pin'));
     assert.equal(chat.historyLoaded, false);
     assert.deepEqual(chat.history, []);
     assert.equal(chat.updatedAt, 100);
@@ -114,6 +120,28 @@ describe('sidebar pinned chats', () => {
     setSessionStateForTests({ ...defaultSessionState(), chats: [a, b], activeId: a.id });
     renderSidebar();
     assert.deepEqual(paintOrder(list), ['#older', 'a', 'b']);
+    assert.equal(list.querySelector('.chat-item-pin'), null);
+  });
+
+  test('a reused archived row reflects pin state changes without replacing the row', () => {
+    const list = setupList();
+    list.dataset.chatView = 'archive';
+    setWorkspaceFromServer({ path: WS, label: 'ws', isDefault: false });
+    const chat = listedChat('Archived', 100);
+    chat.archivedAt = 100;
+    setSessionStateForTests({ ...defaultSessionState(), chats: [chat], activeId: chat.id });
+    renderSidebar();
+    const row = list.querySelector('[data-chat-id="archived"]')!;
+    assert.equal(row.querySelector('.chat-item-pin'), null);
+
+    chat.pinnedAt = 101;
+    renderSidebar();
+    assert.equal(list.querySelector('[data-chat-id="archived"]'), row);
+    assert.ok(row.querySelector('.chat-item-pin'));
+
+    delete chat.pinnedAt;
+    renderSidebar();
+    assert.equal(row.querySelector('.chat-item-pin'), null);
   });
 
   test('pinned chats sit above newer activity and leave their group', () => {

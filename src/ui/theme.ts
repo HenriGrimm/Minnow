@@ -20,6 +20,7 @@ import {
 } from '../theme';
 import {
   applyCustomTheme,
+  clearCustomTheme,
   isCustomThemeEnabled,
   subscribeCustomThemeChanges,
 } from '../appearance/custom-theme';
@@ -27,7 +28,9 @@ import {
   applyAppearanceFonts,
   subscribeAppearanceFonts,
 } from '../appearance/fonts';
-import { seedLocalStorageFromAppearanceBoot } from '../appearance/persist';
+import { seedLocalStorageFromAppearanceBoot, subscribeSharedAppearance } from '../appearance/persist';
+import { APPEARANCE_STORAGE_KEYS } from '../appearance/types';
+import { CHAT_VIEW_CHANGED } from '../appearance/chat-view';
 import { applyGraphitePreferences } from '../appearance/graphite-preferences';
 import { parseCssColor, rgbaToColorInputValue } from '../appearance/color-format';
 
@@ -109,6 +112,15 @@ function syncPreviewScrollbarAccent(): void {
 function wireAppearanceListeners(): void {
   for (const unsub of appearanceUnsubs) unsub();
   appearanceUnsubs = [
+    subscribeSharedAppearance((key) => {
+      if (key === null || key === APPEARANCE_STORAGE_KEYS.chatView) {
+        window.dispatchEvent(new window.CustomEvent(CHAT_VIEW_CHANGED));
+        if (key !== null) return;
+      }
+      if (!isCustomThemeEnabled()) clearCustomTheme();
+      syncThemeListeners();
+      applyResolvedTheme(getStoredTheme());
+    }),
     subscribeCustomThemeChanges(() => {
       if (!isCustomThemeEnabled()) applyResolvedTheme(getStoredTheme());
     }),

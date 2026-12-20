@@ -11,6 +11,7 @@ import {
   resetAppearancePersistForTests,
   seedLocalStorageFromAppearanceBoot,
   snapshotAppearanceFromLocalStorage,
+  subscribeSharedAppearance,
 } from '../../src/appearance/persist.ts';
 import { APPEARANCE_STORAGE_KEYS } from '../../src/appearance/types.ts';
 import { setStorageModeForTests } from '../../src/config/storage-mode.ts';
@@ -47,6 +48,23 @@ describe('appearance persist', () => {
     setStorageModeForTests(null);
     globalThis.fetch = prevFetch;
     delete (globalThis as { window?: unknown }).window;
+  });
+
+  test('other workspace changes refresh from shared appearance storage only', () => {
+    const view = new EventTarget();
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: view });
+    const changed: Array<string | null> = [];
+    const stop = subscribeSharedAppearance(key => changed.push(key));
+    const send = (key: string | null, storageArea = localStorage) =>
+      view.dispatchEvent(Object.assign(new Event('storage'), { key, storageArea }));
+    send('minnow.theme', {} as Storage);
+    send('minnow.unrelated');
+    send('minnow.theme');
+    for (const key of Object.values(APPEARANCE_STORAGE_KEYS)) send(key);
+    send(null);
+    stop();
+    send('minnow.theme');
+    assert.deepEqual(changed, ['minnow.theme', ...Object.values(APPEARANCE_STORAGE_KEYS), null]);
   });
 
   test('empty storage is not a user choice', () => {

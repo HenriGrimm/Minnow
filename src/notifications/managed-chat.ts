@@ -1,4 +1,5 @@
 import { wasStoppedByUser } from '../app-state';
+import { hasUnsettledAgentWork } from '../state/chat-relationships';
 import type { Chat } from '../types';
 import type { PushNotificationInput } from './types';
 import { resolveQuestionNotification } from './store';
@@ -41,7 +42,10 @@ export function createManagedChatNotificationProducer(options: {
       const transitioned = previous?.executionId !== next.executionId || !terminal.has(previous?.status ?? '');
       const awaitingAgents = next.status === 'completed' && (chat.agentTaskAttention?.pendingCount ?? 0) > 0;
       const delegatedCompletion = next.status === 'completed' && Boolean(chat.agentConversation?.parentChatId);
-      if (!baseline && transitioned && !awaitingAgents && !delegatedCompletion && !observed.has(key)) {
+      // A Lead's dispatch or relay turn ends while chats it started still work. Its later wake turn reports.
+      const leadAwaitingChats = next.status === 'completed' && Boolean(chat.lead) && options.chats().some(child =>
+        child.startedByLead === chat.id && child.agentExecution?.status !== 'recovery_required' && hasUnsettledAgentWork(child));
+      if (!baseline && transitioned && !awaitingAgents && !delegatedCompletion && !leadAwaitingChats && !observed.has(key)) {
         // The user's own Stop is neutral, even when it landed mid-edit and the
         // server holds the turn for recovery.
         const stopped = next.status === 'stopped' || (next.status === 'recovery_required' && wasStoppedByUser(next.executionId));

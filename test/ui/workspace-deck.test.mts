@@ -6,7 +6,8 @@ import { defaultSessionState } from '../../src/config/defaults.ts';
 import { createEmptyChatObject, setSessionStateForTests } from '../../src/state/sessions.ts';
 import { resetWorkspaceStateForTests, setWorkspaceFromServer } from '../../src/state/workspace.ts';
 import { renderSidebar } from '../../src/ui/sidebar.ts';
-import { mountWorkspaceDeck, projectHeader, setLayout } from '../../src/ui/workspace-deck.ts';
+import { mountWorkspaceDeck, projectHeader, setLayout, syncTabActivity } from '../../src/ui/workspace-deck.ts';
+import type { Chat } from '../../src/types.ts';
 import { appendWorkspaceAppearance } from '../../src/ui/settings-appearance.ts';
 import { rememberFavicon, workspaceGlyph } from '../../src/ui/workspace-icon.ts';
 
@@ -154,6 +155,52 @@ test('Integrated lists only open projects, keeps archive separate and changes la
     cleanup();
     setSessionStateForTests(null);
     resetWorkspaceStateForTests();
+    globalThis.fetch = original;
+    await teardownHappyDomAsync(win);
+  }
+});
+
+test('tabs mark only what the sidebar lists', async () => {
+  const win = new Window();
+  const original = globalThis.fetch;
+  installHappyDomGlobals(win, { fetch: async () => Response.json({}) });
+  const paths = ['/work/Alpha', '/work/Beta', '/work/Gamma'];
+  Object.assign(win, { minnow: { viewContext: { workspacePath: paths[0] }, window: {
+    workspaceDeck: async () => ({ paths, active: paths[0], restore: true }),
+  } } });
+  const bar = document.createElement('div');
+  const root = document.createElement('div');
+  root.append(bar);
+  document.body.append(root);
+  const cleanup = mountWorkspaceDeck(bar);
+  try {
+    await Promise.resolve();
+    setLayout('tabs');
+    const chat = (path: string, id: string, extra: object = {}) =>
+      ({ ...createEmptyChatObject('model', path), id, name: id, ...extra }) as unknown as Chat;
+    const marks = () => paths.map(path =>
+      document.querySelector<HTMLElement>(`.ws-tab .ws-title[title="${path}"] small`)?.dataset.status ?? '');
+    // Nothing here is a row the user can open and find new: the chat on screen,
+    // archived chats (and their agents) and automation runs.
+    const quiet = [
+      chat(paths[0], 'open', { unread: true }),
+      chat(paths[1], 'archived', { unread: true, archivedAt: 5 }),
+      chat(paths[1], 'archived-agent', { unread: true, agentConversation: { version: 1, childChatId: 'archived-agent', parentChatId: 'archived' } }),
+      chat(paths[1], 'automation', { unread: true, automation: { jobId: 'job', runId: 'run' } }),
+    ];
+    syncTabActivity(quiet, 'open');
+    assert.equal(document.querySelectorAll('.ws-tab').length, 3);
+    assert.deepEqual(marks(), ['', '', '']);
+    syncTabActivity([
+      ...quiet,
+      chat(paths[0], 'asking', { agentRequestSummary: [{ requestId: 'r', kind: 'question' }] }),
+      chat(paths[1], 'running', { agentExecution: { executionId: 'e', status: 'running' } }),
+      chat(paths[2], 'replied', { unread: true }),
+    ], 'open');
+    assert.deepEqual(marks(), ['Needs you', 'Working', 'New reply']);
+    assert.equal(document.querySelector('.ws-tab .ws-title[aria-label="Gamma, New reply"]')?.getAttribute('title'), paths[2]);
+  } finally {
+    cleanup();
     globalThis.fetch = original;
     await teardownHappyDomAsync(win);
   }

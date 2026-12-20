@@ -4,6 +4,8 @@ import type { Chat } from '../types';
 import { getForegroundAppId } from '../os/instances';
 import { getViewWorkspacePath } from '../state/view-workspace';
 import { workspaceNameForPath } from '../state/workspace';
+import { isHiddenFromMainSidebar } from '../state/sessions';
+import { isChatArchived, isSidebarVisibleChat } from '../state/session-workspace-scope';
 import { workspacePathsEqual, normalizeWorkspacePath } from '../lib/normalize-workspace-path';
 import { fetchWorkspace } from '../config/workspace-api';
 import { createIcon, type IconName } from './icon';
@@ -284,18 +286,31 @@ export function addWorkspace() {
 }
 
 const leads = new Set<string>();
-export function syncTabActivity(chats: readonly Chat[]) {
+/** A tab marks only what its sidebar lists: no archived chats, automation runs or side chats. */
+function listedInSidebar(chat: Chat, byId: ReadonlyMap<string, Chat>) {
+  if (isHiddenFromMainSidebar(chat) || !isSidebarVisibleChat(chat)) return false;
+  // An agent chat follows its parent into the archive.
+  for (let row: Chat | undefined = chat, depth = 0; row && depth < 16; depth++) {
+    if (isChatArchived(row)) return false;
+    row = byId.get(row.agentConversation?.parentChatId ?? '');
+  }
+  return true;
+}
+export function syncTabActivity(chats: readonly Chat[], openChatId?: string | null) {
   if (!hasDeck() || integrated()) return;
   activity.clear();
   leads.clear();
+  const byId = new Map(chats.map(chat => [chat.id, chat]));
   for (const path of state.paths) {
     for (const c of chats) {
       if (!workspacePathsEqual(c.workspacePath ?? '',path)) continue;
       if (c.lead) leads.add(path);
+      if (!listedInSidebar(c, byId)) continue;
       const status = leadChildState(c);
       if (status === 'needs_you') activity.set(path,'Needs you');
       else if (status === 'working' && activity.get(path) !== 'Needs you') activity.set(path,'Working');
-      else if (c.unread && !activity.has(path)) activity.set(path,'Unread');
+      // The chat on screen is already read, as in the sidebar.
+      else if (c.unread && c.id !== openChatId && !activity.has(path)) activity.set(path,'New reply');
     }
   }
   paintTabs();

@@ -296,8 +296,9 @@ function chatRowLabels(chat: Chat, options?: AppendChatRowOptions): { label: str
   const modelLabel = routerChatModelLabel(chat) || 'No model selected';
   const codeChangeAria = inGroup ? '' : formatChatItemCodeChangeAria(chat);
   // Typing does not rename the row: an unsent chat keeps its name until a reply titles it.
-  const label = inGroup ? chat.name : `${chat.name}, ${modelLabel}${codeChangeAria ? `, ${codeChangeAria}` : ''}`;
-  const title = [chat.name, modelLabel, codeChangeAria].filter(Boolean).join('\n');
+  const pinLabel = isChatPinned(chat) ? 'Pinned' : '';
+  const label = [chat.name, pinLabel, inGroup ? '' : modelLabel, codeChangeAria].filter(Boolean).join(', ');
+  const title = [chat.name, pinLabel, modelLabel, codeChangeAria].filter(Boolean).join('\n');
   const detail = options?.detail;
   return detail ? { label: `${label}, ${detail.label}`, title: `${title}\n${detail.title}` } : { label, title };
 }
@@ -358,6 +359,14 @@ function syncChatItemLogo(row: HTMLElement, chat: Chat): void {
   const dot = logo.querySelector('.chat-item-dot');
   fillProducerLogo(logo, modelId, providerId);
   if (dot) logo.append(dot);
+}
+
+function syncChatItemPin(row: HTMLElement, chat: Chat): void {
+  const pin = row.querySelector('.chat-item-pin');
+  if (!isChatPinned(chat)) { pin?.remove(); return; }
+  if (!pin) {
+    row.querySelector('.chat-item-logo')?.after(createIcon('pin', { className: 'chat-item-pin', size: 12 }));
+  }
 }
 
 /**
@@ -641,6 +650,7 @@ function buildChatRow(
   });
 
   row.appendChild(head);
+  syncChatItemPin(row, chat);
   syncChatItemLeadMark(row, chat);
   syncChatItemTrailing(row, chat);
   row.dataset.rowLayout = inGroup ? 'group' : 'flat';
@@ -851,7 +861,7 @@ export function syncComposerDraftSidebarLabels(chat: Chat): void {
   if (getChatMessageCount(chat) !== 0 || !hasComposerDraft(chat)) return;
   // The row keeps the chat's name; only its draft styling changes while typing.
   const displayName = chat.name;
-  const modelLabel = routerChatModelLabel(chat) || 'No model selected';
+  const labels = chatRowLabels(chat);
   const rows = document.querySelectorAll<HTMLElement>(
     `.chat-item-row[data-chat-id="${chat.id}"]`,
   );
@@ -860,8 +870,8 @@ export function syncComposerDraftSidebarLabels(chat: Chat): void {
     if (nameSpan?.textContent === displayName) continue;
     if (nameSpan) nameSpan.textContent = displayName;
     row.classList.add('chat-item-row--draft');
-    row.setAttribute('aria-label', `${displayName}, ${modelLabel}`);
-    row.title = [displayName, modelLabel].filter(Boolean).join('\n');
+    row.setAttribute('aria-label', labels.label);
+    row.title = labels.title;
     syncChatItemWorktreeIcon(row, chat);
   }
 }
@@ -905,6 +915,7 @@ function syncChatRow(
   }
 
   syncChatItemWorktreeIcon(row, chat);
+  syncChatItemPin(row, chat);
   syncChatItemLeadMark(row, chat);
 
   syncChatItemTrailing(row, chat);
@@ -1347,7 +1358,7 @@ export function renderSidebar(): void {
   // The Lead lists once, as the workspace row above the chats.
   const combined = deck.integrated() && deck.windowPaths().length > 0;
   const paths = combined ? deck.windowPaths() : [ws];
-  deck.syncTabActivity(sessionState.chats);
+  deck.syncTabActivity(sessionState.chats, sessionState.activeId);
   const workspaceCandidates = paths.flatMap(path => getChatsForWorkspace(path, sessionState!))
     .filter((c) => !isHiddenFromMainSidebar(c) && !c.lead)
     .filter(excludeAssistantChats);

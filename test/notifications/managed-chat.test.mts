@@ -59,6 +59,29 @@ test('a parent awaiting delegated work never announces overall completion for it
   assert.equal(f.notices.length, 1); assert.equal(f.notices[0].activityId, 'execution:wake-execution'); f.dispose();
 });
 
+test('a Lead stays quiet while chats it started still work, including one parked on a wait timer', () => {
+  const lead = { id: 'lead', name: 'Lead', workspacePath: '/project', chatCommandVersion: 1, lead: { version: 1, projectId: 'project' },
+    agentExecution: { executionId: 'dispatch', status: 'running' } } as Chat;
+  const child = { id: 'worker', name: 'Worker', workspacePath: '/project', chatCommandVersion: 1, startedByLead: 'lead',
+    agentExecution: { executionId: 'work', status: 'running' } } as Chat;
+  const notices: PushNotificationInput[] = []; let listener: ((id: string) => void) | undefined;
+  const dispose = createManagedChatNotificationProducer({ chats: () => [lead, child], push: notice => notices.push(notice),
+    pushOutcome: notice => notices.push(notice), subscribe: fn => { listener = fn; return () => { listener = undefined; }; } });
+  child.agentExecution!.status = 'waiting'; listener?.('worker');
+  lead.agentExecution!.status = 'completed'; listener?.('lead');
+  assert.equal(notices.length, 0, 'the dispatch turn ended but the work has not');
+  child.agentExecution!.status = 'completed'; listener?.('worker'); listener?.('lead');
+  assert.deepEqual(notices.map(row => row.activityId), ['execution:work'], 'the finished chat reports; the old Lead turn is not reannounced');
+  lead.agentExecution = { executionId: 'report', status: 'running' }; listener?.('lead');
+  lead.agentExecution.status = 'completed'; listener?.('lead');
+  assert.deepEqual(notices.map(row => row.activityId), ['execution:work', 'execution:report']);
+  lead.agentExecution = { executionId: 'failed-relay', status: 'running' }; listener?.('lead');
+  child.agentExecution = { executionId: 'more-work', status: 'running' }; listener?.('worker');
+  lead.agentExecution.status = 'failed'; listener?.('lead');
+  assert.equal(notices.at(-1)?.kind, 'chat_turn_error', 'a Lead failure still alerts while its chats work');
+  dispose();
+});
+
 test('delegated completion stays silent while failures and questions still notify', () => {
   const f = fixture();
   f.chat.agentConversation = { version: 1, childChatId: 'child', parentChatId: 'parent', rootChatId: 'parent', journalOwnerId: 'parent' };
