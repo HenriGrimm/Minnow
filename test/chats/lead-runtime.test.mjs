@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { test, before, after } from 'node:test';
 import { createProductionRuntimeTestEnvironment } from './production-runtime-fixture.mjs';
 
@@ -29,7 +30,7 @@ test('only the person can make a chat the workspace Lead, and only one per proje
   const made = await f.request('/api/chats/coordinator/lead', { clientRequestId: 'lead-1' });
   assert.equal(made.status, 201, JSON.stringify(made.body));
   assert.equal(made.body.chatId, 'coordinator');
-  assert.deepEqual(made.body.budget, { wakes: 0, maxWakes: 20, paused: false, working: 0, maxWorking: 3 });
+  assert.deepEqual(made.body.budget, { wakes: 0, maxWakes: 20, paused: false, working: 0, maxWorking: 10 });
   const again = await f.request('/api/chats/peer/lead', { clientRequestId: 'lead-2' });
   assert.equal(again.status, 200);
   assert.equal(again.body.chatId, 'coordinator', 'the existing Lead is returned, never replaced');
@@ -43,11 +44,20 @@ test('only the person can make a chat the workspace Lead, and only one per proje
 
 for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts a chat, is woken when it finishes and follows up without asking again`, { timeout: 30000 }, async t => {
   let childId;
-  const f = await environment.fixture(t, { install, loadSkill, toolNames: ['chat_create', 'chat_read', 'chat_send', 'chat_wait', 'read_file', 'save_file'],
+  const isolated = level === 'full';
+  const f = await environment.fixture(t, { async install(runtime, { workspace, modelAdapters, providerId }) {
+    modelAdapters.listModels = async () => [{ id: 'model', reasoning: { allowed_options: ['medium', 'high'] } }];
+    modelAdapters.readReasoningDefaults = async () => ({ [providerId + '\u001fmodel']: 'medium' });
+    if (isolated) {
+      execFileSync('git', ['init', '-q'], { cwd: workspace });
+      execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-qm', 'base'], { cwd: workspace });
+    }
+    return install(runtime);
+  }, loadSkill, toolNames: ['chat_create', 'chat_read', 'chat_send', 'chat_wait', 'read_file', 'save_file'],
     respond: body => {
       const text = lastUser(body), outputs = toolOutputs(body);
       if (text.includes('Ship the settings page')) {
-        if (!outputs.length) return [tool('chat_create', { title: 'Settings page', message: 'Build the settings page and run its tests.' }, 'create-settings')];
+        if (!outputs.length) return [tool('chat_create', { title: 'Settings page', enable_worktree: isolated, reasoning_effort: 'high', message: 'Build the settings page and run its tests.' }, 'create-settings')];
         if (outputs.length === 1) return [tool('save_file', { path: 'notes.md', content: 'The Lead tried to edit.' }, 'lead-edit')];
         return 'Handed off to Settings page.';
       }
@@ -56,7 +66,7 @@ for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts
           tool('chat_send', { chat_id: 'peer', message: 'Wake-time work' }, 'wake-peer')];
         return 'Settings page is done; I asked it to cover the empty state.';
       }
-      if (text.includes('Build the settings page')) return 'Settings page built.';
+      if (text.includes('Build the settings page')) return isolated ? '![Settings](shots/page.png) [View](shots/page.png)' : 'Settings page built.';
       if (text.includes('Also cover the empty state')) return 'Empty state covered.';
       return 'Done.';
     } });
@@ -77,6 +87,9 @@ for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts
   const tools = f.repository.readTranscript('coordinator').messages.filter(row => row.role === 'tool');
   const receipt = JSON.parse(tools[0].content);
   childId = receipt.chatId;
+  assert.equal(receipt.modelSelection.modelId, 'model');
+  assert.equal(receipt.modelSelection.options.reasoningEffort, 'high');
+  assert.equal(f.repository.listCommands({ chatId: 'coordinator' })[0].command.modelSelection.options?.reasoningEffort, undefined);
   assert.match(tools[1].content, /workspace Lead/, 'the Lead cannot edit files itself');
   const watch = f.runtime.leads.getWatch(childId);
   assert.equal(watch.leadChatId, 'coordinator');
@@ -87,6 +100,7 @@ for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts
 
   // The child finishes; the Lead wakes with one system-authored update.
   await f.runtime.service.idle(childId);
+  if (isolated) assert.ok(f.repository.getChat(childId).worktreeRoot);
   await f.runtime.leadDelivery.drain();
   const wake = await until(() => f.repository.listCommands({ chatId: 'coordinator' })
     .find(row => row.command.provenance.source === 'lead_watch'), 'the Lead wake');
@@ -95,6 +109,9 @@ for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts
   assert.match(wake.command.message, /"state":"ready"/);
   await until(async () => { await f.runtime.service.idle('coordinator'); return f.repository.getCommand(wake.commandId).state === 'settled'; }, 'the wake turn');
   const wakeTools = f.repository.readTranscript('coordinator').messages.filter(row => row.role === 'tool').slice(2);
+  assert.doesNotMatch(wakeTools[0].content, /^Error/);
+  if (isolated) assert.equal(JSON.parse(wakeTools[0].content).messages.at(-1).content,
+    `![Settings](lead-images/coordinator/${childId}/shots/page.png) [View](lead-images/coordinator/${childId}/shots/page.png)`);
   assert.equal(JSON.parse(wakeTools[0].content).chat_id, childId, 'the Lead reads its chat without asking');
   const followUp = JSON.parse(wakeTools[1].content);
   assert.equal(followUp.chatId, childId, wakeTools[1].content);
@@ -122,7 +139,7 @@ test('the Lead pauses after its wake budget and resumes when the person writes',
   assert.equal(store.wakesSinceHuman('coordinator'), 0);
 });
 
-test('the Lead may have at most three chats working, and a chat that needs the person wakes it once', { timeout: 20000 }, async t => {
+test('Lead chat slots default to ten, respect a custom limit and wake once for input', { timeout: 20000 }, async t => {
   const f = await environment.fixture(t, { install, loadSkill, respond: () => 'Done.' });
   const lead = await import('../../server/chats/lead.js');
   const store = f.runtime.leads;
@@ -135,6 +152,10 @@ test('the Lead may have at most three chats working, and a chat that needs the p
     running(id);
   }
   assert.deepEqual(lead.leadWorkingChats(f.db, store, 'coordinator').sort(), ['work-1', 'work-2', 'work-3']);
+  assert.equal(lead.leadStatus(f.repository, store, 'coordinator').budget.maxWorking, 10);
+  assert.doesNotThrow(() => lead.assertLeadCanStartWork(f.db, store, 'coordinator'));
+  assert.equal((await f.request('/api/chats/coordinator/lead', { maxWorking: 0 })).status, 400);
+  assert.equal((await f.request('/api/chats/coordinator/lead', { maxWorking: 3 })).body.budget.maxWorking, 3);
   assert.throws(() => lead.assertLeadCanStartWork(f.db, store, 'coordinator'), /3 chats you started are still working/);
   // A follow-up to a chat that is already working is not new concurrency.
   assert.doesNotThrow(() => lead.assertLeadCanStartWork(f.db, store, 'coordinator', 'work-1'));

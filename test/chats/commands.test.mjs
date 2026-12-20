@@ -850,6 +850,18 @@ test('queued input cannot follow a replacement Git project occupying the same ch
   assert.equal(calls, 1); assert.equal(f.repository.getCommand(admitted.commandId).state, 'settled');
 });
 
+test('pushing a Lead queue entry into a live turn omits send-only intent and restores it on requeue', async t => {
+  const f = await fixture(t, { captureTurnIntent: async intent => ({ intent, skillBody: null, uiDesigner: null }) });
+  const intent = { version: 1, context: 'Lead context' };
+  const { commandId } = await f.service.send(f.caller, { chatId: 'target', mode: 'queue', message: 'Correction', intent });
+  const record = f.repository.getCommand(commandId);
+  const promoted = f.repository.promoteQueuedCommand(commandId, { expectedRevision: record.revision, executionId: 'live' });
+  assert.equal(promoted.effectiveCommand.kind, 'steer');
+  assert.equal(promoted.effectiveCommand.intent, undefined);
+  f.repository.requeueUnconsumedSteers('target', 'live');
+  assert.deepEqual(f.repository.getCommand(commandId).effectiveCommand.intent, intent);
+});
+
 test('ordinary intent and accepted settings survive lost receipts and queued configuration changes', async t => {
   let snapshots = 0, skills = 0;
   const f = await fixture(t, {

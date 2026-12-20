@@ -163,8 +163,8 @@ export function syncThinkingControlFromActiveChat(): void {
   const thinkingWrap = document.getElementById('composerThinkingWrap');
   const dropdownMode = modelUsesComposerReasoningDropdown(caps);
   const toggleMode = modelUsesComposerThinkingToggle(caps);
-  const showBrain = modelShowsComposerBrainToggle(caps);
-  const showWrap = showBrain || dropdownMode;
+  const showBrain = !getActiveChat().lead && modelShowsComposerBrainToggle(caps);
+  const showWrap = showBrain || (!getActiveChat().lead && dropdownMode);
 
   if (thinkingWrap) {
     thinkingWrap.classList.toggle('hidden', !showWrap);

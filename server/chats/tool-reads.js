@@ -1,6 +1,7 @@
 import { ChatContractError } from './contracts.js';
 import { createHash } from 'node:crypto';
 import { completionReport } from './completion-report.js';
+import { leadImageLinks } from './lead-images.js';
 
 export const CHAT_READ_MAX_BYTES = 48 * 1024;
 const parse = value => value ? JSON.parse(value) : null;
@@ -44,7 +45,7 @@ export function createChatToolReads(repository) {
       const pending = db.prepare("SELECT count(*) AS count FROM chat_commands WHERE chat_id=? AND state IN ('accepted','queued','waiting_for_host') AND json_extract(effective_json,'$.kind') IN ('send','steer')").get(chatId).count;
       return { execution: current, requests, pendingRequestCount: requestCount, requestsTruncated: requestCount > requests.length, pendingInputCount: pending };
     },
-    messages(chatId, afterSequence, limit) {
+    messages(chatId, afterSequence, limit, relay) {
       const rows = db.prepare(`SELECT seq,role,hidden,has_tool_calls AS hasToolCalls,has_attachments AS hasAttachments,
         substr(json_extract(payload_json,'$.messageId'),1,160) AS messageId,
         substr(json_extract(payload_json,'$.toolName'),1,256) AS toolName,
@@ -73,6 +74,7 @@ export function createChatToolReads(repository) {
           ...(provenance?.actor ? { provenance: Object.fromEntries(Object.entries(provenance).filter(([, value]) => value !== null)) } : {}),
           hasToolCalls: Boolean(row.hasToolCalls), hasAttachments: Boolean(row.hasAttachments), hidden: Boolean(row.hidden),
           truncated: row.textLength > (row.content?.length ?? 0) };
+        if (relay && message.role === 'assistant') message.content = leadImageLinks(message.content, relay.leadId, chatId, relay.root);
         if (bytes + Buffer.byteLength(JSON.stringify(message)) > CHAT_READ_MAX_BYTES && messages.length) break;
         while (Buffer.byteLength(JSON.stringify(message)) > CHAT_READ_MAX_BYTES - bytes) {
           message.content = message.content.slice(0, Math.floor(message.content.length / 2)); message.truncated = true;

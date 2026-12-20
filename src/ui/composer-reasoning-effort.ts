@@ -153,7 +153,7 @@ export function getComposerReasoningState() {
   const followsFavorite = !chat.reasoningEffort && chat.thinkingMode !== 'off' && favorite;
   const effective = followsFavorite || resolveEffectiveReasoningEffort(chat, caps, resolved.mode, chat.modelId) || resolved.mode;
   const choices: ComposerReasoningChoice[] = [];
-  if (levels.length || toggle) {
+  if (!chat.lead && (levels.length || toggle)) {
     choices.push({ value: 'inherit', label: 'Default' });
     if (toggle) choices.push({ value: 'off', label: 'Off' });
     if (levels.length) {
@@ -323,7 +323,7 @@ export function syncComposerReasoningEffortFromActiveChat(): void {
   validateAndClearInvalidEffort();
   syncCursorModelVariant();
 
-  const visible = isLevelDropdownVisible();
+  const visible = !getActiveChat().lead && isLevelDropdownVisible();
   const chat = getActiveChat();
   const disabled = (chat.chatCommandVersion === 1 ? Boolean(managedModelReadOnlyReason(chat)) || isManagedModelBusy(chat.id) : isActiveChatStreaming()) || isComposerRecoveryBlocked();
 

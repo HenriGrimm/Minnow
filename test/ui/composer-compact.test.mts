@@ -6,7 +6,7 @@ import { installHappyDomGlobals } from '../os/dom-helpers.mts';
 
 const CHAT_ID = '22222222-2222-2222-2222-222222222222';
 
-const { createEmptyChatObject, setSessionStateForTests } = await import(
+const { createEmptyChatObject, setSessionStateForTests, getActiveChat } = await import(
   '../../src/state/sessions.ts'
 );
 const { disposeModeSelectorForTests, initModeSelector } = await import(
@@ -107,6 +107,30 @@ afterEach(() => {
 });
 
 describe('composer compact overflow', () => {
+  test('only Lead composer settings offer the shared chat slots field', async t => {
+    setupComposerDom();
+    initComposerCompact();
+    const toggle = document.getElementById('btnComposerOverflow')!;
+    toggle.click();
+    assert.equal(document.querySelector('#composerLeadSlots'), null);
+    toggle.click();
+    getActiveChat().lead = { version: 1, projectId: 'project' };
+    let limit = 10;
+    t.mock.method(globalThis, 'fetch', async (_url, init) => {
+      if (init.body) limit = JSON.parse(init.body).maxWorking;
+      return Response.json({ budget: { maxWorking: limit } });
+    });
+    toggle.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const select = document.querySelector<HTMLSelectElement>('#composerOverflowSettingsPage .mn-select')!;
+    assert.equal(select.value, '10');
+    select.value = '14';
+    select.dispatchEvent(new windowInstance!.Event('change') as unknown as Event);
+    assert.equal(limit, 14);
+    toggle.click();
+    assert.equal(document.querySelector('#composerLeadSlots'), null);
+  });
+
   test('index.html keeps composer settings without a tool permission page', () => {
     const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
     assert.match(html, /id="composerOverflowSettingsPage"/);

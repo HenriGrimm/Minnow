@@ -162,6 +162,24 @@ test('CLI catalogs show native reasoning labels and submit extra high separately
   } finally { await teardownDom(); }
 });
 
+test('Lead has no effort picker and image links resolve only to its watched checkout', async () => {
+  setupDom();
+  try {
+    const lead = seedChat({ lead: { version: 1, projectId: 'project' } });
+    assert.deepEqual(getComposerReasoningState().choices, []);
+    const child = createEmptyChatObject('model');
+    Object.assign(child, { id: 'child', startedByLead: lead.id, worktreeRoot: '/isolated' });
+    setSessionStateForTests({ version: 2, activeId: lead.id, sidebarCollapsed: false, chats: [lead, child] });
+    const { leadImageTarget } = await import('../../src/markdown/lead-images.ts');
+    const prefix = 'lead-images/' + lead.id + '/child/';
+    assert.deepEqual(leadImageTarget(prefix + 'a%20b.png'), { path: 'a b.png', workspaceRoot: '/isolated' });
+    assert.equal(leadImageTarget(prefix + '%2e%2e/file.png'), undefined);
+    assert.equal(leadImageTarget(prefix + 'file.html'), undefined);
+    child.startedByLead = 'other';
+    assert.equal(leadImageTarget(prefix + 'a.png'), undefined);
+  } finally { await teardownDom(); }
+});
+
 describe('composer reasoning effort HTML', () => {
   test('index.html defines composer reasoning effort wrap and select', () => {
     assert.match(indexHtml, /id="composerReasoningEffortWrap"/);

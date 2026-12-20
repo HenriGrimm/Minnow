@@ -2,6 +2,7 @@ import { noteChatMutation } from './chat-mutation-version';
 import { PLACEHOLDER_CHAT_NAME, SAVE_DEBOUNCE_MS, SAVE_MAX_WAIT_MS, STORAGE_KEY } from '../constants';
 import { abortChatTitleGeneration } from '../chat/titles/inflight';
 import { setChatReferenceTitleResolver } from './chat-reference-titles';
+import { setLeadImageResolver } from '../markdown/lead-images';
 import { cleanupChatWorktreeOnDelete } from './chat-worktree';
 import { isPlaceholderChatName } from '../chat/titles/placeholder';
 import { setSaveTimer, saveTimer, streamingChatIds } from '../app-state';
@@ -141,6 +142,12 @@ function normalizeChatTodoStatus(raw: unknown): ChatTodo['status'] {
 /** In-memory session blob mirrored to ~/.minnow or localStorage fallback. */
 export let sessionState: SessionState | null = null;
 setChatReferenceTitleResolver(chatId => sessionState?.chats.find(chat => chat.id === chatId)?.name);
+setLeadImageResolver((leadId, childId) => {
+  if (sessionState?.activeId !== leadId || !findChatById(leadId)?.lead) return;
+  const child = findChatById(childId);
+  if (child?.startedByLead !== leadId) return;
+  return child.worktreeRoot || (child.worktreeEnabled ? undefined : child.workspacePath);
+});
 
 /**
  * Set after a successful GET from ~/.minnow. Blocks PUT until hydration so a boot-time

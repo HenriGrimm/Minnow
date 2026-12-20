@@ -84,7 +84,7 @@ export function createChatTools({ repository, context, service, validateCaller, 
     // A chat this workspace Lead started: the watch is its standing grant.
     const lead = service.leadAuthority?.(caller, source, target);
     if (lead) {
-      assertCallerCanTarget(lead.caller, { chatId, scope: target.scope, policy: target.policy }, {
+      assertCallerCanTarget(lead.caller, lead.coordinationTarget ?? { chatId, scope: target.scope, policy: target.policy }, {
         operation, currentPolicy: source.currentPolicy, registry: target.registry,
       });
       return target;
@@ -245,7 +245,8 @@ export function createChatTools({ repository, context, service, validateCaller, 
         const activity = reads.activity(target.chat.id);
         return { chat_id: target.chat.id, title: String(target.chat.name ?? '').slice(0, 240), link: link(target.chat.id), ...activity,
           ...worktreeStatus(target.chat),
-          ...(view === 'messages' ? reads.messages(target.chat.id, after, limit) : {}) };
+          ...(view === 'messages' ? reads.messages(target.chat.id, after, limit, service.leadAuthority?.(caller, source, target)
+            ? { leadId: caller.chatId, root: target.chat.worktreeRoot || target.chat.workspacePath } : undefined) : {}) };
       }
       if (name === 'chat_send') {
         fields(args, argumentNames.chat_send);

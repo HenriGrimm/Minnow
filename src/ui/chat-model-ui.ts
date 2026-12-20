@@ -39,7 +39,7 @@ export function onActiveChatModelChange(selectValue: string, chat = getActiveCha
     if (!selected) { showToast('Select a model with its provider.', 'error'); return; }
     if (selected.providerId === chat.providerId && selected.modelId === chat.modelId) return;
     // A new model starts on the user's favorite level, else the model default.
-    const favorite = usesCliReasoningFavorite(selected.providerId) ? undefined : favoriteReasoningLevel(selected.providerId, selected.modelId);
+    const favorite = chat.lead || usesCliReasoningFavorite(selected.providerId) ? undefined : favoriteReasoningLevel(selected.providerId, selected.modelId);
     void configureManagedChatModel(chat, { ...selected, options: favorite ? { reasoningEffort: favorite } : {} })
       .catch(error => showToast(String(error?.message || error), 'error')).finally(syncActiveChatModelUi);
     syncActiveChatModelUi();
@@ -60,7 +60,7 @@ export function onActiveChatModelChange(selectValue: string, chat = getActiveCha
   const selected = applyModelSelectValueToChat(chat, raw);
   if (previous.providerId !== selected.providerId || previous.modelId !== selected.modelId) delete chat.cliFastMode;
   void persistDefaultModelValue(raw).catch((error) => showToast(`${error.message}. Select the model again to retry.`, 'error'));
-  applyModelReasoningDefaultToChat(chat, raw);
+  if (!chat.lead) applyModelReasoningDefaultToChat(chat, raw);
   touchChat(chat);
   scheduleSaveSessions();
   scheduleCapabilityProbeForSelectValue(raw);

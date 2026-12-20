@@ -765,6 +765,7 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         if (!['accepted', 'queued', 'waiting_for_host'].includes(current.state)) fail('stale_revision', 'Input was already consumed');
         if (current.runId && current.executionId) fail('stale_revision', 'Task input was already consumed by an attempt');
         const { mode: _mode, ...effective } = current.effectiveCommand;
+        if (executionId) delete effective.intent; // Steering uses the running turn's context.
         const next = checked(validateChatCommand({ ...effective, kind: executionId ? 'steer' : 'send', ...(executionId ? {} : { mode: 'auto' }) }));
         db.prepare("UPDATE chat_commands SET effective_json=?,execution_id=?,held=0,state='queued',revision=revision+1,updated_at=? WHERE command_id=?")
           .run(json(next), executionId ? identity(executionId) : null, time(), commandId);
@@ -786,7 +787,8 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         const rows = repository.listCommands({ chatId, states: ['accepted', 'queued', 'waiting_for_host'], limit: 1000 })
           .filter((row) => row.executionId === executionId && row.effectiveCommand.kind === 'steer');
         for (const row of rows) {
-          const effective = checked(validateChatCommand({ ...row.effectiveCommand, kind: 'send', mode: 'queue' }));
+          const effective = checked(validateChatCommand({ ...row.effectiveCommand, kind: 'send', mode: 'queue',
+            ...(row.command.intent ? { intent: row.command.intent } : {}) }));
           db.prepare("UPDATE chat_commands SET effective_json=?,execution_id=NULL,state='queued',held=?,revision=revision+1,updated_at=? WHERE command_id=?")
             .run(json(effective), held ? 1 : 0, time(), row.commandId);
         }

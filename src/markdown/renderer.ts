@@ -10,6 +10,8 @@
 import DOMPurify from 'dompurify';
 import { Marked, Renderer, type Token } from 'marked';
 import { withSessionToken } from '../api/session-token';
+import { createShotGrid } from '../ui/chat-screenshots';
+import { leadScreenshot } from './lead-images';
 import { highlightCodeElement } from './highlighter';
 import { applyMarkdownHeadingIds, decorateRenderedMarkdown, hardenMarkdownAnchors, initMarkdownLinkRouting, normalizeMarkedFileHref } from './links';
 import { ASSISTANT_RENDER_DEBOUNCE_MS } from '../constants';
@@ -213,13 +215,21 @@ function resetIncrementalState(bubble: HTMLElement): void {
 
 // ── Incremental ──────────────────────────────────────────────────────────────
 
-/** Authenticate only our screenshot endpoint, on detached display DOM, never source Markdown. */
+/** Authenticate screenshot and watched image previews on detached DOM, never source Markdown. */
 function authenticateScreenshotImages(root: ParentNode): void {
   const origin = window.location.origin;
   if (!/^https?:\/\//i.test(origin)) return;
   root.querySelectorAll<HTMLImageElement>('img[src]').forEach((image) => {
     try {
-      const url = new URL(image.getAttribute('src') ?? '', `${origin}/`);
+      const src = image.getAttribute('src') ?? '';
+      if (src.startsWith('lead-images/')) {
+        const shot = leadScreenshot(src, image.alt);
+        const host = image.closest('a') ?? image;
+        host.replaceWith(shot ? createShotGrid([shot], 'chat-turn-shots__grid')
+          : document.createTextNode(image.alt || 'Image unavailable'));
+        return;
+      }
+      const url = new URL(src, `${origin}/`);
       if (url.origin !== origin || url.username || url.password ||
           !/^\/api\/browser\/screenshot\/[a-zA-Z0-9_-]+(?:\.png)?$/.test(url.pathname)) return;
       // Rebuild from the path so old credentials/queries cannot override this view's scope.

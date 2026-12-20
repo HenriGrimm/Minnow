@@ -199,7 +199,12 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
         if (req.method === 'GET') { send(200, leadStatus(repository, runtime.leads, chatId)); return; }
         if (!['host', 'device'].includes(req.minnowAuth?.kind) || caller.actor !== 'human') throw new ChatContractError('caller_denied', 'Only the person can choose the workspace Lead');
         if (req.method === 'POST') {
-          const body = await readBody(req, 1024); fields(body, ['clientRequestId']);
+          const body = await readBody(req, 1024); fields(body, ['clientRequestId', 'maxWorking']);
+          if (body.maxWorking !== undefined) {
+            runtime.leads.setLimit(target.scope.projectId, chatId, body.maxWorking);
+            presentation.changed(chatId);
+            send(200, leadStatus(repository, runtime.leads, chatId)); return;
+          }
           if (target.chat.agentConversation || target.chat.kind && target.chat.kind !== 'chat' || target.chat.automation || runtime.leads.getWatch(chatId)) {
             throw new ChatContractError('invalid_request', 'Only an ordinary top-level chat can be the workspace Lead');
           }

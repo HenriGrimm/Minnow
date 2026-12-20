@@ -4,6 +4,6 @@ export function createChatToolReads(repository: ChatRepository): {
   execution(chatId: string, executionId?: string): Record<string, any> | null;
   candidates(afterPosition: number, limit: number, includeChildren: boolean, workspaceKeys: string[]): Array<{ position: number; id: string }>;
   activity(chatId: string, executionId?: string): Record<string, any>;
-  messages(chatId: string, afterSequence: number, limit: number): Record<string, any>;
+  messages(chatId: string, afterSequence: number, limit: number, relay?: { leadId: string; root: string }): Record<string, any>;
   finalText(executionId: string): string;
 };

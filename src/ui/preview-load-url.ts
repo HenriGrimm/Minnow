@@ -76,6 +76,11 @@ export function workspacePreviewUrl(
             typeof cacheBustOrOptions === 'number' ? cacheBustOrOptions : undefined,
           workspaceRoot,
         };
+  return withSessionToken(workspacePreviewPath(relativePath, options));
+}
+
+/** Screenshot tiles keep an unsigned path and authenticate when displayed. */
+export function workspacePreviewPath(relativePath: string, options: WorkspacePreviewUrlOptions): string {
   const encoded = encodeWorkspaceFilePath(relativePath, options.workspaceRoot);
   let url = `${PREVIEW_FILE_API}${encoded}`;
   if (options.cacheBust !== undefined) {
@@ -88,7 +93,7 @@ export function workspacePreviewUrl(
   if (options.raw) {
     url = appendQueryParam(url, 'raw', '1');
   }
-  return withSessionToken(url);
+  return url;
 }
 
 /** Build HTML preview URL for spreadsheet/Word workspace files. */

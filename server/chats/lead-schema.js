@@ -7,6 +7,10 @@ export function initChatLeadSchema(db) {
       chat_id TEXT NOT NULL UNIQUE REFERENCES chats(id) ON DELETE CASCADE,
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS chat_lead_limits (
+      project_id TEXT PRIMARY KEY,
+      max_working INTEGER NOT NULL CHECK(max_working BETWEEN 1 AND 32)
+    );
     CREATE TABLE IF NOT EXISTS chat_watches (
       target_chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
       lead_chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,

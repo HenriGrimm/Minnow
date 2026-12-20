@@ -1,6 +1,9 @@
 import { scheduleAnimationFrame } from '../lib/schedule-animation-frame';
 import { closeModeSelectorMenu } from './mode-selector';
 import { closeComposerRunTargetMenus } from './composer-run-target';
+import { sessionState, getActiveChat } from '../state/sessions';
+import { createField, createSelect } from './components/field';
+import { readLeadStatus, setLeadSlots } from './lead-start';
 
 /** Park the Cursor Fast control at or below this controls-row width. */
 export const COMPOSER_COMPACT_ENTER_PX = 560;
@@ -189,8 +192,48 @@ function showOverflowSettingsPage(): void {
   getOverflowPopover()?.setAttribute('aria-label', 'Composer settings');
 }
 
+function mountLeadSlots(): void {
+  const page = getSettingsPage();
+  const chat = sessionState && getActiveChat();
+  if (!page || !chat?.lead) return;
+  const select = createSelect({
+    id: 'composerLeadSlots', size: 'sm', disabled: true,
+    options: Array.from({ length: 32 }, (_, i) => ({ value: String(i + 1), label: String(i + 1) })),
+  });
+  select.selectedIndex = -1;
+  const field = createField({ label: 'Chat slots', control: select, hint: 'Maximum simultaneous chats for this workspace’s Lead.' });
+  page.append(field.root);
+  const current = () => field.root.isConnected && sessionState?.activeId === chat.id;
+  void readLeadStatus(chat.id, AbortSignal.timeout(8000)).then(status => {
+    if (!current()) return;
+    let saved = String(status.budget.maxWorking);
+    select.value = saved;
+    select.disabled = false;
+    select.addEventListener('change', async () => {
+      if (!current()) return;
+      select.disabled = true;
+      field.setError(null);
+      try {
+        const result = await setLeadSlots(chat.id, Number(select.value));
+        saved = String(result.budget.maxWorking);
+      } catch {
+        field.setError('Could not save chat slots. Try again.');
+      } finally {
+        select.value = saved;
+        select.disabled = false;
+        if (current()) repositionOverflowPopover();
+      }
+    });
+  }).catch(() => {
+    if (!current()) return;
+    field.setError('Could not load chat slots. Reopen settings to retry.');
+    repositionOverflowPopover();
+  });
+}
+
 /** Close the overflow settings sheet (cog popover). */
 export function closeComposerOverflowPopover(): void {
+  document.getElementById('composerLeadSlots')?.closest('.mn-field')?.remove();
   const popover = getOverflowPopover();
   const button = getOverflowButton();
   if (!popover) {
@@ -291,6 +334,7 @@ function openOverflowPopover(): void {
 
   closeModeSelectorMenu();
   showOverflowSettingsPage();
+  mountLeadSlots();
   portalOverflowPopover(popover);
   popover.classList.remove('hidden');
   overflowOpen = true;

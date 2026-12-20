@@ -176,6 +176,21 @@ test('a finished turn keeps its screenshots visible while its work is folded', a
   assert.equal(viewer.querySelectorAll('.shot-viewer__thumb').length, 2);
 });
 
+test('Lead image Markdown uses ordinary screenshot tiles and viewer', async () => {
+  win.happyDOM.setURL('http://localhost/');
+  globalThis.fetch = async () => Response.json({ budget: { paused: false }, pendingUpdates: 0 });
+  chat.lead = { version: 1, projectId: 'project' };
+  const child = { ...createEmptyChatObject(''), id: 'child', startedByLead: chat.id, worktreeRoot: '/isolated' };
+  setSessionStateForTests({ version: 2, activeId: chat.id, sidebarCollapsed: false, chats: [chat, child] });
+  chat.history = [{ role: 'user', content: 'Check' }, { role: 'assistant', content: '![Check](lead-images/' + chat.id + '/child/check.png)' }];
+  renderChatFromHistory(chat);
+  const tile = mount.querySelector('.chat-shot');
+  assert.equal(tile.dataset.shotUrl, '/api/preview/file/check.png?workspaceRoot=%2Fisolated');
+  tile.click();
+  const viewer = await waitFor(() => document.querySelector('.shot-viewer'));
+  assert.equal(viewer.querySelector('.shot-viewer__source').textContent, 'check.png');
+});
+
 test('zoom steps and fit never upscale past actual size', () => {
   assert.equal(nextZoomStep(1, 1), 1.5);
   assert.equal(nextZoomStep(1, -1), 0.75);

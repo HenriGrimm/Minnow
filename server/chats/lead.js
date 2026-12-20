@@ -18,12 +18,15 @@ import { ChatContractError } from './contracts.js';
 import { createChatCaller, projectChatPolicyToWorkspace } from './caller.js';
 import { createChatPolicy, assertChatPolicyWithinCeiling } from './policy.js';
 import { readChatActivity } from './activity.js';
+import { leadImageLinks } from './lead-images.js';
+import { checkoutKey } from './checkout-identity.js';
+import { rebindChatWorkspacePolicy } from './workspace-preparation.js';
 
 export { initChatLeadSchema, readChatLeadProjection } from './lead-schema.js';
 
 export const LEAD_LIMITS = Object.freeze({
   /** Chats the Lead may have working at once. */
-  maxWorkingChats: 3,
+  maxWorkingChats: 10,
   /** Updates that may wake the Lead between two of the person's messages. */
   maxWakesBetweenMessages: 20,
   /** Updates folded into one wake. */
@@ -65,9 +68,14 @@ export function createLeadStore(db, { now = Date.now } = {}) {
     getLeadForProject(projectId) {
       return db.prepare('SELECT chat_id FROM chat_leads WHERE project_id=?').get(projectId)?.chat_id ?? null;
     },
+    setLimit(projectId, chatId, limit) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 32) fail('invalid_request', 'Choose between 1 and 32 chat slots');
+      if (store.getLeadForProject(projectId) !== chatId) fail('invalid_request', 'Only the current Lead has chat slots');
+      db.prepare('INSERT INTO chat_lead_limits VALUES (?,?) ON CONFLICT(project_id) DO UPDATE SET max_working=excluded.max_working').run(projectId, limit);
+    },
     getLeadRole(chatId) {
-      const row = db.prepare('SELECT project_id,created_at FROM chat_leads WHERE chat_id=?').get(chatId);
-      return row ? { projectId: row.project_id, createdAt: row.created_at } : null;
+      const row = db.prepare('SELECT project_id,created_at,max_working FROM chat_leads LEFT JOIN chat_lead_limits USING(project_id) WHERE chat_id=?').get(chatId);
+      return row ? { projectId: row.project_id, createdAt: row.created_at, maxWorking: row.max_working ?? LEAD_LIMITS.maxWorkingChats } : null;
     },
     /** One Lead per project. Returns the existing one rather than replacing it. */
     designate(projectId, chatId) {
@@ -156,11 +164,26 @@ export function leadWatchAuthority(store, caller, source, target) {
   const watch = store.getWatch(target.chat.id);
   if (!watch || watch.state !== 'active' || watch.leadChatId !== caller.chatId || watch.projectId !== target.scope.projectId) return null;
   if (target.chat.agentConversation || target.chat.chatCommandVersion !== 1) return null;
+  let coordinationTarget;
+  const setup = target.chat.workspacePreparation;
+  if (watch.workspaceIntentId) {
+    if (setup?.intent?.id !== watch.workspaceIntentId || setup.status === 'local' ||
+        setup.intent.sourceWorkspaceId !== source.scope.workspaceId || !source.checkoutIdentity ||
+        setup.intent.source.checkoutIdentity !== source.checkoutIdentity || watch.checkoutIdentity !== source.checkoutIdentity) return null;
+    if (setup.status === 'ready') {
+      if (!target.chat.worktreeRoot || !target.checkoutIdentity || setup.binding?.checkoutIdentity !== target.checkoutIdentity ||
+          checkoutKey(setup.binding.path) !== target.scope.canonicalKey) return null;
+      // Check chat operations against the original scope without granting the Lead file access.
+      coordinationTarget = { chatId: target.chat.id, scope: source.scope, policy: rebindChatWorkspacePolicy(target.policy,
+        { sourceWorkspaceId: target.scope.workspaceId, workspaceId: source.scope.workspaceId }) };
+    } else if (target.checkoutIdentity !== source.checkoutIdentity || target.chat.worktreeRoot) return null;
+  }
   try {
-    const ceiling = projectChatPolicyToWorkspace(createChatPolicy(watch.policy), target.scope, target.registry);
-    assertChatPolicyWithinCeiling(target.policy, ceiling);
+    const checked = coordinationTarget ?? target;
+    const ceiling = projectChatPolicyToWorkspace(createChatPolicy(watch.policy), checked.scope, target.registry);
+    assertChatPolicyWithinCeiling(checked.policy, ceiling);
   } catch { return null; }
-  return { watch, caller: leadAuthorityCaller(caller) };
+  return { watch, caller: leadAuthorityCaller(caller), coordinationTarget };
 }
 
 /** Chats the Lead has working right now (for the concurrency budget). */
@@ -171,7 +194,7 @@ export function leadWorkingChats(db, store, leadChatId) {
 
 export function assertLeadCanStartWork(db, store, leadChatId, targetChatId = null) {
   const working = leadWorkingChats(db, store, leadChatId).filter(id => id !== targetChatId);
-  if (working.length >= LEAD_LIMITS.maxWorkingChats) {
+  if (working.length >= (store.getLeadRole(leadChatId)?.maxWorking ?? LEAD_LIMITS.maxWorkingChats)) {
     fail('queue_full', `${working.length} chats you started are still working. Wait for one to finish (they wake you when they do) before starting more work.`);
   }
 }
@@ -192,7 +215,7 @@ export function leadStatus(repository, store, leadChatId) {
   return {
     chatId: leadChatId, lead: role ? { version: 1, projectId: role.projectId } : null, chats,
     budget: { wakes, maxWakes: LEAD_LIMITS.maxWakesBetweenMessages, paused: wakes >= LEAD_LIMITS.maxWakesBetweenMessages,
-      working: chats.filter(chat => chat.state === 'working').length, maxWorking: LEAD_LIMITS.maxWorkingChats },
+      working: chats.filter(chat => chat.state === 'working').length, maxWorking: role?.maxWorking ?? LEAD_LIMITS.maxWorkingChats },
     pendingUpdates: role ? store.listEvents(leadChatId, { limit: 100 }).length : 0,
   };
 }
@@ -231,11 +254,16 @@ export function createLeadDelivery({ repository, context, service, store, isRead
     const key = [execution?.executionId ?? 'none', state, ...requests.map(row => row.requestId)].join(':');
     if (key === watch.lastEventKey) return null;
     let title = watch.title;
-    try { title = repository.getChat(watch.targetChatId).name || title; } catch {}
+    let root;
+    try {
+      const child = repository.getChat(watch.targetChatId);
+      title = child.name || title;
+      root = child.worktreeRoot || child.workspacePath;
+    } catch {}
     const summary = state === 'ready' && execution ? repository.readExecutionFinalAssistant?.(execution.executionId)?.trim().slice(0, 1200)
       : state === 'failed' ? execution?.error?.slice(0, 600) : undefined;
     return { key, payload: { version: 1, title, state, executionId: execution?.executionId ?? null,
-      ...(summary ? { summary } : {}),
+      ...(summary ? { summary: leadImageLinks(summary, watch.leadChatId, watch.targetChatId, root).slice(0, 1200) } : {}),
       ...(requests.length ? { requests: requests.slice(0, 8).map(row => ({ request_id: row.requestId, kind: row.kind })) } : {}) } };
   }
 

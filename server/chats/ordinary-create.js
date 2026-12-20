@@ -114,7 +114,9 @@ export function createOrdinaryRootAdmission({ repository, context, enabled, ordi
       if (source.chat.gitBranch) chat.gitBranch = source.chat.gitBranch;
     }
     if (newRootBlocker(chat)) fail('capability_unavailable', 'This configuration cannot use ordinary server execution');
-    const defaults = input.selection ?? await defaultOrdinaryModel?.() ?? {
+    const parent = source.profile?.snapshot?.modelSelection ?? source.chat;
+    const defaults = input.selection ?? (lead || caller.policy.turnClamp === 'lead'
+      ? { providerId: parent.providerId, modelId: parent.modelId } : await defaultOrdinaryModel?.()) ?? {
       providerId: source.chat.providerId, modelId: source.chat.modelId,
     };
     const binding = checked(validateModelSelection({ ...defaults, ...(input.reasoningEffort !== undefined

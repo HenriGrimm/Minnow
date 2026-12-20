@@ -118,7 +118,7 @@ export function createChatCommandService({
     // A chat the workspace Lead started: its watch is the standing grant.
     const lead = allowAssignment ? leadAuthority(caller, source, target) : null;
     if (lead) {
-      assertCallerCanTarget(lead.caller, { chatId, scope: target.scope, policy: target.policy }, {
+      assertCallerCanTarget(lead.caller, lead.coordinationTarget ?? { chatId, scope: target.scope, policy: target.policy }, {
         operation, currentPolicy: source.currentPolicy, registry: target.registry,
       });
     } else if (!allowAssignment || !ordinaryRoot.ordinaryAssignment(caller, source, target, operation)) {
@@ -210,10 +210,14 @@ export function createChatCommandService({
       ...(target.chat.reasoningEffort ? { reasoningEffort: target.chat.reasoningEffort } : {}),
       ...(target.chat.cliFastMode === true ? { fastMode: true } : {}),
     };
-    const stored = target.profile?.snapshot?.modelSelection ?? {
+    let stored = target.profile?.snapshot?.modelSelection ?? {
       providerId: target.chat.providerId, modelId: target.chat.modelId,
       ...(Object.keys(options).length ? { options } : {}),
     };
+    if (target.chat.lead || input.intent?.skill?.id === 'lead') {
+      resolveCliDefaults = false;
+      stored = { ...stored, options: stored.options?.fastMode ? { fastMode: true } : {} };
+    }
     const resolved = typeof resolveModelSelection === 'function'
       ? await resolveModelSelection({ target, caller, input, selection: stored, resolveCliDefaults })
       : await resolveAgentModelSelection({ parentSelection: stored, resolveCliDefaults }, { workspacePath: target.chat.worktreeRoot || target.chat.workspacePath });

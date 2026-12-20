@@ -10,6 +10,7 @@
 import { folderForPath, folderTreeKey, getAddedWorkspaceFolders, toWorkspaceFilePath } from '../state/workspace-folders';
 import { isMarkdownFilePath } from '../ui/file-markdown-path';
 import { chatIdFromLink } from '../state/chat-relationships';
+import { leadScreenshot } from './lead-images';
 import { chatIdFromHref, decorateChatReference } from '../ui/chat-reference-chip';
 import { issueIdFromHref, issueLink } from '../ui/issue-mention-link';
 import { relativeWorkspacePath } from '../lib/normalize-workspace-path';
@@ -466,7 +467,7 @@ export function handleMarkdownLinkClick(event: MouseEvent): void {
   const target = event.target;
   if (!target || typeof target !== 'object' || !('closest' in target)) return;
 
-  const anchor = (target as Element).closest('a[href]');
+  const anchor = (target as Element).closest<HTMLAnchorElement>('a[href]');
   if (!anchor || anchor.tagName !== 'A') return;
 
   const root = markdownRootFor(anchor);
@@ -474,6 +475,14 @@ export function handleMarkdownLinkClick(event: MouseEvent): void {
 
   // Use the raw attribute. `anchor.href` is already resolved against the SPA origin.
   const href = anchor.getAttribute('href') ?? '';
+  if (href.startsWith('lead-images/')) {
+    event.preventDefault();
+    event.stopPropagation();
+    const shot = leadScreenshot(href);
+    if (shot) void import('../ui/screenshot-viewer').then(m => m.openScreenshotViewer([shot], 0, anchor));
+    else void showWorkspaceLinkError(new Error('The original chat image is unavailable.'));
+    return;
+  }
   const workspaceRoot = markdownWorkspaceFor(root);
   const sourcePath = sourcePathForAnchor(anchor);
   const relativeSource = sourcePath && workspaceRoot

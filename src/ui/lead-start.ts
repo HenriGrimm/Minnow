@@ -23,6 +23,15 @@ export async function readLeadStatus(chatId: string, signal?: AbortSignal): Prom
   return body as LeadStatus;
 }
 
+export async function setLeadSlots(chatId: string, maxWorking: number): Promise<LeadStatus> {
+  const response = await fetch(`/api/chats/${encodeURIComponent(chatId)}/lead`, {
+    method: 'POST', headers: CHAT_WRITE_HEADERS, body: JSON.stringify({ maxWorking }),
+  });
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok || !body?.budget) throw new Error(body?.error?.message || 'Could not save chat slots');
+  return body;
+}
+
 async function designateLead(chatId: string): Promise<LeadStatus & { created: boolean }> {
   const response = await fetch(`/api/chats/${encodeURIComponent(chatId)}/lead`, {
     method: 'POST', headers: CHAT_WRITE_HEADERS, body: JSON.stringify({ clientRequestId: `lead-${chatId}` }),
@@ -58,6 +67,8 @@ export function startWorkspaceLead(): Promise<void> {
     const chat = findChatById(created.chatId);
     if (!chat) throw new Error('The new Lead chat closed before it was saved');
     chat.name = 'Lead';
+    delete chat.reasoningEffort;
+    delete chat.thinkingMode;
     touchChat(chat);
     if (!await persistSessionsBeforeDeliveryAck(chat.id)) throw new Error('The Lead chat could not be saved. Try again.');
     const status = await designateLead(chat.id);
