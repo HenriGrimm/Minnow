@@ -604,7 +604,7 @@ export function buildLlamaServerLaunch(opts) {
     }
   }
 
-  const merged = mergeSettings(profileSettings, defaults, settings);
+  const merged = mergeSettings({ parallel: 4, kv_unified: true }, profileSettings, defaults, settings);
   const extraArgs = normalizeExtraArgs(merged.extra_args);
   const extraHasFlag = (flag) =>
     extraArgs.some((token) => token === flag || token.startsWith(`${flag}=`));
@@ -653,6 +653,7 @@ export function buildLlamaServerLaunch(opts) {
   const userMmprojPlacement = extraHasFlag('--no-mmproj-offload') || extraHasFlag('--mmproj-offload');
   const kvUnified = extraArgs.includes('--kv-unified') ||
     (!extraArgs.includes('--no-kv-unified') && merged.kv_unified === true);
+  merged.kv_unified = kvUnified;
   // Pins are the user's choices on top of Auto. A manual launch already owns ctx and cache_type.
   const extraCtx = positiveInt(extraValue('-c', '--ctx-size'));
   const pinCtx = fitMode === 'auto' ? extraCtx ?? positiveInt(merged.ctx_pin) : undefined;

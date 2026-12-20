@@ -185,7 +185,9 @@ function buildView(preview: LlamaLaunchPreview, draft: LlamaServeSettings): View
   const plan = preview.plan;
   const b = plan.breakdown;
   const cpu = /^cpu/i.test(preview.variant);
-  const slots = (plan.kvUnified ?? draft.kv_unified) ? 1 : Math.max(1, Number(plan.parallel ?? draft.parallel) || 1);
+  const unified = plan.kvUnified ?? hasArg(preview.args, '--kv-unified');
+  const parallel = plan.parallel ?? argText(preview.args, '4', '--parallel', '-np');
+  const slots = unified ? 1 : Math.max(1, Number(parallel) || 1);
   const free = preview.hardware.freeVramGb;
   const measured = !cpu && free != null;
   const totalGb = cpu ? preview.hardware.ramGb : preview.hardware.gpuVramGb;
@@ -367,7 +369,7 @@ const ROWS: RowDef[] = [
     desc: 'Requests served at once. Without unified KV, each extra slot splits the context.',
     editor: { kind: 'number', min: 1, step: 1 },
     keys: ['parallel'],
-    auto: (v) => argText(v.preview.args, '1', '--parallel'),
+    auto: (v) => argText(v.preview.args, '4', '--parallel'),
     value: (d) => str(d.parallel),
     patch: intPatch('parallel', 1),
   },

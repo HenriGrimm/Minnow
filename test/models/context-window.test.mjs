@@ -61,6 +61,9 @@ test('normalized OpenAI, Anthropic and LM Studio model rows retain loaded limits
 });
 
 describe('servedContextLength', () => {
+  test('unified slots share the full window', () => {
+    assert.equal(servedContextLength({ status: 'running', llamaSettings: { ctx: 65536, parallel: 4, kv_unified: true } }), 65536);
+  });
   test('splits the llama -c total across parallel slots', () => {
     assert.equal(
       servedContextLength({ status: 'running', llamaSettings: { ctx: 131072, parallel: 2 } }),

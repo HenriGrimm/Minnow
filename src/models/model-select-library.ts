@@ -108,9 +108,8 @@ export interface LibraryModelSelectMerge {
 /**
  * Context window a chat actually gets from a running serve.
  *
- * `llamaSettings.ctx` is the `-c` total, which the planner already multiplied by
- * `--parallel` (`ctx = ctxPerSlot * parallel`), so the per-chat window is the
- * quotient. Without this a model outside the bundled catalog — anything the GGUF
+ * Slots share the full `-c` total with unified KV and divide it evenly otherwise.
+ * Without this a model outside the bundled catalog — anything the GGUF
  * scan has no `context_length` for — reads back as "Context limit unknown", which
  * also switches off history compression.
  */
@@ -124,6 +123,7 @@ export function servedContextLength(serve: ServeRecord | undefined): number | un
   if (!settings || typeof settings !== 'object') return undefined;
   const ctx = Number(settings.ctx);
   if (!Number.isFinite(ctx) || ctx <= 0) return undefined;
+  if (settings.kv_unified === true) return Math.floor(ctx) || undefined;
   const parallel = Math.max(1, Math.trunc(Number(settings.parallel) || 1));
   return Math.floor(ctx / parallel) || undefined;
 }

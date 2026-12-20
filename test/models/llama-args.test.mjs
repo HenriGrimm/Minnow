@@ -98,7 +98,8 @@ describe('llama args', () => {
     // Phase 4 LM-Studio-feel defaults. GPU auto leaves ngl unset → no `-t`.
     assert.equal(args.includes('--cont-batching'), true);
     assert.equal(flagValue(args, '--cache-reuse'), '256');
-    assert.equal(flagValue(args, '--parallel'), '1');
+    assert.equal(flagValue(args, '--parallel'), '4');
+    assert.ok(args.includes('--kv-unified'));
     assert.equal(args.indexOf('-t'), -1);
     assert.equal(args.indexOf('--alias'), -1);
     assert.equal(args.includes('--no-mmap'), false);
@@ -502,7 +503,7 @@ describe('llama args', () => {
     assert.equal(args.filter((token) => token === '-t').length, 1);
   });
 
-  test('settings.parallel: 2 emits --parallel 2; empty settings stay --parallel 1', () => {
+  test('settings.parallel: 2 overrides the four-slot default', () => {
     const two = buildLlamaServerArgs({
       modelPath: '/tmp/model.gguf',
       port: 8085,
@@ -514,7 +515,7 @@ describe('llama args', () => {
       settings: { parallel: 2 },
     });
     assert.equal(flagValue(two, '--parallel'), '2');
-    // Total -c is still a ladder rung; planner multiplies per-slot × parallel.
+    // Unified slots share the selected context.
     assert.ok(Number(flagValue(two, '-c')) > 0);
   });
 
@@ -576,7 +577,6 @@ describe('llama args', () => {
       settings: {},
     });
     for (const flag of [
-      '--kv-unified',
       '--no-kv-unified',
       '--no-kv-offload',
       '-ctxcp',

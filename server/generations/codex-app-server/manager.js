@@ -1,3 +1,4 @@
+import { DEFAULT_CLI_CONCURRENCY } from '../../providers/agent-cli-defaults.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -128,7 +129,7 @@ export async function createCodexSession({ key, state, candidate, runtime, ident
   // Reserve before spawning; concurrent accounts cannot race eviction and exceed the cap.
   const releaseAllocation = await admitAgentCli(`cli-allocation:${candidate.providerId}`, 1, signal);
   try {
-    const limit = Math.max(1, Math.min(16, Number(runtime.profile.agentCli.maxConcurrent) || 1));
+    const limit = Math.max(1, Math.min(16, Number(runtime.profile.agentCli.maxConcurrent) || DEFAULT_CLI_CONCURRENCY));
     await reserveCliProcess(sessions, closingProcesses, candidate.providerId, limit, closeCodexSession);
     sessions.set(key, session);
   } finally { releaseAllocation(); }

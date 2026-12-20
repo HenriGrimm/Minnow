@@ -1631,6 +1631,13 @@ export function renderModelSelectMenuRows(
   if (allOptions.length === 0) {
     resetModelProviderBrowser(menu);
     menu.classList.remove('model-provider-browser');
+    if (menu.getAttribute('aria-busy') === 'true') {
+      const loading = document.createElement('li');
+      loading.className = 'model-select-empty-filter';
+      loading.setAttribute('role', 'status');
+      loading.textContent = 'Loading models…';
+      menu.append(loading);
+    }
     return;
   }
 

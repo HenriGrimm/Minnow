@@ -314,6 +314,15 @@ export function buildIssueEditArgs(input) {
   return args;
 }
 
+// Embedded screenshots routinely exceed Windows' command-line length limit.
+function writeIssue(args, cwd) {
+  const index = args[1] === 'create' ? 4 : args[3] === '--title' ? 5 : 3;
+  if (args[index] !== '--body' || args[index + 1].length < 16000) return gh(args, cwd);
+  const command = [...args];
+  command.splice(index, 2, '--body-file', '-');
+  return gh(command, cwd, undefined, args[index + 1]);
+}
+
 export async function issueCreate({ cwd, title, body, labels } = {}) {
   try { validateIssueBody(String(body ?? '')); } catch (err) { return forgeCatch(err, 'Issue body is too large'); }
   const gate = await requireForge(cwd);
@@ -331,14 +340,14 @@ export async function issueCreate({ cwd, title, body, labels } = {}) {
     args.push('--label', name);
   }
 
-  const result = await gh(args, gate.cwd);
+  const result = await writeIssue(args, gate.cwd);
   if (result.code === 0) {
     return { ok: true, ...parseIssueCreateOutput(result.stdout) };
   }
 
   // Permission or remaining unknown names must not lose the issue itself.
   if (labelNames.length && looksLikeLabelError(result.stderr)) {
-    const retry = await gh(base, gate.cwd);
+    const retry = await writeIssue(base, gate.cwd);
     if (retry.code === 0) {
       return { ok: true, ...parseIssueCreateOutput(retry.stdout), droppedLabels: true };
     }
@@ -369,7 +378,7 @@ export async function issueEdit({ cwd, number, title, body, addLabels, removeLab
   });
   if (args.length === 3) return { ok: false, error: 'Nothing to update' };
 
-  const result = await gh(args, gate.cwd);
+  const result = await writeIssue(args, gate.cwd);
   if (result.code === 0) {
     return { ok: true, number: num };
   }
@@ -384,7 +393,7 @@ export async function issueEdit({ cwd, number, title, body, addLabels, removeLab
       removeLabels: toRemove,
     });
     if (retryArgs.length > 3) {
-      const retry = await gh(retryArgs, gate.cwd);
+      const retry = await writeIssue(retryArgs, gate.cwd);
       if (retry.code === 0) {
         return { ok: true, number: num, droppedLabels: true };
       }

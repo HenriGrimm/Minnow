@@ -4,6 +4,7 @@ import {
   updateAgentCliProviderSettings,
 } from '../providers/store.js';
 import { clearAgentCliAuthRejection, detectAgentCli, verifyAgentCliAuth } from './agent-cli-detect.js';
+import { DEFAULT_CLI_CONCURRENCY } from '../providers/agent-cli-defaults.js';
 import { getAgentCliAccountUsage } from './agent-cli-usage.js';
 import { createAgentCliLoginService } from './agent-cli-login.js';
 import { disposeCodexSessions } from '../generations/codex-app-server/lifecycle.js';
@@ -70,7 +71,7 @@ export async function getAgentCliStatus(kind, options = {}) {
   const agentCli = profile?.agentCli ?? {
     kind,
     allowUtilityRoles: true,
-    maxConcurrent: 1,
+    maxConcurrent: DEFAULT_CLI_CONCURRENCY,
     sessionMode: 'auto',
   };
   const detection = options.verify

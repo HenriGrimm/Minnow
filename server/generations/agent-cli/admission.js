@@ -1,3 +1,4 @@
+import { DEFAULT_CLI_CONCURRENCY } from '../../providers/agent-cli-defaults.js';
 const providers = new Map();
 const maintenance = new Set();
 const abortError = () => Object.assign(new Error('Agent CLI request cancelled.'), { name: 'AbortError' });
@@ -56,7 +57,7 @@ function drain(providerId, pool) {
  * FIFO admission is shared across chats, sub-agents, routers, and utility callers.
  * `onQueued` runs once, only when every slot is taken and the caller must wait.
  */
-export function admitAgentCli(providerId, limit = 1, signal, onQueued) {
+export function admitAgentCli(providerId, limit = DEFAULT_CLI_CONCURRENCY, signal, onQueued) {
   if (signal?.aborted) return Promise.reject(abortError());
   if (maintenance.has(providerId)) return Promise.reject(new Error('This CLI is updating. Try again when the update finishes.'));
   let pool = providers.get(providerId);

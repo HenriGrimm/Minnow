@@ -2,6 +2,7 @@
  * Provider id, URL, and enum validation for ~/.minnow/providers.
  */
 
+import { DEFAULT_CLI_CONCURRENCY } from './agent-cli-defaults.js';
 import { normalizeProviderBaseUrl } from '../../src/lib/normalize-provider-base-url.mjs';
 
 const PROVIDER_ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -141,7 +142,7 @@ export function validateAgentCliProfile(raw, options = {}) {
   if (!options.partial) {
     // Helper tasks (titles, summaries) are on unless the user turned them off.
     out.allowUtilityRoles = input.allowUtilityRoles !== false;
-    out.maxConcurrent = input.maxConcurrent === undefined ? 1 : input.maxConcurrent;
+    out.maxConcurrent = input.maxConcurrent ?? DEFAULT_CLI_CONCURRENCY;
   }
   return out;
 }
