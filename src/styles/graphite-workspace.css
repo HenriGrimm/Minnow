@@ -1120,6 +1120,16 @@ html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:no
   color: var(--mn-accent);
 }
 
+/* Workspace glyphs draw their own tile (workspace-deck.css). */
+.mn-graphite-workspace .welcome-page__recents-item .welcome-page__recents-glyph:has(> .ws-glyph) {
+  border-color: transparent;
+  background: none;
+}
+
+.mn-graphite-workspace .welcome-page__recents-item[data-open-in-window] .welcome-page__recents-glyph > .ws-glyph {
+  box-shadow: 0 0 0 1.5px var(--mn-graphite-ground, var(--mn-bg)), 0 0 0 3px var(--mn-accent);
+}
+
 .mn-graphite-workspace .welcome-page__recents-label {
   font-size: 14px;
   font-weight: 500;
@@ -1209,6 +1219,11 @@ html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:no
   background: var(--mn-graphite-raised-2, var(--mn-surface-2));
   font-size: 10.5px;
   font-weight: 600;
+}
+
+.workspace-menu--graphite .workspace-menu__mark:has(> .ws-glyph) {
+  border-color: transparent;
+  background: none;
 }
 
 .workspace-menu--graphite .workspace-menu__check {

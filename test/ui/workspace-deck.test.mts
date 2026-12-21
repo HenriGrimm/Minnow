@@ -143,10 +143,13 @@ test('Integrated lists only open projects, keeps archive separate and changes la
       assert.equal(image.hidden, false);
       assert.equal(glyph.textContent, '');
       image.dispatchEvent(new win.Event('error') as unknown as Event);
-      assert.equal(glyph.textContent, 'Mi');
+      assert.equal(glyph.textContent, 'M');
+      assert.equal(glyph.dataset.kind, 'initial');
       assert.equal(glyph.querySelector('img'), null);
     }
-    assert.equal(workspaceGlyph(paths[1],'Coltiva').textContent,'Co');
+    assert.equal(workspaceGlyph(paths[1],'Coltiva').textContent,'C');
+    assert.equal(workspaceGlyph(paths[1],'-api service').textContent,'A');
+    assert.match(workspaceGlyph(paths[1],'Coltiva').style.getPropertyValue('--ws-tint'), /^var\(--mn-label-[a-z]+\)$/);
     publish!({ paths: [paths[0]], active: paths[0], restore: false });
     renderSidebar();
     assert.deepEqual(titles('.ws-heading .ws-title'), ['website']);
