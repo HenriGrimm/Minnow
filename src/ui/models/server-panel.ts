@@ -552,7 +552,7 @@ function requestsSection(serve: ServeRecord): { element: HTMLElement; update: (a
       let message = '';
       // Runtimes started before Minnow passed `--metrics` have no counters to read.
       if (serve.runtime === 'llama-cpp' && activity?.available && activity.totals == null) {
-        message = 'Reload this model to see queue depth and averages since load.';
+        message = 'Reload this model to see queue depth and average speeds since load.';
       } else if (!lastSet && !sinceSet && activity?.available) {
         message = 'Request figures appear after the first request.';
       }

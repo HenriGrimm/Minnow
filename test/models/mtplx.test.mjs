@@ -269,7 +269,15 @@ test('health failure stops only the owned process and preserves diagnostics', as
   assert.equal(row.status, 'error'); assert.equal(row.failure.code, 'oom_vram'); assert.equal(stopped, 'fake-run');
 });
 test('MTPLX telemetry keeps native metrics without fabricating slots', async () => {
-  const activity = await readMtplxActivity({ id: 'serve', baseUrl: 'http://localhost:8000' }, async (url) => ({ ok: true, json: async () => url.endsWith('/health') ? { active_requests: 2, scheduler: { queued: 1 } } : { latest: { decode_tok_s: 44, mtp_depth: 2 } } }));
+  const lifetime = { prompt_tokens_total: 9000, cached_tokens_total: 6000, requests_total: 80 };
+  const activity = await readMtplxActivity({ id: 'serve', baseUrl: 'http://localhost:8000' }, async (url) => ({
+    ok: true, json: async () => {
+      if (url.endsWith('/health')) return { active_requests: 2, scheduler: { queued: 1 } };
+      if (url.endsWith('/snapshot')) return { lifetime };
+      return { latest: { decode_tok_s: 44, mtp_depth: 2 } };
+    },
+  }));
+  assert.deepEqual(activity.mtplx.lifetime, lifetime);
   assert.equal(activity.mtplx.activeRequests, 2); assert.equal(activity.queued, 1); assert.equal(activity.mtplx.latest.decode_tok_s, 44);
   assert.deepEqual(activity.slots, []);
 });

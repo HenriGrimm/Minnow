@@ -981,6 +981,8 @@ export interface ServeActivity {
   slots: ServeActivitySlot[];
   /** Null when the runtime has no `/metrics` (started without `--metrics`). */
   totals?: ServeTotals | null;
+  /** Cumulative counters where available. promptTokens includes cached tokens. */
+  cacheTotals?: { source: 'runtime' | 'sampled'; promptTokens: number; cachedTokens: number; requests: number | null } | null;
   lastRequest?: ServeLastRequest | null;
 }
 

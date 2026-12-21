@@ -11,6 +11,7 @@ import {
   ensureGlm53ReasoningAllowedOptions,
   ensureQwen38ReasoningAllowedOptions,
   inferReasoningOptionsFromModelId,
+  nemoChonkNanoReasoning,
   isGlm53ModelId,
   isQwen38ModelId,
   isQwen4ModelId,
@@ -243,6 +244,7 @@ export function catalogCapabilitiesFromRow(
       reasoningAllowedOptions,
       reasoningCaps.reasoningDefault,
     ),
+    ...(!nativeMtplx && nemoChonkNanoReasoning(row.id, resolvedApi)),
     ...(isMiniMax ? { reasoningThinkingEnabledValue: 'adaptive' as const } : {}),
     ...(usesAdaptiveAnthropicThinking ? { reasoningThinkingEnabledValue: 'adaptive' as const } : {}),
     contextLength,
@@ -277,8 +279,8 @@ function glm53AssumedCapabilities(): ModelCapabilities {
   };
 }
 
-/** Empty capability shell used when a known Qwen model is absent from the catalog. */
-function qwenAssumedCapabilities(allowed: ModelCapabilities['reasoningAllowedOptions']): ModelCapabilities {
+/** Empty capability shell used when a known reasoning model is absent from the catalog. */
+function assumedReasoningCapabilities(allowed: ModelCapabilities['reasoningAllowedOptions']): ModelCapabilities {
   return {
     vision: null,
     tools: null,
@@ -364,12 +366,12 @@ export function resolveSendCapabilities(
   const row = findModelCacheRow(pid, mid);
   if (!row) {
     if (isGlm53ModelId(mid)) return glm53AssumedCapabilities();
-    if (isQwen38ModelId(mid)) return qwenAssumedCapabilities([...QWEN38_REASONING_OPTIONS]);
+    if (isQwen38ModelId(mid)) return assumedReasoningCapabilities([...QWEN38_REASONING_OPTIONS]);
     if (isQwen4ModelId(mid) && (apiKind === 'lm-studio-v0' || pid === 'lm-studio-local')) {
-      return { ...qwenAssumedCapabilities(['off', 'on']), reasoningDefault: 'on' };
+      return { ...assumedReasoningCapabilities(['off', 'on']), reasoningDefault: 'on' };
     }
     const inferred = inferReasoningOptionsFromModelId(mid, apiKind);
-    return inferred.length ? qwenAssumedCapabilities(inferred) : undefined;
+    return inferred.length ? assumedReasoningCapabilities(inferred) : undefined;
   }
 
   const kind =

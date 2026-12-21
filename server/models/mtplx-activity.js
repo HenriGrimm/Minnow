@@ -19,6 +19,7 @@ export async function readMtplxActivity(serve, fetchImpl = fetch) {
     queued: Number(health.scheduler?.queued_requests ?? health.scheduler?.queued) || 0,
     slots: [],
     mtplx: { activeRequests: active, requestsCompleted: health.requests_completed,
+      lifetime: snapshot?.lifetime,
       idleSeconds: health.idle_seconds, loadTimeSeconds: health.load_time_s,
       memoryPlan: health.memory_plan, sessionBank: health.session_bank,
       ssdSessionCache: health.ssd_session_cache, scheduler: health.scheduler,

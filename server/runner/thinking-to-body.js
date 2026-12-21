@@ -1,4 +1,4 @@
-import { isGlm53ModelId, isQwen38ModelId, isQwen4ModelId, normalizeQwen4Effort } from "./reasoning-effort.js";
+import { nemoChonkNanoReasoning, isGlm53ModelId, isQwen38ModelId, isQwen4ModelId, normalizeQwen4Effort } from "./reasoning-effort.js";
 const LM_STUDIO_BEST_EFFORT = {
   bestEffort: true,
   message: "LM Studio may ignore API reasoning controls and use per-model Inference settings instead."
@@ -11,6 +11,16 @@ const LOCAL_TEMPLATE_THINKING_OFF = {
 function mapHighEffortForQwen38(effort, modelId) {
   if (effort === "high" && isQwen38ModelId(modelId)) return "xhigh";
   return effort;
+}
+// Local Jinja runtimes read the effort from template kwargs. A second
+// sanitization pass must preserve an already translated request.
+export function rewriteNemoChonkNanoCompletion(body, useTemplate) {
+  if (!nemoChonkNanoReasoning(body.model)) return false;
+  if (useTemplate && typeof body.reasoning_effort === "string") {
+    body.chat_template_kwargs = { ...templateKwargsOf(body), reasoning_effort: body.reasoning_effort };
+    delete body.reasoning_effort;
+  }
+  return true;
 }
 function glm53WireEffort(effort) {
   if (effort === "high") return "high";
@@ -136,6 +146,11 @@ function reasoningEffortToCompletionBody(effort, apiKind, modelCapabilities, bud
     if (reasoningBlocked(effort, modelCapabilities)) return { body: {} };
     return { body: { reasoning_effort: effort === "on" ? "medium" : effort } };
   }
+  const nano = nemoChonkNanoReasoning(modelId, apiKind);
+  if (nano) {
+    const level = nano.reasoningAllowedOptions.includes(effort) ? effort : effort === "off" ? "low" : nano.reasoningDefault;
+    return { body: { reasoning_effort: level } };
+  }
   if (isGlm53ModelId(modelId)) {
     return glm53CompletionPatch(effort, apiKind, budgetTokens, modelId);
   }
@@ -249,6 +264,9 @@ function thinkingToCompletionBody(resolved, apiKind, modelCapabilities, budgetTo
   if (apiKind === "agent-cli-v1") {
     if (modelCapabilities?.reasoning === false) return { body: {} };
     return { body: { reasoning_effort: resolved === "on" ? "medium" : "off" } };
+  }
+  if (nemoChonkNanoReasoning(modelId, apiKind)) {
+    return reasoningEffortToCompletionBody(resolved, apiKind, modelCapabilities, budgetTokens, modelId);
   }
   if (isGlm53ModelId(modelId)) {
     return glm53CompletionPatch(resolved, apiKind, budgetTokens, modelId);

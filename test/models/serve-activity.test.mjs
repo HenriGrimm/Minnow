@@ -12,9 +12,12 @@ import assert from 'node:assert/strict';
 import { after, describe, it } from 'node:test';
 
 import {
+  createLlamaRequestCounter,
   createRequestTracker,
   getServeActivity,
   listServeActivity,
+  llamaCacheTotals,
+  mtplxCacheTotals,
   normalizeSlots,
   observeRequests,
   parseLlamaCppDeferred,
@@ -236,6 +239,31 @@ const METRICS = (prompt, promptSeconds, generated, generatedSeconds) => [
 ].join('\n');
 
 describe('/metrics totals', () => {
+  it('reads cached and evaluated counts from one scrape, including a cold cache', () => {
+    const sample = (extra) => parseLlamaCppMetrics(METRICS(172, 1, 8, 1) + '\n' + extra);
+    assert.equal(llamaCacheTotals(sample('')), null);
+    assert.equal(llamaCacheTotals(sample('llamacpp:prompt_tokens_cached_total -1')), null);
+    assert.equal(llamaCacheTotals(parseLlamaCppMetrics('llamacpp:prompt_tokens_cached_total 10')), null);
+    assert.deepEqual(llamaCacheTotals(sample('llamacpp_prompt_tokens_cached_total 0')), {
+      source: 'runtime', promptTokens: 172, cachedTokens: 0, requests: null,
+    });
+    assert.deepEqual(llamaCacheTotals(sample('llamacpp:prompt_tokens_cached_total 3.96e+02')), {
+      source: 'runtime', promptTokens: 568, cachedTokens: 396, requests: null,
+    });
+  });
+
+  it('counts split and interleaved timing lines only when the evaluated total agrees', () => {
+    const counter = createLlamaRequestCounter();
+    const line = 'slot print_timing: id  0 | task 16 | prompt eval time = 53.49 ms /     5 tokens\r\n';
+    counter.observe({ type: 'stderr', text: line.slice(0, 40) });
+    counter.observe({ type: 'stdout', text: line.replace('id  0', 'id  1') });
+    counter.observe({ type: 'stderr', text: line.slice(40) + line });
+    assert.equal(counter.countFor(10), 2);
+    assert.equal(counter.countFor(15), null);
+    counter.observe({ type: 'stderr', text: line.replace('task 16', 'task 17') });
+    assert.equal(counter.countFor(15), 3);
+  });
+
   it('reads cumulative counters since load', () => {
     assert.deepEqual(totalsFromMetrics(parseLlamaCppMetrics(METRICS(12000, 10, 900, 20))), {
       promptTokens: 12000, promptSeconds: 10, generatedTokens: 900, generatedSeconds: 20,
@@ -287,6 +315,32 @@ describe('observeRequests', () => {
     assert.equal(observeRequests([missing], tracker, 0, null, null).cachedTokens, null);
     assert.equal(observeRequests([done(6, 10, 2, 0)], tracker, 400, null, null).cachedTokens, 0);
     assert.equal(observeRequests([done(7, null, 2, 10)], tracker, 800, null, null).promptTokens, null);
+    assert.deepEqual(tracker.cacheTotals, { source: 'sampled', promptTokens: 10, cachedTokens: 0, requests: 1 });
+  });
+
+  it('counts each completed slot task once and keeps past snapshots intact', () => {
+    const tracker = createRequestTracker();
+    const first = done(1, 10, 5, 90);
+    const second = { ...done(2, 900, 2), id: 1 };
+    observeRequests([first, second], tracker, 0, null, null);
+    const snapshot = tracker.cacheTotals;
+    assert.deepEqual(snapshot, { source: 'sampled', promptTokens: 1000, cachedTokens: 90, requests: 2 });
+    observeRequests([first, second], tracker, 400, null, null);
+    assert.equal(tracker.cacheTotals, snapshot);
+    observeRequests([prefill(3, 50, 200), second], tracker, 800, null, null);
+    assert.equal(tracker.cacheTotals, snapshot);
+    observeRequests([done(3, 100, 12, 200), second], tracker, 1200, null, null);
+    assert.deepEqual(tracker.cacheTotals, { source: 'sampled', promptTokens: 1300, cachedTokens: 290, requests: 3 });
+    assert.deepEqual(snapshot, { source: 'sampled', promptTokens: 1000, cachedTokens: 90, requests: 2 });
+  });
+
+  it('counts a replaced decoding task but skips a partial prefill', () => {
+    const tracker = createRequestTracker();
+    observeRequests([prefill(1, 60, 50)], tracker, 0, null, null);
+    observeRequests([decode(2, 80, 3, 20)], tracker, 400, null, null);
+    assert.equal(tracker.cacheTotals, null);
+    observeRequests([done(3, 100, 3, 0)], tracker, 800, null, null);
+    assert.deepEqual(tracker.cacheTotals, { source: 'sampled', promptTokens: 200, cachedTokens: 20, requests: 2 });
   });
 
   it('falls back to sampled rates without /metrics, and never reuses a stale n_decoded', () => {
@@ -315,6 +369,45 @@ describe('observeRequests', () => {
   });
 });
 
+describe('MTPLX cache totals', () => {
+  it('uses the inclusive lifetime counters across history rollover and snapshot outages', () => {
+    const lifetime = { prompt_tokens_total: 10000, cached_tokens_total: 8123, requests_total: 150 };
+    const mtplx = { requestsCompleted: 150, lifetime, recent: [{ prompt_tokens: 100, cached_tokens: 0 }] };
+    const cacheTotals = mtplxCacheTotals(mtplx);
+    assert.deepEqual(cacheTotals, { source: 'runtime', promptTokens: 10000, cachedTokens: 8123, requests: 150 });
+    assert.equal(mtplxCacheTotals({ ...mtplx, lifetime: undefined, requestsCompleted: 151 }, { mtplx, cacheTotals }), cacheTotals);
+    const reset = { prompt_tokens_total: 100, cached_tokens_total: 0, requests_total: 1 };
+    assert.deepEqual(mtplxCacheTotals({ lifetime: reset }, { mtplx, cacheTotals }),
+      { source: 'runtime', promptTokens: 100, cachedTokens: 0, requests: 1 });
+  });
+
+  const poll = (requestsCompleted, recent, previous) => {
+    const mtplx = { requestsCompleted, recent, latest: recent.at(-1) };
+    return { mtplx, cacheTotals: mtplxCacheTotals(mtplx, previous) };
+  };
+
+  it('counts overlapping histories once even when the health count lags metrics', () => {
+    const a = { request_id: 'a', prompt_tokens: 100, cached_tokens: 90 };
+    const b = { request_id: 'b', prompt_tokens: 900, cached_tokens: 0 };
+    const c = { request_id: 'c', prompt_tokens: 500, cached_tokens: 500 };
+    const first = poll(0, [a]);
+    assert.deepEqual(first.cacheTotals, { source: 'sampled', promptTokens: 100, cachedTokens: 90, requests: 1 });
+    const next = poll(2, [a, b, c], first);
+    assert.deepEqual(next.cacheTotals, { source: 'sampled', promptTokens: 1500, cachedTokens: 590, requests: 3 });
+    assert.equal(poll(3, [b, c], next).cacheTotals, next.cacheTotals);
+    assert.equal(poll(0, [], next).cacheTotals, null);
+  });
+
+  it('uses completed count deltas without IDs and ignores missing or invalid counts', () => {
+    const row = { prompt_tokens: 500, cached_tokens: 100 };
+    const first = poll(1, [row]);
+    const next = poll(4, [row, row, { prompt_tokens: 20 }, { prompt_tokens: 20, cached_tokens: 30 }], first);
+    assert.deepEqual(next.cacheTotals, { source: 'sampled', promptTokens: 1000, cachedTokens: 200, requests: 2 });
+    assert.equal(poll(4, [row], next).cacheTotals, next.cacheTotals);
+    assert.deepEqual(poll(1, [row], next).cacheTotals, first.cacheTotals);
+  });
+});
+
 function slotsFetch(slots, metricsBody = 'llamacpp:requests_deferred 0\n') {
   return async (url) => {
     const href = String(url);
@@ -326,6 +419,42 @@ function slotsFetch(slots, metricsBody = 'llamacpp:requests_deferred 0\n') {
 }
 
 describe('the /slots poller', () => {
+  it('covers a burst between polls without counting the two visible slot tasks again', async () => {
+    stopAllServeActivity();
+    const requestCounter = createLlamaRequestCounter();
+    // Captured counts from eight one-token completions on llama.cpp b12973.
+    const processed = [71, 5, 5, 5, 5, 5, 5, 71];
+    for (const [id, tokens] of processed.entries()) {
+      requestCounter.observe({ type: 'stderr', text:
+        `0.02.301.907 I slot print_timing: id  ${id === 7 ? 1 : 0} | task ${id} | prompt eval time = 53.49 ms / ${tokens} tokens\n` });
+    }
+    const slots = [
+      { id: 0, id_task: 6, is_processing: false, n_prompt_tokens_processed: 5, n_prompt_tokens_cache: 66 },
+      { id: 1, id_task: 7, is_processing: false, n_prompt_tokens_processed: 71, n_prompt_tokens_cache: 0 },
+    ];
+    setServeActivityFetchForTests(slotsFetch(slots, METRICS(172, 0.65, 8, 0.1) + '\nllamacpp:prompt_tokens_cached_total 396'));
+    startServeActivity({ id: 'burst', baseUrl: 'http://127.0.0.1:9999', runtime: 'llama-cpp', requestCounter });
+    const activity = await nextActivity();
+    assert.deepEqual(activity.cacheTotals, { source: 'runtime', promptTokens: 568, cachedTokens: 396, requests: 8 });
+    assert.equal(activity.lastRequest.promptTokens, 71);
+    stopAllServeActivity();
+  });
+
+  it('publishes the running cache counts and starts fresh on reload', async () => {
+    stopAllServeActivity();
+    const serve = { id: 'serve-cache', baseUrl: 'http://127.0.0.1:9999', runtime: 'llama-cpp' };
+    setServeActivityFetchForTests(slotsFetch([
+      { id: 0, id_task: 1, is_processing: false, n_prompt_tokens_processed: 40, n_prompt_tokens_cache: 60 },
+    ]));
+    startServeActivity(serve);
+    assert.deepEqual((await nextActivity()).cacheTotals, { source: 'sampled', promptTokens: 100, cachedTokens: 60, requests: 1 });
+    stopAllServeActivity();
+    setServeActivityFetchForTests(slotsFetch([]));
+    startServeActivity(serve);
+    assert.equal((await nextActivity()).cacheTotals, null);
+    stopAllServeActivity();
+  });
+
   it('publishes a normalised sample for a running serve', async () => {
     stopAllServeActivity();
     setServeActivityFetchForTests(

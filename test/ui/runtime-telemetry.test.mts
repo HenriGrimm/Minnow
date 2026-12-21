@@ -118,11 +118,25 @@ describe('request figures', () => {
   it('averages since load from /metrics, with draft acceptance when speculating', () => {
     const figures = sinceLoadFigures({
       ...base,
+      cacheTotals: { source: 'runtime', promptTokens: 20000, cachedTokens: 8000, requests: 12 },
       totals: { promptTokens: 12000, promptSeconds: 10, generatedTokens: 900, generatedSeconds: 20, draftTokens: 400, acceptedTokens: 300 },
     });
     assert.deepEqual(figures?.map((f) => `${f.label} ${f.value}`), [
-      'Prompt 1,200 tok/s', 'Generation 45.0 tok/s', 'Prompt tokens 12K', 'Output tokens 900', 'Draft acceptance 75%',
+      'Prompt 1,200 tok/s', 'Generation 45.0 tok/s', 'Prompt tokens 12K', 'Output tokens 900', 'Cache hit rate 40%', 'Draft acceptance 75%',
     ]);
     assert.equal(sinceLoadFigures({ ...base, totals: null }), null, 'no --metrics, no averages');
+  });
+
+  it('shows the token-weighted rate and number of measured requests for either runtime', () => {
+    const cacheTotals = { source: 'runtime', promptTokens: 1000, cachedTokens: 90, requests: 2 } as const;
+    const rate = { label: 'Cache hit rate', value: '9%', note: '2 requests' };
+    assert.deepEqual(sinceLoadFigures({ ...base, cacheTotals, totals: null }), [rate]);
+    assert.deepEqual(sinceLoadFigures({ ...mtplx(0, null), cacheTotals }), [{ label: 'Requests', value: '214' }, rate]);
+    assert.deepEqual(sinceLoadFigures({ ...base, cacheTotals: { source: 'runtime', promptTokens: 10, cachedTokens: 0, requests: 1 } }),
+      [{ label: 'Cache hit rate', value: '0%', note: '1 request' }]);
+    assert.equal(sinceLoadFigures({ ...base, available: false, cacheTotals }), null);
+    assert.deepEqual(sinceLoadFigures({ ...base, cacheTotals: { ...cacheTotals, source: 'sampled' } }), [{ ...rate, note: '2 sampled' }]);
+    assert.deepEqual(sinceLoadFigures({ ...base, cacheTotals: { ...cacheTotals, requests: null } }), [{ ...rate, note: 'all prompts' }]);
+    assert.equal(sinceLoadFigures({ ...base, cacheTotals: { source: 'runtime', promptTokens: 0, cachedTokens: 0, requests: 0 } }), null);
   });
 });

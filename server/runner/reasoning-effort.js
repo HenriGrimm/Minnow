@@ -43,6 +43,11 @@ function isQwen38ModelId(modelId) {
   if (!modelId) return false;
   return /(?:^|[^a-z0-9])qwen3[._]8(?![0-9])/i.test(modelId);
 }
+function nemoChonkNanoReasoning(modelId, apiKind) {
+  if (apiKind && apiKind !== "openai-v1" && apiKind !== "lm-studio-v0") return;
+  if (!/(?:^|[^a-z0-9])(?:nemo[-_. ]?chonk|mistral[-_. ]?5)[-_. ]?nano(?![a-z0-9])/i.test(modelId ?? "")) return;
+  return { reasoning: true, reasoningAllowedOptions: ["low", "high", "max"], reasoningDefault: "high" };
+}
 function isQwen4ModelId(modelId) {
   return /(?:^|[^a-z0-9])qwen4[-_]35b[-_]a3b(?![a-z0-9])/i.test(modelId ?? "")
     || /(?:^|\/)qwen4(?::(?:latest|35b-a3b(?:-[a-z0-9_.-]+)?))?$/i.test(modelId ?? "");
@@ -166,6 +171,8 @@ function formatReasoningEffortLabel(option) {
   }
 }
 function inferReasoningOptionsFromModelId(modelId, apiKind) {
+  const nano = nemoChonkNanoReasoning(modelId, apiKind);
+  if (nano) return nano.reasoningAllowedOptions;
   if (isQwen4ModelId(modelId) && (!apiKind || apiKind === "openai-v1" || apiKind === "lm-studio-v0")) {
     return [...QWEN4_REASONING_OPTIONS];
   }
@@ -232,6 +239,7 @@ function resolveEffectiveReasoningEffort(chat, caps, inheritedResolved, modelId)
   return allowed[0];
 }
 export {
+  nemoChonkNanoReasoning,
   DEEPSEEK_V4_REASONING_OPTIONS,
   GLM53_REASONING_OPTIONS,
   QWEN38_REASONING_OPTIONS,

@@ -33,6 +33,29 @@ const LM_STUDIO: ProviderPublic = {
   hasBearer: false,
 };
 
+test('NemoChonk Nano preserves the selected effort through local and hosted requests', () => {
+  const model = 'unsloth/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL.gguf';
+  const local = { ...OPENAI, id: 'llama-cpp-local', baseUrl: 'http://127.0.0.1:8085' };
+  for (const provider of [local, OPENAI, LM_STUDIO]) {
+    const caps = catalogCapabilitiesFromRow({ id: model, type: 'llm' }, provider.apiKind);
+    assert.deepEqual(caps.reasoningAllowedOptions, ['low', 'high', 'max']);
+    assert.equal(caps.reasoningDefault, 'high');
+    for (const effort of [undefined, 'low', 'high', 'max'] as const) {
+      const body = { model, messages: [] };
+      mergeThinkingIntoCompletionBody(body, 'on', provider, caps, effort);
+      const out = sanitizeCompletionBodyForProvider(body, provider, caps);
+      assert.deepEqual(sanitizeServerBody(body, provider, caps), out);
+      assert.deepEqual(sanitizeServerBody(out, provider, caps), out);
+      if (provider === local) {
+        assert.deepEqual(out.chat_template_kwargs, { reasoning_effort: effort ?? 'high' });
+        assert.equal(out.reasoning_effort, undefined);
+      } else {
+        assert.equal(out.reasoning_effort, effort ?? 'high');
+      }
+    }
+  }
+});
+
 test('Qwen4 carries all four reasoning levels and mode-specific sampling through both sanitizers', () => {
   const local = { ...OPENAI, id: 'llama-cpp-local', baseUrl: 'http://127.0.0.1:8085' };
   const lan = { ...OPENAI, id: 'remote-vllm', baseUrl: 'http://192.168.1.42:8000' };

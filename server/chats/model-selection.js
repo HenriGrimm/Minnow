@@ -3,6 +3,7 @@ import { cursorVariantParts, reasoningFavoriteKey, resolveCursorVariantId, usesC
 import {
   ensureGlm53ReasoningAllowedOptions,
   ensureQwen38ReasoningAllowedOptions,
+  nemoChonkNanoReasoning,
   isQwen4ModelId,
   legacyMtplxReasoningEffort,
   normalizeReasoningAllowedOptions,
@@ -64,8 +65,10 @@ export function modelOptionSupport(model, providerCapabilities = {}, provider = 
   const advertised = Array.isArray(raw) ? raw : [];
   const nativeMtplx = model?.reasoning?.source === 'mtplx';
   const api = model?.api ?? provider.apiKind;
+  const nano = !nativeMtplx && probed.reasoning !== false ? nemoChonkNanoReasoning(modelId, api) : undefined;
   const qwen4 = isQwen4ModelId(modelId) && (!api || api === 'openai-v1' || api === 'lm-studio-v0');
   const allowed = nativeMtplx ? normalizeReasoningAllowedOptions(advertised)
+    : nano ? nano.reasoningAllowedOptions
     : probed.reasoning === false ? [] : qwen4 ? qwen4ReasoningOptions(advertised.length || api !== 'lm-studio-v0' ? advertised : ['off', 'on'])
     : ensureGlm53ReasoningAllowedOptions(modelId,
     ensureQwen38ReasoningAllowedOptions(modelId, normalizeReasoningAllowedOptions(advertised, modelId)));
@@ -78,7 +81,7 @@ export function modelOptionSupport(model, providerCapabilities = {}, provider = 
   if (nativeMtplx ? allowed.includes('off') : probed.reasoning === false || model?.reasoning === false || (knownReasoning && !alwaysOn)) thinkingModes.push('off');
   const nativeBudget = providerCapabilities.supportsThinkingBudget === true || rowCaps.supportsThinkingBudget === true;
   const budget = nativeBudget ? 'native' : knownReasoning && provider.apiKind !== 'agent-cli-v1' ? 'runner' : null;
-  const advertisedDefault = model?.reasoning?.default ?? rowCaps.reasoningDefault;
+  const advertisedDefault = nano?.reasoningDefault ?? model?.reasoning?.default ?? rowCaps.reasoningDefault;
   const reasoningDefault = qwen4 && !nativeMtplx ? qwen4ReasoningDefault(allowed, advertisedDefault) : text(advertisedDefault);
   return Object.freeze({
     reasoningEffort: Object.freeze([...allowed]),

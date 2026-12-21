@@ -267,3 +267,14 @@ describe('bounded agent capability discovery', () => {
     await assert.rejects(listAgentCapabilities({ limit: 101 }, context), (error) => error.code === 'invalid_request');
   });
 });
+
+it('NemoChonk Nano admits only Low, High and Max with High as the default', () => {
+  const row = { id: 'unsloth/NemoChonk-Nano-95B-A7B-Preview-Q4_K_M.gguf', reasoning: { allowed_options: ['off', 'on'] } };
+  const support = modelOptionSupport(row);
+  assert.deepEqual(support.reasoningEffort, ['low', 'high', 'max']);
+  assert.deepEqual(support.thinkingMode, ['inherit', 'on']);
+  assert.equal(support.sendCapabilities.reasoningDefault, 'high');
+  assert.deepEqual(modelOptionSupport({ id: 'mistral-5-nano-preview' }).reasoningEffort, support.reasoningEffort);
+  assert.deepEqual(modelOptionSupport({ id: 'NemoChonk-Flash' }).reasoningEffort, []);
+  assert.deepEqual(modelOptionSupport({ ...row, reasoning: { ...row.reasoning, source: 'mtplx' } }).reasoningEffort, ['off', 'on']);
+});

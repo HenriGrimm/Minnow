@@ -2,6 +2,7 @@ import { isLocalServeProviderId } from '../../src/models/engine-ids.mjs';
 import { LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID } from '../../src/models/runtime-ids.mjs';
 import { providerSupportsChatTemplateKwargs } from './provider-host.js';
 import { isOpenCodeGoBaseUrl, shouldUseOpenAiResponses } from '../../src/lib/openai-responses-route.mjs';
+import { rewriteNemoChonkNanoCompletion } from '../runner/thinking-to-body.js';
 import { isDeepSeekV4ModelId } from '../runner/reasoning-effort.js';
 import { rewriteQwen4Completion } from '../runner/qwen4-completion.js';
 import { projectChatAttribution } from '../chats/attribution.js';
@@ -219,7 +220,9 @@ export function sanitizeCompletionBodyForProvider(body, provider, modelCapabilit
     delete next.enable_thinking;
   }
 
+  const nano = !nativeMtplx && rewriteNemoChonkNanoCompletion(next, templateKwargsReachModel);
   const reasoningSupported =
+    nano ||
     (openCodeGo && modelCapabilities == null) ||
     (modelCapabilities == null &&
       isDeepSeekV4ModelId(typeof next.model === 'string' ? next.model : '') &&

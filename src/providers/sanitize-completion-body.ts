@@ -3,6 +3,7 @@
  */
 
 import { anthropicThinkingTypeFromProviderOptions } from '../lib/anthropic-thinking-style';
+import { rewriteNemoChonkNanoCompletion } from '../../server/runner/thinking-to-body.js';
 import { isDeepSeekV4ModelId, isGlm53ModelId } from '../lib/reasoning-effort';
 import { rewriteQwen4Completion } from '../../server/runner/qwen4-completion.js';
 import type { ProviderPublic, ApiKind } from './types';
@@ -195,7 +196,9 @@ export function sanitizeCompletionBodyForProvider(
     delete next.enable_thinking;
   }
 
+  const nano = !nativeMtplx && rewriteNemoChonkNanoCompletion(next, templateKwargsReachModel);
   const reasoningSupported =
+    nano ||
     (openCodeGo && modelCapabilities == null) ||
     (modelCapabilities == null &&
       isDeepSeekV4ModelId(typeof next.model === 'string' ? next.model : '') &&
