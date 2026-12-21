@@ -1,3 +1,6 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
+
 const TOOL_IMAGE_FOLLOW_UP_TEXT = "[tool screenshot] Visual result of the preceding tool call. Inspect the image; do not fetch the file URL.";
 const TOOL_IMAGE_NO_VISION_HINT = "\n\n(The screenshot file was saved, but the current model cannot view images. Switch to a vision model to inspect the PNG.)";
 function isToolImageFollowUpMessage(msg) {
@@ -33,6 +36,26 @@ function toolMessageHasImageAttachment(message) {
  */
 const MAX_LIVE_TOOL_IMAGES = 2;
 const TOOL_IMAGE_SUPERSEDED_TEXT = "[tool screenshot dropped to save context \u2014 a newer screenshot supersedes it. Call the screenshot tool again to take a fresh look.]";
+function toolImageSourceHash(msg) {
+  if (!isToolImageFollowUpMessage(msg) || typeof msg.toolImageCallId !== 'string' || !msg.toolImageCallId) return;
+  if (msg.content === TOOL_IMAGE_SUPERSEDED_TEXT) {
+    if (typeof msg.toolImageSourceHash === 'string' && /^[a-f0-9]{64}$/.test(msg.toolImageSourceHash)) {
+      return msg.toolImageSourceHash;
+    }
+    return;
+  }
+  if (!Array.isArray(msg.content) || msg.content.length < 2 ||
+      msg.content[0]?.type !== 'text' || msg.content[0].text !== TOOL_IMAGE_FOLLOW_UP_TEXT) return;
+  const urls = [];
+  for (const part of msg.content.slice(1)) {
+    const url = part?.image_url?.url;
+    const detail = part?.image_url?.detail;
+    if (part?.type !== 'image_url' || typeof url !== 'string' || !url.startsWith('data:image/') ||
+        detail !== undefined && detail !== 'auto') return;
+    urls.push(url);
+  }
+  return bytesToHex(sha256(new TextEncoder().encode(JSON.stringify(urls))));
+}
 function toolImageFollowUpImageCount(msg) {
   if (!Array.isArray(msg?.content)) return 0;
   let count = 0;
@@ -61,7 +84,9 @@ function pruneSupersededToolImages(messages, keep = MAX_LIVE_TOOL_IMAGES) {
   const next = messages.map((msg, i) => {
     if (!superseded.has(i)) return msg;
     droppedImages += toolImageFollowUpImageCount(msg);
-    return { ...msg, content: TOOL_IMAGE_SUPERSEDED_TEXT };
+    const { toolImageSourceHash: _elision, ...source } = msg;
+    const sourceHash = toolImageSourceHash(source);
+    return { ...source, content: TOOL_IMAGE_SUPERSEDED_TEXT, ...(sourceHash ? { toolImageSourceHash: sourceHash } : {}) };
   });
   return { messages: next, droppedMessages: superseded.size, droppedImages };
 }
@@ -108,6 +133,7 @@ export {
   TOOL_IMAGE_SUPERSEDED_TEXT,
   pruneSupersededToolImages,
   toolImageFollowUpImageCount,
+  toolImageSourceHash,
   TOOL_IMAGE_FOLLOW_UP_TEXT,
   TOOL_IMAGE_NO_VISION_HINT,
   USER_IMAGE_NO_VISION_HINT,

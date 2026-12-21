@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fetchCodexModelCatalog } from '../server/models/codex-cli-catalog.js';
 import { createFakeCodexResponses } from '../test/fixtures/codex-app-server-responses.mjs';
 import { resolveAgentCliBin, applyAgentCliCaptureEnv } from '../server/generations/agent-cli/resolve-bin.js';
@@ -14,7 +15,7 @@ import { resetMinnowHomeCache } from '../server/config/home.js';
 
 /** Default inference stays on loopback. --account tests actual access with a
  * tiny read-only nonce tool; no workspace content is submitted. */
-export async function runCodexModelToolSmoke({ account = false, models } = {}) {
+export async function runCodexModelToolSmoke({ account = false, models, fixtureToolWaitMs = 0 } = {}) {
   const catalog = models ?? await fetchCodexModelCatalog();
   assert.ok(catalog.length, 'The installed CLI must advertise models.');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-model-tools-'));
@@ -84,13 +85,20 @@ export async function runCodexModelToolSmoke({ account = false, models } = {}) {
             `Unexpected native tools for ${id}: ${toolNames}`);
           if (model.tool_mode === 'code_mode_only') assert.ok(JSON.stringify(wireTools).includes('mn_tool_0'), 'Code mode must expose the Minnow tool.');
           else assert.ok(toolNames.includes('mn_tool_0'));
+          if (fixtureToolWaitMs > 0) {
+            await delay(fixtureToolWaitMs);
+            assert.equal(endpoint.requests.length, 1, 'Codex requested inference while Minnow still held the pending tool result');
+          }
         }
         const second = await round();
         assert.equal(second.calls.length, 0);
         assert.ok(second.content.includes(nonce), 'The answer must contain the real tool result.');
         assert.equal(second.metadata.continuation, 'reused');
         assert.equal(handoffs, 1, 'The tool must execute exactly once.');
-        if (endpoint) assert.ok(JSON.stringify(endpoint.requests.at(-1).input).includes(nonce), 'Tool results must reach the model.');
+        if (endpoint) {
+          if (fixtureToolWaitMs > 0) assert.equal(endpoint.requests.length, 2);
+          assert.ok(JSON.stringify(endpoint.requests.at(-1).input).includes(nonce), 'Tool results must reach the model.');
+        }
         results.push({ model: id, status: 'passed', toolMode: model.tool_mode ?? 'direct', elapsedMs: Math.round(performance.now() - startedAt) });
       } catch (error) {
         results.push({ model: id, status: 'failed', message: error.message, elapsedMs: Math.round(performance.now() - startedAt) });

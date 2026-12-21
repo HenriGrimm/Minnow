@@ -487,6 +487,8 @@ export interface ApiUserMessage {
    */
   toolImageFollowUp?: true;
   toolImageCallId?: string;
+  /** Identifies the original pixels when a screenshot follow-up is elided. */
+  toolImageSourceHash?: string;
 }
 
 export interface ApiAssistantMessage {

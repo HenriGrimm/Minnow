@@ -11,8 +11,9 @@ import { registerCodexDisposal } from './lifecycle.js';
 import { admitAgentCli } from '../agent-cli/admission.js';
 import { beginAgentCliOutput, appendAgentCliOutput, endAgentCliOutput, updateAgentCliSessionOutput } from '../agent-cli/output.js';
 import { retainCliSession, reserveCliProcess, createCliSessionPool, lockCliChat } from '../agent-cli/lifecycle.js';
-import { cliCacheDir, cliHash, checkpointMatches, readCliCheckpoint, queueCliCheckpoint, removeCliCache } from '../agent-cli/checkpoints.js';
+import { cliCacheDir, cliHash, cliScreenshotPrefixHash, checkpointMatches, readCliCheckpoint, queueCliCheckpoint, removeCliCache } from '../agent-cli/checkpoints.js';
 import { cliAccountIdentity } from '../agent-cli/auth-identity.js';
+import { CLI_QUESTION_HANDOFF_MS } from '../agent-cli/tool-wait.js';
 import { codexUserInput } from './conversation.js';
 import { MAX_TRANSCRIPT_BYTES } from '../agent-cli/prompt.js';
 import { assertMinnowToolMode, hasUnsupportedCodexHistory } from '../../models/agent-cli-native.js';
@@ -171,8 +172,10 @@ export async function createCodexSession({ key, state, candidate, runtime, ident
       '[tools]', 'experimental_request_user_input = { enabled = false }', '[agents]', 'enabled = false',
       '[features]', ...features.map(name => `${name} = false`),
       // Code-mode-only models cannot invoke dynamic tools without this isolated
-      // executor. It has no filesystem/network API; calls still reach Minnow.
-      'code_mode = ' + !nativePolicy,
+      // executor. Keep its default yield beyond the human wait so Codex does
+      // not request another completion while Minnow still owes a tool result.
+      nativePolicy ? 'code_mode = false'
+        : `code_mode = { enabled = true, default_exec_yield_time_ms = ${CLI_QUESTION_HANDOFF_MS} }`,
       'skip_host_skill_discovery = true',
       ...(nativePolicy ? ['shell_tool = true', 'unified_exec = true', await nativeConfig(nativePolicy, session.home, runtime)] : []),
       '[skills.bundled]', 'enabled = false',
@@ -317,6 +320,7 @@ export function checkpointCodexSession(session) {
     const hashAt = performance.now();
     const nativeDigest = clean ? cliHash(read.thread.turns) : null;
     const acceptedHash = cliHash(session.accepted);
+    const acceptedScreenshotHash = clean && !session.nativePolicy ? cliScreenshotPrefixHash(session.accepted) : undefined;
     timings.checkpoint_history_hash_ms = performance.now() - hashAt;
     const writeAt = performance.now();
     await queueCliCheckpoint(session, { providerId: session.providerId, chatId: session.chatId, workspace: session.workspace,
@@ -324,7 +328,8 @@ export function checkpointCodexSession(session) {
       nativeId: session.threadId, nativeDigest,
       ...(session.nativePolicy ? { nativeCoding: true, nativePolicyFingerprint: session.nativePolicy.fingerprint } : {}),
       ...(session.nativePolicy && session.waiting ? { nativeHandoff: nativeHandoff(session), pendingCalls: session.handed.map(call => call.id) } : {}),
-      acceptedCount: session.accepted.length, acceptedHash, usageBaseline: session.allocated, ...rollout });
+      acceptedCount: session.accepted.length, acceptedHash,
+      acceptedScreenshotHash, usageBaseline: session.allocated, ...rollout });
     timings.checkpoint_write_ms = performance.now() - writeAt;
     if (current()) session.clean = clean;
   }).finally(() => { session.checkpointRead = null; });

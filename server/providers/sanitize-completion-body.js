@@ -140,6 +140,7 @@ function stripInternalApiMessageFields(body, nativeHandoff = false) {
       if (nativeHandoff && raw.role === 'user' && raw.toolImageFollowUp === true) {
         msg.toolImageFollowUp = true;
         if (typeof raw.toolImageCallId === 'string') msg.toolImageCallId = raw.toolImageCallId;
+        if (typeof raw.toolImageSourceHash === 'string') msg.toolImageSourceHash = raw.toolImageSourceHash;
       }
       if (Array.isArray(msg.tool_calls)) {
         msg.tool_calls = msg.tool_calls.map((tc) => {

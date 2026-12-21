@@ -4,6 +4,7 @@ import { MAX_TRANSCRIPT_BYTES, keepNewestImages, validateAgentCliImageUrl } from
 import { segmentTurns } from '../../runner/compaction/segment.js';
 import { elideToolRow } from '../../runner/compaction/elide.js';
 import { codexReadBatchTool } from './read-batch.js';
+import { cliHistoryPrefixMatches } from '../agent-cli/checkpoints.js';
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export function normalizeMessages(messages, { deferImageCount = false } = {}) {
@@ -25,7 +26,9 @@ export function normalizeMessages(messages, { deferImageCount = false } = {}) {
     }
     if (typeof content !== 'string' && !Array.isArray(content)) throw new Error('Unsupported Codex message content.');
     return { role: row.role, content: row.role === 'assistant' && typeof content === 'string' ? content.trim() : content, ...(row.role === 'tool' ? { tool_call_id: row.tool_call_id } : {}),
-      ...(row.role === 'user' && row.toolImageFollowUp === true ? { toolImageFollowUp: true, ...(typeof row.toolImageCallId === 'string' ? { toolImageCallId: row.toolImageCallId } : {}) } : {}),
+      ...(row.role === 'user' && row.toolImageFollowUp === true ? { toolImageFollowUp: true,
+        ...(typeof row.toolImageCallId === 'string' ? { toolImageCallId: row.toolImageCallId } : {}),
+        ...(typeof row.toolImageSourceHash === 'string' ? { toolImageSourceHash: row.toolImageSourceHash } : {}) } : {}),
       ...(row.tool_calls?.length ? { tool_calls: row.tool_calls.map(call => ({ id: call.id, type: 'function',
         function: { name: call.function?.name, arguments: call.function?.arguments } })) } : {}) };
   });
@@ -100,7 +103,7 @@ export function continuation(session, prepared) {
   if (session.signature !== prepared.signature || session.closed) return null;
   const before = session.accepted;
   const after = prepared.canonical;
-  if (after.length < before.length || hash(after.slice(0, before.length)) !== hash(before)) return null;
+  if (!cliHistoryPrefixMatches(before, after, { allowScreenshotElision: !session.nativePolicy })) return null;
   const appended = after.slice(before.length);
   if (session.waiting) {
     const results = new Map();

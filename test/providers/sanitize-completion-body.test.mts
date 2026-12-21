@@ -349,7 +349,7 @@ describe('sanitizeCompletionBodyForProvider', () => {
         {
           role: 'user',
           content: [{ type: 'text', text: '[tool screenshot]' }],
-          toolImageFollowUp: true, toolImageCallId: 'shot',
+          toolImageFollowUp: true, toolImageCallId: 'shot', toolImageSourceHash: 'a'.repeat(64),
         },
       ],
     };
@@ -357,8 +357,10 @@ describe('sanitizeCompletionBodyForProvider', () => {
     const followUp = (openaiOut.messages as Record<string, unknown>[])[1];
     assert.equal(followUp.toolImageFollowUp, undefined);
     assert.equal(followUp.toolImageCallId, undefined);
+    assert.equal(followUp.toolImageSourceHash, undefined);
     const native = sanitizeCompletionBodyForProvider(body, { ...OPENAI, apiKind: 'agent-cli-v1' });
     assert.equal((native.messages as Record<string, unknown>[])[1].toolImageCallId, 'shot');
+    assert.equal((native.messages as Record<string, unknown>[])[1].toolImageSourceHash, 'a'.repeat(64));
     assert.equal(followUp.role, 'user');
 
     const lmOut = sanitizeCompletionBodyForProvider(body, LM_STUDIO);

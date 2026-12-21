@@ -108,7 +108,11 @@ function stripInternalApiMessageFields(
       if (!nativeHandoff || msg.role !== 'user' || msg.toolImageFollowUp !== true) {
         delete msg.toolImageFollowUp;
         delete msg.toolImageCallId;
-      } else if (typeof msg.toolImageCallId !== 'string') delete msg.toolImageCallId;
+        delete msg.toolImageSourceHash;
+      } else {
+        if (typeof msg.toolImageCallId !== 'string') delete msg.toolImageCallId;
+        if (typeof msg.toolImageSourceHash !== 'string') delete msg.toolImageSourceHash;
+      }
       delete msg.provenance;
       delete msg.messageId;
       delete msg.commandId;

@@ -12,7 +12,7 @@ import { resetMinnowHomeCache } from '../../server/config/home.js';
 import { getAgentCliOutput } from '../../server/generations/agent-cli/output.js';
 import { runTurn, createMemoryTranscriptStore } from '../../server/runner/index.js';
 import { cliCacheDir, readCliCheckpoint } from '../../server/generations/agent-cli/checkpoints.js';
-import { toolImageFollowUpFromAttachments } from '../../server/runner/tool-image-follow-up.js';
+import { pruneSupersededToolImages, toolImageFollowUpFromAttachments } from '../../server/runner/tool-image-follow-up.js';
 
 const fixture = fileURLToPath(new URL('../fixtures/fake-codex-conversation.mjs', import.meta.url));
 let root, processes = 0, scripts = [];
@@ -312,6 +312,34 @@ test('durable Codex resume verifies history and counts only the new turn', async
   assert.equal(processes, 2); assert.ok(next.wire.includes('Two.'));
 });
 
+test('durable Codex resume recognizes a screenshot pruned after the checkpoint', async () => {
+  const chatId = 'codex-pruned-restart', log = path.join(root, `${chatId}.jsonl`);
+  setup([{ calls: [{ id: 'picture', name: 'mn_tool_0' }] }, { text: 'Saw it.' }, { text: 'Continued.' }],
+    { MINNOW_CODEX_REQUEST_LOG: log });
+  const messages = [{ role: 'user', content: 'Inspect screenshot.' }];
+  const pending = await generate(messages, {}, { chatId });
+  const calls = pending.rows.flatMap(row => row.choices?.[0]?.delta?.tool_calls ?? []);
+  messages.push({ role: 'assistant', content: '', tool_calls: calls },
+    { role: 'tool', tool_call_id: calls[0].id, content: 'Screenshot captured.' },
+    toolImageFollowUpFromAttachments([{ type: 'image', dataUrl: imageUrl }], calls[0].id));
+  const finished = await generate(messages, {}, { chatId });
+  assert.equal(finished.state.status, 'complete', finished.state.errorMessage);
+  await shutdownCodexSessions();
+
+  messages.push({ role: 'assistant', content: 'Saw it.' }, { role: 'user', content: 'Continue.' });
+  const pruned = pruneSupersededToolImages(messages, 0);
+  assert.equal(pruned.droppedImages, 1);
+  const next = await generate(pruned.messages, {}, { chatId });
+  assert.equal(next.state.status, 'complete', next.state.errorMessage);
+  assert.equal(next.rows.at(-1).minnow_cli.continuation, 'resumed');
+  assert.equal(processes, 2);
+  const requests = (await fs.readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
+  assert.equal(requests.filter(row => row.method === 'thread/start').length, 1);
+  assert.equal(requests.filter(row => row.method === 'thread/resume').length, 1);
+  assert.deepEqual(requests.filter(row => row.method === 'turn/start').at(-1).params.input, [{ type: 'text', text: 'Continue.' }]);
+  assert.equal(requests.filter(row => row.method === 'thread/inject_items').length, 0);
+});
+
 test('canonical native rollout paths resume through an aliased Minnow home', async () => {
   const alias = path.join(root, 'home-alias');
   const home = path.join(root, 'aliased-home');
@@ -417,7 +445,7 @@ test('Codex enables isolated tool orchestration and disables native environment 
   });
   const result = await generate([{ role: 'user', content: 'Hello.' }]);
   assert.equal(result.state.status, 'complete');
-  assert.match(config, /^code_mode = true$/m);
+  assert.match(config, /^code_mode = \{ enabled = true, default_exec_yield_time_ms = 3630000 \}$/m);
   assert.match(config, /\[agents\]\nenabled = false/);
   assert.match(config, /^multi_agent_v2 = false$/m);
   const requests = (await fs.readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
@@ -711,6 +739,36 @@ test('shared runner delivers parallel screenshots to the originating native call
   assert.deepEqual(receipts.map(row => row.result.contentItems.map(item => item.type)),
     [['inputText', 'inputText', 'inputImage'], ['inputText']]);
   assert.equal(receipts[0].result.contentItems.at(-1).imageUrl, imageUrl);
+});
+
+test('pruning screenshots during a turn keeps the Codex thread and sends each new image once', async () => {
+  const log = path.join(root, 'runner-image-pruning.jsonl');
+  const paths = ['desktop', 'mobile', 'check'];
+  const imageFor = view => `data:image/png;base64,${Buffer.from(view).toString('base64')}`;
+  setup([...paths.map((p, index) => ({
+    calls: [{ id: `shot-${index}`, name: 'mn_tool_0', args: { path: p } }],
+  })), { text: 'Finished.' }], { MINNOW_CODEX_REQUEST_LOG: log });
+  const executed = [];
+  const result = await runTurn({
+    chatId: 'runner-image-pruning', seed: 'Inspect three views.', tools, lazyTools: false,
+    limits: { maxTurns: 5 },
+    model: { providerId: 'codex-cli', id: 'fixture', vision: true },
+    deps: runnerDeps({ resolveProvider: async () => ({ id: 'codex-cli', apiKind: 'agent-cli-v1' }) }),
+    injectReportTool: false, nudgeToolUse: false, finalizeStructuredOutcome: false,
+    execute: async (_name, { path: view }) => {
+      executed.push(view);
+      return { content: view, attachments: [{ type: 'image', dataUrl: imageFor(view) }] };
+    },
+  });
+  assert.equal(processes, 1);
+  assert.equal(result.outcome, 'no_report', result.error);
+  assert.deepEqual(executed, paths);
+  const requests = (await fs.readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
+  assert.equal(requests.filter(row => row.method === 'thread/start').length, 1);
+  assert.equal(requests.filter(row => row.method === 'turn/start').length, 1);
+  const responses = requests.filter(row => row.result?.contentItems);
+  assert.deepEqual(responses.map(row => row.result.contentItems.filter(i => i.type === 'inputImage').map(i => i.imageUrl)),
+    paths.map(view => [imageFor(view)]));
 });
 
 test('transport batches still use ordinary runner execution and permission results', async () => {
