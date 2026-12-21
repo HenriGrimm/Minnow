@@ -1059,8 +1059,9 @@ describe('P5-D the turn reports what it cost (MIN-722)', () => {
       const context = events.filter(event => event.type === 'context_usage');
       assert.ok(context[0].used > 0);
       assert.equal(context[0].isEstimate, true);
+      assert.ok(context[0].compressAtTokens > 32000 * 0.8, 'tool schemas stay outside the message watermark');
       assert.deepEqual(context.at(-1), {
-        type: 'context_usage', used: 1290, limit: 32000, isEstimate: false,
+        type: 'context_usage', used: 1290, limit: 32000, isEstimate: false, compressAtTokens: context[0].compressAtTokens,
       });
     });
   });

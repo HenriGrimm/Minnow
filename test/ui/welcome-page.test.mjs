@@ -131,7 +131,7 @@ describe('welcome-page recents open state', { concurrency: false }, () => {
     resetWorkspaceStateForTests();
     await renderWelcomeRecentsForTest();
     assert.equal(icon(), null);
-    assert.equal(glyph().textContent, 'ol');
+    assert.equal(glyph().textContent, 'O');
 
     const iconDataUrl = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxIiBoZWlnaHQ9IjEiLz4=';
     setupWelcomeDom(iconDataUrl);

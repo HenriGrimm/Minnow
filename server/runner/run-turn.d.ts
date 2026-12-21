@@ -1,6 +1,15 @@
 import type { RunnerDeps } from './adapters';
 import type { TranscriptMessage, TranscriptStore } from './transcript-store';
 
+export interface RoundContextUsage {
+  used: number;
+  limit: number | null;
+  isEstimate: boolean;
+  compressAtTokens?: number | null;
+  /** Transcript length at the time of the persisted measurement. */
+  historyLength?: number;
+}
+
 export interface TurnUsage {
   prompt_tokens?: number;
   completion_tokens?: number;
@@ -24,7 +33,7 @@ export interface TurnCapacityWait { cli: string; limit: number | null; ahead: nu
 
   export type TurnEvent =
     | { type: 'runner_timing'; startedAt: number; at: number; stage: string; durationMs: number; clockId?: string; startOffsetMs?: number; endOffsetMs?: number; correlationId?: string; category?: string; name?: string; id?: string; index?: number; count?: number }
-    | { type: 'context_usage'; used: number; limit: number | null; isEstimate: boolean }
+  | ({ type: 'context_usage' } & RoundContextUsage)
   | { type: 'response_restart'; warning: string }
   | { type: 'loading_model' }
   | { type: 'model_selected'; providerId: string; modelId: string; routerId?: string; reasoning?: string; reasoningStatus?: string }
@@ -45,6 +54,7 @@ export interface TurnCapacityWait { cli: string; limit: number | null; ahead: nu
   | { type: 'reasoning_end' }
   | {
       type: 'stream_meta';
+      contextUsage?: RoundContextUsage;
       usage?: Record<string, number>;
       stats?: Record<string, unknown>;
       runtime?: unknown;

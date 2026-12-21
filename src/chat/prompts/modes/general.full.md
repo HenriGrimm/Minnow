@@ -38,4 +38,4 @@ When the user asks to **implement**, wants a **specialized implementation planni
 
 ## Skills
 
-For requested work, use `load_skill` when an available skill fits the task; discover relevant skills by calling it without an id. Keep casual Q&A direct. Explicitly attached skills remain the user's chosen workflow.
+Use the indexed workflow most relevant to the main task. If the index lacks the skill you need, search with a focused `load_skill` query. Keep casual Q&A direct. Follow skills the user explicitly attached.

@@ -988,3 +988,48 @@ test('a new execution without live text clears the prior execution and its queue
     assert.doesNotMatch(document.getElementById('chatArea')!.textContent!, /old reply/);
   } finally { observer.dispose(); }
 });
+
+test('the active wheel repaints on context-only frames and settles on the final request', async () => {
+  const chat = setup();
+  chat.providerId = 'llama-cpp-local';
+  chat.history.push({ role: 'assistant', content: 'old', usage: { prompt_tokens: 69000, completion_tokens: 390 } });
+  document.body.insertAdjacentHTML('beforeend', '<button id="contextUsageRing"><svg class="context-usage-ring__svg"><circle class="context-usage-ring__track"/><circle class="context-usage-ring__fill"/></svg></button>');
+  const { initContextUsageRing, refreshContextUsageRing, resetContextUsageRingForTests } = await import('../../src/ui/context-usage-ring.ts');
+  const ring = document.getElementById('contextUsageRing')!;
+  const observer = createSharedChatObserver(() => refreshContextUsageRing());
+  const usage = { used: 70_000, limit: 94_208, compressAtTokens: 76_000, isEstimate: true };
+  const live = { lastDelta: '', lastThinking: '', toolCallCount: 0 };
+  const frame = { chatId: CHAT, hostId: 'minnow-server', epoch: 'exec', running: true };
+  const check = async (pattern: RegExp) => {
+    const deadline = Date.now() + 2500;
+    while (!pattern.test(ring.getAttribute('aria-label') ?? '') && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.match(ring.getAttribute('aria-label') ?? '', pattern);
+  };
+  try {
+    resetContextUsageRingForTests();
+    initContextUsageRing();
+    await observer.receive({ ...frame, sequence: 1, fields: {
+      agentExecution: { executionId: 'exec', status: 'running', contextUsage: usage },
+    }, live });
+    await check(/~70,000 of 94,208/);
+    await observer.receive({ ...frame, sequence: 2, live: {
+      ...live, contextUsage: { ...usage, used: 1100, isEstimate: false },
+    } });
+    await check(/1% used, 1,100 of 94,208/);
+    await observer.receive({ ...frame, sequence: 3, live: {
+      ...live, contextUsage: { ...usage, used: 80_000, isEstimate: false },
+    } });
+    await check(/85% used, 80,000 of 94,208/);
+    assert.equal(ring.classList.contains('context-usage-ring--warn'), true);
+    await observer.receive({ ...frame, sequence: 4, running: false, live: null, fields: {
+      agentExecution: { executionId: 'exec', status: 'completed', contextUsage: { ...usage, used: 40_200, isEstimate: false } },
+    } });
+    await check(/43% used, 40,200 of 94,208/);
+    assert.equal(ring.classList.contains('context-usage-ring--warn'), false);
+  } finally {
+    observer.dispose();
+    resetContextUsageRingForTests();
+  }
+});

@@ -57,3 +57,4 @@ export declare function reasoningEffortToCompletionBody(effort: ReasoningEffortO
  * Returns empty body when model capabilities explicitly disable reasoning and mode is on.
  */
 export declare function thinkingToCompletionBody(resolved: ThinkingResolvedMode, apiKind: ApiKind, modelCapabilities?: ModelCapabilities | null, budgetTokens?: number | null, modelId?: string | null): ThinkingCompletionPatch;
+export declare function rewriteNemoChonkNanoCompletion(body: Record<string, unknown>, useTemplate: boolean): boolean;

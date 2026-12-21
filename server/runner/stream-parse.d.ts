@@ -8,6 +8,7 @@ import type {
 
 export interface StreamMetaAccumulator {
   stats?: Stats;
+  reportedUsage?: import('../../src/types').Usage;
   usage?: import('../../src/types').Usage;
   model_info?: import('../../src/types').ModelInfo;
   model?: string;

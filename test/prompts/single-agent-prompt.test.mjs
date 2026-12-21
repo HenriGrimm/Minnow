@@ -121,6 +121,8 @@ describe('single-agent prompt', () => {
     const skillIndexBlock = '- impeccable: Design and refine interfaces';
     const withTool = composeSystemPrompt(baseComposeContext({ skillIndexBlock, enabledToolIds: ['read_file', 'load_skill'] }));
     assert.match(withTool, /## Skills\n.*call `load_skill` with its id.*\n- impeccable: Design and refine interfaces/);
+    assert.match(withTool, /Choose one workflow for the main task/);
+    assert.match(withTool, /Load another only for a distinct problem/);
     assert.doesNotMatch(composeSystemPrompt(baseComposeContext({ skillIndexBlock })), /## Skills/);
     assert.doesNotMatch(composeSystemPrompt(baseComposeContext({ enabledToolIds: ['load_skill'] })), /## Skills/);
   });

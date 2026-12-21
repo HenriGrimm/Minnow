@@ -2,6 +2,7 @@ import { isLocalServeProviderId } from '../../src/models/engine-ids.mjs';
 import { LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID } from '../../src/models/runtime-ids.mjs';
 import { providerSupportsChatTemplateKwargs } from './provider-host.js';
 import { isOpenCodeGoBaseUrl, shouldUseOpenAiResponses } from '../../src/lib/openai-responses-route.mjs';
+import { rewriteNemoChonkNanoCompletion } from '../runner/thinking-to-body.js';
 import { isDeepSeekV4ModelId } from '../runner/reasoning-effort.js';
 import { rewriteQwen4Completion } from '../runner/qwen4-completion.js';
 import { projectChatAttribution } from '../chats/attribution.js';
@@ -139,6 +140,7 @@ function stripInternalApiMessageFields(body, nativeHandoff = false) {
       if (nativeHandoff && raw.role === 'user' && raw.toolImageFollowUp === true) {
         msg.toolImageFollowUp = true;
         if (typeof raw.toolImageCallId === 'string') msg.toolImageCallId = raw.toolImageCallId;
+        if (typeof raw.toolImageSourceHash === 'string') msg.toolImageSourceHash = raw.toolImageSourceHash;
       }
       if (Array.isArray(msg.tool_calls)) {
         msg.tool_calls = msg.tool_calls.map((tc) => {
@@ -218,7 +220,9 @@ export function sanitizeCompletionBodyForProvider(body, provider, modelCapabilit
     delete next.enable_thinking;
   }
 
+  const nano = rewriteNemoChonkNanoCompletion(next, templateKwargsReachModel);
   const reasoningSupported =
+    nano ||
     (openCodeGo && modelCapabilities == null) ||
     (modelCapabilities == null &&
       isDeepSeekV4ModelId(typeof next.model === 'string' ? next.model : '') &&

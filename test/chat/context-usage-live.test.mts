@@ -109,3 +109,86 @@ test('provider-reported usage still estimates when details are open or a manual 
   assert.equal(rewound.isEstimate, true);
   assert.equal(estimates, before + 2);
 });
+
+test('live context supersedes the previous request through tool rounds, compaction and settlement', async () => {
+  const { registerChatStreamText } = await import('../../src/chat/streaming-state.ts');
+  const chat = apiChat();
+  const execution = chat.agentExecution = {
+    executionId: 'active', status: 'running' as const,
+    resolvedModel: { providerId: 'lmstudio', modelId: 'fixture' },
+    contextUsage: { historyLength: chat.history.length, used: 80_000, limit: 94_208, isEstimate: true, compressAtTokens: 76_000 },
+  };
+  const budget = (includeBreakdown = false) => getContextBudget({ chat, includeBreakdown });
+  let stream = { lastDelta: '', lastThinking: 'reasoning', toolCallCount: 0, epoch: 'previous',
+    contextUsage: { ...execution.contextUsage, used: 83_000, isEstimate: false } };
+  const unregister = registerChatStreamText(chat.id, () => stream);
+  try {
+    const before = estimates;
+    const started = await budget();
+    assert.equal(started.used, 80_000, 'stale execution ignored');
+    assert.equal(started.isEstimate, true);
+    assert.equal(started.compressAtTokens, 76_000);
+    assert.equal(started.willCompress, true);
+    stream.epoch = 'active';
+    const live = await budget();
+    assert.equal(live.used, 83_000);
+    assert.equal(live.percent, 88);
+    assert.equal(live.lastTurnTotalTokens, 30_500);
+    assert.equal(live.isEstimate, false);
+    assert.equal(estimates, before, 'no transcript prediction per live tick');
+    const open = await budget(true);
+    assert.equal(open.breakdown.reduce((n, row) => n + row.tokens, 0), 83_000);
+    assert.equal(open.used, live.used);
+    stream.contextUsage.used += 50;
+    assert.equal((await budget(true)).used, 83_050);
+    assert.equal(estimates, before + 1, 'the open panel reuses the same transcript breakdown across ticks');
+    chat.history.push({ role: 'context', policy: 'compact', droppedTurns: 1, createdAt: 1,
+      compaction: { version: 1, trigger: 'auto', foldThroughIndex: 1, summary: 'Prior',
+        tokensBefore: 83_000, tokensAfter: 40_000 } });
+    unregister();
+    assert.equal((await budget()).used, 1000, 'the checkpoint invalidates even an old execution estimate');
+    execution.contextUsage.historyLength = chat.history.length;
+    execution.contextUsage.used = 40_000;
+    assert.equal((await budget()).used, 40_000);
+    assert.equal((await budget()).willCompress, false);
+    chat.history.push({ role: 'assistant', content: 'Done', usage: { prompt_tokens: 40_000, completion_tokens: 200 } });
+    chat.agentExecution = { ...execution, status: 'completed', contextUsage: { ...execution.contextUsage, used: 40_200, isEstimate: false } };
+    const done = await budget();
+    assert.equal(done.used, 40_200);
+    assert.equal(done.isEstimate, false);
+    assert.equal(done.lastTurnTotalTokens, 40_200);
+    for (const modelId of ['another', 'other-provider\u001ffixture']) {
+      const changed = await getContextBudget({ chat, modelId, includeBreakdown: false });
+      assert.equal(changed.used, 1000);
+      assert.equal(changed.isEstimate, true);
+    }
+  } finally { unregister(); }
+});
+
+for (const trigger of ['auto', 'overflow'] as const) {
+  test(trigger + ' checkpoint supersedes recorded request and native occupancy', async () => {
+    for (const chat of [apiChat(), nativeChat()]) {
+      chat.agentExecution = { executionId: 'old', status: 'completed',
+        contextUsage: { used: 50_000, limit: 65_536, isEstimate: false } };
+      chat.history.push({ role: 'context', policy: 'compact', droppedTurns: 1, createdAt: 1,
+        compaction: { version: 1, trigger, foldThroughIndex: 0, summary: 'Prior', tokensBefore: 50_000, tokensAfter: 700 } });
+      const budget = await getContextBudget({ chat, includeBreakdown: false });
+      assert.equal(budget.isEstimate, true);
+      assert.equal(budget.used, 1000);
+    }
+  });
+}
+
+test('a routed execution retains its actual window and separate native and billed counts', async () => {
+  const chat = apiChat();
+  chat.providerId = 'minnow-router';
+  chat.modelId = 'pool';
+  chat.agentExecution = { executionId: 'routed', status: 'completed',
+    modelSelection: { providerId: 'minnow-router', modelId: 'pool' },
+    resolvedModel: { providerId: 'codex-cli', modelId: 'fixture' },
+    contextUsage: { used: 51_000, limit: 200_000, isEstimate: false, compressAtTokens: 160_000 } };
+  const budget = await getContextBudget({ chat, includeBreakdown: false });
+  assert.equal(budget.limit, 200_000);
+  assert.equal(budget.used, 51_000);
+  assert.equal(budget.lastTurnTotalTokens, 30_500);
+});

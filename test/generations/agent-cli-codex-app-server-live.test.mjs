@@ -11,6 +11,7 @@ import { createGenerationState } from '../../server/generations/store.js';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
 import { toolImageFollowUpFromAttachments } from '../../server/runner/tool-image-follow-up.js';
 import { createToolExposure } from '../../server/runner/tool-exposure.js';
+import { CODEX_CODE_MODE_IMAGE_OUTPUT } from '../../server/generations/codex-app-server/code-mode-images.js';
 
 test('real installed app-server drives Minnow streams, exactly-once tool rounds and warm turns without replay', {
   skip: process.env.MINNOW_CODEX_APP_SERVER_SMOKE !== '1', timeout: 60_000,
@@ -138,6 +139,23 @@ test('real installed app-server drives Minnow streams, exactly-once tool rounds 
     assert.equal(batchResumed.content, 'Batch resumed.');
     assert.equal(batchResumed.rows.at(-1).minnow_cli.continuation, 'resumed');
     assert.equal(processes, 4);
+
+    messages.push({ role: 'user', content: 'Show the browser screenshot.' });
+    const imageCall = await round({ calls: [{ id: 'screenshot-exec', name: 'exec', namespace: 'functions',
+      code: 'const r = await tools.mn_tool_0({});\n' + CODEX_CODE_MODE_IMAGE_OUTPUT }] });
+    assert.equal(imageCall.calls.length, 1);
+    const screenshotInput = endpoint.requests.at(-1).input;
+    assert.ok(screenshotInput.some(item => item.role === 'developer' &&
+      item.content.some(part => part.text?.includes(CODEX_CODE_MODE_IMAGE_OUTPUT))), 'The model receives the screenshot output example');
+    messages.at(-1).content.push(imagePart);
+    assert.equal((await round({ text: 'Screenshot checked.' })).content, 'Screenshot checked.');
+    const screenshotOutput = endpoint.requests.at(-1).input.findLast(item => item.type === 'custom_tool_call_output');
+    assert.ok(Array.isArray(screenshotOutput?.output));
+    assert.equal(screenshotOutput.output.filter(item => item.type === 'input_image').length, 2);
+    const screenshotText = screenshotOutput.output.filter(item => item.type === 'input_text').map(item => item.text).join('\n');
+    assert.match(screenshotText, /Recorded/);
+    assert.doesNotMatch(screenshotText, /data:image\//);
+    assert.equal(processes, 4, 'Formatting screenshot output keeps the native session');
 
     // Exercise both dynamic schemas through the installed CLI. A search result
     // must reach the next inference without replacing the native session.

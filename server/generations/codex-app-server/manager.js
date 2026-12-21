@@ -11,9 +11,11 @@ import { registerCodexDisposal } from './lifecycle.js';
 import { admitAgentCli } from '../agent-cli/admission.js';
 import { beginAgentCliOutput, appendAgentCliOutput, endAgentCliOutput, updateAgentCliSessionOutput } from '../agent-cli/output.js';
 import { retainCliSession, reserveCliProcess, createCliSessionPool, lockCliChat } from '../agent-cli/lifecycle.js';
-import { cliCacheDir, cliHash, checkpointMatches, readCliCheckpoint, queueCliCheckpoint, removeCliCache } from '../agent-cli/checkpoints.js';
+import { cliCacheDir, cliHash, cliScreenshotPrefixHash, checkpointMatches, readCliCheckpoint, queueCliCheckpoint, removeCliCache } from '../agent-cli/checkpoints.js';
 import { cliAccountIdentity } from '../agent-cli/auth-identity.js';
+import { CLI_QUESTION_HANDOFF_MS } from '../agent-cli/tool-wait.js';
 import { codexUserInput } from './conversation.js';
+import { CODEX_CODE_MODE_IMAGE_OUTPUT } from './code-mode-images.js';
 import { MAX_TRANSCRIPT_BYTES } from '../agent-cli/prompt.js';
 import { assertMinnowToolMode, hasUnsupportedCodexHistory } from '../../models/agent-cli-native.js';
 import { CODEX_NATIVE_VERSION, CODEX_NATIVE_PROFILE, nativeConfig, nativeHistoryUnsupported, nativeHandoff, restoreNativeHandoff } from './native.js';
@@ -171,8 +173,10 @@ export async function createCodexSession({ key, state, candidate, runtime, ident
       '[tools]', 'experimental_request_user_input = { enabled = false }', '[agents]', 'enabled = false',
       '[features]', ...features.map(name => `${name} = false`),
       // Code-mode-only models cannot invoke dynamic tools without this isolated
-      // executor. It has no filesystem/network API; calls still reach Minnow.
-      'code_mode = ' + !nativePolicy,
+      // executor. Keep its default yield beyond the human wait so Codex does
+      // not request another completion while Minnow still owes a tool result.
+      nativePolicy ? 'code_mode = false'
+        : `code_mode = { enabled = true, default_exec_yield_time_ms = ${CLI_QUESTION_HANDOFF_MS} }`,
       'skip_host_skill_discovery = true',
       ...(nativePolicy ? ['shell_tool = true', 'unified_exec = true', await nativeConfig(nativePolicy, session.home, runtime)] : []),
       '[skills.bundled]', 'enabled = false',
@@ -223,7 +227,8 @@ export async function createCodexSession({ key, state, candidate, runtime, ident
       environments: [],
       baseInstructions: prepared.instructions || 'You are the inference engine for Minnow. Use only the supplied tools.',
       developerInstructions: 'Minnow owns permissions and context. Use the supplied dynamic tools, including through code-mode exec when required. When mn_read_batch is advertised, you must group independent read-only lookups into one mn_read_batch request before waiting for results: it dispatches up to six ordinary Minnow calls concurrently despite native dynamic-tool serialization. Use original Minnow names in its calls array. In code-mode use one exec, for example text(await tools.mn_read_batch({calls:[{name:"read_file",arguments:{path:"a.txt"}},{name:"read_file",arguments:{path:"b.txt"}}]})). Separate dynamic calls, including Promise.all, may be serialized by the native CLI. For authorized related edits, use one call to the supplied Minnow tool described as apply_patch. Include all known related hunks across files in that patch. Reserve replace_text_in_file for a single isolated replacement. Keep separate write calls, dependent calls, shell commands, browser actions and interactive tools sequential. Wait for real results before dependent work; never invent tool output. Minnow executes those tools and returns their results. The native read-only sandbox applies only to Codex built-in tools, not the supplied Minnow tools: authorized edits and plugin authoring use those tools in the user workspace. Plugin apps, menus, DOM contributions and chat usage access do not require the Minnow core source workspace; inspect the plugin API reference first. Honor actual Minnow tool denials and Plan mode restrictions. Do not use built-in filesystem, shell, browser, agent or user-input tools. ' +
-        'Use progress updates for milestones and keep working on the remaining authorized steps. Reserve the final reply for a completed request or a genuine blocker. If a delegated result is pending, continue any work that can proceed without it.',
+        'Use progress updates for milestones and keep working on the remaining authorized steps. Reserve the final reply for a completed request or a genuine blocker. If a delegated result is pending, continue any work that can proceed without it. ' +
+        'Let short tool calls and browser batches finish in their code-mode exec cell. Keep the configured yield time unless you need to return control before the call finishes. For image-bearing calls, including browser screenshots and batches, assign the awaited result to r and emit the images separately from text. Never print or stringify a raw image-bearing result into text. After awaiting the call, use:\n' + CODEX_CODE_MODE_IMAGE_OUTPUT,
       dynamicTools: prepared.dynamicTools,
     };
     if (nativePolicy) {
@@ -317,6 +322,7 @@ export function checkpointCodexSession(session) {
     const hashAt = performance.now();
     const nativeDigest = clean ? cliHash(read.thread.turns) : null;
     const acceptedHash = cliHash(session.accepted);
+    const acceptedScreenshotHash = clean && !session.nativePolicy ? cliScreenshotPrefixHash(session.accepted) : undefined;
     timings.checkpoint_history_hash_ms = performance.now() - hashAt;
     const writeAt = performance.now();
     await queueCliCheckpoint(session, { providerId: session.providerId, chatId: session.chatId, workspace: session.workspace,
@@ -324,7 +330,8 @@ export function checkpointCodexSession(session) {
       nativeId: session.threadId, nativeDigest,
       ...(session.nativePolicy ? { nativeCoding: true, nativePolicyFingerprint: session.nativePolicy.fingerprint } : {}),
       ...(session.nativePolicy && session.waiting ? { nativeHandoff: nativeHandoff(session), pendingCalls: session.handed.map(call => call.id) } : {}),
-      acceptedCount: session.accepted.length, acceptedHash, usageBaseline: session.allocated, ...rollout });
+      acceptedCount: session.accepted.length, acceptedHash,
+      acceptedScreenshotHash, usageBaseline: session.allocated, ...rollout });
     timings.checkpoint_write_ms = performance.now() - writeAt;
     if (current()) session.clean = clean;
   }).finally(() => { session.checkpointRead = null; });

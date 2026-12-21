@@ -81,7 +81,7 @@ test('automatic title candidates identify only completed root placeholders witho
 test('canonical lightweight activity distinguishes old executions from the exact pending assignment and survives reopen', t => {
   const f = fixture(t, true); const old = f.claim('old');
   f.repository.updateExecutionActivity('old', { resolvedModel: { providerId: 'actual', modelId: 'actual-model' },
-    contextUsage: { used: 123, limit: 32000, isEstimate: false } }, { fence: old });
+    contextUsage: { used: 123, limit: 32000, isEstimate: false, compressAtTokens: 26000 } }, { fence: old });
   f.repository.updateExecution('old', { status: 'completed' }, { fence: old }); f.repository.releaseLease('child', old);
   f.command('first-pending', { runId: 'next-task', held: true, error: { code: 'workspace_denied' } });
   f.command('second-pending');
@@ -91,10 +91,12 @@ test('canonical lightweight activity distinguishes old executions from the exact
   assert.equal(before.agentExecution.modelSelection.modelId, 'captured-model');
   assert.equal(before.agentExecution.resolvedModel.modelId, 'actual-model');
   assert.equal(before.agentExecution.contextUsage.used, 123);
+  assert.equal(before.agentExecution.contextUsage.historyLength, f.repository.getChat('child').messageCount);
   assert.doesNotMatch(JSON.stringify(before), /private input body|snapshot|policy/);
   f.reopen(); assert.deepEqual(f.repository.getActivity('child'), before);
   const shell = normalizeChatRow({ ...f.repository.getChat('child'), history: [] });
   assert.equal(shell.agentPendingCommand.commandId, 'first-pending'); assert.equal(shell.agentExecution.modelSelection.modelId, 'captured-model');
+  assert.deepEqual(shell.agentExecution.contextUsage, before.agentExecution.contextUsage);
   assert.deepEqual(shell.agentActivityCursor, before.agentActivityCursor);
 });
 

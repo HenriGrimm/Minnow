@@ -18,7 +18,7 @@ import { spawnAgentCli } from './spawn.js';
 import { beginAgentCliOutput, appendAgentCliOutput, endAgentCliOutput, updateAgentCliSessionOutput } from './output.js';
 import { agentCliToolWaitMs } from './tool-wait.js';
 import { registerCliDisposal, reserveCliProcess, retainCliSession, noteCliCapability, createCliSessionPool, lockCliChat } from './lifecycle.js';
-import { cliHash, cliCacheDir, readCliCheckpoint, queueCliCheckpoint, checkpointMatches, removeCliCache } from './checkpoints.js';
+import { cliHash, cliHistoryPrefixMatches, cliScreenshotPrefixHash, cliCacheDir, readCliCheckpoint, queueCliCheckpoint, checkpointMatches, removeCliCache } from './checkpoints.js';
 import { canonicalCliMessages, cliContinuation, cliRebuildReason, withCliTurnContext } from './conversation.js';
 import { agentCliIdentity, snapshotClaudeSession, verifyClaudeSnapshot, verifyClaudeContinuation, removeOwnedClaudeTranscript } from './claude-state.js';
 import { openCursorAcp } from './cursor-acp.js';
@@ -110,7 +110,7 @@ function canResume(session, body) {
   const after = canonicalCliMessages(body.messages);
   if (!session.waiting) return session.invocation.keepStdinOpen && Boolean(cliContinuation(before, after));
   if (!Array.isArray(after) || after.length < before.length + 2) return false;
-  if (JSON.stringify(after.slice(0, before.length)) !== JSON.stringify(before)) return false;
+  if (!cliHistoryPrefixMatches(before, after)) return false;
   const appended = after.slice(before.length);
   const assistant = appended[0];
   if (assistant?.role !== 'assistant' || !Array.isArray(assistant.tool_calls)
@@ -214,7 +214,11 @@ async function createSession({ key, state, runtime, candidate, body, settings, c
     let saved = persistent ? await readCliCheckpoint(candidate.providerId, state.chatId) : null;
     if (saved?.nativeEnded) throw new Error('Claude ended this conversation. Start a new chat to continue.');
     if (kind === 'claude' && saved?.recovery) saved = { ...saved.recovery, dir: saved.dir };
-    if (saved && checkpointMatches(saved, fingerprint, session.messages)
+    // Older Claude checkpoints hashed the screenshot content without its routing tags.
+    const matchesCheckpoint = saved && (checkpointMatches(saved, fingerprint, session.messages)
+      || kind === 'claude' && !saved.acceptedScreenshotHash
+        && checkpointMatches(saved, fingerprint, canonicalCliMessages(body.messages, { preserveToolImages: false })));
+    if (matchesCheckpoint
       && (kind === 'claude' ? ['claude-stream-json-v1', 'claude-interactive-v1'].includes(saved.adapter) && await verifyClaudeSnapshot(saved) : saved.adapter === acpAdapter(kind))) {
       // Claude reports cumulative spend for this process, even on disk resume.
       // Restored conversation spend must not be subtracted from a fresh run.
@@ -666,10 +670,11 @@ export async function pumpAgentCliSession({ state, runtime, candidate, index, id
             metadata.minnow_cli.timings = { claude_snapshot_ms: performance.now() - snapshotAt };
             session.pendingSnapshotCalls = null;
             if (nativeDigest && !session.closed && !controller.signal.aborted) {
-              const accepted = [...session.messages, { role: 'assistant', content: this.content, tool_calls: this.calls }];
+              const accepted = canonicalCliMessages([...session.messages, { role: 'assistant', content: this.content, tool_calls: this.calls }]);
               session.cleanRecord = { providerId: session.providerId, chatId: session.chatId, workspace: session.workspace,
                 adapter: session.transport === 'claude-interactive' ? 'claude-interactive-v1' : 'claude-stream-json-v1', fingerprint: session.signature, clean: true,
-                acceptedCount: accepted.length, acceptedHash: cliHash(canonicalCliMessages(accepted)), nativeId: session.nativeId,
+                acceptedCount: accepted.length, acceptedHash: cliHash(accepted),
+                acceptedScreenshotHash: cliScreenshotPrefixHash(accepted), nativeId: session.nativeId,
                 nativeDigest, nativeBytes: session.nativeVerifiedPrefix?.bytes, pendingCalls: this.calls.map(call => call.id) };
               await queueCliCheckpoint(session, session.cleanRecord).catch(() => {
                 session.reason = 'Native handoff checkpoint could not be saved; restart may rebuild.';
@@ -696,7 +701,8 @@ export async function pumpAgentCliSession({ state, runtime, candidate, index, id
             session.clean = Boolean(nativeDigest);
             session.cleanRecord = { providerId: session.providerId, chatId: session.chatId, workspace: session.workspace,
               adapter: session.kind === 'claude' ? (session.transport === 'claude-interactive' ? 'claude-interactive-v1' : 'claude-stream-json-v1') : acpAdapter(session.kind), fingerprint: session.signature, clean: session.clean,
-              acceptedCount: session.messages.length, acceptedHash: cliHash(session.messages), nativeId: session.nativeId,
+              acceptedCount: session.messages.length, acceptedHash: cliHash(session.messages),
+              acceptedScreenshotHash: session.clean ? cliScreenshotPrefixHash(session.messages) : undefined, nativeId: session.nativeId,
               nativeDigest, costBaseline: session.lastCost };
             session.cleanRecord.nativeBytes = session.nativeVerifiedPrefix?.bytes;
             session.cleanRecord.seenMessages = [...session.seenMessages].slice(-256);

@@ -15,6 +15,7 @@ import type { Chat } from '../types';
 import { chatPreview } from './chat-preview';
 import { attachPullToRefresh, screenHeader, searchField, segmented } from './chrome';
 import { el, emptyState, icon, iconButton, shortTime } from './dom';
+import { LEAD_GLYPH, leadCard } from './lead';
 import { modeGlyph } from './modes';
 import type { MobileScreen } from './nav';
 
@@ -81,6 +82,10 @@ function buildRow(chat: Chat, deps: ChatsScreenDeps, dot: string): HTMLElement {
         'span',
         { className: 'm-chat-row__top' },
         el('span', { className: 'm-chat-row__title', text: chatTitle(chat) }),
+        chat.startedByLead ? el('span', {
+          className: 'm-chat-row__lead',
+          attrs: { role: 'img', 'aria-label': 'Started by the Lead', title: 'Started by the Lead' },
+        }, icon(LEAD_GLYPH, 11)) : null,
         isChatPinned(chat) ? el('span', { className: 'm-chat-row__pin' }, icon('fi-rr-thumbtack', 12)) : null,
       ),
       el(
@@ -214,7 +219,18 @@ export function createChatsScreen(deps: ChatsScreenDeps): MobileScreen {
     const groups = new Map<string, HTMLElement[]>([
       ['Needs you', []], ['Running', []], ['Pinned', []], ['Ready', []], ['Earlier', []],
     ]);
+    // The Lead sits above the groups, as at the top of the desktop sidebar. A search lists it as a row.
+    const workspacePath = getWorkspacePath();
+    const card = filter === 'active' && !query && sessionState
+      ? leadCard(sessionState.chats, isChatsWorkspacePath(workspacePath) ? '' : workspacePath, {
+        open: deps.openChat,
+        start: startLead,
+        starting: startingLead,
+      })
+      : null;
+    const leadId = card?.dataset.chatId;
     for (const chat of chats) {
+      if (chat.id === leadId) continue;
       const status = resolveChatItemDotState(chat, ctx);
       const hasChanges = hasCodeChangeTotals(chat.codeChangeTotals);
       const group = status === 'needs-input' ? 'Needs you' : status === 'working' ? 'Running'
@@ -222,12 +238,13 @@ export function createChatsScreen(deps: ChatsScreenDeps): MobileScreen {
       groups.get(group)?.push(buildRow(chat, deps, status));
     }
     const nodes: HTMLElement[] = [];
+    if (card) nodes.push(card);
     for (const [title, rows] of groups) {
       if (!rows.length) continue;
       nodes.push(el('h2', { className: 'm-section-label m-graphite-thread-group' },
         el('span', { text: title }), el('span', { className: 'm-mono', text: String(rows.length) })), ...rows);
     }
-    if (!nodes.length) {
+    if (nodes.length === (card ? 1 : 0) && !leadId) {
       if (query) nodes.push(emptyState({ glyph: 'fi-rr-search', title: 'No matching chats' }));
       else if (filter === 'archive') nodes.push(emptyState({ glyph: 'fi-rr-box', title: 'No archived chats' }));
       else nodes.push(emptyState({
@@ -237,6 +254,19 @@ export function createChatsScreen(deps: ChatsScreenDeps): MobileScreen {
       }));
     }
     list.replaceChildren(...nodes);
+  }
+
+  let startingLead = false;
+  function startLead(): void {
+    if (startingLead) return;
+    startingLead = true;
+    render();
+    void import('../ui/lead-start')
+      .then(module => module.startWorkspaceLead())
+      .finally(() => {
+        startingLead = false;
+        if (!disposed) render();
+      });
   }
 
   function schedule(): void {

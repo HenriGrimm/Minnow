@@ -21,6 +21,22 @@ test('empty or mutating-only catalogs do not expose a batch tool', () => {
   assert.equal(codexReadBatchTool([{ originalName: 'apply_patch' }]), null);
 });
 
+test('an omitted arguments object works for an optional-only read in a mixed batch', () => {
+  const available = new Map([
+    ['skill', { originalName: 'load_skill', inputSchema: { type: 'object', properties: { id: { type: 'string' } } } }],
+    ['status', { originalName: 'git_status', inputSchema: { type: 'object', properties: {}, required: [] } }],
+    ['file', { originalName: 'read_file', inputSchema: { type: 'object', required: ['path'] } }],
+  ]);
+  const skill = { name: 'load_skill', arguments: { id: 'frontend-design' } };
+  assert.deepEqual(expandCodexReadBatch({ calls: [skill, { name: 'git_status' }] }, available), [
+    { name: 'load_skill', arguments: '{"id":"frontend-design"}' },
+    { name: 'git_status', arguments: '{}' },
+  ]);
+  for (const invalid of [{ name: 'read_file' }, { name: 'git_status', arguments: null }]) {
+    assert.throws(() => expandCodexReadBatch({ calls: [skill, invalid] }, available), /Invalid CLI read batch member 2/);
+  }
+});
+
 test('batch members expose their argument schemas with local references rebased', () => {
   const schema = { type: 'object', required: ['path'], properties: { path: { $ref: '#/$defs/path' } },
     $defs: { path: { type: 'string' } } };

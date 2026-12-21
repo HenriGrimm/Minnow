@@ -9,6 +9,7 @@ export interface ResponseMetaAccumulator {
   streamed_reasoning?: boolean;
 }
 
+export function mergeStreamUsage(meta: ResponseMetaAccumulator & { reportedUsage?: Usage }, usage?: Usage): void;
 export function normalizeUsageTotals(usage: Usage): Usage;
 export function statsFromLlamaTimings(timings: LlamaTimings | undefined): Stats | null;
 export function fillUsageFromLlamaTimings(usage: Usage | undefined, timings: LlamaTimings | undefined): Usage;

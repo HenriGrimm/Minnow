@@ -22,6 +22,11 @@ export declare function isDeepSeekV4ModelId(modelId: string | null | undefined):
  * Used for 262K defaults, wire `xhigh`, and `preserve_thinking`.
  */
 export declare function isQwen38ModelId(modelId: string | null | undefined): boolean;
+export declare function nemoChonkNanoReasoning(modelId: string | null | undefined, apiKind?: ApiKind): {
+  reasoning: true;
+  reasoningAllowedOptions: ReasoningEffortOption[];
+  reasoningDefault: 'high';
+} | undefined;
 export declare function isQwen4ModelId(modelId: string | null | undefined): boolean;
 export declare const QWEN4_REASONING_OPTIONS: readonly ReasoningEffortOption[];
 export declare function normalizeQwen4Effort(value: unknown): 'off' | 'low' | 'high' | 'xhigh' | undefined;

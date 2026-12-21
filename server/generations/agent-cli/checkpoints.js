@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { getMinnowHome } from '../../config/home.js';
+import { TOOL_IMAGE_SUPERSEDED_TEXT, toolImageSourceHash } from '../../runner/tool-image-follow-up.js';
 
 export const CLI_CACHE_DAYS = 30;
 export const cliHash = value => createHash('sha256').update(typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value)).digest('hex');
@@ -70,12 +71,38 @@ export async function forgetCliCheckpoints(filter) {
     if (record && filter(record)) await removeCliCache(dir);
   }
 }
-/** Only an exact, verified prefix may resume a stored native conversation. */
+/** Compare accepted history with its locally elided screenshots in the same positions. */
+export function cliScreenshotPrefixHash(messages) {
+  let hasScreenshots = false;
+  const projected = messages.map(row => {
+    const sourceHash = toolImageSourceHash(row);
+    if (!sourceHash) return row;
+    hasScreenshots = true;
+    const { toolImageSourceHash: _elision, ...rest } = row;
+    return { ...rest, content: { screenshot: sourceHash } };
+  });
+  return hasScreenshots ? cliHash(projected) : undefined;
+}
+
+/** Retiring a screenshot locally leaves the verified native copy in its original position. */
+export function cliHistoryPrefixMatches(before, after, { allowScreenshotElision = true } = {}) {
+  if (after.length < before.length) return false;
+  const prefix = after.slice(0, before.length);
+  if (cliHash(prefix) === cliHash(before)) return true;
+  const elided = row => row.content === TOOL_IMAGE_SUPERSEDED_TEXT && toolImageSourceHash(row);
+  if (!allowScreenshotElision || !(prefix.some(elided) || before.some(elided))) return false;
+  const hash = cliScreenshotPrefixHash(prefix);
+  return Boolean(hash && hash === cliScreenshotPrefixHash(before));
+}
+
+/** Checks the canonical prefix and the pending tool handoff before native history verification. */
 export function checkpointMatches(record, fingerprint, messages) {
-  const prefixMatches = record?.clean === true && record.fingerprint === fingerprint && Number.isSafeInteger(record.acceptedCount)
-    && record.acceptedCount > 0 && record.acceptedCount < messages.length
-    && cliHash(messages.slice(0, record.acceptedCount)) === record.acceptedHash;
-  if (!prefixMatches) return false;
+  if (record?.clean !== true || record.fingerprint !== fingerprint || !Number.isSafeInteger(record.acceptedCount)
+    || record.acceptedCount <= 0 || record.acceptedCount >= messages.length) return false;
+  const prefix = messages.slice(0, record.acceptedCount);
+  if (cliHash(prefix) !== record.acceptedHash
+    && (record.nativeCoding || !record.acceptedScreenshotHash
+      || cliScreenshotPrefixHash(prefix) !== record.acceptedScreenshotHash)) return false;
   const appended = messages.slice(record.acceptedCount);
   if (!record.pendingCalls?.length) return appended.every(row => row.role === 'user');
   // A handoff snapshot ends before execution. Resume only when Minnow has

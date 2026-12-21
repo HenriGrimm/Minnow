@@ -381,6 +381,10 @@ describe('TurnEvent members (P10-B)', () => {
         const payloadChars = 'get_datetime'.length + JSON.stringify(args).length;
         assert.equal(last?.runtime?.output_tokens_estimate, Math.round(payloadChars / 3));
         assert.equal(last.runtime.timings, undefined, 'estimate must not pose as llama timings');
+        const prompt = events.find(event => event.type === 'context_usage');
+        assert.equal(last.contextUsage.used, prompt.used + last.runtime.output_tokens_estimate);
+        assert.equal(last.contextUsage.isEstimate, true);
+        assert.equal(last.usage, undefined);
       },
     );
   });
@@ -924,4 +928,47 @@ test('interleaved reasoning gets an end event for each phase', async () => {
     assert.equal(events.filter(e => e.type === 'reasoning_end').length, 2);
     assert.equal(events.filter(e => e.type === 'thinking').at(-1).text, 'First. Second.');
   });
+});
+
+describe('live context follows the current provider request', () => {
+  const chunk = value => 'data: ' + JSON.stringify(value) + '\n\n';
+  const fixtures = [
+    ['llama-cpp-local', 'Qwen3.5-9B', { prompt_progress: { cache: 468, processed: 980, total: 984 },
+      timings: { cache_n: 468, prompt_n: 512, predicted_n: 0 } }, { timings: { prompt_n: 516, predicted_n: 12 } }, 980, 996],
+    ['mlx-lm-local', 'gemma', { prompt_progress: { cache: 0, processed: 512, total: 1024 } },
+      { usage: { prompt_tokens: 1024, completion_tokens: 19 } }, 512, 1043],
+    ['openai', 'gpt-4o', {}, { usage: { prompt_tokens: 3000, completion_tokens: 28 } }, null, 3028],
+    ['anthropic', 'sonnet', { usage: { prompt_tokens: 1800 } }, { usage: { completion_tokens: 34 } }, 1800, 1834],
+    ['codex-cli', 'codex', {}, { minnow_cli: { context: { used: 22_000, limit: 200_000 } },
+      usage: { total_tokens: 73_000, last_request_usage: null } }, null, 22_000],
+    ...['claude-code-cli', 'cursor-agent-cli', 'antigravity-cli'].map(id => [id, 'fixture', {},
+      { usage: { prompt_tokens: 42_000, completion_tokens: 200, total_tokens: 42_200,
+        last_request_usage: { prompt_tokens: 24_000, completion_tokens: 75 } } }, null, 24_075]),
+  ];
+  for (const [providerId, id, first, last, prefill, final] of fixtures) {
+    test(providerId + ' / ' + id, async () => {
+      const events = [];
+      const result = await runTurn({
+        chatId: CHAT_UUID, seed: 'Count.', tools: [], model: { providerId, id },
+        limits: { modelContextLimit: 94_208 }, ...CHAT_SHAPED, onEvent: event => events.push(event),
+        deps: stubDeps('http://127.0.0.1:9', { postChatCompletions: async () => new Response([
+          chunk({ choices: [{ delta: {} }], ...first }),
+          chunk({ choices: [{ delta: { content: 'Done.' }, finish_reason: 'stop' }], ...last }),
+          'data: [DONE]\n\n',
+        ].join(''), { headers: { 'Content-Type': 'text/event-stream' } }) }),
+      });
+      assert.notEqual(result.outcome, 'crashed', result.error);
+      const ticks = events.filter(e => e.type === 'stream_meta');
+      if (prefill != null) assert.equal(ticks[0].contextUsage.used, prefill);
+      assert.equal(ticks.at(-1).contextUsage.used, final);
+      const saved = events.findLast(e => e.type === 'context_usage');
+      assert.equal(saved.used, final);
+      assert.equal(saved.limit, providerId === 'codex-cli' ? 200_000 : 94_208);
+      assert.equal(saved.isEstimate, false);
+      if (providerId === 'codex-cli') {
+        assert.equal(ticks.at(-1).contextUsage.compressAtTokens, 160_000);
+        assert.equal(saved.compressAtTokens, 160_000);
+      }
+    });
+  }
 });

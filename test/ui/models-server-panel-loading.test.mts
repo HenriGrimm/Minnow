@@ -284,7 +284,14 @@ describe('models local server loading card', () => {
     assert.equal(rows[1].hasAttribute('data-near-full'), true);
     assert.equal(document.querySelector('.models-slots__summary')?.textContent, '1 of 2 slots busy · 1 queued');
     assert.match(document.querySelector('.models-launch')?.textContent ?? '', /Context per slot32,768.*Parallel slots2/);
-    assert.match(document.querySelector('.models-requests')?.textContent ?? '', /Reload this model to see queue depth and averages since load/);
+    assert.match(document.querySelector('.models-requests')?.textContent ?? '', /Reload this model to see queue depth and average speeds since load/);
+    const activity = state.activity.get(serve.id)!;
+    activity.lastRequest = { slot: 0, promptTokens: 100, cachedTokens: 0, outputTokens: 20, promptTokS: 50, decodeTokS: 10, finishedAt: Date.now() };
+    activity.cacheTotals = { source: 'runtime', promptTokens: 1000, cachedTokens: 800, requests: 2 };
+    render();
+    const groups = document.querySelectorAll('.models-requests__group');
+    assert.match(groups[0].textContent ?? '', /Last request.*Cache hit rate0%/);
+    assert.match(groups[1].textContent ?? '', /Since load.*Cache hit rate80%2 requests/);
   });
 
 

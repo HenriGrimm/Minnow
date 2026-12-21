@@ -1,4 +1,4 @@
-import { statsFromLlamaTimings, fillUsageFromLlamaTimings } from '../../server/runner/response-meta.js';
+import { statsFromLlamaTimings, mergeStreamUsage } from '../../server/runner/response-meta.js';
 export { statsFromLlamaTimings, fillUsageFromLlamaTimings, MAX_PLAUSIBLE_TOKENS_PER_SECOND, decodeWindowCompletionTokens, plausibleTokensPerSecond, resolveDecodeSeconds, buildClientStats, reconcileCompletionStats, finalizeResponseMeta } from '../../server/runner/response-meta.js';
 import type { OpenAIFunctionDefinition } from '../tools/definitions';
 import type {
@@ -12,7 +12,6 @@ import type {
   ToolCallAccumulator,
   Usage,
 } from '../types';
-import { normalizeUsageTotals } from '../usage/pricing';
 import { getActiveProvider } from '../providers/store';
 import { streamDeltaContentToText } from './message-content.ts';
 import { completeNonStreamingViaGenerations } from '../providers/fetch-chat';
@@ -26,6 +25,7 @@ export interface StreamMetaAccumulator {
   minnow_cli?: ChatCompletionChunk['minnow_cli'];
   stats?: Stats;
   usage?: Usage;
+  reportedUsage?: Usage;
   model_info?: ModelInfo;
   model?: string;
   finish_reason?: string;
@@ -227,26 +227,13 @@ export function mergeStreamMeta(
   if (chunk.minnow_cli) next.minnow_cli = chunk.minnow_cli;
   if (deltaHasReasoning(chunk)) next.streamed_reasoning = true;
   if (chunk.stats) next.stats = { ...next.stats, ...chunk.stats };
-  if (chunk.usage) next.usage = { ...next.usage, ...chunk.usage };
+  mergeStreamUsage(next, chunk.usage);
   if (chunk.model_info) next.model_info = { ...next.model_info, ...chunk.model_info };
   if (chunk.model) next.model = chunk.model;
   const finish = chunk.choices?.[0]?.finish_reason;
   if (finish) next.finish_reason = finish;
   const streamError = extractStreamErrorMessage(chunk);
   if (streamError) next.error = streamError;
-  // Prefer real usage fields; fill gaps from llama timings when the provider omitted them.
-  if (next.timings) {
-    const filled = fillUsageFromLlamaTimings(next.usage, next.timings);
-    if (
-      filled.prompt_tokens != null ||
-      filled.completion_tokens != null ||
-      filled.total_tokens != null
-    ) {
-      next.usage = filled;
-    }
-  } else if (next.usage) {
-    next.usage = normalizeUsageTotals(next.usage);
-  }
   return next;
 }
 

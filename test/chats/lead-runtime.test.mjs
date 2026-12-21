@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { mkdirSync, copyFileSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test, before, after } from 'node:test';
 import { createProductionRuntimeTestEnvironment } from './production-runtime-fixture.mjs';
 
@@ -49,6 +51,7 @@ for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts
     modelAdapters.listModels = async () => [{ id: 'model', reasoning: { allowed_options: ['medium', 'high'] } }];
     modelAdapters.readReasoningDefaults = async () => ({ [providerId + '\u001fmodel']: 'medium' });
     if (isolated) {
+      modelAdapters.readCapabilities = async () => ({ models: { model: { tool_use: true, vision: true } } });
       execFileSync('git', ['init', '-q'], { cwd: workspace });
       execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-qm', 'base'], { cwd: workspace });
     }
@@ -64,6 +67,12 @@ for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts
       if (text.startsWith('[Updates from chats you started]')) {
         if (!outputs.length) return [tool('chat_read', { chat_id: childId }, 'read-child'), tool('chat_send', { chat_id: childId, message: 'Also cover the empty state.', mode: 'queue' }, 'follow-up'),
           tool('chat_send', { chat_id: 'peer', message: 'Wake-time work' }, 'wake-peer')];
+        if (isolated && outputs.length === 3) {
+          const image_sequence = JSON.parse(outputs[0].content).messages.at(-1).sequence;
+          return [tool('chat_read', { chat_id: 'peer', image_sequence }, 'not-watched'),
+            tool('chat_read', { chat_id: childId, image_sequence, image_index: 9 }, 'no-image'),
+            tool('chat_read', { chat_id: childId, image_sequence }, 'inspect')];
+        }
         return 'Settings page is done; I asked it to cover the empty state.';
       }
       if (text.includes('Build the settings page')) return isolated ? '![Settings](shots/page.png) [View](shots/page.png)' : 'Settings page built.';
@@ -100,7 +109,12 @@ for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts
 
   // The child finishes; the Lead wakes with one system-authored update.
   await f.runtime.service.idle(childId);
-  if (isolated) assert.ok(f.repository.getChat(childId).worktreeRoot);
+  if (isolated) {
+    const root = f.repository.getChat(childId).worktreeRoot;
+    assert.ok(root);
+    mkdirSync(path.join(root, 'shots'), { recursive: true });
+    copyFileSync('public/icons/icon-192.png', path.join(root, 'shots/page.png'));
+  }
   await f.runtime.leadDelivery.drain();
   const wake = await until(() => f.repository.listCommands({ chatId: 'coordinator' })
     .find(row => row.command.provenance.source === 'lead_watch'), 'the Lead wake');
@@ -116,12 +130,45 @@ for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts
   const followUp = JSON.parse(wakeTools[1].content);
   assert.equal(followUp.chatId, childId, wakeTools[1].content);
   assert.match(wakeTools[2].content, /Error/, 'an update turn cannot reach chats the Lead did not start');
+  if (isolated) {
+    assert.match(wakeTools[3].content, /Error/);
+    assert.match(wakeTools[4].content, /Error/);
+    assert.doesNotMatch(wakeTools[5].content, /Error|base64/);
+    assert.ok(!wakeTools[0].attachments?.length);
+    const pixels = f.calls.flatMap(body => body.messages).flatMap(m => Array.isArray(m.content) ? m.content : [])
+      .find(part => part.type === 'image_url');
+    assert.ok(pixels, 'a real tool image reached the vision provider');
+    const data = Buffer.from(pixels.image_url.url.split(',')[1], 'base64');
+    assert.equal(data.readUInt32BE(16), 192);
+  }
   assert.equal(f.repository.listRequests('coordinator').filter(row => row.state === 'pending').length, 0, 'no new approval was asked for');
   const peerCommand = f.repository.getCommand(followUp.commandId);
   assert.equal(peerCommand.command.provenance.sourceChatId, 'coordinator');
   await f.runtime.service.idle(childId);
   assert.equal(f.repository.readTranscript(childId).messages.at(-1).content, 'Empty state covered.');
   assert.equal(f.repository.listCommands({ chatId: 'peer' }).length, 0);
+});
+
+test('watched image reads return browser pixels but refuse hidden, invalid and unbound content', async t => {
+  const f = await environment.fixture(t, { install, loadSkill, respond: () => 'Done.' });
+  const { readWatchedImage } = await import('../../server/chats/lead-image-read.js');
+  const { upsertMessageRow } = await import('../../server/config/sessions-import.js');
+  const target = await f.runtime.context.resolveTarget('peer');
+  const watch = { checkoutIdentity: target.checkoutIdentity };
+  const read = () => readWatchedImage(f.repository, target, watch, 1, 0);
+  const png = readFileSync('public/icons/icon-192.png');
+  const message = { role: 'tool', tool_call_id: 'screen', content: 'Screenshot',
+    attachments: [{ type: 'image', url: '/api/browser/screenshot/example', dataUrl: 'data:image/png;base64,' + png.toString('base64') }] };
+  upsertMessageRow(f.db, 'peer', 1, message);
+  assert.match((await read()).dataUrl, /^data:image\/png;base64,iVBOR/);
+  await assert.rejects(readWatchedImage(f.repository, target, { workspaceIntentId: 'lost' }, 1, 0), /No accessible/);
+  await assert.rejects(readWatchedImage(f.repository, target, { checkoutIdentity: 'other' }, 1, 0), /No accessible/);
+  upsertMessageRow(f.db, 'peer', 1, { ...message, hidden: true });
+  await assert.rejects(read(), /No accessible/);
+  for (const src of ['../outside.png', '%2e%2e/outside.png', 'https://example.com/a.png', 'data:text/plain,a.png', '.git/test.png']) {
+    upsertMessageRow(f.db, 'peer', 1, { role: 'assistant', content: '![test](' + src + ')' });
+    await assert.rejects(read(), /No accessible/);
+  }
 });
 
 test('the Lead pauses after its wake budget and resumes when the person writes', { timeout: 20000 }, async t => {

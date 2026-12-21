@@ -12,7 +12,7 @@ import { pumpAgentCliSession, __setAgentCliSessionMocksForTests, __resetAgentCli
 import { disposeCliSessions } from '../../server/generations/agent-cli/lifecycle.js';
 import { getAgentCliOutput } from '../../server/generations/agent-cli/output.js';
 import { cliCacheDir, readCliCheckpoint, writeCliCheckpoint } from '../../server/generations/agent-cli/checkpoints.js';
-import { toolImageFollowUpFromAttachments } from '../../server/runner/tool-image-follow-up.js';
+import { pruneSupersededToolImages, toolImageFollowUpFromAttachments } from '../../server/runner/tool-image-follow-up.js';
 let root, processes = 0, invocations = [], kind = 'claude';
 const states = [], previous = { home: process.env.MINNOW_HOME, claude: process.env.CLAUDE_CONFIG_DIR };
 before(async () => { root = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-cli-persistent-')); process.env.MINNOW_HOME = root; process.env.CLAUDE_CONFIG_DIR = path.join(root, 'claude-config'); resetMinnowHomeCache(); });
@@ -127,28 +127,29 @@ test('interactive Claude verifies a native batch once while publishing every mem
   assert.equal(first.rows.flatMap(row => row.choices?.[0]?.delta?.tool_calls ?? []).length, 2);
 });
 
-test('Claude retains native tool calls arriving between Minnow generations', async () => {
+test('interactive Claude retains late native calls and delivers three screenshots in one turn', async () => {
   kind = 'claude';
   const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.exitCode = null;
-  let finish, post;
+  let finish, post, opened = 0;
   const done = new Promise(resolve => { finish = resolve; });
   const replies = [];
   __setAgentCliSessionMocksForTests({
     prepareInvocation: async input => ({ transport: 'claude-interactive', keepStdinOpen: true,
       stdin: JSON.stringify({ message: { content: input.prompt } }), env: input.bridgeConfig.env }),
     openInteractive: async invocation => {
+      opened++;
       post = value => fetch(invocation.env.MINNOW_CLI_BRIDGE_URL, { method: 'POST',
         headers: { authorization: `Bearer ${invocation.env.MINNOW_CLI_BRIDGE_TOKEN}` },
         body: JSON.stringify({ name: 'ping', arguments: { value } }) })
         .then(response => response.json()).then(result => {
-          replies.push(result.content[0].text);
-          if (replies.length === 2) child.stdout.write(`${JSON.stringify({ type: 'result', subtype: 'success' })}\n`);
+          replies.push(result.content);
+          if (replies.length === 3) child.stdout.write(`${JSON.stringify({ type: 'result', subtype: 'success' })}\n`);
         }).catch(() => {});
       return { child, done, send: async () => { void post(1); }, beforeHandoff: async () => null,
         stop: async () => { child.exitCode = 0; finish({ code: 0, stderr: '' }); } };
     },
   });
-  const messages = [{ role: 'user', content: 'Two calls from one native response.' }];
+  const messages = [{ role: 'user', content: 'Three calls from one native response.' }];
   const options = { settings: { interactive: true }, tools: [{ type: 'function', function: {
     name: 'ping', parameters: { type: 'object', properties: { value: { type: 'number' } } },
   } }] };
@@ -156,21 +157,28 @@ test('Claude retains native tool calls arriving between Minnow generations', asy
   assert.equal(first.state.status, 'complete', first.state.errorMessage);
   // Native Claude can dispatch another block after the first handoff has
   // finished, while Minnow is still executing tools with no active generation.
-  const late = post(2);
+  const late = [post(2)];
+  const shots = ['desktop', 'mobile', 'check'].map(view => Buffer.from(view).toString('base64'));
   await new Promise(resolve => setTimeout(resolve, 50));
-  for (const [result, value] of [[first, 1], [null, 2]]) {
+  for (const [result, value] of [[first, 1], [null, 2], [null, 3]]) {
     const current = result ?? await generate('between-generations', messages, options);
     assert.equal(current.state.status, 'complete', current.state.errorMessage);
     const calls = current.rows.flatMap(row => row.choices?.[0]?.delta?.tool_calls ?? []).map(({ index, ...call }) => call);
     assert.equal(calls.length, 1);
     assert.equal(JSON.parse(calls[0].function.arguments).value, value);
     messages.push({ role: 'assistant', content: current.text, tool_calls: calls },
-      { role: 'tool', tool_call_id: calls[0].id, content: `result-${value}` });
+      { role: 'tool', tool_call_id: calls[0].id, content: `result-${value}` },
+      toolImageFollowUpFromAttachments([{ type: 'image', dataUrl: `data:image/png;base64,${shots[value - 1]}` }], calls[0].id));
+    if (value === 2) late.push(post(3));
   }
-  const final = await generate('between-generations', messages, options);
+  const pruned = pruneSupersededToolImages(messages);
+  assert.equal(pruned.droppedImages, 1);
+  const final = await generate('between-generations', pruned.messages, options);
   assert.equal(final.state.status, 'complete', final.state.errorMessage);
-  await late;
-  assert.deepEqual(replies, ['result-1', 'result-2']);
+  assert.equal(opened, 1);
+  await Promise.all(late);
+  assert.deepEqual(replies.map(parts => parts[0].text), ['result-1', 'result-2', 'result-3']);
+  assert.deepEqual(replies.map(parts => parts[1].data), shots);
 });
 
 test('Claude heartbeats cannot hide an announced MCP call that never reaches the bridge', async () => {
@@ -464,6 +472,43 @@ test('Claude receives screenshot pixels through the pending tool result without 
   const third = await generate(chat, messages, options);
   assert.equal(third.state.status, 'complete', third.state.errorMessage);
   assert.equal(processes, 1, 'the caller-owned screenshot row remains part of the continuation prefix');
+});
+
+for (const restart of [false, true]) test(`Claude screenshot pruning ${restart ? 'resumes the verified thread after restart' : 'reuses the live thread'}`, async () => {
+  const chat = `claude-pruning-${restart}`, log = path.join(root, `${chat}.log`);
+  setup('claude', { FAKE_CLAUDE_RESULT_LOG: log });
+  const options = { tools: [{ type: 'function', function: { name: 'read_file', parameters: { type: 'object' } } }] };
+  const shots = ['desktop', 'mobile', 'check'];
+  const encoded = shots.map(view => Buffer.from(view).toString('base64'));
+  let messages = [];
+  for (const [index, view] of shots.entries()) {
+    messages.push({ role: 'user', content: `TOOL ${view}` });
+    const pending = await generate(chat, messages, options);
+    assert.equal(pending.state.status, 'complete', pending.state.errorMessage);
+    const calls = pending.rows.flatMap(row => row.choices?.[0]?.delta?.tool_calls ?? []).map(({ index, ...call }) => call);
+    assert.equal(calls.length, 1);
+    messages.push({ role: 'assistant', content: pending.text, tool_calls: calls },
+      { role: 'tool', tool_call_id: calls[0].id, content: `Screenshot ${view}` },
+      toolImageFollowUpFromAttachments([{ type: 'image', dataUrl: `data:image/png;base64,${encoded[index]}` }], calls[0].id));
+    const pruned = pruneSupersededToolImages(messages);
+    assert.equal(pruned.droppedImages, index === 2 ? 1 : 0);
+    messages = pruned.messages;
+    if (index === 2 && restart) await disposeCliSessions();
+    const result = await generate(chat, messages, options);
+    assert.equal(result.state.status, 'complete', result.state.errorMessage);
+    assert.equal(result.rows.at(-1).minnow_cli.continuation, index === 2 && restart ? 'resumed' : 'reused');
+    messages.push({ role: 'assistant', content: result.text });
+  }
+  const receipts = (await fs.readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
+  assert.deepEqual(receipts.map(row => row.content.find(part => part.type === 'image')?.data), encoded.slice(0, restart ? 2 : 3));
+  assert.equal(processes, restart ? 2 : 1);
+  if (restart) {
+    const resumed = invocations.at(-1);
+    assert.ok(resumed.resumeId);
+    assert.match(resumed.prompt, /Screenshot check/);
+    assert.doesNotMatch(resumed.prompt, /Screenshot desktop|Screenshot mobile|screenshot dropped/);
+    assert.deepEqual(resumed.body.agentCliImages.map(image => image.source.data), encoded.slice(-1));
+  }
 });
 
 for (const restart of [false, true]) test(`Claude read batch preserves native checkpoints and ${restart ? 'recovers recorded results after restart' : 'continues in the same process'}`, async () => {

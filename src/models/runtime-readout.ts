@@ -138,22 +138,53 @@ export interface RuntimeFigure {
 
 const dash = '—';
 
+/** Both runtimes count cached tokens in the prompt total shown here. */
+function requestTokenFigures(
+  total: number | null | undefined,
+  cached: number | null | undefined,
+  output: number | undefined,
+  evaluated?: number | null,
+): RuntimeFigure[] {
+  const figures: RuntimeFigure[] = [];
+  if (total != null) {
+    figures.push({
+      label: 'Prompt tokens',
+      value: formatTokens(total),
+      note: cached ? `${formatTokens(cached)} cached` : undefined,
+    });
+  } else if (evaluated != null) {
+    figures.push({ label: 'Prompt tokens', value: formatTokens(evaluated), note: 'evaluated' });
+  } else if (cached != null) {
+    figures.push({ label: 'From cache', value: formatTokens(cached) });
+  }
+  if (output != null) figures.push({ label: 'Output tokens', value: formatTokens(output) });
+
+  const rate = cacheHitRate(cached, total);
+  if (rate) figures.push({ label: 'Cache hit rate', value: rate });
+  return figures;
+}
+
+function cacheHitRate(cached: number | null | undefined, total: number | null | undefined): string | null {
+  if (cached == null || total == null || !Number.isSafeInteger(cached) || !Number.isSafeInteger(total)
+    || total <= 0 || cached < 0 || cached > total) return null;
+  const percent = Math.round((cached / total) * 1000) / 10;
+  // Keep a partial hit distinguishable from an exact miss or full reuse.
+  return percent === 100 && cached < total ? '>99.9%'
+    : percent === 0 && cached > 0 ? '<0.1%' : `${percent}%`;
+}
+
 /** The most recently finished request, or null before the first one. */
 export function lastRequestFigures(activity: ServeActivity | undefined): { finishedAt: number | null; figures: RuntimeFigure[] } | null {
   if (!activity?.available) return null;
   const last = activity.lastRequest;
   if (!last) return null;
+  const total = last.promptTokens != null && last.cachedTokens != null ? last.promptTokens + last.cachedTokens : null;
   return {
     finishedAt: last.finishedAt,
     figures: [
       { label: 'Prompt', value: formatTokS(last.promptTokS) ?? dash },
       { label: 'Generation', value: formatTokS(last.decodeTokS) ?? dash },
-      {
-        label: 'Prompt tokens',
-        value: formatTokens(last.promptTokens + last.cachedTokens),
-        note: last.cachedTokens ? `${formatTokens(last.cachedTokens)} cached` : undefined,
-      },
-      { label: 'Output tokens', value: formatTokens(last.outputTokens) },
+      ...requestTokenFigures(total, last.cachedTokens, last.outputTokens, last.promptTokens),
     ],
   };
 }
@@ -161,16 +192,25 @@ export function lastRequestFigures(activity: ServeActivity | undefined): { finis
 /** Averages and totals since the runtime loaded; null when the runtime cannot say. */
 export function sinceLoadFigures(activity: ServeActivity | undefined): RuntimeFigure[] | null {
   if (!activity?.available) return null;
-  const totals = activity.totals;
-  if (!totals || (totals.promptTokens <= 0 && totals.generatedTokens <= 0)) return null;
-  const figures: RuntimeFigure[] = [
-    { label: 'Prompt', value: formatTokS(totals.promptSeconds > 0 ? totals.promptTokens / totals.promptSeconds : null) ?? dash, note: 'average' },
-    { label: 'Generation', value: formatTokS(totals.generatedSeconds > 0 ? totals.generatedTokens / totals.generatedSeconds : null) ?? dash, note: 'average' },
-    { label: 'Prompt tokens', value: formatTokens(totals.promptTokens), note: 'evaluated' },
-    { label: 'Output tokens', value: formatTokens(totals.generatedTokens) },
-  ];
-  if (totals.draftTokens > 0) {
+  const figures: RuntimeFigure[] = [];
+  const { totals, cacheTotals } = activity;
+  if (totals && (totals.promptTokens > 0 || totals.generatedTokens > 0)) {
+    figures.push(
+      { label: 'Prompt', value: formatTokS(totals.promptSeconds > 0 ? totals.promptTokens / totals.promptSeconds : null) ?? dash, note: 'average' },
+      { label: 'Generation', value: formatTokS(totals.generatedSeconds > 0 ? totals.generatedTokens / totals.generatedSeconds : null) ?? dash, note: 'average' },
+      { label: 'Prompt tokens', value: formatTokens(totals.promptTokens), note: 'evaluated' },
+      { label: 'Output tokens', value: formatTokens(totals.generatedTokens) },
+    );
+  }
+  if (cacheTotals) {
+    const rate = cacheHitRate(cacheTotals.cachedTokens, cacheTotals.promptTokens);
+    const count = cacheTotals.requests?.toLocaleString('en-US');
+    const note = cacheTotals.source === 'sampled' ? `${count} sampled`
+      : count ? `${count} ${cacheTotals.requests === 1 ? 'request' : 'requests'}` : 'all prompts';
+    if (rate) figures.push({ label: 'Cache hit rate', value: rate, note });
+  }
+  if (totals && totals.draftTokens > 0) {
     figures.push({ label: 'Draft acceptance', value: `${Math.round((totals.acceptedTokens / totals.draftTokens) * 100)}%` });
   }
-  return figures;
+  return figures.length ? figures : null;
 }

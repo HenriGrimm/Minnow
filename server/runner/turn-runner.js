@@ -8,6 +8,7 @@
  * extracted from the sub-agent feature and kept that name long after it stopped
  * being sub-agent-specific, which made loop bugs look like sub-agent bugs.
  */
+import { streamContextUsage } from "./stream-context.js";
 import { anthropicReasoningBlocks, anthropicReasoningReplayFields } from './anthropic-reasoning.js';
 import {
   extractAssistantCompletionText,
@@ -1057,7 +1058,16 @@ function createTurnRunner(deps) {
         if (spliced > 0) emitProgress(void 0, true);
         return spliced > 0;
       };
+      let roundPrompt, liveContext;
       const emitTurnEvent = (event) => {
+        if (event.type === "response_restart") liveContext = null;
+        if (event.type === "stream_meta" && roundPrompt) {
+          liveContext = streamContextUsage(roundPrompt, event);
+          if (!liveContext.isEstimate) {
+            liveContext.compressAtTokens = contextThreshold(true, liveContext.limit, event.runtime?.minnow_cli?.context?.used > 0);
+          }
+          event.contextUsage = liveContext;
+        }
         // Reasoning still queued for the microtask flush must land before its
         // end marker. Arriving after, it reopens the live "Thinking…" row while
         // tool arguments stream, and nothing closes it until the call lands.
@@ -1092,21 +1102,40 @@ function createTurnRunner(deps) {
       };
       let nextRoundIndex = 0;
       let currentRoundIndex = 0;
-      const emitRoundStart = () => {
+      const contextThreshold = (measured = false, limit = modelContextLimit, native = false) => {
+        // Native Codex occupancy already includes tools. Other providers are
+        // checked against the message ceiling after reserving the tool schemas.
+        const reserve = codexMeasurement() || usesCodexCompaction && native ? 0 : reservedTokens;
+        const { effectiveLimit, policy } = resolveContextBudget({
+          agentConfig: contextBudget, modelLimit: limit, reservedTokens: reserve,
+          effectiveLimitOverride: usesCodexCompaction || measured ? undefined :
+            contextCalibratedMessageLimit(input.modelId, limit, SAFETY_MARGIN, reserve)
+        });
+        if (effectiveLimit == null) return null;
+        const share = policy === "compact" ? resolveCompactionConfig(contextBudget, limit ?? effectiveLimit).highWater : 1;
+        return reserve + Math.floor(effectiveLimit * share);
+      };
+      const emitRoundStart = (body) => {
         currentRoundIndex = nextRoundIndex;
         nextRoundIndex += 1;
-        emitTurnEvent({
-          type: "context_usage",
-          used: estimateApiMessagesTokens(messages) + estimateToolsTokens(input.tools),
+        const estimated = estimateApiMessagesTokens(body.messages) + estimateToolsTokens(body.tools ?? []);
+        const measured = codexMeasurement();
+        roundPrompt = {
+          used: measured ? measured.used + Math.max(0, estimated - measured.estimated) : estimated,
           limit: modelContextLimit ?? null,
+          compressAtTokens: contextThreshold(),
           isEstimate: true
-        });
+        };
+        liveContext = null;
+        emitTurnEvent({ type: "context_usage", ...roundPrompt });
         emitTurnEvent({ type: "round_start", index: currentRoundIndex });
       };
       const isCodexCli = input.providerId === CODEX_CLI_PROVIDER_ID;
       const compactsOnMeasurement =
         (normalizeContextEnforcementPolicy(contextBudget.enforcementPolicy) ?? DEFAULT_CONTEXT_ENFORCEMENT_POLICY) === "compact";
       const usesCodexCompaction = isCodexCli && compactsOnMeasurement;
+      // Only Codex's native occupancy already counts tools and its system prompt.
+      const codexMeasurement = () => usesCodexCompaction ? contextMeasurement : null;
       /**
        * The last provider-measured prompt size. The local estimate can run far
        * below the real prompt (tokenizer density, CLI system prompts, images),
@@ -1145,9 +1174,8 @@ function createTurnRunner(deps) {
       };
       const emitRoundEnd = (turnResult) => {
         const usage = turnResult?.streamMeta?.usage;
-        const requestUsage = usage?.last_request_usage === undefined ? usage : usage.last_request_usage;
         const nativeContext = turnResult?.streamMeta?.minnow_cli?.context;
-        if (Number.isFinite(nativeContext?.used) && nativeContext.used >= 0) {
+        if (Number.isFinite(nativeContext?.used) && nativeContext.used > 0) {
           if (Number.isFinite(nativeContext.limit) && nativeContext.limit > 0) {
             modelContextLimit = isCodexCli ? nativeContext.limit : narrowContextLimit(modelContextLimit, nativeContext.limit);
             recordObservedContextWindow(input.providerId, input.modelId, nativeContext.limit);
@@ -1155,17 +1183,12 @@ function createTurnRunner(deps) {
           if (!usesCodexCompaction && Number.isFinite(nativeContext.input) && nativeContext.input > 0) {
             recordContextEstimateBias(input.modelId, nativeContext.input, estimateApiMessagesTokens(messages), reservedTokens);
           }
-          emitTurnEvent({ type: "context_usage", used: nativeContext.used, limit: modelContextLimit ?? null, isEstimate: false });
-        } else if (Number.isFinite(requestUsage?.prompt_tokens) && requestUsage.prompt_tokens >= 0) {
-          const completion = Number.isFinite(requestUsage.completion_tokens) && requestUsage.completion_tokens >= 0
-            ? requestUsage.completion_tokens : null;
-          emitTurnEvent({
-            type: "context_usage",
-            used: requestUsage.prompt_tokens + (completion ?? 0),
-            limit: modelContextLimit ?? null,
-            isEstimate: completion === null
-          });
         }
+        // The final stream snapshot also covers providers with no usage block.
+        // Non-streaming responses may supply the only measurement at settlement.
+        const settled = liveContext ?? streamContextUsage(roundPrompt, { usage, runtime: turnResult.streamMeta });
+        emitTurnEvent({ type: "context_usage", ...settled, limit: modelContextLimit ?? null,
+          compressAtTokens: contextThreshold(!settled.isEstimate) });
         const stats = turnResult?.streamMeta?.stats;
         const finishReason = turnResult?.finishReason;
         emitTurnEvent({
@@ -1440,7 +1463,7 @@ function createTurnRunner(deps) {
             throw streamErr;
           }
         };
-        emitRoundStart();
+        emitRoundStart(body);
         let turnResult = await runFinalizationTurn(body);
         await ledgerSubAgentTurn(input, turnResult);
         const turnUsage = turnResult.streamMeta.usage ?? {};
@@ -1468,7 +1491,7 @@ function createTurnRunner(deps) {
           emitRoundEnd(turnResult);
           usedOutcomeResponseFormat = false;
           body = stripResponseFormatFromBody(body);
-          emitRoundStart();
+          emitRoundStart(body);
           turnResult = await runFinalizationTurn(body);
           await ledgerSubAgentTurn(input, turnResult);
           rawText = await completionTextForTurn(
@@ -1712,7 +1735,7 @@ function createTurnRunner(deps) {
             tracker.disarm();
           }
         };
-        emitRoundStart();
+        emitRoundStart(body);
         let turnResult;
         try {
           turnResult = await runSubTurnWithThinkingBudget();

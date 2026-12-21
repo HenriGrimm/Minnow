@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import Database from 'better-sqlite3';
 import { initSessionsSchema } from '../../server/config/sessions-schema.js';
 import { createChatRepository } from '../../server/chats/repository.js';
+import { createChatPresentation } from '../../server/chats/presentation.js';
 import { createChatPolicy } from '../../server/chats/policy.js';
 import { createChatRequestService } from '../../server/chats/requests.js';
 import { createServerChatExecutionHost, chatInputMessageId } from '../../server/chats/execution-host.js';
@@ -659,4 +660,40 @@ test('ordinary issue/code-map snapshots and suppressed echo persist on the canon
     assert.deepEqual(row.issue, intent.issue); assert.deepEqual(row.codeMap, intent.codeMap); assert.equal(row.hiddenFromTranscript, true);
     assert.ok(wire.messages.every(row => !row.intent && !row.issue && !row.codeMap && !row.hiddenFromTranscript));
   } finally { s.cleanup(); }
+});
+
+test('live prefill and usage travel from the server runner to the chat frame, then settle once', async () => {
+  const s = setup();
+  const presentation = createChatPresentation({ repository: s.repository });
+  const snapshots = [];
+  try {
+    const chunks = [
+      { choices: [{ delta: {} }], prompt_progress: { total: 984, processed: 468, cache: 468 },
+        timings: { cache_n: 468, prompt_n: 0, predicted_n: 0 } },
+      { choices: [{ delta: { content: 'Done.' }, finish_reason: 'stop' }],
+        timings: { cache_n: 468, prompt_n: 516, predicted_n: 12 } },
+    ];
+    const host = createServerChatExecutionHost({
+      repository: s.repository, resolveCurrentPolicy: s.policy,
+      prepareExecution: s.prepare(async () => new Response(
+        chunks.map(chunk => 'data: ' + JSON.stringify(chunk) + '\n\n').join('') + 'data: [DONE]\n\n',
+        { headers: { 'Content-Type': 'text/event-stream' } }),
+        { limits: { modelContextLimit: 94_208, contextBudget: { enforcementPolicy: 'compact', highWater: 0.7, workingContextTokens: 60_000 } } }),
+      onEvent(payload) {
+        presentation.onEvent(payload);
+        if (payload.event.type === 'stream_meta') snapshots.push(presentation.frame('chat', { metadata: false }).live?.contextUsage);
+      },
+    });
+    const result = await host.execute({ command, execution: s.execution, fence: s.fence });
+    assert.equal(result.outcome, 'no_report', result.error);
+    assert.equal(snapshots[0]?.used, 468);
+    assert.equal(snapshots.at(-1)?.used, 996);
+    const saved = presentation.frame('chat').fields.agentExecution.contextUsage;
+    assert.equal(saved.used, 996);
+    assert.equal(saved.limit, 94_208);
+    assert.ok(saved.compressAtTokens > 42_000 && saved.compressAtTokens < 43_000);
+    assert.equal(saved.isEstimate, false);
+    assert.equal(s.db.prepare('SELECT COUNT(*) AS count FROM chat_usage_receipts').get().count, 1);
+    assert.equal(s.repository.readTranscript('chat').messages.at(-1).usage.total_tokens, 996);
+  } finally { presentation.dispose(); s.cleanup(); }
 });

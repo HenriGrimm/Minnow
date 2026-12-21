@@ -3,6 +3,7 @@
  */
 
 import { anthropicThinkingTypeFromProviderOptions } from '../lib/anthropic-thinking-style';
+import { rewriteNemoChonkNanoCompletion } from '../../server/runner/thinking-to-body.js';
 import { isDeepSeekV4ModelId, isGlm53ModelId } from '../lib/reasoning-effort';
 import { rewriteQwen4Completion } from '../../server/runner/qwen4-completion.js';
 import type { ProviderPublic, ApiKind } from './types';
@@ -107,7 +108,11 @@ function stripInternalApiMessageFields(
       if (!nativeHandoff || msg.role !== 'user' || msg.toolImageFollowUp !== true) {
         delete msg.toolImageFollowUp;
         delete msg.toolImageCallId;
-      } else if (typeof msg.toolImageCallId !== 'string') delete msg.toolImageCallId;
+        delete msg.toolImageSourceHash;
+      } else {
+        if (typeof msg.toolImageCallId !== 'string') delete msg.toolImageCallId;
+        if (typeof msg.toolImageSourceHash !== 'string') delete msg.toolImageSourceHash;
+      }
       delete msg.provenance;
       delete msg.messageId;
       delete msg.commandId;
@@ -194,7 +199,9 @@ export function sanitizeCompletionBodyForProvider(
     delete next.enable_thinking;
   }
 
+  const nano = rewriteNemoChonkNanoCompletion(next, templateKwargsReachModel);
   const reasoningSupported =
+    nano ||
     (openCodeGo && modelCapabilities == null) ||
     (modelCapabilities == null &&
       isDeepSeekV4ModelId(typeof next.model === 'string' ? next.model : '') &&

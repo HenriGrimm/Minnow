@@ -17,6 +17,7 @@ import { findChatById, sessionState } from '../state/sessions';
 import { createIcon } from './icon';
 import { leadChildState, summarizeLeadChats, leadSummaryText } from './sidebar-lead';
 import { readLeadStatus, type LeadStatus } from './lead-start';
+import { openChatOnPhone } from '../mobile/chat-route';
 
 export const LEAD_UPDATE_PREFIX = '[Updates from chats you started]';
 
@@ -71,13 +72,13 @@ export function leadStateLabel(state: string): string {
 }
 
 function openChat(chatId: string, requestId?: string): void {
-  void import('../os/chat-launch').then(async module => {
-    await module.launchCodeWithChat(chatId);
+  void (async () => {
+    if (!openChatOnPhone(chatId)) await (await import('../os/chat-launch')).launchCodeWithChat(chatId);
     if (requestId) {
       const { focusManagedChatRequest } = await import('./managed-chat-requests');
       await focusManagedChatRequest(chatId, requestId);
     }
-  });
+  })();
 }
 
 function chatAnchor(chatId: string, label: string): HTMLAnchorElement {

@@ -25,26 +25,106 @@ function read(path: string): Choice {
   return {};
 }
 
+/** How a favicon should sit in its tile, measured once per image. */
+type ImageLook = { fit: 'bleed' | 'inset'; tone: 'dark' | 'light' | 'mid' };
+const looks = new Map<string, ImageLook | Promise<ImageLook | undefined>>();
+
+async function measureImage(url: string): Promise<ImageLook | undefined> {
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const size = 32;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return undefined;
+    ctx.drawImage(image, 0, 0, size, size);
+    const { data } = ctx.getImageData(0, 0, size, size);
+    let edge = 0, edgeOpaque = 0, weight = 0, light = 0;
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const i = (y * size + x) * 4;
+        const alpha = data[i + 3] / 255;
+        if (x < 2 || y < 2 || x >= size - 2 || y >= size - 2) {
+          edge++;
+          if (alpha > 0.85) edgeOpaque++;
+        }
+        if (alpha < 0.3) continue;
+        // Perceived lightness (Rec. 709 luma on sRGB values is enough to pick a plate).
+        light += alpha * (0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 255;
+        weight += alpha;
+      }
+    }
+    // Opaque edges mean the icon brings its own background: let it fill the tile.
+    // Rounded app icons leave transparent corners, so most of the ring is enough.
+    const fit = edgeOpaque / edge > 0.7 ? 'bleed' : 'inset';
+    const mean = weight ? light / weight : 0.5;
+    return { fit, tone: mean < 0.32 ? 'dark' : mean > 0.78 ? 'light' : 'mid' };
+  } catch {
+    return undefined;
+  }
+}
+
+function applyLook(glyph: HTMLElement, look: ImageLook) {
+  glyph.dataset.fit = look.fit;
+  glyph.dataset.tone = look.tone;
+}
+
+function styleImage(glyph: HTMLElement, url: string) {
+  const known = looks.get(url);
+  if (known && !(known instanceof Promise)) { applyLook(glyph, known); return; }
+  const pending = known ?? measureImage(url);
+  if (!known) {
+    looks.set(url, pending);
+    void pending.then(look => { if (look) looks.set(url, look); else looks.delete(url); });
+  }
+  void pending.then(look => { if (look) applyLook(glyph, look); });
+}
+
+/** One letter reads at 16px; two crowd it. Skip punctuation so "-api" shows A. */
+export function workspaceInitial(label: string): string {
+  const letter = Array.from(label.trim()).find(ch => /[\p{L}\p{N}]/u.test(ch)) ?? Array.from(label.trim())[0] ?? '';
+  return letter.toLocaleUpperCase();
+}
+
+function tintFor(label: string): string {
+  let hash = 0;
+  for (const ch of label.trim().toLocaleLowerCase()) hash = (hash * 31 + ch.codePointAt(0)!) >>> 0;
+  return colors[hash % colors.length];
+}
+
+function showInitial(glyph: HTMLElement, label: string) {
+  glyph.dataset.kind = 'initial';
+  delete glyph.dataset.fit;
+  delete glyph.dataset.tone;
+  glyph.style.setProperty('--ws-tint', `var(--mn-label-${tintFor(label)})`);
+  glyph.textContent = workspaceInitial(label);
+}
+
 export function workspaceGlyph(path: string, label: string, choice = read(path)): HTMLElement {
   const glyph = document.createElement('span');
   glyph.className = 'ws-glyph';
   glyph.setAttribute('aria-hidden','true');
   if (choice.name) {
+    glyph.dataset.kind = 'icon';
     glyph.append(createIcon(choice.name, { size: 16 }));
     glyph.style.color = `var(--mn-label-${choice.color})`;
   } else {
     const url = choice.image || favicons.get(key(path));
-    const initials = Array.from(label.trim()).slice(0, 2).join('');
     if (url) {
+      glyph.dataset.kind = 'image';
       // Sidebar updates rebuild glyphs mid-chat. Don't flash initials while a cached load event waits.
       const image = document.createElement('img');
       image.alt = '';
       image.decoding = 'sync';
-      image.addEventListener('error', () => { glyph.textContent = initials; }, { once: true });
+      image.draggable = false;
+      image.addEventListener('error', () => showInitial(glyph, label), { once: true });
       glyph.append(image);
       image.src = url;
+      styleImage(glyph, url);
     } else {
-      glyph.textContent = initials;
+      showInitial(glyph, label);
     }
   }
   return glyph;

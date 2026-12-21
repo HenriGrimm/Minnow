@@ -1,16 +1,83 @@
 /* Share the Graphite rail's type, hit areas and selection colors. */
+/* Workspace identity tile. Every project reads as the same rounded square at
+   every size: a tinted initial, the user's chosen icon, or the project's
+   favicon. Favicons that bring their own background fill the tile
+   (data-fit=bleed); transparent ones sit inset, on a contrast plate when the
+   artwork would vanish against the theme (data-tone). */
 .ws-glyph {
+  --ws-size: 16px;
+  --ws-radius: calc(var(--ws-size) * 0.28);
   position: relative;
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 16px;
-  height: 16px;
-  text-transform: uppercase;
-  font: 600 var(--mn-type-2xs)/1 var(--font-ui);
+  width: var(--ws-size);
+  height: var(--ws-size);
+  box-sizing: border-box;
+  border-radius: var(--ws-radius);
+  overflow: hidden;
+  font: 650 calc(var(--ws-size) * 0.6)/1 var(--font-ui);
+  letter-spacing: 0;
 }
-.ws-glyph img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.welcome-page__recents-glyph .ws-glyph { width: 100%; height: 100%; }
+.ws-glyph img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  -webkit-user-drag: none;
+}
+.ws-glyph[data-fit='bleed'] img { object-fit: cover; }
+.ws-glyph[data-kind='initial'] {
+  --ws-tint: var(--mn-label-pebble);
+  color: var(--ws-tint);
+  background: color-mix(in oklab, var(--ws-tint) 20%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ws-tint) 22%, transparent);
+}
+/* Dark artwork on a dark theme, or light artwork on a light theme. */
+:root:not([data-theme$='-light']) .ws-glyph[data-fit='inset'][data-tone='dark'],
+:root[data-theme$='-light'] .ws-glyph[data-fit='inset'][data-tone='light'] {
+  background: color-mix(in oklab, var(--mn-fg) 88%, transparent);
+}
+:root:not([data-theme$='-light']) .ws-glyph[data-fit='inset'][data-tone='dark'] img,
+:root[data-theme$='-light'] .ws-glyph[data-fit='inset'][data-tone='light'] img {
+  inset: 14%;
+  width: 72%;
+  height: 72%;
+}
+
+/* Larger tiles (picker rows, workspace menu, icon chooser) own their surface,
+   so the glyph replaces the host's border and background. */
+:is(.welcome-page__recents-glyph, .workspace-menu__mark):has(> .ws-glyph) {
+  border-color: transparent;
+  background: none;
+}
+.welcome-page__recents-glyph > .ws-glyph { --ws-size: 36px; --ws-radius: var(--mn-radius-md); }
+.workspace-menu__mark > .ws-glyph { --ws-size: 24px; --ws-radius: 6px; }
+.ws-picker strong .ws-glyph { --ws-size: 40px; --ws-radius: var(--mn-radius-md); }
+:is(.welcome-page__recents-glyph, .workspace-menu__mark, .ws-picker strong) > .ws-glyph:not([data-kind='initial']) {
+  background: var(--mn-graphite-raised-2, var(--mn-surface-2));
+}
+:is(.welcome-page__recents-glyph, .workspace-menu__mark, .ws-picker strong) > .ws-glyph:not([data-kind='initial'])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--mn-graphite-line, var(--mn-border));
+  pointer-events: none;
+}
+:is(.welcome-page__recents-glyph, .workspace-menu__mark, .ws-picker strong) > .ws-glyph[data-fit='bleed']::after {
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--mn-fg) 10%, transparent);
+}
+/* Transparent favicons breathe inside a large tile instead of touching its edge. */
+:is(.welcome-page__recents-glyph, .workspace-menu__mark, .ws-picker strong) > .ws-glyph[data-kind='image']:not([data-fit='bleed']) img {
+  inset: 18%;
+  width: 64%;
+  height: 64%;
+}
+:is(.welcome-page__recents-glyph, .workspace-menu__mark, .ws-picker strong) > .ws-glyph[data-kind='icon'] .icon-svg {
+  --mn-icon-size: calc(var(--ws-size) * 0.5);
+}
 :is(.ws-strip,.ws-heading,.ws-picker,.ws-menu) button,
 button:is(.ws-leads,.ws-more,.ws-add) {
   display: flex;
@@ -86,7 +153,6 @@ html.is-electron-shell .ws-strip:not([hidden]) + #minnowOsRoot #osMenubar[data-v
 :is(.ws-heading,.ws-tab) .ws-title { justify-content: flex-start; flex: 1; min-width: 0; }
 :is(.ws-heading,.ws-tab) .ws-title:hover { background: transparent; }
 :is(.ws-heading,.ws-tab)[draggable='true'] .ws-title { cursor: grab; }
-:is(.ws-heading,.ws-tab) .ws-glyph img { -webkit-user-drag: none; }
 .ws-heading[data-drop-edge='before'] { box-shadow: inset 0 2px var(--mn-accent); }
 .ws-heading[data-drop-edge='after'] { box-shadow: inset 0 -2px var(--mn-accent); }
 .ws-tab[data-drop-edge='before'] { box-shadow: inset 2px 0 var(--mn-accent); }
@@ -187,14 +253,6 @@ button.ws-add { margin-block: 8px; gap: 10px; }
 .ws-picker::backdrop { background: var(--mn-overlay); }
 .ws-picker strong, .ws-actions, .ws-palette, .ws-sources { display: flex; align-items: center; gap: 8px; }
 .ws-picker strong { overflow-wrap: anywhere; gap: 12px; font-size: var(--mn-type-lg); }
-.ws-picker strong .ws-glyph {
-  width: 36px;
-  height: 36px;
-  background: var(--mn-surface-elevated);
-  border: 1px solid var(--mn-border);
-  border-radius: var(--mn-radius-md);
-}
-.ws-picker strong img { inset: 7px; width: 22px; height: 22px; }
 .ws-picker strong small { display: block; font: 400 var(--mn-type-sm)/1.5 var(--font-ui); color: var(--mn-fg-muted); }
 .ws-picker input[type=search] {
   display: block;

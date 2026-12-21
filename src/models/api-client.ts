@@ -916,8 +916,9 @@ export interface ServeTotals {
  */
 export interface ServeLastRequest {
   slot: number;
-  promptTokens: number;
-  cachedTokens: number;
+  /** Evaluated prompt tokens, excluding the cached prefix. */
+  promptTokens: number | null;
+  cachedTokens: number | null;
   outputTokens: number;
   promptTokS: number | null;
   decodeTokS: number | null;
@@ -943,6 +944,8 @@ export interface ServeActivity {
   slots: ServeActivitySlot[];
   /** Null when the runtime has no `/metrics` (started without `--metrics`). */
   totals?: ServeTotals | null;
+  /** Cumulative counters where available. promptTokens includes cached tokens. */
+  cacheTotals?: { source: 'runtime' | 'sampled'; promptTokens: number; cachedTokens: number; requests: number | null } | null;
   lastRequest?: ServeLastRequest | null;
 }
 

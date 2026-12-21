@@ -55,6 +55,7 @@ import { diagnoseLlamaFailure } from './diagnose-llama-failure.js';
 import { geometryFromGgufMetadata } from '../../src/models/model-geometry.mjs';
 import { parseSpecContextBytes, updateLoadRate } from '../../src/models/load-progress.mjs';
 import {
+  createLlamaRequestCounter,
   listServeActivity,
   startServeActivity,
   stopAllServeActivity,
@@ -182,6 +183,7 @@ const serveCommitListeners = new Set();
 
 /** @type {Map<string, () => void>} */
 const llamaRunUnsubs = new Map();
+const llamaRequestCounters = new WeakMap();
 
 /** @type {Map<string, number>} */
 const heartbeatFailStreak = new Map();
@@ -471,6 +473,7 @@ function reconcileServeActivityPollers() {
     wanted.add(row.id);
     startServeActivity({
       id: row.id,
+      requestCounter: llamaRequestCounters.get(row),
       baseUrl: row.baseUrl,
       runtime: row.runtime,
       modelLabel: row.modelLabel,
@@ -1783,7 +1786,10 @@ function watchLocalServeRun(row) {
   llamaRunUnsubs.get(row.id)?.();
   const subscribe = subscribeRunOverrideForTests ?? subscribeRun;
   if (typeof subscribe !== 'function') return;
+  const counter = row.runtime === 'llama-cpp' ? createLlamaRequestCounter() : null;
+  if (counter) llamaRequestCounters.set(row, counter);
   const unsub = subscribe(row.runId, (event) => {
+    if (event?.type === 'stderr' || event?.type === 'stdout') counter?.observe(event);
     if (event?.type !== 'exit') return;
     trackCrashHandler(handleLocalServeRunExit(row.id, event));
   });

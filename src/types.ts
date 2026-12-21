@@ -487,6 +487,8 @@ export interface ApiUserMessage {
    */
   toolImageFollowUp?: true;
   toolImageCallId?: string;
+  /** Identifies the original pixels when a screenshot follow-up is elided. */
+  toolImageSourceHash?: string;
 }
 
 export interface ApiAssistantMessage {
@@ -1298,7 +1300,7 @@ export interface Chat {
   /** Lightweight server view; it carries no transcript, prompts or pending answer bodies. */
   agentExecution?: { executionId: string; commandId?: string | null; runId?: string | null; status: string;
     createdAt?: number; updatedAt?: number; settledAt?: number | null; workDurationMs?: number; modelSelection?: import('../server/chats/contracts').ModelSelection;
-    resolvedModel?: import('../server/chats/contracts').ModelSelection; contextUsage?: { used: number; limit: number | null; isEstimate: boolean }; error?: string;
+    resolvedModel?: import('../server/chats/contracts').ModelSelection; contextUsage?: import('../server/runner/run-turn.js').RoundContextUsage; error?: string;
     failure?: import('../server/chats/activity').ChatExecutionFailure; needsManualRecovery?: true };
   agentPendingCommand?: NonNullable<import('../server/chats/activity').ChatActivityProjection['agentPendingCommand']>;
   agentActivityCursor?: import('../server/chats/activity').ChatActivityCursor;

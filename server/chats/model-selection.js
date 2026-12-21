@@ -5,6 +5,7 @@ import {
   ensureQwen38ReasoningAllowedOptions,
   GLIMMER_REASONING_OPTIONS,
   isMuseGlimmerModelId,
+  nemoChonkNanoReasoning,
   isQwen4ModelId,
   normalizeReasoningAllowedOptions,
   qwen4ReasoningDefault,
@@ -63,9 +64,12 @@ export function modelOptionSupport(model, providerCapabilities = {}, provider = 
   const raw = model?.reasoning?.allowed_options ?? rowCaps.reasoningAllowedOptions;
   const advertised = Array.isArray(raw) ? raw : [];
   const api = model?.api ?? provider.apiKind;
+  const nano = probed.reasoning !== false ? nemoChonkNanoReasoning(modelId, api) : undefined;
   const qwen4 = isQwen4ModelId(modelId) && (!api || api === 'openai-v1' || api === 'lm-studio-v0');
   const glimmer = isMuseGlimmerModelId(modelId);
-  const allowed = glimmer ? GLIMMER_REASONING_OPTIONS : probed.reasoning === false ? [] : qwen4 ? qwen4ReasoningOptions(advertised.length || api !== 'lm-studio-v0' ? advertised : ['off', 'on'])
+  const allowed = glimmer ? GLIMMER_REASONING_OPTIONS
+    : nano ? nano.reasoningAllowedOptions
+    : probed.reasoning === false ? [] : qwen4 ? qwen4ReasoningOptions(advertised.length || api !== 'lm-studio-v0' ? advertised : ['off', 'on'])
     : ensureGlm53ReasoningAllowedOptions(modelId,
     ensureQwen38ReasoningAllowedOptions(modelId, normalizeReasoningAllowedOptions(advertised, modelId)));
   const knownReasoning = glimmer || probed.reasoning !== false && (allowed.length > 0 || probed.reasoning === true || rowCaps.reasoning === true
@@ -76,7 +80,7 @@ export function modelOptionSupport(model, providerCapabilities = {}, provider = 
   if (!glimmer && (probed.reasoning === false || model?.reasoning === false || (knownReasoning && !alwaysOn))) thinkingModes.push('off');
   const nativeBudget = providerCapabilities.supportsThinkingBudget === true || rowCaps.supportsThinkingBudget === true;
   const budget = nativeBudget ? 'native' : knownReasoning && provider.apiKind !== 'agent-cli-v1' ? 'runner' : null;
-  const advertisedDefault = model?.reasoning?.default ?? rowCaps.reasoningDefault;
+  const advertisedDefault = nano?.reasoningDefault ?? model?.reasoning?.default ?? rowCaps.reasoningDefault;
   const reasoningDefault = glimmer ? 'xhigh' : qwen4 ? qwen4ReasoningDefault(allowed, advertisedDefault) : text(advertisedDefault);
   return Object.freeze({
     reasoningEffort: Object.freeze([...allowed]),

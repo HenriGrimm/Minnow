@@ -11,10 +11,6 @@ import {
 } from '../../src/models/runtime-readout';
 
 const base: ServeActivity = { serveId: 's', modelLabel: 'm', libraryId: null, updatedAt: 1, available: true, stale: false, queued: 0, slots: [] };
-
-
-
-
 const slot = (overrides: Partial<ServeActivitySlot>): ServeActivitySlot => ({
   id: 0, taskId: 1, state: 'idle', promptProcessed: 0, promptCached: 0, decoded: 0, remaining: null, tokensPerSecond: null,
   contextSize: 32768, contextUsed: 0, ...overrides,
@@ -60,7 +56,6 @@ describe('occupancy', () => {
 });
 
 describe('request figures', () => {
-
   it('summarises the last llama.cpp request, counting cached tokens in the prompt', () => {
     const set = lastRequestFigures({
       ...base,
@@ -68,18 +63,44 @@ describe('request figures', () => {
     });
     assert.equal(set?.finishedAt, 99);
     assert.deepEqual(set?.figures.map((f) => `${f.label} ${f.value}`), [
-      'Prompt 1,318 tok/s', 'Generation —', 'Prompt tokens 21.5K', 'Output tokens 642',
+      'Prompt 1,318 tok/s', 'Generation —', 'Prompt tokens 21.5K', 'Output tokens 642', 'Cache hit rate 85.6%',
     ]);
+  });
+
+  it('distinguishes a cold prompt and full reuse from missing or empty llama.cpp counts', () => {
+    const rate = (promptTokens: number | null, cachedTokens: number | null) => lastRequestFigures({
+      ...base,
+      lastRequest: { slot: 0, promptTokens, cachedTokens, outputTokens: 20, promptTokS: null, decodeTokS: null, finishedAt: 99 },
+    })?.figures.find((f) => f.label === 'Cache hit rate')?.value;
+    assert.equal(rate(100, 0), '0%');
+    assert.equal(rate(0, 100), '100%');
+    assert.equal(rate(10000, 1), '<0.1%');
+    assert.equal(rate(0, 0), undefined);
+    assert.equal(rate(100, null), undefined);
+    assert.equal(rate(null, 100), undefined);
   });
 
   it('averages since load from /metrics, with draft acceptance when speculating', () => {
     const figures = sinceLoadFigures({
       ...base,
+      cacheTotals: { source: 'runtime', promptTokens: 20000, cachedTokens: 8000, requests: 12 },
       totals: { promptTokens: 12000, promptSeconds: 10, generatedTokens: 900, generatedSeconds: 20, draftTokens: 400, acceptedTokens: 300 },
     });
     assert.deepEqual(figures?.map((f) => `${f.label} ${f.value}`), [
-      'Prompt 1,200 tok/s', 'Generation 45.0 tok/s', 'Prompt tokens 12K', 'Output tokens 900', 'Draft acceptance 75%',
+      'Prompt 1,200 tok/s', 'Generation 45.0 tok/s', 'Prompt tokens 12K', 'Output tokens 900', 'Cache hit rate 40%', 'Draft acceptance 75%',
     ]);
     assert.equal(sinceLoadFigures({ ...base, totals: null }), null, 'no --metrics, no averages');
+  });
+
+  it('shows the token-weighted rate and number of measured requests', () => {
+    const cacheTotals = { source: 'runtime', promptTokens: 1000, cachedTokens: 90, requests: 2 } as const;
+    const rate = { label: 'Cache hit rate', value: '9%', note: '2 requests' };
+    assert.deepEqual(sinceLoadFigures({ ...base, cacheTotals, totals: null }), [rate]);
+    assert.deepEqual(sinceLoadFigures({ ...base, cacheTotals: { source: 'runtime', promptTokens: 10, cachedTokens: 0, requests: 1 } }),
+      [{ label: 'Cache hit rate', value: '0%', note: '1 request' }]);
+    assert.equal(sinceLoadFigures({ ...base, available: false, cacheTotals }), null);
+    assert.deepEqual(sinceLoadFigures({ ...base, cacheTotals: { ...cacheTotals, source: 'sampled' } }), [{ ...rate, note: '2 sampled' }]);
+    assert.deepEqual(sinceLoadFigures({ ...base, cacheTotals: { ...cacheTotals, requests: null } }), [{ ...rate, note: 'all prompts' }]);
+    assert.equal(sinceLoadFigures({ ...base, cacheTotals: { source: 'runtime', promptTokens: 0, cachedTokens: 0, requests: 0 } }), null);
   });
 });

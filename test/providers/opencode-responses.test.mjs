@@ -11,6 +11,9 @@ import {
 } from '../../src/lib/openai-responses-route.mjs';
 import { resolveGenerationApi, resolveModelApi } from '../../src/lib/resolve-model-api.mjs';
 import { resolveCompatibleCompletionUrl } from '../../server/generations/openai-responses/url.js';
+import { prepareResponsesRequest } from '../../server/generations/openai-responses/pump.js';
+import { sanitizeCompletionBodyForProvider } from '../../server/providers/sanitize-completion-body.js';
+import { pruneSupersededToolImages, TOOL_IMAGE_SUPERSEDED_TEXT, toolImageFollowUpFromAttachments } from '../../server/runner/tool-image-follow-up.js';
 
 describe('isOpenCodeGoBaseUrl', () => {
   test('matches Go origins and rejects Zen', () => {
@@ -119,4 +122,35 @@ describe('resolveCompatibleCompletionUrl', () => {
       'https://opencode.ai/zen/go/v1/chat/completions',
     );
   });
+});
+
+test('OpenCode Go keeps the screenshot window and omits native continuation metadata on both API routes', () => {
+  const provider = { id: 'opencode-go', apiKind: 'openai-v1', autoApi: true, baseUrl: 'https://opencode.ai/zen/go' };
+  const images = ['desktop', 'mobile', 'check'].map(view => `data:image/png;base64,${Buffer.from(view).toString('base64')}`);
+  const history = [{ role: 'user', content: 'Inspect three views.' }, ...images.flatMap((dataUrl, i) => {
+    const id = `shot-${i}`;
+    return [
+      { role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name: 'browser_screenshot', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: id, content: `Captured view ${i}.` },
+      toolImageFollowUpFromAttachments([{ type: 'image', dataUrl }], id),
+    ];
+  })];
+  const { messages, droppedImages } = pruneSupersededToolImages(history);
+  assert.equal(droppedImages, 1);
+  assert.ok(messages[3].toolImageSourceHash);
+
+  for (const [model, expectedApi] of [['kimi-k3', 'openai-v1'], ['gpt-5.6-luna', 'openai-responses']]) {
+    const api = resolveGenerationApi(provider, model, null);
+    assert.equal(api, expectedApi);
+    const body = { model, messages };
+    const wire = api === 'openai-responses'
+      ? prepareResponsesRequest(Buffer.from(JSON.stringify(body)), provider, model).responsesBody
+      : sanitizeCompletionBodyForProvider(body, provider);
+    const json = JSON.stringify(wire);
+    assert.ok(json.includes(TOOL_IMAGE_SUPERSEDED_TEXT));
+    assert.doesNotMatch(json, /toolImageFollowUp|toolImageCallId|toolImageSourceHash/);
+    assert.ok(!json.includes(images[0]));
+    assert.ok(images.slice(1).every(url => json.includes(url)));
+    assert.ok(history.filter(row => row.role === 'tool').every(row => json.includes(row.content) && json.includes(row.tool_call_id)));
+  }
 });

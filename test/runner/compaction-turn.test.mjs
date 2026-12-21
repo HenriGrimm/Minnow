@@ -100,7 +100,7 @@ function deps(store, post) {
 async function send(history, userText, script, modelWindow = WINDOW) {
   history.push({ role: 'user', content: userText });
   const bodies = [];
-  const compactions = [];
+  const compactions = [], events = [];
   let posts = 0;
   const store = historyStore(history);
   const result = await runTurn({
@@ -116,6 +116,7 @@ async function send(history, userText, script, modelWindow = WINDOW) {
     transcript: store,
     limits: { modelContextLimit: modelWindow },
     compaction: latestCompactionCheckpoint(history)?.checkpoint ?? null,
+    onEvent: event => events.push(event),
     onCompaction: (event) => {
       compactions.push(event);
       history.push({
@@ -137,7 +138,7 @@ async function send(history, userText, script, modelWindow = WINDOW) {
     }),
   });
   assert.notEqual(result.outcome, 'crashed', JSON.stringify(result));
-  return { bodies, compactions };
+  return { bodies, compactions, events };
 }
 
 /** The projection a fresh load would send, from persisted history alone. */
@@ -171,6 +172,13 @@ describe('compaction through runTurn', () => {
     const first = await send(history, 'Refactor every module under src/ to the new logger.', [...reads, { prose: 'All modules use the new logger.' }]);
 
     assert.ok(first.compactions.length >= 1, 'the loop compacted mid-turn');
+    const at = first.events.findIndex(event => event.type === 'context_compaction');
+    assert.ok(at > 0);
+    const before = first.events.slice(0, at).findLast(event => event.type === 'context_usage');
+    const after = first.events.slice(at).find(event => event.type === 'context_usage');
+    assert.ok(after.isEstimate && after.used < before.used, 'the next round uses the compacted prompt');
+    assert.ok(after.used >= first.events[at].tokensAfter, 'the tool reserve remains in the total');
+    assert.ok(after.used < after.compressAtTokens);
     const checkpointRows = history.filter((m) => m.role === 'context');
     assert.equal(checkpointRows.length, first.compactions.length);
     assertPairedHistory(history);

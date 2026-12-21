@@ -17,6 +17,9 @@ import type { Chat } from '../types';
 import { screenHeader } from './chrome';
 import { el, emptyState, icon, iconButton } from './dom';
 import { isEmptyElement, setAttributeIfChanged } from '../ui/dom-write';
+import { leadSummaryText, summarizeLeadChats } from '../ui/sidebar-lead';
+import { openChatOnPhone } from './chat-route';
+import { isWorkspaceLead, LEAD_GLYPH, openLeadChatsSheet } from './lead';
 import { modeGlyph, modeLabel, pickMode } from './modes';
 import { popScreen, type MobileScreen } from './nav';
 import { openActionSheet, promptSheet } from './sheet';
@@ -55,8 +58,14 @@ export function createChatThreadScreen(chatId: string, deps: {
     on: { click: () => void openThreadSurface('changes') },
   }, additions, deletions);
   const agents = iconButton('fi-rr-user-robot', 'Agents', () => void openThreadSurface('agents'));
+  // The Lead's chats: the phone's stand-in for the desktop sidebar's Lead roll-up.
+  const leadBadge = el('span', { className: 'm-phone-alert-count', attrs: { 'aria-hidden': 'true' } });
+  const leadChats = iconButton(LEAD_GLYPH, 'Chats the Lead started', () => openLeadChats(), 'm-thread__lead-chats');
+  leadChats.append(leadBadge);
+  leadChats.hidden = true;
   header.el.querySelector('.m-header__actions')?.append(
     diff,
+    leadChats,
     agents,
     iconButton('fi-rr-menu-dots-vertical', 'Chat actions', () => openMenu()),
   );
@@ -106,13 +115,28 @@ export function createChatThreadScreen(chatId: string, deps: {
     const chat = findChat(chatId);
     if (!chat) return;
     header.setTitle(titleOf(chat));
+    const isLead = isWorkspaceLead(chat);
     const hintGlyph = emptyHint.querySelector('i');
-    if (hintGlyph) hintGlyph.className = `fi ${modeGlyph(chat.modeId)} icon-svg`;
+    if (hintGlyph) hintGlyph.className = `fi ${isLead ? LEAD_GLYPH : modeGlyph(chat.modeId)} icon-svg`;
+    const hintTitle = emptyHint.querySelector('.m-empty__title');
+    if (hintTitle) hintTitle.textContent = isLead ? 'What should the Lead get done?' : 'What should we work on?';
     const hintMode = emptyHint.querySelector('.m-thread__empty-mode');
-    if (hintMode) hintMode.textContent = `${modeLabel(chat.modeId)} mode · ${getWorkspaceLabel() || 'this workspace'}`;
+    if (hintMode) {
+      hintMode.textContent = isLead
+        ? 'It starts a chat for each piece of work and tells you when they finish or need you.'
+        : `${modeLabel(chat.modeId)} mode · ${getWorkspaceLabel() || 'this workspace'}`;
+    }
     const remote = isChatRunningRemotely(chatId);
     const working = isChatStreaming(chatId) || remote;
-    statusText.textContent = chat.gitBranch || (remote ? 'Working on computer…' : working ? 'Working…' : shortModel(chat));
+    const leadSummary = isLead ? summarizeLeadChats(sessionState?.chats ?? [], chatId) : null;
+    leadChats.hidden = !isLead;
+    leadBadge.hidden = !leadSummary?.needsYou;
+    leadBadge.textContent = leadSummary?.needsYou ? String(leadSummary.needsYou) : '';
+    const leadLabel = leadSummary ? leadSummaryText(leadSummary) : '';
+    leadChats.setAttribute('aria-label', leadLabel ? `Chats the Lead started, ${leadLabel}` : 'Chats the Lead started');
+    statusText.textContent = isLead
+      ? (remote ? 'Working on computer…' : working ? 'Working…' : leadLabel || getWorkspaceLabel() || 'Workspace Lead')
+      : chat.gitBranch || (remote ? 'Working on computer…' : working ? 'Working…' : shortModel(chat));
     statusText.classList.toggle('is-working', working);
     const added = chat.codeChangeTotals?.additions ?? 0;
     const deleted = chat.codeChangeTotals?.deletions ?? 0;
@@ -166,11 +190,18 @@ export function createChatThreadScreen(chatId: string, deps: {
     syncMeta();
   }
 
+  function openLeadChats(): void {
+    void openLeadChatsSheet(sessionState?.chats ?? [], chatId, (id) => { if (!disposed) openChatOnPhone(id); });
+  }
+
   function openMenu(): void {
     const chat = findChat(chatId);
     if (!chat) return;
     const pinned = isChatPinned(chat);
+    const leadId = chat.startedByLead;
     openActionSheet(titleOf(chat), [
+      ...(isWorkspaceLead(chat) ? [{ label: 'Chats the Lead started', glyph: LEAD_GLYPH, run: openLeadChats }] : []),
+      ...(leadId && findChat(leadId) ? [{ label: 'Back to Lead', glyph: LEAD_GLYPH, run: () => { openChatOnPhone(leadId); } }] : []),
       {
         label: 'Rename',
         glyph: 'fi-rr-pencil',

@@ -2383,6 +2383,100 @@ html.mn-mobile-app :is(.tool-approval-host--global, .question-host--global) {
 .m-graphite-threads .m-chat-row__main { flex: 1; min-width: 0; }
 .m-graphite-threads .m-chat-row:active { background: var(--mn-graphite-hover); }
 
+/* Workspace Lead: the card above the chat groups, the mark on chats it started. */
+.m-chat-row__lead { display: inline-flex; flex: none; align-self: center; color: var(--mn-accent); }
+.m-lead-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: calc(100% - 32px);
+  min-height: 64px;
+  margin: 12px 16px 4px;
+  padding: 12px 12px 12px 14px;
+  border: 1px solid var(--mn-graphite-line);
+  border-radius: 12px;
+  background: var(--mn-graphite-raised);
+  color: var(--mn-graphite-text);
+  font: inherit;
+  text-align: left;
+}
+.m-lead-card:active { background: var(--mn-graphite-hover); }
+.m-lead-card:focus-visible {
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
+  outline-offset: var(--mn-focus-ring-offset);
+}
+.m-lead-card[data-state="needs-you"] { border-color: color-mix(in oklch, var(--mn-warning) 45%, var(--mn-graphite-line)); }
+.m-lead-card__icon {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: color-mix(in oklch, var(--mn-accent) 14%, transparent);
+  color: var(--mn-accent);
+}
+.m-lead-card[data-state="working"] .m-lead-card__icon::after,
+.m-lead-card[data-state="unread"] .m-lead-card__icon::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--mn-graphite-raised);
+  border-radius: 50%;
+  background: var(--mn-accent);
+}
+.m-lead-card[data-state="working"] .m-lead-card__icon::after { animation: composer-run-pulse 1.4s ease-in-out infinite; }
+.m-lead-card__main { display: grid; flex: 1; gap: 3px; min-width: 0; }
+.m-lead-card__top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.m-lead-card__title { flex: 1; min-width: 0; overflow: hidden; font-size: 14.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.m-lead-card__time { flex: none; color: var(--mn-graphite-text-subtle); font: 400 11px var(--font-mono); }
+.m-lead-card__body {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--mn-graphite-text-subtle);
+  font-size: 12.5px;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.m-lead-card__stats { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--mn-graphite-text-subtle); font-size: 12.5px; }
+.m-lead-card__stat strong { color: var(--mn-graphite-text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.m-lead-card__stat[data-kind="needs-you"],
+.m-lead-card__stat[data-kind="needs-you"] strong { color: var(--mn-warning); }
+.m-lead-card__stat[data-kind="working"] strong { color: var(--mn-accent); }
+.m-lead-card__go { display: grid; flex: none; place-items: center; color: var(--mn-graphite-text-subtle); }
+.m-lead-card__badge {
+  flex: none;
+  min-width: 22px;
+  height: 22px;
+  padding-inline: 6px;
+  border-radius: var(--mn-radius-pill);
+  background: var(--mn-warning);
+  color: var(--mn-graphite-button-text);
+  font: 600 12px/22px var(--font-mono);
+  text-align: center;
+}
+.m-lead-card--start { border-style: dashed; background: transparent; }
+.m-lead-card--start:disabled { opacity: 0.7; }
+.m-lead-card--start .m-lead-card__title { color: var(--mn-accent-ink); }
+.m-thread__lead-chats { position: relative; }
+.m-thread__lead-chats .m-phone-alert-count[hidden] { display: none; }
+
+/* The Lead strip and update lines inside a phone thread: full width, roomier taps. */
+.m-thread :is(.lead-context, .lead-update) { width: auto; max-width: none; margin-inline: 12px; font-size: 13px; }
+.m-thread .lead-context { padding: 10px 12px; border: 1px solid var(--mn-graphite-line); border-radius: 12px; background: var(--mn-graphite-raised); }
+.m-thread .lead-context--child { padding-block: 6px; }
+.m-thread .lead-update__item,
+.m-thread .lead-context__relay > li { min-height: 44px; }
+.m-thread .lead-update__answer { min-height: 36px; padding-inline: 14px; border-radius: 8px; }
+.m-thread .lead-context__relay > li .lead-update__answer,
+.m-thread .lead-update__item .lead-update__answer { margin-left: auto; }
+.m-thread :is(.lead-update, .lead-context) a { display: inline-flex; align-items: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .m-model-summary {
   display: flex;
   flex: none;

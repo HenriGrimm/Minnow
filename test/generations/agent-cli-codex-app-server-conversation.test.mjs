@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { normalizeMessages, prepareConversation, continuation, seedConversation } from '../../server/generations/codex-app-server/conversation.js';
+import { pruneSupersededToolImages, toolImageFollowUpFromAttachments } from '../../server/runner/tool-image-follow-up.js';
 
 const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,aW1hZ2U=', detail: 'high' } };
 const user = content => ({ role: 'user', content });
@@ -89,4 +90,20 @@ test('Codex tool-image continuation requires a complete, unique set of recorded 
   assert.equal(resume([tool('one'), followUp, tool('one')]), null);
   assert.equal(resume([tool('one'), user([image]), tool('two')]), null);
   assert.equal(resume([tool('one'), tool('unknown')]), null);
+});
+
+test('screenshot elision leaves the rest of the native prefix exact', () => {
+  const shot = toolImageFollowUpFromAttachments([{ type: 'image', dataUrl: image.image_url.url }], 'shot');
+  const tool = { role: 'tool', tool_call_id: 'shot', content: 'Screenshot captured.' };
+  const before = [user('Start'), tool, shot, { role: 'assistant', content: 'Done.' }];
+  const [start, , marker, reply] = pruneSupersededToolImages(before, 0).messages;
+  const prepare = (result, screenshot) => prepareConversation({ messages: [start, result, screenshot, reply, user('Next.')] }, {});
+  const prepared = prepare(tool, marker);
+  const session = { signature: prepared.signature, accepted: normalizeMessages(before) };
+  assert.deepEqual(continuation(session, prepared).input, [{ type: 'text', text: 'Next.' }]);
+  assert.equal(continuation({ ...session, nativePolicy: {} }, prepared), null);
+  assert.equal(continuation(session, prepare({ ...tool, content: 'Edited result.' }, marker)), null);
+  assert.equal(continuation(session, prepare(tool, { ...marker, toolImageCallId: 'another' })), null);
+  assert.equal(continuation(session, prepare(tool, { ...marker, toolImageSourceHash: 'f'.repeat(64) })), null);
+  assert.equal(continuation(session, prepare(tool, { ...marker, content: 'Edited screenshot note.' })), null);
 });

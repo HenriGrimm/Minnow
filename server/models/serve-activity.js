@@ -36,12 +36,17 @@ const STALE_AFTER_MS = 10_000;
  * alone, else from consecutive `/slots` samples, else null.
  * @typedef {object} ServeLastRequest
  * @property {number} slot
- * @property {number} promptTokens Evaluated prompt tokens.
- * @property {number} cachedTokens Prompt prefix reused from the cache.
+ * @property {number | null} promptTokens Evaluated prompt tokens, when reported.
+ * @property {number | null} cachedTokens Prompt prefix reused from the cache, when reported.
  * @property {number} outputTokens
  * @property {number | null} promptTokS
  * @property {number | null} decodeTokS
  * @property {number} finishedAt
+ */
+
+/**
+ * @typedef {{ promptTokens: number, cachedTokens: number, requests: number | null, source: 'runtime' | 'sampled' }} CacheTotals
+ * Prompt tokens include the cached prefix. Some runtimes report tokens without a request count.
  */
 
 /**
@@ -55,6 +60,7 @@ const STALE_AFTER_MS = 10_000;
  * @property {number} queued
  * @property {ServeActivitySlot[]} slots
  * @property {ServeTotals | null} [totals]
+ * @property {CacheTotals | null} [cacheTotals]
  * @property {ServeLastRequest | null} [lastRequest]
  */
 
@@ -67,7 +73,7 @@ const STALE_AFTER_MS = 10_000;
  * @property {{ at: number, n: number } | null} promptLast
  * @property {{ at: number, n: number } | null} genFirst
  * @property {{ at: number, n: number } | null} genLast
- * @property {{ processed: number, cached: number, decoded: number }} counts
+ * @property {{ processed: number | null, cached: number | null, decoded: number }} counts
  */
 
 /**
@@ -75,6 +81,7 @@ const STALE_AFTER_MS = 10_000;
  * @property {Map<number, RequestWatch>} watches
  * @property {Map<number, number>} summarised Last task id summarised per slot.
  * @property {ServeLastRequest | null} last
+ * @property {CacheTotals | null} cacheTotals
  * @property {number} [busyBefore] Busy slots at the previous poll.
  */
 
@@ -126,6 +133,11 @@ function publish(activity) {
 function asInt(value) {
   const n = Number(value);
   return Number.isFinite(n) ? Math.trunc(n) : 0;
+}
+
+// A missing slot counter is different from a measured cache miss.
+function tokenCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 /**
@@ -239,7 +251,62 @@ export function totalsFromMetrics(metrics) {
 
 /** @returns {RequestTracker} */
 export function createRequestTracker() {
-  return { watches: new Map(), summarised: new Map(), last: null };
+  return { watches: new Map(), summarised: new Map(), last: null, cacheTotals: null };
+}
+
+/**
+ * llama.cpp reports cumulative tokens but no completion count. Count its normal
+ * per-task timing lines, keeping only a bounded fragment across output chunks.
+ * Never derive token totals from logs or retain prompts.
+ */
+export function createLlamaRequestCounter() {
+  const fragments = { stdout: '', stderr: '' };
+  const lastTask = new Map();
+  let requests = 0;
+  let evaluated = 0;
+  return {
+    observe({ type, text }) {
+      if ((type !== 'stdout' && type !== 'stderr') || typeof text !== 'string') return;
+      const lines = (fragments[type] + text).split('\n');
+      fragments[type] = lines.pop().slice(-512);
+      for (const line of lines) {
+        if (!line.includes('prompt eval time')) continue;
+        const match = /\bslot\s+print_timing[s]?:\s+id\s+(\d+)\s*\|\s*task\s+(\d+)\s*\|\s*prompt eval time\s*=\s*[\d.]+ ms\s*\/\s*(\d+) tokens/.exec(line);
+        if (!match || lastTask.get(match[1]) === match[2]) continue;
+        lastTask.set(match[1], match[2]);
+        evaluated += Number(match[3]);
+        requests++;
+      }
+    },
+    // Hide the count if a log line is missing or a prompt is still in progress.
+    countFor(processed) {
+      return requests > 0 && evaluated === processed ? requests : null;
+    },
+  };
+}
+
+/** Use both counters from one scrape. Cached prefixes are excluded from prompt_tokens_total. */
+export function llamaCacheTotals(metrics, counter) {
+  const processed = tokenCount(metrics?.get('prompt_tokens_total'));
+  const cached = tokenCount(metrics?.get('prompt_tokens_cached_total'));
+  if (processed == null || cached == null) return null;
+  return {
+    source: 'runtime',
+    promptTokens: processed + cached,
+    cachedTokens: cached,
+    requests: counter?.countFor(processed) ?? null,
+  };
+}
+
+/** Keep published snapshots immutable and both sides of the ratio on the same requests. */
+function addCacheCounts(totals, prompt, cached) {
+  if (tokenCount(prompt) == null || !prompt || tokenCount(cached) == null || cached > prompt) return totals;
+  return {
+    source: 'sampled',
+    promptTokens: (totals?.promptTokens ?? 0) + prompt,
+    cachedTokens: (totals?.cachedTokens ?? 0) + cached,
+    requests: (totals?.requests ?? 0) + 1,
+  };
 }
 
 /** @param {number} tokens @param {number} seconds */
@@ -275,7 +342,10 @@ export function observeRequests(raw, tracker, now, before, after) {
   const busyBefore = tracker.busyBefore ?? 0;
   tracker.busyBefore = busyCount;
 
-  const finish = (slot, counts, watch) => {
+  const finish = (slot, counts, watch, promptComplete = true) => {
+    if (promptComplete && counts.processed != null && counts.cached != null) {
+      tracker.cacheTotals = addCacheCounts(tracker.cacheTotals, counts.processed + counts.cached, counts.cached);
+    }
     const solo = (watch ? watch.solo : busyCount === 0 && busyBefore === 0) &&
       Boolean(watch ? watch.before : before) && Boolean(after);
     const start = watch ? watch.before : before;
@@ -305,15 +375,17 @@ export function observeRequests(raw, tracker, now, before, after) {
     const generating = busy && remaining != null && remaining > 0;
     // `n_decoded` is the previous task's until the new one starts generating.
     const counts = {
-      processed: asInt(entry.n_prompt_tokens_processed),
-      cached: asInt(entry.n_prompt_tokens_cache),
+      processed: tokenCount(entry.n_prompt_tokens_processed),
+      cached: tokenCount(entry.n_prompt_tokens_cache),
       decoded: !busy || generating ? asInt(nextToken?.n_decoded) : 0,
     };
 
     const watch = tracker.watches.get(id);
     if (watch && (!busy || watch.taskId !== taskId)) {
-      // Idle with the same task: the slot still holds its final, exact figures.
-      finish(id, !busy && watch.taskId === taskId ? counts : watch.counts, watch);
+      // A slot can switch tasks between polls. Only final or decoding samples
+      // contain the full prompt. A prefill sample may still be partial.
+      const final = !busy && watch.taskId === taskId;
+      finish(id, final ? counts : watch.counts, watch, final || watch.genFirst != null);
       tracker.summarised.set(id, watch.taskId ?? -1);
       tracker.watches.delete(id);
     }
@@ -389,7 +461,7 @@ async function fetchMetricsText(baseUrl) {
 }
 
 /**
- * @param {{ id: string, baseUrl: string, runtime?: string, modelLabel?: string, libraryId?: string }} serve
+ * @param {{ id: string, baseUrl: string, runtime?: string, modelLabel?: string, libraryId?: string, requestCounter?: ReturnType<typeof createLlamaRequestCounter> }} serve
  */
 export function startServeActivity(serve) {
   if (!serve?.id || !serve.baseUrl) return;
@@ -447,6 +519,10 @@ export function startServeActivity(serve) {
         lastRequest,
       };
     }
+    // Never replace a lifetime reading with a partial sample on a failed scrape.
+    const previous = entry.last?.cacheTotals;
+    activity.cacheTotals = llamaCacheTotals(metrics, serve.requestCounter)
+      ?? (previous?.source === 'runtime' ? previous : entry.tracker.cacheTotals);
     if (totals) entry.totals = totals;
 
     entry.last = activity;

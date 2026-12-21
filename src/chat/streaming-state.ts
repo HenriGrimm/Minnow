@@ -95,6 +95,7 @@ export interface ChatStreamText {
     toolCallId?: string; startedAt?: number };
   /** Set while phase is `waiting_for_capacity`: every slot of a CLI provider is busy. */
   capacity?: { cli: string; limit: number | null; ahead: number };
+  contextUsage?: import('../../server/runner/run-turn.js').RoundContextUsage;
   epoch?: string;
   completedModelRounds?: number;
 }

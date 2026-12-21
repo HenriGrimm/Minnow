@@ -86,6 +86,7 @@
       { ctx: 32768, held: 31200, task: 4, mode: 'gen', done: 0, total: 0, out: 1880, phaseAt: 0 },
     ];
     let totals = { promptTokens: 1_284_000, promptSeconds: 1061, generatedTokens: 96_400, generatedSeconds: 2290, draftTokens: 0, acceptedTokens: 0 };
+    let cacheTotals = { source: 'runtime', promptTokens: 4_280_000, cachedTokens: 2_996_000, requests: 190 };
     let lastRequest = { slot: 2, promptTokens: 3100, cachedTokens: 18400, outputTokens: 642, promptTokS: 1318, decodeTokS: 43.6, finishedAt: Date.now() - 38_000 };
 
     let scenario = 'multi';
@@ -104,16 +105,8 @@
           contextSize: slot.ctx, contextUsed: Math.min(slot.ctx, slot.held + (slot.mode === 'prompt' ? slot.done : 0) + (slot.mode === 'gen' ? slot.out : 0)),
         };
       });
-      return { serveId: llama.id, modelLabel: llama.modelLabel, libraryId: llama.libraryId, updatedAt: now, available: true, stale: false, queued: count > 1 && Math.floor(now / 6000) % 3 === 0 ? 2 : 0, slots: view, totals, lastRequest };
+      return { serveId: llama.id, modelLabel: llama.modelLabel, libraryId: llama.libraryId, updatedAt: now, available: true, stale: false, queued: count > 1 && Math.floor(now / 6000) % 3 === 0 ? 2 : 0, slots: view, totals, cacheTotals, lastRequest };
     }
-
-
-
-
-
-
-
-
 
     function step() {
       for (const slot of slots) {
@@ -124,6 +117,7 @@
           slot.out += 16;
           if (slot.out > 900 && slot === slots[0]) {
             lastRequest = { slot: 0, promptTokens: slot.total, cachedTokens: 6200, outputTokens: slot.out, promptTokS: 1236.4, decodeTokS: 41.8, finishedAt: Date.now() };
+            cacheTotals = { source: 'runtime', promptTokens: cacheTotals.promptTokens + slot.total + 6200, cachedTokens: cacheTotals.cachedTokens + 6200, requests: cacheTotals.requests + 1 };
             totals = { ...totals, promptTokens: totals.promptTokens + slot.total, promptSeconds: totals.promptSeconds + 17.8, generatedTokens: totals.generatedTokens + slot.out, generatedSeconds: totals.generatedSeconds + 21.5 };
             slot.mode = 'idle'; slot.phaseAt = Date.now();
           }

@@ -176,6 +176,26 @@ test('a finished turn keeps its screenshots visible while its work is folded', a
   assert.equal(viewer.querySelectorAll('.shot-viewer__thumb').length, 2);
 });
 
+for (const [name, checkout, root] of [
+  ['worktree', { worktreeRoot: '/isolated', startedByLead: 'lead' }, '/isolated'],
+  ['Local', {}, '/project'],
+  ['missing worktree', { worktreeEnabled: true }, null],
+]) test(name + ' assistant images stay scoped to their message checkout', async () => {
+  win.happyDOM.setURL('http://localhost/');
+  Object.assign(chat, { workspacePath: '/project', ...checkout });
+  chat.history = [{ role: 'user', content: 'Check' }, { role: 'assistant', content:
+    '![Worktree screenshot](worktree-test.png) ![external](https://example.org/a.png) ![escape](%2e%2e/x.png) ![absolute](/x.png)' }];
+  renderChatFromHistory(chat);
+  const tiles = mount.querySelectorAll('.chat-shot');
+  assert.equal(tiles.length, root ? 1 : 0);
+  assert.equal(mount.querySelector('img[alt=external]').getAttribute('src'), 'https://example.org/a.png');
+  assert.equal(mount.querySelector('img[src="worktree-test.png"]'), null);
+  if (!root) return;
+  assert.equal(tiles[0].dataset.shotUrl, '/api/preview/file/worktree-test.png?workspaceRoot=' + encodeURIComponent(root));
+  tiles[0].click();
+  await waitFor(() => document.querySelector('.shot-viewer'));
+});
+
 test('Lead image Markdown uses ordinary screenshot tiles and viewer', async () => {
   win.happyDOM.setURL('http://localhost/');
   globalThis.fetch = async () => Response.json({ budget: { paused: false }, pendingUpdates: 0 });

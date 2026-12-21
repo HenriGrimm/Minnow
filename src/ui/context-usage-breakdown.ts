@@ -136,9 +136,9 @@ function renderDetails(budget: ContextBudget): string {
 
 function renderPanelBody(budget: ContextBudget, detailsOpen = false): string {
   const compaction = budget.willCompress
-    ? 'Auto-compacts on next send'
+    ? 'Above the auto-compaction threshold'
     : budget.compressAtTokens != null
-      ? `Auto-compact at ${formatTokens(budget.compressAtTokens)}`
+      ? `Auto-compact above ${formatTokens(budget.compressAtTokens)}`
       : 'Auto-compaction unavailable';
   return `<header class="context-usage-breakdown__header">
       <div class="context-usage-breakdown__headline">

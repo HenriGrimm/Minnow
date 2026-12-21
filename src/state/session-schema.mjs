@@ -1394,6 +1394,10 @@ export function normalizeChatRow(raw) {
     const usage = raw.contextUsage;
     if (usage && Number.isFinite(usage.used) && usage.used >= 0 && (usage.limit === null || Number.isFinite(usage.limit) && usage.limit > 0) && typeof usage.isEstimate === 'boolean') {
       execution.contextUsage = { used: usage.used, limit: usage.limit, isEstimate: usage.isEstimate };
+      if (Number.isSafeInteger(usage.historyLength) && usage.historyLength >= 0) execution.contextUsage.historyLength = usage.historyLength;
+      if (usage.compressAtTokens === null || Number.isFinite(usage.compressAtTokens) && usage.compressAtTokens >= 0) {
+        execution.contextUsage.compressAtTokens = usage.compressAtTokens;
+      }
     }
     // Failure facts let a reloaded transcript keep its specific recovery card.
     if (typeof raw.error === 'string' && raw.error) execution.error = raw.error.slice(0, 1024);

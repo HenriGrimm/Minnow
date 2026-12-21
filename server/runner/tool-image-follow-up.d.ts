@@ -26,6 +26,8 @@ export declare function toolMessageHasImageAttachment(message: Message): boolean
 export declare const MAX_LIVE_TOOL_IMAGES = 2;
 /** Replaces the pixels of a screenshot a newer one has superseded. */
 export declare const TOOL_IMAGE_SUPERSEDED_TEXT: string;
+/** Digest of an image-bearing tool follow-up or its verified elision marker. */
+export declare function toolImageSourceHash(msg: ApiMessage): string | undefined;
 /** Number of `image_url` parts carried by a screenshot follow-up row. */
 export declare function toolImageFollowUpImageCount(msg: ApiMessage): number;
 /**
