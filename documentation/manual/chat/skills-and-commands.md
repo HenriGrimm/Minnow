@@ -28,7 +28,7 @@ Minnow saves the latest 12 decision summaries. **View evaluator activity** shows
 
 - Use **/loop** to schedule a prompt in the current chat. Check the parsed interval and make sure the chat is available to run it. Use [Automations](../apps/scheduler.md) for a job with its own run history.
 - Use **/followup** to add next steps to the chat. Check the command menu for the available options.
-- Long conversations are compacted automatically as they near the model's context limit. Restate critical details from earlier messages if you need their exact wording.
+- Long conversations are compacted automatically as they near the model's context limit. To compact sooner, open the context ring beside the model picker and choose **Compact now** while no reply is running; older turns fold into a summary and the full conversation stays in the transcript. Restate critical details from earlier messages if you need their exact wording.
 
 ## Install or write a skill
 

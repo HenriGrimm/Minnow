@@ -190,7 +190,7 @@ describe('ledger', () => {
     ['server/godot/installer.js', 'replace-on-EPERM fallback of its own'],
     ['server/model-routers/store.js', 'unique name, removes its temp'],
     ['server/models/codex-cli-catalog.js', 'unique name, removes its temp'],
-    ['server/models/mtplx-descriptor.js', 'cache under models/, not swept'],
+
     ['server/plugins/manager.js', 'unique name, removes its temp'],
     ['server/runtime/host-lock.js', 'sync heartbeat under run/'],
     ['server/security/secret-box.js', 'key publication by hard link'],

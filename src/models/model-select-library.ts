@@ -1,6 +1,4 @@
-import { getLibraryLaunchSettingsForId } from '../config/library-launch-meta';
-import { MTPLX_LOCAL_ID, isLocalServeProviderId } from './engine-ids.mjs';
-import { mtplxReasoningCatalog } from '../../server/models/mtplx-reasoning.js';
+import { isLocalServeProviderId } from './engine-ids.mjs';
 /**
  * Merge My Models (local GGUF library) into the top-bar / composer model picker.
  * Uses a synthetic provider id so load/unload can start or stop Minnow serves.
@@ -46,7 +44,7 @@ export function isLibraryModelBinding(providerId: string | undefined, modelId: s
   if (!pid || !mid) return false;
   return (
     isLibraryModelProviderId(pid) &&
-    (mid.startsWith('gguf:') || mid.startsWith('mlx:') || mid.startsWith('mtplx:'))
+    (mid.startsWith('gguf:') || mid.startsWith('mlx:'))
   );
 }
 
@@ -72,13 +70,11 @@ export function resolveUpstreamProviderId(
   const pid = providerId?.trim() ?? '';
   if (!isLibraryModelBinding(pid, modelId)) return pid;
   const mid = modelId?.trim() ?? '';
-  if (mid.startsWith('mtplx:')) return getLibraryLaunchSettingsForId(mid)?.engine === 'mlx-lm' ? MLX_LM_LOCAL_PROVIDER_ID : MTPLX_LOCAL_ID;
   if (mid.startsWith('mlx:')) return MLX_LM_LOCAL_PROVIDER_ID;
   return LLAMA_CPP_LOCAL_PROVIDER_ID;
 }
 
 function upstreamProviderForLibraryModel(model: LibraryModel | undefined): string {
-  if (model?.id.startsWith('mtplx:')) return resolveUpstreamProviderId(LIBRARY_MODEL_PROVIDER_ID, model.id);
   if (model?.format === 'MLX' || model?.id.startsWith('mlx:')) {
     return MLX_LM_LOCAL_PROVIDER_ID;
   }
@@ -100,7 +96,7 @@ export interface LibraryModelSelectMerge {
   cacheEntries: Array<{ key: string; row: LmModelRecord }>;
   library: LibraryModel[];
   serves: ServeRecord[];
-  servedReasoning?: Array<{ providerId: string; baseUrl: string; modelId: string; reasoning: NonNullable<LmModelRecord['reasoning']> }>;
+
 }
 
 // ── Serve state ──────────────────────────────────────────────────────────────
@@ -115,8 +111,6 @@ export interface LibraryModelSelectMerge {
  */
 export function servedContextLength(serve: ServeRecord | undefined): number | undefined {
   if (!serve || serve.status !== 'running') return undefined;
-  const mtplxCtx = Number(serve.mtplxSettings?.context_window);
-  if (Number.isFinite(mtplxCtx) && mtplxCtx > 0) return mtplxCtx;
   const mlxCtx = Number(serve.mlxSettings?.contextLength);
   if (Number.isFinite(mlxCtx) && mlxCtx > 0) return mlxCtx;
   const settings = serve.llamaSettings;
@@ -167,7 +161,6 @@ export function resolveServedBindingForLibraryId(
   const model = library.find((m) => m.id === libraryId.trim());
   const upstreamId = upstreamProviderForLibraryModel(model);
 
-  if (serve.runtime === 'mtplx') return { providerId: MTPLX_LOCAL_ID, modelId: serve.modelLabel };
   if (upstreamId === MLX_LM_LOCAL_PROVIDER_ID || serve.runtime === 'mlx-lm') {
     const mlxModelId =
       serve.modelPath?.trim() ||
@@ -270,9 +263,6 @@ export function resolveLibraryModelIdForChatBinding(
     return hit?.id ?? null;
   }
 
-  if (pid === MTPLX_LOCAL_ID) {
-    return library.find((m) => m.source === 'mtplx-cache' && [m.id, m.name, m.repoId, m.path, m.path?.split(/[/\\]/).pop(), getLibraryLaunchSettingsForId(m.id)?.mtplx?.model_id].includes(mid))?.id ?? null;
-  }
   if (pid === MLX_LM_LOCAL_PROVIDER_ID) {
     const want = mid.trim();
     const wantLower = want.toLowerCase();
@@ -347,24 +337,14 @@ export async function fetchLibraryModelSelectMerge(
   if (library.length === 0) return null;
 
   const cacheEntries: Array<{ key: string; row: LmModelRecord }> = [];
-  const servedReasoning: NonNullable<LibraryModelSelectMerge['servedReasoning']> = [];
+
   const opts = library
     .map((model) => {
       const key = encodeLibraryModelSelectKey(model.id);
       const serve = activeServeFor(model, serves);
       const state = serveLoadState(serve);
-      // mlx_lm.server is text-only, so an MTPLX VLM switched to mlx-lm loses images.
-      const vision =
-        model.capabilities.includes('vision') &&
-        !(model.id.startsWith('mtplx:') && upstreamProviderForLibraryModel(model) === MLX_LM_LOCAL_PROVIDER_ID);
+      const vision = model.capabilities.includes('vision');
       const loadedContext = servedContextLength(serve);
-      const reasoning = serve?.runtime === 'mtplx'
-        ? mtplxReasoningCatalog(serve.mtplxDescriptor, serve.mtplxSettings) ?? model.reasoning
-        : upstreamProviderForLibraryModel(model) === MTPLX_LOCAL_ID ? model.reasoning : undefined;
-      if (reasoning && serve?.runtime === 'mtplx' && serve.status === 'running') {
-        servedReasoning.push({ providerId: serve.providerId, baseUrl: serve.baseUrl,
-          modelId: serve.modelLabel, reasoning });
-      }
       cacheEntries.push({
         key,
         row: {
@@ -375,7 +355,7 @@ export async function fetchLibraryModelSelectMerge(
           max_context_length: model.contextLength ?? undefined,
           ...(loadedContext !== undefined ? { loaded_context_length: loadedContext } : {}),
           ...(vision ? { catalogVision: true } : {}),
-          ...(reasoning ? { reasoning } : {}),
+          ...(model.reasoning ? { reasoning: model.reasoning } : {}),
         },
       });
       return buildTopBarModelOptionHtml({
@@ -394,7 +374,7 @@ export async function fetchLibraryModelSelectMerge(
     .join('');
 
   const optgroupHtml = `<optgroup label="${LIBRARY_MODEL_OPTGROUP_LABEL}">${opts}</optgroup>`;
-  return { optgroupHtml, cacheEntries, library, serves, servedReasoning };
+  return { optgroupHtml, cacheEntries, library, serves };
 }
 
 const SERVE_POLL_MS = 400;

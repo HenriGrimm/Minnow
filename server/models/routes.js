@@ -1,8 +1,3 @@
-import { getMtplxDescriptor } from './mtplx-descriptor.js';
-import { buildMtplxServeLaunch, getMtplxLoadDefaults, readMtplxConfig } from './mtplx-args.js';
-import { estimateMtplxMemory } from './mtplx-memory.js';
-import { launchBudgetBytes } from '../../src/models/launch-plan.mjs';
-import { getMtplxStatus, getMtplxDiagnostics, refreshMtplxStatus } from './mtplx-runtime.js';
 import { cancelDownload, pauseDownload, resumeDownload, listDownloads, startDownload, subscribeDownload } from './download.js';
 import { getHubFiles } from './hf-files.js';
 import { searchHubModels } from './hf-search.js';
@@ -40,6 +35,8 @@ import {
 } from './llama-engines.js';
 import { cancelForkBuild, startForkBuild, subscribeForkBuild, uninstallFork } from './llama-fork-build.js';
 import { getForkDef } from './llama-forks-catalog.js';
+import { createEngineUpdates } from './engine-updates.js';
+import { getRequestIngress } from '../network/ingress.js';
 import { handleAgentCliModelsRequest } from './agent-cli-middleware.js';
 import { isLibraryModelBinding, resolveLibraryAttemptBinding } from './library-binding.js';
 
@@ -159,6 +156,8 @@ async function handleLlamaEnginesRequest(req, res, pathname) {
   return false;
 }
 
+const engineUpdates = createEngineUpdates();
+
 // ── Dispatch ─────────────────────────────────────────────────────────────────
 
 /**
@@ -175,6 +174,24 @@ export async function handleModelsRequest(req, res, pathname) {
   }
 
   if (await handleAgentCliModelsRequest(req, res, pathname)) return true;
+
+  const update = pathname.match(/^\/api\/models\/engines\/(mlx-lm|mlx-vlm|llama-cpp)\/update$/);
+  if (pathname === '/api/models/engines/updates' || update) {
+    res.setHeader('Cache-Control', 'no-store');
+    if (getRequestIngress(req) !== 'loopback' || (req.minnowAuth && req.minnowAuth.kind !== 'host')) {
+      sendJson(res, 403, { error: 'Manage engines on the computer running Minnow.' });
+    } else if (req.method !== (update ? 'POST' : 'GET')) {
+      sendJson(res, 405, { error: 'Method not allowed' });
+    } else {
+      try {
+        const refresh = new URL(req.url ?? pathname, 'http://localhost').searchParams.get('refresh') === '1';
+        sendJson(res, 200, update ? await engineUpdates.update(update[1]) : await engineUpdates.check(refresh));
+      } catch (err) {
+        sendJson(res, update ? 400 : 500, { error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    return true;
+  }
 
   if (pathname === '/api/models/ping' && req.method === 'GET') {
     sendJson(res, 200, { ok: true });
@@ -205,41 +222,6 @@ export async function handleModelsRequest(req, res, pathname) {
     return true;
   }
 
-  if (pathname === '/api/models/mtplx/runtime' && req.method === 'GET') {
-    const refresh = new URL(req.url ?? '/', 'http://localhost').searchParams.get('refresh') === '1';
-    const status = await (refresh ? refreshMtplxStatus() : getMtplxStatus());
-    if (refresh) invalidateCachedModelsCache();
-    sendJson(res, 200, status); return true;
-  }
-  if (pathname === '/api/models/mtplx/estimate' && req.method === 'POST') {
-    try {
-      const body = await readJsonBody(req);
-      const row = (await listCachedModels()).models.find((r) => `mtplx:${r.repo_id}` === body.libraryId && r.mtplx_root);
-      if (!row) throw new Error('MTPLX library model not found');
-      const descriptor = await getMtplxDescriptor(row.mtplx_root);
-      const saved = (await getLaunchPrefs()).byLibraryId[body.libraryId]?.mtplx;
-      const launch = buildMtplxServeLaunch({ modelPath: row.mtplx_root, port: 8088, descriptor, defaults: await readMtplxConfig(), saved, settings: body.mtplx });
-      const estimate = await estimateMtplxMemory(row.mtplx_root, launch.settings, row.size_bytes);
-      const budgetGb = launchBudgetBytes(await detectHardware(), 'metal') / 1024 ** 3;
-      sendJson(res, 200, { ...estimate, budgetGb, warning: launch.warning });
-    } catch (err) { sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) }); }
-    return true;
-  }
-  if (pathname === '/api/models/mtplx/diagnostics' && req.method === 'GET') {
-    try { sendJson(res, 200, { checks: await getMtplxDiagnostics() }); }
-    catch (err) { sendJson(res, 400, { error: err.message }); }
-    return true;
-  }
-  if (pathname === '/api/models/mtplx/descriptor' && req.method === 'GET') {
-    const id = new URL(req.url, 'http://localhost').searchParams.get('libraryId');
-    const row = (await listCachedModels()).models.find((r) => 'mtplx:' + r.repo_id === id && r.mtplx_root);
-    if (!row) sendJson(res, 404, { error: 'MTPLX library model not found' });
-    else {
-      const descriptor = await getMtplxDescriptor(row.mtplx_root);
-      sendJson(res, 200, { ...descriptor, loadDefaults: getMtplxLoadDefaults(descriptor, await readMtplxConfig()) });
-    }
-    return true;
-  }
   if (pathname === '/api/models/hf/search' && req.method === 'GET') {
     try {
       const params = new URL(req.url ?? '', 'http://localhost').searchParams;

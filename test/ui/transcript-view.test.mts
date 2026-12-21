@@ -30,6 +30,14 @@ function expandedThoughtText(body: HTMLElement): string {
 }
 
 describe('renderTranscriptView', () => {
+  test('Glimmer self messages stay in Thoughts when replaying a saved response', () => {
+    setupDom();
+    const body = document.getElementById('transcriptBody')!;
+    renderTranscriptView(body, [{ role: 'assistant', content: 'to=selfCheck first.<|eom|>Reviewing the repo.<|eom|>' }]);
+    assert.equal(body.querySelector('.transcript-view__assistant')?.textContent, 'Reviewing the repo.');
+    assert.equal(expandedThoughtText(body), 'Check first.');
+  });
+
   test('board provider reasoning and response use the shared chat components', () => {
     setupDom();
     const body = document.getElementById('transcriptBody')!;

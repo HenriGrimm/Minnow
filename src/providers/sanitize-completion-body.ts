@@ -187,9 +187,8 @@ export function sanitizeCompletionBodyForProvider(
   }
 
   const next = stripInternalApiMessageFields({ ...body });
-  const nativeMtplx = modelCapabilities?.reasoningSource === 'mtplx';
-  const templateKwargsReachModel = nativeMtplx || providerSupportsChatTemplateKwargs(provider);
-  const qwen4 = !nativeMtplx && rewriteQwen4Completion(next, { ...provider, apiKind }, templateKwargsReachModel, modelCapabilities);
+  const templateKwargsReachModel = providerSupportsChatTemplateKwargs(provider);
+  const qwen4 = rewriteQwen4Completion(next, { ...provider, apiKind }, templateKwargsReachModel, modelCapabilities);
   const openCodeGo = isOpenCodeGoBaseUrl(provider.baseUrl);
   if (!providerKeepsExtendedSamplers(provider) && !(qwen4 && templateKwargsReachModel)) {
     delete next.top_k;
@@ -200,7 +199,7 @@ export function sanitizeCompletionBodyForProvider(
     delete next.enable_thinking;
   }
 
-  const nano = !nativeMtplx && rewriteNemoChonkNanoCompletion(next, templateKwargsReachModel);
+  const nano = rewriteNemoChonkNanoCompletion(next, templateKwargsReachModel);
   const reasoningSupported =
     nano ||
     (openCodeGo && modelCapabilities == null) ||
@@ -226,7 +225,7 @@ export function sanitizeCompletionBodyForProvider(
   }
 
   const modelId = typeof next.model === 'string' ? next.model : '';
-  if (!nativeMtplx) rewriteGlm53ThinkingBody(next, modelId);
+  rewriteGlm53ThinkingBody(next, modelId);
   if (/^https?:\/\/api\.deepseek\.com(?:\/|$)/i.test(provider.baseUrl ?? '')) {
     delete next.reasoning;
   }

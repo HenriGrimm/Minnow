@@ -22,8 +22,8 @@ let mlxInstalled = true;
 
 mock.module('../../server/servers/manager.js', {
   namedExports: {
-    startServer: async (id) => {
-      startServerCalls.push(id);
+    startServer: async (id, backend) => {
+      startServerCalls.push(backend ?? id);
       return { ok: true, alreadyRunning: startServerCalls.length > 1 };
     },
     stopServer: async (id) => {
@@ -39,7 +39,7 @@ mock.module('../../server/servers/manager.js', {
 mock.module('../../server/servers/mlx-lm.js', {
   namedExports: {
     isMlxSupported: () => true,
-    getInstallStatus: async () => ({ installed: mlxInstalled }),
+    getInstallStatus: async backend => ({ installed: mlxInstalled, version: backend === 'mlx-vlm' ? '0.8.5' : '0.32.2' }),
     MLX_UNSUPPORTED_MESSAGE: 'MLX runs only on Apple Silicon Macs.',
     MLX_LM_VERSION: '0.31.3',
   },
@@ -144,6 +144,17 @@ describe('MLX serve', () => {
   test('ensures the managed server is up before registering', async () => {
     await startServe({ modelPath: mlxDir, runtime: 'mlx-lm', modelLabel: mlxDir });
     assert.deepEqual(startServerCalls, ['mlx-lm']);
+  });
+
+  test('routes Qwen4 MoE by config and switches back for ordinary MLX weights', async () => {
+    const dir = path.join(homeDir, 'models', 'artifacts', 'unnamed-snapshot');
+    await fsp.mkdir(dir, { recursive: true });
+    await fsp.writeFile(path.join(dir, 'config.json'), JSON.stringify({ model_type: 'qwen4_moe' }));
+    const first = await startServe({ modelPath: dir, runtime: 'mlx-lm' });
+    assert.equal(first.mlxSettings.backend, 'mlx-vlm');
+    assert.equal(first.mlxSettings.mlxLmVersion, '0.8.5');
+    await startServe({ modelPath: mlxDir, runtime: 'mlx-lm' });
+    assert.deepEqual(startServerCalls, ['mlx-vlm', 'mlx-lm']);
   });
 
   test('a second model is a request, not a restart', async () => {
@@ -279,7 +290,7 @@ describe('MLX serve', () => {
     assert.equal(serve.libraryId, 'lib-mlx-1');
     assert.equal(serve.mlxSettings?.snapshotPath, mlxDir);
     assert.equal(serve.mlxSettings?.quant, 'mlx-4bit');
-    assert.equal(serve.mlxSettings?.mlxLmVersion, '0.31.3');
+    assert.equal(serve.mlxSettings?.mlxLmVersion, '0.32.2');
     assert.equal(serve.mlxSettings?.port, 8087);
     assert.equal(serve.mlxSettings?.contextLength, null);
 

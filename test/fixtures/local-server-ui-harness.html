@@ -33,7 +33,7 @@
     <select aria-label="Fixture scenario">
       <option value="multi">Two models, four slots busy</option>
       <option value="single">One model, one slot</option>
-      <option value="mtplx">MTPLX</option>
+      <option value="mlx">MLX</option>
       <option value="loading">Loading</option>
       <option value="crashed">Crashed</option>
       <option value="empty">Nothing loaded</option>
@@ -62,7 +62,7 @@
     const model = (id, name, extras = {}) => ({ id, name, format: 'GGUF', repoId: 'Fixture/' + name, quant: 'Q4_K_M', paramsB: 9, sizeBytes: 5.6e9, path: '/models/' + name + '.gguf', servable: true, ...extras });
     state.library = [
       model('gguf:qwen', 'Qwen3.5-9B-Instruct'),
-      model('mtplx:qwen', 'Qwen3.8-27B', { format: 'MLX', quant: '4-bit', paramsB: 27, sizeBytes: 15.8e9 }),
+      model('mlx:qwen', 'Qwen3.8-27B', { format: 'MLX', quant: '4-bit', paramsB: 27, sizeBytes: 15.8e9 }),
     ];
     const started = Date.now() - 47 * 60_000;
     const llama = {
@@ -71,11 +71,11 @@
       providerId: 'llama-cpp-local', startedAt: started, runId: 'run-1', error: null, stoppedAt: null,
       llamaSettings: { ctx: 131072, parallel: 4, n_gpu_layers: 99, cache_type: 'q8_0', flash_attn: 'on', batch_size: 2048, ubatch_size: 512 },
     };
-    const mtplx = {
-      id: 'serve-mtplx', libraryId: 'mtplx:qwen', runtime: 'mtplx', mtplxVersion: '0.6.2', mtplxHost: 'minnow', modelPath: '/Users/me/.cache/mtplx/Qwen3.8-27B',
+    const mlx = {
+      id: 'serve-mlx', libraryId: 'mlx:qwen', runtime: 'mlx-lm', modelPath: '/Users/me/.cache/mlx/Qwen3.8-27B',
       modelLabel: 'Qwen3.8-27B', status: 'running', baseUrl: 'http://127.0.0.1:8086', port: 8086, pid: 41901,
-      providerId: 'mtplx-local', startedAt: started + 20 * 60_000, runId: 'run-2', error: null, stoppedAt: null,
-      mtplxSettings: { context_window: 65536, depth: 3 },
+      providerId: 'mlx-lm-local', startedAt: started + 20 * 60_000, runId: 'run-2', error: null, stoppedAt: null,
+      mlxSettings: { contextLength: 65536 },
     };
 
     // Four llama.cpp slots following a scripted day at the bench.
@@ -88,7 +88,7 @@
     let totals = { promptTokens: 1_284_000, promptSeconds: 1061, generatedTokens: 96_400, generatedSeconds: 2290, draftTokens: 0, acceptedTokens: 0 };
     let cacheTotals = { source: 'runtime', promptTokens: 4_280_000, cachedTokens: 2_996_000, requests: 190 };
     let lastRequest = { slot: 2, promptTokens: 3100, cachedTokens: 18400, outputTokens: 642, promptTokS: 1318, decodeTokS: 43.6, finishedAt: Date.now() - 38_000 };
-    let mtplxPhase = { phase: 'generating', done: 0, total: 18000, out: 120 };
+
     let scenario = 'multi';
     let paused = false;
 
@@ -108,15 +108,6 @@
       return { serveId: llama.id, modelLabel: llama.modelLabel, libraryId: llama.libraryId, updatedAt: now, available: true, stale: false, queued: count > 1 && Math.floor(now / 6000) % 3 === 0 ? 2 : 0, slots: view, totals, cacheTotals, lastRequest };
     }
 
-    function mtplxActivity() {
-      const live = mtplxPhase.phase === 'prompt'
-        ? { phase: 'prompt', promptTotal: mtplxPhase.total, promptDone: mtplxPhase.done, promptTokS: 812, decodeTokS: null, completionTokens: null }
-        : { phase: 'generating', promptTotal: mtplxPhase.total, promptDone: null, promptTokS: null, decodeTokS: 51 + Math.sin(Date.now() / 800) * 4, completionTokens: mtplxPhase.out };
-      return { serveId: mtplx.id, modelLabel: mtplx.modelLabel, libraryId: mtplx.libraryId, updatedAt: Date.now(), available: true, stale: false, queued: 0, slots: [],
-        cacheTotals: { source: 'runtime', promptTokens: 5000000, cachedTokens: 4200000, requests: 214 },
-        mtplx: { activeRequests: 1, requestsCompleted: 214, live, latest: { decode_tok_s: 52.4, prefill_tok_s: 806.1, ttft_s: 0.41, cached_tokens: 61200, prompt_tokens: 64010, completion_tokens: 702, accepted_by_depth: [412, 301, 188] } } };
-    }
-
     function step() {
       for (const slot of slots) {
         if (slot.mode === 'prompt') {
@@ -134,14 +125,14 @@
           slot.mode = 'prompt'; slot.task += 10; slot.done = 0; slot.held = 6200;
         }
       }
-      if (mtplxPhase.phase === 'prompt') {
-        mtplxPhase.done += 400;
-        if (mtplxPhase.done >= mtplxPhase.total) mtplxPhase = { phase: 'generating', done: 0, total: 18000, out: 0 };
-      } else {
-        mtplxPhase.out += 20;
-        if (mtplxPhase.out > 700) mtplxPhase = { phase: 'prompt', done: 0, total: 18000, out: 0 };
-      }
-      const prompting = slots[0].mode === 'prompt' && scenario !== 'mtplx';
+
+
+
+
+
+
+
+      const prompting = slots[0].mode === 'prompt' && scenario !== 'mlx';
       setInFlightPromptOverlay(prompting ? { serveId: llama.id, libraryId: llama.libraryId, modelLabel: llama.modelLabel, processed: slots[0].done, total: slots[0].total, cache: 0, predictedN: 0 } : null);
     }
 
@@ -151,7 +142,7 @@
     function paint() {
       state.activity.clear();
       if (scenario === 'multi' || scenario === 'single') state.activity.set(llama.id, llamaActivity(scenario === 'single' ? 1 : 4));
-      if (scenario === 'multi' || scenario === 'mtplx') state.activity.set(mtplx.id, mtplxActivity());
+
       render();
       const shown = state.serves.find((serve) => serve.status === 'running') ?? state.serves[0] ?? null;
       const live = state.serves.filter((serve) => ['running', 'starting', 'unhealthy'].includes(serve.status));
@@ -163,9 +154,9 @@
       scenario = value;
       state.selectedServeId = null;
       const single = { ...llama, llamaSettings: { ...llama.llamaSettings, ctx: 32768, parallel: 1 } };
-      state.serves = value === 'multi' ? [llama, mtplx]
+      state.serves = value === 'multi' ? [llama, mlx]
         : value === 'single' ? [single]
-          : value === 'mtplx' ? [mtplx]
+          : value === 'mlx' ? [mlx]
             : value === 'loading' ? [{ ...llama, status: 'starting' }]
               : value === 'crashed' ? [{ ...llama, status: 'crashed', exitCode: 1, error: 'llama-server exited with code 1', failure: { code: 'oom', title: 'Out of GPU memory', detail: 'The model and its 131K context did not fit in 24 GB of VRAM.', fix: 'Lower the context, or offload fewer layers to the GPU.' } }]
                 : [];

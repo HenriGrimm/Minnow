@@ -1,4 +1,3 @@
-import { MTPLX_LOCAL_ID } from '../../src/models/engine-ids.mjs';
 /**
  * Proxy upstream models (and load/unload) with server-side auth injection.
  */
@@ -26,14 +25,10 @@ import { MODEL_LOAD_TIMEOUT_MS } from '../models/timeouts.js';
 import { serveMatchesModelId } from '../models/admit-serve.js';
 import { detectAgentCli } from '../models/agent-cli-detect.js';
 import { listAgentCliModelsWithConfig } from '../models/agent-cli-catalog.js';
-import { descriptorFromHealth } from '../models/mtplx-descriptor.js';
-import { mtplxReasoningCatalog } from '../models/mtplx-reasoning.js';
-import { probeMtplxHealth, probeMtplxReasoningSettings } from '../models/mtplx-serve.js';
 import {
   findLiveLlamaCppServeForModel,
   findLiveServeForRuntime,
   getLastTtlEviction,
-  listServes,
   startServe,
   touchServeLastUsedAt,
 } from '../models/serve.js';
@@ -122,16 +117,6 @@ export function isUpstreamCatalogUnreachable(err) {
 export async function proxyModels(id, options = {}) {
   validateProviderId(id);
   const { profile, secrets, headers, paths } = await getProviderRuntime(id);
-  if (id === MTPLX_LOCAL_ID) {
-    const rows = (await listServes()).filter((serve) => serve.runtime === 'mtplx' && serve.status === 'running');
-    if (rows.length) return { data: rows.map((serve) => ({
-      id: serve.modelLabel, type: 'llm', state: 'loaded', api: 'openai-v1', owned_by: 'mtplx',
-      catalogVision: serve.mtplxDescriptor?.vision,
-      loaded_context_length: serve.mtplxSettings?.context_window,
-      max_context_length: serve.mtplxDescriptor?.contextWindow?.maximum,
-      reasoning: mtplxReasoningCatalog(serve.mtplxDescriptor, serve.mtplxSettings),
-    })) };
-  }
   if (profile.apiKind === 'agent-cli-v1') {
     const status = await detectAgentCli(profile.agentCli.kind, {
       binPath: profile.agentCli.binPath,
@@ -184,16 +169,6 @@ export async function proxyModels(id, options = {}) {
     }
     const json = await res.json();
     let normalized = normalizeModelsResponse(profile.apiKind, json);
-    if (profile.apiKind === 'openai-v1' && normalized.data.some((row) => row.owned_by === 'mtplx')) {
-      const mtplxUrl = baseUrl.replace(/\/v1$/, '');
-      const health = await probeMtplxHealth(mtplxUrl, headers);
-      const modelId = health?.startup?.model_id ?? health?.model;
-      const row = normalized.data.find((candidate) => candidate.id === modelId && candidate.owned_by === 'mtplx');
-      if (row) {
-        const settings = await probeMtplxReasoningSettings(mtplxUrl, headers, modelId);
-        row.reasoning = mtplxReasoningCatalog(descriptorFromHealth(health), { reasoning: health.reasoning, ...settings }) ?? row.reasoning;
-      }
-    }
     if (profile.apiKind === 'lm-studio-v0') {
       normalized = await enrichLmStudioModelsWithV1Reasoning(
         profile.baseUrl,
@@ -417,9 +392,8 @@ async function jitReloadTtlEvicted(modelId) {
   if (!snap || !serveMatchesModelId(snap, modelId)) return null;
   return startServe({
     modelPath: snap.modelPath,
-    runtime: snap.runtime,
+    runtime: 'llama-cpp',
     modelLabel: snap.modelLabel,
-    mtplx: snap.mtplxSettings,
     llama: snap.llamaSettings ?? undefined,
     libraryId: snap.libraryId || undefined,
     hardware: snap.hardware ?? undefined,
@@ -441,7 +415,7 @@ async function jitReloadTtlEvicted(modelId) {
  *   priority: 'interactive' | 'background',
  *   signal?: AbortSignal,
  * }} opts
- * @returns {Promise<{ baseUrl: string, release: () => void, useNativeSampler?: boolean }>}
+ * @returns {Promise<{ baseUrl: string, release: () => void }>}
  */
 export async function admitLocalCompletion(opts) {
   const providerId = opts.providerId;
@@ -453,7 +427,7 @@ export async function admitLocalCompletion(opts) {
     return { baseUrl: runtime.profile.baseUrl, release: noopRelease };
   }
 
-  if (providerId !== LLAMA_CPP_LOCAL_ID && providerId !== MTPLX_LOCAL_ID) {
+  if (providerId !== LLAMA_CPP_LOCAL_ID) {
     const runtime = await getProviderRuntime(providerId);
     return { baseUrl: runtime.profile.baseUrl, release: noopRelease };
   }
@@ -464,23 +438,19 @@ export async function admitLocalCompletion(opts) {
   }
 
   try {
-    let row = providerId === MTPLX_LOCAL_ID ? await findLiveServeForRuntime('mtplx', modelId) : await findLiveLlamaCppServeForModel(modelId);
-    if (!row && getLastTtlEviction()?.runtime === (providerId === MTPLX_LOCAL_ID ? 'mtplx' : 'llama-cpp')) {
+    let row = await findLiveLlamaCppServeForModel(modelId);
+    if (!row) {
       row = await jitReloadTtlEvicted(modelId);
     }
     if (!row || !row.baseUrl) {
       throw new Error(
         modelId
-          ? `No loaded ${providerId === MTPLX_LOCAL_ID ? 'MTPLX' : 'llama.cpp'} serve matches model ${modelId}`
+          ? `No loaded llama.cpp serve matches model ${modelId}`
           : 'No loaded llama.cpp serve matches the completion model',
       );
     }
     if (row.id) await touchServeLastUsedAt(row.id);
-    const useNativeSampler = row.runtime === 'mtplx' && (
-      row.mtplxDescriptor?.archId === 'inkling2-loop' ||
-      /\binkling[-_ ]?2[-_ ]?mini\b/i.test(`${row.libraryId ?? ''} ${row.modelLabel ?? ''}`)
-    );
-    return { baseUrl: row.baseUrl, release, ...(useNativeSampler ? { useNativeSampler } : {}) };
+    return { baseUrl: row.baseUrl, release };
   } catch (err) {
     release();
     throw err;

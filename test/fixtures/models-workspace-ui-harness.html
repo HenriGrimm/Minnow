@@ -40,10 +40,10 @@
     page.querySelector('#btnModelsInspector').addEventListener('click', () => setModelsInspectorOpen(page.classList.contains('is-inspector-hidden')));
     setModelsInspectorOpen(false);
     const model = (id, name, format, extras = {}) => ({ id, name, format, repoId: 'Fixture/' + name, publisher: 'Fixture', producerSlug: 'qwen', producerName: 'Qwen', producerLogoId: 'qwen', quant: format === 'MLX' ? '4-bit' : 'Q4_K_M', arch: 'qwen', domain: 'chat', paramsB: 9, contextLength: 262144, capabilities: ['tools', 'reasoning'], sizeBytes: 5e9, path: '/fixture/' + id, fileName: name, source: 'downloaded', servable: true, incomplete: false, isMoe: false, ...extras });
-    const library = [model('gguf:Fixture/Qwen:Qwen-Q4_K_M.gguf', 'Qwen3.5-9B', 'GGUF'), model('mtplx:Fixture/Qwen', 'Qwen3.8-27B', 'MLX', { source: 'mtplx-cache', mtplxValidated: true, paramsB: 27, sizeBytes: 16e9 }), model('gguf:Fixture/Gemma:Gemma-Q4_K_M.gguf', 'Gemma-4-12B', 'GGUF', { producerSlug: 'google', producerName: 'Google', producerLogoId: 'google', paramsB: 12, sizeBytes: 7.5e9 })];
+    const library = [model('gguf:Fixture/Qwen:Qwen-Q4_K_M.gguf', 'Qwen3.5-9B', 'GGUF'), model('mlx:Fixture/Qwen', 'Qwen3.8-27B', 'MLX', { paramsB: 27, sizeBytes: 16e9 }), model('gguf:Fixture/Gemma:Gemma-Q4_K_M.gguf', 'Gemma-4-12B', 'GGUF', { producerSlug: 'google', producerName: 'Google', producerLogoId: 'google', paramsB: 12, sizeBytes: 7.5e9 })];
     let prefs = { byLibraryId: {} };
     setLibraryLaunchPrefsForTests(prefs);
-    const descriptor = { modelPath: '/fixture', canRun: true, mtpSupported: true, source: 'inspect', draft: { supported: true, minimum: 1, maximum: 3, default: 3, valueLabels: ['D1', 'D2', 'D3'] }, contextWindow: { supported: true, minimum: 4096, maximum: 262144, default: 32768, step: 1024 }, kvQuant: { supported: true, modes: ['off', 'q8', 'q4'] }, reasoning: { supported: true, modes: ['auto', 'on', 'off'], effortLevels: ['low', 'medium', 'high'], parser: 'qwen3' }, loadDefaults: { profile: 'sustained', context_window: 32768, paged_kv_quantization: 'off', reasoning: 'auto', reasoning_effort: 'medium', depth: 3 } };
+
     // Keep live-log transport inside this fixture, just like the HTTP controls.
     window.WebSocket = class {
       static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
@@ -62,8 +62,8 @@
     };
     window.fetch = async (url, options) => {
       const path = String(url);
-      if (path.includes('/mtplx/descriptor')) return Response.json(descriptor);
-      if (path.includes('/mtplx/estimate')) return Response.json({ estimateGb: 20.5, budgetGb: 48, estimateSource: 'config-upper-bound' });
+
+
       if (path === '/api/models/launch' && options?.method === 'PUT') {
         const payload = JSON.parse(options.body); prefs.byLibraryId[payload.libraryId] = payload.settings;
         return Response.json(prefs);
@@ -78,7 +78,7 @@
     state.hardware = { os: 'macOS', platform: 'darwin', arch: 'arm64', cpuName: 'Apple M4 Max', cpuCores: 16, totalRamGb: 64, availableRamGb: 48, backend: 'metal', unifiedMemory: true, hasGpu: true, gpuName: 'Apple M4 Max', gpuVramGb: 48, gpuCount: 1, gpus: [], gpuGroups: [] };
     state.selectedId = null;
     state.selectedServeId = null;
-    const serves = library.slice(0, 2).map((model, index) => ({ id: 'fixture-' + index, libraryId: model.id, runtime: index ? 'mtplx' : 'llama-cpp', modelPath: model.path, modelLabel: model.name, status: 'running', baseUrl: 'http://127.0.0.1:' + (8085 + index), port: 8085 + index, providerId: index ? 'mtplx-local' : 'llama-cpp-local', startedAt: Date.now() - 60000, runId: 'fixture-run', llamaSettings: index ? null : { ctx: 32768, parallel: 1 }, mtplxSettings: index ? { context_window: 32768 } : null }));
+    const serves = library.slice(0, 2).map((model, index) => ({ id: 'fixture-' + index, libraryId: model.id, runtime: index ? 'mlx-lm' : 'llama-cpp', modelPath: model.path, modelLabel: model.name, status: 'running', baseUrl: 'http://127.0.0.1:' + (8085 + index), port: 8085 + index, providerId: index ? 'mlx-lm-local' : 'llama-cpp-local', startedAt: Date.now() - 60000, runId: 'fixture-run', llamaSettings: index ? null : { ctx: 32768, parallel: 1 }, mlxSettings: index ? { contextLength: 32768 } : null }));
     let section = 'installed';
     function draw() { section === 'server' ? renderServer() : renderLibrary(); }
     function scenario(value) {

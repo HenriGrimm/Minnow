@@ -44,7 +44,7 @@ test('first-run setup keeps the updates card back; the badge still counts', asyn
   const release = holdNoticesForSetup();
   const center = createUpdateCenter();
   const { trigger } = mountUpdates(center);
-  await center.checkCli();
+  await center.checkComponents();
   await tick();
   assert.equal(trigger.getAttribute('aria-label'), '3 updates available');
   assert.equal(document.querySelector('.mn-toast'), null, 'No card while setup is open.');

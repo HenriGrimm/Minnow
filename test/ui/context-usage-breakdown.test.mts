@@ -41,7 +41,7 @@ test('context opens with a usage summary and keeps diagnostics behind Details', 
   assert.match(usage.textContent!, /Session/);
   assert.match(usage.textContent!, /38,309/);
   assert.match(usage.textContent!, /592,733/);
-  assert.equal(panel.querySelector('[data-context-action="compact"]'), null, 'server chats compact automatically');
+  assert.equal(panel.querySelector('[data-context-action="compact"]')?.textContent, 'Compact now');
   assert.equal(panel.querySelectorAll('[data-context-profile]').length, 0);
   assert.equal(ring.getAttribute('aria-expanded'), 'true');
   assert.ok(parseFloat(panel.style.top) >= 8);

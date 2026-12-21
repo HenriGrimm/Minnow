@@ -34,7 +34,7 @@ test('Settings shares progress, restart, release notes and manual check for inst
   document.body.append(mount);
   const center = createUpdateCenter();
   renderAppUpdatesSettings(mount, center);
-  await center.checkCli();
+  await center.checkComponents();
   assert.match(mount.textContent!, /v1\.2\.3/);
   assert.match(mount.textContent!, /No CLI providers are installed/);
   await center.check();
@@ -74,7 +74,7 @@ test('Settings lists installed CLIs not used in Minnow in a quieter group', asyn
   document.body.append(mount);
   const center = createUpdateCenter();
   renderAppUpdatesSettings(mount, center);
-  await center.checkCli();
+  await center.checkComponents();
   const quiet = mount.querySelector<HTMLElement>('.updates-group--quiet');
   assert.ok(quiet, 'a separate group for CLIs not in use');
   assert.equal(quiet.hidden, false);
@@ -84,4 +84,47 @@ test('Settings lists installed CLIs not used in Minnow in a quieter group', asyn
   // A CLI not in use never makes the summary say something went wrong.
   assert.doesNotMatch(mount.textContent!, /could not be checked/i);
   assert.equal(quiet.querySelector<HTMLButtonElement>('[aria-label="Update Codex CLI"]')!.hidden, true);
+});
+
+test('Settings lists engines, prevents restart during updates and refreshes installed versions', async () => {
+  win = new Window({ url: 'http://localhost' });
+  Object.assign(globalThis, { document: win.document, window: win, HTMLElement: win.HTMLElement });
+  let version = '0.31.3';
+  let finish!: () => void;
+  const calls: string[] = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push(String(url));
+    if (init?.method === 'POST') {
+      await new Promise<void>(resolve => { finish = resolve; });
+      version = '0.32.2';
+      return Response.json({ installedVersion: version });
+    }
+    if (String(url).includes('agent-clis')) return Response.json({ items: [] });
+    return Response.json({ checkedAt: Date.now(), engines: [
+      { kind: 'mlx-lm', label: 'MLX', installedVersion: version, latestVersion: '0.32.2', state: version === '0.32.2' ? 'current' : 'available' },
+      { kind: 'llama-cpp', label: 'llama.cpp', installedVersion: 'b9000', latestVersion: 'b10000', state: 'available' },
+
+    ] });
+  };
+  const mount = document.createElement('div');
+  document.body.append(mount);
+  const center = createUpdateCenter();
+  renderAppUpdatesSettings(mount, center);
+  await center.checkComponents();
+  assert.match(mount.textContent!, /Model engines/);
+  assert.match(mount.textContent!, /b9000 → b10000/);
+  assert.match(mount.textContent!, /v0\.31\.3 → v0\.32\.2/);
+
+  const button = mount.querySelector<HTMLButtonElement>('[aria-label="Update MLX"]')!;
+  const updating = center.updateComponent('mlx-lm');
+  assert.equal(button.disabled, true);
+  assert.equal(center.isInstalling(), true);
+  assert.ok(Array.from(mount.querySelectorAll('button')).find(el => el.textContent === 'Restart to update')?.disabled);
+  finish();
+  await updating;
+  assert.ok(calls.includes('/api/models/engines/mlx-lm/update'));
+  assert.ok(calls.includes('/api/models/engines/updates?refresh=1'));
+  assert.equal(button.hidden, true);
+  assert.equal(center.isInstalling(), false);
+  assert.deepEqual(center.pendingUpdates(), ['llama-cpp:b10000']);
 });

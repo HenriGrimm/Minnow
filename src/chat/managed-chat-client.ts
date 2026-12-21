@@ -185,6 +185,17 @@ export async function forkManagedChat(chatId: string, messageId: string, options
   return receipt;
 }
 
+/** "Compact now": fold older turns of an idle server chat into its summary. Returns the status line. */
+export async function compactManagedChat(chatId: string): Promise<string> {
+  const response = await fetch(`/api/chats/${encodeURIComponent(chatId)}/compact`, { method: 'POST', headers: CHAT_WRITE_HEADERS,
+    body: JSON.stringify({ clientRequestId: randomUUID() }), signal: AbortSignal.timeout(15_000) });
+  const body = await response.json();
+  if (!response.ok) throw new Error(errorMessage(body));
+  if (body.receipt?.chatId !== chatId) throw new Error('The compaction did not return its saved receipt.');
+  window.dispatchEvent(new window.CustomEvent('minnow:managed-chat-change', { detail: { chatId, ...(body.frame ? { frame: body.frame } : {}) } }));
+  return typeof body.receipt.status === 'string' && body.receipt.status ? body.receipt.status : 'Context compacted';
+}
+
 /** Acknowledge the exact visible activity; a later reply retains its unread state. */
 export async function acknowledgeManagedChatActivity(chatId: string, cursor: import('../../server/chats/activity').ChatActivityCursor): Promise<import('../../server/chats/activity').ChatActivityProjection> {
   const response = await fetch(`/api/chats/${encodeURIComponent(chatId)}/ack`, { method: 'POST', headers: CHAT_WRITE_HEADERS,

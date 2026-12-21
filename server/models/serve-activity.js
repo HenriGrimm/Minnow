@@ -1,4 +1,3 @@
-import { readMtplxActivity } from './mtplx-activity.js';
 import { llamaServerFetch } from '../generations/upstream-fetch.js';
 const BUSY_INTERVAL_MS = 400;
 const IDLE_INTERVAL_MS = 2_500;
@@ -310,41 +309,6 @@ function addCacheCounts(totals, prompt, cached) {
   };
 }
 
-/** MTPLX returns a rolling history, oldest first, including latest. */
-export function mtplxCacheTotals(current, previous) {
-  // MTPLX lifetime prompts already include hits. The recent window is bounded.
-  const prompt = tokenCount(current.lifetime?.prompt_tokens_total);
-  const cached = tokenCount(current.lifetime?.cached_tokens_total);
-  if (prompt != null && cached != null && cached <= prompt) {
-    return { source: 'runtime', promptTokens: prompt, cachedTokens: cached, requests: tokenCount(current.lifetime.requests_total) };
-  }
-  const completed = tokenCount(current.requestsCompleted);
-  const before = tokenCount(previous?.mtplx?.requestsCompleted);
-  const reset = completed != null && before != null && completed < before;
-  let totals = reset ? null : previous?.cacheTotals ?? null;
-  if (totals?.source === 'runtime') return totals;
-  const rows = Array.isArray(current.recent) && current.recent.length
-    ? current.recent : current.latest ? [current.latest] : [];
-  if (!rows.length) return totals;
-
-  // Health and metrics can describe different instants. Prefer the overlap in
-  // request IDs, falling back to the completion counter for older runtimes.
-  const prior = reset ? null : previous?.mtplx;
-  const lastId = prior?.latest?.request_id ?? prior?.recent?.at(-1)?.request_id;
-  let start = 0;
-  if (rows.every((row) => row?.request_id != null) && (lastId != null || !totals)) {
-    if (lastId != null) start = rows.findLastIndex((row) => row.request_id === lastId) + 1;
-  } else {
-    if (completed == null || (totals && before == null)) return totals;
-    const added = completed - (reset ? 0 : before ?? 0);
-    start = Math.max(0, rows.length - added);
-  }
-  for (const row of rows.slice(start)) {
-    totals = addCacheCounts(totals, row?.prompt_tokens, row?.cached_tokens);
-  }
-  return totals;
-}
-
 /** @param {number} tokens @param {number} seconds */
 function rate(tokens, seconds) {
   return tokens > 0 && seconds > 0 ? tokens / seconds : null;
@@ -501,7 +465,7 @@ async function fetchMetricsText(baseUrl) {
  */
 export function startServeActivity(serve) {
   if (!serve?.id || !serve.baseUrl) return;
-  if (serve.runtime && !['llama-cpp', 'mtplx'].includes(serve.runtime)) return;
+  if (serve.runtime && serve.runtime !== 'llama-cpp') return;
   if (pollers.has(serve.id)) return;
 
   const identity = {
@@ -514,21 +478,6 @@ export function startServeActivity(serve) {
 
   const tick = async () => {
     if (entry.stopped) return;
-    if (serve.runtime === 'mtplx') {
-      let activity;
-      try {
-        activity = await readMtplxActivity(serve, fetchImpl ?? fetch);
-        activity.cacheTotals = mtplxCacheTotals(activity.mtplx, entry.last);
-      } catch {
-        activity = entry.last ? { ...entry.last, stale: true } : { serveId: serve.id, ...identity, updatedAt: Date.now(), available: false, stale: true, queued: 0, slots: [] };
-      }
-      if (entry.stopped) return;
-      entry.last = activity;
-      publish(activity);
-      entry.timer = setTimeout(() => void tick(), activity.mtplx?.activeRequests > 0 && !activity.stale ? BUSY_INTERVAL_MS : IDLE_INTERVAL_MS);
-      entry.timer.unref?.();
-      return;
-    }
     const [raw, metricsText] = await Promise.all([
       fetchSlots(serve.baseUrl),
       fetchMetricsText(serve.baseUrl),

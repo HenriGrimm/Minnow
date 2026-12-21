@@ -36,6 +36,8 @@ export declare function qwen4ReasoningOptions(advertised?: readonly unknown[]): 
  * GLM-5.3 / GLM-5.3-Flash ids (`glm-5.3`, `z-ai/glm-5.3-flash`, GGUF names).
  * Does not match GLM-4.x, GLM-5, GLM-5.1, or GLM-5.2.
  */
+export declare const GLIMMER_REASONING_OPTIONS: readonly ReasoningEffortOption[];
+export declare function isMuseGlimmerModelId(modelId: string | null | undefined): boolean;
 export declare function isGlm53ModelId(modelId: string | null | undefined): boolean;
 /** True when `value` is a composer effort level (not off/on). */
 export declare function isComposerReasoningLevel(value: unknown): value is ReasoningEffortOption;
@@ -99,6 +101,4 @@ export declare function ensureDeepSeekV4ReasoningAllowedOptions(modelId: string 
  * Merge chat override, inherited thinking mode, catalog default, and fallbacks into one effort.
  * Resolution order: chat override → inherited on → catalog default → inherited off → first allowed.
  */
-export declare function resolveEffectiveReasoningEffort(chat: Pick<Chat, 'reasoningEffort'>, caps: ModelCapabilities | null | undefined, inheritedResolved: ThinkingResolvedMode, modelId?: string | null): ReasoningEffortOption | undefined;
-/** Existing Qwen 3.8 High selections already used xhigh on the wire. */
-export declare function legacyMtplxReasoningEffort(effort: ReasoningEffortOption | undefined, caps: ModelCapabilities | null | undefined, modelId?: string | null): ReasoningEffortOption | undefined;
+export declare function resolveEffectiveReasoningEffort(chat: Pick<Chat, 'reasoningEffort'>, caps: ModelCapabilities | null | undefined, inheritedResolved: ThinkingResolvedMode): ReasoningEffortOption | undefined;

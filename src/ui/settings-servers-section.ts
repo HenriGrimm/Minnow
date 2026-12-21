@@ -147,7 +147,7 @@ function createServerRow(
   const headMeta = el('div', 'settings-mcp-row-head-meta');
   headMeta.append(
     createServerStatusPill(statusInfo.pill, statusInfo.ok),
-    el('span', 'settings-mcp-badge settings-mcp-badge--builtin', server.id === 'mtplx' ? 'External runtime' : 'Managed'),
+    el('span', 'settings-mcp-badge settings-mcp-badge--builtin', 'Managed'),
   );
   head.append(headMeta);
   row.append(head);
@@ -170,10 +170,10 @@ function createServerRow(
   autoCb.checked = server.autoStart;
   autoCb.dataset.serverAutoStart = server.id;
   autoRow.append(autoCb, document.createTextNode('Auto-start when Minnow opens'));
-  if (server.id !== 'mtplx') toolbar.append(autoRow);
+  toolbar.append(autoRow);
 
   const portInline = el('div', 'settings-server-port-inline');
-  const portLabel = el('label', 'settings-field-label', server.id === 'mtplx' ? 'Minnow launch port' : 'Port');
+  const portLabel = el('label', 'settings-field-label', 'Port');
   portLabel.htmlFor = `settingsServerPort-${server.id}`;
   const portInput = document.createElement('input');
   portInput.type = 'number';
@@ -192,19 +192,7 @@ function createServerRow(
   const actions = el('div', 'settings-server-actions');
   /** Shown under the toolbar when this host cannot install the runtime. */
   let installUnavailableHint: HTMLParagraphElement | null = null;
-  if (server.id === 'mtplx') {
-    actions.append(el('span', 'settings-mcp-hint', server.installed ? 'See the runtime Minnow uses in Models → Engine.' : server.reason ?? 'Install MTPLX using its Mac app, Homebrew, or pip.'));
-    const diagnostics = el('button', 'settings-inline-btn', 'Diagnostics'); diagnostics.type = 'button';
-    diagnostics.addEventListener('click', () => {
-      diagnostics.disabled = true;
-      void fetch('/api/models/mtplx/diagnostics').then(async (response) => {
-        const result = await response.json();
-        const output = el('pre', 'settings-server-logs__body', result.error || JSON.stringify(result.checks, null, 2));
-        body.querySelector('[data-mtplx-diagnostics]')?.remove(); output.dataset.mtplxDiagnostics = ''; body.append(output);
-      }).catch((err: unknown) => setStatus('err', String(err))).finally(() => { diagnostics.disabled = false; });
-    });
-    actions.append(diagnostics);
-  } else if (!server.installed) {
+  if (!server.installed) {
     if (server.installable === false) {
       if (server.reason) {
         installUnavailableHint = el('p', 'settings-mcp-hint', server.reason);

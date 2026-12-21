@@ -1,6 +1,4 @@
 import { ENGINE_IDS } from '../../src/models/engine-ids.mjs';
-import { normalizeMtplxSettings } from './mtplx-settings.js';
-export { MTPLX_LAUNCH_SETTING_KEYS } from './mtplx-settings.js';
 import { getModelsConfig, patchModelsConfig } from './models-config.js';
 import { normalizeExtraArgs } from '../../src/models/argv-tokenize.mjs';
 import { KV_TYPE_BYTES } from '../../src/models/memory-model.mjs';
@@ -150,7 +148,6 @@ export function llamaSettingsFromLaunchRow(row) {
   if (!row || typeof row !== 'object') return undefined;
   const llama = normalizeLaunchSettings(row, { includeProgress: false });
   delete llama.engine;
-  delete llama.mtplx;
   return Object.keys(llama).length > 0 ? llama : undefined;
 }
 
@@ -167,7 +164,6 @@ export function normalizeLaunchSettings(raw, opts = {}) {
   const out = {};
 
   if (ENGINE_IDS.includes(src.engine)) out.engine = src.engine;
-  if (src.mtplx && typeof src.mtplx === 'object') out.mtplx = normalizeMtplxSettings(src.mtplx, opts.descriptor);
 
   // Saved launches are always Auto. A row from the old Manual mode keeps its context, KV type
   // and GPU layers as pins on top of Auto; a bare ctx / cache_type / n_gpu_layers outside Manual
@@ -381,17 +377,7 @@ export async function setLibraryLaunchSettings(libraryId, settings) {
     return launch;
   }
 
-  let descriptor;
-  if (id.startsWith('mtplx:') && settings?.mtplx) {
-    const { listCachedModels } = await import('./cached.js');
-    const { getCachedMtplxDescriptor } = await import('./mtplx-descriptor.js');
-    const model = (await listCachedModels()).models.find((row) => `mtplx:${row.repo_id}` === id);
-    if (model?.mtplx_root) {
-      const { getMtplxStatus } = await import('./mtplx-runtime.js');
-      descriptor = await getCachedMtplxDescriptor(model.mtplx_root, await getMtplxStatus());
-    }
-  }
-  const normalized = normalizeLaunchSettings(settings, { includeProgress: true, descriptor });
+  const normalized = normalizeLaunchSettings(settings, { includeProgress: true });
   if (Object.keys(normalized).length === 0) {
     delete launch.byLibraryId[id];
     await patchModelsConfig({ launch });

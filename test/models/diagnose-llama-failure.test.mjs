@@ -306,8 +306,7 @@ describe('diagnoseLlamaFailure', () => {
     });
     assert.equal(result.code, 'unsupported_arch');
     assert.match(result.title, /b13524/);
-    assert.match(result.remediation, /Upgrade will not help/);
-    assert.match(result.remediation, /Update Minnow/);
+    assert.match(result.remediation, /Settings → Updates/);
   });
 
   test('unsupported_arch on a fork points at the fork, not the upstream pin', () => {

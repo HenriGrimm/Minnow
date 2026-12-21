@@ -74,6 +74,8 @@ export interface ChatRepository {
   createOrdinaryRoot(input: { id: string; [key: string]: unknown }, options: {
     projectId: string; profile: ProfileInput;
   }): { chat: ChatShell; profile: ProfileInput & { chatId: string } };
+  compactTranscript(input: { chatId: string; messageId: string; build: (transcript: { messages: any[]; rowIds: number[]; compaction: unknown }) =>
+    { checkpoint: unknown; notice: Record<string, any> & { compaction: Record<string, any> } } | null }): { rowId: number; messageId: string; revision: number; replayed: boolean } | null;
   rewriteHistory(input: { chatId: string; index: number; expectedHistoryDigest: string }): number;
   forkChat(input: { sourceChatId: string; messageId: string; expectedRevision: number;
     chat: { id: string; [key: string]: unknown }; profile: ProfileInput; projectId: string }): {

@@ -28,18 +28,6 @@ export function localModelPhase(
 ): LocalModelPhase {
   if (!activity.available || activity.stale) return IDLE;
 
-  const mtplx = activity.mtplx;
-  if (mtplx) {
-    if (mtplx.activeRequests <= 0) return IDLE;
-    const live = mtplx.live;
-    // Builds without a snapshot only report completed requests.
-    if (!live) return { phase: 'generating', rate: positive(mtplx.latest?.decode_tok_s), progress: null };
-    if (live.phase === 'prompt') {
-      return { phase: 'prompt', rate: positive(live.promptTokS), progress: fraction(live.promptDone, live.promptTotal) };
-    }
-    return { phase: 'generating', rate: positive(live.decodeTokS), progress: null };
-  }
-
   const generating = activity.slots.find((slot) => slot.state === 'generating');
   if (generating) return { phase: 'generating', rate: positive(generating.tokensPerSecond), progress: null };
   const prompt = activity.slots.find((slot) => slot.state === 'prompt');

@@ -187,7 +187,7 @@ async function otherLocalServesBusy(libraryId, deps) {
     (row) =>
       row &&
       isLiveStatus(row.status) &&
-      (['llama-cpp', 'mlx-lm', 'mtplx'].includes(row.runtime)) &&
+      (row.runtime === 'llama-cpp' || row.runtime === 'mlx-lm') &&
       !serveMatchesLibrary(row, libraryId),
   );
   return others.some(

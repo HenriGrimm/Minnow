@@ -90,30 +90,6 @@ after(async () => {
   await rm(home, { recursive: true, force: true });
 });
 
-test('a slow browser receives a full 9 MiB generation replay and its terminal event through the tunnel', async () => {
-  const state = createGenerationState({ providerId: 'mtplx-local', body: {} });
-  const payload = Buffer.alloc(9 * 1024 * 1024, 97);
-  appendChunk(state, payload);
-  markComplete(state);
-  const response = await streamFetch(`/api/generations/${state.id}/stream`);
-  const reader = response.body!.getReader();
-  const chunks: Buffer[] = [];
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(Buffer.from(value));
-      await new Promise((resolve) => setTimeout(resolve, 2));
-    }
-  } finally {
-    await reader.cancel();
-    reader.releaseLock();
-  }
-  const received = Buffer.concat(chunks);
-  assert.equal(received.subarray(0, payload.length).compare(payload), 0);
-  assert.equal(received.subarray(payload.length).toString(), '\n\nevent: end\ndata: {"status":"complete"}\n\n');
-});
-
 test('32 simultaneous streams share one socket; HTTP RPC and channel cancellation stay independent', async () => {
   const responses = await Promise.all(Array.from({ length: 32 }, (_, index) =>
     streamFetch(`/api/live?workspace=project-${index}`)));

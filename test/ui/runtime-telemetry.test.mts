@@ -11,30 +11,16 @@ import {
 } from '../../src/models/runtime-readout';
 
 const base: ServeActivity = { serveId: 's', modelLabel: 'm', libraryId: null, updatedAt: 1, available: true, stale: false, queued: 0, slots: [] };
-const mtplx = (activeRequests: number, live: NonNullable<ServeActivity['mtplx']>['live']): ServeActivity => ({
-  ...base,
-  mtplx: { activeRequests, requestsCompleted: 214, live, latest: { decode_tok_s: 51, prefill_tok_s: 95.8, ttft_s: 0.35, cached_tokens: 85564, prompt_tokens: 85600 } },
-});
 const slot = (overrides: Partial<ServeActivitySlot>): ServeActivitySlot => ({
   id: 0, taskId: 1, state: 'idle', promptProcessed: 0, promptCached: 0, decoded: 0, remaining: null, tokensPerSecond: null,
   contextSize: 32768, contextUsed: 0, ...overrides,
 });
 
 describe('runtimeNow', () => {
-  it('reads MTPLX prefill as prompt progress with its own speed', () => {
-    const now = runtimeNow(mtplx(1, { phase: 'prompt', promptTotal: 46130, promptDone: 18400, promptTokS: 1240, decodeTokS: null, completionTokens: null }));
-    assert.equal(now.label, 'Reading prompt 39%');
-    assert.equal(now.rate, 1240);
-    assert.equal(now.detail, '18.4K of 46.1K');
-  });
 
-  it('reads MTPLX decode with the live rate and token count', () => {
-    const now = runtimeNow(mtplx(1, { phase: 'generating', promptTotal: 46130, promptDone: null, promptTokS: null, decodeTokS: 44.8, completionTokens: 2623 }));
-    assert.deepEqual([now.label, now.rate, now.detail], ['Generating', 44.8, '2.6K tokens']);
-  });
 
   it('is Ready with no live rate when nothing runs', () => {
-    assert.deepEqual([runtimeNow(mtplx(0, null)).label, runtimeNow(mtplx(0, null)).rate], ['Ready', null]);
+    assert.deepEqual([runtimeNow(base).label, runtimeNow(base).rate], ['Ready', null]);
   });
 });
 
@@ -63,9 +49,6 @@ describe('occupancy', () => {
     assert.equal(fullestSlot(view)?.id, 3, 'the slot nearest its limit, busy or not');
   });
 
-  it('counts MTPLX requests instead of slots', () => {
-    assert.deepEqual(occupancy(mtplx(1, null)), { kind: 'requests', active: 1, queued: 0, summary: '1 request active' });
-  });
 
   it('says nothing until the runtime has answered', () => {
     assert.equal(occupancy({ ...base, available: false }), null);
@@ -73,14 +56,6 @@ describe('occupancy', () => {
 });
 
 describe('request figures', () => {
-  it('labels MTPLX figures from the last completed request', () => {
-    const set = lastRequestFigures(mtplx(0, null));
-    assert.deepEqual(set?.figures.map((f) => `${f.label} ${f.value}${f.note ? ` (${f.note})` : ''}`), [
-      'Prompt 95.8 tok/s', 'Generation 51.0 tok/s', 'First token 0.35 s', 'Prompt tokens 85.6K (85.6K cached)', 'Cache hit rate >99.9%',
-    ]);
-    assert.deepEqual(sinceLoadFigures(mtplx(0, null)), [{ label: 'Requests', value: '214' }]);
-  });
-
   it('summarises the last llama.cpp request, counting cached tokens in the prompt', () => {
     const set = lastRequestFigures({
       ...base,
@@ -105,16 +80,6 @@ describe('request figures', () => {
     assert.equal(rate(null, 100), undefined);
   });
 
-  it('uses the inclusive MTPLX prompt total only when the cache count fits', () => {
-    const rate = (prompt_tokens?: number, cached_tokens?: number) => lastRequestFigures({
-      ...base, mtplx: { activeRequests: 0, latest: { prompt_tokens, cached_tokens } },
-    })?.figures.find((f) => f.label === 'Cache hit rate')?.value;
-    assert.equal(rate(100, 75), '75%');
-    assert.equal(rate(100), undefined);
-    assert.equal(rate(undefined, 75), undefined);
-    assert.equal(rate(100, 101), undefined);
-  });
-
   it('averages since load from /metrics, with draft acceptance when speculating', () => {
     const figures = sinceLoadFigures({
       ...base,
@@ -127,11 +92,10 @@ describe('request figures', () => {
     assert.equal(sinceLoadFigures({ ...base, totals: null }), null, 'no --metrics, no averages');
   });
 
-  it('shows the token-weighted rate and number of measured requests for either runtime', () => {
+  it('shows the token-weighted rate and number of measured requests', () => {
     const cacheTotals = { source: 'runtime', promptTokens: 1000, cachedTokens: 90, requests: 2 } as const;
     const rate = { label: 'Cache hit rate', value: '9%', note: '2 requests' };
     assert.deepEqual(sinceLoadFigures({ ...base, cacheTotals, totals: null }), [rate]);
-    assert.deepEqual(sinceLoadFigures({ ...mtplx(0, null), cacheTotals }), [{ label: 'Requests', value: '214' }, rate]);
     assert.deepEqual(sinceLoadFigures({ ...base, cacheTotals: { source: 'runtime', promptTokens: 10, cachedTokens: 0, requests: 1 } }),
       [{ label: 'Cache hit rate', value: '0%', note: '1 request' }]);
     assert.equal(sinceLoadFigures({ ...base, available: false, cacheTotals }), null);

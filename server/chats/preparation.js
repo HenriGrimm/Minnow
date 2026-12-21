@@ -20,7 +20,6 @@ import { escapeGuardMarkers, wrapUntrusted } from '../../src/lib/untrusted.mjs';
 import { isLanProviderBaseUrl } from '../../src/lib/lan-provider-host.mjs';
 import { SUB_AGENT_COMPLETION_GUIDANCE } from '../sub-agents/reporting.js';
 import { withSubAgentReportTool } from './sub-agent-report-tool.js';
-import { MTPLX_LOCAL_ID } from '../../src/models/engine-ids.mjs';
 import { foldersPromptBlock } from '../workspace/folders-prompt.js';
 import { formatBackgroundExitNotices, takeBackgroundExitNotices } from '../terminal/exit-notices.js';
 
@@ -637,13 +636,6 @@ export async function prepareChatExecution({ command, execution, fence, signal }
     const bound = await live.adapters.bindLibraryModel({ providerId: model.providerId, id: model.id }, { signal });
     if (!bound?.providerId || !bound.id || bound.providerId === AGENT_LIBRARY_PROVIDER_ID) throw new ChatContractError('model_unavailable', 'The selected My Models artifact could not be bound to a runtime');
     model.providerId = bound.providerId; model.id = bound.id; model.exactModel = true;
-    if (bound.providerId === MTPLX_LOCAL_ID) {
-      const { support } = await inspectAgentModel({ providerId: bound.providerId, modelId: bound.id }, catalog);
-      if (support.sendCapabilities.reasoningSource === 'mtplx') {
-        assertSupportedModelOptions(model.options, support);
-        sendCapabilities = support.sendCapabilities;
-      }
-    }
   }
   const cwd = scope.canonicalKey;
   const acceptedChat = { ...chat, ...(snapshot.chatSettings ?? {}) };

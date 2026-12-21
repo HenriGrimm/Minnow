@@ -194,7 +194,7 @@ function providerKeepsExtendedSamplers(provider) {
 /**
  * @param {Record<string, unknown>} body
  * @param {{ apiKind?: string, id?: string, supportsExtendedSamplers?: boolean, baseUrl?: string }} provider
- * @param {{ reasoning?: boolean, reasoningAllowedOptions?: string[], reasoningSource?: 'mtplx' } | null | undefined} [modelCapabilities]
+ * @param {{ reasoning?: boolean, reasoningAllowedOptions?: string[] } | null | undefined} [modelCapabilities]
  * @returns {Record<string, unknown>}
  */
 export function sanitizeCompletionBodyForProvider(body, provider, modelCapabilities) {
@@ -209,9 +209,8 @@ export function sanitizeCompletionBodyForProvider(body, provider, modelCapabilit
 
   const next = stripInternalApiMessageFields({ ...body });
   const openCodeGo = isOpenCodeGoBaseUrl(provider.baseUrl);
-  const nativeMtplx = modelCapabilities?.reasoningSource === 'mtplx';
-  const templateKwargsReachModel = nativeMtplx || providerSupportsChatTemplateKwargs(provider);
-  const qwen4 = !nativeMtplx && rewriteQwen4Completion(next, provider, templateKwargsReachModel, modelCapabilities);
+  const templateKwargsReachModel = providerSupportsChatTemplateKwargs(provider);
+  const qwen4 = rewriteQwen4Completion(next, provider, templateKwargsReachModel, modelCapabilities);
   if (!providerKeepsExtendedSamplers(provider) && !(qwen4 && templateKwargsReachModel)) {
     delete next.top_k;
     delete next.min_p;
@@ -221,7 +220,7 @@ export function sanitizeCompletionBodyForProvider(body, provider, modelCapabilit
     delete next.enable_thinking;
   }
 
-  const nano = !nativeMtplx && rewriteNemoChonkNanoCompletion(next, templateKwargsReachModel);
+  const nano = rewriteNemoChonkNanoCompletion(next, templateKwargsReachModel);
   const reasoningSupported =
     nano ||
     (openCodeGo && modelCapabilities == null) ||
@@ -247,7 +246,7 @@ export function sanitizeCompletionBodyForProvider(body, provider, modelCapabilit
   }
 
   const modelId = typeof next.model === 'string' ? next.model : '';
-  if (!nativeMtplx) rewriteGlm53ThinkingBody(next, modelId);
+  rewriteGlm53ThinkingBody(next, modelId);
   if (/^https?:\/\/api\.deepseek\.com(?:\/|$)/i.test(provider.baseUrl ?? '')) {
     delete next.reasoning;
   }

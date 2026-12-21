@@ -10,8 +10,7 @@ export function streamContextUsage(prompt, { usage, runtime }) {
   // Some CLI handoffs cover several requests. Their billed total isn't a window.
   const request = usage?.last_request_usage === undefined ? usage : usage.last_request_usage;
   const input = count(request?.prompt_tokens);
-  const output = count(request?.completion_tokens) ?? count(runtime?.mtplx_progress?.completion_tokens)
-    ?? count(runtime?.timings?.predicted_n);
+  const output = count(request?.completion_tokens) ?? count(runtime?.timings?.predicted_n);
   const progress = runtime?.prompt_progress;
   const total = count(progress?.total);
   const estimatedOutput = count(runtime?.output_tokens_estimate) ?? 0;

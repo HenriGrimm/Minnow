@@ -325,6 +325,40 @@ test('Codex compacts on measured occupancy plus pending tool results, despite a 
   assert.deepEqual(checkpoints, [3]);
 });
 
+test('API providers compact on measured prompt usage when the local estimate runs low', async () => {
+  // Agent CLIs (Claude Code) and dense tokenizers report far more prompt
+  // tokens than the local estimate; the measured size must trigger compaction.
+  const messages: TranscriptMessage[] = [{ role: 'user', content: 'Review the source files.' }];
+  for (let i = 0; i < 12; i++) {
+    messages.push(
+      { role: 'assistant', content: '', tool_calls: [{ ...call, id: `prior-${i}` }] },
+      { role: 'tool', tool_call_id: `prior-${i}`, content: 'export const value = 123456789;\n'.repeat(200) },
+    );
+  }
+  const window = 100_000;
+  assert.ok(estimateApiMessagesTokens(messages as ApiMessage[]) < window * 0.5);
+  const checkpoints: number[] = [];
+  let requests = 0;
+  const adapters = deps(async (_provider, body) => {
+    requests++;
+    if (requests === 3) return response({ content: 'Finished.' });
+    const prompt = requests === 1 ? window * 0.5 : window * 0.95;
+    void body;
+    return response({ tool_calls: [{ ...call, id: `read-${requests}` }] }, 'tool_calls', {
+      usage: { prompt_tokens: prompt, completion_tokens: 50 },
+    });
+  });
+  adapters.resolveModelContextLimit = () => window;
+  const result = await runHeadlessSharedTurn({
+    ...options(adapters),
+    model: { providerId: 'claude-code-cli', id: 'measured-compaction-regression' },
+    messages,
+    onEvent: event => { if (event.type === 'context_compaction') checkpoints.push(requests); },
+  });
+  assert.equal(result.assistantFinal, 'Finished.');
+  assert.deepEqual(checkpoints, [2]);
+});
+
 test('wall clock timeout aborts the active generation transport', async () => {
   let aborted = false;
   const result = await runHeadlessSharedTurn({ ...options(deps(async (_provider, _body, signal) => {

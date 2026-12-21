@@ -703,25 +703,30 @@ describe('syncComposerReasoningEffortFromActiveChat', () => {
     assert.ok(!thinkingControl?.classList.contains('hidden'));
   });
 
-  test('MTPLX Qwen shows its advertised levels and renders older High selections as Extra high', () => {
+  test('Muse Glimmer uses four always-on efforts even with an old binary catalog', async () => {
     setupDom();
+    const modelId = 'mlx:lmstudio-community/Muse-Glimmer-1.5-30B-MLX-4bit';
     const providerId = 'minnow-library';
-    const modelId = 'mtplx:Fixture/Qwen3.8';
-    const chat = seedChat({ providerId, modelId, thinkingMode: 'on' });
+    const chat = seedChat({ providerId, modelId, reasoningEffort: 'off' });
     modelCache.set(encodeModelSelectKey(providerId, modelId), {
-      id: modelId,
-      reasoning: { source: 'mtplx', allowed_options: ['off', 'on', 'low', 'medium', 'xhigh'], default: 'medium' },
+      id: modelId, type: 'llm', reasoning: { allowed_options: ['off', 'on'], default: 'on' },
     });
-    assert.equal(getComposerReasoningState().label, 'Medium');
-    assert.deepEqual(getComposerReasoningState().choices.map((choice) => choice.value), ['inherit', 'off', 'low', 'medium', 'xhigh']);
-
-    chat.reasoningEffort = 'high';
     initThinkingControl();
     initComposerReasoningEffort();
     syncComposerReasoningEffortFromActiveChat();
+    const levels = ['low', 'medium', 'high', 'xhigh'] as const;
+    assert.deepEqual(getComposerReasoningState().choices.map(choice => choice.value), ['inherit', ...levels]);
     assert.equal(getComposerReasoningState().label, 'Extra high');
-    assert.equal(getComposerReasoningState().selected, 'xhigh');
-    assert.equal(chat.reasoningEffort, 'high');
+    const { modelOptionSupport } = await import('../../server/chats/model-selection.js');
+    const caps = modelOptionSupport({ id: modelId }).sendCapabilities;
+    assert.deepEqual(caps.reasoningAllowedOptions, levels);
+    assert.equal(caps.reasoningDefault, 'xhigh');
+    for (const level of levels) {
+      setComposerReasoningChoice(level);
+      assert.equal(chat.reasoningEffort, level);
+      const patch = reasoningEffortToCompletionBody(level, 'openai-v1', caps, undefined, modelId);
+      assert.deepEqual(patch.body.chat_template_kwargs, { reasoning_effort: level });
+    }
   });
 
   test('GLM-5.3 shows Low/High/Max only, hides the brain Off toggle, defaults to Max', () => {

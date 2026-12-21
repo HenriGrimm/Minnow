@@ -125,7 +125,7 @@
         "Install or write a skill"
       ],
       "section": "Chat",
-      "hash": "cb29edf0b4932520bfa5c3b2c1921c0cd652cdcbd097aebfcd6d2bc13501c8f7"
+      "hash": "77b3cbb896ec5399ccf3ca49db4c15579d5defa9a9986fcca14607aa6a8e40ce"
     },
     {
       "path": "documentation/manual/chat/factory.md",
@@ -175,13 +175,14 @@
         "Local server",
         "Load settings",
         "Recommended settings for a model family",
+        "Update a model engine",
         "Providers and subscriptions",
         "Routing",
         "Model pools",
         "Usage and cost"
       ],
       "section": "Apps",
-      "hash": "b8db273a06cc4c2e4d0f66d50554135abbddf6acf8d7c8a30f90fa9995587ad0"
+      "hash": "ed0ddb7120cbba75af3f8666c034582493d1272550badba07530217e73056c4c"
     },
     {
       "path": "documentation/manual/apps/issues.md",

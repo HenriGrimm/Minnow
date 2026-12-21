@@ -12,6 +12,8 @@ import {
   ensureQwen38ReasoningAllowedOptions,
   inferReasoningOptionsFromModelId,
   nemoChonkNanoReasoning,
+  isMuseGlimmerModelId,
+  GLIMMER_REASONING_OPTIONS,
   isGlm53ModelId,
   isQwen38ModelId,
   isQwen4ModelId,
@@ -143,9 +145,8 @@ function reasoningCatalogFromRow(
   const allowedRaw = Array.isArray(block.allowed_options)
     ? block.allowed_options
     : [];
-  const familyId = block.source === 'mtplx' ? undefined : row.id;
-  const allowed = normalizeReasoningAllowedOptions(allowedRaw, familyId);
-  const def = normalizeReasoningCatalogValue(block.default, familyId);
+  const allowed = normalizeReasoningAllowedOptions(allowedRaw, row.id);
+  const def = normalizeReasoningCatalogValue(block.default, row.id);
   const reasoningOnDefault = def !== undefined && def !== 'off';
   const reasoning =
     allowed.length > 0 ? true : reasoningOnDefault ? true : def === 'off' ? false : null;
@@ -192,24 +193,25 @@ export function catalogCapabilitiesFromRow(
   const resolvedApi = row.api ?? apiKind;
   const contextLength = contextLengthFromModelRow(row) ?? null;
   const vision = catalogRowHasVision(row);
-  const reasoningCaps = reasoningCatalogFromRow(row);
+  const reasoningCaps = isMuseGlimmerModelId(row.id)
+    ? { reasoning: true, reasoningAllowedOptions: [...GLIMMER_REASONING_OPTIONS], reasoningDefault: 'xhigh' as const }
+    : reasoningCatalogFromRow(row);
   let reasoningAllowedOptions = reasoningCaps.reasoningAllowedOptions;
-  const nativeMtplx = row.reasoning?.source === 'mtplx';
-  const qwen4 = !nativeMtplx && isQwen4ModelId(row.id) &&
+  const qwen4 = isQwen4ModelId(row.id) &&
     (!resolvedApi || resolvedApi === 'openai-v1' || resolvedApi === 'lm-studio-v0');
-  if (!nativeMtplx && (!reasoningAllowedOptions || reasoningAllowedOptions.length === 0)) {
+  if (!reasoningAllowedOptions || reasoningAllowedOptions.length === 0) {
     const inferred = inferReasoningOptionsFromModelId(row.id, resolvedApi);
     if (inferred.length > 0) {
       reasoningAllowedOptions = inferred;
     }
   }
-  if (!nativeMtplx && isQwen38ModelId(row.id)) {
+  if (isQwen38ModelId(row.id)) {
     reasoningAllowedOptions = ensureQwen38ReasoningAllowedOptions(
       row.id,
       reasoningAllowedOptions ?? [],
     );
   }
-  if (!nativeMtplx && isGlm53ModelId(row.id)) {
+  if (isGlm53ModelId(row.id)) {
     reasoningAllowedOptions = ensureGlm53ReasoningAllowedOptions(
       row.id,
       reasoningAllowedOptions ?? [],
@@ -228,23 +230,21 @@ export function catalogCapabilitiesFromRow(
     tools: null,
     streaming: null,
     grammar: null,
-    reasoning: nativeMtplx ? Boolean(reasoningAllowedOptions?.some((level) => level !== 'off'))
-      : reasoningCaps.reasoning ?? (reasoningAllowedOptions?.length ? true : null),
-    ...(nativeMtplx ? { reasoningSource: 'mtplx' as const } : {}),
+    reasoning: reasoningCaps.reasoning ?? (reasoningAllowedOptions?.length ? true : null),
     reasoningAllowedOptions:
       reasoningAllowedOptions?.length
         ? reasoningAllowedOptions
         : usesAdaptiveAnthropicThinking
           ? (['off', 'low', 'medium', 'high'] as const)
           : reasoningAllowedOptions,
-    reasoningDefault: nativeMtplx ? reasoningCaps.reasoningDefault : qwen4
+    reasoningDefault: qwen4
       ? qwen4ReasoningDefault(reasoningAllowedOptions, row.reasoning?.default)
       : resolveCatalogReasoningDefault(
       row.id,
       reasoningAllowedOptions,
       reasoningCaps.reasoningDefault,
     ),
-    ...(!nativeMtplx && nemoChonkNanoReasoning(row.id, resolvedApi)),
+    ...nemoChonkNanoReasoning(row.id, resolvedApi),
     ...(isMiniMax ? { reasoningThinkingEnabledValue: 'adaptive' as const } : {}),
     ...(usesAdaptiveAnthropicThinking ? { reasoningThinkingEnabledValue: 'adaptive' as const } : {}),
     contextLength,
@@ -345,7 +345,10 @@ function withFamilyReasoningLevels(
   modelId: string,
   caps: ModelCapabilities,
 ): ModelCapabilities {
-  return caps.reasoningSource === 'mtplx' ? caps : withGlm53ReasoningLevels(modelId, withQwen38ReasoningLevels(modelId, caps));
+  if (isMuseGlimmerModelId(modelId)) {
+    return { ...caps, reasoning: true, reasoningAllowedOptions: [...GLIMMER_REASONING_OPTIONS], reasoningDefault: 'xhigh' };
+  }
+  return withGlm53ReasoningLevels(modelId, withQwen38ReasoningLevels(modelId, caps));
 }
 
 // ── Resolve ──────────────────────────────────────────────────────────────────
@@ -365,6 +368,7 @@ export function resolveSendCapabilities(
 
   const row = findModelCacheRow(pid, mid);
   if (!row) {
+    if (isMuseGlimmerModelId(mid)) return { ...assumedReasoningCapabilities([...GLIMMER_REASONING_OPTIONS]), reasoningDefault: 'xhigh' };
     if (isGlm53ModelId(mid)) return glm53AssumedCapabilities();
     if (isQwen38ModelId(mid)) return assumedReasoningCapabilities([...QWEN38_REASONING_OPTIONS]);
     if (isQwen4ModelId(mid) && (apiKind === 'lm-studio-v0' || pid === 'lm-studio-local')) {
@@ -379,11 +383,11 @@ export function resolveSendCapabilities(
   const fromCatalog = catalogCapabilitiesFromRow(row, kind);
   const cached = row.capabilities;
   const familyId =
-    isGlm53ModelId(mid) || isQwen38ModelId(mid) ? mid : row.id;
+    isMuseGlimmerModelId(mid) || isGlm53ModelId(mid) || isQwen38ModelId(mid) ? mid : row.id;
 
   if (!cached) return withFamilyReasoningLevels(familyId, fromCatalog);
 
-  if (fromCatalog.reasoningSource !== 'mtplx' && isQwen4ModelId(row.id)
+  if (isQwen4ModelId(row.id)
       && (!kind || kind === 'openai-v1' || kind === 'lm-studio-v0')
       && (!row.api || row.api === 'openai-v1' || row.api === 'lm-studio-v0')) {
     return {
@@ -394,11 +398,10 @@ export function resolveSendCapabilities(
     };
   }
 
-  if (fromCatalog.reasoningSource === 'mtplx' || row.reasoning?.allowed_options?.length) {
+  if (Array.isArray(row.reasoning?.allowed_options) && row.reasoning.allowed_options.length > 0) {
     return withFamilyReasoningLevels(familyId, {
       ...cached,
       reasoning: fromCatalog.reasoning,
-      reasoningSource: fromCatalog.reasoningSource,
       reasoningAllowedOptions: fromCatalog.reasoningAllowedOptions,
       reasoningDefault: fromCatalog.reasoningDefault,
       sources: { ...cached.sources, reasoning: 'catalog' },
@@ -472,15 +475,15 @@ export function mergeModelCapabilities(
   preferProbe('tools', catalog.tools);
   preferProbe('streaming', catalog.streaming);
   preferProbe('grammar', catalog.grammar);
-  if (catalog.reasoningSource !== 'mtplx') preferProbe('reasoning', catalog.reasoning);
-  if (catalog.reasoningSource === 'mtplx' || row.reasoning?.allowed_options?.length) {
+  preferProbe('reasoning', catalog.reasoning);
+  if (Array.isArray(row.reasoning?.allowed_options) && row.reasoning.allowed_options.length > 0) {
     merged.reasoningAllowedOptions = [...(catalog.reasoningAllowedOptions ?? [])];
   } else if (fromFile.reasoningAllowedOptions?.length) {
     merged.reasoningAllowedOptions = [...fromFile.reasoningAllowedOptions];
   } else if (catalog.reasoningAllowedOptions?.length) {
     merged.reasoningAllowedOptions = [...catalog.reasoningAllowedOptions];
   }
-  if (catalog.reasoningSource === 'mtplx' || row.reasoning?.allowed_options?.length) {
+  if (Array.isArray(row.reasoning?.allowed_options) && row.reasoning.allowed_options.length > 0) {
     merged.reasoningDefault = catalog.reasoningDefault;
   } else if (fromFile.reasoningDefault) {
     merged.reasoningDefault = fromFile.reasoningDefault;

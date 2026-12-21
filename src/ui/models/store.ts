@@ -585,13 +585,12 @@ export async function loadModel(
     return serve;
   }
 
-  if (engine === 'mlx-lm' || engine === 'mtplx') {
+  if (model.format === 'MLX') {
     if (!model.path) throw new Error('No MLX snapshot directory resolved for this model.');
     const serve = await startModelServe({
       modelPath: model.path,
-      runtime: engine,
-      mtplx: engine === 'mtplx' ? saved?.mtplx : undefined,
-      modelLabel: engine === 'mtplx' ? model.repoId : model.path,
+      runtime: 'mlx-lm',
+      modelLabel: model.path,
       libraryId: model.id,
       quant: model.quant || undefined,
       weightsGb: model.sizeBytes / 1024 ** 3,
@@ -694,9 +693,8 @@ export async function retryServe(serve: ServeRecord): Promise<ServeRecord> {
   if (model) return loadModel(model, settingsForServeRetry(serve));
   const next = await startModelServe({
     modelPath: serve.modelPath,
-    runtime: (serve.runtime as 'llama-cpp' | 'mlx-lm' | 'mtplx' | 'ollama' | 'lm-studio') || 'llama-cpp',
+    runtime: (serve.runtime as 'llama-cpp' | 'mlx-lm' | 'ollama' | 'lm-studio') || 'llama-cpp',
     modelLabel: serve.modelLabel,
-    mtplx: serve.mtplxSettings,
     llama: settingsForServeRetry(
       serve,
       (serve.llamaSettings as LlamaServeSettings | null | undefined) ?? {},
@@ -772,13 +770,12 @@ function trackDownload(job: DownloadJob): void {
 export async function downloadModel(
   repoId: string,
   quant?: string,
-  options?: { engine?: 'mtplx'; format?: ModelDownloadFormat; sizeBytes?: number; filename?: string },
+  options?: { format?: ModelDownloadFormat; sizeBytes?: number; filename?: string },
 ): Promise<DownloadJob> {
   const job = await startModelDownload({
     repoId,
     quant,
     format: options?.format,
-    engine: options?.engine,
     sizeBytes: options?.sizeBytes,
     filename: options?.filename,
   });

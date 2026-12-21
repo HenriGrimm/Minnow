@@ -21,7 +21,7 @@
   const page = new DOMParser().parseFromString(html, 'text/html').querySelector('#modelsView');
   document.body.append(page);
   page.classList.add('is-open', 'is-inspector-hidden');
-  const mtplx = { id: 'mtplx', supported: true, installed: true, version: '2.12.0', description: 'Apple Silicon inference', reason: null };
+
   window.WebSocket = class {
     static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
     readyState = 0;
@@ -39,8 +39,8 @@
     ] });
     if (url === '/api/models/llama-runtime') return Response.json({ installedVersion: 'b10448', pinnedVersion: 'b10448', engineId: 'upstream', variant: 'metal', preferredVariant: 'metal', installableVariants: ['metal'], installable: true });
     if (url === '/api/models/serve') return Response.json({ serves: [] });
-    if (url === '/api/servers') return Response.json({ servers: [mtplx, { id: 'mlx-lm', description: 'Metal-native inference for MLX weights.', installed: false, supported: true, installable: true }] });
-    if (url === '/api/models/mtplx/runtime?refresh=1') { mtplx.version = '2.12.3'; return Response.json(mtplx); }
+    if (url === '/api/servers') return Response.json({ servers: [{ id: 'mlx-lm', description: 'Metal-native inference for MLX weights.', installed: false, supported: true, installable: true }] });
+
     throw new Error('Unexpected fixture request: ' + url);
   };
   function navigate(section) {

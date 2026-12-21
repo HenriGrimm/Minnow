@@ -70,7 +70,7 @@ const REPLY_STARTS = [
   "I'd be"
 ];
 const HARMONY_MARKER_RE = new RegExp(
-  "<\\|channel\\|>(analysis|commentary|final)|<\\|start\\|>(?:assistant|system|user|tool)?|<\\|constrain\\|>\\s*\\w*|<\\|message\\|>|<\\|end\\|>|<\\|return\\|>|<\\|call\\|>"
+  "<\\|channel\\|>(analysis|commentary|final)|<\\|start\\|>(?:assistant|system|user|tool)?|<\\|constrain\\|>\\s*\\w*|<\\|message\\|>|<\\|end\\|>|<\\|return\\|>|<\\|call\\|>|<\\|eo[mt]\\|>"
 );
 const HARMONY_MARKERS = [
   "<|channel|>analysis",
@@ -86,7 +86,9 @@ const HARMONY_MARKERS = [
   "<|message|>",
   "<|end|>",
   "<|return|>",
-  "<|call|>"
+  "<|call|>",
+  "<|eom|>",
+  "<|eot|>"
 ];
 const HARMONY_MAX_MARKER_LEN = Math.max(...HARMONY_MARKERS.map((marker) => marker.length));
 function normalizeThinkingMarkup(text) {
@@ -210,7 +212,32 @@ function parseThinkBlock(text) {
     reply: match[2].trim()
   };
 }
+// Older transcripts lost the recipient separators during streaming. Only
+// recover a flattened header when a Glimmer end marker corroborates it.
+export function splitGlimmerTranscript(text) {
+  if (!/^\s*(?:<\|start\|>assistant\s*)?to=(?:self|commentary|user)/.test(text)) return null;
+  if (text.includes("<|message|>")) {
+    const router = new HarmonyChannelRouter();
+    const parts = [...router.feed(text), ...router.flush()];
+    if (!router.seenHarmony) return null;
+    const join = thinking => parts.filter(part => part[1] === thinking).map(part => part[0]).join("").trim();
+    const thought = join(true);
+    return { thinking: thought ? [thought] : [], reply: join(false) };
+  }
+  if (!/<\|eo[mt]\|>/.test(text)) return null;
+  const parts = text.trim().split(/<\|eo[mt]\|>/);
+  const thinking = [];
+  const replies = [];
+  for (const part of parts) {
+    const body = part.trim().replace(/^<\|start\|>assistant\s*/, "");
+    if (body.startsWith("to=self")) thinking.push(body.slice(7).trim());
+    else if (body) replies.push(body.replace(/^to=(?:commentary|user)/, "").trim());
+  }
+  return { thinking, reply: replies.join("\n\n") };
+}
 function extractInlineThinkingFromContent(text) {
+  const glimmer = text && splitGlimmerTranscript(text);
+  if (glimmer) return glimmer;
   if (!text) {
     return { thinking: [], reply: "" };
   }
@@ -611,6 +638,9 @@ function harmonySuffixHoldLen(text) {
 class HarmonyChannelRouter {
   buffer = "";
   seenHarmony = false;
+  // Glimmer starts with a recipient instead of a channel. mlx-lm supplies
+  // actual tool calls separately, leaving the recipient in the text stream.
+  recipientPending = true;
   channel = null;
   inMessage = false;
   /** Commentary-channel text (tool-call headers + JSON) for post-stream parsing. */
@@ -653,6 +683,7 @@ class HarmonyChannelRouter {
   handleMarker(match) {
     const marker = match[0];
     this.seenHarmony = true;
+    this.recipientPending = marker === "<|start|>assistant";
     if (marker.startsWith("<|channel|>")) {
       this.channel = match[1] ?? null;
       if (this.channel === "commentary") this.commentaryParseText += marker;
@@ -665,16 +696,39 @@ class HarmonyChannelRouter {
       return;
     }
     this.inMessage = false;
-    if (marker === "<|end|>" || marker === "<|return|>" || marker === "<|call|>") {
+    if (marker === "<|eom|>" || marker === "<|eot|>" || marker === "<|end|>" || marker === "<|return|>" || marker === "<|call|>") {
       this.channel = null;
     }
   }
   drain(final) {
     const out = [];
     while (true) {
+      if (this.recipientPending) {
+        const header = this.buffer.trimStart();
+        const recipient = /^to=([\w.-]{1,128})<\|message\|>/.exec(header);
+        if (recipient) {
+          this.recipientPending = false;
+          this.seenHarmony = true;
+          const name = recipient[1];
+          this.channel = name === "self" ? "analysis" : "final";
+          this.inMessage = ["self", "user", "commentary"].includes(name);
+          this.buffer = header.slice(recipient[0].length);
+          continue;
+        }
+        // Withhold split recipient headers, but never buffer ordinary prose.
+        const partial = /^to=[\w.-]{0,128}(.*)$/s.exec(header);
+        if (!final && this.buffer.length < 160 &&
+            ("to=".startsWith(header) || (partial && "<|message|>".startsWith(partial[1])))) return out;
+        this.recipientPending = false;
+      }
       const match = HARMONY_MARKER_RE.exec(this.buffer);
       if (!match) {
         break;
+      }
+      if (!final && match[0] === "<|start|>" && "<|start|>assistant".startsWith(this.buffer.slice(match.index))) {
+        this.appendText(out, this.buffer.slice(0, match.index));
+        this.buffer = this.buffer.slice(match.index);
+        return out;
       }
       this.appendText(out, this.buffer.slice(0, match.index));
       this.handleMarker(match);

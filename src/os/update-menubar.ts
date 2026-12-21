@@ -78,14 +78,14 @@ export function initUpdateMenubarPill(slot: HTMLElement, center: UpdateCenter = 
     });
     renderPanel = () => {
       summary.textContent = updateSummary(center);
-      check.disabled = center.state.cliChecking || center.state.appChecking || center.state.app?.state === 'checking'
-        || (center.state.cliRestricted && !center.state.app?.supported);
-      check.textContent = center.state.cliChecking || center.state.appChecking ? 'Checking…' : 'Check';
+      check.disabled = center.state.checking || center.state.appChecking || center.state.app?.state === 'checking'
+        || (center.state.restricted && !center.state.app?.supported);
+      check.textContent = center.state.checking || center.state.appChecking ? 'Checking…' : 'Check';
       rows.render();
       reposition();
     };
     renderPanel();
-    void center.checkCli();
+    void center.checkComponents();
     return true;
   }
 

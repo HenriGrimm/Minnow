@@ -3,7 +3,7 @@
  *
  * I/O-free and DOM-free so the sidebar model card (MIN-1289) and Local Server
  * (MIN-1291) read the same telemetry the same way. llama.cpp reports slots,
- * MTPLX reports requests, and mlx-lm reports only what Minnow's own stream sees.
+ * mlx-lm reports only what Minnow's own stream sees.
  */
 
 import type { ServeActivity, ServeActivitySlot } from './api-client';
@@ -46,20 +46,17 @@ export function runtimeNow(activity: ServeActivity | undefined, overlay: InFligh
   if (phase === 'idle') {
     return { phase, label: activity.stale ? 'No response from server' : 'Ready', rate: null, detail: null, progress: null };
   }
-  const live = activity.mtplx?.live;
   if (phase === 'prompt') {
     const percent = progress == null ? null : Math.min(99, Math.floor(progress * 100));
     let detail: string | null = null;
-    if (live?.promptDone != null && live.promptTotal) detail = `${formatTokens(live.promptDone)} of ${formatTokens(live.promptTotal)}`;
-    else if (overlay && overlayMatchesActivity(activity, overlay) && overlay.total > 0) detail = `${formatTokens(overlay.processed)} of ${formatTokens(overlay.total)}`;
+    if (overlay && overlayMatchesActivity(activity, overlay) && overlay.total > 0) detail = `${formatTokens(overlay.processed)} of ${formatTokens(overlay.total)}`;
     else {
       const processed = activity.slots.find((slot) => slot.state === 'prompt')?.promptProcessed;
       if (processed) detail = `${formatTokens(processed)} tokens`;
     }
     return { phase, label: percent == null ? 'Reading prompt' : `Reading prompt ${percent}%`, rate: positiveRate(rate), detail, progress };
   }
-  const decoded = live?.completionTokens
-    ?? activity.slots.filter((slot) => slot.state === 'generating').reduce((sum, slot) => sum + slot.decoded, 0);
+  const decoded = activity.slots.filter((slot) => slot.state === 'generating').reduce((sum, slot) => sum + slot.decoded, 0);
   return { phase, label: 'Generating', rate: positiveRate(rate), detail: decoded ? `${formatTokens(decoded)} tokens` : null, progress: null };
 }
 
@@ -112,16 +109,11 @@ function slotView(slot: ServeActivitySlot): SlotView {
 
 /**
  * How much of the serve is in use. llama.cpp (and the synthesized mlx-lm slot)
- * report slots; MTPLX reports active and queued requests.
+ * report slots.
  */
 export function occupancy(activity: ServeActivity | undefined): Occupancy | null {
   if (!activity?.available) return null;
   const queued = Math.max(0, Math.trunc(activity.queued ?? 0));
-  if (activity.mtplx) {
-    const active = Math.max(0, activity.mtplx.activeRequests);
-    const parts = [active ? `${active} ${active === 1 ? 'request' : 'requests'} active` : 'No requests', queuedText(queued)];
-    return { kind: 'requests', active, queued, summary: parts.filter(Boolean).join(' · ') };
-  }
   if (!activity.slots.length) return null;
   const slots = activity.slots.map(slotView);
   const busy = slots.filter((slot) => slot.state !== 'idle').length;
@@ -184,17 +176,6 @@ function cacheHitRate(cached: number | null | undefined, total: number | null | 
 /** The most recently finished request, or null before the first one. */
 export function lastRequestFigures(activity: ServeActivity | undefined): { finishedAt: number | null; figures: RuntimeFigure[] } | null {
   if (!activity?.available) return null;
-  if (activity.mtplx) {
-    const latest = activity.mtplx.latest;
-    if (!latest) return null;
-    const figures: RuntimeFigure[] = [
-      { label: 'Prompt', value: formatTokS(latest.prefill_tok_s) ?? dash },
-      { label: 'Generation', value: formatTokS(latest.decode_tok_s) ?? dash },
-      { label: 'First token', value: latest.ttft_s != null && Number.isFinite(latest.ttft_s) ? `${latest.ttft_s.toFixed(2)} s` : dash },
-      ...requestTokenFigures(latest.prompt_tokens, latest.cached_tokens, latest.completion_tokens),
-    ];
-    return { finishedAt: null, figures };
-  }
   const last = activity.lastRequest;
   if (!last) return null;
   const total = last.promptTokens != null && last.cachedTokens != null ? last.promptTokens + last.cachedTokens : null;
@@ -213,12 +194,7 @@ export function sinceLoadFigures(activity: ServeActivity | undefined): RuntimeFi
   if (!activity?.available) return null;
   const figures: RuntimeFigure[] = [];
   const { totals, cacheTotals } = activity;
-  if (activity.mtplx) {
-    const completed = Number(activity.mtplx.requestsCompleted);
-    if (Number.isFinite(completed) && completed >= 0) {
-      figures.push({ label: 'Requests', value: completed.toLocaleString('en-US') });
-    }
-  } else if (totals && (totals.promptTokens > 0 || totals.generatedTokens > 0)) {
+  if (totals && (totals.promptTokens > 0 || totals.generatedTokens > 0)) {
     figures.push(
       { label: 'Prompt', value: formatTokS(totals.promptSeconds > 0 ? totals.promptTokens / totals.promptSeconds : null) ?? dash, note: 'average' },
       { label: 'Generation', value: formatTokS(totals.generatedSeconds > 0 ? totals.generatedTokens / totals.generatedSeconds : null) ?? dash, note: 'average' },

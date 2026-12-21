@@ -17,7 +17,6 @@ import {
   getServeActivity,
   listServeActivity,
   llamaCacheTotals,
-  mtplxCacheTotals,
   normalizeSlots,
   observeRequests,
   parseLlamaCppDeferred,
@@ -366,45 +365,6 @@ describe('observeRequests', () => {
     // The same idle slot on the next poll is not summarised twice.
     const again = observeRequests([done(3, 800, 40, 100), busyOther], tracker, 800, null, null);
     assert.equal(again.finishedAt, 400);
-  });
-});
-
-describe('MTPLX cache totals', () => {
-  it('uses the inclusive lifetime counters across history rollover and snapshot outages', () => {
-    const lifetime = { prompt_tokens_total: 10000, cached_tokens_total: 8123, requests_total: 150 };
-    const mtplx = { requestsCompleted: 150, lifetime, recent: [{ prompt_tokens: 100, cached_tokens: 0 }] };
-    const cacheTotals = mtplxCacheTotals(mtplx);
-    assert.deepEqual(cacheTotals, { source: 'runtime', promptTokens: 10000, cachedTokens: 8123, requests: 150 });
-    assert.equal(mtplxCacheTotals({ ...mtplx, lifetime: undefined, requestsCompleted: 151 }, { mtplx, cacheTotals }), cacheTotals);
-    const reset = { prompt_tokens_total: 100, cached_tokens_total: 0, requests_total: 1 };
-    assert.deepEqual(mtplxCacheTotals({ lifetime: reset }, { mtplx, cacheTotals }),
-      { source: 'runtime', promptTokens: 100, cachedTokens: 0, requests: 1 });
-  });
-
-  const poll = (requestsCompleted, recent, previous) => {
-    const mtplx = { requestsCompleted, recent, latest: recent.at(-1) };
-    return { mtplx, cacheTotals: mtplxCacheTotals(mtplx, previous) };
-  };
-
-  it('counts overlapping histories once even when the health count lags metrics', () => {
-    const a = { request_id: 'a', prompt_tokens: 100, cached_tokens: 90 };
-    const b = { request_id: 'b', prompt_tokens: 900, cached_tokens: 0 };
-    const c = { request_id: 'c', prompt_tokens: 500, cached_tokens: 500 };
-    const first = poll(0, [a]);
-    assert.deepEqual(first.cacheTotals, { source: 'sampled', promptTokens: 100, cachedTokens: 90, requests: 1 });
-    const next = poll(2, [a, b, c], first);
-    assert.deepEqual(next.cacheTotals, { source: 'sampled', promptTokens: 1500, cachedTokens: 590, requests: 3 });
-    assert.equal(poll(3, [b, c], next).cacheTotals, next.cacheTotals);
-    assert.equal(poll(0, [], next).cacheTotals, null);
-  });
-
-  it('uses completed count deltas without IDs and ignores missing or invalid counts', () => {
-    const row = { prompt_tokens: 500, cached_tokens: 100 };
-    const first = poll(1, [row]);
-    const next = poll(4, [row, row, { prompt_tokens: 20 }, { prompt_tokens: 20, cached_tokens: 30 }], first);
-    assert.deepEqual(next.cacheTotals, { source: 'sampled', promptTokens: 1000, cachedTokens: 200, requests: 2 });
-    assert.equal(poll(4, [row], next).cacheTotals, next.cacheTotals);
-    assert.deepEqual(poll(1, [row], next).cacheTotals, first.cacheTotals);
   });
 });
 

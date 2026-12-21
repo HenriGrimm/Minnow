@@ -1,4 +1,3 @@
-import { renderModelEngineSettings } from './mtplx-load';
 import {
   getLibrarySamplerForId,
   loadLibraryInferencePrefs,
@@ -21,7 +20,6 @@ import {
 } from '../../models/api-client';
 import { resolveLlamaDeviceInventory, type LlamaGpuDevice } from '../../models/llama-devices.mjs';
 import { mlxLoadedWithRows } from '../../models/mlx-loaded-with';
-import { mtplxHostLabel, mtplxLoadedWithRows } from '../../models/mtplx-loaded-with';
 import { applyModelSamplerPreset, recommendedSamplerFamily } from '../../models/sampler-presets';
 import type { SamplerPreset } from '../../agents/sampler-types';
 import { buildSamplerFieldInputs } from '../settings-sampler-fields';
@@ -242,7 +240,6 @@ function persistDraft(model: LibraryModel, next: LlamaServeSettings): void {
         libraryId: model.id,
         settings: {
           engine: saved?.engine,
-          mtplx: saved?.mtplx,
           lastLoadMs: saved?.lastLoadMs,
           lastWeightsBytes: saved?.lastWeightsBytes,
           ...payload,
@@ -315,7 +312,6 @@ function renderLoadTab(model: LibraryModel, body: HTMLElement, chrome: LoadChrom
     tabsHost: chrome.tabsHost,
     advancedBadge: chrome.tabCount,
   });
-  if (renderModelEngineSettings(model, basic, render, advanced, chrome.engineHost)) return;
   const serve = serveForModel(model);
   const load = getModelsState().loads.find((l) => l.modelId === model.id && !l.error);
   if (load) basic.appendChild(loadProgressBlock(load));
@@ -324,6 +320,11 @@ function renderLoadTab(model: LibraryModel, body: HTMLElement, chrome: LoadChrom
     if (failure) basic.appendChild(failure);
   }
 
+  if (model.format === 'MLX') {
+    basic.append(el('p', 'models-muted', 'MLX loads this snapshot with its runtime defaults.'));
+    advanced.append(el('p', 'models-muted', 'This engine uses its runtime defaults.'));
+    return;
+  }
   ensureLlamaVariant();
   const facts = ensureGgufGeometry(model);
   renderLoadConsole(
@@ -488,27 +489,10 @@ function appendMlxLoadedWithBlock(
   body.appendChild(block);
 }
 
-function appendMtplxLoadedWithBlock(body: HTMLElement, serve: ServeRecord): void {
-  const block = el('section', 'models-inspector__block');
-  block.append(
-    el('h3', 'models-block__label', 'Loaded with'),
-  );
-  const list = el('dl', 'models-info-list');
-  list.appendChild(infoRow('Server owner', mtplxHostLabel(serve)));
-  if (serve.mtplxVersion) list.appendChild(infoRow('Runtime version', serve.mtplxVersion));
-  for (const row of mtplxLoadedWithRows(serve.mtplxSettings)) list.appendChild(infoRow(row.label, row.value));
-  block.appendChild(list);
-  body.append(block);
-}
-
 function appendRuntimeSnapshot(body: HTMLElement, serve: ServeRecord, model: LibraryModel | null): void {
   const details = inspectorDisclosure(`${serve.id}:runtime`, 'Runtime snapshot');
-  details.appendChild(el('p', 'models-details__help', serve.ownership === 'external'
-    ? 'Eject disconnects Minnow and leaves the server running.'
-    : 'Values used for this session. Load settings apply the next time you load the model.'));
-  if (serve.runtime === 'mtplx') {
-    appendMtplxLoadedWithBlock(details, serve);
-  } else if (serve.runtime === 'mlx-lm') {
+  details.appendChild(el('p', 'models-details__help', 'Values used for this session. Load settings apply the next time you load the model.'));
+  if (serve.runtime === 'mlx-lm') {
     appendMlxLoadedWithBlock(details, serve, model);
   } else {
     appendLoadedWithBlock(
@@ -752,12 +736,8 @@ export function render(): void {
       launchSaveTimers.delete(model.id);
       draftSettings.delete(model.id);
       const saved = getLibraryLaunchSettingsForId(model.id);
-      const engine = saved?.engine && enginesForModel(model).includes(saved.engine)
-        ? saved.engine : defaultEngineFor(model);
       defaults.disabled = true;
-      void saveLibraryLaunchSettings({ libraryId: model.id, settings: engine === 'mtplx'
-        ? { ...saved, mtplx: undefined }
-        : { engine: saved?.engine, mtplx: saved?.mtplx, lastLoadMs: saved?.lastLoadMs, lastWeightsBytes: saved?.lastWeightsBytes } })
+      void saveLibraryLaunchSettings({ libraryId: model.id, settings: { engine: saved?.engine, lastLoadMs: saved?.lastLoadMs, lastWeightsBytes: saved?.lastWeightsBytes } })
         .then(() => render())
         .catch((err: unknown) => {
           setStatus('err', err instanceof Error ? err.message : 'Could not restore defaults');
@@ -847,44 +827,6 @@ export function render(): void {
   host.replaceChildren(head, tabs, body, footer);
 }
 
-function inspectorServeView(serve: ServeRecord | undefined): object | undefined {
-  return serve && {
-    id: serve.id,
-    status: serve.status,
-    runtime: serve.runtime,
-    ownership: serve.ownership,
-    modelLabel: serve.modelLabel,
-    modelPath: serve.modelPath,
-    baseUrl: serve.baseUrl,
-    llamaSettings: serve.llamaSettings,
-    mlxSettings: serve.mlxSettings,
-    mtplxSettings: serve.mtplxSettings,
-    failure: serve.failure,
-    error: serve.error,
-    exitCode: serve.exitCode,
-  };
-}
-
-/** Telemetry and load percentages do not change inspector controls. */
-function storeRenderKey(): string {
-  const state = getModelsState();
-  const model = getSelectedModel();
-  return JSON.stringify({
-    model,
-    selectedServeId: state.selectedServeId,
-    inspectedServe: inspectorServeView(getInspectedServe()),
-    modelServe: inspectorServeView(model ? serveForModel(model) : undefined),
-    loads: state.loads.filter((load) => load.modelId === model?.id)
-      .map((load) => [load.serveId, load.error]),
-    hardware: activeTab === 'load' ? state.hardware : undefined,
-    draftModels: model && activeTab === 'load' ? draftModelOptions(model) : undefined,
-  });
-}
-
-function onModelsStoreUpdate(): void {
-  if (storeRenderKey() !== inspectorStoreKey) scheduleInspectorRender();
-}
-
 /** Inspector for a serve that has no matching library row (JIT / path mismatch). */
 function renderServeOnlyInspector(host: HTMLElement, serve: ServeRecord): void {
   const head = inspectorHead(null, serve);
@@ -914,6 +856,42 @@ function renderServeOnlyInspector(host: HTMLElement, serve: ServeRecord): void {
 }
 
 /** Coalesce re-renders onto the next frame. */
+function inspectorServeView(serve: ServeRecord | undefined): object | undefined {
+  return serve && {
+    id: serve.id,
+    status: serve.status,
+    runtime: serve.runtime,
+    modelLabel: serve.modelLabel,
+    modelPath: serve.modelPath,
+    baseUrl: serve.baseUrl,
+    llamaSettings: serve.llamaSettings,
+    mlxSettings: serve.mlxSettings,
+    failure: serve.failure,
+    error: serve.error,
+    exitCode: serve.exitCode,
+  };
+}
+
+/** Telemetry and load percentages do not change inspector controls. */
+function storeRenderKey(): string {
+  const state = getModelsState();
+  const model = getSelectedModel();
+  return JSON.stringify({
+    model,
+    selectedServeId: state.selectedServeId,
+    inspectedServe: inspectorServeView(getInspectedServe()),
+    modelServe: inspectorServeView(model ? serveForModel(model) : undefined),
+    loads: state.loads.filter((load) => load.modelId === model?.id)
+      .map((load) => [load.serveId, load.error]),
+    hardware: activeTab === 'load' ? state.hardware : undefined,
+    draftModels: model && activeTab === 'load' ? draftModelOptions(model) : undefined,
+  });
+}
+
+function onModelsStoreUpdate(): void {
+  if (storeRenderKey() !== inspectorStoreKey) scheduleInspectorRender();
+}
+
 function scheduleInspectorRender(): void {
   if (inspectorRenderRaf != null) return;
   const revision = inspectorRenderRevision;

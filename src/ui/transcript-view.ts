@@ -1,4 +1,5 @@
 import { createCompactionDivider, isCompactionNotice } from './compaction-divider';
+import { splitGlimmerTranscript } from '../api/inline-thinking';
 import { apiMessageContentToText } from '../api/message-content.ts';
 import { isHiddenTranscriptUserMessage } from '../chat/hidden-transcript-user-messages.ts';
 import type {
@@ -97,12 +98,14 @@ export function assistantTranscriptThinkingSegments(
     if (fromArray.length > 0) return fromArray;
   }
   const reasoning = assistantTranscriptReasoning(msg);
-  return reasoning ? [reasoning] : [];
+  if (reasoning) return [reasoning];
+  return typeof msg.content === 'string' ? splitGlimmerTranscript(msg.content)?.thinking ?? [] : [];
 }
 
 /** Visible assistant prose from `content` only (never the reasoning channel). */
 function assistantTranscriptContentProse(msg: Record<string, unknown>): string {
-  return apiMessageContentToText(msg.content as ApiMessageContent).trim();
+  const raw = apiMessageContentToText(msg.content as ApiMessageContent).trim();
+  return splitGlimmerTranscript(raw)?.reply ?? raw;
 }
 
 /** Options when painting a settled assistant row inside a live run. */

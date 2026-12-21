@@ -2,6 +2,7 @@
  * Inline thinking extraction and stream routing for models that embed reasoning in `content`.
  * Handles think-block stripping, thinking normalization/extraction, and stream routing.
  */
+export declare function splitGlimmerTranscript(text: string): { thinking: string[]; reply: string } | null;
 export type RoutedContentPart = readonly [text: string, thinking: boolean];
 /** Canonicalize supported thinking wrappers to `<think>` / `</think>` markup. */
 export declare function normalizeThinkingMarkup(text: string): string;
