@@ -35,14 +35,13 @@ import {
   ANTIGRAVITY_CLI_ID,
   LLAMA_CPP_LOCAL_ID,
   MLX_LM_LOCAL_ID,
-  MTPLX_LOCAL_ID,
   isAgentCliProviderId,
 } from '../../src/models/runtime-ids.mjs';
 
 const DEFAULT_LM_STUDIO_URL = 'http://localhost:1234';
 const LM_STUDIO_LOCAL_ID = 'lm-studio-local';
 // Re-export so `import { LLAMA_CPP_LOCAL_ID } from './store.js'` keeps working.
-export { LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID, MTPLX_LOCAL_ID };
+export { LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID };
 export { CLAUDE_CODE_CLI_ID, CODEX_CLI_ID, CURSOR_AGENT_CLI_ID, ANTIGRAVITY_CLI_ID };
 
 const AGENT_CLI_DEFAULTS = Object.freeze({
@@ -147,6 +146,7 @@ function withoutRedundantV1(profile) {
  * @param {string} id
  */
 async function readProfile(id) {
+  if (id === 'mtplx-local') throw Object.assign(new Error('Provider retired'), { code: 'ENOENT' });
   const file = path.join(providerDir(id), 'profile.json');
   const raw = await fs.readFile(file, 'utf8');
   return withoutRedundantV1(JSON.parse(raw));
@@ -215,7 +215,7 @@ async function listProviderIds() {
   const root = providersRoot();
   try {
     const entries = await fs.readdir(root, { withFileTypes: true });
-    return entries.filter((e) => e.isDirectory()).map((e) => e.name);
+    return entries.filter((e) => e.isDirectory() && e.name !== 'mtplx-local').map((e) => e.name);
   } catch (err) {
     if (/** @type {NodeJS.ErrnoException} */ (err).code === 'ENOENT') {
       return [];
@@ -400,7 +400,7 @@ export async function seedLlamaCppLocal() {
 export async function migrateLegacyModelServeProviders() {
   const ids = await listProviderIds();
   for (const id of ids) {
-    if (id === LLAMA_CPP_LOCAL_ID || id === LM_STUDIO_LOCAL_ID || id === MLX_LM_LOCAL_ID || id === MTPLX_LOCAL_ID) continue;
+    if (id === LLAMA_CPP_LOCAL_ID || id === LM_STUDIO_LOCAL_ID || id === MLX_LM_LOCAL_ID) continue;
 
     let profile;
     try {

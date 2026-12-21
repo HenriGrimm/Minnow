@@ -130,14 +130,14 @@ function unsupportedArchDiagnosis(log, runtime) {
     return {
       ...base,
       title: `Not supported by llama.cpp ${installed} yet`,
-      remediation: `${installed} is the newest llama.cpp this version of Minnow installs, so Upgrade will not help. Update Minnow to get a newer llama.cpp, or pick a different model.`,
+      remediation: `Open Settings → Updates and check for a newer llama.cpp build. If none is available, choose another model.`,
     };
   }
 
   return {
     ...base,
     remediation:
-      'Open Models → Engine and Upgrade llama.cpp if an upgrade is offered, then load the model again. If llama.cpp is already up to date, this model needs a newer Minnow.',
+      'Open Models → Engine and Upgrade llama.cpp if an upgrade is offered, then load the model again. You can also check Settings → Updates for newer builds.',
   };
 }
 

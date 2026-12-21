@@ -1,8 +1,4 @@
-import { diagnoseMtplxFailure } from './mtplx-memory.js';
 import { PROVIDER_ID_BY_ENGINE, LOCAL_SERVE_PROVIDER_IDS } from '../../src/models/engine-ids.mjs';
-import { startMtplxServe, probeMtplxHealth, mtplxAuthHeaders, mtplxHealthMatchesModel, mtplxLastUsedAt, observedMtplxHost } from './mtplx-serve.js';
-import { descriptorFromHealth } from './mtplx-descriptor.js';
-let mtplxStartQueue = Promise.resolve();
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import { withModelArtifactAccess } from './artifact-access.js';
@@ -96,6 +92,7 @@ export {
 } from './classify-serve-exit.js';
 import {
   buildLlamaServerEnv,
+  getManagedLlamaRoot,
   getInstalledLlamaVariant,
   llamaServerSpawnCwd,
   resolveLlamaServer,
@@ -156,6 +153,7 @@ import {
  * @typedef {object} MlxServeSettings
  * @property {string} snapshotPath
  * @property {string | null} quant
+ * @property {string} [backend]
  * @property {string} mlxLmVersion
  * @property {number} port
  * @property {number | null} contextLength
@@ -353,10 +351,6 @@ async function isServeEndpointReachable(baseUrl, runtime) {
  * @param {ServeRecord} row
  */
 async function isServeStillLive(row) {
-  if (row.runtime === 'mtplx') {
-    const health = await probeMtplxHealth(row.baseUrl, await mtplxAuthHeaders(row).catch(() => ({})));
-    return await mtplxHealthMatchesModel(health, row.modelPath) ? health : null;
-  }
   if (row.runtime === 'mlx-lm') {
     return isManagedServerRunning('mlx-lm');
   }
@@ -374,21 +368,7 @@ async function reconcileInterruptedServes() {
   let changed = false;
   for (const row of servesCache) {
     if (row.status !== 'running' && row.status !== 'starting' && row.status !== 'unhealthy') continue;
-    const live = await isServeStillLive(row);
-    if (live) {
-      if (row.runtime === 'mtplx') {
-        try {
-          row.mtplxDescriptor = descriptorFromHealth(live, row.modelPath);
-          if (row.ownership === 'external') row.mtplxHost = observedMtplxHost(live);
-          row.mtplxSettings = { ...row.mtplxSettings, profile: row.mtplxDescriptor.recommendedProfile,
-            ...(['auto', 'on', 'off'].includes(live.reasoning) ? { reasoning: live.reasoning } : {}),
-            ...(Number.isFinite(live.depth) ? { depth: live.depth } : {}),
-            ...(Number.isFinite(live.context_window) ? { context_window: live.context_window } : {}) };
-          changed = true;
-        } catch (err) { console.warn('[mtplx] descriptor refresh failed:', err); }
-      }
-      continue;
-    }
+    if (await isServeStillLive(row)) continue;
 
     if (row.status === 'starting') {
       row.status = 'error';
@@ -444,7 +424,7 @@ async function readServesIndexOnce(generation) {
   } catch {
   }
   if (generation !== servesLoadGeneration) return;
-  servesCache = rows;
+  servesCache = rows.filter(row => row.runtime !== 'mtplx');
   try {
     await reconcileInterruptedServes();
     reconcileServeActivityPollers();
@@ -486,7 +466,7 @@ export async function commitServes(reason) {
 function reconcileServeActivityPollers() {
   const wanted = new Set();
   for (const row of servesCache) {
-    if (!['llama-cpp', 'mtplx'].includes(row.runtime)) continue;
+    if (row.runtime !== 'llama-cpp') continue;
     if (row.status !== 'running' && row.status !== 'unhealthy') continue;
     wanted.add(row.id);
     startServeActivity({
@@ -629,11 +609,6 @@ function publicServe(row) {
     stoppedAt: row.stoppedAt ?? null,
     llamaSettings: row.llamaSettings ?? null,
     mlxSettings: row.mlxSettings ?? null,
-    ownership: row.ownership ?? 'minnow',
-    ...(row.mtplxHost ? { mtplxHost: row.mtplxHost } : {}),
-    ...(row.mtplxVersion ? { mtplxVersion: row.mtplxVersion } : {}),
-    mtplxSettings: row.mtplxSettings ?? null,
-    mtplxDescriptor: row.mtplxDescriptor ?? null,
     libraryId: row.libraryId ?? null,
     exitCode: row.exitCode ?? null,
     failure: row.failure ?? null,
@@ -658,8 +633,7 @@ function snapshotTtlEviction(row) {
     llamaSettings: row.llamaSettings ? { ...row.llamaSettings } : null,
     hardware: row.launchPlan?.hardware ?? null,
     weightsBytes: Number(row.launchPlan?.weightsBytes) || 0,
-    runtime: row.runtime,
-    mtplxSettings: row.mtplxSettings,
+    runtime: 'llama-cpp',
   };
 }
 
@@ -805,7 +779,7 @@ export async function admitServe(plan, { waitTimeoutMs = MODEL_LOAD_TIMEOUT_MS }
     userModelsMax: llamaConfig.models_max,
   });
   const live = servesCache.filter(
-    (row) => ['llama-cpp', 'mtplx'].includes(row.runtime) && row.ownership !== 'external' && isLiveServeStatus(row.status),
+    (row) => row.runtime === 'llama-cpp' && isLiveServeStatus(row.status),
   );
   const residents = live.map((row) => ({
     id: row.id,
@@ -824,13 +798,13 @@ export async function admitServe(plan, { waitTimeoutMs = MODEL_LOAD_TIMEOUT_MS }
       await loadServes();
       const row = servesCache.find((serve) => serve.id === victim.id);
       if (!row || !isLiveServeStatus(row.status)) break;
-      if (!serveHasInFlightGenerations(row, listGenerationStates()) && !await mtplxHasNativeWork(row)) break;
+      if (!serveHasInFlightGenerations(row, listGenerationStates())) break;
       await new Promise((resolve) => setTimeout(resolve, 400));
     }
     await loadServes();
     const still = servesCache.find((serve) => serve.id === victim.id);
     if (!still || !isLiveServeStatus(still.status)) continue;
-    if (serveHasInFlightGenerations(still, listGenerationStates()) || await mtplxHasNativeWork(still)) continue;
+    if (serveHasInFlightGenerations(still, listGenerationStates())) continue;
     await stopServe(victim.id, { cause: 'admit' });
   }
 }
@@ -914,9 +888,10 @@ export async function upsertMlxLmProvider(opts) {
 }
 
 /**
- * @returns {Promise<number>}
+ * @param {string} modelPath
+ * @returns {Promise<{ port: number, version: string, backend: string }>}
  */
-async function ensureMlxLmServerRunning() {
+async function ensureMlxLmServerRunning(modelPath) {
   if (!isMlxSupported()) {
     throw new Error(MLX_UNSUPPORTED_MESSAGE);
   }
@@ -926,21 +901,29 @@ async function ensureMlxLmServerRunning() {
       'The MLX runtime is not installed — install it from Models → Engine before loading MLX weights',
     );
   }
-  await startServer('mlx-lm');
+  // Both backends use the same provider and port. Switch only on a family
+  // change, using the snapshot's declared architecture, never its file name.
+  const config = await fsp.readFile(path.join(modelPath, 'config.json'), 'utf8')
+    .then(raw => JSON.parse(raw)).catch(() => null);
+  const backend = ['qwen4', 'qwen4_moe', 'qwen4_moe_text', 'qwen4_exp'].includes(config?.model_type)
+    ? 'mlx-vlm' : 'mlx-lm';
+  await startServer('mlx-lm', backend);
   const port = await getManagedServerPort('mlx-lm');
   if (!port) {
     throw new Error('mlx-lm has no configured port');
   }
-  return port;
+  const active = backend === 'mlx-lm' ? status : await getMlxInstallStatus(backend);
+  return { port, backend, version: active.version ?? MLX_LM_VERSION };
 }
 
 /**
  * @param {string} modelPath
  * @param {number} port
+ * @param {string} version
  * @param {unknown} quantHint
  * @returns {Promise<MlxServeSettings>}
  */
-async function readMlxLoadedWith(modelPath, port, quantHint) {
+async function readMlxLoadedWith(modelPath, port, version, quantHint) {
   let contextLength = null;
   let quant =
     typeof quantHint === 'string' && quantHint.trim() ? quantHint.trim() : null;
@@ -957,7 +940,7 @@ async function readMlxLoadedWith(modelPath, port, quantHint) {
   return {
     snapshotPath: modelPath,
     quant,
-    mlxLmVersion: MLX_LM_VERSION,
+    mlxLmVersion: version,
     port,
     contextLength,
   };
@@ -1008,7 +991,7 @@ async function warmupMlxWeights(baseUrl, modelId) {
 async function validateServeModelTarget(runtime, rawModelPath) {
   const modelPath = path.resolve(String(rawModelPath || ''));
 
-  if (runtime === 'mlx-lm' || runtime === 'mtplx') {
+  if (runtime === 'mlx-lm') {
     try {
       const stat = await fsp.stat(modelPath);
       if (!stat.isDirectory()) throw new Error('not a directory');
@@ -1195,7 +1178,9 @@ async function llamaLaunchOptions(body, target, engine) {
 }
 
 export async function startServe(body) {
-  return withModelArtifactAccess([String(body.modelPath || '')], false, () => startServeWithFiles(body));
+  const paths = [String(body.modelPath || '')];
+  if (!body.runtime || body.runtime === 'llama-cpp') paths.push(getManagedLlamaRoot());
+  return withModelArtifactAccess(paths, false, () => startServeWithFiles(body));
 }
 
 async function startServeWithFiles(body) {
@@ -1204,16 +1189,6 @@ async function startServeWithFiles(body) {
   const target = await validateServeModelTarget(runtime, body.modelPath);
   const { modelPath } = target;
 
-  if (runtime === 'mtplx') {
-    const task = mtplxStartQueue.catch(() => {}).then(async () => startMtplxServe({ ...body, modelPath, hardware: body.hardware ?? await detectHardware() }, {
-      rows: servesCache, commit: commitServes, findPort: pickFreePort, admit: admitServe,
-      createRun: createBackgroundRunOverrideForTests ?? createBackgroundRun,
-      getRun, readLogTail: (id) => readRunLogTail(id, 4096), stopRun: stopActiveRun,
-      upsert: upsertLocalRuntimeProvider, watch: watchLocalServeRun,
-    }));
-    mtplxStartQueue = task;
-    return publicServe(await task);
-  }
   const runtimes = await detectRuntimes();
   let llamaServerPath = null;
   let llamaVariant = 'cpu';
@@ -1263,13 +1238,14 @@ async function startServeWithFiles(body) {
 
   if (runtime === 'mlx-lm') {
     await stopExistingMlxServes();
-    const port = await ensureMlxLmServerRunning();
+    const { port, version, backend } = await ensureMlxLmServerRunning(modelPath);
     const baseUrl = `http://127.0.0.1:${port}`;
     await upsertMlxLmProvider({ baseUrl, enabled: true });
 
     const mlxLibraryId = typeof body.libraryId === 'string' ? body.libraryId.trim() : '';
     const mlxWeightsBytes = Number(body.weightsGb) > 0 ? Number(body.weightsGb) * 1024 ** 3 : 0;
-    const mlxSettings = await readMlxLoadedWith(modelPath, port, body.quant);
+    const mlxSettings = await readMlxLoadedWith(modelPath, port, version, body.quant);
+    if (backend === 'mlx-vlm') mlxSettings.backend = backend;
 
     const row = /** @type {ServeRecord} */ ({
       id: serveId,
@@ -1606,7 +1582,7 @@ async function stopServeSession(serveId, opts) {
   if (!row) throw new Error('Serve session not found');
 
   const cause = opts.cause === 'ttl' || opts.cause === 'admit' ? opts.cause : 'user';
-  if (cause === 'ttl' && ['llama-cpp', 'mtplx'].includes(row.runtime)) {
+  if (cause === 'ttl' && row.runtime === 'llama-cpp') {
     lastTtlEviction = snapshotTtlEviction(row);
   }
   if (cause === 'user') {
@@ -1757,7 +1733,6 @@ export async function restartServe(serveId) {
     hardware: row.launchPlan?.hardware,
     weightsGb: Number(row.launchPlan?.weightsBytes) / 1024 ** 3 || undefined,
     llama: row.llamaSettings,
-    mtplx: row.mtplxSettings,
     libraryId: row.libraryId,
     restartCount: row.restartCount ?? 1,
     async: true,
@@ -1839,7 +1814,7 @@ async function handleLocalServeRunExit(serveId, event) {
       logTail = '';
     }
   }
-  const classified = row.runtime === 'mtplx' ? diagnoseMtplxFailure(logTail, exitCode) : classifyServeExit({ exitCode, logTail, plan: row.launchPlan ?? null });
+  const classified = classifyServeExit({ exitCode, logTail, plan: row.launchPlan ?? null });
   row.status = 'crashed';
   row.exitCode = exitCode;
   row.failure = publicFailure(classified, exitCode);
@@ -1851,14 +1826,14 @@ async function handleLocalServeRunExit(serveId, event) {
   if (willRestart) {
     row.restartCount = (row.restartCount ?? 0) + 1;
   }
-  await commitServes(row.runtime === 'mtplx' ? 'mtplx-crash' : 'llama-crash');
+  await commitServes('llama-crash');
 
   const stillLive = servesCache.some(
-    (s) => s.runtime === row.runtime && s.id !== serveId && isLiveServeStatus(s.status),
+    (s) => s.runtime === 'llama-cpp' && s.id !== serveId && isLiveServeStatus(s.status),
   );
   if (!stillLive) {
     try {
-      await updateProvider(PROVIDER_ID_BY_ENGINE[row.runtime], { enabled: false });
+      await updateProvider(LLAMA_CPP_LOCAL_ID, { enabled: false });
     } catch {
     }
   }
@@ -1928,7 +1903,6 @@ function isServeProcessAlive(row) {
 }
 
 async function probeServeHealth(row) {
-  if (row.runtime === 'mtplx') return mtplxHealthMatchesModel(await probeMtplxHealth(row.baseUrl, await mtplxAuthHeaders(row).catch(() => ({}))), row.modelPath);
   if (heartbeatProbeOverrideForTests) return heartbeatProbeOverrideForTests(row);
   if (!row.baseUrl) return false;
   try {
@@ -1955,7 +1929,7 @@ function stopServeHeartbeat() {
  * @returns {number}
  */
 function serveIdleTtlMs(row) {
-  const raw = row.runtime === 'mtplx' ? row.mtplxSettings?.idle_ttl_ms : row?.llamaSettings?.idle_ttl_ms;
+  const raw = row?.llamaSettings?.idle_ttl_ms;
   const n = Number(raw);
   if (Number.isFinite(n) && n >= 0) return Math.trunc(n);
   return SERVE_IDLE_TTL_MS;
@@ -1974,32 +1948,16 @@ export async function tickServeHeartbeatForTests() {
   await tickServeHeartbeat();
 }
 
-async function mtplxHasNativeWork(row, idleTtlMs = 0, now = Date.now()) {
-  if (row.runtime !== 'mtplx') return false;
-  const health = await probeMtplxHealth(row.baseUrl, await mtplxAuthHeaders(row).catch(() => ({})));
-  if (!health) return true; // Do not evict a daemon whose activity cannot be established.
-  const lastUsedAt = mtplxLastUsedAt(health, now);
-  if (lastUsedAt !== null && lastUsedAt >= (row.startedAt ?? 0)) {
-    row.lastUsedAt = Math.max(row.lastUsedAt ?? row.startedAt ?? 0, lastUsedAt);
-  }
-  const busy = Number(health.active_requests) > 0 || Number(health.scheduler?.queued_requests ?? health.scheduler?.queued) > 0;
-  if (busy) row.lastUsedAt = now;
-  return busy || (idleTtlMs > 0 && now - (row.lastUsedAt ?? 0) < idleTtlMs);
-}
-
 async function tickServeHeartbeat() {
   await loadServes();
   const now = Date.now();
   const ttlIds = [];
   for (const row of servesCache) {
-    if (!['llama-cpp', 'mtplx'].includes(row.runtime)) continue;
+    if (row.runtime !== 'llama-cpp') continue;
     if (row.status !== 'running' && row.status !== 'unhealthy') continue;
     const usedAt = row.lastUsedAt ?? row.startedAt ?? 0;
     const ttl = serveIdleTtlMs(row);
-    if (ttl > 0 && now - usedAt >= ttl && row.ownership !== 'external' && !serveHasInFlightGenerations(row, listGenerationStates())) {
-      if (await mtplxHasNativeWork(row, ttl, now)) continue;
-      ttlIds.push(row.id);
-    }
+    if (ttl > 0 && now - usedAt >= ttl && !serveHasInFlightGenerations(row, listGenerationStates())) ttlIds.push(row.id);
   }
   for (const id of ttlIds) {
     try {
@@ -2074,7 +2032,7 @@ export async function findLiveServeForRuntime(runtime, modelId) {
   const id = String(modelId ?? '').trim();
   const matches = live.filter((row) => {
     if (serveMatchesModelId(row, id)) return true;
-    if ((runtime === 'mlx-lm' || runtime === 'mtplx') && row.modelPath && row.modelPath === id) return true;
+    if (runtime === 'mlx-lm' && row.modelPath && row.modelPath === id) return true;
     return false;
   });
   if (matches.length === 0) return null;

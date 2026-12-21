@@ -1600,7 +1600,6 @@ export interface ModelCapabilities {
   reasoning: boolean | null;
   /** Catalog `reasoning.allowed_options` when upstream exposes effort control. */
   reasoningAllowedOptions?: ReasoningEffortOption[];
-  reasoningSource?: 'mtplx';
   /** Catalog default reasoning effort when provided. */
   reasoningDefault?: ReasoningEffortOption;
   /** Value to send for `thinking.type` when enabled on openai-v1 providers (defaults to 'enabled'). MiniMax requires 'adaptive'. */
@@ -1638,7 +1637,6 @@ export interface LmModelRecord {
   reasoning?: {
     allowed_options?: string[];
     default?: string;
-    source?: 'mtplx';
   };
   /** Upstream catalog vision flag (`capabilities.vision` or `type: vlm`) before Minnow merge. */
   catalogVision?: boolean;
@@ -1728,8 +1726,6 @@ export interface ChatCompletionChunk {
   /** llama.cpp prefill progress (`return_progress`). */
   prompt_progress?: LlamaPromptProgress;
   error?: string | { message?: string; code?: string | number; type?: string };
-  /** MTPLX native decode progress, separate from final billed usage. */
-  mtplx_progress?: { completion_tokens?: number };
 }
 
 /** Partial tool calls keyed by stream `index` while merging SSE deltas. */

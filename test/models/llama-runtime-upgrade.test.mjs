@@ -141,6 +141,11 @@ describe('llama runtime version drift', () => {
     assert.equal(status.version, LLAMA_CPP_RELEASE_TAG);
   });
 
+  test('the Engine panel never offers a downgrade after an independent update', async () => {
+    await plantManagedRuntime(homeDir, 'b99999');
+    assert.equal((await getLlamaRuntimeStatus()).upgradeAvailable, false);
+  });
+
   test('Qwen4 requires the new tokenizer on the managed build', async () => {
     await plantManagedRuntime(homeDir, 'b12968');
     await assert.rejects(

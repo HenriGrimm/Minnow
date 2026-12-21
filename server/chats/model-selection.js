@@ -3,13 +3,13 @@ import { cursorVariantParts, reasoningFavoriteKey, resolveCursorVariantId, usesC
 import {
   ensureGlm53ReasoningAllowedOptions,
   ensureQwen38ReasoningAllowedOptions,
+  GLIMMER_REASONING_OPTIONS,
+  isMuseGlimmerModelId,
   isQwen4ModelId,
-  legacyMtplxReasoningEffort,
   normalizeReasoningAllowedOptions,
   qwen4ReasoningDefault,
   qwen4ReasoningOptions,
 } from '../runner/reasoning-effort.js';
-import { mtplxReasoningCatalog } from '../models/mtplx-reasoning.js';
 
 export const AGENT_POOL_PROVIDER_ID = 'minnow-router';
 export const AGENT_LIBRARY_PROVIDER_ID = 'minnow-library';
@@ -62,24 +62,22 @@ export function modelOptionSupport(model, providerCapabilities = {}, provider = 
   const rowCaps = model?.capabilities ?? {};
   const raw = model?.reasoning?.allowed_options ?? rowCaps.reasoningAllowedOptions;
   const advertised = Array.isArray(raw) ? raw : [];
-  const nativeMtplx = model?.reasoning?.source === 'mtplx';
   const api = model?.api ?? provider.apiKind;
   const qwen4 = isQwen4ModelId(modelId) && (!api || api === 'openai-v1' || api === 'lm-studio-v0');
-  const allowed = nativeMtplx ? normalizeReasoningAllowedOptions(advertised)
-    : probed.reasoning === false ? [] : qwen4 ? qwen4ReasoningOptions(advertised.length || api !== 'lm-studio-v0' ? advertised : ['off', 'on'])
+  const glimmer = isMuseGlimmerModelId(modelId);
+  const allowed = glimmer ? GLIMMER_REASONING_OPTIONS : probed.reasoning === false ? [] : qwen4 ? qwen4ReasoningOptions(advertised.length || api !== 'lm-studio-v0' ? advertised : ['off', 'on'])
     : ensureGlm53ReasoningAllowedOptions(modelId,
     ensureQwen38ReasoningAllowedOptions(modelId, normalizeReasoningAllowedOptions(advertised, modelId)));
-  const knownReasoning = nativeMtplx ? allowed.some((level) => level !== 'off')
-    : probed.reasoning !== false && (allowed.length > 0 || probed.reasoning === true || rowCaps.reasoning === true
+  const knownReasoning = glimmer || probed.reasoning !== false && (allowed.length > 0 || probed.reasoning === true || rowCaps.reasoning === true
       || model?.reasoning === true || typeof model?.reasoning === 'object');
   const alwaysOn = allowed.length > 0 && !allowed.includes('off') && allowed.some((value) => value !== 'on');
   const thinkingModes = ['inherit'];
   if (knownReasoning) thinkingModes.push('on');
-  if (nativeMtplx ? allowed.includes('off') : probed.reasoning === false || model?.reasoning === false || (knownReasoning && !alwaysOn)) thinkingModes.push('off');
+  if (!glimmer && (probed.reasoning === false || model?.reasoning === false || (knownReasoning && !alwaysOn))) thinkingModes.push('off');
   const nativeBudget = providerCapabilities.supportsThinkingBudget === true || rowCaps.supportsThinkingBudget === true;
   const budget = nativeBudget ? 'native' : knownReasoning && provider.apiKind !== 'agent-cli-v1' ? 'runner' : null;
   const advertisedDefault = model?.reasoning?.default ?? rowCaps.reasoningDefault;
-  const reasoningDefault = qwen4 && !nativeMtplx ? qwen4ReasoningDefault(allowed, advertisedDefault) : text(advertisedDefault);
+  const reasoningDefault = glimmer ? 'xhigh' : qwen4 ? qwen4ReasoningDefault(allowed, advertisedDefault) : text(advertisedDefault);
   return Object.freeze({
     reasoningEffort: Object.freeze([...allowed]),
     ...(provider.apiKind === 'agent-cli-v1' && model?.supportsFastMode === true ? { fastMode: true } : {}),
@@ -87,7 +85,6 @@ export function modelOptionSupport(model, providerCapabilities = {}, provider = 
     thinkingBudgetTokens: Object.freeze({ supported: budget !== null, enforcement: budget }),
     sendCapabilities: Object.freeze({
       reasoning: knownReasoning,
-      ...(nativeMtplx ? { reasoningSource: 'mtplx' } : {}),
       reasoningAllowedOptions: Object.freeze([...allowed]),
       ...(reasoningDefault ? { reasoningDefault } : {}),
     }),
@@ -170,8 +167,7 @@ export function libraryCatalogModels(rows) {
       if (!file?.rel_path || file.role === 'projector' || /mmproj/i.test(file.name ?? '') || !/\.gguf$/i.test(file.rel_path) || (file.parts > 1 && file.part > 1)) continue;
       models.push({ id: `gguf:${row.repo_id}:${file.rel_path}`, name: `${row.repo_id} · ${file.quant ?? file.name ?? file.rel_path}`, catalogVision: file.has_projector ?? (row.gguf_files ?? []).some((candidate) => candidate.role === 'projector' || /mmproj/i.test(candidate.name ?? '')), ...('reasoning' in row ? { reasoning: row.reasoning } : {}) });
     }
-    if (row.mtplx_validated) models.push({ id: `mtplx:${row.repo_id}`, name: row.repo_id, ...('reasoning' in row ? { reasoning: row.reasoning } : {}) });
-    else if (row.mlx_root) models.push({ id: `mlx:${row.repo_id}`, name: row.repo_id, ...('reasoning' in row ? { reasoning: row.reasoning } : {}) });
+    if (row.mlx_root) models.push({ id: `mlx:${row.repo_id}`, name: row.repo_id, ...('reasoning' in row ? { reasoning: row.reasoning } : {}) });
   }
   return [...new Map(models.map((row) => [row.id, row])).values()];
 }
@@ -202,19 +198,12 @@ export async function inspectAgentModel(selection, context = {}) {
   abort(snapshot);
   const selected = parsed(validateModelSelection(selection));
   if (selected.providerId === AGENT_LIBRARY_PROVIDER_ID) {
-    let model = libraryCatalogModels(await snapshot.library()).find((row) => row.id === selected.modelId);
-    const target = model && await snapshot.adapters.resolveLibraryTarget(selected.modelId);
-    if (!target) unavailable('The selected My Models artifact is missing or cannot be served');
+    const model = libraryCatalogModels(await snapshot.library()).find((row) => row.id === selected.modelId);
+    if (!model || !await snapshot.adapters.resolveLibraryTarget(selected.modelId)) unavailable('The selected My Models artifact is missing or cannot be served');
     const [caps, serves] = await Promise.all([snapshot.capabilities(AGENT_LIBRARY_PROVIDER_ID), snapshot.serves()]);
     abort(snapshot);
     checkRequestCapabilities(model, caps, snapshot.request);
-    const serve = serves.find((row) => (row.libraryId === selected.modelId || (target.modelPath && row.modelPath === target.modelPath))
-      && ['running', 'starting', 'unhealthy'].includes(row.status));
-    if (selected.modelId.startsWith('mtplx:')) {
-      const runtime = serve?.runtime ?? target.runtime;
-      model = { ...model, reasoning: runtime === 'mtplx'
-        ? mtplxReasoningCatalog(serve?.mtplxDescriptor, serve?.mtplxSettings) ?? model.reasoning : undefined };
-    }
+    const serve = serves.find((row) => row.libraryId === selected.modelId && ['running', 'starting', 'unhealthy'].includes(row.status));
     const availability = { state: serve?.status === 'running' ? 'available' : serve ? 'loading_model' : 'loadable', reason: serve?.status === 'running' ? 'Available' : serve ? 'Loading model' : 'Available to load' };
     return { model, provider: { id: AGENT_LIBRARY_PROVIDER_ID, label: 'My Models' }, capabilities: caps, support: modelOptionSupport(model, caps), availability, vision: canSendModelImages(model, caps) };
   }
@@ -342,8 +331,6 @@ export async function resolveAgentModelSelection(input = {}, context = {}) {
     }
   }
   if (inspected.availability.state === 'unavailable') unavailable(inspected.availability.reason);
-  const effort = legacyMtplxReasoningEffort(selection.options?.reasoningEffort, inspected.support.sendCapabilities, selection.modelId);
-  if (effort !== selection.options?.reasoningEffort) selection = { ...selection, options: { ...selection.options, reasoningEffort: effort } };
   assertSupportedModelOptions(selection.options, inspected.support);
   return { selection, source, exactModel: source === 'explicit', availability: inspected.availability, sendCapabilities: inspected.support.sendCapabilities, vision: inspected.vision };
 }

@@ -23,7 +23,7 @@ const SECTION_SEARCH_ALIASES: Partial<
   backups: ['backup', 'restore', 'export', 'import'],
   access: ['privacy', 'filesystem', 'disk access', 'shell sandbox', 'permissions', 'let agents edit files', 'allow file editing', 'approval'],
   devices: ['phone', 'tablet', 'iphone', 'ipad', 'android', 'network', 'lan', 'wifi', 'remote', 'tailscale', 'anywhere', 'qr', 'pair'],
-  updates: ['update', 'version', 'upgrade', 'restart'],
+  updates: ['update', 'version', 'upgrade', 'restart', 'engine', 'MLX', 'llama.cpp'],
   notifications: ['notifications', 'bell', 'sound', 'alert', 'background chat', 'menubar'],
   diagnostics: ['health', 'errors', 'logs', 'crash', 'report', 'subsystem', 'issues', 'auto-file'],
   'agent-center': ['prompts', 'prompt', 'profile', 'system prompt', 'modes', 'work agents', 'sub-agents'],

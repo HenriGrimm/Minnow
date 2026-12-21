@@ -59,7 +59,7 @@ test('workspace update badge and popover track an in-app CLI install', async () 
   trigger.click();
   const panel = document.querySelector<HTMLElement>('.mn-os-update-menu')!;
   assert.equal(panel.dataset.occluderKind, 'menu');
-  await center.checkCli();
+  await center.checkComponents();
   assert.equal(trigger.getAttribute('aria-label'), '1 update available');
   assert.match(panel.textContent!, /v1\.1\.0 → v1\.2\.0/);
 
@@ -95,7 +95,7 @@ test('View updates anchors to the visible control and links directly to Settings
   launchApp('models', { modelsSection: 'providers' });
   const center = createUpdateCenter();
   const { slot, trigger } = mountUpdates(center);
-  await center.checkCli();
+  await center.checkComponents();
   await new Promise(resolve => setTimeout(resolve, 0));
   const action = document.querySelector<HTMLButtonElement>('.mn-toast__action');
   assert.equal(action?.textContent, 'View updates');
@@ -137,7 +137,7 @@ test('the badge, toast and popover count only CLIs turned on in Minnow', async (
   ] });
   const center = createUpdateCenter();
   const { trigger } = mountUpdates(center);
-  await center.checkCli();
+  await center.checkComponents();
   assert.deepEqual(center.pendingUpdates(), ['claude:1.2.0']);
   assert.equal(trigger.getAttribute('aria-label'), '1 update available');
   trigger.click();
@@ -145,4 +145,27 @@ test('the badge, toast and popover count only CLIs turned on in Minnow', async (
   assert.ok(panel.querySelector('[aria-label="Update Claude Code"]'));
   assert.equal(panel.querySelector('[aria-label="Update Codex CLI"]'), null);
   assert.doesNotMatch(panel.textContent!, /Cursor Agent|could not be checked/i);
+});
+
+test('an available engine counts even if the CLI check fails, with actionable retry feedback', async () => {
+  win = new Window({ url: 'http://localhost' });
+  installHappyDomGlobals(win);
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes('agent-clis')) throw new Error('CLI check failed');
+    if (init?.method === 'POST') return Response.json({ error: 'Eject MLX models before updating.' }, { status: 400 });
+    return Response.json({ engines: [
+      { kind: 'mlx-lm', label: 'MLX', installedVersion: '0.31.3', latestVersion: '0.32.2', state: 'available' },
+    ] });
+  };
+  const center = createUpdateCenter();
+  const { trigger } = mountUpdates(center);
+  await center.checkComponents();
+  assert.equal(trigger.getAttribute('aria-label'), '1 update available');
+  trigger.click();
+  const panel = document.querySelector<HTMLElement>('.mn-os-update-menu')!;
+  const button = panel.querySelector<HTMLButtonElement>('[aria-label="Update MLX"]')!;
+  button.click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(button.textContent, 'Try again');
+  assert.match(panel.textContent!, /Eject MLX models/);
 });

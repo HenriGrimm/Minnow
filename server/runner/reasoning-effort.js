@@ -68,6 +68,10 @@ function qwen4ReasoningDefault(allowed = [], advertised) {
   if (level && allowed.includes(level)) return level;
   return allowed.includes("high") ? "high" : allowed.find((option) => option !== "off");
 }
+const GLIMMER_REASONING_OPTIONS = Object.freeze(["low", "medium", "high", "xhigh"]);
+function isMuseGlimmerModelId(modelId) {
+  return /(?:^|[^a-z0-9])muse[-_ .]*glimmer(?:$|[^a-z0-9])/i.test(modelId ?? "");
+}
 function isGlm53ModelId(modelId) {
   if (!modelId) return false;
   return /(?:^|[^a-z0-9])glm[-_.]?5[._-]?3(?:[^0-9]|$)/i.test(modelId);
@@ -166,6 +170,7 @@ function formatReasoningEffortLabel(option) {
   }
 }
 function inferReasoningOptionsFromModelId(modelId, apiKind) {
+  if (isMuseGlimmerModelId(modelId)) return [...GLIMMER_REASONING_OPTIONS];
   if (isQwen4ModelId(modelId) && (!apiKind || apiKind === "openai-v1" || apiKind === "lm-studio-v0")) {
     return [...QWEN4_REASONING_OPTIONS];
   }
@@ -197,22 +202,15 @@ function ensureGlm53ReasoningAllowedOptions(modelId, allowed) {
 function ensureDeepSeekV4ReasoningAllowedOptions(modelId, allowed) {
   return allowed;
 }
-function legacyMtplxReasoningEffort(effort, caps, modelId) {
-  const allowed = caps?.reasoningAllowedOptions ?? [];
-  return caps?.reasoningSource === "mtplx" && effort === "high" && isQwen38ModelId(modelId) &&
-    !allowed.includes("high") && allowed.includes("xhigh") ? "xhigh" : effort;
-}
-function resolveEffectiveReasoningEffort(chat, caps, inheritedResolved, modelId) {
+function resolveEffectiveReasoningEffort(chat, caps, inheritedResolved) {
   const allowed = caps?.reasoningAllowedOptions ?? [];
   if (allowed.length === 0) return void 0;
-  const effort = legacyMtplxReasoningEffort(chat.reasoningEffort, caps, modelId);
-  if (effort === "off" && !modelUsesAlwaysOnReasoning(caps)) {
+  if (chat.reasoningEffort === "off" && !modelUsesAlwaysOnReasoning(caps)) {
     return "off";
   }
-  if (effort && allowed.includes(effort)) {
-    return effort;
+  if (chat.reasoningEffort && allowed.includes(chat.reasoningEffort)) {
+    return chat.reasoningEffort;
   }
-  if (caps?.reasoningSource === "mtplx" && inheritedResolved === "off" && allowed.includes("off")) return "off";
   if (inheritedResolved === "on") {
     const catalogDefault2 = caps?.reasoningDefault;
     if (catalogDefault2 && catalogDefault2 !== "off" && allowed.includes(catalogDefault2)) {
@@ -245,8 +243,9 @@ export {
   getComposerReasoningBinaryOptions,
   getComposerReasoningLevelOptions,
   inferReasoningOptionsFromModelId,
-  legacyMtplxReasoningEffort,
   isComposerReasoningLevel,
+  isMuseGlimmerModelId,
+  GLIMMER_REASONING_OPTIONS,
   isGlm53ModelId,
   isDeepSeekV4ModelId,
   isQwen38ModelId,

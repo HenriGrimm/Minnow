@@ -299,3 +299,25 @@ test('Harmony progress waits for a complete recipient and follows each tool head
   assert.equal(router.peekStreamingToolName(), 'grep');
   assert.equal((router.getCommentaryParseText().match(/<\|channel\|>commentary/g) ?? []).length, 2);
 });
+
+test('Glimmer routes split recipient headers and leaves tool execution to native mlx-lm calls', () => {
+  const raw = ' to=self<|message|>private<|eom|><|start|>assistant to=commentary<|message|>Checking. '
+    + '<|eom|><|start|>assistant to=read_file<|message|><|eom|><|start|>assistant to=user<|message|>Done.<|eot|>';
+  for (const chunks of [[raw], [...raw]]) {
+    const router = new HarmonyChannelRouter();
+    const parts = [...chunks.flatMap(chunk => router.feed(chunk)), ...router.flush()];
+    assert.equal(thinkingText(parts), 'private');
+    assert.equal(replyText(parts), 'Checking. Done.');
+    assert.equal(router.getCommentaryParseText(), '');
+  }
+  const router = new HarmonyChannelRouter();
+  assert.equal(replyText([...router.feed('to='), ...router.feed('someone is plain text'), ...router.flush()]), 'to=someone is plain text');
+});
+
+test('recover Glimmer tool commentary in saved transcripts without rewriting prose', () => {
+  const text = 'to=selfPlan first.\n\n<|eom|>Reviewing the repo.<|eom|>';
+  assert.deepEqual(extractInlineThinkingFromContent(text), { thinking: ['Plan first.'], reply: 'Reviewing the repo.' });
+  assert.deepEqual(extractInlineThinkingFromContent('to=self<|message|>Plan<|eom|><|start|>assistant to=user<|message|>Done<|eot|>'),
+    { thinking: ['Plan'], reply: 'Done' });
+  assert.equal(extractInlineThinkingFromContent('to=self is an example').reply, 'to=self is an example');
+});

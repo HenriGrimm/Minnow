@@ -18,7 +18,7 @@ before(async () => {
   setLibraryBindingDepsForTests({
     findLiveLlamaCppServe: async () => null, findLiveMlxServe: async () => null,
     listServes: async () => rows,
-    listCachedModels: async () => ({ models: [{ repo_id: 'Org/Qwen', mtplx_root: '/models/qwen', mtplx_validated: true, size_bytes: 1024 ** 3 }] }),
+    listCachedModels: async () => ({ models: [{ repo_id: 'Org/Qwen', mlx_root: '/models/qwen', size_bytes: 1024 ** 3 }] }),
     startServe: async body => { loads.push(body); return { ...body, status: 'running' }; },
   });
   server = http.createServer((req, res) => { void handleModelsRequest(req, res, new URL(req.url, 'http://localhost').pathname); });
@@ -31,16 +31,16 @@ after(async () => {
   resetMinnowHomeCache(); await fs.rm(home, { recursive: true, force: true });
 });
 const bind = body => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-test('binding an already adopted model reuses its actual runtime and upstream identity', async () => {
-  rows = [{ status: 'running', runtime: 'mtplx', ownership: 'external', libraryId: 'mtplx:Org/Qwen', modelPath: '/models/qwen', modelLabel: 'native-api-id' }];
-  const res = await bind({ providerId: 'minnow-library', modelId: 'mtplx:Org/Qwen' });
-  assert.equal(res.status, 200); assert.deepEqual(await res.json(), { providerId: 'mtplx-local', modelId: 'native-api-id' });
+test('binding an already running model reuses its actual runtime and upstream identity', async () => {
+  rows = [{ status: 'running', runtime: 'mlx-lm', libraryId: 'mlx:Org/Qwen', modelPath: '/models/qwen', modelLabel: 'native-api-id' }];
+  const res = await bind({ providerId: 'minnow-library', modelId: 'mlx:Org/Qwen' });
+  assert.equal(res.status, 200); assert.deepEqual(await res.json(), { providerId: 'mlx-lm-local', modelId: '/models/qwen' });
   assert.equal(loads.length, 0);
 });
 test('cold bind honors the saved mlx-lm engine through the shared loader', async () => {
   rows = []; loads = [];
-  await setLibraryLaunchSettings('mtplx:Org/Qwen', { engine: 'mlx-lm' });
-  const res = await bind({ providerId: 'minnow-library', modelId: 'mtplx:Org/Qwen' });
+  await setLibraryLaunchSettings('mlx:Org/Qwen', { engine: 'mlx-lm' });
+  const res = await bind({ providerId: 'minnow-library', modelId: 'mlx:Org/Qwen' });
   assert.equal(res.status, 200); assert.deepEqual(await res.json(), { providerId: 'mlx-lm-local', modelId: '/models/qwen' });
   assert.equal(loads.length, 1); assert.equal(loads[0].async, true); assert.equal(loads[0].weightsGb, 1);
 });
@@ -51,8 +51,8 @@ test('unknown/incomplete library targets and ordinary providers return clear err
 });
 test('an aborted readiness wait stops polling without stopping a shared serve', async () => {
   const controller = new AbortController(); let polls = 0;
-  await assert.rejects(resolveLibraryAttemptBinding({ providerId: 'minnow-library', id: 'mtplx:Org/Qwen' }, {
-    listServes: async () => [{ id: 'starting', runtime: 'mtplx', libraryId: 'mtplx:Org/Qwen', status: 'starting' }],
+  await assert.rejects(resolveLibraryAttemptBinding({ providerId: 'minnow-library', id: 'mlx:Org/Qwen' }, {
+    listServes: async () => [{ id: 'starting', runtime: 'mlx-lm', libraryId: 'mlx:Org/Qwen', status: 'starting' }],
     getServe: async () => { polls++; return { status: 'starting' }; },
     sleep: async () => controller.abort(),
   }, { signal: controller.signal }), { name: 'AbortError' });

@@ -7,7 +7,7 @@ import { setLibraryInferencePrefsForTests } from '../../src/config/library-infer
 import { initInspector, showModelInInspector, showServeInInspector } from '../../src/ui/models/inspector.ts';
 import { closeLoadSettingsPopover } from '../../src/ui/models/load-settings-popover.ts';
 import { getModelsState } from '../../src/ui/models/store.ts';
-import { mtplxLoadedWithRows } from '../../src/models/mtplx-loaded-with.ts';
+
 
 const model: LibraryModel = {
   id: 'gguf:fixture/model:model.gguf', name: 'Fixture model', repoId: 'fixture/model',
@@ -124,25 +124,6 @@ test('the close control collapses details and returns focus to the page toggle',
   assert.equal(localStorage.getItem('minnow.models.inspector'), '0');
 });
 
-test('unregistered MTPLX sessions retain connection and readable runtime details', () => {
-  const state = getModelsState();
-  state.library = [];
-  state.serves = [serve({ runtime: 'mtplx', ownership: 'external', mtplxSettings: {
-    context_window: 32768, depth: 3, paged_kv_quantization: 'q4', default_temperature: 0, env: { API_KEY: 'fixture-secret' },
-  } })];
-  showServeInInspector('fixture-serve');
-  assert.ok(document.querySelector('[aria-label="Copy base URL"]'));
-  const snapshot = document.querySelector('details')!;
-  assert.match(snapshot.textContent!, /Context window.*32,768 tokens/);
-  assert.match(snapshot.textContent!, /KV quantization.*q4/);
-  assert.match(snapshot.textContent!, /Eject disconnects Minnow and leaves the server running/);
-  assert.doesNotMatch(snapshot.textContent!, /fixture-secret|context_window/);
-  assert.equal(document.querySelector('pre'), null);
-  assert.ok(button('Eject'));
-  state.serves[0].status = 'stopped';
-  showServeInInspector('fixture-serve');
-  assert.equal(document.querySelector('.models-inspector__footer button'), null);
-});
 
 test('failed runtimes show remediation and retry without presenting a ready connection', () => {
   getModelsState().serves = [serve({ status: 'crashed', error: 'Out of memory',
@@ -159,11 +140,4 @@ test('incomplete models explain availability and do not offer launch actions', (
   showModelInInspector(model.id);
   assert.match(document.querySelector('.models-details__notice')!.textContent!, /Missing model shard/);
   assert.equal(document.querySelector('.models-inspector__footer button'), null);
-});
-
-test('MTPLX snapshots preserve explicit zero and false values, units, and omit empty settings', () => {
-  assert.deepEqual(mtplxLoadedWithRows(undefined), []);
-  assert.deepEqual(mtplxLoadedWithRows({ default_temperature: 0, allow_swap: false, idle_ttl_ms: 0, env: {}, extra_args: [] }), [
-    { label: 'Allow swap', value: 'Off' }, { label: 'Temperature', value: '0' }, { label: 'Unload when idle', value: 'Never' },
-  ]);
 });

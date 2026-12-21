@@ -42,7 +42,6 @@ export function createDiscoverInspector(
   let ggufFacts: GgufGeometryFacts | null = null;
   let chosenFilename = '';
   let showQuants = false;
-  let targetEngine: 'mtplx' | undefined;
   let loading = false;
   let error = '';
   let downloadError = '';
@@ -129,19 +128,6 @@ export function createDiscoverInspector(
       summary.replaceChildren();
       if (model.format === 'mlx') {
         summary.append(el('h4', undefined, 'MLX snapshot'));
-        const label = el('label', 'models-field');
-        label.append(el('span', 'models-field__label', 'Download destination'));
-        const target = el('select', 'models-select');
-        for (const [value, name] of [['', 'Minnow MLX cache'], ['mtplx', 'MTPLX cache (runtime contract required)']]) {
-          const option = el('option', undefined, name);
-          option.value = value;
-          target.append(option);
-        }
-        target.value = targetEngine ?? '';
-        target.dataset.discoverFocus = 'destination';
-        target.addEventListener('change', () => { targetEngine = target.value === 'mtplx' ? 'mtplx' : undefined; });
-        label.append(target);
-        summary.append(label);
       } else if (variant) {
         const { file, fit } = variant;
         const heading = el('h4', undefined, variant === suggested && fit.fits ? 'Recommended download' : 'Selected download');
@@ -251,7 +237,6 @@ export function createDiscoverInspector(
         render();
         void downloadModel(model.repoId, file?.quant, {
           format: model.format,
-          engine: targetEngine,
           filename: file?.filename,
           sizeBytes: file?.sizeBytes ?? model.sizeBytes ?? undefined,
         }).catch((err: unknown) => {
@@ -296,7 +281,6 @@ export function createDiscoverInspector(
     ggufFacts = model.gguf ?? null;
     chosenFilename = '';
     showQuants = false;
-    targetEngine = undefined;
     error = '';
     downloadError = '';
     loading = model.format === 'gguf';

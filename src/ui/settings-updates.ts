@@ -62,12 +62,12 @@ export function renderAppUpdatesSettings(mount: HTMLElement, center: UpdateCente
   mount.append(section);
 
   function render() {
-    const { app, cli, cliChecking, cliRestricted, appChecking } = center.state;
-    const busy = cliChecking || appChecking || app?.state === 'checking';
+    const { app, cli, checking, restricted, appChecking } = center.state;
+    const busy = checking || appChecking || app?.state === 'checking';
     summary.textContent = updateSummary(center);
-    check.disabled = busy || (cliRestricted && !app?.supported);
+    check.disabled = busy || (restricted && !app?.supported);
     check.textContent = busy ? 'Checking…' : 'Check for updates';
-    const latestCheck = Math.max(app?.lastCheckedAt ?? 0, cli?.checkedAt ?? 0);
+    const latestCheck = Math.max(app?.lastCheckedAt ?? 0, cli?.checkedAt ?? 0, center.state.engineCheck?.checkedAt ?? 0);
     lastChecked.textContent = 'Last checked: ' + formatLastChecked(latestCheck || null);
     preferences.hidden = !app?.supported;
     channel.setValue(app?.channel ?? 'stable');
@@ -75,5 +75,5 @@ export function renderAppUpdatesSettings(mount: HTMLElement, center: UpdateCente
     rows.render();
   }
   cleanup = center.subscribe(render);
-  void center.checkCli();
+  void center.checkComponents();
 }

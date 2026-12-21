@@ -11,30 +11,20 @@ import {
 } from '../../src/models/runtime-readout';
 
 const base: ServeActivity = { serveId: 's', modelLabel: 'm', libraryId: null, updatedAt: 1, available: true, stale: false, queued: 0, slots: [] };
-const mtplx = (activeRequests: number, live: NonNullable<ServeActivity['mtplx']>['live']): ServeActivity => ({
-  ...base,
-  mtplx: { activeRequests, requestsCompleted: 214, live, latest: { decode_tok_s: 51, prefill_tok_s: 95.8, ttft_s: 0.35, cached_tokens: 85564, prompt_tokens: 85600 } as never },
-});
+
+
+
+
 const slot = (overrides: Partial<ServeActivitySlot>): ServeActivitySlot => ({
   id: 0, taskId: 1, state: 'idle', promptProcessed: 0, promptCached: 0, decoded: 0, remaining: null, tokensPerSecond: null,
   contextSize: 32768, contextUsed: 0, ...overrides,
 });
 
 describe('runtimeNow', () => {
-  it('reads MTPLX prefill as prompt progress with its own speed', () => {
-    const now = runtimeNow(mtplx(1, { phase: 'prompt', promptTotal: 46130, promptDone: 18400, promptTokS: 1240, decodeTokS: null, completionTokens: null }));
-    assert.equal(now.label, 'Reading prompt 39%');
-    assert.equal(now.rate, 1240);
-    assert.equal(now.detail, '18.4K of 46.1K');
-  });
 
-  it('reads MTPLX decode with the live rate and token count', () => {
-    const now = runtimeNow(mtplx(1, { phase: 'generating', promptTotal: 46130, promptDone: null, promptTokS: null, decodeTokS: 44.8, completionTokens: 2623 }));
-    assert.deepEqual([now.label, now.rate, now.detail], ['Generating', 44.8, '2.6K tokens']);
-  });
 
   it('is Ready with no live rate when nothing runs', () => {
-    assert.deepEqual([runtimeNow(mtplx(0, null)).label, runtimeNow(mtplx(0, null)).rate], ['Ready', null]);
+    assert.deepEqual([runtimeNow(base).label, runtimeNow(base).rate], ['Ready', null]);
   });
 });
 
@@ -63,9 +53,6 @@ describe('occupancy', () => {
     assert.equal(fullestSlot(view)?.id, 3, 'the slot nearest its limit, busy or not');
   });
 
-  it('counts MTPLX requests instead of slots', () => {
-    assert.deepEqual(occupancy(mtplx(1, null)), { kind: 'requests', active: 1, queued: 0, summary: '1 request active' });
-  });
 
   it('says nothing until the runtime has answered', () => {
     assert.equal(occupancy({ ...base, available: false }), null);
@@ -73,13 +60,6 @@ describe('occupancy', () => {
 });
 
 describe('request figures', () => {
-  it('labels MTPLX figures from the last completed request', () => {
-    const set = lastRequestFigures(mtplx(0, null));
-    assert.deepEqual(set?.figures.map((f) => `${f.label} ${f.value}${f.note ? ` (${f.note})` : ''}`), [
-      'Prompt 95.8 tok/s', 'Generation 51.0 tok/s', 'First token 0.35 s', 'Prompt tokens 85.6K (85.6K cached)',
-    ]);
-    assert.deepEqual(sinceLoadFigures(mtplx(0, null)), [{ label: 'Requests', value: '214' }]);
-  });
 
   it('summarises the last llama.cpp request, counting cached tokens in the prompt', () => {
     const set = lastRequestFigures({

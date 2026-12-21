@@ -287,29 +287,6 @@ describe('models local server loading card', () => {
     assert.match(document.querySelector('.models-requests')?.textContent ?? '', /Reload this model to see queue depth and averages since load/);
   });
 
-  test('MTPLX metrics keep performance details expanded', async () => {
-    const { render } = await import('../../src/ui/models/server-panel.ts');
-    const { getModelsState } = await import('../../src/ui/models/store.ts');
-    const state = getModelsState();
-    const serve = sampleStartingServe({ status: 'running', runtime: 'mtplx' });
-    const activity: ServeActivity = {
-      serveId: serve.id, modelLabel: serve.modelLabel, libraryId: null,
-      available: true, stale: false, queued: 0, updatedAt: Date.now(), slots: [],
-      mtplx: { activeRequests: 1, latest: { decode_tok_s: 10, accepted_by_depth: [5] } },
-    };
-    state.serves = [serve];
-    state.activity.set(serve.id, activity);
-    render();
-    const details = document.querySelector<HTMLDetailsElement>('.models-session details')!;
-    details.open = true;
-    activity.mtplx!.latest = { decode_tok_s: 15, accepted_by_depth: [9] };
-    render();
-    assert.equal(document.querySelector('.models-session details'), details);
-    assert.equal(details.open, true);
-    assert.match(details.querySelector('pre')?.textContent ?? '', /9/);
-    assert.match(document.querySelector('.models-requests')?.textContent ?? '', /Last request.*Generation15\.0 tok\/s/);
-    assert.match(document.querySelector('.models-slots')?.textContent ?? '', /Requests.*1 request active/);
-  });
 
   test('a second model completing its load updates the session strip during another load', async () => {
     const { render } = await import('../../src/ui/models/server-panel.ts');

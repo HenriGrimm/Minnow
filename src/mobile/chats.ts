@@ -340,8 +340,7 @@ export function createMobileModelCard(openModels: () => void) {
       unsubscribeActivity = subscribeServeActivityFeed(activity => {
         if (activity.serveId !== live.id || activity.updatedAt <= lastSample) return;
         lastSample = activity.updatedAt;
-        const rate = activity.mtplx?.latest?.decode_tok_s
-          ?? activity.slots.find(slot => slot.state === 'generating')?.tokensPerSecond;
+        const rate = activity.slots.find(slot => slot.state === 'generating')?.tokensPerSecond;
         if (!activity.available || activity.stale || rate == null || !Number.isFinite(rate) || rate <= 0) {
           status.textContent = 'Ready';
           return;

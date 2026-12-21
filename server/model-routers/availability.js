@@ -1,4 +1,4 @@
-import { PROVIDER_ID_BY_ENGINE, MTPLX_LOCAL_ID, isLocalServeProviderId } from '../../src/models/engine-ids.mjs';
+import { PROVIDER_ID_BY_ENGINE, isLocalServeProviderId } from '../../src/models/engine-ids.mjs';
 import { listProviders, MINNOW_LIBRARY_PROVIDER_ID } from '../providers/store.js';
 import { proxyModels } from '../providers/proxy.js';
 import { readCapabilities } from '../providers/capabilities-store.js';
@@ -104,7 +104,6 @@ export async function routerAvailability(router, body = {}) {
     capabilitiesByProvider.set(LLAMA_CPP_LOCAL_ID, await readCapabilities(LLAMA_CPP_LOCAL_ID));
   } catch { capabilitiesByProvider.set(LLAMA_CPP_LOCAL_ID, { models: {} }); }
   try {
-    capabilitiesByProvider.set(MTPLX_LOCAL_ID, await readCapabilities(MTPLX_LOCAL_ID));
     capabilitiesByProvider.set(MLX_LM_LOCAL_ID, await readCapabilities(MLX_LM_LOCAL_ID));
   } catch { capabilitiesByProvider.set(MLX_LM_LOCAL_ID, { models: {} }); }
 

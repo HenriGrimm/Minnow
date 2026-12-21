@@ -1,4 +1,3 @@
-import { getMtplxStatus, isMtplxSupported } from './mtplx-runtime.js';
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -123,7 +122,7 @@ async function loadJobs() {
     try {
       const raw = await fsp.readFile(getDownloadsIndexPath(), 'utf8');
       const parsed = JSON.parse(raw);
-      jobsCache = Array.isArray(parsed.jobs) ? parsed.jobs : [];
+      jobsCache = Array.isArray(parsed.jobs) ? parsed.jobs.filter(job => job.engine !== 'mtplx') : [];
     } catch {
       jobsCache = [];
     }
@@ -139,9 +138,6 @@ async function loadJobs() {
  */
 async function cleanupJobArtifacts(job) {
   if (!job.destPath) return;
-  // MTPLX's cache belongs to the external installation. Cancelling a repair
-  // download must not remove weights that were there before Minnow started it.
-  if (job.engine === 'mtplx' && job.preserveExistingArtifacts) return;
   if (job.format === 'mlx') {
     await fsp.rm(job.destPath, { recursive: true, force: true }).catch(() => {});
     return;
@@ -234,7 +230,7 @@ function findJob(jobId) {
 
 /** Folder a person would recognise as "where my models are" for a download into `destPath`. */
 function modelsPlaceFor(job) {
-  return job.engine === 'mtplx' ? path.dirname(job.destPath) : getModelsRoot();
+  return getModelsRoot();
 }
 
 /**
@@ -446,12 +442,10 @@ async function runDownloadJob(job) {
  * @param {{ repoId: string, filename?: string, quant?: string, catalogName?: string, format?: string, sizeBytes?: number }} body
  */
 export function startDownload(body) {
+  if (body.engine != null) return Promise.reject(new Error('Unsupported download engine'));
   const pending = startQueue.then(async () => {
     const repoId = validateRepoId(body.repoId);
-    const targetDir = body.engine === 'mtplx'
-      ? path.join((await getMtplxStatus()).cacheDir, repoId.replace('/', '--'))
-      : repoDownloadDir(repoId);
-    return withModelArtifactAccess([targetDir], false, () => createDownload(body));
+    return withModelArtifactAccess([repoDownloadDir(repoId)], false, () => createDownload(body));
   });
   startQueue = pending.catch(() => {});
   return pending;
@@ -460,13 +454,11 @@ export function startDownload(body) {
 async function createDownload(body) {
   await loadJobs();
   const repoId = validateRepoId(body.repoId);
-  if (body.engine != null && (body.engine !== 'mtplx' || body.format !== 'mlx')) throw new Error('MTPLX downloads require MLX snapshots');
   if (body.filename) {
     validateRepoFilePath(body.filename);
     if (!/\.gguf$/i.test(body.filename) || isProjector(body.filename)) throw new Error('Select a GGUF model file');
   }
   const duplicate = jobsCache.find((job) => job.repoId === repoId
-    && (job.engine ?? null) === (body.engine ?? null)
     && (job.format ?? 'gguf') === (body.format ?? 'gguf')
     && (body.format === 'mlx' || (body.filename ? job.repoFilePath === body.filename : job.quant === (body.quant || 'Q4_K_M')))
     && ['running', 'queued', 'paused', 'interrupted'].includes(job.status));
@@ -476,13 +468,10 @@ async function createDownload(body) {
     if (!isMlxSupported()) {
       throw new Error(MLX_UNSUPPORTED_MESSAGE);
     }
-    if (body.engine === 'mtplx' && !isMtplxSupported()) throw new Error('MTPLX requires Apple Silicon and macOS 14 or newer.');
-    const destPath = body.engine === 'mtplx' ? path.join((await getMtplxStatus()).cacheDir, repoId.replace('/', '--')) : repoDownloadDir(repoId);
-    const preserveExistingArtifacts = body.engine === 'mtplx' && await fsp.readdir(destPath).then((entries) => entries.length > 0).catch(() => false);
+    const destPath = repoDownloadDir(repoId);
     const declared = Number(body.sizeBytes);
     const totalBytes = Number.isFinite(declared) && declared > 0 ? declared : null;
-    await assertDiskSpace(destPath, totalBytes != null ? totalBytes + MIN_FREE_BYTES : MIN_FREE_BYTES,
-      body.engine === 'mtplx' ? { shownDir: path.dirname(destPath) } : {});
+    await assertDiskSpace(destPath, totalBytes != null ? totalBytes + MIN_FREE_BYTES : MIN_FREE_BYTES);
 
     const job = /** @type {DownloadJob} */ ({
       id: crypto.randomUUID(),
@@ -491,8 +480,6 @@ async function createDownload(body) {
       repoFilePath: '',
       quant: typeof body.quant === 'string' ? body.quant.trim() : '',
       format: 'mlx',
-      engine: body.engine === 'mtplx' ? 'mtplx' : undefined,
-      preserveExistingArtifacts,
       status: 'queued',
       bytesReceived: 0,
       totalBytes,

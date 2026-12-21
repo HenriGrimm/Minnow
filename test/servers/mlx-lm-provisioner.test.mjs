@@ -110,7 +110,7 @@ describe('mlx-lm platform gate', () => {
     }
     // On Apple Silicon it still depends on the macOS major version.
     const major = Number.parseInt(os.release().split('.')[0] ?? '', 10);
-    assert.equal(isMlxSupported(), major >= 22);
+    assert.equal(isMlxSupported(), major >= 23);
   });
 
   test('provision refuses rather than letting pip install a runtime without mlx', async () => {

@@ -22,7 +22,7 @@ export function mlxLoadedWithRows(
   return [
     { label: 'Snapshot', value: settings?.snapshotPath || '—' },
     { label: 'Quant', value: quant || '—' },
-    { label: 'mlx-lm', value: settings?.mlxLmVersion || '—' },
+    { label: settings?.backend ?? 'mlx-lm', value: settings?.mlxLmVersion || '—' },
     { label: 'Port', value: settings?.port != null ? String(settings.port) : '—' },
     { label: 'Context', value: context != null ? String(context) : '—' },
   ];

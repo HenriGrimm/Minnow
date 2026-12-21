@@ -360,15 +360,15 @@ describe('sanitizeCompletionBodyForProvider', () => {
       assert.equal(kept.enable_thinking, false);
     }
 
-    const mtplx = sanitizeCompletionBodyForProvider(body(), {
-      ...OPENAI,
-      id: 'mtplx-local',
-      baseUrl: 'http://127.0.0.1:8000',
-    }, {
-      reasoning: true,
-    });
-    assert.deepEqual(mtplx.chat_template_kwargs, { enable_thinking: false });
-    assert.equal(mtplx.enable_thinking, false);
+
+
+
+
+
+
+
+
+
 
     // Hosted OpenAI-compatible APIs 400 on unknown body fields.
     const stripped = sanitizeCompletionBodyForProvider(body(), OPENAI, {

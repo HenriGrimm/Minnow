@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
+import { stageRuntime } from '../servers/staged-install.js';
 import { getMinnowHome } from '../config/home.js';
 import { runProcess } from '../process-runner.js';
 import { getAppRoot } from '../workspace/root.js';
@@ -415,10 +416,9 @@ export async function getLlamaRuntimeStatus() {
   const installedVersion = typeof meta?.version === 'string' ? meta.version : null;
   const pinnedVersion = LLAMA_CPP_RELEASE_TAG;
   const managedBinary = findBinaryInDir(getManagedLlamaRoot());
-  const managedInstallExists = Boolean(managedBinary);
-  const upgradeAvailable =
-    managedInstallExists &&
-    ((installedVersion != null && !llamaReleaseTagsEqual(installedVersion, pinnedVersion)) ||
+  const installedBuild = normalizeLlamaReleaseTag(installedVersion ?? '').build;
+  const upgradeAvailable = Boolean(managedBinary) &&
+    ((installedBuild != null && installedBuild < normalizeLlamaReleaseTag(pinnedVersion).build) ||
       llamaServerPeArchMismatch(managedBinary));
 
   const assets = await fetchReleaseAssetList();
@@ -710,7 +710,10 @@ async function installManagedLlamaServer(opts) {
     opts.onProgress?.(patch);
   };
   setInstallJob({ phase: 'installing', percent: 0, message: 'Starting install', error: null });
-  const tag = opts.tag ?? LLAMA_CPP_RELEASE_TAG;
+  // Reinstalling or switching variants should keep a newer build from Updates.
+  const installedBuild = normalizeLlamaReleaseTag(String((await readManagedLlamaMeta())?.version ?? '')).build;
+  const tag = opts.tag ?? (installedBuild > normalizeLlamaReleaseTag(LLAMA_CPP_RELEASE_TAG).build
+    ? `b${installedBuild}` : LLAMA_CPP_RELEASE_TAG);
   const config = await readLlamaCppConfig();
   const assets = await fetchReleaseAssetList(tag);
   const variant =
@@ -730,7 +733,7 @@ async function installManagedLlamaServer(opts) {
   // do not hit api.github.com a second time (rate-limit sensitive).
   const assetByName = new Map(assets.map((a) => [a.name, a]));
   const mainAsset = assetByName.get(mainZip);
-  if (!mainAsset?.browser_download_url) {
+  if (!mainAsset?.browser_download_url || !mainZip.startsWith(`llama-${tag}-bin-`)) {
     throw new Error(`No llama.cpp release asset ${mainZip}`);
   }
 
@@ -745,9 +748,10 @@ async function installManagedLlamaServer(opts) {
     });
     await assertArchiveDigest(mainArchivePath, mainAsset.digest);
 
-    if (companionZip) {
-      const companionAsset = assetByName.get(companionZip);
-      if (companionAsset?.browser_download_url) {
+    const installed = await stageRuntime(managedRoot, async (next) => {
+      if (companionZip) {
+        const companionAsset = assetByName.get(companionZip);
+        if (!companionAsset?.browser_download_url) throw new Error(`Missing CUDA runtime ${companionZip}`);
         onProgress({ percent: 50, message: `Downloading ${companionZip}` });
         const companionPath = path.join(tmpRoot, companionZip);
         await downloadToFile(companionAsset.browser_download_url, companionPath);
@@ -755,42 +759,21 @@ async function installManagedLlamaServer(opts) {
         onProgress({ percent: 70, message: 'Extracting CUDA runtime' });
         const companionExtract = path.join(tmpRoot, 'companion');
         await extractArchive(companionPath, companionExtract);
-        await fsp.rm(managedRoot, { recursive: true, force: true });
-        await fsp.mkdir(managedRoot, { recursive: true });
-        await copyFlattenedExtractContents(companionExtract, managedRoot);
+        await copyFlattenedExtractContents(companionExtract, next);
       }
-    }
 
-    onProgress({ percent: 85, message: 'Extracting llama-server' });
-    if (!companionZip) {
-      await fsp.rm(managedRoot, { recursive: true, force: true });
-      await fsp.mkdir(managedRoot, { recursive: true });
-    }
-    const extractDir = path.join(tmpRoot, 'extract');
-    await extractArchive(mainArchivePath, extractDir);
-    await copyExtractedBinaries(extractDir, managedRoot);
-
-    const installed = findBinaryInDir(managedRoot);
-    if (!installed) {
-      throw new Error('llama-server install completed but binary is missing');
-    }
-    assertLlamaServerMatchesHostArch(installed);
-
-    await fsp.writeFile(
-      getManagedLlamaMetaPath(),
-      `${JSON.stringify(
-        {
-          version: tag,
-          variant,
-          assetNames,
-          installedAt: new Date().toISOString(),
-          path: installed,
-        },
-        null,
-        2,
-      )}\n`,
-      'utf8',
-    );
+      onProgress({ percent: 85, message: 'Extracting llama-server' });
+      const extractDir = path.join(tmpRoot, 'extract');
+      await extractArchive(mainArchivePath, extractDir);
+      await copyExtractedBinaries(extractDir, next);
+      const staged = findBinaryInDir(next);
+      if (!staged) throw new Error('llama-server install completed but binary is missing');
+      assertLlamaServerMatchesHostArch(staged);
+      const binary = path.join(managedRoot, path.relative(next, staged));
+      const meta = { version: tag, variant, assetNames, installedAt: new Date().toISOString(), path: binary };
+      await fsp.writeFile(path.join(next, 'meta.json'), JSON.stringify(meta, null, 2) + '\n');
+      return binary;
+    });
 
     clearLlamaBinaryProbeCaches();
 

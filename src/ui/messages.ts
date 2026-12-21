@@ -19,7 +19,7 @@ import {
   isMainColumnOverlaySuppressingChatDom,
   stripMainColumnOverlayClasses,
 } from './main-column-overlay';
-import { extractInlineThinkingFromContent } from '../api/inline-thinking';
+import { extractInlineThinkingFromContent, splitGlimmerTranscript } from '../api/inline-thinking';
 import { apiMessageContentToText } from '../api/message-content';
 import { normalizeModeId } from '../chat/modes/types';
 import { isHiddenTranscriptUserMessage } from '../chat/hidden-transcript-user-messages';
@@ -591,9 +591,10 @@ function appendHistoryMessageRowAt(host: HTMLElement, ctx: HistoryRenderContext,
   }
 
   if (isAssistantToolCallMessage(msg)) {
-    const prose = msg.content != null ? String(msg.content).trim() : '';
-    const toolThinking =
-      msg.thinking != null && msg.thinking.length > 0 ? msg.thinking : undefined;
+    const raw = msg.content != null ? String(msg.content).trim() : '';
+    const recovered = splitGlimmerTranscript(raw);
+    const prose = recovered?.reply ?? raw;
+    const toolThinking = msg.thinking?.length ? msg.thinking : recovered?.thinking;
     const hasToolThinking = toolThinking != null && toolThinking.length > 0;
     const summaryTitle = toolCallSummaryTitle(toolThinking ?? [], msg.reasoningFormat);
     if (prose || hasToolThinking && !summaryTitle) {
@@ -688,7 +689,11 @@ function appendHistoryMessageRowAt(host: HTMLElement, ctx: HistoryRenderContext,
     withThinking.thinking != null && withThinking.thinking.length > 0
       ? withThinking.thinking
       : undefined;
-  if (!thinkingSegments?.length && trimmed) {
+  const recovered = splitGlimmerTranscript(text);
+  if (recovered) {
+    trimmed = recovered.reply;
+    if (!thinkingSegments?.length) thinkingSegments = recovered.thinking;
+  } else if (!thinkingSegments?.length && trimmed) {
     const split = extractInlineThinkingFromContent(text);
     if (split.thinking.length > 0 && split.reply.trim()) {
       trimmed = split.reply.trim();

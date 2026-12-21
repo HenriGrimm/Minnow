@@ -41,15 +41,17 @@ function createRow(title: string, logo: string | HTMLElement) {
 
 export function updateSummary(center: UpdateCenter): string {
   const count = center.pendingUpdates().length;
-  const { app, appChecking, cliChecking, cli, cliError, cliRestricted } = center.state;
-  if (center.isInstallingCli()) return 'Installing CLI updates…';
+  const { app, appChecking, checking, cli, cliError, restricted } = center.state;
+  if (center.isInstalling()) return 'Installing updates…';
   if (count) return `${count} update${count === 1 ? '' : 's'} available`;
-  if (cliChecking || appChecking || app?.state === 'checking') return 'Checking for updates…';
-  if (cliError || center.state.appError || app?.state === 'error') return 'Some updates could not be checked';
-  if (cliRestricted) return 'Updates are managed on the computer running Minnow';
+  if (checking || appChecking || app?.state === 'checking') return 'Checking for updates…';
+  if (cliError || center.state.engineError || center.state.appError || app?.state === 'error') return 'Some updates could not be checked';
+  if (restricted) return 'Updates are managed on the computer running Minnow';
+  const engines = center.state.engineCheck?.engines ?? [];
+  if (engines.some(row => row.state === 'unavailable')) return 'Some engine versions could not be checked';
   if (center.cliItemsInUse().some(row => row.state === 'unavailable')) return 'Some CLI versions could not be checked';
-  if ((app?.state === 'idle' && app.lastCheckedAt) || cli?.items.length) return 'You’re up to date';
-  if (cli) return 'No CLI updates to show';
+  if ((app?.state === 'idle' && app.lastCheckedAt) || cli?.items.length || engines.length) return 'You’re up to date';
+  if (cli) return 'No updates to show';
   return 'Waiting for first check';
 }
 
@@ -78,6 +80,12 @@ export function createUpdateRows(center: UpdateCenter, surface: 'settings' | 'po
   appGroup.setAttribute('aria-label', 'Minnow desktop');
   appGroup.append(app.root);
 
+  const engineGroup = el('section', 'updates-group');
+  const engineList = el('div', 'updates-group__list');
+  const engineHint = el('p', 'updates-group__hint');
+  engineHint.setAttribute('role', 'status');
+  engineGroup.append(el('h3', 'updates-group__heading', 'Model engines'), engineList, engineHint);
+
   const cliGroup = el('section', 'updates-group');
   const cliHeading = el('h3', 'updates-group__heading', 'CLI providers');
   const cliList = el('div', 'updates-group__list');
@@ -90,7 +98,7 @@ export function createUpdateRows(center: UpdateCenter, surface: 'settings' | 'po
   const unusedList = el('div', 'updates-group__list');
   unusedGroup.append(unusedHeading, unusedList);
   unusedGroup.hidden = true;
-  root.append(appGroup, cliGroup, ...(surface === 'settings' ? [unusedGroup] : []));
+  root.append(appGroup, engineGroup, cliGroup, ...(surface === 'settings' ? [unusedGroup] : []));
   let renderedNotes: string | null = null;
   const rows = new Map<string, ReturnType<typeof createRow> & { button: HTMLButtonElement; detail: HTMLElement }>();
 
@@ -113,8 +121,8 @@ export function createUpdateRows(center: UpdateCenter, surface: 'settings' | 'po
     app.root.dataset.tone = state.appError ? 'warn' : ready ? 'ready' : appText?.tone ?? 'muted';
     app.status.hidden = downloading && !state.appError;
     restart.hidden = !ready;
-    restart.disabled = state.restarting || center.isInstallingCli();
-    restartHint.textContent = center.isInstallingCli() ? 'Restart is available when CLI updates finish.'
+    restart.disabled = state.restarting || center.isInstalling();
+    restartHint.textContent = center.isInstalling() ? 'Restart is available when updates finish.'
       : 'Minnow will close and reopen. Save your work before restarting.';
     restartHint.hidden = !ready;
     download.hidden = !downloading;
@@ -138,44 +146,56 @@ export function createUpdateRows(center: UpdateCenter, surface: 'settings' | 'po
     }
     const all = state.cli?.items ?? [];
     const items = center.cliItemsInUse();
-    const shown = surface === 'settings' ? all : items;
+    const engines = state.engineCheck?.engines ?? [];
+    engineHint.textContent = state.engineError;
+    engineHint.hidden = !state.engineError;
+    engineGroup.hidden = !engines.length && !state.engineError;
+    const shown = [
+      ...engines.map(item => ({ item, parent: engineList })),
+      ...(surface === 'settings' ? all : items).map(item => ({ item, parent: item.enabled === false ? unusedList : cliList })),
+    ];
     for (const [key, row] of rows) {
-      const item = shown.find(next => next.kind === key);
-      // A row that changes group is rebuilt there, with the matching button weight.
-      if (!item || (item.enabled !== false) !== (row.root.parentElement === cliList)) { row.root.remove(); rows.delete(key); }
+      const next = shown.find(entry => entry.item.kind === key);
+      if (!next || next.parent !== row.root.parentElement) { row.root.remove(); rows.delete(key); }
     }
-    for (const item of shown) {
-      const inUse = item.enabled !== false;
+    for (const { item, parent } of shown) {
+      const inUse = parent !== unusedList;
+      const engine = parent === engineList;
       let row = rows.get(item.kind);
       if (!row) {
-        const logoId = providerLogoForId(CLI_PROVIDER_IDS[item.kind], item.label);
-        const parts = createRow(item.label, logoId ? createProviderLogoGlyph(logoId, 'mn-provider-glyph') : iconHtml('terminal', { size: 16 }));
-        const button = updateButton('Update', () => { void center.updateCli(item.kind); }, inUse);
+        const logoId = item.kind in CLI_PROVIDER_IDS
+          ? providerLogoForId(CLI_PROVIDER_IDS[item.kind as keyof typeof CLI_PROVIDER_IDS], item.label) : null;
+        const parts = createRow(item.label, logoId ? createProviderLogoGlyph(logoId, 'mn-provider-glyph')
+          : iconHtml(engine ? 'localModel' : 'terminal', { size: 16 }));
+        const button = updateButton('Update', () => {
+          void center.updateComponent(item.kind);
+        }, inUse);
         button.setAttribute('aria-label', `Update ${item.label}`);
         const detail = el('p', 'updates-row__hint');
         detail.setAttribute('role', 'status');
         parts.actions.append(button);
         parts.extra.append(detail);
         row = { ...parts, button, detail };
-        (inUse ? cliList : unusedList).append(row.root);
+        parent.append(row.root);
         rows.set(item.kind, row);
       }
       const op = state.operations.get(item.kind);
-      const running = op?.state === 'running' || state.cliInstalling.includes(item.kind);
+      const running = center.installing(item.kind);
       const available = item.state === 'available';
-      row.versions.textContent = [item.installedVersion ? `v${item.installedVersion}` : 'Version unknown',
-        available && item.latestVersion ? `→ v${item.latestVersion}` : ''].filter(Boolean).join(' ');
+      const prefix = item.kind === 'llama-cpp' ? '' : 'v';
+      row.versions.textContent = [item.installedVersion ? `${prefix}${item.installedVersion}` : 'Version unknown',
+        available && item.latestVersion ? `→ ${prefix}${item.latestVersion}` : ''].filter(Boolean).join(' ');
       row.status.textContent = running ? 'Updating in the background…' : available ? 'Update available'
         : item.state === 'current' ? 'Up to date'
         : inUse ? 'Could not verify the latest version' : 'Checked when you press Check for updates';
       row.root.dataset.tone = op?.state === 'error' ? 'warn' : available && inUse ? 'ready' : 'muted';
-      row.button.hidden = (item.state === 'current' || (!inUse && !available)) && !running && op?.state !== 'error';
+      row.button.hidden = (item.state === 'current' || ((engine || !inUse) && !available)) && !running && op?.state !== 'error';
       row.button.disabled = running || state.restarting;
       row.button.textContent = running ? 'Updating…' : op?.state === 'error' ? 'Try again' : 'Update';
       row.detail.textContent = op && !running ? op.message : '';
       row.detail.hidden = !row.detail.textContent;
     }
-    cliHint.textContent = state.cliError || (state.cliRestricted ? 'Check and install CLI updates on the computer running Minnow.'
+    cliHint.textContent = state.cliError || (state.restricted ? 'Check and install CLI updates on the computer running Minnow.'
       : items.length ? '' : all.length ? 'None are turned on. Turn one on in Models → Subscriptions.'
         : state.cli ? 'No CLI providers are installed.' : 'Looking for installed CLI providers…');
     cliHint.hidden = !cliHint.textContent;

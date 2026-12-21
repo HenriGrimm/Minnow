@@ -35,22 +35,6 @@ const MLX_UNSUPPORTED: ManagedServerSummary = {
     'MLX runs only on Apple Silicon Macs (macOS 13 or later). Use GGUF weights with llama.cpp on this machine.',
 };
 
-const MTPLX_INSTALLED: ManagedServerSummary = {
-  ...MLX_UNSUPPORTED,
-  id: 'mtplx',
-  label: 'MTPLX',
-  kind: 'external',
-  description: 'Powered by MTPLX.',
-  installed: true,
-  supported: true,
-  version: '2.12.0',
-  source: 'path',
-  path: '/opt/homebrew/bin/mtplx',
-  appPath: '/Applications/MTPLX.app',
-  appVersion: '2.13.2',
-  reason: null,
-};
-
 const UPGRADE_RUNTIME: LlamaRuntimeStatus = {
   path: 'C:\\Users\\me\\.minnow\\models-runtime\\llama-cpp\\llama-server.exe',
   source: 'managed',
@@ -141,7 +125,6 @@ async function waitFor(check: () => boolean, ms = 1000): Promise<void> {
 
 describe('Models → Engine panel', () => {
   let originalFetch: typeof fetch;
-  let mtplx: ManagedServerSummary;
   let view: LlamaEnginesView;
   let requests: Array<{ url: string; method: string; body?: string }>;
 
@@ -154,7 +137,6 @@ describe('Models → Engine panel', () => {
     document.body.innerHTML = '<div id="modelsEngineBody"></div>';
 
     view = enginesView();
-    mtplx = { ...MTPLX_INSTALLED };
     requests = [];
     originalFetch = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -168,8 +150,7 @@ describe('Models → Engine panel', () => {
       }
       if (url === '/api/models/llama-runtime') return json(UPGRADE_RUNTIME);
       if (url === '/api/models/serve') return json({ serves: [] });
-      if (url === '/api/servers') return json({ servers: [MLX_UNSUPPORTED, mtplx] });
-      if (url === '/api/models/mtplx/runtime?refresh=1') return json(mtplx);
+      if (url === '/api/servers') return json({ servers: [MLX_UNSUPPORTED] });
       throw new Error(`unexpected fetch: ${method} ${url}`);
     }) as typeof fetch;
   });
@@ -237,76 +218,6 @@ describe('Models → Engine panel', () => {
     assert.ok(mlx);
     assert.equal(mlx.querySelector('[data-server-install="mlx-lm"]'), null);
     assert.match(mlx.querySelector('[data-server-install-reason="mlx-lm"]')?.textContent ?? '', /Apple Silicon/);
-  });
-
-  test('shows the installed MTPLX version and model loading guidance', async () => {
-    const { mountEngineSection } = await import('../../src/ui/models/engine-panel.ts');
-    await mountEngineSection();
-
-    const block = document.getElementById('modelsEngineMtplx');
-    assert.ok(block);
-    assert.match(block.textContent ?? '', /Powered by MTPLX/);
-    assert.match(block.textContent ?? '', /Installed/);
-    assert.match(block.textContent ?? '', /2\.12\.0/);
-    assert.match(block.textContent ?? '', /MTPLX Mac app2\.13\.2/);
-    assert.match(block.textContent ?? '', /Runtime for Minnow launchesCLI on PATH · 2\.12\.0/);
-    assert.match(block.textContent ?? '', /Load settings/);
-    assert.match(block.textContent ?? '', /Update MTPLX on this Mac/);
-    assert.match(block.textContent ?? '', /brew upgrade youssofal\/mtplx\/mtplx/);
-    assert.match(block.textContent ?? '', /python3 -m pip install --upgrade mtplx/);
-    assert.deepEqual([...block.querySelectorAll('button')].map((b) => b.textContent), ['Refresh']);
-  });
-
-  test('shows MTPLX installation guidance and refreshes after installation', async () => {
-    mtplx = { ...mtplx, installed: false, version: undefined, reason: 'Install with pip install --upgrade mtplx, then refresh.' };
-    const { mountEngineSection } = await import('../../src/ui/models/engine-panel.ts');
-    await mountEngineSection();
-
-    const block = document.getElementById('modelsEngineMtplx')!;
-    assert.match(block.textContent ?? '', /Not installed/);
-    assert.match(block.textContent ?? '', /pip install --upgrade mtplx/);
-    mtplx = { ...MTPLX_INSTALLED };
-    block.querySelector('button')!.click();
-    await waitFor(() => Boolean(block.textContent?.includes('2.12.0')));
-    assert.doesNotMatch(block.textContent ?? '', /Not installed/);
-    assert.ok(requests.some((request) => request.url === '/api/models/mtplx/runtime?refresh=1'));
-  });
-
-  test('retains the installed version and offers retry when refresh fails', async () => {
-    const { mountEngineSection } = await import('../../src/ui/models/engine-panel.ts');
-    await mountEngineSection();
-    globalThis.fetch = async () => ({ ok: false, status: 503 }) as Response;
-    const block = document.getElementById('modelsEngineMtplx')!;
-    const refresh = block.querySelector('button')!;
-    refresh.click();
-    await waitFor(() => Boolean(block.querySelector('[role="status"]')?.textContent));
-    assert.match(block.textContent ?? '', /2\.12\.0/);
-    assert.match(block.textContent ?? '', /Try again/);
-    assert.equal(refresh.disabled, false);
-  });
-
-  test('refresh detects an external upgrade, retains update instructions and restores focus', async () => {
-    const { mountEngineSection } = await import('../../src/ui/models/engine-panel.ts');
-    await mountEngineSection();
-    const block = document.getElementById('modelsEngineMtplx')!;
-    block.querySelector('details')!.open = true;
-    mtplx = { ...mtplx, version: '2.12.3' };
-    block.querySelector('button')!.click();
-    await waitFor(() => Boolean(block.textContent?.includes('Detected MTPLX 2.12.3')));
-    assert.equal(block.querySelector('details')!.open, true);
-    assert.equal(document.activeElement, block.querySelector('button'));
-  });
-
-  test('keeps MTPLX visible on unsupported hosts with the platform reason', async () => {
-    mtplx = { ...mtplx, installed: false, supported: false, reason: 'MTPLX requires Apple Silicon and macOS 14 or newer.' };
-    const { mountEngineSection } = await import('../../src/ui/models/engine-panel.ts');
-    await mountEngineSection();
-
-    const block = document.getElementById('modelsEngineMtplx')!;
-    assert.match(block.textContent ?? '', /Unsupported/);
-    assert.match(block.textContent ?? '', /macOS 14/);
-    assert.doesNotMatch(block.textContent ?? '', /Load settings/);
-    assert.deepEqual([...block.querySelectorAll('button')].map((b) => b.textContent), ['Refresh']);
   });
 
   test('selecting a built fork makes it active', async () => {

@@ -1142,7 +1142,6 @@ select.lc-setting__input {
   color: var(--mn-accent-ink);
 }
 
-/* ── fields kept for the MTPLX engine ───────────────────────────────── */
 
 .models-load-popover .models-field {
   min-width: 0;
@@ -1187,17 +1186,6 @@ select.lc-setting__input {
 
 .models-load-advanced:not(:has(.lc-console)) {
   padding: 20px 28px;
-}
-
-.models-mtplx-basic-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px 32px;
-  padding-top: 20px;
-}
-
-.models-mtplx-controls > .models-muted {
-  font-size: 12px;
 }
 
 /* ── footer ────────────────────────────────────────────────────────── */
@@ -1252,8 +1240,7 @@ select.lc-setting__input {
 
   .lc-columns,
   .lc-console,
-  .models-load-popover .models-advanced-stack,
-  .models-mtplx-basic-fields {
+  .models-load-popover .models-advanced-stack {
     grid-template-columns: minmax(0, 1fr);
   }
 

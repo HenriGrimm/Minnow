@@ -69,7 +69,6 @@ import {
  * @typedef {object} SendReasoningCapabilities
  * @property {boolean} [reasoning]
  * @property {string[]} [reasoningAllowedOptions]
- * @property {'mtplx'} [reasoningSource]
  */
 
 const EVICT_MS_EPHEMERAL = 30_000;
@@ -419,7 +418,6 @@ function sendReasoningCapabilities(caps) {
   return {
     ...(typeof raw.reasoning === 'boolean' ? { reasoning: raw.reasoning } : {}),
     ...(allowed.length > 0 ? { reasoningAllowedOptions: allowed } : {}),
-    ...(raw.reasoningSource === 'mtplx' ? { reasoningSource: 'mtplx' } : {}),
   };
 }
 

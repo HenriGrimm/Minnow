@@ -1,4 +1,3 @@
-import { readMtplxActivity } from './mtplx-activity.js';
 import { llamaServerFetch } from '../generations/upstream-fetch.js';
 const BUSY_INTERVAL_MS = 400;
 const IDLE_INTERVAL_MS = 2_500;
@@ -394,7 +393,7 @@ async function fetchMetricsText(baseUrl) {
  */
 export function startServeActivity(serve) {
   if (!serve?.id || !serve.baseUrl) return;
-  if (serve.runtime && !['llama-cpp', 'mtplx'].includes(serve.runtime)) return;
+  if (serve.runtime && serve.runtime !== 'llama-cpp') return;
   if (pollers.has(serve.id)) return;
 
   const identity = {
@@ -407,17 +406,6 @@ export function startServeActivity(serve) {
 
   const tick = async () => {
     if (entry.stopped) return;
-    if (serve.runtime === 'mtplx') {
-      let activity;
-      try { activity = await readMtplxActivity(serve, fetchImpl ?? fetch); }
-      catch { activity = entry.last ? { ...entry.last, stale: true } : { serveId: serve.id, ...identity, updatedAt: Date.now(), available: false, stale: true, queued: 0, slots: [] }; }
-      if (entry.stopped) return;
-      entry.last = activity;
-      publish(activity);
-      entry.timer = setTimeout(() => void tick(), activity.mtplx?.activeRequests > 0 && !activity.stale ? BUSY_INTERVAL_MS : IDLE_INTERVAL_MS);
-      entry.timer.unref?.();
-      return;
-    }
     const [raw, metricsText] = await Promise.all([
       fetchSlots(serve.baseUrl),
       fetchMetricsText(serve.baseUrl),

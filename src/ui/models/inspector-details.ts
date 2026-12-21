@@ -11,7 +11,7 @@ import { serveFailureBlock } from './serve-failure-view';
 const openDisclosures = new Set<string>();
 
 export function inspectorEngineLabel(runtime: string | null | undefined): string {
-  return runtime === 'llama-cpp' ? 'llama.cpp' : runtime === 'mtplx' ? 'MTPLX'
+  return runtime === 'llama-cpp' ? 'llama.cpp'
     : runtime === 'mlx-lm' ? 'mlx-lm' : runtime === 'ollama' ? 'Ollama' : runtime || 'Local runtime';
 }
 

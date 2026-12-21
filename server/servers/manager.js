@@ -30,6 +30,7 @@ import { MODEL_LOAD_TIMEOUT_MS } from '../models/timeouts.js';
  * @typedef {object} ManagedProcessState
  * @property {import('node:child_process').ChildProcess} child
  * @property {number} port
+ * @property {string} [backend]
  * @property {boolean} healthy
  * @property {ServerRuntimePhase} phase
  */
@@ -483,7 +484,6 @@ export async function listServers() {
       supported: install.supported,
       installable: install.installable,
       reason: install.reason ?? null,
-      ...(def.id === 'mtplx' ? { path: install.path, source: install.source, appPath: install.appPath, appVersion: install.appVersion } : {}),
     });
   }
 
@@ -492,8 +492,9 @@ export async function listServers() {
 
 /**
  * @param {string} serverId
+ * @param {string | {backend: 'mlx-vlm', version?: string}} [mlxUpdate]
  */
-async function runInstallServer(serverId) {
+async function runInstallServer(serverId, mlxUpdate) {
   const def = getServerDef(serverId);
   if (!def) throw new Error(`Unknown server: ${serverId}`);
 
@@ -506,7 +507,7 @@ async function runInstallServer(serverId) {
   } else {
     await def.provisioner.provision((msg) => {
       updateJob(serverId, { phase: 'installing', percent: 50, message: msg });
-    });
+    }, mlxUpdate);
   }
   if (serverId === 'searxng' && def.provisioner.writeSearxngSettings) {
     await def.provisioner.writeSearxngSettings(port);
@@ -516,8 +517,9 @@ async function runInstallServer(serverId) {
 
 /**
  * @param {string} serverId
+ * @param {string | {backend: 'mlx-vlm', version?: string}} [mlxUpdate]
  */
-export async function startInstallServer(serverId) {
+export async function startInstallServer(serverId, mlxUpdate) {
   const def = getServerDef(serverId);
   if (!def) throw new Error(`Unknown server: ${serverId}`);
 
@@ -527,7 +529,10 @@ export async function startInstallServer(serverId) {
   }
 
   const status = await def.provisioner.getInstallStatus();
-  if (status.installed) {
+  if (mlxUpdate) {
+    if (serverId !== 'mlx-lm' || !status.installed) throw new Error('MLX is not installed.');
+    if (processes.has(serverId)) throw new Error('Eject MLX models and stop MLX in Models → Engine before updating.');
+  } else if (status.installed) {
     updateJob(serverId, { phase: 'done', percent: 100, message: 'Already installed' });
     return { ok: true, alreadyInstalled: true, job: getServerJob(serverId) };
   }
@@ -538,7 +543,7 @@ export async function startInstallServer(serverId) {
   }
 
   updateJob(serverId, { phase: 'installing', percent: 0, message: 'Starting install' });
-  const promise = runInstallServer(serverId)
+  const promise = runInstallServer(serverId, mlxUpdate)
     .then(() => ({ ok: true, alreadyInstalled: false, job: getServerJob(serverId) }))
     .catch((err) => {
       const message = err instanceof Error ? err.message : String(err);
@@ -555,18 +560,13 @@ export async function startInstallServer(serverId) {
 
 /**
  * @param {string} serverId
+ * @param {string | {backend: 'mlx-vlm', version?: string}} [mlxUpdate]
  */
-export async function installServer(serverId) {
+export async function installServer(serverId, mlxUpdate) {
   const def = getServerDef(serverId);
   if (!def) throw new Error(`Unknown server: ${serverId}`);
 
-  const existing = await def.provisioner.getInstallStatus();
-  if (existing.installed) {
-    updateJob(serverId, { phase: 'done', percent: 100, message: 'Already installed' });
-    return { ok: true, alreadyInstalled: true };
-  }
-
-  const kick = await startInstallServer(serverId);
+  const kick = await startInstallServer(serverId, mlxUpdate);
   if (kick.ok === false) {
     throw new Error(kick.error ?? 'Install failed');
   }
@@ -584,8 +584,9 @@ export async function installServer(serverId) {
 
 /**
  * @param {string} serverId
+ * @param {string} [backend]
  */
-export async function startServer(serverId) {
+export async function startServer(serverId, backend = serverId) {
   const def = getServerDef(serverId);
   if (!def) throw new Error(`Unknown server: ${serverId}`);
 
@@ -602,7 +603,7 @@ export async function startServer(serverId) {
 
   if (processes.has(serverId)) {
     const state = processes.get(serverId);
-    if (state?.healthy) return { ok: true, alreadyRunning: true };
+    if (state?.healthy && state.backend === backend) return { ok: true, alreadyRunning: true };
     await stopServer(serverId);
   }
 
@@ -615,8 +616,12 @@ export async function startServer(serverId) {
     );
   }
 
-  const spec = await def.provisioner.getSpawnSpec(port);
+  if (serverId === 'mlx-lm' && backend === 'mlx-vlm' && !(await def.provisioner.getInstallStatus(backend)).installed) {
+    await installServer(serverId, { backend: 'mlx-vlm' });
+  }
+  const spec = await def.provisioner.getSpawnSpec(port, backend);
 
+  if (installPromises.has(serverId)) throw new Error('Wait for the server installation to finish.');
   const child = spawnManaged(spec.command, spec.args, {
     cwd: spec.cwd,
     env: { ...process.env, ...spec.env },
@@ -626,6 +631,7 @@ export async function startServer(serverId) {
   });
 
   processes.set(serverId, {
+    backend,
     child,
     port,
     healthy: false,
@@ -757,6 +763,7 @@ export async function restartServer(serverId) {
 export async function uninstallServer(serverId) {
   const def = getServerDef(serverId);
   if (!def) throw new Error(`Unknown server: ${serverId}`);
+  if (installPromises.has(serverId)) throw new Error('Wait for the server installation to finish.');
   await stopServer(serverId);
   await def.provisioner.uninstall();
   jobs.delete(serverId);

@@ -14,7 +14,7 @@ Open **Models** from the command palette. To connect a provider for the first ti
 **Local server** shows one loaded model at a time. When more than one is loaded, a strip of tabs across the top switches between them, and each tab shows its model's current speed or state.
 
 - The live reading says whether the model is **Reading prompt** or **Generating** and gives the speed of that phase. Prompt speed runs far higher than generation speed, so the trace below plots generation speed only. While a chat in Minnow is reading its prompt, the reading also shows how far through the prompt it is.
-- **Slots** lists each llama.cpp slot: what it is doing, its speed, and how much of its context it holds. Idle slots keep their last conversation cached, so a slot can be idle and still nearly full. A slot near its context limit turns amber. A queued count means every slot is busy and requests are waiting. MTPLX shows active requests instead of slots.
+- **Slots** lists each llama.cpp slot: what it is doing, its speed, and how much of its context it holds. Idle slots keep their last conversation cached, so a slot can be idle and still nearly full. A slot near its context limit turns amber. A queued count means every slot is busy and requests are waiting.
 - **Last request** gives the prompt and generation speed and the token counts of the most recently finished request. **Since load** gives averages and totals since the model started.
 - **Connection** has the base URL and model id for other tools on this computer, the supported endpoints, and a ready-to-paste cURL request. **Launch settings** lists what the runtime started with; the sliders button opens the full settings.
 
@@ -49,6 +49,14 @@ Discover includes a matching vision projector (`mmproj`) in the download size wh
 For model families with published sampling recommendations, such as Qwen, DeepSeek R1 and Gemma 4, select the model in **My models**, pick one under **Recommended preset** and select **Apply preset**. Adjust any field afterwards; **Model guidance** links to the published source. **Sampling and thinking** holds the defaults for every model, and a model's own settings override them.
 
 A model served by another app, such as LM Studio or Ollama, uses that server's files and settings. Select it from its provider after starting the server.
+
+## Update a model engine
+
+Open **Settings → Updates** on the computer running Minnow and choose **Check for updates**. Under **Model engines**, select **Update** beside MLX or llama.cpp. Eject models using that engine first. If MLX is still running, stop it in **Models → Engine**. Reload the model after the update.
+
+Qwen4 snapshots use MLX-VLM. Minnow installs it on first load and lists it separately in **Model engines**. Switching between MLX-VLM and MLX restarts the local server on the same port.
+
+On Apple Silicon with macOS 14 or later, MLX supports text chat with Muse Glimmer. Choose Low, Medium, High or Extra high in the chat model menu. Glimmer 1.5 defaults to Extra high and always uses reasoning.
 
 ## Providers and subscriptions
 

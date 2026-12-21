@@ -28,7 +28,6 @@ import {
 } from './store';
 import type { ServeActivity } from '../../models/api-client';
 import { activityForLoadedServe } from '../../models/mlx-serve-activity';
-import { mtplxHostLabel } from '../../models/mtplx-loaded-with';
 import { runtimeDisplayName } from '../../models/runtime-names';
 import {
   formatTokens,
@@ -573,7 +572,7 @@ function launchRows(serve: ServeRecord, activity: ServeActivity | undefined): Ar
   };
   const slots = activity?.slots ?? [];
   const perSlot = slots.find((slot) => slot.contextSize)?.contextSize ?? null;
-  const contextSetting = serve.mtplxSettings?.context_window ?? (settings.ctx as number | undefined) ?? serve.mlxSettings?.contextLength;
+  const contextSetting = (settings.ctx as number | undefined) ?? serve.mlxSettings?.contextLength;
   if (perSlot && slots.length > 1) add('Context per slot', perSlot);
   else add('Context', perSlot ?? contextSetting);
   if (serve.runtime === 'llama-cpp') add('Parallel slots', slots.length || (settings.parallel as number | undefined));
@@ -585,8 +584,6 @@ function launchRows(serve: ServeRecord, activity: ServeActivity | undefined): Ar
   if (settings.spec_type && settings.spec_type !== 'none') add('Speculative', settings.spec_type);
   add('Batch', settings.batch_size && settings.ubatch_size ? `${settings.batch_size} / ${settings.ubatch_size}` : settings.batch_size);
   add('Threads', settings.threads);
-  if (serve.mtplxSettings?.depth) add('MTP depth', serve.mtplxSettings.depth);
-  if (serve.runtime === 'mtplx') add('Server', mtplxHostLabel(serve));
   // Identifiers, not quantities: no thousands separators.
   add('Port', String(serve.port));
   if (serve.pid != null) add('Process', String(serve.pid));
@@ -650,7 +647,7 @@ function connectionSection(serve: ServeRecord): HTMLElement {
 
 function identityFacts(serve: ServeRecord | undefined): string[] {
   if (!serve) return [];
-  const facts = [serve.runtime === 'mtplx' && serve.mtplxVersion ? `MTPLX ${serve.mtplxVersion}` : runtimeDisplayName(serve.runtime)];
+  const facts = [runtimeDisplayName(serve.runtime)];
   const model = libraryModelForServe(serve);
   if (model?.quant) facts.push(model.quant);
   if (model?.paramsB) facts.push(formatParams(model.paramsB));
@@ -742,18 +739,11 @@ function sessionDetail(entry: SessionEntry, tabbed: boolean): HTMLElement {
   const requests = requestsSection(serve);
   primary.append(live.element, slots.element, requests.element);
 
-  let details: HTMLElement | null = null;
-  let detailsText: HTMLElement | null = null;
+
+
   const side = el('aside', 'models-session__side');
   const launch = launchSection(serve);
   side.append(connectionSection(serve), launch.element);
-  if (getModelsState().activity.get(serve.id)?.mtplx) {
-    details = el('details', 'models-advanced');
-    details.append(el('summary', 'models-advanced__summary', 'MTPLX performance details'));
-    detailsText = el('pre', 'models-muted');
-    details.append(detailsText);
-    side.append(details);
-  }
   grid.append(primary, side);
   section.append(grid);
 
@@ -765,23 +755,9 @@ function sessionDetail(entry: SessionEntry, tabbed: boolean): HTMLElement {
     slots.update(occupancy(activity));
     requests.update(activity);
     launch.update(activity);
-    if (detailsText && activity?.mtplx) setText(detailsText, performanceDetails(activity));
   };
   detailPatcher();
   return section;
-}
-
-function performanceDetails(activity: ServeActivity): string {
-  const metrics = activity.mtplx?.latest;
-  return JSON.stringify({
-    accepted_by_depth: metrics?.accepted_by_depth,
-    drafted_by_depth: metrics?.drafted_by_depth,
-    mean_accept_probability_by_depth: metrics?.mean_accept_probability_by_depth,
-    memory_plan: activity.mtplx?.memoryPlan,
-    session_bank: activity.mtplx?.sessionBank,
-    warmup: activity.mtplx?.warmup,
-    degradation: activity.mtplx?.degradation,
-  }, null, 2);
 }
 
 /* ---------------------------------------------------------------- empty */
@@ -922,9 +898,9 @@ function logsBlock(serves: ServeRecord[]): HTMLElement {
 function serveKey(serve: ServeRecord | undefined): unknown {
   if (!serve) return null;
   return [
-    serve.id, serve.status, serve.runtime, serve.ownership, serve.mtplxHost, serve.mtplxVersion,
+    serve.id, serve.status, serve.runtime,
     serve.modelLabel, serve.modelPath, serve.port, serve.baseUrl, serve.startedAt, serve.pid,
-    serve.llamaSettings, serve.mlxSettings, serve.mtplxSettings, serve.error, serve.exitCode, serve.failure,
+    serve.llamaSettings, serve.mlxSettings, serve.error, serve.exitCode, serve.failure,
   ];
 }
 
@@ -941,7 +917,6 @@ export function render(): void {
   const nextKey = JSON.stringify({
     entries: entries.map((entry) => [entry.kind, entry.id, entry.kind === 'loading' ? entry.load.error : null, serveKey(entry.serve)]),
     selected: selected?.id ?? null,
-    performanceDetails: selected?.kind === 'running' && Boolean(state.activity.get(selected.id)?.mtplx),
     library: selected?.serve ? libraryModelForServe(selected.serve)?.id ?? null : null,
     logs: logServes.map((serve) => [serve.id, serve.modelLabel]),
   });

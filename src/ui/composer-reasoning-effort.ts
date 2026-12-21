@@ -4,7 +4,6 @@ import {
   formatReasoningEffortLabel,
   getComposerReasoningLevelOptions,
   isComposerReasoningLevel,
-  legacyMtplxReasoningEffort,
   modelUsesAlwaysOnReasoning,
   modelShowsComposerBrainToggle,
   modelUsesComposerReasoningLevelDropdown,
@@ -60,8 +59,7 @@ function validateAndClearInvalidEffort(): void {
   if (!caps) return;
   const levels = getLevelOptions(caps);
   if (chat.reasoningEffort === 'off' && !modelUsesAlwaysOnReasoning(caps)) return;
-  const effort = legacyMtplxReasoningEffort(chat.reasoningEffort, caps, chat.modelId);
-  if (isComposerReasoningLevel(effort) && levels.includes(effort)) {
+  if (isComposerReasoningLevel(chat.reasoningEffort) && levels.includes(chat.reasoningEffort)) {
     return;
   }
   delete chat.reasoningEffort;
@@ -84,7 +82,7 @@ function resolveDisplayEffort(levels: EffortOption[], caps = getComposerReasonin
   const binding = reasoningModelBinding(chat);
   // The server sends the favorite when a chat is on Default (every provider), so show it.
   const favorite = chat.thinkingMode !== 'off' ? favoriteReasoningLevel(binding?.providerId, binding?.modelId) : undefined;
-  const effort = resolveEffectiveReasoningEffort(favorite ? { reasoningEffort: favorite } : chat, caps, favorite ? 'on' : resolved.mode, chat.modelId);
+  const effort = resolveEffectiveReasoningEffort(favorite ? { reasoningEffort: favorite } : chat, caps, favorite ? 'on' : resolved.mode);
   if (effort && levels.includes(effort)) return effort;
   return levels.includes('medium') ? 'medium' : levels[0];
 }
@@ -151,7 +149,7 @@ export function getComposerReasoningState() {
   });
   const favorite = levels.length ? favoriteReasoningLevel(binding?.providerId, binding?.modelId) : undefined;
   const followsFavorite = !chat.reasoningEffort && chat.thinkingMode !== 'off' && favorite;
-  const effective = followsFavorite || resolveEffectiveReasoningEffort(chat, caps, resolved.mode, chat.modelId) || resolved.mode;
+  const effective = followsFavorite || resolveEffectiveReasoningEffort(chat, caps, resolved.mode) || resolved.mode;
   const choices: ComposerReasoningChoice[] = [];
   if (!chat.lead && (levels.length || toggle)) {
     choices.push({ value: 'inherit', label: 'Default' });
@@ -167,7 +165,7 @@ export function getComposerReasoningState() {
     : `Reasoning ${effective === 'off' ? 'off' : 'on'}`;
   return {
     label: choices.length && (caps?.reasoning === true || allowed.length || chat.thinkingMode || chat.reasoningEffort) ? label : '', choices,
-    selected: (legacyMtplxReasoningEffort(chat.reasoningEffort, caps, chat.modelId) ?? chat.thinkingMode ?? 'inherit') as ComposerReasoningChoice['value'],
+    selected: (chat.reasoningEffort ?? chat.thinkingMode ?? 'inherit') as ComposerReasoningChoice['value'],
     favorite,
     disabled: (chat.chatCommandVersion === 1 ? Boolean(managedModelReadOnlyReason(chat)) || isManagedModelBusy(chat.id) : isActiveChatStreaming()) || isComposerRecoveryBlocked(),
   };

@@ -174,13 +174,14 @@
         "Local server",
         "Load settings",
         "Recommended settings for a model family",
+        "Update a model engine",
         "Providers and subscriptions",
         "Routing",
         "Model pools",
         "Usage and cost"
       ],
       "section": "Apps",
-      "hash": "afc2144e41d5188c19d385c156a66367170d702440980999b31526bd7a5da5e2"
+      "hash": "d9a3c69406fb5c171b2d58ccca5d9b19645eb6378f9e1a1ed0dbc3dc9d42eed8"
     },
     {
       "path": "documentation/manual/apps/issues.md",

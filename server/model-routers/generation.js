@@ -83,12 +83,10 @@ async function resolveEntryEffort(bound, effort) {
   if (!effort) return {};
   const row = await routerCatalogModel(bound.providerId, bound.id).catch(() => null);
   const probed = (await readCapabilities(bound.providerId).catch(() => null))?.models?.[bound.id];
-  const nativeMtplx = row?.reasoning?.source === 'mtplx';
-  if (probed?.reasoning === false && !nativeMtplx) return { reasoningStatus: 'unsupported' };
+  if (probed?.reasoning === false) return { reasoningStatus: 'unsupported' };
   const allowed = modelOptionSupport(row ?? { id: bound.id }).reasoningEffort;
   const level = mapEffortToLevels(effort, getComposerReasoningLevelOptions(allowed)) || (allowed.includes('on') ? 'on' : undefined);
-  return level ? { effort: level, reasoningStatus: 'applied', caps: { reasoning: true, reasoningAllowedOptions: allowed,
-    ...(nativeMtplx ? { reasoningSource: 'mtplx' } : {}) } }
+  return level ? { effort: level, reasoningStatus: 'applied', caps: { reasoning: true, reasoningAllowedOptions: allowed } }
     : { reasoningStatus: 'default' };
 }
 
@@ -105,9 +103,7 @@ async function explicitEntryOptions(entry, options, cache = {}) {
     ? { ...(await findLibraryCachedRow(entry.modelId).catch(() => null) ?? {}), id: entry.modelId }
     : await routerCatalogModel(entry.providerId, entry.modelId).catch(() => null);
   const provider = providers.find((candidate) => candidate.id === entry.providerId) ?? {};
-  const support = entry.providerId === MINNOW_LIBRARY_PROVIDER_ID && entry.modelId.startsWith('mtplx:')
-    ? (await inspectAgentModel({ providerId: entry.providerId, modelId: entry.modelId })).support
-    : modelOptionSupport(row ?? { id: entry.modelId }, capabilities, provider);
+  const support = modelOptionSupport(row ?? { id: entry.modelId }, capabilities, provider);
   const validated = assertSupportedModelOptions(options, support);
   const effort = validated.reasoningEffort ?? (validated.thinkingMode === 'off' && support.reasoningEffort.includes('off') ? 'off' : undefined);
   return { effort, caps: support.sendCapabilities, provider, options: validated, reasoningStatus: effort !== undefined ? 'applied' : validated.thinkingMode === 'off' ? 'off' : 'default' };
@@ -294,8 +290,7 @@ export async function runRouterGeneration(state) {
       if (requested?.options.fastMode === true) childBody.minnow_cli_fast_mode = true;
       if ((decision && decision.source !== 'override') || locksEffort) delete childBody.reasoning_effort;
       if (effort !== undefined) childBody.reasoning_effort = effort;
-      if ((requested && explicitOptions && (locksEffort || explicitOptions.thinkingMode === 'on' || explicitOptions.thinkingBudgetTokens != null))
-          || (effort && effortCaps?.reasoningSource === 'mtplx')) {
+      if ((requested && explicitOptions && (locksEffort || explicitOptions.thinkingMode === 'on' || explicitOptions.thinkingBudgetTokens != null))) {
         // Rebuild the semantic patch for the selected provider, rather than
         // keeping a contradictory synthetic-pool reasoning/thinking object.
         for (const key of ['thinking', 'reasoning', 'reasoning_effort', 'enable_thinking', 'thinking_budget_tokens', 'chat_template_kwargs']) delete childBody[key];
@@ -305,7 +300,7 @@ export async function runRouterGeneration(state) {
           : thinkingToCompletionBody(requested.options.thinkingMode ?? 'on', apiKind, requested.caps, explicitOptions.thinkingBudgetTokens, bound.id);
         Object.assign(childBody, patch.body);
       }
-      if (isQwen4ModelId(bound.id) && (requested?.caps ?? effortCaps)?.reasoningSource !== 'mtplx') {
+      if (isQwen4ModelId(bound.id)) {
         applyQwen4SamplerDefaults(childBody, bound.id, effort !== 'off' && childBody.thinking?.type !== 'disabled', true);
       }
       child = createGenerationState({ providerId: bound.providerId, body: childBody,

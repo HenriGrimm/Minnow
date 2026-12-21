@@ -31,6 +31,7 @@ import {
   uninstallManagedServer,
   type ManagedServerSummary,
 } from '../../servers/client';
+import { launchApp } from '../../os/router';
 import { appConfirm } from '../app-dialog';
 import { setStatus } from '../status';
 import { showToast } from '../toast';
@@ -52,7 +53,6 @@ let view: LlamaEnginesView | null = null;
 let runtime: LlamaRuntimeStatus | null = null;
 let runtimeError: string | null = null;
 let mlx: ManagedServerSummary | null = null;
-let mtplx: ManagedServerSummary | null = null;
 let llamaServes: ServeRecord[] = [];
 let buildUnsub: (() => void) | null = null;
 /** Upstream install in flight: its progress line replaces the runtime facts. */
@@ -97,10 +97,9 @@ async function loadServes(): Promise<void> {
   }
 }
 
-async function loadManagedRuntimes(): Promise<void> {
+async function loadMlx(): Promise<void> {
   const servers = await fetchManagedServers();
   mlx = servers?.find((s) => s.id === 'mlx-lm') ?? null;
-  mtplx = servers?.find((s) => s.id === 'mtplx') ?? null;
 }
 
 async function refreshEngines(): Promise<void> {
@@ -118,7 +117,7 @@ export async function mountEngineSection(): Promise<void> {
   if (!view) mount.replaceChildren(el('p', 'models-muted', 'Loading…'));
 
   try {
-    const [engines] = await Promise.all([fetchLlamaEngines(), loadRuntime(), loadServes(), loadManagedRuntimes()]);
+    const [engines] = await Promise.all([fetchLlamaEngines(), loadRuntime(), loadServes(), loadMlx()]);
     view = engines;
   } catch (err) {
     if (generation !== mountGeneration) return;
@@ -152,7 +151,8 @@ export async function mountEngineSection(): Promise<void> {
   const servesBlock = el('section', 'models-block');
   servesBlock.id = 'modelsEngineServes';
 
-  mount.replaceChildren(llamaBlock, customForkBlock(), servesBlock, mlxBlock(), mtplxBlock());
+  const updates = textButton('Open software updates', () => launchApp('settings', { settingsSection: 'updates' }));
+  mount.replaceChildren(updates, llamaBlock, customForkBlock(), servesBlock, mlxBlock());
   renderEngineList();
   renderServes();
 
@@ -739,103 +739,6 @@ function renderServes(): void {
   block.appendChild(list);
 }
 
-// ── MTPLX ────────────────────────────────────────────────────────────────────
-
-function mtplxBlock(): HTMLElement {
-  const block = el('section', 'models-block');
-  block.id = 'modelsEngineMtplx';
-  block.dataset.serverId = 'mtplx';
-  renderMtplxInto(block);
-  return block;
-}
-
-function renderMtplxInto(block: HTMLElement): void {
-  block.replaceChildren(el('h3', 'models-block__label', 'MTPLX'));
-  block.appendChild(el('p', 'models-engine__desc', 'Powered by MTPLX. Minnow starts its local servers with an installed MTPLX runtime and can connect to a matching model already running in the MTPLX Mac app.'));
-  const server = mtplx;
-  if (server) {
-    const head = el('div', 'models-engine__head');
-    head.appendChild(chip(server.supported === false ? 'Unsupported' : server.installed ? 'Installed' : 'Not installed', server.supported !== false && server.installed ? 'fit-perfect' : 'muted'));
-    block.appendChild(head);
-    const installations = el('dl', 'models-engine__update-methods');
-    if (server.appPath) {
-      installations.append(el('dt', undefined, 'MTPLX Mac app'), el('dd', undefined, server.appVersion ?? 'Installed'));
-    }
-    if (server.installed && server.supported !== false) {
-      const source = server.source === 'app' ? 'Mac app runtime' : server.source === 'path' ? 'CLI on PATH' : 'User CLI';
-      const value = el('dd', undefined, server.version ? `${source} · ${server.version}` : source);
-      if (server.path) value.title = server.path;
-      installations.append(el('dt', undefined, 'Runtime for Minnow launches'), value);
-    }
-    if (installations.childElementCount) block.appendChild(installations);
-    if (server.reason) block.appendChild(el('p', 'models-hint', server.reason));
-    if (server.supported !== false && server.installed) {
-      block.appendChild(el('p', 'models-hint', 'Load models in Models → My Models. Select MTPLX in the model’s Load settings.'));
-    }
-  } else {
-    block.appendChild(el('p', 'models-muted', 'Could not load the MTPLX runtime status.'));
-  }
-  if (server?.supported) {
-    const updates = el('details', 'models-engine__update');
-    updates.appendChild(el('summary', undefined, server.installed ? 'Update MTPLX on this Mac' : 'Install MTPLX on this Mac'));
-    updates.appendChild(el('p', 'models-hint', 'Unload MTPLX models before updating the runtime listed above.'));
-    const methods = el('dl', 'models-engine__update-methods');
-    methods.append(
-      el('dt', undefined, 'Mac app'),
-      el('dd', undefined, 'Update through the MTPLX app or download its latest release.'),
-      el('dt', undefined, 'Homebrew'),
-      el('dd', undefined, 'brew update && brew upgrade youssofal/mtplx/mtplx'),
-      el('dt', undefined, 'pip'),
-      el('dd', undefined, 'python3 -m pip install --upgrade mtplx'),
-    );
-    updates.appendChild(methods);
-    const releases = el('a', 'models-engine__link', 'MTPLX releases');
-    releases.href = 'https://mtplx.com/releases/';
-    releases.target = '_blank';
-    releases.rel = 'noopener noreferrer';
-    releases.addEventListener('click', (event) => {
-      if (!window.minnow?.app?.openExternal) return;
-      event.preventDefault();
-      void window.minnow.app.openExternal(releases.href);
-    });
-    updates.append(releases, el('p', 'models-hint', 'After updating, choose Refresh to detect the installed version. Reload a model to use the updated engine.'));
-    block.appendChild(updates);
-  }
-  const feedback = el('p', 'models-hint');
-  feedback.setAttribute('role', 'status');
-  feedback.hidden = true;
-  const refresh = textButton('Refresh', () => {
-    const generation = mountGeneration;
-    const updateOpen = block.querySelector<HTMLDetailsElement>('details')?.open ?? false;
-    void withButtonBusy(refresh, 'Refreshing…', async () => {
-      try {
-        const response = await fetch('/api/models/mtplx/runtime?refresh=1');
-        if (!response.ok) throw new Error('Could not refresh MTPLX. Try again.');
-        const status = await response.json() as Pick<ManagedServerSummary, 'installed' | 'supported' | 'reason' | 'source' | 'path' | 'appPath' | 'appVersion'> & { version: string | null };
-        if (generation !== mountGeneration) return;
-        if (mtplx) mtplx = { ...mtplx, ...status, version: status.version ?? undefined };
-        else await loadManagedRuntimes();
-        if (block.isConnected) {
-          renderMtplxInto(block);
-          const details = block.querySelector<HTMLDetailsElement>('details');
-          if (details) details.open = updateOpen;
-          const result = block.querySelector<HTMLElement>('[role="status"]');
-          if (result) {
-            result.hidden = false;
-            result.textContent = status.version ? `Detected MTPLX ${status.version}.` : 'MTPLX status refreshed.';
-          }
-          block.querySelector<HTMLButtonElement>('button')?.focus();
-        }
-      } catch (err) {
-        if (generation !== mountGeneration) return;
-        feedback.hidden = false;
-        feedback.textContent = errMessage(err, 'Could not refresh MTPLX. Try again.');
-      }
-    });
-  });
-  block.append(refresh, feedback);
-}
-
 // ── MLX ──────────────────────────────────────────────────────────────────────
 
 function mlxBlock(): HTMLElement {
@@ -846,7 +749,7 @@ function mlxBlock(): HTMLElement {
 }
 
 async function refreshMlx(): Promise<void> {
-  await loadManagedRuntimes();
+  await loadMlx();
   const block = document.getElementById('modelsEngineMlx');
   if (block) renderMlxInto(block);
 }

@@ -38,8 +38,7 @@ function mergeThinkingIntoCompletionBody(body, resolved, provider, modelCapabili
       effortForSend = resolveEffectiveReasoningEffort(
         { reasoningEffort: reasoningEffort ?? void 0 },
         modelCapabilities ?? null,
-        resolved,
-        modelId
+        resolved
       ) ?? effortForSend;
     }
   }
@@ -51,7 +50,7 @@ function mergeThinkingIntoCompletionBody(body, resolved, provider, modelCapabili
     modelId
   ) : thinkingToCompletionBody(resolved, apiKind, modelCapabilities, budgetTokens, modelId);
   Object.assign(body, patch.body);
-  if (isQwen4ModelId(modelId) && modelCapabilities?.reasoningSource !== "mtplx" &&
+  if (isQwen4ModelId(modelId) &&
       (apiKind === "openai-v1" || apiKind === "lm-studio-v0")) {
     applyQwen4SamplerDefaults(body, modelId, resolved !== "off" && effortForSend !== "off", true);
   }
