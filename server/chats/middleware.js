@@ -137,7 +137,7 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
         send(200, { receipt: await service.readCommand(caller, record.commandId) }); return;
       }
       const legacy = /^\/api\/chats\/([A-Za-z0-9_-]{1,160})\/legacy\/([A-Za-z0-9_-]{1,160})\/continue$/.exec(url.pathname);
-      const match = legacy ? [legacy[0], legacy[1], 'legacy-continue', legacy[2]] : /^\/api\/chats\/([A-Za-z0-9_-]{1,160})(?:\/(commands|configuration|fork|history|requests|ack|recovery|workspace|lead)(?:\/([A-Za-z0-9_-]{1,160})\/respond)?)?$/.exec(url.pathname);
+      const match = legacy ? [legacy[0], legacy[1], 'legacy-continue', legacy[2]] : /^\/api\/chats\/([A-Za-z0-9_-]{1,160})(?:\/(commands|configuration|fork|history|compact|requests|ack|recovery|workspace|lead)(?:\/([A-Za-z0-9_-]{1,160})\/respond)?)?$/.exec(url.pathname);
       if (!match) { send(404, { error: { code: 'chat_not_found', message: 'Conversation operation does not exist', retryable: false } }); return; }
       const [, chatId, operation, requestId] = match;
       if (!operation && req.method === 'DELETE') {
@@ -271,6 +271,11 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
         const body = await readBody(req); fields(body, ['action', 'index', 'expectedHistoryDigest', 'clientRequestId', 'message', 'text']);
         const receipt = await service.rewriteHistory(caller, { ...body, chatId });
         presentation.changed(chatId); send(receipt.commandId ? 202 : 200, snapshot(receipt)); return;
+      }
+      if (operation === 'compact' && req.method === 'POST' && !requestId) {
+        const body = await readBody(req); fields(body, ['clientRequestId']);
+        const receipt = await service.compactHistory(caller, { ...body, chatId });
+        presentation.changed(chatId); send(200, snapshot(receipt)); return;
       }
       if (operation === 'ack' && req.method === 'POST' && !requestId) {
         const body = await readBody(req); fields(body, ['messageSeq', 'executionId']);

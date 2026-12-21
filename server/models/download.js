@@ -415,18 +415,20 @@ async function runDownloadJob(job) {
     // A full drive is not a failure of the download: keep its bytes and let
     // the person free space and resume.
     const diskFull = !paused && !cancelled && isDiskFullError(err);
-    job.status = paused || diskFull ? 'paused' : cancelled ? 'cancelled' : 'failed';
-    job.error = paused ? undefined : err instanceof Error ? err.message : String(err);
-    job.errorCode = diskFull ? 'disk_full' : undefined;
-    job.bytesPerSec = 0;
-    job.etaMs = null;
-    job.finishedAt = Date.now();
+    // Settle the files and resume offset before the job reads as stopped, so
+    // a reader that sees `failed` or `paused` also sees where it resumes.
     if (cancelled && !paused) {
       await cleanupJobArtifacts(job);
     } else {
       await recordResumeOffset(job);
     }
-    if (diskFull) job.error = await diskFullMessage(job);
+    const error = paused ? undefined : diskFull ? await diskFullMessage(job) : err instanceof Error ? err.message : String(err);
+    job.status = paused || diskFull ? 'paused' : cancelled ? 'cancelled' : 'failed';
+    job.error = error;
+    job.errorCode = diskFull ? 'disk_full' : undefined;
+    job.bytesPerSec = 0;
+    job.etaMs = null;
+    job.finishedAt = Date.now();
     emit(job.id, snapshot(job));
   } finally {
     abortByJob.delete(job.id);
