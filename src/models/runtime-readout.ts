@@ -146,42 +146,60 @@ export interface RuntimeFigure {
 
 const dash = '—';
 
+/** Both runtimes count cached tokens in the prompt total shown here. */
+function requestTokenFigures(
+  total: number | null | undefined,
+  cached: number | null | undefined,
+  output: number | undefined,
+  evaluated?: number | null,
+): RuntimeFigure[] {
+  const figures: RuntimeFigure[] = [];
+  if (total != null) {
+    figures.push({
+      label: 'Prompt tokens',
+      value: formatTokens(total),
+      note: cached ? `${formatTokens(cached)} cached` : undefined,
+    });
+  } else if (evaluated != null) {
+    figures.push({ label: 'Prompt tokens', value: formatTokens(evaluated), note: 'evaluated' });
+  } else if (cached != null) {
+    figures.push({ label: 'From cache', value: formatTokens(cached) });
+  }
+  if (output != null) figures.push({ label: 'Output tokens', value: formatTokens(output) });
+
+  if (cached == null || total == null || !Number.isSafeInteger(cached) || !Number.isSafeInteger(total)
+    || total <= 0 || cached < 0 || cached > total) return figures;
+  const percent = Math.round((cached / total) * 1000) / 10;
+  // Keep a partial hit distinguishable from an exact miss or full reuse.
+  const value = percent === 100 && cached < total ? '>99.9%'
+    : percent === 0 && cached > 0 ? '<0.1%' : `${percent}%`;
+  figures.push({ label: 'Cache hit rate', value });
+  return figures;
+}
+
 /** The most recently finished request, or null before the first one. */
 export function lastRequestFigures(activity: ServeActivity | undefined): { finishedAt: number | null; figures: RuntimeFigure[] } | null {
   if (!activity?.available) return null;
   if (activity.mtplx) {
-    const latest = activity.mtplx.latest as (NonNullable<NonNullable<ServeActivity['mtplx']>['latest']> & { prompt_tokens?: number; completion_tokens?: number }) | null | undefined;
+    const latest = activity.mtplx.latest;
     if (!latest) return null;
     const figures: RuntimeFigure[] = [
       { label: 'Prompt', value: formatTokS(latest.prefill_tok_s) ?? dash },
       { label: 'Generation', value: formatTokS(latest.decode_tok_s) ?? dash },
       { label: 'First token', value: latest.ttft_s != null && Number.isFinite(latest.ttft_s) ? `${latest.ttft_s.toFixed(2)} s` : dash },
+      ...requestTokenFigures(latest.prompt_tokens, latest.cached_tokens, latest.completion_tokens),
     ];
-    if (latest.prompt_tokens) {
-      figures.push({
-        label: 'Prompt tokens',
-        value: formatTokens(latest.prompt_tokens),
-        note: latest.cached_tokens ? `${formatTokens(latest.cached_tokens)} cached` : undefined,
-      });
-    } else if (latest.cached_tokens != null) {
-      figures.push({ label: 'From cache', value: formatTokens(latest.cached_tokens) });
-    }
-    if (latest.completion_tokens) figures.push({ label: 'Output tokens', value: formatTokens(latest.completion_tokens) });
     return { finishedAt: null, figures };
   }
   const last = activity.lastRequest;
   if (!last) return null;
+  const total = last.promptTokens != null && last.cachedTokens != null ? last.promptTokens + last.cachedTokens : null;
   return {
     finishedAt: last.finishedAt,
     figures: [
       { label: 'Prompt', value: formatTokS(last.promptTokS) ?? dash },
       { label: 'Generation', value: formatTokS(last.decodeTokS) ?? dash },
-      {
-        label: 'Prompt tokens',
-        value: formatTokens(last.promptTokens + last.cachedTokens),
-        note: last.cachedTokens ? `${formatTokens(last.cachedTokens)} cached` : undefined,
-      },
-      { label: 'Output tokens', value: formatTokens(last.outputTokens) },
+      ...requestTokenFigures(total, last.cachedTokens, last.outputTokens, last.promptTokens),
     ],
   };
 }

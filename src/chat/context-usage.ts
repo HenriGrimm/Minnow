@@ -13,6 +13,9 @@ import type { Attachment } from '../attachments/types';
 import { attachmentImageDataUrl } from '../attachments/attachment-image';
 import type { Chat, LmModelRecord } from '../types';
 import { resolveLastRequestMetrics } from '../usage/chat-turn-metrics';
+import type { RoundContextUsage } from '../../server/runner/run-turn.js';
+import { chatMutationVersion } from '../state/chat-mutation-version';
+import { readChatStreamText } from './streaming-state';
 import { resolveNativeContext } from './native-context';
 import { resolveChatContextBudget } from './context/chat-context-budget';
 import { resolveCompactionConfig } from '../../server/runner/compaction/index.js';
@@ -65,21 +68,17 @@ export interface ContextBudget {
   /** Model max context length when known. */
   limit: number | null;
   /**
-   * Tokens counted toward the window: current native occupancy or last-request
-   * usage, otherwise the prompt estimate. Pending input is added on top.
+   * Live round occupancy, falling back to the last request or a prompt estimate.
+   * Pending input is added on top.
    */
   used: number;
   /** limit - used when limit is known. */
   remaining: number | null;
   /** 0–100 for the ring; capped at 100; null when limit unknown. */
   percent: number | null;
-  /**
-   * Where the context enforcement policy starts trimming, in whole-prompt
-   * tokens. Same ceiling the runner applies before every send, so the ring can
-   * never promise room the next request will not get.
-   */
+  /** Whole-prompt watermark, including the tool schema reserve. */
   compressAtTokens: number | null;
-  /** True when the next send crosses that ceiling and history gets compressed. */
+  /** The watermark was exceeded or the projected next send requires a trim. */
   willCompress: boolean;
   /** False when USED is grounded in provider context or last-turn usage. */
   isEstimate: boolean;
@@ -220,8 +219,7 @@ function sumCoreBreakdownTokens(sections: ContextUsageSection[]): number {
 }
 
 /**
- * Scale system/tools/history rows so they sum to the last-turn API total.
- * Composer / attachments / in-flight stay unscaled extras on top.
+ * Scale estimated sections to the current reading. Pending input stays separate.
  */
 export function scaleCoreBreakdownToTarget(
   sections: ContextUsageSection[],
@@ -319,26 +317,18 @@ export function budgetModelId(chat: Chat, modelId: string): string {
   return routed ? encodeModelSelectKey(routed.providerId, routed.modelId) : modelId;
 }
 
-/**
- * The trim ceiling for a model window, in whole-prompt tokens.
- *
- * Derived from the enforcement module itself so the ring and the runner cannot
- * drift apart. `reservedTokens` is 0 on purpose: the runner subtracts the tool
- * schemas because it measures messages only, whereas `used` here is a whole
- * prompt — provider `prompt_tokens` counts tool schemas, and so does the
- * estimate breakdown's `tools` row.
- */
-export function resolveCompressAtTokens(limit: number | null, trimAtShare = 1, workingContextTokens = getGlobalContextCompactionSync()?.workingContextTokens): number | null {
-  if (limit == null || limit <= 0) return null;
+/** The runner applies its watermark to messages after reserving tools. */
+export function resolveCompressAtTokens(limit: number | null, trimAtShare = 1,
+  workingContextTokens = getGlobalContextCompactionSync()?.workingContextTokens, reservedTokens = 0): number | null {
   const ceiling = resolveContextBudget({
     agentConfig: { enforcementPolicy: DEFAULT_CONTEXT_ENFORCEMENT_POLICY, workingContextTokens },
     modelLimit: limit,
-    reservedTokens: 0,
+    reservedTokens,
   }).effectiveLimit;
   if (ceiling == null) return null;
   // Compact fires at its high-water share of the ceiling, not at the ceiling itself.
   const share = Number.isFinite(trimAtShare) && trimAtShare > 0 && trimAtShare <= 1 ? trimAtShare : 1;
-  return Math.floor(ceiling * share);
+  return reservedTokens + Math.floor(ceiling * share);
 }
 
 /** Ring fill percent (0–100); null when limit unknown. */
@@ -363,15 +353,17 @@ export function assembleContextBudget(params: {
   lastTurnCompletionTokens?: number | null;
   lastTurnTotalTokens?: number | null;
   nativeContext?: { used: number; limit?: number };
-  /** A manual checkpoint changed the prompt after the last reported usage. */
-  requestPredatesCompaction?: boolean;
+  roundContext?: RoundContextUsage;
+  workingContextTokens?: number;
+  /** History was compacted or the selected model changed after the last report. */
+  ignoreLastRequest?: boolean;
   sessionUsage?: ContextBudget['sessionUsage'];
 }): ContextBudget {
   const lastTurnPromptTokens = params.lastTurnPromptTokens ?? null;
   const lastTurnCompletionTokens = params.lastTurnCompletionTokens ?? null;
   const lastTurnTotalTokens = params.lastTurnTotalTokens ?? null;
-  const apiCore = params.nativeContext?.used ??
-    (params.requestPredatesCompaction ? null : lastTurnTotalTokens ?? lastTurnPromptTokens);
+  const apiCore = params.roundContext?.used ?? params.nativeContext?.used ??
+    (params.ignoreLastRequest ? null : lastTurnTotalTokens ?? lastTurnPromptTokens);
 
   let breakdown = buildContextUsageBreakdown(
     params.estimate,
@@ -391,15 +383,14 @@ export function assembleContextBudget(params: {
   }
 
   const used = sumBreakdownTokens(breakdown);
-  const limit = params.nativeContext?.limit ?? params.limit;
+  const limit = params.roundContext?.limit ?? params.nativeContext?.limit ?? params.limit;
   const remaining = limit != null ? Math.max(0, limit - used) : null;
   const percent = computeContextUsagePercent(used, limit);
-  const compressAtTokens = resolveCompressAtTokens(limit, params.estimate.trimAtShare);
-  // Either signal means the next send is trimmed: the measured prompt already
-  // crosses the ceiling, or the outbound estimate says the policy would fire.
-  const willCompress =
-    (compressAtTokens != null && used >= compressAtTokens) ||
-    params.estimate.historyCompressed === true;
+  const compressAtTokens = params.roundContext?.compressAtTokens !== undefined
+    ? params.roundContext.compressAtTokens
+    : resolveCompressAtTokens(limit, params.estimate.trimAtShare, params.workingContextTokens, params.estimate.tools);
+  const willCompress = (compressAtTokens != null && used > compressAtTokens) ||
+    (!params.roundContext && params.estimate.historyCompressed === true);
 
   return {
     modelId: params.modelId,
@@ -411,7 +402,7 @@ export function assembleContextBudget(params: {
     percent,
     compressAtTokens,
     willCompress,
-    isEstimate: apiCore == null,
+    isEstimate: params.roundContext?.isEstimate ?? (apiCore == null),
     lastTurnPromptTokens,
     lastTurnCompletionTokens,
     lastTurnTotalTokens,
@@ -420,18 +411,23 @@ export function assembleContextBudget(params: {
 }
 
 /** Walk only the tail newer than the measurement. For API usage the assistant
- * row is the boundary; for native usage it is the recorded history length. */
-function hasNewerManualCheckpoint(chat: Chat, nativeHistoryLength?: number): boolean {
-  for (let i = chat.history.length - 1; i >= (nativeHistoryLength ?? 0); i--) {
+ * row is the boundary. Execution and native snapshots record the history length. */
+function hasNewerCheckpoint(chat: Chat, historyLengthAtReading?: number): boolean {
+  if (historyLengthAtReading != null && historyLengthAtReading > chat.history.length) return true;
+  for (let i = chat.history.length - 1; i >= (historyLengthAtReading ?? 0); i--) {
     const row = chat.history[i];
-    if (row?.role === 'context' && row.compaction?.version === 1 && row.compaction.trigger === 'manual') return true;
-    if (nativeHistoryLength == null && row?.role === 'assistant' && row.usage) {
+    if (row?.role === 'context' && row.compaction?.version === 1) return true;
+    if (historyLengthAtReading == null && row?.role === 'assistant' && row.usage) {
       const usage = row.usage.last_request_usage === undefined ? row.usage : row.usage.last_request_usage;
       if (usage && [usage.total_tokens, usage.prompt_tokens].some(Number.isFinite)) return false;
     }
   }
   return false;
 }
+
+// Streaming frames leave the transcript unchanged. Reuse section estimates until
+// the next metadata/history frame, even when the context popover stays open.
+const liveBreakdowns = new WeakMap<Chat, { version: number; modelId: string; estimate: OutboundPromptEstimate }>();
 
 export async function getContextBudget(
   options?: GetContextBudgetOptions,
@@ -444,21 +440,31 @@ export async function getContextBudget(
     chat.modelId?.trim() ||
     '';
 
+  const execution = chat.agentExecution;
+  const binding = decodeModelSelectKey(modelId) ?? { providerId: chat.providerId, modelId };
+  // Both the picker binding (library or pool) and the resolved runtime can name this request.
+  const matches = (selection: NonNullable<Chat['agentExecution']>['modelSelection']) =>
+    selection?.modelId === binding.modelId && (!binding.providerId || selection.providerId === binding.providerId);
+  const changedModel = Boolean(execution && (execution.modelSelection || execution.resolvedModel) &&
+    !matches(execution.modelSelection) && !matches(execution.resolvedModel));
+  const stream = execution && ['running', 'loading_model'].includes(execution.status) ? readChatStreamText(chat.id) : null;
+  const live = !changedModel && stream?.epoch === execution?.executionId ? stream?.contextUsage : undefined;
   const lastNative = resolveNativeContext(chat, modelId);
-  const nativeContext = lastNative && !hasNewerManualCheckpoint(chat, lastNative.historyLength)
-    ? lastNative : undefined;
+  const nativeContext = lastNative && !hasNewerCheckpoint(chat, lastNative.historyLength) ? lastNative : undefined;
   const lastTurn = resolveLastRequestMetrics(chat);
-  const requestPredatesCompaction = !nativeContext && hasNewerManualCheckpoint(chat);
-  const limit = lastNative?.limit ?? (modelId ? resolveContextLimit(budgetModelId(chat, modelId), chat) : null);
-  // The meter scales its core to measured usage whenever a provider reported one
-  // (see assembleContextBudget), so the estimate then only feeds the breakdown.
-  const measured = nativeContext?.used ??
-    (requestPredatesCompaction ? null : lastTurn?.total_tokens ?? lastTurn?.prompt_tokens ?? null);
+  const saved = execution?.contextUsage;
+  const stale = saved && hasNewerCheckpoint(chat, saved.historyLength);
+  const roundContext = changedModel ? undefined : live ?? (stale ? undefined : saved);
+  const ignoreLastRequest = changedModel || (!roundContext && !nativeContext && hasNewerCheckpoint(chat)) ||
+    (lastTurn?.prompt_tokens == null && lastTurn?.completion_tokens != null && lastTurn.total_tokens === lastTurn.completion_tokens);
+  const limit = roundContext?.limit ?? lastNative?.limit ?? (modelId ? resolveContextLimit(budgetModelId(chat, modelId), chat) : null);
+  const measured = roundContext?.used ?? nativeContext?.used ??
+    (ignoreLastRequest ? null : lastTurn?.total_tokens ?? lastTurn?.prompt_tokens ?? null);
+  const config = resolveChatContextBudget(chat);
   let estimate: OutboundPromptEstimate;
   if (measured != null && options?.includeBreakdown === false) {
     // Predicting a compaction over the entire transcript on every appended row
     // blocks the main thread (≈7 ms per MB of history) without changing the meter.
-    const config = resolveChatContextBudget(chat);
     estimate = {
       total: measured, history: measured,
       composedSystem: 0, userRules: 0, tools: 0,
@@ -466,8 +472,15 @@ export async function getContextBudget(
         ? resolveCompactionConfig(config, limit ?? resolveContextLimit(modelId, chat)).highWater : 1,
     };
   } else {
-    const { resolveOutboundPromptEstimate } = await import('./prompts/token-estimate');
-    estimate = await resolveOutboundPromptEstimate({ chat, modelId });
+    const version = chatMutationVersion(chat);
+    const cached = live && liveBreakdowns.get(chat);
+    if (cached?.version === version && cached.modelId === modelId) {
+      estimate = cached.estimate;
+    } else {
+      const { resolveOutboundPromptEstimate } = await import('./prompts/token-estimate');
+      estimate = await resolveOutboundPromptEstimate({ chat, modelId });
+      if (live) liveBreakdowns.set(chat, { version, modelId, estimate });
+    }
   }
   const composerTokens = estimateTokensFromText(options?.pendingComposerText?.trim() ?? '');
   const attachmentTokens = options?.pendingAttachmentTokens ?? 0;
@@ -483,7 +496,9 @@ export async function getContextBudget(
     lastTurnCompletionTokens: lastTurn?.completion_tokens ?? null,
     lastTurnTotalTokens: lastTurn?.total_tokens ?? null,
     nativeContext,
-    requestPredatesCompaction,
+    roundContext,
+    workingContextTokens: config.workingContextTokens,
+    ignoreLastRequest,
     sessionUsage: chat.tokenLedger?.totals ?? chat.tokenLedgerTotals,
   });
 }

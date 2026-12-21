@@ -386,7 +386,7 @@ export function createServerChatExecutionHost({
                 actualModel = { providerId: event.providerId, modelId: event.modelId };
                 repository.updateExecutionActivity(executionId, { resolvedModel: actualModel }, { fence });
               } else if (event.type === 'context_usage') repository.updateExecutionActivity(executionId,
-                { contextUsage: { used: event.used, limit: event.limit, isEstimate: event.isEstimate } }, { fence });
+                { contextUsage: { used: event.used, limit: event.limit, isEstimate: event.isEstimate, compressAtTokens: event.compressAtTokens } }, { fence });
             } catch (error) { recovery(error); }
             present(prepared.onEvent, event);
             present(onEvent, { chatId, executionId, event });

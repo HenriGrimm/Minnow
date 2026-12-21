@@ -16,6 +16,12 @@ Start with **/ask** for read-only investigation, **/plan** for a saved plan, or 
 | Check a sub-agent | Open **Agents** in the surface launcher and pick the assignment. Use its conversation for a direct follow-up when supported. |
 | Stop execution | Select **Stop** in the composer. Check **Diff** or the terminal before continuing. Work that already ran can leave files or other effects. |
 
+## Check context during a turn
+
+Select the **Context** wheel beside the model to see how much of its window this chat uses. A **~** marks an estimate. When the model reports prompt progress, the count follows the tokens it has processed, including any cached prefix. The count then grows as the model generates output. It can drop when Minnow compacts history or the model begins processing another request.
+
+**Details** shows estimated sections, including pending drafts and attachments. **Last request** below the composer shows the latest individual request with reported usage. A turn can make several requests, and session totals count repeated history each time. The local model card tracks the server's fullest context slot, which can belong to another chat.
+
 ## See what the agent checked
 
 When the agent screenshots a page, the screenshot appears in the chat under that step, including when the step is collapsed. A finished turn lists its screenshots under the reply. Select one to open the viewer:

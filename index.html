@@ -1600,15 +1600,15 @@
       id="btnStats"
       aria-expanded="false"
       aria-controls="statsStrip"
-      title="Inference metrics"
+      title="Metrics for the last model request"
     >
-      <span>Metrics</span>
+      <span>Last request</span>
       <span class="graphite-metrics-trigger__value"><span id="statusMetricPreview" data-plugin-slot="chat.throughput"></span><span id="statusMetricTokenPreview"></span></span>
       <i class="fi fi-rr-angle-small-down icon-svg" aria-hidden="true"></i>
     </button>
     <section class="stats-strip is-collapsed" id="statsStrip" aria-label="Inference metrics">
       <button type="button" class="stats-expand-btn" id="statsExpandBtn" aria-label="Show inference metrics" aria-expanded="false" aria-controls="statsPanel">
-        <span class="stats-expand-label">Metrics</span>
+        <span class="stats-expand-label">Last request</span>
         <span class="stats-expand-preview" id="statsExpandPreview"></span>
         <i class="fi fi-rr-angle-small-down icon-svg stats-expand-chevron" aria-hidden="true"></i>
       </button>
@@ -1627,7 +1627,7 @@
             <dd class="stat-val" id="stripGen"></dd>
           </div>
           <div class="stat-cell" hidden>
-            <dt class="stat-name">Total tokens</dt>
+            <dt class="stat-name">Request tokens</dt>
             <dd class="stat-val" id="stripTotal"></dd>
           </div>
           <div class="stat-cell" hidden>
@@ -1637,7 +1637,7 @@
         </dl>
         <p class="stats-empty" id="statsEmpty">No generation metrics available yet.</p>
         <details class="stats-details" id="statsDetails" hidden>
-          <summary>Turn details <i class="fi fi-rr-angle-small-down icon-svg" aria-hidden="true"></i></summary>
+          <summary>Request details <i class="fi fi-rr-angle-small-down icon-svg" aria-hidden="true"></i></summary>
           <dl class="stats-details__fields">
             <div class="stats-details__field" hidden><dt>Input tokens</dt><dd id="cntPrompt"></dd></div>
             <div class="stats-details__field" hidden><dt>Output tokens</dt><dd id="cntCompletion"></dd></div>

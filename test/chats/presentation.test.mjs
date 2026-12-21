@@ -424,3 +424,27 @@ test('an embedded frame subscription omits duplicate project baselines and notic
   assert.ok(received.every(event => event.kind === 'frame' && event.frame.chatId === 'chat'));
   assert.equal(received.at(-1).frame.live.lastDelta, 'visible');
 });
+
+test('context ticks reach mounted viewers without writing activity, replaying history or leaking between rounds', t => {
+  const f = fixture(t), fence = f.claim();
+  const send = event => f.presentation.onEvent({ chatId: 'chat', executionId: fence.executionId, event });
+  const frame = () => f.presentation.frame('chat', { metadata: false, history: false });
+  const before = f.db.prepare('SELECT total_changes() AS count').get().count;
+  send({ type: 'round_start', index: 0 });
+  const contextUsage = { used: 1380, limit: 8192, isEstimate: false, compressAtTokens: 6670 };
+  send({ type: 'stream_meta', contextUsage, usage: { total_tokens: 9999 } });
+  assert.deepEqual(frame().live.contextUsage, contextUsage);
+  assert.equal(frame().live.usage, undefined);
+  assert.equal(frame().history, undefined);
+  assert.equal(frame().fields, undefined);
+  send({ type: 'tool_dispatch', id: 't', name: 'read_file' });
+  assert.deepEqual(frame().live.contextUsage, contextUsage);
+  send({ type: 'response_restart' });
+  assert.equal(frame().live.contextUsage, undefined);
+  send({ type: 'stream_meta', contextUsage });
+  send({ type: 'round_end', toolCallCount: 1 });
+  assert.equal(frame().live, null);
+  send({ type: 'round_start', index: 1 });
+  assert.equal(frame().live.contextUsage, undefined);
+  assert.equal(f.db.prepare('SELECT total_changes() AS count').get().count, before);
+});

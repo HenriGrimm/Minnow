@@ -9,6 +9,7 @@ import {
   lastStatsNeedsHydration,
   lastStatsToStats,
   lastStatsToUsage,
+  resolveLastRequestMetrics,
   resolveLastTurnMetrics,
 } from '../usage/chat-turn-metrics';
 import { formatStatCount } from '../usage/format-stat-count';
@@ -271,7 +272,7 @@ export function refreshMetricsStripForChat(chat: Chat): void {
     // save would only re-send its shell against a stale base (409, then retry).
     if (chat.chatCommandVersion !== 1 && !chat.agentConversation) markChatDirty(chat);
   }
-  const ls = resolved ?? chat.lastStats;
+  const ls = resolveLastRequestMetrics(chat) ?? resolved ?? chat.lastStats;
   const options = { live: isChatStreaming(chat.id) };
   if (!lastStatsHasMetrics(ls)) {
     updateStrip({}, {}, resolveModelInfo(mid, chat.modelInfo || {}), options);

@@ -94,12 +94,13 @@
       "headings": [
         "Give the agent enough to start",
         "Intervene while a run is active",
+        "Check context during a turn",
         "See what the agent checked",
         "Recover after a failed turn",
         "Return to earlier work"
       ],
       "section": "Chat",
-      "hash": "bed2fdcbde50ef027aaa8f25d16a06ae83a553df726b59b0adc532d7c2b5ffbb"
+      "hash": "269cc168b8a3157d62c392a0b9a31f8fcfef83c32424bba3270e9cd197be47b0"
     },
     {
       "path": "documentation/manual/chat/persistent-agent-chats.md",
@@ -180,7 +181,7 @@
         "Usage and cost"
       ],
       "section": "Apps",
-      "hash": "afc2144e41d5188c19d385c156a66367170d702440980999b31526bd7a5da5e2"
+      "hash": "408fd238d22b6246d7ca8870bbc4adb9ffc25c9166a343946a90739e6ea18806"
     },
     {
       "path": "documentation/manual/apps/issues.md",

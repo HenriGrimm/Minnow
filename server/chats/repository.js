@@ -506,8 +506,12 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         if (!patch || Array.isArray(patch) || Object.keys(patch).some(key => !['resolvedModel', 'contextUsage'].includes(key))) fail('invalid_request', 'Unsupported execution activity');
         if (patch.resolvedModel) patch.resolvedModel = checked(validateModelSelection(patch.resolvedModel));
         if (patch.contextUsage && (!Number.isFinite(patch.contextUsage.used) || patch.contextUsage.used < 0 ||
-          patch.contextUsage.limit !== null && (!Number.isFinite(patch.contextUsage.limit) || patch.contextUsage.limit <= 0) || typeof patch.contextUsage.isEstimate !== 'boolean')) fail('invalid_request', 'Invalid execution context usage');
-        const prior = parse(db.prepare('SELECT activity_json FROM chat_executions WHERE execution_id=?').get(executionId).activity_json, {});
+          patch.contextUsage.limit !== null && (!Number.isFinite(patch.contextUsage.limit) || patch.contextUsage.limit <= 0) || typeof patch.contextUsage.isEstimate !== 'boolean' ||
+          patch.contextUsage.compressAtTokens != null && (!Number.isFinite(patch.contextUsage.compressAtTokens) || patch.contextUsage.compressAtTokens < 0))) fail('invalid_request', 'Invalid execution context usage');
+        const snapshot = db.prepare('SELECT e.activity_json,c.message_count FROM chat_executions e JOIN chats c ON c.id=e.chat_id WHERE e.execution_id=?').get(executionId);
+        // A later checkpoint invalidates this reading, even if a CLI saves no request usage on the assistant row.
+        if (patch.contextUsage) patch.contextUsage.historyLength = snapshot.message_count;
+        const prior = parse(snapshot.activity_json, {});
         db.prepare('UPDATE chat_executions SET activity_json=? WHERE execution_id=?').run(json({ ...prior, ...patch }), executionId);
         touch(execution.chatId); return readChatActivity(db, execution.chatId);
       });

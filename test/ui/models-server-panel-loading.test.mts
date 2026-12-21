@@ -302,12 +302,16 @@ describe('models local server loading card', () => {
     render();
     const details = document.querySelector<HTMLDetailsElement>('.models-session details')!;
     details.open = true;
-    activity.mtplx!.latest = { decode_tok_s: 15, accepted_by_depth: [9] };
+    activity.mtplx!.latest = { decode_tok_s: 15, accepted_by_depth: [9], prompt_tokens: 1000, cached_tokens: 625 };
     render();
     assert.equal(document.querySelector('.models-session details'), details);
     assert.equal(details.open, true);
     assert.match(details.querySelector('pre')?.textContent ?? '', /9/);
     assert.match(document.querySelector('.models-requests')?.textContent ?? '', /Last request.*Generation15\.0 tok\/s/);
+    assert.match(document.querySelector('.models-requests')?.textContent ?? '', /Cache hit rate62\.5%/);
+    activity.mtplx!.latest = { decode_tok_s: 14, prompt_tokens: 1000 };
+    render();
+    assert.doesNotMatch(document.querySelector('.models-requests')?.textContent ?? '', /Cache hit rate/);
     assert.match(document.querySelector('.models-slots')?.textContent ?? '', /Requests.*1 request active/);
   });
 

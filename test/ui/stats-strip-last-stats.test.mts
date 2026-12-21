@@ -87,6 +87,21 @@ describe('metrics strip last-turn parity', { concurrency: false }, () => {
     assert.equal(chat.lastStats?.total_tokens, 67_486);
   });
 
+  test('the footer reports only the latest CLI request, including after a multi-request handoff', () => {
+    setupStripDom();
+    seedMinimalSession();
+    const chat = getActiveChat();
+    chat.history = [{ role: 'assistant', content: 'done', usage: {
+      prompt_tokens: 9000, completion_tokens: 300, total_tokens: 9300,
+      last_request_usage: { prompt_tokens: 2300, completion_tokens: 25, total_tokens: 2325 },
+    } }];
+    refreshMetricsStripForChat(chat);
+    assert.equal(document.getElementById('stripTotal')?.textContent, '2,325');
+    chat.history[0].usage!.last_request_usage = null;
+    refreshMetricsStripForChat(chat);
+    assert.equal(document.getElementById('stripTotal')?.textContent, '');
+  });
+
   test('plugin counter text stays out of native throughput previews', () => {
     setupStripDom();
     seedMinimalSession();

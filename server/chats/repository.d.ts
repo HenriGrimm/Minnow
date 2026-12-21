@@ -67,7 +67,7 @@ export interface ChatRepository {
   getActivity(chatId: string): import('./activity.js').ChatActivityProjection;
   acknowledgeActivity(chatId: string, cursor: import('./activity.js').ChatActivityCursor): import('./activity.js').ChatActivityProjection;
   updateExecutionActivity(executionId: string, updates: { resolvedModel?: import('./contracts.js').ModelSelection;
-    contextUsage?: { used: number; limit: number | null; isEstimate: boolean } }, options: { fence: ExecutionFence }): import('./activity.js').ChatActivityProjection;
+    contextUsage?: import('../runner/run-turn.js').RoundContextUsage }, options: { fence: ExecutionFence }): import('./activity.js').ChatActivityProjection;
   setAutoResumeBlocked(chatId: string, blocked: boolean): void;
   atomic<T>(work: (repository: ChatRepository) => T): T;
   createChat(input: { id: string; [key: string]: unknown }): ChatShell;

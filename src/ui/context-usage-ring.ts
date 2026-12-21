@@ -3,6 +3,7 @@ import {
   getContextBudget,
   type ContextBudget,
 } from '../chat/context-usage';
+import { readChatStreamText, subscribeChatStreamActivity } from '../chat/streaming-state';
 import { TOKEN_ESTIMATE_TOOLTIP } from '../chat/prompts/token-estimate-core';
 import { formatStatCount } from '../usage/format-stat-count';
 import { createLeadingTrailingThrottle } from './leading-trailing-throttle';
@@ -27,7 +28,7 @@ import {
 } from './context-usage-surface';
 
 const COMPOSER_REFRESH_DEBOUNCE_MS = 450;
-const STREAMING_CONTEXT_REFRESH_MS = 1000;
+const STREAMING_CONTEXT_REFRESH_MS = 400;
 /** Skip history re-tokenizing while the composer is being edited (macOS glyph lag). */
 const COMPOSER_TYPING_QUIET_MS = 2000;
 
@@ -76,8 +77,8 @@ function formatTooltip(budget: ContextBudget): string {
   if (budget.compressAtTokens != null) {
     lines.push(
       budget.willCompress
-        ? `Compacting history — over ${formatCount(budget.compressAtTokens)} tokens`
-        : `Compacts history above ${formatCount(budget.compressAtTokens)} tokens`,
+        ? `Above the context threshold of ${formatCount(budget.compressAtTokens)} tokens`
+        : `Context threshold ${formatCount(budget.compressAtTokens)} tokens`,
     );
   }
   if (budget.lastTurnPromptTokens != null) {
@@ -88,7 +89,7 @@ function formatTooltip(budget: ContextBudget): string {
     if (budget.lastTurnTotalTokens != null) {
       parts.push(`total ${formatCount(budget.lastTurnTotalTokens)}`);
     }
-    lines.push(`Last round (API): ${parts.join(', ')}`);
+    lines.push(`Last request: ${parts.join(', ')}`);
   }
   lines.push(TOKEN_ESTIMATE_TOOLTIP);
   return lines.join('\n');
@@ -116,7 +117,7 @@ function paintRingSurface(surface: ContextUsageSurface, budget: ContextBudget): 
   }
 
   svg.querySelector('.context-usage-ring__fill-code-map')?.remove();
-  paintPercentLabel(button, budget.limit != null ? `${percent}%` : '');
+  paintPercentLabel(button, budget.limit != null ? `${budget.isEstimate ? '~' : ''}${percent}%` : '');
 
   const usedLabel = formatUsedLabel(budget);
   const label =
@@ -202,14 +203,15 @@ function composerTypingIsHot(): boolean {
   return lastComposerInputAt > 0 && Date.now() - lastComposerInputAt < COMPOSER_TYPING_QUIET_MS;
 }
 
-/**
- * Transcript growth: a busy agent turn appends rows many times a second, and a
- * refresh can walk the whole chat (MIN-584). The trailing refresh waits out
- * composer typing but always lands, so the ring settles on the final transcript.
- */
+function getActiveLiveUsage() {
+  return sessionState?.activeId && readChatStreamText(sessionState.activeId)?.contextUsage;
+}
+
+// Defer expensive history estimates during typing. Live readings are cheap and
+// must keep moving even if a follow-up is being drafted.
 const streamThrottle = createLeadingTrailingThrottle({
   intervalMs: STREAMING_CONTEXT_REFRESH_MS,
-  holdMs: () => (composerTypingIsHot() ? COMPOSER_TYPING_QUIET_MS - (Date.now() - lastComposerInputAt) : 0),
+  holdMs: () => (composerTypingIsHot() && !getActiveLiveUsage() ? COMPOSER_TYPING_QUIET_MS - (Date.now() - lastComposerInputAt) : 0),
   run: () => refreshContextUsageRing(),
 });
 
@@ -273,6 +275,14 @@ export function initContextUsageRing(): void {
     bindRingButton(surface);
   }
 
+  let hadLiveUsage = false;
+  subscribeChatStreamActivity(chatId => {
+    if (chatId !== sessionState?.activeId) return;
+    const live = Boolean(getActiveLiveUsage());
+    if (live || hadLiveUsage) scheduleContextUsageRefresh({ duringStream: true });
+    hadLiveUsage = live;
+  });
+
   document.addEventListener('click', (event) => {
     if (!isContextUsageBreakdownOpen()) return;
     const target = event.target;
@@ -292,6 +302,7 @@ export function initContextUsageRing(): void {
   ]) {
     document.getElementById(inputId)?.addEventListener('input', () => {
       lastComposerInputAt = Date.now();
+      streamThrottle.request();
       if (debounceTimer) {
         clearTimeout(debounceTimer);
         debounceTimer = null;

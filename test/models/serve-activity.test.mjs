@@ -281,6 +281,14 @@ describe('observeRequests', () => {
     });
   });
 
+  it('distinguishes missing prompt counters from a measured cache miss', () => {
+    const tracker = createRequestTracker();
+    const missing = { id: 0, is_processing: false, id_task: 5, n_prompt_tokens_processed: 10 };
+    assert.equal(observeRequests([missing], tracker, 0, null, null).cachedTokens, null);
+    assert.equal(observeRequests([done(6, 10, 2, 0)], tracker, 400, null, null).cachedTokens, 0);
+    assert.equal(observeRequests([done(7, null, 2, 10)], tracker, 800, null, null).promptTokens, null);
+  });
+
   it('falls back to sampled rates without /metrics, and never reuses a stale n_decoded', () => {
     const tracker = createRequestTracker();
     observeRequests([prefill(8, 1000)], tracker, 0, null, null);

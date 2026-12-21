@@ -37,8 +37,8 @@ const STALE_AFTER_MS = 10_000;
  * alone, else from consecutive `/slots` samples, else null.
  * @typedef {object} ServeLastRequest
  * @property {number} slot
- * @property {number} promptTokens Evaluated prompt tokens.
- * @property {number} cachedTokens Prompt prefix reused from the cache.
+ * @property {number | null} promptTokens Evaluated prompt tokens, when reported.
+ * @property {number | null} cachedTokens Prompt prefix reused from the cache, when reported.
  * @property {number} outputTokens
  * @property {number | null} promptTokS
  * @property {number | null} decodeTokS
@@ -68,7 +68,7 @@ const STALE_AFTER_MS = 10_000;
  * @property {{ at: number, n: number } | null} promptLast
  * @property {{ at: number, n: number } | null} genFirst
  * @property {{ at: number, n: number } | null} genLast
- * @property {{ processed: number, cached: number, decoded: number }} counts
+ * @property {{ processed: number | null, cached: number | null, decoded: number }} counts
  */
 
 /**
@@ -127,6 +127,11 @@ function publish(activity) {
 function asInt(value) {
   const n = Number(value);
   return Number.isFinite(n) ? Math.trunc(n) : 0;
+}
+
+// A missing slot counter is different from a measured cache miss.
+function tokenCount(value) {
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 /**
@@ -306,8 +311,8 @@ export function observeRequests(raw, tracker, now, before, after) {
     const generating = busy && remaining != null && remaining > 0;
     // `n_decoded` is the previous task's until the new one starts generating.
     const counts = {
-      processed: asInt(entry.n_prompt_tokens_processed),
-      cached: asInt(entry.n_prompt_tokens_cache),
+      processed: tokenCount(entry.n_prompt_tokens_processed),
+      cached: tokenCount(entry.n_prompt_tokens_cache),
       decoded: !busy || generating ? asInt(nextToken?.n_decoded) : 0,
     };
 

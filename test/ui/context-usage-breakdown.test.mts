@@ -72,7 +72,7 @@ test('unknown windows and pending compaction have clear states', () => {
   assert.equal(panel.querySelector('.context-usage-breakdown__gauge-track'), null);
   assert.doesNotMatch(panel.textContent!, /null/);
   syncContextUsageBreakdownIfOpen({ ...budget, willCompress: true });
-  assert.match(panel.textContent!, /Auto-compacts on next send/);
+  assert.match(panel.textContent!, /Above the auto-compaction threshold/);
   panel.querySelector<HTMLButtonElement>('[data-context-action="close"]')!.click();
   assert.ok(panel.classList.contains('hidden'));
 });

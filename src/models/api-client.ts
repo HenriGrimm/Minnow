@@ -941,8 +941,9 @@ export interface ServeTotals {
  */
 export interface ServeLastRequest {
   slot: number;
-  promptTokens: number;
-  cachedTokens: number;
+  /** Evaluated prompt tokens, excluding the cached prefix. */
+  promptTokens: number | null;
+  cachedTokens: number | null;
   outputTokens: number;
   promptTokS: number | null;
   decodeTokS: number | null;
@@ -961,7 +962,7 @@ export interface MtplxLiveRequest {
 }
 
 export interface ServeActivity {
-  mtplx?: { activeRequests: number; requestsCompleted?: number; live?: MtplxLiveRequest | null; latest: { decode_tok_s?: number; prefill_tok_s?: number; ttft_s?: number; cached_tokens?: number; mtp_depth?: number; accepted_by_depth?: number[]; drafted_by_depth?: number[]; mean_accept_probability_by_depth?: number[] } | null; memoryPlan?: unknown; [key: string]: unknown };
+  mtplx?: { activeRequests: number; requestsCompleted?: number; live?: MtplxLiveRequest | null; latest: { decode_tok_s?: number; prefill_tok_s?: number; ttft_s?: number; prompt_tokens?: number; cached_tokens?: number; completion_tokens?: number; mtp_depth?: number; accepted_by_depth?: number[]; drafted_by_depth?: number[]; mean_accept_probability_by_depth?: number[] } | null; memoryPlan?: unknown; [key: string]: unknown };
   serveId: string;
   /** Identity for surfaces that never hold a serve list (the header picker). */
   modelLabel: string;

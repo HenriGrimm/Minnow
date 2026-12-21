@@ -44,6 +44,17 @@ function fillUsageFromLlamaTimings(usage, timings) {
   }
   return normalizeUsageTotals(out);
 }
+// Keep provider fields separate. A synthesized zero from the first prefill
+// tick must never override later timings or become an explicit API total.
+export function mergeStreamUsage(meta, usage) {
+  if (!usage && !meta.timings) return;
+  const reported = { ...meta.reportedUsage, ...usage };
+  if (usage && usage.total_tokens == null &&
+      (usage.prompt_tokens != null || usage.completion_tokens != null)) delete reported.total_tokens;
+  meta.reportedUsage = reported;
+  const filled = fillUsageFromLlamaTimings(reported, meta.timings);
+  if (Object.keys(filled).length) meta.usage = filled;
+}
 const MAX_PLAUSIBLE_TOKENS_PER_SECOND = 2e3;
 const MIN_DECODE_SECONDS = 1e-3;
 function decodeWindowCompletionTokens(usage, streamedReasoning) {

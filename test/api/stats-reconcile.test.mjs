@@ -1,3 +1,4 @@
+import { mergeStreamMeta as mergeRunnerMeta } from '../../server/runner/stream-parse.js';
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
@@ -291,3 +292,21 @@ describe('llama.cpp timings', () => {
     assert.equal(meta.timings.predicted_n, 12);
   });
 });
+
+
+for (const merge of [mergeRunnerMeta, mergeStreamMeta]) {
+  test((merge === mergeRunnerMeta ? 'runner' : 'renderer') + ' updates cached llama.cpp prefill, decode and partial totals on every chunk', () => {
+    let meta;
+    for (const [prompt_n, predicted_n] of [[0, 0], [512, 0], [516, 0], [516, 1], [516, 12]]) {
+      meta = merge(meta, { timings: { cache_n: 468, prompt_n, predicted_n } });
+      assert.equal(meta.usage.prompt_tokens, 468 + prompt_n);
+      assert.equal(meta.usage.completion_tokens, predicted_n);
+      assert.equal(meta.usage.total_tokens, 468 + prompt_n + predicted_n);
+    }
+    const reported = merge(meta, { usage: { prompt_tokens: 984, completion_tokens: 14 } });
+    assert.equal(reported.usage.total_tokens, 998);
+    assert.equal(merge(reported, { usage: { total_tokens: 999 } }).usage.total_tokens, 999);
+    const partial = merge(null, { usage: { prompt_tokens: 600 } });
+    assert.equal(merge(partial, { usage: { completion_tokens: 40 } }).usage.total_tokens, 640);
+  });
+}

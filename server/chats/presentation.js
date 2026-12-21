@@ -41,6 +41,7 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
       running, live: running && state?.executionId === execution?.executionId && state.roundOpen ? {
         lastDelta: state.text, lastThinking: state.thinking, toolCallCount: state.toolCount,
         phase: state.phase, currentTool: state.tool,
+        ...(state.contextUsage && { contextUsage: state.contextUsage }),
         ...(state.toolProgress && { toolProgress: state.toolProgress }),
         ...(state.phase === 'waiting_for_capacity' && state.capacity && { capacity: state.capacity }),
       } : null };
@@ -143,7 +144,10 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
       }
       if (event.type === 'round_start' || event.type === 'response_restart') {
         state.activeTools.clear();
+        state.contextUsage = null;
         Object.assign(state, { text: '', thinking: '', phase: 'generating', tool: null, toolProgress: null, toolCount: 0, roundOpen: true });
+      } else if (event.type === 'stream_meta' && event.contextUsage) {
+        state.contextUsage = event.contextUsage;
       } else if (event.type === 'delta') state.text = event.text;
       else if (event.type === 'thinking') state.thinking = event.text;
       else if (event.type === 'phase') { state.phase = event.phase; state.capacity = event.phase === 'waiting_for_capacity' ? event.capacity ?? null : null; }
@@ -179,7 +183,7 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
       // Dispatch drops the live prose because the round's message is saved: send that
       // message with it, or viewers see neither until the tools finish. Results land
       // in the transcript one by one, so their rows can settle as they arrive.
-      changed(chatId, ['round_end', 'round_start', 'tool_dispatch', 'tool_result'].includes(event.type));
+      changed(chatId, ['round_end', 'round_start', 'tool_dispatch', 'tool_result', 'context_compaction'].includes(event.type));
     },
     onServiceEvent(event) {
       // Configuration changes placement/model controls, never transcript content.

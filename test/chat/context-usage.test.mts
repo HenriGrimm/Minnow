@@ -449,11 +449,12 @@ describe('context trim ceiling', () => {
     assert.equal(budget.willCompress, false);
   });
 
-  test('willCompress flips exactly at the ceiling', () => {
+  test('compaction starts strictly above the high-water mark', () => {
     const limit = 100_000;
     const ceiling = resolveCompressAtTokens(limit, 0.8)!;
     assert.equal(budgetAt(ceiling - 1, limit).willCompress, false);
-    assert.equal(budgetAt(ceiling, limit).willCompress, true);
+    assert.equal(budgetAt(ceiling, limit).willCompress, false);
+    assert.equal(budgetAt(ceiling + 1, limit).willCompress, true);
     // Still below the raw window: this is the gap that used to confuse.
     assert.ok(budgetAt(ceiling, limit).percent! < 100);
   });
@@ -474,7 +475,8 @@ describe('context trim ceiling', () => {
       lastTurnTotalTokens: Math.floor(ceiling * 0.8),
     });
     assert.equal(budget.compressAtTokens, Math.floor(ceiling * 0.8));
-    assert.equal(budget.willCompress, true);
+    assert.equal(budget.willCompress, false);
+    assert.equal(resolveCompressAtTokens(limit, 0.8, 80_000, 5_000), 65_000);
   });
 
   test('an existing checkpoint alone is not a pending compaction', () => {
