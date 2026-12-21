@@ -37,6 +37,40 @@ export type UpdaterEvent =
 export const UPDATER_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000;
 
 /**
+ * Per-request budget for check-phase HTTP (feed and manifests). electron-updater
+ * requests go through Electron's net stack, whose ClientRequest never emits
+ * `socket`, so the builder-util-runtime idle timeout never applies; a stalled
+ * connection would otherwise leave a check pending forever (MIN-1135).
+ */
+export const UPDATER_CHECK_HTTP_TIMEOUT_MS = 60_000;
+
+/** Safety net: report a timeout when a check has produced no result this long after it started. */
+export const UPDATER_CHECK_WATCHDOG_MS = 120_000;
+
+export interface CheckWatchdog {
+  arm(): void;
+  clear(): void;
+}
+
+/** Re-armable timer that fires `onTimeout` only if no `clear()` lands first. */
+export function createCheckWatchdog(timeoutMs: number, onTimeout: () => void): CheckWatchdog {
+  let timer: NodeJS.Timeout | null = null;
+  return {
+    arm() {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = null;
+        onTimeout();
+      }, timeoutMs);
+    },
+    clear() {
+      if (timer) clearTimeout(timer);
+      timer = null;
+    },
+  };
+}
+
+/**
  * Reads `codesign -dv --verbose=2` output. Without --verbose=2 codesign omits
  * the Authority lines, so signed builds would look unsigned.
  */
