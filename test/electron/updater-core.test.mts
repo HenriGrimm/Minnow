@@ -12,6 +12,7 @@ import {
   releaseNotesToText,
   type UpdaterStatus,
 } from '../../electron/updater-core.ts';
+import { createCheckWatchdog } from '../../electron/updater-core.ts';
 
 const NOW = 1_700_000_000_000;
 
@@ -209,5 +210,50 @@ describe('isDeveloperIdSignedCodesignOutput', () => {
 
   test('rejects non-verbose output without Authority lines', () => {
     assert.equal(isDeveloperIdSignedCodesignOutput('Identifier=org.grimmedia.minnow\nSignature size=8971'), false);
+  });
+});
+
+// MIN-1135: a check that never settles must still report a result instead of
+// staying in "checking" forever.
+describe('createCheckWatchdog', () => {
+  test('fires once after the budget when armed and not cleared', async () => {
+    let fired = 0;
+    const watchdog = createCheckWatchdog(15, () => { fired++; });
+    watchdog.arm();
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(fired, 1);
+  });
+
+  test('cleared checks never fire', async () => {
+    let fired = 0;
+    const watchdog = createCheckWatchdog(15, () => { fired++; });
+    watchdog.arm();
+    watchdog.clear();
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(fired, 0);
+  });
+
+  test('re-arming restarts the budget and only the latest arm fires', async () => {
+    const firedAt: number[] = [];
+    const watchdog = createCheckWatchdog(20, () => { firedAt.push(Date.now()); });
+    watchdog.arm();
+    await new Promise(resolve => setTimeout(resolve, 10));
+    watchdog.arm(); // a new check starts before the first budget expires
+    await new Promise(resolve => setTimeout(resolve, 12));
+    assert.equal(firedAt.length, 0, 're-arm replaced the pending timeout');
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.equal(firedAt.length, 1);
+  });
+
+  test('clear after a fire is a no-op and the watchdog can be re-armed', async () => {
+    let fired = 0;
+    const watchdog = createCheckWatchdog(15, () => { fired++; });
+    watchdog.arm();
+    await new Promise(resolve => setTimeout(resolve, 40));
+    watchdog.clear();
+    assert.equal(fired, 1);
+    watchdog.arm();
+    await new Promise(resolve => setTimeout(resolve, 40));
+    assert.equal(fired, 2);
   });
 });

@@ -15,6 +15,9 @@ import {
   reduceUpdaterStatus,
   releaseNotesToText,
   UPDATER_CHECK_INTERVAL_MS,
+  UPDATER_CHECK_HTTP_TIMEOUT_MS,
+  UPDATER_CHECK_WATCHDOG_MS,
+  createCheckWatchdog,
   type UpdaterChannel,
   type UpdaterEvent,
   type UpdaterStatus,
@@ -33,6 +36,19 @@ let checkInFlight = false;
 let restartInFlight = false;
 let firstCheckTimer: NodeJS.Timeout | null = null;
 let intervalTimer: NodeJS.Timeout | null = null;
+
+// Safety net for MIN-1135: the check-phase HTTP has its own per-request timeout,
+// but if a check still produces no result this long after it started (any hang
+// outside that request), report a timeout instead of staying in "checking" forever.
+const checkWatchdog = createCheckWatchdog(UPDATER_CHECK_WATCHDOG_MS, () => {
+  const manual = manualCheckInFlight;
+  checkInFlight = false;
+  manualCheckInFlight = false;
+  // Only an open check can time out; a settled status needs no error report.
+  if (status?.state !== 'checking') return;
+  console.error('[updater] update check timed out');
+  dispatch({ kind: 'check-error', message: 'The update check timed out. Try again when you are online.', manual, at: Date.now() });
+});
 
 // ── Channel persist ──────────────────────────────────────────────────────────
 
@@ -110,6 +126,7 @@ function wireAutoUpdaterEvents(): void {
   });
 
   autoUpdater.on('update-available', (info) => {
+    checkWatchdog.clear();
     dispatch({
       kind: 'update-available',
       version: info.version,
@@ -121,6 +138,7 @@ function wireAutoUpdaterEvents(): void {
   autoUpdater.on('update-not-available', () => {
     checkInFlight = false;
     manualCheckInFlight = false;
+    checkWatchdog.clear();
     dispatch({ kind: 'update-not-available', at: Date.now() });
   });
 
@@ -131,6 +149,7 @@ function wireAutoUpdaterEvents(): void {
   autoUpdater.on('update-downloaded', (info) => {
     checkInFlight = false;
     manualCheckInFlight = false;
+    checkWatchdog.clear();
     dispatch({
       kind: 'update-downloaded',
       version: info.version,
@@ -143,6 +162,7 @@ function wireAutoUpdaterEvents(): void {
     const manual = manualCheckInFlight;
     checkInFlight = false;
     manualCheckInFlight = false;
+    checkWatchdog.clear();
     console.error('[updater] update check failed:', err?.message ?? err);
     dispatch({
       kind: 'check-error',
@@ -160,7 +180,18 @@ function startCheck(manual: boolean): void {
   if (status.state === 'downloading' || status.state === 'ready') return;
   checkInFlight = true;
   manualCheckInFlight = manual;
-  autoUpdater.checkForUpdates().catch(() => {});
+  checkWatchdog.arm();
+  autoUpdater.checkForUpdates()
+    // A null result means the updater declined to check and no event will fire;
+    // release the in-flight guard instead of waiting for the watchdog.
+    .then(result => {
+      if (result == null) {
+        checkInFlight = false;
+        manualCheckInFlight = false;
+        checkWatchdog.clear();
+      }
+    })
+    .catch(() => {});
 }
 
 function scheduleBackgroundChecks(): void {
@@ -234,7 +265,7 @@ export function initUpdater(options: { prepareQuitForUpdate: () => Promise<boole
   if (!supported) return;
 
   autoUpdater.autoDownload = true;
-  autoUpdater.setFeedURL({ provider: 'custom', updateProvider: PlatformGitHubProvider, owner: 'henrigrimm', repo: 'minnow' });
+  autoUpdater.setFeedURL({ provider: 'custom', updateProvider: PlatformGitHubProvider, owner: 'henrigrimm', repo: 'minnow', checkTimeoutMs: UPDATER_CHECK_HTTP_TIMEOUT_MS });
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.allowPrerelease = channel === 'beta';
   autoUpdater.logger = {
@@ -253,4 +284,5 @@ export function disposeUpdater(): void {
   if (intervalTimer) clearInterval(intervalTimer);
   firstCheckTimer = null;
   intervalTimer = null;
+  checkWatchdog.clear();
 }
