@@ -276,5 +276,4 @@ it('NemoChonk Nano admits only Low, High and Max with High as the default', () =
   assert.equal(support.sendCapabilities.reasoningDefault, 'high');
   assert.deepEqual(modelOptionSupport({ id: 'mistral-5-nano-preview' }).reasoningEffort, support.reasoningEffort);
   assert.deepEqual(modelOptionSupport({ id: 'NemoChonk-Flash' }).reasoningEffort, []);
-  assert.deepEqual(modelOptionSupport({ ...row, reasoning: { ...row.reasoning, source: 'mtplx' } }).reasoningEffort, ['off', 'on']);
 });

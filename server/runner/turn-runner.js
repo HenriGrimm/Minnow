@@ -1105,7 +1105,7 @@ function createTurnRunner(deps) {
       const contextThreshold = (measured = false, limit = modelContextLimit, native = false) => {
         // Native Codex occupancy already includes tools. Other providers are
         // checked against the message ceiling after reserving the tool schemas.
-        const reserve = codexMeasurement || usesCodexCompaction && native ? 0 : reservedTokens;
+        const reserve = codexMeasurement() || usesCodexCompaction && native ? 0 : reservedTokens;
         const { effectiveLimit, policy } = resolveContextBudget({
           agentConfig: contextBudget, modelLimit: limit, reservedTokens: reserve,
           effectiveLimitOverride: usesCodexCompaction || measured ? undefined :
@@ -1119,8 +1119,9 @@ function createTurnRunner(deps) {
         currentRoundIndex = nextRoundIndex;
         nextRoundIndex += 1;
         const estimated = estimateApiMessagesTokens(body.messages) + estimateToolsTokens(body.tools ?? []);
+        const measured = codexMeasurement();
         roundPrompt = {
-          used: codexMeasurement ? codexMeasurement.used + Math.max(0, estimated - codexMeasurement.estimated) : estimated,
+          used: measured ? measured.used + Math.max(0, estimated - measured.estimated) : estimated,
           limit: modelContextLimit ?? null,
           compressAtTokens: contextThreshold(),
           isEstimate: true
@@ -1133,6 +1134,8 @@ function createTurnRunner(deps) {
       const compactsOnMeasurement =
         (normalizeContextEnforcementPolicy(contextBudget.enforcementPolicy) ?? DEFAULT_CONTEXT_ENFORCEMENT_POLICY) === "compact";
       const usesCodexCompaction = isCodexCli && compactsOnMeasurement;
+      // Only Codex's native occupancy already counts tools and its system prompt.
+      const codexMeasurement = () => usesCodexCompaction ? contextMeasurement : null;
       /**
        * The last provider-measured prompt size. The local estimate can run far
        * below the real prompt (tokenizer density, CLI system prompts, images),
