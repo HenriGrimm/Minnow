@@ -993,3 +993,39 @@ test('ordinary HTTP intent is durably admitted and duplicate receipts do not rec
     body: { ...body, clientRequestId: 'bad-intent', intent: { ...body.intent, systemPrompt: 'override' } } });
   assert.equal(injected.status, 400);
 });
+
+test('Compact now folds older turns of an idle chat into a manual checkpoint and a transcript divider', async t => {
+  const f = await fixture(t);
+  f.host(async input => {
+    f.append(input);
+    f.repository.appendMessage(input.command.chatId, { role: 'assistant', content: `Reply to ${input.command.message}. ${'detail '.repeat(400)}` },
+      { fence: input.fence, messageId: 'reply-' + input.command.commandId });
+    return { outcome: 'no_report' };
+  });
+  const send = async text => {
+    const response = await f.request('/api/chats/chat/commands', { method: 'POST', body: { action: 'send', text } });
+    assert.equal(response.status, 202, JSON.stringify(response.body));
+    await f.service.idle('chat');
+  };
+  await send('First');
+  const early = await f.request('/api/chats/chat/compact', { method: 'POST', body: { clientRequestId: 'too-early' } });
+  assert.equal(early.status, 400, JSON.stringify(early.body));
+  assert.match(early.body.error.message, /Nothing to compact/);
+  for (const text of ['Second', 'Third', 'Fourth']) await send(text);
+  const before = f.repository.readTranscript('chat');
+  assert.equal(before.compaction ?? null, null);
+  const compacted = await f.request('/api/chats/chat/compact', { method: 'POST', body: { clientRequestId: 'compact-now' } });
+  assert.equal(compacted.status, 200, JSON.stringify(compacted.body));
+  assert.equal(compacted.body.receipt.replayed, false);
+  assert.ok(compacted.body.frame, 'the response carries the refreshed frame');
+  const after = f.repository.readTranscript('chat');
+  assert.equal(after.compaction.trigger, 'manual');
+  assert.ok(after.compaction.foldThroughRow >= 0);
+  const divider = after.messages.at(-1);
+  assert.equal(divider.role, 'context');
+  assert.equal(divider.compaction.trigger, 'manual');
+  assert.deepEqual(after.messages.slice(0, -1), before.messages, 'history rows are kept');
+  const retry = await f.request('/api/chats/chat/compact', { method: 'POST', body: { clientRequestId: 'compact-now' } });
+  assert.equal(retry.body.receipt.replayed, true);
+  assert.equal(f.repository.readTranscript('chat').messages.length, after.messages.length);
+});

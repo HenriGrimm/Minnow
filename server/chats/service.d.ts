@@ -87,6 +87,9 @@ export interface ChatCommandService {
     chatId: string; messageId: string; expectedRevision: number; message?: string; selection?: ModelSelection; clientRequestId: string;
   }): Promise<{ chatId: string; sourceChatId: string; sourceMessageId: string; commandId: string; revision: number;
     disposition: string; link: string; replayed: boolean }>;
+  /** Manual compaction of an idle chat ("Compact now"). */
+  compactHistory(caller: ChatCaller, input: { chatId: string; clientRequestId: string }): Promise<{ chatId: string; rowId: number;
+    messageId: string; revision: number; replayed: boolean; status: string }>;
   rewriteHistory(caller: ChatCaller, input: { chatId: string; index: number; expectedHistoryDigest: string; clientRequestId: string } & (
     { action: 'delete' | 'replay' } | { action: 'edit'; message: string; text: string }
   )): Promise<{ chatId: string; action: 'delete' | 'replay' | 'edit'; index: number; clientRequestId: string;
