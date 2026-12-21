@@ -11,9 +11,9 @@ import DOMPurify from 'dompurify';
 import { Marked, Renderer, type Token } from 'marked';
 import { withSessionToken } from '../api/session-token';
 import { createShotGrid } from '../ui/chat-screenshots';
-import { leadScreenshot } from './lead-images';
+import { chatScreenshot } from './lead-images';
 import { highlightCodeElement } from './highlighter';
-import { applyMarkdownHeadingIds, decorateRenderedMarkdown, hardenMarkdownAnchors, initMarkdownLinkRouting, normalizeMarkedFileHref } from './links';
+import { applyMarkdownHeadingIds, decorateRenderedMarkdown, hardenMarkdownAnchors, initMarkdownLinkRouting, markdownWorkspaceFor, normalizeMarkedFileHref } from './links';
 import { ASSISTANT_RENDER_DEBOUNCE_MS } from '../constants';
 import {
   assistantRenderDebounceTimer,
@@ -216,14 +216,16 @@ function resetIncrementalState(bubble: HTMLElement): void {
 // ── Incremental ──────────────────────────────────────────────────────────────
 
 /** Authenticate screenshot and watched image previews on detached DOM, never source Markdown. */
-function authenticateScreenshotImages(root: ParentNode): void {
+function authenticateScreenshotImages(root: ParentNode, bubble: HTMLElement): void {
+  const row = bubble.closest('.msg.assistant');
   const origin = window.location.origin;
   if (!/^https?:\/\//i.test(origin)) return;
   root.querySelectorAll<HTMLImageElement>('img[src]').forEach((image) => {
     try {
       const src = image.getAttribute('src') ?? '';
-      if (src.startsWith('lead-images/')) {
-        const shot = leadScreenshot(src, image.alt);
+      if (src.startsWith('lead-images/') || (row && !/^(?:[a-z][\w+.-]*:|\/)/i.test(src) &&
+          /\.(?:png|jpe?g|webp|gif|avif)$/i.test(src))) {
+        const shot = chatScreenshot(src, image.alt, row ? markdownWorkspaceFor(row) : undefined);
         const host = image.closest('a') ?? image;
         host.replaceWith(shot ? createShotGrid([shot], 'chat-turn-shots__grid')
           : document.createTextNode(image.alt || 'Image unavailable'));
@@ -261,7 +263,7 @@ function renderFull(
   const clean = DOMPurify.sanitize(html, { USE_PROFILES: { html: true } });
   const template = document.createElement('template');
   template.innerHTML = clean;
-  authenticateScreenshotImages(template.content);
+  authenticateScreenshotImages(template.content, bubble);
   bubble.replaceChildren(template.content);
   applyDataLangAttributes(bubble);
   highlightCodeBlocks(bubble);
@@ -341,7 +343,7 @@ function renderIncremental(
     template.innerHTML = cleanWrapped;
     const wrapEl = template.content.querySelector('[data-mn-md-wrap]');
     const sourceRoot: ParentNode = wrapEl ?? template.content;
-    authenticateScreenshotImages(sourceRoot);
+    authenticateScreenshotImages(sourceRoot, bubble);
     state.headingBases.push(applyMarkdownHeadingIds(sourceRoot, state.headingCounts));
     hardenMarkdownAnchors(sourceRoot);
     const children = Array.from(sourceRoot.childNodes).filter((n) => {
@@ -451,7 +453,7 @@ export function renderMarkdownSourceBlocks(
       USE_PROFILES: { html: true },
     });
     const sourceRoot: ParentNode = template.content.querySelector('[data-mn-md-wrap]') ?? template.content;
-    authenticateScreenshotImages(sourceRoot);
+    authenticateScreenshotImages(sourceRoot, bubble);
     const index = located ? blocks.length : -1;
     if (located) blocks.push({ type: token.type, start: at, end: at + tokenRaw.length });
     for (const child of Array.from(sourceRoot.childNodes)) {

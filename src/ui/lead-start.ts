@@ -5,6 +5,7 @@
 import { findChatById, persistSessionsBeforeDeliveryAck, sessionState, touchChat } from '../state/sessions';
 import { getWorkspacePath } from '../state/workspace';
 import { setStatus } from './status';
+import { openChatOnPhone } from '../mobile/chat-route';
 
 const CHAT_WRITE_HEADERS = { 'Content-Type': 'application/json', 'X-Minnow-Chat-Protocol': '1' };
 
@@ -59,9 +60,11 @@ export function startWorkspaceLead(): Promise<void> {
   starting ??= (async () => {
     const sidebar = await import('./sidebar');
     const { findWorkspaceLead } = await import('./sidebar-lead');
+    // On the phone the Lead opens as a phone thread, not in desktop Code.
+    const openLead = async (chatId: string) => { if (!openChatOnPhone(chatId)) await sidebar.openSidebarChat(chatId); };
     const workspacePath = getWorkspacePath();
     const existing = sessionState ? findWorkspaceLead(sessionState.chats, workspacePath) : undefined;
-    if (existing) { await sidebar.openSidebarChat(existing.id); return; }
+    if (existing) { await openLead(existing.id); return; }
     const created = await sidebar.createChatWithMode({ modeId: 'build', forceNewChat: true });
     if (!created.ok || !created.chatId) throw new Error(created.error || 'Could not create the Lead chat');
     const chat = findChatById(created.chatId);
@@ -78,11 +81,10 @@ export function startWorkspaceLead(): Promise<void> {
       // Another window started this workspace's Lead first: use that one and
       // drop the empty chat made for this attempt.
       setStatus('ok', 'This workspace already has a Lead. Opening it.');
-      await sidebar.openSidebarChat(status.chatId);
+      await openLead(status.chatId);
       const { removeChatByIdAsync } = await import('../state/sessions');
       await removeChatByIdAsync(chat.id, chat.modelId ?? '').catch(() => undefined);
-    }
-    await sidebar.openSidebarChat(status.chatId);
+    } else await openLead(status.chatId);
     sidebar.renderSidebar();
   })().catch(error => {
     setStatus('err', error instanceof Error ? error.message : String(error));

@@ -1487,7 +1487,7 @@ export const BUILT_IN_TOOLS = [
     serverRequired: true,
     definition: toolSchema(
       'load_impeccable_context',
-      'Returns JSON with product, design, hasDesignJson, and designJson (null until sidecar exists). Use before UI edits (not a workspace-relative node path).',
+      'Returns the workspace product and design guides plus hasDesignJson and designJson. Use when following the Impeccable workflow or when the project uses these guides.',
       {},
       [],
     ),

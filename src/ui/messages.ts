@@ -45,7 +45,7 @@ import { chatModelDisplayName } from '../models/selection';
 import { getPermissionLevelCached } from '../config/tool-security-meta';
 import { PERMISSION_LEVEL_META } from '../lib/permissions.mjs';
 import { resolveChatWorktreeRoot } from '../state/chat-worktree';
-import { getCurrentWorkspaceInfo } from '../state/workspace';
+import { chatImageRoot } from '../markdown/lead-images';
 import { bindMarkdownWorkspace } from '../markdown/links';
 import { isActiveChatStreaming, isChatStreaming, isStreamDomVisible } from '../chat/streaming-state';
 import { STREAMING_CARET_CLASS, STREAMING_CARET_SELECTOR, setAssistantBubbleContent } from '../markdown/renderer';
@@ -1006,8 +1006,7 @@ function resolveBubbleTargetChat(meta?: BubbleRenderMeta): Chat {
 }
 
 function bindChatMarkdownWorkspace(row: HTMLElement, chat: Pick<Chat, 'worktreeRoot' | 'workspacePath'>): void {
-  const workspace = chat.workspacePath?.trim() || getCurrentWorkspaceInfo().path;
-  bindMarkdownWorkspace(row, resolveChatWorktreeRoot(chat) ?? workspace);
+  bindMarkdownWorkspace(row, chatImageRoot(chat));
 }
 
 function bubbleDomStub(): { wrap: HTMLDivElement; bubble: HTMLDivElement } {
@@ -1226,6 +1225,8 @@ export function appendBubble(
 
   const bubble = document.createElement('div');
   bubble.className = 'msg-bubble';
+  // The detached Markdown pass needs the same checkout as later streaming paints.
+  wrap.append(label, bubble);
   if (role === 'assistant') {
     setAssistantBubbleContent(bubble, content, {
       streaming: false,
@@ -1238,8 +1239,6 @@ export function appendBubble(
     bubble.textContent = content;
   }
 
-  wrap.appendChild(label);
-  wrap.appendChild(bubble);
   const sending = role === 'user' && meta?.historyIndex === 0 && chat.chatCommandVersion !== 1
     ? mount.querySelector<HTMLElement>(':scope > .msg--sending-status')
     : null;

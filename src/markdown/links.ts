@@ -10,7 +10,7 @@
 import { folderForPath, folderTreeKey, getAddedWorkspaceFolders, toWorkspaceFilePath } from '../state/workspace-folders';
 import { isMarkdownFilePath } from '../ui/file-markdown-path';
 import { chatIdFromLink } from '../state/chat-relationships';
-import { leadScreenshot } from './lead-images';
+import { chatScreenshot } from './lead-images';
 import { chatIdFromHref, decorateChatReference } from '../ui/chat-reference-chip';
 import { issueIdFromHref, issueLink } from '../ui/issue-mention-link';
 import { relativeWorkspacePath } from '../lib/normalize-workspace-path';
@@ -71,7 +71,7 @@ export function bindMarkdownWorkspace(surface: Element, workspaceRoot?: string):
   else markdownWorkspaces.delete(surface);
 }
 
-function markdownWorkspaceFor(root: Element): string | undefined {
+export function markdownWorkspaceFor(root: Element): string | undefined {
   for (let node: Element | null = root; node; node = node.parentElement) {
     const workspace = markdownWorkspaces.get(node);
     if (workspace) return workspace;
@@ -478,7 +478,7 @@ export function handleMarkdownLinkClick(event: MouseEvent): void {
   if (href.startsWith('lead-images/')) {
     event.preventDefault();
     event.stopPropagation();
-    const shot = leadScreenshot(href);
+    const shot = chatScreenshot(href);
     if (shot) void import('../ui/screenshot-viewer').then(m => m.openScreenshotViewer([shot], 0, anchor));
     else void showWorkspaceLinkError(new Error('The original chat image is unavailable.'));
     return;

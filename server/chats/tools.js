@@ -7,6 +7,7 @@ import { getAgentConversationsFeature } from './feature.js';
 import { AGENT_CHAT_TOOL_IDS } from './tool-catalog.js';
 import { createChatTaskRepository } from './task-repository.js';
 import { createChatToolReads } from './tool-reads.js';
+import { readWatchedImage } from './lead-image-read.js';
 import { CHAT_WAIT_TIMEOUT_MS } from '../tools/chat-catalog.js';
 import { ordinaryChatConsentHash, ORDINARY_CONSENT_MS } from './ordinary-consent.js';
 import { hashChatPayload } from './repository.js';
@@ -18,7 +19,7 @@ const argumentNames = {
   agent_capabilities: ['search', 'cursor', 'limit'],
   chat_list: ['query', 'status', 'include_subagents', 'cursor', 'limit'],
   chat_create: ['title', 'message', 'provider_id', 'model_id', 'reasoning_effort', 'workspace_id', 'enable_worktree', 'report_back', 'client_request_id'],
-  chat_read: ['chat_id', 'view', 'after_sequence', 'limit'],
+  chat_read: ['chat_id', 'view', 'after_sequence', 'limit', 'image_sequence', 'image_index'],
   chat_send: ['chat_id', 'message', 'mode', 'client_request_id', 'execution_id'],
   chat_wait: ['chat_id', 'execution_id', 'command_id', 'timeout_ms'],
   chat_retry_worktree: ['chat_id', 'intent_id'],
@@ -217,10 +218,26 @@ export function createChatTools({ repository, context, service, validateCaller, 
         return { ...receipt, ...worktreeStatus(repository.getChat(chatId)) };
       }
       if (name === 'chat_read') {
-        fields(args, ['chat_id', 'view', 'after_sequence', 'limit']);
+        if (args.image_index !== undefined && args.image_sequence === undefined) fail('Specify image_sequence');
         const view = args.view ?? 'messages'; if (!['messages', 'activity'].includes(view)) fail('Choose messages or activity');
         const after = integer('after_sequence', args.after_sequence, -1, -1, Number.MAX_SAFE_INTEGER), limit = integer('limit', args.limit, 20, 1, 100);
         let target = await targetFor(caller, source, args.chat_id, 'read', true); active(caller, signal);
+        if (args.image_sequence !== undefined) {
+          if (view !== 'messages' || args.after_sequence !== undefined || args.limit !== undefined) fail('Read a single image without paging');
+          const sequence = integer('image_sequence', args.image_sequence, -1, 0, Number.MAX_SAFE_INTEGER);
+          const index = integer('image_index', args.image_index, 0, 0, 15);
+          const grant = service.leadAuthority?.(caller, source, target);
+          if (!grant) throw new ChatContractError('policy_denied', 'Only the Lead can inspect a watched screenshot');
+          const attachment = await readWatchedImage(repository, target, grant.watch, sequence, index);
+          const live = await context.resolveTarget(caller.chatId);
+          assertChatToolAllowed(caller.policy, name, args, { currentPolicy: live.policy, approvalGranted });
+          const current = await targetFor(caller, live, target.chat.id);
+          active(caller, signal);
+          const renewed = service.leadAuthority?.(caller, live, current);
+          if (!renewed || renewed.watch.createdAt !== grant.watch.createdAt || current.checkoutIdentity !== target.checkoutIdentity)
+            throw new ChatContractError('policy_denied', 'The watched checkout changed');
+          return { chat_id: target.chat.id, image_sequence: sequence, image_index: index, attachments: [attachment] };
+        }
         if (!target.chat.agentConversation && target.chat.id !== caller.chatId && !service.leadAuthority?.(caller, source, target)) {
           const assignment = service.ordinaryAssignment?.(caller, source, target, 'read');
           const commandId = assignment ? null : service.ordinaryReport(caller, target);
@@ -386,9 +403,14 @@ export function installChatTools(runtime, options = {}) {
   const dispose = AGENT_CHAT_TOOL_IDS.map(name => runtime.setToolHandler(name, async ({ args, execution, toolContext, signal }) => {
     try {
       const { caller } = await runtime.context.executionCaller(execution.executionId);
-      return { content: JSON.stringify(await tools.execute(name, args, { caller, toolCallId: toolContext?.toolCallId, signal,
+      const result = await tools.execute(name, args, { caller, toolCallId: toolContext?.toolCallId, signal,
         approvalGranted: toolContext?.approvalGranted === true, requestOrdinaryConfirmation: toolContext?.requestOrdinaryConfirmation,
-        settleOrdinaryCreation: toolContext?.settleOrdinaryCreation })) };
+        settleOrdinaryCreation: toolContext?.settleOrdinaryCreation });
+      if (name === 'chat_read' && result.attachments) {
+        const { attachments, ...metadata } = result;
+        return { content: JSON.stringify(metadata), attachments };
+      }
+      return { content: JSON.stringify(result) };
     } catch (error) {
       // Public admission/read failures have a known receipt boundary. Keep them
       // in the tool transcript so the model can handle a refusal or wait cycle.

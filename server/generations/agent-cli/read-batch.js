@@ -36,12 +36,24 @@ function nestSchema(value, prefix) {
 export function expandCliReadBatch(args, tools) {
   if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => key !== 'calls') || !Array.isArray(args.calls)
     || args.calls.length < 1 || args.calls.length > MAX_PARALLEL_READ_TOOLS) throw new Error('Invalid CLI read batch.');
-  const allowed = new Set([...tools.values()].filter(tool => isParallelSafeTool(tool.originalName)).map(tool => tool.originalName));
-  return args.calls.map(call => {
-    if (!call || Object.keys(call).some(key => !['name', 'arguments'].includes(key)) || !allowed.has(call.name)
-      || !call.arguments || typeof call.arguments !== 'object' || Array.isArray(call.arguments)) {
+  const allowed = new Map([...tools.values()].filter(tool => isParallelSafeTool(tool.originalName))
+    .map(tool => [tool.originalName, tool]));
+  return args.calls.map((call, index) => {
+    const tool = allowed.get(call?.name);
+    if (!tool || Object.keys(call).some(key => !['name', 'arguments'].includes(key))) {
       throw new Error('CLI read batch requested an unavailable or non-read-only tool.');
     }
-    return { name: call.name, arguments: JSON.stringify(call.arguments) };
+    const parameters = !Object.hasOwn(call, 'arguments') && acceptsEmptyArguments(tool.inputSchema) ? {} : call.arguments;
+    if (!parameters || typeof parameters !== 'object' || Array.isArray(parameters)) {
+      throw new Error(`Invalid CLI read batch member ${index + 1} (${call.name}). Supply an arguments object.`);
+    }
+    return { name: call.name, arguments: JSON.stringify(parameters) };
   });
+}
+
+// Default omission only for plain object schemas where an empty object is valid.
+const EMPTY_ARGUMENT_SCHEMA_KEYS = new Set(['type', 'properties', 'required', 'additionalProperties', 'title', 'description']);
+function acceptsEmptyArguments(schema) {
+  return schema?.type === 'object' && !schema.required?.length
+    && Object.keys(schema).every(key => EMPTY_ARGUMENT_SCHEMA_KEYS.has(key));
 }

@@ -1,6 +1,6 @@
 ---
 name: impeccable
-description: Design, critique, audit, and refine the active project's interface using PRODUCT.md, DESIGN.md, and .impeccable/design.json. Use for new screens, redesigns, polish, layout, typography, color and motion. Not for backend-only tasks.
+description: Establish a product design system or perform a dedicated interface redesign, design audit, or polish pass. For a small standalone UI or a focused frontend change, use frontend-design.
 disable-model-invocation: false
 ---
 

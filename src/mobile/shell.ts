@@ -8,7 +8,10 @@ import { getWorkspaceLabel, getWorkspacePath, subscribeWorkspace } from '../stat
 import { isIssueInOpenWorkspace } from '../issues/workspace-scope';
 import { workspacePathsEqual } from '../lib/normalize-workspace-path';
 import type { NotificationRecord } from '../notifications/types';
+import { findWorkspaceLead, summarizeLeadChats } from '../ui/sidebar-lead';
+import { setPhoneChatOpener } from './chat-route';
 import { createChatThreadScreen } from './chat-thread';
+import { LEAD_GLYPH } from './lead';
 import { createChatsScreen, createMobileModelCard, listedMobileChats } from './chats';
 import { el, icon, iconButton } from './dom';
 import { createFileViewerScreen } from './file-viewer';
@@ -120,6 +123,11 @@ function openDrawer(): void {
   }, icon('fi-rr-pencil', 14), el('span', { text: 'New chat' }));
 
   const applications = el('nav', { className: 'm-drawer__apps', attrs: { 'aria-label': 'Workspace apps' } });
+  const lead = sessionState ? findWorkspaceLead(sessionState.chats, getWorkspacePath()) : undefined;
+  if (lead) {
+    const needsYou = summarizeLeadChats(sessionState!.chats, lead.id).needsYou;
+    applications.append(navRow('Lead', LEAD_GLYPH, () => openChat(lead.id), { count: needsYou }));
+  }
   applications.append(
     navRow('Chats', 'fi-rr-comment', () => { selectTab('chats'); popToRoot('chats'); }, { tab: 'chats', count: chats.length, selected: current === 'chats' }),
     navRow('Issues', 'fi-rr-ticket', () => selectTab('issues'), { tab: 'issues', count: countIssuesNeedingInput(), selected: current === 'issues' }),
@@ -203,6 +211,7 @@ function restoredTab(): MobileTabId {
 export function mountMobileShell(): void {
   if (mounted) return;
   mounted = true;
+  setPhoneChatOpener((chatId) => openChat(chatId));
 
   const stage = el('div', { className: 'm-stage' });
   const hosts = new Map<MobileTabId, HTMLElement>();
