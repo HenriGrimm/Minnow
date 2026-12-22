@@ -363,7 +363,7 @@ export function compactLocalChatWork(chat: Chat, area: HTMLElement): void {
       if (first === undefined || calls.some(call => indices.get(call.dataset.toolCallId ?? '') !== first)) continue;
       row.dataset.historyIndex = String(first);
     }
-    compactAppendedWork(area, ranges, detailRenderer(ctx));
+    compactAppendedWork(area, ranges, detailRenderer(ctx), getChatScrollRoot());
     installChatWorkView(area, chat, () => isChatStreaming(chat.id));
   };
   const scroll = getChatScrollRoot();
@@ -894,7 +894,7 @@ export function renderChatFromHistory(chat: Chat, mount?: string | HTMLElement):
             if (tool) renderToolResult(tool, message.content, message.attachments, undefined, message.codeChange);
           } else appendHistoryDetail(area, renderCtx, i);
         }
-        compactAppendedWork(area, ranges, detailRenderer(renderCtx));
+        compactAppendedWork(area, ranges, detailRenderer(renderCtx), getChatScrollRoot());
       }
       // Insert the committed input ahead of the status without detaching the status.
       for (let node = sending?.nextSibling; node;) {

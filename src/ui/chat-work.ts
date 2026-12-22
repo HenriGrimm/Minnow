@@ -16,6 +16,7 @@ import { markPreviewOccluder } from './preview-occlusion';
 import { createIcon } from './icon';
 import { releaseWorkRange, showWorkRange } from './history-work-range';
 import { getChatScrollRoot, observeChatScrollLayout } from './chat-scroll';
+import { getTranscriptScroller } from './transcript-scroll';
 import { supportsManagedHistoryMutation } from '../state/chat-relationships';
 import { subscribeManagedChatMetadata } from '../chat/managed-chat-view';
 import { groupWorkedToolRows } from './chat-work-tool-groups';
@@ -87,7 +88,14 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
 
   function schedule(): void {
     if (disposed || frame !== undefined || isRenderIdle()) return;
-    frame = view!.requestAnimationFrame(() => { frame = undefined; sync(); });
+    frame = view!.requestAnimationFrame(() => { frame = undefined; syncInPlace(); });
+  }
+
+  /** Background changes can fold rows above the reader. A click on a disclosure keeps its own button still instead. */
+  function syncInPlace(): void {
+    const scroll = options.isolated ? null : getChatScrollRoot();
+    if (scroll && mount.isConnected && (scroll === mount || scroll.contains(mount))) getTranscriptScroller(scroll).preserve(mount, sync);
+    else sync();
   }
 
   const observer = new view.MutationObserver((records) => {
@@ -484,7 +492,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     const view = liveView;
     if (disposed) return;
     if (!view || !view.group.button.isConnected || !isStreaming() || chat.history.length !== view.historyLength) {
-      sync();
+      syncInPlace();
       return;
     }
     const run = view.turn.run;

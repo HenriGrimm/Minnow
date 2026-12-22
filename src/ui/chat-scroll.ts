@@ -110,7 +110,12 @@ export function observeChatScrollLayout(mount: HTMLElement): () => void {
     }
   });
   children.observe(mount, { childList: true });
-  return () => { children.disconnect(); resize.disconnect(); };
+  // Returning from another app can leave every size unchanged, so nothing above fires.
+  const shown = root && view.IntersectionObserver ? new view.IntersectionObserver(entries => {
+    if (entries.at(-1)?.isIntersecting && getChatScrollRoot() === root) getTranscriptScroller(root).resume();
+  }) : undefined;
+  if (root) shown?.observe(root);
+  return () => { shown?.disconnect(); children.disconnect(); resize.disconnect(); };
 }
 
 export function scrollChatToBottom(): void {
