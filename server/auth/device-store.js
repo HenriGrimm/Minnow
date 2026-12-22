@@ -17,13 +17,13 @@ const ID_RE = /^[0-9a-f]{24}$/;
 const HASH_RE = /^[0-9a-f]{64}$/;
 const ACTIVITY_FLUSH_MS = 60_000;
 const DEVICE_KINDS = new Set(['phone', 'tablet', 'computer', 'unknown']);
-const CREDENTIAL_LABELS = new Set(['browser', 'home-screen', 'other-origin']);
+const CREDENTIAL_LABELS = new Set(['browser', 'home-screen', 'other-origin', 'computer']);
 
 /**
  * @typedef {{
  *   id: string,
  *   tokenHash: string,
- *   label: 'browser' | 'home-screen' | 'other-origin',
+ *   label: 'browser' | 'home-screen' | 'other-origin' | 'computer',
  *   origin: string,
  *   createdAt: string,
  *   lastSeenAt?: string,
@@ -35,6 +35,7 @@ const CREDENTIAL_LABELS = new Set(['browser', 'home-screen', 'other-origin']);
  *   createdAt: string,
  *   lastSeenAt?: string,
  *   lastIngress?: string,
+ *   computerId?: string,
  *   credentials: DeviceCredential[],
  * }} DeviceRecord
  */
@@ -260,7 +261,7 @@ function randomId(randomBytes) {
 
 /**
  * Create a named device with no credential yet. Pair with {@link addCredential}.
- * @param {{ name: unknown, kind?: unknown }} input
+ * @param {{ name: unknown, kind?: unknown, computerId?: string }} input
  * @param {{ now?: () => number, randomBytes?: (size: number) => Buffer }} [deps]
  */
 export function createDevice(input, deps = {}) {
@@ -275,6 +276,7 @@ export function createDevice(input, deps = {}) {
     name,
     kind: /** @type {DeviceRecord['kind']} */ (kind),
     createdAt: new Date(now()).toISOString(),
+    ...(input.computerId ? { computerId: input.computerId } : {}),
     credentials: [],
   };
   const store = readStore();
@@ -339,6 +341,7 @@ function publicDevice(device) {
     createdAt: device.createdAt,
     lastSeenAt: activity ? new Date(activity.at).toISOString() : device.lastSeenAt,
     lastIngress: activity?.ingress ?? device.lastIngress,
+    ...(device.computerId ? { computerId: device.computerId } : {}),
     credentials: device.credentials.map((credential) => {
       const seen = activity?.credentials.get(credential.id);
       return publicCredential(seen ? { ...credential, lastSeenAt: new Date(seen).toISOString() } : credential);
@@ -476,6 +479,21 @@ export function revokeCredential(deviceId, credentialId) {
   writeStore({ ...store, devices });
   closeDeviceTransports(deviceId, credentialId);
   return true;
+}
+
+/** The stored digest of a credential, to prove this computer issued it. */
+export function getCredentialHash(credentialId) {
+  for (const device of readStore().devices) {
+    const credential = device.credentials.find((candidate) => candidate.id === credentialId);
+    if (credential) return credential.tokenHash;
+  }
+  return null;
+}
+
+/** The record of another Minnow that already connected, by its permanent id. */
+export function findComputerDevice(computerId) {
+  const device = readStore().devices.find((candidate) => candidate.computerId === computerId);
+  return device ? publicDevice(device) : null;
 }
 
 /** @param {string} id */

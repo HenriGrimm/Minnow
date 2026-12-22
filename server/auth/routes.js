@@ -11,8 +11,10 @@ import { getRequestClientAddress, getRequestIngress, ingressScheme } from '../ne
 import { getConnectTargets, getRemoteStatus } from '../remote/ingress-manager.js';
 import { getHostDisplayName } from '../remote/host-name.js';
 import { clearDeviceCookie, setDeviceCookie } from './cookie.js';
-import { getDevice, listDevices, renameDevice, revokeDevice } from './device-store.js';
+import { getCredentialHash, getDevice, listDevices, renameDevice, revokeDevice } from './device-store.js';
 import { createHandoffTicket, peekHandoffTicket } from './handoff.js';
+import { COMPUTER_ID_RE, describeThisComputer, getComputerId } from '../computers/identity.js';
+import { computerProof } from '../computers/client.js';
 import { isLoopbackClient } from '../network/access.js';
 import { consumeHostLaunchTicket, writeHostLaunchFile } from '../runtime/host-launch.js';
 import { getSessionToken } from '../runtime/session-token.js';
@@ -201,10 +203,29 @@ export function createAuthRoutesMiddleware(deps = {}) {
           code: body.code,
           name: body.name,
           installed: body.installed === true,
+          computerId: COMPUTER_ID_RE.test(body.computerId) ? body.computerId : null,
           ...clientContext(req),
         });
         setDeviceCookie(res, result.token, { secure: isSecure(req), credentialId: result.credentialId });
-        sendJson(res, 200, { device: result.device });
+        sendJson(res, 200, { device: result.device, computer: describeThisComputer() });
+        return;
+      }
+
+      if (pathname === '/api/auth/computer-proof' && method === 'POST') {
+        // Lets a connected computer check who answers at this address before it
+        // sends its credential. Says nothing useful without that credential.
+        const body = await readJsonBody(req);
+        if (!/^[0-9a-f]{24}$/.test(body.credentialId) || !/^[0-9a-f]{32}$/.test(body.nonce)) {
+          sendJson(res, 400, { error: 'Send a credential id and nonce' });
+          return;
+        }
+        const computerId = getComputerId();
+        const hash = getCredentialHash(body.credentialId);
+        if (!hash) {
+          sendJson(res, 404, { error: 'Not connected', code: 'unknown_credential', computerId });
+          return;
+        }
+        sendJson(res, 200, { proof: computerProof(hash, body.nonce, computerId) });
         return;
       }
 

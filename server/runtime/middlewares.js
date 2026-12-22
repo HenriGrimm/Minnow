@@ -69,6 +69,7 @@ import { createToolsMiddleware } from './tools-middleware.js';
 import { createAgentBrowserMiddleware } from '../browser-agent-api.js';
 import { createAuthMiddleware, createRemoteResponseHeadersMiddleware } from './auth-middleware.js';
 import { createRemoteMiddleware } from '../remote/middleware.js';
+import { createComputersMiddleware } from '../computers/routes.js';
 import { createWorkspaceScopeMiddleware } from './workspace-scope-middleware.js';
 import { createAuthRoutesMiddleware } from '../auth/routes.js';
 import { createDiagnosticsMiddleware } from '../diagnostics/middleware.js';
@@ -168,6 +169,7 @@ export function applyMinnowMiddlewares(connectApp, { resolveSafePath, runWithPat
   void getProductionChatRuntime().catch(error => console.error('[chats] boot recovery failed:', error.message));
   connectApp.use(createAuthRoutesMiddleware());
   connectApp.use(createRemoteMiddleware());
+  connectApp.use(createComputersMiddleware());
   connectApp.use(createDiagnosticsMiddleware());
   connectApp.use(createConfigMiddleware());
   connectApp.use(createIssueAttachmentsMiddleware());

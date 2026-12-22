@@ -39,6 +39,7 @@ async function readJsonBody(req) {
 function deviceView(status) {
   return {
     lanUrl: status.lan.urls[0] ?? null,
+    lanUrls: status.lan.urls,
     anywhereUrl: status.anywhere.state === 'ready' ? status.anywhere.url ?? null : null,
   };
 }

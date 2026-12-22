@@ -9,6 +9,8 @@ import { getBonjourHostname, setActiveNetworkAccess } from '../network/access.js
 import { createIngressServer } from '../network/ingress.js';
 import { listLanAddresses } from '../system/network.js';
 import { attachMinnowWebSockets } from '../runtime/ws-attach.js';
+import { stopComputerViews } from '../computers/proxy.js';
+import { stopWatchingComputers } from '../computers/watch.js';
 import { setPreviewLanAccess } from '../preview/isolated-host.js';
 import {
   envForcesLan,
@@ -222,5 +224,6 @@ export async function applyRemoteConfigAtBoot() {
 }
 
 export async function shutdownRemoteIngress() {
-  await Promise.all([stopLanIngress(), stopTailnet()]);
+  stopWatchingComputers();
+  await Promise.all([stopLanIngress(), stopTailnet(), stopComputerViews()]);
 }

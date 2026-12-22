@@ -40,7 +40,8 @@ async function git(args, cwd) {
   }
 }
 
-async function readRemote(cwd) {
+/** The `origin` of the repository a folder belongs to, else its first remote. */
+export async function readRepoRemote(cwd) {
   let result = await git(['remote', 'get-url', 'origin'], cwd);
   let url = result.code === 0 ? String(result.stdout ?? '').trim() : '';
   if (!url) {
@@ -141,7 +142,7 @@ async function scan(root) {
   const dirs = [...(rootRepo ? [root] : []), ...independent];
   const repos = await Promise.all(dirs.map(async (absPath) => {
     const id = repoIdForPath(root, absPath);
-    return { id, relPath: id, absPath, isRoot: id === '.', remote: await readRemote(absPath) };
+    return { id, relPath: id, absPath, isRoot: id === '.', remote: await readRepoRemote(absPath) };
   }));
   return repos.sort((a, b) => (a.isRoot ? -1 : b.isRoot ? 1 : a.id.localeCompare(b.id)));
 }

@@ -326,8 +326,10 @@ const FLOOR_ENTRIES = [
   'cli-sessions', 'tmp/agent-cli', 'tmp/codex-app-server',
   // A browser launch ticket trades for the session token once.
   'run/launch.html',
+  // Sign-ins to the person's other computers.
+  'computers',
 ];
-const FLOOR_RELATIVE = /^(?:\.key|session-token|secrets(?:\/.*)?|auth(?:\/.*)?|providers\/[^/]+\/secrets\.json(?:\.[^/]*)?|mcp\/secrets\.json(?:\.[^/]*)?|mcp\/oauth(?:\/.*)?|webhooks\/secrets(?:\.json)?(?:\/.*)?|cli-sessions(?:\/.*)?|tmp\/agent-cli(?:\/.*)?|tmp\/codex-app-server(?:\/.*)?|run\/launch\.html)$/i;
+const FLOOR_RELATIVE = /^(?:\.key|session-token|secrets(?:\/.*)?|auth(?:\/.*)?|providers\/[^/]+\/secrets\.json(?:\.[^/]*)?|mcp\/secrets\.json(?:\.[^/]*)?|mcp\/oauth(?:\/.*)?|webhooks\/secrets(?:\.json)?(?:\/.*)?|cli-sessions(?:\/.*)?|tmp\/agent-cli(?:\/.*)?|tmp\/codex-app-server(?:\/.*)?|run\/launch\.html|computers(?:\/.*)?)$/i;
 
 function minnowHomesFor(homeDir, minnowHome) {
   return [minnowHome, homeDir ? `${homeDir}/.minnow` : ''].filter(Boolean).map(normSlashes);
