@@ -13,7 +13,9 @@
 
 .history-work-gap { flex: none; }
 
-/* Recreated history must be measured at its settled position. */
+/* Recreated history must be measured at its settled position, and opening a chat must not
+   replay its rows. Live arrivals are animated by chat-motion.ts. */
+.chat-thread .tool-call-msg,
 .history-work-page .tool-call-msg { animation: none; }
 
 .history-work-range,
@@ -192,12 +194,20 @@
 }
 /* ── Work steps: one quiet line each, led by the tool's own icon ── */
 .chat-thread > .chat-step { position: relative; box-sizing: border-box; }
-.chat-thread > .chat-step .tool-start-indicator {
-  min-height: 24px;
-  margin-top: 0;
-  gap: 9px;
-}
+.chat-thread > .chat-step .tool-start-indicator { gap: 9px; }
+/* Waiting, thinking and calling swap in place: one line height, so nothing below or above moves. */
+.chat-thread > .chat-step :is(.stream-status, .tool-start-indicator) { min-height: 23px; margin-block: 0; }
 .chat-thread > .chat-step--continued { margin-top: calc(var(--chat-step-gap) - var(--chat-block-gap)); }
+/* The live row opens up to a text gap when its first words arrive. */
+.chat-thread > .msg.assistant[data-stream-phase] { transition: margin-top 180ms ease-out; }
+/* Words arriving in a reply, faintest first. Painted by markdown/stream-fade.ts. */
+::highlight(mn-fresh-0) { color: color-mix(in srgb, var(--mn-ink) 6%, transparent); }
+::highlight(mn-fresh-1) { color: color-mix(in srgb, var(--mn-ink) 22%, transparent); }
+::highlight(mn-fresh-2) { color: color-mix(in srgb, var(--mn-ink) 38%, transparent); }
+::highlight(mn-fresh-3) { color: color-mix(in srgb, var(--mn-ink) 53%, transparent); }
+::highlight(mn-fresh-4) { color: color-mix(in srgb, var(--mn-ink) 67%, transparent); }
+::highlight(mn-fresh-5) { color: color-mix(in srgb, var(--mn-ink) 80%, transparent); }
+::highlight(mn-fresh-6) { color: color-mix(in srgb, var(--mn-ink) 91%, transparent); }
 .chat-thread > .chat-step.tool-call-batch--running .tool-call-batch__label,
 .chat-thread > .chat-step.tool-call-msg[aria-busy] .tool-call-action,
 .chat-thread .tool-call-batch--running .tool-call-msg[aria-busy] .tool-call-action {
@@ -543,7 +553,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chat-work__chevron { transition: none; }
+  .chat-work__chevron,
+  .chat-thread > .msg.assistant[data-stream-phase] { transition: none; }
   .chat-thread .chat-step .tool-call-batch__label,
   .chat-thread .chat-step .tool-call-action { animation: none !important; }
 }

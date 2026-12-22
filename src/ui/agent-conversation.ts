@@ -1,3 +1,4 @@
+import { transcriptRow } from './transcript-rows';
 import type { Chat, UserMessage } from '../types';
 import { findChatById, sessionState } from '../state/sessions';
 import { agentChatStatusLabel, chatLink, chatReadOnlyReason, projectChatRelationships } from '../state/chat-relationships';
@@ -46,7 +47,7 @@ function chatAnchor(chatId: string, label: string): HTMLAnchorElement {
 
 /** Context travels with the normal transcript and its existing composer. */
 export function syncAgentConversationHeader(chat: Chat, mount: HTMLElement): void {
-  let header = mount.querySelector<HTMLElement>(':scope > .agent-chat-context');
+  let header = transcriptRow(mount, '.agent-chat-context');
   const relation = chat.agentConversation;
   if (!relation) { header?.remove(); return; }
   const cached = contextByMount.get(mount);

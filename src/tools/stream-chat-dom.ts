@@ -1,8 +1,10 @@
 ﻿import { getMainTurnActivity } from '../chat/main-turn-activity';
+import { transcriptRow } from '../ui/transcript-rows';
 import { isChatStreaming, isStreamDomVisible } from '../chat/streaming-state';
 import { getSidebarStreamPhase } from '../ui/chat-item-dot';
 import type { StreamingAssistantRow } from '../ui/messages';
 import { appendStreamingAssistantRow } from '../ui/messages';
+import { getActiveChatMountElement } from '../ui/chat-mount';
 import type { StreamingStatusHandle } from '../ui/stream-status';
 import type { ThoughtBubbleController } from '../ui/thought-bubbles';
 
@@ -40,6 +42,11 @@ export function remountStreamDomForChat(chatId: string): void {
   if (!listener) {
     return;
   }
+
+  // A live frame can mount the row while a chat switch is still finishing. Replacing it
+  // would drop its text for a frame and jump the transcript.
+  const mount = getActiveChatMountElement();
+  if (mount && transcriptRow(mount, '.msg.assistant[data-stream-phase]:not([data-stream-phase="done"])')) return;
 
   const row: StreamingAssistantRow = appendStreamingAssistantRow(chatId);
   listener({

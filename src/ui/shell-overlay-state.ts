@@ -91,6 +91,8 @@ export function bindShellOverlayTrigger(button: HTMLElement, id: string): () => 
     button.setAttribute('aria-expanded', String(open));
     button.setAttribute('aria-pressed', String(open));
     button.classList.toggle('is-overlay-open', open);
+    // Page styles key off the root class: a :has() on <html> rescans the page on every chat row.
+    button.ownerDocument.documentElement.classList.toggle(`shell-overlay-open--${id}`, open);
   };
   listeners.add(sync);
   sync();

@@ -1,7 +1,19 @@
+import { chatMotionAllowed } from './chat-motion';
+
 /** One owner for each transcript's follow state and programmatic scroll writes. */
 export const CHAT_PIN_THRESHOLD_PX = 80;
 const END_TOLERANCE_PX = 1;
 const TOUCH_INTENT_PX = 2;
+/** Time the view takes to catch up with new text, roughly. */
+const GLIDE_SMOOTH_S = 0.12;
+/** Never trail the end by more than this share of the viewport. */
+const GLIDE_MAX_VIEWPORTS = 0.5;
+/** Small losses at the tail (a status line going away between steps) keep their space instead of dropping the text. */
+const HOLD_MAX_PX = 160;
+const HOLD_LIVE_MS = 900;
+/** Rows folding away by more than this keep the newest text still; less is a line changing height. */
+const FOLD_MIN_PX = 40;
+const MARKS_MAX = 24;
 
 export interface TranscriptScrollAnchor {
   pinned: boolean;
@@ -18,6 +30,17 @@ const MESSAGE_ROWS = '[data-history-index]:not(.history-work-range), .msg.assist
 function replyBlocks(row: HTMLElement): Element[] {
   return Array.from(row.querySelector(':scope > .msg-bubble')?.children ?? []);
 }
+
+/** Layout position inside the scrolled content. Unlike a client rect it ignores running transforms. */
+function contentTop(el: HTMLElement, root: HTMLElement): number {
+  let top = 0;
+  for (let node: HTMLElement | null = el; node && node !== root; node = node.offsetParent as HTMLElement | null) top += node.offsetTop;
+  return top;
+}
+
+/** A row on screen when the tail was last drawn. A reply is marked by a block, so its saved copy can stand in for the live row. */
+interface TailMark { row: HTMLElement; block: number; top: number }
+interface DrawnTail { top: number; viewport: number; width: number; marks: TailMark[] }
 
 const controllers = new WeakMap<HTMLElement, TranscriptScroller>();
 
@@ -66,6 +89,15 @@ class TranscriptScroller {
   private displaced = false;
   private scrubbing = false;
   private touchY: number | null = null;
+  /** Following eases towards the end instead of jumping there. */
+  private smooth = false;
+  private drawn: DrawnTail | null = null;
+  private glide: { frame: number; last: number; velocity: number } | null = null;
+  /** Empty space kept under the tail so a brief loss does not pull the text down. */
+  private hold = 0;
+  private holdBase = 0;
+  private holdUntil = 0;
+  private holdTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(private root: HTMLElement) {
     this.position = this.readPosition();
@@ -75,8 +107,7 @@ class TranscriptScroller {
       const settled = this.downTarget !== null && this.root.scrollTop >= this.downTarget - CHAT_PIN_THRESHOLD_PX;
       this.downTarget = null;
       if (this.lastDirection === 'down' && !this.isPinned() && (settled || this.atEnd())) {
-        this.pinned = true;
-        return this.follow();
+        return this.repin();
       }
       this.notify();
     }, { passive: true });
@@ -150,6 +181,7 @@ class TranscriptScroller {
   private userIntent(direction: 'up' | 'down'): void {
     this.intent = this.lastDirection = direction;
     this.pinned = direction === 'down' && (this.isPinned() || this.atEnd());
+    if (!this.pinned) this.forgetTail();
     // Later moves of one gesture keep its first target: the finger chases a bottom that keeps moving.
     if (direction === 'up') this.downTarget = null;
     else this.downTarget ??= Math.max(0, this.root.scrollHeight - this.root.clientHeight);
@@ -174,12 +206,15 @@ class TranscriptScroller {
       this.lastDirection = 'up';
     } else if (this.isPinned()) {
       // Downward input and delayed scroll events must not cancel a pending follow.
+      // A glide hears its own writes; its next frame corrects the view anyway.
+      if (this.glide && sameLayout) return;
       return this.follow();
     } else if (intent === 'down' || this.scrubbing || down) {
       this.pinned = this.reachedEnd();
       this.lastDirection = 'down';
-      if (this.pinned) return this.follow();
+      if (this.pinned) return this.repin();
     }
+    if (!this.isPinned()) this.forgetTail();
     this.notify();
   }
 
@@ -203,6 +238,194 @@ class TranscriptScroller {
     if (this.displaced && this.root.scrollHeight > this.root.clientHeight) this.writeTo(this.position.top);
   }
 
+  // ── Smooth following ───────────────────────────────────────────────────────
+
+  /** Ease the view along with new content. Opening a chat, jumps and resizes stay instant. */
+  setSmoothFollow(on: boolean): void {
+    if (this.smooth === on) return;
+    this.smooth = on;
+    if (!on) { this.stopGlide(); this.releaseHold(); }
+    this.drawn = null;
+  }
+
+  private rows(): HTMLElement[] {
+    let host = this.root;
+    while (host.childElementCount === 1 && !host.firstElementChild!.matches('.msg')) host = host.firstElementChild as HTMLElement;
+    return Array.from(host.children) as HTMLElement[];
+  }
+
+  /** Remember where the tail stands so the next change can tell growth below from movement above. */
+  private rememberTail(top: number): void {
+    const marks: TailMark[] = [];
+    const rows = this.rows();
+    for (let i = rows.length - 1; i >= 0 && marks.length < MARKS_MAX; i--) {
+      const row = rows[i];
+      if (!row.offsetHeight) continue;
+      const rowTop = contentTop(row, this.root);
+      const blocks = row.matches('.msg.assistant') ? replyBlocks(row) as HTMLElement[] : [];
+      const block = blocks.findIndex(node => node.offsetHeight > 0 && contentTop(node, this.root) + node.offsetHeight > top);
+      marks.push({ row, block, top: block < 0 ? rowTop : contentTop(blocks[block], this.root) });
+      if (rowTop + row.offsetHeight <= top) break;
+    }
+    this.drawn = { top, viewport: this.root.clientHeight, width: this.root.clientWidth, marks: marks.reverse() };
+  }
+
+  /**
+   * How far the text on screen moved inside the content since it was last drawn.
+   * Growth between rows on screen is left for the glide. Rows folding away between
+   * them keep the newest row still, because that is what the reader is following.
+   */
+  private tailShift(marks: TailMark[]): number | null {
+    const moved: number[] = [];
+    for (const { row, block, top } of marks) {
+      let node: HTMLElement | undefined = row;
+      if (!row.isConnected) {
+        node = block < 0 ? undefined
+          : this.rows().filter(next => next.matches('.msg.assistant[data-history-index]') && next.offsetHeight > 0).at(-1);
+      }
+      if (node && block >= 0) node = replyBlocks(node)[block] as HTMLElement | undefined;
+      if (node?.offsetHeight) moved.push(contentTop(node, this.root) - top);
+    }
+    if (!moved.length) return null;
+    const first = moved[0];
+    const newest = moved.at(-1)!;
+    return first - newest > FOLD_MIN_PX ? newest : first;
+  }
+
+  /** The end of the real content, without any held space. */
+  private end(): number {
+    return Math.max(0, this.root.scrollHeight - this.hold - this.root.clientHeight);
+  }
+
+  private setHold(px: number): void {
+    const next = Math.max(0, Math.round(px));
+    if (next === this.hold) return;
+    if (!this.hold) this.holdBase = parseFloat(this.root.ownerDocument.defaultView!.getComputedStyle(this.root).paddingBottom) || 0;
+    this.hold = next;
+    this.root.style.paddingBottom = next ? `${this.holdBase + next}px` : '';
+  }
+
+  private releaseHold(): void {
+    clearTimeout(this.holdTimer);
+    this.holdTimer = undefined;
+    this.holdUntil = 0;
+    this.setHold(0);
+  }
+
+  private stopGlide(): void {
+    if (this.glide) this.root.ownerDocument.defaultView?.cancelAnimationFrame(this.glide.frame);
+    this.glide = null;
+  }
+
+  /** Put the view back where it was last drawn, corrected for anything that moved above the tail. */
+  private settleTail(): number | null {
+    const drawn = this.drawn;
+    if (!drawn || drawn.width !== this.root.clientWidth || !drawn.viewport) return null;
+    const shift = this.tailShift(drawn.marks);
+    if (shift === null) return null;
+    const viewport = this.root.clientHeight;
+    const end = this.end();
+    // The composer growing or shrinking by a line glides too; a panel opening does not.
+    if (Math.abs(viewport - drawn.viewport) > viewport * 0.25) return null;
+    let top = Math.max(0, drawn.top + shift);
+    if (end - top > viewport) return null;
+    top = Math.max(top, end - viewport * GLIDE_MAX_VIEWPORTS);
+    const lost = top - end;
+    if (lost <= END_TOLERANCE_PX) this.releaseHold();
+    else if (lost > HOLD_MAX_PX) { this.releaseHold(); top = end; }
+    else {
+      if (!this.hold) {
+        const live = Boolean(this.root.querySelector('.msg[data-stream-phase], .chat-work--live'));
+        this.holdUntil = live ? performance.now() + HOLD_LIVE_MS : 0;
+      }
+      this.setHold(lost);
+    }
+    return top;
+  }
+
+  private startGlide(): void {
+    const view = this.root.ownerDocument.defaultView!;
+    if (this.glide) return;
+    const glide = this.glide = { frame: 0, last: performance.now(), velocity: 0 };
+    const step = () => {
+      if (this.glide !== glide) return;
+      if (!this.isPinned() || !this.root.isConnected) { this.stopGlide(); return; }
+      if (!this.canGlide()) { this.stopGlide(); this.follow(); return; }
+      const now = performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (now - glide.last) / 1000));
+      glide.last = now;
+      const from = this.settleTail();
+      if (from === null) { this.stopGlide(); this.follow(); return; }
+      // Critically damped spring: no kick at the start, no overshoot at the end.
+      const omega = 2 / GLIDE_SMOOTH_S;
+      const x = omega * dt;
+      const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+      const end = this.end();
+      const offset = from - end;
+      const pull = (glide.velocity + omega * offset) * dt;
+      glide.velocity = (glide.velocity - omega * pull) * decay;
+      let top = end + (offset + pull) * decay;
+      const holding = this.hold > 0 && now < this.holdUntil;
+      if (holding) { top = from; glide.velocity = 0; }
+      const done = !holding && (Math.abs(top - end) < 0.5 || (offset < 0) !== (top - end < 0));
+      if (done) top = end;
+      if (this.hold) this.setHold(Math.max(0, top - end));
+      this.draw(top);
+      if (done) { this.releaseHold(); this.stopGlide(); return; }
+      if (holding) {
+        // Nothing moves until new text arrives or the space is given back.
+        this.stopGlide();
+        clearTimeout(this.holdTimer);
+        this.holdTimer = setTimeout(() => { if (this.isPinned()) this.startGlide(); }, this.holdUntil - now + 1);
+        return;
+      }
+      glide.frame = view.requestAnimationFrame(step);
+    };
+    glide.frame = view.requestAnimationFrame(step);
+  }
+
+  private draw(top: number): void {
+    if (Math.abs(this.root.scrollTop - top) >= 0.5) this.writeTo(top);
+    else this.record();
+    this.rememberTail(top);
+  }
+
+  /** Land on the end at once and take that as the drawn position. */
+  private jumpToEnd(): void {
+    this.stopGlide();
+    this.releaseHold();
+    this.writeTo(this.root.scrollHeight);
+    if (this.smooth) this.rememberTail(this.root.scrollTop);
+  }
+
+  /** The reader came back to the end; any text still below glides in. */
+  private repin(): void {
+    this.pinned = true;
+    if (this.smooth) this.rememberTail(this.root.scrollTop);
+    this.follow();
+  }
+
+  /** The reader is away from the tail, so nothing about it is on screen to keep still. */
+  private forgetTail(): void {
+    this.stopGlide();
+    this.drawn = null;
+    if (this.hold && this.root.scrollTop <= this.end()) this.releaseHold();
+  }
+
+  private canGlide(): boolean {
+    return this.smooth && this.root.clientHeight > 0 && chatMotionAllowed(this.root);
+  }
+
+  /** Follow with motion. False when this change has to land at once. */
+  private glideToEnd(): boolean {
+    if (!this.canGlide()) return false;
+    const top = this.settleTail();
+    if (top === null) return false;
+    this.draw(top);
+    if (Math.abs(this.end() - top) > END_TOLERANCE_PX) this.startGlide();
+    return true;
+  }
+
   /** Explicit instant operations avoid CSS smooth-scroll overrides and delayed release flags. */
   private writeTo(top: number): void {
     this.root.scrollTo({ top, behavior: 'instant' });
@@ -222,24 +445,32 @@ class TranscriptScroller {
     this.notify();
   }
 
-  toBottom(): void {
+  /** Land on the end. With `ease` the last stretch glides, for a jump the reader asked for. */
+  toBottom(ease = false): void {
     this.pinned = true;
     this.displaced = false;
     this.intent = this.lastDirection === 'up' && !this.atEnd() ? 'jump' : null;
     this.lastDirection = this.downTarget = null;
-    this.writeTo(this.root.scrollHeight);
+    if (ease && this.canGlide()) {
+      const top = Math.max(this.root.scrollTop, this.end() - this.root.clientHeight * GLIDE_MAX_VIEWPORTS);
+      this.draw(top);
+      this.startGlide();
+    } else this.jumpToEnd();
     this.notify();
   }
 
   follow(): void {
     this.restoreDisplaced();
     this.pinned ??= true;
-    if (this.pinned) {
+    if (this.pinned && !this.glideToEnd()) {
+      this.stopGlide();
+      this.releaseHold();
       // Record the position even without a write. A shrinking transcript clamps us
       // to its end, and against an older position the clamp's scroll event would
       // look like a scroll-up once the content returns.
       const now = this.position = this.readPosition();
       if (now.height - now.viewport - now.top > END_TOLERANCE_PX) this.writeTo(now.height);
+      if (this.smooth) this.rememberTail(this.root.scrollTop);
     }
     this.notify();
   }
@@ -247,6 +478,8 @@ class TranscriptScroller {
   /** Back from another app: the browser may have dropped the offset while this was hidden. */
   resume(): void {
     if (!this.isPinned() && this.root.scrollTop === 0 && this.position.top > 0) this.displaced = true;
+    // Whatever arrived meanwhile was not watched, so land on it instead of gliding.
+    this.drawn = null;
     this.follow();
   }
 
@@ -261,6 +494,9 @@ class TranscriptScroller {
   restore(anchor: TranscriptScrollAnchor): void {
     if (anchor.pinned) { this.toBottom(); return; }
     this.pinned = anchor.pinned;
+    this.stopGlide();
+    this.releaseHold();
+    this.drawn = null;
     this.displaced = false;
     this.intent = this.lastDirection = this.downTarget = null;
     const max = Math.max(0, this.root.scrollHeight - this.root.clientHeight);
@@ -275,6 +511,7 @@ class TranscriptScroller {
     const scale = this.root.offsetHeight ? viewport.height / this.root.offsetHeight : 1;
     const target = offset ?? Math.max(0, (viewport.height - rect.height) / 2);
     this.pinned = this.displaced = false;
+    this.forgetTail();
     this.intent = this.lastDirection = this.downTarget = null;
     this.shiftBy((rect.top - viewport.top - target) / (scale || 1));
     this.notify();
@@ -284,7 +521,7 @@ class TranscriptScroller {
   preserve(mount: HTMLElement, mutate: () => void): void {
     if (this.isPinned()) {
       mutate();
-      this.writeTo(this.root.scrollHeight);
+      if (!this.glideToEnd()) this.jumpToEnd();
       this.notify();
       return;
     }
