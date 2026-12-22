@@ -12,6 +12,12 @@ Type **/** at the start of an empty composer, then choose a skill or command fro
 
 A workflow skill applies to the turn. To build after reviewing a plan, send a normal prompt and reference the plan file, or run it unattended with [/factory](factory.md).
 
+## Test a product as its customers
+
+Use **/customer-test** to have the agent sign up, import records and work through a product as several different customers. Name the product, the customers and where to test. For example, `/customer-test Try the app on http://localhost:5173 as a one-person shop and a 40-person wholesaler. Write the reports and show me the issue groups before filing.`
+
+The agent writes a report and repeatable steps for each customer, then groups related findings into a short list of issues in priority order. Use a local copy or staging where you can. On a live product, the agent keeps the load light because real customers share it.
+
 ## Work toward a goal
 
 Use **/goal** with a testable outcome. Include the plan path when a plan defines completion. For example, `/goal Finish the editor in documentation/plans/editor.md and verify saving and reopening a design in the browser`.
