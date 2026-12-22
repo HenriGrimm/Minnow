@@ -22,6 +22,12 @@ Select the **Context** wheel beside the model to see how much of its window this
 
 **Details** shows estimated sections, including pending drafts and attachments. **Last request** below the composer shows the latest individual request with reported usage. A turn can make several requests, and session totals count repeated history each time. The local model card tracks the server's fullest context slot, which can belong to another chat.
 
+## Ask for a chart or diagram
+
+Ask the agent to draw something, such as "chart these timings" or "show how a request flows through this". The drawing appears in the chat above the reply, follows your theme, and is still there when you reopen the chat. Point at it and select **Open full size** for a larger view. Drawings run in a closed frame without network access. If a chat started before you updated Minnow, start a new one to use this.
+
+Select the copy button under a table to copy it as Markdown or CSV.
+
 ## See what the agent checked
 
 When the agent screenshots a page, the screenshot appears in the chat under that step, including when the step is collapsed. A finished turn lists its screenshots under the reply. Select one to open the viewer:

@@ -85,7 +85,8 @@ describe('renderTranscriptView', () => {
     assert.equal(pending.getAttribute('aria-busy'), 'true');
     assert.ok(pending.querySelector('.tool-call-spinner'));
     assert.equal(pending.classList.contains('tool-call-msg--ok'), false);
-    assert.equal(done.querySelector('.tool-call-pre--args')?.textContent, patch);
+    assert.equal(done.querySelector('.tool-diff__file')?.textContent, 'test/save.test.ts');
+    assert.equal(done.querySelector('.tool-diff__row--add .tool-diff__text')?.textContent, 'export const saved = true;');
   });
 
   test('shows full user string and assistant reply for speed-style probe', () => {

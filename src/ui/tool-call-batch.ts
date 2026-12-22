@@ -1,5 +1,5 @@
-import { createIcon } from './icon';
-import { getToolAction } from './tool-call-presentation';
+import { createIcon, type IconName } from './icon';
+import { getToolAction, getToolIcon } from './tool-call-presentation';
 import { setActivityShimmerText } from './activity-shimmer';
 import { syncBatchShots } from './chat-screenshots';
 
@@ -27,16 +27,11 @@ export function createToolCallBatch(items: readonly ToolCallBatchItem[], summary
   const counts = document.createElement('span');
   counts.className = 'tool-call-batch__counts';
 
-  // Collapsed, the round shows what it touched as chips; open, the rows replace them.
-  const chips = document.createElement('span');
-  chips.className = 'tool-call-batch__chips';
-
   summary.append(
     status,
     label,
     counts,
     createIcon('chevronRight', { className: 'tool-call-batch__chevron', size: 14 }),
-    chips,
   );
 
   const body = document.createElement('div');
@@ -105,23 +100,21 @@ export function syncToolCallBatch(batch: HTMLDetailsElement): void {
   const summaryTitle = batch.dataset.reasoningSummaryTitle;
   batch.classList.toggle('tool-call-batch--reasoning-summary', Boolean(summaryTitle));
   if (label) {
-    const explored = exploredLabel(rows);
     const text = summaryTitle || (running
-      ? explored ? 'Exploring' : `Running ${total} tools`
-      : explored || `${total} tool ${total === 1 ? 'call' : 'calls'}`);
-    if (summaryTitle && running) setActivityShimmerText(label, text);
+      ? exploredLabel(rows) ? 'Exploring' : `Running ${total} tools`
+      : batchLabel(rows));
+    if (running) setActivityShimmerText(label, text);
     else {
       label.classList.remove('activity-shimmer');
       label.textContent = text;
     }
   }
   batch.querySelector('.tool-call-batch__counts')?.replaceChildren(...countParts);
-  paintChips(batch, rows);
   syncBatchShots(batch, rows);
 
   const status = batch.querySelector<HTMLElement>('.tool-call-batch__status');
   if (status) {
-    status.replaceChildren(running ? spinner() : createIcon('tools', {
+    status.replaceChildren(running ? spinner() : createIcon(batchIcon(rows), {
       className: 'tool-call-batch__icon', size: 15,
     }));
   }
@@ -156,6 +149,39 @@ const SEARCH_TOOLS = new Set([
   'grep', 'find_files', 'search_in_file', 'find_symbol', 'who_calls', 'repo_map', 'web_search',
 ]);
 
+const EDIT_TOOLS = new Set(['save_file', 'append_file', 'insert_at_line', 'replace_text_in_file', 'apply_patch']);
+const COMMAND_TOOLS = new Set(['execute_command', 'start_background_command']);
+
+function toolNames(rows: readonly HTMLElement[]): string[] {
+  return rows.map((row) => row.dataset.toolName?.trim() ?? '');
+}
+
+/** "Explored 2 files, edited 1 file, ran 1 command"; a call it cannot sort makes it a plain count. */
+export function batchLabel(rows: readonly HTMLElement[]): string {
+  const names = toolNames(rows);
+  const edits = rows.filter((_, i) => EDIT_TOOLS.has(names[i]!));
+  const commands = names.filter((name) => COMMAND_TOOLS.has(name)).length;
+  const looked = rows.filter((_, i) => !EDIT_TOOLS.has(names[i]!) && !COMMAND_TOOLS.has(names[i]!));
+  const explored = exploredLabel(looked);
+  if (looked.length && !explored) return `${rows.length} tool ${rows.length === 1 ? 'call' : 'calls'}`;
+  // Several edits to one file are one edited file.
+  const files = new Set(edits.map((row, i) => row.dataset.filePath || `#${i}`)).size;
+  const text = [
+    explored,
+    files ? `edited ${files} file${files === 1 ? '' : 's'}` : '',
+    commands ? `ran ${commands} command${commands === 1 ? '' : 's'}` : '',
+  ].filter(Boolean).join(', ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** The glyph of the round's most telling work: edits, then commands, then looking around. */
+function batchIcon(rows: readonly HTMLElement[]): IconName {
+  const names = toolNames(rows);
+  const name = names.find((n) => EDIT_TOOLS.has(n)) ? 'replace_text_in_file' : names.find((n) => COMMAND_TOOLS.has(n));
+  if (name) return getToolIcon(name);
+  return exploredLabel(rows) ? 'eye' : 'tools';
+}
+
 /** "Explored 5 files, 1 search" when every call in the round only looked around; otherwise empty. */
 export function exploredLabel(rows: readonly HTMLElement[]): string {
   let files = 0;
@@ -172,36 +198,6 @@ export function exploredLabel(rows: readonly HTMLElement[]): string {
     searches ? `${searches} search${searches === 1 ? '' : 'es'}` : '',
   ].filter(Boolean);
   return `Explored ${parts.join(', ')}`;
-}
-
-const MAX_CHIPS = 10;
-
-function paintChips(batch: HTMLDetailsElement, rows: readonly HTMLElement[]): void {
-  const host = batch.querySelector<HTMLElement>('.tool-call-batch__chips');
-  if (!host) return;
-  const chips: HTMLElement[] = [];
-  for (const row of rows.slice(0, MAX_CHIPS)) {
-    // A screenshot's tile already says what it captured.
-    if (row.querySelector(':scope > .tool-call-shots')) continue;
-    const target = row.querySelector('.tool-call-target__base') ?? row.querySelector('.tool-call-target');
-    const text = target?.textContent?.trim();
-    if (!text) continue;
-    const chip = document.createElement('span');
-    chip.className = 'tool-call-batch__chip';
-    chip.textContent = text;
-    chip.title = row.querySelector('.tool-call-target')?.textContent?.trim() || text;
-    chips.push(chip);
-  }
-  if (rows.length > MAX_CHIPS) {
-    const more = document.createElement('span');
-    more.className = 'tool-call-batch__chip tool-call-batch__chip--more';
-    more.textContent = `+${rows.length - MAX_CHIPS}`;
-    chips.push(more);
-  }
-  const key = chips.map((chip) => `${chip.className}:${chip.textContent}`).join('|');
-  if (host.dataset.key === key) return;
-  host.dataset.key = key;
-  host.replaceChildren(...chips);
 }
 
 function spinner(): HTMLSpanElement {

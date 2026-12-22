@@ -20,7 +20,7 @@ export const CORE_TOOL_NAMES = Object.freeze([
   'read_file', 'list_directory', 'grep', 'find_files',
   'apply_patch', 'save_file', 'replace_text_in_file',
   'execute_command', 'read_command_log', 'stop_command',
-  'todo_write', 'ask_question', 'spawn_sub_agent',
+  'todo_write', 'ask_question', 'spawn_sub_agent', 'show_visual',
   'fetch_web_content',
   // Seeing and using a page is part of building one: interface work needs no
   // discovery hop (deferred click/fill/eval cost one wrapper call each).

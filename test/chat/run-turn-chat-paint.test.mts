@@ -699,7 +699,6 @@ describe('P10-H tool-row chrome (MIN-773)', () => {
     painter.onEvent({ type: 'tool_result', name: 'grep', id: 'grep', content: 'Error: no matches', isError: true });
 
     assert.equal(batch.querySelector('.tool-call-batch__label')?.textContent, 'Explored 2 files');
-    assert.deepEqual([...batch.querySelectorAll('.tool-call-batch__chip')].map(chip => chip.textContent), ['a.ts', 'b.ts']);
     assert.ok(batch.querySelector<HTMLElement>('.tool-call-msg[data-tool-call-id="grep"]')?.hidden);
   });
 

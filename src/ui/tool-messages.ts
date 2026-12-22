@@ -1,9 +1,6 @@
 import { describeWorkspacePath } from '../state/workspace-folders';
-import { expandGitmojiShortcodes } from '../lib/gitmoji-shortcodes.mjs';
-import type { CodeChangeDiffLine, CodeChangeStats, ToolImageAttachment } from '../types';
+import type { CodeChangeStats, ToolImageAttachment } from '../types';
 import { BUILT_IN_TOOLS } from '../tools/definitions';
-import { renderUnifiedPromptDiff } from './prompt-diff-unified';
-import { formatAskQuestionResultAsListItems } from './format-ask-question-result';
 import { createIcon } from './icon';
 import { syncToolCallBatchForRow } from './tool-call-batch';
 import { syncToolRowShots } from './chat-screenshots';
@@ -16,14 +13,22 @@ import {
   stripImpeccableDetectExitBanner,
 } from '../lib/impeccable-detect-result';
 import {
-  buildFriendlyToolBody,
-  buildToolArgFields,
   buildToolRow,
   describeToolFailure,
   getToolIcon,
-  type FriendlyToolBody,
   type ToolRow,
 } from './tool-call-presentation';
+import {
+  codeBlock,
+  codeChangeView,
+  copyButton,
+  proseBlock,
+  renderToolFailure,
+  renderToolInput,
+  renderToolView,
+  terminalBlock,
+} from './tool-call-detail';
+import { buildToolView, toolViewText } from './tool-call-view';
 import { recordToolHandles, resolveToolHandle } from './tool-handle-labels';
 
 /** Human-readable labels for built-in tools (fallback: snake_case → spaces). */
@@ -163,28 +168,36 @@ function pathBasename(p: string): string {
   return p.replace(/\\/g, '/').split('/').pop() ?? p;
 }
 
-/** Open a workspace-relative path in the Code editor. */
+/** Open a workspace-relative path beside the chat, or in the Code editor. `line` is 1-based. */
+function openToolFile(from: HTMLElement, workspacePath: string, line?: number): void {
+  const wrap = from.closest<HTMLElement>('.tool-call-msg');
+  const chatId = sessionState?.activeId;
+  const chat = sessionState?.chats.find(row => row.id === chatId);
+  void (async () => {
+    const header = document.getElementById('graphiteThreadHeader');
+    if (wrap?.closest('#chatArea') && chat && header && !header.hidden) {
+      const { openSurface } = await import('./surfaces/surfaces-column');
+      if (sessionState?.activeId !== chatId || !wrap.isConnected) return;
+      const target = {
+        path: workspacePath,
+        line: line !== undefined && Number.isSafeInteger(line) && line > 0 ? line - 1 : undefined,
+        workspaceRoot: resolveChatWorktreeRoot(chat) || chat.workspacePath,
+      };
+      if (openSurface('files', { target })) return;
+    }
+    const { openFileInViewer } = await import('./file-viewer');
+    if (chatId === sessionState?.activeId) await openFileInViewer(workspacePath);
+  })().catch(error => console.error('[transcript] Could not open file', error));
+}
+
+/** The row's own path opens where the call was reading. */
 function bindOpenFileLink(el: HTMLElement, workspacePath: string): void {
   el.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
     const wrap = el.closest<HTMLElement>('.tool-call-msg');
-    const path = wrap?.dataset.filePath || workspacePath;
-    const chatId = sessionState?.activeId;
-    const chat = sessionState?.chats.find(row => row.id === chatId);
-    void (async () => {
-      const header = document.getElementById('graphiteThreadHeader');
-      if (wrap?.closest('#chatArea') && chat && header && !header.hidden) {
-        const { openSurface } = await import('./surfaces/surfaces-column');
-        if (sessionState?.activeId !== chatId || !wrap.isConnected) return;
-        const args = argsRecordFromUnknown(tryParseArgsFromToolWrap(wrap));
-        const line = typeof args.start_line === 'number' && Number.isSafeInteger(args.start_line) && args.start_line > 0
-          ? args.start_line - 1 : undefined;
-        if (openSurface('files', { target: { path, line, workspaceRoot: resolveChatWorktreeRoot(chat) || chat.workspacePath } })) return;
-      }
-      const { openFileInViewer } = await import('./file-viewer');
-      if (chatId === sessionState?.activeId) await openFileInViewer(path);
-    })().catch(error => console.error('[transcript] Could not open file', error));
+    const args = wrap ? argsRecordFromUnknown(tryParseArgsFromToolWrap(wrap)) : {};
+    openToolFile(el, wrap?.dataset.filePath || workspacePath, typeof args.start_line === 'number' ? args.start_line : undefined);
   });
 }
 
@@ -202,9 +215,6 @@ function resolveFileCardPath(
   }
   return undefined;
 }
-
-/** Max characters shown in raw output blocks. */
-const RESULT_DISPLAY_CAP = 2048;
 
 function argsRecordFromUnknown(
   argsObj: Record<string, unknown> | unknown,
@@ -315,292 +325,6 @@ function linkTerminalTarget(wrap: HTMLElement, runId: string): void {
   target.replaceWith(control);
 }
 
-function sectionLabel(text: string): HTMLElement {
-  const el = document.createElement('div');
-  el.className = 'tool-call-section-label';
-  el.textContent = text;
-  return el;
-}
-
-function monoBlock(text: string, extraClass?: string): HTMLElement {
-  const pre = document.createElement('pre');
-  pre.className = extraClass ? `tool-call-pre ${extraClass}` : 'tool-call-pre';
-  pre.textContent = text;
-  return pre;
-}
-
-function truncationNote(count: number, noun: string): HTMLElement {
-  const note = document.createElement('p');
-  note.className = 'tool-call-more';
-  note.textContent = `+${count} more ${noun}${count === 1 ? '' : 's'}`;
-  return note;
-}
-
-function mountFriendlyBodyElement(body: FriendlyToolBody): HTMLElement {
-  const root = document.createElement('div');
-  root.className = 'tool-call-friendly';
-
-  if (body.kind === 'shell') {
-    if (body.output) {
-      root.appendChild(monoBlock(body.output, 'tool-call-pre--output'));
-    } else {
-      const empty = document.createElement('p');
-      empty.className = 'tool-call-friendly__empty';
-      empty.textContent = 'No output.';
-      root.appendChild(empty);
-    }
-    return root;
-  }
-
-  if (body.kind === 'listing') {
-    if (!body.dirs.length && !body.files.length) {
-      const empty = document.createElement('p');
-      empty.className = 'tool-call-friendly__empty';
-      empty.textContent = 'This folder is empty.';
-      root.appendChild(empty);
-      return root;
-    }
-    const list = document.createElement('ul');
-    list.className = 'tool-call-entries';
-    for (const name of body.dirs) {
-      const li = document.createElement('li');
-      li.className = 'tool-call-entry tool-call-entry--dir';
-      li.appendChild(createIcon('folder', { className: 'tool-call-entry__icon', size: 13 }));
-      const label = document.createElement('span');
-      label.className = 'tool-call-entry__name';
-      label.textContent = name;
-      li.appendChild(label);
-      list.appendChild(li);
-    }
-    for (const name of body.files) {
-      const li = document.createElement('li');
-      li.className = 'tool-call-entry tool-call-entry--file';
-      li.appendChild(createIcon('fileText', { className: 'tool-call-entry__icon', size: 13 }));
-      const label = document.createElement('span');
-      label.className = 'tool-call-entry__name';
-      label.textContent = name;
-      li.appendChild(label);
-      list.appendChild(li);
-    }
-    root.appendChild(list);
-    return root;
-  }
-
-  if (body.kind === 'paths') {
-    const list = document.createElement('ul');
-    list.className = 'tool-call-entries';
-    for (const path of body.paths) {
-      const li = document.createElement('li');
-      li.className = 'tool-call-entry tool-call-entry--file';
-      li.appendChild(createIcon('fileText', { className: 'tool-call-entry__icon', size: 13 }));
-      const label = document.createElement('span');
-      label.className = 'tool-call-entry__name';
-      label.textContent = describeWorkspacePath(path);
-      li.appendChild(label);
-      list.appendChild(li);
-    }
-    root.appendChild(list);
-    if (body.truncated) root.appendChild(truncationNote(body.truncated, 'file'));
-    return root;
-  }
-
-  if (body.kind === 'matches') {
-    for (const group of body.groups) {
-      const block = document.createElement('div');
-      block.className = 'tool-call-match';
-      const head = document.createElement('div');
-      head.className = 'tool-call-match__path';
-      head.textContent = describeWorkspacePath(group.path);
-      block.appendChild(head);
-      const pre = document.createElement('pre');
-      pre.className = 'tool-call-pre tool-call-pre--output tool-call-match__lines';
-      pre.textContent = group.lines.join('\n');
-      block.appendChild(pre);
-      root.appendChild(block);
-    }
-    if (body.truncated) root.appendChild(truncationNote(body.truncated, 'file'));
-    return root;
-  }
-
-  if (body.kind === 'commits') {
-    const list = document.createElement('ol');
-    list.className = 'tool-call-entries tool-call-commits';
-    for (const row of body.commits) {
-      const li = document.createElement('li');
-      li.className = 'tool-call-entry';
-      const sha = document.createElement('span');
-      sha.className = 'tool-call-commit__sha';
-      sha.textContent = row.sha.slice(0, 7);
-      const subject = document.createElement('span');
-      subject.className = 'tool-call-entry__name';
-      subject.textContent = expandGitmojiShortcodes(row.subject);
-      li.appendChild(sha);
-      li.appendChild(subject);
-      list.appendChild(li);
-    }
-    root.appendChild(list);
-    return root;
-  }
-
-  if (body.kind === 'git-status') {
-    if (body.entries.length === 0) {
-      const clean = document.createElement('p');
-      clean.className = 'tool-call-friendly__empty';
-      clean.textContent = 'Working tree clean.';
-      root.appendChild(clean);
-      return root;
-    }
-    const list = document.createElement('ul');
-    list.className = 'tool-call-entries';
-    for (const entry of body.entries) {
-      const li = document.createElement('li');
-      li.className = 'tool-call-entry';
-      const code = document.createElement('span');
-      code.className = 'tool-call-status-code';
-      code.textContent = entry.code;
-      const path = document.createElement('span');
-      path.className = 'tool-call-entry__name';
-      path.textContent = describeWorkspacePath(entry.path);
-      li.appendChild(code);
-      li.appendChild(path);
-      list.appendChild(li);
-    }
-    root.appendChild(list);
-    return root;
-  }
-
-  if (body.kind === 'questions') {
-    const answered =
-      !body.cancelled && body.items.some((item) => item.other || item.options.some((o) => o.selected));
-    // Answered: a quiet question → answer receipt. Otherwise the offered options as pills.
-    if (answered) {
-      const receipt = document.createElement('dl');
-      receipt.className = 'tool-call-qa';
-      for (const item of body.items) {
-        const row = document.createElement('div');
-        row.className = 'tool-call-qa__row';
-        const question = document.createElement('dt');
-        question.className = 'tool-call-qa__question';
-        question.textContent = item.prompt;
-        const answer = document.createElement('dd');
-        answer.className = 'tool-call-qa__answer';
-        const picked = item.options.filter((o) => o.selected).map((o) => o.label);
-        if (item.other) picked.push(item.other);
-        answer.textContent = picked.length ? picked.join(', ') : '—';
-        row.append(question, answer);
-        receipt.appendChild(row);
-      }
-      root.appendChild(receipt);
-      return root;
-    }
-    const list = document.createElement('ol');
-    list.className = 'tool-call-questions';
-    for (const item of body.items) {
-      const li = document.createElement('li');
-      const prompt = document.createElement('p');
-      prompt.className = 'tool-call-question__prompt';
-      prompt.textContent = item.prompt;
-      li.appendChild(prompt);
-      if (item.options.length || item.other) {
-        const opts = document.createElement('ul');
-        opts.className = 'tool-call-question__options';
-        for (const option of item.options) {
-          const opt = document.createElement('li');
-          opt.className = option.selected
-            ? 'tool-call-question__option tool-call-question__option--picked'
-            : 'tool-call-question__option';
-          opt.textContent = option.label;
-          if (option.selected) opt.setAttribute('aria-label', `${option.label} (chosen)`);
-          opts.appendChild(opt);
-        }
-        if (item.other) {
-          const opt = document.createElement('li');
-          opt.className = 'tool-call-question__option tool-call-question__option--picked';
-          opt.textContent = item.other;
-          opts.appendChild(opt);
-        }
-        li.appendChild(opts);
-      }
-      list.appendChild(li);
-    }
-    root.appendChild(list);
-    if (body.cancelled) {
-      const note = document.createElement('p');
-      note.className = 'tool-call-friendly__empty';
-      note.textContent = 'Cancelled without answering.';
-      root.appendChild(note);
-    }
-    return root;
-  }
-
-  root.appendChild(monoBlock(body.lines.join('\n'), 'tool-call-pre--output'));
-  if (body.truncated) root.appendChild(truncationNote(body.truncated, 'line'));
-  return root;
-}
-
-/** Readable key/value view of the arguments a tool was called with. */
-function mountArgFields(
-  toolName: string,
-  args: Record<string, unknown>,
-): HTMLElement | null {
-  const fields = buildToolArgFields(toolName, args);
-  if (!fields.length) return null;
-
-  const list = document.createElement('dl');
-  list.className = 'tool-call-fields';
-  for (const field of fields) {
-    const dt = document.createElement('dt');
-    dt.className = field.block
-      ? 'tool-call-fields__key tool-call-fields__key--block'
-      : 'tool-call-fields__key';
-    dt.textContent = field.label;
-    const dd = document.createElement('dd');
-    dd.className = field.block
-      ? 'tool-call-fields__value tool-call-fields__value--block'
-      : 'tool-call-fields__value';
-    if (field.block) {
-      dd.appendChild(monoBlock(field.value, 'tool-call-pre--args'));
-    } else {
-      dd.textContent = field.value;
-    }
-    list.appendChild(dt);
-    list.appendChild(dd);
-  }
-  return list;
-}
-
-/** Single disclosure holding the verbatim input and output. */
-function appendRawDisclosure(
-  body: HTMLElement,
-  argsObj: unknown,
-  result?: string,
-  open = false,
-): void {
-  const hasArgs =
-    typeof argsObj === 'string'
-      ? argsObj.trim().length > 0
-      : argsObj != null && Object.keys(argsRecordFromUnknown(argsObj)).length > 0;
-  if (!hasArgs && !result) return;
-
-  const details = document.createElement('details');
-  details.className = 'tool-call-raw-details';
-  details.open = open;
-  const summary = document.createElement('summary');
-  summary.className = 'tool-call-raw-details__summary';
-  summary.textContent = hasArgs && result ? 'Raw input and output' : hasArgs ? 'Raw input' : 'Raw output';
-  details.appendChild(summary);
-
-  if (hasArgs) {
-    if (result) details.appendChild(sectionLabel('Input'));
-    details.appendChild(monoBlock(formatForPre(argsObj), 'tool-call-pre--args'));
-  }
-  if (result) {
-    if (hasArgs) details.appendChild(sectionLabel('Output'));
-    details.appendChild(monoBlock(capDisplayText(result), 'tool-call-pre--result'));
-  }
-  body.appendChild(details);
-}
-
 /** GitHub-style +/− badge, shown in the outcome zone of file-mutation rows. */
 function appendCodeChangeBadge(summary: Element, codeChange?: CodeChangeStats): void {
   summary.querySelector('.tool-call-code-change')?.remove();
@@ -633,74 +357,22 @@ function appendCodeChangeBadge(summary: Element, codeChange?: CodeChangeStats): 
   }
 }
 
-/** Mount changed-line diff (with line numbers) in the file tool card body. */
-function appendCodeChangeDiffPanel(
-  body: Element,
-  codeChange?: CodeChangeStats,
-  workspacePath?: string,
-): void {
-  body.querySelector('.tool-call-diff')?.remove();
-  if (!codeChange) return;
-  const lines = codeChange.diffLines;
-  if (!lines?.length) return;
+/** A file tool's plain acknowledgement ("Saved a.ts") only repeats its row. */
+const FILE_REPLY = /^(?:saved|created|updated|replaced|appended|inserted|deleted|moved|wrote|edited)\b[^\n]*$|^applied patch\b/i;
 
-  const panel = document.createElement('div');
-  panel.className = 'tool-call-diff';
-
-  const pathLabel =
-    codeChange.path ??
-    workspacePath ??
-    (codeChange.paths?.length ? codeChange.paths.join(', ') : 'Changes');
-  const sourceHint =
-    codeChange.source === 'backfill'
-      ? ' (approximate from history)'
-      : codeChange.source === 'command-heuristic'
-        ? ' (estimated)'
-        : '';
-
-  const header = document.createElement('button');
-  header.type = 'button';
-  header.className = 'tool-call-diff__header tool-call-diff__header--link';
-  header.textContent = `${describeWorkspacePath(pathLabel)}${sourceHint}`;
-  header.title = pathLabel;
-  header.setAttribute('aria-label', `Open ${pathLabel}`);
-  if (workspacePath ?? codeChange.path) {
-    bindOpenFileLink(header, workspacePath ?? codeChange.path!);
+/** What the model sent, shown while a call runs and when it fails. */
+function mountToolInput(body: HTMLElement, name: string, args: unknown, running: boolean): void {
+  // Malformed arguments never became fields; show what arrived.
+  if (typeof args === 'string') {
+    if (args.trim()) body.append(codeBlock(args, { numbers: false }));
+    return;
   }
-  panel.appendChild(header);
-
-  const host = document.createElement('div');
-  renderUnifiedPromptDiff(host, lines as CodeChangeDiffLine[], {
-    changedOnly: true,
-    lineNumbers: true,
-  });
-  panel.appendChild(host);
-
-  if (codeChange.diffTruncated) {
-    const note = document.createElement('p');
-    note.className = 'settings-field-hint prompt-diff__truncated';
-    note.textContent = 'Diff truncated for display.';
-    panel.appendChild(note);
+  const record = argsRecordFromUnknown(args);
+  if (KILLABLE_SHELL_TOOLS.has(name) && typeof record.command === 'string') {
+    body.append(terminalBlock({ command: record.command, running }));
   }
-
-  body.appendChild(panel);
-}
-
-/** Truncate long tool output for the UI while keeping the full string in history. */
-function capDisplayText(text: string): string {
-  if (text.length <= RESULT_DISPLAY_CAP) return text;
-  const omitted = text.length - RESULT_DISPLAY_CAP;
-  return `${text.slice(0, RESULT_DISPLAY_CAP)}\n\n… (${omitted} more characters)`;
-}
-
-/** Pretty-print args or results inside monospace <pre> blocks. */
-function formatForPre(value: unknown): string {
-  if (typeof value === 'string') return value;
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
+  const input = renderToolInput(name, record);
+  if (input) body.append(input);
 }
 
 /** Pending tool invocation row: collapsed summary with spinner, expandable body. */
@@ -787,8 +459,7 @@ export function renderToolCall(
 
   const body = document.createElement('div');
   body.className = 'tool-call-body';
-  const fields = mountArgFields(name, argsRecord);
-  if (fields) body.appendChild(fields);
+  mountToolInput(body, name, argsForPresentation, true);
 
   details.appendChild(body);
 
@@ -812,34 +483,23 @@ function applyFileCardTarget(wrap: HTMLElement, filePath: string): void {
   }
 }
 
-/** Largest argument blob worth keeping on the DOM node for later re-rendering. */
+/** The arguments behind each row, for when its result is painted. */
+const rowArgs = new WeakMap<HTMLElement, unknown>();
+
+/** Largest argument blob worth keeping as an attribute, where the browser views read it. */
 const ARGS_STASH_CAP = 20_000;
 
-/** Keep the invocation args on the row. */
 function rememberToolArgs(wrap: HTMLElement, argsObj: unknown): void {
   if (argsObj == null) return;
+  rowArgs.set(wrap, argsObj);
   try {
     const json = JSON.stringify(argsObj);
     if (json && json.length <= ARGS_STASH_CAP) wrap.dataset.toolArgs = json;
-  } catch {
-  }
+  } catch { /* Circular values never come from a model. */ }
 }
 
 function tryParseArgsFromToolWrap(wrap: HTMLElement): unknown {
-  const stashed = wrap.dataset.toolArgs;
-  if (stashed) {
-    try {
-      return JSON.parse(stashed) as unknown;
-    } catch {
-    }
-  }
-  const pre = wrap.querySelector('.tool-call-pre--args');
-  if (!pre?.textContent) return undefined;
-  try {
-    return JSON.parse(pre.textContent) as unknown;
-  } catch {
-    return undefined;
-  }
+  return rowArgs.get(wrap);
 }
 
 /** Display an unfinished call without implying a result or keeping its spinner alive. */
@@ -951,48 +611,44 @@ export function renderToolResult(
   if (body.dataset.resultRendered === 'true') return;
   body.dataset.resultRendered = 'true';
 
+  body.replaceChildren();
+
   if (failed) {
-    const notice = document.createElement('p');
-    notice.className = 'tool-call-error';
-    notice.textContent = describeToolFailure(result).sentence;
-    body.prepend(notice);
-    appendRawDisclosure(
-      body,
-      argsForPresentation,
-      result,
-      FILE_MUTATION_TOOLS.has(toolName),
-    );
+    body.append(renderToolFailure(describeToolFailure(result).sentence, result));
+    mountToolInput(body, toolName, argsForPresentation, false);
+    body.append(copyButton(() => result));
     return;
   }
 
-  if (isFileCard) {
-    appendCodeChangeDiffPanel(body, codeChange, displayPath);
-    appendRawDisclosure(body, argsForPresentation, result);
-    return;
+  const edit = codeChangeView(codeChange, openToolFile);
+  if (edit) {
+    body.append(edit, copyButton(() => diffText(codeChange!)));
+    if (FILE_REPLY.test(displayResult.trim())) return;
+    if (isFileCard || toolName === 'apply_patch') {
+      body.append(proseBlock(displayResult.trim()));
+      return;
+    }
   }
 
-  const friendlyBody = buildFriendlyToolBody(toolName, argsRecord, displayResult, failed);
-  if (friendlyBody) {
-    body.appendChild(mountFriendlyBodyElement(friendlyBody));
+  const view = buildToolView(toolName, argsRecord, displayResult);
+  // Without a recorded edit, a file tool shows what it was asked to write.
+  const showsInput = !(view?.kind === 'questions') && !(toolName === 'apply_patch' && view?.kind === 'patch');
+  const input = showsInput ? renderToolInput(toolName, argsRecord) : null;
+  if (input && !edit) body.append(input);
+  if (view) {
+    body.append(renderToolView(view, { openFile: openToolFile, path: typeof argsRecord.path === 'string' ? argsRecord.path : undefined }));
+  } else if (!input && !edit) {
+    body.append(proseBlock('Finished. There was nothing to show.'));
   }
+  if (!edit) body.append(copyButton(() => toolViewText(view, displayResult)));
+}
 
-  const answerList =
-    toolName === 'ask_question' && !friendlyBody
-      ? buildAnswerList(result, argsForPresentation)
-      : null;
-  if (answerList) {
-    body.appendChild(sectionLabel('Answers'));
-    body.appendChild(answerList);
-  }
-
-  const rawShownInline = !friendlyBody && !answerList;
-  if (rawShownInline) {
-    body.appendChild(monoBlock(capDisplayText(displayResult), 'tool-call-pre--result'));
-  }
-
-  appendCodeChangeDiffPanel(body, codeChange, codeChange?.path);
-
-  if (!rawShownInline) appendRawDisclosure(body, argsForPresentation, displayResult);
+function diffText(change: CodeChangeStats): string {
+  const lines = change.files?.flatMap(file => file.diffLines ?? []) ?? change.diffLines ?? [];
+  return (lines.length ? lines : change.diffLines ?? [])
+    .filter(line => line.type !== 'unchanged')
+    .map(line => `${line.type === 'add' ? '+' : '-'}${line.text}`)
+    .join('\n');
 }
 
 /** Sandbox trailer badge on agent shell tool rows (MIN-553). */
@@ -1019,18 +675,4 @@ function appendSandboxBadge(summary: Element, result: string): void {
   } else {
     summary.appendChild(badge);
   }
-}
-
-/** Numbered answers for ask_question; the source lines already carry "N." prefixes. */
-function buildAnswerList(result: string, toolArgs: unknown): HTMLElement | null {
-  const items = formatAskQuestionResultAsListItems(result, toolArgs);
-  if (!items.length) return null;
-  const list = document.createElement('ol');
-  list.className = 'tool-call-answer-list';
-  for (const line of items) {
-    const li = document.createElement('li');
-    li.textContent = line.replace(/^\d+\.\s*/, '');
-    list.appendChild(li);
-  }
-  return list;
 }

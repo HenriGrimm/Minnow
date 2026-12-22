@@ -60,6 +60,7 @@ const TOOL_ICON: Record<string, IconName> = {
   read_document: 'fileText',
   get_file_metadata: 'fileText',
   present_files: 'fileText',
+  show_visual: 'appStats',
   save_file: 'save',
   append_file: 'plus',
   insert_at_line: 'plus',
@@ -177,6 +178,7 @@ const TOOL_ACTION: Record<string, string> = {
   read_file_range: 'Read',
   read_document: 'Read doc',
   get_file_metadata: 'File info',
+  show_visual: 'Draw',
   save_file: 'Write',
   append_file: 'Append',
   insert_at_line: 'Insert',
@@ -264,7 +266,7 @@ const TOOL_ACTION: Record<string, string> = {
 
 const TOOL_LABEL_BY_ID = new Map(BUILT_IN_TOOLS.map((t) => [t.id, t.label]));
 
-const SHELL_TOOLS = new Set(['execute_command', 'start_background_command']);
+export const SHELL_TOOLS = new Set(['execute_command', 'start_background_command']);
 
 const PATH_ARG_TOOLS = new Set([
   'list_directory',
@@ -290,14 +292,19 @@ export function getToolIcon(toolName: string): IconName {
   return CATEGORY_ICON[category];
 }
 
-/** Action word for the row; falls back to the tool label, then spaced snake_case. */
+/** Action word for the row; connected tools name their server, others fall back to the tool label, then spaced snake_case. */
 export function getToolAction(toolName: string): string {
+  const [source, server, ...tool] = toolName.split('__');
+  if (tool.length && (source === 'mcp' || source === 'plugin')) {
+    const words = tool.join(' ').replace(/_/g, ' ');
+    return `${words.charAt(0).toUpperCase()}${words.slice(1)} (${server})`;
+  }
   return (
     TOOL_ACTION[toolName] ?? TOOL_LABEL_BY_ID.get(toolName) ?? toolName.replace(/_/g, ' ')
   );
 }
 
-function stringArg(args: Record<string, unknown>, key: string): string | undefined {
+export function stringArg(args: Record<string, unknown>, key: string): string | undefined {
   const v = args[key];
   if (typeof v !== 'string') return undefined;
   const t = v.trim();
@@ -338,7 +345,7 @@ export function extractProcessStdout(result: string): string | null {
 }
 
 /** Exit code from the `<command> (exit N)` header the process runner emits. */
-function exitCodeFromResult(result: string): number | undefined {
+export function exitCodeFromResult(result: string): number | undefined {
   const m = /\(exit (-?\d+)\)/.exec(result);
   if (!m) return undefined;
   const n = Number.parseInt(m[1], 10);
@@ -350,20 +357,21 @@ function nonEmptyLines(text: string): string[] {
 }
 
 function countLines(text: string): number {
-  const body = extractProcessStdout(text) ?? text;
+  // A windowed read ends with a bracketed note, which is not a line of the file.
+  const body = (extractProcessStdout(text) ?? text).replace(/\n\n\[(?:truncated|lines \d)[^\n]*\]\s*$/, '');
   const trimmed = body.replace(/\s+$/, '');
   return trimmed ? trimmed.split(/\r?\n/).length : 0;
 }
 
-function commitsFromGitLogResult(result: string): ReturnType<typeof parseGitLogOneline> {
+export function commitsFromGitLogResult(result: string): ReturnType<typeof parseGitLogOneline> {
   const stdout = extractProcessStdout(result);
   return parseGitLogOneline(stdout ?? result);
 }
 
-type GitStatusEntry = { code: string; path: string };
+export type GitStatusEntry = { code: string; path: string };
 
 /** Parse `git status --porcelain` lines for a compact summary. */
-function parseGitStatusEntries(text: string): { branch?: string; entries: GitStatusEntry[] } {
+export function parseGitStatusEntries(text: string): { branch?: string; entries: GitStatusEntry[] } {
   const stdout = extractProcessStdout(text) ?? text;
   let branch: string | undefined;
   const entries: GitStatusEntry[] = [];
@@ -407,34 +415,47 @@ function listingOutcome(result: string): string | undefined {
   return bits.length ? bits.join(' · ') : 'empty';
 }
 
-/** Grep content lines look like `path:line:text`; context lines use a dash. */
-function parseGrepMatches(result: string): { path: string; lines: string[] }[] | null {
-  const lines = nonEmptyLines(result);
+export interface GrepMatchGroup {
+  path: string;
+  lines: { number: number; text: string }[];
+}
+
+/** Grep content lines look like `path:line:text`; grouped output puts `  line: text` under a path. */
+export function parseGrepMatches(result: string): GrepMatchGroup[] | null {
+  const lines = nonEmptyLines(result).filter((line) => !line.startsWith('(truncated'));
   if (!lines.length) return null;
-  const groups: { path: string; lines: string[] }[] = [];
+  const groups: GrepMatchGroup[] = [];
   let matched = 0;
+  let heading: string | undefined;
   for (const line of lines) {
-    const m = /^(.+?):(\d+)[:-](.*)$/.exec(line);
-    if (!m) continue;
+    const under = /^\s+(\d+): ?(.*)$/.exec(line);
+    const flat = under ? null : /^(.+?):(\d+)[:-](.*)$/.exec(line);
+    if (!flat && !under) {
+      heading = line.trim();
+      continue;
+    }
+    const path = flat ? flat[1] : heading;
+    if (!path) continue;
     matched += 1;
-    const [, path, lineNo, text] = m;
+    const entry = flat
+      ? { number: Number(flat[2]), text: flat[3].trim() }
+      : { number: Number(under![1]), text: under![2].trim() };
     const last = groups[groups.length - 1];
-    const entry = `${lineNo}  ${text.trim()}`;
     if (last && last.path === path) last.lines.push(entry);
     else groups.push({ path, lines: [entry] });
   }
-  if (matched < lines.length / 2) return null;
-  return groups;
+  if (matched + groups.length < lines.length / 2) return null;
+  return groups.length ? groups : null;
 }
 
-function pathListFromResult(result: string): string[] {
+export function pathListFromResult(result: string): string[] {
   return nonEmptyLines(result)
     .map((l) => l.trim().replace(/\\/g, '/'))
     .filter((l) => !/^(No files|No matches)/i.test(l));
 }
 
 type AskQuestionOptionView = { label: string; selected: boolean };
-type AskQuestionItemView = {
+export type AskQuestionItemView = {
   prompt: string;
   options: AskQuestionOptionView[];
   multiple: boolean;
@@ -443,7 +464,7 @@ type AskQuestionItemView = {
 };
 
 /** Selected option ids (and any free text) keyed by question id. */
-function parseAskQuestionAnswers(
+export function parseAskQuestionAnswers(
   result: string,
 ): { byQuestion: Map<string, { ids: Set<string>; other?: string }>; cancelled: boolean } {
   const byQuestion = new Map<string, { ids: Set<string>; other?: string }>();
@@ -468,7 +489,7 @@ function parseAskQuestionAnswers(
 }
 
 /** Question cards from the call arguments, with the user's choice folded in when the result is available — one list instead of prompts above and answers below. */
-function parseAskQuestionItems(
+export function parseAskQuestionItems(
   args: Record<string, unknown>,
   result?: string,
 ): AskQuestionItemView[] {
@@ -859,7 +880,7 @@ export function buildToolRow(
     const outcome = buildToolOutcome(toolName, args, result);
     if (outcome) {
       row.outcome = outcome;
-      row.outcomeTone = 'neutral';
+      row.outcomeTone = SHELL_TOOLS.has(toolName) && /^exit (?!0$)/.test(outcome) ? 'danger' : 'neutral';
     }
   }
 
@@ -874,6 +895,8 @@ function consumedArgKeys(toolName: string, args: Record<string, unknown>): Set<s
     keys.add('path').add('start_line').add('end_line');
   }
   if (toolName === 'ask_question') keys.add('questions');
+  if (toolName === 'todo_write') keys.add('todos');
+  if (toolName === 'calculate') keys.add('expression');
   if (toolName === 'git_commit') keys.add('message');
   if (toolName === 'git_add') keys.add('paths');
   if (toolName === 'grep' || toolName === 'search_in_file' || toolName === 'find_files') {
@@ -892,8 +915,10 @@ function consumedArgKeys(toolName: string, args: Record<string, unknown>): Set<s
 export interface ToolArgField {
   label: string;
   value: string;
-  /** Long or structured values render in a mono block instead of inline. */
+  /** Long or structured values get their own block instead of sitting inline. */
   block: boolean;
+  /** The structured value behind `value`, when the argument was not text. */
+  data?: unknown;
 }
 
 /** Readable key/value view of the arguments a tool was called with, minus anything already shown in the row. */
@@ -922,98 +947,7 @@ export function buildToolArgFields(
     } catch {
       json = String(value);
     }
-    fields.push({ label, value: json, block: true });
+    fields.push({ label, value: json, block: true, data: value });
   }
   return fields;
-}
-
-export type FriendlyToolBody =
-  | { kind: 'listing'; dirs: string[]; files: string[] }
-  | { kind: 'paths'; paths: string[]; truncated: number }
-  | { kind: 'matches'; groups: { path: string; lines: string[] }[]; truncated: number }
-  | { kind: 'commits'; commits: ReturnType<typeof parseGitLogOneline> }
-  | { kind: 'git-status'; branch?: string; entries: GitStatusEntry[] }
-  | { kind: 'questions'; items: AskQuestionItemView[]; cancelled: boolean }
-  | { kind: 'shell'; command: string; output: string; exitCode?: number }
-  | { kind: 'text'; lines: string[]; label?: string; truncated: number };
-
-const MAX_LIST_ROWS = 40;
-const MAX_PREVIEW_LINES = 14;
-
-/** Structured expanded content for tools that have a better shape than a text blob. */
-export function buildFriendlyToolBody(
-  toolName: string,
-  args: Record<string, unknown>,
-  result: string,
-  failed: boolean,
-): FriendlyToolBody | null {
-  if (failed) return null;
-
-  if (SHELL_TOOLS.has(toolName)) {
-    const cmd = stringArg(args, 'command') ?? '';
-    const stdout = extractProcessStdout(result);
-    const output = stdout?.trim() ? stdout.trimEnd() : result.trim();
-    if (!cmd && !output) return null;
-    const exitCode = exitCodeFromResult(result);
-    return { kind: 'shell', command: cmd, output, ...(exitCode != null ? { exitCode } : {}) };
-  }
-
-  if (toolName === 'list_directory') {
-    const parsed = parseListDirectoryResult(result);
-    if ('error' in parsed) return null;
-    return { kind: 'listing', dirs: parsed.dirs, files: parsed.files };
-  }
-
-  if (toolName === 'find_files') {
-    const paths = pathListFromResult(result);
-    if (!paths.length) return null;
-    return {
-      kind: 'paths',
-      paths: paths.slice(0, MAX_LIST_ROWS),
-      truncated: Math.max(0, paths.length - MAX_LIST_ROWS),
-    };
-  }
-
-  if (toolName === 'grep' || toolName === 'search_in_file') {
-    const groups = parseGrepMatches(result);
-    if (!groups?.length) return null;
-    const shown = groups.slice(0, 12);
-    return {
-      kind: 'matches',
-      groups: shown,
-      truncated: Math.max(0, groups.length - shown.length),
-    };
-  }
-
-  if (toolName === 'git_log') {
-    const commits = commitsFromGitLogResult(result);
-    if (!commits.length) return null;
-    return { kind: 'commits', commits };
-  }
-
-  if (toolName === 'git_status') {
-    const { branch, entries } = parseGitStatusEntries(result);
-    return { kind: 'git-status', branch, entries };
-  }
-
-  if (toolName === 'ask_question') {
-    const items = parseAskQuestionItems(args, result);
-    if (!items.length) return null;
-    return { kind: 'questions', items, cancelled: parseAskQuestionAnswers(result).cancelled };
-  }
-
-  if (toolName === 'read_file' || toolName === 'read_file_range' || toolName === 'read_document') {
-    const stdout = extractProcessStdout(result);
-    const lines = (stdout ?? result).split(/\r?\n/);
-    while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-    if (lines.length === 0) return null;
-    const preview = lines.slice(0, MAX_PREVIEW_LINES);
-    return {
-      kind: 'text',
-      lines: preview,
-      truncated: Math.max(0, lines.length - preview.length),
-    };
-  }
-
-  return null;
 }

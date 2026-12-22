@@ -100,8 +100,7 @@ export function createWorkRange(range: WorkRange, render: Render, externalDisclo
 
 function disclosureKey(el: HTMLElement): string {
   const owner = el.closest<HTMLElement>('[data-history-index]');
-  const kind = el.matches('.thoughts-toggle') ? 'thought' : el.matches('.tool-call-batch') ? 'batch'
-    : el.matches('.tool-call-raw-details') ? 'raw' : 'tool';
+  const kind = el.matches('.thoughts-toggle') ? 'thought' : el.matches('.tool-call-batch') ? 'batch' : 'tool';
   return [owner?.dataset.historyIndex, owner?.dataset.toolCallId, kind].join('/');
 }
 

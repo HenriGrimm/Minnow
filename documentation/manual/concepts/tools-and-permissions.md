@@ -18,6 +18,8 @@ The limit captured for a running turn or delegated agent still applies. Send a n
 
 **Load tool schemas on demand** in **Settings → AI and agents → Tools** keeps common tools available and lets the model discover others as needed. Subscription CLIs can show `call_deferred_tool` for these calls. The underlying tool keeps its normal permissions. If a model struggles with discovery, turn the setting off for subsequent turns. Subscription CLIs still discover external MCP tools separately.
 
+Select a finished call to open it. A command shows its output with the last lines in view, a read shows the file with line numbers, a search lists matches by file, and an edit shows the lines that changed. Select a file name or a match to open it. **Show more lines** expands long results in place, and the copy button copies what the call returned.
+
 ## Decide on an approval
 
 1. Read the requested action and reason. A file write shows its first 20 lines, a text replacement shows the lines it removes and adds, a patch shows its changes, and a command shows the folder it runs in. Expand **Details** for the full request. Check the command, path, URL, or integration and which checkout owns the request.

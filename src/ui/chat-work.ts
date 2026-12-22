@@ -7,6 +7,8 @@ import { getPerFileChangeSummary } from '../usage/code-change-ledger';
 import { createTurnChanges } from './chat-turn-changes';
 import { getTurnPresentedFiles } from '../chat/presented-files';
 import { createPresentedFileCards } from './presented-file-cards';
+import { getTurnVisuals } from '../chat/chat-visuals';
+import { createChatVisual } from './chat-visual-frame';
 import { getTurnScreenshots } from '../chat/turn-screenshots';
 import { createTurnScreenshots } from './chat-screenshots';
 import { createTurnTodoPanel, getTurnTodos, updateTodoPanel } from './todo-panel';
@@ -35,6 +37,8 @@ interface WorkGroup {
   cardKey?: string;
   presentedFiles?: HTMLElement | null;
   presentedFilesKey?: string;
+  /** Drawn visuals by tool-call id, in call order. */
+  visuals: Map<string, HTMLElement>;
   shots?: HTMLElement | null;
   shotsKey?: string;
   foot?: HTMLElement | null;
@@ -104,7 +108,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
       if (!target) return false;
       // Streaming markdown can change every token; only structural/phase changes
       // affect the work disclosure. Never walk the transcript for prose deltas.
-      if (target.closest('.history-work-range, .chat-work, .chat-turn-changes, .chat-turn-todos, .chat-presented-files, .chat-turn-shots, .chat-reply-foot, .msg-bubble, .thoughts-flow, .managed-chat-requests, .chat-turn-failure')) return false;
+      if (target.closest('.history-work-range, .chat-work, .chat-turn-changes, .chat-turn-todos, .chat-presented-files, .chat-visual, .chat-turn-shots, .chat-reply-foot, .msg-bubble, .thoughts-flow, .managed-chat-requests, .chat-turn-failure')) return false;
       // Token counts and elapsed clocks rewrite every ~80ms while streaming; the
       // 1s live tick picks them up. Phase changes still land via classes/data-stream-phase.
       if (target.closest(LIVE_TEXT_LEAVES)) return false;
@@ -128,7 +132,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     activity.setAttribute('role', 'status');
     // Outcome glyph, duration and tally read as one quiet line; the chevron trails the tally.
     button.append(status, label, detail, createIcon('chevronRight', { className: 'chat-work__chevron', size: 14 }), activity);
-    const group: WorkGroup = { button, status, label, detail, activity, expanded: expanded.has(fork) };
+    const group: WorkGroup = { button, status, label, detail, activity, visuals: new Map(), expanded: expanded.has(fork) };
     button.addEventListener('click', () => {
       group.expanded = !group.expanded;
       if (group.expanded) expanded.add(fork); else expanded.delete(fork);
@@ -203,6 +207,32 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     let next = mount.querySelector<HTMLElement>(`:scope > .msg.user[data-history-index="${fork}"]`)?.nextElementSibling ?? null;
     while (next?.matches('.chat-work, .chat-turn-todos')) next = next.nextElementSibling;
     return next as HTMLElement | null;
+  }
+
+  /**
+   * Mount each visual before the reply that follows its call, outside the work
+   * disclosure. A mounted visual never moves: that would reload its frame.
+   * Returns the last node of the turn, counting visuals that trail its rows.
+   */
+  function syncVisuals(turn: TranscriptTurn, group: WorkGroup, rows: HTMLElement[], final: HTMLElement | undefined, last: HTMLElement): HTMLElement {
+    const visuals = getTurnVisuals(chat, turn.fork + 1, turn.end);
+    const ids = new Set(visuals.map((visual) => visual.id));
+    for (const [id, node] of group.visuals) if (!ids.has(id)) { node.remove(); group.visuals.delete(id); }
+    let tail = last;
+    const skipTrailing = () => {
+      while (tail.nextElementSibling?.matches('.chat-visual')) tail = tail.nextElementSibling as HTMLElement;
+    };
+    skipTrailing();
+    for (const visual of visuals) {
+      if (group.visuals.get(visual.id)?.parentElement === mount) continue;
+      const node = group.visuals.get(visual.id) ?? createChatVisual(visual);
+      group.visuals.set(visual.id, node);
+      const next = rows.find((row) => row.matches('.msg.assistant') && Number(row.dataset.historyIndex) > visual.index) ?? final;
+      if (next?.parentElement === mount) next.before(node);
+      else tail.after(node);
+      skipTrailing();
+    }
+    return tail;
   }
 
   function syncGroup(
@@ -376,7 +406,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
       group.shotsKey = shotsKey;
     }
     if (group.shots) group.shots.hidden = show;
-    const lastRow = rows.at(-1) ?? firstMountedRow ?? group.todos ?? group.button;
+    const lastRow = syncVisuals(turn, group, rows, final, rows.at(-1) ?? firstMountedRow ?? group.todos ?? group.button);
     if (group.shots && lastRow.nextElementSibling !== group.shots) lastRow.after(group.shots);
     const filesAnchor = group.shots ?? lastRow;
     if (group.presentedFiles && filesAnchor.nextElementSibling !== group.presentedFiles) filesAnchor.after(group.presentedFiles);
@@ -427,7 +457,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     const buckets = new Map<TranscriptTurn, HTMLElement[]>();
     let current: TranscriptTurn | undefined;
     for (const node of Array.from(mount.children)) {
-      if (!(node instanceof HTMLElement) || node.matches('.chat-work, .chat-turn-changes, .chat-turn-todos, .chat-presented-files, .chat-turn-shots, .chat-reply-foot')) continue;
+      if (!(node instanceof HTMLElement) || node.matches('.chat-work, .chat-turn-changes, .chat-turn-todos, .chat-presented-files, .chat-visual, .chat-turn-shots, .chat-reply-foot')) continue;
       if (node.classList.contains('history-work-range')) ownedRanges.add(node);
       if (node.classList.contains('history-turn-range')) {
         const scroll = (options.isolated ? mount.parentElement : getChatScrollRoot()) ?? mount;
@@ -469,6 +499,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
       group.button.remove();
       group.card?.remove();
       group.presentedFiles?.remove();
+      for (const visual of group.visuals.values()) visual.remove();
       group.shots?.remove();
       group.foot?.remove();
       group.todos?.remove();
@@ -522,7 +553,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     ownedRanges.clear();
     todoPanel?.remove();
     observer.disconnect();
-    for (const group of groups.values()) { group.button.remove(); group.card?.remove(); group.presentedFiles?.remove(); group.shots?.remove(); group.foot?.remove(); group.todos?.remove(); }
+    for (const group of groups.values()) { group.button.remove(); group.card?.remove(); group.presentedFiles?.remove(); for (const visual of group.visuals.values()) visual.remove(); group.shots?.remove(); group.foot?.remove(); group.todos?.remove(); }
     for (const row of mount.querySelectorAll('.chat-work-hidden')) row.classList.remove('chat-work-hidden');
     clearSteps(mount);
     syncRunStatus(null);
@@ -693,10 +724,10 @@ function paintStatus(group: WorkGroup, outcome: WorkOutcome): void {
   group.status.replaceChildren(createIcon(name, { className: 'chat-work__status-icon', size: 12 }));
 }
 
-const STEP_CLASSES = ['chat-step', 'chat-step--joined', 'chat-step--continued'] as const;
+const STEP_CLASSES = ['chat-step', 'chat-step--continued'] as const;
 const TOOL_ROW = '.tool-call-msg, .tool-call-batch, .tool-start-indicator, .sub-agent-card';
-/** Hidden activity and spawn rows represented by sub-agent cards. */
-const OFF_RAIL = '.chat-work-hidden, [hidden], .tool-call-msg--delegated, .tool-call-batch--delegated';
+/** Not steps: hidden activity, and spawn rows represented by sub-agent cards. */
+const NOT_STEP = '.chat-work-hidden, [hidden], .tool-call-msg--delegated, .tool-call-batch--delegated';
 
 function hasProse(row: HTMLElement): boolean {
   const bubble = row.querySelector(':scope > .msg-bubble:not(.msg-bubble--awaiting)');
@@ -713,7 +744,7 @@ function hasSettledThoughts(row: HTMLElement): boolean {
 }
 
 /**
- * Compact view draws a turn's work as a rail of steps. Rows stay where they
+ * Compact view draws a turn's work as a quiet list of steps. Rows stay where they
  * were mounted; only classes change. A thinking-only round keeps its own step:
  * its Thoughts panel is the only place the reasoning can be read, so folding
  * the row into the tool round it led to would hide it entirely.
@@ -724,10 +755,9 @@ function hasSettledThoughts(row: HTMLElement): boolean {
  */
 function paintSteps(activity: HTMLElement[], full: boolean, live: boolean): void {
   const steps = new Set<HTMLElement>();
-  const joined = new Set<HTMLElement>();
   const continued = new Set<HTMLElement>();
   if (!full) {
-    const visible = activity.filter((row) => !row.matches(OFF_RAIL));
+    const visible = activity.filter((row) => !row.matches(NOT_STEP));
     visible.forEach((row) => {
       if (row.matches(TOOL_ROW)) { steps.add(row); return; }
       if (!row.matches('.msg.assistant') || row.matches('.msg--failed, .msg--stopped, .msg--truncated')) return;
@@ -738,19 +768,15 @@ function paintSteps(activity: HTMLElement[], full: boolean, live: boolean): void
     const ordered = visible.filter((row) => steps.has(row));
     ordered.forEach((row, i) => {
       let sibling = row.nextElementSibling;
-      while (sibling instanceof HTMLElement && sibling.matches(OFF_RAIL)) {
+      while (sibling instanceof HTMLElement && sibling.matches(NOT_STEP)) {
         sibling = sibling.nextElementSibling;
       }
       const next = ordered[i + 1];
-      if (next && sibling === next) {
-        joined.add(row);
-        continued.add(next);
-      }
+      if (next && sibling === next) continued.add(next);
     });
   }
   for (const row of activity) {
     setClass(row, 'chat-step', steps.has(row));
-    setClass(row, 'chat-step--joined', joined.has(row));
     setClass(row, 'chat-step--continued', continued.has(row));
   }
 }

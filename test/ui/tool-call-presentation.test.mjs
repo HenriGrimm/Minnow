@@ -8,7 +8,6 @@ import { describe, test } from 'node:test';
 const {
   buildToolRow,
   buildToolArgFields,
-  buildFriendlyToolBody,
   describeToolFailure,
   extractProcessStdout,
   getToolAction,
@@ -292,6 +291,12 @@ describe('describeToolFailure', () => {
   });
 });
 
+describe('connected tools', () => {
+  test('name what they do and the server they came from', () => {
+    assert.equal(buildToolRow('mcp__linear__list_issues', {}, 'running').action, 'List issues (linear)');
+  });
+});
+
 describe('buildToolArgFields', () => {
   test('drops arguments the row already showed', () => {
     assert.deepEqual(buildToolArgFields('read_file', { path: 'a.ts' }), []);
@@ -317,87 +322,6 @@ describe('buildToolArgFields', () => {
       buildToolArgFields('manage_dev_servers', args).map((f) => f.label),
       ['id'],
     );
-  });
-});
-
-describe('buildFriendlyToolBody', () => {
-  test('parses a directory listing', () => {
-    const body = buildFriendlyToolBody('list_directory', { path: 'docs' }, '[dir] plans\n[file] readme.md', false);
-    assert.equal(body?.kind, 'listing');
-    assert.deepEqual(body.dirs, ['plans']);
-    assert.deepEqual(body.files, ['readme.md']);
-  });
-
-  test('find_files returns a path list, not an empty directory listing', () => {
-    const body = buildFriendlyToolBody('find_files', { pattern: '*.ts' }, 'src/a.ts\nsrc/b.ts', false);
-    assert.equal(body?.kind, 'paths');
-    assert.deepEqual(body.paths, ['src/a.ts', 'src/b.ts']);
-  });
-
-  test('grep groups matches by file', () => {
-    const result = 'src/a.ts:12:const x = 1\nsrc/a.ts:40:const y = 2\nsrc/b.ts:3:const z = 3';
-    const body = buildFriendlyToolBody('grep', { pattern: 'const' }, result, false);
-    assert.equal(body?.kind, 'matches');
-    assert.equal(body.groups.length, 2);
-    assert.equal(body.groups[0].path, 'src/a.ts');
-    assert.equal(body.groups[0].lines.length, 2);
-  });
-
-  test('ask_question folds the chosen option into the prompt card', () => {
-    const args = {
-      questions: [
-        {
-          id: ' q ',
-          prompt: 'Pick one',
-          options: [
-            { id: ' a ', label: 'Yes' },
-            { id: 'b', label: 'No' },
-          ],
-        },
-      ],
-    };
-    const result = JSON.stringify({
-      status: 'answered',
-      answers: [{ questionId: 'q', selectedIds: ['a'] }],
-    });
-    const body = buildFriendlyToolBody('ask_question', args, result, false);
-    assert.equal(body?.kind, 'questions');
-    assert.equal(body.items[0].prompt, 'Pick one');
-    assert.deepEqual(body.items[0].options, [
-      { label: 'Yes', selected: true },
-      { label: 'No', selected: false },
-    ]);
-    assert.equal(body.cancelled, false);
-  });
-
-  test('ask_question marks a cancelled round', () => {
-    const args = { questions: [{ id: 'q', prompt: 'Pick one', options: [] }] };
-    const body = buildFriendlyToolBody('ask_question', args, '{"status":"cancelled"}', false);
-    assert.equal(body.cancelled, true);
-  });
-
-  test('shell body keeps output and exit code', () => {
-    const body = buildFriendlyToolBody(
-      'execute_command',
-      { command: 'npm test' },
-      'npm test (exit 0)\n\nstdout:\nok\n',
-      false,
-    );
-    assert.equal(body?.kind, 'shell');
-    assert.equal(body.output.trim(), 'ok');
-    assert.equal(body.exitCode, 0);
-  });
-
-  test('read_file preview reports how much was withheld', () => {
-    const lines = Array.from({ length: 20 }, (_, i) => `line ${i + 1}`).join('\n');
-    const body = buildFriendlyToolBody('read_file', { path: 'a.ts' }, lines, false);
-    assert.equal(body?.kind, 'text');
-    assert.equal(body.lines.length, 14);
-    assert.equal(body.truncated, 6);
-  });
-
-  test('failed runs get no structured body', () => {
-    assert.equal(buildFriendlyToolBody('read_file', { path: 'a.ts' }, 'Error: ENOENT', true), null);
   });
 });
 

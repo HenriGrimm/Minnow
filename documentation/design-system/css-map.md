@@ -34,7 +34,7 @@
 | `message-actions.css` | Per-message actions |
 | `stats.css` | [`stats.ts`](../../src/ui/stats.ts) |
 | `thoughts.css` | Thinking bubbles |
-| `tool-call-diff.css` | Tool diff panels |
+| `tool-call-detail.css` | Opened tool calls: terminal, code, diff, list and value views |
 | `skill-picker.css` | [`skill-picker.ts`](../../src/ui/skill-picker.ts) |
 | `chat-search.css` | Chat search popover |
 | `chat-app.css` | Chat transcript + composer container (mounted inside Code) |

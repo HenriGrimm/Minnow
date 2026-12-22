@@ -4,7 +4,7 @@ import '../src/styles/motion.css';
 import '../src/styles/icons.css';
 import '../src/styles/messages.css';
 import '../src/styles/code-change-strip.css';
-import '../src/styles/tool-call-diff.css';
+import '../src/styles/tool-call-detail.css';
 
 import { renderToolCall, renderToolResult } from '../src/ui/tool-messages';
 import type { CodeChangeStats } from '../src/types';
