@@ -1,8 +1,8 @@
 import { StreamEventSource } from '../api/stream-event-source';
-import { isCurrentWindowWorkspace, subscribeWorkspace } from '../state/workspace';
+import { getWorkspacePath, isCurrentWindowWorkspace, subscribeWorkspace } from '../state/workspace';
 import { applySharedChatAttention, applySharedChatFrame, findChatById, getActiveChat, refreshSessionsFromServer, sessionState } from '../state/sessions';
 import { hasUnsettledAgentWork } from '../state/chat-relationships';
-import { setRemoteChatRunning } from './remote-turn-state';
+import { setRemoteChatRunning, setRemoteChatTurns } from './remote-turn-state';
 import { getEmbeddedManagedChatViews, getManagedChatView, notifyManagedChatMetadata, subscribeEmbeddedManagedChatView, subscribeManagedChatView } from './managed-chat-view';
 import type { SharedChatFrame } from './shared-chat-protocol';
 
@@ -237,7 +237,15 @@ export function startManagedChatBridge(observer: { receive(frame: SharedChatFram
   };
   const unwatch = subscribeManagedChatView(() => connect());
   const unwatchEmbedded = subscribeEmbeddedManagedChatView(() => connect());
-  const unworkspace = subscribeWorkspace(() => connect(true));
+  let project = getWorkspacePath();
+  const unworkspace = subscribeWorkspace(() => {
+    // The stream covers one project, so nothing would ever clear a run left from
+    // the last one, and the summary poll skips running chats. The new baseline
+    // replays whatever is running here.
+    if (getWorkspacePath() !== project) setRemoteChatTurns([], 'managed');
+    project = getWorkspacePath();
+    connect(true);
+  });
   window.addEventListener('minnow:managed-chat-change', accepted);
   window.addEventListener('minnow:managed-chat-deleted', stopRemote);
   connect();

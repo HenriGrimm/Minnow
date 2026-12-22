@@ -15,6 +15,7 @@ import { fetchWorkspaceRepos, type WorkspaceRepo } from '../state/workspace-repo
 import { worktreePathsEqual } from '../lib/worktree-list-parse';
 import { GIT_CHECKOUT_CHANGED_EVENT } from '../state/git-checkout-events';
 import { createIcon, type IconName } from './icon';
+import { otherListedWorkspaces, subscribeWorkspacePreferences } from './workspace-deck';
 import { describeRepoStatus, getRepoStatus, refreshRepoStatuses } from './scc-repo-status';
 import { repoLabels } from './scc-repo-switcher';
 import { absoluteChangePath, absoluteStatusPaths, comparablePath, pendingChangeRows, rowsInCheckout, type ShipGitFacts } from './code-change-ship-state';
@@ -149,8 +150,13 @@ export function refreshSidebarGitFacts(cwd: string, force = false, withPrs = for
 export function initSidebarGitState(): void {
   if (initialized) return;
   initialized = true;
-  const refresh = (force = false) => refreshSidebarGitFacts(getWorkspacePath(), force);
+  const refresh = (force = false) => {
+    refreshSidebarGitFacts(getWorkspacePath(), force);
+    // Rows of the window's other workspaces are judged by their own checkouts.
+    for (const path of otherListedWorkspaces()) refreshSidebarGitFacts(path);
+  };
   refresh();
+  subscribeWorkspacePreferences(() => refresh());
   subscribeWorkspace(() => refresh());
   let several = hasSeveralFolders();
   subscribeWorkspaceFolders(() => {

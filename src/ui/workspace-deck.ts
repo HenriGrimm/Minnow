@@ -32,6 +32,12 @@ export function hasDeck() {
 }
 export function integrated() { return hasDeck() && localStorage.getItem(layoutKey) !== 'tabs'; }
 export function windowPaths() { return state.paths; }
+/** Other workspaces listed in the sidebar on screen; none while this view is behind another. */
+export function otherListedWorkspaces(): string[] {
+  const own = getViewWorkspacePath();
+  if (!integrated() || !workspacePathsEqual(state.active, own)) return [];
+  return state.paths.filter(path => !workspacePathsEqual(path, own));
+}
 
 /** Keep unique names short. Prefix duplicates with the shortest distinct parent
  * suffix, so the distinguishing text survives end truncation in narrow tabs. */

@@ -208,6 +208,15 @@ function addDirtyChatId(chatId: string): void {
   // This chat no longer claims to be clean, so it is not the verifier's business.
   dirtyTrackingShadow.delete(chatId);
 }
+/**
+ * Draft text each row arrived with. A matching draft was typed in another window,
+ * so it is not local work and must not hold back that window's later edits.
+ */
+const receivedDrafts = new WeakMap<Chat, string>();
+
+function hasLocalComposerDraft(chat: Chat): boolean {
+  return Boolean(chat.composerDraft) && chat.composerDraft !== receivedDrafts.get(chat);
+}
 /** Explicit chat deletes since last successful flush. */
 const deletedChatIds = new Set<string>();
 /** Dirty sidebar/board group ids since last successful flush. */
@@ -961,6 +970,7 @@ function sessionStateFromSummaries(remote: SessionSummariesState): SessionState 
     if (summary.tokenLedgerTotals) chat.tokenLedgerTotals = summary.tokenLedgerTotals;
     if (summary.tokenLedgerPreview) chat.tokenLedgerPreview = summary.tokenLedgerPreview;
     if (!Array.isArray(chat.history)) chat.history = [];
+    if (chat.composerDraft) receivedDrafts.set(chat, chat.composerDraft);
     const count = summary.messageCount;
     chat.messageCount =
       typeof count === 'number' && Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
@@ -1764,8 +1774,9 @@ export async function refreshSessionsFromServer(signal?: AbortSignal): Promise<{
   const liveRevision = remoteChatTurnsRevision();
   const activeId = state.activeId;
   const protectedChat = (chat: Chat) => dirtyChatIds.has(chat.id) || deletedChatIds.has(chat.id) ||
-    streamingChatIds.has(chat.id) || isChatRunningRemotely(chat.id) ||
-    historyLoadInflight.has(chat.id) || Boolean(chat.composerDraft);
+    streamingChatIds.has(chat.id) || isChatRunningRemotely(chat.id) || historyLoadInflight.has(chat.id) ||
+    // The open chat's composer may already be ahead of its row.
+    (chat.id === activeId ? Boolean(chat.composerDraft) : hasLocalComposerDraft(chat));
   const synced = summariesSyncedRevision;
   const remote = await getSessionSummaries(undefined, signal, synced ?? undefined);
   // Nothing was written anywhere since the last poll: skip the parse entirely.
@@ -1823,6 +1834,7 @@ export async function refreshSessionsFromServer(signal?: AbortSignal): Promise<{
       for (const key of Object.keys(local)) delete (local as unknown as Record<string, unknown>)[key];
       // Copy descriptors, not values: an unloaded row keeps its lazy `history` accessor unread.
       Object.defineProperties(local, { ...Object.getOwnPropertyDescriptors(chat), ...kept });
+      receivedDrafts.set(local, chat.composerDraft ?? '');
     } else {
       state.chats.push(chat);
     }
