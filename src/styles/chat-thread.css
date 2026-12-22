@@ -150,16 +150,17 @@
   /* Meta sits right after the path; nothing drifts to the far edge. */
   :scope.chat-thread .tool-call-target { flex: 0 1 auto; }
   :scope.chat-thread .tool-call-outcome { margin-left: 0; color: var(--mn-fg-subtle); }
+  :scope.chat-thread .tool-call-outcome--danger { color: var(--mn-danger-ink); }
   :scope.chat-thread .tool-call-chevron { margin-left: auto; opacity: 0; }
   :scope.chat-thread .tool-call-details--file .tool-call-chevron { display: block; }
-  :scope.chat-thread .tool-call-details[open] > summary { background: var(--chat-raise); }
+  :scope.chat-thread .tool-call-details[open] > summary .tool-call-action { color: var(--mn-fg); }
   :scope.chat-thread .tool-call-details[open] .tool-call-chevron { opacity: 1; }
   :scope.chat-thread .tool-call-details:not([open]) > .tool-call-body { display: none; }
   :scope.chat-thread .tool-call-details[open] > .tool-call-body {
-    margin: 6px 0 10px 22px;
-    border: 1px solid var(--mn-border);
-    border-radius: 10px;
-    background: var(--mn-surface-0);
+    /* Under the row's own words, not in a box: the content brings its surface. */
+    margin: 0 0 8px 25px;
+    padding: 4px 0 6px;
+    border: 0;
   }
 
   /* ── Round groups: "Explored 5 files, 1 search" ── */
@@ -403,10 +404,9 @@
 .chat-turn-changes {
   /* Sized by its chat column, not the window: Code runs in narrow panes too. */
   container: chat-turn-changes / inline-size;
-  /* A filled surface, not an outline: it reads as one object under the reply. */
-  border: 0;
-  border-radius: 14px;
-  background: var(--mn-bubble, var(--mn-surface-2));
+  border: 1px solid var(--mn-border-strong);
+  border-radius: 12px;
+  background: transparent;
   overflow: hidden;
   font-size: 13px;
 }
@@ -501,15 +501,15 @@
 .chat-turn-changes__counts[hidden] { display: none; }
 .chat-turn-changes__add { color: var(--mn-success-ink); }
 .chat-turn-changes__del { color: var(--mn-danger-ink); }
-.chat-turn-changes__file { display: flex; align-items: center; gap: 10px; padding: 0 14px; }
+.chat-turn-changes__file { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-top: 1px solid var(--mn-border); }
 .chat-turn-changes__file[hidden] { display: none; }
 .chat-turn-changes__file-icon { flex-shrink: 0; color: var(--mn-fg-muted); }
 .chat-turn-changes__file-chevron { flex-shrink: 0; color: var(--mn-fg-subtle); }
 .chat-turn-changes .chat-turn-changes__path {
   flex: 1;
   min-width: 0;
-  min-height: 34px;
-  padding: 7px 0;
+  min-height: 40px;
+  padding: 10px 0;
   overflow-wrap: anywhere;
   text-align: left;
   color: var(--mn-fg-muted);
@@ -520,7 +520,7 @@
 }
 .chat-turn-changes__base { color: var(--mn-fg); }
 .chat-turn-changes__diff { max-height: 420px; overflow: auto; padding: 12px; border-block: 1px solid var(--mn-border); }
-.chat-turn-changes .chat-turn-changes__more { display: block; width: 100%; min-height: 36px; padding: 8px 14px; text-align: left; border: 0; background: transparent; color: var(--mn-fg-muted); }
+.chat-turn-changes .chat-turn-changes__more { display: block; width: 100%; min-height: 36px; padding: 8px 14px; text-align: left; border: 0; border-top: 1px solid var(--mn-border); background: transparent; color: var(--mn-fg-muted); }
 
 @media (hover: hover) and (pointer: fine) {
   .chat-work:hover:not(:disabled),

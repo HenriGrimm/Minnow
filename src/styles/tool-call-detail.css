@@ -1,0 +1,450 @@
+/* An opened tool call: one view per kind of result (tool-call-detail.ts). */
+
+.tool-call-body { position: relative; min-width: 0; }
+
+.tool-view__stack {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tool-view__quiet {
+  margin: 0;
+  color: var(--mn-fg-muted);
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.tool-call-body [hidden] { display: none; }
+
+.tool-view-more {
+  align-self: flex-start;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mn-fg-muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.tool-view-copy {
+  position: absolute;
+  top: 9px;
+  right: 6px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--mn-radius-sm);
+  background: var(--mn-surface-2);
+  color: var(--mn-fg-muted);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.tool-call-body:hover > .tool-view-copy,
+.tool-view-copy:focus-visible { opacity: 1; }
+
+@media (hover: hover) and (pointer: fine) {
+  .tool-view-more:hover,
+  .tool-view-copy:hover { color: var(--mn-fg); }
+}
+
+@media (pointer: coarse) {
+  .tool-view-copy { opacity: 1; width: 36px; height: 36px; }
+  .tool-view-more { min-height: 40px; }
+}
+
+.tool-call-body :is(button, a):focus-visible {
+  outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
+  outline-offset: 1px;
+  border-radius: var(--mn-radius-xs);
+}
+
+/* ── Code: the only filled surface, shared by files, terminals and edits ── */
+.tool-code {
+  overflow: hidden;
+  border-radius: var(--mn-radius-md);
+  background: color-mix(in srgb, var(--mn-fg) 4.5%, transparent);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.tool-code__scroll {
+  display: flex;
+  overflow-x: auto;
+  padding: 10px 0;
+  font-family: var(--font-mono);
+}
+
+.tool-code__gutter {
+  position: sticky;
+  left: 0;
+  flex: none;
+  min-width: 2ch;
+  padding: 0 14px 0 12px;
+  color: var(--mn-fg-subtle);
+  text-align: right;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.tool-code__text {
+  flex: 1;
+  margin: 0;
+  padding: 0 14px 0 0;
+  font: inherit;
+}
+
+.tool-code__text:first-child { padding-left: 14px; }
+
+.tool-code .tool-code__text > code {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mn-fg);
+  font: inherit;
+  white-space: pre;
+}
+
+.tool-code > .tool-view-more {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 14px;
+  text-align: left;
+}
+
+.tool-code__scroll + .tool-view-more,
+.tool-diff__rows + .tool-view-more { margin-top: -4px; padding-bottom: 4px; }
+
+.tool-code__note {
+  margin: 0;
+  padding: 0 14px 10px;
+  color: var(--mn-fg-subtle);
+  font-size: 12px;
+}
+
+/* ── Terminal ── */
+.tool-term { padding: 10px 0; font-family: var(--font-mono); }
+
+.tool-term__command {
+  display: flex;
+  gap: 9px;
+  padding: 0 40px 0 14px;
+}
+
+.tool-term__prompt { flex: none; color: var(--mn-accent); user-select: none; }
+
+.tool-term__input {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mn-fg);
+  font: inherit;
+  font-weight: 500;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool-term__output {
+  margin: 0;
+  padding: 0 14px;
+  color: var(--mn-fg-muted);
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool-term__command + .tool-term__output,
+.tool-term__output + .tool-term__output { margin-top: 6px; }
+.tool-term__output--error { color: var(--mn-danger-ink, var(--mn-danger)); }
+.tool-term > .tool-view-more { font-family: var(--font-ui); }
+
+.tool-term__quiet {
+  margin: 4px 0 0;
+  padding: 0 14px;
+  color: var(--mn-fg-subtle);
+  font-family: var(--font-ui);
+}
+
+/* ── Edits ── */
+.tool-diff__rows { padding: 8px 0; font-family: var(--font-mono); }
+
+.tool-diff__row { display: flex; padding-right: 14px; }
+
+.tool-diff__number {
+  flex: none;
+  width: 5ch;
+  padding-right: 10px;
+  color: var(--mn-fg-subtle);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.tool-diff__sign {
+  flex: none;
+  width: 2ch;
+  color: var(--mn-fg-subtle);
+  user-select: none;
+}
+
+.tool-diff__sign:first-child { margin-left: 14px; }
+
+.tool-diff__text {
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool-diff__row--context .tool-diff__text { color: var(--mn-fg-muted); }
+.tool-diff__row--add { background: color-mix(in oklch, var(--mn-success) 13%, transparent); }
+.tool-diff__row--remove { background: color-mix(in oklch, var(--mn-danger) 13%, transparent); }
+.tool-diff__row--add .tool-diff__sign { color: var(--mn-success-ink); }
+.tool-diff__row--remove .tool-diff__sign { color: var(--mn-danger-ink); }
+
+.tool-diff__row--gap {
+  height: 1px;
+  margin: 8px 14px;
+  padding: 0;
+  background: var(--mn-border);
+}
+
+.tool-diff__file.tool-path { display: block; padding: 8px 14px 6px; }
+
+/* ── Rows ── */
+.tool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.tool-list--grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(168px, 100%), 1fr));
+  column-gap: 16px;
+}
+
+.tool-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 26px;
+}
+
+.tool-item__icon { flex: none; color: var(--mn-fg-subtle); }
+
+.tool-path {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mn-fg);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+button.tool-path { cursor: pointer; }
+.tool-path__dir { color: var(--mn-fg-subtle); }
+
+@media (hover: hover) and (pointer: fine) {
+  button.tool-path:hover .tool-path__name { text-decoration: underline; text-underline-offset: 3px; }
+}
+
+/* ── Search matches: file, then its lines ── */
+.tool-matches { gap: 0; padding-right: 32px; }
+.tool-matches__file.tool-path { padding: 8px 0 2px; font-weight: 500; }
+.tool-matches__file .tool-path__dir { font-weight: 400; }
+.tool-matches__file:first-child { padding-top: 2px; }
+.tool-matches > .tool-view-more { margin-top: 4px; }
+
+.tool-match {
+  display: flex;
+  gap: 12px;
+  margin-left: -6px;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: var(--mn-radius-xs);
+  background: transparent;
+  color: var(--mn-fg-muted);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tool-match__number {
+  flex: none;
+  min-width: 3ch;
+  color: var(--mn-fg-subtle);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tool-match__text {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.tool-match__mark {
+  border-radius: 3px;
+  background: var(--mn-accent-soft);
+  color: var(--mn-fg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tool-match:hover { background: color-mix(in srgb, var(--mn-fg) 5%, transparent); color: var(--mn-fg); }
+}
+
+/* ── Git ── */
+.tool-git__state { flex: none; min-width: 64px; color: var(--mn-fg-muted); }
+.tool-git__state--add { color: var(--mn-success-ink); }
+.tool-git__state--remove { color: var(--mn-danger-ink); }
+.tool-commit__sha { flex: none; color: var(--mn-fg-subtle); font-family: var(--font-mono); font-size: 12px; }
+.tool-commit__subject { min-width: 0; overflow-wrap: anywhere; }
+
+/* ── To-dos ── */
+.tool-todo { align-items: flex-start; padding: 3px 0; }
+
+.tool-todo__mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border: 1.5px solid var(--mn-border-strong);
+  border-radius: 50%;
+}
+
+.tool-todo--completed .tool-todo__mark { border-color: transparent; background: var(--mn-accent-soft); color: var(--mn-accent); }
+.tool-todo--completed .tool-todo__text { color: var(--mn-fg-muted); }
+.tool-todo--in_progress .tool-todo__mark { border-color: var(--mn-accent); }
+.tool-todo--in_progress .tool-todo__mark::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--mn-accent); }
+.tool-todo--in_progress .tool-todo__text { font-weight: 500; }
+
+/* ── Web results ── */
+.tool-list--web { gap: 12px; padding-right: 32px; }
+.tool-web__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.tool-web__title { color: var(--mn-fg); font-weight: 500; text-decoration: none; }
+.tool-web__title:hover { text-decoration: underline; text-underline-offset: 3px; }
+.tool-web__host { color: var(--mn-fg-subtle); font-size: 12px; }
+
+.tool-web__snippet {
+  display: -webkit-box;
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--mn-fg-muted);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* ── Questions ── */
+.tool-qa { margin: 0; font-size: 13px; line-height: 1.55; }
+.tool-qa__question { color: var(--mn-fg-muted); }
+.tool-qa dd { margin: 0; }
+.tool-qa dd + dt { margin-top: 8px; }
+.tool-qa__answer { font-weight: 500; }
+.tool-qa__offered { color: var(--mn-fg-subtle); }
+
+/* ── Calculation ── */
+.tool-sum { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin: 0; font-size: 15px; font-variant-numeric: tabular-nums; }
+.tool-sum__expression { color: var(--mn-fg-muted); }
+.tool-sum__answer { font-size: 18px; font-weight: 600; }
+
+/* ── Values: labels and what they hold ── */
+.tool-data {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.tool-data__row {
+  display: grid;
+  grid-template-columns: minmax(96px, 148px) minmax(0, 1fr);
+  gap: 0 16px;
+  align-items: baseline;
+}
+
+.tool-data__row--wide { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+.tool-data__row--wide > .tool-data__cell > .tool-data { padding-left: 14px; }
+.tool-data__key { color: var(--mn-fg-muted); }
+.tool-data__cell { min-width: 0; margin: 0; }
+.tool-data__value { overflow-wrap: anywhere; }
+.tool-data__value--number { font-variant-numeric: tabular-nums; }
+.tool-data__link { color: var(--mn-accent); }
+.tool-data__list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.tool-data__item + .tool-data__item { padding-top: 10px; border-top: 1px solid var(--mn-border); }
+
+.tool-data__table { width: 100%; border-collapse: collapse; font-size: 13px; line-height: 1.5; }
+.tool-data__table :is(th, td) { padding: 5px 16px 5px 0; text-align: left; vertical-align: top; }
+.tool-data__table th { color: var(--mn-fg-muted); font-weight: 400; }
+.tool-data__table tr + tr td,
+.tool-data__table tbody tr:first-child td { border-top: 1px solid var(--mn-border); }
+
+/* ── Reading text ── */
+.tool-prose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 68ch;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.tool-prose p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.tool-prose__heading { font-weight: 600; }
+.tool-prose p + .tool-prose__heading { margin-top: 6px; }
+.tool-prose__bullet { position: relative; padding-left: 16px; }
+.tool-prose__bullet::before { content: ''; position: absolute; left: 4px; top: 0.72em; width: 4px; height: 4px; border-radius: 50%; background: var(--mn-fg-subtle); }
+
+/* ── What the call was given ── */
+.tool-input { display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 1.55; }
+.tool-input__line { display: flex; flex-wrap: wrap; gap: 2px 18px; margin: 0; }
+.tool-input__pair { display: flex; gap: 6px; min-width: 0; }
+.tool-input__key { color: var(--mn-fg-subtle); white-space: nowrap; }
+.tool-input__value { margin: 0; min-width: 0; color: var(--mn-fg-muted); overflow-wrap: anywhere; }
+.tool-input__block { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+
+/* ── Failure ── */
+.tool-call-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: var(--mn-danger-ink, var(--mn-danger));
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.tool-call-error__icon { flex: none; margin-top: 3px; }
