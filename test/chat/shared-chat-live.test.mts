@@ -1033,3 +1033,25 @@ test('the active wheel repaints on context-only frames and settles on the final 
     resetContextUsageRingForTests();
   }
 });
+
+test('the finished reply is painted before its live row leaves, so a reader can be held in place', async () => {
+  const chat = setup(); chat.chatCommandVersion = 1;
+  globalThis.fetch = async () => Response.json({ runs: [] });
+  renderChatFromHistory(chat);
+  let liveRowDuringPaint: boolean | undefined;
+  const observer = createSharedChatObserver(active => {
+    liveRowDuringPaint = Boolean(document.querySelector('.msg.assistant[data-stream-phase]'));
+    if (active) renderChatFromHistory(chat);
+  });
+  const frame = { chatId: CHAT, hostId: 'minnow-server', epoch: 'turn' };
+  const live = { lastDelta: 'All done.', lastThinking: '', toolCallCount: 0 };
+  try {
+    await observer.receive({ ...frame, sequence: 1, running: true, live });
+    assert.ok(document.querySelector('.msg.assistant[data-stream-phase]'));
+    await observer.receive({ ...frame, sequence: 2, running: false, live: null,
+      history: { start: 1, length: 2, messages: [{ role: 'assistant', content: 'All done.' } as any] } });
+    assert.equal(liveRowDuringPaint, true);
+    assert.equal(document.querySelectorAll('.msg.assistant').length, 1);
+    assert.equal(document.querySelector('.msg.assistant')?.getAttribute('data-history-index'), '1');
+  } finally { observer.dispose(); }
+});
