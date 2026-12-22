@@ -17,6 +17,7 @@ import { buildAuthHeaders } from './auth-headers.js';
 import { validateApiKind, validateAuthStyle, validateBaseUrl, validateProviderId, validateProviderPath } from './validate.js';
 import { hasDoubledV1Segment } from '../../src/lib/normalize-provider-base-url.mjs';
 import { resolveModelApi } from '../generations/resolve-model-api.js';
+import { providerSupportsChatTemplateKwargs } from './provider-host.js';
 import { llamaServerFetch } from '../generations/upstream-fetch.js';
 import { NON_AGENT_FALLBACK_ROLES } from '../generations/store.js';
 import { enrichMlxLmModelsWithCachedContext } from '../models/mlx-context-length.js';
@@ -186,12 +187,24 @@ export async function proxyModels(id, options = {}) {
     if (id === MLX_LM_LOCAL_ID) {
       normalized = await enrichMlxLmModelsWithCachedContext(normalized);
     }
-    if (id === LLAMA_CPP_LOCAL_ID) {
+    // The built-in llama.cpp runtime is local by construction. A custom
+    // OpenAI-compatible provider on loopback / LAN is usually a llama.cpp
+    // server too: probe its `/props` so the Reason control, vision, and running
+    // context window are discovered instead of relying on a bare `/v1/models`.
+    const probesLlamaProps =
+      id === LLAMA_CPP_LOCAL_ID ||
+      (profile.apiKind === 'openai-v1' &&
+        providerSupportsChatTemplateKwargs({
+          id,
+          baseUrl: profile.baseUrl,
+          apiKind: profile.apiKind,
+        }));
+    if (probesLlamaProps) {
       normalized = await enrichLlamaCppModelsFromProps(
         profile.baseUrl,
         headers,
         normalized,
-        { fetchImpl: llamaServerFetch },
+        id === LLAMA_CPP_LOCAL_ID ? { fetchImpl: llamaServerFetch } : {},
       );
     }
     normalized = {

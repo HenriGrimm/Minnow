@@ -341,6 +341,56 @@ describe('sanitizeCompletionBodyForProvider', () => {
     assert.equal(stripped.thinking_budget_tokens, undefined);
   });
 
+  test('custom local OpenAI-compatible servers get local template controls and zero budget for off', () => {
+    const provider: ProviderPublic = {
+      ...OPENAI,
+      id: 'custom-nemosand',
+      baseUrl: 'http://127.0.0.1:18085',
+    };
+    const caps = {
+      reasoning: true,
+      reasoningAllowedOptions: ['off', 'low', 'high', 'max'],
+      reasoningDefault: 'high',
+    } as const;
+    const offBody = {
+      model: 'NemoSand',
+      messages: [{ role: 'assistant', reasoning: 'plan the answer' }],
+      thinking: { type: 'disabled' },
+      enable_thinking: false,
+      chat_template_kwargs: { enable_thinking: false },
+      thinking_budget_tokens: 2048,
+    };
+    for (const sanitize of [sanitizeCompletionBodyForProvider, sanitizeServerBody]) {
+      const off = sanitize(offBody, provider, caps);
+      assert.deepEqual(off.thinking, { type: 'disabled' });
+      assert.equal(off.enable_thinking, false);
+      assert.deepEqual(off.chat_template_kwargs, { enable_thinking: false });
+      assert.equal(off.thinking_budget_tokens, 0);
+      assert.deepEqual(off.messages, [{ role: 'assistant', reasoning_content: 'plan the answer' }]);
+
+      const on = sanitize(
+        {
+          model: 'NemoSand',
+          messages: [],
+          thinking: { type: 'enabled' },
+          enable_thinking: true,
+          reasoning_effort: 'high',
+          thinking_budget_tokens: 2048,
+          top_k: 20,
+          min_p: 0.05,
+          repetition_penalty: 1.1,
+        },
+        provider,
+        caps,
+      );
+      assert.equal(on.thinking_budget_tokens, 2048);
+      assert.equal(on.top_k, 20);
+      assert.equal(on.min_p, 0.05);
+      assert.equal(on.repetition_penalty, 1.1);
+      assert.equal(on.enable_thinking, true);
+    }
+  });
+
   test('keeps screenshot routing only for native tool handoffs', () => {
     const body = {
       model: 'qwen',

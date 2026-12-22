@@ -15,7 +15,7 @@ export const EXTENDED_SAMPLER_BODY = {
 /**
  * @typedef {{
  *   name: string,
- *   provider: { id: string, apiKind: string, supportsExtendedSamplers?: boolean },
+ *   provider: { id: string, apiKind: string, baseUrl?: string, supportsExtendedSamplers?: boolean },
  *   keep: string[],
  *   strip: string[],
  * }} ExtendedSamplerCase
@@ -44,6 +44,12 @@ export const EXTENDED_SAMPLER_CASES = [
   {
     name: 'supportsExtendedSamplers flag keeps even on other ids',
     provider: { id: 'custom-local', apiKind: 'openai-v1', supportsExtendedSamplers: true },
+    keep: ['temperature', 'top_k', 'min_p', 'repetition_penalty', 'enable_thinking'],
+    strip: [],
+  },
+  {
+    name: 'custom loopback openai-v1 provider keeps extended samplers',
+    provider: { id: 'custom-local', apiKind: 'openai-v1', baseUrl: 'http://127.0.0.1:18085' },
     keep: ['temperature', 'top_k', 'min_p', 'repetition_penalty', 'enable_thinking'],
     strip: [],
   },

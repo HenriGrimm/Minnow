@@ -7,7 +7,6 @@ import { rewriteNemoChonkNanoCompletion } from '../../server/runner/thinking-to-
 import { isDeepSeekV4ModelId, isGlm53ModelId } from '../lib/reasoning-effort';
 import { rewriteQwen4Completion } from '../../server/runner/qwen4-completion.js';
 import type { ProviderPublic, ApiKind } from './types';
-import { LLAMA_CPP_LOCAL_PROVIDER_ID, MLX_LM_LOCAL_PROVIDER_ID } from './types';
 import { providerSupportsChatTemplateKwargs } from './provider-host';
 import { resolvedApiForModel } from './resolve-model-api';
 import type { ModelCapabilities } from '../types';
@@ -126,9 +125,12 @@ function stripInternalApiMessageFields(
  * `reasoning_content`; `reasoning` is silently dropped, which loses the model's
  * own thinking between tool rounds and breaks the KV-cache prefix. Only message
  * objects are touched — the top-level `reasoning` effort field is unrelated.
+ *
+ * Built-in local serves and custom loopback/LAN OpenAI-compatible servers use
+ * the same local template runtime, so map their replay the same way.
  */
-function mapLocalReasoningReplay(next: Record<string, unknown>, providerId: string): void {
-  if (providerId !== LLAMA_CPP_LOCAL_PROVIDER_ID && providerId !== MLX_LM_LOCAL_PROVIDER_ID) return;
+function mapLocalReasoningReplay(next: Record<string, unknown>, provider: ProviderPublic): void {
+  if (!providerSupportsChatTemplateKwargs(provider)) return;
   if (!Array.isArray(next.messages)) return;
   next.messages = next.messages.map((raw) => {
     if (!raw || typeof raw !== 'object') return raw;
@@ -144,15 +146,13 @@ function mapLocalReasoningReplay(next: Record<string, unknown>, providerId: stri
 }
 
 /**
- * llama.cpp / mlx-lm accept min_p / top_k / repetition_penalty / enable_thinking.
- * Prefer the persisted flag; fall back to the stable local ids so in-memory
- * tests and generations that only pass `{ id }` still keep those fields.
+ * Local template runtimes (built-in llama.cpp / mlx-lm and custom loopback or
+ * LAN OpenAI-compatible servers) accept min_p / top_k / repetition_penalty /
+ * enable_thinking. Remote hosted APIs reject these unknown fields.
  */
 function providerKeepsExtendedSamplers(provider: ProviderPublic): boolean {
   if (provider.supportsExtendedSamplers === true) return true;
-  return (
-    provider.id === LLAMA_CPP_LOCAL_PROVIDER_ID || provider.id === MLX_LM_LOCAL_PROVIDER_ID
-  );
+  return providerSupportsChatTemplateKwargs(provider);
 }
 
 /**
@@ -247,7 +247,15 @@ export function sanitizeCompletionBodyForProvider(
     delete next.top_p;
   }
 
-  if (provider.id !== LLAMA_CPP_LOCAL_PROVIDER_ID) {
+  // Local templates that ignore enable_thinking (Mistral / NemoChonk always
+  // open a [THINK] block) still end thinking when a zero reasoning budget is
+  // supplied. Keep an explicit budget for local/LAN template runtimes and drop
+  // it for hosted APIs, which reject unknown fields.
+  if (templateKwargsReachModel) {
+    if (isThinkingExplicitlyDisabled(next.thinking) || next.enable_thinking === false) {
+      next.thinking_budget_tokens = 0;
+    }
+  } else {
     delete next.thinking_budget_tokens;
   }
 
@@ -270,7 +278,7 @@ export function sanitizeCompletionBodyForProvider(
       return msg;
     });
   } else {
-    mapLocalReasoningReplay(next, provider.id);
+    mapLocalReasoningReplay(next, provider);
   }
 
   return next;

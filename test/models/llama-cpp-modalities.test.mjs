@@ -8,6 +8,7 @@ import { describe, it } from 'node:test';
 import {
   contextLengthFromLlamaProps,
   enrichLlamaCppModelsFromProps,
+  reasoningFromLlamaProps,
   visionFromLlamaProps,
 } from '../../server/models/llama-cpp-modalities.js';
 
@@ -32,6 +33,34 @@ describe('visionFromLlamaProps', () => {
     assert.equal(visionFromLlamaProps({ total_slots: 1 }), undefined);
     assert.equal(visionFromLlamaProps({ modalities: {} }), undefined);
     assert.equal(visionFromLlamaProps(null), undefined);
+  });
+});
+
+describe('reasoningFromLlamaProps', () => {
+  it('reads the template effort levels and always offers off', () => {
+    assert.deepEqual(
+      reasoningFromLlamaProps({
+        chat_template_caps: { supports_reasoning_effort: true, reasoning_effort_levels: ['low', 'high', 'max'] },
+      }),
+      { allowed_options: ['off', 'low', 'high', 'max'], default: 'high' },
+    );
+  });
+
+  it('canonicalizes aliases and prefers high as the default', () => {
+    assert.deepEqual(
+      reasoningFromLlamaProps({
+        chat_template_caps: { reasoning_effort_levels: ['minimal', 'extra high', 'medium'] },
+      }),
+      { allowed_options: ['off', 'minimal', 'medium', 'xhigh'], default: 'medium' },
+    );
+  });
+
+  it('returns undefined when the template has no effort levels', () => {
+    assert.equal(reasoningFromLlamaProps(null), undefined);
+    assert.equal(reasoningFromLlamaProps({}), undefined);
+    assert.equal(reasoningFromLlamaProps({ chat_template_caps: { supports_reasoning_effort: false } }), undefined);
+    assert.equal(reasoningFromLlamaProps({ chat_template_caps: { reasoning_effort_levels: [] } }), undefined);
+    assert.equal(reasoningFromLlamaProps({ chat_template_caps: { reasoning_effort_levels: ['unknown'] } }), undefined);
   });
 });
 
@@ -166,5 +195,45 @@ describe('enrichLlamaCppModelsFromProps', () => {
     );
     assert.deepEqual(out.data, []);
     assert.deepEqual(seen, []);
+  });
+
+  it('stamps catalog reasoning levels from /props when the model list has none', async () => {
+    const out = await enrichLlamaCppModelsFromProps(
+      'http://127.0.0.1:18085',
+      {},
+      { data: [{ id: 'NemoSand', type: 'llm' }] },
+      {
+        fetchImpl: propsFetch({
+          default_generation_settings: { n_ctx: 131_072 },
+          chat_template_caps: {
+            supports_reasoning_effort: true,
+            reasoning_effort_levels: ['low', 'high', 'max'],
+          },
+        }),
+      },
+    );
+    assert.deepEqual(out.data[0].reasoning, {
+      allowed_options: ['off', 'low', 'high', 'max'],
+      default: 'high',
+    });
+    assert.equal(out.data[0].loaded_context_length, 131_072);
+  });
+
+  it('never overwrites reasoning the catalog already advertised', async () => {
+    const advertised = { allowed_options: ['off', 'on'], default: 'on' };
+    const out = await enrichLlamaCppModelsFromProps(
+      'http://127.0.0.1:18085',
+      {},
+      { data: [{ id: 'custom-model', type: 'llm', reasoning: advertised }] },
+      {
+        fetchImpl: propsFetch({
+          chat_template_caps: {
+            supports_reasoning_effort: true,
+            reasoning_effort_levels: ['low', 'high', 'max'],
+          },
+        }),
+      },
+    );
+    assert.deepEqual(out.data[0].reasoning, advertised);
   });
 });

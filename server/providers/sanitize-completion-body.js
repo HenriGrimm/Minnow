@@ -1,5 +1,3 @@
-import { isLocalServeProviderId } from '../../src/models/engine-ids.mjs';
-import { LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID } from '../../src/models/runtime-ids.mjs';
 import { providerSupportsChatTemplateKwargs } from './provider-host.js';
 import { isOpenCodeGoBaseUrl, shouldUseOpenAiResponses } from '../../src/lib/openai-responses-route.mjs';
 import { rewriteNemoChonkNanoCompletion } from '../runner/thinking-to-body.js';
@@ -164,11 +162,14 @@ function stripInternalApiMessageFields(body, nativeHandoff = false) {
  * `reasoning_content`; `reasoning` is silently dropped, which loses the model's
  * own thinking between tool rounds and breaks the KV-cache prefix. Only message
  * objects are touched — the top-level `reasoning` effort field is unrelated.
+ *
+ * Built-in local serves and custom loopback/LAN OpenAI-compatible servers use
+ * the same local template runtime, so map their replay the same way.
  * @param {Record<string, unknown>} next
- * @param {string} providerId
+ * @param {{ id?: string, baseUrl?: string, apiKind?: string }} provider
  */
-function mapLocalReasoningReplay(next, providerId) {
-  if (!isLocalServeProviderId(providerId)) return;
+function mapLocalReasoningReplay(next, provider) {
+  if (!providerSupportsChatTemplateKwargs(provider)) return;
   if (!Array.isArray(next.messages)) return;
   next.messages = next.messages.map((raw) => {
     if (!raw || typeof raw !== 'object') return raw;
@@ -183,12 +184,14 @@ function mapLocalReasoningReplay(next, providerId) {
 }
 
 /**
- * @param {{ id?: string, supportsExtendedSamplers?: boolean }} provider
+ * Local template runtimes (built-in llama.cpp / mlx-lm and custom loopback or
+ * LAN OpenAI-compatible servers) accept min_p / top_k / repetition_penalty /
+ * enable_thinking. Remote hosted APIs reject these unknown fields.
+ * @param {{ id?: string, baseUrl?: string, apiKind?: string, supportsExtendedSamplers?: boolean }} provider
  */
 function providerKeepsExtendedSamplers(provider) {
   if (provider?.supportsExtendedSamplers === true) return true;
-  const id = typeof provider?.id === 'string' ? provider.id : '';
-  return isLocalServeProviderId(id);
+  return providerSupportsChatTemplateKwargs(provider);
 }
 
 /**
@@ -198,7 +201,6 @@ function providerKeepsExtendedSamplers(provider) {
  * @returns {Record<string, unknown>}
  */
 export function sanitizeCompletionBodyForProvider(body, provider, modelCapabilities) {
-  const providerId = typeof provider.id === 'string' ? provider.id : '';
   if (provider.apiKind !== 'openai-v1') {
     const next = stripInternalApiMessageFields(body, provider.apiKind === 'agent-cli-v1');
     if (provider.apiKind !== 'lm-studio-v0') return next;
@@ -278,7 +280,7 @@ export function sanitizeCompletionBodyForProvider(body, provider, modelCapabilit
       return msg;
     });
   } else {
-    mapLocalReasoningReplay(next, providerId);
+    mapLocalReasoningReplay(next, provider);
   }
 
   if (modelRejectsTemperature(modelId)) {
@@ -286,7 +288,15 @@ export function sanitizeCompletionBodyForProvider(body, provider, modelCapabilit
     delete next.top_p;
   }
 
-  if (providerId !== LLAMA_CPP_LOCAL_ID) {
+  // Local templates that ignore enable_thinking (Mistral / NemoChonk always
+  // open a [THINK] block) still end thinking when a zero reasoning budget is
+  // supplied. Keep an explicit budget for local/LAN template runtimes and drop
+  // it for hosted APIs, which reject unknown fields.
+  if (templateKwargsReachModel) {
+    if (isThinkingExplicitlyDisabled(next.thinking) || next.enable_thinking === false) {
+      next.thinking_budget_tokens = 0;
+    }
+  } else {
     delete next.thinking_budget_tokens;
   }
 
