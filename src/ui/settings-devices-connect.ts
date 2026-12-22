@@ -48,7 +48,6 @@ export function openConnectSheet(opts: ConnectSheetOptions = {}): Promise<void> 
   const sheet = openDevicesSheet('devicesConnectSheet');
   const { content, heading } = sheet;
   const computer = opts.kind === 'computer';
-  const it = computer ? 'computer' : 'phone';
   let timer: number | undefined;
   sheet.onClose(() => window.clearTimeout(timer));
 
@@ -60,7 +59,7 @@ export function openConnectSheet(opts: ConnectSheetOptions = {}): Promise<void> 
   /** Step 1 (first time only): where should this phone work? */
   const showChoice = () => {
     content.replaceChildren(
-      heading(`Where should this ${it} work?`),
+      heading(computer ? 'How should it reach this computer?' : 'Where should this phone work?'),
       el('p', 'devices-sheet__lead', 'You can change this later in Settings → Devices.'),
     );
     const options = el('div', 'devices-choice');

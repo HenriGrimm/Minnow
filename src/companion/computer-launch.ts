@@ -48,8 +48,16 @@ async function show(launch: ComputerLaunch): Promise<void> {
   const { launchApp } = await import('../os/router');
   launchApp('code');
   const { createChatWithMode } = await import('../ui/sidebar');
-  await createChatWithMode({ modeId: 'build' });
+  // Naming the project always makes a new chat, whatever the page restored meanwhile.
+  const created = await createChatWithMode({ modeId: 'build', workspacePath: launch.workspace || undefined, forceNewChat: true });
   if (!launch.draft) return;
+  const { getActiveChat } = await import('../state/sessions');
+  if (!created.ok || getActiveChat().id !== created.chatId) {
+    // Never drop someone's text into another conversation; give it back instead.
+    const { appAlert } = await import('../ui/app-dialog');
+    await appAlert(launch.draft, 'Could not start a new chat. Copy your message:');
+    return;
+  }
   const { applyCodeLaunchOptions } = await import('../os/code-launch');
   await applyCodeLaunchOptions({ seed: launch.draft });
 }
