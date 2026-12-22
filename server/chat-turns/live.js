@@ -2,6 +2,7 @@ import { readChatModelBinding, readChatWorkspacePath } from '../config/sessions-
 import { getEffectiveWorkspaceRoot } from '../runtime/path-access.js';
 import { normalizeWorkspacePath } from '../config/validators.js';
 import { createHash } from 'node:crypto';
+import { applyUnstartedChatSettings } from './settings.js';
 
 const ID = /^[a-zA-Z0-9_-]{1,160}$/;
 const COMMANDS = new Set(['send', 'steer', 'stop', 'push', 'remove', 'edit', 'cancel-steer', 'configure']);
@@ -13,7 +14,8 @@ function fault(status, message) { return Object.assign(new Error(message), { sta
 
 /** Host-renderer execution, server-owned delivery and replayable live view state. */
 export function createChatLiveBroker({ turns, workspaceForChat = id =>
-  readChatModelBinding(id) ? readChatWorkspacePath(id) : null, now = Date.now, isManagedChat = () => false } = {}) {
+  readChatModelBinding(id) ? readChatWorkspacePath(id) : null, now = Date.now, isManagedChat = () => false,
+  applySettings = applyUnstartedChatSettings } = {}) {
   const hosts = new Map();
   const viewers = new Set();
   const snapshots = new Map();
@@ -129,6 +131,20 @@ export function createChatLiveBroker({ turns, workspaceForChat = id =>
         if (pending >= MAX_PENDING_COMMANDS || commands.size >= 2 * MAX_PENDING_COMMANDS) throw fault(429, 'Too many chat commands.');
       }
       const host = hostFor(input.chatId, workspace);
+      if (!host && input.action === 'configure' && !turns.list().some(turn => turn.chatId === input.chatId)) {
+        // Nobody is running this chat and no window here can take the change: the
+        // server saves it and shows it on every connected view.
+        const row = { input, signature, bytes: 0, hostId: null, deviceId, result: null, finishedAt: 0 };
+        commands.set(commandKey, row);
+        let fields;
+        try { fields = await applySettings(input.chatId, input.patch); }
+        catch (error) { commands.delete(commandKey); throw error; }
+        finish(commandKey, row, { ok: true });
+        const frame = { chatId: input.chatId, hostId: 'minnow-settings', workspace, epoch: commandKey,
+          sequence: ++sequence, running: false, fields };
+        for (const viewer of viewers) if (key(viewer.workspace) === key(workspace)) viewer.send({ kind: 'frame', frame });
+        return { id: commandKey, ok: true, pending: false };
+      }
       if (!host) throw fault(503, 'Open this workspace in Minnow on the computer to send messages.');
       if (input.expectedOwnerId && turns.list().find(row => row.chatId === input.chatId)?.ownerId !== input.expectedOwnerId) throw fault(409, 'The captured chat owner has changed.');
       const bytes = JSON.stringify(input).length * 2;
