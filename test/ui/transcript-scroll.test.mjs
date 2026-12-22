@@ -103,6 +103,23 @@ test('growth after downward intent at the tail cannot turn a delayed follow even
   assert.equal(root.scrollTop, root.scrollHeight - root.clientHeight);
 });
 
+test('rebuilding the live row on a chat switch cannot turn the browser clamp into an unpin', () => {
+  win = new Window();
+  const { root, scroller, scroll, grow } = surface();
+  scroller.toBottom();
+  // The old live row leaves, and a layout read clamps the viewport to the shorter end.
+  grow(0, -100);
+  root.scrollTop = 500;
+  scroller.follow();
+  // Its text is painted back at the same height before the clamp's scroll event arrives.
+  grow(0, 100);
+  root.dispatchEvent(new win.Event('scroll'));
+  assert.equal(scroller.isPinned(), true);
+  assert.equal(root.scrollTop, 600);
+  scroll(500);
+  assert.equal(scroller.isPinned(), false, 'an upward scroll in a stable layout still releases follow');
+});
+
 test('jump interrupts remaining native Page Up motion but not a new upward gesture', () => {
   win = new Window();
   const { root, scroller, scroll, wheel, grow } = surface();

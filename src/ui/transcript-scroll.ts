@@ -147,7 +147,13 @@ class TranscriptScroller {
 
   follow(): void {
     this.pinned ??= true;
-    if (this.pinned && !this.atEnd()) this.writeTo(this.root.scrollHeight);
+    if (this.pinned) {
+      // Record the position even without a write. A shrinking transcript clamps us
+      // to its end, and against an older position the clamp's scroll event would
+      // look like a scroll-up once the content returns.
+      const now = this.position = this.readPosition();
+      if (now.height - now.viewport - now.top > END_TOLERANCE_PX) this.writeTo(now.height);
+    }
     this.notify();
   }
 
