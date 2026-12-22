@@ -6,7 +6,8 @@
 
 import { BrowserWindow, nativeTheme, shell, WebContentsView, type BrowserWindowConstructorOptions } from 'electron';
 import {
-  COMPUTER_BAR_HEIGHT, computerBarHtml, computerBarUpdate, parseComputerViewUrl, type ComputerWindowState,
+  barThemeFor, COMPUTER_BAR_HEIGHT, computerBarHtml, computerBarThemeUpdate, computerBarUpdate, parseComputerViewUrl,
+  type ComputerBarTheme, type ComputerWindowState,
 } from './computer-window-pages.js';
 import { htmlDataUrl } from './fluid-pages.js';
 import { allowedExternalUrl } from './navigation-policy.js';
@@ -22,9 +23,11 @@ const RETRY_MS = 5_000;
 const windows = new Map<string, { win: BrowserWindow; view: WebContentsView; bar: WebContentsView; name: string }>();
 let following = false;
 
-function overlayColors(): { color: string; symbolColor: string; height: number } {
-  return nativeTheme.shouldUseDarkColors
-    ? { color: '#18181b', symbolColor: '#ececf0', height: COMPUTER_BAR_HEIGHT }
+const systemTheme = (): ComputerBarTheme => nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+
+function overlayColors(theme: ComputerBarTheme): { color: string; symbolColor: string; height: number } {
+  return theme === 'dark'
+    ? { color: '#0e0e10', symbolColor: '#ececf0', height: COMPUTER_BAR_HEIGHT }
     : { color: '#f1f1f3', symbolColor: '#18181b', height: COMPUTER_BAR_HEIGHT };
 }
 
@@ -106,12 +109,13 @@ export function openComputerWindow(
     return { ok: true };
   }
 
+  let theme = systemTheme();
   const frame: BrowserWindowConstructorOptions = process.platform === 'darwin'
     ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 17, y: 11 } }
-    : { titleBarStyle: 'hidden', titleBarOverlay: overlayColors() };
+    : { titleBarStyle: 'hidden', titleBarOverlay: overlayColors(theme) };
   const win = new BrowserWindow({
     width: 1280, height: 800, minWidth: 480, minHeight: 360, title: request.name, icon: options.icon,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#18181b' : '#f1f1f3', ...frame,
+    backgroundColor: overlayColors(theme).color, ...frame,
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   const bar = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } });
@@ -127,11 +131,15 @@ export function openComputerWindow(
   };
   layout();
   win.on('resize', layout);
-  const recolor = (): void => { if (process.platform !== 'darwin') win.setTitleBarOverlay(overlayColors()); };
-  nativeTheme.on('updated', recolor);
+  const recolor = (): void => {
+    if (win.isDestroyed()) return;
+    if (process.platform !== 'darwin') win.setTitleBarOverlay(overlayColors(theme));
+    void bar.webContents.executeJavaScript(computerBarThemeUpdate(theme)).catch(() => {});
+  };
+  // The bar belongs to the Minnow below it, which may not follow this system's theme.
+  view.webContents.on('did-change-theme-color', (_event, color) => { theme = barThemeFor(color, systemTheme()); recolor(); });
   win.on('focus', () => view.webContents.focus());
   win.on('closed', () => {
-    nativeTheme.off('updated', recolor);
     windows.delete(request.id);
     // Views are not destroyed with their window.
     view.webContents.close();
@@ -146,7 +154,7 @@ export function openComputerWindow(
   });
   windows.set(request.id, { win, view, bar, name: request.name });
   void bar.webContents.loadURL(htmlDataUrl(computerBarHtml(request.name, process.platform)))
-    .then(() => followConnections(options.readComputers), () => {});
+    .then(() => { recolor(); return followConnections(options.readComputers); }, () => {});
   void view.webContents.loadURL(url.href).catch(() => {});
   return { ok: true };
 }

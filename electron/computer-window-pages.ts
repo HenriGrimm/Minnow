@@ -23,7 +23,7 @@ export function computerBarHtml(name: string, platform: NodeJS.Platform): string
 <style>
 :root{color-scheme:light dark}
 body{margin:0;height:${COMPUTER_BAR_HEIGHT}px;box-sizing:border-box;padding:0 150px 0 ${start}px;display:flex;align-items:center;gap:10px;
-font:12.5px/1 system-ui,sans-serif;background:light-dark(#f1f1f3,#18181b);color:light-dark(#18181b,#ececf0);-webkit-app-region:drag;user-select:none;overflow:hidden;white-space:nowrap}
+font:12.5px/1 system-ui,sans-serif;background:light-dark(#f1f1f3,#0e0e10);color:light-dark(#18181b,#ececf0);-webkit-app-region:drag;user-select:none;overflow:hidden;white-space:nowrap}
 #name{font-weight:600;overflow:hidden;text-overflow:ellipsis}
 #dot{flex:none;width:8px;height:8px;border-radius:50%;background:light-dark(#a1a1aa,#71717a)}
 #state{opacity:.75}
@@ -31,6 +31,20 @@ body[data-state=online] #dot{background:light-dark(#15803d,#4ade80)}
 body[data-state=offline] #dot,body[data-state=incompatible] #dot{background:light-dark(#b45309,#fbbf24)}
 body[data-state=revoked] #dot,body[data-state=removed] #dot{background:light-dark(#b91c1c,#f87171)}
 </style></head><body data-state="connecting"><span id="dot"></span><span id="name">${escapeHtml(name)}</span><span id="state" role="status">Connecting…</span></body></html>`;
+}
+
+export type ComputerBarTheme = 'light' | 'dark';
+
+/** Light or dark, judged from the colour the page below announces. The bar keeps its own palette. */
+export function barThemeFor(pageColor: string | null | undefined, fallback: ComputerBarTheme): ComputerBarTheme {
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(pageColor ?? '');
+  if (!hex) return fallback;
+  const [red, green, blue] = hex.slice(1, 4).map(part => Number.parseInt(part, 16));
+  return red * 0.299 + green * 0.587 + blue * 0.114 > 128 ? 'light' : 'dark';
+}
+
+export function computerBarThemeUpdate(theme: ComputerBarTheme): string {
+  return `document.documentElement.style.colorScheme=${JSON.stringify(theme)};void 0`;
 }
 
 /** Runs in the bar page. Values travel as JSON, never as markup. */
