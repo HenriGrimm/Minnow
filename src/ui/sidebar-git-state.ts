@@ -146,11 +146,16 @@ export function refreshSidebarGitFacts(cwd: string, force = false, withPrs = for
 }
 
 /** App-level wiring: refresh on start, workspace change, window focus and every 30 seconds (PRs every two minutes). */
-export function initSidebarGitState(): void {
+export function initSidebarGitState(listed?: { others: () => string[]; subscribe: (listener: () => void) => unknown }): void {
   if (initialized) return;
   initialized = true;
-  const refresh = (force = false) => refreshSidebarGitFacts(getWorkspacePath(), force);
+  const refresh = (force = false) => {
+    refreshSidebarGitFacts(getWorkspacePath(), force);
+    // Rows of the window's other workspaces are judged by their own checkouts.
+    for (const path of listed?.others() ?? []) refreshSidebarGitFacts(path);
+  };
   refresh();
+  listed?.subscribe(() => refresh());
   subscribeWorkspace(() => refresh());
   let several = hasSeveralFolders();
   subscribeWorkspaceFolders(() => {
