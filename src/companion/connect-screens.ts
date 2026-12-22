@@ -4,6 +4,7 @@
  * Everything here is one primary action deep.
  */
 
+import { isComputerView } from '../api/host-launch.ts';
 import { markAppReady } from '../boot/app-ready.ts';
 import {
   claimConnectCode,
@@ -328,7 +329,16 @@ export function renderDisconnectedScreen(hostInfo: HostInfo): void {
   );
 }
 
+/** Another computer opened from this one no longer accepts it. */
+export function renderComputerDisconnectedScreen(): void {
+  mountAccessScreen().append(
+    title('This computer was disconnected'),
+    el('p', 'companion-access__copy', 'Access was removed on the other computer. To use it again, remove it in Settings → Devices on this computer, then add it again.'),
+  );
+}
+
 function reconnectHint(hostName: string): string {
+  if (isComputerView()) return `${hostName} may be asleep, offline or not running Minnow. What you typed is kept.`;
   if (window.location.protocol === 'https:') {
     return "Check this device's internet connection. Your computer may be asleep or Minnow closed.";
   }

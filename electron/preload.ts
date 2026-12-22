@@ -488,6 +488,11 @@ const minnowBridge = {
       ipcRenderer.invoke(channels.APP_SET_HARDWARE_ACCELERATION, enabled),
     restart: (): Promise<void> => ipcRenderer.invoke(channels.APP_RESTART),
   },
+  computers: {
+    open: (request: { id: string; name: string; url: string; hash?: string }): Promise<{ ok: true } | { ok: false; error: string }> =>
+      ipcRenderer.invoke(channels.COMPUTER_OPEN, request),
+    close: (id: string): Promise<void> => ipcRenderer.invoke(channels.COMPUTER_CLOSE, id),
+  },
   window: {
     reportCodeIssueLink: (requestId: string, chatId: string): Promise<void> =>
       ipcRenderer.invoke(channels.WINDOW_CODE_LINK, requestId, chatId),

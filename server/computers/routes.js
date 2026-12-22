@@ -118,7 +118,7 @@ export function createComputersMiddleware() {
         return;
       }
 
-      const match = /^\/api\/computers\/([0-9a-f]{24})(?:\/(open|launch|retry|way-back|clone))?$/.exec(pathname);
+      const match = /^\/api\/computers\/([0-9a-f]{24})(?:\/(open|retry|way-back|clone))?$/.exec(pathname);
       if (!match) { sendJson(res, 404, { error: 'Not found' }); return; }
       const [, id, action] = match;
       const link = await getLink(id);
@@ -137,14 +137,9 @@ export function createComputersMiddleware() {
       if (method !== 'POST') { sendJson(res, 405, { error: 'Method not allowed' }); return; }
       if (action === 'retry') { retryComputer(id); sendJson(res, 200, { retrying: true }); return; }
       if (action === 'open') {
-        const body = await readJsonBody(req, MAX_BODY_BYTES);
-        sendJson(res, 200, { ...await createViewLink(id, { launch: parseLaunch(body?.launch) }), name: link.name });
-        return;
-      }
-      if (action === 'launch') {
         const launch = parseLaunch((await readJsonBody(req, MAX_BODY_BYTES))?.launch);
-        if (!launch) { sendJson(res, 400, { error: 'Nothing to open.' }); return; }
-        sendJson(res, 200, { hash: holdLaunch(id, launch) });
+        // The link loads the page; the fragment moves a page that is already open.
+        sendJson(res, 200, { ...await createViewLink(id, { launch }), ...(launch ? { hash: holdLaunch(id, launch) } : {}), name: link.name });
         return;
       }
       if (action === 'way-back') {

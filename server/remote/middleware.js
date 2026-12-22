@@ -57,7 +57,7 @@ export function createRemoteMiddleware() {
     try {
       if (pathname === '/api/remote/status' && method === 'GET') {
         const status = getRemoteStatus();
-        sendJson(res, 200, auth?.kind === 'host' ? status : deviceView(status));
+        sendJson(res, 200, auth?.kind === 'host' ? { ...status, stayAwake: (await readRemoteConfig()).stayAwake } : deviceView(status));
         return;
       }
 
@@ -66,20 +66,14 @@ export function createRemoteMiddleware() {
         return;
       }
 
-      if (pathname === '/api/remote/stay-awake') {
-        if (method === 'POST') {
-          const body = await readJsonBody(req);
-          if (!body || typeof body.enabled !== 'boolean') {
-            sendJson(res, 400, { error: 'Send { "enabled": true | false }' });
-            return;
-          }
-          sendJson(res, 200, { enabled: (await writeRemoteConfig({ stayAwake: body.enabled })).stayAwake });
+      if (pathname === '/api/remote/stay-awake' && method === 'POST') {
+        const body = await readJsonBody(req);
+        if (!body || typeof body.enabled !== 'boolean') {
+          sendJson(res, 400, { error: 'Send { "enabled": true | false }' });
           return;
         }
-        if (method === 'GET') {
-          sendJson(res, 200, { enabled: (await readRemoteConfig()).stayAwake });
-          return;
-        }
+        sendJson(res, 200, { enabled: (await writeRemoteConfig({ stayAwake: body.enabled })).stayAwake });
+        return;
       }
 
       if (pathname === '/api/remote/lan' && method === 'POST') {

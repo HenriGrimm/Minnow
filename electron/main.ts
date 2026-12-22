@@ -21,6 +21,7 @@ import {
 import { configurePreviewSession, PREVIEW_SESSION_PARTITION } from './preview-session.js';
 import { allowedExternalUrl } from './navigation-policy.js';
 import { wireShellNavigation } from './shell-navigation.js';
+import { closeComputerWindow, openComputerWindow } from './computer-window.js';
 import { setTrustedShellUrl, trustShellWebContents, trustedIpc, untrustShellWebContents } from './trusted-ipc.js';
 import { installShellTokenHeader } from './shell-token-header.js';
 import * as channels from './ipc-channels.js';
@@ -796,6 +797,13 @@ function registerIpcHandlers(): void {
 
   trustedIpc.handle(channels.WINDOW_NEW, async () => openNewShellWindow());
 
+  trustedIpc.handle(channels.COMPUTER_OPEN, (_event, request: { id: string; name: string; url: string; hash?: string }) =>
+    openComputerWindow({ id: String(request?.id), name: String(request?.name ?? 'Minnow').slice(0, 80), url: String(request?.url), hash: request?.hash }, {
+      icon: appIconPath(),
+      readComputers: since => fetchBackendJson(`/api/computers?since=${since}&wait=${since ? 25_000 : 0}`, 35_000),
+    }));
+  trustedIpc.handle(channels.COMPUTER_CLOSE, (_event, id: unknown) => closeComputerWindow(id));
+
   trustedIpc.handle(channels.WINDOW_CODE_READY, (event) => {
     const win = hostForSender(event.sender);
     if (!win || shellWindows.get(win.id)?.appId) return;
@@ -1381,7 +1389,7 @@ function readServerSessionToken(): string {
   }
 }
 
-async function callBackend(route: string, init: RequestInit, timeoutMs = 5_000): Promise<void> {
+async function requestBackend(route: string, init: RequestInit, timeoutMs: number): Promise<Response> {
   await shellLoadUrl();
   const base = workspaceClaimHttpBase({
     isDev,
@@ -1402,7 +1410,15 @@ async function callBackend(route: string, init: RequestInit, timeoutMs = 5_000):
     const detail = await response.text();
     throw new Error(`${route} failed (${response.status})${detail ? `: ${detail}` : ''}`);
   }
-  await response.body?.cancel();
+  return response;
+}
+
+async function callBackend(route: string, init: RequestInit, timeoutMs = 5_000): Promise<void> {
+  await (await requestBackend(route, init, timeoutMs)).body?.cancel();
+}
+
+async function fetchBackendJson<T>(route: string, timeoutMs: number): Promise<T> {
+  return await (await requestBackend(route, {}, timeoutMs)).json() as T;
 }
 
 async function persistDesktopShell(patch: Record<string, unknown>): Promise<void> {

@@ -30,6 +30,8 @@ import { agentMarkStateFromLabel, fillProducerLogo, type AgentMarkState } from '
 import { chatGitState, initSidebarGitState, isChatWorkFinished, subscribeSidebarGitState, syncChatGitState } from './sidebar-git-state';
 import { automationSidebarRows, takeAutomationsGroup } from './sidebar-automations';
 import { syncSidebarNeedsYou } from './sidebar-needs-you';
+import { getComputers, subscribeComputers } from '../api/computers';
+import { computersNeedingYou, takeComputersSection } from './computers/sidebar-computers';
 import { formatWorkDuration } from '../chat/transcript-turns';
 import { isChatAppForeground } from './chat-mount';
 import { teardownCodeBrainMapBeforeChatPaint } from './code-brain-map';
@@ -851,6 +853,7 @@ export function initChatSidebarInteractions(): void {
 
   // Fresh git facts repaint the chat rows.
   subscribeSidebarGitState(scheduleRenderSidebar);
+  subscribeComputers(scheduleRenderSidebar);
   initSidebarGitState({ others: deck.otherListedWorkspaces, subscribe: deck.subscribeWorkspacePreferences });
 }
 
@@ -1460,7 +1463,7 @@ export function renderSidebar(): void {
         await focusManagedChatRequest(chatId, requestId);
       });
     },
-  });
+  }, computersNeedingYou(getComputers()));
   desired.push(needsYou);
 
   // Automations keep their runs out of this list; one collapsed row per automation links to its hub.
@@ -1565,6 +1568,7 @@ export function renderSidebar(): void {
   if (!combined && desired.length === 3 && needsYou.hidden && automations.hidden) {
     desired.push(existingEmpty?.dataset.chatView === 'working' ? existingEmpty : buildChatListEmptyState());
   }
+  desired.push(takeComputersSection(list, getComputers(), scheduleRenderSidebar));
 
   reconcileChildren(list, desired);
   syncChatItemDotsInDom();
