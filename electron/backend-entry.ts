@@ -9,11 +9,13 @@ if (!parent) throw new Error('The desktop backend requires an Electron parent pr
 
 let host: InProcessServerHandle | undefined;
 let stopping = false;
+let stopPowerWatch: (() => void) | undefined;
 const startup = start();
 
 parent.on('message', ({ data }) => {
   if (data?.type !== 'shutdown' || stopping) return;
   stopping = true;
+  stopPowerWatch?.();
   void startup.then(stop).then(
     () => process.exit(0),
     error => {
@@ -54,7 +56,12 @@ async function start(): Promise<void> {
   const token = getSessionToken();
   if (stopping) return;
   host = await startInProcessServer();
-  if (!stopping) parent!.postMessage({ type: 'ready', url: host.url, token });
+  if (stopping) return;
+  parent!.postMessage({ type: 'ready', url: host.url, token });
+  const { watchPowerDemand } = await importServerModule<{
+    watchPowerDemand: (notify: (demand: { chatRunning: boolean; stayAwake: boolean }) => void) => () => void;
+  }>('runtime/power-demand.js');
+  if (!stopping) stopPowerWatch = watchPowerDemand(demand => parent!.postMessage({ type: 'power', ...demand }));
 }
 
 async function stop(): Promise<void> {

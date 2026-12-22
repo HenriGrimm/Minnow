@@ -9,6 +9,7 @@ import {
   setAnywhereEnabled,
   setLanEnabled,
 } from './ingress-manager.js';
+import { readRemoteConfig, writeRemoteConfig } from './config.js';
 
 const MAX_BODY_BYTES = 4 * 1024;
 
@@ -62,6 +63,22 @@ export function createRemoteMiddleware() {
       if (auth?.kind !== 'host') {
         sendJson(res, 403, { error: 'Host session required' });
         return;
+      }
+
+      if (pathname === '/api/remote/stay-awake') {
+        if (method === 'POST') {
+          const body = await readJsonBody(req);
+          if (!body || typeof body.enabled !== 'boolean') {
+            sendJson(res, 400, { error: 'Send { "enabled": true | false }' });
+            return;
+          }
+          sendJson(res, 200, { enabled: (await writeRemoteConfig({ stayAwake: body.enabled })).stayAwake });
+          return;
+        }
+        if (method === 'GET') {
+          sendJson(res, 200, { enabled: (await readRemoteConfig()).stayAwake });
+          return;
+        }
       }
 
       if (pathname === '/api/remote/lan' && method === 'POST') {

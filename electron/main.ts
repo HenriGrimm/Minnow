@@ -95,7 +95,7 @@ import { registerDesktopNotificationIpc } from './desktop-notifications.js';
 import { disposeFluidCapture, installFluidCapture } from './fluid-capture.js';
 import { resolveFileDragPaths } from './shell-file-drag-paths.js';
 import { startShellFileDrag } from './shell-file-drag.js';
-import { createChatPowerGuard, wireChatPowerGuard } from './chat-power-guard.js';
+import { createBackendPowerClaims, createChatPowerGuard, readBackendPowerDemand, wireChatPowerGuard } from './chat-power-guard.js';
 import { formatUnknownError } from './error-text.js';
 import { workspaceClaimHttpBase } from './workspace-claim-transport.js';
 import {
@@ -108,6 +108,7 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const chatPowerGuard = createChatPowerGuard(powerSaveBlocker);
+const backendPower = createBackendPowerClaims(chatPowerGuard, () => powerMonitor.isOnBatteryPower());
 
 function appIconPath(): string {
   const root = app.isPackaged
@@ -603,6 +604,8 @@ function wirePowerWakeNotifications(): void {
   };
   powerMonitor.on('resume', notify);
   powerMonitor.on('unlock-screen', notify);
+  powerMonitor.on('on-ac', backendPower.powerSourceChanged);
+  powerMonitor.on('on-battery', backendPower.powerSourceChanged);
 }
 
 // ── IPC handlers ─────────────────────────────────────────────────────────────
@@ -1634,12 +1637,17 @@ async function resolveLoadUrl(): Promise<string> {
   );
   let pid: number | undefined;
   child.once('spawn', () => { pid = child.pid; });
+  child.on('message', message => {
+    const demand = readBackendPowerDemand(message);
+    if (demand && !quitInProgress) backendPower.update(demand);
+  });
   desktopBackend = superviseBackend(child, code => handleBackendExit(code, pid));
   return (await desktopBackend.ready).url;
 }
 
 function handleBackendExit(code: number, pid?: number): void {
   backendExited = true;
+  backendPower.release();
   setTrustedShellUrl(null);
   destroyAllPreviewHosts();
   if (shellBaseUrl) {
