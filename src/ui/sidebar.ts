@@ -851,7 +851,7 @@ export function initChatSidebarInteractions(): void {
 
   // Fresh git facts repaint the chat rows.
   subscribeSidebarGitState(scheduleRenderSidebar);
-  initSidebarGitState();
+  initSidebarGitState({ others: deck.otherListedWorkspaces, subscribe: deck.subscribeWorkspacePreferences });
 }
 
 /** Rebuild the session list in the left sidebar (workspace-scoped + Unassigned). */

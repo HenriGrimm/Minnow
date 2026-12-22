@@ -7,7 +7,7 @@ import { installHappyDomGlobals, teardownHappyDomAsync } from '../os/dom-helpers
 import { setLocalServerAvailableForTests } from '../../src/tools/config.ts';
 import { resetWorkspaceStateForTests, setWorkspaceFromServer } from '../../src/state/workspace.ts';
 import { getWorkspaceGitSummary, initSidebarGitState, resetSidebarGitStateForTests } from '../../src/ui/sidebar-git-state.ts';
-import { mountWorkspaceDeck } from '../../src/ui/workspace-deck.ts';
+import { mountWorkspaceDeck, otherListedWorkspaces, subscribeWorkspacePreferences } from '../../src/ui/workspace-deck.ts';
 
 test('git facts cover the other listed workspaces, but only from the view on screen', async t => {
   t.mock.timers.enable({ apis: ['setInterval'] });
@@ -33,7 +33,7 @@ test('git facts cover the other listed workspaces, but only from the view on scr
   document.body.append(bar);
   const cleanup = mountWorkspaceDeck(bar);
   try {
-    initSidebarGitState();
+    initSidebarGitState({ others: otherListedWorkspaces, subscribe: subscribeWorkspacePreferences });
     await settle();
     assert.deepEqual([...read], [paths[0]], 'a view behind another reads only its own checkout');
     await publish({ paths, active: paths[0], restore: true });
