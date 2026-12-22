@@ -425,6 +425,19 @@ export const BUILT_IN_TOOLS = [
       } } }, ['files']),
   },
   {
+    id: 'show_visual',
+    label: 'Show visual',
+    description: 'Draws a chart, diagram or mockup inline in the chat.',
+    category: 'files',
+    serverRequired: true,
+    definition: toolSchema('show_visual',
+      'Draw a chart, diagram or UI mockup inline in the chat from self-contained HTML. Use it when a picture explains something better than prose; use a Markdown table for plain comparisons. The frame is as wide as the chat column (about 730px, narrower on small screens) and as tall as its content: use fluid widths and never vh. No network: inline SVG, CSS and short scripts only. Theme with var(--foreground), --muted-foreground, --card, --muted, --border, --accent, --success, --warning, --danger, --chart-1 to --chart-6, --radius, --font-sans, --font-mono, so it follows light and dark. Leave the page background transparent, add no outer card, and label values directly. Do not repeat the visual in your reply.',
+      {
+        title: { type: 'string', maxLength: 160, description: 'Short name for the visual, read by screen readers.' },
+        html: { type: 'string', description: 'Body HTML with inline <style>, <svg> and <script>. At most 64000 characters.' },
+      }, ['title', 'html']),
+  },
+  {
     id: 'apply_patch',
     label: 'Apply patch',
     description: 'Apply a coherent multi-file patch.',

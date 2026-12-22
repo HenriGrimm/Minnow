@@ -242,16 +242,18 @@
   /* Bottom of .chat-viewport = just above composer / approval / question strips */
   bottom: var(--chat-jump-gap, 12px);
   z-index: 12;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px 0 10px;
+  border-radius: var(--mn-radius-pill);
   border: 1px solid var(--mn-border);
   background: var(--mn-surface-1);
-  color: var(--mn-fg);
-  font-size: 16px;
+  color: var(--mn-fg-muted);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
   box-shadow: var(--shadow-popover);
   cursor: pointer;
   opacity: 1;
@@ -263,6 +265,8 @@
     color var(--duration-fast) var(--ease-out),
     visibility 0s;
 }
+
+.chat-jump-latest .icon-svg { --mn-icon-size: 14px; }
 
 .chat-jump-latest:hover {
   background: var(--mn-surface-elevated);
@@ -276,7 +280,7 @@
 
 .chat-jump-latest.hidden {
   /* Override global .hidden so enter/exit can use opacity (see input.css). */
-  display: block !important;
+  display: inline-flex !important;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;

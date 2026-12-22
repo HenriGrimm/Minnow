@@ -1,0 +1,36 @@
+/* Agent-drawn visuals sit on the transcript itself: no card, no background. */
+.chat-visual {
+  position: relative;
+  margin: 0;
+}
+.chat-thread > .chat-visual {
+  align-self: center;
+  flex-shrink: 0;
+  width: 100%;
+  min-width: 0;
+  max-width: var(--chat-reading-width);
+}
+
+.chat-visual__frame {
+  display: block;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color-scheme: inherit;
+}
+
+.chat-visual .chat-visual__expand {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  background: var(--mn-surface-1);
+  color: var(--mn-fg-muted);
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-visual .chat-visual__expand { opacity: 0; transition: opacity 0.15s ease; }
+  .chat-visual:hover .chat-visual__expand,
+  .chat-visual .chat-visual__expand:focus-visible { opacity: 1; }
+}
+
+.chat-visual-dialog { --mn-dialog-w: 1200px; }
+.chat-visual-dialog .chat-visual__frame { height: min(70dvh, 900px); }

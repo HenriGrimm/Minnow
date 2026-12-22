@@ -32,6 +32,7 @@ export const DEFAULT_HEADLESS_TOOL_IDS = Object.freeze([
   'find_files',
   'get_file_metadata',
   'present_files',
+  'show_visual',
   'grep',
   'save_file',
   'apply_patch',

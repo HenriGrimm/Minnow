@@ -1,0 +1,51 @@
+/* Chat tables: horizontal rules only, the full reading width, copy menu under the last row. */
+.md-table { margin: 0.9em 0 0.5em; }
+.md-table__scroll { overflow-x: auto; }
+
+.msg-bubble--md .md-table table {
+  display: table;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  overflow: visible;
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.msg-bubble--md .md-table :is(th, td) {
+  min-width: 6rem;
+  padding: 9px 24px 9px 0;
+  border: 0;
+  border-bottom: 1px solid var(--mn-border);
+  text-align: start;
+  vertical-align: top;
+}
+.msg-bubble--md .md-table :is(th, td):last-child { padding-right: 0; }
+.msg-bubble--md .md-table :is(th, td)[align='right'] { text-align: right; }
+.msg-bubble--md .md-table :is(th, td)[align='center'] { text-align: center; }
+.msg-bubble--md .md-table th {
+  background: transparent;
+  border-bottom-color: var(--mn-border-strong);
+  font-weight: 600;
+}
+
+.md-table__copy {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: 2px -6px 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--mn-fg-subtle);
+  cursor: pointer;
+}
+.md-table__copy:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) {
+  .md-table__copy:hover { background: var(--mn-surface-elevated); color: var(--mn-fg); }
+}
+@media (pointer: coarse) {
+  .md-table__copy { width: var(--touch-min); height: var(--touch-min); }
+}

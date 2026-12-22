@@ -133,3 +133,17 @@
 .tool-call-msg.msg--has-actions .message-actions__trigger {
   top: 8px;
 }
+
+/*
+ * Replies read across the whole chat column. Where the pane has room, ⋮ and read
+ * aloud hang in the margin beside it; a narrow pane keeps the lane.
+ */
+@container (min-width: 900px) {
+  #workspaceSplit[data-thread-header] #chatArea.chat-thread > .msg.assistant.msg--has-actions {
+    --msg-actions-lane: 0px;
+
+    & > .message-actions__trigger { right: -36px; }
+    & > .voice-play-btn { right: -66px; }
+    & > .message-actions__menu { right: -36px; }
+  }
+}

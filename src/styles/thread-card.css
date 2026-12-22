@@ -313,13 +313,13 @@ html.is-electron-shell .graphite-thread-header__actions {
   }
 }
 
-/* Keep the transcript, composer and metrics on the same measure. The canvas
-   uses 660px at its authored width. A wider stage can grow to 840px.
+/* Keep the transcript, composer and metrics on the same measure. A line
+   holds 728px on a laptop; a wider stage can grow to 840px.
    `data-thread-header` comes from thread-card.ts: a `:has()` on the split was
    re-checked for every element a streaming reply inserted. */
 #workspaceSplit[data-thread-header] > #mainColumn:not(.graphite-new-thread) {
   --mn-graphite-thread-gutter: clamp(16px, calc(10cqi - 20px), 36px);
-  --chat-composer-max: min(clamp(660px, 57.5cqi, 840px), calc(100cqi - 2 * var(--mn-graphite-thread-gutter)));
+  --chat-composer-max: min(clamp(728px, 57.5cqi, 840px), calc(100cqi - 2 * var(--mn-graphite-thread-gutter)));
 }
 
 #workspaceSplit[data-thread-header] #chatArea.chat-thread {

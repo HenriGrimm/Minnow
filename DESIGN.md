@@ -243,7 +243,7 @@ When replacing a literal, half-pixel sizes round up to the next step and rem siz
 
 ### Named Rules
 
-**The 72ch Rule.** Assistant markdown bubbles cap at `min(720px, 72ch)` for readable line length. User bubbles use full width of the column with pre-wrap.
+**The Column Rule.** Prose, tables, visuals and the composer share one column: 728px on a laptop, up to 840px on a wide stage. User bubbles hug their text at the right, up to 85% of the column.
 
 ## Elevation
 
@@ -299,7 +299,7 @@ Controls come from the shared library in [`src/ui/components/`](src/ui/component
 
 ### Cards / Containers
 
-- **Chat transcript:** one centered reading column, right-aligned user bubbles on `--mn-surface-2`, and unboxed assistant prose. Compact view groups activity behind a Working/Worked disclosure with a thin bottom rule; Full keeps activity open. Per-turn file changes sit below the final answer in a single bordered summary with inline diff review.
+- **Chat transcript:** one centered reading column, right-aligned user bubbles on `--mn-surface-2`, and unboxed assistant prose. Compact view groups activity behind a Working/Worked disclosure with a thin bottom rule; Full keeps activity open. A work step is one muted line led by its tool's icon: no rail, dots or chips. The tally beside Worked appears on hover, except failures, which always show. Tables run the full column with horizontal rules only. Agent-drawn visuals sit on the transcript with no card around them. Per-turn file changes sit below the final answer in a single filled summary with inline diff review.
 - **Session row:** Transparent default; hover `--surface-elevated` + border; active black border + transparent `--accent-dim` fill.
 - **No nested cards** in chat or settings.
 
@@ -307,7 +307,7 @@ Controls come from the shared library in [`src/ui/components/`](src/ui/component
 
 - **Style:** `--bg` fill, 1px `--border`, `--radius-sm`, 14px UI font.
 - **Focus:** Border `--accent`; `box-shadow: 0 0 0 3px var(--accent-dim)` (dim token is transparent in current theme, so border carries focus).
-- **Composer:** `#msgInput` min-height 44px (16px font on compact ≤600px to avoid iOS zoom).
+- **Composer:** focus darkens the outline with the ink colour, with no accent halo. `#msgInput` min-height 44px (16px font on compact ≤600px to avoid iOS zoom).
 
 ### Navigation
 

@@ -115,7 +115,7 @@ test('Code and Automations lay out their chat transcripts', { timeout: 90_000 },
     check();
   })`, { awaitPromise: true, timeoutMs: 5_000 });
 
-  for (const [viewport, sideOpen, expected] of [[1440, false, 660], [1728, false, 821], [1440, true, 628], [1100, true, 328]]) {
+  for (const [viewport, sideOpen, expected] of [[1440, false, 728], [1728, false, 821], [1440, true, 628], [1100, true, 328]]) {
     await session.client.send('Emulation.setDeviceMetricsOverride', { width: viewport, height: 900, mobile: false, deviceScaleFactor: 1 });
     await settleViewport(viewport);
     // Lay each width and side state out fresh. On the macOS and Windows runners'
@@ -126,7 +126,7 @@ test('Code and Automations lay out their chat transcripts', { timeout: 90_000 },
     const { composer, transcript, metrics, group, summary, cards, jump } = await session.evaluate(`(() => {
       const measure = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
       // Measure the settled button: its entrance animation scales it, and a
-      // mid-animation rect reads 35.9999 instead of 36 on a loaded machine.
+      // mid-animation rect reads 31.9999 instead of 32 on a loaded machine.
       for (const animation of document.querySelector('.chat-jump-latest').getAnimations()) animation.finish();
       return {
         composer: measure('.input-bar'), transcript: measure('.msg'), metrics: measure('.graphite-metrics-trigger'),
@@ -138,8 +138,8 @@ test('Code and Automations lay out their chat transcripts', { timeout: 90_000 },
     assert.ok(Math.abs(composer.width - expected) < 1, `${viewport}px, side ${sideOpen}: ${JSON.stringify(composer)}`);
     assert.equal(composer.width, transcript.width);
     assert.equal(composer.left, transcript.left);
-    assert.equal(jump.width, 36);
-    assert.equal(jump.height, 36);
+    assert.ok(jump.width > jump.height, 'jump is a labelled pill');
+    assert.equal(jump.height, 32);
     assert.ok(Math.abs((jump.left + jump.right) - (composer.left + composer.right)) <= 1, 'jump is centered on the composer');
     assert.equal(group.left, transcript.left, `sub-agent group aligns with messages at ${viewport}px`);
     assert.equal(group.right, transcript.right);
@@ -152,7 +152,7 @@ test('Code and Automations lay out their chat transcripts', { timeout: 90_000 },
   assert.deepEqual(await session.evaluate(`(() => {
     const button = document.querySelector('#chatJumpLatest');
     return [button.getAttribute('aria-label'), button.textContent.trim(), Boolean(button.querySelector('.fi-rr-arrow-down[aria-hidden="true"]'))];
-  })()`), ['Jump to latest messages', '', true]);
+  })()`), ['Jump to latest messages', 'Jump to latest', true]);
 
   await session.client.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, mobile: false, deviceScaleFactor: 1 });
   await settleViewport(1440);
