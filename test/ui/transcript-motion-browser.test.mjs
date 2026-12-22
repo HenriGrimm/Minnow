@@ -74,6 +74,11 @@ test('new work glides and fades in, and nothing already on screen jumps', { time
     `a status line going away does not drop the text in one frame: ${swapped.tops}`);
   assert.ok(swapped.distance <= 1, 'the space it held is given back');
 
+  const composer = await run('composer(46)');
+  assert.ok(composer.distance <= 1, 'a taller composer never covers the last line');
+  assert.ok(Math.abs(composer.dropped) <= 1, 'and a shorter one does not drop the text at once');
+  assert.ok(composer.rest <= 1);
+
   await run('scrollUp(700)');
   assert.equal(await session.evaluate('testMotion.pinned()'), false);
   const jumped = await session.evaluate('testMotion.jump()', { awaitPromise: true });

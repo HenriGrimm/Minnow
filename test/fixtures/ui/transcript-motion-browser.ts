@@ -46,6 +46,17 @@ Object.assign(window, {
       document.querySelector<HTMLElement>('#tail')!.style.height = `${height}px`;
       scroller.follow();
     }),
+    async composer(px: number) {
+      root.style.height = `${root.clientHeight - px}px`;
+      scroller.follow();
+      const distance = transcriptBottomDistance(root);
+      const shrunk = root.scrollTop;
+      root.style.height = '';
+      scroller.follow();
+      const dropped = shrunk - root.scrollTop;
+      const { distance: rest } = await watch(() => {});
+      return { distance, dropped, rest };
+    },
     jump: () => watch(() => scroller.toBottom(true)),
     scrollUp(px: number) {
       root.dispatchEvent(new WheelEvent('wheel', { deltaY: -px }));

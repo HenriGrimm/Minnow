@@ -325,9 +325,11 @@ class TranscriptScroller {
     if (shift === null) return null;
     const viewport = this.root.clientHeight;
     const end = this.end();
-    // The composer growing or shrinking by a line glides too; a panel opening does not.
+    // A panel opening or closing lands at once.
     if (Math.abs(viewport - drawn.viewport) > viewport * 0.25) return null;
-    let top = Math.max(0, drawn.top + shift);
+    // A taller composer pushes the text up in the same paint, so it never covers the last line.
+    // The space a shorter one frees glides in instead of dropping the text.
+    let top = Math.max(0, drawn.top + shift + Math.max(0, drawn.viewport - viewport));
     if (end - top > viewport) return null;
     top = Math.max(top, end - viewport * GLIDE_MAX_VIEWPORTS);
     const lost = top - end;
