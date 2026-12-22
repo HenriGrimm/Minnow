@@ -74,6 +74,37 @@ test('sending another message does not reopen the finished turn before its user 
   assert.equal(mount.querySelector('.chat-work').getAttribute('aria-expanded'), 'false');
 });
 
+test('the edited files and reply actions stay put while a sent message waits for its run', () => {
+  renderChatFromHistory(chat);
+  const card = mount.querySelector('.chat-turn-changes');
+  const foot = mount.querySelector('.chat-reply-foot');
+  const sending = document.createElement('div');
+  sending.className = 'msg user msg--sending';
+  sending.setAttribute('aria-busy', 'true');
+  mount.append(sending);
+  setStreaming(true, chat.id);
+  installChatWorkView(mount, chat, () => true);
+  assert.ok(card.isConnected && foot.isConnected);
+  assert.equal(mount.querySelector('.chat-turn-changes'), card);
+});
+
+test('background changes repaint only the turns they touch', async () => {
+  chat.history.push({ role: 'user', content: 'And the docs.' }, ...tool('b', 'docs/chat.md'), { role: 'assistant', content: 'Docs updated.' });
+  renderChatFromHistory(chat);
+  const settle = () => new Promise(resolve => setTimeout(resolve, 80));
+  await settle();
+  const first = mount.querySelector('.tool-call-msg');
+  let looks = 0;
+  const query = first.querySelectorAll.bind(first);
+  first.querySelectorAll = selector => { looks++; return query(selector); };
+  mount.querySelectorAll('.tool-call-msg')[1].dataset.status = 'changed';
+  await settle();
+  assert.equal(looks, 0, 'a change in the last turn leaves the finished one above alone');
+  first.classList.remove('chat-work-hidden');
+  await settle();
+  assert.ok(looks > 0 && first.classList.contains('chat-work-hidden'), 'a change in a finished turn still repaints it');
+});
+
 for (const view of ['compact', 'full']) {
   test(`${view} hides edit summaries and plan actions only in the workspace Lead`, (t) => {
     setChatView(view);
@@ -844,7 +875,7 @@ test('the actual streaming shell reports thinking, runtime progress, and tools a
   renderChatFromHistory(chat);
   const row = appendStreamingAssistantRow(chat.id);
   await new Promise((resolve) => setTimeout(resolve, 40));
-  assert.ok(!row.wrap.classList.contains('chat-step'), 'an empty streaming shell has no timeline dot');
+  assert.ok(row.wrap.classList.contains('chat-step'), 'the waiting line already sits where the steps go, so nothing shifts when they start');
   row.streamStatus.setPhase('thinking');
   row.streamStatus.setRuntimeDetail('24 tokens');
   for (let i = 0; i < 40 && !/Thinking.*24 tokens/.test(mount.querySelector('.chat-work__activity')?.textContent ?? ''); i++) {
@@ -866,7 +897,7 @@ test('the actual streaming shell reports thinking, runtime progress, and tools a
   assert.ok(row.wrap.classList.contains('chat-step'), 'the calling indicator owns a visible timeline step');
   toolStart.dispose();
   await new Promise((resolve) => setTimeout(resolve, 40));
-  assert.ok(!row.wrap.classList.contains('chat-step'), 'removing the calling indicator leaves no orphan dot');
+  assert.ok(row.wrap.classList.contains('chat-step'), 'the status line takes the place back');
   row.streamStatus.dispose();
 });
 

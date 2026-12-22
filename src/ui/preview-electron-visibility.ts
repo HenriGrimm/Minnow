@@ -340,10 +340,10 @@ let previewGuestVisible = false;
 async function runElectronPreviewHostLayoutSync(tabId?: string | null): Promise<void> {
   const api = typeof window !== 'undefined' ? window.minnow?.preview : undefined;
   if (!api) return;
-  ensurePrimaryOcclusionSubscription();
-
   const body = document.getElementById('previewBody');
   const paintable = canPaintElectronPreviewHost();
+  // Connecting walks the page, and this runs often while a chat streams with the browser closed.
+  if (paintable) ensurePrimaryOcclusionSubscription();
   const occlusion = paintable && body ? readPreviewHostOcclusion(body) : NOT_OBSCURED;
   if (!paintable || occlusion.obscured) {
     if (paintable && body) {

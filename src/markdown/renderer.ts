@@ -14,6 +14,7 @@ import { createShotGrid } from '../ui/chat-screenshots';
 import { chatScreenshot } from './lead-images';
 import { highlightCodeElement } from './highlighter';
 import { applyMarkdownHeadingIds, decorateRenderedMarkdown, hardenMarkdownAnchors, initMarkdownLinkRouting, markdownWorkspaceFor, normalizeMarkedFileHref } from './links';
+import { fadeStreamedText } from './stream-fade';
 import { wrapMarkdownTables } from './tables';
 import { ASSISTANT_RENDER_DEBOUNCE_MS } from '../constants';
 import {
@@ -554,6 +555,7 @@ export function flushAssistantBubbleRender(
     streaming: true,
     streamCursor: pendingCursor,
   });
+  fadeStreamedText(bubble);
   if (paintOptions?.announce !== false) announceStreamingProse(pendingMarkdown);
   if (paintOptions?.onPaint) {
     paintOptions.onPaint();

@@ -84,6 +84,7 @@ export function observeChatScrollLayout(mount: HTMLElement): () => void {
   const view = mount.ownerDocument.defaultView;
   if (!view?.ResizeObserver) return () => {};
   const root = getChatScrollRoot();
+  if (root) getTranscriptScroller(root).setSmoothFollow(true);
   const resize = new view.ResizeObserver(() => {
     if (!mount.isConnected) return;
     const activeRoot = getChatScrollRoot();
@@ -118,9 +119,9 @@ export function observeChatScrollLayout(mount: HTMLElement): () => void {
   return () => { shown?.disconnect(); children.disconnect(); resize.disconnect(); };
 }
 
-export function scrollChatToBottom(): void {
+export function scrollChatToBottom(ease = false): void {
   const root = getChatScrollRoot();
-  if (root) getTranscriptScroller(root).toBottom();
+  if (root) getTranscriptScroller(root).toBottom(ease);
   updateJumpChipVisibility();
 }
 
@@ -166,7 +167,7 @@ export function bindCodeMapChatScroll(): void {
 function bindJumpChip(chip: HTMLButtonElement | null): void {
   if (!chip || chip.dataset.chatJumpBound === '1') return;
   chip.dataset.chatJumpBound = '1';
-  chip.addEventListener('click', scrollChatToBottom);
+  chip.addEventListener('click', () => scrollChatToBottom(true));
 }
 
 export function initChatScroll(): void {

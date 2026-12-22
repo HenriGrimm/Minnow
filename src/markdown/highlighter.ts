@@ -1,16 +1,24 @@
-/** Load grammars on the first code block. Uncommon languages use the full registry. */
+type Highlighter = typeof import('./highlight-common').default;
+let common: Highlighter | undefined;
+let full: Highlighter | undefined;
+
+function paint(registry: Highlighter, block: HTMLElement): void {
+  if (!block.dataset.highlighted) registry.highlightElement(block);
+}
+
+/**
+ * Load grammars on the first code block. Uncommon languages use the full registry.
+ * Once loaded, blocks are coloured in the same task, so a repaint never shows plain code first.
+ */
 export async function highlightCodeElement(block: HTMLElement): Promise<void> {
+  const language = /\blanguage-([\w-]+)\b/.exec(block.className)?.[1];
   try {
-    const { default: common } = await import('./highlight-common');
-    const language = /\blanguage-([\w-]+)\b/.exec(block.className)?.[1];
-    if (!language || common.getLanguage(language)) {
-      if (!block.dataset.highlighted) common.highlightElement(block);
-      return;
-    }
+    common ??= (await import('./highlight-common')).default;
+    if (!language || common.getLanguage(language)) { paint(common, block); return; }
   } catch { /* The full registry can also highlight common languages. */ }
   try {
-    const { default: full } = await import('highlight.js');
-    if (!block.dataset.highlighted) full.highlightElement(block);
+    full ??= (await import('highlight.js')).default;
+    paint(full, block);
   } catch { /* Keep the code readable when the highlighter is unavailable. */ }
 }
 

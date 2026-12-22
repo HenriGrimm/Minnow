@@ -1,3 +1,4 @@
+import { transcriptRow } from './transcript-rows';
 import { syncChatWorktreeSetup } from './chat-worktree-setup';
 import { setActivityShimmerText } from './activity-shimmer';
 import { notifyManagedChatView } from '../chat/managed-chat-view';
@@ -380,7 +381,7 @@ function syncPendingUserMessages(chat: Chat, host: HTMLElement, messages: Queued
     if (ids.has(id)) mountedIds.add(id);
     else row.remove();
   }
-  const statusRow = host.querySelector<HTMLElement>(':scope > .msg--sending-status');
+  const statusRow = transcriptRow(host, '.msg--sending-status');
   for (const pending of messages) {
     if (mountedIds.has(pending.id)) continue;
     const message: UserMessage = { role: 'user', content: pending.text, provenance: pending.provenance, commandId: pending.id };
@@ -409,14 +410,14 @@ function syncPendingUserMessages(chat: Chat, host: HTMLElement, messages: Queued
 
 /** Keep the send status mounted while the accepted turn prepares its first response. */
 function syncSendingStatus(chat: Chat, host: HTMLElement, messages: QueuedComposerMessage[]): void {
-  let statusRow = host.querySelector<HTMLElement>(':scope > .msg--sending-status');
+  let statusRow = transcriptRow(host, '.msg--sending-status');
   const pending = messages.find(item => item.kind !== 'steer');
   const execution = chat.agentExecution;
   const awaitingStream = statusRow?.dataset.chatId === chat.id && (chat.chatCommandVersion !== 1
     ? isChatStreaming(chat.id)
     : execution?.commandId === statusRow.dataset.pendingCommandId &&
       (execution?.status === 'running' || execution?.status === 'loading_model'));
-  if ((!pending && !awaitingStream) || host.querySelector(':scope > .msg.assistant[data-stream-phase]:not([data-stream-phase="done"])')) {
+  if ((!pending && !awaitingStream) || transcriptRow(host, '.msg.assistant[data-stream-phase]:not([data-stream-phase="done"])')) {
     statusRow?.remove();
     return;
   }
@@ -871,7 +872,7 @@ export function renderChatFromHistory(chat: Chat, mount?: string | HTMLElement):
   }
   if (appendStart !== undefined) {
     const update = () => {
-      const sending = area.querySelector(':scope > .msg--sending-status');
+      const sending = transcriptRow(area, '.msg--sending-status');
       for (const index of settledMetricRows(area, chat)) {
         const message = chat.history[index];
         const row = area.querySelector<HTMLElement>(`.msg.assistant[data-history-index="${index}"]`);
@@ -928,7 +929,7 @@ export function renderChatFromHistory(chat: Chat, mount?: string | HTMLElement):
     }
     syncPendingUserMessages(chat, transcriptHost, pending);
   });
-  const sending = area.querySelector<HTMLElement>(':scope > .msg--sending-status');
+  const sending = transcriptRow(area, '.msg--sending-status');
   if (sending?.dataset.chatId === chat.id) {
     for (const node of Array.from(area.childNodes)) if (node !== sending) node.remove();
     sending.before(...transcriptHost.childNodes);
@@ -957,7 +958,7 @@ export function renderChatFromHistory(chat: Chat, mount?: string | HTMLElement):
   if (isChatStreaming(chat.id) && isStreamDomVisible(chat.id)) {
     void import('../tools/stream-chat-dom').then((m) => {
       // A frame may already have mounted the live row during this repaint.
-      if (!area.querySelector(':scope > .msg.assistant[data-stream-phase]')) m.remountStreamDomForChat(chat.id);
+      if (!transcriptRow(area, '.msg.assistant[data-stream-phase]')) m.remountStreamDomForChat(chat.id);
     });
   }
   } finally {
@@ -1245,7 +1246,7 @@ export function appendBubble(
   }
 
   const sending = role === 'user' && meta?.historyIndex === 0 && chat.chatCommandVersion !== 1
-    ? mount.querySelector<HTMLElement>(':scope > .msg--sending-status')
+    ? transcriptRow(mount, '.msg--sending-status')
     : null;
   if (sending?.dataset.chatId === chat.id) {
     const preview = [...mount.querySelectorAll<HTMLElement>(':scope > .msg--sending')]
@@ -1359,7 +1360,7 @@ export function createChatStreamingRow(
   mount: HTMLElement,
   chat?: Pick<Chat, 'worktreeRoot' | 'workspacePath'>,
 ): StreamingAssistantRow {
-  const sending = mount.querySelector<HTMLDivElement>(':scope > .msg--sending-status');
+  const sending = transcriptRow<HTMLDivElement>(mount, '.msg--sending-status');
   const wrap = sending ?? document.createElement('div');
   wrap.className = 'msg assistant msg--awaiting-prose';
   if (chat) bindChatMarkdownWorkspace(wrap, chat);

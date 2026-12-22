@@ -565,7 +565,7 @@ html.minnow-os-enabled .mn-os-code-layer > header.topbar {
 }
 
 /* Fixed drawers use --topbar-h; align to menubar when Code is foreground. */
-html.minnow-os-enabled:has(.mn-os-code-layer.is-active) {
+html.minnow-os-enabled:has(> body > #minnowOsRoot > #osWorkspace > #osStage > #osAppsLayer > .mn-os-code-layer.is-active) {
   --topbar-h: var(--os-menubar-h);
 }
 
@@ -893,7 +893,7 @@ html.minnow-os-enabled.mn-narrow.mn-os-mobile-file-drawer #fileSidebarBackdrop.o
 /* Shell overlay state is independent of app selection and unread/activity badges. */
 /* Keep shell toggles reachable above body-portaled search and capture scrims. */
 html.minnow-os-enabled [data-shell-palette='search'],
-html.minnow-os-enabled:has([data-shell-overlay='capture'].is-overlay-open) .issues-new-form__backdrop {
+html.minnow-os-enabled.shell-overlay-open--capture .issues-new-form__backdrop {
   top: calc(var(--os-menubar-h, 46px) + env(safe-area-inset-top, 0px));
 }
 
