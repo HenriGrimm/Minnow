@@ -65,6 +65,13 @@
       "disableModelInvocation": true
     },
     {
+      "id": "customer-test",
+      "label": "Customer Test",
+      "description": "Test a product end to end as several realistic customers, then turn what they hit into walkthroughs and a short list of grouped issues. Use for customer tests, persona tests or new-user run-throughs.",
+      "source": "builtin",
+      "disableModelInvocation": false
+    },
+    {
       "id": "debug",
       "label": "Debug",
       "description": "Reproduce, find the root cause, fix and verify a bug; file and update it in Issues. Use for errors, failing tests, crashes and wrong behavior.",

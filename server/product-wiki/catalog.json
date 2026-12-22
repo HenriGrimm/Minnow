@@ -121,12 +121,13 @@
       "summary": "Type / at the start of an empty composer, then choose a skill or command from the menu. Continue with the exact task and relevant file or issue. Use the picker to see what is installed. Workflow skills Skill Use it to Example /ask Investigate with a read only turn /ask What invok",
       "headings": [
         "Workflow skills",
+        "Test a product as its customers",
         "Work toward a goal",
         "Run a loop or a follow-up",
         "Install or write a skill"
       ],
       "section": "Chat",
-      "hash": "77b3cbb896ec5399ccf3ca49db4c15579d5defa9a9986fcca14607aa6a8e40ce"
+      "hash": "e4205ab2d2e02da03503602bba41608b1f8bca20327dc3892c46ee58993bbef0"
     },
     {
       "path": "documentation/manual/chat/factory.md",
