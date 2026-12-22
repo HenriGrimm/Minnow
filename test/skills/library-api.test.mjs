@@ -3,11 +3,12 @@
  */
 
 import assert from 'node:assert/strict';
+import dns from 'node:dns/promises';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { after, before, describe, test } from 'node:test';
+import { after, before, describe, mock, test } from 'node:test';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
 import { readConfigJson } from '../../server/config/store.js';
 import { handleSkillsRequest } from '../../server/skills/middleware.js';
@@ -130,6 +131,8 @@ describe('Skills Library API', () => {
   let baseUrl;
   /** @type {typeof fetch} */
   let originalFetch;
+  /** @type {{ mock: { restore(): void } }} */
+  let dnsLookup;
 
   before(async () => {
     homeDir = path.join(os.tmpdir(), `minnow-skills-library-${process.pid}`);
@@ -138,6 +141,9 @@ describe('Skills Library API', () => {
 
     originalFetch = globalThis.fetch;
     globalThis.fetch = createMockFetch;
+    // The install guard resolves GitHub hosts before fetching. Answer that too,
+    // or a DNS outage on the test machine is reported as a private address.
+    dnsLookup = mock.method(dns, 'lookup', async () => [{ address: '140.82.112.3', family: 4 }]);
 
     server = http.createServer((req, res) => {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -160,6 +166,7 @@ describe('Skills Library API', () => {
   after(async () => {
     await new Promise((resolve) => server.close(resolve));
     globalThis.fetch = originalFetch;
+    dnsLookup.mock.restore();
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
     await fs.rm(homeDir, { recursive: true, force: true });
