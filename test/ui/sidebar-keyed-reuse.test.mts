@@ -16,6 +16,7 @@ import {
   setWorkspaceFromServer,
 } from '../../src/state/workspace.ts';
 import { renderSidebar } from '../../src/ui/sidebar.ts';
+import { mountWorkspaceDeck } from '../../src/ui/workspace-deck.ts';
 import { setStreaming } from '../../src/app-state.ts';
 import {
   maybeMarkChatUnreadAfterLeave,
@@ -205,6 +206,83 @@ describe('sidebar keyed reuse (MIN-584)', () => {
     assert.equal(second, first, 'row element must be reused, not recreated');
     assert.equal(second?.querySelector('.chat-item-name')?.textContent, 'Alpha renamed');
     assert.equal(list.querySelectorAll('.chat-item-row').length, 2);
+  });
+
+  test('Integrated keeps animated rows connected through starts, replies and Lead updates', async () => {
+    const list = setupList();
+    setWorkspaceFromServer({ path: WS, label: 'ws', isDefault: false });
+    const other = 'C:/workspace/other';
+    Object.assign(activeWindow!, { minnow: { viewContext: { workspacePath: WS }, window: {
+      workspaceDeck: async () => ({ paths: [WS, other], active: WS, restore: true }),
+    } } });
+    const [lead, pinned, child, ...rest] = Array.from({ length: 10 }, (_, i) => {
+      const chat = listedChat('Chat ' + i, 'chat' + i);
+      chat.chatCommandVersion = 1;
+      chat.agentExecution = { executionId: 'run' + i, status: 'running' };
+      chat.sidebarActivityAt = 100 - i;
+      if (i >= 8) chat.workspacePath = other;
+      return chat;
+    });
+    lead.lead = { version: 1, projectId: 'project' };
+    pinned.pinnedAt = 1;
+    child.startedByLead = lead.id;
+    child.agentExecution!.status = 'completed';
+    rest[0].agentExecution!.status = 'waiting_for_capacity';
+    setSessionStateForTests({ ...defaultSessionState(), chats: [lead, pinned, child, ...rest], activeId: lead.id });
+    const cleanup = mountWorkspaceDeck(document.createElement('div'));
+    const observer = new activeWindow!.MutationObserver(() => {});
+    try {
+      await Promise.resolve();
+      renderSidebar();
+      assert.ok(list.querySelector('.ws-more'));
+      const icons = [...list.querySelectorAll('.chat-item-dot__spinner, .sidebar-lead__icon, [data-dot-state="waiting"] .chat-item-logo')];
+      assert.ok(icons.length >= 6);
+      observer.observe(list, { childList: true, subtree: true });
+      const assertConnected = () => {
+        // insertBefore can return the same node to the same parent and still reset CSS time.
+        const removed = observer.takeRecords().flatMap(record => Array.from(record.removedNodes) as unknown as Node[]);
+        assert.deepEqual(icons.filter(icon => removed.some(node => node.contains(icon)))
+          .map(icon => icon.closest<HTMLElement>('[data-chat-id]')?.dataset.chatId), []);
+        assert.ok(icons.every(icon => icon.isConnected));
+      };
+      renderSidebar();
+      assertConnected();
+      child.agentExecution!.status = 'running';
+      renderSidebar();
+      assert.equal(list.querySelector('.sidebar-lead__status')?.textContent, '1 working');
+      assertConnected();
+      child.agentExecution!.status = 'completed';
+      child.unread = true;
+      child.sidebarActivityAt = 120;
+      rest[1].agentExecution!.resolvedModel = { providerId: 'anthropic', modelId: 'claude' };
+      renderSidebar();
+      assert.equal(list.querySelector('.sidebar-lead__status')?.textContent, '1 ready');
+      assert.equal(list.querySelector('[data-chat-id="chat2"]')?.getAttribute('data-dot-state'), 'unread');
+      assertConnected();
+    } finally {
+      observer.disconnect();
+      cleanup();
+    }
+  });
+
+  test('a real reorder uses a connected move when the renderer supports it', () => {
+    const list = setupList();
+    setWorkspaceFromServer({ path: WS, label: 'ws', isDefault: false });
+    const a = listedChat('First', 'first');
+    const b = listedChat('Second', 'second');
+    a.lastMessageAt = 2;
+    setSessionStateForTests({ ...defaultSessionState(), chats: [a, b], activeId: a.id });
+    renderSidebar();
+    const moves: string[] = [];
+    Object.assign(list, { moveBefore(node: HTMLElement, before: ChildNode | null) {
+      assert.ok(node.isConnected);
+      moves.push(node.dataset.chatId!);
+      list.insertBefore(node, before);
+    } });
+    b.lastMessageAt = 3;
+    renderSidebar();
+    assert.deepEqual(moves, [b.id]);
+    assert.equal(list.querySelector('.chat-item-row')?.getAttribute('data-chat-id'), b.id);
   });
 
   test('repainting rows that have not changed writes nothing to them', () => {

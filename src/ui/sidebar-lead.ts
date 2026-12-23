@@ -7,6 +7,7 @@
 import type { Chat } from '../types';
 import { workspacePathsEqual } from '../lib/normalize-workspace-path';
 import { hasUnsettledAgentWork } from '../state/chat-relationships';
+import { setAttributeIfChanged } from './dom-write';
 import { createIcon } from './icon';
 import { workspaceGlyph } from './workspace-icon';
 
@@ -154,8 +155,20 @@ export function takeLeadRow(list: HTMLElement, chats: readonly Chat[], workspace
   }
   // The sidebar repaints several times a second while chats run. Keep the painted row when it
   // reads the same: its listeners call the same hooks for the same Lead.
-  const current = section.firstElementChild;
+  const current = section.firstElementChild as HTMLButtonElement | null;
   if (section.childElementCount === 1 && current?.isEqualNode(button)) return section;
+  // A child's status changes the rollup, not the busy Lead's pulse.
+  if (current?.dataset.leadBusy && button.dataset.leadBusy && current.dataset.chatId === lead?.id &&
+      current.firstElementChild?.isEqualNode(icon)) {
+    for (const attr of ['class', 'title', 'aria-label', 'aria-current']) {
+      setAttributeIfChanged(current, attr, button.getAttribute(attr));
+    }
+    for (const child of [label, status]) {
+      const previous = current.querySelector('.' + child.className);
+      if (previous && !previous.isEqualNode(child)) previous.replaceWith(child);
+    }
+    return section;
+  }
   section.replaceChildren(button);
   return section;
 }

@@ -359,9 +359,14 @@ function syncChatItemLogo(row: HTMLElement, chat: Chat): void {
   const key = `${providerId}|${modelId}`;
   if (!logo || logo.dataset.model === key) return;
   logo.dataset.model = key;
-  const dot = logo.querySelector('.chat-item-dot');
-  fillProducerLogo(logo, modelId, providerId);
-  if (dot) logo.append(dot);
+  // Resolving a provider mid-turn must not detach the animated corner dot.
+  const glyph = document.createElement('span');
+  fillProducerLogo(glyph, modelId, providerId);
+  logo.dataset.hasLogo = glyph.dataset.hasLogo;
+  for (const child of Array.from(logo.childNodes)) {
+    if (!(child instanceof Element && child.classList.contains('chat-item-dot'))) child.remove();
+  }
+  logo.prepend(...glyph.childNodes);
 }
 
 function syncChatItemPin(row: HTMLElement, chat: Chat): void {
@@ -967,17 +972,22 @@ function syncGroupHeader(
   applyGroupHeaderDotClasses(head, resolveGroupHeaderDotState(members, dotCtx));
 }
 
-/** Reorder existing nodes in place so CSS animations on reused rows are not restarted. */
+/** Discard stale siblings first: a replaced Leads or Show more button must
+ * not cause every row after it to be removed and reinserted. */
 function reconcileChildren(parent: HTMLElement, desired: HTMLElement[]): void {
+  const host = parent as HTMLElement & { moveBefore?: (node: Node, before: Node | null) => void };
+  const keep = new Set<Node>(desired);
+  for (const child of Array.from(parent.childNodes)) {
+    if (!keep.has(child)) child.remove();
+  }
   let next: ChildNode | null = parent.firstChild;
   for (const node of desired) {
-    if (next !== node) parent.insertBefore(node, next);
+    if (next !== node) {
+      // A real reorder also needs a state-preserving move for CSS timelines.
+      if (node.isConnected && host.isConnected && host.moveBefore) host.moveBefore(node, next);
+      else parent.insertBefore(node, next);
+    }
     next = node.nextSibling;
-  }
-  while (next) {
-    const gone = next;
-    next = next.nextSibling;
-    gone.remove();
   }
 }
 
