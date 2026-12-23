@@ -25,6 +25,7 @@ import {
   mountModelHostFilterBar,
   mountModelMenuActions,
   registerModelSelectExternalCloser,
+  refreshModelCatalogOnOpen,
   renderModelSelectMenuRows,
   activeModelMenuRowIndex,
   selectModelInPicker,
@@ -323,10 +324,7 @@ function syncTrigger(trigger: ComposerModelTrigger): void {
 
   const composerChat = ['desktop', 'code', 'chat'].includes(trigger.variant) ? getActiveChat() : null;
   const managed = composerChat?.chatCommandVersion === 1;
-  const hasSelectable =
-    Boolean(sel) &&
-    [...sel!.options].some((o) => o.value.trim() !== '') &&
-    (managed || !sel!.disabled);
+  const hasSelectable = sel && (managed || !sel.disabled);
   const readOnly = composerChat ? managedModelReadOnlyReason(composerChat) : null;
   trigger.trigger.disabled = !hasSelectable || Boolean(readOnly) || Boolean(managed && isManagedModelBusy(composerChat!.id));
   if (readOnly) trigger.trigger.title = readOnly;
@@ -762,6 +760,7 @@ function openMenu(trigger: ComposerModelTrigger): void {
   positionPanel(trigger);
   attachGlobalListeners();
   focusModelHostFilterSearch();
+  refreshModelCatalogOnOpen(sel);
 }
 
 function toggleMenu(trigger: ComposerModelTrigger): void {

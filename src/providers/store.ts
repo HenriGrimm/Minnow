@@ -124,13 +124,13 @@ async function fetchProvidersList(): Promise<ProviderListResponse> {
 }
 
 /** Load provider list from server or synthesize fallback. */
-export async function listProviders(): Promise<ProviderListResponse> {
+export async function listProviders(options?: { refresh?: boolean }): Promise<ProviderListResponse> {
   if (!isServerStorageMode()) {
     const provider = getViteOnlyFallbackProvider();
     return { providers: [provider], activeProviderId: provider.id };
   }
 
-  if (cachedList && cachedAt !== null && Date.now() - cachedAt < PROVIDERS_CACHE_TTL_MS) {
+  if (!options?.refresh && cachedList && cachedAt !== null && Date.now() - cachedAt < PROVIDERS_CACHE_TTL_MS) {
     return cachedList;
   }
 

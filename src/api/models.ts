@@ -456,9 +456,10 @@ export async function populateMultiProviderModelSelect(
 ): Promise<ProviderModelsResult[] | null> {
   const signal = options?.signal;
   const emptyLabel = options?.emptyLabel ?? '(use menubar default)';
+  const sync = () => { if (select.isConnected) syncModelSelectPicker(); };
 
   select.innerHTML = '<option value="">Loading models…</option>';
-  syncModelSelectPicker();
+  sync();
 
   try {
     const { providers } = await listProviders();
@@ -470,7 +471,7 @@ export async function populateMultiProviderModelSelect(
     if (enabled.length === 0) {
       select.innerHTML = '<option value="">No providers configured</option>';
       if (routerConfig) routerOptions(select, routerConfig);
-      syncModelSelectPicker();
+      sync();
       return null;
     }
 
@@ -494,7 +495,7 @@ export async function populateMultiProviderModelSelect(
         ? '<option value="">Waiting for Codex models…</option>'
         : '<option value="">No models found</option>';
       if (routerConfig) routerOptions(select, routerConfig);
-      syncModelSelectPicker();
+      sync();
       return results;
     }
 
@@ -506,7 +507,7 @@ export async function populateMultiProviderModelSelect(
       innerHtml = `<option value="">${escapeHtml(emptyLabel)}</option>${innerHtml}`;
     }
     select.innerHTML = innerHtml;
-    syncModelSelectPicker();
+    sync();
 
     modelCache.clear();
     for (const { provider, models } of results) {
@@ -560,13 +561,13 @@ export async function populateMultiProviderModelSelect(
       routerOptions(select, routerConfig);
       if (pid === 'minnow-router' && mid) select.value = encodeModelSelectKey(pid, mid);
     }
-    syncModelSelectPicker();
+    sync();
     return results;
   } catch (err) {
     const e = err as { name?: string };
     if (e && e.name === 'AbortError') return null;
     select.innerHTML = '<option value="">Cannot reach providers</option>';
-    syncModelSelectPicker();
+    sync();
     return null;
   }
 }
@@ -716,16 +717,19 @@ function reportUnreachableProviders(
 }
 
 /** Load models from every enabled provider and populate the model select. */
-export async function fetchModels(options: { refresh?: boolean } = {}): Promise<void> {
+export async function fetchModels(options: { refresh?: boolean; background?: boolean } = {}): Promise<void> {
   const sel = document.getElementById('modelSelect') as HTMLSelectElement;
+  if (!sel) return;
 
+  // Don't interrupt startup, a manual refresh, or a provider's pending retry loop.
+  if (options.background && modelsFetchAbort && !modelsFetchAbort.signal.aborted) return;
   if (modelsFetchAbort) modelsFetchAbort.abort();
   const controller = new AbortController();
   setModelsFetchAbort(controller);
   const { signal } = controller;
   let pendingCatalog = false;
 
-  sel.innerHTML = '<option value="">Loading models…</option>';
+  if (!options.background) sel.innerHTML = '<option value="">Loading models…</option>';
   sel.setAttribute('aria-busy', 'true');
   syncModelSelectPicker();
   updateModelLoadUnloadButtons();
@@ -739,15 +743,15 @@ export async function fetchModels(options: { refresh?: boolean } = {}): Promise<
       loadModelReasoningDefaults().catch(() => undefined),
     ]);
     if (signal.aborted) return;
-    const providerList = await listProviders();
+    const providerList = await listProviders({ refresh: options.refresh });
     if (signal.aborted) return;
     const enabled = providerList.providers.filter((p) => p.enabled !== false);
 
     if (enabled.length === 0) {
-      sel.innerHTML = '<option value="">No providers enabled</option>';
       const { loadRouterConfig, routerOptions } = await import('../models/routers');
       const routers = await loadRouterConfig().catch(() => null);
       if (signal.aborted) return;
+      sel.innerHTML = '<option value="">No providers enabled</option>';
       if (routers) routerOptions(sel, routers);
       restoreDefaultModelOption(sel);
       syncModelSelectPicker();
@@ -756,10 +760,12 @@ export async function fetchModels(options: { refresh?: boolean } = {}): Promise<
       return;
     }
 
-    const results = await populateMultiProviderModelSelect(sel, { signal, refresh: options.refresh });
-    if (signal.aborted) return;
+    // Opening a picker must not blank the live options while discovery runs.
+    const target = options.background ? document.createElement('select') : sel;
+    const results = await populateMultiProviderModelSelect(target, { signal, refresh: options.refresh });
+    if (signal.aborted || !sel.isConnected) return;
     if (!results) {
-      restoreDefaultModelOption(sel);
+      if (!options.background) restoreDefaultModelOption(sel);
       const { providers: listed } = await listProviders();
       if (signal.aborted) return;
       const enabledCount = listed.filter((p) => p.enabled !== false).length;
@@ -772,6 +778,14 @@ export async function fetchModels(options: { refresh?: boolean } = {}): Promise<
       return;
     }
 
+    const current = sel.value;
+    if (target !== sel) {
+      if (results.every(r => r.error) && ![...target.options].some(o => o.value)) {
+        reportUnreachableProviders(results, providerList, sel);
+        return;
+      }
+      sel.replaceChildren(...target.childNodes);
+    }
     const pending = results.find(result => result.retryAfterMs !== undefined);
     if (pending?.retryAfterMs !== undefined) {
       pendingCatalog = true;
@@ -791,7 +805,8 @@ export async function fetchModels(options: { refresh?: boolean } = {}): Promise<
 
     const optionValues = [...sel.options].map((o) => o.value);
 
-    const savedDefault = resolveDefaultModelSelectValue(optionValues);
+    const savedDefault = options.background && current && optionValues.includes(current)
+      ? current : resolveDefaultModelSelectValue(optionValues);
     if (savedDefault) {
       sel.value = savedDefault;
     } else {
@@ -804,15 +819,17 @@ export async function fetchModels(options: { refresh?: boolean } = {}): Promise<
     void import('../ui/composer-model-trigger').then((m) => m.syncComposerModelTriggers());
     syncComposerReasoningEffortFromActiveChat();
     renderSidebar();
-    scheduleSaveSessions();
+    if (!options.background) scheduleSaveSessions();
     scheduleCapabilityProbeForSelectValue(sel.value);
     void import('../ui/context-usage-ring').then((m) => m.refreshContextUsageRing());
     void import('../ui/benchmark/roster-picker.ts').then((m) => m.refreshBenchmarkRosterPicker());
   } catch (err) {
     const e = err as { name?: string };
     if (signal.aborted || e?.name === 'AbortError') return;
-    sel.innerHTML = '<option value="">Cannot reach providers</option>';
-    restoreDefaultModelOption(sel);
+    if (!options.background) {
+      sel.innerHTML = '<option value="">Cannot reach providers</option>';
+      restoreDefaultModelOption(sel);
+    }
     syncModelSelectPicker();
     setStatus('err', err instanceof Error ? err.message : 'Cannot reach providers. Check the host connection and retry.');
   } finally {

@@ -576,14 +576,23 @@ describe('syncComposerReasoningEffortFromActiveChat', () => {
     const key = encodeModelSelectKey(selection.providerId, selection.modelId);
     modelCache.set(key, { id: selection.modelId, supportsFastMode: true });
     document.body.insertAdjacentHTML('beforeend', `<select id="modelSelect"><option value="${key}">GPT 6.1 Sol — Codex</option></select><div id="codeComposerModelAnchor"></div>`);
+    const writes: Array<{ method: string; url: string; body: Record<string, unknown> }> = [];
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      const method = options?.method ?? 'GET';
+      if (method === 'GET') {
+        // Opening the picker discovers pools and providers alongside the cached CLI model.
+        if (url === '/api/generations/routers') return Response.json({ routers: [] });
+        return Response.json({ data: [] });
+      }
+      const body = JSON.parse(String(options?.body));
+      writes.push({ method, url: String(url), body });
+      chat.agentModelSelection = body.selection;
+      return Response.json({});
+    });
     initComposerModelTriggers();
     document.querySelector<HTMLButtonElement>('#codeComposerModelAnchor .composer-model-trigger')!.click();
     const speed = document.querySelector<HTMLButtonElement>('.composer-model-menu:not(.hidden) [role="switch"]')!;
     const saved = Promise.withResolvers<void>();
-    const request = t.mock.method(globalThis, 'fetch', async (_url, options) => {
-      chat.agentModelSelection = JSON.parse(String(options?.body)).selection;
-      return Response.json({});
-    });
     window.addEventListener('minnow:managed-model-state', () => {
       if (speed.getAttribute('aria-disabled') === 'false') saved.resolve();
     });
@@ -596,8 +605,16 @@ describe('syncComposerReasoningEffortFromActiveChat', () => {
     speed.click();
     await saved.promise;
 
-    assert.equal(request.mock.callCount(), 1);
-    assert.deepEqual(chat.agentModelSelection, { ...selection, options: { reasoningEffort: 'high', fastMode: false } });
+    const expected = { ...selection, options: { reasoningEffort: 'high', fastMode: false } };
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].method, 'PATCH');
+    assert.equal(writes[0].url, `/api/chats/${chat.id}/configuration`);
+    const { clientRequestId, ...payload } = writes[0].body;
+    assert.ok(typeof clientRequestId === 'string' && clientRequestId.length > 0);
+    assert.deepEqual(payload, {
+      action: 'configure', selection: expected, expectedProfileVersion: 0,
+    });
+    assert.deepEqual(chat.agentModelSelection, expected);
     assert.equal(speed.getAttribute('aria-checked'), 'false');
     assert.ok(document.activeElement === speed);
   });

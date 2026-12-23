@@ -474,6 +474,16 @@ function normalizeHostFilterBarOptions(
   return typeof callbacks === 'function' ? { onFilterChange: callbacks } : callbacks;
 }
 
+/** Only shared catalog pickers opt in; auxiliary selects own their option lists. */
+export function refreshModelCatalogOnOpen(select: HTMLSelectElement): void {
+  if (isModelLoadUnloadBusy()) return; // The operation refreshes on completion.
+  void import('../api/models').then(({ fetchModels }) => {
+    if (select.isConnected && document.getElementById('modelSelect') === select) {
+      return fetchModels({ refresh: true, background: true });
+    }
+  }).catch(() => { /* Keep the cached list and manual retry available. */ });
+}
+
 async function refreshModelsFromHostFilterBar(
   refreshBtn: HTMLButtonElement,
   onAfterRefresh?: () => void,
@@ -942,6 +952,7 @@ function openModelSelectMenu(): void {
     (li) => li.classList.contains('model-select-option--selected'),
   );
   syncModelMenuActiveOption(menu, selectedIndex >= 0 ? selectedIndex : 0);
+  refreshModelCatalogOnOpen(sel);
 }
 
 function toggleModelSelectMenu(): void {
@@ -1631,11 +1642,12 @@ export function renderModelSelectMenuRows(
   if (allOptions.length === 0) {
     resetModelProviderBrowser(menu);
     menu.classList.remove('model-provider-browser');
-    if (menu.getAttribute('aria-busy') === 'true') {
+    if (menu.getAttribute('aria-busy') === 'true' || sel.id === 'modelSelect') {
       const loading = document.createElement('li');
       loading.className = 'model-select-empty-filter';
       loading.setAttribute('role', 'status');
-      loading.textContent = 'Loading models…';
+      loading.textContent = menu.getAttribute('aria-busy') === 'true' || sel.getAttribute('aria-busy') === 'true'
+        ? 'Loading models…' : sel.options[0]?.text || 'No models found';
       menu.append(loading);
     }
     return;
@@ -1737,9 +1749,8 @@ export function syncModelSelectPicker(): void {
   if (triggerTitle) triggerText.title = triggerTitle;
   else triggerText.removeAttribute('title');
 
-  const hasSelectable =
-    [...sel.options].some((o) => o.value.trim() !== '') && !sel.disabled;
-  trigger.disabled = !hasSelectable;
+  // Even an empty catalog can recover on the next open.
+  trigger.disabled = sel.disabled;
 
   queueOpenModelMenuSync();
   syncAllModelMenuReasoningDefaults();
