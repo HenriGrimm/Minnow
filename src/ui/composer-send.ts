@@ -10,6 +10,8 @@ import { isActiveChatStreaming } from '../chat/streaming-state';
 import { hasChatWorkToStop, stopGeneration } from '../chat/stop-generation';
 import { getActiveChat, sessionState } from '../state/sessions';
 import { chatLink, chatReadOnlyReason } from '../state/chat-relationships';
+import { findComputer } from '../api/computers';
+import { hasHostSessionToken } from '../api/session-token';
 import { getActiveComposerSurface } from './composer-surface';
 import { refreshModeSelectorDisabled } from './mode-selector';
 import { isChatAppForeground } from './chat-mount';
@@ -94,10 +96,21 @@ export function syncComposerReadOnlyState(): boolean {
     return false;
   }
   if (!notice) { notice = document.createElement('div'); notice.id = 'chatReadOnlyNotice'; notice.className = 'chat-read-only-notice'; notice.setAttribute('role', 'status'); }
-  const key = `${chat.id}:${reason}:${chat.agentConversation?.parentChatId ?? ''}`;
+  const key = `${chat.id}:${reason}:${chat.movedTo && findComputer(chat.movedTo.computerId) ? 'open' : ''}:${chat.agentConversation?.parentChatId ?? ''}`;
   if (notice.dataset.chatNotice !== key) {
     notice.dataset.chatNotice = key; notice.replaceChildren();
-    const label = document.createElement('span'); label.textContent = `Inspect only. ${reason}`; notice.append(label);
+    const label = document.createElement('span'); label.textContent = chat.movedTo ? reason : `Inspect only. ${reason}`; notice.append(label);
+    if (chat.movedTo) {
+      const action = (text: string, run: (module: typeof import('./computers/move-chat')) => Promise<void>): void => {
+        const button = document.createElement('button');
+        button.type = 'button'; button.textContent = text;
+        button.addEventListener('click', () => void import('./computers/move-chat').then(run));
+        notice!.append(button);
+      };
+      // Only this computer's own window can open another one or change where a chat lives.
+      if (findComputer(chat.movedTo.computerId)) action('Open there', module => module.openMovedChat(chat));
+      if (hasHostSessionToken()) action('Use here again', module => module.useChatHereAgain(chat));
+    }
     if (chat.agentConversation?.parentChatId) {
       const link = document.createElement('a'); link.href = chatLink(chat.agentConversation.parentChatId); link.textContent = 'Open parent';
       link.addEventListener('click', event => {

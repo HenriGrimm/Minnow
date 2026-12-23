@@ -102,9 +102,10 @@ export function startIsolatedPreviewHost() {
   return changePreviewListener(() => previewServer || bindPreviewHost('127.0.0.1', 0));
 }
 
+/** @param {boolean | string} enabled True for every interface, or the one address to answer on. */
 export function setPreviewLanAccess(enabled) {
   return changePreviewListener(async () => {
-    const host = enabled ? '0.0.0.0' : '127.0.0.1';
+    const host = typeof enabled === 'string' ? enabled : enabled ? '0.0.0.0' : '127.0.0.1';
     if (!previewPort || previewServer?.address()?.address === host) return;
     // Existing desktop pages and grants keep their origin through an address change.
     await closePreviewListener();

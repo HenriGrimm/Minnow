@@ -57,12 +57,8 @@ describe('renderToolResult codeChange badge', () => {
     const wrap = renderToolCall('save_file', rawInput);
     renderToolResult(wrap, 'Error: Tool arguments were not valid JSON.', undefined, rawInput, undefined, { showFailure: true });
 
-    const raw = wrap.querySelector('.tool-call-raw-details');
-    assert.ok(raw);
-    assert.equal(raw.open, true);
-    assert.equal(raw.querySelector('summary')?.textContent, 'Raw input and output');
-    assert.equal(raw.querySelector('.tool-call-pre--args')?.textContent, rawInput);
-    assert.match(raw.querySelector('.tool-call-pre--result')?.textContent ?? '', /not valid JSON/);
+    assert.match(wrap.querySelector('.tool-call-error')?.textContent ?? '', /not valid JSON/);
+    assert.equal(wrap.querySelector('.tool-code code')?.textContent, rawInput);
   });
 
   test('unwraps malformed input from persisted tool calls', () => {
@@ -78,7 +74,7 @@ describe('renderToolResult codeChange badge', () => {
       { showFailure: true },
     );
 
-    assert.equal(wrap.querySelector('.tool-call-pre--args')?.textContent, rawInput);
+    assert.equal(wrap.querySelector('.tool-code code')?.textContent, rawInput);
   });
 
   test('hides badge when stats are zero', () => {
@@ -104,15 +100,13 @@ describe('renderToolResult codeChange badge', () => {
         { type: 'add', text: 'new' },
       ],
     });
-    const panel = wrap.querySelector('.tool-call-diff');
+    const panel = wrap.querySelector('.tool-diff');
     assert.ok(panel);
-    assert.ok(panel.querySelector('.prompt-diff__line--remove'));
-    assert.ok(panel.querySelector('.prompt-diff__line--add'));
-    assert.equal(panel.querySelector('.prompt-diff__line--unchanged'), null);
-    assert.equal(panel.querySelector('.prompt-diff__lineno')?.textContent, '2');
-    // The diff is the card; the raw result is only reachable through the disclosure.
-    assert.ok(!wrap.querySelector('.tool-call-body > .tool-call-pre--result'));
-    assert.ok(wrap.querySelector('.tool-call-raw-details .tool-call-pre--result'));
+    assert.equal(panel.querySelector('.tool-diff__row--context .tool-diff__text')?.textContent, 'keep');
+    assert.equal(panel.querySelector('.tool-diff__row--remove .tool-diff__number')?.textContent, '2');
+    assert.equal(panel.querySelector('.tool-diff__row--add .tool-diff__text')?.textContent, 'new');
+    // "Saved" only repeats the row, so the edit stands alone.
+    assert.doesNotMatch(wrap.querySelector('.tool-call-body')?.textContent ?? '', /Saved/);
   });
 
   test('badge replaces the text outcome rather than sitting beside it', () => {
@@ -192,22 +186,67 @@ describe('renderToolCall row zones', () => {
     );
   });
 
-  test('a structured body keeps the verbatim I/O behind one disclosure', () => {
+  test('an opened call never offers a raw view', () => {
     window = setupDom();
     const wrap = renderToolCall('list_directory', { path: 'docs' });
     renderToolResult(wrap, '[dir] plans\n[file] readme.md');
-    const disclosures = wrap.querySelectorAll('.tool-call-raw-details');
-    assert.equal(disclosures.length, 1);
-    assert.equal(disclosures[0].querySelector('summary')?.textContent, 'Raw input and output');
-    assert.ok(wrap.querySelector('.tool-call-friendly'));
+    const body = wrap.querySelector('.tool-call-body');
+    assert.equal(body.querySelectorAll('details').length, 0);
+    assert.doesNotMatch(body.textContent, /raw|\[dir\]/i);
+    assert.deepEqual([...body.querySelectorAll('.tool-item')].map((row) => row.textContent), ['plans', 'readme.md']);
+    assert.ok(body.querySelector('button[aria-label="Copy this result"]'));
   });
 
-  test('tools without a structured body show output once, with no disclosure', () => {
+  test('plain text results show once, as text', () => {
     window = setupDom();
     const wrap = renderToolCall('web_search', { query: 'oklch' });
     renderToolResult(wrap, 'some results');
-    assert.ok(wrap.querySelector('.tool-call-pre--result'));
-    assert.equal(wrap.querySelectorAll('.tool-call-raw-details').length, 0);
+    assert.equal(wrap.querySelector('.tool-prose')?.textContent, 'some results');
+  });
+
+  test('a long command keeps its last lines in view and expands in place', () => {
+    window = setupDom();
+    const wrap = renderToolCall('execute_command', { command: 'npm test' });
+    const lines = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`);
+    renderToolResult(wrap, `npm test (exit 1)\n\nstdout:\n${lines.join('\n')}\n\nstderr:\n1 test failed`);
+    const output = wrap.querySelector('.tool-term__output');
+    assert.equal(wrap.querySelector('.tool-term__input')?.textContent, 'npm test');
+    assert.equal(output.textContent.split('\n').length, 12);
+    assert.match(output.textContent, /line 40$/);
+    assert.equal(wrap.querySelector('.tool-term__output--error')?.textContent, '1 test failed');
+    const more = wrap.querySelector('.tool-view-more');
+    assert.equal(more.textContent, 'Show 28 earlier lines');
+    more.click();
+    assert.equal(output.textContent.split('\n').length, 40);
+    assert.equal(more.textContent, 'Show less');
+    assert.equal(more.getAttribute('aria-expanded'), 'true');
+    more.click();
+    assert.equal(output.textContent.split('\n').length, 12);
+  });
+
+  test('JSON results read as labels and tables, never as JSON', () => {
+    window = setupDom();
+    const wrap = renderToolCall('mcp__linear__list_issues', { team: 'Harbor' });
+    renderToolResult(wrap, JSON.stringify({
+      team: 'Harbor',
+      hasNextPage: false,
+      issues: [{ id: 'HAR-1', title: 'Notes lost' }, { id: 'HAR-2', title: 'Retry sends' }],
+    }));
+    const body = wrap.querySelector('.tool-call-body');
+    assert.doesNotMatch(body.textContent, /[{}"]/);
+    assert.deepEqual([...body.querySelectorAll('.tool-data__key')].map((key) => key.textContent), ['Has next page', 'Issues']);
+    assert.equal(body.querySelectorAll('.tool-data__table tbody tr').length, 2);
+  });
+
+  test('text from outside cannot become markup or a script link', () => {
+    window = setupDom();
+    const wrap = renderToolCall('web_search', { query: 'x' });
+    renderToolResult(wrap, 'Tavily search results for "x":\n\n1. <img src=x onerror=alert(1)>\n   https://example.com/a\n   <b>hi</b>');
+    const body = wrap.querySelector('.tool-call-body');
+    assert.equal(body.querySelector('img, b'), null);
+    const link = body.querySelector('.tool-web__title');
+    assert.equal(link.getAttribute('href'), 'https://example.com/a');
+    assert.equal(link.rel, 'noopener noreferrer');
   });
 
   test('file card links the path and opens by default', () => {
@@ -229,16 +268,20 @@ describe('renderToolCall row zones', () => {
     assert.equal(details?.open, true);
   });
 
-  test('file card diff header is a clickable open link', () => {
+  test('an edit across files heads each one with a link that opens it', () => {
     window = setupDom();
     const wrap = renderToolCall('save_file', { path: 'src/wait-for-vite.mjs' });
     renderToolResult(wrap, 'Saved', undefined, undefined, {
       additions: 1,
       deletions: 0,
       path: 'src/wait-for-vite.mjs',
-      diffLines: [{ type: 'add', text: 'new line' }],
+      files: [
+        { path: 'src/a.mjs', additions: 1, deletions: 0, diffLines: [{ type: 'add', text: 'one' }] },
+        { path: 'src/b.mjs', additions: 1, deletions: 0, diffLines: [{ type: 'add', text: 'two' }] },
+      ],
     });
-    assert.ok(wrap.querySelector('.tool-call-diff__header--link'));
+    const heads = [...wrap.querySelectorAll('button.tool-diff__file')];
+    assert.deepEqual(heads.map((head) => head.getAttribute('aria-label')), ['Open src/a.mjs', 'Open src/b.mjs']);
   });
 
   test('file card shows diff on result', () => {
@@ -253,7 +296,7 @@ describe('renderToolCall row zones', () => {
         { type: 'add', text: 'new line' },
       ],
     });
-    const panel = wrap.querySelector('.tool-call-diff');
+    const panel = wrap.querySelector('.tool-diff');
     assert.ok(panel);
     assert.equal(wrap.querySelector('.tool-call-target')?.textContent, 'wait-for-vite.mjs');
     const badge = wrap.querySelector('.tool-call-code-change');
@@ -307,7 +350,7 @@ describe('renderToolCall row zones', () => {
     assert.ok(!wrap.classList.contains('tool-call-msg--fail'));
     assert.equal(wrap.querySelector('.tool-call-error'), null);
     assert.equal(wrap.querySelector('.tool-call-outcome')?.textContent, '3 anti-patterns');
-    const raw = wrap.querySelector('.tool-call-pre--result')?.textContent ?? '';
+    const raw = wrap.querySelector('.tool-call-body')?.textContent ?? '';
     assert.doesNotMatch(raw, /exited 2/);
     assert.match(raw, /3 anti-patterns found/);
   });

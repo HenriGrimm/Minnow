@@ -67,6 +67,7 @@ export const ALL_TOOL_IDS = [
   'find_files',
   'get_file_metadata',
   'present_files',
+  'show_visual',
   'git_status',
   'git_diff',
   'git_add',

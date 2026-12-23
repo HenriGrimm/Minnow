@@ -199,7 +199,7 @@ html.minnow-companion-access body > :not(#companionAccess):not(#companionReconne
   padding: 10px 14px;
   border: 1px solid var(--mn-warning-border);
   border-radius: var(--radius-md);
-  background: var(--mn-warning-soft);
+  background: linear-gradient(var(--mn-warning-soft), var(--mn-warning-soft)), var(--mn-surface-1);
   color: var(--mn-fg);
   font: 400 12.5px/1.4 var(--font-ui);
   box-shadow: var(--shadow-popover-soft);

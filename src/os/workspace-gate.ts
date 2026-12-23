@@ -17,6 +17,7 @@ import { hasViewWorkspace } from '../state/view-workspace';
 import { getAppWindowId, isAppWindowRenderer } from './app-window';
 import { openShellOverlay, shellOverlayClosed } from '../ui/shell-overlay-state';
 import { isMobileShell } from '../mobile/mode';
+import { hasComputerLaunch } from '../companion/computer-launch';
 import { markPreviewOccluder, unmarkPreviewOccluder } from '../ui/preview-occlusion';
 import { isolateModalBackground, trapTabKey } from '../ui/components/internal';
 import { isWorkspaceFolderPickerOpen } from '../ui/workspace-folder-picker';
@@ -347,6 +348,7 @@ export function shouldBlockBootOnWorkspaceGate(): boolean {
   if (isMobileShell()) return false;
   if (isPageReload()) return false;
   if (hasViewWorkspace()) return false;
+  if (hasComputerLaunch()) return false;
   return true;
 }
 
@@ -372,6 +374,9 @@ export async function beginWorkspaceGateForBoot(): Promise<{ whenChosen: Promise
       markWorkspaceGatePassedThisSession();
       if (getAppWindowId()) launchApp(getAppWindowId()!);
       else if (!window.location.hash.startsWith('#/app/')) launchApp('code');
+    } else if (hasComputerLaunch()) {
+      markWorkspaceGatePassedThisSession();
+      launchApp('code');
     }
     return null;
   }

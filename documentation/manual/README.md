@@ -24,6 +24,7 @@
 | Save a project decision or find it again | [Brain](apps/brain.md) |
 | Run a recurring check while Minnow is running | [Automations](apps/scheduler.md) |
 | Use the same chat on my phone | [Connect a device](extend/companion.md) |
+| Use Minnow on my other computers, or on a server | [Use several computers](extend/computers.md) |
 | Move my Minnow profile to another computer | [Backup and restore](reference/backup-and-restore.md) |
 | Fix a missing model, stalled chat, or broken preview | [Troubleshooting](reference/troubleshooting.md) |
 

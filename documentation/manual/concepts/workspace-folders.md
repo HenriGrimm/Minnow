@@ -8,6 +8,8 @@ One folder is the **main folder**. It gives the workspace its place in the works
 
 Choose **Open workspace** in the sidebar or use the **+** beside the tabs. Unlike **Add folder**, this keeps each project's chats, files and terminals separate. Select **Settings → Appearance → Workspace layout** to switch layouts without closing projects.
 
+On the New chat screen, select the workspace name under the heading to start the chat in another project. The menu lists open workspaces and recent ones, and **Open workspace…** opens a folder that isn't listed.
+
 - **Integrated** groups chats by workspace and lists started Leads together. Select a workspace name to keep using the current app in that project, or choose a conversation to open it in Code. Select the icon beside a project to collapse or expand its chats.
 - **Tabs** remembers each project's app independently. Middle-click a tab to close it. In either layout, use **Ctrl+Alt+Page Up/Page Down** (Mac: **Cmd+Option+Page Up/Page Down**) to switch projects.
 

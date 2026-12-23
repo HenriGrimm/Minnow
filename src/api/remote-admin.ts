@@ -46,6 +46,8 @@ export interface AnywhereStatus {
 export interface RemoteStatus {
   lan: LanStatus;
   anywhere: AnywhereStatus;
+  /** Keep this computer awake, while plugged in, for the devices that use it. */
+  stayAwake?: boolean;
 }
 
 export interface ConnectSession {
@@ -112,6 +114,10 @@ export async function setLanEnabled(enabled: boolean): Promise<RemoteStatus> {
 
 export async function setAnywhere(enabled: boolean, opts: { funnel?: boolean } = {}): Promise<RemoteStatus> {
   return json(await post('/api/remote/anywhere', { enabled, ...opts }), 'Could not change Anywhere access');
+}
+
+export async function setStayAwake(enabled: boolean): Promise<void> {
+  await json(await post('/api/remote/stay-awake', { enabled }), 'Could not save this setting');
 }
 
 export async function logoutAnywhere(): Promise<RemoteStatus> {

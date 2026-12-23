@@ -10,7 +10,7 @@
         "Find the steps for what you want to do"
       ],
       "section": "Overview",
-      "hash": "bfc9bd636ad8b057cd58b75a50ed8f54b92f8127ae2e4e72934bae85031cc2d3"
+      "hash": "f93c2c041bfe4bc8e852b9b6d10ea5bff72da7d76463fa770ad92222c0aad533"
     },
     {
       "path": "documentation/manual/get-started/install.md",
@@ -74,7 +74,7 @@
         "Decide on an approval"
       ],
       "section": "Core concepts",
-      "hash": "c138ad02c7b36501ce8ad68d42c24ca34b072660448b3980f5f3e9d0faaf3406"
+      "hash": "de90f4976aca658bc339ce385c6a9ef7307f73248782656043f427a93f457c25"
     },
     {
       "path": "documentation/manual/concepts/context-and-memory.md",
@@ -95,12 +95,13 @@
         "Give the agent enough to start",
         "Intervene while a run is active",
         "Check context during a turn",
+        "Ask for a chart or diagram",
         "See what the agent checked",
         "Recover after a failed turn",
         "Return to earlier work"
       ],
       "section": "Chat",
-      "hash": "269cc168b8a3157d62c392a0b9a31f8fcfef83c32424bba3270e9cd197be47b0"
+      "hash": "d421bf516cd7d7f5d3a1b4dcdc3f4735e3467fc53625947ccde1da9dbaca000f"
     },
     {
       "path": "documentation/manual/chat/persistent-agent-chats.md",
@@ -120,12 +121,13 @@
       "summary": "Type / at the start of an empty composer, then choose a skill or command from the menu. Continue with the exact task and relevant file or issue. Use the picker to see what is installed. Workflow skills Skill Use it to Example /ask Investigate with a read only turn /ask What invok",
       "headings": [
         "Workflow skills",
+        "Test a product as its customers",
         "Work toward a goal",
         "Run a loop or a follow-up",
         "Install or write a skill"
       ],
       "section": "Chat",
-      "hash": "77b3cbb896ec5399ccf3ca49db4c15579d5defa9a9986fcca14607aa6a8e40ce"
+      "hash": "e4205ab2d2e02da03503602bba41608b1f8bca20327dc3892c46ee58993bbef0"
     },
     {
       "path": "documentation/manual/chat/factory.md",
@@ -443,7 +445,7 @@
         "Limits"
       ],
       "section": "Core concepts",
-      "hash": "bae1b0dd53bfcd969ba433083b475d9e8e5dbee1dae0dad524bb12908cba4de0"
+      "hash": "e4a4d08d455c5e598d79fa530a95b785111b230057548ec1c699faebe3a00241"
     },
     {
       "path": "documentation/manual/chat/screen-recordings.md",
@@ -472,6 +474,20 @@
       ],
       "section": "Chat",
       "hash": "be0eba4dd64241ba6be18276d7df2b93c62d81a81ed5d01d9f2137e45d2b9149"
+    },
+    {
+      "path": "documentation/manual/extend/computers.md",
+      "title": "Use several computers",
+      "summary": "Connect your computers once, then see and continue their chats from any of them. Chats, files and agents stay on the computer they run on. Nothing is stored in a cloud service. Connect two computers 1. On the computer you want to reach, open Settings → General → Devices → Connect",
+      "headings": [
+        "Connect two computers",
+        "See and start chats",
+        "Continue a chat on another computer",
+        "Run Minnow on a server",
+        "Remove a computer"
+      ],
+      "section": "Extend Minnow",
+      "hash": "ff41cb47307d2706c36da18e432234a0ff4bda96147a410b1f8c6a59cdcecc03"
     }
   ]
 }

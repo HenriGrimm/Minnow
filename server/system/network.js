@@ -38,6 +38,11 @@ export function rankLanAddress(addr) {
   return 50;
 }
 
+/** The one address `minnow serve` answers on at home, or '' when every address here is public. */
+export function pickPrivateAddress(addresses = listLanAddresses()) {
+  return addresses.find(address => rankLanAddress(address) !== 50 && rankLanAddress(address) !== 90) ?? '';
+}
+
 /**
  * List non-internal IPv4 LAN addresses (excludes loopback and link-local).
  * Best companion targets are first so pairing QR codes pick a phone-reachable IP.

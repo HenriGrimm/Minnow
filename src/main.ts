@@ -19,7 +19,7 @@ import './styles/voice.css';
 import './styles/branch-picker.css';
 import './styles/thoughts.css';
 import './styles/code-change-strip.css';
-import './styles/tool-call-diff.css';
+import './styles/tool-call-detail.css';
 import './styles/input.css';
 import './styles/code-ref-link.css';
 import './styles/chat-link-chips.css';
@@ -147,6 +147,7 @@ import {
 import {
   renderSidebar,
   scheduleRenderSidebar,
+  subscribeSidebarRender,
   syncModelSelectForActiveChat,
 } from './ui/sidebar';
 import { bootstrapActiveChatOpenedTimestamp } from './ui/chat-item-dot';
@@ -203,6 +204,7 @@ import { initElectronTrayBridge } from './electron-tray-bridge';
 import { installAppDialogs } from './ui/app-dialog';
 import { createPaintThrottle } from './ui/paint-throttle';
 import { initializeCompanionAccess } from './companion/bootstrap';
+import { finishComputerLaunch, hasComputerLaunch } from './companion/computer-launch';
 import { applyMobileShellRootClass, isMobileShell } from './mobile/mode';
 import { registerShellServiceWorker } from './boot/service-worker';
 
@@ -331,6 +333,8 @@ export async function initApp(): Promise<void> {
     initComposerReasoningEffort();
     const { initComposerRunTarget } = await import('./ui/composer-run-target');
     initComposerRunTarget();
+    const { initRunOn } = await import('./ui/computers/run-on');
+    initRunOn(subscribeSidebarRender);
     initWorkAgentDevUi();
     // Model chip lives in the trail; mount before compact parks Tools out of that row.
     initComposerModelTriggers();
@@ -632,7 +636,7 @@ async function startApp(): Promise<void> {
         hash === '#/' ||
         hash === '#/desktop' ||
         hash.startsWith('#/app/'));
-    if (bootToWorkspacePicker) {
+    if (bootToWorkspacePicker && !hasComputerLaunch()) {
       // Phones follow the computer's current workspace instead of picking one.
       window.location.replace(isMobileShell() ? '#/app/code/chat' : '#/workspaces');
     }
@@ -648,6 +652,7 @@ async function startApp(): Promise<void> {
   initWindowClosePromptBridge();
   initElectronTrayBridge();
   await initApp();
+  await finishComputerLaunch();
   // A newly hosted view must finish booting its own workspace before an
   // incoming app or Lead selection can safely override the startup route.
   if (hasViewWorkspace() && !isAppWindowRenderer()) {

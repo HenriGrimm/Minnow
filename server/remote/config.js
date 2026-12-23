@@ -1,6 +1,6 @@
 /**
  * Persisted remote-access settings in config.json:
- *   server.remote = { lan: { enabled, port }, anywhere: { enabled, funnel } }
+ *   server.remote = { lan: { enabled, port }, anywhere: { enabled, funnel }, stayAwake }
  * The legacy `server.networkAccess: 'lan'` (restart-based LAN mode) migrates to
  * `lan.enabled` once.
  */
@@ -14,6 +14,7 @@ export const DEFAULT_LAN_PORT = 9480;
  * @typedef {{
  *   lan: { enabled: boolean, port: number },
  *   anywhere: { enabled: boolean, funnel: boolean },
+ *   stayAwake: boolean,
  * }} RemoteConfig
  */
 
@@ -50,6 +51,7 @@ export function resolveRemoteConfig(meta) {
       enabled: remote?.anywhere?.enabled === true,
       funnel: remote?.anywhere?.funnel !== false,
     },
+    stayAwake: remote?.stayAwake === true,
   };
 }
 
@@ -61,7 +63,7 @@ export async function readRemoteConfig() {
 /**
  * Merge a patch into server.remote and keep the legacy field in sync so older
  * readers (and downgrades) see the same home-network state.
- * @param {{ lan?: Partial<RemoteConfig['lan']>, anywhere?: Partial<RemoteConfig['anywhere']> }} patch
+ * @param {{ lan?: Partial<RemoteConfig['lan']>, anywhere?: Partial<RemoteConfig['anywhere']>, stayAwake?: boolean }} patch
  * @returns {Promise<RemoteConfig>}
  */
 export async function writeRemoteConfig(patch) {
@@ -72,6 +74,7 @@ export async function writeRemoteConfig(patch) {
     const next = {
       lan: { ...resolved.lan, ...(patch.lan ?? {}) },
       anywhere: { ...resolved.anywhere, ...(patch.anywhere ?? {}) },
+      stayAwake: patch.stayAwake ?? resolved.stayAwake,
     };
     result = next;
     const server = /** @type {any} */ (meta).server && typeof /** @type {any} */ (meta).server === 'object'

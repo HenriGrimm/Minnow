@@ -18,7 +18,7 @@ export function groupWorkedToolRows(rows: HTMLElement[]): HTMLElement[] {
     if (batch !== first) first.before(batch);
     if (first.dataset.historyIndex != null) batch.dataset.historyIndex = first.dataset.historyIndex;
     batch.dataset.turnKind = 'assistant-tools';
-    for (const tool of tools) tool.classList.remove('chat-work-hidden', 'chat-step', 'chat-step--joined', 'chat-step--continued');
+    for (const tool of tools) tool.classList.remove('chat-work-hidden', 'chat-step', 'chat-step--continued');
     batch.querySelector('.tool-call-batch__body')!.append(...tools);
     for (const row of pending) if (row !== batch && row.matches('.tool-call-batch')) row.remove();
     syncToolCallBatch(batch as HTMLDetailsElement);

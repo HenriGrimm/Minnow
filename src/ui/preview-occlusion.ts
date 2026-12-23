@@ -104,8 +104,27 @@ export function createPreviewOcclusionTracker(options: PreviewOcclusionTrackerOp
   const ObserverCtor: typeof MutationObserver | undefined =
     (view as (Window & typeof globalThis) | null)?.MutationObserver ?? globalThis.MutationObserver;
 
+  /** Overlays among the nodes a change touched. Reading the live collection instead would walk the whole page per change. */
+  const changedOverlays = (records: MutationRecord[]): Set<Element> => {
+    const found = new Set<Element>();
+    for (const record of records) {
+      if (record.type === 'attributes') {
+        const target = record.target as Element;
+        if (target.classList?.contains(PREVIEW_OCCLUDER_CLASS)) found.add(target);
+        continue;
+      }
+      for (const node of record.addedNodes) {
+        if (node.nodeType !== 1 || !node.isConnected) continue;
+        const element = node as Element;
+        if (element.classList.contains(PREVIEW_OCCLUDER_CLASS)) found.add(element);
+        for (const inner of element.getElementsByClassName(PREVIEW_OCCLUDER_CLASS)) found.add(inner);
+      }
+    }
+    return found;
+  };
+
   /** Observe new overlays and drop departed ones; true when the tracked set changed. */
-  const trackElements = (): boolean => {
+  const trackElements = (candidates: Iterable<Element>): boolean => {
     let changed = false;
     for (const [element, observer] of elementObservers) {
       if (element.isConnected && element.classList.contains(PREVIEW_OCCLUDER_CLASS)) continue;
@@ -115,7 +134,7 @@ export function createPreviewOcclusionTracker(options: PreviewOcclusionTrackerOp
       changed = true;
     }
     if (!ObserverCtor) return changed;
-    for (const element of Array.from(overlays)) {
+    for (const element of candidates) {
       if (elementObservers.has(element)) continue;
       const observer = new ObserverCtor(() => {
         rects.delete(element);
@@ -145,10 +164,10 @@ export function createPreviewOcclusionTracker(options: PreviewOcclusionTrackerOp
       structuralObserver = new ObserverCtor((records) => {
         // Reused panels gain their marker on open without being reinserted.
         // Ignore unrelated class/style churn (including frame-cache updates).
-        const membershipChanged = trackElements();
+        const membershipChanged = trackElements(changedOverlays(records));
         const relevant = records.some((record) => {
           const target = record.target as Element;
-          return target.nodeType === 1 && Array.from(overlays).some((overlay) =>
+          return target.nodeType === 1 && Array.from(elementObservers.keys()).some((overlay) =>
             overlay === target || target.contains(overlay));
         });
         if (membershipChanged || relevant) {
@@ -161,7 +180,7 @@ export function createPreviewOcclusionTracker(options: PreviewOcclusionTrackerOp
         attributeFilter: ['class', 'style', 'hidden', 'data-occluder-kind'],
       });
     }
-    trackElements();
+    trackElements(Array.from(overlays));
     view?.addEventListener('resize', onResize);
     doc.addEventListener?.('scroll', onResize, true);
     doc.addEventListener?.('transitionend', onResize, true);

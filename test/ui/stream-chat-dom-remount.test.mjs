@@ -210,6 +210,25 @@ describe('stream-chat-dom remount', { concurrency: false }, () => {
     assert.equal(area?.querySelectorAll('.stream-status').length, 0);
   });
 
+  test('a live row that is already mounted is kept, not redrawn', () => {
+    setupDom();
+    const streaming = createEmptyChatObject('');
+    streaming.id = 'chat-streaming';
+    streaming.history.push({ role: 'user', content: 'hello' });
+    setSessionStateForTests({ version: 2, activeId: streaming.id, sidebarCollapsed: false, chats: [streaming] });
+    appState.setStreaming(true, streaming.id);
+    const live = document.createElement('div');
+    live.className = 'msg assistant';
+    live.dataset.streamPhase = 'streaming';
+    document.getElementById('chatArea').append(live);
+    let remounts = 0;
+    registerStreamDomRemount(streaming.id, () => { remounts++; });
+    remountStreamDomForChat(streaming.id);
+    assert.equal(remounts, 0);
+    assert.equal(document.querySelectorAll('.msg.assistant').length, 1);
+    assert.ok(live.isConnected);
+  });
+
   test('remountStreamDomForChat without a listener does not insert an orphan caret row', () => {
     setupDom();
     const streaming = createEmptyChatObject('');

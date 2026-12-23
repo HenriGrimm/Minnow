@@ -52,6 +52,7 @@ export const LEGACY_ENGINE_READ_ONLY = 'This chat ran on the retired renderer en
 
 export function chatReadOnlyReason(chat: Chat): string | null {
   if (chat.kind === 'expert' || chat.kind === 'expert-lab') return 'Experts has been retired. This saved transcript is read-only.';
+  if (chat.movedTo) return `This chat continues on ${chat.movedTo.name}.`;
   const relation = chat.agentConversation;
   if (!relation) {
     // Every chat runs on the server engine; history from the retired renderer engine is kept, read-only.
@@ -68,7 +69,7 @@ export function chatReadOnlyReason(chat: Chat): string | null {
 }
 
 export function supportsManagedHistoryMutation(chat: Chat): boolean {
-  return chat.chatCommandVersion === 1 && !chat.agentConversation && !isGraphiteSideChat(chat);
+  return chat.chatCommandVersion === 1 && !chat.movedTo && !chat.agentConversation && !isGraphiteSideChat(chat);
 }
 
 export const CANONICAL_HISTORY_HINT = 'This conversation keeps its saved history. Send a new message to continue.';

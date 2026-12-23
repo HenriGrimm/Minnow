@@ -14,6 +14,8 @@ import { createShotGrid } from '../ui/chat-screenshots';
 import { chatScreenshot } from './lead-images';
 import { highlightCodeElement } from './highlighter';
 import { applyMarkdownHeadingIds, decorateRenderedMarkdown, hardenMarkdownAnchors, initMarkdownLinkRouting, markdownWorkspaceFor, normalizeMarkedFileHref } from './links';
+import { fadeStreamedText } from './stream-fade';
+import { wrapMarkdownTables } from './tables';
 import { ASSISTANT_RENDER_DEBOUNCE_MS } from '../constants';
 import {
   assistantRenderDebounceTimer,
@@ -264,6 +266,7 @@ function renderFull(
   const template = document.createElement('template');
   template.innerHTML = clean;
   authenticateScreenshotImages(template.content, bubble);
+  wrapMarkdownTables(template.content);
   bubble.replaceChildren(template.content);
   applyDataLangAttributes(bubble);
   highlightCodeBlocks(bubble);
@@ -344,6 +347,7 @@ function renderIncremental(
     const wrapEl = template.content.querySelector('[data-mn-md-wrap]');
     const sourceRoot: ParentNode = wrapEl ?? template.content;
     authenticateScreenshotImages(sourceRoot, bubble);
+    wrapMarkdownTables(sourceRoot);
     state.headingBases.push(applyMarkdownHeadingIds(sourceRoot, state.headingCounts));
     hardenMarkdownAnchors(sourceRoot);
     const children = Array.from(sourceRoot.childNodes).filter((n) => {
@@ -551,6 +555,7 @@ export function flushAssistantBubbleRender(
     streaming: true,
     streamCursor: pendingCursor,
   });
+  fadeStreamedText(bubble);
   if (paintOptions?.announce !== false) announceStreamingProse(pendingMarkdown);
   if (paintOptions?.onPaint) {
     paintOptions.onPaint();

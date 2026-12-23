@@ -82,6 +82,7 @@ import {
 } from '../tools/code-tools.js';
 import { toolMemoryForget, toolMemoryRead, toolMemorySave, toolMemorySearch } from '../tools/memory-tools.js';
 import { toolPresentFiles } from '../tools/present-files.js';
+import { toolShowVisual } from '../tools/show-visual.js';
 import {
   extractWorkspaceDocumentText,
   toolReadDocument,
@@ -1601,6 +1602,7 @@ const SERVER_TOOL_HANDLERS = {
   find_files: toolFindFiles,
   get_file_metadata: toolGetFileMetadata,
   present_files: toolPresentFiles,
+  show_visual: toolShowVisual,
   git_status: toolGitStatus,
   git_diff: toolGitDiff,
   git_log: toolGitLog,

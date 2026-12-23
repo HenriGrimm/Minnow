@@ -12,7 +12,7 @@ test('the lean core is immediately callable only when authorized', () => {
     'load_skill', 'read_file', 'list_directory', 'grep', 'find_files',
     'apply_patch', 'save_file', 'replace_text_in_file', 'execute_command',
     'read_command_log', 'stop_command', 'todo_write', 'ask_question',
-    'spawn_sub_agent', 'fetch_web_content',
+    'spawn_sub_agent', 'show_visual', 'fetch_web_content',
     'browser_navigate', 'browser_snapshot', 'browser_screenshot',
     'browser_click', 'browser_fill', 'browser_eval', 'browser_batch',
   ];

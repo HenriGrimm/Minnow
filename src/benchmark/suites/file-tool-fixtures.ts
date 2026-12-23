@@ -27,6 +27,7 @@ const FILE_TOOL_MIDDLE_ORDER = [
   'list_directory',
   'get_file_metadata',
   'present_files',
+  'show_visual',
   'find_files',
   'create_pdf',
   'create_spreadsheet',
@@ -121,6 +122,11 @@ const FILE_FIXTURE_OVERRIDES: Record<string, ToolFixture> = {
     prompt: `Use present_files to show ${BENCHMARK_FIXTURE_FILE} to the user. Call the tool only.`,
     expectArgs: (a) => Array.isArray(a.files) && a.files.some((file: { path?: string }) => file.path === BENCHMARK_FIXTURE_FILE),
     verifyExec: (result) => result.includes('"kind":"presented-files"') && result.includes('fixture.txt'),
+  },
+  show_visual: {
+    prompt: 'Use show_visual to draw a two-bar chart titled "Bench" as inline SVG. Call the tool only.',
+    expectArgs: (a) => typeof a.title === 'string' && typeof a.html === 'string',
+    verifyExec: (result) => result.includes('"kind":"chat-visual"'),
   },
   find_files: {
     prompt: `Use find_files with pattern "**/fixture.txt" under ${BENCHMARK_FIXTURE_DIR}. Call the tool only.`,

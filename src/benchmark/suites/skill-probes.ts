@@ -186,6 +186,13 @@ export function divide(a: number, b: number) {
     passKind: 'regex',
     pattern: /factory\/checks|acceptance checks|failing checks|re-run.*gates/i,
   },
+  'customer-test': {
+    skillId: 'customer-test',
+    prompt:
+      'Three customer tests of my app found 60 problems between them. Before you file anything on GitHub, how will you turn them into issues?',
+    passKind: 'regex',
+    pattern: /group|merge|combine|checklist/i,
+  },
   'refactor-safe': {
     skillId: 'refactor-safe',
     prompt:

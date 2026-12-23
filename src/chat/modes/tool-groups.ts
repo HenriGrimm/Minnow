@@ -24,6 +24,7 @@ export const TOOL_GROUP_IDS = {
     'find_files',
     'get_file_metadata',
     'present_files',
+    'show_visual',
     'grep',
   ],
   'files-write': [
