@@ -1,6 +1,19 @@
 import '../styles/cli-account-usage.css';
-import { AGENT_CLI_USAGE_NAMES, fetchAgentCliAccountUsage, type AgentCliAccountUsage, type AgentCliKind } from '../models/agent-clis';
+import { AGENT_CLI_USAGE_NAMES, agentCliUsageKind, fetchAgentCliAccountUsage, type AgentCliAccountUsage, type AgentCliKind } from '../models/agent-clis';
 import { isRenderIdle, subscribeRenderIdle } from '../boot/render-idle';
+import { isChatRunningRemotely } from '../chat/remote-turn-state';
+import { sessionState } from '../state/sessions';
+
+const LIVE_POLL_MS = 10_000;
+const IDLE_POLL_MS = 60_000;
+
+function hasRunningChat(kind: AgentCliKind): boolean {
+  return sessionState?.chats.some(chat => {
+    const execution = chat.agentExecution;
+    return (execution?.status === 'running' || isChatRunningRemotely(chat.id))
+      && agentCliUsageKind(execution?.resolvedModel?.providerId ?? execution?.modelSelection?.providerId ?? chat.providerId) === kind;
+  }) ?? false;
+}
 
 export interface AccountUsageView {
   root: HTMLElement;
@@ -61,6 +74,8 @@ export function createAccountUsageView(
   let active = false;
   let controller: AbortController | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let nextCheck = 0;
+  let wasRunning = false;
   let unsubscribe: (() => void) | undefined;
   const visible = (): boolean => !isRenderIdle() && root.isConnected && (options.visible?.() ?? true);
 
@@ -112,6 +127,7 @@ export function createAccountUsageView(
 
   async function refresh(force = false): Promise<void> {
     if (!active || controller || (!force && !visible())) return;
+    nextCheck = Date.now() + IDLE_POLL_MS;
     const requestController = new AbortController();
     controller = requestController;
     render();
@@ -136,10 +152,15 @@ export function createAccountUsageView(
   function poll(): void {
     timer = setTimeout(() => {
       if (!active) return;
-      if (visible()) void refresh();
-      render();
+      if (visible()) {
+        // Check local observations during a turn without bypassing the
+        // server's provider cache, probe admission or Retry-After.
+        const running = hasRunningChat(kind);
+        if (running || wasRunning || Date.now() >= nextCheck) void refresh();
+        wasRunning = running;
+      }
       poll();
-    }, 60_000);
+    }, LIVE_POLL_MS);
   }
   refreshButton.addEventListener('click', () => void refresh(true));
   render();

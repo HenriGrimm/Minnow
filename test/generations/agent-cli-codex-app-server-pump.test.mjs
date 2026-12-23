@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createGenerationState, cancel } from '../../server/generations/store.js';
 import { pumpCodexAppServer } from '../../server/generations/codex-app-server/pump.js';
 import { pumpAgentCliUpstream } from '../../server/generations/agent-cli/pump.js';
-import { __setCodexInvocationForTests, shutdownCodexSessions, codexSessionStats } from '../../server/generations/codex-app-server/manager.js';
+import { __setCodexInvocationForTests, shutdownCodexSessions, codexSessionStats, getCodexSession, codexSessionKey } from '../../server/generations/codex-app-server/manager.js';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
 import { getAgentCliOutput } from '../../server/generations/agent-cli/output.js';
 import { runTurn, createMemoryTranscriptStore } from '../../server/runner/index.js';
@@ -150,12 +150,24 @@ async function generate(messages, overrides = {}, settings = {}) {
     body: { model: 'fixture', stream: true, messages, tools, ...overrides } }); states.push(state);
   const pump = settings.providerEntry ? pumpAgentCliUpstream : pumpCodexAppServer;
   const run = pump({ state, runtime: { profile: { agentCli: { kind: 'codex', sessionMode: 'replay', maxConcurrent: 1, ...settings.agentCli } }, secrets: {} },
+    reportUsage: settings.reportUsage,
     candidate: { providerId: 'codex-cli', modelId: 'fixture' }, index: 0, idleMs: 1000, maxMs: 5000, canFailover: settings.canFailover === true });
   if (settings.abort) setTimeout(() => cancel(state), settings.abortAfterMs ?? 100);
   await run;
   const wire = Buffer.concat(state.chunks).toString();
   return { state, wire, rows: wire.split('\n\n').filter(row => row.startsWith('data: {')).map(row => JSON.parse(row.slice(6))) };
 }
+test('Codex account notifications survive the gap between generations while a tool is running', async () => {
+  setup([{ calls: [{ id: 'read', name: 'mn_tool_0' }] }]);
+  const reports = [];
+  const { state } = await generate([{ role: 'user', content: 'Read.' }], {}, { reportUsage: data => reports.push(data) });
+  const session = getCodexSession(codexSessionKey(state, { providerId: 'codex-cli' }));
+  assert.ok(session.waiting);
+  await session.rpc.request('fixture/quota', { primary: { usedPercent: 38, windowDurationMins: 300 } });
+  assert.equal(reports[0]?.windows[0].usedPercent, 38);
+  assert.equal(processes, 1);
+});
+
 test('ten matching follow-ups reuse one process and stream snapshots without duplicates', async () => {
   setup(Array.from({ length: 11 }, () => ({ text: 'Hello.', deltas: ['Hel', 'lo.'] })));
   const messages = [{ role: 'user', content: 'Start.' }];

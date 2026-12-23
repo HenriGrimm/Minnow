@@ -371,6 +371,35 @@ describe('agent CLI model routes', () => {
     assert.equal(await resolveServerModelContextLimit(model), 200_000);
   });
 
+  test('Claude usage overlays newer live windows on a ready cache without another provider request', async t => {
+    const keys = ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL',
+      'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'];
+    for (const key of keys) {
+      const previous = process.env[key];
+      t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+      delete process.env[key];
+    }
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = 'fixture-live-account';
+    await httpRequest(baseUrl, 'PUT', '/api/models/agent-clis/claude/settings', { clearCliToken: true });
+    const reset = new Date(Date.now() + 3600_000).toISOString();
+    const probe = t.mock.method(globalThis, 'fetch', async () => Response.json({
+      five_hour: { utilization: 20, resets_at: reset }, seven_day: { utilization: 10 },
+    }));
+    const url = '/api/models/agent-clis/claude/usage';
+    const first = (await httpRequest(baseUrl, 'GET', url)).json.usage;
+    assert.equal(first.status, 'ready');
+    const context = await allowanceContext('claude-code-cli', 'sonnet');
+    const tracker = await getAllowanceTracker();
+    const at = Date.parse(first.fetchedAt) + 100;
+    t.mock.method(tracker, 'now', () => at);
+    tracker.observeCliUsage(context, { windows: [{ ...first.windows[0], usedPercent: 42, resetsAt: null }] });
+    const live = (await httpRequest(baseUrl, 'GET', url)).json.usage;
+    assert.equal(live.status, 'ready');
+    assert.deepEqual(live.windows, [{ ...first.windows[0], usedPercent: 42 }, first.windows[1]]);
+    assert.equal(Date.parse(live.fetchedAt), at);
+    assert.equal(probe.mock.callCount(), 1);
+  });
+
   test('Claude usage 429 exposes native measurements and a confirmed reset only for the current login', async t => {
     const keyNames = ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL',
       'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX', 'CLAUDE_CODE_USE_FOUNDRY'];

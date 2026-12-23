@@ -35,7 +35,7 @@ function onEvent(session, event) {
   const p = event.params ?? {};
   if (session.closed) return;
   if (event.method === 'account/rateLimits/updated') {
-    if (!session.round?.finished) session.round?.reportUsage?.(normalizeCodexUsage(p));
+    session.reportUsage?.(normalizeCodexUsage(p));
     return;
   }
   if (p.threadId !== session.threadId) return;
@@ -271,8 +271,10 @@ async function pumpCodexAppServerRound({ state, runtime, candidate, index, idleM
     const metrics = { queue_ms: admittedAt - startedAt, initialization_ms: initializedAt - admittedAt, warm: session.method === 'reused' };
     let resolveRound, publishNativeCompletion;
     const done = new Promise(resolve => { resolveRound = resolve; });
+    // Account notifications belong to the native turn, including the gap
+    // while Minnow runs a tool and there is no current generation.
+    session.reportUsage = reportUsage;
     round = {
-      reportUsage,
       generationId: state.id, calls: [], content: '', reasoning: '', emitted: false, finished: false, idleTimer: null, batchTimer: null, batchStartedAt: null, handoffReady: false, bytes: 0,
       choose() { if (!this.emitted) { this.emitted = true; noteGenerationCandidateChosen(state, { ...candidate, index }); } },
       activity() {
@@ -302,6 +304,7 @@ async function pumpCodexAppServerRound({ state, runtime, candidate, index, idleM
       async finish(reason, error) {
         if (this.finished) return;
         this.finished = true; clearTimeout(this.idleTimer); clearTimeout(this.batchTimer);
+        if (reason !== 'tool_calls') session.reportUsage = null;
         if (nativePolicy) {
           try {
             if (!error && !controller.signal.aborted && reason === 'tool_calls') {

@@ -1679,8 +1679,10 @@ account quota snapshots; `refresh=1` requests an early refresh subject to backof
 `server/models/agent-cli-usage.js` coalesces reads and caches by hashed login and
 provider configuration in memory for one minute. Failed checks use exponential
 backoff and respect the provider's Retry-After. Same-account measurements remain
-explicitly stale for up to one hour. Claude rate-limit events and Codex account
-notifications provide additional measurements during a usage-check outage.
+explicitly stale for up to one hour. Newer Claude rate-limit events and Codex
+account notifications update individual windows even on a ready cache hit.
+Codex keeps reporting during tool handoffs. A busy native turn defers the
+exclusive probe for ten seconds without increasing provider failure backoff.
 The existing allowance tracker provides confirmed refusals and known reset times,
 including across restart. A provider reset and the next usage check are shown
 separately. Sign-out and account changes discard measurements. No usage snapshots
@@ -1715,7 +1717,9 @@ and offers a copy action if opening the browser fails.
 
 `src/ui/cli-account-usage.ts` shares quota rendering and refresh lifecycle between
 Models → Subscriptions and the Code composer usage popover. The composer uses the selected
-chat's provider binding and clears the prior account view when it changes. Polls
+chat's provider binding and clears the prior account view when it changes. Visible
+views check local snapshots every ten seconds during matching managed turns,
+without forcing provider probes, and otherwise poll once a minute. Polls
 pause when the surface/window is hidden; teardown aborts pending renderer reads.
 Measurements remain separate from the chat token ledger and CLI per-turn cost.
 Coverage: `test/models/agent-cli-usage.test.mjs`, the CLI API/client suites, and

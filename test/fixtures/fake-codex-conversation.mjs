@@ -66,6 +66,10 @@ createInterface({ input: process.stdin }).on('line', async line => {
   }
   const respond = result => send({ id: row.id, result });
   if (row.method === 'initialize') respond({ userAgent: 'minnow/0.153.4' });
+  else if (row.method === 'fixture/quota') {
+    event('account/rateLimits/updated', { rateLimits: p });
+    respond({});
+  }
   else if (row.method === 'initialized') return;
   else if (row.method === 'thread/start') { const id = `thread-${++thread}`; histories.set(id, []); turns.set(id, []); save(id); respond({ thread: { id } }); }
   else if (row.method === 'thread/read') {
