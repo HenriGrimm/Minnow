@@ -204,7 +204,7 @@ class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
     for (const view of this.views) {
       const selected = view === this.active;
       if (selected) view.fit();
-      view.contentView.setVisible(selected);
+      view.setVisible(selected);
       view.webContents.send(channels.WORKSPACE_DECK, state);
       view.webContents.send(channels.WINDOW_VISIBILITY_CHANGED, selected && this.win.isVisible() && !this.win.isMinimized());
     }
@@ -240,7 +240,7 @@ class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
     });
     const view = new WorkspaceOwner(this.win, folder, child);
     this.add(view);
-    view.contentView.setVisible(view === this.active);
+    view.setVisible(view === this.active);
     this.win.contentView.addChildView(view.contentView);
     view.fit();
     const wc = view.webContents;

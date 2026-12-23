@@ -24,6 +24,12 @@ export class WorkspaceOwner extends EventEmitter {
   getBounds() { return this.host.getBounds(); }
   isDestroyed() { return this.host.isDestroyed() || this.webContents.isDestroyed(); }
   isVisible() { return this.host.isVisible() && this.contentView.getVisible(); }
+  setVisible(visible: boolean) {
+    // Hiding the parent hides its pixels, but Electron on Windows still tests
+    // the renderer's drag regions over other workspaces and docked DevTools.
+    this.renderer.setVisible(visible);
+    this.contentView.setVisible(visible);
+  }
   isMinimized() { return this.host.isMinimized(); }
   /** A close received during boot must still run the renderer's draft guard. */
   whenReady(): Promise<boolean> {

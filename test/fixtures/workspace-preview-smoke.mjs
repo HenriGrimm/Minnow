@@ -40,9 +40,9 @@ app.whenReady().then(async () => {
   guest.setVisible(true);
   await paint(guest, 'blue');
   await expectColor(win, 'ff0000', 'preview after overlay');
-  owner.contentView.setVisible(false);
+  owner.setVisible(false);
   await expectColor(win, 'ffffff', 'inactive workspace');
-  owner.contentView.setVisible(true);
+  owner.setVisible(true);
   await expectColor(win, 'ff0000', 'reactivated workspace');
   app.quit();
 }).catch(error => {
