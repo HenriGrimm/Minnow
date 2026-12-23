@@ -577,6 +577,7 @@ const NORMALIZED_GITHUB_KEYS: ReadonlySet<string> = new Set([
   'repo',
   'syncedAt',
   'remoteUpdatedAt',
+  'remoteFieldsHash',
   'localUpdatedAt',
   'localChangedAt',
 ]);
@@ -603,6 +604,9 @@ function parseIssueGithubLink(raw: unknown): IssueGithubLink | null {
   if (typeof row.remoteUpdatedAt === 'number' && Number.isFinite(row.remoteUpdatedAt)) {
     out.remoteUpdatedAt = row.remoteUpdatedAt;
   }
+  if (typeof row.remoteFieldsHash === 'string' && /^[a-f0-9]{64}$/.test(row.remoteFieldsHash)) {
+    out.remoteFieldsHash = row.remoteFieldsHash;
+  }
   if (typeof row.localUpdatedAt === 'number' && Number.isFinite(row.localUpdatedAt)) {
     out.localUpdatedAt = row.localUpdatedAt;
   }
@@ -616,6 +620,8 @@ const NORMALIZED_COMMENT_KEYS: ReadonlySet<string> = new Set([
   'id',
   'githubSource',
   'githubPosts',
+  'githubDeliveries',
+  'githubOriginalBody',
   'authorKind',
   'author',
   'body',
@@ -651,6 +657,11 @@ function parseIssueComment(raw: unknown): IssueComment | null {
   if (typeof row.githubSource === 'string' && row.githubSource) out.githubSource = row.githubSource;
   else if (Array.isArray(row.githubPosts) && row.githubPosts.every(source => typeof source === 'string')) {
     out.githubPosts = [...row.githubPosts];
+    if (typeof row.githubOriginalBody === 'string') out.githubOriginalBody = row.githubOriginalBody;
+    if (Array.isArray(row.githubDeliveries)) {
+      out.githubDeliveries = row.githubDeliveries.filter(d => d && out.githubPosts!.includes(d.source) &&
+        typeof d.id === 'string' && typeof d.actor === 'string').map(({ source, id, actor }) => ({ source, id, actor }));
+    }
   }
   return preserveUnknownKeys(row, out, NORMALIZED_COMMENT_KEYS);
 }

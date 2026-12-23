@@ -49,6 +49,7 @@ import { encodeWithImages, needsImageBackfill, restoreGithubImages } from '../is
 import { validateParentLink } from '../issues/hierarchy';
 import { issueGithubSlug } from '../issues/repo-scope';
 import { markDelivered, mergeTimeline, nativeBody, pendingComments, timelineKey } from '../issues/github-timeline';
+import { sha256Hex } from '../lib/sha256-hex';
 import { isLocalServerAvailable } from '../tools/config';
 import { getWorkspacePath } from './workspace';
 import { runGithubSyncQueue } from '../issues/github-sync-queue';
@@ -330,7 +331,8 @@ function portableFields(issue: NonNullable<ReturnType<typeof findIssueById>>, sc
     project: project ? { id: project.id, name: project.name } : null,
     parent: parentLink?.number ?? null,
     comments: (issue.comments ?? []).filter(c => !c.githubSource && !(native && c.githubPosts))
-      .map(({ githubSource, githubPosts, ...comment }) => comment),
+      .map(({ githubSource, githubPosts, githubDeliveries, githubOriginalBody, ...comment }) =>
+        githubOriginalBody === undefined ? comment : { ...comment, body: githubOriginalBody, editedAt: undefined }),
   };
   const local = githubSyncedSnapshot(issue, localIsClosed(issue.status));
   local.labels = local.labels.filter(label => !isProgressLabel(label));
@@ -465,6 +467,13 @@ export async function syncIssueWithGithub(issueId: string, batch?: GithubBatchSn
   }
 }
 
+function remoteFieldsHash(remote: Pick<RemoteIssueSnapshot, 'title' | 'body' | 'state' | 'labels' | 'assignees'>) {
+  const names = (values: string[] = []) => values.map(name => name.toLowerCase()).sort();
+  return sha256Hex(new TextEncoder().encode(JSON.stringify([
+    remote.title, remote.body.replace(/\r\n/g, '\n'), remote.state, names(remote.labels), names(remote.assignees),
+  ])));
+}
+
 /** Inner sync — throws only if the issues store itself is uninitialized. */
 async function runIssueSync(issueId: string, snapshot?: RemoteIssueSnapshot, signal?: AbortSignal): Promise<SyncOutcome> {
   const mode = getIssuesGithubMode();
@@ -484,7 +493,8 @@ async function runIssueSync(issueId: string, snapshot?: RemoteIssueSnapshot, sig
     const link = githubLinkInScope(captured, scope);
     try {
       const remote = link ? (scopes.length === 1 && snapshot ? snapshot : await readScopedRemote(link.number, scope)) : null;
-      const restored = remote ? { ...remote, body: await restoreGithubImages(remote.body, captured) } : null;
+      const restored = remote ? { ...remote, fieldsHash: await remoteFieldsHash(remote),
+        body: await restoreGithubImages(remote.body, captured) } : null;
       targets.push({ scope, remote: restored, prefersPull: false,
         backfill: !!remote && needsImageBackfill(captured, remote.body) });
     } catch (err) {
@@ -640,15 +650,17 @@ async function syncIssueTarget(issueId: string, scope: IssueForgeScope, remote: 
   switch (action.kind) {
     case 'noop':
       if (remote && issue.github) {
-        writeLink(issueId, issue.github.number, remote.url, remote.updatedAt, revision, scope);
+        writeLink(issueId, issue.github.number, remote.url, remote.updatedAt, revision, scope, remote.fieldsHash);
       }
       return { ok: true, action: 'noop', error: action.reason };
 
     case 'create': {
+      const body = await encodeWithImages(issue, issue.description, local.metadata);
+      const fieldsHash = await remoteFieldsHash({ ...local, body, state: local.closed ? 'closed' : 'open' });
       const res = await forge('issueCreate', {
         ...forgeScopeArgs(scope),
         title: issue.title,
-        body: await encodeWithImages(issue, issue.description, local.metadata),
+        body,
         labels: local.labels,
         ...(local.assignees?.length ? { assignees: local.assignees } : {}),
       });
@@ -659,14 +671,14 @@ async function syncIssueTarget(issueId: string, scope: IssueForgeScope, remote: 
           error: userFacingGithubError(res.error ?? 'Could not create the issue'),
         };
       }
-      writeLink(issueId, res.number, res.url ?? '', undefined, local.closed ? 0 : revision, scope);
+      writeLink(issueId, res.number, res.url ?? '', undefined, local.closed ? 0 : revision, scope, fieldsHash);
       if (localIsClosed(issue.status)) {
         const closed = await forge('issueState', { number: res.number, state: 'closed', ...forgeScopeArgs(scope) });
         if (!closed.ok) {
           // Keep the created identity, but leave the closed-state change pending.
           return { ok: false, action: 'create', error: closed.error };
         }
-        writeLink(issueId, res.number, res.url ?? '', undefined, revision, scope);
+        writeLink(issueId, res.number, res.url ?? '', undefined, revision, scope, fieldsHash);
       }
       return { ok: true, action: 'create', droppedLabels: res.droppedLabels };
     }
@@ -680,7 +692,7 @@ async function syncIssueTarget(issueId: string, scope: IssueForgeScope, remote: 
       if (local.assignees && after.assignees && !sameLogins(local.assignees, after.assignees)) {
         return { ok: false, action: 'push', error: 'GitHub did not accept all assignees. Check repository access.' };
       }
-      writeLink(issueId, number, issue.github?.url ?? '', after.updatedAt, revision, scope);
+      writeLink(issueId, number, issue.github?.url ?? '', after.updatedAt, revision, scope, await remoteFieldsHash(after));
       return { ok: true, action: 'push', droppedLabels: res.droppedLabels };
     }
 
@@ -696,7 +708,7 @@ async function syncIssueTarget(issueId: string, scope: IssueForgeScope, remote: 
         pulled.github.localChangedAt = Math.max(pulled.updatedAt, revision + 1, (remote.updatedAt ?? 0) + 1);
       }
       writeLink(issueId, number, issue.github?.url ?? remote.url, remote.updatedAt,
-        multi ? pulled?.github?.localChangedAt : undefined, scope);
+        multi ? pulled?.github?.localChangedAt : undefined, scope, remote.fieldsHash);
       return { ok: true, action: 'pull' };
     }
 
@@ -834,6 +846,7 @@ function writeLink(
   remoteUpdatedAt: number | undefined,
   syncedLocalUpdatedAt?: number,
   scope?: IssueForgeScope,
+  fieldsHash?: string,
 ): void {
   const issue = findIssueById(issueId);
   if (!issue) return;
@@ -849,6 +862,7 @@ function writeLink(
     now: Date.now(),
   });
   link.localChangedAt = localChangedAt;
+  if (fieldsHash) link.remoteFieldsHash = fieldsHash;
   if (!issue.github || previous === issue.github) {
     issue.github = link;
   } else {

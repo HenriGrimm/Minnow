@@ -24,4 +24,8 @@ Inline screenshots attached to an issue travel in its GitHub body. Anyone with a
 
 Sign in under **Settings → Code and workspace → External Connections** and check that the workspace points at the intended GitHub repository. Find GitHub sync options by searching Settings for **Issues**. Use import to bring open issues into triage or push a local issue from its **Git** section. Review the direction and repository before enabling **Two-way mirror** or **Sync automatically**.
 
+GitHub chooses issue numbers. Minnow uses a matching ID on import when available and keeps existing IDs stable. GitHub logins are separate from local assignments. Open and closed states sync directly; **In Progress** uses the `status: in progress` label, not a GitHub Projects column.
+
+GitHub attributes posts to the signed-in account. **Minnow agent** identifies agent text, not a separate bot account. Minnow tracks delivered comments per repository. GitHub edits appear locally without forwarding the edited text to another repository. Keep the hidden comment marker until the first sync confirms the GitHub comment ID.
+
 If a row says **Needs push** or **Conflict**, open its Git section and inspect sync status before editing both copies. When deleting a linked issue, choose **Local only** to retain the GitHub issue or **Delete everywhere** to remove both copies.

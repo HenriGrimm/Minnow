@@ -906,6 +906,9 @@ export interface IssueComment {
   /** Native GitHub discussion: inbound origin or per-copy local delivery receipts. */
   githubSource?: string;
   githubPosts?: string[];
+  /** Native identity per destination; never forward edits to other copies. */
+  githubDeliveries?: { source: string; id: string; actor: string }[];
+  githubOriginalBody?: string;
   authorKind: 'user' | 'agent' | 'system';
   /** Agent id or user label; absent for system entries. */
   author?: string;
@@ -1064,6 +1067,8 @@ export interface IssueGithubLink {
   syncedAt: number;
   /** Remote `updatedAt` observed at the last sync. */
   remoteUpdatedAt?: number;
+  /** Excludes discussion, which also advances GitHub's updatedAt. */
+  remoteFieldsHash?: string;
   /** Local `updatedAt` observed at the last sync. */
   localUpdatedAt?: number;
   /** Last local edit to title, description, labels, or closed state (excludes metadata). */

@@ -8,6 +8,7 @@ import { getIssuesTaxonomySync, setIssuesTaxonomyForTests } from '../../src/stat
 import { setLocalServerAvailableForTests } from '../../src/tools/config.ts';
 import { resetWorkspaceStateForTests, setWorkspaceFromServer } from '../../src/state/workspace.ts';
 import type { IssueCard } from '../../src/types.ts';
+import { mergeTimeline, nativeBody, pendingComments } from '../../src/issues/github-timeline.ts';
 
 const originalFetch = globalThis.fetch;
 const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
@@ -133,6 +134,76 @@ test('assignment and active label round trip; a lost comment receipt never posts
   assert.equal(issue.comments?.[0].body, 'Edited');
   assert.equal((await sync()).action, 'noop');
   assert.equal(writes.length, 2);
+});
+
+for (const status of ['done', 'in_progress']) test('comment timestamps do not undo ' + status, async () => {
+  let now = 2000;
+  setIssuesNowForTests(() => now);
+  const issue = findIssueById('MIN-1')!;
+  const remote = { number: 1, title: issue.title, body: issue.description, state: 'open',
+    labels: [] as string[], url: issue.github!.url, updatedAt: 1000, timeline: [] as any[] };
+  let posts = 0;
+  globalThis.fetch = async (_url, init) => {
+    const req = JSON.parse(String(init?.body));
+    if (req.op === 'issueView') return Response.json({ ok: true, issue: remote });
+    if (req.op === 'issueEdit') {
+      remote.body = req.body;
+      remote.labels = req.addLabels;
+    } else if (req.op === 'issueState') remote.state = req.state;
+    else if (req.op === 'issueComment') {
+      posts++;
+      if (status === 'done') updateIssue(issue.id, { status });
+      remote.updatedAt = now + 500;
+      remote.timeline.push({ kind: 'comment', actor: 'owner', id: 'posted', at: remote.updatedAt, body: req.body });
+    } else throw new Error(req.op);
+    return Response.json({ ok: true });
+  };
+  const sync = () => syncIssueWithGithub(issue.id);
+  addIssueComment(issue.id, { authorKind: 'agent', body: 'Ready' });
+  assert.equal((await sync()).ok, true);
+  now++;
+  if (status === 'in_progress') updateIssue(issue.id, { status });
+  assert.equal((await sync()).action, 'push');
+  assert.equal(issue.status, status);
+  assert.equal(remote.state, status === 'done' ? 'closed' : 'open');
+  assert.deepEqual(remote.labels, status === 'done' ? [] : ['status: in progress']);
+  assert.equal(posts, 1);
+  remote.title = 'Real edit';
+  remote.updatedAt += 500;
+  updateIssue(issue.id, { title: 'Earlier local edit' });
+  assert.equal((await sync()).action, 'pull');
+  assert.equal(issue.title, remote.title);
+});
+
+test('a delivered agent edit keeps one local identity without relaying edited text to another repo', () => {
+  const issue = card();
+  const source = issue.github!.url;
+  const other = 'https://github.com/o/other/issues/1';
+  issue.comments = [{ id: 'sent', authorKind: 'agent', author: 'Planner', body: 'Ready', createdAt: 1, githubPosts: [source] }];
+  const wire = nativeBody(issue.comments[0]);
+  const row = { kind: 'comment', id: 'gh1', actor: 'owner', at: 2, editedAt: 3, body: wire.replace('Ready', 'Revised') };
+  mergeTimeline(issue, source, [row]);
+  assert.equal(issue.comments.length, 1);
+  assert.equal(issue.comments[0].id, 'sent');
+  assert.equal(issue.comments[0].body, 'Revised');
+  assert.equal(issue.comments[0].authorKind, 'agent');
+  assert.equal(issue.comments[0].author, 'Planner');
+  assert.equal(issue.comments[0].editedAt, 3);
+  const restored = parseIssuesState({ version: 2, nextId: 2, issues: [issue], workspaces: {} }).issues[0];
+  assert.deepEqual(restored.comments?.[0].githubDeliveries, [{ source, id: 'gh1', actor: '@owner' }]);
+  issue.comments = restored.comments!;
+  mergeTimeline(issue, source, [{ ...row, body: 'Marker removed', editedAt: 4 }]);
+  assert.equal(issue.comments.length, 1);
+  assert.equal(issue.comments[0].body, 'Marker removed');
+  assert.equal(pendingComments(issue, source).length, 0);
+  assert.equal(nativeBody(pendingComments(issue, other)[0]), wire);
+  mergeTimeline(issue, other, [{ ...row, body: wire, id: 'gh2' }]);
+  assert.equal(issue.comments[0].body, 'Marker removed');
+  assert.equal(pendingComments(issue, other).length, 0);
+  mergeTimeline(issue, source, [{ ...row, id: 'different-node', actor: 'stranger', editedAt: 5 }]);
+  assert.equal(issue.comments[0].body, 'Marker removed');
+  assert.equal(issue.comments[1].author, '@stranger');
+  assert.equal(issue.comments[1].githubSource, source);
 });
 
 test('portable body round trips comments and preserves malformed/future blocks as description', () => {

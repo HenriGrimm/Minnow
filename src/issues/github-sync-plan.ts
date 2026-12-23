@@ -48,6 +48,7 @@ export interface RemoteIssueSnapshot {
   url: string;
   labels: string[];
   timeline?: GithubTimelineItem[];
+  fieldsHash?: string;
   assignees?: string[];
   updatedAt?: number;
 }
@@ -88,7 +89,7 @@ export function githubSyncedSnapshot(
     labels: [...issue.labels],
     assignees: issue.githubAssignees?.slice(),
     localCategory: JSON.stringify([issue.type, issue.priority, issue.status, issue.projectId, issue.parentId,
-      (issue.comments ?? []).filter(c => !c.githubSource).map(({ githubPosts, ...comment }) => comment)]),
+      (issue.comments ?? []).filter(c => !c.githubSource).map(({ githubPosts, githubDeliveries, githubOriginalBody, ...comment }) => comment)]),
   };
 }
 
@@ -207,6 +208,11 @@ export function planIssueSync(input: PlanSyncInput): SyncAction {
   }
 
   const localChanged = hasLocalChanged(issue, link);
+  // A comment can have a newer timestamp than a pending local status change.
+  // Only discount that clock when this very copy still has its last known fields.
+  if (localChanged && remote.fieldsHash && remote.fieldsHash === link.remoteFieldsHash) {
+    return { kind: 'push', fields: local };
+  }
   const remoteChanged = hasRemoteChanged(remote, link);
 
   if (localChanged && remoteChanged) {
