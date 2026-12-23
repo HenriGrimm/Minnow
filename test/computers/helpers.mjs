@@ -38,7 +38,8 @@ export async function startOtherComputer() {
         await call('stop').catch(() => {});
         await exited;
       }
-      await fs.rm(home, { recursive: true, force: true });
+      // Windows keeps a folder locked until the Git and install processes started there have ended.
+      await fs.rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     },
   };
 }

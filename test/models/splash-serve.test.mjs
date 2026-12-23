@@ -40,7 +40,7 @@ describe('start', () => {
     assert.deepEqual(log, ['admit', 'splash-starting', 'spawn', 'splash-spawned', 'watch', 'splash-running']);
     assert.equal(row.status, 'running');
     assert.deepEqual(deps.run.gracefulStop, SPLASH_GRACEFUL_STOP);
-    assert.ok(deps.run.args.includes('/splash/install/launcher.py'));
+    assert.ok(deps.run.args.includes(path.join('/splash', 'install', 'launcher.py')));
     assert.equal(deps.run.env.HF_HUB_OFFLINE, '1');
     assert.equal(deps.provider.id, 'splash-local');
   });
