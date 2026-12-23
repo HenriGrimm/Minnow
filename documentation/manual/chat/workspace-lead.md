@@ -11,6 +11,7 @@ The Lead is one chat per workspace that you talk to instead of juggling chats yo
 ## Follow the work
 
 - Chats the Lead starts are ordinary chats in the chat list, marked with the Lead icon. Open one to read or continue it; **Back to Lead** at the top returns to the Lead.
+- The Lead starts each editing task in its own worktree, even when only one chat is working. Checks, reviews and merges that need no separate edits run in Local. “Check and fix” gets a worktree because it may change files.
 - When a chat finishes, fails, stops or asks a question, the Lead gets a short update and replies with what happened. The update shows in the Lead transcript as a line per chat, such as “↳ Fix login · finished”. Select the title to open that chat.
 - The Lead row in the sidebar counts the Lead's chats that are working, finished or waiting for you. An orange count means a chat needs you.
 

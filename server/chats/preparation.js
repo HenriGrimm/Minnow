@@ -437,6 +437,26 @@ export async function captureChatProfile(chat, scope, options = {}) {
 
 /** Loaded up front for the workspace Lead, whose job is handing work to these. */
 const LEAD_DIRECT_TOOL_NAMES = Object.freeze(['chat_create', 'chat_send', 'chat_read', 'chat_list', 'chat_stop']);
+
+// Only change this turn's cloned definitions. The Lead classifies the brief;
+// ordinary managers still choose a checkout explicitly.
+function prepareLeadAssignments(tools) {
+  for (const { function: fn } of tools) {
+    if (fn.name !== 'chat_create' && fn.name !== 'chat_send') continue;
+    const { properties } = fn.parameters;
+    if (fn.name === 'chat_create') {
+      fn.description = 'Delegate a complete brief to a new chat. Minnow creates an isolated worktree for edits and uses Local otherwise.';
+      delete properties.enable_worktree;
+      delete properties.workspace_id;
+      fn.parameters.required = ['title', 'message', 'requires_edits'];
+    } else {
+      fn.description += ' Send edits only to a chat already in a worktree; otherwise start a new edit assignment with chat_create.';
+      fn.parameters.required = ['chat_id', 'message', 'requires_edits'];
+    }
+    properties.requires_edits = { type: 'boolean', description: 'True for any file edits, including possible fixes or conflict resolution. False for checks, investigation or merging alone without separate edits.' };
+  }
+}
+
 const LOCAL_PROVIDER_IDS = new Set(['lm-studio-local', 'vite-fallback', 'llama-cpp-local', 'mlx-lm-local', AGENT_LIBRARY_PROVIDER_ID]);
 /** True when inference runs on this machine or the LAN (local-model appendix `auto`). */
 function providerRunsLocally(providerId, provider) {
@@ -609,6 +629,7 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   if (skillClamp) policy = intersectChatPolicies(policy, createChatPolicy({ ...policy, turnClamp: skillClamp }));
   let tools = live.definitions.filter(definition => policy.toolPermissions[definition.function.name] && policy.toolPermissions[definition.function.name] !== 'off')
     .map(definition => structuredClone(definition));
+  if (chat.lead) prepareLeadAssignments(tools);
   if (turn?.uiDesigner?.active) {
     tools = live.composer.applyUiDesignerToolFilter(tools, turn.uiDesigner)
       .filter(tool => !live.composer.assertUiDesignerToolAllowed(tool.function.name, turn.uiDesigner.mode));
