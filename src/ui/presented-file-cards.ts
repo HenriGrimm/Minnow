@@ -1,4 +1,5 @@
 import type { PresentedFile } from '../chat/presented-files';
+import { bindProjectFileDrag } from '../attachments/project-file-drag';
 import { getSessionToken } from '../api/session-token';
 import { workspacePreviewUrl } from './preview-load-url';
 import { createIcon } from './icon';
@@ -61,6 +62,7 @@ export function createPresentedFileCards(files: PresentedFile[]): HTMLElement | 
   for (const file of files) {
     const card = document.createElement('article');
     card.className = 'presented-file';
+    bindProjectFileDrag(card, () => ({ path: file.path, root: file.workspaceRoot }));
     card.appendChild(createIcon('fileText', { className: 'presented-file__icon', size: 20 }));
     const info = document.createElement('div');
     info.className = 'presented-file__info';

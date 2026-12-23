@@ -348,6 +348,9 @@ export interface MinnowWindowApi {
   openWorkspace?: (
     workspacePath: string,
   ) => Promise<{ ok: true; focused: boolean } | { ok: false; error: string }>;
+  beginProjectDrag?: (paths: string[], root?: string) => void;
+  finishProjectDrag?: (destination: string, chatId?: string) => Promise<import('../electron/project-file-gesture').ProjectFileResult>;
+  onProjectFiles?: (fn: (delivery: import('../electron/project-file-gesture').ProjectFileDelivery) => void) => () => void;
   workspaceDeck?: (action: import('../electron/workspace-deck').WorkspaceAction) =>
     Promise<import('../electron/workspace-deck').WorkspaceSnapshot>;
   onWorkspaceDeck?: (fn: (state: import('../electron/workspace-deck').WorkspaceSnapshot) => void) => () => void;

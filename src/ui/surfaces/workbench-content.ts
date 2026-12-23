@@ -4,6 +4,7 @@ import {
 import { addedFolderName, describeWorkspacePath } from '../../state/workspace-folders';
 import { setPreviewTabDragData, setViewerTabDragData } from '../../attachments/tab-drag';
 import { WORKSPACE_FILE_MIME } from '../../attachments/workspace-ref';
+import { getFileTreeListingWorkspaceRoot } from '../file-tree-listing-root';
 import { createFileTypeIconElement } from '../file-type-icons';
 import {
   adoptActiveViewerTabPath, getActiveViewerTabPath, getViewerTab, isAttachmentViewerPath, listViewerTabs,
@@ -223,6 +224,7 @@ export function createWorkbenchContent(stage: HTMLElement): SurfaceContent {
         if (!file) return;
         setViewerTabDragData(transfer, { path: file.path, label: file.displayName });
         transfer.setData(WORKSPACE_FILE_MIME, file.path);
+        window.minnow?.window?.beginProjectDrag?.([file.path], file.workspaceRoot ?? getFileTreeListingWorkspaceRoot());
       }
     },
     async openBrowser({ chat, panel, target }) {

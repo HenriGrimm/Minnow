@@ -6,10 +6,39 @@ import { defaultSessionState } from '../../src/config/defaults.ts';
 import { applySharedChatFrame, createEmptyChatObject, setSessionStateForTests } from '../../src/state/sessions.ts';
 import { resetWorkspaceStateForTests, setWorkspaceFromServer } from '../../src/state/workspace.ts';
 import { renderSidebar } from '../../src/ui/sidebar.ts';
+import { receiveProjectFiles } from '../../src/ui/project-file-drops.ts';
+import { getPendingAttachments } from '../../src/attachments/store.ts';
 import { mountWorkspaceDeck, projectHeader, setLayout, syncTabActivity } from '../../src/ui/workspace-deck.ts';
 import type { Chat } from '../../src/types.ts';
 import { appendWorkspaceAppearance } from '../../src/ui/settings-appearance.ts';
 import { rememberFavicon, workspaceGlyph } from '../../src/ui/workspace-icon.ts';
+
+test('file delivery rejects stale, foreign, and inspection-only chat targets, even during navigation', async () => {
+  const win = new Window();
+  installHappyDomGlobals(win);
+  const destination = '/work/Beta';
+  Object.assign(win, { minnow: { viewContext: { workspacePath: destination } } });
+  const target = createEmptyChatObject('model', destination);
+  const foreign = createEmptyChatObject('model', '/work/Alpha');
+  const legacy = { ...createEmptyChatObject('model', destination), kind: 'expert' as const };
+  const other = createEmptyChatObject('model', destination);
+  const state = { ...defaultSessionState(), chats: [target, foreign, legacy, other], activeId: foreign.id };
+  setSessionStateForTests(state);
+  const delivery = (chatId: string) => receiveProjectFiles({ destination, chatId,
+    attachments: [{ name: 'brief.txt', bytes: new TextEncoder().encode('draft') }] });
+  try {
+    for (const id of ['unavailable', foreign.id, legacy.id]) {
+      await assert.rejects(delivery(id), /cannot receive/);
+    }
+    const stale = delivery(target.id);
+    setSessionStateForTests({ ...state, activeId: other.id });
+    await assert.rejects(stale, /cannot receive/);
+    assert.deepEqual(getPendingAttachments(), []);
+  } finally {
+    setSessionStateForTests(null);
+    await teardownHappyDomAsync(win);
+  }
+});
 
 test('drag workspace headers and tabs to reorder without changing selection', async () => {
   const win = new Window();

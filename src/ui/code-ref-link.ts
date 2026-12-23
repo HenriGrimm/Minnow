@@ -1,4 +1,6 @@
 import { formatCodeRefLabel } from '../attachments/code-ref-format';
+import { bindProjectFileDrag } from '../attachments/project-file-drag';
+import { getFileTreeListingWorkspaceRoot } from './file-tree-listing-root';
 import { iconHtml } from './icon';
 
 export interface CodeRefLinkTarget {
@@ -65,6 +67,7 @@ export function createCodeRefLinkButton(
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.className = options?.className ?? 'code-ref-link';
+  bindProjectFileDrag(btn, () => ({ path: target.workspacePath, root: getFileTreeListingWorkspaceRoot() }));
   const hasRange =
     target.startLine != null &&
     target.endLine != null &&

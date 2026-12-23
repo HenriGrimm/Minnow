@@ -180,12 +180,22 @@ export function bindIssueLinkRouting(root: HTMLElement, options: IssueLinkRoutin
     link.dataset.openHint = '1';
   };
 
+  const drag = (event: DragEvent) => {
+    if (!event.isTrusted || !(event.target instanceof Element)) return;
+    const link = event.target.closest<HTMLElement>('[data-file-href], [data-mention="code"]');
+    const issue = options.issue();
+    if (!link || !issue || !isIssueInOpenWorkspace(issue)) return;
+    const path = link.dataset.path || issueFileLinkTarget(link.dataset.fileHref ?? '')?.path;
+    if (path) window.minnow?.window?.beginProjectDrag?.([issueFilePath(issue, path)], issue.workspacePath);
+  };
+  root.addEventListener('dragstart', drag);
   root.addEventListener('click', onMouse);
   root.addEventListener('auxclick', onMouse);
   root.addEventListener('keydown', onKeyDown);
   if (options.editable) root.addEventListener('mouseover', onMouseOver);
   return () => {
     root.removeEventListener('click', onMouse);
+    root.removeEventListener('dragstart', drag);
     root.removeEventListener('auxclick', onMouse);
     root.removeEventListener('keydown', onKeyDown);
     root.removeEventListener('mouseover', onMouseOver);

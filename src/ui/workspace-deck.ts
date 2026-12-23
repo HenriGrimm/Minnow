@@ -13,6 +13,7 @@ import { createIcon, type IconName } from './icon';
 import { markPreviewOccluder } from './preview-occlusion';
 import { changeWorkspaceIcon, rememberFavicon, workspaceGlyph } from './workspace-icon';
 import { leadChildState } from './sidebar-lead';
+import { mountProjectFileDrops } from './project-file-drops';
 
 const layoutKey = 'minnow.workspace-layout';
 const disclosure = 'minnow.workspace-fold:';
@@ -176,6 +177,7 @@ export function mountWorkspaceDeck(root: HTMLElement) {
   root.parentElement?.before(strip);
   lastTabs = '';
   const off = api.onWorkspaceDeck?.(update);
+  const offFiles = mountProjectFileDrops(inWindow);
   const offNav = api.onWorkspaceNavigate?.(action => {
     void navigate(action).catch(async error => (await import('./toast')).showToast(String(error), 'error'));
   });
@@ -194,6 +196,7 @@ export function mountWorkspaceDeck(root: HTMLElement) {
   window.addEventListener('minnow:workspace-icons',refresh);
   return () => {
     off?.(); offNav?.();
+    offFiles();
     window.removeEventListener('keydown',keys);
     window.removeEventListener('storage',sync);
     window.removeEventListener('minnow:workspace-icons',refresh);
@@ -285,6 +288,7 @@ function header(path: string, tab: boolean, hasLead: boolean) {
   const name = workspaceDisplayName(path);
   const row = document.createElement('div');
   row.className = tab ? 'ws-tab' : 'ws-heading';
+  row.dataset.projectDrop = path;
   reorder(row,path);
   const active = workspacePathsEqual(path,getViewWorkspacePath());
   const title = control(name, () => activate(path));

@@ -111,6 +111,7 @@ export function createQuickOpenSource(deps: QuickOpenDeps): DynamicPaletteSource
     const { name, folder } = splitPath(path);
     return {
       id: `file:${path}`,
+      file: { path, root: loadedKey ?? deps.indexKey() },
       title: line ? `${name}:${line}` : name,
       detail: folder || undefined,
       group: recent ? 'Recently opened' : 'Files',

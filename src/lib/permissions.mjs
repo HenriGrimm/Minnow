@@ -310,7 +310,7 @@ const SECRET_PATH_PATTERNS = [
   /(^|\/)PSReadLine\/ConsoleHost_history\.txt$/i,
 ];
 
-function isSecretPath(resolved) {
+export function isSecretPath(resolved) {
   if (/(^|\/)\.env\.(example|sample|template)$/i.test(resolved)) return false;
   return SECRET_PATH_PATTERNS.some((re) => re.test(resolved));
 }

@@ -3,6 +3,7 @@ import '../styles/command-palette.css';
 import { markPreviewOccluder, unmarkPreviewOccluder } from './preview-occlusion';
 import { commandCategory, listCommands, type Command, type CommandCategory } from './command-registry';
 import { createIcon, type IconName } from './icon';
+import { bindProjectFileDrag } from '../attachments/project-file-drag';
 
 export type { Command } from './command-registry';
 
@@ -355,6 +356,11 @@ export function createCommandPalette(
       row.id = `${listId}-row-${index}`;
       row.setAttribute('role', 'option');
       row.dataset.index = String(index);
+      const file = command.file;
+      if (file) {
+        bindProjectFileDrag(row, () => file);
+        row.addEventListener('dragstart', () => requestAnimationFrame(close));
+      }
       if (options.categories) row.append(createIcon(CATEGORY_ICONS[commandCategory(command)], { size: 18, className: `${prefix}__icon` }));
       row.appendChild(el('span', `${prefix}__title`, command.title));
       if (command.detail) row.appendChild(el('span', `${prefix}__detail`, command.detail));

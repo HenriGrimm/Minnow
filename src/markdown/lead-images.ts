@@ -20,6 +20,7 @@ export function chatScreenshot(href: string, alt?: string, workspaceRoot?: strin
     : rasterTarget(href.replace(/^\.\//, ''), workspaceRoot);
   if (!target) return;
   return { url: workspacePreviewPath(target.path, { workspaceRoot: target.workspaceRoot }),
+    file: { path: target.path, root: target.workspaceRoot },
     source: target.path, alt: alt || target.path };
 }
 

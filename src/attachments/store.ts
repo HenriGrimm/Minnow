@@ -5,6 +5,8 @@
 
 import { createFileCardBody, inferFileKindFromName } from './file-card';
 import { isImageFilePath } from './image-path';
+import { bindProjectFileDrag } from './project-file-drag';
+import { getFileTreeListingWorkspaceRoot } from '../ui/file-tree-listing-root';
 import { formatCodeRefLabel } from './code-ref-format';
 import { processFile } from './reader';
 import { attachmentsExceedImageBudget, IMAGE_BUDGET_ERROR } from './attachment-image';
@@ -226,6 +228,8 @@ function createAttachChip(attachment: Attachment): HTMLElement {
   }
 
   if (attachment.kind === 'workspace') {
+    const path = attachment.workspacePath;
+    if (path) bindProjectFileDrag(chip, () => ({ path, root: getFileTreeListingWorkspaceRoot() }));
     if (isImageFilePath(attachment.workspacePath ?? '')) {
       chip.classList.add('attach-chip--workspace');
       chip.title = 'Workspace image — loads when you send';

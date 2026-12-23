@@ -166,6 +166,8 @@
 }
 
 .chat-group-header--drop-target,
+#chatList .project-file-drop-target,
+.ws-strip .project-file-drop-target,
 .chat-item-row.chat-item-row--drop-target {
   background: var(--mn-accent-soft);
   outline: 1px dashed var(--mn-accent);

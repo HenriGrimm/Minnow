@@ -583,10 +583,22 @@ export function handleMarkdownLinkClick(event: MouseEvent): void {
   }
 }
 
+function dragMarkdownFile(event: DragEvent): void {
+  if (!event.isTrusted || !window.minnow?.window?.beginProjectDrag) return;
+  const anchor = event.target instanceof Element && event.target.closest('a[href]');
+  if (!anchor || !markdownRootFor(anchor)) return;
+  const root = markdownWorkspaceFor(anchor);
+  const source = sourcePathForAnchor(anchor);
+  const action = classifyMarkdownHref(anchor.getAttribute('href') ?? '',
+    source && root ? relativeWorkspacePath(root, source) ?? source : source, root);
+  if (action.type === 'workspace') window.minnow.window.beginProjectDrag([action.path], root);
+}
+
 /** Install capture-phase listeners once at boot. */
 export function initMarkdownLinkRouting(): void {
   if (routingBound || typeof document === 'undefined') return;
   routingBound = true;
+  document.addEventListener('dragstart', dragMarkdownFile, true);
   document.addEventListener('click', handleMarkdownLinkClick, true);
   document.addEventListener('auxclick', handleMarkdownLinkClick, true);
   document.addEventListener('contextmenu', handleMarkdownLinkClick, true);

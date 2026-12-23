@@ -6,6 +6,7 @@ import { syncToolCallBatchForRow } from './tool-call-batch';
 import { syncToolRowShots } from './chat-screenshots';
 import { isCommandTool, isFailedCommandResult, isToolResultFailure } from '../lib/tool-result-failure';
 import { isFacadeToolName, unwrapFacadeToolCall } from '../lib/facade-tool-call';
+import { bindProjectFileDrag } from '../attachments/project-file-drag';
 import { resolveChatWorktreeRoot } from '../state/chat-worktree';
 import { showFileLinkMenu } from './file-location-actions';
 import { sessionState } from '../state/sessions';
@@ -201,6 +202,14 @@ function openToolFile(from: HTMLElement, workspacePath: string, line?: number, m
     const { openFileInViewer } = await import('./file-viewer');
     if (chatId === sessionState?.activeId) await openFileInViewer(workspacePath, { workspaceRoot });
   })().catch(error => console.error('[transcript] Could not open file', error));
+}
+
+function bindToolFileDrag(el: HTMLElement, wrap: HTMLElement, filePath: string): void {
+  bindProjectFileDrag(el, () => {
+    const chat = sessionState?.chats.find(row => row.id === sessionState?.activeId);
+    const root = wrap.dataset.fileRoot || (chat && (resolveChatWorktreeRoot(chat) || chat.workspacePath));
+    return { path: wrap.dataset.filePath || filePath, root };
+  });
 }
 
 /** The row's own path opens where the call was reading. */
@@ -464,6 +473,7 @@ export function renderToolCall(
       target.classList.add('tool-call-target--file-link');
       target.setAttribute('aria-label', `Open ${pathArg}`);
       bindOpenFileLink(target, pathArg);
+      bindToolFileDrag(target, wrap, pathArg);
     }
   }
   if (isFileCard) {
@@ -498,6 +508,7 @@ function applyFileCardTarget(wrap: HTMLElement, filePath: string): void {
   target.setAttribute('aria-label', `Open ${describeWorkspacePath(filePath)}`);
   if (!target.dataset.linkBound) {
     bindOpenFileLink(target, filePath);
+    bindToolFileDrag(target, wrap, filePath);
     target.dataset.linkBound = 'true';
   }
 }

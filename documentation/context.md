@@ -4,6 +4,8 @@
 
 **Sidebar ordering:** Managed chats keep `sidebarActivityAt` in SQLite chat metadata, seeded from creation or the legacy last-message position. The server advances it only on completion with a visible final assistant reply for that execution, not while waiting for agents. Frames and background summaries carry it for ordering, groups and Today/Older; `lastMessageAt` and `updatedAt` remain general activity clocks.
 
+**Project file drops (MIN-1319):** The isolated desktop preload pairs a trusted dragstart and drop in the same view using a one-use marker (native tree drags match OS file paths instead). Electron main checks live deck membership and chat navigation access. `server/workspace/project-file-drop.js` runs in main, not as an HTTP or agent tool: regular files from the project, added folders or verified Git checkouts copy exclusively into the other project's root, or travel as bounded name/byte snapshots to the selected chat's normal attachment draft. No workspace grant, automatic send or shared file path.
+
 **Models memory meters:** The visible Graphite rail samples GET /api/system/memory-usage every five seconds. Values are GiB; physical RAM includes reclaimable cache, unlike the model-fit availability estimate. Metal GPU usage shares physical RAM. Missing GPU counters return null, not zero.
 
 **Integrated sidebar (MIN-1137):** Folded projects retain working chats, including pinned and grouped rows. Opening a Lead acknowledges its ready count separately from child transcript unread flags. Origin-local storage (`minnow.workspace.lead.ready.v1:<leadId>`) records observed child completion stamps, so a later completion can notify again.

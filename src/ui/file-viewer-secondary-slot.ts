@@ -22,6 +22,7 @@ import { resolveDocumentHtmlLoadUrl, resolvePreviewLoadUrl } from './preview-loa
 import { diagnoseImagePreviewFailure } from './file-preview-error';
 import { mountBinaryPreview } from './file-viewer-binary';
 import { getFileTreeListingWorkspaceRoot } from './file-tree-listing-root';
+import { bindProjectFileDrag } from '../attachments/project-file-drag';
 import { getLocalServerAvailable } from '../tools/client';
 import {
   editorSuggestionBaseExtensions,
@@ -205,6 +206,7 @@ function mountImage(host: HTMLElement, tab: ViewerTabState, content: string): vo
         );
   img.alt = tab.displayName;
   if (tab.kind !== 'attachment') {
+    bindProjectFileDrag(img, () => ({ path: tab.path, root: tab.workspaceRoot ?? getFileTreeListingWorkspaceRoot() }));
     img.addEventListener('error', async () => {
       if (!host.contains(img)) return;
       const message = await diagnoseImagePreviewFailure(src);

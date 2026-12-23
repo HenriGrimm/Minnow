@@ -1,4 +1,5 @@
 import { withSessionToken } from '../api/session-token';
+import { bindProjectFileDrag } from '../attachments/project-file-drag';
 import type { ToolImageAttachment } from '../types';
 import {
   formatScreenshotSource,
@@ -23,6 +24,8 @@ function createShotTile(shot: ChatScreenshot, more = 0): HTMLButtonElement {
   const tile = document.createElement('button');
   tile.type = 'button';
   tile.className = TILE;
+  const file = shot.file;
+  if (file) bindProjectFileDrag(tile, () => file);
   tile.dataset.shotUrl = shot.url;
   if (shot.source) tile.dataset.shotSource = shot.source;
   tile.dataset.shotAlt = shot.alt;

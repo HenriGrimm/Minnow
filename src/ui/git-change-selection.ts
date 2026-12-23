@@ -1,5 +1,6 @@
 import { gitDiscard, gitIgnore, gitStage, gitUnstage, type GitOpResult } from '../state/git-api';
 import { appConfirm } from './app-dialog';
+import { bindProjectFileDrag } from '../attachments/project-file-drag';
 import { openContextMenu, type ContextMenuHandle, type MenuItem } from './context-menu';
 import { revealPathInSystemExplorer } from './reveal-in-system-explorer';
 import { showToast } from './toast';
@@ -186,6 +187,8 @@ export function createGitChangeSelection(options: Options) {
     },
     bindRow(row: HTMLElement, entry: GitChangeSelectionEntry, trigger: HTMLButtonElement, actions?: HTMLElement): void {
       row.dataset.changeKey = key(entry);
+      const root = cwd;
+      bindProjectFileDrag(row, () => ({ path: entry.path, root }));
       row.dataset.path = entry.path;
       row.dataset.bucket = entry.bucket;
       trigger.setAttribute('aria-label', `${entry.path}, ${entry.bucket}`);

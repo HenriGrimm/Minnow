@@ -652,6 +652,7 @@ function wireTreeRowDrag(row: HTMLElement, fullPath: string): { consumeClickAfte
     transfer.setData('text/plain', paths.join('\n'));
     const payload = capturePayloadFromDataTransfer(transfer);
     if (payload) beginCaptureDrag(transfer, payload);
+    if (event.isTrusted) window.minnow?.window?.beginProjectDrag?.(paths, fileTreeAbsoluteRoot());
     startNativeWorkspaceDrag(event, fileTreeAbsoluteRoot(), paths, endCaptureDrag);
   });
 

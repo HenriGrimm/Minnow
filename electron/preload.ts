@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webFrame, webUtils, type IpcRendererEvent } from 'electron';
 import * as channels from './ipc-channels.js';
+import { projectFileGesture, type ProjectFileDelivery } from './project-file-gesture.js';
 import type { CodeWindowCommand } from './code-window-command.js';
 import type { CdpPickedElement } from './preview-cdp-adapt.js';
 import type { PreviewContextMenuOpenPayload } from './preview-context-menu.js';
@@ -519,6 +520,13 @@ const minnowBridge = {
     newWindow: (): Promise<{ ok: true } | { ok: false; error: string }> =>
       ipcRenderer.invoke(channels.WINDOW_NEW),
     /** Open a folder in a window, or focus the window already on it. */
+    ...projectFileGesture(window, file => webUtils.getPathForFile(file),
+      request => ipcRenderer.invoke(channels.PROJECT_FILE_DROP, request)),
+    onProjectFiles: (fn: (delivery: ProjectFileDelivery) => void) => {
+      const listener = (_: IpcRendererEvent, delivery: ProjectFileDelivery) => fn(delivery);
+      ipcRenderer.on(channels.PROJECT_FILE_DROP, listener);
+      return () => ipcRenderer.removeListener(channels.PROJECT_FILE_DROP, listener);
+    },
     workspaceDeck: (action: import('./workspace-deck.js').WorkspaceAction) =>
       ipcRenderer.invoke(channels.WORKSPACE_DECK, action),
     onWorkspaceDeck: (fn: (state: import('./workspace-deck.js').WorkspaceSnapshot) => void) => {

@@ -1,4 +1,5 @@
 import { createOsIcon } from '../os/icons';
+import { bindProjectFileDrag } from '../attachments/project-file-drag';
 import { formatRelativeTime } from '../notifications/preview';
 import {
   clearRecentViewerFiles,
@@ -72,6 +73,7 @@ export function renderViewerRecentFilesEmptyState(host: HTMLElement): void {
     const openBtn = document.createElement('button');
     openBtn.type = 'button';
     openBtn.className = 'file-viewer-recent__open';
+    bindProjectFileDrag(openBtn, () => ({ path: entry.path, root: workspaceRoot }));
     const name = basename(entry.path);
     const parent = parentLabel(entry.path);
     const when = formatRelativeTime(entry.openedAt);

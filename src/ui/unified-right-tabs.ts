@@ -38,6 +38,7 @@ import {
 } from '../attachments/tab-drag';
 import { WORKSPACE_FILE_MIME } from '../attachments/workspace-ref';
 import { usesGraphiteContentTabs } from './surfaces/surface-bridge';
+import { getFileTreeListingWorkspaceRoot } from './file-tree-listing-root';
 
 const PREVIEW_TAB_ICON = iconHtml('globe', { size: 14 });
 
@@ -261,6 +262,7 @@ function appendFileTab(
     if (!isAttachmentViewerPath(tab.path)) {
       setViewerTabDragData(transfer, { path: tab.path, label: tab.displayName });
       transfer.setData(WORKSPACE_FILE_MIME, tab.path);
+      window.minnow?.window?.beginProjectDrag?.([tab.path], tab.workspaceRoot ?? getFileTreeListingWorkspaceRoot());
     }
     tabEl.classList.add('unified-tab--dragging');
   });

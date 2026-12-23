@@ -2,6 +2,8 @@ import type { Chat, ToolImageAttachment } from '../types';
 
 /** One image a tool showed the agent, with where it came from when that is known. */
 export interface ChatScreenshot {
+  /** Present only on project images, never on browser captures. */
+  file?: { path: string; root: string };
   url: string;
   alt: string;
   /** Page the browser was on, as `host/path`; empty when no earlier call named one. */

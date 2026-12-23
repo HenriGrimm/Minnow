@@ -36,6 +36,13 @@ try {
     void gate.executeJavaScript('window.minnow.window.switchWorkspace('+JSON.stringify(folders[0])+')').catch(()=>{});
   }
   const a=await shell(folders[0]);
+  if (process.env.DECK_FILES === '1') {
+    const { checkFileDrops } = await import('./workspace-deck-files.mjs');
+    await checkFileDrops({ a, home, folders, shell, waitFor, command });
+    console.log('Project file drops passed');
+    app.exit(0);
+    return;
+  }
   if (process.env.DECK_EDGES === '1') {
     const { checkWorkspaceEdges } = await import('./workspace-deck-edges.mjs');
     await checkWorkspaceEdges({ a, home, shell, waitFor, command });

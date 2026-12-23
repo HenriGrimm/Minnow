@@ -96,6 +96,7 @@ import { registerDesktopNotificationIpc } from './desktop-notifications.js';
 import { disposeFluidCapture, installFluidCapture } from './fluid-capture.js';
 import { resolveFileDragPaths } from './shell-file-drag-paths.js';
 import { startShellFileDrag } from './shell-file-drag.js';
+import type { ProjectFileRequest, ProjectFileDelivery, ProjectFileResult } from './project-file-gesture.js';
 import { createBackendPowerClaims, createChatPowerGuard, readBackendPowerDemand, wireChatPowerGuard } from './chat-power-guard.js';
 import { formatUnknownError } from './error-text.js';
 import { workspaceClaimHttpBase } from './workspace-claim-transport.js';
@@ -381,6 +382,40 @@ async function closeView(view: WorkspaceOwner) {
   });
 }
 
+async function handleProjectFileDrop(sender: Electron.WebContents, request: ProjectFileRequest): Promise<ProjectFileResult> {
+  const source = workspaceOwner(sender);
+  const deck = source && decks.get(source.host.id);
+  const target = typeof request?.destination === 'string' && deck?.find(request.destination);
+  const unavailable = { error: 'This project or conversation is no longer available.' };
+  if (!source || !deck || !target) return unavailable;
+  const current = () => decks.get(source.host.id) === deck && deck.active === source && deck.views.includes(target)
+    && [source, target].every(view => view.ready && !view.isDestroyed() && !deck.isClosing(view));
+  if (!current()) return unavailable;
+  const { chatId } = request;
+  try {
+    if (chatId !== undefined) {
+      if (typeof chatId !== 'string' || !/^[A-Za-z0-9_-]{1,160}$/.test(chatId)) return unavailable;
+      const response = await requestBackend('/api/chats/' + chatId + '?view=navigation', {
+        headers: { 'X-Minnow-Workspace': target.path, 'X-Minnow-Chat-Protocol': '1' },
+      }, 5000);
+      const chat = await response.json() as { available?: boolean; chatId?: string };
+      if (!chat.available || chat.chatId !== chatId || !current()) return unavailable;
+    }
+    const { transferProjectFiles } = await importServerModule<{
+      transferProjectFiles(project: string, target: string, request: ProjectFileRequest, home: string, current: () => boolean):
+        Promise<{ error: string } | Pick<ProjectFileDelivery, 'attachments'>>;
+    }>('workspace/project-file-drop.js');
+    const result = await transferProjectFiles(source.path, target.path, request, minnowHomeDir(), current);
+    if ('error' in result) return result;
+    if (!chatId) return { copied: request.paths.length };
+    if (!current()) return unavailable;
+    // Both views are ready. The receiving renderer opens Code and verifies the chat.
+    if (source !== target) deck.select(target);
+    target.webContents.send(channels.PROJECT_FILE_DROP, { ...result, destination: target.path, chatId });
+    return {};
+  } catch { return unavailable; }
+}
+
 async function handleDeck(sender: Electron.WebContents, action: WorkspaceAction) {
   const source = workspaceOwner(sender);
   const deck = source && decks.get(source.host.id);
@@ -650,6 +685,7 @@ function registerIpcHandlers(): void {
     else focusWindow(win);
   }, appIconPath(), hostForSender);
   trustedIpc.handle(channels.WORKSPACE_DECK, (event, action: WorkspaceAction) => handleDeck(event.sender, action));
+  trustedIpc.handle(channels.PROJECT_FILE_DROP, (event, request: ProjectFileRequest) => handleProjectFileDrop(event.sender, request));
   trustedIpc.handle(channels.APP_OPEN_EXTERNAL, async (_event, rawUrl: unknown) => {
     const url = allowedExternalUrl(rawUrl);
     if (!url) throw new Error('Unsupported external URL');

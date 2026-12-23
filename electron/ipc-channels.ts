@@ -56,6 +56,7 @@ export const APP_RESTART = 'minnow:app:restart';
 export const SHELL_REVEAL_IN_EXPLORER = 'minnow:shell:reveal-in-explorer';
 export const SHELL_SHOW_NOTIFICATION = 'minnow:shell:show-notification';
 export const SHELL_NOTIFICATION_EVENT = 'minnow:shell:notification-event';
+export const PROJECT_FILE_DROP = 'minnow:project-file-drop';
 export const SHELL_START_FILE_DRAG = 'minnow:shell:start-file-drag';
 export const SHELL_FILE_DRAG_ENDED = 'minnow:shell:file-drag-ended';
 export const DIAGNOSTICS_REPORT_ERROR = 'minnow:diagnostics:report-error';

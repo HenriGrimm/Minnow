@@ -4,6 +4,7 @@ import type { Chat } from '../types';
 import { getChangeTotalsForMessages, getPerFileChangeSummary } from '../usage/code-change-ledger';
 import { createIcon, type IconName } from './icon';
 import { getSharedChatHost } from './shared-chat-host-state';
+import { bindProjectFileDrag } from '../attachments/project-file-drag';
 import { changeCheckoutRoot } from './change-branch-notice';
 import { showFileLinkMenu } from './file-location-actions';
 
@@ -112,6 +113,7 @@ export function createTurnChanges(
     const path = document.createElement('button');
     path.type = 'button';
     path.className = 'chat-turn-changes__path';
+    if (file.status !== 'deleted') bindProjectFileDrag(path, () => ({ path: file.path, root: changeCheckoutRoot(file, chat) }));
     const shown = describeWorkspacePath(file.path);
     const slash = shown.lastIndexOf('/');
     const dir = document.createElement('span');

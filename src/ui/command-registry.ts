@@ -10,6 +10,8 @@ export interface Command {
   shortcut?: string;
   /** Secondary text after the title, such as a file's folder. */
   detail?: string;
+  /** Source of a draggable Go to file result. */
+  file?: { path: string; root: string };
   /** Filter destination; commands without one are classified by their group. */
   category?: CommandCategory;
   /** Hidden when this returns false (e.g. forge commands off GitHub). */

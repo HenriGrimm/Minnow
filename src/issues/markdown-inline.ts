@@ -199,7 +199,7 @@ export function inlineToHtml(markdown: string): string {
         if (file) {
           return stash(
             vault,
-            `<a class="mn-file-link" data-file-href="${escapeHtml(href)}" role="link" tabindex="0" contenteditable="false" title="${escapeHtml(
+            `<a class="mn-file-link" data-file-href="${escapeHtml(href)}" role="link" tabindex="0" draggable="true" contenteditable="false" title="${escapeHtml(
               title || `Open ${file.path} in Code`,
             )}">${escapeHtml(label)}</a>`,
           );
@@ -236,7 +236,7 @@ export function inlineToHtml(markdown: string): string {
       .join(' ');
     return stash(
       vault,
-      `<span class="mn-mention mn-mention--code" ${attrs} contenteditable="false">${escapeHtml(
+      `<span class="mn-mention mn-mention--code" ${attrs} draggable="true" contenteditable="false">${escapeHtml(
         all,
       )}</span>`,
     );

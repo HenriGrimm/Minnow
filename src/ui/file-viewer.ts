@@ -20,6 +20,7 @@ import { executeWorkspaceFileAction, getLocalServerAvailable } from '../tools/cl
 import { resolveDocumentHtmlLoadUrl, resolvePreviewLoadUrl } from './preview-load-url';
 import { diagnoseImagePreviewFailure, filePreviewHttpError } from './file-preview-error';
 import { fileTreeListingRootsEqual, getFileTreeListingWorkspaceRoot } from './file-tree-listing-root';
+import { bindProjectFileDrag } from '../attachments/project-file-drag';
 import { getCurrentWorkspaceInfo, getWorkspacePath } from '../state/workspace';
 import { addedFolderRootFor, treePathFromTool } from './file-tree-folders';
 import { getActivePreviewTabId, listPreviewTabs } from './preview-tab-store';
@@ -803,6 +804,7 @@ function mountImagePreview(tab: ViewerTabState, src: string): void {
   const img = document.createElement('img');
   img.alt = tab.displayName;
   if (tab.kind !== 'attachment') {
+    bindProjectFileDrag(img, () => ({ path: tab.path, root: tab.workspaceRoot ?? getFileTreeListingWorkspaceRoot() }));
     img.addEventListener('error', async () => {
       if (!host.contains(img)) return;
       const message = await diagnoseImagePreviewFailure(src);
