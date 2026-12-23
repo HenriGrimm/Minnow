@@ -153,6 +153,9 @@ test('production delegation runs two independent durable child requests, coalesc
   assert.equal(f.repository.getCommand(pushRecord.commandId).result.disposition, 'steered');
   assert.equal(f.repository.readTranscript(question.chatId).messages.filter(row => row.commandId === pushRecord.commandId).length, 1);
   assert.equal(f.repository.readTranscript(question.chatId).messages.some(row => row.commandId === removeRecord.commandId), false);
+  // Results are durable before the delivery pass groups their subscriptions.
+  await until(() => assignments.every(row => f.runtime.taskDelivery.tasks.getSubscription(row.runId)?.cohortId),
+    'both child results assigned to delivery cohorts');
   assert.equal(f.runtime.taskDelivery.tasks.listCohorts().length, 1);
   assert.equal(f.runtime.taskDelivery.tasks.listCohorts()[0].runIds.length, 2);
   assert.equal(f.repository.listCommands({ chatId: 'workflow-parent' }).filter(row => row.command.provenance.source === 'task_delivery').length, 0);
