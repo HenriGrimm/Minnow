@@ -266,6 +266,18 @@ test('chat_wait accepts a two-minute observation and identifies invalid timeout_
   }, { options: { now: () => { clock += 120000; return clock; } } });
 });
 
+test('wait distinguishes environment scan timeouts without exposing raw setup diagnostics', async () => {
+  await fixture(async f => {
+    const setup = { intent: { id: 'retained' }, status: 'failed',
+      error: 'Worktree kept. Local environment setup failed: Git timed out inspecting local environment files. Private fixture detail.' };
+    f.db.prepare("UPDATE chat_conversation_state SET meta_json=json_set(meta_json,'$.workspacePreparation',json(?)) WHERE chat_id='target'")
+      .run(JSON.stringify(setup));
+    const result = await f.execute('chat_wait', { chat_id: 'target' });
+    assert.match(result.worktree_setup.error, /Git timed out/);
+    assert.doesNotMatch(result.worktree_setup.error, /Private fixture|permissions/);
+  });
+});
+
 test('activity preserves the exact pending request count while bounding request details', async () => {
   await fixture(async f => {
     const fence = f.repository.claimExecution({ chatId: 'target', executionId: 'target-execution', ownerId: 'target-host' });

@@ -32,7 +32,10 @@ function worktreeFailure(error) {
     const exit = /\bexit (\d{1,10})\b/.exec(error)?.[1];
     return `Dependency setup failed${exit ? ` (exit ${exit})` : ''}. Fix dependencies and retry.`;
   }
-  if (error.startsWith('Worktree kept. Local environment setup failed:')) return 'Local environment preparation failed. Fix the environment files or permissions and retry.';
+  if (error.startsWith('Worktree kept. Local environment setup failed:')) {
+    if (error.includes('Git timed out inspecting local environment files.')) return 'Git timed out checking the local environment. Retry setup when disk activity settles.';
+    return 'Local environment preparation failed. Fix the environment files or permissions and retry.';
+  }
   if (error.startsWith('The selected checkout or branch changed.')) return 'The source checkout or branch changed. Restore the original checkout before retrying.';
   if (error.startsWith('An unconfirmed worktree allocation exists.')) return 'A worktree exists but could not be verified. Inspect it in Source Control before retrying.';
   if (error.startsWith('The prepared worktree was replaced or its branch changed.')) return 'The prepared worktree was replaced or changed branches. Inspect it in Source Control.';
