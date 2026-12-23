@@ -50,7 +50,7 @@ If the page is blank, open the same URL in the system browser and check the port
 
 ## Browser preview
 
-Open **Browser** to keep a page alongside the chat. Use the preview width selector to check responsive layouts and the reload button after a change. Agents can open pages here to show you something; they do their own browsing in a private browser. See [Integrations](../extend/integrations.md#browser-automation) for the browser's requirements.
+Open **Browser** to keep a page alongside the chat. Use the preview width selector to check responsive layouts and the reload button after a change. Selecting an `index.html` link in an agent's reply opens the rendered page here; links to specific lines, and to files in `dist`, `node_modules` or hidden folders, open the source instead. Agents can open pages here to show you something; they do their own browsing in a private browser. See [Integrations](../extend/integrations.md#browser-automation) for the browser's requirements.
 
 ## Review the chat's work
 

@@ -1165,6 +1165,8 @@ export async function activatePreviewTabGuest(
       applySourceToFrame(tabId, tab.source);
       loadedTabGuests.add(tabId);
     }
+    // A frame created just above starts hidden.
+    showActiveTabFrame();
   }
 }
 
