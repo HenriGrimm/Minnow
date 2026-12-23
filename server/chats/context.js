@@ -6,6 +6,7 @@ import { validateAllowedWorkspaceRoot } from '../chats-workspace/paths.js';
 import { getRequestWorkspaceRoot } from '../runtime/path-access.js';
 import { ChatContractError } from './contracts.js';
 import { createChatPolicy, intersectChatPolicies, withOrdinaryWorktreeRetry } from './policy.js';
+import { withLeadTools } from './lead-catalog.js';
 import { createChatCaller, createChatProjectRegistry, resolveProjectScope } from './caller.js';
 import { checkoutKey as key, directory, identity, readChatCheckoutIdentity } from './checkout-identity.js';
 import { readGitBinding, readMirroredBinding } from './worktree-binding.js';
@@ -341,6 +342,7 @@ export function createChatContext({ repository, resolvePolicyInput, validateRoot
     // An ordinary chat's first profile preserves its role and tools. The
     // global permission setting is sampled at each new turn admission.
     if (captured && !chat.agentConversation && !chat.forkOrigin) {
+      if (chat.lead?.projectId === scope.projectId) captured = withLeadTools(captured, currentPolicy);
       captured = { ...withOrdinaryWorktreeRetry(captured, currentPolicy), permissionLevel: currentPolicy.permissionLevel,
         filesystemAccess: currentPolicy.filesystemAccess,
         fileWriteScope: ['workspace', 'full'].includes(captured.fileWriteScope) ? currentPolicy.fileWriteScope : captured.fileWriteScope };

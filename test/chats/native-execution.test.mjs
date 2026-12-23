@@ -60,6 +60,7 @@ test('native policy admits only the verified exact platform/version/model and wo
 });
 
 test('native capability restrictions remain enforced independently of the global level', () => {
+  assert.throws(() => derive({ capturedPolicy: policy({ turnClamp: 'lead' }) }), /Lead cannot use a native shell/);
   for (const name of [...NATIVE_READ_TOOLS, ...NATIVE_WRITE_TOOLS]) {
     for (const permission of ['off']) {
       const narrower = policy({ toolPermissions: { ...policy().toolPermissions, [name]: permission } });

@@ -121,7 +121,21 @@ test('a workspace Lead turn loads its chat tools up front; other turns leave the
     const lead = await f.prepare();
     assert.equal(lead.policy.turnClamp, 'lead');
     // chat_list and chat_stop are not in this catalog, so they are not pinned.
-    assert.deepEqual(lead.runOptions.alwaysLoadedToolNames, ['chat_create', 'chat_send', 'chat_read']);
+    assert.deepEqual(lead.runOptions.alwaysLoadedToolNames, ['chat_create', 'chat_send', 'chat_read', 'issue_search']);
+    assert.ok(!lead.tools.some(t => ['execute_command', 'git_commit', 'lead_commit'].includes(t.function.name)));
+    f.chat.lead = { version: 1, projectId: f.scope.projectId };
+    f.names.push('git_status');
+    const manager = await f.prepare();
+    for (const name of ['lead_inspect', 'lead_merge', 'lead_commit', 'lead_pr']) {
+      assert.ok(manager.runOptions.alwaysLoadedToolNames.includes(name));
+      assert.ok(!manager.hostToolNames.includes(name));
+    }
+    f.command.provenance = { actor: 'system', source: 'lead_watch', kind: 'chat_update' };
+    const wake = await f.prepare();
+    assert.ok(!wake.tools.some(t => t.function.name.startsWith('lead_') || t.function.name === 'chat_create'));
+    assert.equal(wake.policy.toolPermissions.lead_commit, undefined);
+    f.command.provenance = { actor: 'agent', source: 'agent_tool', kind: 'peer_message' };
+    assert.equal((await f.prepare()).policy.toolPermissions.lead_pr, undefined);
   }
 });
 

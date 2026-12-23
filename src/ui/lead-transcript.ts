@@ -181,7 +181,7 @@ function leadStrip(chat: Chat, mount: HTMLElement): HTMLElement {
   const summary = document.createElement('span');
   summary.className = 'lead-context__summary';
   const counts = summarizeLeadChats(chats, chat.id);
-  summary.textContent = leadSummaryText(counts) || 'Tell it what you want done. It starts chats for the work and reports back here.';
+  summary.textContent = leadSummaryText(counts) || 'Ask the Lead to manage issues, review changes or assign work to chats.';
   heading.append(title, summary);
   strip.append(heading);
   const needing = chats.filter(child => child.startedByLead === chat.id && leadChildState(child) === 'needs_you');

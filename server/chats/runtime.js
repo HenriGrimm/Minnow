@@ -26,6 +26,8 @@ import { observePersistentAgentTurn } from './task-bridge.js';
 import { createChatRunnerDeps } from './runner-deps.js';
 import { resolveAgentModelSelection } from './model-selection.js';
 import { executeConversationTool } from './conversation-tools.js';
+import { leadNames } from './lead-catalog.js';
+import { isHumanTurn } from './ordinary-consent.js';
 import { createInProcessToolDispatch } from '../runner/tool-dispatch.js';
 import { createChatPolicy, intersectChatPolicies, assertChatToolAllowed, chatFilesystemCeiling, ChatPolicyError, isChatToolDenial } from './policy.js';
 import { getChatPermissionGrants } from './permission-grants.js';
@@ -309,6 +311,21 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
             return { content: `Error: ${error.message}`, isError: true };
           }
           throw error;
+        }
+        if (leadNames.has(name)) {
+          const { executeLeadRepo } = await import('./lead-repo.js');
+          return executeLeadRepo(name, args, { cwd: prepared.cwd, signal, authorize: async () => {
+            const current = assertExecutionScope(execution, await context.resolveTarget(command.chatId), prepared);
+            repository.assertFence(command.chatId, fence);
+            signal.throwIfAborted();
+            if (!isHumanTurn(command) || execution.commandId !== command.commandId ||
+                leads.getLeadRole(command.chatId)?.projectId !== current.scope.projectId ||
+                !policy.workspaceIds.includes(current.scope.workspaceId) || !current.policy.workspaceIds.includes(current.scope.workspaceId)) {
+              throw new ChatContractError('policy_denied', 'Only a human-started workspace Lead turn can manage this checkout');
+            }
+            assertChatToolAllowed(prepared.policy, name, args, { currentPolicy: current.policy,
+              workspaceRoot: prepared.cwd, approvalGranted: toolContext?.approvalGranted === true });
+          } });
         }
         if (name === 'todo_write' || name === 'propose_mode_switch') return executeConversationTool(name, args, {
           repository, requests, execution, fence, prepared, signal, toolCallId: toolContext?.toolCallId,

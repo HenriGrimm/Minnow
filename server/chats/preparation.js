@@ -5,6 +5,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CHAT_PREPARATION_BUNDLE } from '../constants/headless-runner.js';
 import { ChatContractError, validateAgentProfileReference, validateModelSelection } from './contracts.js';
 import { projectAgentConversationTools } from './tool-catalog.js';
+import { leadDefinitions, leadNames, withLeadTools } from './lead-catalog.js';
+import { isHumanTurn } from './ordinary-consent.js';
 import { getAgentConversationsFeature, getOrdinaryChatExecutionFeature } from './feature.js';
 import { createChatPolicy, intersectChatPolicies } from './policy.js';
 import { normalizePermissionLevel, normalizeTurnClamp } from '../../src/lib/permissions.mjs';
@@ -344,7 +346,9 @@ async function policySnapshot(chat, scope, options = {}) {
     capabilities: ['chat.read', 'chat.stop', ...(typeAvailable ? ['chat.send', 'request.respond', 'execution.host'] : []),
       ...(permissions.spawn_sub_agent && permissions.spawn_sub_agent !== 'off' ? ['agent.spawn'] : [])],
   };
-  return { adapters, composer, settings, definitions, agents, workAgentOverrides: registry.overrides ?? {}, mode, policyInput,
+  const lead = chat.lead?.projectId === scope.projectId && !chat.agentConversation && !chat.forkOrigin;
+  return { adapters, composer, settings, definitions: lead ? [...definitions, ...leadDefinitions] : definitions,
+    agents, workAgentOverrides: registry.overrides ?? {}, mode, policyInput: lead ? withLeadTools(policyInput) : policyInput,
     subAgents, type, typeId, effectiveChat };
 }
 
@@ -436,9 +440,32 @@ export async function captureChatProfile(chat, scope, options = {}) {
   };
 }
 
-/** Loaded up front for the workspace Lead, whose job is handing work to these. */
-const LEAD_DIRECT_TOOL_NAMES = Object.freeze(['chat_create', 'chat_send', 'chat_read', 'chat_list', 'chat_stop']);
+const LEAD_DIRECT_TOOL_NAMES = Object.freeze(['chat_create', 'chat_send', 'chat_read', 'chat_list', 'chat_stop',
+  'issue_search', 'issue_add', 'issue_update', 'issue_assign', 'issue_link', 'issue_comment', 'issue_move',
+  'git_status', 'git_diff', ...leadNames]);
+const LEAD_HIDDEN = new Set(['execute_command', 'run_javascript', 'run_python', 'start_background_command',
+  'manage_dev_servers', 'git_add', 'git_commit', 'git_checkout', 'git_branch', 'spawn_sub_agent', 'issue_delete']);
 const LOCAL_PROVIDER_IDS = new Set(['lm-studio-local', 'vite-fallback', 'splash-local', 'llama-cpp-local', 'mlx-lm-local', AGENT_LIBRARY_PROVIDER_ID]);
+
+// Only change this turn's cloned definitions. The Lead classifies the brief;
+// ordinary managers still choose a checkout explicitly.
+function prepareLeadAssignments(tools) {
+  for (const { function: fn } of tools) {
+    if (fn.name !== 'chat_create' && fn.name !== 'chat_send') continue;
+    const { properties } = fn.parameters;
+    if (fn.name === 'chat_create') {
+      fn.description = 'Delegate a complete brief to a new chat. Minnow creates an isolated worktree for edits and uses Local otherwise.';
+      delete properties.enable_worktree;
+      delete properties.workspace_id;
+      fn.parameters.required = ['title', 'message', 'requires_edits'];
+    } else {
+      fn.description += ' Send edits only to a chat already in a worktree; otherwise start a new edit assignment with chat_create.';
+      fn.parameters.required = ['chat_id', 'message', 'requires_edits'];
+    }
+    properties.requires_edits = { type: 'boolean', description: 'True for any file edits, including possible fixes or conflict resolution. False for checks, investigation or merging alone without separate edits.' };
+  }
+}
+
 /** True when inference runs on this machine or the LAN (local-model appendix `auto`). */
 function providerRunsLocally(providerId, provider) {
   if (provider?.apiKind === 'agent-cli-v1') return false;
@@ -610,6 +637,17 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   if (skillClamp) policy = intersectChatPolicies(policy, createChatPolicy({ ...policy, turnClamp: skillClamp }));
   let tools = live.definitions.filter(definition => policy.toolPermissions[definition.function.name] && policy.toolPermissions[definition.function.name] !== 'off')
     .map(definition => structuredClone(definition));
+  // Keep the delegation ceiling intact. The Lead's own calls are clamped
+  // independently, including guessed names that were not offered.
+  const managing = policy.turnClamp === 'lead' && chat.lead?.projectId === scope.projectId && isHumanTurn(command);
+  if (!managing && policy.toolPermissions.lead_inspect) {
+    // A guessed call must fail before it can even open a confirmation card.
+    policy = createChatPolicy({ ...policy, toolPermissions: Object.fromEntries(
+      Object.entries(policy.toolPermissions).filter(([name]) => !leadNames.has(name))) });
+  }
+  tools = tools.filter(({ function: { name } }) => leadNames.has(name) ? managing
+    : policy.turnClamp !== 'lead' || !LEAD_HIDDEN.has(name) && (name !== 'chat_create' || isHumanTurn(command)));
+  if (chat.lead) prepareLeadAssignments(tools);
   if (turn?.uiDesigner?.active) {
     tools = live.composer.applyUiDesignerToolFilter(tools, turn.uiDesigner)
       .filter(tool => !live.composer.assertUiDesignerToolAllowed(tool.function.name, turn.uiDesigner.mode));
@@ -734,7 +772,7 @@ export async function prepareChatExecution({ command, execution, fence, signal }
     normalizeContextEnforcementPolicy(live.subAgents.defaultContextEnforcementPolicy) ??
     normalizeContextEnforcementPolicy(selectedAgent.contextEnforcementPolicy) ?? 'compact';
   const contextBudget = withCompactionDefaults(agentContextBudgetFromWorkAgent(selectedAgent, contextPolicy), live.subAgents.defaultContextCompaction);
-  const native = new Set(['ask_question', 'recall_history', 'spawn_sub_agent', 'cancel_sub_agent',
+  const native = new Set([...leadNames, 'ask_question', 'recall_history', 'spawn_sub_agent', 'cancel_sub_agent',
     'list_sub_agents', 'get_sub_agent_status', 'agent_capabilities', 'chat_list', 'chat_create', 'chat_read', 'chat_send', 'chat_wait', 'chat_stop', 'chat_retry_worktree']);
   const hostAvailability = new Array(tools.length);
   let nextTool = 0;
@@ -770,7 +808,7 @@ Today's date is ${today}.` : '';
   const turnContext = toLf((composed.cliTurnContext ?? '') + resumeGuidance + goalContext + enrichmentNotice + surfaceContext + exitContext + dateContext).trim();
   const prepared = { systemPrompt: toLf(composed.systemPrompt + taskGuidance),
     runOptions: { lazyTools: live.settings.tools?.lazyTools !== false,
-      // The workspace Lead delegates: its chat tools load up front, not behind search_tools.
+      // Management and assignment tools are direct only on Lead turns.
       ...(policy.turnClamp === 'lead' ? { alwaysLoadedToolNames: LEAD_DIRECT_TOOL_NAMES.filter(name => tools.some(tool => tool.function.name === name)) } : {}) },
     // Agent CLIs carry it in their own field; other providers get it on this
     // turn's user message, for the request only (run-turn applies it).

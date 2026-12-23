@@ -1,6 +1,6 @@
 # Hand work to the workspace Lead
 
-The Lead is one chat per workspace that you talk to instead of juggling chats yourself. Tell it what you want done, or ask it a question about the code. It starts chats for the work and the digging, hears when each one finishes or needs you, and reports back in its own transcript. It does not edit files or run commands itself.
+The Lead manages issues, reviews repository changes and assigns implementation to other chats. Each workspace has one Lead. Ask it to check what changed, organize a set of tasks or coordinate a fix and report the results.
 
 ## Start the Lead
 
@@ -11,8 +11,10 @@ The Lead is one chat per workspace that you talk to instead of juggling chats yo
 ## Follow the work
 
 - Chats the Lead starts are ordinary chats in the chat list, marked with the Lead icon. Open one to read or continue it; **Back to Lead** at the top returns to the Lead.
+- The Lead starts each editing task in its own worktree, even when only one chat is working. Checks, reviews and merges that need no separate edits run in Local. “Check and fix” gets a worktree because it may change files.
 - When a chat finishes, fails, stops or asks a question, the Lead gets a short update and replies with what happened. The update shows in the Lead transcript as a line per chat, such as “↳ Fix login · finished”. Select the title to open that chat.
 - The Lead row in the sidebar counts the Lead's chats that are working, finished or waiting for you. An orange count means a chat needs you.
+- If you reply while the Lead is processing an automatic update, your message waits for its own turn. You only need to send it once, even if you choose **Push now**.
 
 ## How teammates coordinate
 
@@ -29,9 +31,10 @@ A chat's questions and approvals stay with that chat. In the Lead, **Answer** or
 ## What the Lead can do
 
 - It can start chats, send them follow-ups, read them, wait for them and stop them. It can create and update issues, save memory and write plans under `documentation/plans/`.
-- It cannot edit files or run commands. It reads only enough to brief a chat; questions that need investigating go to a chat too. Chats it starts work under the Lead chat's permission level, never a higher one.
+- It can inspect files, history and diffs. It delegates code edits, testing and deeper investigations. Chats it starts work under the Lead chat's permission level, never a higher one.
+- On your request, the Lead can commit selected tracked or staged files and merge a local branch into its own clean checkout. Open the repository root as the workspace. For a GitHub origin it can list and inspect pull requests, close one or squash-merge it. These changes need approval in **Manual** and **Auto**. The Lead has no general shell and cannot push or delete branches.
 - At **Auto**, starting a chat from a message you sent needs no extra approval: starting the Lead was your go-ahead. At **Manual**, each new chat asks first. Updates from its chats never start new work on their own.
-- At most three of its chats work at once. After twenty automatic updates without a message from you, updates pause and the top of the Lead says so; your next message picks them up again.
+- The Lead starts with ten chat slots. Change the limit in composer settings. After twenty automatic updates without a message from you, updates pause and the top of the Lead says so; your next message picks them up again.
 
 ## Stop using the Lead
 

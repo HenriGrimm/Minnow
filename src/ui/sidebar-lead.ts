@@ -120,7 +120,7 @@ export function takeLeadRow(list: HTMLElement, chats: readonly Chat[], workspace
   button.append(icon, label, status);
   if (!lead) {
     status.textContent = 'Start';
-    button.title = `Start a Lead for ${name}: one chat you talk to that hands work to other chats and tells you when they finish or need you.`;
+    button.title = `Start a Lead for ${name} to manage issues, review changes and assign work to chats.`;
     button.setAttribute('aria-label', `Start a Lead for ${name}`);
     button.addEventListener('click', () => hooks.start());
   } else {
