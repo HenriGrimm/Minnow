@@ -898,14 +898,61 @@ html.mn-mobile-app :is(.tool-approval-host--global, .question-host--global) {
   line-height: 1.4;
 }
 
-.m-thread .input-bar .input-bar-composer > .composer-controls {
-  padding: 4px 4px 8px 8px;
+/* Reserve a full row for the active model, independent of the number of actions. */
+.m-thread .input-bar #codeComposerModelAnchor {
+  order: 2;
+  margin: 4px 8px;
+  min-width: 0;
+  border-radius: 10px;
+  background: var(--mn-graphite-raised);
 }
-
-.m-thread .input-bar .input-bar-send-stack {
+.m-thread #codeComposerModelAnchor .composer-model-trigger-wrap {
+  flex: 1;
+  min-width: 0;
+}
+.m-thread #codeComposerModelAnchor .composer-model-trigger {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+  height: auto;
+  min-height: var(--touch-min);
+  padding: 6px 10px;
   gap: 8px;
-  padding: 4px 8px 8px 0;
+  color: var(--mn-fg);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
 }
+.m-thread #codeComposerModelAnchor .composer-model-trigger__label {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.m-thread #codeComposerModelAnchor .composer-model-trigger__chevron { opacity: 1; }
+.m-thread #codeComposerModelAnchor .composer-model-trigger:active { background: var(--mn-accent-soft); }
+.m-thread .input-bar .input-bar-composer > .composer-controls {
+  grid-column: 1 / -1;
+  order: 3;
+  flex-wrap: wrap;
+  padding: 0 6px 6px;
+  gap: 0;
+}
+.m-thread #composerControls .composer-controls__trail { display: none; }
+.m-thread #composerControls :is(.input-inset-btn, .permission-pill, .composer-run-target-btn) {
+  width: var(--touch-min);
+  min-width: var(--touch-min);
+  height: var(--touch-min);
+}
+.m-thread #composerControls .input-bar-send-stack {
+  order: 7;
+  margin-left: auto;
+  gap: 4px;
+  padding: 0;
+}
+.m-thread #composerInsetActions { gap: 0; }
+.m-thread #composerInsetActions::before { display: none; }
 
 .m-thread .composer-run-status {
   width: auto;
@@ -2242,6 +2289,89 @@ html.mn-mobile-app :is(.tool-approval-host--global, .question-host--global) {
   width: min(354px, calc(100vw - 24px));
   height: min(520px, calc(var(--mn-viewport-height, 100dvh) - 24px));
 }
+
+.m-model-picker-scrim { display: none; }
+.m-model-picker:not(.hidden) + .m-model-picker-scrim {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--mn-z-popover) - 1);
+  background: var(--mn-graphite-scrim);
+}
+
+/* The shared picker writes desktop anchor coordinates inline. On the phone use
+   the visible viewport instead, including when search opens the keyboard. */
+html.mn-mobile-app .composer-model-menu.m-model-picker {
+  z-index: var(--mn-z-popover);
+  --picker-height: min(640px, calc(var(--mn-viewport-height, 100dvh) - max(8px, env(safe-area-inset-top, 0px))));
+  inset: calc(var(--mn-viewport-offset-top, 0px) + var(--mn-viewport-height, 100dvh) - var(--picker-height))
+    env(safe-area-inset-right, 0px) auto env(safe-area-inset-left, 0px) !important;
+  margin-inline: auto;
+  width: min(100%, 540px);
+  max-width: calc(100% - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) !important;
+  height: var(--picker-height);
+  max-height: none !important;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-radius: 18px 18px 0 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Rotation can cross the desktop reasoning-column breakpoint. Keep the
+   title and search above the results instead of creating implicit grid rows. */
+html.mn-mobile-app .composer-model-menu.m-model-picker:not(.hidden) { display: flex; }
+.m-model-picker .model-select-host-filter.composer-model-menu__filter {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0 10px 6px;
+}
+.m-model-picker .composer-model-menu__filter .model-host-filter-search-wrap { height: 44px; flex: none; }
+.m-model-picker.composer-model-menu .composer-model-reasoning .composer-model-reasoning__choices { flex-direction: row; }
+.m-model-picker .m-sheet__header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--mn-graphite-sheet);
+}
+.m-model-picker__done {
+  min-height: 44px;
+  min-width: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--mn-accent-ink);
+  font: 600 14px var(--font-ui);
+}
+.m-model-picker .model-host-filter-search { font-size: 16px; }
+.m-model-picker .model-host-filter-controls { gap: 4px; flex-wrap: wrap; }
+.m-model-picker .model-host-filter-segmented { flex: 1 0 auto; max-width: none; padding: 0; }
+.m-model-picker .model-host-filter-segment { min-width: 44px; padding-inline: 3px; margin: 0; font-size: 13px; }
+.m-model-picker :is(.model-host-filter-action, .model-menu-action--settings) { width: 44px; }
+.m-model-picker :is(.model-select-favorite, .composer-model-reasoning__favorite) { flex-basis: 44px; opacity: 1; }
+.m-model-picker :is(.model-host-filter-segment, .model-host-filter-action, .model-menu-action,
+    .composer-model-reasoning__choice, .composer-model-speed, .model-browser-tab, .model-select-option) {
+  min-height: 44px;
+  touch-action: manipulation;
+}
+.m-model-picker button:active:not(:disabled) { background: var(--mn-accent-soft); }
+.m-model-picker .model-browser-rail .model-browser-sort { max-width: 100%; width: 100%; min-height: 44px; }
+.m-model-picker .model-browser-provider-name { overflow-wrap: anywhere; }
+.m-model-picker :is(.model-browser-tab, .model-browser-pane-heading, .model-select-option) { font-size: 14px; }
+html.mn-phone .m-model-picker .model-browser-tab::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+/* Keep results usable even with a short keyboard viewport or many effort levels. */
+html.mn-mobile-app .m-model-picker > .model-select-menu {
+  flex: 1 0 190px;
+  max-height: none;
+  max-width: none;
+}
+.m-model-picker .model-browser-pane { overflow-y: auto; }
+.m-model-picker .model-browser-pane > .model-browser-models { min-height: 88px; }
 
 .m-device__body {
   padding: 14px max(16px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));

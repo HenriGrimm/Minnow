@@ -19,6 +19,7 @@ import { el, emptyState, icon, iconButton } from './dom';
 import { isEmptyElement, setAttributeIfChanged } from '../ui/dom-write';
 import { leadSummaryText, summarizeLeadChats } from '../ui/sidebar-lead';
 import { openChatOnPhone } from './chat-route';
+import { preparePhoneComposer } from './composer';
 import { isWorkspaceLead, LEAD_GLYPH, openLeadChatsSheet } from './lead';
 import { modeGlyph, modeLabel, pickMode } from './modes';
 import { popScreen, type MobileScreen } from './nav';
@@ -161,6 +162,7 @@ export function createChatThreadScreen(chatId: string, deps: {
     handle?.dispose();
     host.replaceChildren();
     handle = mountSharedChatHost(host, chat, 'code', { showJumpToLatest: false });
+    preparePhoneComposer(host);
     host.append(emptyHint);
     stopEmptyWatch?.();
     stopEmptyWatch = watchEmptyTranscript(host);
