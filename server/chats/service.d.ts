@@ -29,6 +29,8 @@ export interface ChatExecutionHost {
 }
 export interface ChatSendInput {
   chatId: string; message: string; mode?: 'auto' | 'queue' | 'steer'; clientRequestId?: string;
+  /** Workspace Lead follow-ups only. Edits require an existing worktree. */
+  requiresEdits?: boolean;
   executionId?: string;
   images?: Array<{ name: string; dataUrl: string }>;
   intent?: import('./contracts.js').ChatSendIntent;

@@ -124,12 +124,18 @@ export function createChatTools({ repository, context, service, validateCaller, 
   const tools = {
     async execute(name, args = {}, { caller, toolCallId, signal, approvalGranted = false, requestOrdinaryConfirmation, settleOrdinaryCreation } = {}) {
       if (!AGENT_CHAT_TOOL_IDS.includes(name)) fail('Unknown conversation tool');
-      fields(args, argumentNames[name]);
       active(caller, signal);
       const state = feature();
       if (!state.creationEnabled && !(state.recoveryEnabled && recoveryTools.has(name))) throw new ChatContractError('capability_disabled', 'Conversation coordination is not enabled');
       const source = await context.resolveTarget(caller.chatId);
       active(caller, signal);
+      const leadAssignment = source.chat.lead && (name === 'chat_create' || name === 'chat_send');
+      fields(args, leadAssignment ? [...argumentNames[name], 'requires_edits'] : argumentNames[name]);
+      if (leadAssignment) {
+        if (typeof args.requires_edits !== 'boolean') fail('Set requires_edits to true for any edits, false for checks or merges without edits');
+        if (args.enable_worktree !== undefined || args.workspace_id !== undefined) fail('The Lead chooses requires_edits, not a checkout');
+        if (args.message === undefined) fail('Include the assignment brief in message');
+      }
       if (['chat_read', 'chat_send', 'chat_wait', 'chat_stop', 'chat_retry_worktree'].includes(name) &&
           !repository.getExecution(caller.executionId) && id(args.chat_id) !== caller.chatId && !repository.getRelation(args.chat_id)) {
         throw new ChatContractError('capability_unavailable', 'This host cannot collect explicit confirmation for ordinary chat actions');
@@ -159,9 +165,10 @@ export function createChatTools({ repository, context, service, validateCaller, 
       if (name === 'chat_create') {
         if ((args.provider_id === undefined) !== (args.model_id === undefined)) fail('Specify both provider_id and model_id');
         if (args.report_back !== undefined && typeof args.report_back !== 'boolean') fail('report_back must be boolean');
+        const enableWorktree = leadAssignment ? args.requires_edits : args.enable_worktree;
         const input = { name: text(args.title, 240).trim(), clientRequestId: text(args.client_request_id ?? toolCallId, 256),
           reportBack: args.report_back === true,
-          ...(args.enable_worktree !== undefined ? { enableWorktree: args.enable_worktree } : {}),
+          ...(enableWorktree !== undefined ? { enableWorktree } : {}),
           ...(args.message !== undefined ? { message: text(args.message, 24_000) } : {}),
           ...(args.workspace_id !== undefined ? { workspaceId: id(args.workspace_id) } : {}),
           ...(args.provider_id !== undefined ? { selection: { providerId: text(args.provider_id, 256), modelId: text(args.model_id, 512) } } : {}),
@@ -275,11 +282,11 @@ export function createChatTools({ repository, context, service, validateCaller, 
             ? { leadId: caller.chatId, root: target.chat.worktreeRoot || target.chat.workspacePath } : undefined) : {}) };
       }
       if (name === 'chat_send') {
-        fields(args, argumentNames.chat_send);
         const chatId = id(args.chat_id), message = text(args.message, 120000), mode = args.mode ?? 'auto';
         if (!['auto', 'queue', 'steer'].includes(mode)) fail('Choose auto, queue or steer');
         const key = text(args.client_request_id ?? toolCallId, 256); active(caller, signal);
         const input = { chatId, message, mode, clientRequestId: key,
+          ...(leadAssignment ? { requiresEdits: args.requires_edits } : {}),
           ...(args.execution_id !== undefined ? { executionId: id(args.execution_id) } : {}) };
         try {
           const prior = await service.replayAgentAction(caller, 'send', input);

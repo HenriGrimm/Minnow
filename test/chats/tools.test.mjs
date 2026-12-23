@@ -123,6 +123,8 @@ test('tools require branded active callers, exact current tool grant and known a
   await fixture(async f => {
     await assert.rejects(f.tools.execute('chat_list', {}, { caller: { ...f.caller } }), error => error.code === 'caller_denied');
     await assert.rejects(f.execute('chat_send', { chat_id: 'target', message: 'x', providerId: 'forged' }), error => error.code === 'invalid_request');
+    await assert.rejects(f.execute('chat_create', { title: 'Not Lead', requires_edits: true }), { code: 'invalid_request' });
+    await assert.rejects(f.execute('chat_send', { chat_id: 'target', message: 'x', requires_edits: false }), { code: 'invalid_request' });
     f.revoke();
     await assert.rejects(f.execute('chat_send', { chat_id: 'target', message: 'x' }), error => error.code === 'policy_denied');
     f.invalidate();

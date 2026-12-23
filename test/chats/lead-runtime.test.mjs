@@ -57,7 +57,7 @@ test('Lead worktree assignment survives a source commit during dependency instal
       if (lastUser(body).includes('Inspect the base')) deliveries.push('first');
       if (lastUser(body) === 'Review the inspection') deliveries.push('queued');
       if (lastUser(body) === 'Assign inspection' && !toolOutputs(body).length)
-        return [tool('chat_create', { title: 'Inspection', enable_worktree: true, message: 'Inspect the base' }, 'inspect')];
+        return [tool('chat_create', { title: 'Inspection', requires_edits: true, message: 'Inspect the base and fix failures' }, 'inspect')];
       return 'Done.';
     },
   });
@@ -98,28 +98,26 @@ test('only the person can make a chat the workspace Lead, and only one per proje
 
 for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts a chat, is woken when it finishes and follows up without asking again`, { timeout: 30000 }, async t => {
   let childId;
-  const isolated = level === 'full';
+  const vision = level === 'full';
   const f = await environment.fixture(t, { async install(runtime, { workspace, modelAdapters, providerId }) {
     modelAdapters.listModels = async () => [{ id: 'model', reasoning: { allowed_options: ['medium', 'high'] } }];
     modelAdapters.readReasoningDefaults = async () => ({ [providerId + '\u001fmodel']: 'medium' });
-    if (isolated) {
-      modelAdapters.readCapabilities = async () => ({ models: { model: { tool_use: true, vision: true } } });
-      execFileSync('git', ['init', '-q'], { cwd: workspace });
-      execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-qm', 'base'], { cwd: workspace });
-    }
+    if (vision) modelAdapters.readCapabilities = async () => ({ models: { model: { tool_use: true, vision: true } } });
+    execFileSync('git', ['init', '-q'], { cwd: workspace });
+    execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-qm', 'base'], { cwd: workspace });
     return install(runtime);
   }, loadSkill, toolNames: ['chat_create', 'chat_read', 'chat_send', 'chat_wait', 'read_file', 'save_file'],
     respond: body => {
       const text = lastUser(body), outputs = toolOutputs(body);
       if (text.includes('Ship the settings page')) {
-        if (!outputs.length) return [tool('chat_create', { title: 'Settings page', enable_worktree: isolated, reasoning_effort: 'high', message: 'Build the settings page and run its tests.' }, 'create-settings')];
+        if (!outputs.length) return [tool('chat_create', { title: 'Settings page', requires_edits: true, reasoning_effort: 'high', message: 'Build the settings page and run its tests.' }, 'create-settings')];
         if (outputs.length === 1) return [tool('save_file', { path: 'notes.md', content: 'The Lead tried to edit.' }, 'lead-edit')];
         return 'Handed off to Settings page.';
       }
       if (text.startsWith('[Updates from chats you started]')) {
-        if (!outputs.length) return [tool('chat_read', { chat_id: childId }, 'read-child'), tool('chat_send', { chat_id: childId, message: 'Also cover the empty state.', mode: 'queue' }, 'follow-up'),
-          tool('chat_send', { chat_id: 'peer', message: 'Wake-time work' }, 'wake-peer')];
-        if (isolated && outputs.length === 3) {
+        if (!outputs.length) return [tool('chat_read', { chat_id: childId }, 'read-child'), tool('chat_send', { chat_id: childId, requires_edits: true, message: 'Also cover the empty state.', mode: 'queue' }, 'follow-up'),
+          tool('chat_send', { chat_id: 'peer', requires_edits: false, message: 'Wake-time work' }, 'wake-peer')];
+        if (vision && outputs.length === 3) {
           const image_sequence = JSON.parse(outputs[0].content).messages.at(-1).sequence;
           return [tool('chat_read', { chat_id: 'peer', image_sequence }, 'not-watched'),
             tool('chat_read', { chat_id: childId, image_sequence, image_index: 9 }, 'no-image'),
@@ -127,7 +125,11 @@ for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts
         }
         return 'Settings page is done; I asked it to cover the empty state.';
       }
-      if (text.includes('Build the settings page')) return isolated ? '![Settings](shots/page.png) [View](shots/page.png)' : 'Settings page built.';
+      if (level === 'auto' && !outputs.length && (text.includes('Build the settings page') || text.includes('Also cover the empty state'))) {
+        const followUp = text.includes('Also cover the empty state');
+        return [tool('save_file', { path: 'settings.txt', content: followUp ? 'corrected' : 'initial' }, followUp ? 'correct' : 'build')];
+      }
+      if (text.includes('Build the settings page')) return vision ? '![Settings](shots/page.png) [View](shots/page.png)' : 'Settings page built.';
       if (text.includes('Also cover the empty state')) return 'Empty state covered.';
       return 'Done.';
     } });
@@ -139,6 +141,7 @@ for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts
   if (level === 'manual') {
     const pending = await until(() => f.repository.listRequests('coordinator')[0], 'creation approval');
     assert.equal(pending.presentation.toolName, 'chat_create');
+    assert.match(pending.presentation.arguments.checkout, /New isolated worktree/);
     const answer = await f.request('/api/chats/coordinator/requests/' + pending.requestId + '/respond',
       { answer: { decision: 'allow_once' }, clientRequestId: 'allow-create' });
     assert.equal(answer.status, 200);
@@ -161,9 +164,12 @@ for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts
 
   // The child finishes; the Lead wakes with one system-authored update.
   await f.runtime.service.idle(childId);
-  if (isolated) {
-    const root = f.repository.getChat(childId).worktreeRoot;
-    assert.ok(root);
+  const root = f.repository.getChat(childId).worktreeRoot;
+  assert.ok(root);
+  assert.notEqual(path.resolve(root), path.resolve(f.workspace));
+  assert.equal(f.repository.getChat(childId).workspacePreparation.intent.id, watch.workspaceIntentId);
+  if (level === 'auto') assert.equal(readFileSync(path.join(root, 'settings.txt'), 'utf8'), 'initial');
+  if (vision) {
     mkdirSync(path.join(root, 'shots'), { recursive: true });
     copyFileSync('public/icons/icon-192.png', path.join(root, 'shots/page.png'));
   }
@@ -176,13 +182,13 @@ for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts
   await until(async () => { await f.runtime.service.idle('coordinator'); return f.repository.getCommand(wake.commandId).state === 'settled'; }, 'the wake turn');
   const wakeTools = f.repository.readTranscript('coordinator').messages.filter(row => row.role === 'tool').slice(2);
   assert.doesNotMatch(wakeTools[0].content, /^Error/);
-  if (isolated) assert.equal(JSON.parse(wakeTools[0].content).messages.at(-1).content,
+  if (vision) assert.equal(JSON.parse(wakeTools[0].content).messages.at(-1).content,
     `![Settings](lead-images/coordinator/${childId}/shots/page.png) [View](lead-images/coordinator/${childId}/shots/page.png)`);
   assert.equal(JSON.parse(wakeTools[0].content).chat_id, childId, 'the Lead reads its chat without asking');
   const followUp = JSON.parse(wakeTools[1].content);
   assert.equal(followUp.chatId, childId, wakeTools[1].content);
   assert.match(wakeTools[2].content, /Error/, 'an update turn cannot reach chats the Lead did not start');
-  if (isolated) {
+  if (vision) {
     assert.match(wakeTools[3].content, /Error/);
     assert.match(wakeTools[4].content, /Error/);
     assert.doesNotMatch(wakeTools[5].content, /Error|base64/);
@@ -198,6 +204,11 @@ for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts
   assert.equal(peerCommand.command.provenance.sourceChatId, 'coordinator');
   await f.runtime.service.idle(childId);
   assert.equal(f.repository.readTranscript(childId).messages.at(-1).content, 'Empty state covered.');
+  assert.equal(f.repository.getChat(childId).worktreeRoot, root);
+  if (level === 'auto') {
+    assert.equal(readFileSync(path.join(root, 'settings.txt'), 'utf8'), 'corrected');
+    assert.throws(() => readFileSync(path.join(f.workspace, 'settings.txt')), { code: 'ENOENT' });
+  }
   assert.equal(f.repository.listCommands({ chatId: 'peer' }).length, 0);
 });
 
@@ -218,7 +229,7 @@ async function teammates(t, { isolated = true, mirrored = false, level = 'full',
       const text = lastUser(body);
       if (text === 'Coordinate contracts' && !toolOutputs(body).length) {
         return ['Client', 'API'].map(title => tool('chat_create',
-          { title, enable_worktree: isolated, message: 'Start ' + title }, 'start-' + title));
+          { title, requires_edits: isolated, message: 'Start ' + title }, 'start-' + title));
       }
       if (text.startsWith('[Updates from chats you started]') || text === 'Coordinate contracts') return 'Tracking.';
       if (!toolOutputs(body).length) {
@@ -325,7 +336,7 @@ test('managed teammates discover, steer and reply across two worktrees without s
 test('Lead auto feedback reaches the active execution before an explicit queue, with pinned steer checks', { timeout: 60000 }, async t => {
   const f = await teammates(t, { respond(text, body) {
     if (text !== 'Send feedback' || toolOutputs(body).length) return;
-    const send = (message, args = {}) => tool('chat_send', { chat_id: f.b, message, ...args }, message);
+    const send = (message, args = {}) => tool('chat_send', { chat_id: f.b, message, requires_edits: true, ...args }, message);
     return [send('Later', { mode: 'queue' }), send('Correction'), send('Missing pin', { mode: 'steer' }),
       send('Stale', { mode: 'steer', execution_id: 'stale' }),
       send('Pinned', { mode: 'steer', execution_id: executionId })];
@@ -452,6 +463,42 @@ test('teammate replies stop at the existing hop limit, never resetting the human
   assert.ok(records.every(row => row.captured.causalRootId === f.root));
 });
 
+test('Lead checks and merge-only work stay Local; edits cannot follow them into Local', { timeout: 30000 }, async t => {
+  const f = await environment.fixture(t, { install, loadSkill, toolNames: ['chat_create', 'chat_send'],
+    respond: body => {
+      if (!lastUser(body).includes('Delegate the checks and merge')) return 'Done.';
+      const outputs = toolOutputs(body);
+      if (!outputs.length) return [tool('chat_create', { title: 'Check', message: 'Check the fix without changing files.', requires_edits: false }, 'check')];
+      if (outputs.length === 1) return [tool('chat_create', { title: 'Merge', message: 'Merge the approved branch, stop on conflicts.', requires_edits: false }, 'merge')];
+      if (outputs.length === 2) return [tool('chat_send', { chat_id: JSON.parse(outputs[0].content).chatId, requires_edits: true, message: 'Fix failures.' }, 'fix')];
+      if (outputs.length === 3) return [tool('chat_create', { title: 'Missing decision', message: 'Fix failures.' }, 'missing')];
+      if (outputs.length === 4) return [tool('chat_create', { title: 'Override', message: 'Fix failures.', requires_edits: true, enable_worktree: false }, 'override')];
+      if (outputs.length === 5) return [tool('chat_send', { chat_id: JSON.parse(outputs[0].content).chatId, requires_edits: false, message: 'Check again.' }, 'recheck')];
+      return 'Delegated.';
+    } });
+  f.settings.meta.toolSecurity.permissionLevel = 'auto';
+  assert.equal((await f.request('/api/chats/coordinator/lead', { clientRequestId: 'lead' })).status, 201);
+  assert.equal((await f.request('/api/chats/coordinator/commands', { action: 'send', text: 'Delegate the checks and merge', clientRequestId: 'go' })).status, 202);
+  await f.runtime.service.idle('coordinator');
+  const tools = f.repository.readTranscript('coordinator').messages.filter(row => row.role === 'tool');
+  for (const output of tools.slice(0, 2)) {
+    const { chatId } = JSON.parse(output.content);
+    await f.runtime.service.idle(chatId);
+    const chat = f.repository.getChat(chatId);
+    assert.ok(!chat.worktreeEnabled && !chat.worktreeRoot && !chat.workspacePreparation);
+    assert.equal(f.repository.listCommands({ chatId }).length, chat.name === 'Check' ? 2 : 1);
+    assert.equal(f.repository.readTranscript(chatId).messages.at(-1).content, 'Done.');
+  }
+  assert.match(tools[2].content, /This chat is in Local/);
+  assert.match(tools[3].content, /requires_edits/);
+  assert.match(tools[4].content, /not a checkout/);
+  assert.equal(JSON.parse(tools[5].content).chatId, JSON.parse(tools[0].content).chatId);
+  const create = f.calls[0].tools.find(row => row.function.name === 'chat_create').function.parameters;
+  assert.ok(create.required.includes('requires_edits'));
+  assert.equal(create.properties.requires_edits.type, 'boolean');
+  assert.ok(!create.properties.enable_worktree && !create.properties.workspace_id);
+});
+
 test('watched image reads return browser pixels but refuse hidden, invalid and unbound content', async t => {
   const f = await environment.fixture(t, { install, loadSkill, respond: () => 'Done.' });
   const { readWatchedImage } = await import('../../server/chats/lead-image-read.js');
@@ -483,11 +530,11 @@ test('go ahead during a Lead update starts exactly one new assignment on its own
       if (text.startsWith('[Updates from chats you started]') && !awake) {
         awake = true;
         await wait;
-        return [tool('chat_create', { title: 'Not authorized', message: 'Never' }, 'wrong')];
+        return [tool('chat_create', { title: 'Not authorized', message: 'Never', requires_edits: false }, 'wrong')];
       }
       if (text.includes('go ahead') && !toolOutputs(body).length) {
         created = true;
-        return [tool('chat_create', { title: 'Set up tests', message: 'Check coverage' }, 'right')];
+        return [tool('chat_create', { title: 'Set up tests', message: 'Check coverage', requires_edits: false }, 'right')];
       }
       return 'Done.';
     } });

@@ -446,6 +446,26 @@ const LEAD_DIRECT_TOOL_NAMES = Object.freeze(['chat_create', 'chat_send', 'chat_
 const LEAD_HIDDEN = new Set(['execute_command', 'run_javascript', 'run_python', 'start_background_command',
   'manage_dev_servers', 'git_add', 'git_commit', 'git_checkout', 'git_branch', 'spawn_sub_agent', 'issue_delete']);
 const LOCAL_PROVIDER_IDS = new Set(['lm-studio-local', 'vite-fallback', 'splash-local', 'llama-cpp-local', 'mlx-lm-local', AGENT_LIBRARY_PROVIDER_ID]);
+
+// Only change this turn's cloned definitions. The Lead classifies the brief;
+// ordinary managers still choose a checkout explicitly.
+function prepareLeadAssignments(tools) {
+  for (const { function: fn } of tools) {
+    if (fn.name !== 'chat_create' && fn.name !== 'chat_send') continue;
+    const { properties } = fn.parameters;
+    if (fn.name === 'chat_create') {
+      fn.description = 'Delegate a complete brief to a new chat. Minnow creates an isolated worktree for edits and uses Local otherwise.';
+      delete properties.enable_worktree;
+      delete properties.workspace_id;
+      fn.parameters.required = ['title', 'message', 'requires_edits'];
+    } else {
+      fn.description += ' Send edits only to a chat already in a worktree; otherwise start a new edit assignment with chat_create.';
+      fn.parameters.required = ['chat_id', 'message', 'requires_edits'];
+    }
+    properties.requires_edits = { type: 'boolean', description: 'True for any file edits, including possible fixes or conflict resolution. False for checks, investigation or merging alone without separate edits.' };
+  }
+}
+
 /** True when inference runs on this machine or the LAN (local-model appendix `auto`). */
 function providerRunsLocally(providerId, provider) {
   if (provider?.apiKind === 'agent-cli-v1') return false;
@@ -627,6 +647,7 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   }
   tools = tools.filter(({ function: { name } }) => leadNames.has(name) ? managing
     : policy.turnClamp !== 'lead' || !LEAD_HIDDEN.has(name) && (name !== 'chat_create' || isHumanTurn(command)));
+  if (chat.lead) prepareLeadAssignments(tools);
   if (turn?.uiDesigner?.active) {
     tools = live.composer.applyUiDesignerToolFilter(tools, turn.uiDesigner)
       .filter(tool => !live.composer.assertUiDesignerToolAllowed(tool.function.name, turn.uiDesigner.mode));

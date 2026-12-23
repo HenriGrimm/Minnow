@@ -328,7 +328,7 @@ export function createChatCommandService({
     };
     assertLegacyAdmission();
     if (legacyCompletion && (caller.actor !== 'system' || !input?.delivery)) failure('policy_denied', 'Legacy completions require the trusted task delivery ingress');
-    fields(input, ['chatId', 'message', 'mode', 'clientRequestId', 'images', 'fluid', 'intent', 'replyToCommandId', 'delivery', 'executionId', 'leadUpdate']);
+    fields(input, ['chatId', 'message', 'mode', 'clientRequestId', 'images', 'fluid', 'intent', 'replyToCommandId', 'delivery', 'executionId', 'leadUpdate', 'requiresEdits']);
     if (input.leadUpdate !== undefined) {
       if (caller.actor !== 'system' || input.delivery || legacyCompletion || input.mode !== 'queue') failure('policy_denied', 'Only the Lead delivery can queue chat updates');
       fields(input.leadUpdate, ['deliveryId', 'events']);
@@ -370,6 +370,12 @@ export function createChatCommandService({
       let { target, source, sibling, lead } = await authorizeWithSource(caller, input.chatId, 'send', true);
       const route = teamRoute(input, target, lead || sibling, candidate);
       verifyOrdinaryAction(caller, 'send', input, target, proof, source, sibling, route);
+      if (source?.chat.lead ? typeof input.requiresEdits !== 'boolean' : input.requiresEdits !== undefined) {
+        failure('invalid_request', 'Only workspace Lead follow-ups require a boolean requires_edits decision');
+      }
+      if (input.requiresEdits && !target.chat.worktreeRoot) {
+        failure('workspace_denied', 'This chat is in Local. Start a new chat with chat_create and requires_edits: true for edits. No message was sent.');
+      }
       const epoch = repository.getCancellationEpoch(input.chatId);
       const adopting = target.chat.chatCommandVersion !== 1;
       // Never absorb the person's reply into a system wake (or lend a peer the
