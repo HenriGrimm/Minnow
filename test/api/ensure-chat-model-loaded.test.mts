@@ -113,6 +113,7 @@ mock.module('../../src/ui/model-state-dot.ts', {
 mock.module('../../src/ui/model-select-picker.ts', {
   namedExports: {
     registerModelSelectExternalCloser: () => () => undefined,
+    refreshModelCatalogOnOpen: () => undefined,
     getModelHostFilter: () => 'all' as const,
     setModelHostFilter: () => undefined,
     getModelLocalLoadFilter: () => 'all' as const,

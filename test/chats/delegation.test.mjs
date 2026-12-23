@@ -66,10 +66,10 @@ function fixture(overrides = {}) {
     prepareExecution: async ({ command }) => ({ systemPrompt: 'Captured role prompt used by the deterministic fixture.', tools: [],
       model: { providerId: command.modelSelection.providerId, id: command.modelSelection.modelId }, cwd: home,
       policy: (await context.resolveTarget(command.chatId)).policy,
-      deps: deps(async (_provider, body) => {
+      deps: deps(async (_provider, body, signal) => {
         posts++; requests.push(body);
         const events = await agentsJournal.readEvents('parent'); assert.ok(events.some(event => event.type === 'attempt.started'));
-        return overrides.post ? overrides.post({ body, posts }) : response();
+        return overrides.post ? overrides.post({ body, posts, signal }) : response();
       }), runOptions: { injectReportTool: false, nudgeToolUse: false, finalizeStructuredOutcome: false, ...overrides.runOptions } }) });
   service.registerHost({ id: 'fixture-host', kind: 'server', supportsSteer: true, canRun: () => canRun, execute: input => host.execute(input) });
   async function getEngine(owner) {
@@ -465,9 +465,9 @@ test('removing a queued child input cancels its licensed task and cannot block a
 });
 
 test('Push now applied as canonical steering retires its queued task instead of running that input twice', async () => {
-  let release, waiting = false, delivery;
-  const s = fixture({ onTerminal: input => delivery.onSettled(input), post: async ({ posts }) => {
-    if (posts === 2) { waiting = true; await new Promise(resolve => { release = resolve; }); }
+  let waiting = false, delivery;
+  const s = fixture({ onTerminal: input => delivery.onSettled(input), post: async ({ posts, signal }) => {
+    if (posts === 2) { waiting = true; await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true })); }
     return response();
   } });
   delivery = createChatTaskDelivery({ repository: s.repository, context: s.context, service: s.service,
@@ -484,17 +484,15 @@ test('Push now applied as canonical steering retires its queued task instead of 
     const task = s.repository.getCommand(queued.commandId);
     await s.service.pushQueued(s.human, { chatId: initial.childChatId, targetCommandId: queued.commandId,
       expectedRevision: task.revision, clientRequestId: 'push-correction' });
-    const execution = s.repository.getLatestExecution(initial.childChatId);
-    const consumed = s.service.consumeSteers(execution.executionId, s.repository.getLease(initial.childChatId));
-    assert.equal(consumed.messages[0].content, 'Push this correction');
     await until(() => engine.getState().runs.get(task.runId)?.phase === 'cancelled');
     await until(() => delivery.tasks.getResult(task.runId)?.status === 'cancelled');
     assert.equal(delivery.tasks.getResult(task.runId).executionId, undefined);
     assert.equal(s.repository.getCommand(queued.commandId).result.disposition, 'steered');
-    release();
     await until(() => s.repository.getCommand(active.commandId).state === 'settled');
-    assert.equal(s.posts, 2);
+    // The correction interrupts the active answer, which is asked for again with it. It never gets a turn of its own.
+    assert.equal(s.posts, 3);
+    assert.deepEqual(s.requests.map(body => JSON.stringify(body.messages).split('Push this correction').length - 1), [0, 0, 1]);
     assert.equal(s.repository.readTranscript(initial.childChatId).messages.filter(row => row.content === 'Push this correction').length, 1);
     assert.equal(s.errors.length, 0);
-  } finally { release?.(); await delivery.dispose(); await s.cleanup(); }
+  } finally { await delivery.dispose(); await s.cleanup(); }
 });
