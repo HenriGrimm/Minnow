@@ -4,6 +4,7 @@
 
 import { resolveMinnowPort } from '../constants/minnow-port.js';
 import { probeVram } from './vram.js';
+import { memoryUsage } from './memory-usage.js';
 import { detectHardware } from './hardware.js';
 import { listDeadHosts } from '../generations/host-cooldown.js';
 import { getNetworkStatus } from './network.js';
@@ -60,6 +61,12 @@ export async function handleSystemRequest(req, res, pathname) {
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
     res.end();
+    return true;
+  }
+
+  if (pathname === '/api/system/memory-usage' && req.method === 'GET') {
+    res.setHeader('Cache-Control', 'no-store');
+    sendJson(res, 200, await memoryUsage());
     return true;
   }
 

@@ -1,4 +1,4 @@
-import { isLocalServeProviderId } from './engine-ids.mjs';
+import { isLocalServeProviderId, PROVIDER_ID_BY_ENGINE } from './engine-ids.mjs';
 /**
  * Merge My Models (local GGUF library) into the top-bar / composer model picker.
  * Uses a synthetic provider id so load/unload can start or stop Minnow serves.
@@ -8,7 +8,7 @@ import { isServerStorageMode } from '../config/storage-mode';
 import { buildTopBarModelOptionHtml } from '../lib/format-model-label';
 import { MODEL_LOAD_TIMEOUT_MS } from './serve-timeouts';
 import { decodeModelSelectKey, encodeModelSelectKey } from '../lib/model-select-key';
-import { LLAMA_CPP_LOCAL_PROVIDER_ID, MLX_LM_LOCAL_PROVIDER_ID } from '../providers/types';
+import { LLAMA_CPP_LOCAL_PROVIDER_ID, MLX_LM_LOCAL_PROVIDER_ID, SPLASH_LOCAL_PROVIDER_ID } from '../providers/types';
 import type { ProviderModelsResult } from '../providers/fetch-all-models';
 import type { LmModelRecord } from '../types';
 import {
@@ -111,6 +111,8 @@ export interface LibraryModelSelectMerge {
  */
 export function servedContextLength(serve: ServeRecord | undefined): number | undefined {
   if (!serve || serve.status !== 'running') return undefined;
+  const splashCtx = Number(serve.splashSettings?.context);
+  if (Number.isFinite(splashCtx) && splashCtx > 0) return splashCtx;
   const mlxCtx = Number(serve.mlxSettings?.contextLength);
   if (Number.isFinite(mlxCtx) && mlxCtx > 0) return mlxCtx;
   const settings = serve.llamaSettings;
@@ -157,6 +159,11 @@ export function resolveServedBindingForLibraryId(
 ): { providerId: string; modelId: string } | null {
   const serve = activeServeForLibraryId(libraryId, library, serves);
   if (!serve || serve.status !== 'running') return null;
+
+  // The engine that is running decides, not the file format: Splash runs both.
+  if (serve.runtime === 'splash') {
+    return serve.modelLabel ? { providerId: SPLASH_LOCAL_PROVIDER_ID, modelId: serve.modelLabel } : null;
+  }
 
   const model = library.find((m) => m.id === libraryId.trim());
   const upstreamId = upstreamProviderForLibraryModel(model);
@@ -251,6 +258,14 @@ export function resolveLibraryModelIdForChatBinding(
 
   if (isLibraryModelBinding(pid, mid)) return mid;
 
+  if (pid === SPLASH_LOCAL_PROVIDER_ID) {
+    // Splash answers to a GGUF's file name, or an MLX model's repository.
+    const want = normalizeBindingToken(mid);
+    return library.find((model) => (model.format === 'MLX'
+      ? want === normalizeBindingToken(model.repoId) || want === normalizeBindingToken(model.id.slice(4))
+      : want === normalizeBindingToken(model.fileName?.split('/').pop()?.replace(/\.gguf$/i, ''))))?.id ?? null;
+  }
+
   if (pid === LLAMA_CPP_LOCAL_PROVIDER_ID) {
     const want = normalizeBindingToken(mid);
     const hit = library.find((model) => {
@@ -343,7 +358,15 @@ export async function fetchLibraryModelSelectMerge(
       const key = encodeLibraryModelSelectKey(model.id);
       const serve = activeServeFor(model, serves);
       const state = serveLoadState(serve);
-      const vision = model.capabilities.includes('vision');
+      const vision = serve?.splashSettings?.vision ?? model.capabilities.includes('vision');
+      const liveProvider = serve?.status === 'running' && (serve.runtime === 'splash' || serve.runtime === 'llama-cpp' || serve.runtime === 'mlx-lm')
+        ? PROVIDER_ID_BY_ENGINE[serve.runtime] : null;
+      const liveId = serve?.runtime === 'mlx-lm' ? serve.modelPath : serve?.modelLabel;
+      const efforts = serve?.splashSettings?.reasoning;
+      const reasoning = efforts?.efforts.length ? {
+        allowed_options: efforts.efforts.map(effort => effort === 'none' ? 'off' : effort),
+        default: efforts.default === 'none' ? 'off' : efforts.default ?? undefined,
+      } : model.reasoning;
       const loadedContext = servedContextLength(serve);
       cacheEntries.push({
         key,
@@ -354,8 +377,9 @@ export async function fetchLibraryModelSelectMerge(
           quantization: model.quant || undefined,
           max_context_length: model.contextLength ?? undefined,
           ...(loadedContext !== undefined ? { loaded_context_length: loadedContext } : {}),
-          ...(vision ? { catalogVision: true } : {}),
-          ...(model.reasoning ? { reasoning: model.reasoning } : {}),
+          ...(vision || serve?.splashSettings ? { catalogVision: vision } : {}),
+          ...(liveProvider && liveId ? { servedBinding: { providerId: liveProvider, modelId: liveId } } : {}),
+          ...(reasoning ? { reasoning } : {}),
         },
       });
       return buildTopBarModelOptionHtml({
@@ -401,6 +425,8 @@ export async function loadLibraryModelFromPicker(libraryId: string): Promise<voi
   const existing = activeServeFor(model, serves);
   if (existing?.status === 'running') return;
 
+  const { ensureRuntimeForModel } = await import('../ui/models/runtime-install-prompt');
+  if (!await ensureRuntimeForModel(model)) throw new Error('Model setup cancelled.');
   const { loadModel } = await import('../ui/models/store');
   await loadModel(model);
 

@@ -364,7 +364,7 @@ async function detectAppleSilicon() {
 /**
  * @returns {Promise<object | null>}
  */
-function resolvePowershellExe() {
+export function resolvePowershellExe() {
   if (process.platform === 'win32') {
     try {
       const pwsh = execSync('where pwsh', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
@@ -467,6 +467,31 @@ async function detectWindows() {
 }
 
 /**
+ * Memory macOS can hand to a new process: everything but wired, compressed and app memory.
+ * `os.freemem()` counts only untouched pages there, so a Mac whose spare RAM holds file cache
+ * reads as full.
+ * @param {string} text `vm_stat` output
+ * @param {number} totalBytes
+ * @returns {number | null}
+ */
+export function parseMacAvailableBytes(text, totalBytes) {
+  const pageSize = Number(/page size of (\d+) bytes/.exec(text)?.[1]);
+  const pages = (label) => {
+    const match = new RegExp(`^${label}:\\s+(\\d+)`, 'm').exec(text);
+    return match ? Number(match[1]) : NaN;
+  };
+  const app = pages('Anonymous pages') - pages('Pages purgeable');
+  const used = (pages('Pages wired down') + pages('Pages occupied by compressor') + app) * pageSize;
+  return Number.isFinite(used) && used > 0 && used < totalBytes ? totalBytes - used : null;
+}
+
+async function readMacAvailableGb() {
+  const text = await runProcess('/usr/bin/vm_stat', [], { timeout: 3_000, signal: null }).then((result) => result.stdout, () => '');
+  const bytes = parseMacAvailableBytes(text, os.totalmem()) ?? os.freemem();
+  return Math.round((bytes / 1024 ** 3) * 10) / 10;
+}
+
+/**
  * Normalize a partial hardware dict into the scorer-facing shape.
  * @param {Record<string, unknown>} partial
  */
@@ -505,6 +530,8 @@ function finalizeHardware(partial) {
 export async function detectHardware({ fresh } = {}) {
   const now = Date.now();
   if (!fresh && hardwareCache.payload && now - hardwareCache.at < CACHE_TTL_MS) {
+    // The chip does not change in a day. Free memory does.
+    if (process.platform === 'darwin') hardwareCache.payload.availableRamGb = await readMacAvailableGb();
     return hardwareCache.payload;
   }
 
@@ -518,7 +545,8 @@ export async function detectHardware({ fresh } = {}) {
   }
 
   const totalRamGb = Math.round((os.totalmem() / 1024 ** 3) * 10) / 10;
-  const availableRamGb = Math.round((os.freemem() / 1024 ** 3) * 10) / 10;
+  const availableRamGb = process.platform === 'darwin'
+    ? await readMacAvailableGb() : Math.round((os.freemem() / 1024 ** 3) * 10) / 10;
   const cpuCores = os.cpus().length || 1;
   const cpuName = os.cpus()[0]?.model || 'unknown';
 

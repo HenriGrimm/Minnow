@@ -30,6 +30,7 @@ import { LIBRARY_MODEL_PROVIDER_ID } from '../models/model-select-library';
 import {
   LLAMA_CPP_LOCAL_PROVIDER_ID,
   MLX_LM_LOCAL_PROVIDER_ID,
+  SPLASH_LOCAL_PROVIDER_ID,
   type ApiKind,
 } from './types';
 import type { LmModelRecord, ModelCapabilities } from '../types';
@@ -118,7 +119,8 @@ function cacheRowAcceptsCapabilitiesFile(
   if (rowProviderId !== LIBRARY_MODEL_PROVIDER_ID) return false;
   return (
     fileProviderId === LLAMA_CPP_LOCAL_PROVIDER_ID ||
-    fileProviderId === MLX_LM_LOCAL_PROVIDER_ID
+    fileProviderId === MLX_LM_LOCAL_PROVIDER_ID ||
+    fileProviderId === SPLASH_LOCAL_PROVIDER_ID
   );
 }
 

@@ -1,5 +1,6 @@
-import { gitBranchTree, gitPush, type GitBranchTreeResult, type GitOpResult } from '../state/git-api';
+import { gitBranchTree, gitFetch, gitPush, type GitBranchTreeResult, type GitOpResult } from '../state/git-api';
 import { appConfirm } from './app-dialog';
+import { pullWithStrategyChoice } from './git-pull-choice';
 
 interface PushDeps {
   branchTree: (cwd?: string) => Promise<GitBranchTreeResult>;
@@ -32,10 +33,55 @@ export async function pushWithPublishPrompt(
   if (!branch || !current || (current.upstream && !current.upstreamGone)) {
     return deps.push({ cwd, ...pin });
   }
+  return publishBranch(cwd, branch, repository, deps, pin);
+}
+
+async function publishBranch(
+  cwd: string | undefined, branch: string, repository: string | undefined,
+  deps: PushDeps, pin: { expectedSha?: string }, isCurrent: () => boolean = () => true,
+): Promise<GitOpResult> {
   const confirmed = await deps.confirm(`${branch} has no remote branch to push to. Create origin/${branch} and set it as the upstream?`, {
     title: repository ? `Publish branch in ${repository}` : 'Publish branch',
     confirmLabel: 'Create remote branch',
   });
-  if (!confirmed) return { ok: false, error: 'cancelled' };
+  if (!confirmed || !isCurrent()) return { ok: false, error: 'cancelled' };
   return deps.push({ cwd, setUpstream: true, branch, ...pin });
+}
+
+export function syncCountText(behind: number, ahead: number): string {
+  return [behind && `↓${behind}`, ahead && `↑${ahead}`].filter(Boolean).join(' ');
+}
+
+/** Toolbar counts can be stale; decide from the freshly fetched upstream. */
+export async function syncBranch(
+  cwd?: string, repository?: string, isCurrent: () => boolean = () => true,
+): Promise<GitOpResult> {
+  const cancelled = { ok: false, error: 'cancelled' };
+  if (!isCurrent()) return cancelled;
+  const fetched = await gitFetch(cwd);
+  if (!fetched.ok) return fetched;
+  if (!isCurrent()) return cancelled;
+  const tree = await gitBranchTree(cwd);
+  if (!tree.ok) return tree;
+  if (!isCurrent()) return cancelled;
+  const branch = tree.branches?.find(entry => entry.name === tree.current);
+  if (!branch) return { ok: false, error: 'Check out a local branch before syncing.' };
+  if (!branch.upstream || branch.upstreamGone) {
+    return publishBranch(cwd, branch.name, repository, defaults, {}, isCurrent);
+  }
+  if (branch.upstreamBehind > 0) {
+    const pulled = await pullWithStrategyChoice(cwd, repository, isCurrent);
+    if (!pulled.ok || !branch.upstreamAhead) return pulled;
+    if (!isCurrent()) return cancelled;
+    const updated = await gitBranchTree(cwd);
+    if (!updated.ok) return updated;
+    const tip = updated.branches?.find(entry => entry.name === updated.current);
+    if (!tip || tip.name !== branch.name || tip.upstream !== branch.upstream || tip.upstreamGone || tip.upstreamBehind) {
+      return { ok: false, error: 'The branch or upstream changed. Sync again.' };
+    }
+    if (!tip.upstreamAhead) return pulled;
+  } else if (!branch.upstreamAhead) {
+    return { ok: true };
+  }
+  return isCurrent() ? gitPush({ cwd }) : cancelled;
 }

@@ -102,6 +102,32 @@ describe('sidebar keyed reuse (MIN-584)', () => {
     });
   }
 
+  test('waiting stays busy without a working spinner and clears when settled', () => {
+    const list = setupList();
+    setWorkspaceFromServer({ path: WS, label: 'ws', isDefault: false });
+    const chat = listedChat('Waiting', 'waiting');
+    chat.chatCommandVersion = 1;
+    chat.agentExecution = { executionId: 'run', status: 'waiting_for_capacity' };
+    setSessionStateForTests({ ...defaultSessionState(), chats: [chat], activeId: chat.id });
+    renderSidebar();
+    const row = list.querySelector<HTMLElement>('[data-chat-id="waiting"]')!;
+    assert.equal(row.dataset.dotState, 'waiting');
+    assert.equal(row.getAttribute('aria-busy'), 'true');
+    assert.equal(row.querySelector('.chat-item-dot__spinner'), null);
+    chat.agentExecution.status = 'running';
+    syncChatItemDotsInDom();
+    assert.ok(row.querySelector('.chat-item-dot__spinner'));
+    chat.agentExecution.status = 'completed';
+    chat.agentTaskAttention = { status: 'waiting_for_agents', pendingCount: 1 };
+    syncChatItemDotsInDom();
+    assert.equal(row.dataset.dotState, 'waiting');
+    assert.equal(row.querySelector('.chat-item-dot__spinner'), null);
+    delete chat.agentTaskAttention;
+    syncChatItemDotsInDom();
+    assert.equal(row.dataset.dotState, undefined);
+    assert.equal(row.hasAttribute('aria-busy'), false);
+  });
+
   test('a completed chat replaces its spinner with an unread dot until opened', () => {
     const list = setupList();
     setWorkspaceFromServer({ path: WS, label: 'ws', isDefault: false });

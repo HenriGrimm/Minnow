@@ -286,9 +286,10 @@ async function fetchHfPreservingRange(url, { token, rangeStart = 0, signal } = {
 }
 
 /**
- * @param {{ url: string, destPath: string, token?: string, signal?: AbortSignal, onProgress?: (bytes: number, total: number | null) => void, errorLabel?: string }} opts
+ * @param {{ url: string, destPath: string, token?: string, signal?: AbortSignal, onProgress?: (bytes: number, total: number | null) => void, errorLabel?: string, sha256?: string }} opts
+ *   `sha256`: the digest the file must have, whatever the response headers say.
  */
-async function streamHfUrlToFile({ url, destPath, token, signal, onProgress, errorLabel }) {
+async function streamHfUrlToFile({ url, destPath, token, signal, onProgress, errorLabel, sha256 }) {
   await fsp.mkdir(path.dirname(destPath), { recursive: true });
   const tmpPath = `${destPath}.partial`;
 
@@ -390,7 +391,7 @@ async function streamHfUrlToFile({ url, destPath, token, signal, onProgress, err
     throw new Error(`Incomplete download (file size mismatch)`);
   }
 
-  const expected = parseLinkedEtag(linkedEtag);
+  const expected = sha256 ?? parseLinkedEtag(linkedEtag);
   if (expected) {
     const digest = hasher.digest('hex');
     if (digest !== expected) {
@@ -430,13 +431,14 @@ export function validateRepoFilePath(filename) {
 }
 
 /**
- * @param {{ repoId: string, filename: string, destPath: string, signal?: AbortSignal, onProgress?: (bytes: number, total: number | null) => void }} opts
+ * @param {{ repoId: string, filename: string, destPath: string, signal?: AbortSignal, onProgress?: (bytes: number, total: number | null) => void, revision?: string, sha256?: string }} opts
  */
-export async function downloadHfRepoFile({ repoId, filename, destPath, signal, onProgress }) {
+export async function downloadHfRepoFile({ repoId, filename, destPath, signal, onProgress, revision = 'main', sha256 }) {
   validateRepoId(repoId);
   validateRepoFilePath(filename);
+  if (!/^(?:main|[0-9a-f]{40})$/.test(revision)) throw new Error('Invalid repository revision');
   const token = await resolveHfTokenAsync();
-  const url = `https://huggingface.co/${repoId}/resolve/main/${encodeURI(filename)}`;
+  const url = `https://huggingface.co/${repoId}/resolve/${revision}/${encodeURI(filename)}`;
   return streamHfUrlToFile({
     url,
     destPath,
@@ -444,7 +446,32 @@ export async function downloadHfRepoFile({ repoId, filename, destPath, signal, o
     signal,
     onProgress,
     errorLabel: filename,
+    sha256,
   });
+}
+
+/**
+ * A repository's current commit and files, with each large file's SHA-256.
+ * @param {string} repoId
+ * @returns {Promise<{ revision: string, files: Array<{ name: string, size: number, sha256: string | null }> }>}
+ */
+export async function fetchRepoSnapshot(repoId) {
+  validateRepoId(repoId);
+  const token = await resolveHfTokenAsync();
+  const res = await fetch(`https://huggingface.co/api/models/${repoId}?blobs=true`, {
+    headers: hfHeaders(token), signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(hfErrorMessage(res.status));
+  const info = await res.json();
+  if (!/^[0-9a-f]{40}$/.test(info?.sha ?? '') || !Array.isArray(info.siblings)) {
+    throw new Error('Hugging Face returned an invalid file listing. Try again.');
+  }
+  return {
+    revision: info.sha,
+    files: info.siblings.filter((row) => typeof row?.rfilename === 'string').map((row) => ({
+      name: row.rfilename, size: Number(row.size) || 0, sha256: row.lfs?.sha256 ?? null,
+    })),
+  };
 }
 
 /**

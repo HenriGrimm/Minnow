@@ -56,6 +56,7 @@ import { geometryFromGgufMetadata } from '../../src/models/model-geometry.mjs';
 import { parseSpecContextBytes, updateLoadRate } from '../../src/models/load-progress.mjs';
 import {
   createLlamaRequestCounter,
+  getServeActivity,
   listServeActivity,
   startServeActivity,
   stopAllServeActivity,
@@ -70,6 +71,9 @@ import {
 import { getServesIndexPath, modelsLogDir } from './paths.js';
 import { validatePort, validateRuntime, validateServeId } from './validate.js';
 import { MODEL_LOAD_TIMEOUT_MS } from './timeouts.js';
+import { resolveEngineForStart } from './engine-resolver.js';
+import { diagnoseSplashFailure, SPLASH_GRACEFUL_STOP, startSplashServe, stopOrphanedSplash } from './splash/serve.js';
+import { getSplashRoot } from './splash/runtime.js';
 import { listGenerationStates } from '../generations/store.js';
 import { waitForHealth as waitForEndpointHealth } from './wait-for-health.js';
 import { llamaServerFetch } from '../generations/upstream-fetch.js';
@@ -148,6 +152,8 @@ import {
  * @property {object} [launchPlan]
  * @property {number} [lastUsedAt]
  * @property {string} [engineId] llama.cpp engine that spawned this serve (`upstream` or a fork id).
+ * @property {Record<string, any>} [splashSettings] What a Splash serve was started with and reports.
+ * @property {string} [engineReason] Why this engine was chosen, in a sentence.
  */
 
 /**
@@ -172,6 +178,8 @@ const HEARTBEAT_FAILS_TO_UNHEALTHY = 3;
 
 /** @type {ServeRecord[]} */
 let servesCache = [];
+/** Splash loads run one after another, so two requests for one model share a single load. */
+let splashStartQueue = Promise.resolve();
 let loaded = false;
 /** The first read of serves.json while it runs; every caller waits on the same one. @type {Promise<void> | null} */
 let servesLoading = null;
@@ -255,7 +263,8 @@ export function resetStopActiveRunOverrideForTests() {
 }
 
 function stopServeRun(runId, row) {
-  const graceMs = row?.runtime === 'llama-cpp' && row.status === 'starting'
+  const graceMs = row?.runtime === 'splash' ? SPLASH_GRACEFUL_STOP.timeoutMs
+    : row?.runtime === 'llama-cpp' && row.status === 'starting'
     ? LLAMA_LOADING_STOP_GRACE_MS : LLAMA_STOP_GRACE_MS;
   return (stopActiveRunOverrideForTests ?? stopActiveRun)(runId, { graceMs });
 }
@@ -359,6 +368,13 @@ async function isServeStillLive(row) {
   if (row.runtime === 'llama-cpp' && row.runId) {
     const run = getRun(row.runId);
     if (run && !run.finished) return true;
+  }
+  if (row.runtime === 'splash') {
+    const run = row.runId ? getRun(row.runId) : null;
+    if (run && !run.finished) return true;
+    // Left by an earlier Minnow. Its supervisor should have ended it; make sure.
+    await stopOrphanedSplash(row).catch(() => false);
+    return false;
   }
   if (row.baseUrl) {
     return isServeEndpointReachable(row.baseUrl, row.runtime);
@@ -468,7 +484,7 @@ export async function commitServes(reason) {
 function reconcileServeActivityPollers() {
   const wanted = new Set();
   for (const row of servesCache) {
-    if (row.runtime !== 'llama-cpp') continue;
+    if (row.runtime !== 'llama-cpp' && row.runtime !== 'splash') continue;
     if (row.status !== 'running' && row.status !== 'unhealthy') continue;
     wanted.add(row.id);
     startServeActivity({
@@ -612,6 +628,8 @@ function publicServe(row) {
     stoppedAt: row.stoppedAt ?? null,
     llamaSettings: row.llamaSettings ?? null,
     mlxSettings: row.mlxSettings ?? null,
+    ...(row.splashSettings ? { splashSettings: row.splashSettings } : {}),
+    ...(row.engineReason ? { engineReason: row.engineReason } : {}),
     libraryId: row.libraryId ?? null,
     exitCode: row.exitCode ?? null,
     failure: row.failure ?? null,
@@ -782,12 +800,13 @@ export async function admitServe(plan, { waitTimeoutMs = MODEL_LOAD_TIMEOUT_MS }
     userModelsMax: llamaConfig.models_max,
   });
   const live = servesCache.filter(
-    (row) => row.runtime === 'llama-cpp' && isLiveServeStatus(row.status),
+    (row) => (row.runtime === 'llama-cpp' || row.runtime === 'splash') && isLiveServeStatus(row.status),
   );
   const residents = live.map((row) => ({
     id: row.id,
     lastUsedAt: row.lastUsedAt,
-    estimateBytes: estimatePlanMemoryBytes(row.launchPlan),
+    // Splash reports what macOS charges it now, which falls when it unloads an idle model.
+    estimateBytes: getServeActivity(row.id)?.engine?.footprintBytes ?? estimatePlanMemoryBytes(row.launchPlan),
   }));
   const evictions = pickEvictions({
     residents,
@@ -994,7 +1013,7 @@ async function warmupMlxWeights(baseUrl, modelId) {
 async function validateServeModelTarget(runtime, rawModelPath) {
   const modelPath = path.resolve(String(rawModelPath || ''));
 
-  if (runtime === 'mlx-lm') {
+  if (runtime === 'mlx-lm' || (runtime === 'splash' && !modelPath.toLowerCase().endsWith('.gguf'))) {
     try {
       const stat = await fsp.stat(modelPath);
       if (!stat.isDirectory()) throw new Error('not a directory');
@@ -1182,8 +1201,17 @@ async function llamaLaunchOptions(body, target, engine) {
 
 export async function startServe(body) {
   const paths = [String(body.modelPath || '')];
-  if (!body.runtime || body.runtime === 'llama-cpp') paths.push(getManagedLlamaRoot());
-  return withModelArtifactAccess(paths, false, () => startServeWithFiles(body));
+  let next = body;
+  if (!body.runtime || body.runtime === 'auto' || body.runtime === 'splash') {
+    const { engine, reason } = await resolveEngineForStart({
+      modelPath: path.resolve(paths[0]), libraryId: body.libraryId, needs: body.needs,
+      ...(body.runtime === 'splash' ? { engine: 'splash' } : {}),
+    });
+    next = { ...body, runtime: engine, engineReason: reason };
+  }
+  if (next.runtime === 'llama-cpp') paths.push(getManagedLlamaRoot());
+  if (next.runtime === 'splash') paths.push(getSplashRoot());
+  return withModelArtifactAccess(paths, false, () => startServeWithFiles(next));
 }
 
 async function startServeWithFiles(body) {
@@ -1191,6 +1219,20 @@ async function startServeWithFiles(body) {
   const runtime = validateRuntime(body.runtime || 'llama-cpp');
   const target = await validateServeModelTarget(runtime, body.modelPath);
   const { modelPath } = target;
+
+  if (runtime === 'splash') {
+    const task = splashStartQueue.catch(() => {}).then(async () => startSplashServe({
+      ...body, modelPath, hardware: body.hardware ?? await detectHardware(),
+    }, {
+      rows: servesCache, commit: commitServes, findPort: pickFreePort, admit: admitServe,
+      createRun: createBackgroundRunOverrideForTests ?? createBackgroundRun, getRun,
+      readLogTail: (id) => readRunLogTail(id, 8192), stopRun: stopServeRun,
+      stopRequested: isServeStopRequested, upsert: upsertLocalRuntimeProvider,
+      watch: (row) => { watchLocalServeRun(row); ensureServeHeartbeat(); },
+    }));
+    splashStartQueue = task;
+    return publicServe(await task);
+  }
 
   const runtimes = await detectRuntimes();
   let llamaServerPath = null;
@@ -1392,6 +1434,7 @@ async function startServeWithFiles(body) {
   });
   if (libraryId) row.libraryId = libraryId;
   if (llamaEngineId) row.engineId = llamaEngineId;
+  if (typeof body.engineReason === 'string' && body.engineReason) row.engineReason = body.engineReason;
   row.launchPlan = launchPlan;
   servesCache.unshift(row);
   await commitServes('llama-starting');
@@ -1736,6 +1779,7 @@ export async function restartServe(serveId) {
     hardware: row.launchPlan?.hardware,
     weightsGb: Number(row.launchPlan?.weightsBytes) / 1024 ** 3 || undefined,
     llama: row.llamaSettings,
+    ...(row.splashSettings ? { splash: row.splashSettings } : {}),
     libraryId: row.libraryId,
     restartCount: row.restartCount ?? 1,
     async: true,
@@ -1820,7 +1864,8 @@ async function handleLocalServeRunExit(serveId, event) {
       logTail = '';
     }
   }
-  const classified = classifyServeExit({ exitCode, logTail, plan: row.launchPlan ?? null });
+  const classified = row.runtime === 'splash' ? diagnoseSplashFailure(logTail, exitCode)
+    : classifyServeExit({ exitCode, logTail, plan: row.launchPlan ?? null });
   row.status = 'crashed';
   row.exitCode = exitCode;
   row.failure = publicFailure(classified, exitCode);
@@ -1832,14 +1877,14 @@ async function handleLocalServeRunExit(serveId, event) {
   if (willRestart) {
     row.restartCount = (row.restartCount ?? 0) + 1;
   }
-  await commitServes('llama-crash');
+  await commitServes(row.runtime === 'splash' ? 'splash-crash' : 'llama-crash');
 
   const stillLive = servesCache.some(
-    (s) => s.runtime === 'llama-cpp' && s.id !== serveId && isLiveServeStatus(s.status),
+    (s) => s.runtime === row.runtime && s.id !== serveId && isLiveServeStatus(s.status),
   );
   if (!stillLive) {
     try {
-      await updateProvider(LLAMA_CPP_LOCAL_ID, { enabled: false });
+      await updateProvider(PROVIDER_ID_BY_ENGINE[row.runtime] ?? LLAMA_CPP_LOCAL_ID, { enabled: false });
     } catch {
     }
   }
@@ -2026,7 +2071,15 @@ export async function findLiveMlxServeForModel(modelId) {
 }
 
 /**
- * @param {'llama-cpp' | 'mlx-lm'} runtime
+ * @param {string} modelId
+ * @returns {Promise<ServeRecord | null>}
+ */
+export async function findLiveSplashServeForModel(modelId) {
+  return findLiveServeForRuntime('splash', modelId);
+}
+
+/**
+ * @param {'llama-cpp' | 'mlx-lm' | 'splash'} runtime
  * @param {string} modelId
  * @returns {Promise<ServeRecord | null>}
  */
@@ -2038,7 +2091,7 @@ export async function findLiveServeForRuntime(runtime, modelId) {
   const id = String(modelId ?? '').trim();
   const matches = live.filter((row) => {
     if (serveMatchesModelId(row, id)) return true;
-    if (runtime === 'mlx-lm' && row.modelPath && row.modelPath === id) return true;
+    if ((runtime === 'mlx-lm' || runtime === 'splash') && row.modelPath && row.modelPath === id) return true;
     return false;
   });
   if (matches.length === 0) return null;

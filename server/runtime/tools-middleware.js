@@ -3,6 +3,7 @@ import { AUTOMATION_TOOL_HANDLERS } from '../scheduler/agent-tools.js';
 import { toolFluidEvents, toolFluidRewatch } from '../fluid/tools.js';
 import { toolGetDatetime, toolCalculate, parseWaitDuration, formatWaitDuration, waitWithSignal } from '../tools/utility-core.js';
 import { withWorktreeMutation, withCoordinatedWorktreeMutations } from '../git/action-run-lock.js';
+import { waitForGitIndex } from '../git/index-lock.js';
 import { execFile } from 'node:child_process';
 import { toolApplyPatch } from '../tools/apply-patch.js';
 import { createHash } from 'node:crypto';
@@ -209,7 +210,10 @@ function holdsWorkspaceFolder(target) {
 
 async function runGit(args, target) {
   try {
-    const result = await runProcess('git', args, { cwd: target?.cwd ?? getEffectiveWorkspaceRoot() });
+    const cwd = target?.cwd ?? getEffectiveWorkspaceRoot();
+    if (args[0] === 'add' || args[0] === 'commit') await waitForGitIndex(cwd);
+    const readOnly = args[0] === 'status' || args[0] === 'diff';
+    const result = await runProcess('git', readOnly ? ['--no-optional-locks', ...args] : args, { cwd });
     return formatProcessOutput(`${gitRepoLabel(target)}git ${args.join(' ')}`, result);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 
 import { runProcess } from '../process-runner.js';
+import { waitForGitIndex } from './index-lock.js';
 import { moveToTrash } from '../lib/os-trash.js';
 import { mayHaveGitRepository } from './repository-probe.js';
 import { probeGitRepository } from '../tools/git-change-stats.js';
@@ -36,6 +37,8 @@ function resolveCwd(cwd) {
 }
 
 async function git(args, cwd, env, signal) {
+  // Background refreshes must not compete with staging or committing.
+  if (args[0] === 'status' || args[0] === 'diff') args = ['--no-optional-locks', ...args];
   return runProcess('git', args, {
     cwd,
     timeout: GIT_TIMEOUT_MS,
@@ -541,6 +544,7 @@ async function stagedCommitSnapshot(cwd) {
 
 async function stagedCommitDiff(cwd) {
   return withCoordinatedWorktreeMutation(cwd, async () => {
+    await waitForGitIndex(cwd);
     const commitSnapshot = await stagedCommitSnapshot(cwd);
     let base = commitSnapshot.headSha;
     if (!base) {
@@ -646,6 +650,7 @@ async function stagePaths({ cwd, paths } = {}) {
 
   let requested;
   try { requested = changePaths(paths); } catch (error) { return { ok: false, error: error.message }; }
+  await waitForGitIndex(repo.cwd);
   const { stageable, skipped } = await partitionStageablePaths(requested, repo.cwd);
 
   if (stageable.length === 0) {
@@ -668,6 +673,7 @@ async function stageAllPaths({ cwd } = {}) {
   const repo = await requireGitRepo(cwd);
   if (!repo.ok) return repo;
 
+  await waitForGitIndex(repo.cwd);
   const result = await git(['add', '-A'], repo.cwd);
   if (result.code !== 0) {
     return { ok: false, error: processError(result) };
@@ -843,6 +849,7 @@ async function commitIndex({ cwd, message, stagedOnly = false, expectedSnapshot 
     return { ok: false, error: 'message is required' };
   }
 
+  await waitForGitIndex(repo.cwd);
   if (stagedOnly || expectedSnapshot !== undefined) {
     const current = await stagedCommitSnapshot(repo.cwd);
     if (expectedSnapshot !== undefined && (!expectedSnapshot || current.headSha !== expectedSnapshot.headSha

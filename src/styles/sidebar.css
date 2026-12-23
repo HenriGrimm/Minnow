@@ -1012,13 +1012,34 @@
   }
 }
 
+/* A breathing dashed rim distinguishes waiting from the rotating working rim.
+   Use the logo itself so grouped rows without a corner dot also show it. */
+.chat-item-row[data-dot-state='waiting'] .chat-item-logo::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border: 1.5px dashed var(--mn-accent);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-item-row[data-dot-state='waiting'] .chat-item-logo::before {
+    animation: chat-wait-pulse 1.8s ease-in-out infinite;
+  }
+}
+
+@keyframes chat-wait-pulse {
+  50% { opacity: 0.45; transform: scale(1.1); }
+}
+
 /* Agent rows: their own state drives the logo, so their dot stays out of it. */
 .chat-item-row--agent .chat-item-logo > .chat-item-dot {
   display: none;
 }
 
 .chat-item-row--agent[data-agent-state='running'] .chat-item-logo::after,
-.chat-item-row--agent[data-agent-state='waiting'] .chat-item-logo::after,
+.chat-item-row--agent[data-agent-state='waiting']:not([data-dot-state='waiting']) .chat-item-logo::after,
 .chat-item-row--agent[data-agent-state='failed'] .chat-item-logo::after {
   content: '';
   position: absolute;

@@ -15,6 +15,7 @@ import {
 import {
   LLAMA_CPP_LOCAL_ID,
   MLX_LM_LOCAL_ID,
+  SPLASH_LOCAL_ID,
 } from '../../src/models/runtime-ids.mjs';
 
 const LIBRARY_PROVIDER = 'minnow-library';
@@ -55,6 +56,7 @@ function baseDeps(overrides = {}) {
   return {
     findLiveLlamaCppServe: async () => null,
     findLiveMlxServe: async () => null,
+    findLiveSplashServe: async () => null,
     listServes: async () => [],
     listCachedModels: async () => ({ models: [] }),
     startServe: blockedStart(),
@@ -150,7 +152,8 @@ describe('resolveLibraryAttemptBinding', () => {
       id: GGUF_LIBRARY_ID,
     });
     assert.equal(startBodies.length, 1);
-    assert.equal(startBodies[0].runtime, 'llama-cpp');
+    // The engine is the resolver's to pick, never this module's.
+    assert.equal(startBodies[0].runtime, 'auto');
     assert.equal(startBodies[0].libraryId, GGUF_LIBRARY_ID);
     assert.equal(
       startBodies[0].modelPath,
@@ -184,10 +187,35 @@ describe('resolveLibraryAttemptBinding', () => {
       id: MLX_LIBRARY_ID,
     });
     assert.equal(startBodies.length, 1);
-    assert.equal(startBodies[0].runtime, 'mlx-lm');
+    assert.equal(startBodies[0].runtime, 'auto');
     assert.equal(startBodies[0].libraryId, MLX_LIBRARY_ID);
     assert.equal(startBodies[0].modelPath, MLX_SNAPSHOT);
     assert.deepEqual(bound, { providerId: MLX_LM_LOCAL_ID, id: MLX_SNAPSHOT });
+  });
+
+  test('binds a Splash serve to the model id it reports, whatever format the weights are', async () => {
+    for (const [libraryId, modelLabel] of [[GGUF_LIBRARY_ID, 'Qwen3.5-9B.Q4_K_M'], [MLX_LIBRARY_ID, 'mlx-community/Ornith-35B-4bit']]) {
+      setLibraryBindingDepsForTests(baseDeps({
+        findLiveSplashServe: async () => ({ id: 'serve-splash', runtime: 'splash', status: 'running', modelLabel, modelPath: MLX_SNAPSHOT, libraryId }),
+      }));
+      assert.deepEqual(await resolveLibraryAttemptBinding({ providerId: LIBRARY_PROVIDER, id: libraryId }), { providerId: SPLASH_LOCAL_ID, id: modelLabel });
+    }
+  });
+
+  test('an image waits for a starting model, then requires a sighted engine and never retries as text', async () => {
+    const calls = [];
+    const serve = { id: 's', runtime: 'splash', modelLabel: 'mlx', status: 'starting' };
+    const deps = baseDeps({
+      findLiveSplashServe: async () => serve,
+      getServe: async () => ({ ...serve, status: 'running', splashSettings: { vision: false } }),
+      listCachedModels: async () => ({ models: [MLX_CACHED] }),
+      startServe: async body => {
+        calls.push(body.needs);
+        throw Object.assign(new Error('Install MLX'), { code: 'engine_setup_required' });
+      },
+    });
+    await assert.rejects(resolveLibraryAttemptBinding({ providerId: LIBRARY_PROVIDER, id: MLX_LIBRARY_ID }, deps, { needs: { vision: true } }), /Install MLX/);
+    assert.deepEqual(calls, [{ vision: true }]);
   });
 
   test('missing serve without a resolvable library row throws the not-loaded message', async () => {

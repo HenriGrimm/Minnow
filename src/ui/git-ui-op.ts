@@ -57,6 +57,7 @@ export function inferGitUiLabel(successMessage?: string, chatKind?: GitErrorChat
   if (chatKind === 'github') return 'Syncing with GitHub…';
   const message = successMessage ?? '';
   if (/^Fetched/i.test(message)) return 'Fetching…';
+  if (/^Synced/i.test(message)) return 'Syncing…';
   if (/^Pulled/i.test(message)) return 'Pulling…';
   if (/^Pushed|^Committed and pushed/i.test(message)) return 'Pushing…';
   if (/^Committed/i.test(message)) return 'Committing…';

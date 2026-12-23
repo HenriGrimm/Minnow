@@ -3,7 +3,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getMinnowHome } from '../config/home.js';
 import { readConfigJson } from '../config/store.js';
-import { getProviderRuntime, LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID } from '../providers/store.js';
+import { getProviderRuntime, LLAMA_CPP_LOCAL_ID, SPLASH_LOCAL_ID } from '../providers/store.js';
+import { toSplashCompletionBody } from '../models/splash/request.js';
+import { findLiveLlamaCppServeForModel, findLiveSplashServeForModel } from '../models/serve.js';
 import {
   admitLocalCompletion,
   classifyLocalCompletionPriority,
@@ -40,6 +42,7 @@ import { resolveGenerationApi } from './resolve-model-api.js';
 import { formatUpstreamHttpErrorDetail, formatUpstreamHttpErrorMessage } from './upstream-error-detail.js';
 import { readJsonReply, sniffReplyBody } from './json-reply.js';
 import { llamaServerFetch, upstreamFetch } from './upstream-fetch.js';
+import { isImageRejectionError } from '../runner/image-rejection.js';
 import {
   mergeOpenCodeIdentityHeaders,
   openCodeSessionIdForGeneration,
@@ -96,9 +99,11 @@ function dumpUpstreamFailure(info) {
  * @param {import('./store.js').SendReasoningCapabilities | null} [modelCapabilities]
  *   Known capabilities for this model; without them the sanitizer keeps its
  *   capability-unknown behaviour.
+ * @param {{ prefixCache?: 'shared' | 'chat' | 'off', chatId?: string | null, background?: boolean }} [splash]
+ *   Set when Splash answers: how it may reuse cached prompts, and how urgent this is.
  * @returns {Buffer}
  */
-function prepareUpstreamRequestBody(requestBody, profile, modelId, resolvedApi, providerId, fallbackRole, modelCapabilities) {
+function prepareUpstreamRequestBody(requestBody, profile, modelId, resolvedApi, providerId, fallbackRole, modelCapabilities, splash) {
   const apiKind = resolvedApi ?? profile.apiKind ?? 'openai-v1';
   let body = requestBody;
 
@@ -122,6 +127,10 @@ function prepareUpstreamRequestBody(requestBody, profile, modelId, resolvedApi, 
   }
 
   if (apiKind !== 'openai-v1') return body;
+
+  if (providerId === SPLASH_LOCAL_ID) {
+    return Buffer.from(JSON.stringify(toSplashCompletionBody(JSON.parse(body.toString('utf8')), splash)), 'utf8');
+  }
 
   if ((providerId ?? profile.id) === LLAMA_CPP_LOCAL_ID) {
     try {
@@ -214,7 +223,13 @@ export async function pumpUpstreamAsync({ state }) {
       return;
     }
 
-    const candidate = state.candidates[index];
+    let candidate = state.candidates[index];
+    // A binding saved while llama.cpp ran a model still names llama.cpp. If Splash runs that
+    // model now, answer from there instead of from a provider with nothing loaded.
+    if (candidate.providerId === LLAMA_CPP_LOCAL_ID && !await findLiveLlamaCppServeForModel(candidate.modelId)) {
+      const splash = await findLiveSplashServeForModel(candidate.modelId);
+      if (splash) candidate = { ...candidate, providerId: SPLASH_LOCAL_ID, modelId: splash.modelLabel };
+    }
     let runtime;
     try {
       runtime = await getProviderRuntime(candidate.providerId);
@@ -346,7 +361,12 @@ export async function pumpUpstreamAsync({ state }) {
           candidate.providerId,
           state.fallbackRole,
           state.modelCapabilities?.[candidate.modelId],
+          {
+            prefixCache: completionAdmission?.prefixCache, chatId: state.chatId,
+            background: classifyLocalCompletionPriority(state) === 'background',
+          },
         ),
+        observe: completionAdmission?.observe,
         idleMs,
         maxMs,
         origin,
@@ -417,6 +437,7 @@ async function attemptCandidateStream({
   url,
   headers,
   requestBody,
+  observe,
   idleMs,
   maxMs,
   origin,
@@ -492,6 +513,12 @@ async function attemptCandidateStream({
         responseText: rawBody,
       });
       const classified = classifyUpstreamError(null, response, rawBody);
+      // Text-only runtimes answer image_url content with 500 "image input is not
+      // supported". Retrying the same body cannot succeed; fail fast so the
+      // runner strips the image and retries once without burning attempts.
+      if (!bytesEmitted && isImageRejectionError(message)) {
+        return { outcome: 'fatal', message };
+      }
       if (!bytesEmitted && classified.quotaExceeded) {
         // The allowance is spent: another provider may still have room, but
         // retrying this one cannot succeed until it resets.
@@ -545,6 +572,7 @@ async function attemptCandidateStream({
 
     /** @param {Buffer} buf */
     const emit = (buf) => {
+      observe?.(buf);
       if (!bytesEmitted) {
         bytesEmitted = true;
         noteGenerationCandidateChosen(state, {

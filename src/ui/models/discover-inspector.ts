@@ -1,8 +1,11 @@
 import { fetchHubFiles, fetchHubGgufFacts, type HubFile, type ModelDownloadFormat } from '../../models/api-client';
+import { fetchDownloadPlan, type DownloadPlan } from '../../models/engines';
+import { ENGINE_LABELS } from '../../models/engine-ids.mjs';
 import { discoverFit, formatDiscoverMemory, recommendDiscoverVariant } from '../../models/discover-fit';
 import type { GgufGeometryFacts } from '../../models/serve-memory-estimate';
 import type { HardwareSnapshot } from '../../models/types';
 import { el, formatBytes, icon, textButton } from './dom';
+import { costList, type CostRow } from './engine-cost';
 import { downloadModel, getModelsState } from './store';
 import { openDownloadedModels } from './discover-downloads';
 
@@ -45,6 +48,8 @@ export function createDiscoverInspector(
   let loading = false;
   let error = '';
   let downloadError = '';
+  /** What a download involves, by file. The engine, its parts and the memory it wants. */
+  const plans = new Map<string, DownloadPlan | 'loading' | 'failed'>();
   const pendingRepos = new Set<string>();
   let controller: AbortController | null = null;
   let disposed = false;
@@ -140,7 +145,10 @@ export function createDiscoverInspector(
         if (fit.fits) badge.append(icon('check'));
         badge.append(fit.label);
         status.append(badge);
-        if (fit.memoryGb !== null) status.append(el('span', 'models-muted', `${formatDiscoverMemory(fit)} at ${env.context.toLocaleString()} tokens`));
+        // Splash plans memory its own way. Its figure is in the list below.
+        const plan = plans.get(file.filename);
+        const splash = typeof plan === 'object' && plan.engine === 'splash';
+        if (fit.memoryGb !== null && !splash) status.append(el('span', 'models-muted', `${formatDiscoverMemory(fit)} at ${env.context.toLocaleString()} tokens`));
         status.title = fit.detail;
         summary.append(heading, identity, status);
         if (fit.label === 'Context too long') summary.append(el('p', 'models-muted', fit.detail));
@@ -212,9 +220,9 @@ export function createDiscoverInspector(
   }
 
   function appendDownload(summary: HTMLElement, model: DiscoverSelection, file?: HubFile): void {
-    const exactInstalled = file && getModelsState().library.find(
-      (row) => row.repoId === model.repoId && row.path?.replace(/\\/g, '/').endsWith(`/${file.filename}`),
-    );
+    const exactInstalled = getModelsState().library.find((row) =>
+      row.repoId === model.repoId && !row.incomplete && row.path &&
+      (file ? row.path.replace(/\\/g, '/').endsWith(`/${file.filename}`) : model.format === 'mlx' && row.format === 'MLX'));
     const repair = exactInstalled?.source === 'downloaded' && file?.projector && !exactInstalled.hasProjector;
     if (exactInstalled) {
       const open = textButton('Open in My Models', openDownloadedModels, repair ? undefined : 'primary');
@@ -222,6 +230,8 @@ export function createDiscoverInspector(
       summary.append(open);
       if (!repair) return;
     }
+    const plan = repair ? undefined : planFor(model, file);
+    if (plan) appendPlan(summary, plan, Boolean(file?.sizeBytes));
     const active = getModelsState().downloads.find(
       (job) => job.repoId === model.repoId &&
         (model.format === 'mlx' || (job.repoFilePath ?? job.filename) === file?.filename) &&
@@ -238,7 +248,9 @@ export function createDiscoverInspector(
         void downloadModel(model.repoId, file?.quant, {
           format: model.format,
           filename: file?.filename,
-          sizeBytes: file?.sizeBytes ?? model.sizeBytes ?? undefined,
+          sizeBytes: (typeof plan === 'object' ? plan.modelBytes : null) ?? file?.sizeBytes ?? model.sizeBytes ?? undefined,
+          accelerate: typeof plan === 'object' && plan.engine === 'splash',
+          quote: typeof plan === 'object' && plan.engine === 'splash' ? plan : undefined,
         }).catch((err: unknown) => {
           if (selection === model) {
             downloadError = err instanceof Error ? err.message : 'Could not queue download. Try again.';
@@ -250,7 +262,8 @@ export function createDiscoverInspector(
       },
       'primary',
     );
-    button.disabled = pending || Boolean(active);
+    // Wait for the plan, so nobody agrees to a size that then grows.
+    button.disabled = pending || Boolean(active) || plan === 'loading' || (typeof plan === 'object' && !plan.engine);
     if (file && !repair && !button.disabled) button.setAttribute('aria-label', `Download ${quantName(file)}`);
     button.dataset.discoverFocus = 'download';
     summary.append(button);
@@ -283,6 +296,7 @@ export function createDiscoverInspector(
     showQuants = false;
     error = '';
     downloadError = '';
+    plans.clear();
     loading = model.format === 'gguf';
     host.scrollTop = 0;
     render();
@@ -301,6 +315,62 @@ export function createDiscoverInspector(
         loading = false;
         render();
       }
+    }
+  }
+
+  function planFor(model: DiscoverSelection, file?: HubFile): DownloadPlan | 'loading' | 'failed' | undefined {
+    const key = file?.filename ?? '';
+    const known = plans.get(key);
+    if (known) return known;
+    const request = controller;
+    if (!request) return undefined;
+    plans.set(key, 'loading');
+    void fetchDownloadPlan({ repoId: model.repoId, filename: file?.filename, format: model.format }, request.signal)
+      .catch(() => 'failed' as const)
+      .then((plan) => {
+        if (request.signal.aborted || disposed || selection !== model) return;
+        plans.set(key, plan);
+        render();
+      });
+    return 'loading';
+  }
+
+  function appendPlan(summary: HTMLElement, plan: DownloadPlan | 'loading' | 'failed', sized: boolean): void {
+    if (plan === 'loading') {
+      const status = el('p', 'models-muted', 'Checking this computer…');
+      status.setAttribute('role', 'status');
+      summary.append(status);
+      return;
+    }
+    if (plan === 'failed') {
+      summary.append(el('p', 'models-muted', 'Could not check which engine runs this model. You can still download it.'));
+      return;
+    }
+    if (!plan.engine) {
+      summary.append(el('p', 'discover-error', plan.reason));
+      return;
+    }
+    const accelerated = plan.engine === 'splash';
+    const line = el('p', `discover-engine${accelerated ? ' is-accelerated' : ''}`);
+    line.append(icon(accelerated ? 'bolt' : 'check'), accelerated ? 'Accelerated with Splash' : `Runs with ${ENGINE_LABELS[plan.engine]}`);
+    line.title = plan.reason;
+    summary.append(line);
+    const rows: CostRow[] = [];
+    if (plan.modelBytes) rows.push({ label: 'Model', value: formatBytes(plan.modelBytes) });
+    if (plan.assistantBytes) rows.push({ label: 'Speed-up assistant', value: formatBytes(plan.assistantBytes) });
+    if (plan.runtimeBytes) rows.push({ label: `${ENGINE_LABELS[plan.engine]} runtime`, value: `${accelerated ? '' : '~'}${formatBytes(plan.runtimeBytes)}` });
+    if (plan.totalBytes && rows.length > 1) rows.push({ label: 'Total storage', value: formatBytes(plan.totalBytes), total: true });
+    // For GGUF on llama.cpp the fit above uses the selected context and actual tensor geometry.
+    const usePlanMemory = accelerated || !sized;
+    if (plan.memoryBytes && usePlanMemory) rows.push({ label: 'Memory at 16K', value: `~${formatBytes(plan.memoryBytes)}` });
+    // A GGUF's own size is already above. Repeat it only as part of a sum.
+    const shown = !sized || rows.some((row) => row.total) ? rows : rows.filter((row) => row.label !== 'Model');
+    if (shown.length) summary.append(costList(shown));
+    if (plan.note) summary.append(el('p', 'models-muted', plan.note));
+    if (plan.compatibility === 'expected') summary.append(el('p', 'models-muted', plan.reason));
+    if (usePlanMemory && plan.fitsMemory === false) summary.append(el('p', 'discover-error', 'This model may need more memory than is available. Consider a smaller download.'));
+    if (plan.freeBytes != null && plan.totalBytes != null && plan.totalBytes > plan.freeBytes) {
+      summary.append(el('p', 'discover-error', `Only ${formatBytes(plan.freeBytes)} is free on this drive.`));
     }
   }
 

@@ -26,6 +26,7 @@ let mockServer;
 /** @type {Record<string, string>} */
 let lastMockHeaders = {};
 let lastMockUrl = '';
+let mockUrls = [];
 
 before(async () => {
   homeDir = setTestHome(process.env, 'minnow-test-step03');
@@ -39,6 +40,7 @@ before(async () => {
   mockServer = http.createServer((req, res) => {
     lastMockHeaders = { ...req.headers };
     lastMockUrl = req.url ?? '';
+    mockUrls.push(req.url ?? '');
     if (req.method === 'GET' && req.url === '/v1/models') {
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ object: 'list', data: [{ id: 'mock-openai-model', object: 'model' }] }));
@@ -306,9 +308,11 @@ describe('provider CRUD + proxy', () => {
       assert.equal((await getProviderRuntime(id)).profile.baseUrl, mockBaseUrl);
       assert.equal((await getProvider(id)).baseUrl, mockBaseUrl);
       lastMockUrl = '';
+      mockUrls = [];
       const models = await httpRequest(baseUrl, 'GET', `/api/providers/${id}/models`);
       assert.equal(models.status, 200);
-      assert.equal(lastMockUrl, '/v1/models');
+      assert.ok(mockUrls.includes('/v1/models'));
+      assert.ok(!mockUrls.some((url) => url.startsWith('/v1/v1')));
       assert.ok(models.json.data.some((m) => m.id === 'mock-openai-model'));
     } finally {
       await deleteProvider(id);

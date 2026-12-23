@@ -3,6 +3,7 @@ import { getModelsConfig, patchModelsConfig } from './models-config.js';
 import { normalizeExtraArgs } from '../../src/models/argv-tokenize.mjs';
 import { KV_TYPE_BYTES } from '../../src/models/memory-model.mjs';
 import { SPEC_TYPES } from '../../src/models/spec-decode.mjs';
+import { normalizeSplashSettings } from '../../src/models/splash-settings.mjs';
 
 const LAUNCH_SETTING_KEYS = [
   'fit_mode',
@@ -148,6 +149,7 @@ export function llamaSettingsFromLaunchRow(row) {
   if (!row || typeof row !== 'object') return undefined;
   const llama = normalizeLaunchSettings(row, { includeProgress: false });
   delete llama.engine;
+  delete llama.splash;
   return Object.keys(llama).length > 0 ? llama : undefined;
 }
 
@@ -164,6 +166,10 @@ export function normalizeLaunchSettings(raw, opts = {}) {
   const out = {};
 
   if (ENGINE_IDS.includes(src.engine)) out.engine = src.engine;
+  if (src.splash) {
+    const splash = normalizeSplashSettings(src.splash);
+    if (Object.keys(splash).length) out.splash = splash;
+  }
 
   // Saved launches are always Auto. A row from the old Manual mode keeps its context, KV type
   // and GPU layers as pins on top of Auto; a bare ctx / cache_type / n_gpu_layers outside Manual

@@ -6,6 +6,7 @@ import { validateAllowedWorkspaceRoot } from '../chats-workspace/paths.js';
 import { normalizeWorkspacePathKey } from '../workspace/root.js';
 import { invalidateRegisteredWorktreeCache } from '../worktree/allowlist.js';
 import { withWorktreeMutation } from './action-run-lock.js';
+import { waitForGitIndex } from './index-lock.js';
 import { getChatWorktreePath } from '../worktree/paths.js';
 import { readMirrorManifest, verifyMirrorRepo } from '../worktree/multi-repo.js';
 import { mergeWorktreeIntoTarget } from '../worktree/merge-chat.js';
@@ -69,7 +70,7 @@ async function idle(cwd) {
 }
 
 async function snapshot(cwd) {
-  const status = await read(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all']);
+  const status = await read(cwd, ['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=all']);
   const patch = await read(cwd, ['diff', '--no-ext-diff', '--no-textconv', '--binary', 'HEAD', '--']);
   const staged = await read(cwd, ['diff', '--cached', '--no-ext-diff', '--no-textconv', '--binary', '--']);
   const untracked = (await read(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0').filter(Boolean);
@@ -140,6 +141,7 @@ export async function issueWorkCommit(input) {
     const ctx = await context(input);
     if (ctx.sourceBranch === 'HEAD') throw new Error('Check out a branch before committing issue work');
     return await withWorktreeMutation(ctx.source, async () => {
+      await waitForGitIndex(ctx.source);
       await idle(ctx.source);
       const state = await assertReviewed(input, await context(input));
       const sha = await commitSource(input, ctx, state);
@@ -173,6 +175,7 @@ export async function issueWorkMerge(input) {
     if (initial.sourceBranch === 'HEAD' || initial.targetBranch === 'HEAD') throw new Error('Check out named source and destination branches before merging');
     if (!initial.isolated) throw new Error('Local workspace changes can be committed here; merging requires an isolated worktree');
     return await withWorktreeMutation(initial.cwd, () => withWorktreeMutation(initial.source, async () => {
+      await waitForGitIndex(initial.source);
       const ctx = await context(input);
       await idle(ctx.source);
       if (!input.mirror) {

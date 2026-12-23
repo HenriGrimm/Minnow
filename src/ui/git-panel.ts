@@ -120,8 +120,7 @@ import {
   openGitRefNamePopover,
 } from './git-panel-name-popover';
 import { decorateGitSourceControlButton } from './git-source-control-icons';
-import { pushWithPublishPrompt } from './git-publish-push';
-import { pullWithStrategyChoice } from './git-pull-choice';
+import { pushWithPublishPrompt, syncBranch } from './git-publish-push';
 import {
   gitUnavailableKind,
   isMissingGitRepositoryError,
@@ -886,44 +885,32 @@ function ensurePanelDom(): HTMLElement {
 
   aheadBehindEl.className = 'git-panel-ahead-behind';
 
-  const pullBtn = document.createElement('button');
+  const syncBtn = document.createElement('button');
 
-  pullBtn.type = 'button';
+  syncBtn.type = 'button';
 
-  pullBtn.className = 'git-panel-action-btn';
-  pullBtn.dataset.gitAction = 'pull';
+  syncBtn.className = 'git-panel-action-btn';
+  syncBtn.dataset.gitAction = 'sync';
 
-  decorateGitSourceControlButton(pullBtn, 'Pull');
+  decorateGitSourceControlButton(syncBtn, 'Sync');
+  syncBtn.title = 'Pull incoming changes, then push';
 
-  let pullPending = false;
-  pullBtn.addEventListener('click', () => {
-    if (pullPending) return;
-    pullPending = true;
-    pullBtn.setAttribute('aria-disabled', 'true');
+  let syncPending = false;
+  syncBtn.addEventListener('click', () => {
+    if (syncPending) return;
+    syncPending = true;
+    syncBtn.setAttribute('aria-disabled', 'true');
     const generation = cwdGeneration;
     const workspace = getWorkspacePath();
     const isCurrent = () => generation === cwdGeneration && workspace === getWorkspacePath();
     void runGitOp(
-      () => pullWithStrategyChoice(getEffectiveCwdArg(), undefined, isCurrent),
-      { successMessage: 'Pulled changes', sendToChat: 'pull' },
+      () => syncBranch(getEffectiveCwdArg(), undefined, isCurrent),
+      { successMessage: 'Synced changes', label: 'Syncing…', sendToChat: 'pull' },
     ).finally(() => {
-      pullPending = false;
-      pullBtn.removeAttribute('aria-disabled');
+      syncPending = false;
+      syncBtn.removeAttribute('aria-disabled');
     });
   });
-
-  const pushBtn = document.createElement('button');
-
-  pushBtn.type = 'button';
-
-  pushBtn.className = 'git-panel-action-btn';
-  pushBtn.dataset.gitAction = 'push';
-
-  decorateGitSourceControlButton(pushBtn, 'Push');
-
-  pushBtn.addEventListener('click', () =>
-    void runGitOp(() => pushWithPublishPrompt(getEffectiveCwdArg()), { successMessage: 'Pushed changes', sendToChat: 'push' }),
-  );
 
   mergeToMainBtn = document.createElement('button');
   mergeToMainBtn.type = 'button';
@@ -934,7 +921,7 @@ function ensurePanelDom(): HTMLElement {
   decorateGitSourceControlButton(mergeToMainBtn, 'Merge to main');
   mergeToMainBtn.addEventListener('click', () => void handleMergeToMain());
 
-  branchRow.append(aheadBehindEl, pullBtn, pushBtn, mergeToMainBtn);
+  branchRow.append(aheadBehindEl, syncBtn, mergeToMainBtn);
 
   toolbar.append(checkoutPicker.root, branchRow);
 
@@ -1105,15 +1092,14 @@ function configureGraphiteGitChrome(root: HTMLElement): void {
   toolbarActions.setAttribute('aria-label', 'Git actions');
   if (refreshBtn) toolbarActions.append(refreshBtn);
   for (const [selector, label, icon] of [
-    ['[data-git-action="pull"]', 'Pull', 'gitPull'],
-    ['[data-git-action="push"]', 'Push', 'gitPush'],
+    ['[data-git-action="sync"]', 'Sync', 'gitSync'],
     ['[data-git-action="merge"]', 'Merge to main', 'gitMerge'],
     ['#btnGitCenter', 'Open Source Control', 'gitBranch'],
   ] as const) {
     const button = root.querySelector<HTMLButtonElement>(selector);
     if (!button) continue;
     button.className = 'icon-btn';
-    button.title = label;
+    button.title = label === 'Sync' ? 'Sync: pull incoming changes, then push' : label;
     button.setAttribute('aria-label', label);
     button.removeAttribute('aria-pressed');
     button.replaceChildren(createIcon(icon, { size: 14 }));

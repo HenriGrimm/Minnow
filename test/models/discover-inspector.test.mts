@@ -7,6 +7,9 @@ test('Discover starts with one download and keeps an explicit quant selection', 
   const window = new Window({ url: 'http://localhost' });
   const fetch = t.mock.method(globalThis, 'fetch', async (url: string, _init?: RequestInit) => {
     if (url === '/api/models/download') return Response.json({ error: 'Disk full' }, { status: 507 });
+    if (url.startsWith('/api/models/download-plan?')) return Response.json({
+      engine: 'llama-cpp', modelBytes: 4 * 1024 ** 3, runtimeBytes: 20_000_000, totalBytes: 4 * 1024 ** 3 + 20_000_000,
+    });
     return Response.json({
       files: [
         { filename: 'small.gguf', quant: 'Q3_K_M', sizeBytes: 2 * 1024 ** 3, files: ['small.gguf'], error: null },
@@ -65,6 +68,8 @@ test('Discover starts with one download and keeps an explicit quant selection', 
   assert.equal(radios().length, 0);
   assert.equal(variant(), 'Q4_K_M');
 
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.match(host.textContent!, /Total storage/);
   host.querySelector<HTMLButtonElement>('[aria-label="Download Q4_K_M"]')!.click();
   const [url, request] = fetch.mock.calls.at(-1)!.arguments;
   assert.equal(url, '/api/models/download');

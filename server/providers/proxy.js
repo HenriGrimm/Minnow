@@ -2,7 +2,7 @@
  * Proxy upstream models (and load/unload) with server-side auth injection.
  */
 
-import { getProviderRuntime, LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID } from './store.js';
+import { getProviderRuntime, LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID, SPLASH_LOCAL_ID } from './store.js';
 import { getDefaultPaths, normalizeModelsResponse, enrichLmStudioModelsWithV1Reasoning } from './paths.js';
 import {
   enrichModelsFromModelsDev,
@@ -17,6 +17,7 @@ import { buildAuthHeaders } from './auth-headers.js';
 import { validateApiKind, validateAuthStyle, validateBaseUrl, validateProviderId, validateProviderPath } from './validate.js';
 import { hasDoubledV1Segment } from '../../src/lib/normalize-provider-base-url.mjs';
 import { resolveModelApi } from '../generations/resolve-model-api.js';
+import { providerSupportsChatTemplateKwargs } from './provider-host.js';
 import { llamaServerFetch } from '../generations/upstream-fetch.js';
 import { NON_AGENT_FALLBACK_ROLES } from '../generations/store.js';
 import { enrichMlxLmModelsWithCachedContext } from '../models/mlx-context-length.js';
@@ -27,11 +28,14 @@ import { detectAgentCli } from '../models/agent-cli-detect.js';
 import { listAgentCliModelsWithConfig } from '../models/agent-cli-catalog.js';
 import {
   findLiveLlamaCppServeForModel,
-  findLiveServeForRuntime,
+  findLiveSplashServeForModel,
   getLastTtlEviction,
+  listServes,
   startServe,
   touchServeLastUsedAt,
 } from '../models/serve.js';
+import { noteSplashRequest } from '../models/serve-activity.js';
+import { observeSplashStream } from '../models/splash/activity.js';
 
 const MODELS_TIMEOUT_MS = 15_000;
 
@@ -117,6 +121,10 @@ export function isUpstreamCatalogUnreachable(err) {
 export async function proxyModels(id, options = {}) {
   validateProviderId(id);
   const { profile, secrets, headers, paths } = await getProviderRuntime(id);
+  if (id === SPLASH_LOCAL_ID) {
+    // Each loaded model is a server of its own, so the list comes from what is running.
+    return { data: (await listServes()).filter((serve) => serve.runtime === 'splash' && serve.status === 'running').map(splashCatalogRow) };
+  }
   if (profile.apiKind === 'agent-cli-v1') {
     const status = await detectAgentCli(profile.agentCli.kind, {
       binPath: profile.agentCli.binPath,
@@ -186,12 +194,24 @@ export async function proxyModels(id, options = {}) {
     if (id === MLX_LM_LOCAL_ID) {
       normalized = await enrichMlxLmModelsWithCachedContext(normalized);
     }
-    if (id === LLAMA_CPP_LOCAL_ID) {
+    // The built-in llama.cpp runtime is local by construction. A custom
+    // OpenAI-compatible provider on loopback / LAN is usually a llama.cpp
+    // server too: probe its `/props` so the Reason control, vision, and running
+    // context window are discovered instead of relying on a bare `/v1/models`.
+    const probesLlamaProps =
+      id === LLAMA_CPP_LOCAL_ID ||
+      (profile.apiKind === 'openai-v1' &&
+        providerSupportsChatTemplateKwargs({
+          id,
+          baseUrl: profile.baseUrl,
+          apiKind: profile.apiKind,
+        }));
+    if (probesLlamaProps) {
       normalized = await enrichLlamaCppModelsFromProps(
         profile.baseUrl,
         headers,
         normalized,
-        { fetchImpl: llamaServerFetch },
+        id === LLAMA_CPP_LOCAL_ID ? { fetchImpl: llamaServerFetch } : {},
       );
     }
     normalized = {
@@ -402,8 +422,23 @@ async function jitReloadTtlEvicted(modelId) {
 }
 
 /**
- * Route a llama.cpp (or MLX) completion to the live serve that actually hosts
- * `modelId`. Two llama-server processes cannot share `profile.baseUrl`; Minnow
+ * A running Splash model as a catalog row, with the efforts and context it reported.
+ * @param {any} serve
+ */
+export function splashCatalogRow(serve) {
+  const settings = serve.splashSettings ?? {};
+  const efforts = (settings.reasoning?.efforts ?? []).map((effort) => (effort === 'none' ? 'off' : effort));
+  return {
+    id: serve.modelLabel, type: 'llm', state: 'loaded', api: 'openai-v1', owned_by: 'splash',
+    catalogVision: settings.vision === true,
+    ...(settings.context ? { loaded_context_length: settings.context, max_context_length: settings.context } : {}),
+    ...(efforts.length ? { reasoning: { allowed_options: efforts, ...(settings.reasoning.default ? { default: settings.reasoning.default } : {}) } } : {}),
+  };
+}
+
+/**
+ * Route a local completion to the live serve that actually hosts `modelId`.
+ * Two server processes cannot share `profile.baseUrl`; Minnow
  * picks the port. Do **not** turn on llama-server router mode.
  *
  * Interactive callers skip the background semaphore. Background callers wait
@@ -415,7 +450,8 @@ async function jitReloadTtlEvicted(modelId) {
  *   priority: 'interactive' | 'background',
  *   signal?: AbortSignal,
  * }} opts
- * @returns {Promise<{ baseUrl: string, release: () => void }>}
+ * @returns {Promise<{ baseUrl: string, release: () => void, prefixCache?: 'shared' | 'chat' | 'off', observe?: (chunk: Buffer) => void }>}
+ *   Splash also returns how prompts may share its cache, and a watcher for the timings a stream ends with.
  */
 export async function admitLocalCompletion(opts) {
   const providerId = opts.providerId;
@@ -427,9 +463,22 @@ export async function admitLocalCompletion(opts) {
     return { baseUrl: runtime.profile.baseUrl, release: noopRelease };
   }
 
-  if (providerId !== LLAMA_CPP_LOCAL_ID) {
+  if (providerId !== LLAMA_CPP_LOCAL_ID && providerId !== SPLASH_LOCAL_ID) {
     const runtime = await getProviderRuntime(providerId);
     return { baseUrl: runtime.profile.baseUrl, release: noopRelease };
+  }
+
+  if (providerId === SPLASH_LOCAL_ID) {
+    const splash = await findLiveSplashServeForModel(modelId);
+    if (!splash) throw new Error(`${modelId || 'This model'} is not loaded. Load it in Models, or send the message again from My Models.`);
+    // Splash queues by priority itself, so background work does not need Minnow's semaphore.
+    if (splash.status === 'starting') throw new Error(`${splash.modelLabel} is still loading. Try again in a moment.`);
+    await touchServeLastUsedAt(splash.id);
+    return {
+      baseUrl: splash.baseUrl, release: noopRelease,
+      prefixCache: splash.splashSettings?.prefix_cache ?? 'chat',
+      observe: observeSplashStream(timings => noteSplashRequest(splash.id, timings)),
+    };
   }
 
   let release = noopRelease;

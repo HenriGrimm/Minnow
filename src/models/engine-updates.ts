@@ -1,4 +1,5 @@
-export type EngineUpdateKind = 'mlx-lm' | 'mlx-vlm' | 'llama-cpp';
+export type EngineUpdateKind = 'splash' | 'mlx-lm' | 'mlx-vlm' | 'llama-cpp';
+export const ENGINE_UPDATE_KINDS: ReadonlySet<string> = new Set<EngineUpdateKind>(['splash', 'mlx-lm', 'mlx-vlm', 'llama-cpp']);
 export interface EngineUpdateItem {
   kind: EngineUpdateKind;
   label: string;

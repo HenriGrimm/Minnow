@@ -20,6 +20,9 @@ import { validateJobId, validateRepoId } from './validate.js';
 import { invalidateCachedModelsCache } from './cached.js';
 import { assertFreeSpace, freeBytesAt, isDiskFullError, sizeLabel, volumeOf } from '../runtime/disk-space.js';
 import { writeFileAtomic } from '../runtime/atomic-file.js';
+import { planDownload, settleAcceleration } from './download-plan.js';
+import { discardPartialAssistant, ensureAssistant } from './splash/assistants.js';
+import { installSplash } from './splash/runtime.js';
 
 const MIN_FREE_BYTES = 500 * 1024 * 1024;
 
@@ -59,6 +62,10 @@ const INTERRUPTED_DOWNLOAD_ERROR = 'Download interrupted (server restarted)';
  * @property {number | null} [etaMs]
  * @property {boolean} [interrupted]
  * @property {'disk_full'} [errorCode] Why a paused job stopped, when it was not a person.
+ * @property {{ runtimeBytes: number, assistantRepo: string | null, assistantBytes: number, doneBytes: number, settled: boolean }} [splash]
+ *   What Splash needs beside the weights, downloaded first and counted in the job's bytes.
+ * @property {string} [stage] What is downloading now, when it is not the weights.
+ * @property {string} [note] Something the person should know once it is done.
  */
 
 /** @type {Map<string, AbortController>} */
@@ -112,6 +119,8 @@ function snapshot(job) {
     resumeAt: job.resumeAt ?? null,
     error: job.error ?? null,
     errorCode: job.errorCode ?? null,
+    stage: job.stage ?? null,
+    note: job.note ?? null,
   };
 }
 
@@ -137,6 +146,7 @@ async function loadJobs() {
  * @param {DownloadJob} job
  */
 async function cleanupJobArtifacts(job) {
+  if (job.splash?.assistantRepo) await discardPartialAssistant(job.splash.assistantRepo);
   if (!job.destPath) return;
   if (job.format === 'mlx') {
     await fsp.rm(job.destPath, { recursive: true, force: true }).catch(() => {});
@@ -330,10 +340,66 @@ function createSpeedTracker(job) {
 async function recordResumeOffset(job) {
   const size = await partialSizeForJob(job);
   job.resumeAt = size;
-  if (job.format !== 'mlx') job.bytesReceived = size;
+  if (job.format !== 'mlx') job.bytesReceived = size + (job.splash?.doneBytes ?? 0);
 }
 
 // ── Download ─────────────────────────────────────────────────────────────────
+
+const splashDefaults = { installSplash, ensureAssistant, settleAcceleration };
+let splashOverrides = {};
+export function setDownloadSplashDepsForTests(next = {}) {
+  splashOverrides = next;
+}
+
+/**
+ * Get Splash and the model's assistant before the weights. The installed release has the last
+ * word on the model here, so a wrong guess costs a small download and never a large one. If
+ * any of it fails the weights still download: another engine can run them, or Load can finish this.
+ * @param {DownloadJob} job
+ * @param {AbortSignal} signal
+ * @param {(bytes: number, total: number | null) => void} onProgress
+ */
+async function downloadSplashParts(job, signal, onProgress) {
+  const parts = job.splash;
+  if (!parts || parts.settled) return;
+  const deps = { ...splashDefaults, ...splashOverrides };
+  const declared = parts.runtimeBytes + parts.assistantBytes;
+  const weightsTotal = job.totalBytes == null ? null : job.totalBytes - declared;
+  const finish = (doneBytes) => {
+    Object.assign(parts, { doneBytes, settled: true });
+    job.stage = undefined;
+    job.totalBytes = weightsTotal == null ? null : weightsTotal + doneBytes;
+  };
+  let done = 0;
+  try {
+    job.stage = 'runtime';
+    await deps.installSplash({ signal, onProgress: (received) => onProgress(received, job.totalBytes) });
+    done = parts.runtimeBytes;
+    const files = job.repoFilePaths?.filter((file) => !isProjector(file));
+    const projector = job.repoFilePaths?.find((file) => isProjector(file)) ?? null;
+    const verdict = await deps.settleAcceleration({ repoId: job.repoId, files, projector });
+    if (!verdict.assistantRepo) {
+      job.note = `Splash does not run this model, so ${job.format === 'mlx' ? 'it needs the MLX runtime' : 'llama.cpp will'}. ${verdict.reason}`;
+      parts.assistantRepo = null;
+      finish(done);
+      return;
+    }
+    if (parts.assistantRepo !== verdict.assistantRepo) {
+      job.note = 'Splash identified a different assistant. Review its size when you load the model.';
+      finish(done);
+      return;
+    }
+    job.stage = 'assistant';
+    const assistant = await deps.ensureAssistant(verdict.assistantRepo, {
+      signal, onProgress: (received) => onProgress(done + received, job.totalBytes),
+    });
+    finish(done + (parts.assistantBytes ? assistant.sizeBytes : 0));
+  } catch (err) {
+    if (signal.aborted || isDiskFullError(err)) throw err;
+    job.note = `Splash is not set up yet: ${err instanceof Error ? err.message : String(err)} You can finish it when you load the model.`;
+    finish(done);
+  }
+}
 
 /**
  * @param {DownloadJob} job
@@ -347,7 +413,7 @@ async function downloadGgufJobFiles(job, signal, onProgress) {
       : [job.repoFilePath || job.filename];
   const destDir = path.dirname(job.destPath);
   let completedBytes = 0;
-  const knownTotal = job.totalBytes;
+  const knownTotal = job.totalBytes == null ? null : job.totalBytes - (job.splash?.doneBytes ?? 0);
   for (const [index, file] of files.entries()) {
     if (signal.aborted) throw new Error('Download cancelled');
     const destPath = path.join(destDir, path.basename(file));
@@ -392,6 +458,9 @@ async function runDownloadJob(job) {
   };
 
   try {
+    await downloadSplashParts(job, controller.signal, onProgress);
+    const before = job.splash?.doneBytes ?? 0;
+    const onWeights = (bytes, total) => onProgress(before + bytes, total == null ? null : before + total);
     const result =
       job.format === 'mlx'
         ? await downloadHfSnapshot({
@@ -399,11 +468,11 @@ async function runDownloadJob(job) {
             destDir: job.destPath,
             signal: controller.signal,
             exclude: MLX_SNAPSHOT_EXCLUDE,
-            onProgress,
+            onProgress: onWeights,
           })
-        : await downloadGgufJobFiles(job, controller.signal, onProgress);
-    job.bytesReceived = result.bytesReceived;
-    job.totalBytes = result.totalBytes;
+        : await downloadGgufJobFiles(job, controller.signal, onWeights);
+    job.bytesReceived = before + result.bytesReceived;
+    job.totalBytes = result.totalBytes == null ? null : before + result.totalBytes;
     job.status = 'completed';
     job.etaMs = 0;
     job.finishedAt = Date.now();
@@ -441,7 +510,8 @@ async function runDownloadJob(job) {
 // ── Public jobs ──────────────────────────────────────────────────────────────
 
 /**
- * @param {{ repoId: string, filename?: string, quant?: string, catalogName?: string, format?: string, sizeBytes?: number }} body
+ * @param {{ repoId: string, filename?: string, quant?: string, catalogName?: string, format?: string, sizeBytes?: number, accelerate?: boolean, quote?: { assistantRepo:string, assistantBytes:number, runtimeBytes:number } }} body
+ *   `accelerate`: the person saw what Splash adds to this download and agreed.
  */
 export function startDownload(body) {
   if (body.engine != null) return Promise.reject(new Error('Unsupported download engine'));
@@ -466,13 +536,28 @@ async function createDownload(body) {
     && ['running', 'queued', 'paused', 'interrupted'].includes(job.status));
   if (duplicate) return publicJob(duplicate);
 
+  /** What Splash adds, asked for again here so a client cannot under-state it. */
+  const splashParts = async (filename) => {
+    if (body.accelerate !== true) return undefined;
+    const plan = await (splashOverrides.planDownload ?? planDownload)({ repoId, filename, format: body.format === 'mlx' ? 'mlx' : 'gguf' }).catch(() => null);
+    if (plan?.engine !== 'splash' || !(plan.runtimeBytes || plan.assistantBytes)) return undefined;
+    const quote = body.quote;
+    if (!quote || quote.assistantRepo !== plan.assistantRepo ||
+        !(quote.assistantBytes >= plan.assistantBytes && quote.runtimeBytes >= plan.runtimeBytes)) {
+      throw new Error('The additional download has changed. Reopen this model to review the new size.');
+    }
+    return { runtimeBytes: plan.runtimeBytes, assistantRepo: plan.assistantRepo, assistantBytes: plan.assistantBytes, doneBytes: 0, settled: false };
+  };
+
   if (body.format === 'mlx') {
     if (!isMlxSupported()) {
       throw new Error(MLX_UNSUPPORTED_MESSAGE);
     }
     const destPath = repoDownloadDir(repoId);
     const declared = Number(body.sizeBytes);
-    const totalBytes = Number.isFinite(declared) && declared > 0 ? declared : null;
+    const splash = await splashParts();
+    const extraBytes = splash ? splash.runtimeBytes + splash.assistantBytes : 0;
+    const totalBytes = Number.isFinite(declared) && declared > 0 ? declared + extraBytes : null;
     await assertDiskSpace(destPath, totalBytes != null ? totalBytes + MIN_FREE_BYTES : MIN_FREE_BYTES);
 
     const job = /** @type {DownloadJob} */ ({
@@ -487,6 +572,7 @@ async function createDownload(body) {
       totalBytes,
       destPath,
       createdAt: Date.now(),
+      ...(splash ? { splash } : {}),
     });
 
     jobsCache.unshift(job);
@@ -530,7 +616,9 @@ async function createDownload(body) {
     if (size > 0) totalBytes += size;
     else sizeKnown = false;
   }
-  await assertDiskSpace(destDir, totalBytes - existingBytes + MIN_FREE_BYTES);
+  const splash = await splashParts(repoFilePath);
+  const extraBytes = splash ? splash.runtimeBytes + splash.assistantBytes : 0;
+  await assertDiskSpace(destDir, totalBytes + extraBytes - existingBytes + MIN_FREE_BYTES);
 
   const job = /** @type {DownloadJob} */ ({
     id: crypto.randomUUID(),
@@ -543,9 +631,10 @@ async function createDownload(body) {
     format: 'gguf',
     status: 'queued',
     bytesReceived: existingBytes,
-    totalBytes: sizeKnown ? totalBytes : null,
+    totalBytes: sizeKnown ? totalBytes + extraBytes : null,
     destPath,
     createdAt: Date.now(),
+    ...(splash ? { splash } : {}),
   });
 
   jobsCache.unshift(job);
@@ -577,6 +666,8 @@ function publicJob(job) {
     etaMs: job.etaMs ?? null,
     interrupted: job.interrupted === true,
     errorCode: job.errorCode ?? null,
+    stage: job.stage ?? null,
+    note: job.note ?? null,
   };
 }
 

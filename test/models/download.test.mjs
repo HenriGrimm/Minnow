@@ -13,6 +13,7 @@ import {
   listDownloads,
   MAX_CONCURRENT_DOWNLOADS,
   resetDownloadsForTests,
+  setDownloadSplashDepsForTests,
   startDownload,
   pauseDownload,
   resumeDownload,
@@ -91,6 +92,7 @@ describe('model downloads', () => {
   // Abort in-flight jobs so a failed hanging-download test cannot stall the suite.
   afterEach(async () => {
     await resetDownloadsForTests();
+    setDownloadSplashDepsForTests();
     globalThis.fetch = ORIGINAL_FETCH;
   });
 
@@ -358,6 +360,30 @@ describe('model downloads', () => {
     );
     await assert.rejects(() => fs.stat(destPath));
     await assert.rejects(() => fs.stat(`${destPath}.partial`));
+  });
+
+  test('a quoted download validates the draft before weights and counts all three parts once', async () => {
+    const quote = { runtimeBytes: 5, assistantRepo: 'org/draft', assistantBytes: 15 };
+    const calls = [];
+    globalThis.fetch = async input => {
+      if (String(input).includes('/tree/main')) return Response.json([{ path: 'hello.gguf', size: 10, type: 'file' }]);
+      assert.match(String(input), /resolve\/main\/hello.gguf/);
+      calls.push('weights');
+      return new Response(HELLO_GGUF, { headers: { 'Content-Length': '10' } });
+    };
+    setDownloadSplashDepsForTests({
+      planDownload: async () => ({ ...quote, engine: 'splash' }),
+      installSplash: async () => { calls.push('runtime'); },
+      settleAcceleration: async () => { calls.push('check'); return quote; },
+      ensureAssistant: async repo => { calls.push(repo); return { sizeBytes: 15 }; },
+    });
+    const input = { repoId: 'org/quoted', filename: 'hello.gguf', accelerate: true, quote };
+    await assert.rejects(startDownload({ ...input, quote: { ...quote, assistantBytes: 1 } }), /changed/);
+    const job = await startDownload(input);
+    const completed = await waitForJob(job.id, row => ['completed', 'failed'].includes(row.status));
+    assert.deepEqual(calls, ['runtime', 'check', 'org/draft', 'weights']);
+    assert.equal(completed.status, 'completed');
+    assert.deepEqual([completed.totalBytes, completed.bytesReceived], [30, 30]);
   });
 
   test('startDownload completes a mocked HF file', async () => {

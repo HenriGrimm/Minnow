@@ -8,8 +8,8 @@
 import { readCapabilities } from '../providers/capabilities-store.js';
 import { proxyModels } from '../providers/proxy.js';
 import { contextLengthFromModelRow } from '../../src/lib/context-length.mjs';
-import { LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID } from '../../src/models/runtime-ids.mjs';
-import { findLiveLlamaCppServeForModel, findLiveMlxServeForModel } from './serve.js';
+import { LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID, SPLASH_LOCAL_ID } from '../../src/models/runtime-ids.mjs';
+import { findLiveLlamaCppServeForModel, findLiveMlxServeForModel, findLiveSplashServeForModel } from './serve.js';
 
 // Share in-flight catalog requests across parallel board attempts. Refresh loaded
 // runtime metadata each minute rather than issuing one request per task.
@@ -37,6 +37,8 @@ async function modelCatalog(providerId) {
  */
 export function servedContextLength(serve) {
   if (!serve || serve.status !== 'running') return null;
+  const splashCtx = Number(serve.splashSettings?.context);
+  if (Number.isFinite(splashCtx) && splashCtx > 0) return splashCtx;
   const mlxCtx = Number(serve.mlxSettings?.contextLength);
   if (Number.isFinite(mlxCtx) && mlxCtx > 0) return mlxCtx;
   const settings = serve.llamaSettings;
@@ -73,6 +75,10 @@ export async function resolveServerModelContextLimit(model, deps = {}) {
       if (served != null) return served;
     } else if (providerId === MLX_LM_LOCAL_ID) {
       const serve = await (deps.findLiveMlxServe ?? findLiveMlxServeForModel)(modelId);
+      const served = servedContextLength(/** @type {any} */ (serve));
+      if (served != null) return served;
+    } else if (providerId === SPLASH_LOCAL_ID) {
+      const serve = await (deps.findLiveSplashServe ?? findLiveSplashServeForModel)(modelId);
       const served = servedContextLength(/** @type {any} */ (serve));
       if (served != null) return served;
     }

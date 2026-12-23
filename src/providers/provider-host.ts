@@ -5,6 +5,7 @@
 import {
   LLAMA_CPP_LOCAL_PROVIDER_ID,
   MLX_LM_LOCAL_PROVIDER_ID,
+  SPLASH_LOCAL_PROVIDER_ID,
   type ProviderPublic,
 } from './types';
 import { isLanProviderBaseUrl } from '../lib/lan-provider-host.mjs';
@@ -16,6 +17,7 @@ export const KNOWN_LOCAL_PROVIDER_IDS = new Set(['lm-studio-local', 'vite-fallba
 const BUILTIN_LOCAL_SERVE_IDS = new Set<string>([
   LLAMA_CPP_LOCAL_PROVIDER_ID,
   MLX_LM_LOCAL_PROVIDER_ID,
+  SPLASH_LOCAL_PROVIDER_ID,
 ]);
 
 /** True when the hostname points at loopback inference (LM Studio, Ollama, etc.). */

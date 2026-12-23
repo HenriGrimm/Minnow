@@ -35,11 +35,11 @@ const QWEN4_GGUF_META = {
   fixedBytes: 10,
 };
 
-const { addShardTensorBytes } = await import('../../server/models/gguf-metadata.js');
+const ggufMetadata = await import('../../server/models/gguf-metadata.js');
 
 mock.module('../../server/models/gguf-metadata.js', {
   namedExports: {
-    addShardTensorBytes,
+    ...ggufMetadata,
     readGgufMetadata: async (filePath) => {
       ggufReads.push(filePath);
       // A PLE-only shard holds just per_layer_token_embd, which the reader reports as host-resident.
@@ -74,6 +74,14 @@ mock.module('../../server/models/llama-args.js', {
 });
 
 const llamaRuntime = await import('../../server/models/llama-runtime.js');
+// This suite is about llama.cpp's launch plan. Which engine runs a file is engine-resolver's test.
+mock.module('../../server/models/engine-resolver.js', {
+  namedExports: {
+    ...await import('../../server/models/engine-resolver.js'),
+    resolveEngineForStart: async () => ({ engine: 'llama-cpp', reason: '' }),
+    resolveEngine: async () => ({ engine: 'llama-cpp', ready: true, missing: [] }),
+  },
+});
 /** Installed variant the runtime reports; a CUDA build turns on the free-VRAM probe. */
 let installedVariant = null;
 /** Calls startServe made to measure free GPU memory. */

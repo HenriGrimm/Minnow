@@ -1,22 +1,25 @@
 /**
- * Managed models onboarding — hardware fit, download, and llama.cpp serve pipeline.
+ * Managed models onboarding: hardware fit, download, engine setup and first load.
  */
 
 import { selectProviderModel } from '../api/models';
 import { getModels } from '../models/catalog';
 import {
   fetchCachedModels,
-  fetchLlamaRuntime,
+  fetchHubFiles,
   fetchServeProfiles,
-  installLlamaRuntime,
   resolveDownloadRepo,
   startModelDownload,
   startModelServe,
   subscribeDownloadProgress,
-  subscribeLlamaInstallProgress,
   type ServeRecord,
 } from '../models/api-client';
+import {
+  fetchDownloadPlan,
+  type DownloadPlan,
+} from '../models/engines';
 import { fetchHardware } from '../models/hardware-client';
+import { buildLibrary, type LibraryModel } from '../models/library';
 import type { HardwareSnapshot, ModelFitResult } from '../models/types';
 import {
   artifactPathForFitRow,
@@ -76,7 +79,7 @@ async function waitForDownload(
         percent: pct,
         message:
           event.status === 'running'
-            ? `Downloading model… ${pct}%`
+            ? `${event.stage === 'runtime' ? 'Setting up Splash' : event.stage === 'assistant' ? 'Downloading the assistant' : 'Downloading model'}… ${pct}%`
             : `Download ${event.status}`,
       });
       if (event.status === 'completed') {
@@ -91,61 +94,42 @@ async function waitForDownload(
   });
 }
 
-/** Install llama.cpp runtime when missing. */
-async function ensureRuntime(
-  onProgress: (progress: ManagedSetupProgress) => void,
-): Promise<void> {
-  const runtime = await fetchLlamaRuntime();
-  if (runtime.path) return;
-
-  if (!runtime.installable) {
-    throw new Error(
-      'llama-server is not installed and cannot be auto-downloaded on this platform.',
-    );
-  }
-
-  onProgress({
-    phase: 'installing-runtime',
-    percent: 5,
-    message: `Installing llama.cpp (${runtime.preferredVariant})…`,
-  });
-
-  const unsub = subscribeLlamaInstallProgress((job) => {
-    onProgress({
-      phase: 'installing-runtime',
-      percent: Math.min(30, job.percent || 10),
-      message: job.message || 'Installing llama.cpp runtime…',
-    });
-  });
-
+/**
+ * What downloading this model involves: its engine, and anything the engine adds.
+ * Null when it cannot be worked out; the download then leaves extras for the first load.
+ */
+export async function describeManagedDownload(row: ModelFitResult): Promise<DownloadPlan | null> {
   try {
-    const result = await installLlamaRuntime({ variant: runtime.preferredVariant });
-    if (!result.path) {
-      throw new Error('llama.cpp install did not return a binary path.');
-    }
-  } finally {
-    unsub();
+    const entry = (await getModels()).find((m) => m.name === row.name);
+    const repoId = entry ? resolveDownloadRepo(entry) : null;
+    if (!repoId) return null;
+    const file = (await fetchHubFiles(repoId)).find((candidate) => candidate.quant === row.quant.toUpperCase() && !candidate.error);
+    return file ? { ...await fetchDownloadPlan({ repoId, filename: file.filename, format: 'gguf' }), filename: file.filename } : null;
+  } catch {
+    return null;
   }
 }
 
-/** Load weights already in storage, using the same runtime and provider as downloads. */
+/** Load weights already in storage. The person agrees to an engine's download in a dialog, if it needs one. */
 export async function runExistingModelSetup(
-  model: import('../models/library').LibraryModel,
+  model: LibraryModel,
   onProgress: (progress: ManagedSetupProgress) => void,
 ): Promise<ManagedSetupResult> {
   try {
-    if (!model.path || model.format !== 'GGUF' || model.incomplete) throw new Error('Choose a complete GGUF model.');
-    await ensureRuntime(onProgress);
+    if (!model.path || !['GGUF', 'MLX'].includes(model.format) || model.incomplete) throw new Error('Choose a complete local model.');
+    onProgress({ phase: 'probing', percent: 5, message: 'Checking this computer…' });
+    const { ensureRuntimeForModel } = await import('../ui/models/runtime-install-prompt');
+    if (!(await ensureRuntimeForModel(model))) throw new Error('Setup was cancelled. Choose the model again to continue.');
     onProgress({ phase: 'serving', percent: 85, message: `Loading ${model.name}…` });
     const serve = await startModelServe({
-      modelPath: model.path, runtime: 'llama-cpp', modelLabel: model.name,
+      modelPath: model.path, runtime: 'auto', modelLabel: model.format === 'MLX' ? model.path : model.name,
       libraryId: model.id, quant: model.quant, paramsB: model.paramsB ?? undefined,
       weightsGb: model.sizeBytes / 1024 ** 3, isMoe: model.isMoe, llama: { fit: true },
     });
     if (serve.status !== 'running') throw new Error(serve.error || 'The model did not start. Try again.');
-    await selectProviderModel(serve.providerId, serve.modelLabel);
+    await selectProviderModel(serve.providerId, model.id);
     onProgress({ phase: 'done', percent: 100, message: 'Your model is ready.' });
-    return { ok: true, providerId: serve.providerId, modelId: serve.modelLabel, serve };
+    return { ok: true, providerId: serve.providerId, modelId: model.id, serve };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Could not load this model.';
     onProgress({ phase: 'error', percent: 0, message, error: message });
@@ -157,9 +141,10 @@ export async function runExistingModelSetup(
 async function ensureModelDownloaded(
   row: ModelFitResult,
   onProgress: (progress: ManagedSetupProgress) => void,
+  plan?: DownloadPlan | null,
 ): Promise<void> {
   const cached = await fetchCachedModels();
-  if (await artifactPathForFitRow(row, cached)) return;
+  if (await artifactPathForFitRow(row, cached, plan?.filename)) return;
 
   const entry = (await getModels()).find((m) => m.name === row.name);
   const repoId = entry ? resolveDownloadRepo(entry) : null;
@@ -168,23 +153,29 @@ async function ensureModelDownloaded(
   }
 
   onProgress({ phase: 'downloading', percent: 32, message: `Downloading ${row.name}…` });
-  const job = await startModelDownload({ repoId, quant: row.quant });
+  const job = await startModelDownload({ repoId, quant: row.quant, filename: plan?.filename,
+    accelerate: plan?.engine === 'splash', quote: plan ?? undefined });
   await waitForDownload(job.id, onProgress);
 }
 
-/** Start llama.cpp serve with the balanced hardware profile. */
+/** Set up the model's engine and start it with the balanced hardware profile. */
 async function startRecommendedServe(
   row: ModelFitResult,
   hw: HardwareSnapshot,
   onProgress: (progress: ManagedSetupProgress) => void,
+  filename?: string,
 ): Promise<ServeRecord> {
-  onProgress({ phase: 'serving', percent: 85, message: 'Starting model server…' });
-
   const cached = await fetchCachedModels();
-  const modelPath = await artifactPathForFitRow(row, cached);
+  const modelPath = await artifactPathForFitRow(row, cached, filename);
   if (!modelPath) {
     throw new Error('GGUF file not found after download.');
   }
+  const model = (await buildLibrary(cached)).find((entry) => entry.path === modelPath);
+  if (!model) throw new Error('Could not find this checkpoint in My models. Rescan local folders.');
+  const libraryId = model.id;
+  const { ensureRuntimeForModel } = await import('../ui/models/runtime-install-prompt');
+  if (!await ensureRuntimeForModel(model)) throw new Error('Setup cancelled. The download is still in My models.');
+  onProgress({ phase: 'serving', percent: 85, message: 'Starting model server…' });
 
   const modelLabel = row.name.split('/').pop() || row.name;
   const profiles = await fetchServeProfiles({
@@ -207,7 +198,8 @@ async function startRecommendedServe(
 
   return startModelServe({
     modelPath,
-    runtime: 'llama-cpp',
+    runtime: 'auto',
+    ...(libraryId ? { libraryId } : {}),
     modelLabel,
     profile: profile?.key ?? 'balanced',
     hardware: hw as unknown as Record<string, unknown>,
@@ -222,10 +214,11 @@ async function startRecommendedServe(
 export interface ManagedSetupOptions {
   /** Catalog row to install; defaults to hardware recommendation. */
   model?: ModelFitResult;
+  plan?: DownloadPlan | null;
 }
 
 /**
- * Full managed path: probe hardware, install runtime, download model, serve, select provider.
+ * Full managed path: probe hardware, download the model with its engine, serve, select provider.
  */
 export async function runManagedModelSetup(
   onProgress: (progress: ManagedSetupProgress) => void,
@@ -245,18 +238,17 @@ export async function runManagedModelSetup(
       message: `Selected: ${row.name} (${row.quant}, ${row.fit_level.replace('_', ' ')})`,
     });
 
-    await ensureRuntime(onProgress);
-    await ensureModelDownloaded(row, onProgress);
-    const serve = await startRecommendedServe(row, hw, onProgress);
+    await ensureModelDownloaded(row, onProgress, options.plan);
+    const serve = await startRecommendedServe(row, hw, onProgress, options.plan?.filename);
 
-    await selectProviderModel(serve.providerId, serve.modelLabel).catch(() => false);
+    await selectProviderModel(serve.providerId, serve.libraryId ?? serve.modelLabel).catch(() => false);
     await sleep(400);
 
     onProgress({ phase: 'done', percent: 100, message: 'Model server is running.' });
     return {
       ok: true,
       providerId: serve.providerId,
-      modelId: serve.modelLabel,
+      modelId: serve.libraryId ?? serve.modelLabel,
       modelLabel: serve.modelLabel,
       serve,
     };

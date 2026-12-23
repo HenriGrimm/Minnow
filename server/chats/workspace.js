@@ -57,7 +57,7 @@ export function createChatWorkspaceAdapters(overrides = {}) {
         git(['rev-parse', '--verify', 'HEAD^{commit}'], canonicalPath, signal),
         git(['symbolic-ref', '--quiet', '--short', 'HEAD'], canonicalPath, signal),
         git(['rev-parse', '--show-toplevel'], canonicalPath, signal),
-        git(['status', '--porcelain=v1', '-z', '--untracked-files=normal'], canonicalPath, signal),
+        git(['--no-optional-locks', 'status', '--porcelain=v1', '-z', '--untracked-files=normal'], canonicalPath, signal),
       ]);
       signal?.throwIfAborted();
       if (status.code !== 0 || status.accumulationTruncated || top.code !== 0) fail('Cannot verify the checkout state');

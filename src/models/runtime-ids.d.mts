@@ -1,3 +1,6 @@
+/** Stable provider id for in-process Splash serves. */
+export const SPLASH_LOCAL_ID: 'splash-local';
+
 /** Stable provider id for in-process llama.cpp serves. */
 export const LLAMA_CPP_LOCAL_ID: 'llama-cpp-local';
 

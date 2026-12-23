@@ -11,6 +11,7 @@ import { decodeModelSelectKey } from '../lib/model-select-key';
 import {
   LLAMA_CPP_LOCAL_PROVIDER_ID,
   MLX_LM_LOCAL_PROVIDER_ID,
+  SPLASH_LOCAL_PROVIDER_ID,
   type ProviderPublic,
 } from './types';
 
@@ -22,6 +23,7 @@ const LIBRARY_MODEL_PROVIDER_ID = 'minnow-library';
 const MANAGED_LOCAL_PROVIDER_IDS: ReadonlySet<string> = new Set([
   LLAMA_CPP_LOCAL_PROVIDER_ID,
   MLX_LM_LOCAL_PROVIDER_ID,
+  SPLASH_LOCAL_PROVIDER_ID,
 ]);
 
 export type ReachabilityProvider = Pick<

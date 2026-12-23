@@ -2,7 +2,7 @@ import { PROVIDER_ID_BY_ENGINE, isLocalServeProviderId } from '../../src/models/
 import { listProviders, MINNOW_LIBRARY_PROVIDER_ID } from '../providers/store.js';
 import { proxyModels } from '../providers/proxy.js';
 import { readCapabilities } from '../providers/capabilities-store.js';
-import { LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID } from '../../src/models/runtime-ids.mjs';
+import { LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID, SPLASH_LOCAL_ID } from '../../src/models/runtime-ids.mjs';
 import {
   findLibraryCachedRow,
   isLibraryModelBinding,
@@ -11,6 +11,7 @@ import {
   resolveLibraryIdForProviderModel,
 } from '../models/library-binding.js';
 import { listServes } from '../models/serve.js';
+import { resolveEngineForStart } from '../models/engine-resolver.js';
 import { getLaunchPrefs } from '../models/launch-prefs.js';
 import { serveMatchesModelId } from '../models/admit-serve.js';
 import { libraryServePhase } from './library-serve.js';
@@ -53,12 +54,15 @@ async function libraryAvailabilityForEntry(entry, body, capabilitiesByProvider) 
 
   const vision = (body.messages || []).some((m) => Array.isArray(m.content) && m.content.some((c) => c.type === 'image_url'));
   const row = await findLibraryCachedRow(libraryId);
-  const catalogVision = libraryCachedRowHasVision(row, libraryId);
-  const runtimeId = PROVIDER_ID_BY_ENGINE[target.runtime] ?? LLAMA_CPP_LOCAL_ID;
+  const resolved = vision ? await resolveEngineForStart({ libraryId, modelPath: target.modelPath, needs: { vision: true } })
+    .catch(() => null) : null;
+  const catalogVision = resolved?.engine === 'splash' ? resolved.resolution.splash.vision : libraryCachedRowHasVision(row, libraryId);
+  const runtimeId = PROVIDER_ID_BY_ENGINE[resolved?.engine ?? target.runtime] ?? LLAMA_CPP_LOCAL_ID;
   const capabilities =
     capabilitiesByProvider.get(MINNOW_LIBRARY_PROVIDER_ID)?.models?.[libraryId] ||
     capabilitiesByProvider.get(runtimeId)?.models?.[libraryId] ||
-    capabilitiesByProvider.get(runtimeId)?.models?.[entry.modelId];
+    capabilitiesByProvider.get(runtimeId)?.models?.[entry.modelId] ||
+    capabilitiesByProvider.get(SPLASH_LOCAL_ID)?.models?.[entry.modelId];
 
   let reason = 'Available';
   if (vision && !(capabilities?.vision === true || catalogVision)) reason = 'Image input unsupported or unverified';
@@ -106,6 +110,9 @@ export async function routerAvailability(router, body = {}) {
   try {
     capabilitiesByProvider.set(MLX_LM_LOCAL_ID, await readCapabilities(MLX_LM_LOCAL_ID));
   } catch { capabilitiesByProvider.set(MLX_LM_LOCAL_ID, { models: {} }); }
+  try {
+    capabilitiesByProvider.set(SPLASH_LOCAL_ID, await readCapabilities(SPLASH_LOCAL_ID));
+  } catch { capabilitiesByProvider.set(SPLASH_LOCAL_ID, { models: {} }); }
 
   const vision = (body.messages || []).some((m) => Array.isArray(m.content) && m.content.some((c) => c.type === 'image_url'));
   return Object.fromEntries(await Promise.all(router.entries.map(async (entry) => {

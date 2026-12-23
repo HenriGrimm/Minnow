@@ -5,7 +5,7 @@ import type { LibraryModel } from '../../src/models/library.ts';
 import type { LoadProgress, ModelsState } from '../../src/ui/models/store.ts';
 
 const state: ModelsState = {
-  library: [], serves: [], loads: [], downloads: [], activity: new Map(),
+  library: [], serves: [], loads: [], downloads: [], activity: new Map(), engines: new Map(),
   hardware: null, runtimes: null, selectedId: null, selectedServeId: null,
   scanning: false, error: null,
 };
@@ -13,6 +13,7 @@ const getModelsState = () => state;
 mock.module('../../src/ui/models/store.ts', {
   namedExports: {
     getModelsState,
+    engineForModel: (model: LibraryModel) => state.engines.get(model.id),
     serveForModel: (model: LibraryModel) => state.serves.find((serve) => serve.modelPath === model.path),
     loadForModel: (model: LibraryModel) => state.loads.find((load) => load.modelId === model.id),
     isDeletingModel: () => false,

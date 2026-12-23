@@ -99,7 +99,15 @@ export function syncDownloadShelf(host: HTMLElement): void {
       interrupted: 'Resuming',
     };
     row.querySelector('.discover-transfer__label')!.textContent =
-      `${job.status === 'paused' && job.errorCode === 'disk_full' ? 'Paused · drive full' : names[job.status]}${job.status === 'running' && pct != null ? ` · ${pct.toFixed(1)}%` : ''}`;
+      `${job.status === 'paused' && job.errorCode === 'disk_full' ? 'Paused · drive full'
+        : job.status === 'running' && job.stage === 'runtime' ? 'Setting up Splash'
+          : job.status === 'running' && job.stage === 'assistant' ? 'Downloading the assistant' : names[job.status]}${job.status === 'running' && pct != null ? ` · ${pct.toFixed(1)}%` : ''}`;
+    const message = row.querySelector('.discover-transfer__error');
+    // An error the row was built with stays. A note arrives while the row is on screen.
+    if (message && !job.error && job.note && message.textContent !== job.note) {
+      message.textContent = job.note;
+      message.classList.add('is-note');
+    }
     const speed =
       job.status === 'running' && job.bytesPerSec ? ` · ${formatBytes(job.bytesPerSec)}/s` : '';
     const eta =

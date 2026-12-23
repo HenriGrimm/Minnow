@@ -116,7 +116,7 @@ import {
 } from './default-model';
 import { syncActiveChatModelUi, onActiveChatModelChange } from './chat-model-ui';
 import { setStatus } from './status';
-import { findWorkspaceLead, syncChatItemLeadMark, takeLeadRow } from './sidebar-lead';
+import { findWorkspaceLead, leadChildState, syncChatItemLeadMark, takeLeadRow } from './sidebar-lead';
 import { getActiveComposerSurface } from './composer-surface';
 import type { ComposerDrop } from './composer-drop';
 import {
@@ -1542,9 +1542,21 @@ export function renderSidebar(): void {
         isChatWorkFinished(chatGitState(entry.chat, path)) ? [entry.chat] : []);
       syncSectionFinishedAction(head, finished);
       desired.push(head);
-      if (deck.folded(path)) continue;
+      const folded = deck.folded(path);
+      const working = (chat: Chat) => leadChildState(chat) === 'working' ||
+        (!chat.chatCommandVersion && (isChatStreaming(chat.id) || isChatRunningRemotely(chat.id)));
       for (const chat of pinned.filter(belongs)) {
+        if (folded && !working(chat)) continue;
         desired.push(...takeBranch(chat, { draggable: false, pinnable: true }));
+      }
+      if (folded) {
+        // Surface work even inside closed groups and below the normal five-row limit.
+        for (const entry of entries) {
+          for (const chat of entry.kind === 'group' ? entry.members : [entry.chat]) {
+            if (working(chat)) desired.push(...takeBranch(chat, { draggable: false, pinnable: true }));
+          }
+        }
+        continue;
       }
       const more = entries.length > 5 ? deck.moreChats(path, entries.length) : null;
       for (const entry of more && !more.all ? entries.slice(0,5) : entries) pushEntry(entry);

@@ -3,6 +3,7 @@
  */
 
 import { getModels } from '../models/catalog';
+import { buildLibrary, type LibraryModel } from '../models/library';
 import { resolveDownloadRepo, type CachedModelRow } from '../models/api-client';
 import {
   defaultGpuGroupIndex,
@@ -34,30 +35,23 @@ export async function pickRecommendedModel(
   return rows.find((row) => row.fit_level !== 'too_tight') ?? rows[0] ?? null;
 }
 
-/** Resolve on-disk GGUF path for a ranked catalog row. */
+/** A different quant or a projector in the same repo is not the requested download. */
+export function matchingCheckpoint(
+  models: LibraryModel[], repoId: string, quant: string, filename?: string,
+): LibraryModel | undefined {
+  return models.find(model => model.format === 'GGUF' && model.repoId === repoId && !model.incomplete &&
+    model.path && model.quant.toUpperCase() === quant.toUpperCase() &&
+    (!filename || model.path.replace(/\\/g, '/').endsWith(`/${filename}`)));
+}
+
+/** Use the scanner's paths for both managed files and Hugging Face snapshots. */
 export async function artifactPathForFitRow(
   row: ModelFitResult,
   cached: CachedModelRow[],
+  filename?: string,
 ): Promise<string | null> {
   const entry = (await getModels()).find((m) => m.name === row.name) ?? null;
   const repoId = entry ? resolveDownloadRepo(entry) : row.name.includes('/') ? row.name : null;
   if (!repoId) return null;
-  const match = cached.find((c) => c.repo_id === repoId);
-  if (!match?.gguf_files?.length) {
-    const art = cached.find((c) => c.repo_id === repoId && c.is_gguf);
-    if (art?.gguf_files?.[0]) {
-      return `${art.path}/${art.gguf_files[0].rel_path}`;
-    }
-    return null;
-  }
-  const quantHint = row.quant.toUpperCase();
-  const file =
-    match.gguf_files.find((g) => g.quant === quantHint) ||
-    match.gguf_files.find((g) => g.role === 'model') ||
-    match.gguf_files[0];
-  if (!file) return null;
-  if (match.path.includes('huggingface') || match.path.includes('models--')) {
-    return null;
-  }
-  return `${match.path}/${file.rel_path}`;
+  return matchingCheckpoint(await buildLibrary(cached), repoId, row.quant, filename)?.path ?? null;
 }

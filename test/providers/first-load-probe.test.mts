@@ -141,6 +141,17 @@ describe('isFirstLoadProbeCandidate', () => {
 });
 
 describe('resolveFirstLoadProbeTarget', () => {
+  test('uses the live Splash identity for an MLX library row', () => {
+    const id = 'mlx:org/served';
+    const servedBinding = { providerId: 'splash-local', modelId: 'org/served' };
+    cacheRow('minnow-library', id, { id, state: 'loaded', servedBinding });
+    try {
+      assert.deepEqual(resolveFirstLoadProbeTarget('minnow-library', id), servedBinding);
+    } finally {
+      modelCache.delete(encodeModelSelectKey('minnow-library', id));
+    }
+  });
+
   test('maps My Models GGUF ids onto llama-cpp-local', () => {
     const target = resolveFirstLoadProbeTarget(
       'minnow-library',

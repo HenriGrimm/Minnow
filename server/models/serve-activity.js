@@ -1,4 +1,5 @@
 import { llamaServerFetch } from '../generations/upstream-fetch.js';
+import { fetchSplashStatus, splashActivity, splashLastRequest } from './splash/activity.js';
 const BUSY_INTERVAL_MS = 400;
 const IDLE_INTERVAL_MS = 2_500;
 const REQUEST_TIMEOUT_MS = 1_500;
@@ -13,6 +14,7 @@ const STALE_AFTER_MS = 10_000;
  * @property {number} promptCached
  * @property {number} decoded
  * @property {number | null} remaining
+ * @property {number | null} [promptTotal] Whole prompt, where the runtime reports it.
  * @property {number | null} tokensPerSecond
  * @property {number | null} promptTokensPerSecond
  * @property {number | null} contextSize Per-slot context (`n_ctx`).
@@ -62,6 +64,7 @@ const STALE_AFTER_MS = 10_000;
  * @property {ServeTotals | null} [totals]
  * @property {CacheTotals | null} [cacheTotals]
  * @property {ServeLastRequest | null} [lastRequest]
+ * @property {import('../../src/models/api-client').ServeEngineStatus} [engine] Memory, heat and streaming, from runtimes that report them.
  */
 
 /**
@@ -465,7 +468,7 @@ async function fetchMetricsText(baseUrl) {
  */
 export function startServeActivity(serve) {
   if (!serve?.id || !serve.baseUrl) return;
-  if (serve.runtime && serve.runtime !== 'llama-cpp') return;
+  if (serve.runtime && serve.runtime !== 'llama-cpp' && serve.runtime !== 'splash') return;
   if (pollers.has(serve.id)) return;
 
   const identity = {
@@ -478,6 +481,20 @@ export function startServeActivity(serve) {
 
   const tick = async () => {
     if (entry.stopped) return;
+    if (serve.runtime === 'splash') {
+      entry.splash ??= { samples: new Map(), last: null };
+      const status = await fetchSplashStatus(serve.baseUrl, fetchImpl ?? fetch).catch(() => null);
+      if (entry.stopped) return;
+      const activity = status ? { serveId: serve.id, ...identity, ...splashActivity(status, entry.splash) }
+        : entry.last ? { ...entry.last, stale: true }
+        : { serveId: serve.id, ...identity, updatedAt: Date.now(), available: false, stale: true, queued: 0, slots: [], totals: null, lastRequest: null };
+      entry.last = activity;
+      publish(activity);
+      const active = !activity.stale && (activity.queued > 0 || activity.slots.some((slot) => slot.state !== 'idle'));
+      entry.timer = setTimeout(() => void tick(), active ? BUSY_INTERVAL_MS : IDLE_INTERVAL_MS);
+      entry.timer.unref?.();
+      return;
+    }
     const [raw, metricsText] = await Promise.all([
       fetchSlots(serve.baseUrl),
       fetchMetricsText(serve.baseUrl),
@@ -545,6 +562,22 @@ export function stopServeActivity(serveId) {
   entry.stopped = true;
   if (entry.timer) clearTimeout(entry.timer);
   pollers.delete(serveId);
+}
+
+/**
+ * A finished Splash request, with the timings it came with. Wakes the poller, so a short
+ * request shows even when it began and ended between two polls.
+ * @param {string} serveId
+ * @param {unknown} timings
+ */
+export function noteSplashRequest(serveId, timings) {
+  const entry = pollers.get(serveId);
+  const last = splashLastRequest(timings);
+  if (!entry?.splash || !last) return;
+  entry.splash.last = last;
+  if (!entry.last) return;
+  entry.last = { ...entry.last, lastRequest: last };
+  publish(entry.last);
 }
 
 export function stopAllServeActivity() {

@@ -61,7 +61,7 @@ afterEach(async () => {
   Object.assign(globalThis, originals);
 });
 
-for (const label of ['Push', 'Commit & Push']) {
+for (const label of ['Sync', 'Commit & Push']) {
   for (const accept of [true, false]) {
     test(`Code sidebar ${label} ${accept ? 'publishes after confirmation' : 'does not push after cancellation'} (MIN-26)`, async () => {
       confirmed = accept;

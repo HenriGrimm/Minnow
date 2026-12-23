@@ -8,8 +8,10 @@ import {
 import { githubReleaseHeaders, resolveLlamaAssets } from './llama-variant.js';
 import { withModelArtifactAccess } from './artifact-access.js';
 import { listServes } from './serve.js';
+import { fetchLatestSplashVersion, isCompatibleSplashUpgrade, SPLASH_PIN } from './splash/release.js';
+import { getSplashStatus, installSplash } from './splash/runtime.js';
 
-const kinds = ['mlx-lm', 'mlx-vlm', 'llama-cpp'];
+const kinds = ['splash', 'mlx-lm', 'mlx-vlm', 'llama-cpp'];
 const releaseVersion = /^\d+\.\d+\.\d+$/;
 const buildTag = /^b\d+$/;
 
@@ -26,6 +28,10 @@ export function engineUpdateState(kind, installed, latest) {
 }
 
 async function detect(kind) {
+  if (kind === 'splash') {
+    const status = await getSplashStatus();
+    return status.installed ? { version: status.version } : null;
+  }
   if ((kind === 'mlx-lm' || kind === 'mlx-vlm') && isMlxSupported()) {
     const status = await getInstallStatus(kind);
     if (status.installed) return { version: status.version };
@@ -45,6 +51,11 @@ async function latestRelease(request, kind, installation) {
     if (!res.ok) throw new Error('Release feed unavailable');
     return res;
   };
+  if (kind === 'splash') {
+    // A new major version may change the interface Minnow drives, so it waits for a Minnow release.
+    const latest = await fetchLatestSplashVersion(request);
+    return latest && (latest === installation.version || isCompatibleSplashUpgrade(installation.version, latest)) ? latest : installation.version;
+  }
   if (kind === 'llama-cpp') {
     // The /latest endpoint can be a different series. Track the same b builds
     // as Models → Engine, only when the current host and variant have assets.
@@ -65,6 +76,11 @@ async function latestRelease(request, kind, installation) {
 }
 
 async function install(kind, version, installation) {
+  if (kind === 'splash') {
+    await assertNoSplashModels();
+    // Its digest, its checksum file and the contract check all have to pass before it is used.
+    return installSplash({ version });
+  }
   if (kind === 'mlx-vlm') return installServer('mlx-lm', { backend: kind, version });
   if (kind === 'mlx-lm') return installServer(kind, version);
   return withModelArtifactAccess([getManagedLlamaRoot()], true, async () => {
@@ -73,6 +89,13 @@ async function install(kind, version, installation) {
     }
     await ensureLlamaServer({ reinstall: true, tag: version, variant: installation.variant });
   });
+}
+
+/** A running model reads its runtime's files, so they are not replaced under it. */
+export async function assertNoSplashModels() {
+  if ((await listServes()).some((row) => row.runtime === 'splash' && ['starting', 'running', 'unhealthy'].includes(row.status))) {
+    throw new Error('Eject Splash models before changing the runtime.');
+  }
 }
 
 export function createEngineUpdates(deps = {}) {
@@ -92,7 +115,7 @@ export function createEngineUpdates(deps = {}) {
       feeds.set(key, feed);
     }
     const installedVersion = installation.version;
-    const pin = kind === 'mlx-lm' ? MLX_LM_VERSION : kind === 'llama-cpp' ? LLAMA_CPP_RELEASE_TAG : MLX_VLM_VERSION;
+    const pin = { splash: SPLASH_PIN.version, 'mlx-lm': MLX_LM_VERSION, 'llama-cpp': LLAMA_CPP_RELEASE_TAG, 'mlx-vlm': MLX_VLM_VERSION }[kind];
     // An offline check can still offer a known upgrade, never a false "current".
     const latestVersion = pin && engineUpdateState(kind, installedVersion, pin) === 'available'
       && engineUpdateState(kind, pin, feed.version) !== 'available' ? pin : feed.version;

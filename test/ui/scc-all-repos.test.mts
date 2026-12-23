@@ -81,6 +81,7 @@ function answer({ op, cwd, args }: Call): object {
       repo.staged = [];
       repo.ahead = (repo.ahead ?? 0) + 1;
       return { ok: true, sha: `abcdef1${cwd.length}` };
+    case 'branchTree': return { ok: true, current: repo.branch, branches: [{ name: repo.branch, upstream: 'origin/' + repo.branch, upstreamBehind: 0, upstreamAhead: repo.ahead ?? 0 }] };
     case 'push': repo.ahead = 0; return { ok: true };
     case 'diff': return { ok: true, patch: `diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+${cwd}\n` };
     case 'branches': return { ok: true, current: repo.branch, local: [repo.branch], remote: [] };
@@ -287,8 +288,8 @@ test('the switcher lists branch and changes, narrows to one repository, and carr
   typeMessage('Half a thought');
   assert.equal($('.scc-head__repo-switch .scc-btn__label')!.textContent, 'All repositories');
   assert.equal($('.scc-head__branch')!.hidden, true);
-  assert.equal($('.scc-head__push .scc-btn__label')!.textContent, 'Push all');
-  assert.equal($('.scc-head__push .scc-head__sync-count')!.textContent, '2');
+  assert.equal($('.scc-head__sync-branch .scc-btn__label')!.textContent, 'Sync all');
+  assert.equal($('.scc-head__sync-branch .scc-head__sync-count')!.textContent, '↑2');
   assert.equal($('.scc-rail__item[data-section="changes"] .scc-rail__badge')!.textContent, '3');
 
   await click($('.scc-head__repo-switch'));
@@ -299,7 +300,7 @@ test('the switcher lists branch and changes, narrows to one repository, and carr
   assert.equal($('.scc-head__repo-switch .scc-btn__label')!.textContent, 'api');
   assert.equal($('.scc-head__branch .scc-btn__label')!.textContent, 'feat/rates');
   assert.equal($('.scc-head__branch')!.hidden, false);
-  assert.equal($('.scc-head__push .scc-btn__label')!.textContent, 'Push');
+  assert.equal($('.scc-head__sync-branch .scc-btn__label')!.textContent, 'Sync');
   assert.equal($<HTMLTextAreaElement>('.scc-commit__input')!.value, 'Half a thought');
 
   await click($('.scc-railrepo[data-repo="*"]'));
@@ -321,13 +322,14 @@ test('History still shows one repository and leaves Changes on all of them', asy
 
 test('sync runs in every repository and one failure is reported beside the rest', async () => {
   openFolders([API_FOLDER]);
+  repos[WEB]!.ahead = 1;
   repos[WEB]!.fail = { op: 'push', error: 'remote rejected' };
   await open();
   calls.length = 0;
-  await click($('.scc-head__push'));
-  await until(() => /Pushed \d of/.test(document.body.textContent!));
+  await click($('.scc-head__sync-branch'));
+  await until(() => /Synced \d of/.test(document.body.textContent!));
   assert.deepEqual(since('push'), [WEB, API]);
-  assert.match(document.body.textContent!, /Pushed 1 of 2 repositories/);
+  assert.match(document.body.textContent!, /Synced 1 of 2 repositories/);
   assert.match(document.body.textContent!, /remote rejected/);
 });
 
@@ -376,7 +378,7 @@ test('one folder looks and asks for exactly what it did', async () => {
   await open();
   assert.equal($$('.scc-repogroup, .scc-railrepo, .scc-repomissing').length, 0);
   assert.equal($('.scc-head__repo')!.textContent, 'web');
-  assert.equal($('.scc-head__push .scc-btn__label')!.textContent, 'Push');
+  assert.equal($('.scc-head__sync-branch .scc-btn__label')!.textContent, 'Sync');
   assert.equal($('.scc-head__sync')!.hasAttribute('data-multi-repo'), false);
   calls.length = 0;
   timers.get(5_000)!();

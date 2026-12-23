@@ -32,13 +32,15 @@ import { restoreReparentedSettingsSections } from './models/settings-reparent';
 import { formatModelsHeaderLoadingLabel, getModelsState, refreshModels, runningServes, subscribeModelsStore, teardownModelsStore } from './models/store';
 import { teardownServerSection } from './models/server-panel';
 import { teardownEngineSection } from './models/engine-panel';
-import { mountGraphiteModelsChrome, updateGraphiteModelsChrome, usesGraphiteModels } from './models/graphite-chrome';
+import { mountGraphiteModelsChrome, updateGraphiteModelsChrome, usesGraphiteModels, watchModelsMemory } from './models/graphite-chrome';
+
 import { closeProviderEditor } from './settings-providers';
 
 export type { ModelsSectionId };
 export { DEFAULT_MODELS_SECTION };
 
 let activeSection: ModelsSectionId = DEFAULT_MODELS_SECTION;
+let stopMemoryWatch: (() => void) | undefined;
 let staticBindingsDone = false;
 let statusBound = false;
 
@@ -241,7 +243,11 @@ export function openModels(section?: ModelsSectionId): void {
   );
 
   bindStaticSections();
-  if (!wasAlreadyOpen && usesGraphiteModels()) void refreshModels();
+  if (!wasAlreadyOpen && usesGraphiteModels()) {
+    stopMemoryWatch?.();
+    stopMemoryWatch = watchModelsMemory(root);
+    void refreshModels();
+  }
 
   const target = section ?? parseHashSection();
   if (wasAlreadyOpen && target === activeSection) {
@@ -253,6 +259,8 @@ export function openModels(section?: ModelsSectionId): void {
 
 /** Close Models and return to chat or desktop. */
 export function closeModels(options?: { skipNavigate?: boolean }): void {
+  stopMemoryWatch?.();
+  stopMemoryWatch = undefined;
   closeProviderEditor();
   const root = getModelsRoot();
   const shell = getChatShell();

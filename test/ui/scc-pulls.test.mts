@@ -397,7 +397,7 @@ test('one sync menu runs bulk actions and remembers the main-button scope per wo
           : { ok: false, error: 'Local edits need attention' });
       }
     }
-    if (args.op === 'branchTree') return Response.json({ ok: true, current: 'main', branches: [{ name: 'main', upstream: 'origin/main' }] });
+    if (args.op === 'branchTree') return Response.json({ ok: true, current: 'main', branches: [{ name: 'main', upstream: 'origin/main', upstreamBehind: args.cwd === linked ? 2 : 0, upstreamAhead: 3 }] });
     if (args.op === 'status') return Response.json({ ok: true, branch: 'main', ahead: 3, behind: 2 });
     return Response.json({ ok: true, branch: 'main', current: 'main', local: ['main'] });
   }) as typeof fetch;
@@ -421,27 +421,25 @@ test('one sync menu runs bulk actions and remembers the main-button scope per wo
     area.querySelector<HTMLButtonElement>('.scc-head__fetch')!.click();
     await settle();
     assert.deepEqual(syncCalls.splice(0), [['fetch', linked]]);
-    for (const verb of ['Fetch', 'Push', 'Pull']) {
-      openOptions();
-      menuItem(`${verb} all`).click();
-      await settle();
-      assert.deepEqual(syncCalls.splice(0), [[verb.toLowerCase(), linked], [verb.toLowerCase(), frontend]]);
-    }
+    openOptions();
+    menuItem('Sync all').click();
+    await settle();
+    assert.deepEqual(syncCalls.splice(0), [['fetch', linked], ['pull', linked], ['fetch', frontend], ['push', frontend]]);
     const summary = document.querySelector('#appDialogPanel');
-    assert.match(summary?.textContent ?? '', /Pulled 1 of 2 repositories/);
+    assert.match(summary?.textContent ?? '', /Synced 1 of 2 repositories/);
     assert.match(summary?.textContent ?? '', /backend\s+Local edits need attention/);
     resetAppDialogForTests();
 
     divergentPull = true;
     openOptions();
-    menuItem('Pull all').click();
+    menuItem('Sync all').click();
     await settle();
     const pullDialog = document.querySelector('#appDialogPanel')!;
     assert.match(pullDialog.textContent ?? '', /Choose how to pull · backend/);
-    assert.deepEqual(syncCalls.splice(0), [['pull', linked]]);
+    assert.deepEqual(syncCalls.splice(0), [['fetch', linked], ['pull', linked]]);
     pullDialog.querySelector<HTMLButtonElement>('[data-dialog-action="cancel"]')!.click();
     await settle();
-    assert.deepEqual(syncCalls.splice(0), [['pull', frontend]]);
+    assert.deepEqual(syncCalls.splice(0), [['fetch', frontend], ['push', frontend]]);
     assert.match(document.querySelector('#appDialogPanel')?.textContent ?? '', /backend\s+Skipped/);
     resetAppDialogForTests();
 
@@ -451,7 +449,7 @@ test('one sync menu runs bulk actions and remembers the main-button scope per wo
     assert.equal(toggle.getAttribute('aria-checked'), 'false');
     toggle.click();
     assert.equal(area.querySelector('.scc-head__fetch')?.getAttribute('aria-label'), 'Fetch all repositories');
-    assert.equal(area.querySelector('.scc-head__pull .scc-head__sync-count')?.hasAttribute('hidden'), true);
+    assert.equal(area.querySelector('.scc-head__sync-branch .scc-head__sync-count')?.hasAttribute('hidden'), true);
     area.querySelector<HTMLButtonElement>('.scc-head__fetch')!.click();
     await settle();
     assert.deepEqual(syncCalls.splice(0), [['fetch', linked], ['fetch', frontend]]);

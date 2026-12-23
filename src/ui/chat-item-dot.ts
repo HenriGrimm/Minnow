@@ -27,7 +27,7 @@ function notifyInputPending(): void {
   for (const listener of inputPendingListeners) listener();
 }
 
-export type ChatItemDotState = 'idle' | 'unread' | 'needs-input' | 'error' | 'working';
+export type ChatItemDotState = 'idle' | 'unread' | 'needs-input' | 'error' | 'waiting' | 'working';
 
 export interface ChatItemDotContext {
   activeChatId: string | null;
@@ -77,6 +77,8 @@ function isChatInputPending(chatId: string, ctx: ChatItemDotContext): boolean {
 
 /** One resolved visual state per chat. */
 export function resolveChatItemDotState(chat: Chat, ctx: ChatItemDotContext): ChatItemDotState {
+  const status = chat.agentExecution?.status;
+  if (status === 'waiting_for_input' || status === 'waiting_for_question' || status === 'waiting_for_approval') return 'needs-input';
   if ((chat.agentRequestSummary ?? chat.agentRequests?.filter(request => request.state === 'pending'))?.length) return 'needs-input';
   if (isChatInputPending(chat.id, ctx)) {
     return 'needs-input';
@@ -87,9 +89,13 @@ export function resolveChatItemDotState(chat: Chat, ctx: ChatItemDotContext): Ch
   if (chat.id !== ctx.activeChatId && (chat.turnError === true || chat.agentExecution?.status === 'recovery_required')) {
     return 'error';
   }
+  if (status === 'waiting' || status === 'waiting_for_host' || status === 'waiting_for_model' ||
+      status === 'waiting_for_capacity' || status === 'waiting_for_agents' ||
+      (status === 'completed' && (chat.agentTaskAttention?.pendingCount ?? 0) > 0)) return 'waiting';
   if (isChatStreamWorking(chat, ctx)) {
     return 'working';
   }
+  if (chat.agentPendingCommand?.state === 'waiting_for_host' && !chat.agentPendingCommand.held) return 'waiting';
   if (chat.id !== ctx.activeChatId && chat.unread === true) {
     return 'unread';
   }
@@ -100,7 +106,7 @@ export function resolveChatItemDotState(chat: Chat, ctx: ChatItemDotContext): Ch
 export function resolveAgentAncestorDotStates(chats: readonly Chat[], ctx: ChatItemDotContext): Map<string, ChatItemDotState> {
   const graph = projectChatRelationships(chats), result = new Map(chats.map(chat => [chat.id, resolveChatItemDotState(chat, ctx)]));
   // Unread replies from earlier child turns must not hide live work in the family.
-  const rank: Record<ChatItemDotState, number> = { idle: 0, unread: 1, working: 2, error: 3, 'needs-input': 4 };
+  const rank: Record<ChatItemDotState, number> = { idle: 0, unread: 1, waiting: 2, working: 3, error: 4, 'needs-input': 5 };
   const ordered = [...graph.roots];
   for (let index = 0; index < ordered.length; index++) ordered.push(...(graph.children.get(ordered[index]!.id) ?? []));
   for (let index = ordered.length - 1; index >= 0; index--) {
@@ -111,7 +117,7 @@ export function resolveAgentAncestorDotStates(chats: readonly Chat[], ctx: ChatI
   return result;
 }
 
-/** True when the sidebar should render a colored status dot (not idle/working). */
+/** Only actionable states get a colored corner dot. */
 export function isChatItemDotVisible(state: ChatItemDotState): boolean {
   return state === 'unread' || state === 'needs-input' || state === 'error';
 }
@@ -138,6 +144,11 @@ export function resolveGroupHeaderDotState(
   return best;
 }
 
+function applyRowState(row: HTMLElement, state: ChatItemDotState): void {
+  setAttributeIfChanged(row, 'data-dot-state', state === 'idle' ? null : state);
+  setAttributeIfChanged(row, 'aria-busy', state === 'working' || state === 'waiting' ? 'true' : null);
+}
+
 /** Updates data-dot-state on the dot and optional row (for collapsed rail badge styling). */
 export function applyChatItemDotClasses(
   dotEl: HTMLElement,
@@ -147,10 +158,7 @@ export function applyChatItemDotClasses(
   // The sidebar re-syncs every row while chats run: write only what changed.
   setAttributeIfChanged(dotEl, 'data-dot-state', state);
   if (dotEl.hidden !== (state === 'idle')) dotEl.hidden = state === 'idle';
-  if (rowEl) {
-    setAttributeIfChanged(rowEl, 'data-dot-state', state === 'idle' ? null : state);
-    setAttributeIfChanged(rowEl, 'aria-busy', state === 'working' ? 'true' : null);
-  }
+  if (rowEl) applyRowState(rowEl, state);
   const existing = dotEl.querySelector('.chat-item-dot__spinner');
   if (state === 'working') {
     if (!existing) {
@@ -218,9 +226,7 @@ export function syncChatItemDotsInDom(): void {
     const dot = row.querySelector('.chat-item-dot');
     if (inGroup) {
       dot?.remove();
-      const shown = isChatItemDotVisible(dotState) || dotState === 'working';
-      setAttributeIfChanged(row, 'data-dot-state', shown ? dotState : null);
-      setAttributeIfChanged(row, 'aria-busy', dotState === 'working' ? 'true' : null);
+      applyRowState(row, dotState);
       continue;
     }
     if (!(dot instanceof HTMLElement)) continue;
