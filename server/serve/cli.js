@@ -105,6 +105,8 @@ async function runServer(entry) {
     // The same place the desktop app keeps its helpers.
     Object.defineProperty(process, 'resourcesPath', { value: process.env.MINNOW_RESOURCES, configurable: true });
   }
+  // The desktop app's guard against a native crash in V8's fast JSON path, which arrived with Node 24.
+  if (Number.parseInt(process.versions.node, 10) >= 24) await import(new URL('./json-runtime.js', pathToFileURL(entry)).href);
   const { recordFailure, startBackendHost, stopBackendHost } = await import(pathToFileURL(entry).href);
   let stopping = false;
   const stop = async () => {
