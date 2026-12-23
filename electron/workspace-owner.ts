@@ -25,23 +25,27 @@ export class WorkspaceOwner extends EventEmitter {
   isDestroyed() { return this.host.isDestroyed() || this.webContents.isDestroyed(); }
   isVisible() { return this.host.isVisible() && this.contentView.getVisible(); }
   setVisible(visible: boolean) {
+    if (this.contentView.getVisible() === visible && this.renderer.getVisible() === visible) return;
     // Hiding the parent hides its pixels, but Electron on Windows still tests
     // the renderer's drag regions over other workspaces and docked DevTools.
     this.renderer.setVisible(visible);
     this.contentView.setVisible(visible);
   }
   isMinimized() { return this.host.isMinimized(); }
-  /** A close received during boot must still run the renderer's draft guard. */
-  whenReady(): Promise<boolean> {
+  /** Only a new open may time out to show boot recovery. A close must wait for the draft guard. */
+  whenReady(timeoutMs?: number): Promise<boolean> {
     if (this.ready || this.isDestroyed()) return Promise.resolve(this.ready && !this.isDestroyed());
     return new Promise(resolve => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const finish = () => {
+        clearTimeout(timer);
         this.off('ready', finish);
         this.off('closed', finish);
         resolve(this.ready);
       };
       this.once('ready', finish);
       this.once('closed', finish);
+      if (timeoutMs !== undefined) timer = setTimeout(finish, timeoutMs);
     });
   }
   fit() {

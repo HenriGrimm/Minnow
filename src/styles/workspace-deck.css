@@ -1,14 +1,3 @@
-/* Keep shared navigation still and the incoming work readable throughout. */
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-reduce-motion]) .main-column.ws-entering {
-    animation: ws-enter var(--duration-fast) var(--ease-out);
-  }
-}
-@keyframes ws-enter {
-  from { opacity: 0.82; }
-  to { opacity: 1; }
-}
-
 /* Share the Graphite rail's type, hit areas and selection colors. */
 /* Workspace identity tile. Every project reads as the same rounded square at
    every size: a tinted initial, the user's chosen icon, or the project's

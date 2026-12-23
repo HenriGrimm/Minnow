@@ -1,5 +1,5 @@
 // Run with Electron against a scratch dev server, never a real Minnow home.
-import { app, BrowserWindow, webContents } from 'electron';
+import { app, BrowserWindow, desktopCapturer, webContents } from 'electron';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -74,7 +74,65 @@ try {
   assert.deepEqual((await command(b,{kind:'move',path:folders[1],before:folders[0]})).paths,[folders[1],folders[0]]);
   await command(b,{kind:'activate',path:folders[0],app:'issues'});
   await waitFor(()=>a.executeJavaScript('location.hash.startsWith("#/app/issues")'));
-  assert.ok(await a.executeJavaScript('document.getElementById("mainColumn").classList.contains("ws-entering")'));
+  if (process.env.DECK_TIMING === '1') {
+    const samples = [];
+    const windowId = BrowserWindow.getAllWindows()[0].getMediaSourceId();
+    // capturePage misses gaps between native child views. Sample only the
+    // composed test window, including the sidebar that should never disappear.
+    let frames = 0;
+    let sampling = true;
+    const capture = async () => {
+      while (sampling) {
+        const sources = await desktopCapturer.getSources({types:['window'], thumbnailSize:{width:320,height:240}});
+        const image = sources.find(source => source.id === windowId)?.thumbnail;
+        if (!image || image.isEmpty()) continue;
+        const {width,height} = image.getSize();
+        const pixels = image.crop({x:10,y:12,width:Math.floor(width/6),height:height-24}).toBitmap();
+        let min = 255, max = 0;
+        for (let i=0; i<pixels.length; i+=4) {
+          min = Math.min(min,pixels[i+1]);
+          max = Math.max(max,pixels[i+1]);
+        }
+        assert.ok(max-min > 10, 'blank workspace sidebar in native frame ' + frames);
+        frames++;
+      }
+    };
+    for (const wc of [a,b]) {
+      await wc.executeJavaScript(`
+        window.dims = 0;
+        document.addEventListener('animationstart', event => {
+          if (event.target.id === 'mainColumn') window.dims++;
+        });
+      `);
+    }
+    const switches = async () => {
+      try {
+        for (let i=0; i<10; i++) {
+          const start = performance.now();
+          await command(i%2 ? b : a, {kind:'activate',path:folders[1-i%2],app:'code'});
+          samples.push(Math.round(performance.now()-start));
+          await delay(160);
+        }
+      } finally { sampling = false; }
+    };
+    await Promise.all([capture(), switches()]);
+    console.log('Composed window samples:', frames);
+    assert.ok(frames >= 10, 'insufficient native samples');
+    const dims = await a.executeJavaScript('window.dims') + await b.executeJavaScript('window.dims');
+    console.log('Switch ms:', samples.join(', '), 'column animations:', dims);
+    // A background renderer can go without animation frames. Selection
+    // must not wait for it to run a callback or a fallback timer.
+    await b.executeJavaScript('window.originalFrame = window.requestAnimationFrame; window.requestAnimationFrame = () => 0; true');
+    const start = performance.now();
+    await command(a,{kind:'activate',path:folders[1],app:'code'});
+    const elapsed = performance.now()-start;
+    await b.executeJavaScript('window.requestAnimationFrame = window.originalFrame; true');
+    console.log('Switch with paused frames:', Math.round(elapsed), 'ms');
+    assert.ok(elapsed < 250, 'selection waited for the destination renderer');
+    assert.equal(dims,0,'workspace switches must not dim the main column');
+    app.exit(0);
+    return;
+  }
   await Promise.all([command(a,{kind:'activate',path:folders[1],app:'issues'}),
     command(a,{kind:'activate',path:folders[0],app:'issues'})]);
   assert.equal((await command(a,{kind:'list'})).active, folders[0], 'rapid switch keeps latest selection');
