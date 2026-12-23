@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { findWorkspaceLead, leadChildState, leadSummaryText, summarizeLeadChats, syncChatItemLeadMark, takeLeadRow } from '../../src/ui/sidebar-lead.ts';
+import { acknowledgeLeadReady, findWorkspaceLead, leadChildState, leadSummaryText, summarizeLeadChats, syncChatItemLeadMark, takeLeadRow } from '../../src/ui/sidebar-lead.ts';
 import { isLeadUpdateMessage, parseLeadUpdate } from '../../src/ui/lead-transcript.ts';
 import type { Chat, UserMessage } from '../../src/types.ts';
 
@@ -30,6 +30,18 @@ test('child states roll up into the Lead row', () => {
   const summary = summarizeLeadChats(chats, 'lead');
   assert.deepEqual(summary, { working: 0, needsYou: 1, ready: 1 });
   assert.equal(leadSummaryText(summary), '1 needs you · 1 ready');
+});
+
+test('reading the Lead clears only its observed ready reports, not child replies', () => {
+  const child = chat('child', { startedByLead: 'lead', unread: true,
+    agentExecution: { status: 'completed', executionId: 'first' } as Chat['agentExecution'] });
+  const chats = [child, chat('other', { ...child, id: 'other', startedByLead: 'second' })];
+  assert.equal(acknowledgeLeadReady(chats, 'lead'), true);
+  assert.equal(summarizeLeadChats(chats, 'lead').ready, 0);
+  assert.equal(summarizeLeadChats(chats, 'second').ready, 1);
+  assert.equal(child.unread, true);
+  child.agentExecution!.executionId = 'next';
+  assert.equal(summarizeLeadChats(chats, 'lead').ready, 1);
 });
 
 test('the row offers to start a Lead, then opens it with a needs-you badge', () => {

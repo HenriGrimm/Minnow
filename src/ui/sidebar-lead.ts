@@ -28,14 +28,33 @@ export function findWorkspaceLead(chats: readonly Chat[], workspacePath: string)
 
 export interface LeadSummary { working: number; needsYou: number; ready: number }
 
+// Reading a Lead's rollup doesn't mean the child transcripts were opened.
+const readyKey = (leadId: string) => 'minnow.workspace.lead.ready.v1:' + leadId;
+const readyStamp = (chat: Chat) => JSON.stringify([chat.id, chat.agentExecution?.executionId, chat.agentExecution?.updatedAt]);
+
+function readReady(leadId: string): Set<string> {
+  try { return new Set(JSON.parse(localStorage.getItem(readyKey(leadId)) ?? '[]')); }
+  catch { return new Set(); }
+}
+
+export function acknowledgeLeadReady(chats: readonly Chat[], leadId: string): boolean {
+  const seen = readReady(leadId);
+  const ready = chats.filter(chat => chat.startedByLead === leadId && leadChildState(chat) === 'ready').map(readyStamp);
+  if (!ready.some(stamp => !seen.has(stamp))) return false;
+  try { localStorage.setItem(readyKey(leadId), JSON.stringify(ready)); }
+  catch { return false; }
+  return true;
+}
+
 export function summarizeLeadChats(chats: readonly Chat[], leadId: string): LeadSummary {
   const summary: LeadSummary = { working: 0, needsYou: 0, ready: 0 };
+  const seen = readReady(leadId);
   for (const chat of chats) {
     if (chat.startedByLead !== leadId) continue;
     const state = leadChildState(chat);
     if (state === 'working') summary.working++;
     else if (state === 'needs_you') summary.needsYou++;
-    else if (state === 'ready') summary.ready++;
+    else if (state === 'ready' && !seen.has(readyStamp(chat))) summary.ready++;
   }
   return summary;
 }

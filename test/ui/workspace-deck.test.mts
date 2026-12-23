@@ -105,6 +105,18 @@ test('Integrated lists only open projects, keeps archive separate and changes la
     list.querySelectorAll<HTMLButtonElement>('.ws-title')[1].click();
     assert.equal(actions.at(-1).path,paths[1]);
     assert.equal(actions.at(-1).app,'code');
+    const working = chats[2]!;
+    Object.assign(working, { chatCommandVersion: 1, agentExecution: { status: 'running' } });
+    const foldFirst = () => list.querySelector<HTMLButtonElement>('.ws-heading [aria-expanded]')!.click();
+    foldFirst();
+    renderSidebar();
+    assert.equal(list.querySelectorAll('.chat-item-row').length, 6);
+    assert.equal(list.querySelector<HTMLElement>('.chat-item-row')!.dataset.chatId, working.id);
+    Object.assign(working, { agentExecution: { status: 'completed' } });
+    renderSidebar();
+    assert.equal(list.querySelectorAll('.chat-item-row').length, 5);
+    foldFirst();
+    renderSidebar();
     list.querySelector<HTMLButtonElement>('.ws-more')!.click();
     renderSidebar();
     assert.equal(list.querySelectorAll('.chat-item-row').length,11);

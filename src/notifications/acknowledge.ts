@@ -3,6 +3,7 @@
  */
 
 import { recordChatOpened, syncChatItemDotsInDom } from '../ui/chat-item-dot';
+import { acknowledgeLeadReady } from '../ui/sidebar-lead';
 import { applySharedChatAttention, markChatDirty, scheduleSaveSessions, sessionState } from '../state/sessions';
 import { markNotificationsReadForChat } from './store';
 import { isPairedDevice } from '../api/session-token';
@@ -44,6 +45,9 @@ export function acknowledgeChatViewed(chatId: string): void {
   const trimmed = chatId.trim();
   if (!trimmed) return;
   const chat = sessionState?.chats.find((c) => c.id === trimmed);
+  if (chat?.lead && sessionState && acknowledgeLeadReady(sessionState.chats, trimmed)) {
+    void import('../ui/sidebar').then(m => m.scheduleRenderSidebar());
+  }
   if (chat?.chatCommandVersion === 1 && chat.agentActivityCursor) {
     void acknowledgeObservedManagedActivity(trimmed, chat.agentActivityCursor).catch(() => { /* The next focused view retries; server flags stay authoritative. */ });
   } else if (!isPairedDevice() && chat && (chat.unread || chat.turnError)) {
