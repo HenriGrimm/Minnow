@@ -10,7 +10,7 @@ Connect your computers once, then see and continue their chats from any of them.
 
 A connected computer can use the other one's files and terminal. Connect only computers you control. **Anywhere** is encrypted and works from any network. Home Wi-Fi is not encrypted, so use it only on a network you trust.
 
-Minnow must be running and the computer awake. To keep it awake while plugged in, turn on **Stay awake for other computers and phones** in the same place.
+Minnow must be running and the computer awake. To keep it awake, turn on **Stay awake for other computers and phones while plugged in** in the same place.
 
 ## See and start chats
 
