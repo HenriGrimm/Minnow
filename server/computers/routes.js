@@ -1,11 +1,17 @@
 /**
- * /api/computers/*. The feed, the clone request and the way back are for
- * computers that connect to this one; everything else is only for the person
+ * /api/computers/*. The feed, the clone request, the steps of a move and the
+ * way back are for computers that connect to this one; everything else is only for the person
  * at this computer, so no connected device can reach through to a third one.
  */
 
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { createConnectSession } from '../auth/pairing.js';
 import { getDevice } from '../auth/device-store.js';
+import { createChatRepository } from '../chats/repository.js';
 import { getConnectTargets } from '../remote/ingress-manager.js';
 import { readJsonBody } from '../runtime/json-body.js';
 import { ensureDefaultProjectsParent } from '../workspace/browse.js';
@@ -16,6 +22,7 @@ import { ComputerError, computerJson } from './client.js';
 import { addComputer, inspectComputer, offerWayBack, removeComputer } from './connect.js';
 import { MAX_WAIT_MS, readProjects, repositoryKey, waitForFeed } from './feed.js';
 import { COMPUTER_PROTOCOL, describeThisComputer } from './identity.js';
+import { describeMove, describeReceived, finishMove, moveChat, packMove, planMove, previewMove, receiveMove, releaseMove, useMovedChatAgain } from './move.js';
 import { createViewLink, holdLaunch } from './proxy.js';
 import { getLink, publicLink, updateLink } from './store.js';
 import { computersChanged, retryComputer, waitForComputers } from './watch.js';
@@ -64,6 +71,35 @@ function parseLaunch(value) {
   return launch.workspace || launch.chatId || launch.draft ? launch : null;
 }
 
+/** One side of a move, for the connected computer that is running it. */
+async function handleMoveStep(step, req, res) {
+  if (step === 'receive' || step === 'pack') {
+    const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'minnow-move-'));
+    try {
+      const file = path.join(dir, 'chat');
+      if (step === 'receive') {
+        await pipeline(req, fs.createWriteStream(file, { mode: 0o600 }));
+        sendJson(res, 200, await receiveMove(file));
+        return;
+      }
+      const { chatId, ...input } = await readJsonBody(req, MAX_BODY_BYTES);
+      const packed = await packMove(text(chatId, 160), input, file);
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'Content-Length': (await fsp.stat(file)).size,
+        'X-Minnow-Move-Seq': String(packed.lastSeq), 'X-Minnow-Move-Missed': String(packed.screenshotsMissed) });
+      await pipeline(fs.createReadStream(file), res);
+    } finally { await fsp.rm(dir, { recursive: true, force: true }).catch(() => {}); }
+    return;
+  }
+  const body = await readJsonBody(req, MAX_BODY_BYTES);
+  const chatId = text(body?.chatId, 160);
+  if (step === 'describe') sendJson(res, 200, await describeMove(chatId));
+  else if (step === 'plan') sendJson(res, 200, await planMove({ key: text(body?.key, 1024), providerId: text(body?.providerId, 160), modelId: text(body?.modelId, 512) }));
+  else if (step === 'received') sendJson(res, 200, describeReceived(body?.moveId));
+  else if (step === 'release') { releaseMove(chatId, body?.moveId); sendJson(res, 200, { ok: true }); }
+  else if (step === 'finish') { finishMove(chatId, { moveId: body?.moveId, lastSeq: body?.lastSeq, movedTo: body?.movedTo ?? {} }); sendJson(res, 200, { ok: true }); }
+  else sendJson(res, 404, { error: 'Not found' });
+}
+
 /** @returns {import('connect').NextHandleFunction} */
 export function createComputersMiddleware() {
   return async function computersMiddleware(req, res, next) {
@@ -95,7 +131,15 @@ export function createComputersMiddleware() {
         return;
       }
 
+      const moveStep = /^\/api\/computers\/move\/([a-z]+)$/.exec(pathname)?.[1];
+      if (moveStep && method === 'POST') { await handleMoveStep(moveStep, req, res); return; }
+
       if (req.minnowAuth?.kind !== 'host') { sendJson(res, 403, { error: 'Host session required' }); return; }
+      if (pathname === '/api/computers/moved' && method === 'DELETE') {
+        useMovedChatAgain(url.searchParams.get('chat') ?? '');
+        sendJson(res, 200, { ok: true });
+        return;
+      }
 
       if (pathname === '/api/computers' && method === 'GET') {
         const list = await waitForComputers({ since: Number(url.searchParams.get('since')) || 0, waitMs, signal: abortOnClose(res) });
@@ -118,7 +162,7 @@ export function createComputersMiddleware() {
         return;
       }
 
-      const match = /^\/api\/computers\/([0-9a-f]{24})(?:\/(open|retry|way-back|clone))?$/.exec(pathname);
+      const match = /^\/api\/computers\/([0-9a-f]{24})(?:\/(open|retry|way-back|clone|send|bring))?$/.exec(pathname);
       if (!match) { sendJson(res, 404, { error: 'Not found' }); return; }
       const [, id, action] = match;
       const link = await getLink(id);
@@ -150,6 +194,11 @@ export function createComputersMiddleware() {
         return;
       }
       const body = await readJsonBody(req, MAX_BODY_BYTES);
+      if (action === 'send' || action === 'bring') {
+        const chatId = text(body?.chatId, 160);
+        sendJson(res, 200, body?.preview === true ? await previewMove(link, action, chatId) : await moveChat(link, action, chatId));
+        return;
+      }
       const remote = await readRepoRemote(text(body?.workspace, 4096));
       const key = repositoryKey(remote);
       if (!key) { sendJson(res, 409, { error: 'This project has no Git remote, so it cannot be cloned on the other computer.' }); return; }

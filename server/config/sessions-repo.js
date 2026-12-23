@@ -275,6 +275,8 @@ function getReadStmts(db) {
       json_extract(meta_json,'$.worktreeEnabled') AS enabled,
       json_extract(meta_json,'$.worktreeSetupRequired') AS required,
       json_extract(meta_json,'$.chatWorktreeManaged') AS owned,
+      json_extract(meta_json,'$.movedTo') AS moved_to,
+      json_extract(meta_json,'$.movedFrom') AS moved_from,
       json_extract(meta_json,'$.todos') AS todos,
       json_extract(meta_json,'$.todosUpdatedAt') AS todos_updated_at
       FROM chat_conversation_state WHERE chat_id=?`),
@@ -376,6 +378,7 @@ function stitchChat(row, children) {
   if (agentConversation) chat.agentConversation = agentConversation;
   // The Lead role and "started by the Lead" are server-owned rows too.
   delete chat.lead; delete chat.startedByLead;
+  delete chat.movedTo; delete chat.movedFrom;
   Object.assign(chat, readChatLeadProjection(db, row.id));
   if (isManagedConversation(db, row.id)) {
     chat.chatCommandVersion = 1;
@@ -388,6 +391,10 @@ function stitchChat(row, children) {
     })) {
       if (value === 1) chat[field] = true;
       else if (value === 0) chat[field] = false;
+    }
+    for (const [field, value] of [['movedTo', flags?.moved_to], ['movedFrom', flags?.moved_from]]) {
+      const moved = parseJson(value, null);
+      if (moved) chat[field] = moved;
     }
     // todo_write saves the checklist in the conversation state, as chat frames
     // read it. Project it so a sessions refresh cannot drop a live checklist

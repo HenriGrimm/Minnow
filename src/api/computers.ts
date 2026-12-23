@@ -43,6 +43,21 @@ export interface InspectedComputer {
   known: boolean;
 }
 
+export interface MovePreview {
+  title: string;
+  /** Why the chat is not idle, or empty. */
+  busy: string;
+  branch: string;
+  changedFiles: number;
+  /** Ignored files and folders that stay, shortened; the count is complete. */
+  leftBehind: string[];
+  leftBehindCount: number;
+  project: { path: string; name: string } | null;
+  model: { id: string; available: boolean; replacement: string };
+}
+
+export interface MoveResult { chatId: string; workspacePath: string; project: string; branch: string; marked: boolean }
+
 export interface ComputerLaunch { workspace?: string; chatId?: string; draft?: string }
 
 async function call<T>(path: string, method = 'GET', body?: unknown, timeoutMs = 30_000): Promise<T> {
@@ -67,6 +82,12 @@ export const removeComputer = (id: string) => call<{ removed: true; signedOut: b
 export const retryComputer = (id: string) => call(at(id, '/retry'), 'POST', {});
 export const giveWayBack = (id: string) => call<{ computer: { id: string; name: string } }>(at(id, '/way-back'), 'POST', {}, 60_000);
 export const cloneProjectOn = (id: string, workspace: string) => call<{ project: ComputerProject }>(at(id, '/clone'), 'POST', { workspace }, 7 * 60_000);
+const MOVE_TIMEOUT_MS = 45 * 60_000;
+export const previewMove = (id: string, direction: 'send' | 'bring', chatId: string) =>
+  call<MovePreview>(at(id, `/${direction}`), 'POST', { chatId, preview: true }, 120_000);
+export const sendChat = (id: string, chatId: string) => call<MoveResult>(at(id, '/send'), 'POST', { chatId }, MOVE_TIMEOUT_MS);
+export const bringChat = (id: string, chatId: string) => call<MoveResult>(at(id, '/bring'), 'POST', { chatId }, MOVE_TIMEOUT_MS);
+export const useMovedChatHere = (chatId: string) => call(`/moved?chat=${encodeURIComponent(chatId)}`, 'DELETE');
 export const readRepository = (workspace: string) => call<{ remote: string }>(`/repository?workspace=${encodeURIComponent(workspace)}`);
 export const requestComputerLink = (id: string, launch?: ComputerLaunch) =>
   call<{ url: string; hash?: string; name: string }>(at(id, '/open'), 'POST', { launch });

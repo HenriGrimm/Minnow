@@ -1451,6 +1451,10 @@ export interface Chat {
   pinnedAt?: number;
   /** Epoch ms the user archived this chat; omitted for working chats. */
   archivedAt?: number;
+  /** This chat continues on another computer; the copy here is read-only. Set by the server. */
+  movedTo?: { computerId: string; name: string; chatId: string; at: number };
+  /** The computer this chat was continued from. Set by the server. */
+  movedFrom?: { computerId: string; name: string; chatId: string; path: string };
   /** Sidebar: red dot on inactive rows after a failed turn until the user opens this chat again. */
   turnError?: boolean;
   /** Epoch ms of the last committed assistant reply (unread baseline). */

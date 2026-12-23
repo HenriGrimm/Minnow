@@ -486,6 +486,20 @@
   color: var(--mn-fg);
 }
 
+.chat-item-row--moved .chat-item-name {
+  color: var(--mn-fg-muted);
+}
+
+.chat-item-moved {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--mn-fg-subtle);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chat-item-row--selected:not(.active) {
   background: color-mix(in srgb, var(--mn-accent) 8%, transparent);
   border-color: color-mix(in srgb, var(--mn-accent) 30%, transparent);
@@ -754,7 +768,18 @@
   line-height: 1.5;
 }
 
-.chat-read-only-notice a { color: var(--mn-accent-ink); }
+.chat-read-only-notice a,
+.chat-read-only-notice button { color: var(--mn-accent-ink); }
+
+.chat-read-only-notice button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.chat-read-only-notice button:hover { text-decoration: underline; }
 
 @media (hover: hover) and (pointer: fine) {
   .chat-agent-disclosure:hover {
@@ -765,7 +790,8 @@
 
 @media (pointer: coarse) {
   .chat-agent-disclosure,
-  .chat-read-only-notice a {
+  .chat-read-only-notice a,
+  .chat-read-only-notice button {
     min-width: 44px;
     min-height: 44px;
   }

@@ -12,12 +12,17 @@ import { isDeletedConversation, isManagedConversation, readAgentConversationProj
 import { createChatTaskRepository } from './task-repository.js';
 import { readChatActivity } from './activity.js';
 import { advanceChatPresentationRevision, hasChatPresentationChanges } from './presentation-revision.js';
+import { movedChatBlocker } from './move-state.js';
 import { isGraphiteSideChat } from '../../src/lib/graphite-side-chat.mjs';
 
 const TERMINAL_EXECUTIONS = new Set(['completed', 'failed', 'stopped']);
 const TERMINAL_COMMANDS = new Set(['settled', 'failed', 'cancelled']);
 const PROTECTED_MESSAGE_FIELDS = ['messageId', 'role', 'tool_call_id', 'commandId', 'provenance', 'createdAt'];
 const META_KEYS = new Set(['thinkingMode', 'reasoningEffort', 'compaction', 'lastContextTrim', 'contextBudget', 'thinkingBudgetTokens', 'injectedContext', 'todos', 'todosUpdatedAt']);
+
+/** What describes a chat itself, rather than where or how it ran on one computer. */
+const MOVED_CHAT_KEYS = ['name', 'modeId', 'providerId', 'modelId', 'workAgentId', 'workAgentAuto', 'codeMapInjection', 'contextDocumentsInjection',
+  'memoryEnabled', 'pinnedSkill', 'thinkingMode', 'reasoningEffort'];
 
 function fail(code, message) { throw new ChatContractError(code, message); }
 function checked(result) {
@@ -207,6 +212,30 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
     }
     return { ...reference, chatId, snapshot: parse(snapshot) };
   }
+  function readMovedTo(chatId) {
+    return parse(db.prepare("SELECT json_extract(meta_json,'$.movedTo') AS moved FROM chat_conversation_state WHERE chat_id=?").get(chatId)?.moved);
+  }
+  /** Why this chat cannot go to another computer now, or null. */
+  function moveBlocker(chat) {
+    const chatId = chat.id;
+    if (chat.movedTo) return { code: 'moved', message: `This chat already continues on ${chat.movedTo.name}.` };
+    if (chat.agentConversation || chat.agentTypeId) return { code: 'unsupported', message: 'An agent’s conversation stays with its parent chat.' };
+    if (chat.lead) return { code: 'unsupported', message: 'The workspace Lead belongs to this computer’s workspace.' };
+    if (chat.boardTaskId || chat.superPlanRunId || chat.automation || isGraphiteSideChat(chat) || chat.kind && chat.kind !== 'chat') return { code: 'unsupported', message: 'This kind of chat cannot be moved.' };
+    if (!chat.messageCount) return { code: 'unsupported', message: 'This chat has no messages yet. Start it on the other computer instead.' };
+    if (chat.chatCommandVersion !== 1) return { code: 'unsupported', message: 'This chat ran on an older version of Minnow and is read-only.' };
+    const latest = repository.getLatestExecution(chatId);
+    if (latest?.status === 'recovery_required') return { code: 'unsupported', message: 'The last reply was interrupted. Resolve it in the chat first.' };
+    if (repository.getLease(chatId)?.state === 'active' || latest && !TERMINAL_EXECUTIONS.has(latest.status)
+      || repository.listRequests(chatId).length
+      || repository.listCommands({ chatId, states: ['accepted', 'queued', 'waiting_for_host', 'running'], limit: 1 }).length) {
+      return { code: 'busy', message: 'This chat is still working. Wait for its reply to finish, or stop it.' };
+    }
+    if (repository.getTaskAttention(chatId) || db.prepare(`SELECT 1 FROM chat_relations r JOIN chat_execution_leases l ON l.chat_id=r.chat_id
+      WHERE r.root_chat_id=? AND l.state='active' LIMIT 1`).get(chatId)) return { code: 'busy', message: 'An agent this chat started is still working. Wait for it, or stop it.' };
+    if (db.prepare('SELECT 1 FROM chat_loops WHERE chat_id=? AND paused=0 LIMIT 1').get(chatId)) return { code: 'unsupported', message: 'This chat has a repeating loop. Turn the loop off first.' };
+    return null;
+  }
   function findCommandReceipt(producerId, requestKey) {
     return commandRecord(db.prepare('SELECT * FROM chat_commands WHERE producer_id = ? AND request_key = ?')
       .get(label(producerId, 'producer'), label(requestKey, 'request key')));
@@ -225,6 +254,8 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         return { ...prior, replayed: true };
       }
       chatRow(command.chatId);
+      const blocked = command.kind === 'stop' ? null : movedChatBlocker(command.chatId, readMovedTo(command.chatId));
+      if (blocked) fail('capability_unavailable', blocked);
       const stamp = time();
       db.prepare('INSERT INTO chat_commands (command_id,producer_id,request_key,chat_id,input_hash,payload_json,effective_json,captured_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)')
         .run(command.commandId, producer, key, command.chatId, inputHash, json(command), json(command), json(captured), stamp, stamp);
@@ -677,6 +708,62 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         return { chat: getChat(created.id), origin };
       });
     },
+    moveBlocker: chatId => moveBlocker(getChat(chatId)),
+    /** The transcript and settings another computer needs to continue this chat. */
+    exportMovingChat(chatId) {
+      return transaction(() => {
+        const chat = getChat(chatId), blocked = moveBlocker(chat);
+        if (blocked) fail(blocked.code === 'busy' ? 'ownership_conflict' : 'capability_unavailable', blocked.message);
+        const rows = db.prepare('SELECT seq,payload_json FROM messages WHERE chat_id=? ORDER BY seq').all(chatId);
+        const messages = rows.map(row => ({ seq: row.seq, message: parse(row.payload_json) }));
+        assertCompleteToolGroups(messages.map(row => row.message));
+        return { lastSeq: messages.at(-1).seq, messages,
+          chat: Object.fromEntries(MOVED_CHAT_KEYS.filter(key => chat[key] !== undefined).map(key => [key, chat[key]])),
+          meta: Object.fromEntries(Object.entries(chat).filter(([key]) => META_KEYS.has(key))) };
+      });
+    },
+    /** A chat continued from another computer. Observations only: nothing in it runs again. */
+    importMovedChat({ chat, meta, messages, movedFrom }) {
+      if (!Array.isArray(messages) || !messages.length) fail('invalid_request', 'The moved chat has no messages');
+      return transaction(() => {
+        const created = createChat({ ...Object.fromEntries(MOVED_CHAT_KEYS.filter(key => chat[key] !== undefined).map(key => [key, chat[key]])),
+          id: chat.id, workspacePath: chat.workspacePath, worktreeRoot: chat.worktreeRoot, gitBranch: chat.gitBranch });
+        const state = { ...Object.fromEntries(Object.entries(meta ?? {}).filter(([key]) => META_KEYS.has(key))),
+          movedFrom, chatWorktreeManaged: true };
+        db.prepare('UPDATE chat_conversation_state SET meta_json=? WHERE chat_id=?').run(json(state), created.id);
+        let previous = -1;
+        for (const { seq, message } of messages) {
+          // Compaction checkpoints point at these positions, so they stay as they were.
+          if (integer(seq, 'message position') <= previous || !message || typeof message !== 'object') fail('invalid_request', 'The moved chat is out of order');
+          previous = seq;
+          upsertMessageRow(db, created.id, seq, parse(json(message)));
+          if (message.messageId) db.prepare('INSERT INTO chat_message_identities (chat_id,message_id,seq,input_hash) VALUES (?,?,?,?)')
+            .run(created.id, identity(message.messageId), seq, hashChatPayload(message));
+        }
+        assertCompleteToolGroups(messages.map(row => row.message));
+        updateMessageDerived(created.id);
+        return getChat(created.id);
+      });
+    },
+    /** The copy elsewhere is confirmed: this one is kept to read, and points there. */
+    markChatMoved(chatId, movedTo, lastSeq) {
+      return transaction(() => {
+        const chat = getChat(chatId);
+        if (chat.movedTo?.chatId === movedTo.chatId) return chat;
+        const blocked = moveBlocker(chat);
+        if (blocked || nextMessageSeq(chatId) !== integer(lastSeq, 'message position') + 1) fail('stale_revision', 'This chat continued here while it was being copied');
+        db.prepare("UPDATE chat_conversation_state SET meta_json=json_set(meta_json,'$.movedTo',json(?)) WHERE chat_id=?")
+          .run(json({ computerId: movedTo.computerId, name: label(movedTo.name, 'computer name', 80), chatId: identity(movedTo.chatId), at: time() }), chatId);
+        touch(chatId);
+        return getChat(chatId);
+      });
+    },
+    /** Use the older copy again, for when the other computer is gone. */
+    clearChatMoved: chatId => transaction(() => {
+      db.prepare("UPDATE chat_conversation_state SET meta_json=json_remove(meta_json,'$.movedTo') WHERE chat_id=?").run(identity(chatId));
+      touch(chatId);
+      return getChat(chatId);
+    }),
     ensureManagedChat: (chatId, options = {}) => transaction(() => {
       markManaged(chatId);
       if (options.projectId !== undefined) {

@@ -6,11 +6,11 @@ const terminal = new Set(['completed', 'failed', 'stopped', 'settled', 'cancelle
 const fields = ['name', 'groupId', 'pinnedAt', 'archivedAt', 'composerDraft', 'workspacePath', 'worktreeRoot', 'worktreeEnabled', 'providerId', 'modelId', 'modeId',
   'updatedAt', 'lastMessageAt', 'messageCount', 'lastStats', 'modelInfo', 'reasoningEffort',
   'agentConversation', 'agentTypeId', 'chatCommandVersion', 'explicitOrdinaryRoot', 'profileReference', 'todos', 'todosUpdatedAt',
-  'gitBranch', 'chatWorktreeManaged', 'worktreeSetupRequired', 'workspacePreparation', 'lead', 'startedByLead'];
+  'gitBranch', 'chatWorktreeManaged', 'worktreeSetupRequired', 'workspacePreparation', 'lead', 'startedByLead', 'movedTo'];
 const summaryFields = ['name', 'workspacePath', 'worktreeRoot', 'modelId', 'providerId', 'modeId', 'messageCount',
   'lastMessageAt', 'updatedAt', 'agentConversation', 'agentTypeId', 'chatCommandVersion', 'explicitOrdinaryRoot', 'agentExecution',
   'agentPendingCommand', 'agentRequestSummary', 'agentActivityCursor', 'agentPresentationRevision', 'agentTitleCandidate', 'unread', 'turnError',
-  'worktreeEnabled', 'workspacePreparation', 'worktreeSetupRequired', 'gitBranch', 'chatWorktreeManaged', 'lead', 'startedByLead'];
+  'worktreeEnabled', 'workspacePreparation', 'worktreeSetupRequired', 'gitBranch', 'chatWorktreeManaged', 'lead', 'startedByLead', 'movedTo'];
 
 /** Bounded view state only. SQLite remains the transcript and command authority. */
 export function createChatPresentation({ repository, needsManualRecovery, now = Date.now, flushMs = 40 } = {}) {

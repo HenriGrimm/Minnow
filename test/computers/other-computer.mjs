@@ -4,6 +4,7 @@
  */
 
 import { createConnectSession } from '../../server/auth/pairing.js';
+import { createChatRepository } from '../../server/chats/repository.js';
 import { listDevices } from '../../server/auth/device-store.js';
 import { getSessionsDb } from '../../server/config/sessions-db.js';
 import { listLinks } from '../../server/computers/store.js';
@@ -25,6 +26,8 @@ const commands = {
   sql: ({ sql, values = [] }) => { getSessionsDb().prepare(sql).run(...values); return true; },
   project: async ({ path }) => { await touchRecentWorkspacePath(path); return true; },
   projectsParent: async ({ path }) => { await updateConfigJson('config.json', config => ({ ...config, workspace: { ...config?.workspace, newProjectParent: path } })); return true; },
+  chat: ({ chatId }) => ({ chat: createChatRepository().getChat(chatId),
+    messages: getSessionsDb().prepare('SELECT seq,payload_json FROM messages WHERE chat_id=? ORDER BY seq').all(chatId).map(row => ({ seq: row.seq, ...JSON.parse(row.payload_json) })) }),
   lan: async ({ on }) => { await setLanEnabled(on); return true; },
   stop: async () => { await shutdownRemoteIngress(); setTimeout(() => process.exit(0), 10); return true; },
 };

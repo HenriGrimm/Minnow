@@ -50,6 +50,7 @@ export function readRecentChats(db = getSessionsDb()) {
       AND json_extract(c.meta_json, '$.archivedAt') IS NULL
       AND json_extract(c.meta_json, '$.automation') IS NULL
       AND json_extract(c.meta_json, '$.agentConversation') IS NULL
+      AND NOT EXISTS (SELECT 1 FROM chat_conversation_state s WHERE s.chat_id = c.id AND json_extract(s.meta_json, '$.movedTo') IS NOT NULL)
       AND NOT EXISTS (SELECT 1 FROM chat_relations parent WHERE parent.chat_id = c.id AND parent.parent_chat_id IS NOT NULL)
     ORDER BY at DESC, c.id LIMIT ?`).all(CHAT_LIMIT * 2);
   return rows
