@@ -135,3 +135,13 @@ test('HTTP and CLI refusals preserve quota, scope and unclamped retry informatio
   assert.equal(classifyAgentCliFailure({ error: new Error('429 Too many requests') }).kind, 'retryable');
   assert.equal(classifyAgentCliFailure({ error: new Error('401 Unauthorized') }).quotaExceeded, undefined);
 });
+
+test('a text-only runtime image rejection is not recorded as a model outage', () => {
+  const message = 'Upstream HTTP 500: image input is not supported - hint: if this is unexpected, you may need to provide the mmproj';
+  assert.equal(allowanceFailure(message, { status: 500 }), null);
+  const tracker = new AllowanceTracker({ now: () => 100 });
+  const claim = tracker.claim(context);
+  claim.finish(allowanceFailure(message, { status: 500 }));
+  assert.deepEqual(tracker.snapshot(), {});
+  assert.equal(tracker.availability(context).available, true);
+});

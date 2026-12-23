@@ -6,6 +6,8 @@
  * burns attempts and, on a board, abandons tasks that were never at fault.
  */
 
+import { isImageRejectionError } from '../runner/image-rejection.js';
+
 /**
  * Substrings that mean the allowance itself is spent.
  *
@@ -112,8 +114,16 @@ export function formatOutOfUsageMessage(input) {
 /** Only provider refusals enter this classifier; never scan successful model prose. */
 export function allowanceFailure(message, options = {}) {
   const text = String(message || '');
+  const inferredStatus = options.status ?? Number(/HTTP (\d{3})/i.exec(text)?.[1]);
+  // A local text-only runtime rejects image content with HTTP 500 ("image
+  // input is not supported ... mmproj"). That is a request/model mismatch the
+  // runner fixes by stripping the image, not an outage: cooling the model down
+  // as unavailable would make the image-free retry fail too.
+  if (isImageRejectionError(Number.isFinite(inferredStatus) ? `HTTP ${inferredStatus}: ${text}` : text)) {
+    return null;
+  }
   const quota = options.quotaExceeded || detectQuotaExhausted({
-    status: options.status ?? Number(/HTTP (\d{3})/i.exec(text)?.[1]), body: text, retryAfterMs: options.retryAfterMs,
+    status: inferredStatus, body: text, retryAfterMs: options.retryAfterMs,
   });
   const rate = !quota && (options.status === 429 || /429|rate.?limit|too many requests/i.test(text));
   const unavailable = !quota && !rate && ([408, 425, 500, 502, 503, 504, 529].includes(options.status) || /(?:Upstream\s+)?HTTP (?:408|425|500|502|503|504|529)\b|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|endpoint.*unavailable/i.test(text));
