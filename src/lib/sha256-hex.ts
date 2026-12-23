@@ -9,7 +9,11 @@ export async function sha256Hex(data: Uint8Array | ArrayBuffer): Promise<string>
   const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
   let digest: Uint8Array;
   if (globalThis.crypto?.subtle) {
-    digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes));
+    // Web Crypto requires an unshared BufferSource. Copy only shared views.
+    const source = bytes.buffer instanceof ArrayBuffer
+      ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      : new Uint8Array(bytes);
+    digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', source));
   } else {
     const { sha256 } = await import('@noble/hashes/sha2.js');
     digest = sha256(bytes);
