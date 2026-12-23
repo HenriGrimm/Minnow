@@ -11,10 +11,13 @@ import type { EngineId } from '../models/engine-ids.mjs';
 
 import { detectConfigServer, isServerStorageMode, onConfigServerDetected } from './storage-mode';
 import type { LlamaServeSettings } from '../models/api-client';
+import type { SplashSettings } from '../models/splash-settings.mjs';
 
 /** Spawn settings plus the optional time-based load-progress prior. */
 export interface LibraryLaunchSettings extends LlamaServeSettings {
+  /** The person's choice. Absent means Automatic. */
   engine?: EngineId;
+  splash?: SplashSettings;
   /** Wall-clock ms of the last successful llama.cpp load for this row. */
   lastLoadMs?: number;
   /** Weight bytes observed for that load — used to scale duration by file size. */
@@ -34,7 +37,7 @@ function emptyPrefs(): LibraryLaunchPrefs {
 }
 
 /** Progress fields are not spawn flags — drop them before loadModel / argv. */
-const PROGRESS_KEYS = new Set(['lastLoadMs', 'lastWeightsBytes', 'engine']);
+const PROGRESS_KEYS = new Set(['lastLoadMs', 'lastWeightsBytes', 'engine', 'splash']);
 
 /**
  * Spawn-only slice of a saved row. Empty when the row is progress-only.

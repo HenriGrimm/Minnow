@@ -7,12 +7,15 @@ import { fetchHardware } from '../../models/hardware-client';
 import { modelProducerLogoSvg } from '../../providers/model-producer';
 import { el, createStatusPill, renderStepHeader } from '../ui-helpers';
 import {
+  describeManagedDownload,
   listModelsForHardware,
   pickRecommendedModel,
   runManagedModelSetup,
   runExistingModelSetup,
   type ManagedSetupProgress,
 } from '../managed-setup';
+import type { DownloadPlan } from '../../models/engines';
+import { formatBytes } from '../../lib/format-bytes.mjs';
 import type { ModelFitResult, HardwareSnapshot } from '../../models/types';
 import type { OnboardingStep } from '../types';
 import { recordStepProgress } from '../state-core';
@@ -35,8 +38,11 @@ let setupDone = false;
 let setupError = '';
 let activeProgress: ManagedSetupProgress | null = null;
 let installing = false;
+/** What each model's download adds up to, once worked out. */
+const plans = new Map<string, DownloadPlan | null>();
 
 function formatHardware(hw: HardwareSnapshot): string {
+  if (hw.unifiedMemory) return `${hw.cpuName} · ${hw.totalRamGb} GB unified memory`;
   const gpu = hw.gpuName ? `${hw.gpuName} · ${hw.gpuVramGb ?? '?'} GB VRAM` : 'CPU only';
   return `${hw.cpuName} · ${hw.totalRamGb} GB RAM · ${gpu}`;
 }
@@ -231,7 +237,29 @@ export const providerManagedStep: OnboardingStep = {
       const line = modelNameLine(selectedModel);
       line.appendChild(fitBadge(selectedModel));
       cardModel.replaceChildren(line, meta);
-      downloadBtn.textContent = `Download and start (${formatDownloadSize(selectedModel)})`;
+      const key = modelRowKey(selectedModel);
+      const plan = plans.get(key);
+      if (plan?.engine) {
+        meta.textContent = `${selectedModel.params_b}B · ${selectedModel.quant}`;
+        const parts = [
+          plan.engine === 'splash' ? 'Splash' : 'llama.cpp',
+          plan.modelBytes && `Model ${formatBytes(plan.modelBytes)}`,
+          plan.assistantBytes && `Assistant ${formatBytes(plan.assistantBytes)}`,
+          plan.runtimeBytes && `Runtime ~${formatBytes(plan.runtimeBytes)}`,
+          plan.memoryBytes && `Memory ~${formatBytes(plan.memoryBytes)}`,
+        ];
+        cardModel.appendChild(el('span', 'mn-onboarding-managed-model-row__meta', parts.filter(Boolean).join(' · ')));
+      } else if (plan?.reason) {
+        cardModel.appendChild(el('span', 'mn-onboarding-muted', plan.reason));
+      }
+      downloadBtn.disabled = !plans.has(key) || Boolean(plan && !plan.engine);
+      downloadBtn.textContent = `Download and start (${plan?.totalBytes ? formatBytes(plan.totalBytes) : formatDownloadSize(selectedModel)})`;
+      if (!plans.has(key)) {
+        void describeManagedDownload(selectedModel).then((next) => {
+          plans.set(key, next);
+          if (active) paintCard();
+        });
+      }
     };
 
     const selectModel = (row: ModelFitResult) => {
@@ -258,7 +286,7 @@ export const providerManagedStep: OnboardingStep = {
       if (hardware) hwLine.textContent = formatHardware(hardware);
       paintCard();
       downloadBtn.hidden = setupDone || installing;
-      downloadBtn.disabled = !selectedModel;
+      if (!selectedModel) downloadBtn.disabled = true;
       picker.classList.toggle('hidden', !hardware || availableModels.length < 2);
       search.disabled = installing || setupDone;
       modelList.querySelectorAll('button').forEach((btn) => {
@@ -331,7 +359,7 @@ export const providerManagedStep: OnboardingStep = {
           }
           refreshUi();
         },
-        { model: selectedModel },
+        { model: selectedModel, plan: plans.get(modelRowKey(selectedModel)) },
       ).then((result) => {
         if (active && result.ok && result.providerId) {
           setupDone = true;
@@ -372,6 +400,7 @@ export const providerManagedStep: OnboardingStep = {
 
 /** Reset module state when wizard reopens. */
 export function resetManagedStepState(): void {
+  plans.clear();
   recommended = null;
   selectedModel = null;
   availableModels = [];

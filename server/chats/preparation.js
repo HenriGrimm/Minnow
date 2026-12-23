@@ -12,6 +12,7 @@ import { assertSupportedModelOptions, createAgentCatalogContext, resolveAgentMod
 import { clampShellSandboxModeForPlatform, normalizeShellSandboxMode } from '../terminal/sandbox/mode.js';
 import { agentContextBudgetFromWorkAgent, withCompactionDefaults, normalizeContextEnforcementPolicy } from '../runner/context-budget.js';
 import { projectUserContent } from '../runner/user-content.js';
+import { bodyHasImageParts } from '../runner/image-rejection.js';
 import { runWithDeadline } from '../../src/lib/async-deadline.mjs';
 import { readChatCheckoutIdentity } from './context.js';
 import { rebindChatWorkspacePolicy } from './workspace-preparation.js';
@@ -437,7 +438,7 @@ export async function captureChatProfile(chat, scope, options = {}) {
 
 /** Loaded up front for the workspace Lead, whose job is handing work to these. */
 const LEAD_DIRECT_TOOL_NAMES = Object.freeze(['chat_create', 'chat_send', 'chat_read', 'chat_list', 'chat_stop']);
-const LOCAL_PROVIDER_IDS = new Set(['lm-studio-local', 'vite-fallback', 'llama-cpp-local', 'mlx-lm-local', AGENT_LIBRARY_PROVIDER_ID]);
+const LOCAL_PROVIDER_IDS = new Set(['lm-studio-local', 'vite-fallback', 'splash-local', 'llama-cpp-local', 'mlx-lm-local', AGENT_LIBRARY_PROVIDER_ID]);
 /** True when inference runs on this machine or the LAN (local-model appendix `auto`). */
 function providerRunsLocally(providerId, provider) {
   if (provider?.apiKind === 'agent-cli-v1') return false;
@@ -633,9 +634,11 @@ export async function prepareChatExecution({ command, execution, fence, signal }
       : execution.captured?.exactModel ?? snapshot.exactModel ?? false,
     vision: (inspection?.vision ?? resolved.vision) === true };
   if (model.providerId === AGENT_LIBRARY_PROVIDER_ID) {
-    const bound = await live.adapters.bindLibraryModel({ providerId: model.providerId, id: model.id }, { signal });
+    const hasImages = history.some(row => row.role === 'user' && bodyHasImageParts({ messages: [projectUserContent(row, { vision: true })] }));
+    const bound = await live.adapters.bindLibraryModel({ providerId: model.providerId, id: model.id }, { signal, ...(hasImages ? { needs: { vision: true } } : {}) });
     if (!bound?.providerId || !bound.id || bound.providerId === AGENT_LIBRARY_PROVIDER_ID) throw new ChatContractError('model_unavailable', 'The selected My Models artifact could not be bound to a runtime');
     model.providerId = bound.providerId; model.id = bound.id; model.exactModel = true;
+    if (typeof bound.vision === 'boolean') model.vision = bound.vision;
   }
   const cwd = scope.canonicalKey;
   const acceptedChat = { ...chat, ...(snapshot.chatSettings ?? {}) };

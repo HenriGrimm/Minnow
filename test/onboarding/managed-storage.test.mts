@@ -22,6 +22,7 @@ mock.module('../../src/ui/workspace-folder-picker.ts', { namedExports: {
 } });
 mock.module('../../src/models/hardware-client.ts', { namedExports: { fetchHardware: () => hardwareRequest() } });
 mock.module('../../src/onboarding/managed-setup.ts', { namedExports: {
+  describeManagedDownload: async () => null,
   listModelsForHardware: async () => [], pickRecommendedModel: async () => null,
   runManagedModelSetup: async () => { throw new Error('No download should start'); },
   runExistingModelSetup: async (selected: unknown, onProgress: any) => {

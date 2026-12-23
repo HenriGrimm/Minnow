@@ -14,6 +14,8 @@ export const CONTEXT_OVERFLOW_MARKERS = [
   'exceed context window',
   'requested tokens',
   'exceeds the context window',
+  // Splash: a prompt its memory cannot hold, whatever the window says.
+  "does not fit in this server's memory",
 ];
 
 export function isContextOverflowText(text) {
@@ -25,8 +27,11 @@ export function isContextOverflowText(text) {
 const LLAMA_CPP_NUMBERS =
   /request\s*\(\s*(\d+)\s*tokens?\s*\)[^()]*\(\s*(\d+)\s*tokens?\s*\)/i;
 
+/** Splash: `prompt exceeds the context window: 140153 tokens > 131071 maximum input tokens` */
+const TOKENS_OVER_LIMIT = /:\s*(\d+)\s*tokens?\s*>\s*(\d+)\s/i;
+
 export function parseContextOverflowNumbers(text) {
-  const match = LLAMA_CPP_NUMBERS.exec(String(text ?? ''));
+  const match = LLAMA_CPP_NUMBERS.exec(String(text ?? '')) ?? TOKENS_OVER_LIMIT.exec(String(text ?? ''));
   if (!match) return null;
   const requestTokens = Number(match[1]);
   const limitTokens = Number(match[2]);

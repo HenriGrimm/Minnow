@@ -1,4 +1,4 @@
-import { defaultEngineFor, enginesForModel } from '../../models/engine-support';
+import { ENGINES_CHANGED_EVENT, resolveModelEngines, type EngineResolution } from '../../models/engines';
 import { selectProviderModel } from '../../api/models';
 import {
   isLibraryModelProviderId,
@@ -10,6 +10,7 @@ import {
 } from '../../config/library-inference-meta';
 import { getLibraryLaunchSettingsForId, loadLibraryLaunchPrefs } from '../../config/library-launch-meta';
 import {
+  LLAMA_ENGINE_CHANGED_EVENT,
   cancelModelDownload,
   controlModelDownload,
   deleteLibraryModel,
@@ -58,6 +59,8 @@ export interface LoadProgress {
 
 export interface ModelsState {
   library: LibraryModel[];
+  /** Which engine runs each library row, as the server resolved it. Missing until it answers. */
+  engines: Map<string, EngineResolution>;
   serves: ServeRecord[];
   /** Live `/slots` telemetry by serve id. */
   activity: Map<string, ServeActivity>;
@@ -74,6 +77,7 @@ export interface ModelsState {
 
 const state: ModelsState = {
   library: [],
+  engines: new Map(),
   serves: [],
   activity: new Map(),
   downloads: [],
@@ -257,6 +261,40 @@ export function attentionServes(): ServeRecord[] {
   );
 }
 
+// ── Engines ──────────────────────────────────────────────────────────────────
+
+let engineRevision = 0;
+
+/** Ask the server which engine runs these rows (all of them by default) and repaint. */
+export async function refreshEngines(ids?: string[]): Promise<void> {
+  const revision = ++engineRevision;
+  const wanted = ids ?? state.library.filter((m) => m.servable && !m.incomplete && m.source !== 'ollama').map((m) => m.id);
+  const engines: Record<string, EngineResolution> = {};
+  for (let start = 0; start < wanted.length; start += 200) {
+    const batch = await resolveModelEngines(wanted.slice(start, start + 200)).catch(() => null);
+    if (!batch) return;
+    Object.assign(engines, batch);
+  }
+  // A newer request covers everything this one asked, unless this one was for a single row.
+  if (!engines || (!ids && revision !== engineRevision)) return;
+  if (!ids) state.engines.clear();
+  for (const [id, resolution] of Object.entries(engines)) state.engines.set(id, resolution);
+  emit();
+}
+
+export function engineForModel(model: LibraryModel): EngineResolution | undefined {
+  return state.engines.get(model.id);
+}
+
+let engineEventsBound = false;
+function watchEngineChanges(): void {
+  if (engineEventsBound) return;
+  engineEventsBound = true;
+  for (const event of [ENGINES_CHANGED_EVENT, LLAMA_ENGINE_CHANGED_EVENT]) {
+    window.addEventListener(event, () => { if (state.library.length) void refreshEngines(); });
+  }
+}
+
 /** Refresh library, serves, downloads, and runtimes. */
 export function refreshModels(options?: { hardware?: boolean; fresh?: boolean }): Promise<void> {
   if (refreshInFlight && !options?.fresh) return refreshInFlight;
@@ -281,6 +319,8 @@ export function refreshModels(options?: { hardware?: boolean; fresh?: boolean })
       state.runtimes = runtimes;
       state.error = null;
       ensureServeListWatch();
+      watchEngineChanges();
+      void refreshEngines();
 
       if (state.selectedId) {
         const selected = state.library.find((m) => m.id === state.selectedId);
@@ -437,7 +477,7 @@ async function settleTrackedLoad(next: ServeRecord): Promise<void> {
 
 /** Follow an async serve start: stream the log for progress, and let serve SSE (plus a 15s fallback poll) tell us when the row leaves `starting`. */
 function trackLoad(serve: ServeRecord, modelId: string | null): void {
-  const mlx = serve.runtime === 'mlx-lm';
+  const mlx = serve.runtime === 'mlx-lm' || serve.runtime === 'splash';
   if (!state.loads.some((l) => l.serveId === serve.id)) {
     state.loads.push({
       serveId: serve.id,
@@ -561,8 +601,7 @@ export async function loadModel(
 ): Promise<ServeRecord> {
   if (isDeletingModel(model)) throw new Error('Wait for model deletion to finish.');
   const saved = getLibraryLaunchSettingsForId(model.id);
-  const engine = saved?.engine && enginesForModel(model).includes(saved.engine) ? saved.engine : defaultEngineFor(model);
-  if (!engine) throw new Error(model.unavailableReason || 'This model cannot be loaded.');
+  if (!model.servable && model.source !== 'ollama') throw new Error(model.unavailableReason || 'This model cannot be loaded.');
   if (model.source === 'ollama') {
     const serve = await startModelServe({
       modelPath: model.path ?? model.repoId,
@@ -589,11 +628,13 @@ export async function loadModel(
     if (!model.path) throw new Error('No MLX snapshot directory resolved for this model.');
     const serve = await startModelServe({
       modelPath: model.path,
-      runtime: 'mlx-lm',
+      // The server resolves the engine, from this model's saved choice or Automatic.
+      runtime: 'auto',
       modelLabel: model.path,
       libraryId: model.id,
       quant: model.quant || undefined,
       weightsGb: model.sizeBytes / 1024 ** 3,
+      splash: saved?.splash,
       async: true,
     });
     upsertServe(serve);
@@ -605,7 +646,7 @@ export async function loadModel(
       void saveLibraryInferenceSampler({
         libraryId: model.id,
         sampler: mlxSampler,
-        aliases: [model.repoId, model.name].filter((value): value is string =>
+        aliases: [serve.modelLabel, model.repoId, model.name].filter((value): value is string =>
           Boolean(value?.trim()),
         ),
       }).catch(() => undefined);
@@ -617,7 +658,7 @@ export async function loadModel(
 
   const serve = await startModelServe({
     modelPath: model.path,
-    runtime: 'llama-cpp',
+    runtime: 'auto',
     modelLabel: model.name,
     profile: options?.profile,
     quant: model.quant || undefined,
@@ -626,6 +667,7 @@ export async function loadModel(
     weightsGb: model.sizeBytes / 1024 ** 3,
     hardware: (state.hardware as unknown as Record<string, unknown>) ?? undefined,
     llama: settings,
+    splash: saved?.splash,
     libraryId: model.id,
     async: true,
   });
@@ -658,6 +700,7 @@ export async function deleteModel(model: LibraryModel): Promise<void> {
   emit();
   try {
     await deleteLibraryModel(model.id, model.path);
+    state.engines.delete(model.id);
     if (state.selectedId === model.id) selectModel(null);
   } finally {
     // Finish any older scan before starting the post-delete scan.
@@ -693,8 +736,10 @@ export async function retryServe(serve: ServeRecord): Promise<ServeRecord> {
   if (model) return loadModel(model, settingsForServeRetry(serve));
   const next = await startModelServe({
     modelPath: serve.modelPath,
-    runtime: (serve.runtime as 'llama-cpp' | 'mlx-lm' | 'ollama' | 'lm-studio') || 'llama-cpp',
+    runtime: (serve.runtime as 'splash' | 'llama-cpp' | 'mlx-lm' | 'ollama' | 'lm-studio') || 'llama-cpp',
     modelLabel: serve.modelLabel,
+    ...(serve.libraryId ? { libraryId: serve.libraryId } : {}),
+    ...(serve.splashSettings ? { splash: serve.splashSettings } : {}),
     llama: settingsForServeRetry(
       serve,
       (serve.llamaSettings as LlamaServeSettings | null | undefined) ?? {},
@@ -704,7 +749,7 @@ export async function retryServe(serve: ServeRecord): Promise<ServeRecord> {
   upsertServe(next);
   if (next.status === 'starting') {
     trackLoad(next, null);
-    if (next.runtime === 'llama-cpp' || next.runtime === 'mlx-lm') {
+    if (next.runtime === 'llama-cpp' || next.runtime === 'mlx-lm' || next.runtime === 'splash') {
       revealLocalServerIfModelsActive();
     }
   }
@@ -743,6 +788,8 @@ function trackDownload(job: DownloadJob): void {
         row.totalBytes = event.totalBytes;
         row.error = event.error ?? null;
         row.errorCode = event.errorCode ?? null;
+        row.stage = event.stage ?? null;
+        row.note = event.note ?? null;
         if (event.bytesPerSec != null) row.bytesPerSec = event.bytesPerSec;
         if (event.etaMs != null) row.etaMs = event.etaMs;
         if (event.interrupted != null) row.interrupted = event.interrupted;
@@ -752,6 +799,7 @@ function trackDownload(job: DownloadJob): void {
         downloadUnsubs.get(job.id)?.();
         downloadUnsubs.delete(job.id);
         void refreshModels({ fresh: true, hardware: false });
+        window.dispatchEvent(new CustomEvent(ENGINES_CHANGED_EVENT));
         emitNow();
         return;
       }
@@ -770,7 +818,7 @@ function trackDownload(job: DownloadJob): void {
 export async function downloadModel(
   repoId: string,
   quant?: string,
-  options?: { format?: ModelDownloadFormat; sizeBytes?: number; filename?: string },
+  options?: { format?: ModelDownloadFormat; sizeBytes?: number; filename?: string; accelerate?: boolean; quote?: import('../../models/engines').DownloadPlan },
 ): Promise<DownloadJob> {
   const job = await startModelDownload({
     repoId,
@@ -778,6 +826,8 @@ export async function downloadModel(
     format: options?.format,
     sizeBytes: options?.sizeBytes,
     filename: options?.filename,
+    accelerate: options?.accelerate,
+    quote: options?.quote,
   });
   const existing = state.downloads.findIndex((j) => j.id === job.id);
   if (existing >= 0) state.downloads[existing] = job;

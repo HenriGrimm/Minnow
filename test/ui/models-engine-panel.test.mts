@@ -150,6 +150,9 @@ describe('Models → Engine panel', () => {
       }
       if (url === '/api/models/llama-runtime') return json(UPGRADE_RUNTIME);
       if (url === '/api/models/serve') return json({ serves: [] });
+      if (url === '/api/models/engines') return json({
+        default: 'auto', engines: [{ id: 'llama-cpp', installed: true }], splash: { supported: false },
+      });
       if (url === '/api/servers') return json({ servers: [MLX_UNSUPPORTED] });
       throw new Error(`unexpected fetch: ${method} ${url}`);
     }) as typeof fetch;
@@ -210,14 +213,14 @@ describe('Models → Engine panel', () => {
     assert.deepEqual(opened, ['https://developer.nvidia.com/cuda-downloads']);
   });
 
-  test('shows the MLX unsupported reason with no Install button', async () => {
+  test('offers only Automatic and llama.cpp on Windows', async () => {
     const { mountEngineSection } = await import('../../src/ui/models/engine-panel.ts');
     await mountEngineSection();
 
-    const mlx = document.getElementById('modelsEngineMlx');
-    assert.ok(mlx);
-    assert.equal(mlx.querySelector('[data-server-install="mlx-lm"]'), null);
-    assert.match(mlx.querySelector('[data-server-install-reason="mlx-lm"]')?.textContent ?? '', /Apple Silicon/);
+    assert.equal(document.getElementById('modelsEngineMlx'), null);
+    assert.equal(document.getElementById('modelsEngineSplash'), null);
+    assert.equal(document.querySelectorAll('#modelsEngineDefault input').length, 2);
+    assert.ok(document.querySelector('#modelsDefaultEngine-auto:checked'));
   });
 
   test('selecting a built fork makes it active', async () => {

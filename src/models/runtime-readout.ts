@@ -8,6 +8,7 @@
 
 import type { ServeActivity, ServeActivitySlot } from './api-client';
 import { overlayMatchesActivity, type InFlightPromptOverlay } from './in-flight-prompt';
+import { formatBytes } from '../lib/format-bytes.mjs';
 import { localModelPhase, type LocalModelPhase } from './local-model-phase';
 
 export type RuntimePhase = LocalModelPhase['phase'];
@@ -51,8 +52,10 @@ export function runtimeNow(activity: ServeActivity | undefined, overlay: InFligh
     let detail: string | null = null;
     if (overlay && overlayMatchesActivity(activity, overlay) && overlay.total > 0) detail = `${formatTokens(overlay.processed)} of ${formatTokens(overlay.total)}`;
     else {
-      const processed = activity.slots.find((slot) => slot.state === 'prompt')?.promptProcessed;
-      if (processed) detail = `${formatTokens(processed)} tokens`;
+      const slot = activity.slots.find((row) => row.state === 'prompt');
+      if (slot?.promptProcessed) {
+        detail = slot.promptTotal ? `${formatTokens(slot.promptProcessed)} of ${formatTokens(slot.promptTotal)}` : `${formatTokens(slot.promptProcessed)} tokens`;
+      }
     }
     return { phase, label: percent == null ? 'Reading prompt' : `Reading prompt ${percent}%`, rate: positiveRate(rate), detail, progress };
   }
@@ -184,9 +187,46 @@ export function lastRequestFigures(activity: ServeActivity | undefined): { finis
     figures: [
       { label: 'Prompt', value: formatTokS(last.promptTokS) ?? dash },
       { label: 'Generation', value: formatTokS(last.decodeTokS) ?? dash },
+      ...(last.firstTokenMs ? [{ label: 'First token', value: formatMs(last.firstTokenMs) }] : []),
       ...requestTokenFigures(total, last.cachedTokens, last.outputTokens, last.promptTokens),
+      ...(last.draftTokens ? [{ label: 'Draft acceptance', value: `${Math.round(((last.acceptedTokens ?? 0) / last.draftTokens) * 100)}%` }] : []),
     ],
   };
+}
+
+/** `240 ms`, `1.8 s`. */
+export function formatMs(ms: number): string {
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+const words = (state: string): string => state.replace(/_/g, ' ').replace(/^./, (letter) => letter.toUpperCase());
+
+/** Memory and heat, from runtimes that report them. */
+export function engineFigures(activity: ServeActivity | undefined): RuntimeFigure[] | null {
+  const engine = activity?.available ? activity.engine : null;
+  if (!engine) return null;
+  const figures: RuntimeFigure[] = [];
+  if (engine.footprintBytes) {
+    figures.push({ label: 'Memory in use', value: formatBytes(engine.footprintBytes), note: engine.memoryLimitBytes ? `of ${formatBytes(engine.memoryLimitBytes)} allowed` : undefined });
+  }
+  figures.push({ label: 'Memory pressure', value: words(engine.memoryPressure) }, { label: 'Temperature', value: engine.thermalState === 'nominal' ? 'Normal' : words(engine.thermalState) });
+  if (engine.expertStreaming) {
+    const { residentExperts, totalExperts, decodeHitRate, readBytes } = engine.expertStreaming;
+    figures.push({ label: 'Experts in memory', value: totalExperts ? `${Math.round((residentExperts / totalExperts) * 100)}%` : dash, note: decodeHitRate != null ? `${Math.round(decodeHitRate * 100)}% found there` : undefined });
+    if (readBytes) figures.push({ label: 'Experts read from disk', value: formatBytes(readBytes) });
+  }
+  return figures;
+}
+
+/** The one thing about the machine worth saying now, or null. */
+export function engineNotice(activity: ServeActivity | undefined): string | null {
+  const engine = activity?.available ? activity.engine : null;
+  if (!engine) return null;
+  if (engine.recovering) return 'The engine is restarting after an error. Requests continue in a moment.';
+  if (engine.thermalState === 'serious' || engine.thermalState === 'critical') return 'This Mac is hot, so replies are slower until it cools down.';
+  if (engine.memoryPressure !== 'normal') return 'Memory is running low. Close other apps or eject a model to keep replies fast.';
+  if (engine.weightsReleased) return 'Unloaded while idle. Your next message loads the model again.';
+  return null;
 }
 
 /** Averages and totals since the runtime loaded; null when the runtime cannot say. */

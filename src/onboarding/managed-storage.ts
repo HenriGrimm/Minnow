@@ -1,5 +1,6 @@
 import { fetchCachedModels, fetchModelsConfig, saveModelsConfig } from '../models/api-client';
 import { buildLibrary, type LibraryModel } from '../models/library';
+import { fetchHardware } from '../models/hardware-client';
 import { openWorkspaceFolderPicker } from '../ui/workspace-folder-picker';
 import { el } from './ui-helpers';
 
@@ -46,8 +47,11 @@ export function mountManagedStorage(
         const config = await fetchModelsConfig();
         await saveModelsConfig({ modelDirs: [...new Set([...config.modelDirs, path.trim()])] });
       }
-      const models = (await buildLibrary(await fetchCachedModels())).filter(model =>
-        model.format === 'GGUF' && model.path && !model.incomplete);
+      const library = await buildLibrary(await fetchCachedModels());
+      const metal = library.some(model => model.format === 'MLX') &&
+        (await fetchHardware().catch(() => null))?.backend === 'metal';
+      const models = library.filter(model =>
+        (model.format === 'GGUF' || (metal && model.format === 'MLX')) && model.path && !model.incomplete);
       if (!active || current !== generation) return;
       list.replaceChildren();
       for (const model of models) {
@@ -63,7 +67,7 @@ export function mountManagedStorage(
         list.append(button);
       }
       status.textContent = models.length ? `${models.length} model${models.length === 1 ? '' : 's'} found. Choose one to start.`
-        : 'No complete GGUF models found. Choose another folder or download a model below.';
+        : 'No compatible models found. Choose another folder or download a model below.';
     } catch (error) {
       if (active) status.textContent = error instanceof Error ? error.message : 'Could not scan this folder. Try again.';
     } finally {

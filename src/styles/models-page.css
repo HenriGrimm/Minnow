@@ -2064,11 +2064,75 @@ html:not(.minnow-os-enabled) .models-page.is-open {
   color: var(--mn-fg-muted);
 }
 
+dialog.models-dialog {
+  margin: auto;
+  color: var(--mn-fg);
+}
+
+dialog.models-dialog::backdrop {
+  background: oklch(0% 0 0 / 0.55);
+}
+
 .models-dialog__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-end;
   margin-top: 18px;
+}
+
+/* ---------------------------------------------------------------- engine */
+
+.models-cost {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+.models-cost__row {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.models-cost dt {
+  color: var(--mn-fg-muted);
+}
+
+.models-cost dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.models-cost__row--total {
+  padding-top: 6px;
+  border-top: 1px solid var(--mn-border);
+}
+
+.models-cost__row--total dt {
+  font-weight: 600;
+  color: var(--mn-fg);
+}
+
+.discover-engine {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: var(--mn-type-sm);
+}
+
+.discover-engine.is-accelerated,
+.models-row__engine.is-accelerated,
+.models-details__engine.is-accelerated {
+  color: var(--mn-accent-ink);
+}
+
+.discover-transfer__error.is-note {
+  color: var(--mn-fg-muted);
 }
 
 /* ------------------------------------------------------------ responsive */

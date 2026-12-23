@@ -17,7 +17,7 @@ const HOST_LOGOS: Record<string, string> = {
 
 /** Resolve connection brands independently of the models they serve. */
 export function providerLogoId(provider: Pick<ProviderPublic, 'id' | 'label' | 'baseUrl' | 'apiKind'> & { agentCli?: ProviderPublic['agentCli'] }): string | null {
-  if (provider.id === 'llama-cpp-local' || provider.id === 'mlx-lm-local') return 'minnow';
+  if (provider.id === 'llama-cpp-local' || provider.id === 'mlx-lm-local' || provider.id === 'splash-local') return 'minnow';
   if (provider.apiKind === 'agent-cli-v1') {
     const kind = provider.agentCli?.kind ?? provider.id.replace(/-cli$/, '');
     if (kind === 'codex') return 'openai';

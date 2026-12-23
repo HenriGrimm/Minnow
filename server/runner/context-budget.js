@@ -5,7 +5,7 @@ import {
   estimateImageUrlsTokens
 } from "./token-estimate-core.js";
 import { isToolImageFollowUpMessage } from "./tool-image-follow-up.js";
-import { LLAMA_CPP_LOCAL_PROVIDER_ID, MLX_LM_LOCAL_PROVIDER_ID } from "./provider-ids.js";
+import { LLAMA_CPP_LOCAL_PROVIDER_ID, MLX_LM_LOCAL_PROVIDER_ID, SPLASH_LOCAL_PROVIDER_ID } from "./provider-ids.js";
 import { isRealUserRow, isSummaryOnlyRow } from "./compaction/segment.js";
 import { compactMessages, formatCompactionStatus, resolveCompactionConfig } from "./compaction/index.js";
 const DEFAULT_CONTEXT_ENFORCEMENT_POLICY = "compact";
@@ -150,7 +150,7 @@ function resolveContextBudget(params) {
   return { effectiveLimit, modelLimit, policy, reservedTokens };
 }
 function isLocalKvCacheProvider(providerId) {
-  return providerId === LLAMA_CPP_LOCAL_PROVIDER_ID || providerId === MLX_LM_LOCAL_PROVIDER_ID;
+  return providerId === LLAMA_CPP_LOCAL_PROVIDER_ID || providerId === MLX_LM_LOCAL_PROVIDER_ID || providerId === SPLASH_LOCAL_PROVIDER_ID;
 }
 /**
  * Tokens llama.cpp / mlx can spend on n_predict given the live prompt.

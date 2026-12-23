@@ -136,7 +136,7 @@ const MAX_BYTES_PER_MS = 20_000_000;
  * @returns {{ key: string, label: string, floor: number, ceiling: number }}
  */
 export function matchLoadPhase(text, runtime) {
-  if (runtime === 'mlx-lm') {
+  if (runtime === 'mlx-lm' || runtime === 'splash') {
     return {
       key: MLX_LOAD_PHASE.key,
       label: MLX_LOAD_PHASE.label,

@@ -5,8 +5,15 @@ import {
   clearHardwareCacheForTests,
   detectHardware,
   groupGpus,
+  parseMacAvailableBytes,
 } from '../../server/system/hardware.js';
 import { parseNvidiaSmiGpu } from '../../server/system/vram.js';
+
+test('Mac fit includes reclaimable pages without counting wired or compressed memory', () => {
+  const vm = 'page size of 16384 bytes\nPages wired down: 12.\nPages occupied by compressor: 10.\nAnonymous pages: 50.\nPages purgeable: 2.';
+  assert.equal(parseMacAvailableBytes(vm, 100 * 16384), 30 * 16384);
+  assert.equal(parseMacAvailableBytes('', 100 * 16384), null);
+});
 
 describe('parseNvidiaSmiGpu', () => {
   test('parses discrete GPU rows', () => {

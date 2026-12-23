@@ -13,6 +13,7 @@ import {
 import {
   findLiveLlamaCppServeForModel,
   findLiveMlxServeForModel,
+  findLiveSplashServeForModel,
   listServes,
 } from '../models/serve.js';
 import { MODEL_LOAD_TIMEOUT_MS } from '../models/timeouts.js';
@@ -38,6 +39,7 @@ let testDeps = null;
  * @property {() => object[]} [listGenerationStates]
  * @property {(id: string) => Promise<object | null>} [findLiveLlamaCppServe]
  * @property {(id: string) => Promise<object | null>} [findLiveMlxServe]
+ * @property {(id: string) => Promise<object | null>} [findLiveSplashServe]
  * @property {(binding: object) => Promise<{ providerId: string, id: string }>} [resolveBinding]
  * @property {(providerId: string, modelId: string) => Promise<string | null>} [resolveLibraryId]
  * @property {() => number} [now]
@@ -77,6 +79,7 @@ function mergeDeps(explicit = {}) {
     listGenerationStates: overlay.listGenerationStates ?? listGenerationStates,
     findLiveLlamaCppServe: overlay.findLiveLlamaCppServe ?? findLiveLlamaCppServeForModel,
     findLiveMlxServe: overlay.findLiveMlxServe ?? findLiveMlxServeForModel,
+    findLiveSplashServe: overlay.findLiveSplashServe ?? findLiveSplashServeForModel,
     resolveBinding: overlay.resolveBinding ?? resolveLibraryAttemptBinding,
     resolveLibraryId: overlay.resolveLibraryId ?? resolveLibraryIdForProviderModel,
     now: overlay.now ?? Date.now,
@@ -172,7 +175,8 @@ function setPhase(libraryId, phase, onPhase) {
 async function pickLiveServe(libraryId, deps) {
   const llama = await deps.findLiveLlamaCppServe(libraryId);
   const mlx = await deps.findLiveMlxServe(libraryId);
-  const direct = [llama, mlx].find((row) => row?.status === 'running') || llama || mlx || null;
+  const splash = await deps.findLiveSplashServe(libraryId);
+  const direct = [splash, llama, mlx].find((row) => row?.status === 'running') || splash || llama || mlx || null;
   if (direct) return direct;
   const serves = await deps.listServes();
   return (Array.isArray(serves) ? serves : []).find(
@@ -187,7 +191,7 @@ async function otherLocalServesBusy(libraryId, deps) {
     (row) =>
       row &&
       isLiveStatus(row.status) &&
-      (row.runtime === 'llama-cpp' || row.runtime === 'mlx-lm') &&
+      (row.runtime === 'llama-cpp' || row.runtime === 'mlx-lm' || row.runtime === 'splash') &&
       !serveMatchesLibrary(row, libraryId),
   );
   return others.some(

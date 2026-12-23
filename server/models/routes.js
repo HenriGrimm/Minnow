@@ -36,6 +36,8 @@ import {
 import { cancelForkBuild, startForkBuild, subscribeForkBuild, uninstallFork } from './llama-fork-build.js';
 import { getForkDef } from './llama-forks-catalog.js';
 import { createEngineUpdates } from './engine-updates.js';
+import { handleEngineRequest } from './engine-routes.js';
+import { removeUnusedAssistants } from './splash/cleanup.js';
 import { getRequestIngress } from '../network/ingress.js';
 import { handleAgentCliModelsRequest } from './agent-cli-middleware.js';
 import { isLibraryModelBinding, resolveLibraryAttemptBinding } from './library-binding.js';
@@ -175,7 +177,7 @@ export async function handleModelsRequest(req, res, pathname) {
 
   if (await handleAgentCliModelsRequest(req, res, pathname)) return true;
 
-  const update = pathname.match(/^\/api\/models\/engines\/(mlx-lm|mlx-vlm|llama-cpp)\/update$/);
+  const update = pathname.match(/^\/api\/models\/engines\/(splash|mlx-lm|mlx-vlm|llama-cpp)\/update$/);
   if (pathname === '/api/models/engines/updates' || update) {
     res.setHeader('Cache-Control', 'no-store');
     if (getRequestIngress(req) !== 'loopback' || (req.minnowAuth && req.minnowAuth.kind !== 'host')) {
@@ -192,6 +194,8 @@ export async function handleModelsRequest(req, res, pathname) {
     }
     return true;
   }
+
+  if (await handleEngineRequest(req, res, pathname, readJsonBody)) return true;
 
   if (pathname === '/api/models/ping' && req.method === 'GET') {
     sendJson(res, 200, { ok: true });
@@ -291,6 +295,10 @@ export async function handleModelsRequest(req, res, pathname) {
   if (pathname === '/api/models/download' && req.method === 'POST') {
     try {
       const body = await readJsonBody(req);
+      if (body.accelerate === true && (getRequestIngress(req) !== 'loopback' || (req.minnowAuth && req.minnowAuth.kind !== 'host'))) {
+        sendJson(res, 403, { error: 'Set up acceleration on the computer running Minnow.' });
+        return true;
+      }
       const job = await startDownload(body);
       sendJson(res, 200, { job });
     } catch (err) {
@@ -348,7 +356,12 @@ export async function handleModelsRequest(req, res, pathname) {
   if (pathname === '/api/models/library' && req.method === 'DELETE') {
     try {
       const body = await readJsonBody(req);
-      sendJson(res, 200, await deleteLibraryModel(body.libraryId, body.modelPath));
+      const deleted = await deleteLibraryModel(body.libraryId, body.modelPath);
+      const assistants = await removeUnusedAssistants().catch((err) => {
+        console.warn('[splash] unused assistants were not removed:', err.message);
+        return { removed: [], freedBytes: 0 };
+      });
+      sendJson(res, 200, { ...deleted, assistants });
     } catch (err) {
       sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
     }

@@ -33,7 +33,7 @@ import {
   runCapabilityProbeForProvider,
 } from './model-capabilities';
 import { getCachedProviderList } from './store';
-import { LLAMA_CPP_LOCAL_PROVIDER_ID, MLX_LM_LOCAL_PROVIDER_ID } from './types';
+import { LLAMA_CPP_LOCAL_PROVIDER_ID, MLX_LM_LOCAL_PROVIDER_ID, SPLASH_LOCAL_PROVIDER_ID } from './types';
 
 export type FirstLoadProbeRunner = typeof runCapabilityProbeForProvider;
 
@@ -136,7 +136,7 @@ export function modelNeedsFirstLoadCapabilityProbe(row: LmModelRecord): boolean 
 
 /**
  * Map a picker row to the provider the HTTP probe actually talks to.
- * My Models ids are synthetic; llama.cpp / mlx serve under their runtime provider.
+ * Use the ID reported by the live runtime, not the library's format fallback.
  */
 export function resolveFirstLoadProbeTarget(
   providerId: string,
@@ -146,6 +146,8 @@ export function resolveFirstLoadProbeTarget(
   const mid = modelId.trim();
   if (!pid || !mid) return { providerId: pid, modelId: mid };
   if (pid === LIBRARY_MODEL_PROVIDER_ID) {
+    const live = modelCache.get(encodeModelSelectKey(pid, mid))?.servedBinding;
+    if (live) return live;
     return { providerId: resolveUpstreamProviderId(pid, mid), modelId: mid };
   }
   return { providerId: pid, modelId: mid };
@@ -160,7 +162,7 @@ export function isLocalRuntimeFirstLoadCandidate(
   lmStudioProviderIds: Set<string>,
 ): boolean {
   if (providerId === LIBRARY_MODEL_PROVIDER_ID) return true;
-  if (providerId === LLAMA_CPP_LOCAL_PROVIDER_ID) return true;
+  if (providerId === LLAMA_CPP_LOCAL_PROVIDER_ID || providerId === SPLASH_LOCAL_PROVIDER_ID) return true;
   return lmStudioProviderIds.has(providerId);
 }
 

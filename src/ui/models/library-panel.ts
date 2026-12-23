@@ -37,8 +37,10 @@ import {
 } from './dom';
 import { settingsFor, showModelInInspector } from './inspector';
 import { ensureRuntimeForModel } from './runtime-install-prompt';
+import { engineSummary } from './engine-cost';
 import {
   getModelsState,
+  engineForModel,
   deleteModel,
   isDeletingModel,
   loadForModel,
@@ -462,7 +464,10 @@ function renderGroupRow(
   for (const capability of [...new Set(active.capabilities.map(capabilityLabel))].slice(0, 2)) {
     details.appendChild(el('span', 'models-row__capability', capability));
   }
-  const subtitle = el('span', 'models-row__graphite-summary', [active.publisher, active.arch].filter(Boolean).join(' · ') || active.repoId);
+  const resolution = engineForModel(active);
+  const engine = engineSummary(resolution);
+  if (engine) details.appendChild(el('span', `models-row__engine${resolution?.engine === 'splash' ? ' is-accelerated' : ''}`, engine));
+  const subtitle = el('span', 'models-row__graphite-summary', [engine ?? active.arch, active.publisher].filter(Boolean).join(' · ') || active.repoId);
   subtitle.title = active.repoId;
   identityMain.append(nameLine, repo, details, subtitle);
   row.appendChild(identity);
@@ -613,6 +618,7 @@ export function render(): void {
   host.classList.add('models-library');
   const nextKey = JSON.stringify({
     library: state.library,
+    engines: [...state.engines].map(([id, resolution]) => [id, resolution.engine]),
     serves: state.serves.map((serve) => ({
       id: serve.id,
       status: serve.status,
@@ -666,8 +672,8 @@ export function render(): void {
   if (!installable.length) {
     const hiddenFormatsBody =
       state.hardware?.backend === 'metal'
-        ? 'This list shows GGUF weights Minnow can serve with llama-server, plus MLX repos it can serve with mlx-lm. Plain SafeTensors, Ollama-managed models, and other formats are hidden.'
-        : 'This list only shows GGUF weights Minnow can serve with llama-server. SafeTensors, MLX, Ollama-managed models, and other formats are hidden.';
+        ? 'This list shows GGUF and MLX models. Plain SafeTensors, Ollama-managed models, and other formats are hidden.'
+        : 'This list shows GGUF models. SafeTensors, MLX, Ollama-managed models, and other formats are hidden.';
     host.replaceChildren(
       heading,
       emptyState({

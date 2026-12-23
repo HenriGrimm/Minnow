@@ -7,6 +7,7 @@ import { getInstallStatus as getMlxInstallStatus, isMlxSupported } from '../serv
 import { runProcess } from '../process-runner.js';
 import { isLlamaRuntimeInstallable, resolveLlamaServer, getInstalledLlamaVariant } from './llama-runtime.js';
 import { isGpuCapableVariant } from './llama-variant.js';
+import { getSplashStatus } from './splash/runtime.js';
 
 /**
  * @param {string} cmd
@@ -54,8 +55,10 @@ export async function detectRuntimes() {
   const installable = isLlamaRuntimeInstallable();
   const variant = await getInstalledLlamaVariant();
   const mlxSupported = isMlxSupported();
+  const splash = await getSplashStatus();
 
   return {
+    splash: { available: splash.supported, installed: splash.installed, installable: splash.supported, damaged: splash.damaged, version: splash.version, reason: splash.reason },
     mlxLm: {
       available: mlxSupported,
       installed: mlxStatus.installed === true,

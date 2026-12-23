@@ -26,7 +26,8 @@ import { buildSamplerFieldInputs } from '../settings-sampler-fields';
 import { launchValidationError, migrateManualDraft, settingsForDraft } from './inspector-launch';
 import { renderLoadConsole } from './load-console';
 import type { LibraryModel } from '../../models/library';
-import { defaultEngineFor, enginesForModel } from '../../models/engine-support';
+import { ENGINE_LABELS, type EngineChoice } from '../../models/engine-ids.mjs';
+import type { SplashSettings } from '../../models/splash-settings.mjs';
 import { setStatus } from '../status';
 import {
   chip,
@@ -42,12 +43,15 @@ import { closeLoadSettingsPopover, openLoadSettingsPopover } from './load-settin
 import { createLoadSettingsLayout } from './load-settings-layout';
 import { appendInspectorConnection, appendInspectorOverview, inspectorDisclosure, inspectorEmpty, inspectorHead } from './inspector-details';
 import { ensureRuntimeForModel } from './runtime-install-prompt';
+import { renderSplashLoadSettings } from './splash-load-settings';
 import { serveFailureBlock } from './serve-failure-view';
 import {
   getInspectedServe,
   getModelsState,
   getSelectedModel,
   loadModel,
+  engineForModel,
+  refreshEngines,
   type LoadProgress,
   selectModel,
   selectServe,
@@ -240,13 +244,71 @@ function persistDraft(model: LibraryModel, next: LlamaServeSettings): void {
         libraryId: model.id,
         settings: {
           engine: saved?.engine,
+          splash: saved?.splash,
           lastLoadMs: saved?.lastLoadMs,
           lastWeightsBytes: saved?.lastWeightsBytes,
           ...payload,
         },
-      }).catch(() => undefined);
+        // A setting only llama.cpp has can change which engine Automatic picks.
+      }).then(() => refreshEngines([model.id])).catch(() => undefined);
     }, LAUNCH_SAVE_DEBOUNCE_MS),
   );
+}
+
+/** Save part of a model's launch row now, keeping the rest. */
+async function saveLaunchPatch(model: LibraryModel, patch: { engine?: EngineChoice; splash?: SplashSettings }): Promise<void> {
+  const { engine: savedEngine, ...saved } = getLibraryLaunchSettingsForId(model.id) ?? {};
+  const engine = 'engine' in patch ? (patch.engine === 'auto' ? undefined : patch.engine) : savedEngine;
+  await saveLibraryLaunchSettings({
+    libraryId: model.id,
+    settings: { ...saved, engine, ...('splash' in patch ? { splash: patch.splash } : {}) },
+  });
+  render();
+  await refreshEngines([model.id]);
+}
+
+/** Which engine this model uses, and why. */
+function renderEngineChoice(model: LibraryModel, host: HTMLElement): void {
+  const resolution = engineForModel(model);
+  const saved = getLibraryLaunchSettingsForId(model.id)?.engine as EngineChoice | undefined;
+  const field = el('label', 'models-field');
+  const select = el('select', 'models-field__input') as HTMLSelectElement;
+  select.id = 'modelsLoadEngine';
+  const format = model.format === 'MLX' ? 'mlx-lm' : 'llama-cpp';
+  const splashHere = getModelsState().runtimes?.splash?.available === true;
+  const add = (value: EngineChoice, label: string, disabled = false): void => {
+    const option = el('option', undefined, label);
+    option.value = value;
+    option.disabled = disabled;
+    select.append(option);
+  };
+  add('auto', 'Automatic (Recommended)');
+  if (splashHere) {
+    const refused = resolution?.splash.state === 'unsupported';
+    add('splash', refused ? 'Splash (not for this model)' : 'Splash', refused && saved !== 'splash');
+  }
+  add(format, ENGINE_LABELS[format]);
+  select.value = saved && [...select.options].some((option) => option.value === saved) ? saved : 'auto';
+  select.addEventListener('change', () => {
+    void saveLaunchPatch(model, { engine: select.value as EngineChoice }).catch((err: unknown) => {
+      setStatus('err', err instanceof Error ? err.message : 'Could not change the engine');
+    });
+  });
+  field.append(el('span', 'models-field__label', 'Inference engine'), select);
+  host.replaceChildren(field);
+  if (!resolution) return;
+  // Splash's own sentence already names it.
+  const using = resolution.requested === 'auto' && resolution.engine && resolution.engine !== 'splash' ? `Uses ${ENGINE_LABELS[resolution.engine]}. ` : '';
+  const note = el('p', `models-load-popover__engine-note${resolution.engine ? '' : ' is-warning'}`, `${using}${resolution.reason}`);
+  note.id = 'modelsLoadEngineNote';
+  select.setAttribute('aria-describedby', note.id);
+  host.append(note);
+  if (!resolution.engine) {
+    const back = el('button', 'lc-link', 'Use Automatic');
+    back.type = 'button';
+    back.addEventListener('click', () => void saveLaunchPatch(model, { engine: 'auto' }));
+    note.append(' ', back);
+  }
 }
 
 /** Load time predicted from the last successful load, in ms; `null` before the first. */
@@ -312,12 +374,29 @@ function renderLoadTab(model: LibraryModel, body: HTMLElement, chrome: LoadChrom
     tabsHost: chrome.tabsHost,
     advancedBadge: chrome.tabCount,
   });
+  renderEngineChoice(model, chrome.engineHost);
   const serve = serveForModel(model);
   const load = getModelsState().loads.find((l) => l.modelId === model.id && !l.error);
   if (load) basic.appendChild(loadProgressBlock(load));
   else if (serve && (serve.status === 'error' || serve.status === 'crashed')) {
     const failure = serveFailureBlock(serve);
     if (failure) basic.appendChild(failure);
+  }
+
+  const resolution = engineForModel(model);
+  if (resolution?.engine === 'splash') {
+    renderSplashLoadSettings({
+      resolution,
+      settings: getLibraryLaunchSettingsForId(model.id)?.splash ?? {},
+      onChange: (next) => {
+        void saveLaunchPatch(model, { splash: Object.keys(next).length ? next : undefined }).catch((err: unknown) => {
+          setStatus('err', err instanceof Error ? err.message : 'Could not save load settings');
+        });
+      },
+      serve,
+      onReload: serve?.status === 'running' ? () => reloadServe(serve, model) : undefined,
+    }, basic, advanced);
+    return;
   }
 
   if (model.format === 'MLX') {
@@ -353,16 +432,7 @@ function renderLoadTab(model: LibraryModel, body: HTMLElement, chrome: LoadChrom
       footerNote: chrome.footerNote,
       resetButton: chrome.resetButton,
       onReload: serve?.status === 'running'
-        ? () => {
-            void (async () => {
-              try {
-                await unloadServe(serve.id);
-                await loadModel(model, { ...settingsFor(model) });
-              } catch (err) {
-                setStatus('err', err instanceof Error ? err.message : 'Reload failed');
-              }
-            })();
-          }
+        ? () => reloadServe(serve, model)
         : undefined,
     },
     basic,
@@ -370,6 +440,19 @@ function renderLoadTab(model: LibraryModel, body: HTMLElement, chrome: LoadChrom
   );
   const range = basic.querySelector<HTMLInputElement>('input[type="range"]');
   if (range) bindLaunchRangeLifecycle(range);
+}
+
+/** Load a running model again, so that changed settings apply. */
+function reloadServe(serve: ServeRecord, model: LibraryModel): void {
+  void (async () => {
+    try {
+      if (!await ensureRuntimeForModel(model)) return;
+      await unloadServe(serve.id);
+      await loadModel(model, { ...settingsFor(model) });
+    } catch (err) {
+      setStatus('err', err instanceof Error ? err.message : 'Reload failed');
+    }
+  })();
 }
 
 /** A load in progress: its phase, a real percentage when the server reports one, and the ETA. */
@@ -489,11 +572,37 @@ function appendMlxLoadedWithBlock(
   body.appendChild(block);
 }
 
+/** What a Splash session runs with, as its server reported it. */
+function appendSplashLoadedWithBlock(body: HTMLElement, serve: ServeRecord): void {
+  const settings = serve.splashSettings;
+  const block = el('section', 'models-inspector__block');
+  block.appendChild(el('h3', 'models-block__label', 'Loaded with'));
+  if (!settings) {
+    block.appendChild(el('p', 'models-muted', 'No settings were recorded for this session.'));
+    body.appendChild(block);
+    return;
+  }
+  const list = el('dl', 'models-info-list');
+  list.append(
+    infoRow('Splash', settings.version ?? '—'),
+    infoRow('Model family', settings.family ?? '—'),
+    infoRow('Assistant', settings.assistant?.split('/').pop() ?? '—'),
+    infoRow('Context', settings.context ? `${settings.context.toLocaleString('en-US')} tokens` : '—'),
+    infoRow('Context memory', (settings.kv_format ?? '—').toUpperCase()),
+    infoRow('Images', settings.vision ? 'On' : 'Off'),
+    infoRow('Requests at once', String(settings.concurrent ?? 1)),
+  );
+  block.appendChild(list);
+  body.appendChild(block);
+}
+
 function appendRuntimeSnapshot(body: HTMLElement, serve: ServeRecord, model: LibraryModel | null): void {
   const details = inspectorDisclosure(`${serve.id}:runtime`, 'Runtime snapshot');
   details.appendChild(el('p', 'models-details__help', 'Values used for this session. Load settings apply the next time you load the model.'));
   if (serve.runtime === 'mlx-lm') {
     appendMlxLoadedWithBlock(details, serve, model);
+  } else if (serve.runtime === 'splash') {
+    appendSplashLoadedWithBlock(details, serve);
   } else {
     appendLoadedWithBlock(
       details,
@@ -641,7 +750,8 @@ function renderFooter(model: LibraryModel, footer: HTMLElement): void {
 
   if (!model.servable) return;
 
-  const blocked = model.format === 'GGUF' ? launchValidationError(draftFor(model.id), mtpCapable(model)) : null;
+  const blocked = model.format === 'GGUF' && engineForModel(model)?.engine !== 'splash'
+    ? launchValidationError(draftFor(model.id), mtpCapable(model)) : null;
   if (blocked) {
     footer.appendChild(el('p', 'models-hint models-hint--warning', blocked));
   }
@@ -737,8 +847,11 @@ export function render(): void {
       draftSettings.delete(model.id);
       const saved = getLibraryLaunchSettingsForId(model.id);
       defaults.disabled = true;
-      void saveLibraryLaunchSettings({ libraryId: model.id, settings: { engine: saved?.engine, lastLoadMs: saved?.lastLoadMs, lastWeightsBytes: saved?.lastWeightsBytes } })
-        .then(() => render())
+      const settings = engineForModel(model)?.engine === 'splash'
+        ? { ...saved, splash: undefined }
+        : { engine: saved?.engine, splash: saved?.splash, lastLoadMs: saved?.lastLoadMs, lastWeightsBytes: saved?.lastWeightsBytes };
+      void saveLibraryLaunchSettings({ libraryId: model.id, settings })
+        .then(() => { render(); return refreshEngines([model.id]); })
         .catch((err: unknown) => {
           setStatus('err', err instanceof Error ? err.message : 'Could not restore defaults');
           defaults.disabled = false;
@@ -866,6 +979,7 @@ function inspectorServeView(serve: ServeRecord | undefined): object | undefined 
     baseUrl: serve.baseUrl,
     llamaSettings: serve.llamaSettings,
     mlxSettings: serve.mlxSettings,
+    splashSettings: serve.splashSettings,
     failure: serve.failure,
     error: serve.error,
     exitCode: serve.exitCode,
@@ -878,6 +992,7 @@ function storeRenderKey(): string {
   const model = getSelectedModel();
   return JSON.stringify({
     model,
+    engine: model ? engineForModel(model) : undefined,
     selectedServeId: state.selectedServeId,
     inspectedServe: inspectorServeView(getInspectedServe()),
     modelServe: inspectorServeView(model ? serveForModel(model) : undefined),

@@ -5,9 +5,19 @@ Open **Models** from the command palette. To connect a provider for the first ti
 ## Download, load, and unload a local model
 
 1. In **Discover**, pick a recommendation or search Hugging Face, then choose **View model**. Discover selects one GGUF download based on your hardware and context size. Choose **Show all quants** to compare variants. A checkmark means the variant fits the estimated memory budget. On Apple Silicon, you can also search for MLX snapshots.
-2. Download the variant and watch its progress in the download shelf. To use an existing model file, add its folder in **Storage** and check **My models**.
-3. In **My models**, open the model's **Load settings**. Auto picks the context, memory detail and GPU placement for your hardware, so you can select **Load model** without changing anything.
+2. Review the size, memory estimate and any extra downloads. Choose **Download** and watch the download shelf. Already have the weights? Add their folder in **Storage** instead. Minnow reads them in place.
+3. In **My models**, choose **Load**. Leave the engine on **Automatic (Recommended)**. If a required component is missing, Minnow asks before downloading it. No local provider setup is needed.
 4. Open **Local server** to see whether the runtime is starting or ready and to inspect logs. Select the ready model in the composer. Use **Eject** to free its memory.
+
+### How Automatic chooses an engine
+
+On an M3 or newer Mac with macOS 26.4 or later, Minnow prefers Splash when the model passes its checks. Splash runs both GGUF and compatible MLX checkpoints directly. Its assistant is a separate download shared by models that need it. It drafts tokens for the main model to check. You don't need to choose a draft model or install MLX to use Splash.
+
+For other GGUF files, Minnow uses llama.cpp. On Apple silicon, an MLX checkpoint that Splash can't run can use the optional MLX runtime. On Windows, use GGUF with llama.cpp. Minnow doesn't convert weights or switch to a different quantization.
+
+Choose a default in **Models → Engine**, or open one model's **Load settings** to override it. A custom llama.cpp build or llama.cpp-specific tuning keeps that model on llama.cpp under Automatic. If a manual choice can't load a checkpoint, check the reason and select **Automatic** or the suggested engine. Eject and reload to apply changes.
+
+With Splash, **Balanced**, **Quality** and **Performance** change how the model runs, not its weights. **Custom** lets you adjust cache precision and draft checking. Longer contexts and more simultaneous requests can require more memory. Under **Advanced**, prompt reuse stays within a chat by default. Sharing allows identical prefixes to be reused across chats. Disk caching writes prompt data to local storage. Idle unload releases the weights; the next message reloads them.
 
 ### Local server
 
@@ -16,6 +26,7 @@ Open **Models** from the command palette. To connect a provider for the first ti
 - The live reading says whether the model is **Reading prompt** or **Generating** and gives the speed of that phase. Prompt speed runs far higher than generation speed, so the trace below plots generation speed only. While a chat in Minnow is reading its prompt, the reading also shows how far through the prompt it is.
 - **Slots** lists each llama.cpp slot: what it is doing, its speed, and how much of its context it holds. Idle slots keep their last conversation cached, so a slot can be idle and still nearly full. A slot near its context limit turns amber. A queued count means every slot is busy and requests are waiting.
 - **Last request** gives the prompt and generation speeds, token counts, and **Cache hit rate** for the most recently finished request.
+- With Splash, **First token** includes time waiting for generation to start. **Draft acceptance** is the share of proposed tokens the main model accepted. Rejected tokens don't count as output. **Memory and health** shows the engine footprint, memory pressure, thermal state and any expert streaming.
 - **Since load** shows averages and totals for this model. **Cache hit rate** is the percentage of prompt tokens reused from cache. Longer prompts carry more weight. Minnow uses the runtime's cumulative counts, including requests that finish between updates. The rate shows a request count when available, or **all prompts** when only token totals are available. On runtimes without cumulative cache counts, **sampled** means the rate covers only the requests Minnow observed with both token counts. Reloading the model starts a new average.
 - **Connection** has the base URL and model id for other tools on this computer, the supported endpoints, and a ready-to-paste cURL request. **Launch settings** lists what the runtime started with; the sliders button opens the full settings.
 
@@ -53,9 +64,11 @@ A model served by another app, such as LM Studio or Ollama, uses that server's f
 
 ## Update a model engine
 
-Open **Settings → Updates** on the computer running Minnow and choose **Check for updates**. Under **Model engines**, select **Update** beside MLX or llama.cpp. Eject models using that engine first. If MLX is still running, stop it in **Models → Engine**. Reload the model after the update.
+Open **Settings → Updates** on the computer running Minnow and choose **Check for updates**. Under **Model engines**, select **Update** beside the installed engine. Eject models using that engine first. If MLX is still running, stop it in **Models → Engine**. Reload the model after the update.
 
-Qwen4 snapshots use MLX-VLM. Minnow installs it on first load and lists it separately in **Model engines**. Switching between MLX-VLM and MLX restarts the local server on the same port.
+In **Models → Engine**, use **Repair** to reinstall a damaged Splash runtime, **Go back** to switch to a retained version, or **Uninstall** to remove the runtime without deleting models. **Licenses and notices** contains the installed release's license and third-party notices.
+
+When using the optional MLX runtime, Qwen4 snapshots use MLX-VLM. Minnow installs it on first load and lists it separately in **Model engines**. Switching between MLX-VLM and MLX restarts the local server on the same port.
 
 On Apple Silicon with macOS 14 or later, MLX supports text chat with Muse Glimmer. Choose Low, Medium, High or Extra high in the chat model menu. Glimmer 1.5 defaults to Extra high and always uses reasoning.
 

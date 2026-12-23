@@ -5,13 +5,14 @@ import { listCachedModels } from './cached.js';
 import {
   findLiveLlamaCppServeForModel,
   findLiveMlxServeForModel,
+  findLiveSplashServeForModel,
   getServe,
   listServes,
   startServe,
 } from './serve.js';
 import { MODEL_LOAD_TIMEOUT_MS } from './timeouts.js';
 import { MINNOW_LIBRARY_PROVIDER_ID } from '../providers/store.js';
-import { LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID } from '../../src/models/runtime-ids.mjs';
+import { LLAMA_CPP_LOCAL_ID, MLX_LM_LOCAL_ID, SPLASH_LOCAL_ID } from '../../src/models/runtime-ids.mjs';
 
 export const LIBRARY_MODEL_NOT_LOADED_MESSAGE =
   'Model is not loaded — load it in Models, or send a chat message to start it.';
@@ -25,6 +26,7 @@ let testDeps = null;
  * @typedef {object} LibraryBindingDeps
  * @property {(id: string) => Promise<object | null>} [findLiveLlamaCppServe]
  * @property {(id: string) => Promise<object | null>} [findLiveMlxServe]
+ * @property {(id: string) => Promise<object | null>} [findLiveSplashServe]
  * @property {() => Promise<object[]>} [listServes]
  * @property {() => Promise<{ models?: object[] }>} [listCachedModels]
  * @property {(body: object) => Promise<object>} [startServe]
@@ -55,8 +57,8 @@ export function isLibraryModelBinding(providerId, modelId) {
 /**
  * @param {{ providerId?: string, id?: string } | null | undefined} binding
  * @param {LibraryBindingDeps} [deps]
- * @param {{ signal?: AbortSignal }} [options]
- * @returns {Promise<{ providerId: string, id: string }>}
+ * @param {{ signal?: AbortSignal, needs?: { vision?: boolean } }} [options] `needs`: what the request about to run requires.
+ * @returns {Promise<{ providerId: string, id: string, vision?: boolean }>}
  */
 export async function resolveLibraryAttemptBinding(binding, deps = {}, options = {}) {
   const providerId = typeof binding?.providerId === 'string' ? binding.providerId.trim() : '';
@@ -70,20 +72,23 @@ export async function resolveLibraryAttemptBinding(binding, deps = {}, options =
 
   const resolved = mergeDeps(deps);
   options.signal?.throwIfAborted();
-  const serve = await findOrStartServe(id, resolved, options.signal);
+  const serve = await findOrStartServe(id, resolved, options.signal, options.needs);
   const remapped = remapFromServe(serve);
-  return { ...binding, providerId: remapped.providerId, id: remapped.id };
+  const vision = serve.runtime === 'splash' ? serve.splashSettings?.vision : undefined;
+  return { ...binding, providerId: remapped.providerId, id: remapped.id,
+    ...(typeof vision === 'boolean' ? { vision } : {}) };
 }
 
 /**
  * @param {LibraryBindingDeps} [explicit]
- * @returns {Required<Pick<LibraryBindingDeps, 'findLiveLlamaCppServe' | 'findLiveMlxServe' | 'listServes' | 'listCachedModels' | 'startServe' | 'getServe' | 'now' | 'sleep' | 'loadTimeoutMs'>>}
+ * @returns {Required<Pick<LibraryBindingDeps, 'findLiveLlamaCppServe' | 'findLiveMlxServe' | 'findLiveSplashServe' | 'listServes' | 'listCachedModels' | 'startServe' | 'getServe' | 'now' | 'sleep' | 'loadTimeoutMs'>>}
  */
 function mergeDeps(explicit = {}) {
   const overlay = { ...(testDeps || {}), ...explicit };
   return {
     findLiveLlamaCppServe: overlay.findLiveLlamaCppServe ?? findLiveLlamaCppServeForModel,
     findLiveMlxServe: overlay.findLiveMlxServe ?? findLiveMlxServeForModel,
+    findLiveSplashServe: overlay.findLiveSplashServe ?? findLiveSplashServeForModel,
     listServes: overlay.listServes ?? listServes,
     listCachedModels: overlay.listCachedModels ?? listCachedModels,
     startServe: overlay.startServe ?? startServe,
@@ -97,15 +102,19 @@ function mergeDeps(explicit = {}) {
 /**
  * @param {string} libraryId
  * @param {ReturnType<typeof mergeDeps>} deps
+ * @param {AbortSignal} [signal]
+ * @param {{ vision?: boolean }} [needs]
  */
-async function findOrStartServe(libraryId, deps, signal) {
-  const existing = await findMatchingLiveServe(libraryId, deps);
+async function findOrStartServe(libraryId, deps, signal, needs) {
+  let existing = await findMatchingLiveServe(libraryId, deps);
   signal?.throwIfAborted();
-  if (existing?.status === 'running') return existing;
   if (existing && (existing.status === 'starting' || existing.status === 'unhealthy')) {
-    return waitUntilRunning(existing, deps, signal);
+    existing = await waitUntilRunning(existing, deps, signal);
   }
-
+  // A text-only Splash session cannot take an image. Another installed engine may be able to.
+  const blind = Boolean(needs?.vision && existing?.status === 'running' && existing.runtime === 'splash'
+    && existing.splashSettings?.vision === false);
+  if (existing?.status === 'running' && !blind) return existing;
   const target = await resolveCachedTarget(libraryId, deps);
   if (!target) {
     throw new Error(LIBRARY_MODEL_NOT_LOADED_MESSAGE);
@@ -113,12 +122,14 @@ async function findOrStartServe(libraryId, deps, signal) {
   signal?.throwIfAborted();
 
   const started = await deps.startServe({
-    runtime: target.runtime,
+    // The resolver picks the engine. A target names only what its format falls back to.
+    runtime: 'auto',
     modelPath: target.modelPath,
     modelLabel: target.modelLabel,
     libraryId: target.libraryId,
     ...(target.quant ? { quant: target.quant } : {}),
     ...(target.weightsGb ? { weightsGb: target.weightsGb } : {}),
+    ...(needs?.vision ? { needs: { vision: true } } : {}),
     ...(signal ? { async: true } : {}),
   });
   if (started?.status === 'running') return started;
@@ -132,7 +143,8 @@ async function findOrStartServe(libraryId, deps, signal) {
 async function findMatchingLiveServe(libraryId, deps) {
   const llama = await deps.findLiveLlamaCppServe(libraryId);
   const mlx = await deps.findLiveMlxServe(libraryId);
-  const direct = pickPreferredServe(llama, mlx);
+  const splash = await deps.findLiveSplashServe(libraryId);
+  const direct = pickPreferredServe(splash, pickPreferredServe(llama, mlx));
   if (direct) return direct;
   const serves = await deps.listServes();
   const byLibraryId = serves.find((row) => row.libraryId === libraryId && ['running', 'starting', 'unhealthy'].includes(row.status));
@@ -274,18 +286,20 @@ export async function resolveLibraryIdForProviderModel(providerId, modelId, deps
   const mid = modelId?.trim() ?? '';
   if (!pid || !mid) return null;
   if (isLibraryModelBinding(pid, mid)) return mid;
-  if (pid !== LLAMA_CPP_LOCAL_ID && pid !== MLX_LM_LOCAL_ID) return null;
+  if (pid !== LLAMA_CPP_LOCAL_ID && pid !== MLX_LM_LOCAL_ID && pid !== SPLASH_LOCAL_ID) return null;
   const payload = await mergeDeps(deps).listCachedModels();
   const models = Array.isArray(payload?.models) ? payload.models : [];
   const want = mid.toLowerCase();
-  if (pid === MLX_LM_LOCAL_ID) {
+  // Splash reports a repository for an MLX folder and a file name for a GGUF.
+  if (pid === MLX_LM_LOCAL_ID || pid === SPLASH_LOCAL_ID) {
     for (const row of models) {
       const snapshot = typeof row?.mlx_root === 'string' ? row.mlx_root.trim() : '';
       const repo = typeof row?.repo_id === 'string' ? row.repo_id.trim() : '';
+      if (pid === SPLASH_LOCAL_ID && !snapshot) continue;
       if (snapshot && (snapshot === mid || snapshot.toLowerCase() === want)) return `mlx:${repo}`;
       if (repo && repo.toLowerCase() === want) return `mlx:${repo}`;
     }
-    return null;
+    if (pid === MLX_LM_LOCAL_ID) return null;
   }
   for (const row of models) {
     const files = Array.isArray(row?.gguf_files) ? row.gguf_files : [];

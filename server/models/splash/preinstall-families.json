@@ -1,0 +1,149 @@
+{
+  "splashVersion": "1.9.1",
+  "families": {
+    "Qwen4-35B-A3B": {
+      "draftRepo": "incoai/Qwen4-35B-A3B-DFlash2",
+      "vision": true,
+      "shapes": [
+        {
+          "format": "gguf",
+          "architecture": "qwen4exp",
+          "layers": 41,
+          "hidden": 2048
+        },
+        {
+          "format": "mlx",
+          "architecture": "qwen4_moe_text",
+          "layers": 40,
+          "hidden": 2048
+        }
+      ]
+    },
+    "Qwen3.6-35B-A3B": {
+      "draftRepo": "incoai/Qwen3.6-35B-A3B-DFlash2",
+      "vision": true,
+      "shapes": [
+        {
+          "format": "gguf",
+          "architecture": "qwen35moe",
+          "layers": 40,
+          "hidden": 2048
+        },
+        {
+          "format": "mlx",
+          "architecture": "qwen3_5_moe_text",
+          "layers": 40,
+          "hidden": 2048
+        }
+      ]
+    },
+    "Qwen3.8-27B": {
+      "draftRepo": "incoai/Qwen3.8-27B-DFlash2",
+      "vision": true,
+      "shapes": [
+        {
+          "format": "gguf",
+          "architecture": "qwen35",
+          "layers": 65,
+          "hidden": 5120
+        },
+        {
+          "format": "mlx",
+          "architecture": "qwen3_5_text",
+          "layers": 64,
+          "hidden": 5120
+        }
+      ]
+    },
+    "Muse-Glimmer-1.5-30B": {
+      "draftRepo": "meta-models/Muse-Glimmer-1.5-30B-assistant",
+      "vision": true,
+      "shapes": [
+        {
+          "format": "gguf",
+          "architecture": "muse-glimmer",
+          "layers": 52,
+          "hidden": 6656
+        },
+        {
+          "format": "mlx",
+          "architecture": "muse_glimmer_text",
+          "layers": 52,
+          "hidden": 6656
+        }
+      ]
+    },
+    "Qwen3.8-Flash-Next": {
+      "draftRepo": "incoai/Qwen3.8-Flash-Next-DFlash2",
+      "vision": true,
+      "shapes": [
+        {
+          "format": "gguf",
+          "architecture": "qwen4exp",
+          "layers": 48,
+          "hidden": 2560
+        },
+        {
+          "format": "mlx",
+          "architecture": "qwen4_exp_text",
+          "layers": 48,
+          "hidden": 2560
+        }
+      ]
+    },
+    "Flint": {
+      "draftRepo": "incoai/Flint-DFlash2",
+      "vision": false,
+      "shapes": [
+        {
+          "format": "gguf",
+          "architecture": "flint",
+          "layers": 49,
+          "hidden": 2048
+        },
+        {
+          "format": "mlx",
+          "architecture": "flint",
+          "layers": 49,
+          "hidden": 2048
+        }
+      ]
+    },
+    "Inkling-2-Mini": {
+      "draftRepo": "incoai/Inkling-2-Mini-DFlash2",
+      "vision": true,
+      "shapes": [
+        {
+          "format": "gguf",
+          "architecture": "inkling2_loop",
+          "layers": 24,
+          "hidden": 2304
+        },
+        {
+          "format": "mlx",
+          "architecture": "inkling2_loop_text",
+          "layers": 24,
+          "hidden": 2304
+        }
+      ]
+    },
+    "Qwen3.5-122B-A10B": {
+      "draftRepo": "incoai/Ornith-1.5-122B-DFlash2",
+      "vision": true,
+      "shapes": [
+        {
+          "format": "gguf",
+          "architecture": "qwen35moe",
+          "layers": 49,
+          "hidden": 3072
+        },
+        {
+          "format": "mlx",
+          "architecture": "qwen3_5_moe_text",
+          "layers": 48,
+          "hidden": 3072
+        }
+      ]
+    }
+  }
+}

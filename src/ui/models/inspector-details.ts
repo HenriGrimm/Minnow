@@ -1,18 +1,18 @@
 import type { ServeRecord } from '../../models/api-client';
-import { getLibraryLaunchSettingsForId } from '../../config/library-launch-meta';
-import { defaultEngineFor, enginesForModel } from '../../models/engine-support';
+import { ENGINE_LABELS, type EngineId } from '../../models/engine-ids.mjs';
 import { capabilityLabel, type LibraryModel } from '../../models/library';
 import { serveStatusLabel } from '../../models/serve-status';
 import { modelProducerLogoSvg } from '../../providers/model-producer';
+import { estimateSplashMemory } from '../../models/splash-settings.mjs';
 import { copyField, el, formatBytes, formatContext, formatParams, icon, iconButton } from './dom';
 import { setModelsInspectorOpen } from './inspector-visibility';
 import { serveFailureBlock } from './serve-failure-view';
+import { engineForModel } from './store';
 
 const openDisclosures = new Set<string>();
 
 export function inspectorEngineLabel(runtime: string | null | undefined): string {
-  return runtime === 'llama-cpp' ? 'llama.cpp'
-    : runtime === 'mlx-lm' ? 'mlx-lm' : runtime === 'ollama' ? 'Ollama' : runtime || 'Local runtime';
+  return (runtime && ENGINE_LABELS[runtime as EngineId]) || runtime || 'Local runtime';
 }
 
 export function inspectorDisclosure(key: string, label: string): HTMLDetailsElement {
@@ -60,10 +60,13 @@ export function inspectorHead(model: LibraryModel | null, serve?: ServeRecord, l
   badge.append(el('span', `models-dot models-dot--${status ?? 'stopped'}`),
     el('span', '', loading ? 'Loading' : status ? serveStatusLabel(status) : 'Not loaded'));
   state.appendChild(badge);
-  const savedEngine = model ? getLibraryLaunchSettingsForId(model.id)?.engine : null;
-  const engine = serve?.runtime ?? (model ? savedEngine && enginesForModel(model).includes(savedEngine)
-    ? savedEngine : defaultEngineFor(model) : null);
-  if (engine) state.appendChild(el('span', 'models-details__engine', inspectorEngineLabel(engine)));
+  // The engine that is running, or the one the server says would run. Nothing until it has answered.
+  const live = serve && ['starting', 'running', 'unhealthy'].includes(serve.status) ? serve.runtime : null;
+  const engine = live ?? (model?.source === 'ollama' ? 'ollama' : model ? engineForModel(model)?.engine : null);
+  if (engine) {
+    state.appendChild(el('span', `models-details__engine${engine === 'splash' ? ' is-accelerated' : ''}`,
+      engine === 'splash' ? 'Accelerated with Splash' : inspectorEngineLabel(engine)));
+  }
   head.appendChild(state);
   return head;
 }
@@ -94,7 +97,16 @@ export function appendInspectorOverview(body: HTMLElement, model: LibraryModel, 
     fact('Trained context', `${formatContext(model.contextLength)}${model.contextLength ? ' tokens' : ''}`),
     fact('Weights', [model.format, model.quant].filter(Boolean).join(' · ')),
     fact('Size on disk', formatBytes(model.sizeBytes)));
+  const resolution = engineForModel(model);
+  if (resolution?.engine === 'splash' && resolution.splash.weightBytes) {
+    facts.append(fact('Estimated memory', `~${formatBytes(estimateSplashMemory({
+      weightBytes: resolution.splash.weightBytes, assistantBytes: resolution.splash.assistantBytes ?? 0, contextTokens: 16_384,
+    }))}`));
+  }
   body.appendChild(facts);
+  if (resolution?.engine && resolution.engine !== 'splash' && resolution.splash.state === 'unsupported' && resolution.splash.reason && resolution.code === 'splash_model') {
+    body.appendChild(el('p', 'models-details__help', `Runs with ${ENGINE_LABELS[resolution.engine]}. ${resolution.splash.reason}`));
+  }
 
   if (model.capabilities.length) {
     const capabilities = el('section', 'models-details__section models-details__capabilities');

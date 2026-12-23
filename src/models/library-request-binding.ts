@@ -10,7 +10,7 @@
  * inline completion, intent coding, Quick Edit, commit messages) goes through here.
  */
 
-import { LLAMA_CPP_LOCAL_PROVIDER_ID, MLX_LM_LOCAL_PROVIDER_ID } from '../providers/types';
+import { isLocalServeProviderId } from './engine-ids.mjs';
 import { fetchCachedModels, listModelServes, type ServeRecord } from './api-client';
 import {
   isLibraryModelBinding,
@@ -32,14 +32,12 @@ export type LibraryRequestBinding =
   | { kind: 'needsLoad'; libraryModelId: string };
 
 /**
- * Bindings worth a library scan: the synthetic picker id, plus the two local
+ * Bindings worth a library scan: the synthetic picker id, plus the local
  * runtime providers a previous served turn may have persisted onto the chat.
  */
 function couldBeLibraryBinding(providerId: string, modelId: string): boolean {
   if (isLibraryModelBinding(providerId, modelId)) return true;
-  return (
-    providerId === LLAMA_CPP_LOCAL_PROVIDER_ID || providerId === MLX_LM_LOCAL_PROVIDER_ID
-  );
+  return isLocalServeProviderId(providerId);
 }
 
 /**

@@ -6,6 +6,7 @@ import { StreamEventSource as EventSource } from '../api/stream-event-source';
 import { withSessionToken } from '../api/session-token.ts';
 import type { GgufGeometryFacts } from './serve-memory-estimate.ts';
 import type { SpecDecodeType } from './spec-decode.d.mts';
+import type { SplashSettings } from './splash-settings.mjs';
 
 export type { GgufGeometryFacts, SpecDecodeType };
 
@@ -38,6 +39,10 @@ export interface DownloadJob {
   interrupted?: boolean;
   /** `disk_full`: paused because the drive filled; the bytes are kept for Resume. */
   errorCode?: 'disk_full' | null;
+  /** What is downloading now, when it is not the weights. */
+  stage?: 'runtime' | 'assistant' | null;
+  /** Something to know once it is done, such as an engine that turned the model down. */
+  note?: string | null;
 }
 
 export interface InstalledArtifact {
@@ -93,10 +98,22 @@ export interface ServeRecord {
   llamaSettings?: Record<string, unknown> | null;
   /** mlx-lm inspector snapshot; absent on llama.cpp rows. */
   mlxSettings?: MlxServeSettings | null;
+  /** What a Splash serve was started with and reports back. */
+  splashSettings?: SplashServeSettings | null;
+  /** Why this engine runs the model, in a sentence. */
+  engineReason?: string | null;
   /** Library row id when the serve was started from My Models / picker. */
   libraryId?: string | null;
   exitCode?: number | null;
   failure?: ServeFailure | null;
+}
+
+export interface SplashServeSettings extends SplashSettings {
+  reasoning?: { efforts: string[]; default: string | null };
+  version?: string;
+  family?: string;
+  assistant?: string;
+  visionNote?: string;
 }
 
 export interface LlamaServeSettings {
@@ -352,6 +369,7 @@ export interface ModelsConfigView {
 }
 
 export interface RuntimeDetection {
+  splash?: { available: boolean; installed: boolean; damaged: boolean; version: string | null; reason: string | null };
   llamaCpp: {
     available: boolean;
     path: string | null;
@@ -438,11 +456,17 @@ export async function startModelDownload(payload: {
   format?: ModelDownloadFormat;
   /** Repo size the Hub already reported, so MLX can precheck disk without HEADs. */
   sizeBytes?: number;
+  /** The person saw what Splash adds to this download and agreed to it. */
+  accelerate?: boolean;
+  quote?: Pick<import('./engines').DownloadPlan, 'assistantRepo' | 'assistantBytes' | 'runtimeBytes'>;
 }): Promise<DownloadJob> {
+  const { quote, ...body } = payload;
   const res = await fetch('/api/models/download', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+    body: JSON.stringify({ ...body, ...(quote && payload.accelerate ? {
+      quote: { assistantRepo: quote.assistantRepo, assistantBytes: quote.assistantBytes, runtimeBytes: quote.runtimeBytes },
+    } : {}) }),
   });
   const data = await parseJson<{ job: DownloadJob }>(res);
   return data.job;
@@ -461,6 +485,8 @@ export function subscribeDownloadProgress(
     resumeAt?: number | null;
     error?: string | null;
     errorCode?: DownloadJob['errorCode'];
+    stage?: DownloadJob['stage'];
+    note?: DownloadJob['note'];
   }) => void,
 ): () => void {
   const source = new EventSource(withSessionToken(`/api/models/download/${jobId}/stream`));
@@ -486,6 +512,8 @@ export function subscribeDownloadProgress(
             resumeAt: job.resumeAt,
             error: job.error,
             errorCode: job.errorCode,
+            stage: job.stage,
+            note: job.note,
           });
         })
         .catch(() => {});
@@ -725,7 +753,8 @@ export function subscribeLlamaInstallProgress(
 
 export async function startModelServe(payload: {
   modelPath: string;
-  runtime?: 'llama-cpp' | 'mlx-lm' | 'ollama' | 'lm-studio';
+  /** `auto` lets the server pick; a saved choice for the model still wins. */
+  runtime?: 'auto' | 'splash' | 'llama-cpp' | 'mlx-lm' | 'ollama' | 'lm-studio';
   modelLabel?: string;
   profile?: string;
   hardware?: Record<string, unknown>;
@@ -734,6 +763,7 @@ export async function startModelServe(payload: {
   isMoe?: boolean;
   weightsGb?: number;
   llama?: LlamaServeSettings;
+  splash?: SplashSettings;
   /** Library row id so startServe can merge saved models.launch prefs. */
   libraryId?: string;
   /** Return as soon as the process spawns; poll fetchModelServe for readiness. */
@@ -882,6 +912,8 @@ export interface ServeActivitySlot {
   state: 'idle' | 'prompt' | 'generating';
   /** Prompt tokens fed so far. A count, not a fraction. */
   promptProcessed: number;
+  /** The whole prompt, where the runtime reports it. */
+  promptTotal?: number | null;
   /** Prefix reused from the prompt cache. */
   promptCached: number;
   /** Tokens generated for the current task. */
@@ -922,7 +954,33 @@ export interface ServeLastRequest {
   outputTokens: number;
   promptTokS: number | null;
   decodeTokS: number | null;
+  /** Time to the first token, where the runtime reports it. */
+  firstTokenMs?: number | null;
+  draftTokens?: number;
+  acceptedTokens?: number;
   finishedAt: number;
+}
+
+/** Machine-level facts from a runtime that reports them (Splash). */
+export interface ServeEngineStatus {
+  /** What macOS charges the engine process now. */
+  footprintBytes: number | null;
+  memoryLimitBytes: number | null;
+  memoryPressure: string;
+  thermalState: string;
+  /** Median over recent requests. */
+  firstTokenMs: number | null;
+  /** The weights were given back after an idle spell; the next message loads them again. */
+  weightsReleased: boolean;
+  recovering: boolean;
+  restarts: number;
+  expertStreaming: {
+    residentExperts: number;
+    totalExperts: number;
+    storeBytes: number | null;
+    decodeHitRate: number | null;
+    readBytes: number;
+  } | null;
 }
 
 export interface ServeActivity {
@@ -947,6 +1005,7 @@ export interface ServeActivity {
   /** Cumulative counters where available. promptTokens includes cached tokens. */
   cacheTotals?: { source: 'runtime' | 'sampled'; promptTokens: number; cachedTokens: number; requests: number | null } | null;
   lastRequest?: ServeLastRequest | null;
+  engine?: ServeEngineStatus | null;
 }
 
 /** Live `/slots` telemetry for every running llama.cpp serve. */

@@ -36,6 +36,9 @@ import { appConfirm } from '../app-dialog';
 import { setStatus } from '../status';
 import { showToast } from '../toast';
 import { chip, el, emptyState, formatElapsed, textButton, withButtonBusy } from './dom';
+import { engineOverviewBlocks, loadEngineOverview } from './engine-overview';
+import { runtimeDisplayName } from '../../models/runtime-names';
+import { subscribeModelsStore } from './store';
 
 type Backend = CustomLlamaForkInput['backend'];
 
@@ -53,7 +56,8 @@ let view: LlamaEnginesView | null = null;
 let runtime: LlamaRuntimeStatus | null = null;
 let runtimeError: string | null = null;
 let mlx: ManagedServerSummary | null = null;
-let llamaServes: ServeRecord[] = [];
+let liveServes: ServeRecord[] = [];
+let stopWatchingServes: (() => void) | null = null;
 let buildUnsub: (() => void) | null = null;
 /** Upstream install in flight: its progress line replaces the runtime facts. */
 let upstreamInstallMessage: string | null = null;
@@ -89,11 +93,11 @@ async function loadRuntime(): Promise<void> {
 
 async function loadServes(): Promise<void> {
   try {
-    llamaServes = (await listModelServes()).filter(
-      (s) => s.runtime === 'llama-cpp' && (s.status === 'running' || s.status === 'starting'),
+    liveServes = (await listModelServes()).filter(
+      (s) => s.status === 'running' || s.status === 'starting',
     );
   } catch {
-    llamaServes = [];
+    liveServes = [];
   }
 }
 
@@ -117,7 +121,7 @@ export async function mountEngineSection(): Promise<void> {
   if (!view) mount.replaceChildren(el('p', 'models-muted', 'Loading…'));
 
   try {
-    const [engines] = await Promise.all([fetchLlamaEngines(), loadRuntime(), loadServes(), loadMlx()]);
+    const [engines] = await Promise.all([fetchLlamaEngines(), loadRuntime(), loadServes(), loadMlx(), loadEngineOverview()]);
     view = engines;
   } catch (err) {
     if (generation !== mountGeneration) return;
@@ -135,26 +139,34 @@ export async function mountEngineSection(): Promise<void> {
 
   const llamaBlock = el('section', 'models-block');
   llamaBlock.append(
-    el('h3', 'models-block__label', 'llama.cpp engine'),
+    el('h3', 'models-block__label', 'llama.cpp build'),
     el(
       'p',
       'models-hint',
-      'Runs GGUF models. The choice applies to the next load; models already loaded keep the engine they started on.',
+      'Which llama.cpp runs GGUF models. Choosing a fork here also makes Automatic use llama.cpp for them.',
     ),
   );
   const list = el('div', 'models-engine-list');
   list.id = 'modelsEngineList';
   list.setAttribute('role', 'radiogroup');
-  list.setAttribute('aria-label', 'llama.cpp engine');
+  list.setAttribute('aria-label', 'llama.cpp build');
   llamaBlock.appendChild(list);
 
   const servesBlock = el('section', 'models-block');
   servesBlock.id = 'modelsEngineServes';
 
   const updates = textButton('Open software updates', () => launchApp('settings', { settingsSection: 'updates' }));
-  mount.replaceChildren(updates, llamaBlock, customForkBlock(), servesBlock, mlxBlock());
+  const optionalMlx = mlx && (mlx.installed || mlx.installable !== false) ? [mlxBlock()] : [];
+  mount.replaceChildren(updates, ...engineOverviewBlocks(), servesBlock, llamaBlock, customForkBlock(), ...optionalMlx);
   renderEngineList();
   renderServes();
+  stopWatchingServes ??= subscribeModelsStore(({ serves }) => {
+    const next = serves.filter(s => s.status === 'running' || s.status === 'starting');
+    if (next.length === liveServes.length && next.every((s, i) =>
+      s.id === liveServes[i].id && s.modelLabel === liveServes[i].modelLabel)) return;
+    liveServes = next;
+    renderServes();
+  });
 
   if (!buildUnsub) {
     buildUnsub = subscribeLlamaEngineBuild(onBuildEvent);
@@ -162,6 +174,8 @@ export async function mountEngineSection(): Promise<void> {
 }
 
 export function teardownEngineSection(): void {
+  stopWatchingServes?.();
+  stopWatchingServes = null;
   buildUnsub?.();
   buildUnsub = null;
   mountGeneration += 1;
@@ -416,7 +430,7 @@ async function selectEngine(engine: LlamaEngineStatus): Promise<void> {
     notifyLlamaEngineChanged();
     await loadRuntime();
     renderEngineList();
-    if (llamaServes.length) {
+    if (liveServes.some((serve) => serve.runtime === 'llama-cpp')) {
       showToast(`Using ${engine.label} for the next load. Loaded models keep running on their current engine.`);
     }
   } catch (err) {
@@ -703,16 +717,17 @@ function customForkBlock(): HTMLElement {
 function renderServes(): void {
   const block = document.getElementById('modelsEngineServes');
   if (!block) return;
-  block.replaceChildren(el('h3', 'models-block__label', 'Loaded on llama.cpp'));
-  if (!llamaServes.length) {
+  block.replaceChildren(el('h3', 'models-block__label', 'Loaded models'));
+  if (!liveServes.length) {
     block.appendChild(el('p', 'models-muted', 'Nothing loaded. Load a model from My models.'));
     return;
   }
   const list = el('div', 'models-path-list');
-  for (const serve of llamaServes) {
+  for (const serve of liveServes) {
     const row = el('div', 'models-path-row');
-    const engineLabel =
-      view?.engines.find((e) => e.id === (serve.engineId ?? 'upstream'))?.label ?? serve.engineId ?? 'llama.cpp';
+    const engineLabel = serve.runtime === 'llama-cpp'
+      ? view?.engines.find((e) => e.id === (serve.engineId ?? 'upstream'))?.label ?? serve.engineId ?? 'llama.cpp'
+      : runtimeDisplayName(serve.runtime);
     row.append(
       el('span', 'models-path-row__path', `${serve.modelLabel} · :${serve.port}`),
       el('span', 'models-path-row__note', engineLabel),

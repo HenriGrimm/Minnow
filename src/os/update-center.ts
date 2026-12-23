@@ -4,9 +4,10 @@ import {
   type AgentCliKind, type AgentCliUpdateCheck,
 } from '../models/agent-clis';
 import {
-  checkEngineUpdates, installEngineUpdate,
+  checkEngineUpdates, ENGINE_UPDATE_KINDS, installEngineUpdate,
   type EngineUpdateKind, type EngineUpdateCheck,
 } from '../models/engine-updates';
+import { notifyEnginesChanged } from '../models/engines';
 import { notifyLlamaEngineChanged } from '../models/api-client';
 import { invalidateProviderCache } from '../providers/store';
 
@@ -115,14 +116,15 @@ export function createUpdateCenter() {
 
   async function updateComponent(kind: ComponentKind) {
     if (state.restarting || installing(kind)) return;
-    const engine = kind === 'llama-cpp' || kind === 'mlx-lm' || kind === 'mlx-vlm';
+    const engine = ENGINE_UPDATE_KINDS.has(kind);
     const item = component(kind);
     if (!item || item.state === 'current' || (engine && item.state !== 'available') || state.restricted) return;
     state.operations.set(kind, { state: 'running', message: 'Updating…' });
     publish();
     try {
-      const { installedVersion } = await (engine ? installEngineUpdate(kind) : installAgentCliUpdate(kind));
+      const { installedVersion } = await (engine ? installEngineUpdate(kind as EngineUpdateKind) : installAgentCliUpdate(kind as Exclude<ComponentKind, EngineUpdateKind>));
       if (kind === 'llama-cpp') notifyLlamaEngineChanged();
+      if (engine) notifyEnginesChanged();
       invalidateProviderCache();
       // Show the installed version immediately; then verify against the feed.
       const unchanged = installedVersion === item.installedVersion && item.state === 'available';

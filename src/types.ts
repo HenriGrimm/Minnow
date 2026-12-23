@@ -1617,6 +1617,8 @@ export interface ModelCapabilities {
 /** One model row from `GET /api/v0/models` (cached in `modelCache`). */
 export interface LmModelRecord {
   id: string;
+  /** Live My Models endpoint. The picker key remains the library identity. */
+  servedBinding?: { providerId: string; modelId: string };
   /** Optional catalog label; the id remains the value sent to the provider. */
   display_name?: string;
   /**

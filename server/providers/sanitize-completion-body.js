@@ -1,4 +1,5 @@
 import { providerSupportsChatTemplateKwargs } from './provider-host.js';
+import { SPLASH_LOCAL_ID } from '../../src/models/runtime-ids.mjs';
 import { isOpenCodeGoBaseUrl, shouldUseOpenAiResponses } from '../../src/lib/openai-responses-route.mjs';
 import { rewriteNemoChonkNanoCompletion } from '../runner/thinking-to-body.js';
 import { isDeepSeekV4ModelId } from '../runner/reasoning-effort.js';
@@ -224,6 +225,7 @@ export function sanitizeCompletionBodyForProvider(body, provider, modelCapabilit
 
   const nano = rewriteNemoChonkNanoCompletion(next, templateKwargsReachModel);
   const reasoningSupported =
+    provider.id === SPLASH_LOCAL_ID ||
     nano ||
     (openCodeGo && modelCapabilities == null) ||
     (modelCapabilities == null &&

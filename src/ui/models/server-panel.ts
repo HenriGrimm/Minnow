@@ -30,6 +30,8 @@ import type { ServeActivity } from '../../models/api-client';
 import { activityForLoadedServe } from '../../models/mlx-serve-activity';
 import { runtimeDisplayName } from '../../models/runtime-names';
 import {
+  engineFigures,
+  engineNotice,
   formatTokens,
   formatTokS,
   lastRequestFigures,
@@ -530,8 +532,14 @@ function requestsSection(serve: ServeRecord): { element: HTMLElement; update: (a
   const sinceFigures = figureList();
   since.append(sinceHead, sinceFigures.element);
 
+  const machine = el('div', 'models-requests__group');
+  const machineHead = el('header', 'models-session__section-head');
+  machineHead.append(el('h4', 'models-session__section-title', 'Memory and health'));
+  const machineFigures = figureList();
+  machine.append(machineHead, machineFigures.element);
+
   const note = el('p', 'models-session__note');
-  section.append(last, since, note);
+  section.append(last, since, machine, note);
 
   return {
     element: section,
@@ -549,8 +557,13 @@ function requestsSection(serve: ServeRecord): { element: HTMLElement; update: (a
         setText(sinceHead.lastElementChild, `up ${formatUptime(serve.startedAt)}`);
       }
       let message = '';
+      const machineSet = engineFigures(activity);
+      machine.hidden = !machineSet;
+      if (machineSet) machineFigures.paint(machineSet);
+      const notice = engineNotice(activity);
       // Runtimes started before Minnow passed `--metrics` have no counters to read.
-      if (serve.runtime === 'llama-cpp' && activity?.available && activity.totals == null) {
+      if (notice) message = notice;
+      else if (serve.runtime === 'llama-cpp' && activity?.available && activity.totals == null) {
         message = 'Reload this model to see queue depth and average speeds since load.';
       } else if (!lastSet && !sinceSet && activity?.available) {
         message = 'Request figures appear after the first request.';
@@ -564,6 +577,7 @@ function requestsSection(serve: ServeRecord): { element: HTMLElement; update: (a
 
 function launchRows(serve: ServeRecord, activity: ServeActivity | undefined): Array<[string, string]> {
   const settings = (serve.llamaSettings ?? {}) as Record<string, unknown>;
+  const splash = serve.splashSettings;
   const rows: Array<[string, string]> = [];
   const add = (label: string, value: unknown): void => {
     if (typeof value === 'number' && Number.isFinite(value)) rows.push([label, value.toLocaleString('en-US')]);
@@ -572,10 +586,17 @@ function launchRows(serve: ServeRecord, activity: ServeActivity | undefined): Ar
   };
   const slots = activity?.slots ?? [];
   const perSlot = slots.find((slot) => slot.contextSize)?.contextSize ?? null;
-  const contextSetting = (settings.ctx as number | undefined) ?? serve.mlxSettings?.contextLength;
+  const contextSetting = (settings.ctx as number | undefined) ?? serve.mlxSettings?.contextLength ?? splash?.context;
   if (perSlot && slots.length > 1) add('Context per slot', perSlot);
   else add('Context', perSlot ?? contextSetting);
   if (serve.runtime === 'llama-cpp') add('Parallel slots', slots.length || (settings.parallel as number | undefined));
+  if (splash) {
+    add('Engine', `Splash ${splash.version ?? ''}`.trim());
+    add('Context memory', splash.kv_format?.toUpperCase());
+    add('Speculative', 'DFlash-2');
+    add('Requests at once', splash.concurrent);
+    add('Images', splash.vision === true);
+  }
   add('GPU layers', settings.n_gpu_layers);
   const k = settings.cache_type_k ?? settings.cache_type;
   const v = settings.cache_type_v ?? settings.cache_type;

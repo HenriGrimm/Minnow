@@ -167,6 +167,18 @@
   font-size: 12px;
 }
 
+.models-load-popover__engine-note {
+  max-width: 68ch;
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--mn-fg-muted);
+}
+
+.models-load-popover__engine-note.is-warning {
+  color: var(--mn-warning);
+}
+
 /* ── body ─────────────────────────────────────────────────────────────── */
 
 .models-load-popover .models-inspector__body {

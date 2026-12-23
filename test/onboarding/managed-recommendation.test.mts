@@ -30,6 +30,7 @@ mock.module('../../src/models/hardware-client.ts', { namedExports: {
   fetchHardware: async () => ({ cpuName: 'CPU', totalRamGb: 32, gpuName: 'GPU', gpuVramGb: 24 }),
 } });
 mock.module('../../src/onboarding/managed-setup.ts', { namedExports: {
+  describeManagedDownload: async () => null,
   pickRecommendedModel: async () => recommended,
   listModelsForHardware: async (_hw: unknown, options: { fitOnly?: boolean }) => {
     listOptions.push(options);
@@ -94,6 +95,7 @@ test('choosing a different model updates the card, and the status appears once t
     await flush();
     const rows = [...state.container.querySelectorAll<HTMLButtonElement>('details .mn-onboarding-model-row')];
     rows.find((row) => /Smaller-7B/.test(text(row)))!.click();
+    await flush();
     const card = state.container.querySelector('.mn-onboarding-recommend-card')!;
     assert.match(text(card), /Smaller-7B/);
     const download = card.querySelector<HTMLButtonElement>('button')!;
