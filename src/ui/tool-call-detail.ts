@@ -14,7 +14,7 @@ import { buildToolArgFields } from './tool-call-presentation';
 import { parsePatchLines, type PatchLine, type ToolView } from './tool-call-view';
 
 /** Opens a file from inside a view; `line` is 1-based. */
-export type OpenToolFile = (from: HTMLElement, path: string, line?: number) => void;
+export type OpenToolFile = (from: HTMLElement, path: string, line?: number, menu?: MouseEvent) => void;
 
 const CODE_LINES = 14;
 const OUTPUT_LINES = 12;
@@ -229,12 +229,13 @@ function pathLabel(path: string, into: HTMLElement): void {
 }
 
 function fileButton(path: string, openFile: OpenToolFile | undefined, line?: number): HTMLElement {
-  const node = el(openFile ? 'button' : 'span', 'tool-path');
+  const node: HTMLElement = el(openFile ? 'button' : 'span', 'tool-path');
   pathLabel(path, node);
   if (openFile) {
     (node as HTMLButtonElement).type = 'button';
     node.setAttribute('aria-label', `Open ${describeWorkspacePath(path)}`);
     node.addEventListener('click', () => openFile(node, path, line));
+    node.addEventListener('contextmenu', event => openFile(node, path, line, event));
   }
   return node;
 }
@@ -284,6 +285,7 @@ function matchesView(view: Extract<ToolView, { kind: 'matches' }>, openFile: Ope
       markTerms(label, line.text, view.terms);
       row.append(label);
       row.addEventListener('click', () => openFile(row, group.path, line.number));
+      row.addEventListener('contextmenu', event => openFile(row, group.path, line.number, event));
       rows.push(row);
     }
   }

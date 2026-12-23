@@ -7,6 +7,7 @@ import { syncToolRowShots } from './chat-screenshots';
 import { isCommandTool, isFailedCommandResult, isToolResultFailure } from '../lib/tool-result-failure';
 import { isFacadeToolName, unwrapFacadeToolCall } from '../lib/facade-tool-call';
 import { resolveChatWorktreeRoot } from '../state/chat-worktree';
+import { showFileLinkMenu } from './file-location-actions';
 import { sessionState } from '../state/sessions';
 import {
   isImpeccableDetectFindingsResult,
@@ -169,10 +170,22 @@ function pathBasename(p: string): string {
 }
 
 /** Open a workspace-relative path beside the chat, or in the Code editor. `line` is 1-based. */
-function openToolFile(from: HTMLElement, workspacePath: string, line?: number): void {
+function openToolFile(from: HTMLElement, workspacePath: string, line?: number, menu?: MouseEvent): void {
   const wrap = from.closest<HTMLElement>('.tool-call-msg');
   const chatId = sessionState?.activeId;
   const chat = sessionState?.chats.find(row => row.id === chatId);
+  const workspaceRoot = wrap?.dataset.fileRoot || (chat && (resolveChatWorktreeRoot(chat) || chat.workspacePath));
+  if (menu) {
+    showFileLinkMenu(menu, from, {
+      path: workspacePath, workspaceRoot,
+      open: async () => {
+        const { openFileInViewer } = await import('./file-viewer');
+        await openFileInViewer(workspacePath, { workspaceRoot,
+          initialLineRange: line && line > 0 ? { startLine: line, endLine: line } : undefined });
+      },
+    });
+    return;
+  }
   void (async () => {
     const header = document.getElementById('graphiteThreadHeader');
     if (wrap?.closest('#chatArea') && chat && header && !header.hidden) {
@@ -181,24 +194,27 @@ function openToolFile(from: HTMLElement, workspacePath: string, line?: number): 
       const target = {
         path: workspacePath,
         line: line !== undefined && Number.isSafeInteger(line) && line > 0 ? line - 1 : undefined,
-        workspaceRoot: resolveChatWorktreeRoot(chat) || chat.workspacePath,
+        workspaceRoot,
       };
       if (openSurface('files', { target })) return;
     }
     const { openFileInViewer } = await import('./file-viewer');
-    if (chatId === sessionState?.activeId) await openFileInViewer(workspacePath);
+    if (chatId === sessionState?.activeId) await openFileInViewer(workspacePath, { workspaceRoot });
   })().catch(error => console.error('[transcript] Could not open file', error));
 }
 
 /** The row's own path opens where the call was reading. */
 function bindOpenFileLink(el: HTMLElement, workspacePath: string): void {
-  el.addEventListener('click', (event) => {
+  const activate = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
     const wrap = el.closest<HTMLElement>('.tool-call-msg');
     const args = wrap ? argsRecordFromUnknown(tryParseArgsFromToolWrap(wrap)) : {};
-    openToolFile(el, wrap?.dataset.filePath || workspacePath, typeof args.start_line === 'number' ? args.start_line : undefined);
-  });
+    openToolFile(el, wrap?.dataset.filePath || workspacePath, typeof args.start_line === 'number' ? args.start_line : undefined,
+      event.type === 'contextmenu' ? event : undefined);
+  };
+  el.addEventListener('click', activate);
+  el.addEventListener('contextmenu', activate);
 }
 
 /** Resolve workspace path for a file-mutation tool row. */
@@ -584,6 +600,7 @@ export function renderToolResult(
   );
 
   const isFileCard = wrap.classList.contains('tool-call-msg--file');
+  if (codeChange?.workspacePath) wrap.dataset.fileRoot = codeChange.workspacePath;
   const displayPath = isFileCard ? resolveFileCardPath(wrap, codeChange, callArgs) : undefined;
   if (isFileCard && displayPath) {
     wrap.dataset.filePath = displayPath;

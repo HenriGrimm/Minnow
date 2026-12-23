@@ -49,6 +49,7 @@ export async function readOptionalWorkspaceTextFile(
 /** A workspace file read for an editor that may save it back. */
 export interface EditableWorkspaceText {
   text: string;
+  truncated?: boolean;
   /** Set when the file is not UTF-8: `text` is for display only and saving it would damage the file. */
   nonUtf8: { encoding: NonUtf8Encoding; label: string } | null;
 }
@@ -62,14 +63,27 @@ export async function readWorkspaceTextFileForEditing(
   path: string,
   workspaceRoot?: string,
   cacheBust?: number,
+  maxBytes?: number,
 ): Promise<EditableWorkspaceText> {
-  const res = await fetchWorkspaceFile(path, workspaceRoot, cacheBust);
-  const bytes = new Uint8Array(await res.arrayBuffer());
+  // One extra byte detects growth since get_file_metadata. Never save a prefix.
+  const res = await fetchWorkspaceFile(path, workspaceRoot, cacheBust, undefined,
+    maxBytes === undefined ? undefined : maxBytes + 1);
+  const data = new Uint8Array(await res.arrayBuffer());
+  const truncated = maxBytes !== undefined && data.length > maxBytes;
+  const bytes = truncated ? data.subarray(0, maxBytes) : data;
   // Strip a UTF-8 BOM as Response.text() does; save_file puts it back on disk.
   const decoded = decodeUtf8Strict(bytes, { stripBom: true });
-  if (decoded.ok) return { text: decoded.text, nonUtf8: null };
+  if (decoded.ok) return { text: decoded.text, nonUtf8: null, truncated };
+  if (truncated && decoded.encoding === 'legacy-8bit') {
+    // A UTF-8 character may straddle the boundary. Suppress only an incomplete tail.
+    try {
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: true });
+      return { text, nonUtf8: null, truncated };
+    } catch { /* Invalid before the boundary; use the legacy decoder below. */ }
+  }
   return {
-    text: decodeForDisplay(bytes, decoded.encoding),
+    text: decoded.encoding === 'binary' ? '' : decodeForDisplay(bytes, decoded.encoding),
+    truncated,
     nonUtf8: { encoding: decoded.encoding, label: decoded.label },
   };
 }
@@ -79,6 +93,7 @@ async function fetchWorkspaceFile(
   workspaceRoot?: string,
   cacheBust?: number,
   signal?: AbortSignal,
+  prefixBytes?: number,
 ): Promise<Response> {
   const url = resolvePreviewLoadUrl(
     { kind: 'workspace', path },
@@ -86,7 +101,9 @@ async function fetchWorkspaceFile(
     workspaceRoot,
     { raw: true },
   );
-  const res = await fetch(url, signal ? { signal } : undefined);
+  const target = new URL(url);
+  if (prefixBytes !== undefined) target.searchParams.set('prefixBytes', String(prefixBytes));
+  const res = await fetch(target.href, signal ? { signal } : undefined);
   if (!res.ok) {
     throw new Error(`Could not read file (HTTP ${res.status})`);
   }

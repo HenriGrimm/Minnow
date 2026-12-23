@@ -20,6 +20,7 @@ import { minnowEditorExtensions } from './codemirror-theme';
 import { notifyLspDocument } from '../lsp/completion-client';
 import { resolveDocumentHtmlLoadUrl, resolvePreviewLoadUrl } from './preview-load-url';
 import { diagnoseImagePreviewFailure } from './file-preview-error';
+import { mountBinaryPreview } from './file-viewer-binary';
 import { getFileTreeListingWorkspaceRoot } from './file-tree-listing-root';
 import { getLocalServerAvailable } from '../tools/client';
 import {
@@ -405,6 +406,12 @@ export function renderSecondaryViewerSlot(tabPath: string | null): void {
 
   const content = tab.cachedEditorContent ?? tab.originalContent;
 
+  if (tab.viewMode === 'binary') {
+    destroySecondaryEditor();
+    mountBinaryPreview(host, tab);
+    updateSecondaryViewerChrome();
+    return;
+  }
   if (tab.viewMode === 'image') {
     mountImage(host, tab, content);
     return;

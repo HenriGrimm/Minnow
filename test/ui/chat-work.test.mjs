@@ -1065,6 +1065,38 @@ test('managed checklist updates and clears while the tool receipt is pending', a
   assert.equal(viewport.querySelector(selector), null);
 });
 
+test('Edited files and tool links share the recorded checkout, reveal and copy actions', async () => {
+  chat.workspacePath = '/local';
+  chat.history[2].codeChange.workspacePath = '/other';
+  const revealed = [];
+  let copied;
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async path => { copied = path; } } });
+  setLocalServerAvailableForTests(true);
+  globalThis.fetch = async (url, init) => {
+    if (url === '/api/workspace/reveal-in-explorer') revealed.push(JSON.parse(init.body));
+    return Response.json({ ok: true });
+  };
+  renderChatFromHistory(chat);
+  for (const selector of ['.chat-turn-changes__base', '.tool-call-target--file-link']) {
+    const target = mount.querySelector(selector);
+    const show = () => {
+      const event = new win.MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true });
+      target.dispatchEvent(event);
+      assert.ok(event.defaultPrevented);
+      assert.deepEqual([...document.querySelectorAll('[role="menuitem"]')].map(el => el.dataset.id),
+        ['open', 'reveal', 'copy-path']);
+    };
+    show();
+    document.querySelector('[data-id="copy-path"]').click();
+    assert.equal(copied, 'src/chat.ts');
+    copied = undefined;
+    show();
+    document.querySelector('[data-id="reveal"]').click();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(revealed.pop(), { path: 'src/chat.ts', workspaceRoot: '/other' });
+  }
+});
+
 test('Recorded changes can open in the shared side-by-side viewer', async () => {
   const pane = document.createElement('div');
   pane.id = 'fileViewerPane';

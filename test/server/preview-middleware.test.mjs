@@ -126,6 +126,18 @@ describe('preview middleware', () => {
     assert.doesNotMatch(res.body, /<base\s/i);
   });
 
+  test('raw viewer reads bound the stream even for a huge single line of HTML', async () => {
+    const file = path.join(workspaceDir, 'large.html');
+    await fs.writeFile(file, '<p>no base</p>');
+    await fs.truncate(file, 294 * 1024 * 1024);
+    const res = await httpRequest(baseUrl, 'GET', '/api/preview/file/large.html?raw=1&prefixBytes=512001');
+    assert.equal(res.status, 200);
+    assert.equal(res.body.length, 512001);
+    assert.ok(res.body.startsWith('<p>no base</p>'));
+    assert.equal(res.headers['content-disposition'], 'attachment');
+    assert.match(res.headers['content-security-policy'], /sandbox/);
+  });
+
   test('the file viewer reads project dotfolder files without changing their contents', async () => {
     for (const dir of ['.minnow', '.claude']) {
       const res = await httpRequest(baseUrl, 'GET', `/api/preview/file/${dir}/settings.json?raw=1`);

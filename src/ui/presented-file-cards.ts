@@ -2,6 +2,7 @@ import type { PresentedFile } from '../chat/presented-files';
 import { getSessionToken } from '../api/session-token';
 import { workspacePreviewUrl } from './preview-load-url';
 import { createIcon } from './icon';
+import { showFileLinkMenu } from './file-location-actions';
 import '../styles/presented-file-cards.css';
 
 /** True for files Open should render in preview rather than as source. */
@@ -102,6 +103,9 @@ export function createPresentedFileCards(files: PresentedFile[]): HTMLElement | 
       actions.appendChild(button);
     }
     card.append(info, actions, status);
+    card.addEventListener('contextmenu', event => showFileLinkMenu(event, actions.querySelector('button')!, {
+      path: file.path, workspaceRoot: file.workspaceRoot, open: () => openPresentedFileSource(file),
+    }));
     section.appendChild(card);
   }
   return section;

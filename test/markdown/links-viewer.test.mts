@@ -225,6 +225,47 @@ for (const result of ['Error: ENOENT: no such file or directory', 'type: file', 
   });
 }
 
+test('chat file context actions preserve the checkout and line range without opening on right-click', async () => {
+  const anchor = await renderReference('<code>src/main.ts:10-12</code>', { workspaceRoot: checkout });
+  const menu = new win.MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true });
+  anchor.querySelector('code')!.dispatchEvent(menu as unknown as MouseEvent);
+  assert.ok(menu.defaultPrevented);
+  await waitFor(() => document.querySelector('[role="menu"]') !== null);
+  assert.equal(getActiveViewerTab() ?? null, null);
+  assert.deepEqual([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].map(el => el.dataset.id),
+    ['open', 'reveal', 'copy-path']);
+  document.querySelector<HTMLButtonElement>('[data-id="open"]')!.click();
+  await waitFor(() => !!getActiveViewerTab());
+  assert.equal(getActiveViewerTab()?.workspaceRoot, checkout);
+  assert.deepEqual(getActiveViewerTab()?.pendingInitialLineRange, { startLine: 10, endLine: 12 });
+});
+
+test('non-file links keep their context menus', async () => {
+  for (const href of ['https://example.com/download.exe', '#heading', '../outside.exe', 'file:///setup.exe']) {
+    const anchor = await renderReference(`<a href="${href}">link</a>`);
+    const menu = new win.MouseEvent('contextmenu', { button: 2, bubbles: true, cancelable: true });
+    anchor.dispatchEvent(menu as unknown as MouseEvent);
+    assert.equal(menu.defaultPrevented, false, href);
+  }
+});
+
+test('installer links open metadata only, not a browser URL, shell, or text buffer', async t => {
+  document.body.innerHTML = '<div id="fileViewerHost"></div>';
+  const calls: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    calls.push(String(input));
+    assert.deepEqual(JSON.parse(String(init?.body)), {
+      name: 'get_file_metadata', args: { path: checkout + '/release/Minnow Setup.exe' }, workspaceRoot: checkout,
+    });
+    return Response.json({ result: 'type: file\nsize: 308281344 bytes' });
+  });
+  await activateReference('<code>release/Minnow Setup.exe</code>', { workspaceRoot: checkout });
+  await waitFor(() => getActiveViewerTab()?.viewMode === 'binary');
+  assert.deepEqual(calls, ['/api/tools/workspace-files']);
+  assert.ok(getActiveViewerTab()?.readOnlyExcerpt);
+  assert.equal(document.querySelector('.cm-editor'), null);
+});
+
 test('an ambiguous basename link asks for the full path instead of opening an arbitrary match', async t => {
   t.mock.method(globalThis, 'fetch', async (input: string) =>
     input === '/api/tools/workspace-files'

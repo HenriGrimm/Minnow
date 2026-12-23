@@ -1,5 +1,7 @@
 # Minnow ? project context
 
+**Viewer and chat file actions (MIN-1317, MIN-1318):** The authenticated raw preview route accepts `prefixBytes` for bounded editor reads, including raw HTML. The viewer requests 512,000 bytes plus a growth sentinel and shows at most 2,000 lines of a large file read-only. The agent read limit is unchanged. Known binaries use metadata only; detected binary content uses the same non-executable panel. Chat file references, presented files, tool links and Edited files share viewer, reveal and copy actions. Reveal uses the existing checkout-scoped explorer endpoint, not a file launch. Deleted and other-branch edits retain recorded review.
+
 **Sidebar ordering:** Managed chats keep `sidebarActivityAt` in SQLite chat metadata, seeded from creation or the legacy last-message position. The server advances it only on completion with a visible final assistant reply for that execution, not while waiting for agents. Frames and background summaries carry it for ordering, groups and Today/Older; `lastMessageAt` and `updatedAt` remain general activity clocks.
 
 **Models memory meters:** The visible Graphite rail samples GET /api/system/memory-usage every five seconds. Values are GiB; physical RAM includes reclaimable cache, unlike the model-fit availability estimate. Metal GPU usage shares physical RAM. Missing GPU counters return null, not zero.

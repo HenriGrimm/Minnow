@@ -34,7 +34,7 @@ const DANGEROUS_SCHEME_RE = /^(javascript|data|vbscript|file):/iu;
 const LINE_FRAGMENT_RE = /^L(\d+)(?:-L?(\d+))?$/iu;
 
 /** A whole inline-code file reference, optionally followed by source line numbers. */
-const FILE_REFERENCE_RE = /^((?:[a-zA-Z]:[\\/]|\.{1,2}[\\/]|[\\/])?(?:[\w@.-]+[\\/])*[\w.-]+\.[a-zA-Z][\w-]*)(?::(\d+)(?:-(\d+))?|#L(\d+)(?:-L?(\d+))?)?$/u;
+const FILE_REFERENCE_RE = /^((?:[a-zA-Z]:[\\/]|\.{1,2}[\\/]|[\\/])?(?:[\p{L}\p{N}_@.()+ -]+[\\/])*[\p{L}\p{N}_.()+ -]+\.(?:[a-zA-Z][\w-]*|7[zZ]))(?::(\d+)(?:-(\d+))?|#L(\d+)(?:-L?(\d+))?)?$/u;
 
 const WINDOWS_ABSOLUTE_PATH_RE = /^[a-zA-Z]:[\\/]/;
 
@@ -42,6 +42,8 @@ export function inlineFileReferenceHref(text: string): string | null {
   const match = FILE_REFERENCE_RE.exec(text.trim());
   if (!match) return null;
   const path = match[1]!.replace(/\\/g, '/');
+  // Allow installer names and nested folders with spaces, not inline shell commands.
+  if (path.split('/')[0]!.includes(' ') && !/^[^/]+\.(?:exe|msi|msix|dmg|pkg|zip|7z|pdf|docx?|xlsx?)$/i.test(path)) return null;
   const start = match[2] ?? match[4];
   const end = match[3] ?? match[5];
   if (!start) return path;
@@ -490,7 +492,8 @@ async function resolveChatFilename(path: string, workspaceRoot: string, signal: 
 /** Intercept markdown link activation so the SPA hash and origin stay put. */
 export function handleMarkdownLinkClick(event: MouseEvent): void {
   if (event.defaultPrevented) return;
-  if (event.button !== 0 && event.type !== 'auxclick') return;
+  const menu = event.type === 'contextmenu';
+  if (!menu && event.button !== 0 && event.type !== 'auxclick') return;
   if (event.type === 'auxclick' && event.button !== 1) return;
 
   const target = event.target;
@@ -504,6 +507,7 @@ export function handleMarkdownLinkClick(event: MouseEvent): void {
 
   // Use the raw attribute. `anchor.href` is already resolved against the SPA origin.
   const href = anchor.getAttribute('href') ?? '';
+  if (menu && (!root.closest('.msg') || href.startsWith('lead-images/'))) return;
   if (href.startsWith('lead-images/')) {
     event.preventDefault();
     event.stopPropagation();
@@ -519,6 +523,7 @@ export function handleMarkdownLinkClick(event: MouseEvent): void {
     : sourcePath;
   const action = classifyMarkdownHref(href, relativeSource, workspaceRoot);
 
+  if (menu && action.type !== 'workspace') return;
   if (action.type === 'pass') return;
 
   event.preventDefault();
@@ -549,19 +554,32 @@ export function handleMarkdownLinkClick(event: MouseEvent): void {
 
   chatFilenameLookup?.abort();
   const assistantRow = root.closest('.msg.assistant');
+  const activate = (path: string) => {
+    if (!menu) {
+      openWorkspaceFromMarkdown(path, action.headingId, action.lineRange, workspaceRoot, Boolean(assistantRow));
+      return;
+    }
+    void import('../ui/file-location-actions').then(({ showFileLinkMenu }) => {
+      if (!anchor.isConnected) return;
+      showFileLinkMenu(event, anchor, {
+        path, workspaceRoot,
+        open: () => openWorkspaceFromMarkdown(path, action.headingId, action.lineRange, workspaceRoot),
+      });
+    }).catch(showWorkspaceLinkError);
+  };
   if (!sourcePath && workspaceRoot && assistantRow && !/[\\/]/.test(href) && !action.path.includes('/')) {
     const lookup = new AbortController();
     chatFilenameLookup = lookup;
     const isCurrent = () => assistantRow.isConnected && !lookup.signal.aborted;
     void resolveChatFilename(action.path, workspaceRoot, lookup.signal).then(path => {
-      if (isCurrent()) openWorkspaceFromMarkdown(path, action.headingId, action.lineRange, workspaceRoot, true);
+      if (isCurrent()) activate(path);
     }).catch((error: unknown) => {
       if (isCurrent()) void showWorkspaceLinkError(error);
     }).finally(() => {
       if (chatFilenameLookup === lookup) chatFilenameLookup = undefined;
     });
   } else {
-    openWorkspaceFromMarkdown(action.path, action.headingId, action.lineRange, workspaceRoot, Boolean(assistantRow));
+    activate(action.path);
   }
 }
 
@@ -571,6 +589,7 @@ export function initMarkdownLinkRouting(): void {
   routingBound = true;
   document.addEventListener('click', handleMarkdownLinkClick, true);
   document.addEventListener('auxclick', handleMarkdownLinkClick, true);
+  document.addEventListener('contextmenu', handleMarkdownLinkClick, true);
 }
 
 /** Reset module state (tests). */

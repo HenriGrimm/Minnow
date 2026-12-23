@@ -325,7 +325,11 @@ export async function handlePreviewRequest(req, res, pathname, searchParams, dep
     const wantRaw =
       searchParams?.get('raw') === '1' || searchParams?.get('raw') === 'true';
 
-    if (isHtml && !wantDownload) {
+    // Editor reads use the same bounded stream for HTML as for other raw files.
+    const prefix = wantRaw && !wantDownload && !deps.isolated
+      ? Number(searchParams?.get('prefixBytes')) : 0;
+    const bounded = Number.isSafeInteger(prefix) && prefix > 0;
+    if (isHtml && !wantDownload && !bounded) {
       // Raw loads get the stored bytes: decoding here would hide a non-UTF-8
       // file from the editor's encoding check, and saving it would damage it.
       let html = await fsp.readFile(absPath);
@@ -359,11 +363,12 @@ export async function handlePreviewRequest(req, res, pathname, searchParams, dep
     }
     if (!deps.isolated) {
       res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
-      if (!wantDownload && contentType.startsWith('image/svg+xml')) {
+      if (!wantDownload && (isHtml || contentType.startsWith('image/svg+xml'))) {
         res.setHeader('Content-Disposition', 'attachment');
       }
     }
-    const stream = createReadStream(absPath);
+    const stream = createReadStream(absPath, bounded ? { end: prefix - 1 } : undefined);
+    res.on('close', () => stream.destroy());
     let slotReleased = false;
     const releaseSlot = () => {
       if (slotReleased) return;

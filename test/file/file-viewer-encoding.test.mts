@@ -15,8 +15,14 @@ test('the editor opens non-UTF-8 files read-only and never saves over them', asy
     'latin1.txt': Buffer.from('café crème\n', 'latin1'),
     'utf16.txt': Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('wörld\r\n', 'utf16le')]),
     'utf8.txt': Buffer.from('café ✓\n', 'utf8'),
+    'Setup.EXE': Buffer.from('MZ'),
+    'unknown.dat': Buffer.from([1, 0, 0, 0, 2]),
+    'large.log': Buffer.from('é' + 'x'.repeat(511997) + '✓'),
+    'many.log': Buffer.from('text\r\n'.repeat(90000)),
   };
   for (const [name, bytes] of Object.entries(files)) await fs.writeFile(path.join(dir, name), bytes);
+  await fs.truncate(path.join(dir, 'large.log'), 26 * 1024 * 1024);
+  const reads: string[] = [];
 
   const win = new Window({ url: 'http://minnow.lan/' });
   const originalFetch = globalThis.fetch;
@@ -27,7 +33,12 @@ test('the editor opens non-UTF-8 files read-only and never saves over them', asy
       return Response.json(await executeServerTool(name, args, { workspaceRoot }));
     }
     const preview = /\/api\/preview\/file\/([^?]+)\?/.exec(href);
-    if (preview) return new Response(await fs.readFile(path.join(dir, decodeURIComponent(preview[1]!))));
+    if (preview) {
+      const name = decodeURIComponent(preview[1]!);
+      reads.push(name);
+      assert.equal(new URL(href).searchParams.get('prefixBytes'), '512001');
+      return new Response(files[name]!.subarray(0, 512001));
+    }
     return new Response(null, { status: 404 });
   } });
   Object.assign(globalThis, { Window: win.Window, MutationObserver: win.MutationObserver });
@@ -41,6 +52,22 @@ test('the editor opens non-UTF-8 files read-only and never saves over them', asy
     return tab;
   };
   try {
+    for (const name of ['Setup.EXE', 'unknown.dat']) {
+      const binary = await load(name);
+      assert.equal(binary.viewMode, 'binary');
+      assert.equal(binary.originalContent, '');
+      assert.ok(binary.readOnlyExcerpt);
+      assert.match(document.querySelector('#fileViewerHost')!.textContent!, /Binary file/);
+      assert.equal(await viewer.saveViewerTabByPath(name), false);
+    }
+    assert.deepEqual(reads, ['unknown.dat']);
+    const large = await load('large.log');
+    assert.ok(large.readOnlyExcerpt);
+    assert.equal(large.originalContent, 'é' + 'x'.repeat(511997));
+    assert.equal(await viewer.saveViewerTabByPath('large.log'), false);
+    const many = await load('many.log');
+    assert.equal(many.originalContent.split('\n').length, 2000);
+    assert.ok(many.readOnlyExcerpt);
     for (const [name, shown, label] of [
       ['latin1.txt', 'café crème\n', /legacy 8-bit encoding \(probably Latin-1 or Windows-1252\)/],
       ['utf16.txt', 'wörld\n', /UTF-16 LE text/],

@@ -5,6 +5,7 @@ import { getChangeTotalsForMessages, getPerFileChangeSummary } from '../usage/co
 import { createIcon, type IconName } from './icon';
 import { getSharedChatHost } from './shared-chat-host-state';
 import { changeCheckoutRoot } from './change-branch-notice';
+import { showFileLinkMenu } from './file-location-actions';
 
 export interface TurnChangesOptions {
   /** Latest turn card: hosts the Commit and Create PR controls. */
@@ -121,27 +122,23 @@ export function createTurnChanges(
     base.textContent = slash >= 0 ? shown.slice(slash + 1) : shown;
     path.append(dir, base);
     path.title = file.status === 'deleted' ? `Review deleted ${shown}` : `Open ${shown}`;
-    path.addEventListener('click', async () => {
+    const cwd = changeCheckoutRoot(file, chat);
+    const canOpenLiveFile = async () => {
+      if (file.status !== 'deleted') {
+        if (!file.gitBranch) return true;
+        const { gitBranches } = await import('../state/git-api');
+        const current = await gitBranches(cwd);
+        if (current.ok && current.current === file.gitBranch && file.gitBranch !== 'HEAD') return true;
+      }
+      const { reviewTurnChanges } = await import('./chat-turn-review');
+      const result = await reviewTurnChanges(chat, start, end, file);
+      if (!result.ok && !result.cancelled) throw new Error(result.error || 'Could not open review');
+      return false;
+    };
+    const open = async () => {
       path.disabled = true;
       try {
-        const cwd = changeCheckoutRoot(file, chat);
-        // A deleted file has nothing to open; its diff is the record.
-        if (file.status === 'deleted') {
-          const { reviewTurnChanges } = await import('./chat-turn-review');
-          const result = await reviewTurnChanges(chat, start, end, file);
-          if (!result.ok && !result.cancelled) throw new Error(result.error || 'Could not open review');
-          return;
-        }
-        if (file.gitBranch) {
-          const { gitBranches } = await import('../state/git-api');
-          const current = await gitBranches(cwd);
-          if (!current.ok || current.current !== file.gitBranch || file.gitBranch === 'HEAD') {
-            const { reviewTurnChanges } = await import('./chat-turn-review');
-            const result = await reviewTurnChanges(chat, start, end, file);
-            if (!result.ok && !result.cancelled) throw new Error(result.error || 'Could not open review');
-            return;
-          }
-        }
+        if (!await canOpenLiveFile()) return;
         const root = cwd.replace(/\\/g, '/').replace(/\/$/, '');
         const absolute = /^(?:[A-Za-z]:[\\/]|\/)/.test(file.path);
         const target = !absolute && root ? `${root}/${file.path}` : file.path;
@@ -151,7 +148,11 @@ export function createTurnChanges(
         const { setStatus } = await import('./status');
         setStatus('err', error instanceof Error ? error.message : 'Could not open file');
       } finally { path.disabled = false; }
-    });
+    };
+    path.addEventListener('click', open);
+    row.addEventListener('contextmenu', event => showFileLinkMenu(event, path, {
+      path: file.path, workspaceRoot: cwd, open, deleted: file.status === 'deleted', beforeReveal: canOpenLiveFile,
+    }));
     const counts = document.createElement('span');
     counts.className = 'chat-turn-changes__counts';
     counts.hidden = file.countsKnown === false;

@@ -108,6 +108,7 @@ import { showViewerUnsavedDialog } from './file-viewer-unsaved-dialog';
 import { chooseExternalEditAction, mergeExternalEditDraft } from './file-viewer-external-conflict';
 import { viewerDocumentRevision } from './file-viewer-revision';
 import { readWorkspaceTextFile } from '../attachments/workspace-text-read';
+import { isKnownBinaryPath, mountBinaryPreview } from './file-viewer-binary';
 import { renderViewerRecentFilesEmptyState } from './file-viewer-recent';
 import { recordRecentViewerFile } from '../state/recent-viewer-files';
 import { setStatus } from './status';
@@ -282,10 +283,6 @@ export function shouldUseMarkdownPreview(path: string, asCode?: boolean): boolea
 export function isMarkdownPreviewActive(): boolean {
   const tab = primarySlotViewerTab();
   return tab?.viewMode === 'markdown-preview' && markdownPreviewEl !== null;
-}
-
-function buildLargeFileExcerptFooter(byteLength: number): string {
-  return `\n\n/* Showing lines 1–${RANGE_LINE_COUNT} only (${byteLength} bytes total). */`;
 }
 
 function getViewerHost(): HTMLElement | null {
@@ -937,6 +934,7 @@ function escapeHtml(text: string): string {
 
 interface LoadedFileContent {
   content: string;
+  binary?: boolean;
   readOnlyExcerpt: boolean;
   /** Banner for a read-only reason other than size; null keeps the size message. */
   readOnlyBannerText: string | null;
@@ -956,30 +954,26 @@ async function loadFileContent(path: string, workspaceRoot?: string): Promise<Lo
   }
   const byteSize = parseGetFileMetadataSize(metaRaw);
 
-  if (byteSize !== null && byteSize > LARGE_FILE_BYTES) {
-    const rangeRaw = (
-      await executeWorkspaceFileAction(
-        'read_file_range',
-        {
-          path,
-          start_line: 1,
-          end_line: RANGE_LINE_COUNT,
-        },
-        toolContext,
-      )
-    ).content;
-    if (rangeRaw.startsWith('Error:')) {
-      throw new Error(rangeRaw.replace(/^Error:\s*/i, '').trim());
-    }
-    const body = parseReadFileRangeBody(rangeRaw);
+  const loaded = isKnownBinaryPath(path) ? null
+    : await readWorkspaceTextFileForEditing(path, toolContext.workspaceRoot, undefined, LARGE_FILE_BYTES);
+  const size = byteSize === null ? '' : ` (${byteSize.toLocaleString()} bytes)`;
+  if (!loaded || loaded.nonUtf8?.encoding === 'binary') {
     return {
-      content: body + buildLargeFileExcerptFooter(byteSize),
+      content: '', binary: true,
       readOnlyExcerpt: true,
-      readOnlyBannerText: null,
+      readOnlyBannerText: `Binary file${size}. Minnow can’t display this file as text.`,
     };
   }
-
-  const loaded = await readWorkspaceTextFileForEditing(path, toolContext.workspaceRoot);
+  if (loaded.truncated) {
+    const lines = normalizeViewerDocText(loaded.text).split('\n', RANGE_LINE_COUNT + 1);
+    const limit = lines.length > RANGE_LINE_COUNT
+      ? `lines 1–${RANGE_LINE_COUNT}` : `the first ${LARGE_FILE_BYTES.toLocaleString()} bytes`;
+    return {
+      content: lines.slice(0, RANGE_LINE_COUNT).join('\n'),
+      readOnlyExcerpt: true,
+      readOnlyBannerText: `Read-only preview: showing ${limit} of this file${size}.`,
+    };
+  }
   if (loaded.nonUtf8) {
     // Saves are UTF-8: writing this text back would replace every character
     // the strict decode rejected with U+FFFD, so the tab never becomes editable.
@@ -1020,7 +1014,7 @@ export async function ensureViewerTabLoaded(path: string): Promise<void> {
     const loaded = await loadFileContent(path, tab.workspaceRoot);
     const still = getViewerTab(path);
     if (still !== tab || still.loadStatus !== 'loading') return;
-    const viewMode = still.viewMode === 'markdown-preview' ? 'markdown-preview' : 'editor';
+    const viewMode = loaded.binary ? 'binary' : still.viewMode === 'markdown-preview' ? 'markdown-preview' : 'editor';
     setViewerTabLoadState(path, 'ready', {
       content: loaded.content,
       readOnlyExcerpt: loaded.readOnlyExcerpt,
@@ -1096,6 +1090,13 @@ export function renderActiveViewerTab(): void {
   primaryRenderKey = primaryRenderKeyFor(tab);
 
   const content = activeTabContent(tab);
+
+  if (tab.viewMode === 'binary') {
+    destroyEditor();
+    mountBinaryPreview(host, tab);
+    updateViewerChrome();
+    return;
+  }
 
   if (tab.viewMode === 'image') {
     if (tab.kind === 'attachment') {

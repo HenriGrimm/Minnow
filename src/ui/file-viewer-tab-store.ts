@@ -19,7 +19,7 @@ export function isViewerDocDirty(editorText: string, originalContent: string): b
 }
 
 export type ViewerTabKind = 'workspace' | 'attachment';
-export type ViewerViewMode = 'editor' | 'markdown-preview' | 'image' | 'pdf' | 'spreadsheet' | 'word';
+export type ViewerViewMode = 'editor' | 'markdown-preview' | 'image' | 'pdf' | 'spreadsheet' | 'word' | 'binary';
 export type ViewerLoadStatus = 'loading' | 'ready' | 'error';
 
 export interface ViewerTabInitialSelection {
@@ -396,7 +396,7 @@ async function openViewerTabInternal(
     if (options?.asCode && existing.viewMode === 'markdown-preview') {
       existing.viewMode = 'editor';
     }
-    if (options?.asCode === false && options.viewMode === 'markdown-preview') {
+    if (options?.asCode === false && options.viewMode === 'markdown-preview' && existing.viewMode !== 'binary') {
       existing.viewMode = 'markdown-preview';
     }
     setActiveInternal(key);

@@ -73,8 +73,12 @@ describe('markdown links', () => {
       ['src/main.ts:10-12', 'src/main.ts#L10-L12'],
       ['src/main.ts#L10-L12', 'src/main.ts#L10-L12'],
       ['src\\main.ts', 'src/main.ts'],
+      ['release/Minnow Setup (x64).EXE', 'release/Minnow Setup (x64).EXE'],
+      ['C:\\My Project\\releases\\Setup.exe', 'C:/My Project/releases/Setup.exe'],
+      ['My Installer.msi', 'My Installer.msi'],
+      ['archive.7z', 'archive.7z'],
     ]) assert.equal(inlineFileReferenceHref(text!), href);
-    for (const text of ['const x = 1', 'https://example.com/a.ts', 'hi@example.com', 'npm run build', 'foo()', 'src/a.ts:0', 'src/a.ts:9-2']) {
+    for (const text of ['const x = 1', 'https://example.com/a.ts', 'hi@example.com', 'npm run build', 'node script.js', 'cat src/a.ts', 'foo()', 'src/a.ts:0', 'src/a.ts:9-2']) {
       assert.equal(inlineFileReferenceHref(text), null, text);
     }
   });
