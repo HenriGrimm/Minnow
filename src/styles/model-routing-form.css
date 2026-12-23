@@ -119,21 +119,36 @@
 .models-system__section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
 .models-system__section-heading h3 { margin: 0; color: var(--mn-fg-muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 .models-system__section-heading > span { color: var(--mn-fg-subtle); font-size: 10px; }
-.models-system__nav { display: grid; gap: 2px; padding: var(--mn-menu-padding); border-top: 1px solid var(--mn-border); }
-.models-system__destination { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 48px; padding: 7px 12px; border: 0; border-radius: var(--mn-menu-item-radius); background: transparent; color: var(--mn-fg); text-align: left; }
-.models-system__destination-icon { flex-shrink: 0; color: var(--mn-fg-muted); }
-.models-system__destination-copy { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
-.models-system__destination-copy > span { font-size: 12px; font-weight: 500; }
-.models-system__destination-copy small { color: var(--mn-fg-muted); font-size: 11px; }
-.models-system__destination-arrow { color: var(--mn-fg-subtle); }
+.models-system__local { padding: 0 18px; }
+.models-system__server { display: flex; align-items: center; gap: 8px; padding: 12px 0; font-size: 12px; }
+.models-system__server-link { margin-left: auto; }
+.models-system__model { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 12px; padding: 12px 0; border-top: 1px solid var(--mn-border); }
+.models-system__model strong { font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
+.models-system__meta, .models-system__endpoint, .models-system__note { font-size: 11px; color: var(--mn-fg-muted); overflow-wrap: anywhere; }
+.models-system__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.models-system__status { display: inline-flex; align-items: center; gap: 5px; color: var(--mn-fg); }
+.models-system__status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--mn-fg-subtle); }
+.models-system__status[data-state="running"]::before { background: var(--mn-success); }
+.models-system__status[data-state="starting"]::before { background: var(--mn-warning); }
+.models-system__action { grid-area: 1 / 2 / 3; align-self: center; min-width: 70px; min-height: 30px; border: 1px solid var(--mn-border-strong); border-radius: var(--radius-sm); background: transparent; color: var(--mn-fg); font-size: 12px; }
+.models-system__action[data-load] { background: var(--mn-accent-soft); color: var(--mn-accent-ink); border-color: var(--mn-accent-border); }
+.models-system__action:disabled { opacity: .65; cursor: default; }
+.models-system__model > :is(.models-system__endpoint, .models-system__settings, .models-system__note) { grid-column: 1 / -1; }
+.models-system__model .models-system__settings { justify-self: start; text-align: left; flex-wrap: wrap; color: var(--mn-fg-muted); }
+.models-system__note { margin: 0; padding-bottom: 12px; }
+.models-system__note[role="alert"] { color: var(--mn-danger); }
+.models-system__advanced { border-top: 1px solid var(--mn-border); }
+.models-system__advanced > summary { cursor: pointer; padding: 12px 18px; font-size: 12px; font-weight: 500; }
+.models-system__advanced > summary:focus-visible { outline: 2px solid var(--mn-focus-ring); outline-offset: -2px; }
+.mn-models-popover--system ~ .models-dialog__backdrop { z-index: 100021; }
 .models-system__footer { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; flex-shrink: 0; padding: 10px 18px; border-top: 1px solid var(--mn-border); }
-.models-system__hint { display: inline-flex; align-items: center; gap: 7px; color: var(--mn-fg-muted); font-size: 11px; }
 .models-system__manage { display: inline-flex; align-items: center; gap: 5px; padding: 3px 0; border: 0; border-radius: 3px; background: transparent; color: var(--mn-fg); font-size: 11px; font-weight: 500; }
 #modelSelectRoot[hidden] { display: none; }
 
 @media (hover: hover) and (pointer: fine) {
   .mn-models-popover__close:hover,
-  .models-system__destination:hover,
+  .models-system__advanced > summary:hover,
+  .models-system__model .models-system__action:hover:not(:disabled),
   .model-routing-form__advanced > summary:hover { background: var(--mn-menu-hover-bg); color: var(--mn-fg); }
   .model-routing-form__row .model-select-trigger:hover:not(:disabled),
   .model-routing-form__retry:hover { background: var(--mn-menu-hover-bg); border-color: var(--mn-border-strong); }

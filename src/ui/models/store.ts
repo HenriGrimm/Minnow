@@ -106,6 +106,8 @@ let refreshInFlight: Promise<void> | null = null;
 /** Batches high-frequency download byte updates to one store notification per frame. */
 let emitRaf: number | null = null;
 let serveEventsUnsub: (() => void) | null = null;
+let pageWatching = false;
+let popoverWatchers = 0;
 let serveActivityUnsub: (() => void) | null = null;
 /** RAF handle coalescing a burst of activity samples into one repaint. */
 let activityEmitRaf: number | null = null;
@@ -258,7 +260,8 @@ export function attentionServes(): ServeRecord[] {
 }
 
 /** Refresh library, serves, downloads, and runtimes. */
-export function refreshModels(options?: { hardware?: boolean; fresh?: boolean }): Promise<void> {
+export function refreshModels(options?: { hardware?: boolean; fresh?: boolean; transient?: boolean }): Promise<void> {
+  if (!options?.transient) pageWatching = true;
   if (refreshInFlight && !options?.fresh) return refreshInFlight;
 
   state.scanning = true;
@@ -270,7 +273,10 @@ export function refreshModels(options?: { hardware?: boolean; fresh?: boolean })
       const [cached, installed, serves, runtimes] = await Promise.all([
         fetchCachedModels(),
         fetchInstalledModels().catch(() => ({ artifacts: [], downloads: [] as DownloadJob[] })),
-        listModelServes().catch(() => [] as ServeRecord[]),
+        listModelServes().catch((err) => {
+          if (options?.transient) throw err; // Never offer Load against an unknown server state.
+          return [] as ServeRecord[];
+        }),
         fetchRuntimes().catch(() => null),
       ]);
 
@@ -280,7 +286,7 @@ export function refreshModels(options?: { hardware?: boolean; fresh?: boolean })
       state.serves = serves;
       state.runtimes = runtimes;
       state.error = null;
-      ensureServeListWatch();
+      if (pageWatching) ensureServeListWatch();
 
       if (state.selectedId) {
         const selected = state.library.find((m) => m.id === state.selectedId);
@@ -289,6 +295,7 @@ export function refreshModels(options?: { hardware?: boolean; fresh?: boolean })
           state.selectedServeId = null;
         }
       }
+      if (!pageWatching) return;
       for (const serve of serves) {
         if (serve.status === 'starting' && !logUnsubs.has(serve.id)) {
           trackLoad(serve, null);
@@ -336,6 +343,7 @@ function stopTracking(serveId: string): void {
   logUnsubs.delete(serveId);
   loadLogText.delete(serveId);
   loadLastElapsedMs.delete(serveId);
+  releaseIdleServeWatch();
 }
 
 function updateLoad(serveId: string, patch: Partial<LoadProgress>): void {
@@ -348,7 +356,7 @@ function updateLoad(serveId: string, patch: Partial<LoadProgress>): void {
 function applyServes(serves: ServeRecord[]): void {
   state.serves = serves;
   for (const serve of serves) {
-    if (serve.status === 'starting' && !logUnsubs.has(serve.id)) {
+    if (pageWatching && serve.status === 'starting' && !logUnsubs.has(serve.id)) {
       trackLoad(serve, null);
     }
     void settleTrackedLoad(serve);
@@ -368,7 +376,7 @@ function ensureServeListWatch(): void {
       applyServes(payload.serves);
     });
   }
-  if (!serveActivityUnsub) {
+  if (pageWatching && !serveActivityUnsub) {
     serveActivityUnsub = subscribeServeActivityFeed((activity) => {
       state.activity.set(activity.serveId, activity);
       scheduleActivityEmit();
@@ -385,6 +393,16 @@ function ensureServeListWatch(): void {
         }).finally(() => { if (serveReconcileController === controller) serveReconcileController = null; });
     }, SERVE_RECONCILE_MS);
   }
+}
+
+/** A short-lived menu needs live serve status, not the page's download and telemetry feeds. */
+export function watchPopoverServes(): () => void {
+  popoverWatchers++;
+  ensureServeListWatch();
+  return () => {
+    popoverWatchers--;
+    releaseIdleServeWatch();
+  };
 }
 
 /** When an async load leaves `starting`, bind the picker (running) or surface the error/crash on the load card. */
@@ -809,6 +827,7 @@ export async function controlDownload(jobId: string, action: 'pause' | 'resume')
 
 /** Tear down every poller and stream (called when the app closes). */
 export function teardownModelsStore(): void {
+  pageWatching = false;
   for (const serveId of [...logUnsubs.keys()]) stopTracking(serveId);
   if (loadTicker != null) {
     window.clearInterval(loadTicker);
@@ -816,8 +835,6 @@ export function teardownModelsStore(): void {
   }
   for (const unsub of downloadUnsubs.values()) unsub();
   downloadUnsubs.clear();
-  serveEventsUnsub?.();
-  serveEventsUnsub = null;
   serveActivityUnsub?.();
   serveActivityUnsub = null;
   if (activityEmitRaf != null) {
@@ -825,6 +842,13 @@ export function teardownModelsStore(): void {
     activityEmitRaf = null;
   }
   state.activity.clear();
+  releaseIdleServeWatch();
+}
+
+function releaseIdleServeWatch(): void {
+  if (pageWatching || popoverWatchers || logUnsubs.size) return;
+  serveEventsUnsub?.();
+  serveEventsUnsub = null;
   if (serveReconcileTimer != null) {
     window.clearInterval(serveReconcileTimer);
     serveReconcileTimer = null;

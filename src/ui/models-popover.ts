@@ -1,4 +1,4 @@
-import { iconHtml, type IconName } from './icon';
+import { iconHtml } from './icon';
 import { mountRoutingForm } from './routing-form';
 import { openShellOverlay, shellOverlayClosed } from './shell-overlay-state';
 import { markPreviewOccluder } from './preview-occlusion';
@@ -18,11 +18,21 @@ export function openModelsPopover(anchor: HTMLButtonElement): () => void {
     <header class="models-system__header">
       <div class="models-system__identity">
         <span class="models-system__mark">${iconHtml('appModels', { size: 21 })}</span>
-        <div><h2>Models</h2><p>Shared across projects</p></div>
+        <div><h2>Models</h2><p class="models-system__summary" role="status">Checking local models…</p></div>
       </div>
       <button type="button" class="mn-models-popover__close" aria-label="Close Models">${iconHtml('close', { size: 14 })}</button>
     </header>
     <div class="models-system__content">
+      <section class="models-system__local" aria-label="Local models">
+        <div class="models-system__server">
+          ${iconHtml('appServers', { size: 16 })}
+          <strong>Local server</strong>
+          <button type="button" class="models-system__manage models-system__server-link">Server details ${iconHtml('chevronRight', { size: 12 })}</button>
+        </div>
+        <div class="models-system__library"></div>
+      </section>
+      <details class="models-system__advanced">
+        <summary>Model pools &amp; task routing</summary>
       <section class="models-system__pools" aria-label="Pool task assignments">
         <div class="models-system__section-heading"><h3>Model pools</h3><button type="button" class="models-system__manage models-system__edit-pools">Manage pools ${iconHtml('chevronRight', { size: 12 })}</button></div>
         <div class="models-system__pool-list"></div>
@@ -31,11 +41,11 @@ export function openModelsPopover(anchor: HTMLButtonElement): () => void {
         <div class="models-system__section-heading"><h3>Task routing</h3><span>Optional overrides</span></div>
         <div class="models-system__form"></div>
       </section>
-      <nav class="models-system__nav" aria-label="Model settings"></nav>
+      </details>
     </div>
     <footer class="models-system__footer">
-      <span class="models-system__hint">${iconHtml('modeGeneral', { size: 14 })}<span>Choose chat models in the composer</span></span>
       <button type="button" class="models-system__manage">Manage models ${iconHtml('chevronRight', { size: 12 })}</button>
+      <button type="button" class="models-system__manage models-system__providers">${iconHtml('globe', { size: 14 })} Providers &amp; connections</button>
     </footer>`;
   const body = panel.querySelector<HTMLElement>('.models-system__form')!;
   const dismiss = panel.querySelector<HTMLButtonElement>('.mn-models-popover__close')!;
@@ -44,12 +54,13 @@ export function openModelsPopover(anchor: HTMLButtonElement): () => void {
     return [...body.querySelectorAll('option')].find(option => option.value === value)?.textContent || formatModelLabel({ id: entry.modelId }).optionText;
   });
   const form = mountRoutingForm(body, { autosave: true, onReady: overview.refresh });
-  const nav = panel.querySelector<HTMLElement>('nav')!;
+  let disposeLocal: (() => void) | undefined;
   let alive = true;
 
   const close = (): void => {
     if (!alive) return;
     alive = false;
+    disposeLocal?.();
     form.dispose();
     overview.dispose();
     panel.remove();
@@ -73,12 +84,12 @@ export function openModelsPopover(anchor: HTMLButtonElement): () => void {
   };
   const outside = (event: PointerEvent): void => {
     const target = event.target as Element;
-    if (panel.contains(target) || anchor.contains(target) || target.closest('.model-select-menu, .composer-model-panel')) return;
+    if (panel.contains(target) || anchor.contains(target) || target.closest('.model-select-menu, .composer-model-panel, .models-dialog__backdrop')) return;
     close();
   };
   const key = (event: KeyboardEvent): void => {
     if (event.defaultPrevented || event.key !== 'Escape' || isContextMenuOpen()
-      || panel.querySelector('.auxiliary-model-popover:not(.hidden)')) return;
+      || document.querySelector('.models-dialog__backdrop') || panel.querySelector('.auxiliary-model-popover:not(.hidden)')) return;
     event.preventDefault();
     // Handle Escape before page-level shortcuts, like the shared popover does.
     event.stopImmediatePropagation();
@@ -88,23 +99,18 @@ export function openModelsPopover(anchor: HTMLButtonElement): () => void {
     close();
     void import('./models-page').then((module) => module.openModels(section));
   };
-  const destinations: { label: string; hint: string; section: ModelsSectionId; icon: IconName }[] = [
-    { label: 'Providers & connections', hint: 'Connect local servers and cloud APIs', section: 'providers', icon: 'globe' },
-    { label: 'Local models', hint: 'Manage runtimes and loaded models', section: 'server', icon: 'appServers' },
-  ];
-  for (const { label, hint, section, icon } of destinations) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'models-system__destination';
-    button.innerHTML = `${iconHtml(icon, { size: 17, className: 'models-system__destination-icon' })}<span class="models-system__destination-copy"><span>${label}</span><small>${hint}</small></span>${iconHtml('chevronRight', { size: 12, className: 'models-system__destination-arrow' })}`;
-    button.onclick = () => navigate(section);
-    nav.append(button);
-  }
+  panel.querySelector<HTMLButtonElement>('.models-system__providers')!.onclick = () => navigate('providers');
+  panel.querySelector<HTMLButtonElement>('.models-system__server-link')!.onclick = () => navigate('server');
   panel.querySelector<HTMLButtonElement>('.models-system__edit-pools')!.onclick = () => navigate('routers');
   panel.querySelector<HTMLButtonElement>('.models-system__footer .models-system__manage')!.onclick = () => navigate('installed');
   dismiss.onclick = close;
   openShellOverlay('models', close);
   document.body.append(panel);
+  void import('./models/popover-library').then(({ mountPopoverLibrary }) => {
+    if (alive) disposeLocal = mountPopoverLibrary(panel, close);
+  }).catch(() => {
+    if (alive) panel.querySelector('.models-system__summary')!.textContent = 'Local models unavailable. Reopen to retry.';
+  });
   markPreviewOccluder(panel, 'panel');
   position();
   document.addEventListener('pointerdown', outside, true);

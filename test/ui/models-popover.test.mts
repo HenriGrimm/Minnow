@@ -3,6 +3,40 @@ import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
 import { bindShellOverlayTrigger, closeShellOverlay, isShellOverlayOpen, openShellOverlay } from '../../src/ui/shell-overlay-state.ts';
 import type { RouterConfig } from '../../src/models/routers.ts';
+import type { ServeRecord } from '../../src/models/api-client.ts';
+import type { LibraryModel } from '../../src/models/library.ts';
+
+const model = { id: 'gguf:demo:weights.gguf', name: 'Demo', path: '/demo/weights.gguf', quant: 'Q4',
+  sizeBytes: 1024, servable: true, format: 'GGUF' } as LibraryModel;
+const local = { library: [model], serves: [] as ServeRecord[], scanning: false, error: '' };
+const listeners = new Set<() => void>();
+const notify = () => listeners.forEach(fn => fn());
+const actions: unknown[] = [];
+let watchers = 0;
+let scans = 0;
+let failLoad = false;
+mock.module('../../src/ui/models/store.ts', { namedExports: {
+  getModelsState: () => local,
+  subscribeModelsStore: (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn); },
+  watchPopoverServes: () => { watchers++; return () => { watchers--; }; },
+  refreshModels: async () => { scans++; notify(); },
+  isDeletingModel: () => false,
+  libraryModelForServe: (serve: ServeRecord) => local.library.find(m => m.id === serve.libraryId),
+  serveForModel: (m: LibraryModel) => local.serves.find(s => s.libraryId === m.id),
+  loadModel: async (row: LibraryModel, settings: unknown) => {
+    actions.push([row.id, settings]);
+    if (failLoad) throw new Error('Not enough memory');
+    local.serves = [{ id: 'srv', libraryId: row.id, runtime: 'llama-cpp', status: 'starting',
+      baseUrl: 'http://localhost:9999/v1' } as ServeRecord];
+    notify();
+  },
+  unloadServe: async (id: string) => { actions.push(id); local.serves = []; notify(); },
+} });
+mock.module('../../src/ui/models/inspector.ts', { namedExports: { settingsFor: () => ({ ctx_pin: 8192 }) } });
+mock.module('../../src/ui/models/runtime-install-prompt.ts', { namedExports: { ensureRuntimeForModel: async () => true } });
+mock.module('../../src/ui/model-select-picker.ts', { namedExports: {
+  openModelLoadSettings: (key: string) => actions.push(key),
+} });
 
 let pools: RouterConfig = { revision: 1, defaultRouterId: null, routers: [{
   id: 'auto', name: 'Everyday work', policy: 'evaluate', enabled: true, entries: [
@@ -27,6 +61,49 @@ mock.module('../../src/ui/models-page.ts', { namedExports: {
   openModels: (section: string) => { openedSections.push(section); },
 } });
 const { openModelsPopover } = await import('../../src/ui/models-popover.ts');
+
+test('Models scans each open, loads the saved plan, follows live server state, unloads and opens settings', async () => {
+  await import('../../src/ui/models/popover-library.ts');
+  const trigger = document.createElement('button');
+  document.body.append(trigger);
+  const settle = () => new Promise(resolve => setTimeout(resolve, 10));
+  const action = () => document.querySelector<HTMLButtonElement>('.models-system__action')!;
+  const content = () => document.querySelector('.models-system__local')!.textContent!;
+  let close = openModelsPopover(trigger);
+  try {
+    await settle();
+    assert.match(content(), /Unloaded.*Context 8K/s);
+    assert.equal(watchers, 1);
+    failLoad = true;
+    action().click();
+    assert.equal(action().disabled, true);
+    await settle();
+    assert.match(content(), /Not enough memory/);
+    failLoad = false;
+    action().click();
+    await settle();
+    assert.deepEqual(actions.at(-1), [model.id, { ctx_pin: 8192 }]);
+    assert.match(content(), /Starting/);
+    assert.equal(action().disabled, true);
+    Object.assign(local.serves[0], { status: 'running', llamaSettings: { ctx: 32768, n_gpu_layers: 0 } });
+    notify();
+    assert.match(content(), /Loaded.*llama.cpp.*localhost:9999.*Context 32K.*GPU layers 0/s);
+    assert.equal(action().textContent, 'Unload');
+    action().click();
+    await settle();
+    assert.equal(actions.at(-1), 'srv');
+    assert.match(content(), /Unloaded/);
+    close();
+    assert.equal(listeners.size, 0);
+    assert.equal(watchers, 0);
+    close = openModelsPopover(trigger);
+    await settle();
+    assert.equal(scans, 2);
+    document.querySelector<HTMLButtonElement>('.models-system__settings')!.click();
+    assert.equal(actions.at(-1), 'minnow-library\u001f' + model.id);
+    assert.equal(isShellOverlayOpen('models'), false);
+  } finally { close(); trigger.remove(); }
+});
 
 test('Manage models and Manage pools open their own sections and dismiss the popover', async () => {
   const trigger = document.createElement('button'); document.body.append(trigger);

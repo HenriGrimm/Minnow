@@ -35,20 +35,19 @@ import {
   skeletonRows,
   textButton,
 } from './dom';
-import { settingsFor, showModelInInspector } from './inspector';
-import { ensureRuntimeForModel } from './runtime-install-prompt';
+import { showModelInInspector } from './inspector';
+import { launchLibraryModel } from './library-launch';
 import {
   getModelsState,
   deleteModel,
   isDeletingModel,
   loadForModel,
-  loadModel,
   refreshModels,
   serveForModel,
   subscribeModelsStore,
   unloadServe,
 } from './store';
-import { isRetryableServeStatus, retryLabelForServe, serveStatusLabel, settingsForServeRetry } from '../../models/serve-status';
+import { isRetryableServeStatus, retryLabelForServe, serveStatusLabel } from '../../models/serve-status';
 
 interface LibraryFilters {
   search: string;
@@ -288,16 +287,7 @@ function startLoad(model: LibraryModel, trigger: HTMLButtonElement): void {
   trigger.disabled = true;
   void (async () => {
     try {
-      if (!(await ensureRuntimeForModel(model))) {
-        trigger.disabled = false;
-        return;
-      }
-      const serve = serveForModel(model);
-      const settings =
-        serve && isRetryableServeStatus(serve.status)
-          ? settingsForServeRetry(serve, settingsFor(model))
-          : settingsFor(model);
-      await loadModel(model, settings);
+      if (!(await launchLibraryModel(model))) trigger.disabled = false;
     } catch (err) {
       setStatus('err', err instanceof Error ? err.message : 'Load failed');
       trigger.disabled = false;

@@ -117,7 +117,8 @@ function renderHeaderStatus(): void {
 function setActiveSection(section: ModelsSectionId): void {
   if (activeSection === 'server' && section !== 'server') teardownServerSection();
   if (section !== 'providers') closeProviderEditor();
-  closeLoadSettingsPopover();
+  // A responsive relayout of My models must not dismiss a settings handoff.
+  if (section !== 'installed' || section !== activeSection) closeLoadSettingsPopover();
   activeSection = section;
   const root = getModelsRoot();
   if (root) root.dataset.modelsSection = section;
