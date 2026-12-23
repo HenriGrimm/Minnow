@@ -2,14 +2,15 @@ import { validateProviderId } from '../providers/validate.js';
 import { readConfigJson } from '../config/store.js';
 import { listProviders } from '../providers/store.js';
 import { resolveFallbackChain } from '../generations/fallback.js';
-import { pumpUpstream } from '../generations/upstream.js';
-import { pumpRouterGeneration } from '../model-routers/generation.js';
+import { pumpUpstreamAsync } from '../generations/upstream.js';
+import { runRouterGeneration } from '../model-routers/generation.js';
 import { validateModelOptions } from '../chats/contracts.js';
 import { assertNativeExecutionContext, bindNativeExecutionContext, bindMinnowOnlyExecution } from '../generations/native-execution-context.js';
 import {
   addLocalSubscriber,
   cancel as cancelGeneration,
   createGenerationState,
+  markError,
   NON_AGENT_FALLBACK_ROLES,
   removeLocalSubscriber,
 } from '../generations/store.js';
@@ -132,6 +133,9 @@ function iterateLocalSse(state) {
  * @returns {Promise<{ state: import('../generations/store.js').GenerationState, stream: AsyncIterable<string> }>}
  */
 async function startInProcessCompletion(providerId, body, options = {}) {
+  // Cancellation closes SSE immediately, but a CLI can still own the chat
+  // lock until interrupt/close finishes. Don't overlap the replacement.
+  if (options.chatId && draining.has(options.chatId)) await draining.get(options.chatId);
   const id = validateProviderId(providerId);
   const fallbackRole = resolveRunnerFallbackRole(options.fallbackRole);
 
@@ -184,7 +188,11 @@ async function startInProcessCompletion(providerId, body, options = {}) {
   else if (options.minnowOnly === true) bindMinnowOnlyExecution(state);
   if (agentModelOptions !== undefined) state.agentModelOptions = agentModelOptions;
   if (options.exactModel === true && id !== 'minnow-router') state.failoverDisabled = true;
-  const onAbort = () => cancelGeneration(state);
+  let pump;
+  const onAbort = () => {
+    cancelGeneration(state);
+    if (pump && options.chatId) draining.set(options.chatId, pump);
+  };
   if (signal) {
     if (signal.aborted) {
       cancelGeneration(state);
@@ -194,10 +202,18 @@ async function startInProcessCompletion(providerId, body, options = {}) {
   }
 
   const stream = iterateLocalSse(state);
-  if (id === 'minnow-router') pumpRouterGeneration(state);
-  else pumpUpstream({ state });
+  pump = (id === 'minnow-router' ? runRouterGeneration(state) : pumpUpstreamAsync({ state }))
+    .catch(error => {
+      if (state.status !== 'cancelled') markError(state, error.message, { quotaExceeded: error.quotaExceeded });
+    })
+    .finally(() => {
+      signal?.removeEventListener('abort', onAbort);
+      if (draining.get(options.chatId) === pump) draining.delete(options.chatId);
+    });
   return { state, stream };
 }
+
+const draining = new Map();
 
 /**
  * @param {string} providerId

@@ -14,6 +14,7 @@ export interface ChatCommandReceipt {
 export interface ChatSteerInput { messages: TranscriptMessage[]; rowIds: number[] }
 export interface ChatHostExecutionInput {
   command: ChatCommand; execution: ExecutionRecord; fence: ExecutionFence; signal: AbortSignal;
+  steerSignal(): AbortSignal;
   /** Already persisted under the same fence; return these rows at the runner boundary without appending them again. */
   takeSteers(): ChatSteerInput | null;
 }

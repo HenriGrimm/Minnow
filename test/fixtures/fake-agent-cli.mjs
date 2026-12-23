@@ -41,6 +41,11 @@ async function run() {
   let stdin = '';
   for await (const chunk of process.stdin) stdin += chunk;
   if (process.env.FAKE_AGENT_CLI_STDIN_OUT) await writeFile(process.env.FAKE_AGENT_CLI_STDIN_OUT, stdin);
+  if (scenario === 'thinking-hang') {
+    for (const event of CLAUDE_OK_EVENTS.slice(0, 2)) process.stdout.write(JSON.stringify(event) + '\n');
+    setInterval(() => {}, 1000);
+    return;
+  }
   if (scenario === 'hang' || scenario === 'stderr-hang') {
     setInterval(() => { if (scenario === 'stderr-hang') process.stderr.write('working\n'); }, 20);
     return;

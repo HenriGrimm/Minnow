@@ -37,6 +37,7 @@ export interface TranscriptStore {
   /** Authoritative persistence hook, called before best-effort presentation events. */
   observePersisted?(chatId: string, event: import('./run-turn').TurnEvent): void;
   /** Save a full checkpoint before the next generation uses its projection. */
+  settleCommand?(chatId: string, rowId: number, message: TranscriptMessage): void;
   setCompaction?(chatId: string, checkpoint: import('./compaction').CompactionCheckpoint): void;
 }
 

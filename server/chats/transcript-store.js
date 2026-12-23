@@ -54,6 +54,14 @@ export function createChatTranscriptStore({ chatId, fence, repository = createCh
       if (row.role === 'assistant') lastAssistantId = appended.rowId;
       return appended.rowId;
     },
+    settleCommand(id, rowId, message) {
+      assertChat(id);
+      const stored = repository.readMessage(chatId, rowId);
+      if (stored?.message.role !== 'tool' || stored.message.tool_call_id !== message.tool_call_id) {
+        throw new Error('Pending command row is unavailable');
+      }
+      repository.patchMessage(chatId, rowId, decoration.decorate(message), { fence, expectedHash: stored.rowHash });
+    },
     setMeta(id, meta) {
       assertChat(id);
       repository.setTranscriptMeta(chatId, meta, { fence });

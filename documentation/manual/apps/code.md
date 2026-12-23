@@ -26,6 +26,8 @@ If completions, formatting, or **Go to definition** are missing, open **Settings
 
 ## Local environments in worktrees
 
+An automatic worktree starts from the commit selected when Minnow accepts the first message. You can keep committing on that branch during setup. Switching branches, replacing the checkout or rewriting the selected commit blocks setup. If setup fails, restore the original checkout and branch if needed, retry setup, then resend the failed message once the worktree is ready.
+
 In **Full access**, you can ask a manager chat to open separate worktree chats, use specific models and reasoning levels, and report back. Continue in that same manager chat to review a plan, send feedback, or check the result. If a worktree fails to prepare, the manager can see the setup status and retry that worktree. Retrying setup does not resend the failed message or run it in Local.
 
 Minnow automatically copies Git-ignored local development and test dotenv files into new worktrees before preparing dependencies. This includes `.env`, `.env.local`, `.env.development`, `.env.dev`, `.env.test`, `.env.testing`, their `.local` variants, and files in nested packages. No confirmation or configuration is needed. Existing worktree files are preserved when setup is retried; later edits in one checkout do not update another.

@@ -297,17 +297,16 @@ not an `isChat` branch:
 onRoundBoundary?: () => TranscriptMessage[] | null
 ```
 
-The inner loop consults it at the top of every tool-loop iteration (after
-tools, before the next completion). Returned rows are spliced into the
-in-memory transcript. Chat implements this with `consumePendingSteer` +
-`syncComposerMessageQueue` (`createChatRoundBoundary`). Board and sub-agent
-callers **omit** the hook.
+The loop checks before inference and before settling a prose answer.
+`consumeSteers` persists ordered rows under the execution fence and renews
+the human wake signal. The wrapper advances `persistCursor` past those rows.
+Only the inference attempt listens to that signal, never the execution or
+its tools. Cancellation drains the old provider session before replacement.
+Native tool execution cannot safely replay inference and omits this signal.
 
-Continue persist: chat already wrote the product row in `consumePendingSteer`
-(including `steer: true` for the reload chip). The wrapper advances
-`persistCursor` by the spliced length so suffix persist does not duplicate
-it. Isolated persist still keys off store length.
-
-A throwing hook is swallowed (caller seam). There is still no `isBoard`
-branch. Do not abort the live generation when a steer is enqueued.
+While a single foreground command is running, a correction can trigger a
+text-only round. Keep the real command running and join it even on failure
+or Stop. The reserved tool row stays next to the assistant call; its actual
+output and change metadata replace the pending text under the same fence.
+Never dispatch a tool from an interim response.
 

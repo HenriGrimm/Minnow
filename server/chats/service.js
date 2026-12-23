@@ -368,7 +368,7 @@ export function createChatCommandService({
       }
       target = { ...target, policy: intersectChatPolicies(target.policy, currentTarget.policy) };
       verifyOrdinaryAction(caller, 'send', input, currentTarget, proof, currentSource);
-      if (mode === 'steer' && ordinaryPeer(caller, target) && (active.get(input.chatId) !== live || live.controller.signal.aborted)) {
+      if (mode === 'steer' && (active.get(input.chatId) !== live || live.controller.signal.aborted)) {
         failure('steer_unsupported', 'The requested execution is no longer available for steering');
       }
       assertLegacyAdmission();
@@ -436,6 +436,9 @@ export function createChatCommandService({
       });
       if (adopting) emit({ type: 'configuration', chatId: input.chatId });
       if (fluid) noteFluidSent(fluid.refs);
+      // Wake only after durable admission. This signal never owns the
+      // execution, permission waits or a tool's cancellation.
+      if (mode === 'steer' && caller.actor === 'human' && record.state === 'queued') live.wake?.abort();
       announce(record);
       if (mode !== 'steer' && record.state === 'queued') schedule(input.chatId);
       return receipt(record);
@@ -866,6 +869,7 @@ export function createChatCommandService({
         } });
       });
       announce(result);
+      if (kind === 'push_queued' && live) live.wake?.abort();
       if (kind === 'push_queued' && !live) schedule(input.chatId);
       return receipt(result);
     });
@@ -999,6 +1003,7 @@ export function createChatCommandService({
       }
       return { messages, rowIds };
     });
+    if (entry.wake?.signal.aborted) entry.wake = new AbortController();
     for (const updated of updates) announce(updated);
     return consumed.messages.length ? consumed : null;
   }
@@ -1022,8 +1027,10 @@ export function createChatCommandService({
     try {
       try {
         if (!controller.signal.aborted) repository.markExecutionActivated(executionId, { fence });
+        entry.wake = new AbortController();
         result = controller.signal.aborted ? { outcome: 'crashed', error: 'Conversation stopped' }
           : await host.execute({ command, execution, fence, signal: controller.signal,
+            steerSignal: () => entry.wake.signal,
             takeSteers: () => consumeSteers(executionId, fence) });
         if (!result || !['pass', 'fail', 'blocked', 'no_report', 'crashed', 'timeout'].includes(result.outcome)) {
           result = { outcome: 'crashed', error: 'Execution host returned an invalid turn result' };

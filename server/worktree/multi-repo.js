@@ -212,7 +212,7 @@ export async function prepareRepos(base, added, prepare) {
  * Create one worktree per repo inside `wtPath`, all on `branch`. All or
  * nothing: a failure removes the worktrees already added.
  * Setup failures (`prepare` returning `ok: false`) keep the worktree for retry.
- * @param {{ wtPath: string, workspaceRoot: string, repos: import('../workspace/repos.js').WorkspaceRepo[], branch: string, signal?: AbortSignal, requireNewBranch?: boolean, prepare?: (source: string, worktree: string) => Promise<any> }} input
+ * @param {{ wtPath: string, workspaceRoot: string, repos: (import('../workspace/repos.js').WorkspaceRepo & { baseRef?: string })[], branch: string, signal?: AbortSignal, requireNewBranch?: boolean, prepare?: (source: string, worktree: string) => Promise<any> }} input
  */
 export async function createMirroredWorktree({ wtPath, workspaceRoot, repos, branch, signal, requireNewBranch = false, prepare }) {
   signal?.throwIfAborted();
@@ -222,7 +222,7 @@ export async function createMirroredWorktree({ wtPath, workspaceRoot, repos, bra
   await fs.mkdir(wtPath, { recursive: !requireNewBranch });
   try {
     const result = await addWorktrees({ container: wtPath, branch, signal, requireNewBranch,
-      repos: repos.map((repo) => ({ id: repo.id, absPath: repo.absPath, mount: repo.relPath })) });
+      repos: repos.map((repo) => ({ id: repo.id, absPath: repo.absPath, mount: repo.relPath, baseRef: repo.baseRef })) });
     if (!result.ok) {
       await removeEmptyTree(wtPath);
       return result;

@@ -358,17 +358,13 @@ function createTurnRunner(deps) {
       provider,
       sanitizeOptions?.modelCapabilities
     );
+    signal.throwIfAborted();
     const turnAbort = new AbortController();
-    if (signal.aborted) {
-      turnAbort.abort();
-    } else {
-      signal.addEventListener("abort", () => turnAbort.abort(), { once: true });
-    }
     const sessionChatId =
       typeof streamOptions?.chatId === "string" ? streamOptions.chatId.trim() : "";
     // The generations store sanitizes again before the wire; without the same
     // capabilities it would strip the reasoning effort this body carries.
-    const res = await postChatCompletions(provider, sanitized, turnAbort.signal, {
+    const res = await postChatCompletions(provider, sanitized, AbortSignal.any([signal, turnAbort.signal]), {
       fallbackRole,
       ...(sessionChatId ? { chatId: sessionChatId } : {}),
       ...(sanitizeOptions?.modelCapabilities ? { modelCapabilities: sanitizeOptions.modelCapabilities } : {})
@@ -706,9 +702,16 @@ function createTurnRunner(deps) {
         if (streamingToolName) streamOptions?.onToolCallDelta?.(streamingToolName, toolAcc[activeToolIndex].function.arguments);
       }
     }
+    // Not all adapters close a held reader on abort. Discard even a buffered
+    // final chunk (including any uncommitted tool calls) from the old attempt.
+    const cancelReader = () => { void reader.cancel().catch(() => {}); };
+    if (signal.aborted) cancelReader();
+    signal.addEventListener('abort', cancelReader, { once: true });
     try {
+      signal.throwIfAborted();
       while (true) {
         const { done, value } = await reader.read();
+        signal.throwIfAborted();
         if (done) break;
         feedSseEventBuffer(sseBuffer, decoder.decode(value, { stream: true }), handleChunk, noteStreamDone);
         if (budgetTripped) break;
@@ -718,6 +721,8 @@ function createTurnRunner(deps) {
       if (e?.name !== "AbortError" || !budgetTripped) {
         throw err;
       }
+    } finally {
+      signal.removeEventListener('abort', cancelReader);
     }
     flushSseEventBuffer(sseBuffer, handleChunk, noteStreamDone);
     flushContentRouters();
@@ -1099,6 +1104,13 @@ function createTurnRunner(deps) {
         if (liveDeltaQueued) return;
         liveDeltaQueued = true;
         queueMicrotask(flushLiveDelta);
+      };
+      const discardAttempt = () => {
+        clearTrailingProgress();
+        latestUnsettledPartial = forcedPartialAssistant = undefined;
+        pendingLive = pendingLiveDelta = null;
+        emitTurnEvent({ type: 'response_restart', warning: '' });
+        emitLiveActivity({ phase: 'generating', currentToolName: null }, true);
       };
       let nextRoundIndex = 0;
       let currentRoundIndex = 0;
@@ -1539,7 +1551,83 @@ function createTurnRunner(deps) {
       let turnThinkingBudgetTracker = null;
       let turnBudgetContinuationAttempts = 0;
       let overflowRetries = 0;
+      // Only a single, dispatched foreground command can yield. It retains
+      // the original execution signal, intent, checkout lock and result. No
+      // new tool (even one proposed by a misbehaving provider) can run here.
+      const waitForCommand = async (batch, call, toolRound, body, steer) => {
+        const finished = new AbortController();
+        const finish = () => finished.abort();
+        batch.then(finish, finish);
+        const stopped = AbortSignal.any([input.signal, finished.signal]);
+        let pending;
+        try {
+          while (!stopped.aborted) {
+            const wake = AbortSignal.any([stopped, steer]);
+            if (!wake.aborted) await new Promise(resolve => wake.addEventListener('abort', resolve, { once: true }));
+            if (stopped.aborted || !input.isRunningCommand(call.id)) break;
+            if (!pending) {
+              emitRoundEnd(toolRound);
+              // Reserve the adjacent result slot before committing any user
+              // rows. A steer must never split an assistant/tool pair.
+              pending = { role: 'tool', tool_call_id: call.id,
+                content: 'This command is still running. Do not repeat it. Respond to the new input without tools; the actual result will follow.' };
+              messages.push(pending);
+              flushForcedEmit();
+            }
+            const added = spliceRoundBoundaryRows();
+            steer = input.steerSignal();
+            if (!added || steer.aborted) break;
+            const signal = AbortSignal.any([stopped, steer]);
+            const interim = { ...body, messages: projectToolImageNoVisionHints(messages, { sendImages: sendToolImages, imageToolCallIds }) };
+            delete interim.tools;
+            delete interim.tool_choice;
+            delete interim.response_format;
+            emitRoundStart(interim);
+            emitLiveActivity({ phase: 'generating', currentToolName: null }, true);
+            let reply;
+            try {
+              reply = await streamTurn(input.providerId, interim, signal, input.type,
+                text => emitLiveDelta(text), { provider, modelCapabilities: sendCaps },
+                { chatId: input.parentChatId || input.runId, onTurnEvent: emitTurnEvent });
+              signal.throwIfAborted();
+            } catch {
+              discardAttempt();
+              if (signal.aborted) continue;
+              // The ordinary round with the confirmed output can still run.
+              break;
+            }
+            await ledgerSubAgentTurn(input, reply);
+            const usage = reply.streamMeta.usage;
+            if (usage) { usageSegments.push(usage); noteUsage(usage); }
+            if (signal.aborted || reply.toolCalls.length || !reply.fullText.trim()) {
+              discardAttempt();
+              continue;
+            }
+            messages.push({ role: 'assistant', content: reply.fullText.trim() });
+            flushForcedEmit();
+            emitRoundEnd(reply);
+          }
+        } finally {
+          // Never unwind the execution or finalize the checkpoint ahead of
+          // the effect, including on Stop or an interim inference failure.
+          const outcomes = await batch;
+          if (pending) {
+            const result = outcomes[0]?.result;
+            if (!result || outcomes[0].toolCall.id !== call.id) throw new Error('Missing running command outcome');
+            pending.content = result.content ?? '';
+            input.settleCommand(rowIds.get(pending), pending);
+            turnToolCallIds.add(call.id);
+            if (!input.signal.aborted && messages.at(-1)?.role === 'assistant') {
+              messages.push({ role: 'user', hiddenFromTranscript: true,
+                content: 'The running command has now finished. Use the updated tool result above; do not repeat the command.' });
+              emitProgress(void 0, true);
+            }
+          }
+        }
+        return Boolean(pending);
+      };
       for (let turn = 0; ; turn++) {
+        input.signal.throwIfAborted();
         const updatedConfig = await input.refreshRoundConfig?.();
         if (updatedConfig) {
           const systemRow = messages.find((row) => row.role === "system");
@@ -1552,6 +1640,8 @@ function createTurnRunner(deps) {
           hasAskQuestionTool = input.tools.some((t) => t.function.name === "ask_question");
         }
         spliceRoundBoundaryRows();
+        const steer = input.steerSignal?.();
+        const generation = steer ? AbortSignal.any([input.signal, steer]) : input.signal;
         if (!await enforceContextBudget(turn)) {
           return {
             summary: SUB_AGENT_CONTEXT_BUDGET_ERROR,
@@ -1632,7 +1722,7 @@ function createTurnRunner(deps) {
         const runSubTurn = (turnBody, streamOpts) => streamTurn(
           input.providerId,
           turnBody,
-          input.signal,
+          generation,
           input.type,
           (fullSoFar) => {
             streamingAssistant = fullSoFar;
@@ -1653,7 +1743,7 @@ function createTurnRunner(deps) {
             providerWaitMs: input.providerWaitMs
           }
         ).finally(() => {
-          emitLiveDelta(streamingAssistant, true);
+          if (!generation.aborted) emitLiveDelta(streamingAssistant, true);
         });
         const runSubTurnWithThinkingBudget = async () => {
           let currentBody = body;
@@ -1739,7 +1829,14 @@ function createTurnRunner(deps) {
         let turnResult;
         try {
           turnResult = await runSubTurnWithThinkingBudget();
+          generation.throwIfAborted();
         } catch (streamErr) {
+          if (steer?.aborted && !input.signal.aborted) {
+            discardAttempt();
+            turnThinkingBudgetTracker = null;
+            turnBudgetContinuationAttempts = 0;
+            continue;
+          }
           if (isAbortLikeStreamError(streamErr, input.signal)) throw streamErr;
           const reason = errorText(streamErr);
           const maxOverflow = parseMaxTokensOverflow(reason);
@@ -1858,6 +1955,10 @@ function createTurnRunner(deps) {
           textLength: turnResult.fullText.trim().length
         });
         await ledgerSubAgentTurn(input, turnResult);
+        if (steer?.aborted && !input.signal.aborted) {
+          discardAttempt();
+          continue;
+        }
         const turnUsage = turnResult.streamMeta.usage ?? {};
         const turnStats = turnResult.streamMeta.stats ?? {};
         if (Object.keys(turnUsage).length > 0) {
@@ -1895,10 +1996,11 @@ function createTurnRunner(deps) {
             true
           );
           emitProgress(void 0, true);
+          let yielded = false;
           try {
             const readBudget = readBudgetCharsForContext(modelContextLimit);
             const prepareArgs = (name, args) => withReadBudget(name, args, readBudget);
-            const outcomes = await runHeadlessToolBatch({
+            const batch = runHeadlessToolBatch({
               toolCalls: turnResult.toolCalls,
               constrained: usedConstrained,
               signal: input.signal,
@@ -1908,6 +2010,12 @@ function createTurnRunner(deps) {
                 toolCallId: ctx.toolCallId
               })
             });
+            if (steer && input.settleCommand && input.isRunningCommand &&
+                firstTool === 'execute_command' && turnResult.toolCalls.length === 1) {
+              yielded = await waitForCommand(batch, turnResult.toolCalls[0], turnResult, body, steer);
+              if (yielded) continue;
+            }
+            const outcomes = await batch;
             const imageFollowUps = [];
             for (const outcome of outcomes) {
               const tc = outcome.toolCall;
@@ -1962,7 +2070,7 @@ function createTurnRunner(deps) {
             // Keep all tool replies adjacent before adding multimodal user rows.
             messages.push(...imageFollowUps);
           } finally {
-            emitRoundEnd(turnResult);
+            if (!yielded) emitRoundEnd(turnResult);
           }
           const reported = input.getReportedSummary?.();
           if (reported !== undefined) {
@@ -1988,13 +2096,15 @@ function createTurnRunner(deps) {
           emitProgress(void 0, true);
           continue;
         }
-        let prose = await completionTextForTurn(
-          turnResult,
-          body,
-          provider,
-          sendCaps,
-          input.signal
-        );
+        let prose;
+        try {
+          prose = await completionTextForTurn(turnResult, body, provider, sendCaps, generation);
+          generation.throwIfAborted();
+        } catch (error) {
+          if (!steer?.aborted || input.signal.aborted) throw error;
+          discardAttempt();
+          continue;
+        }
         if (subStreamEnd.kind === "truncated" && reportToolName && input.finalizeStructuredOutcome === false) {
           if (prose) messages.push({ role: "assistant", content: prose });
           messages.push({ role: "user", content: WORK_AGENT_TRUNCATION_CONTINUE_INSTRUCTION, hiddenFromTranscript: true });

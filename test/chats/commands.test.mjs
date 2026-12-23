@@ -377,7 +377,10 @@ test('accepted commands and explicit steers retain order, provenance and canonic
   });
   await f.service.send(f.caller, { chatId: 'target', message: 'Initial work', clientRequestId: 'initial' });
   await started.promise;
+  const firstWake = activeInput.steerSignal();
   const first = await f.service.send(f.caller, { chatId: 'target', message: 'First correction', mode: 'steer', clientRequestId: 'steer-1' });
+  assert.ok(firstWake.aborted);
+  assert.equal(activeInput.signal.aborted, false);
   const images = [{ name: 'screen.png', dataUrl: 'data:image/png;base64,YWJjZA==' }];
   const second = await f.service.send(f.caller, { chatId: 'target', message: 'Second correction', images, mode: 'steer', clientRequestId: 'steer-2' });
   const queued = await f.service.send(f.caller, { chatId: 'target', message: 'Separate next turn', mode: 'queue', clientRequestId: 'queued' });
@@ -388,6 +391,11 @@ test('accepted commands and explicit steers retain order, provenance and canonic
   assert.deepEqual(consumed.messages[1].images, images);
   assert.deepEqual(f.repository.readTranscript('target').messages[2].images, images);
   assert.equal(activeInput.takeSteers(), null);
+  const nextWake = activeInput.steerSignal();
+  assert.ok(!nextWake.aborted);
+  await f.service.send(f.caller, { chatId: 'target', message: 'First correction', mode: 'steer', clientRequestId: 'steer-1' });
+  await f.service.send(f.caller, { chatId: 'target', message: 'Separate next turn', mode: 'queue', clientRequestId: 'queued' });
+  assert.ok(!nextWake.aborted, 'idempotent receipts never interrupt inference');
   assert.equal(f.repository.getCommand(first.commandId).state, 'settled');
   assert.equal(f.repository.getCommand(second.commandId).result.disposition, 'steered');
   finish.resolve(); await f.service.idle('target');
@@ -448,8 +456,11 @@ test('Stop signals the actual host, holds prior queued inputs and preserves unap
     return { outcome: 'no_report' };
   });
   await f.service.send(f.caller, { chatId: 'target', message: 'Work', clientRequestId: 'work' }); await started.promise;
-  const correction = await f.service.send(f.caller, { chatId: 'target', message: 'Keep this correction', mode: 'steer', clientRequestId: 'correction' });
+  const wake = input.steerSignal();
   const following = await f.service.send(f.caller, { chatId: 'target', message: 'Queued work', mode: 'queue', clientRequestId: 'follow' });
+  assert.equal(wake.aborted, false, 'Queue for later must not interrupt the current model');
+  const correction = await f.service.send(f.caller, { chatId: 'target', message: 'Keep this correction', mode: 'steer', clientRequestId: 'correction' });
+  assert.equal(wake.aborted, true);
   const stopped = await f.service.stop(f.caller, { chatId: 'target', clientRequestId: 'stop' });
   await f.service.idle('target');
   assert.equal(aborted, true); assert.equal(stopped.result.stopRequested, true);

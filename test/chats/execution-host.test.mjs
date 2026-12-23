@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -505,6 +506,141 @@ test('stop cancels a durable question without starting another model request or 
     assert.equal(s.repository.getRequest(pending.requestId).state, 'cancelled');
     await assert.rejects(requests.respond(pending.requestId, { answerCommandId: 'late', answer: 'Yes' }), { code: 'request_expired' });
   } finally { s.cleanup(); }
+});
+
+for (const waiting of ['thinking', 'command']) test(`human steer reaches inference during ${waiting}, before release`, async t => {
+  const s = setup();
+  const held = Promise.withResolvers(), release = Promise.withResolvers(), delivered = Promise.withResolvers();
+  let wake = new AbortController(), pending = false, effects = 0, requests = 0, oldSignal;
+  const posts = [], catalogs = [];
+  s.changePolicy(createChatPolicy({ ...s.policy(), permissionLevel: 'full',
+    toolPermissions: { execute_command: 'full' }, toolEffects: { execute_command: 'unknown' } }));
+  const host = createServerChatExecutionHost({ repository: s.repository, resolveCurrentPolicy: s.policy,
+    prepareExecution: s.prepare(async (_provider, body, signal) => {
+      posts.push(structuredClone(body.messages));
+      catalogs.push(body.tools);
+      if (++requests === 1) {
+        if (waiting === 'command') return response([tool('execute_command', { command: 'node --test' })]);
+        oldSignal = signal;
+        return new Response(new ReadableStream({ async start(controller) {
+          controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"reasoning_content":"thinking"}}]}\n\n'));
+          held.resolve();
+          await release.promise;
+          if (controller.desiredSize !== null) {
+            controller.enqueue(new Uint8Array(await response([tool('execute_command')]).arrayBuffer()));
+            controller.close();
+          }
+        } }), { headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      delivered.resolve(performance.now());
+      if (waiting === 'command' && requests === 2) {
+        return response([tool('execute_command', {}, 'unsafe-interim')]);
+      }
+      return response();
+    }, { tools: [schema('execute_command')] }),
+    createToolDispatch: () => dispatch(async () => {
+      effects++;
+      if (waiting !== 'command' || effects > 1) return { content: 'Unexpected execution' };
+      const child = spawn(process.execPath, ['-e',
+        "process.stdout.write('ready');process.stdin.resume();process.stdin.on('end',()=>process.stdout.write('Real command output'))"]);
+      let output = '';
+      child.stdout.on('data', data => { output += data; held.resolve(); });
+      const exited = new Promise((resolve, reject) => { child.once('error', reject); child.once('close', resolve); });
+      await release.promise;
+      child.stdin.end();
+      assert.equal(await exited, 0);
+      return { content: output.slice('ready'.length), codeChange: { path: 'result.txt', added: 1 } };
+    }) });
+  const run = host.execute({ command, execution: s.execution, fence: s.fence,
+    steerSignal: () => wake.signal,
+    takeSteers() {
+      if (!pending) return null;
+      pending = false; wake = new AbortController();
+      const row = { role: 'user', content: 'New direction', messageId: 'correction', provenance };
+      return { messages: [row], rowIds: [s.repository.appendMessage('chat', row, { fence: s.fence }).rowId] };
+    } });
+  let timer;
+  try {
+    await Promise.race([held.promise, run.then(result => assert.fail(JSON.stringify(result)))]);
+    await new Promise(resolve => setImmediate(resolve));
+    const start = performance.now();
+    pending = true; wake.abort();
+    timer = setTimeout(release.resolve, 600);
+    const elapsed = (await Promise.race([delivered.promise, run.then(result => assert.fail(JSON.stringify(result)))])) - start;
+    t.diagnostic(`steer to provider: ${Math.round(elapsed)}ms (release at 600ms)`);
+    assert.ok(elapsed < 500);
+    assert.equal(posts[1].filter(row => row.content === 'New direction').length, 1);
+    if (waiting === 'thinking') assert.ok(oldSignal.aborted);
+    await new Promise(resolve => setImmediate(resolve));
+    release.resolve();
+    assert.equal((await run).outcome, 'no_report');
+    assert.equal(effects, waiting === 'command' ? 1 : 0);
+    const rows = s.repository.readTranscript('chat').messages;
+    assert.equal(rows.filter(row => row.messageId === 'correction').length, 1);
+    if (waiting === 'command') {
+      assert.equal(catalogs[1], undefined);
+      assert.ok(catalogs.at(-1).length);
+      assert.equal(requests, 3);
+      const tools = rows.filter(row => row.role === 'tool');
+      assert.equal(tools.length, 1);
+      assert.equal(tools[0].content, 'Real command output');
+      assert.equal(tools[0].codeChange.path, 'result.txt');
+      assert.ok(posts.at(-1).some(row => row.role === 'tool' && row.content === 'Real command output'));
+      assert.equal(s.repository.listUnsettledToolInvocations('execution').length, 0);
+    }
+  } finally { clearTimeout(timer); release.resolve(); await run; s.cleanup(); }
+});
+
+test('a second correction can reach a running command; Stop cancels both waits without restarting', { timeout: 5000 }, async () => {
+  const s = setup();
+  const started = Promise.withResolvers(), interim = Promise.withResolvers(), second = Promise.withResolvers();
+  const stop = new AbortController();
+  let wake = new AbortController(), count = 0, posts = 0, toolSignal, finalSignal, finalMessages;
+  s.changePolicy(createChatPolicy({ ...s.policy(), permissionLevel: 'full',
+    toolPermissions: { execute_command: 'full' }, toolEffects: { execute_command: 'unknown' } }));
+  const host = createServerChatExecutionHost({ repository: s.repository, resolveCurrentPolicy: s.policy,
+    onEvent({ event }) { if (event.type === 'round_end' && event.text === 'Completed.') interim.resolve(); },
+    prepareExecution: s.prepare(async (_provider, body, signal) => {
+      if (++posts === 1) return response([tool('execute_command', { command: 'node --test' })]);
+      if (posts === 2) return response();
+      finalSignal = signal;
+      finalMessages = structuredClone(body.messages);
+      second.resolve();
+      return new Response(new ReadableStream());
+    }, { tools: [schema('execute_command')] }),
+    createToolDispatch: () => dispatch(async (_name, _args, { signal }) => {
+      toolSignal = signal;
+      started.resolve();
+      await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
+      return { content: 'Stopped during test' };
+    }) });
+  const run = host.execute({ command, execution: s.execution, fence: s.fence, signal: stop.signal,
+    steerSignal: () => wake.signal, takeSteers() {
+      if (!wake.signal.aborted || stop.signal.aborted) return null;
+      wake = new AbortController();
+      const row = { role: 'user', content: 'Correction ' + ++count, messageId: 'correction-' + count, provenance };
+      return { messages: [row], rowIds: [s.repository.appendMessage('chat', row, { fence: s.fence }).rowId] };
+    } });
+  const timer = setTimeout(() => stop.abort(), 3500);
+  const until = step => Promise.race([step.promise, run.then(result => assert.fail(JSON.stringify(result)))]);
+  try {
+    await until(started);
+    wake.abort();
+    await until(interim);
+    wake.abort();
+    await until(second);
+    assert.equal(toolSignal.aborted, false);
+    assert.deepEqual(finalMessages.slice(-3).map(row => row.content), ['Correction 1', 'Completed.', 'Correction 2']);
+    stop.abort();
+    const result = await run;
+    assert.equal(result.failure.stopped, true);
+    assert.ok(toolSignal.aborted && finalSignal.aborted);
+    assert.equal(posts, 3);
+    const rows = s.repository.readTranscript('chat').messages;
+    assert.deepEqual(rows.map(row => row.role), ['user', 'assistant', 'tool', 'user', 'assistant', 'user']);
+    assert.equal(rows[2].content, 'Stopped during test');
+    assert.equal(s.repository.listUnsettledToolInvocations('execution').length, 0);
+  } finally { clearTimeout(timer); stop.abort(); await run; s.cleanup(); }
 });
 
 test('ordered durable steers enter the current runner once with stable provenance and never leak routing fields', async () => {

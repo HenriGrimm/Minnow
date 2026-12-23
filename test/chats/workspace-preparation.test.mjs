@@ -216,8 +216,27 @@ test('an ordinary chat uses both registered checkouts and can deliver each repo 
   assert.equal((await f.adapter.retry({ chatId: 'ordinary', expectedIntentId: intentId })).worktreeRoot, mirror);
 });
 
+test('queued setup creates each mirror from its admitted commit, not the latest branch tip', async t => {
+  const f = await fixture(t, { multiRepo: true });
+  const input = f.reserve(await f.admit());
+  const { source } = f.adapter.read('ordinary').intent;
+  await Promise.all(source.repos.map(repo => f.git(['commit', '--allow-empty', '-m', 'advance'], repo.path)));
+  const ready = await f.adapter.prepare(input);
+  for (const repo of source.repos) {
+    const root = path.join(ready.target.chat.worktreeRoot, repo.id);
+    assert.equal((await f.git(['rev-parse', 'HEAD'], root)).stdout.trim(), repo.head);
+  }
+  f.release(input, 'completed');
+});
+
 test('durable intent precedes allocation; concurrent sends share one verified final checkout', async t => {
-  const f = await fixture(t);
+  const f = await fixture(t, { enableWorktree: async args => {
+    await f.git(['commit', '--allow-empty', '-m', 'between source check and allocation']);
+    return enableChatWorktree({ ...args, onCheckout: async result => {
+      await f.git(['commit', '--allow-empty', '-m', 'before binding']);
+      await args.onCheckout(result);
+    } });
+  } });
   await fs.writeFile(path.join(f.repo, '.git', 'info', 'exclude'), '.env\n');
   await fs.writeFile(path.join(f.repo, '.env'), 'FIXTURE=canonical-local\n');
   await fs.writeFile(path.join(f.repo, 'file.txt'), 'user edits');
@@ -226,11 +245,14 @@ test('durable intent precedes allocation; concurrent sends share one verified fi
   assert.equal(f.repository.getCommand(second.commandId).captured.workspacePreparation.id, intent.id);
   assert.equal(f.adapter.read('ordinary').status, 'pending');
   await assert.rejects(fs.access(intent.slotPath));
+  await f.git(['commit', '--allow-empty', '-m', 'while queued']);
   const input = f.reserve(first);
   const [one, duplicate] = await Promise.all([f.adapter.prepare(input), f.adapter.prepare(input)]);
   assert.equal(one.execution.executionId, duplicate.execution.executionId);
   assert.equal(f.setupCalls(), 1);
   assert.equal(one.target.chat.worktreeRoot, intent.slotPath);
+  assert.equal((await f.git(['rev-parse', 'HEAD'], intent.slotPath)).stdout.trim(), intent.source.head);
+  assert.equal(f.repository.getCommand(second.commandId).captured.checkoutIdentity, one.target.checkoutIdentity);
   assert.notEqual(one.execution.captured.scope.canonicalKey, input.execution.captured.scope.canonicalKey);
   assert.equal(one.execution.captured.checkoutIdentity, one.target.checkoutIdentity);
   assert.ok(one.execution.captured.policy.workspaceIds.includes(one.target.scope.workspaceId));
@@ -239,6 +261,8 @@ test('durable intent precedes allocation; concurrent sends share one verified fi
   assert.equal(await fs.readFile(path.join(intent.slotPath, '.env'), 'utf8'), 'FIXTURE=canonical-local\n');
   assert.equal(await fs.readFile(path.join(f.repo, 'file.txt'), 'utf8'), 'user edits');
   // The first model turn can commit without changing its execution checkout.
+  await f.git(['commit', '--allow-empty', '-m', 'while active']);
+  assert.equal((await f.context.executionCaller(input.execution.executionId)).target.checkoutIdentity, one.target.checkoutIdentity);
   await fs.writeFile(path.join(intent.slotPath, 'turn-one.txt'), 'first turn result');
   await f.git(['add', 'turn-one.txt'], intent.slotPath);
   await f.git(['commit', '-m', 'first model turn commit'], intent.slotPath);
@@ -296,6 +320,37 @@ test('Stop during dependency preparation retains the exact checkout for an expli
   const retry = f.reserve(await f.admit()), prepared = await adapter.prepare(retry);
   assert.equal(prepared.target.checkoutIdentity, retained.checkoutIdentity);
   f.release(retry, 'completed');
+});
+
+test('same branch does not authorize rewritten history, a detached HEAD or a replacement repository', async t => {
+  const f = await fixture(t);
+  const input = f.reserve(await f.admit());
+  await f.git(['commit', '--amend', '-m', 'unrelated history']);
+  await assert.rejects(f.adapter.prepare(input), /checkout or branch changed/);
+  f.release(input);
+  const intent = f.adapter.read('ordinary').intent;
+  const retry = () => f.adapter.retry({ chatId: 'ordinary', expectedIntentId: intent.id });
+  await f.git(['switch', '--detach', intent.source.head]);
+  await assert.rejects(retry(), /verify the worktree branch/);
+  await f.git(['switch', '-C', 'main', intent.source.head]);
+  await fs.rename(path.join(f.repo, '.git'), path.join(f.root, 'original-git'));
+  await fs.cp(path.join(f.root, 'original-git'), path.join(f.repo, '.git'), { recursive: true });
+  await assert.rejects(retry(), /checkout or branch changed/);
+  assert.equal(f.setupCalls(), 0);
+  assert.equal(f.repository.getChat('ordinary').worktreeRoot, '');
+  assert.equal(f.repository.getCommand(input.command.commandId).state, 'failed');
+});
+
+test('an unexpected initial destination commit is not accepted as a source advance', async t => {
+  const f = await fixture(t, { enableWorktree: args => enableChatWorktree({ ...args,
+    onCheckout: async result => {
+      await f.git(['commit', '--allow-empty', '-m', 'changed checkout'], result.path);
+      await args.onCheckout(result);
+    } }) });
+  const input = f.reserve(await f.admit());
+  await assert.rejects(f.adapter.prepare(input), error => error.code === 'workspace_denied');
+  assert.equal(f.repository.getChat('ordinary').worktreeRoot, '');
+  f.release(input);
 });
 
 test('source branch changes and unconfirmed slot folders fail before setup or inference', async t => {
@@ -419,12 +474,14 @@ test('explicit Retry owns setup only and does not replay the failed inference co
   await assert.rejects(f.adapter.prepare(input), /repair dependencies first/);
   const failed = f.adapter.read('ordinary');
   f.release(input);
+  await f.git(['commit', '--allow-empty', '-m', 'source moved before retry']);
   const adapter = f.reload({ enableWorktree: enableChatWorktree });
   const [one, duplicate] = await Promise.all([
     adapter.retry({ chatId: 'ordinary', expectedIntentId: failed.intent.id }),
     adapter.retry({ chatId: 'ordinary', expectedIntentId: failed.intent.id }),
   ]);
   assert.equal(one.worktreeRoot, failed.binding.path);
+  assert.equal(one.workspacePreparation.binding.head, failed.intent.source.head);
   assert.equal(duplicate.worktreeRoot, failed.binding.path);
   assert.equal(f.repository.getCommand(input.command.commandId).state, 'failed', 'Retry is not inference or command replay');
   assert.equal(f.repository.readTranscript('ordinary').messages.length, 0);

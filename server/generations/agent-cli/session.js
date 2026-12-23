@@ -565,6 +565,9 @@ export async function pumpAgentCliSession({ state, runtime, candidate, index, id
     } else { session.method = 'reused'; updateAgentCliSessionOutput(session.capture, { sessionState: 'active', continuation: 'reused' }); }
     clearTimeout(session.timer);
     if (!session.release) session.release = await admitAgentCliTurn({ providerId: candidate.providerId, limit: settings.maxConcurrent, signal: controller.signal, state, body, kind: session.kind });
+    // A steer can arrive during warm-session verification, before the
+    // round's abort listener exists. Never send the superseded prompt.
+    controller.signal.throwIfAborted();
     let resolveRound;
     const complete = new Promise(resolve => { resolveRound = resolve; });
     round = {

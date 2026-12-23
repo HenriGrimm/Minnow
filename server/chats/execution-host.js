@@ -55,7 +55,7 @@ export function createServerChatExecutionHost({
     supportsSteer: true,
     requests,
     hasPendingEffects: executionId => pendingEffects.has(executionId),
-    async execute({ command, execution, fence, signal, takeSteers, onEvent: observe } = {}) {
+    async execute({ command, execution, fence, signal, steerSignal, takeSteers, onEvent: observe } = {}) {
       let checked = validateChatCommand(command);
       if (!checked.ok) return crash(new ChatContractError(checked.error.code, checked.error.message), checked.error);
       command = checked.value;
@@ -181,14 +181,19 @@ export function createServerChatExecutionHost({
             requiredCapabilities: [...hostTools].map(name => `tool:${name}`),
           });
         }
+        const runningCommands = new Set();
         const dispatchTool = async (name, args, ctx) => {
           present(onEvent, { chatId, executionId, event: { type: 'tool_dispatch', name, id: ctx.toolCallId } });
           const started = timing.start();
           if (!hostTools.has(name)) {
+            if (name === 'execute_command' && !args.background && !args.stop) runningCommands.add(ctx.toolCallId);
             try { return await dispatch.execute(name, args, { ...ctx, signal: combinedSignal,
               ...(['chat_create', 'chat_read', 'chat_wait', 'chat_send', 'chat_stop'].includes(name)
                 ? { requestOrdinaryConfirmation: input => waitForHuman(input, combinedSignal, true) } : {}) }); }
-            finally { timing.end('external_tool_execution', started, { name, id: ctx.toolCallId, category: 'execution' }); }
+            finally {
+              runningCommands.delete(ctx.toolCallId);
+              timing.end('external_tool_execution', started, { name, id: ctx.toolCallId, category: 'execution' });
+            }
           }
           if (typeof executeHostTool !== 'function') {
             throw new ChatContractError('capability_unavailable', `Tool ${name} requires a connected execution host`);
@@ -262,15 +267,19 @@ export function createServerChatExecutionHost({
             return { denial: toolError(error) };
           } finally { timing.end('tool_policy', policyStarted, { name, id: toolCallId, category: 'policy' }); }
         };
+        const superseded = () => !nativeExecution && steerSignal?.().aborted;
+        const notStarted = { content: 'Not started: the user sent a correction. Read the new input before deciding whether this action is still needed.' };
         const execute = async (name, rawArgs, ctx) => {
           if (combinedSignal.aborted) throw combinedSignal.reason ?? new DOMException('Stopped', 'AbortError');
           const args = rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs) ? rawArgs : {};
           if (!ctx?.toolCallId) throw new ChatContractError('invalid_request', 'Durable tools require a tool call identity');
+          if (superseded()) return notStarted;
           const detached = args.background === true || name === 'start_background_command' ||
             name === 'manage_dev_servers' && ['start', 'restart'].includes(args.action) ||
             name === 'action_run' && args.location === 'local';
           const { allowed, denial } = await checkToolForDispatch(name, args, ctx.toolCallId);
           if (denial) return denial;
+          if (superseded()) return notStarted;
           // No intent exists until an adapter can own this exact call. A
           // connected adapter may wait for reconnection once the intent exists.
           if (hostTools.has(name) && typeof executeHostTool !== 'function') {
@@ -295,6 +304,7 @@ export function createServerChatExecutionHost({
               if (rechecked.denial) return rechecked.denial;
               current = rechecked.allowed;
             }
+            if (superseded()) return notStarted;
             const invocationId = `tool-${digest([executionId, ctx.toolCallId])}`;
             let intent;
             try {
@@ -373,6 +383,9 @@ export function createServerChatExecutionHost({
               catch (error) { throw recovery(error); }
             } },
           signal: combinedSignal, limits: prepared.limits, ask, execute,
+          // Native inference can itself mutate the checkout. Never replay it.
+          steerSignal: !nativeExecution && takeSteers ? steerSignal : undefined,
+          isRunningCommand: id => runningCommands.has(id),
           onRoundBoundary: () => {
             const steer = takeSteers?.();
             const messages = [...(Array.isArray(steer) ? steer : steer?.messages ?? [])];

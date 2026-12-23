@@ -1054,6 +1054,11 @@ export async function runTurn(options) {
         if (event.type === 'response_restart') { lastDelta = ''; lastThinking = ''; lastStreamingTool = ''; }
         publish(event);
       },
+      steerSignal: options.steerSignal,
+      isRunningCommand: options.isRunningCommand,
+      settleCommand: rawTranscript?.settleCommand
+        ? (rowId, message) => persist(() => rawTranscript.settleCommand(chatId, rowId, message))
+        : undefined,
       onRoundBoundary:
         typeof options.onRoundBoundary === 'function'
           ? () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, copyFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test, before, after } from 'node:test';
 import { createProductionRuntimeTestEnvironment } from './production-runtime-fixture.mjs';
@@ -26,6 +26,58 @@ const until = async (check, label, ms = 8000) => {
   while (Date.now() < deadline) { const value = await check(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 20)); }
   throw new Error('Timed out waiting for ' + label);
 };
+
+test('Lead worktree assignment survives a source commit during dependency installation', { timeout: 30000 }, async t => {
+  const { enableChatWorktree } = await import('../../server/worktree/worktree-ops.js');
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.test', ...args], { cwd, encoding: 'utf8' }).trim();
+  let base, queued;
+  const deliveries = [];
+  const f = await environment.fixture(t, {
+    async prepareWorkspace(cwd) {
+      git(cwd, 'init', '-q', '-b', 'main');
+      writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ name: 'setup-fixture', version: '1.0.0',
+        private: true, scripts: { install: 'node install.cjs' } }));
+      // Force the source advance inside the real install, without a timing race.
+      writeFileSync(path.join(cwd, 'install.cjs'), `require('node:child_process').execFileSync('git',
+        ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-qm', 'parallel work'],
+        { cwd: ${JSON.stringify(cwd)} });`);
+      git(cwd, 'add', 'package.json', 'install.cjs');
+      git(cwd, 'commit', '-qm', 'base');
+      base = git(cwd, 'rev-parse', 'HEAD');
+    },
+    runtimeOptions: { async enableChatWorktree(options) {
+      return enableChatWorktree({ ...options, async onCheckout(result) {
+        await options.onCheckout(result);
+        queued = await f.request('/api/chats/' + options.chatId + '/commands', {
+          action: 'send', mode: 'queue', text: 'Review the inspection', clientRequestId: 'follow-up' });
+      } });
+    } },
+    install, loadSkill, toolNames: ['chat_create'],
+    respond(body) {
+      if (lastUser(body).includes('Inspect the base')) deliveries.push('first');
+      if (lastUser(body) === 'Review the inspection') deliveries.push('queued');
+      if (lastUser(body) === 'Assign inspection' && !toolOutputs(body).length)
+        return [tool('chat_create', { title: 'Inspection', enable_worktree: true, message: 'Inspect the base' }, 'inspect')];
+      return 'Done.';
+    },
+  });
+  f.settings.meta.toolSecurity.permissionLevel = 'full';
+  await f.request('/api/chats/coordinator/lead', { clientRequestId: 'make-lead' });
+  const sent = await f.request('/api/chats/coordinator/commands', { action: 'send', text: 'Assign inspection', clientRequestId: 'assign' });
+  assert.equal(sent.status, 202);
+  await f.runtime.service.idle();
+  const { chatId, commandId } = JSON.parse(f.repository.readTranscript('coordinator').messages.find(row => row.role === 'tool').content);
+  const child = f.repository.getChat(chatId);
+  assert.equal(child.workspacePreparation.status, 'ready', child.workspacePreparation.error);
+  assert.equal(queued.status, 202, JSON.stringify(queued.body));
+  assert.equal(f.repository.getCommand(commandId).state, 'settled');
+  const followUp = f.repository.getCommand(queued.body.receipt.commandId);
+  assert.equal(followUp.state, 'settled');
+  assert.equal(followUp.captured.checkoutIdentity, child.workspacePreparation.binding.checkoutIdentity);
+  assert.notEqual(git(f.workspace, 'rev-parse', 'HEAD'), base);
+  assert.equal(git(child.worktreeRoot, 'rev-parse', 'HEAD'), base);
+  assert.deepEqual(deliveries, ['first', 'queued']);
+});
 
 test('only the person can make a chat the workspace Lead, and only one per project', { timeout: 20000 }, async t => {
   const f = await environment.fixture(t, { install, loadSkill, respond: () => 'Done.' });

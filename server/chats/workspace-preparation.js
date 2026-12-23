@@ -10,7 +10,7 @@ import { planChatFolders } from '../worktree/folder-plan.js';
 import { verifyFolderCopies } from '../worktree/folder-copies.js';
 import { getChatWorktreePath } from '../worktree/paths.js';
 import { mountPath } from '../worktree/worktree-manifest.js';
-import { isManagedCheckout, readGitBinding, readWorktreeSource } from './worktree-binding.js';
+import { isManagedCheckout, matchesWorktreeSource, readGitBinding, readWorktreeSource } from './worktree-binding.js';
 import { readChatCheckoutIdentity } from './checkout-identity.js';
 import { assertCaller, assertCallerCanTarget, resolveProjectScope } from './caller.js';
 import { ChatContractError } from './contracts.js';
@@ -63,10 +63,13 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
     // Use the repository's canonical revision/notification bookkeeping.
     repository.ensureManagedChat(chatId);
   }
-  async function assertBinding(expected) {
-    const current = await readWorktreeSource(expected.path, { mirror: Boolean(expected.repos) });
-    if (!same(current, expected)) fail('workspace_denied', 'The selected checkout or branch changed. Restore the original checkout before retrying, or explicitly choose Local.');
-    return current;
+  function fromSourceHead(intent) {
+    return !intent.manual || !intent.manual.checkoutExisting && intent.manual.baseRef === 'HEAD';
+  }
+  async function assertBinding(intent) {
+    if (!await matchesWorktreeSource(intent.source, fromSourceHead(intent))) {
+      fail('workspace_denied', 'The selected checkout or branch changed. Restore the original checkout before retrying, or explicitly choose Local.');
+    }
   }
   async function capture(target, choice, { newChat = false } = {}) {
     const chat = target.chat, previous = newChat ? null : read(chat.id);
@@ -146,6 +149,9 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
       fail('workspace_denied', 'The managed worktree storage location changed');
     }
     const current = await readGitBinding(intent.slotPath, { registered: true });
+    if (!ready && fromSourceHead(intent) && current.head !== intent.source.head) {
+      fail('workspace_denied', 'The prepared worktree is not at the selected starting commit. Inspect it in Source Control; no input was executed.');
+    }
     // Once setup is ready, prior turns may legitimately commit on this branch.
     // HEAD is a setup fence, not an immutable execution-directory identity.
     const comparable = value => ready ? { ...value, head: null } : value;
@@ -204,7 +210,7 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
       intent = current.intent;
       if (intent.source.head === null) intent = await initializeSource(input, intent);
       const prepared = current.status === 'ready' || current.retainedReady === true;
-      if (!prepared) await assertBinding(intent.source);
+      if (!prepared) await assertBinding(intent);
       if (current.binding) await verifiedSlot(intent, current.binding, { ready: prepared });
       else {
         // A crash may leave an allocated folder without a durable binding. Never
@@ -218,12 +224,14 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
         changed(command.chatId);
         let bound = false;
         const result = await runWithToolContext(() => enableWorktree({ chatId: command.chatId, title: intent.title, signal, folderSet: intent.folderSet ?? null,
+          ...(!current.binding && fromSourceHead(intent) ? { pinnedSource: intent.source } : {}),
           ...(intent.manual && !current.binding ? { manual: intent.manual } : {}),
           onCheckout: async result => {
             assertOwner(input, intent);
-            await assertBinding(intent.source);
+            await assertBinding(intent);
             if (!result.path || key(result.path) !== key(intent.slotPath)) fail('workspace_denied', 'Worktree setup returned an unexpected checkout');
             const verified = await verifiedSlot(intent, read(command.chatId).binding);
+            if (verified.binding.branch !== result.branch) fail('workspace_denied', 'The prepared worktree branch changed during allocation.');
             repository.atomic(() => {
               const latest = assertOwner(input, intent);
               write(command.chatId, { ...latest, binding: verified.binding });
@@ -236,7 +244,7 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
         if (!result?.ok) fail('capability_unavailable', String(result?.error || 'Dependency preparation failed. The worktree has been kept.').slice(0, 3200) + ' Retry setup or explicitly choose Local.');
         current = read(command.chatId);
       }
-      if (!prepared) await assertBinding(intent.source);
+      if (!prepared) await assertBinding(intent);
       const verified = await verifiedSlot(intent, current.binding, { ready: prepared });
       const policyBinding = { sourceWorkspaceId: intent.sourceWorkspaceId, workspaceId: verified.scope.workspaceId };
       const rebind = captured => ({ ...captured, workspacePreparation: intent, scope: verified.scope, checkoutIdentity: verified.binding.checkoutIdentity,

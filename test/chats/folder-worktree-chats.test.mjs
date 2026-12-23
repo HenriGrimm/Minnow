@@ -152,7 +152,11 @@ test('a chat works in its own copies, checked before every turn', async t => {
 test('a main folder of repos is bound as before, inside the container', async t => {
   const f = await fixture(t, { multiRepo: true });
   const input = await f.admit();
+  const source = path.join(f.web, 'one');
+  const base = await git(source, 'rev-parse', 'HEAD');
+  await git(source, 'commit', '--allow-empty', '-qm', 'concurrent work');
   const { target } = await f.adapter.prepare(input);
+  assert.equal(await git(path.join(target.chat.worktreeRoot, 'one'), 'rev-parse', 'HEAD'), base);
   f.release(input);
   const slot = getChatWorktreePath('ordinary', f.web);
   assert.equal(target.chat.worktreeRoot, path.join(slot, 'web'));

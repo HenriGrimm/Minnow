@@ -43,7 +43,7 @@ const exists = (target) => fs.lstat(target).then(() => true, (error) => { if (er
  * chosen folder, all on `branch`. All or nothing.
  *
  * `mainRepos` is null when the main folder is one repository.
- * @param {{ container: string, plan: import('./folder-plan.js').FolderSetPlan, workspaceRoot: string, mainRepos: import('../workspace/repos.js').WorkspaceRepo[] | null,
+ * @param {{ container: string, plan: import('./folder-plan.js').FolderSetPlan, workspaceRoot: string, mainRepos: (import('../workspace/repos.js').WorkspaceRepo & { baseRef?: string })[] | null,
  *   branch: string, baseRef?: string, checkoutExisting?: boolean, requireNewBranch?: boolean, signal?: AbortSignal, prepare?: (source: string, worktree: string) => Promise<any> }} input
  */
 export async function createFolderSet({ container, plan, workspaceRoot, mainRepos, branch, baseRef, checkoutExisting = false, requireNewBranch = false, signal, prepare }) {
@@ -51,7 +51,7 @@ export async function createFolderSet({ container, plan, workspaceRoot, mainRepo
   const top = mainRepos ? null : (await git(workspaceRoot, ['rev-parse', '--show-toplevel']));
   if (top && top.code !== 0) return { ok: false, error: out(top) || 'The main folder is not a Git repository.' };
   const rows = mainRepos
-    ? mainRepos.map((repo) => ({ id: repo.id, absPath: repo.absPath, mount: `${plan.main}/${repo.relPath}` }))
+    ? mainRepos.map((repo) => ({ id: repo.id, absPath: repo.absPath, mount: `${plan.main}/${repo.relPath}`, baseRef: repo.baseRef }))
     : [{ id: '.', absPath: await fs.realpath(top.stdout.trim()), mount: plan.main, baseRef }];
   for (const repo of plan.repos) {
     rows.push({ id: repo.id, folderId: repo.folderId, absPath: repo.source, mount: repo.mount, baseRef: repo.head, baseBranch: repo.branch,

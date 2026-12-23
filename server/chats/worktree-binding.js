@@ -74,6 +74,29 @@ export async function readWorktreeSource(cwd, { mirror, allowInitialization = fa
   return readGitBinding(canonical, { exactRoot: true, allowUnborn: marker?.isDirectory() });
 }
 
+// The admission commit is a starting point, not a lock on the live branch.
+// Check every other field (including the ordered mirror roster) before asking
+// Git about ancestry. Never treat a failed probe as a fast-forward.
+export async function matchesWorktreeSource(expected, allowAdvance) {
+  const current = await readWorktreeSource(expected.path, { mirror: Boolean(expected.repos) });
+  if (isDeepStrictEqual(current, expected)) return true;
+  if (!allowAdvance) return false;
+  const withoutHead = ({ head, ...identity }) => identity;
+  const identity = source => source.repos
+    ? { ...source, repos: source.repos.map(withoutHead) } : withoutHead(source);
+  if (!isDeepStrictEqual(identity(current), identity(expected))) return false;
+  const live = current.repos ?? [current];
+  for (const [index, original] of (expected.repos ?? [expected]).entries()) {
+    const tip = live[index].head;
+    if (tip === original.head) continue;
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(original.head)) return false;
+    const result = await runProcess('git', ['--no-replace-objects', 'merge-base', '--is-ancestor', original.head, tip],
+      { cwd: original.path, timeout: 10_000 });
+    if (result.code !== 0 || result.accumulationTruncated) return false;
+  }
+  return true;
+}
+
 export async function readMirroredSource(cwd) {
   const canonical = await directory(cwd);
   const children = await multiRepoSources(canonical, { refresh: true });

@@ -129,7 +129,7 @@ export async function prepareChatWorktreeEnvironment(wtPath, options = {}) {
  * for the main folder alone. `path` in the result is always the main folder's
  * checkout, which is the slot itself unless the chat has copies beside it.
  */
-export function enableChatWorktree({ chatId, title, signal, onCheckout, manual, folderSet }) {
+export function enableChatWorktree({ chatId, title, signal, onCheckout, manual, folderSet, pinnedSource }) {
   signal?.throwIfAborted();
   if (typeof chatId !== 'string' || !chatId.trim()) {
     return Promise.resolve({ ok: false, error: 'chatId is required' });
@@ -140,24 +140,29 @@ export function enableChatWorktree({ chatId, title, signal, onCheckout, manual, 
     let branch;
     const sources = await multiRepoSources(getEffectiveWorkspaceRoot());
     const mirror = await readMirrorManifest(wtPath);
+    const occupied = Boolean(mirror) || await pathExists(wtPath);
     let plan = folderSet;
+    // A fresh durable intent cannot adopt a slot that appeared after admission.
+    if (pinnedSource && occupied) {
+      return { ok: false, error: 'The owned worktree slot already exists; verify its allocation before reuse' };
+    }
     if (manual) {
       const created = await createChatWorktree({ chatId, ...manual, folderSet,
-        requireNewBranch: !manual.checkoutExisting, requireVacantSlot: true, signal, prepareDependencies: false });
+        requireNewBranch: !manual.checkoutExisting, requireVacantSlot: true, signal, prepareDependencies: false }, pinnedSource);
       if (!created.ok) return { ...created, error: created.error || created.output || 'Could not create worktree' };
       branch = created.branch;
     } else if (mirror) {
       branch = mirror.branch;
-    } else if (!(await pathExists(wtPath)) && (sources || (plan = folderSet === undefined ? await planChatFolders(getEffectiveWorkspaceRoot(), chatId.trim()) : folderSet))) {
+    } else if (!occupied && (sources || (plan = folderSet === undefined ? await planChatFolders(getEffectiveWorkspaceRoot(), chatId.trim()) : folderSet))) {
       const slug = slugifyGitRefName(typeof title === 'string' ? title : '', 'worktree').slice(0, 48).replace(/[./-]+$/, '') || 'worktree';
       const suffix = createHash('sha256').update(chatId).digest('hex').slice(0, 10);
       const stem = `minnow/${slug}-${suffix}`;
       branch = stem;
       const all = [...(sources ?? [{ absPath: getEffectiveWorkspaceRoot() }]), ...(plan?.repos ?? []).map(repo => ({ absPath: repo.source }))];
       for (let i = 2; await branchExistsInAny(all, branch); i++) branch = `${stem}-${i}`;
-      const created = await createChatWorktree({ chatId, branch, baseRef: 'HEAD', folderSet: plan, requireNewBranch: true, signal, prepareDependencies: false });
+      const created = await createChatWorktree({ chatId, branch, folderSet: plan, requireNewBranch: true, signal, prepareDependencies: false }, pinnedSource);
       if (!created.ok) return { ...created, error: created.error || created.output || 'Could not create worktree' };
-    } else if (await pathExists(wtPath)) {
+    } else if (occupied) {
       const registered = await git(['worktree', 'list', '--porcelain'], undefined, { signal });
       const paths = (registered.stdout ?? '').split('\n').filter(line => line.startsWith('worktree '))
         .map(line => normalizeWorkspacePathKey(line.slice(9).trim()));
@@ -179,7 +184,7 @@ export function enableChatWorktree({ chatId, title, signal, onCheckout, manual, 
       const stem = `minnow/${slug}-${suffix}`;
       branch = stem;
       for (let i = 2; await branchExists(branch); i++) branch = `${stem}-${i}`;
-      const created = await createChatWorktree({ chatId, branch, baseRef: 'HEAD', signal, prepareDependencies: false });
+      const created = await createChatWorktree({ chatId, branch, folderSet: plan, requireNewBranch: Boolean(pinnedSource), signal, prepareDependencies: false }, pinnedSource);
       if (!created.ok) return { ...created, error: created.error || created.output || 'Could not create worktree' };
     }
     signal?.throwIfAborted();
@@ -204,8 +209,9 @@ export function enableChatWorktree({ chatId, title, signal, onCheckout, manual, 
 
 /**
  * @param {{ chatId: string, branch: string, baseRef?: string, checkoutExisting?: boolean, requireNewBranch?: boolean, requireVacantSlot?: boolean, signal?: AbortSignal, prepareDependencies?: boolean, folderSet?: import('./folder-plan.js').FolderSetPlan | null }} input
+ * @param {{ head?: string, repos?: { id: string, path: string, head: string }[] }} [pinnedSource]
  */
-export async function createChatWorktree({ chatId, branch, baseRef, checkoutExisting, folderSet, requireNewBranch = false, requireVacantSlot = false, signal, prepareDependencies = true }) {
+export async function createChatWorktree({ chatId, branch, baseRef, checkoutExisting, folderSet, requireNewBranch = false, requireVacantSlot = false, signal, prepareDependencies = true }, pinnedSource) {
   signal?.throwIfAborted();
   if (!chatId || typeof chatId !== 'string' || !chatId.trim()) {
     return { ok: false, error: 'chatId is required' };
@@ -217,7 +223,7 @@ export async function createChatWorktree({ chatId, branch, baseRef, checkoutExis
   const wtPath = getChatWorktreePath(chatId.trim());
   const checkout = Boolean(checkoutExisting);
   const branchName = checkout ? branch.trim() : slugifyGitRefName(branch, 'worktree');
-  const base = (baseRef && baseRef.trim()) || 'HEAD';
+  const base = pinnedSource?.head ?? (baseRef?.trim() || 'HEAD');
   const depSource = getEffectiveWorkspaceRoot();
   if (requireNewBranch && checkout) return { ok: false, error: 'A new owned checkout cannot attach an existing branch' };
 
@@ -254,8 +260,19 @@ export async function createChatWorktree({ chatId, branch, baseRef, checkoutExis
   await fs.mkdir(path.dirname(wtPath), { recursive: true });
 
   // A folder of repos gets one worktree per repo, laid out like the workspace.
-  // Each repo branches from its own HEAD; git never runs in the parent folder.
-  const sources = await multiRepoSources(depSource, { refresh: requireNewBranch });
+  // Pin revisions only on freshly discovered paths, never on supplied paths.
+  let sources = await multiRepoSources(depSource, { refresh: requireNewBranch });
+  if (pinnedSource) {
+    const pins = pinnedSource.repos;
+    const matches = sources ? sources.length === pins?.length && sources.every((repo, index) => {
+      const pin = pins[index];
+      return pin.head && repo.id === pin.id && normalizeWorkspacePathKey(repo.absPath) === normalizeWorkspacePathKey(pin.path);
+    }) : !pins && pinnedSource.head;
+    if (!matches) {
+      return { ok: false, error: 'The source workspace repositories changed before setup.' };
+    }
+    if (sources) sources = sources.map((repo, index) => ({ ...repo, baseRef: pins[index].head }));
+  }
   const plan = folderSet === undefined ? await planChatFolders(depSource, chatId.trim()) : folderSet;
   if (plan) {
     return createFolderSet({ container: wtPath, plan, workspaceRoot: depSource, mainRepos: sources, branch: branchName, baseRef: base,

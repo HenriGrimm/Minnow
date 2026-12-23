@@ -16,7 +16,9 @@ import {
 } from '../../scripts/fake-model-server.mjs';
 import { setTestHome, rmTestHome } from '../config/test-helpers.js';
 import { ensureMinnowLayout } from '../../server/config/home.js';
-import { createProvider } from '../../server/providers/store.js';
+import { createProvider, setAgentCliProviderEnabled } from '../../server/providers/store.js';
+import { __setCodexInvocationForTests, shutdownCodexSessions } from '../../server/generations/codex-app-server/manager.js';
+import { __setAgentCliSessionMocksForTests, __resetAgentCliSessionMocksForTests } from '../../server/generations/agent-cli/session.js';
 import { createNativeExecutionContext, getNativeExecutionContext } from '../../server/generations/native-execution-context.js';
 import {
   createCompletionStream,
@@ -198,6 +200,60 @@ describe('in-process generation binding', { concurrency: false }, () => {
     deleteGenerationsForProviderShutdown();
     await fake.close();
     await rmTestHome(homeDir);
+  });
+
+  for (const kind of ['codex', 'claude']) test(`steer drains the cancelled ${kind} session before replacing inference`, { timeout: 15000 }, async t => {
+    const provider = await setAgentCliProviderEnabled(kind, true);
+    const log = path.join(homeDir, 'steer.jsonl');
+    const prompts = [];
+    let starts = 0;
+    const oldHome = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = homeDir;
+    t.after(async () => {
+      await shutdownCodexSessions();
+      __setCodexInvocationForTests();
+      await __resetAgentCliSessionMocksForTests();
+      if (oldHome === undefined) delete process.env.CODEX_HOME;
+      else process.env.CODEX_HOME = oldHome;
+    });
+    if (kind === 'codex') {
+      __setCodexInvocationForTests(session => ({
+        command: process.execPath, argsPrefix: [path.join(PROJECT_ROOT, 'test/fixtures/fake-codex-conversation.mjs')],
+        cwd: session.home, env: { ...process.env, MINNOW_CODEX_REQUEST_LOG: log,
+          MINNOW_CODEX_SCRIPTS: JSON.stringify([++starts === 1 ? { reasoning: 'Working', calls: [] } : { text: 'Corrected.' }]) },
+      }));
+    } else {
+      __setAgentCliSessionMocksForTests({ prepareInvocation: async input => {
+        prompts.push(input.prompt);
+        return { command: process.execPath, args: [path.join(PROJECT_ROOT, 'test/fixtures/fake-agent-cli.mjs')],
+          cwd: input.tempDir, stdin: input.prompt,
+          env: { ...process.env, FAKE_AGENT_CLI_SCENARIO: ++starts === 1 ? 'thinking-hang' : 'claude' } };
+      } });
+    }
+    let wake = new AbortController(), consumed = 0;
+    const result = await runTurn({
+      chatId: CHAT_UUID, seed: 'Wait', tools: [], model: { providerId: provider.id, id: 'fixture' },
+      deps: stubDeps({ resolveProvider: async () => provider }),
+      injectReportTool: false, nudgeToolUse: false, finalizeStructuredOutcome: false,
+      signal: AbortSignal.timeout(10000),
+      steerSignal: () => wake.signal,
+      onEvent(event) { if (event.type === 'thinking' && !consumed) wake.abort(); },
+      onRoundBoundary() {
+        if (!wake.signal.aborted) return null;
+        wake = new AbortController();
+        consumed++;
+        return [{ role: 'user', content: 'Change direction' }];
+      },
+    });
+    assert.equal(result.outcome, 'no_report', result.error);
+    assert.equal(starts, 2);
+    assert.equal(consumed, 1);
+    if (kind === 'codex') {
+      const rows = fs.readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
+      assert.deepEqual(rows.filter(row => row.method.startsWith('turn/')).map(row => row.method),
+        ['turn/start', 'turn/interrupt', 'turn/start']);
+      assert.equal(rows.findLast(row => row.method === 'turn/start').params.input[0].text, 'Change direction');
+    } else assert.equal(prompts[1].split('Change direction').length, 2);
   });
 
   test('runTurn completes with zero HTTP hits to /api/generations', { timeout: 20_000 }, async () => {

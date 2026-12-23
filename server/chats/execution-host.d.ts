@@ -10,6 +10,7 @@ import type { InProcessToolDispatch } from '../runner/tool-dispatch';
 export interface ChatExecutionInput {
   command: ChatCommand; execution: ExecutionRecord; fence: ExecutionFence; signal?: AbortSignal;
   /** Service fences and persists these ordered rows before returning them. */
+  steerSignal?: RunTurnOptions['steerSignal'];
   takeSteers?: RunTurnOptions['onRoundBoundary'];
   onEvent?: (event: ChatHostEvent) => void;
 }

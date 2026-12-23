@@ -214,6 +214,9 @@ export interface RunTurnOptions {
   nudgeToolUse?: boolean;
   finalizeStructuredOutcome?: boolean;
   summarySchema?: string;
+  /** One-shot human admission notification, renewed by onRoundBoundary. */
+  steerSignal?: () => AbortSignal;
+  isRunningCommand?: (id: string) => boolean;
   onRoundBoundary?: () => TranscriptMessage[] | { messages: TranscriptMessage[]; rowIds: Array<number | null> } | null;
   refreshRoundConfig?: () => Promise<{ systemPrompt: string; cliTurnContext?: string; tools: TurnToolDefinition[] } | null>;
   execute?: (
