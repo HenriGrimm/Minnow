@@ -52,7 +52,7 @@ describe('moving a chat', () => {
     git(origin, 'init', '-q', '-b', 'main');
     await fs.writeFile(path.join(origin, 'a.txt'), 'one\n'); await fs.writeFile(path.join(origin, '.gitignore'), '.env\n');
     git(origin, 'add', '-A'); git(origin, 'commit', '-qm', 'first');
-    for (const clone of [mine, theirs]) { await fs.mkdir(path.dirname(clone), { recursive: true }); git(origin, 'clone', '-q', origin, clone); git(clone, 'remote', 'set-url', 'origin', REMOTE); }
+    for (const clone of [mine, theirs]) { await fs.mkdir(path.dirname(clone), { recursive: true }); git(origin, 'clone', '-q', '-c', 'core.autocrlf=false', origin, clone); git(clone, 'remote', 'set-url', 'origin', REMOTE); }
     await touchRecentWorkspacePath(mine);
     const input = await other.connectLink();
     const seen = await local('POST', '/api/computers/inspect', { input });
@@ -97,7 +97,7 @@ describe('moving a chat', () => {
     assert.equal(result.status, 200, JSON.stringify(result.body));
     moved = result.body;
     assert.equal(moved.marked, true);
-    assert.equal(moved.workspacePath, theirs);
+    assert.equal(path.normalize(moved.workspacePath), theirs);
     const there = await other.call('chat', { chatId: moved.chatId });
     assert.deepEqual(there.messages.map(row => row.seq), [0, 1, 2, 7]);
     assert.deepEqual(there.messages.map(row => row.content), history.map(([, row]) => row.content));
