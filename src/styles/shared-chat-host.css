@@ -19,6 +19,18 @@
   flex-direction: column;
   overflow: hidden;
 }
+/* Issue detail already supplies a gutter. Don't inset the Code composer a
+   second time, and leave space for a multi-line draft before it grows. */
+.issues-work-content > .shared-chat-host > :is(.input-bar, .composer-run-status, #statsStrip) {
+  width: min(100%, var(--chat-composer-max));
+}
+.issues-work-content > .shared-chat-host > .graphite-metrics-trigger {
+  margin-inline-start: max(4px, calc((100% - var(--chat-composer-max)) / 2 + 8px));
+}
+.issues-work-content > .shared-chat-host #msgInput {
+  min-height: clamp(46px, 14dvh, calc(3lh + 18px));
+  padding-inline: 12px;
+}
 .home-conversation:has(> .shared-chat-host) { min-height: 0; }
 
 /* Prompt hosts move with the composer, including a prompt already awaiting input. `data-prompt` comes from ui/composer-notices.ts. */
