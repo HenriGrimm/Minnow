@@ -1268,7 +1268,8 @@ test('a repeat sync of a long live turn writes no transcript classes', async () 
   }
   appendStreamingAssistantRow(chat.id);
   installChatWorkView(mount, chat, () => true);
-  for (let n = 0; !mount.querySelector('.chat-step') && n < 30; n++) await new Promise(resolve => setTimeout(resolve, 10));
+  // The live row's own step can paint a frame or more before the history run above it.
+  for (let n = 0; mount.querySelectorAll('.chat-step--continued').length < 9 && n < 200; n++) await new Promise(resolve => setTimeout(resolve, 10));
   const steps = mount.querySelectorAll('.chat-step').length;
   const continued = mount.querySelectorAll('.chat-step--continued').length;
   assert.ok(steps >= 10 && continued >= 9, `steps painted (${steps} steps, ${continued} continued)`);
