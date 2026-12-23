@@ -27,6 +27,29 @@ afterEach(async () => {
   await fs.rm(cwd, { recursive: true, force: true });
 });
 
+test('guarded commit waits for a transient index lock without replaying the commit', async () => {
+  await write('file.txt', 'reviewed');
+  await git('add', 'file.txt');
+  const { commitSnapshot } = await preview();
+  assert.ok(commitSnapshot);
+  const lock = path.join(cwd, '.git', 'index.lock');
+  await fs.writeFile(lock, 'held');
+  const release = new Promise(resolve => setTimeout(resolve, 250)).then(() => fs.unlink(lock));
+  const [result] = await Promise.all([commit({ cwd, message: 'once', expectedSnapshot: commitSnapshot }), release]);
+  assert.equal(result.ok, true, result.error);
+  assert.equal(await git('rev-list', '--count', 'HEAD'), '1');
+});
+
+test('a persistent lock blocks automatic staging and is never removed', async () => {
+  await write('file.txt', 'working');
+  await write('.git/index.lock', 'held');
+  const result = await commit({ cwd, message: 'blocked' });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /index\.lock.*retry/i);
+  assert.equal(await fs.readFile(path.join(cwd, '.git', 'index.lock'), 'utf8'), 'held');
+  assert.equal(await git('ls-files'), '');
+});
+
 test('a guarded initial commit includes the staged version and preserves other working changes', async () => {
   const file = 'staged ü file.txt';
   await write(file, 'staged version\n');
