@@ -294,6 +294,11 @@ test('reattaching a workspace plan reads the current checkout after an external 
 });
 
 test('Run factory on a saved plan starts the skill in that chat while preserving its pin', { timeout: 5000 }, async t => {
+  // Raw preview reads build an absolute URL; about:blank has no HTTP origin.
+  const win = window as unknown as import('happy-dom').Window;
+  const originalUrl = win.location.href;
+  win.happyDOM.setURL('http://localhost/');
+  t.after(() => win.happyDOM.setURL(originalUrl));
   const chat = setup();
   const planPath = 'frontend/docs/plans/example.md';
   chat.worktreeEnabled = true;

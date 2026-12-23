@@ -19,7 +19,7 @@ function savedPlanHistory(path: string) {
 }
 
 test('details render saved plan markdown from its planning worktree, including older unlinked plans', async () => {
-  const win = new Window();
+  const win = new Window({ url: 'http://localhost/' });
   const requests: URL[] = [];
   installHappyDomGlobals(win, { fetch: (async input => {
     requests.push(new URL(String(input), 'http://localhost'));
@@ -47,7 +47,7 @@ test('details render saved plan markdown from its planning worktree, including o
 });
 
 test('details expose load failures and retry, and discard stale plan loads on issue changes', async () => {
-  const win = new Window();
+  const win = new Window({ url: 'http://localhost/' });
   let resolveOld!: (value: Response) => void;
   let count = 0;
   installHappyDomGlobals(win, { fetch: (async () => {
@@ -74,7 +74,7 @@ test('details expose load failures and retry, and discard stale plan loads on is
 });
 
 test('opening a plan from a conversation reveals that exact file without changing the issue approval plan', async () => {
-  const win = new Window(); const requests: URL[] = [];
+  const win = new Window({ url: 'http://localhost/' }); const requests: URL[] = [];
   installHappyDomGlobals(win, { fetch: (async input => {
     requests.push(new URL(String(input), 'http://localhost'));
     return new Response('# Clicked plan\n\nReview this specific plan.');
@@ -103,7 +103,7 @@ test('opening a plan from a conversation reveals that exact file without changin
 });
 
 test('opening a chat plan while the approval plan loads keeps approval available without replacing the opened preview', async () => {
-  const win = new Window(); let resolveApproval!: (response: Response) => void;
+  const win = new Window({ url: 'http://localhost/' }); let resolveApproval!: (response: Response) => void;
   installHappyDomGlobals(win, { fetch: (async input => {
     if (String(input).includes('approval.md')) return new Promise<Response>(resolve => { resolveApproval = resolve; });
     return new Response('# Opened from chat');
