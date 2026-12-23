@@ -6,6 +6,7 @@ import { startManagedChatBridge } from '../../src/chat/managed-chat-bridge.ts';
 import { claimEmbeddedManagedChatView, notifyManagedChatView, resetEmbeddedManagedChatViewsForTests, subscribeManagedChatMetadata } from '../../src/chat/managed-chat-view.ts';
 import { createManagedChatNotificationProducer } from '../../src/notifications/managed-chat.ts';
 import type { PushNotificationInput } from '../../src/notifications/types.ts';
+import { resetWorkspaceStateForTests, setWorkspaceFromServer } from '../../src/state/workspace.ts';
 import { isChatRunningRemotely, setRemoteChatTurns } from '../../src/chat/remote-turn-state.ts';
 
 afterEach(() => { notifyManagedChatView(''); resetEmbeddedManagedChatViewsForTests(); setRemoteChatTurns([], 'managed'); resetSessionPersistenceForTests(); setSessionStateForTests(null); });
@@ -313,4 +314,19 @@ test('ordered metadata applies backpressure to its presentation channel and drai
   resume();
   await source.pauseUntil;
   assert.deepEqual(seen, expected);
+});
+
+test('switching project forgets runs the new stream cannot settle, and keeps them on other workspace updates', async t => {
+  const chat = createEmptyChatObject('model', '/work/one'); chat.chatCommandVersion = 1;
+  setSessionStateForTests({ version: 6, activeId: chat.id, sidebarCollapsed: false, chats: [chat] });
+  const open = (path: string, label: string) => setWorkspaceFromServer({ path, label, isDefault: false });
+  open('/work/one', 'one');
+  t.after(resetWorkspaceStateForTests);
+  t.after(startManagedChatBridge({ receive: async () => {}, reconnect() {} }, () => {}, {
+    createSource: () => ({ onopen: null, onmessage: null, close() {} }) }));
+  setRemoteChatTurns([chat.id], 'managed');
+  open('/work/one', 'renamed');
+  assert.equal(isChatRunningRemotely(chat.id), true);
+  open('/work/two', 'two');
+  assert.equal(isChatRunningRemotely(chat.id), false);
 });

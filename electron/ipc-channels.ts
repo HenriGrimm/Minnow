@@ -84,6 +84,9 @@ export const WINDOW_FULL_SCREEN_CHANGED = 'minnow:window:full-screen-changed';
 export const WINDOW_VISIBILITY_CHANGED = 'minnow:window:visibility-changed';
 /** Open a fresh window at the folder gate. */
 export const WINDOW_NEW = 'minnow:window:new';
+/** Open or close the window that shows another computer's Minnow. */
+export const COMPUTER_OPEN = 'minnow:computer:open';
+export const COMPUTER_CLOSE = 'minnow:computer:close';
 /** Open a folder in a window — or focus the one already on it. */
 export const WINDOW_OPEN_WORKSPACE = 'minnow:window:open-workspace';
 export const WINDOW_CODE_COMMAND = 'minnow:window:code-command';

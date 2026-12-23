@@ -100,8 +100,7 @@ export function createWorkRange(range: WorkRange, render: Render, externalDisclo
 
 function disclosureKey(el: HTMLElement): string {
   const owner = el.closest<HTMLElement>('[data-history-index]');
-  const kind = el.matches('.thoughts-toggle') ? 'thought' : el.matches('.tool-call-batch') ? 'batch'
-    : el.matches('.tool-call-raw-details') ? 'raw' : 'tool';
+  const kind = el.matches('.thoughts-toggle') ? 'thought' : el.matches('.tool-call-batch') ? 'batch' : 'tool';
   return [owner?.dataset.historyIndex, owner?.dataset.toolCallId, kind].join('/');
 }
 
@@ -129,7 +128,7 @@ export function releaseWorkRange(root: HTMLElement): void {
 }
 
 /** Absorb settled append-only rounds in batches. Keep the current live owner in place. */
-export function compactAppendedWork(mount: HTMLElement, ranges: Map<number, WorkRange>, render: Render): void {
+export function compactAppendedWork(mount: HTMLElement, ranges: Map<number, WorkRange>, render: Render, scroll?: HTMLElement | null): void {
   const loaded = Number(mount.dataset.historyStart);
   const selection = mount.ownerDocument.getSelection();
   const mounted = Array.from(mount.querySelectorAll<HTMLElement>(':scope > .history-work-range')).reverse();
@@ -162,6 +161,8 @@ export function compactAppendedWork(mount: HTMLElement, ranges: Map<number, Work
     if (!rows.length || rows.some(node => node.contains(document.activeElement) ||
         node.matches('[open]') || node.querySelector('[open], .sub-agent-card, .sub-agent-group') ||
         (selection && !selection.isCollapsed && selection.containsNode(node, true)))) continue;
+    // Folded pages start at estimated heights, so never fold what is being read. A later round tries again.
+    if (scroll && rows.some(node => getTranscriptScroller(scroll).isReading(node))) continue;
     if (prior) {
       prior.range = range;
       prior.render = render;

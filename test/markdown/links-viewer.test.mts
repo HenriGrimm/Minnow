@@ -13,6 +13,8 @@ import {
 } from '../../src/ui/file-viewer-tab-store.ts';
 import { bindMarkdownWorkspace, decorateRenderedMarkdown, resetMarkdownLinkRoutingForTests } from '../../src/markdown/links.ts';
 import { resetToastsForTests } from '../../src/ui/toast.ts';
+import { listPreviewTabs, resetPreviewTabStoreForTests } from '../../src/ui/preview-tab-store.ts';
+import { resetWorkspaceStateForTests, setWorkspaceFromServer } from '../../src/state/workspace.ts';
 
 mock.module('../../src/ui/file-layout.ts', { namedExports: {
   showViewerSplit() {}, hideViewerSplit() {}, hideViewerPaneDom() {}, isMobileLayout: () => false,
@@ -24,6 +26,7 @@ beforeEach(async () => {
   installHappyDomGlobals(win);
   resetFilePanelStateForTests();
   resetViewerTabStoreForTests();
+  resetPreviewTabStoreForTests();
   resetMarkdownLinkRoutingForTests();
   await import('../../src/ui/file-viewer.ts');
 });
@@ -32,6 +35,8 @@ afterEach(async () => {
   await teardownHappyDomAsync(win);
   resetMarkdownLinkRoutingForTests();
   resetViewerTabStoreForTests();
+  resetPreviewTabStoreForTests();
+  resetWorkspaceStateForTests();
   resetFilePanelStateForTests();
 });
 
@@ -130,6 +135,52 @@ test('a relative link inside a worktree Markdown preview stays in that worktree'
 });
 
 const checkout = 'C:/project/.worktrees/task';
+
+const previewSources = () => listPreviewTabs().map(tab => tab.source).filter(Boolean);
+
+for (const markup of [
+  '<a href="site/index.html">Landing page</a>',
+  '<code>site/index.html</code>',
+  '<a href="C:/project/.worktrees/task/site/index.html#pricing">Pricing</a>',
+]) {
+  test(`an assistant index.html link renders in the browser from the chat checkout: ${markup}`, async () => {
+    const anchor = await renderReference(markup, { workspaceRoot: checkout });
+    anchor.click();
+    await waitFor(() => previewSources().length > 0);
+    assert.deepEqual(previewSources(), [{ kind: 'workspace', path: 'site/index.html', workspaceRoot: checkout }]);
+    assert.equal(getActiveViewerTab(), null);
+  });
+}
+
+test('a bare index.html link renders the unique match in the chat checkout', async t => {
+  t.mock.method(globalThis, 'fetch', async (input: string) => String(input) === '/api/tools/workspace-files'
+    ? Response.json({ result: 'Error: ENOENT: no such file or directory' })
+    : Response.json({ files: ['site/index.html'] }));
+  const anchor = await renderReference('<code>index.html</code>', { workspaceRoot: checkout });
+  anchor.click();
+  await waitFor(() => previewSources().length > 0);
+  assert.deepEqual(previewSources(), [{ kind: 'workspace', path: 'site/index.html', workspaceRoot: checkout }]);
+});
+
+test('an index.html link in an added folder renders from that folder', async () => {
+  setWorkspaceFromServer({ path: 'C:/project', label: 'Project', isDefault: false, folders: [
+    { id: '.', name: 'project', path: 'C:/project', isMain: true },
+    { id: 'web', name: 'web', path: 'D:/web', isMain: false },
+  ] } as Parameters<typeof setWorkspaceFromServer>[0]);
+  const anchor = await renderReference('<a href="/D:/web/site/index.html">Site</a>', { workspaceRoot: 'C:/project' });
+  anchor.click();
+  await waitFor(() => previewSources().length > 0);
+  assert.deepEqual(previewSources(), [{ kind: 'workspace', path: 'site/index.html', workspaceRoot: 'D:/web' }]);
+});
+
+for (const href of ['site/index.html#L3-L5', 'dist/index.html', '.cache/index.html', 'src/card.component.html']) {
+  test(`${href} still opens as source`, async () => {
+    await activateReference(`<a href="${href}">Source</a>`, { workspaceRoot: checkout });
+    assert.equal(getActiveViewerTab()?.path, `${checkout}/${href.split('#')[0]}`);
+    assert.deepEqual(previewSources(), []);
+  });
+}
+
 const screenshotName = 'before-detail-ordered.png';
 const screenshotPath = 'docs/review-shots/purchasing/' + screenshotName;
 

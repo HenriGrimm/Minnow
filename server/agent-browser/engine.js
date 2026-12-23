@@ -197,6 +197,9 @@ export class ChromiumEngine extends EventEmitter {
     const args = buildLaunchArgs({ profileDir, options: this.options })
       .filter((arg) => !arg.startsWith('--remote-debugging-port') && arg !== 'about:blank');
     args.unshift('--remote-debugging-pipe');
+    // The pool creates every page in an isolated context. Chrome's default
+    // New Tab page would otherwise keep several unrelated renderers alive.
+    if (this.options.headless) args.push('--no-startup-window');
 
     installExitHook();
     const child = this.spawnImpl(capability.executablePath, args, {

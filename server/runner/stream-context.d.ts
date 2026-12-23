@@ -1,5 +1,7 @@
-/** Live context is a display snapshot, not an increment to billable usage. */
-export function streamContextUsage<T extends { used: number }>(
-  prompt: T,
-  event: { usage?: unknown; runtime?: unknown },
-): Omit<T, 'used' | 'isEstimate'> & { used: number; isEstimate: boolean; limit?: number };
+import type { RoundContextUsage } from './run-turn';
+
+/** A snapshot, never a delta. Display estimates stay out of provider usage and billing. */
+export function streamContextUsage(
+  prompt: RoundContextUsage,
+  meta: { usage?: unknown; runtime?: unknown },
+): RoundContextUsage;

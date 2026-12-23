@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -43,6 +44,8 @@ const fingerprints = new Map();
 const connectionFailures = new Map();
 const loggedErrors = new Map();
 const toolListings = new WeakMap();
+const dormantListings = new Map();
+const DISCOVERY_GRACE_MS = 30_000;
 const catalogListeners = new Set();
 const catalogEpoch = randomUUID();
 let catalogVersion = 0;
@@ -61,6 +64,22 @@ function catalogChanged() {
   for (const listener of catalogListeners) {
     try { listener(getMcpCatalogRevision()); } catch { /* observers cannot break discovery */ }
   }
+}
+
+// Discovery runs at startup, even for servers the user never calls. Keep
+// notification subscriptions and stateful tool sessions alive, but release
+// stdio children used only to read a static catalog.
+function releaseAfterDiscovery(serverId, client, fingerprint) {
+  const state = toolListings.get(client);
+  state.discoveryTimer = setTimeout(() => {
+    if (clients.get(serverId) !== client || !state.valid || state.pending || state.error) return;
+    dormantListings.set(serverId, { fingerprint, listed: state.listed });
+    clients.delete(serverId);
+    fingerprints.delete(serverId);
+    toolMaps.delete(serverId);
+    void client.close().catch(() => {});
+  }, DISCOVERY_GRACE_MS);
+  state.discoveryTimer.unref?.();
 }
 
 /** Catalog freshness is independent of permissions, which callers still read live. */
@@ -207,6 +226,7 @@ async function connectServer(serverId, config) {
     return client;
   } catch (error) {
     connectionFailures.set(serverId, { fingerprint, error });
+    if (dormantListings.delete(serverId)) catalogChanged();
     throw error;
   }
   finally { connecting.delete(serverId); }
@@ -275,11 +295,13 @@ async function connectServerNow(serverId, config) {
     { capabilities: {} },
   );
   client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+    if (clients.has(serverId) && clients.get(serverId) !== client) return;
     const state = toolListings.get(client);
-    if (state) { state.version++; state.valid = false; }
+    if (state) { clearTimeout(state.discoveryTimer); state.version++; state.valid = false; }
     catalogChanged();
   });
   client.onclose = () => {
+    clearTimeout(toolListings.get(client)?.discoveryTimer);
     if (clients.get(serverId) !== client) return;
     clients.delete(serverId);
     fingerprints.delete(serverId);
@@ -293,6 +315,9 @@ async function connectServerNow(serverId, config) {
     clients.set(serverId, client);
     fingerprints.set(serverId, fingerprint);
     connectionErrors.delete(serverId);
+    if (!transportCfg.url && !client.getServerCapabilities()?.tools?.listChanged && !toolListings.get(client).version) {
+      releaseAfterDiscovery(serverId, client, fingerprint);
+    }
     return client;
   } catch (error) {
     await client.close().catch(() => {});
@@ -403,6 +428,7 @@ export async function listServers() {
       builtin,
       enabled: meta.enabled !== false,
       connected: clients.has(id),
+      dormant: dormantListings.has(id),
       authorizationUrl: authProviders.get(id)?.authorizationUrl,
       error: connectionErrors.get(id),
     });
@@ -411,7 +437,7 @@ export async function listServers() {
 }
 
 /**
- * Connect every enabled server and collect its cached tool listing.
+ * Collect each enabled server's listing, connecting only when necessary.
  * Servers that fail to start are returned with `error` set rather than dropped,
  * so callers can tell "no tools" apart from "never connected".
  * Refresh the dispatch map — the live listing can differ from connect time.
@@ -426,8 +452,14 @@ async function collectEnabledServerTools() {
       const config = await loadServerConfig(serverId);
       entry.label = config.label ?? serverId;
       if (config.enabled === false) continue;
-      const client = await connectServer(serverId, config);
-      const listed = await serverTools(client);
+      const dormant = dormantListings.get(serverId);
+      let listed;
+      if (dormant && dormant.fingerprint === JSON.stringify(config)) {
+        listed = dormant.listed;
+      } else {
+        if (dormant) { dormantListings.delete(serverId); catalogChanged(); }
+        listed = await serverTools(await connectServer(serverId, config));
+      }
       entry.tools = listed.tools ?? [];
       rememberTools(serverId, entry.tools);
       connectionErrors.delete(serverId);
@@ -515,9 +547,20 @@ export async function callMcpTool(namespacedName, args) {
   }
   const config = await loadServerConfig(parsed.serverId);
   if (config.enabled === false) return 'Error: MCP server is disabled';
+  const dormant = dormantListings.get(parsed.serverId);
   const client = await connectServer(parsed.serverId, config);
+  clearTimeout(toolListings.get(client)?.discoveryTimer);
   // A tool-list notification can arrive between rounds or before a direct call.
   const listed = await serverTools(client);
+  if (dormant) {
+    // Never dispatch using permissions or schemas from a different listing.
+    const changed = dormant.fingerprint !== JSON.stringify(config) || !isDeepStrictEqual(dormant.listed, listed);
+    if (dormantListings.get(parsed.serverId) === dormant) {
+      dormantListings.delete(parsed.serverId);
+      if (changed) catalogChanged();
+    }
+    if (changed) return 'Error: MCP server tools changed while idle. Refresh the tool list and retry.';
+  }
   rememberTools(parsed.serverId, listed.tools ?? []);
   const { toolName, known } = resolveMcpToolName(namespacedName, parsed);
   if (!toolName) {
@@ -543,6 +586,8 @@ export function isMcpToolName(name) {
 
 async function closeServer(serverId) {
   const client = clients.get(serverId);
+  clearTimeout(toolListings.get(client)?.discoveryTimer);
+  dormantListings.delete(serverId);
   // Drop ownership before close so an intentional reset is not a disconnect event.
   clients.delete(serverId);
   fingerprints.delete(serverId);
@@ -568,6 +613,7 @@ export async function reloadMcp() {
   await Promise.allSettled([...connecting.values()]);
   await Promise.all([...clients.keys()].map(closeServer));
   clients.clear();
+  dormantListings.clear();
   fingerprints.clear();
   toolMaps.clear();
   connectionErrors.clear();

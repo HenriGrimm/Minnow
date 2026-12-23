@@ -16,6 +16,8 @@ import {
   type RemoteStatus,
 } from '../api/remote-admin.ts';
 import { appConfirm, appPrompt } from './app-dialog.ts';
+import { mountComputersSettings } from './computers/settings-computers.ts';
+import { actionButton, el } from './devices-sheet.ts';
 import { iconHtml } from './icon.ts';
 import { showToast } from './toast.ts';
 import { isAnywhereSettling, renderAnywhereState } from './settings-devices-anywhere.ts';
@@ -25,19 +27,6 @@ import { createPollingTask } from '../lib/polling-task';
 const STATUS_POLL_MS = 2_000;
 const LIST_REFRESH_MS = 15_000;
 const ACTIVE_WINDOW_MS = 2 * 60 * 1000;
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text != null) node.textContent = text;
-  return node;
-}
-
-function actionButton(label: string, primary = false): HTMLButtonElement {
-  const node = el('button', primary ? 'settings-action-btn settings-action-btn--primary' : 'settings-action-btn', label);
-  node.type = 'button';
-  return node;
-}
 
 function card(title: string, icon: 'externalLink' | 'link') {
   const root = el('section', 'settings-row settings-row--actions');
@@ -238,6 +227,10 @@ export async function renderDevicesSettings(mount: HTMLElement): Promise<void> {
   const list = el('ul', 'devices-list');
   const empty = el('p', 'settings-field-hint devices-list__empty', 'No devices yet. Connect a phone to use Minnow away from your desk.');
   root.append(header, cards, listHead, empty, list);
+  const computers = el('div', 'devices-settings');
+  computers.dataset.settingsSearchKey = 'general.devices.computers';
+  root.append(computers);
+  const computerSection = mountComputersSettings(computers, () => openConnect('computer'));
 
   let disposed = false;
   let statusTimer: number | undefined;
@@ -246,12 +239,23 @@ export async function renderDevicesSettings(mount: HTMLElement): Promise<void> {
   const renderStatus = (next: RemoteStatus) => {
     status = next;
     renderLan(lan, next.lan, renderStatus);
+    computerSection.showStatus(next);
     anywherePill(anywhere.status, next.anywhere);
     renderAnywhereState(anywhere.body, next.anywhere, renderStatus, anywhere.actions);
     window.clearTimeout(statusTimer);
     if (!disposed && isAnywhereSettling(next.anywhere)) {
       statusTimer = window.setTimeout(() => void loadStatus(), STATUS_POLL_MS);
     }
+  };
+  const openConnect = (kind: 'phone' | 'computer') => {
+    void import('./settings-devices-connect.ts').then(({ openConnectSheet }) =>
+      openConnectSheet({
+        kind,
+        onStatus: renderStatus,
+        onConnected: () => void loadDevices(),
+        initialStatus: status ?? undefined,
+      }),
+    );
   };
   const statusPoll = createPollingTask(async signal => {
     if (disposed || !root.isConnected) {
@@ -286,15 +290,7 @@ export async function renderDevicesSettings(mount: HTMLElement): Promise<void> {
   });
   const loadDevices = () => devicesPoll.run();
 
-  connect.addEventListener('click', () => {
-    void import('./settings-devices-connect.ts').then(({ openConnectSheet }) =>
-      openConnectSheet({
-        onStatus: renderStatus,
-        onConnected: () => void loadDevices(),
-        initialStatus: status ?? undefined,
-      }),
-    );
-  });
+  connect.addEventListener('click', () => openConnect('phone'));
 
   const onChanged = () => {
     void loadDevices();
@@ -303,6 +299,7 @@ export async function renderDevicesSettings(mount: HTMLElement): Promise<void> {
   window.addEventListener('minnow-devices-changed', onChanged);
   const dispose = () => {
     disposed = true;
+    computerSection.dispose();
     statusPoll.cancel(); devicesPoll.cancel();
     window.clearInterval(listTimer);
     window.clearTimeout(statusTimer);

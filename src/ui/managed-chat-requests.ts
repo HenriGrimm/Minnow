@@ -1,3 +1,4 @@
+import { transcriptRow } from './transcript-rows';
 import type { Chat } from '../types';
 import { randomUUID } from '../lib/random-id';
 import { isPairedDevice } from '../api/session-token';
@@ -363,7 +364,7 @@ function syncHostVisibility(view: ChatRequestsView): void {
 export function syncManagedChatRequests(chat: Chat, mount: HTMLElement): void {
   mountOwners.set(mount, chat.id);
   syncTurnFailureCard(chat, mount);
-  const inline = mount.querySelector<HTMLElement>(':scope > .managed-chat-requests');
+  const inline = transcriptRow(mount, '.managed-chat-requests');
   if (inline && inline.dataset.chatId !== chat.id) inline.remove();
   const docked = composerApprovalSlot(mount)?.previousElementSibling;
   if (docked instanceof HTMLElement && docked.classList.contains('managed-chat-requests--docked') && docked.dataset.chatId !== chat.id) docked.remove();

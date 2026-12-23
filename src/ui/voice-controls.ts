@@ -10,7 +10,6 @@ import { extractSpeechText } from './voice-speech-text.ts';
 import { getVoiceSettingsSync, loadVoiceSettings, saveVoiceSettings } from '../voice/config';
 import { getReading, onReadingChange, speak, stopSpeaking, type ReadingState } from '../voice/output';
 import { reportVoiceProblem } from '../voice/feedback';
-import { warmVoiceEngine } from '../voice/input';
 
 export { extractSpeechText } from './voice-speech-text.ts';
 
@@ -61,7 +60,6 @@ export function attachVoicePlayButton(wrap: HTMLElement, text: string): void {
   btn.type = 'button';
   btn.className = 'voice-play-btn message-actions__trigger';
   setButtonState(btn, 'idle');
-  btn.addEventListener('pointerenter', warmVoiceEngine, { once: true });
   btn.addEventListener('click', (event) => {
     event.stopPropagation();
     playAssistantText(text, btn);

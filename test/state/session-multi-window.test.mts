@@ -50,6 +50,12 @@ class FakeSessionsStore {
   /** Server-run chats and their transcript rewrite revisions, as summaries report them. */
   readonly managed = new Map<string, number>();
 
+  /** Unsent composer text saved by whichever window typed it. */
+  readonly drafts = new Map<string, string>();
+
+  /** Status of the latest turn, for server-run chats. */
+  readonly executions = new Map<string, string>();
+
   /** Another window wrote: the shared revision counter moves on. */
   advance(): void {
     this.revision += 1;
@@ -82,6 +88,9 @@ class FakeSessionsStore {
             .filter(([id]) => since == null || this.chatRevisions.get(id)! > since)
             .map(([id, name]) => ({ id, name,
               workspacePath: id === THEIRS ? '/b' : '/a', modelId: 'm', updatedAt: 2, messageCount: 1,
+              ...(this.drafts.has(id) ? { composerDraft: this.drafts.get(id) } : {}),
+              ...(this.executions.has(id) ? { chatCommandVersion: 1, agentExecution: { executionId: 'execution-1',
+                commandId: 'command-1', status: this.executions.get(id), createdAt: 1, updatedAt: 2, settledAt: null } } : {}),
               ...(this.managed.has(id) ? { chatCommandVersion: 1, historyRewriteRevision: this.managed.get(id) } : {}) })),
         });
       }
@@ -212,6 +221,56 @@ describe('multi-window session writes', () => {
     theirs.composerDraft = '';
     await refreshSessionsFromServer();
     assert.equal(sessionState!.chats.find((chat) => chat.id === THEIRS)!.name, 'Theirs updated elsewhere');
+  });
+
+  for (const arrival of ['boot', 'live refresh']) {
+    test(`a draft received on ${arrival} does not freeze the chat’s title once it is sent elsewhere`, async () => {
+      const store = new FakeSessionsStore();
+      store.chatNames.set(THEIRS, 'New chat');
+      if (arrival === 'boot') store.drafts.set(THEIRS, 'https://example.com/repo');
+      await bootWindow(store);
+      if (arrival === 'live refresh') {
+        store.drafts.set(THEIRS, 'https://example.com/repo');
+        store.advance(); store.chatRevisions.set(THEIRS, store.revision);
+        await refreshSessionsFromServer();
+      }
+      const theirs = sessionState!.chats.find((chat) => chat.id === THEIRS)!;
+      assert.equal(theirs.composerDraft, 'https://example.com/repo');
+      // Pointing at the row loads its transcript without refreshing its summary.
+      await ensureChatHistoryLoaded(THEIRS);
+      store.drafts.delete(THEIRS);
+      store.chatNames.set(THEIRS, 'https://example.com/repo');
+      store.advance(); store.chatRevisions.set(THEIRS, store.revision);
+      await refreshSessionsFromServer();
+      assert.equal(theirs.name, 'https://example.com/repo');
+      assert.equal(theirs.composerDraft, undefined);
+    });
+  }
+
+  test('a draft received mid-turn does not leave the chat running after it finishes elsewhere', async () => {
+    const store = new FakeSessionsStore();
+    store.executions.set(THEIRS, 'running');
+    store.drafts.set(THEIRS, 'next message');
+    await bootWindow(store);
+    const theirs = sessionState!.chats.find((chat) => chat.id === THEIRS)!;
+    assert.equal(theirs.agentExecution?.status, 'running');
+    store.executions.set(THEIRS, 'completed');
+    store.advance(); store.chatRevisions.set(THEIRS, store.revision);
+    await refreshSessionsFromServer();
+    assert.equal(theirs.agentExecution?.status, 'completed');
+    assert.equal(theirs.composerDraft, 'next message');
+  });
+
+  test('editing a received draft here still protects it from a remote edit', async () => {
+    const store = new FakeSessionsStore();
+    store.drafts.set(THEIRS, 'first');
+    await bootWindow(store);
+    const theirs = sessionState!.chats.find((chat) => chat.id === THEIRS)!;
+    theirs.composerDraft = 'first, continued here';
+    store.advanceChat(THEIRS);
+    await refreshSessionsFromServer();
+    assert.equal(theirs.composerDraft, 'first, continued here');
+    assert.equal(theirs.name, 'Theirs');
   });
 
   test('live refresh updates active history but preserves its object identity', async () => {

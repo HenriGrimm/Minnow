@@ -93,6 +93,12 @@ export async function restoreCodeSessionOnForeground(): Promise<void> {
   );
 
   const { switchChat } = await import('../ui/sidebar');
+  // Someone opened another chat while this was loading: restoring the old one
+  // would take their next message to the wrong conversation.
+  if (sessionState.activeId !== active.id) {
+    await refreshCodeChatSurface();
+    return;
+  }
 
   if (targetId !== sessionState.activeId) {
     await switchChat(targetId);

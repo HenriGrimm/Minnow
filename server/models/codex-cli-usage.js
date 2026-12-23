@@ -8,9 +8,15 @@ import { tryAdmitAgentCliProbe } from '../generations/agent-cli/admission.js';
 import { normalizeCodexUsage } from './cli-usage-normalize.js';
 import { CliUsageError } from './claude-cli-usage.js';
 
+export class CodexUsageBusy extends CliUsageError {
+  constructor() {
+    super('unavailable', 'Account usage can refresh when Codex is idle.', 10_000);
+  }
+}
+
 export async function readCodexAccountUsage(options = {}) {
   const release = tryAdmitAgentCliProbe('codex-cli');
-  if (!release) throw new CliUsageError('unavailable', 'Account usage can refresh when Codex is idle.', 10_000);
+  if (!release) throw new CodexUsageBusy();
   let home;
   let rpc;
   let syncAuth;

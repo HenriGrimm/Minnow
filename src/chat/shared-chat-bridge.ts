@@ -341,9 +341,10 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
     observed.set(frame.chatId, state);
     const transition = !previous || previous.running !== next.running || previous.epoch !== next.epoch ||
       Boolean(previous.live) !== Boolean(next.live);
-    if (previous && (previous.epoch !== next.epoch || previous.live?.lastDelta && !next.live?.lastDelta)) {
-      discardRow(state);
-    }
+    const finishedRow = previous && (previous.epoch !== next.epoch || previous.live?.lastDelta && !next.live?.lastDelta)
+      ? state.row : undefined;
+    // Saved history replaces the live row in one step, so a reader keeps their place in the reply.
+    if (finishedRow && !frame.history) discardRow(state);
     if (transition) registerStreamDomRemount(frame.chatId, next.running && next.live ? row => {
       if (state.row?.wrap !== row.wrap) discardRow(state);
       state.row = row;
@@ -353,6 +354,7 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
       paint(state);
     } : null);
     if (frame.fields || frame.history) onChange(getActiveChat().id === frame.chatId);
+    if (finishedRow && state.row === finishedRow) discardRow(state);
     // First text, phase changes and terminal transitions remain synchronous. A burst
     // within a phase only needs the latest already-reduced text at the next paint.
     if (transition || !state.row?.wrap.isConnected || Boolean(previous?.live?.lastDelta) !== Boolean(next.live?.lastDelta) ||

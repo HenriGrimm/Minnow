@@ -23,15 +23,15 @@
   display: none;
 }
 
-.main-column:has(.chat-area--code-brain-map) .stats-strip {
+.main-column:has(> .chat-viewport > .chat-area--code-brain-map) .stats-strip {
   display: none;
 }
 
-.main-column:has(.chat-area--code-brain-map) .input-bar,
-.main-column:has(.chat-area--code-brain-map) .tool-approval-host,
-.main-column:has(.chat-area--code-brain-map) .question-host,
-.main-column:has(.chat-area--code-brain-map) .code-change-strip-wrap,
-.main-column:has(.chat-area--code-brain-map) .chat-jump-latest {
+.main-column:has(> .chat-viewport > .chat-area--code-brain-map) .input-bar,
+.main-column:has(> .chat-viewport > .chat-area--code-brain-map) .tool-approval-host,
+.main-column:has(> .chat-viewport > .chat-area--code-brain-map) .question-host,
+.main-column:has(> .chat-viewport > .chat-area--code-brain-map) .code-change-strip-wrap,
+.main-column:has(> .chat-viewport > .chat-area--code-brain-map) .chat-jump-latest {
   display: none;
 }
 
@@ -108,12 +108,12 @@
   user-select: none;
 }
 
-.main-column:has(.chat-area--code-brain-map) .code-map-chat > .input-bar {
+.main-column:has(> .chat-viewport > .chat-area--code-brain-map) .code-map-chat > .input-bar {
   display: grid;
 }
 
-.main-column:has(.chat-area--code-brain-map) .code-map-chat > .tool-approval-host:not([hidden]),
-.main-column:has(.chat-area--code-brain-map) .code-map-chat > .question-host:not([hidden]) {
+.main-column:has(> .chat-viewport > .chat-area--code-brain-map) .code-map-chat > .tool-approval-host:not([hidden]),
+.main-column:has(> .chat-viewport > .chat-area--code-brain-map) .code-map-chat > .question-host:not([hidden]) {
   display: flex;
 }
 

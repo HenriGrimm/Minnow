@@ -25,8 +25,7 @@
 }
 
 .input-bar:focus-within {
-  border-color: var(--mn-accent-border);
-  box-shadow: 0 0 0 3px var(--mn-accent-soft), var(--mn-composer-shadow);
+  border-color: color-mix(in srgb, var(--mn-fg) 28%, transparent);
 }
 
 /* Run status: above the card, only while the active chat's run is live. */

@@ -74,6 +74,37 @@ test('sending another message does not reopen the finished turn before its user 
   assert.equal(mount.querySelector('.chat-work').getAttribute('aria-expanded'), 'false');
 });
 
+test('the edited files and reply actions stay put while a sent message waits for its run', () => {
+  renderChatFromHistory(chat);
+  const card = mount.querySelector('.chat-turn-changes');
+  const foot = mount.querySelector('.chat-reply-foot');
+  const sending = document.createElement('div');
+  sending.className = 'msg user msg--sending';
+  sending.setAttribute('aria-busy', 'true');
+  mount.append(sending);
+  setStreaming(true, chat.id);
+  installChatWorkView(mount, chat, () => true);
+  assert.ok(card.isConnected && foot.isConnected);
+  assert.equal(mount.querySelector('.chat-turn-changes'), card);
+});
+
+test('background changes repaint only the turns they touch', async () => {
+  chat.history.push({ role: 'user', content: 'And the docs.' }, ...tool('b', 'docs/chat.md'), { role: 'assistant', content: 'Docs updated.' });
+  renderChatFromHistory(chat);
+  const settle = () => new Promise(resolve => setTimeout(resolve, 80));
+  await settle();
+  const first = mount.querySelector('.tool-call-msg');
+  let looks = 0;
+  const query = first.querySelectorAll.bind(first);
+  first.querySelectorAll = selector => { looks++; return query(selector); };
+  mount.querySelectorAll('.tool-call-msg')[1].dataset.status = 'changed';
+  await settle();
+  assert.equal(looks, 0, 'a change in the last turn leaves the finished one above alone');
+  first.classList.remove('chat-work-hidden');
+  await settle();
+  assert.ok(looks > 0 && first.classList.contains('chat-work-hidden'), 'a change in a finished turn still repaints it');
+});
+
 for (const view of ['compact', 'full']) {
   test(`${view} hides edit summaries and plan actions only in the workspace Lead`, (t) => {
     setChatView(view);
@@ -525,7 +556,7 @@ test('steering uses ordinary message bubbles and retains one settled change summ
   }
   const tools = [...mount.querySelectorAll(':scope > .tool-call-msg')];
   assert.equal(tools[0].nextElementSibling, steers[0]);
-  assert.ok(!steers[0].classList.contains('chat-step--joined'));
+  assert.ok(!steers[0].classList.contains('chat-step--continued'));
   assert.equal(steers[1].nextElementSibling.dataset.historyIndex, '7');
 
   setStreaming(false, chat.id);
@@ -537,7 +568,7 @@ test('steering uses ordinary message bubbles and retains one settled change summ
   assert.ok(tools.every((row) => row.classList.contains('chat-work-hidden')));
   assert.ok(steers.every((row) => !row.classList.contains('chat-work-hidden')));
   work.click();
-  assert.ok(!steers[0].classList.contains('chat-step--joined'));
+  assert.ok(!steers[0].classList.contains('chat-step--continued'));
   setChatView('full');
   assert.ok(steers.every((row) => !row.classList.contains('chat-step')));
   setChatView('compact');
@@ -676,7 +707,7 @@ test('one model-round tool batch shows per-type counts and expands to the origin
   const batch = mount.querySelector('.tool-call-batch');
   assert.ok(batch);
   assert.equal(batch.open, false);
-  assert.match(batch.querySelector('.tool-call-batch__label').textContent, /3 tool calls/);
+  assert.match(batch.querySelector('.tool-call-batch__label').textContent, /^Explored 2 files, ran 1 command$/);
   assert.equal(batch.querySelector('[data-tool-name="read_file"]').textContent, 'Read ×2');
   assert.equal(batch.querySelector('[data-tool-name="execute_command"]').textContent, 'Run ×1');
   assert.equal(batch.querySelectorAll('.tool-call-msg').length, 3);
@@ -844,7 +875,7 @@ test('the actual streaming shell reports thinking, runtime progress, and tools a
   renderChatFromHistory(chat);
   const row = appendStreamingAssistantRow(chat.id);
   await new Promise((resolve) => setTimeout(resolve, 40));
-  assert.ok(!row.wrap.classList.contains('chat-step'), 'an empty streaming shell has no timeline dot');
+  assert.ok(row.wrap.classList.contains('chat-step'), 'the waiting line already sits where the steps go, so nothing shifts when they start');
   row.streamStatus.setPhase('thinking');
   row.streamStatus.setRuntimeDetail('24 tokens');
   for (let i = 0; i < 40 && !/Thinking.*24 tokens/.test(mount.querySelector('.chat-work__activity')?.textContent ?? ''); i++) {
@@ -866,7 +897,7 @@ test('the actual streaming shell reports thinking, runtime progress, and tools a
   assert.ok(row.wrap.classList.contains('chat-step'), 'the calling indicator owns a visible timeline step');
   toolStart.dispose();
   await new Promise((resolve) => setTimeout(resolve, 40));
-  assert.ok(!row.wrap.classList.contains('chat-step'), 'removing the calling indicator leaves no orphan dot');
+  assert.ok(row.wrap.classList.contains('chat-step'), 'the status line takes the place back');
   row.streamStatus.dispose();
 });
 
@@ -1083,7 +1114,7 @@ test('a file from another branch opens its saved diff with a branch-switch notic
   try { closeGitCommitDiffPanel(); } finally { globalThis.CustomEvent = originalCustomEvent; }
 });
 
-test('an exploring round reads as Explored with file chips and absorbs the thought that led to it', () => {
+test('an exploring round reads as Explored and absorbs the thought that led to it', () => {
   chat.history = [
     { role: 'user', content: 'Find where the home is resolved.' },
     {
@@ -1106,11 +1137,7 @@ test('an exploring round reads as Explored with file chips and absorbs the thoug
 
   const batch = mount.querySelector('.tool-call-batch');
   assert.equal(batch.querySelector('.tool-call-batch__label').textContent, 'Explored 2 files, 1 search');
-  assert.deepEqual(
-    [...batch.querySelectorAll('.tool-call-batch__chip')].map((chip) => chip.textContent),
-    ['home.js', 'root.js', 'MINNOW_HOME'],
-  );
-  assert.ok(batch.classList.contains('chat-step'), 'the round is a timeline step');
+  assert.ok(batch.classList.contains('chat-step'), 'the round is a step');
   const lead = batch.previousElementSibling;
   assert.ok(lead.matches('.msg.assistant'));
   assert.ok(lead.classList.contains('chat-step'), 'the round that led to the step keeps its own');
@@ -1123,7 +1150,7 @@ test('an exploring round reads as Explored with file chips and absorbs the thoug
   assert.equal(mount.querySelectorAll('.chat-step').length, 0, 'collapsing clears the steps');
 });
 
-test('a sub-agent card replaces its spawn row on the rail without breaking the chain', () => {
+test('a sub-agent card replaces its spawn row and stays close to the step above', () => {
   chat.history = [
     { role: 'user', content: 'Research the design docs.' },
     { role: 'assistant', content: '', tool_calls: [
@@ -1143,9 +1170,9 @@ test('a sub-agent card replaces its spawn row on the rail without breaking the c
   spawn.after(card);
   mount.querySelector('.chat-work').click();
 
-  assert.ok(!spawn.classList.contains('chat-step'), 'the hidden spawn row owns no dot');
+  assert.ok(!spawn.classList.contains('chat-step'), 'the hidden spawn row is not a step');
   assert.ok(card.classList.contains('chat-step'), 'the card is the step');
-  assert.ok(read.classList.contains('chat-step--joined'), 'the rail runs past the hidden row into the card');
+  assert.ok(read.classList.contains('chat-step') && card.classList.contains('chat-step--continued'), 'the hidden row does not split the steps');
 });
 
 test('the latest compact reply has copy and remake controls while built-in metrics stay below the composer', () => {
@@ -1230,7 +1257,7 @@ test('per-message plugin contributions follow transcript repaints and dispose on
 
 test('a repeat sync of a long live turn writes no transcript classes', async () => {
   chat.history = [{ role: 'user', content: 'Do the long task.' }];
-  // Silent tool rounds (thoughts only) chain into one joined rail, like a long agent run.
+  // Silent tool rounds (thoughts only) chain into one run of steps, like a long agent run.
   for (let i = 0; i < 40; i++) chat.history.push(...tool(`t${i}`, `src/f${i}.ts`).map((m) => ({ ...m, ...(m.role === 'assistant' ? { content: '' } : {}) })));
   chat.runs = [];
   setStreaming(true, chat.id);
@@ -1241,10 +1268,11 @@ test('a repeat sync of a long live turn writes no transcript classes', async () 
   }
   appendStreamingAssistantRow(chat.id);
   installChatWorkView(mount, chat, () => true);
-  for (let n = 0; !mount.querySelector('.chat-step') && n < 30; n++) await new Promise(resolve => setTimeout(resolve, 10));
+  // The live row's own step can paint a frame or more before the history run above it.
+  for (let n = 0; mount.querySelectorAll('.chat-step--continued').length < 9 && n < 200; n++) await new Promise(resolve => setTimeout(resolve, 10));
   const steps = mount.querySelectorAll('.chat-step').length;
-  const joined = mount.querySelectorAll('.chat-step--joined').length;
-  assert.ok(steps >= 10 && joined >= 9, `rail painted (${steps} steps, ${joined} joined)`);
+  const continued = mount.querySelectorAll('.chat-step--continued').length;
+  assert.ok(steps >= 10 && continued >= 9, `steps painted (${steps} steps, ${continued} continued)`);
 
   const records = [];
   const observer = new win.MutationObserver((list) => records.push(...list));
@@ -1257,7 +1285,7 @@ test('a repeat sync of a long live turn writes no transcript classes', async () 
   const churned = records.filter((r) => !r.target.closest('.chat-work') && r.oldValue !== r.target.className);
   assert.deepEqual(churned.map((r) => `${r.oldValue} -> ${r.target.className}`), []);
   assert.equal(mount.querySelectorAll('.chat-step').length, steps);
-  assert.equal(mount.querySelectorAll('.chat-step--joined').length, joined);
+  assert.equal(mount.querySelectorAll('.chat-step--continued').length, continued);
 });
 
 test('streaming token counts wait for the live tick instead of walking the transcript', async () => {
@@ -1396,4 +1424,25 @@ test('local round folding keeps the unfinished owner and removes settled tool no
   assert.ok(pending.isConnected);
   assert.equal(mount.querySelectorAll(':scope > .history-work-range').length, 1);
   assert.equal(mount.querySelectorAll(':scope > .tool-call-msg').length, 1);
+});
+
+test('a drawn visual stays visible above the final reply and keeps its frame through later syncs', () => {
+  const draw = (id, title) => [
+    { role: 'assistant', content: '', tool_calls: [{ id, type: 'function',
+      function: { name: 'show_visual', arguments: JSON.stringify({ title, html: '<svg></svg>' }) } }] },
+    { role: 'tool', tool_call_id: id, content: JSON.stringify({ kind: 'chat-visual', version: 1, title }) },
+  ];
+  chat.history = [{ role: 'user', content: 'Draw it.' }, ...draw('v1', 'Flow'), ...draw('v2', 'Chart'),
+    { role: 'assistant', content: 'Both are above.' }];
+  renderChatFromHistory(chat);
+
+  const visuals = [...mount.querySelectorAll(':scope > .chat-visual')];
+  assert.deepEqual(visuals.map((node) => node.querySelector('iframe').title), ['Flow', 'Chart']);
+  assert.ok(visuals.every((node) => !node.classList.contains('chat-work-hidden')));
+  const final = mount.querySelector('.chat-turn-final');
+  assert.ok(visuals[1].compareDocumentPosition(final) & win.Node.DOCUMENT_POSITION_FOLLOWING);
+
+  mount.querySelector('.chat-work').click();
+  installChatWorkView(mount, chat, () => false);
+  assert.deepEqual([...mount.querySelectorAll(':scope > .chat-visual')], visuals);
 });

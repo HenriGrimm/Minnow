@@ -1083,6 +1083,7 @@ export function initComposerModelTriggers(): void {
 
 /** Close the app-wide activity stream (called on quit). */
 export function teardownComposerModelTriggers(): void {
+  for (const trigger of triggers) trigger.usage?.dispose();
   window.removeEventListener('minnow-router-assignment', syncComposerModelTriggers);
   window.removeEventListener('minnow:managed-model-state', syncComposerModelTriggers);
   activityFeedUnsub?.();

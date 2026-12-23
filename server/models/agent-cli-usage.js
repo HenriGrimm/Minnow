@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { codexSourceHome } from '../generations/agent-cli/codex-auth.js';
 import { getAgentCliProviderConfig } from '../providers/store.js';
-import { readCodexAccountUsage } from './codex-cli-usage.js';
+import { CodexUsageBusy, readCodexAccountUsage } from './codex-cli-usage.js';
 import { CliUsageError, readClaudeUsageCredentials, readClaudeAccountUsage } from './claude-cli-usage.js';
 import { readAntigravityAccountUsage } from './antigravity-cli-usage.js';
 import { readCursorUsageCredentials, readCursorAccountUsage } from './cursor-cli-usage.js';
@@ -124,8 +124,10 @@ export function createAgentCliUsageService(deps = {}) {
           const at = now();
           const status = error instanceof CliUsageError ? error.status : 'error';
           const message = error instanceof CliUsageError ? error.message : `${NAMES[kind]} account usage could not be refreshed. Verify the CLI or try again later.`;
-          const failures = (cached?.failures ?? 0) + 1;
-          const delay = Math.max(Math.min(15 * TTL_MS, TTL_MS * 2 ** Math.min(failures - 1, 4)),
+          // Local admission refused the probe; no provider request failed.
+          const deferred = error instanceof CodexUsageBusy;
+          const failures = (cached?.failures ?? 0) + (deferred ? 0 : 1);
+          const delay = deferred ? error.retryMs : Math.max(Math.min(15 * TTL_MS, TTL_MS * 2 ** Math.min(failures - 1, 4)),
             error instanceof CliUsageError && Number.isFinite(error.retryMs) && at + error.retryMs <= 8.64e15 ? error.retryMs : 0);
           const good = ['error', 'unavailable'].includes(status) && cached?.good
             && at - Date.parse(cached.good.fetchedAt) <= MAX_STALE_MS ? cached.good : null;
@@ -147,7 +149,7 @@ export function createAgentCliUsageService(deps = {}) {
 
 const service = createAgentCliUsageService();
 
-export async function getAgentCliAccountUsage(kind, options = {}) {
-  const { profile, secrets } = await getAgentCliProviderConfig(kind);
+export async function getAgentCliAccountUsage(kind, { runtime, ...options } = {}) {
+  const { profile, secrets } = runtime ?? await getAgentCliProviderConfig(kind);
   return service.get(kind, { binPath: profile?.agentCli?.binPath, cliToken: secrets.cliToken, ...options });
 }

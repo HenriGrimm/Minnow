@@ -102,6 +102,10 @@ test('a browser starts on first use and drives a real page by selector, with no 
   assert.match(opened.result, /found after/);
   assert.match(opened.result, /\[tab t1 of 1 · http:\/\/127\.0\.0\.1:\d+\/ · "Bench"\]$/);
   assert.equal(engine.running, true);
+  if (engine.options.headless) {
+    const { targetInfos } = await engine.sendBrowser('Target.getTargets');
+    assert.equal(targetInfos.filter(target => target.type === 'page').length, 1, 'only the requested agent tab is open');
+  }
 
   // A label, an option label and visible text name the elements; a hidden twin is skipped.
   assert.match((await call(owner, 'browser_fill', { selector: 'Recipe name', value: 'Salted Grapefruit' })).result, /Filled input "Recipe name"/);
@@ -151,6 +155,7 @@ test('a browser starts on first use and drives a real page by selector, with no 
   assert.match(batch.result, /^Ran all 7 steps\./);
   assert.equal(batch.attachments.length, 2);
   assert.match(batch.attachments[0].dataUrl, /^data:image\/png;base64,/);
+  assert.equal(await [...pool.entries.values()][0].tail, undefined, 'the queue releases the screenshot payload');
 
   // A refused connection lands on Chrome's error page without bricking the tab.
   const refused = http.createServer();
@@ -225,6 +230,36 @@ test('agents are isolated, close with their run, and a later run of the chat get
   assert.ok(await loadBrowserState('chat-b', 'main'));
   await api.forgetChatAgentBrowsers('chat-b');
   assert.equal(await loadBrowserState('chat-b', 'main'), null);
+});
+
+test('idle cleanup skips busy commands and stops an empty engine even after a failed open', async t => {
+  const engine = new ChromiumEngine();
+  let running = false, fail = true, now = 0;
+  Object.defineProperty(engine, 'running', { get: () => running });
+  engine.createContext = async () => {
+    running = true;
+    if (fail) throw new Error('context failed');
+    return 'context';
+  };
+  engine.close = async () => { running = false; };
+  const pool = new AgentBrowserPool({ engine, now: () => now });
+  t.after(() => pool.closeAll());
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const owner = run('idle', 'one');
+  await assert.rejects(pool.withAgent(owner, async () => {}), /context failed/);
+  t.mock.timers.tick(15_000);
+  assert.equal(running, false);
+  fail = false;
+  await pool.withAgent(owner, async () => {
+    now += 600_000;
+    assert.equal(await pool.reap(), 0);
+  });
+  assert.equal(await pool.reap(), 0);
+  now += 300_000;
+  assert.equal(await pool.reap(), 1);
+  assert.equal(running, true);
+  t.mock.timers.tick(15_000);
+  assert.equal(running, false);
 });
 
 test('without a chat or agent run to belong to, the tools refuse instead of sharing a browser', async () => {

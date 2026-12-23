@@ -218,7 +218,7 @@ const SETTINGS_FIELD_CATALOG_ALL: SettingsFieldEntry[] = [
       'lan', 'wifi', 'local network', 'network access', 'home network', 'tailscale', 'anywhere',
       'qr', 'pair', 'connect', 'home screen',
     ],
-    description: 'Use Minnow from your phone or tablet, on your Wi-Fi or from anywhere.',
+    description: 'Use Minnow from your phone, tablet or another computer, on your Wi-Fi or from anywhere.',
   }),
   field('general.network', 'Home network access', 'general', 'devices', {
     keywords: ['lan', 'wifi', 'local network', 'network access', 'phone', 'tablet', '0.0.0.0'],

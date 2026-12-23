@@ -6,7 +6,7 @@ const SUMMARIES: Partial<Record<SettingsSectionId, string>> = {
   appearance: 'How Minnow looks on this machine.',
   notifications: 'When Minnow taps you on the shoulder.',
   voice: 'Dictation, read aloud, microphone and speaker.',
-  devices: 'Use Minnow from your phone.',
+  devices: 'Use Minnow from your phone and your other computers.',
   updates: 'Release channel and version.',
   editor: 'The code editor in the Files panel.',
   terminal: 'Your terminal and the ones agents use.',

@@ -9,6 +9,7 @@ import { readCodexAccountUsage } from '../../server/models/codex-cli-usage.js';
 import { cursorAuthPath, readCursorUsageCredentials, readCursorAccountUsage } from '../../server/models/cursor-cli-usage.js';
 import { readAntigravityAccountUsage } from '../../server/models/antigravity-cli-usage.js';
 import { createAgentCliUsageService } from '../../server/models/agent-cli-usage.js';
+import { admitAgentCli } from '../../server/generations/agent-cli/admission.js';
 
 const data = { plan: 'pro', windows: [{ id: 'weekly', label: 'Weekly', usedPercent: 29,
   windowMinutes: 10080, resetsAt: '2027-01-01T00:00:00.000Z' }] };
@@ -67,6 +68,28 @@ test('cache coalesces reads, respects manual refresh cooldown and backoff, and r
   assert.equal(expired.status, 'error');
   assert.equal(expired.fetchedAt, null);
   assert.deepEqual(expired.windows, []);
+});
+
+test('busy Codex probes defer without accumulating provider failures during a long chat', async () => {
+  let time = Date.now();
+  let busy = false;
+  const service = createAgentCliUsageService({ now: () => time, loadCredentials: async () => ({ key: 'account-1' }),
+    readUsage: () => busy ? readCodexAccountUsage() : data });
+  await service.get('codex');
+  time += 61_000;
+  const release = await admitAgentCli('codex-cli');
+  try {
+    busy = true;
+    for (let i = 0; i < 3; i++) {
+      const result = await service.get('codex');
+      assert.equal(result.status, 'stale');
+      assert.deepEqual(result.windows, data.windows);
+      assert.equal(Date.parse(result.retryAt), time + 10_000);
+      time += 10_000;
+    }
+  } finally { release(); }
+  busy = false;
+  assert.equal((await service.get('codex')).status, 'ready');
 });
 
 test('native credential fingerprints invalidate snapshots while guarded Codex token refresh preserves the same account', async () => {

@@ -1,7 +1,7 @@
 /**
  * Starts, feeds and supervises the voice engine child process.
  *
- * The engine starts on first use and stays warm while voice is in use; ten
+ * The engine starts on first use and stays warm while voice is in use. Two
  * idle minutes after the last session it exits, which frees all its memory.
  * A crash is reported to every open session (which may replay its open
  * utterance on a fresh engine), and the next use starts a new engine.
@@ -18,7 +18,7 @@ import { getBundledVadPath, getVoiceEngineEntryPath, getVoiceEngineLogPath } fro
 
 const require = createRequire(import.meta.url);
 const READY_TIMEOUT_MS = 20_000;
-export const ENGINE_IDLE_MS = 10 * 60_000;
+export const ENGINE_IDLE_MS = 2 * 60_000;
 const LOG_MAX_BYTES = 1024 * 1024;
 
 /** Threads for recognition and speech: enough to be quick, few enough to leave a spilling chat model its cores. */
@@ -127,6 +127,8 @@ export class EngineHost extends EventEmitter {
       child.on('message', (/** @type {EngineMessage} */ message) => {
         if (message?.ev === 'ready') {
           clearTimeout(timer);
+          // A request cancelled during startup never attaches a session.
+          if (this.child === child) this.armIdle();
           resolve();
           return;
         }

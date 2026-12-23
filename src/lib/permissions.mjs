@@ -115,7 +115,7 @@ export function permissionPromptBlock(level, clamp) {
 /** No side effects and nothing leaves the machine: always allowed. */
 const NO_EFFECT_TOOLS = new Set([
   'get_datetime', 'calculate', 'get_system_info', 'wait', 'ask_question', 'todo_write',
-  'load_skill', 'plugin_inspect', 'present_files', 'launch_minnow_app',
+  'load_skill', 'plugin_inspect', 'present_files', 'show_visual', 'launch_minnow_app',
   'search_tools', 'search_mcp_tools',
   'agent_capabilities', 'chat_list', 'chat_read', 'chat_wait',
   'spawn_sub_agent', 'cancel_sub_agent', 'list_sub_agents', 'get_sub_agent_status', 'agent',
@@ -326,8 +326,10 @@ const FLOOR_ENTRIES = [
   'cli-sessions', 'tmp/agent-cli', 'tmp/codex-app-server',
   // A browser launch ticket trades for the session token once.
   'run/launch.html',
+  // Sign-ins to the person's other computers.
+  'computers',
 ];
-const FLOOR_RELATIVE = /^(?:\.key|session-token|secrets(?:\/.*)?|auth(?:\/.*)?|providers\/[^/]+\/secrets\.json(?:\.[^/]*)?|mcp\/secrets\.json(?:\.[^/]*)?|mcp\/oauth(?:\/.*)?|webhooks\/secrets(?:\.json)?(?:\/.*)?|cli-sessions(?:\/.*)?|tmp\/agent-cli(?:\/.*)?|tmp\/codex-app-server(?:\/.*)?|run\/launch\.html)$/i;
+const FLOOR_RELATIVE = /^(?:\.key|session-token|secrets(?:\/.*)?|auth(?:\/.*)?|providers\/[^/]+\/secrets\.json(?:\.[^/]*)?|mcp\/secrets\.json(?:\.[^/]*)?|mcp\/oauth(?:\/.*)?|webhooks\/secrets(?:\.json)?(?:\/.*)?|cli-sessions(?:\/.*)?|tmp\/agent-cli(?:\/.*)?|tmp\/codex-app-server(?:\/.*)?|run\/launch\.html|computers(?:\/.*)?)$/i;
 
 function minnowHomesFor(homeDir, minnowHome) {
   return [minnowHome, homeDir ? `${homeDir}/.minnow` : ''].filter(Boolean).map(normSlashes);

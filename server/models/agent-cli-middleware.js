@@ -145,24 +145,32 @@ async function checkEnabledAgentCliAuth() {
 
 let authCheck;
 
-async function usageWithCliFallback(kind, refresh) {
-  const usage = await getAgentCliAccountUsage(kind, { refresh });
-  if (!['error', 'unavailable', 'stale'].includes(usage.status)) return usage;
+async function usageWithCliObservations(kind, refresh) {
   const runtime = await getAgentCliProviderConfig(kind);
+  const canReport = kind === 'codex' || kind === 'claude';
+  const before = canReport && runtime.profile ? await allowanceContext(runtime.profile.id, '', runtime) : null;
+  const usage = await getAgentCliAccountUsage(kind, { refresh, runtime });
   if (!runtime.profile) return usage;
-  const context = await allowanceContext(runtime.profile.id, '', runtime);
+  const ready = usage.status === 'ready';
+  if (ready && !canReport) return usage;
+  if (!ready && !['error', 'unavailable', 'stale'].includes(usage.status)) return usage;
+  const context = before ?? await allowanceContext(runtime.profile.id, '', runtime);
   const { measurements, quotaLimits } = (await getAllowanceTracker()).cliUsageFallback(context);
+  if (!measurements.length && !quotaLimits.length) return usage;
+  // Never combine a probe and native measurements across a change of login.
+  if (before && (await allowanceContext(runtime.profile.id, '', runtime)).identity !== before.identity) return usage;
   const known = new Map(usage.windows.map(window => [window.id, window]));
   const fetchedAt = usage.fetchedAt ? Date.parse(usage.fetchedAt) : 0;
   let latest = fetchedAt;
   for (const { window, at } of measurements) {
     const prior = known.get(window.id);
-    if (prior && at <= fetchedAt) continue;
+    // A successful probe supersedes even buckets it no longer lists.
+    if ((ready || prior) && at <= fetchedAt) continue;
     known.set(window.id, { ...window, resetsAt: window.resetsAt ?? prior?.resetsAt ?? null });
     latest = Math.max(latest, at);
   }
   return { ...usage, ...(quotaLimits.length ? { quotaLimits } : {}),
-    ...(known.size ? { status: 'stale', windows: [...known.values()], fetchedAt: new Date(latest).toISOString() } : {}) };
+    ...(known.size ? { status: ready ? 'ready' : 'stale', windows: [...known.values()], fetchedAt: new Date(latest).toISOString() } : {}) };
 }
 
 /**
@@ -238,7 +246,7 @@ export async function handleAgentCliModelsRequest(req, res, pathname) {
           if (status.authStatus === 'token' || secrets.cliToken) {
             throw new Error('This CLI uses a configured token. Manage that token before using browser sign-in.');
           }
-          flow = await login.start(kind, { binPath: profile?.agentCli?.binPath });
+          flow = await login.start(kind, { binPath: profile?.agentCli?.binPath, elsewhere: !local });
         } else throw new Error('Invalid sign-in action');
         sendJson(res, 200, { login: flow });
         return true;
@@ -249,7 +257,7 @@ export async function handleAgentCliModelsRequest(req, res, pathname) {
     if (action === 'usage' && req.method === 'GET') {
       const query = new URL(req.url ?? pathname, 'http://localhost').searchParams;
       res.setHeader('Cache-Control', 'no-store');
-      sendJson(res, 200, { usage: await usageWithCliFallback(kind, query.get('refresh') === '1') });
+      sendJson(res, 200, { usage: await usageWithCliObservations(kind, query.get('refresh') === '1') });
       return true;
     }
     if (action === 'verify' && req.method === 'POST') {

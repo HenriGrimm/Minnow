@@ -400,11 +400,21 @@ function openWorkspaceFromMarkdown(
   headingId?: string,
   lineRange?: MarkdownLineRange,
   workspaceRoot?: string,
+  fromAssistant = false,
 ): void {
   if (workspaceOpenerForTests) {
     if (headingId) queueHeadingScroll(path, headingId);
     workspaceOpenerForTests(path, headingId, lineRange);
     return;
+  }
+  if (fromAssistant && !lineRange) {
+    const page = previewablePage(path, workspaceRoot);
+    if (page) {
+      void import('../ui/preview-panel').then((mod) => page.workspaceRoot
+        ? mod.openScopedWorkspaceFileInPreview(page.path, page.workspaceRoot)
+        : mod.openWorkspacePathInPreview(page.path)).catch(showWorkspaceLinkError);
+      return;
+    }
   }
   void import('../ui/file-viewer').then(async (mod) => {
     const tabPath = mod.checkoutFileTabPath(path, workspaceRoot);
@@ -416,6 +426,25 @@ function openWorkspaceFromMarkdown(
     });
     if (headingId) scrollMountedMarkdownHeading(tabPath);
   }).catch(showWorkspaceLinkError);
+}
+
+/**
+ * The page to render when an assistant links an `index.html`, or null to show source.
+ * The preview host refuses hidden and dependency/build paths, so those keep opening
+ * in the viewer, as do standalone app windows, which send files to the Code window.
+ */
+function previewablePage(path: string, workspaceRoot?: string): { path: string; workspaceRoot?: string } | null {
+  if (!/(?:^|\/)index\.html?$/i.test(path) || window.minnow?.viewContext?.appId) return null;
+  if (path.startsWith('/') || WINDOWS_ABSOLUTE_PATH_RE.test(path)) {
+    // Files in an added folder are named by absolute path and served from that folder.
+    const folder = folderForPath(path);
+    const relative = folder && relativeWorkspacePath(folder.path, path);
+    if (!folder || !relative) return null;
+    path = relative;
+    workspaceRoot = folder.path;
+  }
+  if (path.split('/').some(part => part.startsWith('.') || /^(?:node_modules|dist)$/i.test(part))) return null;
+  return { path, workspaceRoot };
 }
 
 /**
@@ -525,14 +554,14 @@ export function handleMarkdownLinkClick(event: MouseEvent): void {
     chatFilenameLookup = lookup;
     const isCurrent = () => assistantRow.isConnected && !lookup.signal.aborted;
     void resolveChatFilename(action.path, workspaceRoot, lookup.signal).then(path => {
-      if (isCurrent()) openWorkspaceFromMarkdown(path, action.headingId, action.lineRange, workspaceRoot);
+      if (isCurrent()) openWorkspaceFromMarkdown(path, action.headingId, action.lineRange, workspaceRoot, true);
     }).catch((error: unknown) => {
       if (isCurrent()) void showWorkspaceLinkError(error);
     }).finally(() => {
       if (chatFilenameLookup === lookup) chatFilenameLookup = undefined;
     });
   } else {
-    openWorkspaceFromMarkdown(action.path, action.headingId, action.lineRange, workspaceRoot);
+    openWorkspaceFromMarkdown(action.path, action.headingId, action.lineRange, workspaceRoot, Boolean(assistantRow));
   }
 }
 

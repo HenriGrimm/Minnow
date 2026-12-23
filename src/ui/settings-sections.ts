@@ -1017,14 +1017,14 @@ function createMcpSettingsRow(
   }`;
   status.setAttribute(
     'aria-label',
-    server.connected ? 'Server reachable' : 'Server not reachable',
+    server.connected ? 'Server reachable' : server.dormant ? 'Connects on first use' : 'Server not reachable',
   );
   const statusDot = document.createElement('span');
   statusDot.className = 'settings-mcp-status-dot';
   statusDot.setAttribute('aria-hidden', 'true');
   const statusText = document.createElement('span');
   statusText.className = 'settings-mcp-status-text';
-  statusText.textContent = server.connected ? 'Connected' : 'Not connected';
+  statusText.textContent = server.connected ? 'Connected' : server.dormant ? 'On demand' : 'Not connected';
   status.append(statusDot, statusText);
   detail.append(status);
   if (server.authorizationUrl) {

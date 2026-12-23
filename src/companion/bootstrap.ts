@@ -7,10 +7,11 @@ import '../styles/companion.css';
 import { whenChromeReady } from '../boot/app-ready.ts';
 import { fetchHostInfo, type HostInfo } from '../api/device-auth.ts';
 import { hasHostSessionToken, isPairedDevice, migrateLegacyDeviceToken, setPairedDevice } from '../api/session-token.ts';
-import { adoptHostLaunchSession, isLoopbackPage, reloadOnLaunchLink } from '../api/host-launch.ts';
+import { adoptHostLaunchSession, isComputerView, isLoopbackPage, reloadOnLaunchLink } from '../api/host-launch.ts';
 import { startCompanionConnectionMonitor } from './connection.ts';
 import {
   consumeJustConnected,
+  renderComputerDisconnectedScreen,
   renderConnectScreen,
   renderDisconnectedScreen,
   renderHostSignInScreen,
@@ -115,6 +116,11 @@ export async function initializeCompanionAccess(): Promise<boolean> {
       const wasPaired = readLocal(PAIRED_KEY) === '1';
       writeLocal(PAIRED_KEY, null);
       document.documentElement.classList.remove('minnow-companion');
+      if (isComputerView()) {
+        waiting.remove();
+        renderComputerDisconnectedScreen();
+        return;
+      }
       void (async () => {
         hostInfo ??= await fetchHostInfo();
         if (wasPaired) renderDisconnectedScreen(hostInfo);
@@ -133,12 +139,14 @@ export async function initializeCompanionAccess(): Promise<boolean> {
   setPairedDevice(true);
   writeLocal(PAIRED_KEY, '1');
 
+  if (isComputerView()) await (await import('./computer-launch.ts')).takeBootLaunch();
   if (window.location.pathname === '/connect') window.history.replaceState(null, '', '/');
   const copy = waiting.querySelector('p');
   if (copy) copy.textContent = 'Loading your workspace…';
   const justConnected = consumeJustConnected();
   void whenChromeReady().then(() => {
     waiting.remove();
+    if (isComputerView()) return;
     const shownGuide = maybeShowInstallGuide({ justConnected });
     if (!shownGuide) void import('./move-prompt.ts').then(({ maybeOfferMove }) => maybeOfferMove());
   });

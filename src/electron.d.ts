@@ -617,6 +617,11 @@ export interface MinnowElectronBridge {
   shell?: MinnowShellApi;
   app: MinnowAppApi;
   window?: MinnowWindowApi;
+  /** Optional: shells built before connected computers open them in a browser tab instead. */
+  computers?: {
+    open: (request: { id: string; name: string; url: string; hash?: string }) => Promise<{ ok: true } | { ok: false; error: string }>;
+    close: (id: string) => Promise<void>;
+  };
   diagnostics?: MinnowDiagnosticsApi;
   updater?: MinnowUpdaterApi;
   tray?: MinnowTrayApi;

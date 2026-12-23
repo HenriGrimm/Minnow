@@ -14,6 +14,7 @@ import {
   listAcceptedRunImpeccableCommands,
   SCRIPT_COMMANDS,
 } from './command-routing.js';
+import { isAppRootPackaged } from '../workspace/root.js';
 import { buildImpeccableSpawnEnv } from './spawn-env.js';
 
 /** Wall-clock budget for a spawned detect/live child. */
@@ -41,7 +42,8 @@ export const SOURCE_DETECT_DIRS = ['src', 'app', 'components', 'pages', 'public'
  * @returns {string}
  */
 export function resolveBundledImpeccableCliPath(appRoot) {
-  if (path.basename(appRoot) === 'app.asar') return path.join(appRoot, 'dist-headless', 'impeccable-detect.mjs');
+  const bundled = path.join(appRoot, 'dist-headless', 'impeccable-detect.mjs');
+  if (path.basename(appRoot) === 'app.asar' || (isAppRootPackaged() && fs.existsSync(bundled))) return bundled;
   return path.join(appRoot, 'node_modules', 'impeccable', 'cli', 'bin', 'cli.js');
 }
 

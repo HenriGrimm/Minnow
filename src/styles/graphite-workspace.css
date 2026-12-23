@@ -273,7 +273,7 @@ html.is-electron-shell:is(.mn-graphite-workspace, .mn-graphite-apps[data-app-win
 }
 
 /* A planning view can replace the transcript without leaving the chat route. */
-.mn-graphite-workspace #workspaceSplit:has(.sp-stage-header, .issues-page--embedded) > #graphiteThreadHeader {
+.mn-graphite-workspace #workspaceSplit:has(> .main-column > .chat-viewport > .chat-area > .issues-page--embedded) > #graphiteThreadHeader {
   display: none;
 }
 

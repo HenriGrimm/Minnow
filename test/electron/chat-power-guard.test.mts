@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { test } from 'node:test';
 import type { WebContents } from 'electron';
-import { createChatPowerGuard, wireChatPowerGuard } from '../../electron/chat-power-guard.ts';
+import { createBackendPowerClaims, createChatPowerGuard, readBackendPowerDemand, wireChatPowerGuard } from '../../electron/chat-power-guard.ts';
 
 function fixture() {
   const live = new Set<number>();
@@ -85,5 +85,31 @@ test('hash routes, subframes and backgrounding do not release a running chat', (
   assert.equal(live.size, 1);
   contents.emit('render-process-gone');
   contents.emit('destroyed');
+  assert.equal(live.size, 0);
+});
+
+test('a chat the backend runs with no window open keeps the computer awake until it finishes', () => {
+  const { guard, live } = fixture();
+  const claims = createBackendPowerClaims(guard, () => true);
+  claims.update(readBackendPowerDemand({ type: 'power', chatRunning: true })!);
+  assert.equal(live.size, 1);
+  claims.update(readBackendPowerDemand({ type: 'power', chatRunning: false })!);
+  assert.equal(live.size, 0);
+  assert.equal(readBackendPowerDemand({ type: 'ready' }), null);
+});
+
+test('staying awake for other computers holds only while plugged in', () => {
+  const { guard, live } = fixture();
+  let battery = false;
+  const claims = createBackendPowerClaims(guard, () => battery);
+  claims.update({ chatRunning: false, stayAwake: true });
+  assert.equal(live.size, 1);
+  battery = true;
+  claims.powerSourceChanged();
+  assert.equal(live.size, 0);
+  battery = false;
+  claims.powerSourceChanged();
+  assert.equal(live.size, 1);
+  claims.release();
   assert.equal(live.size, 0);
 });

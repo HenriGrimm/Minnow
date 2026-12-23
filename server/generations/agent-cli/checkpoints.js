@@ -84,15 +84,27 @@ export function cliScreenshotPrefixHash(messages) {
   return hasScreenshots ? cliHash(projected) : undefined;
 }
 
-/** Retiring a screenshot locally leaves the verified native copy in its original position. */
+const elided = row => row.content === TOOL_IMAGE_SUPERSEDED_TEXT && toolImageSourceHash(row);
+
+/** A warm session only needs to recognize its history, not replay its contents. */
+export function cliHistoryReceipt(messages, allowScreenshotElision = true) {
+  return {
+    length: messages.length,
+    hash: cliHash(messages),
+    screenshotHash: allowScreenshotElision ? cliScreenshotPrefixHash(messages) : undefined,
+    hasElision: allowScreenshotElision && messages.some(elided),
+  };
+}
+
+/** Compare an adapter's live rows or compact receipt against the same prefix. */
 export function cliHistoryPrefixMatches(before, after, { allowScreenshotElision = true } = {}) {
   if (after.length < before.length) return false;
   const prefix = after.slice(0, before.length);
-  if (cliHash(prefix) === cliHash(before)) return true;
-  const elided = row => row.content === TOOL_IMAGE_SUPERSEDED_TEXT && toolImageSourceHash(row);
-  if (!allowScreenshotElision || !(prefix.some(elided) || before.some(elided))) return false;
+  const rows = Array.isArray(before);
+  if (cliHash(prefix) === (rows ? cliHash(before) : before.hash)) return true;
+  if (!allowScreenshotElision || !(prefix.some(elided) || (rows ? before.some(elided) : before.hasElision))) return false;
   const hash = cliScreenshotPrefixHash(prefix);
-  return Boolean(hash && hash === cliScreenshotPrefixHash(before));
+  return Boolean(hash && hash === (rows ? cliScreenshotPrefixHash(before) : before.screenshotHash));
 }
 
 /** Checks the canonical prefix and the pending tool handoff before native history verification. */

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createGenerationState, cancel } from '../../server/generations/store.js';
 import { pumpCodexAppServer } from '../../server/generations/codex-app-server/pump.js';
 import { pumpAgentCliUpstream } from '../../server/generations/agent-cli/pump.js';
-import { __setCodexInvocationForTests, shutdownCodexSessions, codexSessionStats } from '../../server/generations/codex-app-server/manager.js';
+import { __setCodexInvocationForTests, shutdownCodexSessions, codexSessionStats, getCodexSession, codexSessionKey } from '../../server/generations/codex-app-server/manager.js';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
 import { getAgentCliOutput } from '../../server/generations/agent-cli/output.js';
 import { runTurn, createMemoryTranscriptStore } from '../../server/runner/index.js';
@@ -115,7 +115,7 @@ test('non-streaming revised prose agrees with the authoritative completion', asy
 
 test('cancel endpoint closes a parked native turn and cannot close a newer generation', async () => {
   const { handleGenerationsRequest } = await import('../../server/generations/routes.js');
-  setup([{ text: 'Done.' }, { calls: [{ id: 'read', name: 'mn_tool_0' }] }]);
+  setup([{ text: 'Done.' }, { calls: Array.from({ length: 16 }, (_, i) => ({ id: String(i), name: 'mn_tool_0' })) }]);
   const messages = [{ role: 'user', content: 'Start.' }];
   const first = await generate(messages);
   messages.push({ role: 'assistant', content: 'Done.' }, { role: 'user', content: 'Read.' });
@@ -150,12 +150,24 @@ async function generate(messages, overrides = {}, settings = {}) {
     body: { model: 'fixture', stream: true, messages, tools, ...overrides } }); states.push(state);
   const pump = settings.providerEntry ? pumpAgentCliUpstream : pumpCodexAppServer;
   const run = pump({ state, runtime: { profile: { agentCli: { kind: 'codex', sessionMode: 'replay', maxConcurrent: 1, ...settings.agentCli } }, secrets: {} },
+    reportUsage: settings.reportUsage,
     candidate: { providerId: 'codex-cli', modelId: 'fixture' }, index: 0, idleMs: 1000, maxMs: 5000, canFailover: settings.canFailover === true });
   if (settings.abort) setTimeout(() => cancel(state), settings.abortAfterMs ?? 100);
   await run;
   const wire = Buffer.concat(state.chunks).toString();
   return { state, wire, rows: wire.split('\n\n').filter(row => row.startsWith('data: {')).map(row => JSON.parse(row.slice(6))) };
 }
+test('Codex account notifications survive the gap between generations while a tool is running', async () => {
+  setup([{ calls: [{ id: 'read', name: 'mn_tool_0' }] }]);
+  const reports = [];
+  const { state } = await generate([{ role: 'user', content: 'Read.' }], {}, { reportUsage: data => reports.push(data) });
+  const session = getCodexSession(codexSessionKey(state, { providerId: 'codex-cli' }));
+  assert.ok(session.waiting);
+  await session.rpc.request('fixture/quota', { primary: { usedPercent: 38, windowDurationMins: 300 } });
+  assert.equal(reports[0]?.windows[0].usedPercent, 38);
+  assert.equal(processes, 1);
+});
+
 test('ten matching follow-ups reuse one process and stream snapshots without duplicates', async () => {
   setup(Array.from({ length: 11 }, () => ({ text: 'Hello.', deltas: ['Hel', 'lo.'] })));
   const messages = [{ role: 'user', content: 'Start.' }];
@@ -509,6 +521,82 @@ test('continuous native activity cannot postpone handoff indefinitely', async ()
   assert.equal(timings.tool_batch_count, 1);
   assert.ok(timings.tool_batch_collect_ms >= 900);
   assert.ok(timings.tool_batch_collect_ms < 1800, `collection took ${timings.tool_batch_collect_ms} ms`);
+});
+
+async function drainReads(count, messages = [{ role: 'user', content: 'Read files.' }]) {
+  const paths = [];
+  while (paths.length < count) {
+    const result = await generate(messages);
+    assert.equal(result.state.status, 'complete', result.state.errorMessage || `after ${paths.length} reads`);
+    const calls = result.rows.flatMap(row => row.choices?.[0]?.delta?.tool_calls ?? []).map(({ index, ...call }) => call);
+    assert.ok(calls.length > 0 && calls.length <= 8);
+    const session = getCodexSession(codexSessionKey(result.state, { providerId: 'codex-cli' }));
+    assert.equal(session.pending.size, calls.length);
+    assert.ok(session.toolHistory.replies.size <= 1024);
+    paths.push(...calls.map(call => JSON.parse(call.function.arguments).path));
+    messages.push({ role: 'assistant', content: '', tool_calls: calls },
+      ...calls.map(call => ({ role: 'tool', tool_call_id: call.id, content: 'Real result' })));
+  }
+  assert.deepEqual(paths, Array.from({ length: count }, (_, i) => String(i)));
+  assert.equal(processes, 1);
+  return messages;
+}
+
+test('oversized Codex arguments fail independently of queue depth', async () => {
+  setup([{ calls: [{ id: 'large', name: 'mn_tool_0', large: true }] }]);
+  const { state } = await generate([{ role: 'user', content: 'Read.' }]);
+  assert.equal(state.status, 'error');
+  assert.match(state.errorMessage, /arguments.*1 MiB/);
+});
+
+test('long Codex turn keeps accepting tools after 1024 completed calls', async () => {
+  const last = { id: 'last', name: 'mn_tool_0', args: { path: '1024' } };
+  setup([{ readRounds: 128 }, { calls: [last, last] }, { calls: [last] }, { text: 'Done.' },
+    { calls: [{ ...last, args: { path: '0' } }] }, { text: 'Done.' }]);
+  // Distinct RPC requests for the same call, both pending and after settlement.
+  const messages = await drainReads(1025);
+  const done = await generate(messages);
+  assert.ok(done.wire.includes('Done.'));
+  const session = getCodexSession(codexSessionKey(done.state, { providerId: 'codex-cli' }));
+  assert.equal(session.toolHistory, null);
+  assert.equal(session.prepared, undefined);
+  assert.equal(session.accepted.length, messages.length + 1);
+  assert.ok(JSON.stringify(session.accepted).length < 256, 'the warm child retains only a history receipt');
+  messages.push({ role: 'assistant', content: 'Done.' }, { role: 'user', content: 'Again.' });
+  await drainReads(1, messages);
+  assert.ok((await generate(messages)).wire.includes('Done.'));
+  assert.equal(processes, 1);
+});
+
+test('expired Codex replies cannot cause a second execution', async () => {
+  setup([{ readRounds: 129 }, { calls: [{ id: '0', name: 'mn_tool_0', args: { path: '0' } }] }]);
+  const result = await generate(await drainReads(1032));
+  assert.equal(result.state.status, 'error');
+  assert.match(result.state.errorMessage, /expired tool call/);
+  assert.ok(!result.wire.includes('tool_calls'));
+});
+
+test('Codex rejects changed arguments for a settled call ID', async () => {
+  const read = path => ({ calls: [{ id: 'same', name: 'mn_tool_0', args: { path } }] });
+  setup([read('0'), read('1')]);
+  const result = await generate(await drainReads(1));
+  assert.equal(result.state.status, 'error');
+  assert.match(result.state.errorMessage, /different arguments/);
+});
+
+test('Codex RPC flood still fails closed even for coalesced native calls', async () => {
+  setup([{ calls: Array.from({ length: 129 }, () => ({ id: 'same', name: 'mn_tool_0' })) }]);
+  const { state } = await generate([{ role: 'user', content: 'Read.' }]);
+  assert.equal(state.status, 'error');
+  assert.match(state.errorMessage, /RPC server request limit/);
+});
+
+test('a burst of eleven read batches drains across bounded handoffs', async () => {
+  setup([{ calls: Array.from({ length: 11 }, (_, n) => ({ id: String(n), name: 'mn_read_batch', args: {
+    calls: Array.from({ length: 6 }, (_, i) => ({ name: 'read_file', arguments: { path: String(n * 6 + i) } })),
+  } })) }, { text: 'Done.' }]);
+  assert.ok((await generate(await drainReads(66))).wire.includes('Done.'));
+  assert.equal(processes, 1);
 });
 
 test('a full handoff flushes promptly and overflow calls survive the next round', async () => {

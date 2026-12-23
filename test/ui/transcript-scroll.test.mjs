@@ -103,6 +103,23 @@ test('growth after downward intent at the tail cannot turn a delayed follow even
   assert.equal(root.scrollTop, root.scrollHeight - root.clientHeight);
 });
 
+test('rebuilding the live row on a chat switch cannot turn the browser clamp into an unpin', () => {
+  win = new Window();
+  const { root, scroller, scroll, grow } = surface();
+  scroller.toBottom();
+  // The old live row leaves, and a layout read clamps the viewport to the shorter end.
+  grow(0, -100);
+  root.scrollTop = 500;
+  scroller.follow();
+  // Its text is painted back at the same height before the clamp's scroll event arrives.
+  grow(0, 100);
+  root.dispatchEvent(new win.Event('scroll'));
+  assert.equal(scroller.isPinned(), true);
+  assert.equal(root.scrollTop, 600);
+  scroll(500);
+  assert.equal(scroller.isPinned(), false, 'an upward scroll in a stable layout still releases follow');
+});
+
 test('jump interrupts remaining native Page Up motion but not a new upward gesture', () => {
   win = new Window();
   const { root, scroller, scroll, wheel, grow } = surface();
@@ -158,4 +175,90 @@ test('revealing an older search result releases follow and preserves the request
   assert.equal(root.scrollTop, 380);
   scroller.reveal(row);
   assert.equal(row.getBoundingClientRect().top, 125);
+});
+
+test('a gesture that ends where the bottom was resumes follow while the reply keeps growing', () => {
+  win = new Window();
+  const { root, scroller, scroll, wheel, grow } = surface();
+  wheel(-40); scroll(300);
+  wheel(900);
+  // The native scroll heads for 600, the end when it began, as new text arrives.
+  scroll(450); grow(0, 60); scroll(560);
+  assert.equal(scroller.isPinned(), false, 'still short of the bottom the reader aimed for');
+  scroll(600);
+  assert.equal(scroller.isPinned(), true);
+  assert.equal(root.scrollTop, 660);
+
+  wheel(-40); scroll(300);
+  wheel(100); scroll(400);
+  root.dispatchEvent(new win.Event('scrollend'));
+  grow(0, 600); wheel(100); scroll(700);
+  assert.equal(scroller.isPinned(), false, 'a short scroll down keeps reading');
+});
+
+test('keys reach the last clicked transcript while the page body has focus', () => {
+  win = new Window();
+  const main = surface();
+  const other = surface();
+  const press = key => win.document.body.dispatchEvent(new win.KeyboardEvent('keydown', { key, bubbles: true }));
+  main.scroller.toBottom(); other.scroller.toBottom();
+  main.row.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true }));
+  win.document.dispatchEvent(new win.PointerEvent('pointerup'));
+  press('PageUp');
+  assert.equal(main.scroller.isPinned(), false);
+  assert.equal(other.scroller.isPinned(), true);
+  main.scroll(300);
+  press('End');
+  main.grow(0, 60); main.scroll(600);
+  assert.equal(main.scroller.isPinned(), true);
+  win.document.body.dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true }));
+  press('PageUp');
+  assert.equal(main.scroller.isPinned(), true, 'a click elsewhere takes the keyboard with it');
+});
+
+test('a finished turn keeps the block being read still while its steps fold and the live row is replaced', () => {
+  win = new Window();
+  const { root, row: step, scroller, scroll, wheel, grow } = surface();
+  wheel(-40); scroll(500);
+  const reply = (stream, offset) => {
+    const row = win.document.createElement('div');
+    row.className = 'msg assistant';
+    if (stream) row.dataset.streamPhase = 'prose'; else row.dataset.historyIndex = '12';
+    const bubble = row.appendChild(win.document.createElement('div'));
+    bubble.className = 'msg-bubble';
+    const rect = (top, height) => ({ top: top - root.scrollTop, bottom: top + height - root.scrollTop, height });
+    row.getBoundingClientRect = () => rect(offset, 400);
+    for (const at of [0, 200]) {
+      const block = bubble.appendChild(win.document.createElement('p'));
+      block.getBoundingClientRect = () => rect(offset + at, 200);
+    }
+    return row;
+  };
+  // The step (400-600) and the reply (600-1000) are both on screen.
+  const live = root.appendChild(reply(true, 600));
+  scroller.preserve(root, () => {
+    step.getBoundingClientRect = () => ({ top: 0, bottom: 0, height: 0 });
+    grow(-200, 100);
+    live.replaceWith(reply(false, 400));
+  });
+  assert.equal(root.scrollTop, 300, 'the reply moved up 200 px, so the viewport follows it');
+  assert.equal(scroller.isPinned(), false);
+});
+
+test('a reading position survives its transcript being hidden and laid out again', () => {
+  win = new Window();
+  const { root, scroller, scroll, wheel, grow } = surface();
+  wheel(-40); scroll(300);
+  grow(0, -600); scroll(0);
+  grow(0, 600);
+  // A streamed update can arrive before anything reports the transcript visible.
+  scroller.preserve(root, () => grow(0, 40));
+  assert.equal(root.scrollTop, 300);
+  scroller.resume();
+  assert.equal(root.scrollTop, 300);
+  assert.equal(scroller.isPinned(), false);
+  scroller.toBottom();
+  root.scrollTop = 0;
+  scroller.resume();
+  assert.equal(root.scrollTop, 640);
 });

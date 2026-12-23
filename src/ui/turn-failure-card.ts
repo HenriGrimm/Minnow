@@ -1,3 +1,4 @@
+import { transcriptRow } from './transcript-rows';
 import type { Chat } from '../types';
 import { classifyTurnFailure, formatAvailableAt, formatWait, type TurnFailureKind, type TurnFailureView } from '../chat/turn-failure';
 import { rewriteManagedChatHistory, sendManagedChatAction } from '../chat/managed-chat-client';
@@ -390,7 +391,7 @@ function continueChain(chat: Chat, view: TurnFailureView): void {
  */
 export function syncTurnFailureCard(chat: Chat, mount: HTMLElement, options: { force?: boolean } = {}): void {
   armSavedSchedules();
-  let existing = mount.querySelector<HTMLElement>(':scope > .chat-turn-failure');
+  let existing = transcriptRow(mount, '.chat-turn-failure');
   // A reused transcript column never shows another chat's failure.
   if (existing && existing.dataset.chatId !== chat.id) { disposeCard(existing); existing.remove(); existing = null; }
   if (!shouldShowTurnFailure(chat)) {
@@ -417,7 +418,7 @@ export function syncTurnFailureCard(chat: Chat, mount: HTMLElement, options: { f
     if (focusInside) card.querySelector<HTMLElement>('.chat-turn-failure__title')?.focus({ preventScroll: true });
   }
   // Last transcript row: ahead of an inline requests host, after everything else.
-  const anchor = mount.querySelector<HTMLElement>(':scope > .managed-chat-requests');
+  const anchor = transcriptRow(mount, '.managed-chat-requests');
   if (anchor) { if (card.nextElementSibling !== anchor) anchor.before(card); }
   else if (mount.lastElementChild !== card) mount.append(card);
 }

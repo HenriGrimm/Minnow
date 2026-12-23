@@ -17,24 +17,12 @@ import {
   type ConnectSession,
   type RemoteStatus,
 } from '../api/remote-admin.ts';
+import { actionButton, el, openDevicesSheet } from './devices-sheet.ts';
 import { iconHtml } from './icon.ts';
 import { isAnywhereSettling, renderAnywhereState } from './settings-devices-anywhere.ts';
 
 const SESSION_POLL_MS = 1_500;
 const STATUS_POLL_MS = 2_000;
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  if (text != null) node.textContent = text;
-  return node;
-}
-
-function actionButton(label: string, primary = false): HTMLButtonElement {
-  const node = el('button', primary ? 'settings-action-btn settings-action-btn--primary' : 'settings-action-btn', label);
-  node.type = 'button';
-  return node;
-}
 
 /** Sheet copy for a typed code that no longer works. */
 export function codeRetiredCopy(status: ConnectCodeStatus, locked: boolean): string {
@@ -48,6 +36,8 @@ export function codeRetiredCopy(status: ConnectCodeStatus, locked: boolean): str
 }
 
 export interface ConnectSheetOptions {
+  /** What is being connected; another computer gets a link to paste instead of a QR to scan. */
+  kind?: 'phone' | 'computer';
   initialStatus?: RemoteStatus;
   onStatus?: (status: RemoteStatus) => void;
   onConnected?: (device: { id: string; name: string }) => void;
@@ -55,55 +45,11 @@ export interface ConnectSheetOptions {
 
 /** Open the sheet. Resolves when it closes. */
 export function openConnectSheet(opts: ConnectSheetOptions = {}): Promise<void> {
-  document.getElementById('devicesConnectSheet')?.remove();
-  const backdrop = el('div', 'devices-sheet-backdrop');
-  backdrop.id = 'devicesConnectSheet';
-  backdrop.dataset.aboveShellOverlay = '';
-  const sheet = el('div', 'devices-sheet');
-  sheet.setAttribute('role', 'dialog');
-  sheet.setAttribute('aria-modal', 'true');
-  sheet.setAttribute('aria-labelledby', 'devicesSheetTitle');
-  const close = el('button', 'devices-sheet__close');
-  close.type = 'button';
-  close.setAttribute('aria-label', 'Close');
-  close.innerHTML = iconHtml('close', { size: 18 });
-  const content = el('div', 'devices-sheet__content');
-  sheet.append(close, content);
-  backdrop.append(sheet);
-  document.body.appendChild(backdrop);
-
-  let closed = false;
+  const sheet = openDevicesSheet('devicesConnectSheet');
+  const { content, heading } = sheet;
+  const computer = opts.kind === 'computer';
   let timer: number | undefined;
-  const previousFocus = document.activeElement as HTMLElement | null;
-  let resolveClosed: () => void;
-  const done = new Promise<void>((resolve) => { resolveClosed = resolve; });
-
-  const finish = () => {
-    if (closed) return;
-    closed = true;
-    window.clearTimeout(timer);
-    document.removeEventListener('keydown', onKey, true);
-    backdrop.remove();
-    previousFocus?.focus?.();
-    resolveClosed();
-  };
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      event.stopPropagation();
-      finish();
-    }
-  };
-  document.addEventListener('keydown', onKey, true);
-  close.addEventListener('click', finish);
-  backdrop.addEventListener('click', (event) => {
-    if (event.target === backdrop) finish();
-  });
-
-  const heading = (text: string) => {
-    const node = el('h3', 'devices-sheet__title', text);
-    node.id = 'devicesSheetTitle';
-    return node;
-  };
+  sheet.onClose(() => window.clearTimeout(timer));
 
   const publish = (status: RemoteStatus) => {
     opts.onStatus?.(status);
@@ -113,7 +59,7 @@ export function openConnectSheet(opts: ConnectSheetOptions = {}): Promise<void> 
   /** Step 1 (first time only): where should this phone work? */
   const showChoice = () => {
     content.replaceChildren(
-      heading('Where should this phone work?'),
+      heading(computer ? 'How should it reach this computer?' : 'Where should this phone work?'),
       el('p', 'devices-sheet__lead', 'You can change this later in Settings → Devices.'),
     );
     const options = el('div', 'devices-choice');
@@ -124,8 +70,8 @@ export function openConnectSheet(opts: ConnectSheetOptions = {}): Promise<void> 
       options.append(button);
       return button;
     };
-    const wifi = option('On my Wi-Fi', 'Nothing to set up. Works while the phone is at home.');
-    const anywhere = option('Anywhere', 'Sign in to Tailscale once. Works at home and away, nothing to install on the phone.');
+    const wifi = option('On my Wi-Fi', computer ? 'Nothing to set up. Works while both computers are on it. Not encrypted, so use it only on a network you trust.' : 'Nothing to set up. Works while the phone is at home.');
+    const anywhere = option('Anywhere', computer ? 'Sign in to Tailscale once. Works at home and away, and is encrypted.' : 'Sign in to Tailscale once. Works at home and away, nothing to install on the phone.');
     const error = el('p', 'devices-sheet__error');
     error.hidden = true;
     content.append(options, error);
@@ -153,7 +99,7 @@ export function openConnectSheet(opts: ConnectSheetOptions = {}): Promise<void> 
 
   /** Inline Anywhere setup, continuing to the QR once ready. */
   const showAnywhereSetup = (status: RemoteStatus) => {
-    if (closed) return;
+    if (sheet.isClosed()) return;
     if (status.anywhere.state === 'ready') {
       void showQr();
       return;
@@ -175,7 +121,7 @@ export function openConnectSheet(opts: ConnectSheetOptions = {}): Promise<void> 
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         void fetchRemoteStatus().then((next) => {
-          if (closed) return;
+          if (sheet.isClosed()) return;
           opts.onStatus?.(next);
           showAnywhereSetup(next);
         });
@@ -185,21 +131,25 @@ export function openConnectSheet(opts: ConnectSheetOptions = {}): Promise<void> 
 
   /** Step 2: the QR, live until a phone claims it. */
   const showQr = async () => {
-    if (closed) return;
+    if (sheet.isClosed()) return;
     window.clearTimeout(timer);
     let session: ConnectSession;
     try {
       session = await createConnectSession();
     } catch {
-      content.replaceChildren(heading('Connect a phone'), el('p', 'devices-sheet__error', 'Could not create a connect code. Try again.'));
+      content.replaceChildren(heading(computer ? 'Connect a computer' : 'Connect a phone'), el('p', 'devices-sheet__error', 'Could not create a connect code. Try again.'));
       return;
     }
-    if (closed) return;
+    if (sheet.isClosed()) return;
     const target = session.targets[0];
     const lanTarget = session.targets.find((candidate) => candidate.kind === 'lan');
+    if (computer) {
+      showLink(session);
+      return;
+    }
     const canvas = el('canvas', 'devices-qr');
     await toCanvas(canvas, target.url, { width: 232, margin: 2, errorCorrectionLevel: 'M' });
-    if (closed) return;
+    if (sheet.isClosed()) return;
 
     const where = target.kind === 'anywhere'
       ? 'Works anywhere. Your phone needs nothing installed.'
@@ -235,11 +185,60 @@ export function openConnectSheet(opts: ConnectSheetOptions = {}): Promise<void> 
       fallback,
     );
 
+    watchSession(session.id, status, codeNode);
+  };
+
+  /** Step 2 for a computer: a link to paste there, or an address and code to type. */
+  const showLink = (session: ConnectSession) => {
+    const target = session.targets[0];
+    const lanTarget = session.targets.find((candidate) => candidate.kind === 'lan');
+    const link = el('input', 'devices-link');
+    link.readOnly = true;
+    link.value = target.url;
+    link.setAttribute('aria-label', 'Link for the other computer');
+    link.addEventListener('focus', () => link.select());
+    const copy = actionButton('Copy link', true);
+    copy.addEventListener('click', () => {
+      void navigator.clipboard.writeText(target.url).then(() => { copy.textContent = 'Copied'; }, () => link.select());
+    });
+    const status = el('p', 'devices-sheet__status', 'Waiting for the other computer…');
+    status.setAttribute('role', 'status');
+    const parts: HTMLElement[] = [
+      heading('Connect a computer'),
+      el('p', 'devices-sheet__lead', 'On the other computer, open Minnow, go to Settings → Devices, choose Add a computer, and paste this link.'),
+      link,
+      copy,
+    ];
+    let codeNode: HTMLElement | null = null;
+    if (lanTarget && session.code) {
+      const fallback = el('details', 'devices-fallback');
+      codeNode = el('code', 'devices-code', session.code.replace(/(\d{3})(\d{3})/, '$1 $2'));
+      const body = el('div', 'devices-fallback__body');
+      body.append(
+        el('p', '', 'On the same Wi-Fi, type this address instead:'),
+        el('code', 'devices-address__url', new URL(lanTarget.baseUrl).host),
+        el('p', '', 'Then this code:'),
+        codeNode,
+      );
+      fallback.append(el('summary', '', "Can't paste a link?"), body);
+      parts.push(fallback);
+    }
+    parts.push(
+      el('p', 'devices-sheet__warning', 'A connected computer can do everything you can do in Minnow here: read and change your projects, run agents, and use the terminal. Connect only computers you control.'),
+      status,
+    );
+    content.replaceChildren(...parts);
+    copy.focus();
+    watchSession(session.id, status, codeNode);
+  };
+
+  /** Wait until the connect session is used, or say why it no longer can be. */
+  const watchSession = (sessionId: string, status: HTMLElement, codeNode: HTMLElement | null) => {
     const poll = async () => {
-      if (closed) return;
+      if (sheet.isClosed()) return;
       try {
-        const result = await fetchConnectSession(session.id);
-        if (closed) return;
+        const result = await fetchConnectSession(sessionId);
+        if (sheet.isClosed()) return;
         if (result.status === 'claimed' && result.device) {
           opts.onConnected?.(result.device);
           notifyDevicesChanged();
@@ -247,8 +246,8 @@ export function openConnectSheet(opts: ConnectSheetOptions = {}): Promise<void> 
           return;
         }
         if (result.status === 'expired') {
-          status.textContent = 'This code expired.';
-          const again = actionButton('Make a new code', true);
+          status.textContent = computer ? 'This link expired.' : 'This code expired.';
+          const again = actionButton(computer ? 'Make a new link' : 'Make a new code', true);
           again.addEventListener('click', () => void showQr());
           status.after(again);
           return;
@@ -276,7 +275,7 @@ export function openConnectSheet(opts: ConnectSheetOptions = {}): Promise<void> 
     const another = actionButton('Connect another');
     another.addEventListener('click', () => void showQr());
     const doneButton = actionButton('Done', true);
-    doneButton.addEventListener('click', finish);
+    doneButton.addEventListener('click', sheet.close);
     actions.append(another, doneButton);
     content.replaceChildren(
       mark,
@@ -289,11 +288,11 @@ export function openConnectSheet(opts: ConnectSheetOptions = {}): Promise<void> 
 
   void (async () => {
     const status = opts.initialStatus ?? (await fetchRemoteStatus().catch(() => null));
-    if (closed) return;
+    if (sheet.isClosed()) return;
     if (status && isRemoteAccessOn(status)) void showQr();
     else if (status && isAnywhereSettling(status.anywhere)) showAnywhereSetup(status);
     else showChoice();
   })();
 
-  return done;
+  return sheet.done;
 }

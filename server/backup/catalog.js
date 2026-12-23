@@ -205,6 +205,8 @@ export const BACKUP_CATEGORIES = [
  */
 export const NEVER_BACKED_UP = [
   'cli-sessions',
+  // This computer's identity and its sign-ins to others: a restored copy elsewhere would impersonate it.
+  'computers',
   'logs',
   'debug',
   'tmp',

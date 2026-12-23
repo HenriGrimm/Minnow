@@ -55,6 +55,7 @@ import type { ChatSendIntent } from '../../server/chats/contracts';
 import { isCavemanIntensity } from '../skills/caveman-client';
 import { prepareServerChat } from './server-chat';
 import { beginFirstMessageSubmission, finishFirstMessageSubmission, getFirstMessageSubmission, isFirstMessageSubmissionPending } from './first-message-submission';
+import { scrollChatToBottom } from '../ui/chat-scroll';
 import { renderChatFromHistory, syncPendingTranscriptMessages } from '../ui/messages';
 import { randomUUID } from '../lib/random-id';
 import { fluidPendingRefs, fluidStagedCount, freezeFluidForSend, markFluidSent } from '../fluid/ui/hooks';
@@ -306,6 +307,8 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
     // Render and upload each clip's frames; a failure keeps the clip and the draft.
     const fluid = fluidAtSend ? (await freezeFluidForSend(chat.id)).slice(0, fluidAtSend) : [];
     const { sendManagedChatAction } = await import('./managed-chat-client');
+    // Whoever sends from further up wants to see their message and the reply.
+    if (getActiveChat().id === chat.id && !isChatTurnInProgress(chat.id)) scrollChatToBottom(true);
     await sendManagedChatAction(chat.id, action, { text: withComposerChatReferences(context.text, attachments),
       ...(action === 'send' ? { composerSubmissionId: getFirstMessageSubmission(chat)?.id, intent: context.intent } : {}),
       ...(action === 'send' && composer?.followupDelivery === 'queue' ? { mode: 'queue' } : {}),

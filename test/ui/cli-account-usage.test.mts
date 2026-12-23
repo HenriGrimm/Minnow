@@ -4,6 +4,8 @@ import { Window } from 'happy-dom';
 import { accountUsageSummary, createAccountUsageView, type AccountUsageView } from '../../src/ui/cli-account-usage.ts';
 import { createAccountUsageTrigger } from '../../src/ui/cli-account-usage-trigger.ts';
 import type { AgentCliAccountUsage } from '../../src/models/agent-clis.ts';
+import { setSessionStateForTests, createEmptyChatObject } from '../../src/state/sessions.ts';
+import { setRemoteChatRunning } from '../../src/chat/remote-turn-state.ts';
 
 let win: Window;
 const views: AccountUsageView[] = [];
@@ -66,6 +68,40 @@ test('manual refresh forwards its intent and backoff disables refresh without in
   assert.equal(view.root.querySelector<HTMLButtonElement>('button')!.disabled, true);
   assert.match(view.root.textContent ?? '', /Usage limit reached for opus\. Resets/);
   assert.match(view.root.textContent ?? '', /Next usage check/);
+});
+
+test('a visible meter tracks a managed chat mid-turn, then returns to idle polling', async t => {
+  const chat = createEmptyChatObject('fixture');
+  chat.providerId = 'codex-cli';
+  setSessionStateForTests({ version: 6, activeId: chat.id, sidebarCollapsed: false, chats: [chat] });
+  t.after(() => { setRemoteChatRunning(chat.id, false, 'managed'); setSessionStateForTests(null); });
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  let calls = 0;
+  const view = createAccountUsageView('codex', { request: async () => ({
+    ...snapshot, windows: [{ ...snapshot.windows[0], usedPercent: ++calls * 10 }],
+  }) });
+  views.push(view);
+  document.body.append(view.root);
+  view.start();
+  await Promise.resolve();
+  assert.equal(view.root.querySelector('progress')?.value, 90);
+  setRemoteChatRunning(chat.id, true, 'managed');
+  t.mock.timers.tick(10_000);
+  await Promise.resolve();
+  assert.equal(view.root.querySelector('progress')?.value, 80);
+  document.documentElement.setAttribute('data-mn-render', 'idle');
+  t.mock.timers.tick(10_000);
+  assert.equal(calls, 2);
+  document.documentElement.removeAttribute('data-mn-render');
+  setRemoteChatRunning(chat.id, false, 'managed');
+  t.mock.timers.tick(10_000);
+  await Promise.resolve();
+  const settled = calls;
+  t.mock.timers.tick(10_000);
+  assert.equal(calls, settled);
+  view.stop();
+  t.mock.timers.tick(60_000);
+  assert.equal(calls, settled);
 });
 
 test('hidden views skip requests and teardown aborts in-flight work so late replies cannot paint', async () => {

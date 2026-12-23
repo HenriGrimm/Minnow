@@ -17,7 +17,9 @@ import {
   addCredential,
   createDevice,
   defaultDeviceName,
+  findComputerDevice,
   guessDeviceKind,
+  revokeCredential,
   sanitizeDeviceName,
 } from './device-store.js';
 
@@ -277,6 +279,7 @@ export function isPairingWindowOpen(now = Date.now()) {
  *   name?: unknown,
  *   userAgent?: unknown,
  *   installed?: unknown,
+ *   computerId?: string | null,
  *   ingress?: string,
  *   origin?: string,
  *   source?: string,
@@ -318,11 +321,18 @@ export function claimConnectSession(input, deps = {}) {
   sessionsByTicket.delete(session.ticket);
   retireCode(session, 'used');
   const name = sanitizeDeviceName(input.name) ?? defaultDeviceName(input.userAgent);
-  const { device } = createDevice({ name, kind: guessDeviceKind(input.userAgent) });
+  // A computer that connects again keeps its row; its earlier sign-in is replaced.
+  const known = input.computerId ? findComputerDevice(input.computerId) : null;
+  const device = known ?? createDevice({
+    name,
+    kind: input.computerId ? 'computer' : guessDeviceKind(input.userAgent),
+    ...(input.computerId ? { computerId: input.computerId } : {}),
+  }).device;
   const issued = addCredential(device.id, {
-    label: input.installed === true ? 'home-screen' : 'browser',
+    label: input.computerId ? 'computer' : input.installed === true ? 'home-screen' : 'browser',
     origin: input.origin,
   });
+  for (const credential of known?.credentials ?? []) revokeCredential(device.id, credential.id);
   session.claimed = { deviceId: device.id, deviceName: device.name, at: now };
   return { token: issued.token, credentialId: issued.credential.id, device: issued.device };
 }
