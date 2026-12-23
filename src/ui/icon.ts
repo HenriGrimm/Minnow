@@ -59,6 +59,7 @@ export type ModeIconName =
 export type GitIconName =
   | 'gitPull'
   | 'gitPush'
+  | 'gitSync'
   | 'gitFetch'
   | 'gitMerge'
   | 'gitRebase'
@@ -300,6 +301,7 @@ export const ICON_CLASS: Record<IconName, string> = {
 
   gitPull: 'fi-rr-cloud-download',
   gitPush: 'fi-rr-cloud-upload',
+  gitSync: 'fi-rr-arrows-repeat',
   gitFetch: 'fi-rr-refresh',
   gitMerge: 'fi-rr-code-merge',
   gitRebase: 'fi-rr-code-branch',

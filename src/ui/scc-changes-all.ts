@@ -24,7 +24,7 @@ import { isMacComposerPlatform } from './composer-shortcuts';
 import { openContextMenu } from './context-menu';
 import { fetchGitCommitMessage } from './git-commit-message-client';
 import { pullWithStrategyChoice } from './git-pull-choice';
-import { pushWithPublishPrompt } from './git-publish-push';
+import { syncBranch, syncCountText } from './git-publish-push';
 import { gitStatusRenderKey } from './git-status-render-key';
 import { gitUiCtx, inferGitUiLabel, runGitUiOp } from './git-ui-op';
 import { createIcon } from './icon';
@@ -153,11 +153,10 @@ export function createAllChangesView(ctx: SccAllContext): SccView {
       group.open = !isOpen(group);
       group.update();
     });
-    const pull = button({ label: 'Pull', icon: 'gitPull', variant: 'ghost', className: 'scc-repogroup__sync', onClick: () => void sync(group, 'Pull') });
-    const push = button({ label: 'Push', icon: 'gitPush', variant: 'ghost', className: 'scc-repogroup__sync', onClick: () => void sync(group, 'Push') });
+    const syncBtn = button({ label: 'Sync', icon: 'gitSync', variant: 'ghost', className: 'scc-repogroup__sync', onClick: () => void sync(group, 'Sync') });
     const more = button({ icon: 'more', title: 'Repository actions', variant: 'ghost', className: 'scc-repogroup__more', onClick: () => openGroupMenu(group, more) });
     more.setAttribute('aria-haspopup', 'menu');
-    head.append(include, toggle, pull, push, more);
+    head.append(include, toggle, syncBtn, more);
     const body = el('div', 'scc-repogroup__body');
     groupSerial += 1;
     body.id = `scc-repo-${groupSerial}`;
@@ -204,20 +203,16 @@ export function createAllChangesView(ctx: SccAllContext): SccView {
         include.disabled = committing;
         include.title = `Include ${label} in the commit`;
         include.setAttribute('aria-label', include.title);
-        paintSync(pull, 'Pull', known?.ok ? known.behind : 0, label);
-        paintSync(push, 'Push', known?.ok ? known.ahead : 0, label);
+        const counts = known?.ok ? syncCountText(known.behind, known.ahead) : '';
+        syncBtn.hidden = !counts;
+        syncBtn.querySelector('.scc-btn__label')!.textContent = counts;
+        syncBtn.title = `Sync ${label}: pull incoming changes, then push`;
+        syncBtn.setAttribute('aria-label', syncBtn.title);
         more.setAttribute('aria-label', `Actions for ${label}`);
         body.hidden = !open;
       },
     };
     return group;
-  }
-
-  function paintSync(action: HTMLButtonElement, verb: 'Pull' | 'Push', count: number, label: string): void {
-    action.hidden = count === 0;
-    action.querySelector('.scc-btn__label')!.textContent = String(count);
-    action.title = `${verb} ${count} ${count === 1 ? 'commit' : 'commits'} ${verb === 'Pull' ? 'into' : 'from'} ${label}`;
-    action.setAttribute('aria-label', action.title);
   }
 
   /** Match the groups to the workspace's repositories, keeping the ones that stayed. */
@@ -414,11 +409,11 @@ export function createAllChangesView(ctx: SccAllContext): SccView {
     await run(group, () => (staged ? gitUnstage({ paths: [path], cwd }) : gitStage({ paths: [path], cwd })));
   }
 
-  function sync(group: RepoGroup, action: 'Fetch' | 'Pull' | 'Push'): Promise<boolean> {
+  function sync(group: RepoGroup, action: 'Fetch' | 'Pull' | 'Sync'): Promise<boolean> {
     const { absPath, label } = group.target;
     if (action === 'Fetch') return run(group, () => gitFetch(absPath), 'Fetched remotes');
     if (action === 'Pull') return run(group, () => pullWithStrategyChoice(absPath, label, () => !destroyed), 'Pulled changes');
-    return run(group, () => pushWithPublishPrompt(absPath, undefined, label), 'Pushed changes');
+    return run(group, () => syncBranch(absPath, label, () => !destroyed), 'Synced changes');
   }
 
   async function discardAll(group: RepoGroup): Promise<void> {
@@ -445,7 +440,7 @@ export function createAllChangesView(ctx: SccAllContext): SccView {
       { kind: 'separator' },
       { id: 'fetch', label: 'Fetch', disabled: unread, onSelect: () => void sync(group, 'Fetch') },
       { id: 'pull', label: 'Pull', disabled: unread, onSelect: () => void sync(group, 'Pull') },
-      { id: 'push', label: 'Push', disabled: unread, onSelect: () => void sync(group, 'Push') },
+      { id: 'sync', label: 'Sync', disabled: unread, onSelect: () => void sync(group, 'Sync') },
       { kind: 'separator' },
       { id: 'only', label: 'Show only this repository', onSelect: () => ctx.showRepository(id) },
     ] });

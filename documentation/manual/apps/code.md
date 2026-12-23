@@ -75,7 +75,9 @@ Use **History** to find the commit that introduced a change. Use **Branches** or
 
 **Branches** shows local branches and fetched remote branches in one tree. A local branch with a matching remote has a **remote** badge; hover over the badge to see the matching refs. Branches marked **No local copy** offer **Check out locally**. Deleting a local branch keeps its remote copies; use the row’s remote actions to delete a specific copy from the server.
 
-When **Pull** finds new commits on both branches and Git has no pull strategy configured, Minnow offers **Merge once**, **Rebase once**, or **Cancel**. Merging preserves existing commit IDs; rebasing replays your local commits with new IDs. The choice does not change your Git settings. If Git is configured for fast-forward-only pulls, Minnow respects that setting.
+**Sync** fetches remote changes, pulls incoming commits, then pushes local commits. A failed or cancelled pull stops the push. If the branch has no live upstream, Minnow asks before publishing it.
+
+When a pull finds new commits on both branches and Git has no pull strategy configured, Minnow offers **Merge once**, **Rebase once**, or **Cancel**. Merging preserves existing commit IDs; rebasing replays your local commits with new IDs. The choice does not change your Git settings. If Git is configured for fast-forward-only pulls, Minnow respects that setting.
 
 ### Switch branches and pull requests
 

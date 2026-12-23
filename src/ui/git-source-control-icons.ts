@@ -3,6 +3,7 @@ import { createIcon, type IconName } from './icon';
 export type GitSourceControlAction =
   | 'pull'
   | 'push'
+  | 'sync'
   | 'fetch'
   | 'merge'
   | 'rebase'
@@ -12,6 +13,7 @@ export type GitSourceControlAction =
 const ACTION_TO_ICON: Record<GitSourceControlAction, IconName> = {
   pull: 'gitPull',
   push: 'gitPush',
+  sync: 'gitSync',
   fetch: 'gitFetch',
   merge: 'gitMerge',
   rebase: 'gitRebase',
@@ -23,6 +25,7 @@ const ACTION_TO_ICON: Record<GitSourceControlAction, IconName> = {
 const LABEL_TO_ACTION: Record<string, GitSourceControlAction> = {
   Pull: 'pull',
   Push: 'push',
+  Sync: 'sync',
   Fetch: 'fetch',
   'Fetch all': 'fetch',
   Merge: 'merge',

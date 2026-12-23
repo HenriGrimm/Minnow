@@ -81,7 +81,7 @@ mock.module('../../src/state/git-api.ts', { namedExports: {
   gitCheckoutPlan: async () => ({ ok: true, location: 'here' }),
   gitBranchTree: async (cwd?: string) => {
     calls.push(['inspect', cwd]);
-    return { ok: true, current: 'feature', branches: [{ name: 'feature', upstream: null }] };
+    return { ok: true, current: 'feature', branches: [{ name: 'feature', upstream: pullResult.ok ? null : 'origin/feature', upstreamBehind: 1 }] };
   },
   gitPush: async (options: unknown) => { calls.push(['push', options]); return { ok: true }; },
   gitCommit: async (options: unknown) => { calls.push(['commit', options]); return commitResult; },
@@ -188,7 +188,7 @@ test('Graphite opens workspace changes from a worktree thread and loads history 
   const toolbar = root.querySelector('.git-panel-toolbar')!;
   const gitActions = [...toolbar.querySelectorAll<HTMLButtonElement>('[aria-label="Git actions"] > button')];
   assert.deepEqual(gitActions.map(button => button.getAttribute('aria-label')), [
-    'Refresh source control', 'Pull', 'Push', 'Merge to main', 'Open Source Control', 'How worktrees and branches work',
+    'Refresh source control', 'Sync', 'Merge to main', 'Open Source Control', 'How worktrees and branches work',
   ]);
   assert.ok(gitActions.every(button => button.querySelector('.icon-svg') && !button.textContent));
   const merge = toolbar.querySelector<HTMLButtonElement>('[data-git-action="merge"]')!;
@@ -446,11 +446,12 @@ test('a failed pull opens recovery at the side panel and polling preserves the n
     staged: [{ path: 'src/search.ts', status: 'U' }],
     unstaged: [{ path: 'src/search.ts', status: 'U' }] };
   pullResult = { ok: false, error: 'CONFLICT (content): src/search.ts' };
-  [...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Pull')!.click();
+  [...document.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Sync')!.click();
   await waitForPanel(() => Boolean(document.querySelector('.git-recovery-popover')));
   const popover = document.querySelector('.git-recovery-popover')!;
   assert.ok(popover);
   assert.match(popover.textContent!, /Pull paused by conflicts/);
+  assert.equal(calls.some(call => Array.isArray(call) && call[0] === 'push'), false);
   assert.equal(document.querySelectorAll('.git-panel-file-row').length, 1, 'unmerged path is not duplicated as staged and unstaged');
   assert.equal(document.querySelector('.git-panel-section__hdr')?.textContent, 'Merge conflicts (1)');
   assert.equal(input.value, 'Keep my commit draft');

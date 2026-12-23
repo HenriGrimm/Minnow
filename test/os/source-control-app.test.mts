@@ -121,7 +121,7 @@ test('mounting and leaving Source Control preserves the chat DOM', async () => {
   }
 });
 
-test('Pull and Push show their commit counts and sync the selected worktree with a clean working tree', async () => {
+test('Sync shows both counts and updates the selected worktree with a clean working tree', async () => {
   const win = new Window();
   const cwd = '/repo/feature-worktree';
   const requests: { op: string; cwd?: string }[] = [];
@@ -135,7 +135,7 @@ test('Pull and Push show their commit counts and sync the selected worktree with
       if (request.op === 'push') ahead = 0;
       return new Response(JSON.stringify({
         ok: true, ahead, behind, current: 'feature', local: ['feature'],
-        branches: [{ name: 'feature', upstream: 'origin/feature' }],
+        branches: [{ name: 'feature', upstream: 'origin/feature', upstreamBehind: behind, upstreamAhead: ahead }],
       }));
     },
   });
@@ -151,24 +151,15 @@ test('Pull and Push show their commit counts and sync the selected worktree with
     launchInstance('source-control');
     await scc.openSourceControlCenter({ cwd });
     await scc.mountSourceControlCenter();
-    const pull = document.querySelector<HTMLButtonElement>('.scc-head__pull')!;
-    const push = document.querySelector<HTMLButtonElement>('.scc-head__push')!;
-    const pullCount = pull.querySelector<HTMLElement>('.scc-head__sync-count')!;
-    const pushCount = push.querySelector<HTMLElement>('.scc-head__sync-count')!;
-    assert.deepEqual([pullCount.textContent, pushCount.textContent], ['1', '2']);
-    assert.deepEqual([pullCount.hidden, pushCount.hidden], [false, false]);
-    assert.equal(pull.getAttribute('aria-label'), 'Pull, 1 commit');
-    assert.equal(push.getAttribute('aria-label'), 'Push, 2 commits');
-
-    pull.click();
+    const sync = document.querySelector<HTMLButtonElement>('.scc-head__sync-branch')!;
+    const count = sync.querySelector<HTMLElement>('.scc-head__sync-count')!;
+    assert.equal(count.textContent, '↓1 ↑2');
+    assert.equal(sync.getAttribute('aria-label'), 'Sync, 1 incoming, 2 outgoing');
+    sync.click();
     await setImmediate();
-    assert.equal(pullCount.hidden, true);
-    assert.equal(pushCount.hidden, false);
-    push.click();
-    await setImmediate();
-    assert.equal(pushCount.hidden, true);
-    assert.deepEqual(requests.filter(({ op }) => op === 'pull' || op === 'push'), [
-      { op: 'pull', cwd }, { op: 'push', cwd },
+    assert.equal(count.hidden, true);
+    assert.deepEqual(requests.filter(({ op }) => ['fetch', 'pull', 'push'].includes(op)), [
+      { op: 'fetch', cwd }, { op: 'pull', cwd }, { op: 'push', cwd },
     ]);
   } finally {
     scc.resetSourceControlCenterForTests();

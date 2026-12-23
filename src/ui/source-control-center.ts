@@ -80,7 +80,7 @@ import {
   refreshRepoStatuses,
   subscribeRepoStatuses,
 } from './scc-repo-status';
-import { pushWithPublishPrompt } from './git-publish-push';
+import { syncBranch, syncCountText } from './git-publish-push';
 import { pullWithStrategyChoice } from './git-pull-choice';
 import { createActionsView } from './scc-actions';
 import { createReleasesView } from './scc-releases';
@@ -116,7 +116,7 @@ const PULL_COUNT_TICKS = 5;
 const syncActions = {
   Fetch: { run: gitFetch, progress: 'Fetching', completed: 'Fetched', success: 'Fetched remotes' },
   Pull: { run: pullWithStrategyChoice, progress: 'Pulling', completed: 'Pulled', success: 'Pulled changes' },
-  Push: { run: (cwd?: string, repo?: string) => pushWithPublishPrompt(cwd, undefined, repo), progress: 'Pushing', completed: 'Pushed', success: 'Pushed changes' },
+  Sync: { run: syncBranch, progress: 'Syncing', completed: 'Synced', success: 'Synced changes' },
 };
 type SyncAction = keyof typeof syncActions;
 const syncAllByWorkspace = new Map<string, boolean>();
@@ -219,8 +219,7 @@ let worktreeBtn: HTMLButtonElement | null = null;
 let followChatBtn: HTMLButtonElement | null = null;
 let forgeChipEl: HTMLElement | null = null;
 let fetchBtn: HTMLButtonElement | null = null;
-let pullBtn: HTMLButtonElement | null = null;
-let pushBtn: HTMLButtonElement | null = null;
+let syncBtn: HTMLButtonElement | null = null;
 let syncEl: HTMLElement | null = null;
 let railReposEl: HTMLElement | null = null;
 /** Commits to pull and push in the repository behind the header. */
@@ -581,34 +580,23 @@ function buildHeader(): HTMLElement {
     onClick: () => void runPrimarySync('Fetch'),
   });
 
-  pullBtn = button({
-    icon: 'gitPull',
-    label: 'Pull',
-    title: 'Pull from upstream',
-    className: 'scc-head__pull',
-    onClick: () => void runPrimarySync('Pull'),
+  syncBtn = button({
+    icon: 'gitSync',
+    label: 'Sync',
+    title: 'Pull incoming changes, then push',
+    className: 'scc-head__sync-branch',
+    onClick: () => void runPrimarySync('Sync'),
   });
-
-  pushBtn = button({
-    icon: 'gitPush',
-    label: 'Push',
-    title: 'Push to upstream',
-    className: 'scc-head__push',
-    onClick: () => void runPrimarySync('Push'),
-  });
-
-  for (const action of [pullBtn, pushBtn]) {
-    const count = el('span', 'scc-head__sync-count');
-    count.hidden = true;
-    count.setAttribute('aria-hidden', 'true');
-    action.appendChild(count);
-  }
+  const count = el('span', 'scc-head__sync-count');
+  count.hidden = true;
+  count.setAttribute('aria-hidden', 'true');
+  syncBtn.appendChild(count);
   const syncMenu = button({
     icon: 'chevronDown', title: 'Sync options', className: 'scc-head__sync-menu',
     onClick: () => openSyncMenu(syncMenu),
   });
   syncMenu.setAttribute('aria-haspopup', 'menu');
-  sync.append(fetchBtn, pullBtn, pushBtn, syncMenu);
+  sync.append(fetchBtn, syncBtn, syncMenu);
 
   const actions = el('div', 'scc-head__actions');
 
@@ -1129,23 +1117,9 @@ async function loadWorkspaceRepos(cwd: string | undefined, refresh = false, pref
   return { cwd: pick?.isRoot ? resolvePanelWorktreeCwd(scope) : pick?.absPath ?? checkout, repoId: pick?.id };
 }
 
-function paintSyncCount(action: HTMLButtonElement | null, label: 'Pull' | 'Push', count: number): void {
-  if (!action) return;
-  const badge = action.querySelector<HTMLElement>('.scc-head__sync-count')!;
-  const text = count > 0 ? String(count) : '';
-  const everyRepo = allRepositoriesShown();
-  const all = mainButtonsSyncAll();
-  const commits = `${count} commit${count === 1 ? '' : 's'}`;
-  if (badge.textContent !== text) badge.textContent = text;
-  badge.hidden = (all && !everyRepo) || !text;
-  action.setAttribute('aria-label', all ? `${label} all repositories${everyRepo && text ? `, ${commits}` : ''}` : text ? `${label}, ${commits}` : label);
-  const direction = label === 'Pull' ? 'from' : 'to';
-  action.title = all ? `${label} all repositories` : text ? `${commits} to ${label.toLowerCase()}` : `${label} ${direction} upstream`;
-}
-
 function paintSyncMode(): void {
   const all = mainButtonsSyncAll();
-  for (const [button, label] of [[fetchBtn, 'Fetch'], [pullBtn, 'Pull'], [pushBtn, 'Push']] as const) {
+  for (const [button, label] of [[fetchBtn, 'Fetch'], [syncBtn, 'Sync']] as const) {
     const text = button?.querySelector('.scc-btn__label');
     const next = all ? `${label} all` : label;
     if (text && text.textContent !== next) text.textContent = next;
@@ -1158,8 +1132,14 @@ function paintSyncMode(): void {
     const status = getRepoStatus(repo);
     return status?.ok ? { Pull: sum.Pull + status.behind, Push: sum.Push + status.ahead } : sum;
   }, { Pull: 0, Push: 0 }) : syncCounts;
-  paintSyncCount(pullBtn, 'Pull', counts.Pull);
-  paintSyncCount(pushBtn, 'Push', counts.Push);
+  if (!syncBtn) return;
+  const badge = syncBtn.querySelector<HTMLElement>('.scc-head__sync-count')!;
+  const text = all && !allRepositoriesShown() ? '' : syncCountText(counts.Pull, counts.Push);
+  if (badge.textContent !== text) badge.textContent = text;
+  badge.hidden = !text;
+  const label = all ? 'Sync all repositories' : 'Sync';
+  syncBtn.setAttribute('aria-label', text ? `${label}, ${counts.Pull} incoming, ${counts.Push} outgoing` : label);
+  syncBtn.title = `${label}: pull incoming changes, then push`;
 }
 
 function paintForgeChip(): void {
@@ -1490,11 +1470,15 @@ function buildCommands(): Command[] {
       },
     },
     {
-      id: 'sync.push',
-      title: everyRepo ? 'Push all repositories' : 'Push',
+      id: 'sync.branch',
+      title: everyRepo ? 'Sync all repositories' : 'Sync',
       group: 'Sync',
-      keywords: 'upload upstream publish',
-      run: () => void (everyRepo ? runPrimarySync('Push') : runOp(() => pushWithPublishPrompt(effectiveCwd()), 'Pushed changes')),
+      keywords: 'pull push upload upstream publish',
+      run: () => {
+        if (everyRepo) return void runPrimarySync('Sync');
+        const isCurrent = captureSyncScope();
+        void runOp(() => syncBranch(effectiveCwd(), undefined, isCurrent), 'Synced changes');
+      },
     },
     {
       id: 'sync.pushUpstream',
@@ -1897,7 +1881,7 @@ export function resetSourceControlCenterForTests(): void {
   checkoutVersion += 1;
   repoBtn = null;
   syncEl = null;
-  fetchBtn = pullBtn = pushBtn = null;
+  fetchBtn = syncBtn = null;
   syncAllByWorkspace.clear();
   currentBranch = '';
   unbornBranch = '';
