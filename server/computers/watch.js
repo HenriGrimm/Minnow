@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { writeFileAtomic } from '../runtime/atomic-file.js';
 import { checkRoute, ComputerError, computerJson, currentRoute, hasOpenTransports, refreshLinkDetails } from './client.js';
-import { COMPUTER_PROTOCOL, computersDir } from './identity.js';
+import { COMPUTER_PROTOCOL, computersDir, describeThisComputer } from './identity.js';
 import { listLinks, publicLink } from './store.js';
 
 /** Stop following this long after the last page asked. */
@@ -113,6 +113,14 @@ function stayAwakeForReaders() {
   routeTimer.unref?.();
 }
 
+/** Release numbers only; a build without one is never called old. */
+export function isOlderVersion(theirs, ours) {
+  const parts = [theirs, ours].map(value => /^(\d+)\.(\d+)\.(\d+)/.exec(value ?? '')?.slice(1).map(Number));
+  if (!parts[0] || !parts[1]) return false;
+  const at = parts[0].findIndex((part, index) => part !== parts[1][index]);
+  return at >= 0 && parts[0][at] < parts[1][at];
+}
+
 /** Every connected computer with its state and last known chats. Starts following them. */
 async function readAll() {
   stayAwakeForReaders();
@@ -131,6 +139,7 @@ async function readAll() {
     }
     if (!watcher.stop) void follow(link.id, watcher);
     return { ...publicLink(link), state: watcher.state, message: watcher.message, route: currentRoute(link.id)?.kind ?? null,
+      outdated: isOlderVersion(link.version, describeThisComputer().version),
       chats: watcher.feed?.chats ?? [], projects: watcher.feed?.projects ?? [], updatedAt: watcher.feed?.updatedAt ?? null };
   }));
 }

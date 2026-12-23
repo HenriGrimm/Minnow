@@ -61,6 +61,7 @@
     "package:win": "node scripts/ensure-minnow-sandbox-helper.mjs && npm run build && npm run electron:build && node scripts/electron-builder-run.mjs --win",
     "package:mac": "npm run build && npm run electron:build && node scripts/electron-builder-run.mjs --mac",
     "package:linux": "node scripts/ensure-minnow-sandbox-helper.mjs && npm run build && npm run electron:build && node scripts/electron-builder-run.mjs --linux",
+    "package:server": "node scripts/ensure-minnow-sandbox-helper.mjs && node scripts/package-server.mjs",
     "package:linux:docker": "node scripts/package-linux-docker.mjs",
     "signing:check": "node scripts/check-macos-signing.mjs",
     "signing:notarize": "node scripts/macos-notarize-app.mjs",

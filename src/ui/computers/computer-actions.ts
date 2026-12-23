@@ -18,7 +18,10 @@ function ago(at: number): string {
 
 /** One line on whether the computer answers, and how. */
 export function describeConnection(computer: Computer): string {
-  if (computer.state === 'online') return computer.route === 'lan' ? 'Connected over home Wi-Fi' : 'Connected through Anywhere';
+  if (computer.state === 'online') {
+    const route = computer.route === 'lan' ? 'Connected over home Wi-Fi' : 'Connected through Anywhere';
+    return computer.outdated ? `${route} · Minnow ${computer.version} there is older than here` : route;
+  }
   if (computer.state === 'connecting') return 'Connecting…';
   if (computer.state === 'revoked') return 'It no longer accepts this computer. Remove it, then add it again.';
   if (computer.state === 'incompatible') return 'Update Minnow on that computer';

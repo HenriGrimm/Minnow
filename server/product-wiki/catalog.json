@@ -10,7 +10,7 @@
         "Find the steps for what you want to do"
       ],
       "section": "Overview",
-      "hash": "bfc9bd636ad8b057cd58b75a50ed8f54b92f8127ae2e4e72934bae85031cc2d3"
+      "hash": "f93c2c041bfe4bc8e852b9b6d10ea5bff72da7d76463fa770ad92222c0aad533"
     },
     {
       "path": "documentation/manual/get-started/install.md",
@@ -474,6 +474,20 @@
       ],
       "section": "Chat",
       "hash": "be0eba4dd64241ba6be18276d7df2b93c62d81a81ed5d01d9f2137e45d2b9149"
+    },
+    {
+      "path": "documentation/manual/extend/computers.md",
+      "title": "Use several computers",
+      "summary": "Connect your computers once, then see and continue their chats from any of them. Chats, files and agents stay on the computer they run on. Nothing is stored in a cloud service. Connect two computers 1. On the computer you want to reach, open Settings → General → Devices → Connect",
+      "headings": [
+        "Connect two computers",
+        "See and start chats",
+        "Continue a chat on another computer",
+        "Run Minnow on a server",
+        "Remove a computer"
+      ],
+      "section": "Extend Minnow",
+      "hash": "070b0afe9634560dd637239f90f9bd53913bc70fa7fb4966574aeb48eaf52a52"
     }
   ]
 }

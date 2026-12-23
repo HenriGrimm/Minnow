@@ -10,6 +10,8 @@ const LOGIN_ARGS = {
   // Prints a Google sign-in URL, then reads the authorization code from stdin.
   antigravity: ['login', '--no-browser'],
 };
+/** Codex otherwise waits for the browser on its own computer's localhost, which another computer cannot reach. */
+const CODEX_DEVICE_ARGS = [...LOGIN_ARGS.codex, '--device-auth'];
 /** CLIs that finish sign-in from a code (or callback URL) the user pastes back. */
 const PASTED_CODE_KINDS = new Set(['claude', 'antigravity']);
 const LOGIN_HOSTS = {
@@ -89,7 +91,7 @@ export function createAgentCliLoginService({ resolveBin = resolveAgentCliBin, sp
     if (kind === 'cursor') runEnv.NO_OPEN_BROWSER = '1';
     let child;
     try {
-      child = spawnProcess(bin.command, [...bin.argsPrefix, ...LOGIN_ARGS[kind]], {
+      child = spawnProcess(bin.command, [...bin.argsPrefix, ...(kind === 'codex' && options.elsewhere ? CODEX_DEVICE_ARGS : LOGIN_ARGS[kind])], {
         cwd: options.cwd, env: runEnv, shell: false, windowsHide: true,
         detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'],
       });
@@ -138,7 +140,9 @@ export function createAgentCliLoginService({ resolveBin = resolveAgentCliBin, sp
         if (plans.length === 1 && !session.planSent) sendPlan(session, plans[0].id);
       }
       const code = output.match(/(?:code[:\s]+)[`'"\s]*([A-Z0-9]{4}-[A-Z0-9]{4})(?![A-Z0-9])/i)?.[1];
-      if (code && !PASTED_CODE_KINDS.has(kind)) session.code = code;
+      const deviceCode = kind === 'codex' && output.match(/one-time code[^\n]*\n\s*([A-Z0-9]{4,5}-[A-Z0-9]{4,5})\s/i)?.[1];
+      if (deviceCode) session.code = deviceCode;
+      else if (code && !PASTED_CODE_KINDS.has(kind)) session.code = code;
     };
     child.stdout.on('data', chunk => capture('stdout', chunk));
     child.stderr.on('data', chunk => capture('stderr', chunk));

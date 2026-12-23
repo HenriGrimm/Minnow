@@ -22,6 +22,7 @@ export function writeElectronDistPackageJson() {
     name: typeof pkg.name === 'string' ? pkg.name : 'minnow',
     version: typeof pkg.version === 'string' ? pkg.version : '0.0.0',
     private: true,
+    type: 'module',
     main: 'main.js',
   };
   fs.writeFileSync(path.join(distDir, 'package.json'), `${JSON.stringify(stub, null, 2)}\n`);

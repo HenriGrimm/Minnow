@@ -238,7 +238,7 @@ export async function handleAgentCliModelsRequest(req, res, pathname) {
           if (status.authStatus === 'token' || secrets.cliToken) {
             throw new Error('This CLI uses a configured token. Manage that token before using browser sign-in.');
           }
-          flow = await login.start(kind, { binPath: profile?.agentCli?.binPath });
+          flow = await login.start(kind, { binPath: profile?.agentCli?.binPath, elsewhere: !local });
         } else throw new Error('Invalid sign-in action');
         sendJson(res, 200, { login: flow });
         return true;

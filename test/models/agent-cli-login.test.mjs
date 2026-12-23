@@ -191,3 +191,16 @@ test('Antigravity offers several plans as choices without exposing the account',
   assert.equal(input(), 'code\n2\n');
   assert.throws(() => service.choose('antigravity', flow.id, '2'));
 });
+
+test('Codex signs in with a code when the person is at another computer', async () => {
+  const { service, children, calls } = harness();
+  const flow = await service.start('codex', { elsewhere: true });
+  assert.deepEqual(calls[0].args, ['cli.js', '-c', 'cli_auth_credentials_store=file', 'login', '--device-auth']);
+  // The CLI's own wording and colours; its address needs no path back to the server.
+  children[0].stdout.write('\n1. Open this link in your browser and sign in to your account\n   \u001b[94mhttps://auth.openai.com/codex/device\u001b[0m\n');
+  children[0].stdout.write('\n2. Enter this one-time code \u001b[90m(expires in 15 minutes)\u001b[0m\n   \u001b[94mABCD-EFGH1\u001b[0m\n');
+  const waiting = service.poll('codex', flow.id);
+  assert.equal(waiting.verificationUrl, 'https://auth.openai.com/codex/device');
+  assert.equal(waiting.code, 'ABCD-EFGH1');
+  await service.cancel('codex', flow.id);
+});

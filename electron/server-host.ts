@@ -28,7 +28,12 @@ export function createInProcessHttpServerCloser(server: http.Server): () => Prom
   });
 }
 
-export async function startInProcessServer(): Promise<InProcessServerHandle> {
+export interface HostOptions {
+  /** `minnow serve`: answer the home network on one private address, never on a public one. */
+  privateAddressOnly?: boolean;
+}
+
+export async function startInProcessServer(options: HostOptions = {}): Promise<InProcessServerHandle> {
   const [
     { applyMinnowMiddlewares },
     { resolveSafePath, runWithPathAccess },
@@ -63,7 +68,7 @@ export async function startInProcessServer(): Promise<InProcessServerHandle> {
       tagServerIngress: (server: http.Server, kind: 'loopback') => http.Server;
     }>('network/ingress.js'),
     importServerModule<{
-      configureRemoteIngress: (opts: { requestHandler: http.RequestListener }) => void;
+      configureRemoteIngress: (opts: { requestHandler: http.RequestListener; privateAddressOnly?: boolean }) => void;
       applyRemoteConfigAtBoot: () => Promise<void>;
       shutdownRemoteIngress: () => Promise<void>;
     }>('remote/ingress-manager.js'),
@@ -134,7 +139,10 @@ export async function startInProcessServer(): Promise<InProcessServerHandle> {
     );
   }
   console.log(`Minnow desktop backend: ${url}`);
-  configureRemoteIngress({ requestHandler: connectApp as unknown as http.RequestListener });
+  configureRemoteIngress({
+    requestHandler: connectApp as unknown as http.RequestListener,
+    privateAddressOnly: options.privateAddressOnly,
+  });
   try {
     await applyRemoteConfigAtBoot();
   } catch (err) {

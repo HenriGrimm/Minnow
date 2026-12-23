@@ -21,6 +21,8 @@ export interface Computer {
   name: string;
   hostName: string;
   version: string;
+  /** It runs an older release than this computer. Absent from answers about a single computer. */
+  outdated?: boolean;
   platform: string;
   addresses: { kind: 'anywhere' | 'lan'; url: string }[];
   allowLan: boolean;

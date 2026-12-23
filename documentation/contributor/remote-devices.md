@@ -53,6 +53,25 @@ Develop Anywhere with **Only devices with the Tailscale app** (`funnel: false`).
 
 The binary is located from `MINNOW_TAILNET_BIN`, then packaged `resources/bin/`, then `resources/bin/<os>-<arch>/` in a checkout ([`sidecar-binary.js`](../../server/remote/sidecar-binary.js)). Build it with `npm run tailnet:build` (Go 1.24+). Package builds run `scripts/build-tailnet-sidecar.mjs --package`, which fails in CI without Go.
 
+## Other computers
+
+A computer connects to another one as a paired device of kind `computer`, with its permanent id (`~/.minnow/computers/identity.json`). Pairing uses the same connect sessions and codes as a phone. [`server/computers/`](../../server/computers/) holds the connecting side:
+
+| File | Owns |
+|------|------|
+| `store.js` | Links: id, name, addresses, encrypted credential, whether home Wi-Fi is allowed |
+| `client.js` | Address choice and proof. The other side answers an HMAC keyed by the credential's stored hash, so an address that now belongs to another machine never receives the credential. Anywhere is preferred over home Wi-Fi |
+| `connect.js` | Inspect, add, way back, remove. Remove forgets the link here and revokes it there; when the other computer is unreachable it says that access is still active |
+| `feed.js` / `watch.js` | The chat and project list a computer offers (`?v=1`), and following it with a cached last answer |
+| `proxy.js` | One loopback origin per computer (`<id>.minnow.localhost`), entered with a single-use link, which adds the credential to each request |
+| `move.js` / `move-git.js` | Moving a chat with its work |
+
+A connected device may call only `/api/computers/feed`, `clone`, `way-back` and `move/*`. Everything else there needs the host token, so nobody can reach through one computer to a third, and an agent on one computer gets no access to another.
+
+Moving runs `describe → plan → pack → receive → finish` between two sides with the same interface, one of them local. `release` ends a failed move. The source stays usable until `finish`, which also refuses when the chat gained messages meanwhile. Source files are never deleted. Ignored files are listed to the person, not copied.
+
+`minnow serve` runs the host without a window. Its home-network listener binds a single private address; the machine's public addresses never answer. `funnel` ingress still reaches it through the Tailscale helper.
+
 ## Phone client
 
 [`src/companion/bootstrap.ts`](../../src/companion/bootstrap.ts) runs before normal boot on any page without the host token:

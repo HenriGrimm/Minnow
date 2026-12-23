@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Minnow CLI — MCP bridge, backup/restore, or headless agent runner.
+ * Minnow CLI — MCP bridge, backup/restore, a server without a window, or headless agent runner.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -32,6 +32,11 @@ if (argv[0] === 'mcp') {
 `);
     process.exitCode = 1;
   }
+} else if (['serve', 'link', 'status'].includes(argv[0])) {
+  const { runServeCli } = await import('../server/serve/cli.js');
+  const code = await runServeCli(argv);
+  // A running server keeps the process alive; every other command is done here.
+  if (code !== null) process.exit(code);
 } else {
   runHeadlessCli();
 }
@@ -41,6 +46,9 @@ if (argv.length === 0 || argv[0] === '--help' || argv[0] === '-h') {
   process.stderr.write(`Minnow headless CLI
 
 Usage:
+  minnow serve [options]   Run Minnow without a window (see: minnow serve --help)
+  minnow link              Print a link that connects another computer to the running Minnow
+  minnow status            Show the running Minnow and how it can be reached
   minnow run [options]     Run one agent turn (see: minnow run --help)
   minnow mcp [options]     Connect another agent to Minnow (see: minnow mcp --help)
   minnow backup [options]  Write a backup of the Minnow data folder (see: minnow backup --help)
@@ -52,6 +60,12 @@ Examples:
   minnow run --base-url http://127.0.0.1:9473 --prompt "Reply OK" --json
 `);
   process.exit(0);
+}
+
+// The server download has the built runner and no TypeScript tools.
+const builtRunner = path.join(root, 'dist-headless', 'minnow-run.mjs');
+if (!fs.existsSync(tsxCli) && fs.existsSync(builtRunner)) {
+  process.exit(spawnSync(process.execPath, [builtRunner, ...argv], { stdio: 'inherit' }).status ?? 1);
 }
 
 if (!fs.existsSync(tsxCli)) {

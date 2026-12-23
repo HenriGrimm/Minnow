@@ -7,7 +7,7 @@
 
 import { getBonjourHostname, setActiveNetworkAccess } from '../network/access.js';
 import { createIngressServer } from '../network/ingress.js';
-import { listLanAddresses } from '../system/network.js';
+import { listLanAddresses, pickPrivateAddress } from '../system/network.js';
 import { attachMinnowWebSockets } from '../runtime/ws-attach.js';
 import { stopComputerViews } from '../computers/proxy.js';
 import { stopWatchingComputers } from '../computers/watch.js';
@@ -27,6 +27,8 @@ import {
 
 /** @type {import('node:http').RequestListener | null} */
 let requestHandler = null;
+/** Answer on one private address instead of every interface; a server can also have a public one. */
+let privateAddressOnly = false;
 let pendingLanChange = Promise.resolve();
 
 function changeLan(operation) {
@@ -41,18 +43,20 @@ function changeLan(operation) {
  *   sockets: Set<import('node:net').Socket>,
  *   state: 'off' | 'starting' | 'on' | 'error',
  *   port: number,
+ *   address: string,
  *   error: { code: string, message: string } | null,
  * }}
  */
-const lan = { server: null, sockets: new Set(), state: 'off', port: 0, error: null };
+const lan = { server: null, sockets: new Set(), state: 'off', port: 0, address: '', error: null };
 
 /**
  * Give the manager the app's request handler (packaged: the connect app; dev:
  * Vite's middlewares, which include the SPA and every /api route).
- * @param {{ requestHandler: import('node:http').RequestListener }} opts
+ * @param {{ requestHandler: import('node:http').RequestListener, privateAddressOnly?: boolean }} opts
  */
 export function configureRemoteIngress(opts) {
   requestHandler = opts.requestHandler;
+  privateAddressOnly = opts.privateAddressOnly === true;
 }
 
 function listen(server, port, host) {
@@ -82,17 +86,24 @@ export function startLanIngress(options) {
 }
 
 async function startLan({ port }) {
-  if (lan.server && lan.port === port && lan.state === 'on') return getLanStatus();
+  const address = privateAddressOnly ? pickPrivateAddress() : '';
+  if (lan.server && lan.port === port && lan.address === address && lan.state === 'on') return getLanStatus();
   await stopLan();
   if (!requestHandler) {
     lan.state = 'error';
     lan.error = { code: 'not-configured', message: 'Remote access is not available in this process.' };
     return getLanStatus();
   }
+  if (privateAddressOnly && !address) {
+    lan.state = 'error';
+    lan.error = { code: 'no-private-address', message: 'This computer has no private network address. Use Anywhere instead.' };
+    return getLanStatus();
+  }
   lan.state = 'starting';
   lan.port = port;
+  lan.address = address;
   lan.error = null;
-  for (const host of ['::', '0.0.0.0']) {
+  for (const host of address ? [address] : ['::', '0.0.0.0']) {
     const server = createIngressServer('lan', requestHandler);
     server.on('connection', (socket) => {
       lan.sockets.add(socket);
@@ -101,7 +112,7 @@ async function startLan({ port }) {
     attachMinnowWebSockets(server);
     try {
       await listen(server, port, host);
-      await setPreviewLanAccess(true);
+      await setPreviewLanAccess(address || true);
       lan.server = server;
       lan.state = 'on';
       setActiveNetworkAccess('lan');
@@ -144,6 +155,7 @@ async function stopLan() {
 
 /** Addresses a phone can use, best first: the Bonjour name on macOS, then IPs. */
 export function lanUrls(port) {
+  if (lan.address) return [`http://${lan.address}:${port}/`];
   const urls = [];
   const bonjour = getBonjourHostname();
   if (bonjour) urls.push(`http://${bonjour}:${port}/`);
@@ -158,6 +170,13 @@ export function getLanStatus() {
     urls: lan.state === 'on' ? lanUrls(lan.port) : [],
     ...(lan.error ? { error: lan.error } : {}),
   };
+}
+
+/** Follow a private address that changed, and retry a listener that could not start. */
+export async function keepLanIngress() {
+  const config = await readRemoteConfig();
+  if (config.lan.enabled || envForcesLan()) return startLanIngress({ port: resolveLanPort(config) });
+  return getLanStatus();
 }
 
 export function getRemoteStatus() {
