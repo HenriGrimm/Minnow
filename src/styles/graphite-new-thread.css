@@ -45,6 +45,51 @@
   font-size: 13px;
 }
 
+.graphite-new-thread__workspace {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  /* The hover fill hangs outside the text so the name stays aligned with the heading. */
+  margin: -3px -7px;
+  padding: 3px 7px;
+  border: 0;
+  border-radius: var(--mn-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.graphite-new-thread__workspace > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.graphite-new-thread__workspace > .icon-svg {
+  flex: none;
+}
+
+.graphite-new-thread__workspace:is(:hover, :focus-visible, [aria-expanded='true']) {
+  background: var(--mn-graphite-raised-2, var(--mn-surface-2));
+  color: var(--mn-graphite-text, var(--mn-fg));
+}
+
+/* Every row leads with its icon; the tick on the current workspace goes last. */
+.graphite-new-thread__workspace-menu .mn-menu__check {
+  order: 1;
+}
+
+.graphite-new-thread__workspace-menu .mn-menu__icon {
+  width: 16px;
+  text-align: center;
+}
+
+.graphite-new-thread__workspace-menu .mn-menu__hint {
+  overflow-wrap: anywhere;
+}
+
 .graphite-new-thread__context code {
   color: var(--mn-graphite-text-subtle, var(--mn-fg-muted));
   font-family: var(--font-mono);

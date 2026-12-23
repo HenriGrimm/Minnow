@@ -21,6 +21,8 @@ export interface MenuActionItem {
   swatch?: string;
   /** Leading Uicons class (fi-rr-* / fi-sr-*), e.g. status glyphs. */
   iconClass?: string;
+  /** Leading element for marks an icon class can't express, e.g. a workspace's own icon. */
+  glyph?: HTMLElement;
   onSelect: () => void | Promise<void>;
 }
 
@@ -68,6 +70,10 @@ export interface OpenContextMenuOptions {
   restoreFocus?: HTMLElement | null;
   /** Host for the menu element; defaults to document.body. */
   mount?: HTMLElement;
+  /** The anchor closes its own menu on click, so pressing it does not dismiss (and then reopen) it. */
+  anchorToggles?: boolean;
+  /** Runs once when the menu goes away, whatever closed it. */
+  onClose?: () => void;
 }
 
 export interface ContextMenuHandle {
@@ -95,7 +101,8 @@ let levels: MenuLevel[] = [];
 let restoreFocusEl: HTMLElement | null = null;
 let scrollOriginEl: HTMLElement | null = null;
 let shellOverlayId: 'plugins' | undefined;
-let pluginAnchorEl: HTMLElement | null = null;
+let toggleAnchorEl: HTMLElement | null = null;
+let onCloseMenu: (() => void) | undefined;
 /** Resolved on open, not at module load — importing this must not need a DOM. */
 let mountEl: HTMLElement | null = null;
 let listenersBound = false;
@@ -126,7 +133,10 @@ export function closeContextMenu(options?: { restoreFocus?: boolean }): void {
   const target = restoreFocusEl;
   restoreFocusEl = null;
   scrollOriginEl = null;
-  pluginAnchorEl = null;
+  toggleAnchorEl = null;
+  const onClose = onCloseMenu;
+  onCloseMenu = undefined;
+  onClose?.();
   const closedOverlayId = shellOverlayId;
   shellOverlayId = undefined;
   if (closedOverlayId) shellOverlayClosed(closedOverlayId);
@@ -214,6 +224,7 @@ function buildRow(item: MenuActionItem | MenuSubmenuItem): HTMLButtonElement {
     glyph.setAttribute('aria-hidden', 'true');
     btn.appendChild(glyph);
   }
+  if (action?.glyph) btn.appendChild(action.glyph);
   const swatchColor = action?.swatch;
   if (swatchColor) {
     const swatch = document.createElement('span');
@@ -551,7 +562,7 @@ function onKeyDown(event: KeyboardEvent): void {
 function onPointerDown(event: PointerEvent): void {
   if (levelIndexForNode(event.target as Node) >= 0) return;
   // The opener owns toggle clicks; dismissing on pointerdown would reopen it.
-  if (pluginAnchorEl?.contains(event.target as Node)) return;
+  if (toggleAnchorEl?.contains(event.target as Node)) return;
   closeContextMenu();
 }
 
@@ -593,7 +604,8 @@ export function openContextMenu(options: OpenContextMenuOptions): ContextMenuHan
   restoreFocusEl = options.restoreFocus ?? null;
   scrollOriginEl = options.anchor ?? options.restoreFocus ?? null;
   shellOverlayId = options.shellOverlayId;
-  pluginAnchorEl = shellOverlayId === 'plugins' ? options.anchor ?? null : null;
+  toggleAnchorEl = shellOverlayId === 'plugins' || options.anchorToggles ? options.anchor ?? null : null;
+  onCloseMenu = options.onClose;
 
   const level = buildLevel(options.items, options.label ?? 'Menu', null);
   host().appendChild(level.root);
