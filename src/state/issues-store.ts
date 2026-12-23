@@ -390,6 +390,7 @@ const NORMALIZED_ISSUE_CARD_KEYS: ReadonlySet<string> = new Set([
   'legacyBugId',
   'severity',
   'assignee',
+  'githubAssignees',
   'agent',
   'parentId',
   'rank',
@@ -536,6 +537,9 @@ function parseIssueAgent(raw: unknown): IssueAgentRun | undefined {
 function applyIssueCardV3Fields(card: IssueCard, raw: Record<string, unknown>): void {
   const assignee = parseIssueAssignee(raw.assignee);
   if (assignee) card.assignee = assignee;
+  if (Array.isArray(raw.githubAssignees) && raw.githubAssignees.every(login => typeof login === 'string')) {
+    card.githubAssignees = [...raw.githubAssignees];
+  }
   const agent = parseIssueAgent(raw.agent);
   if (agent) card.agent = agent;
   if (typeof raw.parentId === 'string' && raw.parentId.trim()) {
@@ -610,6 +614,8 @@ function parseIssueGithubLink(raw: unknown): IssueGithubLink | null {
 
 const NORMALIZED_COMMENT_KEYS: ReadonlySet<string> = new Set([
   'id',
+  'githubSource',
+  'githubPosts',
   'authorKind',
   'author',
   'body',
@@ -641,6 +647,10 @@ function parseIssueComment(raw: unknown): IssueComment | null {
   if (typeof row.author === 'string' && row.author.trim()) out.author = row.author.trim();
   if (typeof row.editedAt === 'number' && Number.isFinite(row.editedAt)) {
     out.editedAt = row.editedAt;
+  }
+  if (typeof row.githubSource === 'string' && row.githubSource) out.githubSource = row.githubSource;
+  else if (Array.isArray(row.githubPosts) && row.githubPosts.every(source => typeof source === 'string')) {
+    out.githubPosts = [...row.githubPosts];
   }
   return preserveUnknownKeys(row, out, NORMALIZED_COMMENT_KEYS);
 }
@@ -1537,6 +1547,7 @@ export type UpdateIssuePatch = {
   issueRefs?: IssueIssueRef[];
   /** Pass null to unassign. */
   assignee?: IssueAssignee | null;
+  githubAssignees?: string[];
   /** Pass null to clear the agent slot. */
   agent?: IssueAgentRun | null;
   /** Pass null to unparent. */
@@ -1839,6 +1850,15 @@ export function updateIssue(
   if (patch.assignee !== undefined) {
     if (patch.assignee === null) delete issue.assignee;
     else issue.assignee = { ...patch.assignee };
+    if (patch.assignee?.id.startsWith('github:')) issue.githubAssignees = [patch.assignee.id.slice(7)];
+    else if (!patch.assignee && issue.githubAssignees) issue.githubAssignees = [];
+  }
+  if (patch.githubAssignees !== undefined) {
+    const logins = patch.githubAssignees;
+    issue.githubAssignees = [...logins];
+    if (logins.length) {
+      issue.assignee = { id: 'github:' + logins[0], label: logins.map(login => '@' + login).join(', '), assignedAt: nowMs };
+    } else if (issue.assignee?.id.startsWith('github:')) delete issue.assignee;
   }
   if (patch.agent !== undefined) {
     if (patch.agent === null) delete issue.agent;
@@ -1879,7 +1899,7 @@ export function updateIssue(
     issue.github.localChangedAt = issue.updatedAt;
   }
   touchIssuesStore();
-  // Auto-sync keys off GitHub-shaped fields, not every updatedAt bump (rank, assignee, …).
+  // Auto-sync keys off GitHub-shaped fields, not every updatedAt bump.
   if (!options?.skipGithubAutoSync && (patch.repos !== undefined || githubSyncedFieldsChanged(beforeSynced, afterSynced))) {
     notifyGithubSyncedFieldWrite(issueId);
   }
@@ -2208,6 +2228,8 @@ export function addIssueComment(
 
   const comment: IssueComment = {
     id: newIssueSubId('cmt'),
+    // Attachment references still need the portable image transport.
+    ...(input.authorKind !== 'system' && !body.includes('/api/issues/attachments') ? { githubPosts: [] } : {}),
     authorKind: input.authorKind ?? 'user',
     body,
     createdAt: issuesNowMs(),
@@ -2528,7 +2550,9 @@ export function collectIssues(options: CollectIssuesOptions = {}): IssueCard[] {
       continue;
     }
     if (search) {
-      const hay = `${issue.id} ${issue.title} ${issue.description} ${issue.labels.join(' ')}`.toLowerCase();
+      const refs = [issue.github, ...(issue.githubReplicas ?? [])]
+        .map(link => link ? `${link.repo ?? ''}#${link.number} ${link.url}` : '').join(' ');
+      const hay = `${issue.id} ${issue.title} ${issue.description} ${issue.labels.join(' ')} ${refs}`.toLowerCase();
       if (!hay.includes(search)) continue;
     }
     out.push(issue);

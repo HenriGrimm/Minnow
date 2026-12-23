@@ -2,35 +2,79 @@ import { gh, parseJson, processError, requireForge } from './forge-ops.js';
 import { ghFailureText } from './gh-requests.js';
 import { isGithubRateLimitError } from '../../src/lib/github-rate-limit.mjs';
 
-const ISSUE_FIELDS = [
-  'number',
-  'title',
-  'body',
-  'state',
-  'url',
-  'labels',
-  'assignees',
-  'createdAt',
-  'updatedAt',
-].join(',');
-
 const MAX_ISSUE_BODY_CHARS = 65_536;
 export const ISSUE_BATCH_SIZE = 50;
-const ISSUE_GRAPHQL_FIELDS = 'number title body state url createdAt updatedAt labels(first:100){nodes{name} pageInfo{hasNextPage}} assignees(first:100){nodes{login} pageInfo{hasNextPage}}';
+// Keep the selection in a fragment: repeating it 50 times overflows Windows argv.
+const EVENTS = ['ClosedEvent', 'ReopenedEvent', 'AssignedEvent', 'UnassignedEvent', 'LabeledEvent', 'UnlabeledEvent', 'RenamedTitleEvent'];
+function timelineSelection(page) {
+  return `timelineItems(${page},itemTypes:[ISSUE_COMMENT,CLOSED_EVENT,REOPENED_EVENT,ASSIGNED_EVENT,UNASSIGNED_EVENT,LABELED_EVENT,UNLABELED_EVENT,RENAMED_TITLE_EVENT]){
+    pageInfo{hasPreviousPage startCursor}
+    nodes{__typename
+      ... on IssueComment{id createdAt lastEditedAt body author{login}}
+      ${EVENTS.map(type => `... on ${type}{id createdAt actor{login}
+        ${type.endsWith('ssignedEvent') ? 'assignee{... on User{login}}' :
+          type.endsWith('abeledEvent') ? 'label{name}' :
+          type === 'RenamedTitleEvent' ? 'previousTitle currentTitle' : ''}}`).join(' ')}
+    }
+  }`;
+}
+const ISSUE_GRAPHQL_FIELDS = `number title body state url createdAt updatedAt labels(first:100){nodes{name} pageInfo{hasNextPage}} assignees(first:100){nodes{login} pageInfo{hasNextPage}} ${timelineSelection('last:10')}`;
+
+function timelinePage(connection) {
+  if (!Array.isArray(connection?.nodes) || typeof connection.pageInfo?.hasPreviousPage !== 'boolean' ||
+      (connection.pageInfo.hasPreviousPage && !connection.pageInfo.startCursor)) {
+    throw new Error('Incomplete GitHub issue timeline');
+  }
+  const timeline = connection.nodes.filter(Boolean).map(node => {
+    const at = Date.parse(node.createdAt);
+    if (!node.id || !Number.isFinite(at)) throw new Error('Invalid GitHub timeline entry');
+    const base = { id: node.id, at, actor: node.author?.login ?? node.actor?.login ?? 'ghost' };
+    if (node.__typename === 'IssueComment') {
+      return { ...base, kind: 'comment', body: node.body, editedAt: Date.parse(node.lastEditedAt) || undefined };
+    }
+    if (!EVENTS.includes(node.__typename)) throw new Error('Unknown GitHub issue event');
+    const data = node.label ? { label: node.label.name } : node.assignee?.login ? { user: node.assignee.login }
+      : node.currentTitle ? { from: node.previousTitle, to: node.currentTitle } : {};
+    return { ...base, kind: node.__typename.replace('Event', '').replace('Title', ' title').toLowerCase(), data };
+  });
+  return { timeline, before: connection.pageInfo.hasPreviousPage ? connection.pageInfo.startCursor : undefined };
+}
+
+async function completeTimelines(gate, issues) {
+  const [owner, name] = gate.status.repo.split('/');
+  for (const issue of issues) {
+    const seen = new Set();
+    while (issue.before) {
+      if (seen.has(issue.before)) throw new Error('GitHub repeated an issue timeline page');
+      seen.add(issue.before);
+      const query = `query($owner:String!,$name:String!,$before:String!){repository(owner:$owner,name:$name){issue(number:${issue.number}){${timelineSelection('last:50,before:$before')}}}}`;
+      const result = await gh(['api', '--hostname', gate.status.hostname, 'graphql', '-f', `query=${query}`,
+        '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `before=${issue.before}`], gate.cwd);
+      if (result.code !== 0) throw new Error(processError(result, 'Could not read GitHub issue timeline'));
+      const raw = parseJson(result.stdout, null);
+      if (result.accumulationTruncated || raw?.errors?.length) throw new Error('Incomplete GitHub issue timeline');
+      const page = timelinePage(raw?.data?.repository?.issue?.timelineItems);
+      issue.timeline.unshift(...page.timeline);
+      issue.before = page.before;
+    }
+  }
+  return issues;
+}
 
 export function buildIssueBatchQuery(numbers) {
   if (!Array.isArray(numbers) || !numbers.length || numbers.length > ISSUE_BATCH_SIZE ||
       numbers.some((number) => !Number.isSafeInteger(number) || number <= 0)) {
     throw new Error('Provide between 1 and 50 positive issue numbers');
   }
-  return `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${[...new Set(numbers)].map((number) => `i${number}:issue(number:${number}){${ISSUE_GRAPHQL_FIELDS}}`).join(' ')}}}`;
+  return `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${[...new Set(numbers)].map((number) => `i${number}:issue(number:${number}){...MinnowIssue}`).join(' ')}}} fragment MinnowIssue on Issue{${ISSUE_GRAPHQL_FIELDS}}`;
 }
 
 function normalizeGraphqlIssue(issue) {
   if (issue.labels?.pageInfo?.hasNextPage || issue.assignees?.pageInfo?.hasNextPage) {
     throw new Error(`Issue #${issue.number} has more labels or assignees than Minnow can sync at once`);
   }
-  return normalizeForgeIssue({ ...issue, labels: issue.labels?.nodes, assignees: issue.assignees?.nodes });
+  const row = normalizeForgeIssue({ ...issue, labels: issue.labels?.nodes, assignees: issue.assignees?.nodes });
+  return row && issue.timelineItems ? { ...row, ...timelinePage(issue.timelineItems) } : row;
 }
 
 export function parseIssueBatch(stdout, numbers) {
@@ -60,7 +104,7 @@ export async function issueBatch({ cwd, numbers } = {}) {
     // gh exits 1 when any linked issue was deleted or transferred, but still
     // prints the other issues; those NOT_FOUND entries are not a batch failure.
     try {
-      return { ok: true, issues: parseIssueBatch(result.stdout, numbers) };
+      return { ok: true, issues: await completeTimelines(gate, parseIssueBatch(result.stdout, numbers)) };
     } catch (err) {
       if (result.code !== 0 || isGithubRateLimitError(ghFailureText(result))) {
         return { ok: false, error: processError(result, 'Could not read the GitHub issue batch') };
@@ -83,7 +127,7 @@ function forgeCatch(err, fallback) {
 export function normalizeForgeIssue(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const number = Number(raw.number);
-  if (!Number.isFinite(number) || number <= 0) return null;
+  if (!Number.isSafeInteger(number) || number <= 0) return null;
   return {
     number,
     title: String(raw.title ?? ''),
@@ -134,7 +178,9 @@ async function listIssuePage(gate, cursor) {
   const result = await gh(args, gate.cwd);
   if (result.code !== 0) return { ok: false, error: processError(result, 'Could not list issues') };
   if (result.accumulationTruncated) return { ok: false, error: 'GitHub issue page exceeded the response size limit' };
-  return parseIssuePage(result.stdout, cursor);
+  const page = parseIssuePage(result.stdout, cursor);
+  await completeTimelines(gate, page.issues);
+  return page;
 }
 
 export function parseIssuePage(stdout, cursor) {
@@ -173,7 +219,7 @@ export async function issueList({ cwd, state = 'open', limit = 100, labels, curs
       '--limit',
       String(safeLimit),
       '--json',
-      ISSUE_FIELDS,
+      'number',
     ];
     if (typeof labels === 'string' && labels.trim()) {
       args.push('--label', labels.trim());
@@ -194,7 +240,12 @@ export async function issueList({ cwd, state = 'open', limit = 100, labels, curs
     if (!Array.isArray(raw)) {
       return { ok: false, error: 'Could not parse the GitHub issue list' };
     }
-    const issues = raw.map(normalizeForgeIssue).filter(Boolean);
+    const issues = [];
+    for (let i = 0; i < raw.length; i += ISSUE_BATCH_SIZE) {
+      const batch = await issueBatch({ cwd, numbers: raw.slice(i, i + ISSUE_BATCH_SIZE).map(row => row.number) });
+      if (!batch.ok) return batch;
+      issues.push(...batch.issues);
+    }
     return { ok: true, issues };
   } catch (err) {
     return forgeCatch(err, 'Could not list issues');
@@ -202,19 +253,13 @@ export async function issueList({ cwd, state = 'open', limit = 100, labels, curs
 }
 
 export async function issueView({ cwd, number } = {}) {
-  const gate = await requireForge(cwd);
-  if (!gate.ok) return gate;
-
   const num = Number(number);
-  if (!Number.isFinite(num) || num <= 0) {
+  if (!Number.isSafeInteger(num) || num <= 0) {
     return { ok: false, error: 'An issue number is required' };
   }
-
-  const result = await gh(['issue', 'view', String(num), '--json', ISSUE_FIELDS], gate.cwd);
-  if (result.code !== 0) {
-    return { ok: false, error: processError(result, `Could not read issue #${num}`) };
-  }
-  const issue = normalizeForgeIssue(parseJson(result.stdout, null));
+  const result = await issueBatch({ cwd, numbers: [num] });
+  if (!result.ok) return result;
+  const [issue] = result.issues;
   if (!issue) return { ok: false, error: `Issue #${num} could not be parsed` };
   return { ok: true, issue };
 }
@@ -296,7 +341,7 @@ function looksLikeLabelError(stderr) {
 }
 
 /**
- * @param {{ number: number, title?: unknown, body?: unknown, addLabels?: unknown, removeLabels?: unknown }} input
+ * @param {{ number: number, title?: unknown, body?: unknown, addLabels?: unknown, removeLabels?: unknown, addAssignees?: unknown, removeAssignees?: unknown }} input
  * @returns {string[]}
  */
 export function buildIssueEditArgs(input) {
@@ -311,7 +356,18 @@ export function buildIssueEditArgs(input) {
   for (const name of cleanLabelNames(input.removeLabels)) {
     args.push('--remove-label', name);
   }
+  for (const login of validatedLogins(input.addAssignees)) args.push('--add-assignee', login);
+  for (const login of validatedLogins(input.removeAssignees)) args.push('--remove-assignee', login);
   return args;
+}
+
+function validatedLogins(input) {
+  if (input === undefined) return [];
+  if (!Array.isArray(input) || input.length > 10 ||
+      input.some(login => typeof login !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,99}$/i.test(login))) {
+    throw new Error('Invalid GitHub assignee list');
+  }
+  return cleanLabelNames(input);
 }
 
 // Embedded screenshots routinely exceed Windows' command-line length limit.
@@ -323,7 +379,7 @@ function writeIssue(args, cwd) {
   return gh(command, cwd, undefined, args[index + 1]);
 }
 
-export async function issueCreate({ cwd, title, body, labels } = {}) {
+export async function issueCreate({ cwd, title, body, labels, assignees } = {}) {
   try { validateIssueBody(String(body ?? '')); } catch (err) { return forgeCatch(err, 'Issue body is too large'); }
   const gate = await requireForge(cwd);
   if (!gate.ok) return gate;
@@ -335,6 +391,7 @@ export async function issueCreate({ cwd, title, body, labels } = {}) {
   await ensureRepoLabels(gate.cwd, labelNames);
 
   const base = ['issue', 'create', '--title', cleanTitle, '--body', String(body ?? '')];
+  for (const login of validatedLogins(assignees)) base.push('--assignee', login);
   const args = [...base];
   for (const name of labelNames) {
     args.push('--label', name);
@@ -355,7 +412,7 @@ export async function issueCreate({ cwd, title, body, labels } = {}) {
   return { ok: false, error: processError(result, 'Could not create the issue') };
 }
 
-export async function issueEdit({ cwd, number, title, body, addLabels, removeLabels } = {}) {
+export async function issueEdit({ cwd, number, title, body, addLabels, removeLabels, addAssignees, removeAssignees } = {}) {
   try { if (typeof body === 'string') validateIssueBody(body); } catch (err) { return forgeCatch(err, 'Issue body is too large'); }
   const gate = await requireForge(cwd);
   if (!gate.ok) return gate;
@@ -375,6 +432,7 @@ export async function issueEdit({ cwd, number, title, body, addLabels, removeLab
     body,
     addLabels: toAdd,
     removeLabels: toRemove,
+    addAssignees, removeAssignees,
   });
   if (args.length === 3) return { ok: false, error: 'Nothing to update' };
 
@@ -391,6 +449,7 @@ export async function issueEdit({ cwd, number, title, body, addLabels, removeLab
       body,
       addLabels: [],
       removeLabels: toRemove,
+      addAssignees, removeAssignees,
     });
     if (retryArgs.length > 3) {
       const retry = await writeIssue(retryArgs, gate.cwd);
@@ -443,7 +502,9 @@ export function buildIssueDeleteArgs(number) {
   return ['issue', 'delete', String(number), '--yes'];
 }
 
-export async function issueComment({ cwd, number, body } = {}) {
+const posting = new Map();
+
+export async function issueComment({ cwd, number, body, commentId } = {}) {
   const gate = await requireForge(cwd);
   if (!gate.ok) return gate;
 
@@ -454,9 +515,30 @@ export async function issueComment({ cwd, number, body } = {}) {
   const text = String(body ?? '').trim();
   if (!text) return { ok: false, error: 'A comment body is required' };
 
-  const result = await gh(['issue', 'comment', String(num), '--body', text], gate.cwd);
-  if (result.code !== 0) {
-    return { ok: false, error: processError(result, `Could not comment on issue #${num}`) };
+  if (text.length > MAX_ISSUE_BODY_CHARS) return { ok: false, error: 'GitHub comment exceeds 65,536 characters' };
+  const repo = `${gate.status.hostname}/${gate.status.repo}`;
+  async function send() {
+    const result = await gh(['issue', 'comment', String(num), '--repo', repo, '--body-file', '-'], gate.cwd, undefined, text);
+    if (result.code !== 0) return { ok: false, error: processError(result, `Could not comment on issue #${num}`) };
+    return { ok: true, number: num };
   }
-  return { ok: true, number: num };
+  if (commentId === undefined) return send();
+  if (!/^[\w-]{1,128}$/.test(commentId) || !text.endsWith(`<!-- minnow-comment:v1:${commentId} -->`)) {
+    return { ok: false, error: 'Invalid Minnow comment identifier' };
+  }
+  // A response can be lost after gh succeeds, or a second window can hold
+  // a stale batch. Reconcile with a fresh, complete timeline before any POST.
+  const key = `${repo.toLowerCase()}#${num}:${commentId}`;
+  if (posting.has(key)) return posting.get(key);
+  const request = (async () => {
+    const current = await issueView({ cwd, number: num });
+    if (!current.ok) return current;
+    if (!current.issue.timeline) return { ok: false, error: 'Cannot verify GitHub comment history' };
+    if (current.issue.timeline.some(row => row.body?.trim().endsWith(`<!-- minnow-comment:v1:${commentId} -->`))) {
+      return { ok: true, number: num };
+    }
+    return send();
+  })();
+  posting.set(key, request);
+  try { return await request; } finally { posting.delete(key); }
 }

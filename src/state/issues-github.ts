@@ -12,6 +12,9 @@
 import {
   ISSUES_GITHUB_MODES,
   githubLabelDiff,
+  PROGRESS_LABEL,
+  isProgressLabel,
+  sameLogins,
   githubSyncedSnapshot,
   nextGithubLink,
   normalizeGithubMode,
@@ -28,6 +31,7 @@ import {
   collectIssues,
   findIssueById,
   findIssueProject,
+  getWorkspaceProjectKey,
   restoreGithubIssueProject,
   isIssuesStoreLoaded,
   listIssues,
@@ -37,12 +41,14 @@ import {
   scheduleSaveIssues,
   updateIssue,
 } from './issues-store';
-import { isClosedStatus } from '../issues/taxonomy';
+import { isClosedStatus, statusIdForRole } from '../issues/taxonomy';
 import { getIssuesTaxonomySync, setIssuesTaxonomy } from './issues-taxonomy-store';
+import { emitIssuesChange } from './issues-events';
 import { decodeGithubIssueBody, type GithubIssueMetadata } from '../issues/github-metadata';
 import { encodeWithImages, needsImageBackfill, restoreGithubImages } from '../issues/github-images';
 import { validateParentLink } from '../issues/hierarchy';
 import { issueGithubSlug } from '../issues/repo-scope';
+import { markDelivered, mergeTimeline, nativeBody, pendingComments, timelineKey } from '../issues/github-timeline';
 import { isLocalServerAvailable } from '../tools/config';
 import { getWorkspacePath } from './workspace';
 import { runGithubSyncQueue } from '../issues/github-sync-queue';
@@ -303,7 +309,7 @@ export function localIsClosed(status: string): boolean {
   return isClosedStatus(getIssuesTaxonomySync(), status);
 }
 
-function portableFields(issue: NonNullable<ReturnType<typeof findIssueById>>, scope: IssueForgeScope): SyncFields {
+function portableFields(issue: NonNullable<ReturnType<typeof findIssueById>>, scope: IssueForgeScope, native = true): SyncFields {
   const taxonomy = getIssuesTaxonomySync();
   const type = taxonomy.types.find((row) => row.id === issue.type);
   const priority = taxonomy.priorities.find((row) => row.id === issue.priority);
@@ -323,9 +329,16 @@ function portableFields(issue: NonNullable<ReturnType<typeof findIssueById>>, sc
       ...(status.role ? { role: status.role } : {}), isClosed: Boolean(status.isClosed) },
     project: project ? { id: project.id, name: project.name } : null,
     parent: parentLink?.number ?? null,
-    comments: structuredClone(issue.comments ?? []),
+    comments: (issue.comments ?? []).filter(c => !c.githubSource && !(native && c.githubPosts))
+      .map(({ githubSource, githubPosts, ...comment }) => comment),
   };
-  return { ...githubSyncedSnapshot(issue, localIsClosed(issue.status)), metadata };
+  const local = githubSyncedSnapshot(issue, localIsClosed(issue.status));
+  local.labels = local.labels.filter(label => !isProgressLabel(label));
+  if (!local.closed && status.role === 'in_progress') {
+    local.labels.push(PROGRESS_LABEL);
+    metadata.progressLabel = true;
+  }
+  return { ...local, metadata };
 }
 
 function restoreCategories(metadata: GithubIssueMetadata): void {
@@ -487,7 +500,7 @@ async function runIssueSync(issueId: string, snapshot?: RemoteIssueSnapshot, sig
     for (const target of targets) {
       if (!target.remote) continue;
       try {
-        const local = portableFields(latest, target.scope);
+        const local = portableFields(latest, target.scope, !!target.remote.timeline);
         target.prefersPull = planIssueSync({
           mode, issue: issueForTarget(latest, target.scope),
           isClosed: local.closed, local, remote: target.remote,
@@ -506,6 +519,17 @@ async function runIssueSync(issueId: string, snapshot?: RemoteIssueSnapshot, sig
       if (!current || current.workspacePath !== captured.workspacePath ||
           current.repos !== captured.repos && JSON.stringify(current.repos) !== JSON.stringify(captured.repos)) break;
       const result = await syncIssueTarget(issueId, scope, remote, scopes.length > 1, signal, backfill);
+      if (result.ok && (!remote || remote.timeline)) {
+        try {
+          const posted = await syncDiscussion(issueId, scope, remote);
+          if (posted && result.action !== 'create') result.action = 'push';
+        } catch (err) {
+          // Preserve a successful creation even when publishing its discussion failed.
+          result.ok = false;
+          result.error = userFacingGithubError(err instanceof Error ? err.message : String(err));
+          if (result.action !== 'create') result.action = 'push';
+        }
+      }
       if (result.ok && result.action === 'pull' && scopes.length > 1) {
         // The other snapshots participated in this decision. A failed push
         // must leave the winning revision pending instead of pulling one of
@@ -537,6 +561,38 @@ async function runIssueSync(issueId: string, snapshot?: RemoteIssueSnapshot, sig
   return errors.length ? { ...outcome, ok: false, error: errors.join('\n') } : outcome;
 }
 
+async function syncDiscussion(issueId: string, scope: IssueForgeScope, remote: RemoteIssueSnapshot | null) {
+  const issue = findIssueById(issueId);
+  const link = issue && githubLinkInScope(issue, scope);
+  if (!issue || !link || (remote && remote.number !== link.number)) return false;
+  const source = timelineKey(link);
+  const before = JSON.stringify([issue.comments, issue.activity]);
+  if (remote?.timeline) mergeTimeline(issue, source, remote.timeline);
+  let posted = false;
+  try {
+    for (const comment of pendingComments(issue, source)) {
+      if (getIssuesGithubMode() === 'off') break;
+      const latest = findIssueById(issueId);
+      const target = latest && githubLinkInScope(latest, scope);
+      if (!latest || !target || timelineKey(target) !== source || latest.workspacePath !== scope.cwd) break;
+      if (!pendingComments(latest, source).some(row => row.id === comment.id)) continue;
+      const result = await forge('issueComment', {
+        ...forgeScopeArgs(scope), number: link.number, body: nativeBody(comment), commentId: comment.id,
+      });
+      if (!result.ok) throw new Error(result.error || 'Could not publish GitHub comment');
+      const saved = findIssueById(issueId)?.comments?.find(row => row.id === comment.id);
+      if (saved) markDelivered(saved, source);
+      posted = true;
+    }
+    return posted;
+  } finally {
+    if (posted || before !== JSON.stringify([issue.comments, issue.activity])) {
+      scheduleSaveIssues();
+      emitIssuesChange();
+    }
+  }
+}
+
 function issueForTarget(issue: NonNullable<ReturnType<typeof findIssueById>>, scope: IssueForgeScope) {
   const link = githubLinkInScope(issue, scope);
   return { ...issue, labels: [...issue.labels], github: link && {
@@ -566,7 +622,7 @@ async function syncIssueTarget(issueId: string, scope: IssueForgeScope, remote: 
   // Freeze the sent revision: edits during network calls must remain pending.
   const revision = current.github?.localChangedAt ?? current.updatedAt;
   const issue = issueForTarget(current, scope);
-  const local = portableFields(issue, scope);
+  const local = portableFields(issue, scope, !remote || !!remote.timeline);
   // Keep the original GitHub relation in the payload when the local
   // one-level hierarchy cannot represent it and the user hasn't reparented it.
   if (local.metadata && remoteParentNumber && !parentId && !issue.parentId) {
@@ -593,7 +649,8 @@ async function syncIssueTarget(issueId: string, scope: IssueForgeScope, remote: 
         ...forgeScopeArgs(scope),
         title: issue.title,
         body: await encodeWithImages(issue, issue.description, local.metadata),
-        labels: issue.labels,
+        labels: local.labels,
+        ...(local.assignees?.length ? { assignees: local.assignees } : {}),
       });
       if (!res.ok || !res.number) {
         return {
@@ -620,6 +677,9 @@ async function syncIssueTarget(issueId: string, scope: IssueForgeScope, remote: 
       const res = await pushSyncedFieldsToGithub(issue, number, action.fields, remote, forgeScopeArgs(scope));
       if (!res.ok) return { ok: false, action: 'push', error: res.error };
       const after = await readScopedRemote(number, scope);
+      if (local.assignees && after.assignees && !sameLogins(local.assignees, after.assignees)) {
+        return { ok: false, action: 'push', error: 'GitHub did not accept all assignees. Check repository access.' };
+      }
       writeLink(issueId, number, issue.github?.url ?? '', after.updatedAt, revision, scope);
       return { ok: true, action: 'push', droppedLabels: res.droppedLabels };
     }
@@ -688,6 +748,7 @@ export async function resolveSyncConflict(
 
   const res = await pushSyncedFieldsToGithub(issue, conflict.number, conflict.local, {
     labels: conflict.remote.labels,
+    assignees: conflict.remote.assignees,
     state: conflict.remote.closed ? 'closed' : 'open',
   }, forgeScopeArgs(scope));
   if (!res.ok) return { ok: false, action: 'push', error: res.error };
@@ -706,10 +767,11 @@ async function pushSyncedFieldsToGithub(
   issue: NonNullable<ReturnType<typeof findIssueById>>,
   number: number,
   fields: SyncFields,
-  remote: Pick<RemoteIssueSnapshot, 'labels' | 'state'> | null,
+  remote: Pick<RemoteIssueSnapshot, 'labels' | 'state' | 'assignees'> | null,
   target: { cwd?: string; repo?: string } = {},
 ): Promise<{ ok: boolean; error?: string; droppedLabels?: boolean }> {
   const { add, remove } = githubLabelDiff(fields.labels, remote?.labels ?? []);
+  const owners = fields.assignees && remote?.assignees && githubLabelDiff(fields.assignees, remote.assignees);
   const res = await forge('issueEdit', {
     ...target,
     number,
@@ -717,6 +779,8 @@ async function pushSyncedFieldsToGithub(
     body: await encodeWithImages(issue, fields.body, fields.metadata),
     addLabels: add,
     removeLabels: remove,
+    ...(owners?.add.length ? { addAssignees: owners.add } : {}),
+    ...(owners?.remove.length ? { removeAssignees: owners.remove } : {}),
   });
   if (!res.ok) return { ok: false, error: userFacingGithubError(res.error) };
 
@@ -732,7 +796,11 @@ function applyRemoteToIssue(issueId: string, fields: SyncFields, parentId?: stri
   if (metadata) restoreCategories(metadata);
   const currentStatus = findIssueById(issueId)?.status;
   const metadataStatus = metadata && localIsClosed(metadata.status.id) === fields.closed ? metadata.status.id : undefined;
-  const status = metadataStatus ?? (fields.closed ? statusForClosedRemote()
+  const progress = statusIdForRole(getIssuesTaxonomySync(), 'in_progress');
+  const wasActive = metadata?.progressLabel || (!metadata && progress && currentStatus === progress);
+  const status = !fields.closed && fields.labels.some(isProgressLabel) && progress ? progress
+    : !fields.closed && wasActive ? requireIssueStatusForRole('backlog')
+    : metadataStatus ?? (fields.closed ? statusForClosedRemote()
     : currentStatus && localIsClosed(currentStatus) ? requireIssueStatusForRole('backlog') : currentStatus);
   if (metadata?.project) restoreGithubIssueProject(metadata.project);
   // Pulls must not look like local edits or Auto would push the same fields back.
@@ -741,11 +809,17 @@ function applyRemoteToIssue(issueId: string, fields: SyncFields, parentId?: stri
     {
       title: fields.title,
       description: fields.body,
-      labels: fields.labels,
+      labels: fields.labels.filter(label => !isProgressLabel(label)),
+      ...(fields.assignees ? { githubAssignees: fields.assignees } : {}),
       ...(status ? { status } : {}),
       ...(metadata ? {
         type: metadata.type.id, priority: metadata.priority.id,
-        projectId: metadata.project?.id ?? null, comments: metadata.comments,
+        projectId: metadata.project?.id ?? null,
+        comments: [
+          ...metadata.comments,
+          ...(findIssueById(issueId)?.comments ?? []).filter(c => (c.githubSource || c.githubPosts) &&
+            !metadata.comments.some(other => other.id === c.id)),
+        ],
         parentId: parentId ?? null,
       } : {}),
     },
@@ -799,22 +873,26 @@ async function linkedIssueFinder(scope: IssueForgeScope): Promise<(number: numbe
 
 /** Restore an identity only after its parent is available; never watermark a partial import. */
 function importRemoteIssue(remote: RemoteIssueSnapshot, scope: IssueForgeScope, parentId?: string) {
+  const preferred = `${getWorkspaceProjectKey(scope.cwd)}-${remote.number}`;
+  const free = Number.isSafeInteger(remote.number) && remote.number > 0 && remote.number < Number.MAX_SAFE_INTEGER &&
+    !listIssues().some(row => [row.id, row.legacyBugId].some(id => id?.toUpperCase() === preferred.toUpperCase()));
   const decoded = decodeGithubIssueBody(remote.body);
   if (decoded.metadata) restoreCategories(decoded.metadata);
   const card = addIssue({
     title: remote.title || `GitHub #${remote.number}`,
     description: decoded.body,
-    labels: remote.labels,
+    labels: remote.labels.filter(label => !isProgressLabel(label)),
     workspacePath: scope.cwd,
     ...(scope?.repo ? { repos: [scope.repo] } : {}),
     source: 'github',
     ...(parentId ? { parentId } : {}),
     ...(remote.state === 'closed' && statusForClosedRemote() ? { status: statusForClosedRemote() } : {}),
-  });
+  }, free ? preferred : undefined);
   applyRemoteToIssue(card.id, {
     title: remote.title || `GitHub #${remote.number}`, body: decoded.body,
-    labels: remote.labels, closed: remote.state === 'closed', metadata: decoded.metadata,
+    labels: remote.labels, assignees: remote.assignees, closed: remote.state === 'closed', metadata: decoded.metadata,
   }, parentId);
+  if (remote.timeline) mergeTimeline(card, timelineKey(remote), remote.timeline);
   writeLink(card.id, remote.number, remote.url, remote.updatedAt, undefined, scope);
   return card;
 }

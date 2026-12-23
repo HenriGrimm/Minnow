@@ -14,6 +14,19 @@
 import { normalizeIssueLabelsList } from './label-catalog';
 import { decodeGithubIssueBody, githubMetadataKey, type GithubIssueMetadata } from './github-metadata';
 import type { IssueCard, IssueGitLink, IssueGithubLink } from '../types';
+import { pendingComments, timelineKey, type GithubTimelineItem } from './github-timeline';
+
+export const PROGRESS_LABEL = 'status: in progress';
+export const isProgressLabel = (label: string) => label.toLowerCase() === PROGRESS_LABEL;
+
+export function githubLogins(value: string): string[] {
+  if (/(^|[,\s])@me($|[,\s])/i.test(value)) throw new Error('Enter your GitHub username instead of @me.');
+  const names = value.split(/[,\s]+/).filter(Boolean).map(name => name.replace(/^@/, '').toLowerCase());
+  if (names.length > 10 || names.some(name => !/^[a-z0-9][a-z0-9_-]{0,99}$/.test(name))) {
+    throw new Error('Enter up to 10 GitHub usernames separated by commas.');
+  }
+  return [...new Set(names)].sort();
+}
 
 /** Settings-gated sync mode. */
 export type IssuesGithubMode = 'off' | 'mirror';
@@ -34,6 +47,8 @@ export interface RemoteIssueSnapshot {
   state: string;
   url: string;
   labels: string[];
+  timeline?: GithubTimelineItem[];
+  assignees?: string[];
   updatedAt?: number;
 }
 
@@ -55,6 +70,7 @@ export interface SyncFields {
   body: string;
   closed: boolean;
   labels: string[];
+  assignees?: string[];
   metadata?: GithubIssueMetadata;
   /** Local ids participate in edit detection, but never travel to another machine. */
   localCategory?: string;
@@ -70,7 +86,9 @@ export function githubSyncedSnapshot(
     body: issue.description,
     closed: isClosed,
     labels: [...issue.labels],
-    localCategory: JSON.stringify([issue.type, issue.priority, issue.status, issue.projectId, issue.parentId, issue.comments ?? []]),
+    assignees: issue.githubAssignees?.slice(),
+    localCategory: JSON.stringify([issue.type, issue.priority, issue.status, issue.projectId, issue.parentId,
+      (issue.comments ?? []).filter(c => !c.githubSource).map(({ githubPosts, ...comment }) => comment)]),
   };
 }
 
@@ -85,6 +103,7 @@ function remoteFields(remote: RemoteIssueSnapshot): SyncFields {
     body: decoded.body,
     closed: remote.state === 'closed',
     labels: [...remote.labels],
+    assignees: remote.assignees,
     ...(decoded.metadata ? { metadata: decoded.metadata } : {}),
   };
 }
@@ -98,6 +117,7 @@ export function syncFieldsEqual(a: SyncFields, b: SyncFields): boolean {
     a.title.trim() === b.title.trim() &&
     a.body.trim() === b.body.trim() &&
     a.closed === b.closed &&
+    (!a.assignees || !b.assignees || sameLogins(a.assignees, b.assignees)) &&
     (a.localCategory === undefined || b.localCategory === undefined || a.localCategory === b.localCategory) &&
     (!a.metadata || !b.metadata || githubMetadataKey(a.metadata) === githubMetadataKey(b.metadata)) &&
     localLabels.length === remoteLabels.length &&
@@ -125,9 +145,14 @@ export function githubLabelDiff(
   };
 }
 
-/** True when a local write actually changed GitHub-shaped fields (not rank, assignee, …). */
+export function sameLogins(a: readonly string[], b: readonly string[]): boolean {
+  const { add, remove } = githubLabelDiff(a, b);
+  return !add.length && !remove.length;
+}
+
+/** True when a local write actually changed GitHub-shaped fields. */
 export function githubSyncedFieldsChanged(before: SyncFields, after: SyncFields): boolean {
-  return !syncFieldsEqual(before, after);
+  return !syncFieldsEqual({ ...before, assignees: before.assignees ?? [] }, { ...after, assignees: after.assignees ?? [] });
 }
 
 export interface PlanSyncInput {
@@ -160,6 +185,22 @@ export function planIssueSync(input: PlanSyncInput): SyncAction {
   }
 
   const remoteSide = remoteFields(remote);
+  // GitHub edits to the native label don't rewrite the hidden status. Once
+  // applied, compare against the effective status rather than pulling forever.
+  if (local.metadata && remoteSide.metadata && !remoteSide.closed) {
+    const active = remoteSide.labels.some(isProgressLabel);
+    const role = local.metadata.status.role;
+    if ((active && role === 'in_progress') ||
+        (!active && remoteSide.metadata.progressLabel && role === 'backlog')) {
+      remoteSide.metadata.status = local.metadata.status;
+      if (active) remoteSide.metadata.progressLabel = true;
+      else delete remoteSide.metadata.progressLabel;
+    }
+  }
+  // Legacy links have no ownership baseline. Never interpret that as "remove everyone".
+  if (!local.assignees && remoteSide.assignees?.length && !hasLocalChanged(issue, link)) {
+    return { kind: 'pull', fields: remoteSide };
+  }
   if (syncFieldsEqual(local, remoteSide)) {
     if (local.metadata && !remoteSide.metadata) return { kind: 'push', fields: local };
     return { kind: 'noop', reason: 'Already in sync' };
@@ -193,6 +234,7 @@ export function issueNeedsGithubPush(issue: IssueCard): boolean {
   const link = issue.github;
   if (!link) return false;
   const replicas = issue.githubReplicas ?? [];
+  if ([link, ...replicas].some(copy => pendingComments(issue, timelineKey(copy)).length)) return true;
   const changedAt = link.localChangedAt ?? issue.updatedAt;
   return hasLocalChanged(issue, link) ||
     replicas.some((copy) => changedAt > (copy.localUpdatedAt ?? copy.syncedAt));

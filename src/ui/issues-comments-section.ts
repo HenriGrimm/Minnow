@@ -64,8 +64,10 @@ function absoluteTime(ts: number): string {
 }
 
 function authorLabel(comment: IssueComment): string {
+  if (comment.authorKind === 'agent') {
+    return comment.author?.trim() ? 'Minnow agent · ' + comment.author.trim() : 'Minnow agent';
+  }
   if (comment.author?.trim()) return comment.author.trim();
-  if (comment.authorKind === 'agent') return 'Agent';
   if (comment.authorKind === 'system') return 'Minnow';
   return 'You';
 }
@@ -184,7 +186,7 @@ function commentRow(
   const avatar = document.createElement('span');
   avatar.className = 'issues-comment__avatar';
   avatar.setAttribute('aria-hidden', 'true');
-  avatar.textContent = authorLabel(comment).slice(0, 1).toUpperCase();
+  avatar.textContent = authorLabel(comment).replace(/^@/, '').slice(0, 1).toUpperCase();
   row.appendChild(avatar);
 
   const main = document.createElement('div');
@@ -198,10 +200,11 @@ function commentRow(
   author.textContent = authorLabel(comment);
   head.appendChild(author);
 
-  if (comment.authorKind !== 'user') {
+  if (comment.authorKind !== 'user' || comment.githubSource) {
     const badge = document.createElement('span');
     badge.className = 'issues-comment__badge';
-    badge.textContent = comment.authorKind === 'agent' ? 'agent' : 'system';
+    badge.textContent = comment.githubSource ? 'GitHub' : comment.authorKind === 'agent' ? 'agent' : 'system';
+    if (comment.githubSource) badge.title = comment.githubSource;
     head.appendChild(badge);
   }
 
@@ -237,7 +240,7 @@ function commentRow(
       onChanged();
     })();
   });
-  head.appendChild(remove);
+  if (!comment.githubSource && !comment.githubPosts?.length) head.appendChild(remove);
 
   main.appendChild(head);
   main.appendChild(renderCommentBody(comment.body));

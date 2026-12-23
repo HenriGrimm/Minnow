@@ -903,6 +903,9 @@ export interface HomeIssueRun {
 /** One entry on an issue's comment timeline (appended, never overwritten). */
 export interface IssueComment {
   id: string;
+  /** Native GitHub discussion: inbound origin or per-copy local delivery receipts. */
+  githubSource?: string;
+  githubPosts?: string[];
   authorKind: 'user' | 'agent' | 'system';
   /** Agent id or user label; absent for system entries. */
   author?: string;
@@ -1020,6 +1023,8 @@ export interface IssueCard {
 
   /** Accountable human. Separate from {@link agent} so a run never steals ownership. */
   assignee?: IssueAssignee;
+  /** Explicit GitHub logins. Undefined means ownership hasn't been mapped yet. */
+  githubAssignees?: string[];
   /** Work agent slot and its live state. */
   agent?: IssueAgentRun;
   /** Parent issue id; hierarchy is one level deep by design. */

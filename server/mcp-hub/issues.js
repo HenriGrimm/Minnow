@@ -115,6 +115,7 @@ export async function callIssueHubTool(name, args, workspace) {
       const issue = find(state);
       if (!args.body.trim()) throw new Error('Comment body must not be blank.');
       const comment = { id: randomUUID(), authorKind: 'agent', body: args.body.trim(), author: args.author ?? 'External agent', createdAt: now };
+      if (!comment.body.includes('/api/issues/attachments')) comment.githubPosts = [];
       issue.comments = [...(issue.comments ?? []), comment];
       issue.updatedAt = Math.max(now, issue.updatedAt + 1);
       markSyncedChange(issue);

@@ -412,6 +412,9 @@ export function mountIssueWorkspace(options: MountOptions): { dispose: () => voi
       const row = document.createElement('div');
       row.className = 'issues-work-event';
       row.append(text('strong', entry.kind.replace(/-/g, ' ')), text('time', new Date(entry.at).toLocaleString(), 'issues-work-note'));
+      if (entry.actor || entry.actorKind === 'agent') {
+        row.append(text('span', [entry.actorKind === 'agent' ? 'Minnow agent' : '', entry.actor].filter(Boolean).join(' · '), 'issues-work-note'));
+      }
       if (entry.data) row.append(text('p', Object.entries(entry.data).map(([name, value]) => `${name}: ${value}`).join(' · ')));
       content.append(row);
     }

@@ -92,7 +92,7 @@ import {
   hasGithubSyncConflict,
   registerGithubConflictHost,
 } from './issues-github-section';
-import { gitLinkDuplicatesGithubIssue } from '../issues/github-sync-plan';
+import { githubLogins, gitLinkDuplicatesGithubIssue } from '../issues/github-sync-plan';
 import { githubSyncCaption } from '../issues/github-sync-status';
 import { getIssuesGithubMode } from '../state/issues-github';
 import { createIssueGithubSyncBadge } from './issues-github-badge';
@@ -302,6 +302,7 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
     const el = active as HTMLElement;
     return Boolean(
       el.closest('.issues-detail__title') ||
+        el.closest('.issues-detail__github-owners') ||
         el.closest('.issues-detail__desc-wrap') ||
         el.closest('.mn-editor') ||
         el.closest('.issues-detail__add-code') ||
@@ -877,6 +878,43 @@ export function createIssueDetailController(options?: IssueDetailMountOptions) {
       caption.textContent = label;
       property.append(caption, chip);
       props.appendChild(property);
+    }
+
+    if (issue.github || getIssuesGithubMode() === 'mirror') {
+      const row = document.createElement('label');
+      row.className = 'issues-detail__property';
+      const caption = document.createElement('span');
+      caption.className = 'issues-detail__property-label';
+      caption.textContent = 'GitHub assignees';
+      const owners = document.createElement('input');
+      owners.className = 'issues-detail__prop issues-detail__github-owners';
+      owners.setAttribute('aria-label', 'GitHub assignees');
+      owners.placeholder = '@username';
+      owners.spellcheck = false;
+      owners.autocomplete = 'off';
+      const original = (issue.githubAssignees ?? []).map(name => '@' + name).join(', ');
+      owners.value = original;
+      owners.title = (original ? original + ' · ' : '') + 'Separate GitHub usernames with commas. Clear to unassign on sync.';
+      owners.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.key === 'Escape') owners.value = original;
+        owners.blur();
+      });
+      owners.addEventListener('blur', () => {
+        if (owners.value === original) return;
+        try {
+          const names = githubLogins(owners.value);
+          updateIssue(issue.id, { githubAssignees: names });
+          refreshIssueDetailIfOpen();
+        } catch (error) {
+          owners.value = original;
+          showIssuesToast(error instanceof Error ? error.message : 'Invalid GitHub username', 'error');
+        }
+      });
+      row.append(caption, owners);
+      props.append(row);
     }
 
     const labelsField = createIssuesLabelsField({

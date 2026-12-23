@@ -571,6 +571,12 @@ describe('issues detail display', () => {
     const identity = document.querySelector('.issues-detail__identity');
     assert.ok(identity?.querySelector('.issues-detail__id'));
     assert.equal(identity?.querySelector('.issues-github-sync-badge')?.textContent, 'GitHub · Needs push');
+    assert.equal(identity?.querySelector('.issues-github-reference')?.textContent, '#5');
+    const input = document.querySelector<HTMLInputElement>('[aria-label="GitHub assignees"]')!;
+    input.focus();
+    input.value = '@ada, @sam';
+    input.blur();
+    assert.deepEqual(findIssueById('GET-7')?.githubAssignees, ['ada', 'sam']);
   });
 
   test('Push to GitHub is in the Git toolbar only when mirror is on and unlinked', () => {

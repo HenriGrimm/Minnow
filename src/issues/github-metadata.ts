@@ -10,6 +10,8 @@ export interface GithubIssueMetadata {
   project: { id: string; name: string } | null;
   parent: number | null;
   comments: IssueComment[];
+  /** Distinguish removal of the managed label from a legacy body without one. */
+  progressLabel?: true;
 }
 
 const MARKER = '\n\n<!-- minnow-issue:v1\n';
@@ -81,7 +83,7 @@ function decodeTrailingMetadata(body: string): DecodedBody {
       metadata: {
       version: 1, type: item(raw.type), priority: item(raw.priority), status,
       project: raw.project === null ? null : { id: raw.project.id, name: raw.project.name },
-      parent: raw.parent, comments,
+      parent: raw.parent, comments, ...(raw.progressLabel === true ? { progressLabel: true } : {}),
     } };
   } catch {
     return { body };

@@ -256,6 +256,41 @@ describe('multi-repo GitHub sync', () => {
     assert.equal(remotes.get('backend')?.title, 'Edited on frontend');
   });
 
+  test('native comments use per-repo receipts and never relay remote authors between equal issue numbers', async () => {
+    const original = globalThis.fetch;
+    const bodies = new Map<string, string>();
+    const posted: string[] = [];
+    globalThis.fetch = async (url, init) => {
+      const request = JSON.parse(String(init?.body ?? '{}'));
+      const repo = request.repo;
+      const link = 'https://github.com/acme/' + (repo === 'backend' ? 'api' : 'web') + '/issues/7';
+      if (request.op === 'issueCreate') {
+        bodies.set(repo, request.body);
+        return json({ ok: true, number: 7, url: link });
+      }
+      if (request.op === 'issueView') return json({ ok: true, issue: {
+        number: 7, url: link, body: bodies.get(repo), title: 'T', labels: [], state: 'open',
+        timeline: [{ id: repo, at: 100, kind: 'comment', actor: 'alice', body: repo }],
+      } });
+      if (request.op === 'issueComment') {
+        posted.push(repo + ':' + request.commentId);
+        return json({ ok: true });
+      }
+      return original(url, init);
+    };
+    setIssuesStateForTests({ version: 2, nextId: 2, workspaces: {}, issues: [card({
+      repos: ['backend', 'frontend'],
+      comments: [{ id: 'local', authorKind: 'user', body: 'Ready', createdAt: 10, githubPosts: [] }],
+    })] });
+    assert.equal((await syncIssueWithGithub('ISS-1')).ok, true);
+    setIssuesStateForTests(parseIssuesState(JSON.parse(JSON.stringify({
+      version: 2, nextId: 2, issues: listIssues(), workspaces: {},
+    }))));
+    for (let i = 0; i < 2; i++) assert.equal((await syncIssueWithGithub('ISS-1')).action, 'noop');
+    assert.deepEqual(posted.sort(), ['backend:local', 'frontend:local']);
+    assert.deepEqual(findIssueById('ISS-1')?.comments?.map(c => c.body).sort(), ['Ready', 'backend', 'frontend']);
+  });
+
   test('batch reads go once per repo', async () => {
     setIssuesStateForTests({ version: 2, nextId: 3, workspaces: {}, issues: [
       card({ id: 'ISS-1', github: { number: 1, url: '', repo: 'acme/api', syncedAt: 1 } }),

@@ -1677,6 +1677,11 @@
   background: color-mix(in oklch, var(--mn-accent) 10%, transparent);
 }
 
+.issues-github-reference {
+  font: 500 11px var(--font-mono, monospace);
+  color: var(--mn-fg-muted);
+}
+
 .issues-github-sync-badge {
   display: inline-flex;
   align-items: center;
@@ -2890,6 +2895,12 @@
   .issues-detail__prop:hover .issues-detail__prop-chevron {
     opacity: 0.88;
   }
+}
+
+.issues-detail__props input.issues-detail__github-owners {
+  cursor: text;
+  border-color: var(--mn-border);
+  text-overflow: ellipsis;
 }
 
 .issues-detail__prop:focus-visible {

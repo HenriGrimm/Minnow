@@ -54,6 +54,87 @@ afterEach(() => {
   setIssuesTaxonomyForTests(null);
 });
 
+test('GitHub imports prefer free workspace numbers and retain existing IDs on collisions', async () => {
+  setIssuesStateForTests({ version: 2, nextId: 2, issues: [card()], workspaces: { '/w': { projectKey: 'MIN', nextId: 2 } } });
+  const rows = [42, 1].map(number => ({
+    number, state: 'open', title: 'Incoming', url: 'https://github.com/o/other/issues/' + number,
+    assignees: ['ada', 'Lin'], body: '', labels: ['status: in progress', 'api'], timeline: [],
+  }));
+  const existing = findIssueById('MIN-1')!;
+  delete existing.github;
+  globalThis.fetch = async () => Response.json({ ok: true, issues: rows });
+  assert.equal((await importGithubIssues()).imported, 2);
+  assert.equal(findIssueById('MIN-1'), existing);
+  const mapped = findIssueById('MIN-42')!;
+  assert.equal(mapped.github?.number, 42);
+  assert.equal(mapped.assignee?.label, '@ada, @Lin');
+  assert.equal(mapped.status, 'in_progress');
+  assert.deepEqual(mapped.labels, ['api']);
+  assert.equal(listIssues().find(row => row.github?.number === 1)?.id, 'MIN-43');
+  assert.equal((await importGithubIssues()).imported, 0);
+});
+
+test('assignment and active label round trip; a lost comment receipt never posts twice', async () => {
+  let now = 2000;
+  setIssuesNowForTests(() => now);
+  const remote = {
+    number: 1, title: 'An issue', body: 'Description', state: 'open', labels: [] as string[],
+    url: 'https://github.com/o/r/issues/1', updatedAt: 1000, assignees: ['Ada', 'Lin'],
+    timeline: [
+      { id: 'gh1', kind: 'comment', actor: 'ada', at: 900, body: 'Native comment' },
+      { id: 'gh2', kind: 'assigned', actor: 'lin', at: 950, data: { user: 'ada' } },
+    ],
+  };
+  const writes: any[] = [];
+  globalThis.fetch = async (_url, init) => {
+    const request = JSON.parse(String(init?.body));
+    if (request.op === 'issueView') return Response.json({ ok: true, issue: remote });
+    writes.push(request);
+    if (request.op === 'issueEdit') {
+      remote.body = request.body;
+      remote.labels = remote.labels.filter(name => !request.removeLabels.includes(name)).concat(request.addLabels);
+      remote.assignees = remote.assignees.filter(name => !request.removeAssignees?.includes(name)).concat(request.addAssignees ?? []);
+      remote.updatedAt = now;
+      return Response.json({ ok: true });
+    }
+    if (request.op === 'issueComment') {
+      remote.timeline.push({ id: 'gh3', kind: 'comment', actor: 'owner', at: now, body: request.body });
+      return Response.json({ ok: false, error: 'Lost response' });
+    }
+    throw new Error('Unexpected write');
+  };
+  const sync = () => syncIssueWithGithub('MIN-1');
+  assert.equal((await sync()).action, 'pull');
+  const issue = findIssueById('MIN-1')!;
+  assert.equal(issue.assignee?.id, 'github:Ada');
+  assert.equal(issue.comments?.[0].author, '@ada');
+  assert.equal(issue.activity?.[0].actor, '@lin');
+  now += 100;
+  updateIssue(issue.id, { githubAssignees: ['lin', 'sam'], status: 'in_progress' });
+  addIssueComment(issue.id, { body: 'Reviewed', authorKind: 'agent', author: 'You' });
+  assert.equal((await sync()).ok, false);
+  assert.deepEqual(writes[0].addAssignees, ['sam']);
+  assert.deepEqual(writes[0].removeAssignees, ['Ada']);
+  assert.deepEqual(writes[0].addLabels, ['status: in progress']);
+  assert.doesNotMatch(remote.body, /Reviewed|Native comment|githubPosts/);
+  assert.match(writes[1].body, /^\*\*Minnow agent\*\*\n\nReviewed/);
+  assert.equal((await sync()).action, 'noop');
+  assert.equal(writes.length, 2);
+  assert.equal(issue.comments?.length, 2);
+  assert.equal(issue.activity?.length, 1);
+  assert.deepEqual(issue.comments?.[1].githubPosts, [remote.url]);
+  remote.timeline[0].body = 'Edited';
+  remote.assignees = [];
+  remote.labels = [];
+  remote.updatedAt = now += 100;
+  assert.equal((await sync()).action, 'pull');
+  assert.equal(issue.assignee, undefined);
+  assert.equal(issue.status, 'backlog');
+  assert.equal(issue.comments?.[0].body, 'Edited');
+  assert.equal((await sync()).action, 'noop');
+  assert.equal(writes.length, 2);
+});
+
 test('portable body round trips comments and preserves malformed/future blocks as description', () => {
   const data = metadata();
   const wire = encodeGithubIssueBody('Original\n\n', data);
