@@ -43,19 +43,53 @@ export function updateGraphiteModelsChrome(root: HTMLElement): void {
   const bytes = [...distinct.values()].reduce((sum, item) => sum + (item.sizeBytes ?? 0), 0);
   setCount('settings', bytes > 0 ? formatBytes(bytes) : '');
   nav.querySelector('[data-models-nav="server"]')?.classList.toggle('is-serving', serves.some((serve) => serve.status === 'running'));
-  const meters = nav.querySelector<HTMLElement>('.models-rail-hardware');
-  if (!meters) return;
-  const key = JSON.stringify(hardware && [hardware.gpuVramGb, hardware.totalRamGb, hardware.availableRamGb, hardware.unifiedMemory]);
-  if (meters.dataset.hardware === key) return;
-  meters.dataset.hardware = key;
-  if (!hardware) { meters.replaceChildren(); return; }
-  const usedRam = Math.max(0, hardware.totalRamGb - hardware.availableRamGb);
-  const gb = (value: number) => `${value.toFixed(1)} GiB`;
-  const gpu = hardware.gpuVramGb;
-  const gpuRow = gpu != null
-    ? hardwareRow(hardware.unifiedMemory ? 'Unified memory' : 'GPU memory', gb(gpu))
-    : null;
-  meters.replaceChildren(...(gpuRow ? [gpuRow] : []), hardwareRow('RAM', `${usedRam.toFixed(1)} / ${gb(hardware.totalRamGb)}`, usedRam, hardware.totalRamGb));
+}
+
+interface MemoryUsage {
+  ramTotal: number;
+  ramUsed: number;
+  gpuTotal: number | null;
+  gpuUsed: number | null;
+  shared: boolean;
+}
+
+function usageRow(label: string, used: number | null, total: number): HTMLElement {
+  const value = `${used?.toFixed(1) ?? '—'} / ${total.toFixed(1)} GiB`;
+  return hardwareRow(label, value, used ?? undefined, total);
+}
+
+export function watchModelsMemory(root: HTMLElement): () => void {
+  const meters = root.querySelector<HTMLElement>('.models-rail-hardware');
+  if (!meters) return () => {};
+  const controller = new AbortController();
+  const { signal } = controller;
+  let timer: number;
+  async function sample() {
+    try {
+      if (document.hidden || !root.classList.contains('is-open')) return;
+      const response = await fetch('/api/system/memory-usage', { signal });
+      if (!response.ok) throw new Error('Memory usage unavailable');
+      const usage: MemoryUsage = await response.json();
+      if (signal.aborted) return;
+      const ram = usageRow('RAM', usage.ramUsed, usage.ramTotal);
+      ram.title = 'Physical memory in use, including file cache';
+      if (usage.gpuTotal) {
+        const gpu = usageRow(usage.shared ? 'GPU (shared)' : 'GPU memory', usage.gpuUsed, usage.gpuTotal);
+        if (usage.shared) gpu.title = 'GPU memory is part of system RAM';
+        meters!.replaceChildren(gpu, ram);
+      } else meters!.replaceChildren(ram);
+    } catch {
+      if (!signal.aborted) meters!.replaceChildren();
+    } finally {
+      if (!signal.aborted) timer = window.setTimeout(sample, 5000);
+    }
+  }
+  void sample();
+  return () => {
+    controller.abort();
+    window.clearTimeout(timer);
+    meters.replaceChildren();
+  };
 }
 
 export function mountGraphiteModelsChrome(root: HTMLElement, navigate: (id: ModelsSectionId) => void): void {
