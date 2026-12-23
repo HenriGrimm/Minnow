@@ -43,8 +43,14 @@ export function reloadOnLaunchLink(): void {
   window.addEventListener('hashchange', onHashChange);
 }
 
+/** Another computer's Minnow, shown at this computer's address for it (server/computers/proxy.js). */
+export function isComputerView(): boolean {
+  return /^[0-9a-f]{24}\.minnow\.localhost$/.test(window.location.hostname);
+}
+
 /** A page served by this computer's own desktop listener. */
 export function isLoopbackPage(): boolean {
+  if (isComputerView()) return false;
   const host = window.location.hostname.toLowerCase();
   return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1' || host.endsWith('.localhost');
 }

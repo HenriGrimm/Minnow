@@ -1,0 +1,54 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { freePort } from '../remote/helpers.mjs';
+
+export async function startOtherComputer() {
+  const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-other-')));
+  const port = await freePort();
+  const child = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./other-computer.mjs', import.meta.url))], {
+    env: { ...process.env, MINNOW_HOME: home, MINNOW_LAN_PORT: String(port), NODE_TEST_CONTEXT: '' },
+    stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+  });
+  const waiting = new Map();
+  let next = 0;
+  const ready = new Promise((resolve, reject) => {
+    child.once('exit', code => reject(new Error(`The other computer exited with ${code}`)));
+    child.on('message', message => {
+      if (message.ready) { resolve(); return; }
+      const { settle, fail } = waiting.get(message.id);
+      waiting.delete(message.id);
+      if (message.error) fail(new Error(message.error)); else settle(message.result);
+    });
+  });
+  await ready;
+  const call = (command, input) => new Promise((settle, fail) => {
+    const id = ++next;
+    waiting.set(id, { settle, fail });
+    child.send({ id, command, input });
+  });
+  return {
+    home, port, call, origin: `http://127.0.0.1:${port}`,
+    async connectLink() { return `http://127.0.0.1:${port}/connect#t=${(await call('session')).ticket}`; },
+    async stop() {
+      if (child.exitCode === null && child.signalCode === null) {
+        const exited = new Promise(resolve => child.once('exit', resolve));
+        await call('stop').catch(() => {});
+        await exited;
+      }
+      await fs.rm(home, { recursive: true, force: true });
+    },
+  };
+}
+
+export async function until(check, what, timeoutMs = 15_000) {
+  const end = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}`);
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}

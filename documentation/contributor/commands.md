@@ -20,6 +20,7 @@ For UI key bindings (composer, editor, file tree, terminal), see [Keyboard short
 | `npm run preview` | `vite preview` of the production build (no tool API). |
 | `npm run package` | Build + Electron build + **electron-builder** installer → `release/pkg` (Windows NSIS, macOS dmg/zip, plus `latest.yml` auto-update feed metadata; never uploads — see [releasing](../maintainer/releasing.md)). |
 | `npm run package:win` / `package:mac` / `package:linux` | Package a single platform. On Windows/macOS, **AppImage** needs Docker — use `npm run package:linux:docker`. `package:win` / `package:linux` run `sandbox:ensure-helper` first (Linux ELF for Landlock; WSL build on Windows). |
+| `npm run package:server` | Package `minnow serve` for Linux with its own Node → `release/server/Minnow-Server-<version>-linux-<arch>.tar.gz`. Run it on a fresh `npm ci`: electron-builder rebuilds native packages for Electron in place, and the script stops if SQLite does not load in Node. `--no-build` (on `scripts/package-server.mjs`) reuses existing build output. |
 | `npm run package:dir` | Same, unpacked directory (`--dir`). |
 | `node scripts/verify-packaged-agent-conversations.mjs --app-dir <unpacked-app-directory>` | Check the supplied app's ASAR runtime, native SQLite, canonical transcript, archive, composer bundle, prompt assets, manual assets and shutdown using a temporary home. Makes no inference calls. A missing app or incomplete receipt fails the check. |
 | `npm run package:clean` | Remove previous unpacked applications from `release/pkg/` and the legacy `release/win-unpacked/` directory. Packaging and cleanup check for apps running from these output folders and ask you to close the affected copy. |
@@ -45,6 +46,8 @@ For UI key bindings (composer, editor, file tree, terminal), see [Keyboard short
 | Command | What it does | Needs |
 |---------|--------------|-------|
 | `minnow run` | One agent turn through the server chat engine, without the SPA | A running Minnow (`npm start`) or `--start-server`; `tsx` from the checkout's dependencies |
+| `minnow serve` | One Minnow host without a window, plus `--install` / `--uninstall` for a systemd user service | The built app (`dist/`, `electron/dist/`, `dist-headless/`) |
+| `minnow link` / `minnow status` | Ask the running Minnow for a connect link or its addresses | The running host and its `session-token` |
 | `minnow backup` / `minnow restore` | The backup engine, run directly against the Minnow home | Plain Node and the checkout's dependencies; no server |
 | `minnow mcp` | A stdio MCP bridge for another agent | A running Minnow. See [MCP hub setup](../manual/extend/mcp-hub.md) |
 

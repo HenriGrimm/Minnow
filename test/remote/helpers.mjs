@@ -20,6 +20,7 @@ import { initNetworkAccess, setActiveNetworkAccess } from '../../server/network/
 import { createAuthMiddleware, createRemoteResponseHeadersMiddleware } from '../../server/runtime/auth-middleware.js';
 import { createAuthRoutesMiddleware } from '../../server/auth/routes.js';
 import { createRemoteMiddleware } from '../../server/remote/middleware.js';
+import { createComputersMiddleware } from '../../server/computers/routes.js';
 import { createSpaAuthHtmlMiddleware } from '../../server/runtime/spa-auth-html.js';
 
 export function resetRemoteState() {
@@ -62,6 +63,7 @@ export async function createTestApp(home) {
   app.use(createAuthMiddleware());
   app.use(createAuthRoutesMiddleware());
   app.use(createRemoteMiddleware());
+  app.use(createComputersMiddleware());
   app.use((req, res, next) => {
     if (req.url?.startsWith('/api/echo')) {
       res.setHeader('Content-Type', 'application/json');

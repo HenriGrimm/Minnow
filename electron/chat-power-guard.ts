@@ -1,8 +1,8 @@
 import type { PowerSaveBlocker, WebContents } from 'electron';
 
-/** Share one system sleep blocker across all renderers with active chats. */
+/** Share one system sleep blocker across renderers with active chats and the backend's own claims. */
 export function createChatPowerGuard(powerSaveBlocker: Pick<PowerSaveBlocker, 'start' | 'stop' | 'isStarted'>) {
-  const activeRenderers = new Set<number>();
+  const activeRenderers = new Set<number | string>();
   let blockerId: number | null = null;
 
   function sync(): void {
@@ -19,7 +19,7 @@ export function createChatPowerGuard(powerSaveBlocker: Pick<PowerSaveBlocker, 's
   }
 
   return {
-    setActive(rendererId: number, active: boolean): void {
+    setActive(rendererId: number | string, active: boolean): void {
       if (active) activeRenderers.add(rendererId);
       else activeRenderers.delete(rendererId);
       sync();
@@ -28,6 +28,32 @@ export function createChatPowerGuard(powerSaveBlocker: Pick<PowerSaveBlocker, 's
       activeRenderers.clear();
       sync();
     },
+  };
+}
+
+export interface BackendPowerDemand { chatRunning: boolean; stayAwake: boolean }
+
+/** Read the backend's `power` message; anything malformed claims nothing. */
+export function readBackendPowerDemand(message: unknown): BackendPowerDemand | null {
+  if (!message || typeof message !== 'object' || (message as { type?: unknown }).type !== 'power') return null;
+  const { chatRunning, stayAwake } = message as Record<string, unknown>;
+  return { chatRunning: chatRunning === true, stayAwake: stayAwake === true };
+}
+
+/**
+ * Chats started from another device run with no window open, so the backend
+ * claims for them. Staying awake for other computers holds only on mains power.
+ */
+export function createBackendPowerClaims(guard: Pick<ReturnType<typeof createChatPowerGuard>, 'setActive'>, onBattery: () => boolean) {
+  let demand: BackendPowerDemand = { chatRunning: false, stayAwake: false };
+  const sync = (): void => {
+    guard.setActive('backend-chats', demand.chatRunning);
+    guard.setActive('other-computers', demand.stayAwake && !onBattery());
+  };
+  return {
+    update(next: BackendPowerDemand): void { demand = next; sync(); },
+    powerSourceChanged: sync,
+    release(): void { demand = { chatRunning: false, stayAwake: false }; sync(); },
   };
 }
 

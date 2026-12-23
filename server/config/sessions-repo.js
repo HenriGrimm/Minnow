@@ -275,6 +275,8 @@ function getReadStmts(db) {
       json_extract(meta_json,'$.worktreeEnabled') AS enabled,
       json_extract(meta_json,'$.worktreeSetupRequired') AS required,
       json_extract(meta_json,'$.chatWorktreeManaged') AS owned,
+      json_extract(meta_json,'$.movedTo') AS moved_to,
+      json_extract(meta_json,'$.movedFrom') AS moved_from,
       json_extract(meta_json,'$.todos') AS todos,
       json_extract(meta_json,'$.todosUpdatedAt') AS todos_updated_at
       FROM chat_conversation_state WHERE chat_id=?`),
@@ -376,6 +378,7 @@ function stitchChat(row, children) {
   if (agentConversation) chat.agentConversation = agentConversation;
   // The Lead role and "started by the Lead" are server-owned rows too.
   delete chat.lead; delete chat.startedByLead;
+  delete chat.movedTo; delete chat.movedFrom;
   Object.assign(chat, readChatLeadProjection(db, row.id));
   if (isManagedConversation(db, row.id)) {
     chat.chatCommandVersion = 1;
@@ -388,6 +391,10 @@ function stitchChat(row, children) {
     })) {
       if (value === 1) chat[field] = true;
       else if (value === 0) chat[field] = false;
+    }
+    for (const [field, value] of [['movedTo', flags?.moved_to], ['movedFrom', flags?.moved_from]]) {
+      const moved = parseJson(value, null);
+      if (moved) chat[field] = moved;
     }
     // todo_write saves the checklist in the conversation state, as chat frames
     // read it. Project it so a sessions refresh cannot drop a live checklist
@@ -1795,6 +1802,56 @@ export function patchSessionState(delta, { db: suppliedDb, deferDeleteCleanup = 
   });
   tx();
   return { ok: true, applied, revision, ...(Object.keys(chatPresentationRevisions).length ? { chatPresentationRevisions } : {}) };
+}
+
+/**
+ * Save settings on a chat the server engine has not adopted yet, without a
+ * window. `reasoningEffort: null` returns to the model's own default.
+ * Returns the changed fields in the shape a live chat frame carries, where null
+ * clears a field, or null when the chat is gone.
+ *
+ * @param {string} chatId
+ * @param {{ name?: string, pinned?: boolean, archived?: boolean, modeId?: string, cliFastMode?: boolean,
+ *   selection?: { providerId?: string, modelId: string, reasoningEffort: string | null } }} patch
+ * @returns {Record<string, unknown> | null}
+ */
+export function configureUnstartedChat(chatId, patch) {
+  const db = getSessionsDb();
+  return db.transaction(() => {
+    const row = db.prepare('SELECT name,provider_id,model_id,mode_id,updated_at,meta_json FROM chats WHERE id = ?').get(chatId);
+    if (!row) return null;
+    if (isManagedConversation(db, chatId)) throw new ChatContractError('stale_revision', 'This chat has started. Reload Minnow before changing it.');
+    const meta = parseJson(row.meta_json, {}) ?? {};
+    const next = { name: row.name, providerId: row.provider_id, modelId: row.model_id, modeId: row.mode_id };
+    /** @type {Record<string, unknown>} */
+    const fields = {};
+    const setMeta = (key, value) => {
+      if (value === null) delete meta[key];
+      else meta[key] = value;
+      fields[key] = value;
+    };
+    if (patch.name?.trim()) fields.name = next.name = patch.name.trim();
+    if (patch.modeId !== undefined) fields.modeId = next.modeId = patch.modeId;
+    if (patch.pinned !== undefined) setMeta('pinnedAt', patch.pinned ? meta.pinnedAt || Date.now() : null);
+    if (patch.archived !== undefined) setMeta('archivedAt', patch.archived ? meta.archivedAt || Date.now() : null);
+    if (patch.selection) {
+      const providerId = patch.selection.providerId ?? '';
+      const { modelId, reasoningEffort } = patch.selection;
+      if (providerId !== (next.providerId ?? '') || modelId !== next.modelId) setMeta('cliFastMode', null);
+      Object.assign(next, { providerId, modelId });
+      Object.assign(fields, { providerId: providerId || null, modelId });
+      if (!meta.lead) setMeta('reasoningEffort', reasoningEffort);
+    }
+    if (patch.cliFastMode !== undefined) setMeta('cliFastMode', patch.cliFastMode);
+    // Pin and archive are list placement, not activity: they keep the chat's slot.
+    const edited = Object.keys(fields).some((key) => key !== 'pinnedAt' && key !== 'archivedAt');
+    const updatedAt = edited ? Date.now() : row.updated_at;
+    if (edited) fields.updatedAt = updatedAt;
+    db.prepare('UPDATE chats SET name=?,provider_id=?,model_id=?,mode_id=?,updated_at=?,meta_json=? WHERE id=?')
+      .run(next.name, next.providerId, next.modelId, next.modeId, updatedAt, JSON.stringify(meta), chatId);
+    stampChatRevisions(db, [chatId], bumpSessionRevision(db));
+    return fields;
+  })();
 }
 
 /**

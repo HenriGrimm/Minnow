@@ -22,7 +22,7 @@ const SECTION_SEARCH_ALIASES: Partial<
   terminal: ['shell', 'powershell', 'bash', 'command', 'console'],
   backups: ['backup', 'restore', 'export', 'import'],
   access: ['privacy', 'filesystem', 'disk access', 'shell sandbox', 'permissions', 'let agents edit files', 'allow file editing', 'approval'],
-  devices: ['phone', 'tablet', 'iphone', 'ipad', 'android', 'network', 'lan', 'wifi', 'remote', 'tailscale', 'anywhere', 'qr', 'pair'],
+  devices: ['phone', 'tablet', 'iphone', 'ipad', 'android', 'network', 'lan', 'wifi', 'remote', 'tailscale', 'anywhere', 'qr', 'pair', 'computer', 'server'],
   updates: ['update', 'version', 'upgrade', 'restart', 'engine', 'MLX', 'llama.cpp'],
   notifications: ['notifications', 'bell', 'sound', 'alert', 'background chat', 'menubar'],
   diagnostics: ['health', 'errors', 'logs', 'crash', 'report', 'subsystem', 'issues', 'auto-file'],

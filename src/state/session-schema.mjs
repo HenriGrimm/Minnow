@@ -1370,6 +1370,16 @@ export function normalizeChatRow(raw) {
   if (row.lead && typeof row.lead === 'object' && row.lead.version === 1 && typeof row.lead.projectId === 'string' && row.lead.projectId) {
     out.lead = { version: 1, projectId: row.lead.projectId };
   }
+  // Where a chat continues, or came from, is the server's record too.
+  const { movedTo, movedFrom } = row;
+  const isPlace = value => value && typeof value === 'object' && typeof value.name === 'string' &&
+    typeof value.computerId === 'string' && validateChatId(value.chatId).ok;
+  if (isPlace(movedTo)) {
+    out.movedTo = { computerId: movedTo.computerId, name: movedTo.name, chatId: movedTo.chatId, at: Number(movedTo.at) || 0 };
+  }
+  if (isPlace(movedFrom)) {
+    out.movedFrom = { computerId: movedFrom.computerId, name: movedFrom.name, chatId: movedFrom.chatId, path: String(movedFrom.path ?? '') };
+  }
   if (typeof row.startedByLead === 'string' && validateChatId(row.startedByLead).ok) out.startedByLead = row.startedByLead;
   if (row.chatCommandVersion === 1) {
     out.chatCommandVersion = 1;

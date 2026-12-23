@@ -8,6 +8,7 @@ import os from 'node:os';
 import {
   buildNetworkUrls,
   listLanAddresses,
+  pickPrivateAddress,
   rankLanAddress,
 } from '../../server/system/network.js';
 
@@ -64,4 +65,11 @@ describe('buildNetworkUrls', () => {
       mockInterfaces.mock.restore();
     }
   });
+});
+
+test('a server never answers on a public address', () => {
+  assert.equal(pickPrivateAddress(['203.0.113.9', '10.0.0.5']), '10.0.0.5');
+  assert.equal(pickPrivateAddress(['172.20.1.1']), '172.20.1.1');
+  assert.equal(pickPrivateAddress(['203.0.113.9', '172.32.0.1', '192.0.2.2']), '');
+  assert.equal(pickPrivateAddress([]), '');
 });

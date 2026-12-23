@@ -173,9 +173,46 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  server-package:
+    name: package Linux server
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      # This Node ships in the package, so it must match the native packages npm installs.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/minnow-tailnet/go.mod
+          cache-dependency-path: tools/minnow-tailnet/go.sum
+
+      - name: Set release version
+        run: npm version "${{ needs.prepare.outputs.version }}" --no-git-tag-version --allow-same-version
+
+      - name: Build package
+        run: npm run package:server
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-package-server
+          path: release/server/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: create version release
-    needs: [prepare, package]
+    needs: [prepare, package, server-package]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

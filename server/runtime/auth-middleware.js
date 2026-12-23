@@ -28,7 +28,7 @@ function sendJson(res, status, payload) {
  * @param {string} pathname
  */
 export function isPairingBootstrapRoute(method, pathname) {
-  if (method === 'POST' && (pathname === '/api/auth/claim' || pathname === '/api/auth/requests')) return true;
+  if (method === 'POST' && (pathname === '/api/auth/claim' || pathname === '/api/auth/computer-proof' || pathname === '/api/auth/requests')) return true;
   // A desktop browser tab trading its single-use launch ticket (loopback only, checked by the route).
   if (method === 'POST' && pathname === '/api/auth/host-launch') return true;
   if (method !== 'GET') return false;

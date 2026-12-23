@@ -17,6 +17,8 @@ import { fillProducerLogo } from './agent-model-mark';
 import { createIcon } from './icon';
 import { setAttributeIfChanged } from './dom-write';
 
+export interface RemoteAttention { key: string; title: string; place: string; open: () => void }
+
 export interface NeedsYouHooks {
   /** Repaint the sidebar once requests load or an answer lands. */
   rerender: () => void;
@@ -240,11 +242,24 @@ function confirmationLine(id: string, item: Confirmation): HTMLElement {
   return line;
 }
 
+/** A chat on another computer: it is answered there, so the card only opens it. */
+function remoteCard(item: RemoteAttention): HTMLElement {
+  const card = el('article', 'needs-you-card');
+  card.dataset.remoteKey = item.key;
+  card.setAttribute('aria-label', `${item.title}, ${item.place}`);
+  const row = el('div', 'needs-you-card__head');
+  row.append(createIcon('deviceDesktop', { size: 13 }), el('span', 'needs-you-card__chat', item.title));
+  const actions = el('div', 'needs-you-card__actions');
+  actions.append(action('Open chat', 'needs-you-card__primary', item.open));
+  card.append(row, el('p', 'needs-you-card__sub', `Waiting for you in ${item.place}`), actions);
+  return card;
+}
+
 /**
  * Rebuild the section in place. Cards are kept by request id, so a reply being
  * typed survives the sidebar repainting around it.
  */
-export function syncSidebarNeedsYou(section: HTMLElement, chats: readonly Chat[], hooks: NeedsYouHooks): void {
+export function syncSidebarNeedsYou(section: HTMLElement, chats: readonly Chat[], hooks: NeedsYouHooks, remote: readonly RemoteAttention[] = []): void {
   const nodes: HTMLElement[] = [];
   const live = new Set<string>();
   let openCount = 0;
@@ -270,6 +285,14 @@ export function syncSidebarNeedsYou(section: HTMLElement, chats: readonly Chat[]
       if (error) error.textContent = errors.get(request.requestId) ?? '';
       nodes.push(card);
     }
+  }
+  for (const item of remote) {
+    const id = `${item.key}:${item.title}:${item.place}`;
+    openCount++;
+    live.add(id);
+    let card = cards.get(id);
+    if (!card) { card = remoteCard(item); cards.set(id, card); }
+    nodes.push(card);
   }
   for (const id of cards.keys()) if (!live.has(id)) cards.delete(id);
   const now = Date.now();

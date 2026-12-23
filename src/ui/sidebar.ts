@@ -30,6 +30,9 @@ import { agentMarkStateFromLabel, fillProducerLogo, type AgentMarkState } from '
 import { chatGitState, initSidebarGitState, isChatWorkFinished, subscribeSidebarGitState, syncChatGitState } from './sidebar-git-state';
 import { automationSidebarRows, takeAutomationsGroup } from './sidebar-automations';
 import { syncSidebarNeedsYou } from './sidebar-needs-you';
+import { getComputers, subscribeComputers } from '../api/computers';
+import { continueOnItems } from './computers/move-chat';
+import { computersNeedingYou, takeComputersSection } from './computers/sidebar-computers';
 import { formatWorkDuration } from '../chat/transcript-turns';
 import { isChatAppForeground } from './chat-mount';
 import { teardownCodeBrainMapBeforeChatPaint } from './code-brain-map';
@@ -373,6 +376,20 @@ function syncChatItemPin(row: HTMLElement, chat: Chat): void {
  * Right edge of a row: git state, then a hover action — Archive in Working,
  * Restore in Archive. Agents archive with their parent, so their rows get none.
  */
+/** The copy that stayed behind says where the chat went, so it is not mistaken for the live one. */
+function syncChatItemMoved(row: HTMLElement, chat: Chat): void {
+  const place = chat.movedTo?.name;
+  let mark = row.querySelector<HTMLElement>('.chat-item-moved');
+  row.classList.toggle('chat-item-row--moved', Boolean(place));
+  if (!place) { mark?.remove(); return; }
+  if (!mark) {
+    mark = document.createElement('span');
+    mark.className = 'chat-item-moved';
+    row.querySelector('.chat-item-name')?.after(mark);
+  }
+  mark.textContent = `on ${place}`;
+}
+
 function syncChatItemTrailing(row: HTMLElement, chat: Chat): void {
   syncChatItemLogo(row, chat);
   const titleRow = row.querySelector<HTMLElement>('.chat-item-title-row');
@@ -652,6 +669,7 @@ function buildChatRow(
   row.appendChild(head);
   syncChatItemPin(row, chat);
   syncChatItemLeadMark(row, chat);
+  syncChatItemMoved(row, chat);
   syncChatItemTrailing(row, chat);
   row.dataset.rowLayout = inGroup ? 'group' : 'flat';
   syncChatItemWorktreeIcon(row, chat);
@@ -851,6 +869,7 @@ export function initChatSidebarInteractions(): void {
 
   // Fresh git facts repaint the chat rows.
   subscribeSidebarGitState(scheduleRenderSidebar);
+  subscribeComputers(scheduleRenderSidebar);
   initSidebarGitState({ others: deck.otherListedWorkspaces, subscribe: deck.subscribeWorkspacePreferences });
 }
 
@@ -917,6 +936,7 @@ function syncChatRow(
   syncChatItemWorktreeIcon(row, chat);
   syncChatItemPin(row, chat);
   syncChatItemLeadMark(row, chat);
+  syncChatItemMoved(row, chat);
 
   syncChatItemTrailing(row, chat);
 }
@@ -1460,7 +1480,7 @@ export function renderSidebar(): void {
         await focusManagedChatRequest(chatId, requestId);
       });
     },
-  });
+  }, computersNeedingYou(getComputers()));
   desired.push(needsYou);
 
   // Automations keep their runs out of this list; one collapsed row per automation links to its hub.
@@ -1565,6 +1585,7 @@ export function renderSidebar(): void {
   if (!combined && desired.length === 3 && needsYou.hidden && automations.hidden) {
     desired.push(existingEmpty?.dataset.chatView === 'working' ? existingEmpty : buildChatListEmptyState());
   }
+  desired.push(takeComputersSection(list, getComputers(), scheduleRenderSidebar));
 
   reconcileChildren(list, desired);
   syncChatItemDotsInDom();
@@ -1816,6 +1837,12 @@ export function showChatItemContextMenu(
     void navigator.clipboard.writeText(url.href).then(() => showToast('Chat link copied'), () => showToast('Could not copy this chat link', 'error'));
   });
   menu.append(linkItem);
+  for (const entry of continueOnItems(chat, getComputers())) {
+    const item = document.createElement('button');
+    item.type = 'button'; item.textContent = entry.label;
+    item.addEventListener('click', () => { closeMenu(); void entry.onSelect(); });
+    menu.append(item);
+  }
   if (chat.agentConversation?.parentChatId) {
     const parentItem = document.createElement('button');
     parentItem.type = 'button'; parentItem.textContent = 'Open parent';
