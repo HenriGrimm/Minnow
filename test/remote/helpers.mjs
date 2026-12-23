@@ -46,7 +46,8 @@ export async function useScratchHome(prefix = 'minnow-remote') {
       resetRemoteState();
       setActiveNetworkAccess('local');
       delete process.env.MINNOW_HOME;
-      await fs.rm(home, { recursive: true, force: true });
+      // Windows keeps a folder locked until the processes started there have ended.
+      await fs.rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     },
   };
 }
