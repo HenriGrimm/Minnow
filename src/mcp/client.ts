@@ -12,6 +12,7 @@ export type McpServerSummary = {
   builtin: boolean;
   enabled: boolean;
   connected: boolean;
+  dormant?: boolean;
   authorizationUrl?: string;
   error?: string;
 };

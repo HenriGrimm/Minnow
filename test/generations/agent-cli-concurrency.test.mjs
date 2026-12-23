@@ -10,7 +10,7 @@ import { pumpAgentCliUpstream } from '../../server/generations/agent-cli/pump.js
 import { __setAgentCliSessionMocksForTests, __resetAgentCliSessionMocksForTests } from '../../server/generations/agent-cli/session.js';
 import { __setCodexInvocationForTests, shutdownCodexSessions } from '../../server/generations/codex-app-server/manager.js';
 import { getAgentCliOutput } from '../../server/generations/agent-cli/output.js';
-import { CLI_IDLE_LIMIT, createCliSessionPool, disposeCliSessions } from '../../server/generations/agent-cli/lifecycle.js';
+import { CLI_PROCESS_HEADROOM, createCliSessionPool, disposeCliSessions } from '../../server/generations/agent-cli/lifecycle.js';
 
 const codexFixture = fileURLToPath(new URL('../fixtures/fake-codex-conversation.mjs', import.meta.url));
 const cliFixture = fileURLToPath(new URL('../fixtures/fake-agent-cli.mjs', import.meta.url));
@@ -88,7 +88,7 @@ for (const kind of ['codex', 'claude', 'cursor']) test(`${kind} starts another c
 test('preparing sessions count against the shared native process ceiling', async () => {
   const providerId = 'preparing-process-ceiling';
   const pending = createCliSessionPool('concurrency-pending', new Set(), async () => { throw new Error('Pending tool handoffs cannot be evicted.'); });
-  for (let i = 0; i < CLI_IDLE_LIMIT + 1; i++) pending.set(`pending-${i}`, { key: `pending-${i}`, providerId, waiting: true });
+  for (let i = 0; i < CLI_PROCESS_HEADROOM + 1; i++) pending.set(`pending-${i}`, { key: `pending-${i}`, providerId, waiting: true });
   let releaseFirst, preparing = false;
   const gate = new Promise(resolve => { releaseFirst = resolve; });
   __setAgentCliSessionMocksForTests({ prepareInvocation: async input => {

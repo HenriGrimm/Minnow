@@ -40,7 +40,7 @@ const problems: { code: string }[] = [];
 let spoken = 0;
 
 mock.module('../../src/voice/input.ts', {
-  namedExports: { ListenSession: FakeListen, ListenFailure: FakeFailure, warmVoiceEngine: () => undefined },
+  namedExports: { ListenSession: FakeListen, ListenFailure: FakeFailure, warmVoiceEngine: () => assert.fail('unexpected voice warmup') },
 });
 mock.module('../../src/voice/config.ts', {
   namedExports: {
@@ -129,6 +129,8 @@ test('the shortcut is Mod+Shift+D on any layout, and nothing near it', () => {
 });
 
 test('a click dictates into the composer and a second click keeps the words', async () => {
+  mic().dispatchEvent(new Event('pointerenter'));
+  assert.equal(FakeListen.all.length, 0);
   input.value = 'Fix ';
   input.setSelectionRange(4, 4);
   mic().click();

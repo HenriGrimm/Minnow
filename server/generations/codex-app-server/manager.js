@@ -11,7 +11,7 @@ import { registerCodexDisposal } from './lifecycle.js';
 import { admitAgentCli } from '../agent-cli/admission.js';
 import { beginAgentCliOutput, appendAgentCliOutput, endAgentCliOutput, updateAgentCliSessionOutput } from '../agent-cli/output.js';
 import { retainCliSession, reserveCliProcess, createCliSessionPool, lockCliChat } from '../agent-cli/lifecycle.js';
-import { cliCacheDir, cliHash, cliScreenshotPrefixHash, checkpointMatches, readCliCheckpoint, queueCliCheckpoint, removeCliCache } from '../agent-cli/checkpoints.js';
+import { cliCacheDir, cliHash, cliHistoryReceipt, checkpointMatches, readCliCheckpoint, queueCliCheckpoint, removeCliCache } from '../agent-cli/checkpoints.js';
 import { cliAccountIdentity } from '../agent-cli/auth-identity.js';
 import { CLI_QUESTION_HANDOFF_MS } from '../agent-cli/tool-wait.js';
 import { codexUserInput } from './conversation.js';
@@ -124,7 +124,7 @@ export async function createCodexSession({ key, state, candidate, runtime, ident
   // its replacement creates files at the same durable path.
   await Promise.all([...closingProcesses].filter(row => row.key === key).map(row => row.closing));
   const session = { key, chatId: state.chatId, providerId: candidate.providerId, workspace: identity.workspace,
-    signature: prepared.signature, accepted: prepared.canonical, prepared, closed: false,
+    signature: prepared.signature, accepted: null, closed: false,
     active: true, waiting: false, pending: new Map(), handed: [], buffered: [], usage: {}, allocated: {},
     turnId: null, threadId: null, clean: false, method: 'new', nativeExecution, nativePolicy,
     tools: new Map(prepared.tools.map(tool => [tool.name, tool])) };
@@ -255,7 +255,7 @@ export async function createCodexSession({ key, state, candidate, runtime, ident
       const resumed = await session.rpc.request('thread/resume', { ...startParams, threadId: session.saved.nativeId }, { signal });
       session.threadId = resumed.thread.id;
       if (session.threadId !== session.saved.nativeId) throw new Error('Codex resumed an unexpected thread.');
-      session.accepted = prepared.canonical.slice(0, session.saved.acceptedCount);
+      session.accepted = cliHistoryReceipt(prepared.canonical.slice(0, session.saved.acceptedCount), !nativePolicy);
       if (nativePolicy && session.saved.nativeHandoff) restoreNativeHandoff(session, session.saved.nativeHandoff);
       else session.restoredInput = prepared.canonical.slice(session.saved.acceptedCount).flatMap(codexUserInput);
       session.allocated = session.saved.usageBaseline ?? {}; session.usage = { ...session.allocated }; session.method = 'resumed';
@@ -277,7 +277,7 @@ export async function createCodexSession({ key, state, candidate, runtime, ident
     return session;
   } catch (error) { await closeCodexSession(session); throw error; }
 }
-export function retainCodexSession(session, deadlineMs = 300_000) {
+export function retainCodexSession(session, deadlineMs) {
   session.active = false;
   updateAgentCliSessionOutput(session.capture, { sessionState: session.waiting ? 'awaiting-tools' : 'idle', restartResumeSupported: session.clean });
   retainCliSession(session, sessions, closeCodexSession, deadlineMs);
@@ -321,8 +321,8 @@ export function checkpointCodexSession(session) {
     }
     const hashAt = performance.now();
     const nativeDigest = clean ? cliHash(read.thread.turns) : null;
-    const acceptedHash = cliHash(session.accepted);
-    const acceptedScreenshotHash = clean && !session.nativePolicy ? cliScreenshotPrefixHash(session.accepted) : undefined;
+    const acceptedHash = session.accepted.hash;
+    const acceptedScreenshotHash = clean && !session.nativePolicy ? session.accepted.screenshotHash : undefined;
     timings.checkpoint_history_hash_ms = performance.now() - hashAt;
     const writeAt = performance.now();
     await queueCliCheckpoint(session, { providerId: session.providerId, chatId: session.chatId, workspace: session.workspace,

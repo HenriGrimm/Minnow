@@ -4,12 +4,13 @@
  */
 
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, beforeEach, test } from 'node:test';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
 import { __test } from '../../server/voice/hub.js';
-import { voiceEngine } from '../../server/voice/engine-host.js';
+import { EngineHost, voiceEngine } from '../../server/voice/engine-host.js';
 import { useScratchHome } from '../helpers/scratch-home.mjs';
 
 const { ListenConnection, SpeakConnection } = __test;
@@ -60,6 +61,29 @@ async function speakWith(msg) {
 
 beforeEach(async () => {
   await fsp.rm(path.join(scratch.home, 'config.json'), { force: true });
+});
+
+test('the voice engine expires after an abandoned start or final release, never while attached', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const engine = new EngineHost({ spawn: () => {
+    const child = new EventEmitter();
+    child.exitCode = null;
+    child.send = ({ op }) => {
+      if (op === 'init') child.emit('message', { ev: 'ready' });
+      if (op === 'unload') child.emit('exit', 0);
+    };
+    return child;
+  } });
+  await engine.start();
+  t.mock.timers.tick(120_000);
+  assert.equal(engine.running, false);
+  await engine.start();
+  const release = engine.attach('listen:test', () => {});
+  t.mock.timers.tick(240_000);
+  assert.equal(engine.running, true);
+  release();
+  t.mock.timers.tick(120_000);
+  assert.equal(engine.running, false);
 });
 
 test('dictation turned off is refused with a way to Settings', async () => {

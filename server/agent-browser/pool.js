@@ -29,8 +29,8 @@ import {
   saveBrowserState,
 } from './session-store.js';
 
-export const DEFAULT_IDLE_MS = 15 * 60 * 1_000;
-export const DEFAULT_LINGER_MS = 2 * 60 * 1_000;
+export const DEFAULT_IDLE_MS = 5 * 60 * 1_000;
+export const DEFAULT_LINGER_MS = 15_000;
 export const DEFAULT_REAP_INTERVAL_MS = 60 * 1_000;
 /** Not a working limit: a guard against a loop that opens tabs forever. */
 export const MAX_TABS_PER_AGENT = 50;
@@ -264,7 +264,12 @@ export class AgentBrowserPool {
     if (!entry) {
       let opening = this.opening.get(key);
       if (!opening) {
-        opening = this.#open(owner).finally(() => this.opening.delete(key));
+        opening = this.#open(owner).finally(() => {
+          this.opening.delete(key);
+          // A failed context creation can leave a running process with no
+          // entry for the idle reaper to release.
+          if (!this.entries.size && !this.opening.size && this.engine.running) this.#scheduleLinger();
+        });
         this.opening.set(key, opening);
       }
       entry = await opening;
@@ -284,7 +289,8 @@ export class AgentBrowserPool {
       if (!entry.contextId) await this.#createContext(entry);
       return fn(new AgentBrowserHandle(this, entry));
     });
-    entry.tail = run.catch(() => {});
+    // Serialize commands without retaining the last result (e.g. a screenshot).
+    entry.tail = run.then(() => {}, () => {});
     try {
       return await run;
     } finally {

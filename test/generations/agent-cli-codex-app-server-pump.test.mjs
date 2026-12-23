@@ -559,6 +559,9 @@ test('long Codex turn keeps accepting tools after 1024 completed calls', async (
   assert.ok(done.wire.includes('Done.'));
   const session = getCodexSession(codexSessionKey(done.state, { providerId: 'codex-cli' }));
   assert.equal(session.toolHistory, null);
+  assert.equal(session.prepared, undefined);
+  assert.equal(session.accepted.length, messages.length + 1);
+  assert.ok(JSON.stringify(session.accepted).length < 256, 'the warm child retains only a history receipt');
   messages.push({ role: 'assistant', content: 'Done.' }, { role: 'user', content: 'Again.' });
   await drainReads(1, messages);
   assert.ok((await generate(messages)).wire.includes('Done.'));

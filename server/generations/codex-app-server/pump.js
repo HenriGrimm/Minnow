@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { getEffectiveWorkspaceRoot } from '../../runtime/path-access.js';
 import { admitAgentCliTurn } from '../agent-cli/capacity-status.js';
 import { agentCliToolWaitMs } from '../agent-cli/tool-wait.js';
+import { cliHistoryReceipt } from '../agent-cli/checkpoints.js';
 import { classifyAgentCliFailure, safeAgentCliDiagnostic } from '../agent-cli/errors.js';
 import { appendChunk, markComplete, markError, markStreaming, noteGenerationCandidateChosen } from '../store.js';
 import { generationTimeoutMessage } from '../timeouts.js';
@@ -392,8 +393,8 @@ async function pumpCodexAppServerRound({ state, runtime, candidate, index, idleM
           choices: [{ index: 0, message: { role: 'assistant', content: this.content || null,
             ...(this.reasoning ? { reasoning: this.reasoning, ...(this.reasoningFormat ? { reasoning_format: this.reasoningFormat } : {}) } : {}),
             ...(this.calls.length ? { tool_calls: this.calls } : {}) }, finish_reason: reason }], ...metadata }))); };
-        session.accepted = [...prepared.canonical, { role: 'assistant', content: this.content.trim(),
-          ...(this.calls.length ? { tool_calls: this.calls } : {}) }];
+        session.accepted = cliHistoryReceipt([...prepared.canonical, { role: 'assistant', content: this.content.trim(),
+          ...(this.calls.length ? { tool_calls: this.calls } : {}) }], !nativePolicy);
         session.waiting = reason === 'tool_calls'; session.handed = this.calls;
         if (!session.waiting) session.toolHistory = null;
         if ((!session.waiting || nativePolicy) && !session.closed && !session.rebuild) {

@@ -29,7 +29,7 @@ mock.module('../../src/voice/output.ts', {
     onReadingChange: (fn: (state: Reading | null) => void) => { listener = fn; return () => undefined; },
   },
 });
-mock.module('../../src/voice/input.ts', { namedExports: { warmVoiceEngine: () => undefined } });
+mock.module('../../src/voice/input.ts', { namedExports: { warmVoiceEngine: () => assert.fail('unexpected voice warmup') } });
 mock.module('../../src/voice/feedback.ts', { namedExports: { reportVoiceProblem: () => undefined } });
 
 function setReading(next: Reading | null): void {
@@ -48,7 +48,7 @@ Object.assign(globalThis, {
   KeyboardEvent: domWindow.KeyboardEvent,
 });
 
-const { initVoiceStatus } = await import('../../src/ui/voice-controls.ts');
+const { attachVoicePlayButton, initVoiceStatus } = await import('../../src/ui/voice-controls.ts');
 await initVoiceStatus();
 
 function pressEscape(target: EventTarget): void {
@@ -66,6 +66,12 @@ beforeEach(() => {
     <div role="dialog"><button id="inDialog">OK</button></div>`;
   stops = 0;
   setReading({ id: 'r1', label: 'Reading', source: 'device' });
+});
+
+test('passing over a reply does not load local voice models', () => {
+  const wrap = document.createElement('div');
+  attachVoicePlayButton(wrap, 'Hello');
+  wrap.querySelector('button')!.dispatchEvent(new Event('pointerenter'));
 });
 
 test('the pill shows while reading and hides when it ends, out of reach of screen readers', () => {

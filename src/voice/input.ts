@@ -368,12 +368,3 @@ export class ListenSession {
     this.ownStream = null;
   }
 }
-
-/** Ask the server to load the dictation and voice models now, so the first press is instant. */
-export function warmVoiceEngine(): void {
-  void fetch('/api/voice/warm', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ locale: navigator.language }),
-  }).catch(() => undefined);
-}

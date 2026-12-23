@@ -5,8 +5,8 @@ import path from 'node:path';
 import os from 'node:os';
 import { EventEmitter } from 'node:events';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
-import { cliHash, cliCacheDir, queueCliCheckpoint, readCliCheckpoint, checkpointMatches, pruneCliCaches, removeCliCache } from '../../server/generations/agent-cli/checkpoints.js';
-import { createCliSessionPool, reserveCliProcess, retainCliSession } from '../../server/generations/agent-cli/lifecycle.js';
+import { cliHash, cliHistoryReceipt, cliCacheDir, queueCliCheckpoint, readCliCheckpoint, checkpointMatches, pruneCliCaches, removeCliCache } from '../../server/generations/agent-cli/checkpoints.js';
+import { createCliSessionPool, lockCliChat, reserveCliProcess, retainCliSession } from '../../server/generations/agent-cli/lifecycle.js';
 import { cliAccountIdentity } from '../../server/generations/agent-cli/auth-identity.js';
 import { closeCodexSession, codexSessionStats, checkpointCodexSession, dirtyCodexSession } from '../../server/generations/codex-app-server/manager.js';
 
@@ -39,7 +39,7 @@ test('checkpoint writes are ordered, atomic and independent of transient credent
 
 test('duplicate Codex checkpoints share verification, later checkpoints re-read, and dirty epochs cannot become clean', async () => {
   const session = { providerId: 'fixture', chatId: 'codex-coalesce', threadId: 'thread', signature: 'same',
-    cacheDir: cliCacheDir('fixture', 'codex-coalesce'), accepted: [{ role: 'user', content: 'Hello' }] };
+    cacheDir: cliCacheDir('fixture', 'codex-coalesce'), accepted: cliHistoryReceipt([{ role: 'user', content: 'Hello' }]) };
   let reads = 0, finish;
   session.rpc = { request: async (method, params, options) => {
     reads++;
@@ -73,7 +73,7 @@ test('duplicate Codex checkpoints share verification, later checkpoints re-read,
 
 test('Codex checkpoint failures/closed sessions never claim a verified clean state', async () => {
   const session = { providerId: 'fixture', chatId: 'codex-failure', threadId: 'thread', signature: 'same',
-    cacheDir: cliCacheDir('fixture', 'codex-failure'), accepted: [], clean: true,
+    cacheDir: cliCacheDir('fixture', 'codex-failure'), accepted: cliHistoryReceipt([]), clean: true,
     rpc: { request: async () => { throw new Error('Fixture RPC deadline'); } } };
   await assert.rejects(checkpointCodexSession(session), /deadline/);
   assert.equal(session.clean, false);
@@ -88,7 +88,7 @@ test('large Codex histories retain full digest verification while four concurren
   const turns = Array.from({ length: 10_000 }, (_, index) => ({ id: `turn-${index}`, status: 'completed',
     items: [{ type: 'agentMessage', text: `Synthetic response ${index}: ${'x'.repeat(200)}` }] }));
   const session = { providerId: 'fixture', chatId: 'codex-large', threadId: 'thread', signature: 'same',
-    cacheDir: cliCacheDir('fixture', 'codex-large'), accepted: [{ role: 'user', content: 'Synthetic context' }] };
+    cacheDir: cliCacheDir('fixture', 'codex-large'), accepted: cliHistoryReceipt([{ role: 'user', content: 'Synthetic context' }]) };
   let reads = 0;
   session.rpc = { request: async () => { reads++; await new Promise(resolve => setTimeout(resolve, 20)); return { thread: { turns } }; } };
   await Promise.all(Array.from({ length: 4 }, () => checkpointCodexSession(session)));
@@ -114,7 +114,7 @@ test('unused caches expire after thirty days and cleanup rejects paths outside t
 
 test('unsupported native histories cannot become clean and their recovery receipts do not expire', async () => {
   const session = { providerId: 'fixture', chatId: 'native-uncertain', threadId: 'thread', signature: 'same',
-    cacheDir: cliCacheDir('fixture', 'native-uncertain'), accepted: [{ role: 'user', content: 'Start' }], clean: true,
+    cacheDir: cliCacheDir('fixture', 'native-uncertain'), accepted: cliHistoryReceipt([{ role: 'user', content: 'Start' }]), clean: true,
     rpc: { request: async () => ({ thread: { turns: [{ items: [{ type: 'commandExecution', command: 'not retained in receipt' }] }] } }) } };
   await assert.rejects(checkpointCodexSession(session), error => error.cliNativeRecoveryRequired === true);
   assert.equal(session.clean, false);
@@ -177,8 +177,27 @@ test('idle eviction calls the owning adapter and preserves pending handoffs', as
     const row = { key: `idle-${i}`, providerId: 'same', active: false, waiting: false };
     poolB.set(row.key, row); retainCliSession(row, poolB, closeB);
   }
-  assert.equal(poolA.size + poolB.size, 9, 'eight idle processes plus one handoff');
+  assert.equal(poolA.size + poolB.size, 3, 'two idle processes plus one handoff');
   assert.equal(poolB.has('pending'), true);
+});
+
+test('a queued follow-up protects an idle process, leaving tool deadlines intact', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const idle = { key: 'queued', providerId: 'test' };
+  const waiting = { key: 'tool', providerId: 'test', waiting: true };
+  poolA.set(idle.key, idle);
+  poolB.set(waiting.key, waiting);
+  retainCliSession(idle, poolA, closeA);
+  retainCliSession(waiting, poolB, closeB, 180_000);
+  const unlock = lockCliChat(idle.key);
+  try {
+    t.mock.timers.tick(120_000);
+    assert.deepEqual(closed, []);
+  } finally { unlock(); }
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(closed, ['B']);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual(closed, ['B', 'A']);
 });
 
 test('closing children and pending handoffs count against the process ceiling', async () => {

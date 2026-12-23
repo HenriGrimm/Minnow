@@ -22,7 +22,7 @@ const fixture = `
     const state = JSON.parse(fs.readFileSync(control, 'utf8'));
     if (request.method === 'initialize' && !state.failInitialize) {
       send({ id: request.id, result: { protocolVersion: request.params.protocolVersion,
-        capabilities: { tools: { listChanged: true } }, serverInfo: { name: 'cache-fixture', version: '1' } } });
+        capabilities: { tools: { listChanged: !state.static } }, serverInfo: { name: 'cache-fixture', version: '1' } } });
     } else if (request.method === 'tools/list' && !state.failList) {
       const page = request.params?.cursor ? 2 : 1;
       if (page === 1 && state.changeDuringList) {
@@ -162,6 +162,60 @@ test('MCP discovery only refreshes on notification, configuration, explicit refr
     assert.equal(await fs.readFile(peerEvents, 'utf8'), peerBefore, 'refreshing one server leaves its peer connected and cached');
   } finally {
     unsubscribe();
+    await reloadMcp();
+    if (previousHome === undefined) delete process.env.MINNOW_HOME;
+    else process.env.MINNOW_HOME = previousHome;
+    resetMinnowHomeCache();
+    await fs.rm(home, { recursive: true, force: true });
+  }
+});
+
+test('discovery-only stdio children exit without catalog churn and revalidate before dispatch', async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-mcp-dormant-'));
+  const previousHome = process.env.MINNOW_HOME;
+  process.env.MINNOW_HOME = home;
+  resetMinnowHomeCache();
+  const events = path.join(home, 'events');
+  const control = path.join(home, 'control.json');
+  const configure = version => fs.writeFile(control, JSON.stringify({ static: true, noNotifications: true, version }));
+  const count = async method => (await fs.readFile(events, 'utf8')).split('\n').filter(line => line === method).length;
+  const server = async () => (await listServers())[0];
+  try {
+    await configure(1);
+    await fs.writeFile(path.join(home, 'mcp.json'), JSON.stringify({ mcpServers: {
+      cache: { command: process.execPath, args: ['-e', fixture, events, control] },
+    } }));
+    await reloadMcp();
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const revision = getMcpCatalogRevision();
+    const tools = await listEnabledMcpTools();
+    assert.equal((await server()).connected, true);
+    t.mock.timers.tick(30_000);
+    assert.equal((await server()).connected, false);
+    assert.equal((await server()).dormant, true);
+    assert.deepEqual(await listEnabledMcpTools(), tools);
+    assert.equal(await count('initialize'), 1);
+    assert.equal(getMcpCatalogRevision(), revision);
+    assert.equal(await callMcpTool('mcp__cache__tool_1_1', {}), 'changed');
+    assert.equal(await count('initialize'), 2);
+    t.mock.timers.tick(60_000);
+    assert.equal((await server()).connected, true, 'preserve state after actual use');
+    await refreshMcpServer('cache');
+    await listMcpToolCatalog();
+    t.mock.timers.tick(30_000);
+    await configure(2);
+    const previous = getMcpCatalogRevision();
+    assert.match(await callMcpTool('mcp__cache__tool_1_1', {}), /changed while idle/);
+    assert.equal(await count('tools/call'), 1);
+    assert.notEqual(getMcpCatalogRevision(), previous);
+    assert.ok((await listEnabledMcpTools()).some(row => row.function.name === 'mcp__cache__tool_2_1'));
+    await refreshMcpServer('cache');
+    await listEnabledMcpTools();
+    t.mock.timers.tick(30_000);
+    await refreshMcpServer('cache');
+    assert.equal((await server()).dormant, false);
+  } finally {
+    t.mock.timers.reset();
     await reloadMcp();
     if (previousHome === undefined) delete process.env.MINNOW_HOME;
     else process.env.MINNOW_HOME = previousHome;

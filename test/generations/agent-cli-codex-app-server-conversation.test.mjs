@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { cliHistoryReceipt } from '../../server/generations/agent-cli/checkpoints.js';
 import { normalizeMessages, prepareConversation, continuation, seedConversation } from '../../server/generations/codex-app-server/conversation.js';
 import { pruneSupersededToolImages, toolImageFollowUpFromAttachments } from '../../server/runner/tool-image-follow-up.js';
 
@@ -39,7 +40,9 @@ test('native seed elides an older result while a pending handoff uses the origin
   const prepared = prepareConversation({ messages: after }, {});
   assert.ok(prepared.messages[2].content.startsWith('[tool result elided'));
   assert.equal(prepared.messages.at(-1).content, 'written once');
-  const resume = continuation({ signature: prepared.signature, waiting: true, handed: [{ id: 'b' }], accepted: normalizeMessages(before) }, prepared);
+  const accepted = cliHistoryReceipt(normalizeMessages(before));
+  assert.ok(JSON.stringify(accepted).length < 256);
+  const resume = continuation({ signature: prepared.signature, waiting: true, handed: [{ id: 'b' }], accepted }, prepared);
   assert.equal(resume.results.get('b')[0].text, 'written once');
   assert.equal(result.content.length, 8 * 1024 * 1024);
 });
@@ -77,7 +80,7 @@ test('Codex image normalization is canonical, preserves order and leaves caller 
 test('Codex tool-image continuation requires a complete, unique set of recorded results', () => {
   const before = [user('Start')];
   const prepared = prepareConversation({ messages: before }, {});
-  const session = { signature: prepared.signature, accepted: prepared.messages, handed: [{ id: 'one' }, { id: 'two' }], waiting: true };
+  const session = { signature: prepared.signature, accepted: cliHistoryReceipt(prepared.messages), handed: [{ id: 'one' }, { id: 'two' }], waiting: true };
   const tool = id => ({ role: 'tool', tool_call_id: id, content: id });
   const followUp = { ...user([image]), toolImageFollowUp: true };
   const resume = rows => continuation(session, prepareConversation({ messages: [...before, ...rows] }, {}));
@@ -99,7 +102,7 @@ test('screenshot elision leaves the rest of the native prefix exact', () => {
   const [start, , marker, reply] = pruneSupersededToolImages(before, 0).messages;
   const prepare = (result, screenshot) => prepareConversation({ messages: [start, result, screenshot, reply, user('Next.')] }, {});
   const prepared = prepare(tool, marker);
-  const session = { signature: prepared.signature, accepted: normalizeMessages(before) };
+  const session = { signature: prepared.signature, accepted: cliHistoryReceipt(normalizeMessages(before)) };
   assert.deepEqual(continuation(session, prepared).input, [{ type: 'text', text: 'Next.' }]);
   assert.equal(continuation({ ...session, nativePolicy: {} }, prepared), null);
   assert.equal(continuation(session, prepare({ ...tool, content: 'Edited result.' }, marker)), null);

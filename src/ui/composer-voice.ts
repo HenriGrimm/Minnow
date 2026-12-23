@@ -17,7 +17,7 @@ import { iconHtml } from './icon';
 import { initFluidComposerButton } from '../fluid/ui/button';
 import { DictationRange } from '../voice/dictation-range';
 import { loadVoiceSettings, getVoiceSettingsSync, onVoiceSettingsChange } from '../voice/config';
-import { ListenFailure, ListenSession, warmVoiceEngine, type ListenError } from '../voice/input';
+import { ListenFailure, ListenSession, type ListenError } from '../voice/input';
 import { stopSpeaking } from '../voice/output';
 import { reportVoiceProblem } from '../voice/feedback';
 
@@ -37,7 +37,6 @@ const MIC_BUTTON_MARKUP =
 const SPEECH_LEVEL = 0.08;
 /** A key held at least this long is push-to-talk; shorter is a toggle. */
 const HOLD_MS = 350;
-const WARM_EVERY_MS = 5 * 60_000;
 
 let micState: MicState = 'idle';
 let session: ListenSession | null = null;
@@ -51,7 +50,6 @@ let heardSpeech = false;
 let pauseTimer: ReturnType<typeof setInterval> | null = null;
 let detecting = false;
 let errorFlashTimer: ReturnType<typeof setTimeout> | null = null;
-let lastWarmAt = 0;
 let shortcutDownAt = 0;
 let shortcutStartedSession = false;
 
@@ -268,12 +266,6 @@ export function cancelRecording(): void {
   dictationInput = null;
 }
 
-function warmOnIntent(): void {
-  if (Date.now() - lastWarmAt < WARM_EVERY_MS) return;
-  lastWarmAt = Date.now();
-  warmVoiceEngine();
-}
-
 // ── Input ───────────────────────────────────────────────────────────────────
 
 function onMicClick(): void {
@@ -331,7 +323,6 @@ function upgradeMicButton(btn: HTMLButtonElement): void {
 function bindMicButton(btn: HTMLButtonElement): void {
   if (btn.dataset.micBound) return;
   btn.addEventListener('click', onMicClick);
-  btn.addEventListener('pointerenter', warmOnIntent);
   btn.dataset.micBound = '1';
 }
 

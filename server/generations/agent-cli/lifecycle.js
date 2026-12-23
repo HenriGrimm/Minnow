@@ -31,8 +31,11 @@ export async function disposeCliSessions(filter = () => true, options = {}) {
   if (options.forget) await forgetCliCheckpoints(filter);
 }
 
-export const CLI_IDLE_MS = 300_000;
-export const CLI_IDLE_LIMIT = 8;
+export const CLI_IDLE_MS = 120_000;
+export const CLI_IDLE_LIMIT = 2;
+// Pending handoffs can outlive inference. Preserve their existing capacity
+// independently of the number of warm idle children.
+export const CLI_PROCESS_HEADROOM = 8;
 function managedSessions() {
   return [...new Set([...pools.values()].flatMap(entry => [...entry.sessions.values(), ...entry.closing]))];
 }
@@ -43,7 +46,7 @@ function closeManagedSession(session, fallback) {
 
 /** Reserve closing children until their exit is confirmed. */
 export async function reserveCliProcess(pool, closing, providerId, concurrency, close) {
-  const limit = Math.max(1, Math.min(16, Number(concurrency) || DEFAULT_CLI_CONCURRENCY)) + CLI_IDLE_LIMIT;
+  const limit = Math.max(1, Math.min(16, Number(concurrency) || DEFAULT_CLI_CONCURRENCY)) + CLI_PROCESS_HEADROOM;
   const owned = () => [...new Set([...pool.values(), ...closing, ...managedSessions()])]
     .filter(row => row.providerId === providerId);
   const idle = owned().filter(row => !row.active && !row.waiting && !row.closed && !lockedChats.has(row.key)).sort((a, b) => a.idleAt - b.idleAt);
@@ -54,7 +57,17 @@ export async function reserveCliProcess(pool, closing, providerId, concurrency, 
 export function retainCliSession(session, pool, close, deadline = CLI_IDLE_MS) {
   clearTimeout(session.timer);
   session.idleAt = Date.now();
-  session.timer = setTimeout(() => { void close(session).catch(() => {}); }, deadline);
+  const expire = () => {
+    // A follow-up can own the chat while it waits for an inference slot.
+    // Keep explicit tool deadlines independent of idle eviction.
+    if (!session.waiting && lockedChats.has(session.key)) {
+      session.timer = setTimeout(expire, deadline);
+      session.timer.unref?.();
+      return;
+    }
+    void close(session).catch(() => {});
+  };
+  session.timer = setTimeout(expire, deadline);
   session.timer.unref?.();
   if (session.waiting) return;
   const idle = [...new Set([...pool.values(), ...managedSessions()])].filter(row => row.providerId === session.providerId && !row.active && !row.waiting && !row.closed
