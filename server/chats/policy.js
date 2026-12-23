@@ -3,6 +3,7 @@ import { getMinnowHome } from '../config/home.js';
 import { ownListeningPorts, shellEnvDirs } from '../security/permission-env.js';
 import { blockPlanModeWrite } from '../tools/plan-write-guard.js';
 import { isParallelSafeTool } from '../runner/parallel-tool-policy.js';
+import { leadNames } from './lead-catalog.js';
 import { ChatContractError } from './contracts.js';
 import {
   classifyToolCall,
@@ -169,6 +170,7 @@ export function withOrdinaryWorktreeRetry(saved, live) {
 
 function effect(policy, name) {
   // Built-in effects cannot be weakened by a supplied metadata row.
+  if (leadNames.has(name)) return name === 'lead_inspect' ? 'read' : 'git-write';
   if (FILE_WRITES.has(name)) return 'file-write';
   if (GIT_WRITES.has(name)) return 'git-write';
   if (SHELL_TOOLS.has(name)) return 'shell';
@@ -297,6 +299,11 @@ export function assertChatToolAllowed(capturedPolicy, name, args = {}, options =
   const available = permission(policy, name);
   if (available === 'off') throw new ChatPolicyError('tool_denied', `Tool ${name} is not allowed by the effective chat policy`, { toolName: name });
   const toolEffect = effect(policy, name);
+  if (leadNames.has(name) && (policy.turnClamp !== 'lead' || permission(policy, 'git_status') === 'off'
+      || name !== 'lead_inspect' && permission(policy, 'git_commit') === 'off'
+      || name === 'lead_pr' && permission(policy, 'execute_command') === 'off')) {
+    throw new ChatPolicyError('tool_denied', 'Repository management requires the current workspace Lead and Git access');
+  }
   if (policy.fileWriteScope === 'none' && ['file-write', 'git-write', 'unknown'].includes(toolEffect)) {
     throw new ChatPolicyError('tool_denied', `Tool ${name} exceeds this chat's file write scope`, { toolName: name });
   }

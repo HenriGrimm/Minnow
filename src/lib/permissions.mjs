@@ -67,6 +67,7 @@ export function normalizeTurnClamp(value) {
  * chats, keeps the ledger (Issues, memory) and never edits the code itself.
  */
 const LEAD_TOOLS = new Set([
+  'lead_commit', 'lead_merge', 'lead_pr',
   'chat_create', 'chat_send', 'chat_stop', 'chat_retry_worktree',
   'issue_add', 'issue_update', 'issue_link', 'issue_comment', 'issue_assign', 'issue_unlink', 'issue_move',
   'bug_add', 'bug_update', 'memory_save', 'memory_forget',
@@ -74,8 +75,9 @@ const LEAD_TOOLS = new Set([
   'automation_create', 'automation_update', 'automation_run', 'automation_delete',
 ]);
 
-/** Command runners the Lead never uses, even read-only: investigating is a chat's job. */
+/** No shell or alternate delegation route, even for read-only commands. */
 const LEAD_DENIED_COMMAND_TOOLS = new Set([
+  'execute_code', 'spawn_sub_agent', 'agent',
   'execute_command', 'start_background_command', 'run_javascript', 'run_python', 'manage_dev_servers',
 ]);
 
@@ -99,7 +101,7 @@ export function turnClampPromptLine(clamp) {
     case 'plans':
       return 'This turn is planning only (/plan): investigate freely and run safe commands, but only write Markdown under documentation/plans/ and issues.';
     case 'lead':
-      return 'This turn coordinates (/lead): hand the work, investigation included, to other chats with chat_create and chat_send; keep issues, memory and plans under documentation/plans/. Read only what you need to write a good brief.';
+      return 'Workspace Lead: manage Issues, tasks, plans and repository review directly. Use only the offered Lead operations for authorized integration. Delegate substantive implementation, testing and investigation to chats. No general shell or code edits.';
     default:
       return '';
   }
@@ -1363,6 +1365,24 @@ export function classifyToolCall(name, args = {}, options = {}) {
     return action;
   }
 
+  if (['lead_inspect', 'lead_commit', 'lead_merge', 'lead_pr'].includes(name)) {
+    action.external = name === 'lead_pr';
+    action.mutates = name !== 'lead_inspect' && !(action.external && ['list', 'view'].includes(a.action));
+    action.kind = action.mutates ? 'git' : 'read';
+    action.title = action.external ? `GitHub: ${str(a.action)} pull request ${a.number ?? ''}`
+      : name === 'lead_commit' ? 'Commit selected files' : name === 'lead_merge' ? 'Merge local branch' : 'Inspect checkout';
+    action.detail = shortArgs(a);
+    if (action.mutates) bump('high', 'Changes repository history or pull request state');
+    if (name === 'lead_commit' && Array.isArray(a.paths)) {
+      action.resources = a.paths.map(p => resolveActionPath(str(p), workspaceRoot, homeDir, folders));
+      if (action.resources.some(p => !inWorkspace(p) || isSecretPath(p) || isFloorFile(p, homeDir, minnowHome))) {
+        action.floor = true;
+        action.reasons.unshift('Cannot commit secrets or paths outside the checkout');
+      }
+    }
+    return action;
+  }
+
   if (GIT_WRITE_TOOLS.has(name)) {
     action.kind = 'git';
     action.mutates = true;
@@ -1600,7 +1620,6 @@ export function grantKeysFor(action) {
 }
 
 function clampDenial(clamp, action) {
-  // The Lead briefs from a quick read; running commands to investigate is a chat's job.
   if (clamp === 'lead' && LEAD_DENIED_COMMAND_TOOLS.has(action.tool)) {
     return 'This chat is the workspace Lead: it does not run commands. Start a chat with chat_create to investigate or change this, and relay what it finds.';
   }

@@ -131,7 +131,12 @@ export function createLeadStore(db, { now = Date.now } = {}) {
     },
     /** Lead wakes since the person last wrote to it (the wake budget counter). */
     wakesSinceHuman(leadChatId) {
-      const human = db.prepare("SELECT MAX(position) AS position FROM chat_commands WHERE chat_id=? AND json_extract(payload_json,'$.provenance.actor')='human'").get(leadChatId)?.position ?? 0;
+      const human = db.prepare(`SELECT MAX(position) AS position FROM chat_commands WHERE chat_id=?
+        AND json_extract(payload_json,'$.kind') IN ('send','steer')
+        AND json_extract(payload_json,'$.provenance.actor')='human'
+        AND json_extract(payload_json,'$.provenance.source') IN ('composer','device','cli')
+        AND NOT coalesce(json_extract(payload_json,'$.intent.goalDriven'),0)
+        AND NOT coalesce(json_extract(payload_json,'$.intent.suppressUserEcho'),0)`).get(leadChatId)?.position ?? 0;
       return db.prepare("SELECT COUNT(*) AS count FROM chat_commands WHERE chat_id=? AND position>? AND json_extract(payload_json,'$.provenance.source')='lead_watch'").get(leadChatId, human).count;
     },
   };
@@ -284,7 +289,7 @@ export function leadStatus(repository, store, leadChatId) {
 /** Text the Lead's model reads. The UI renders the same turn from provenance and `leadUpdate`. */
 export function leadUpdateText(events) {
   const header = '[Updates from chats you started] Read each chat (chat_read) before you report. Relay what the person must decide; '
-    + 'answer what you can from what you already know. Do not start new work unless the person asked for it.\n\n';
+    + 'This is an automated update, not permission to start new chats or integrate changes. Follow up on existing assignments only.\n\n';
   return header + events.map(event => JSON.stringify({ chat_id: event.targetChatId, title: event.title, state: event.state,
     ...(event.summary ? { summary: event.summary } : {}),
     ...(event.requests?.length ? { requests: event.requests } : {}),

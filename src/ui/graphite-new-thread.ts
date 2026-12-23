@@ -56,7 +56,7 @@ export function mountGraphiteNewThread(): (visible: boolean) => void {
     // An empty Lead chat explains itself instead of the ordinary new-chat prompt.
     const lead = getActiveChat()?.lead?.version === 1;
     heading.textContent = lead ? 'What should the Lead take on?' : 'What should we build?';
-    if (lead) workspace.textContent = `${label} Lead. It starts chats for the work and tells you here when they finish or need you.`;
+    if (lead) workspace.textContent = `${label} Lead manages issues, reviews changes and assigns work to chats.`;
     else {
       workspaceName.textContent = label;
       workspaceButton.setAttribute('aria-label', `Workspace: ${label}. Switch workspace`);

@@ -57,6 +57,7 @@ export function deriveChatNativePolicy({ capturedPolicy, currentPolicy, workspac
     throw unavailable('Native coding requires the verified Windows Codex 0.166.0 / gpt-5.5 adapter.');
   }
   const effective = intersectChatPolicies(assertChatPolicy(capturedPolicy), assertChatPolicy(currentPolicy));
+  if (effective.turnClamp === 'lead') throw denied('The workspace Lead cannot use a native shell.');
   if (!workspaceId || !effective.workspaceIds.includes(workspaceId) || !path.isAbsolute(workspace ?? '')) {
     throw denied('Native execution is outside the captured/current workspace scope.');
   }

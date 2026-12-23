@@ -158,7 +158,7 @@
     {
       "id": "lead",
       "label": "Lead",
-      "description": "Coordinate work across chats without editing anything yourself: split the request, start a chat for each piece, follow up and report back. The workspace Lead runs every turn this way.",
+      "description": "Manage issues, inspect the repository, assign implementation to chats, verify results and handle authorized integration for the workspace.",
       "source": "builtin",
       "disableModelInvocation": true,
       "access": "lead"

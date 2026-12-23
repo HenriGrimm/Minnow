@@ -474,6 +474,74 @@ test('watched image reads return browser pixels but refuse hidden, invalid and u
   }
 });
 
+test('go ahead during a Lead update starts exactly one new assignment on its own turn', { timeout: 30000 }, async t => {
+  let release, awake = false, created = false;
+  const wait = new Promise(resolve => { release = resolve; });
+  const f = await environment.fixture(t, { install, loadSkill, toolNames: ['chat_create', 'chat_read', 'read_file'],
+    respond: async body => {
+      const text = lastUser(body);
+      if (text.startsWith('[Updates from chats you started]') && !awake) {
+        awake = true;
+        await wait;
+        return [tool('chat_create', { title: 'Not authorized', message: 'Never' }, 'wrong')];
+      }
+      if (text.includes('go ahead') && !toolOutputs(body).length) {
+        created = true;
+        return [tool('chat_create', { title: 'Set up tests', message: 'Check coverage' }, 'right')];
+      }
+      return 'Done.';
+    } });
+  await f.request('/api/chats/coordinator/lead', { clientRequestId: 'start' });
+  const endpoint = '/api/chats/coordinator/commands';
+  await f.request(endpoint, { action: 'send', text: 'Prepare', clientRequestId: 'prepare' });
+  await f.runtime.service.idle('coordinator');
+  const { createChatCaller } = await import('../../server/chats/caller.js');
+  const { scope, policy } = await f.runtime.context.resolveTarget('coordinator');
+  const system = createChatCaller({ actor: 'system', ingress: 'server', chatId: 'lead-delivery', scope, policy });
+  await f.runtime.service.send(system, { chatId: 'coordinator', message: '[Updates from chats you started] ready',
+    mode: 'queue', leadUpdate: { deliveryId: 'ready' } });
+  const reply = { action: 'steer', text: 'go ahead', clientRequestId: 'go' };
+  try {
+    await until(() => awake, 'Lead wake');
+    assert.equal((await f.request(endpoint, reply)).status, 202);
+  } finally { release(); }
+  await f.runtime.service.idle('coordinator');
+  await f.request(endpoint, reply);
+  await f.runtime.service.idle('coordinator');
+  assert.ok(created);
+  const rows = f.repository.readTranscript('coordinator').messages;
+  assert.equal(rows.filter(m => m.content === 'go ahead' && m.provenance?.actor === 'human' && !m.steer).length, 1);
+  assert.deepEqual(f.runtime.leads.listWatches('coordinator').map(w => w.title), ['Set up tests']);
+});
+
+test('the Lead commits through the server gate only after one-time approval', { timeout: 30000 }, async t => {
+  let head;
+  const f = await environment.fixture(t, { install, loadSkill, toolNames: ['git_status', 'git_commit', 'execute_command'],
+    respond: body => {
+      if (!toolOutputs(body).length) return [tool('lead_commit', { paths: ['file.txt'], branch: 'main', head, message: 'Approved' }, 'commit')];
+      return 'Done.';
+    } });
+  const git = (...args) => execFileSync('git', args, { cwd: f.workspace, encoding: 'utf8' }).trim();
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'Fixture');
+  git('config', 'user.email', 'fixture@example.test');
+  git('config', 'commit.gpgSign', 'false');
+  git('commit', '--allow-empty', '-qm', 'base');
+  head = git('rev-parse', 'HEAD');
+  writeFileSync(path.join(f.workspace, 'file.txt'), 'ready');
+  git('add', 'file.txt');
+  await f.request('/api/chats/coordinator/lead', { clientRequestId: 'start' });
+  await f.request('/api/chats/coordinator/commands', { action: 'send', text: 'Commit file.txt', clientRequestId: 'commit' });
+  const pending = await until(() => f.repository.listRequests('coordinator')[0], 'commit approval');
+  assert.equal(pending.presentation.toolName, 'lead_commit');
+  assert.equal(git('rev-parse', 'HEAD'), head);
+  await f.request('/api/chats/coordinator/requests/' + pending.requestId + '/respond',
+    { answer: { decision: 'allow_once' }, clientRequestId: 'allow-commit' });
+  await f.runtime.service.idle('coordinator');
+  const output = f.repository.readTranscript('coordinator').messages.find(m => m.role === 'tool');
+  assert.equal(git('log', '-1', '--format=%s'), 'Approved', output?.content);
+});
+
 test('the Lead pauses after its wake budget and resumes when the person writes', { timeout: 20000 }, async t => {
   const f = await environment.fixture(t, { install, loadSkill, respond: () => 'Done.' });
   const { createLeadStore, LEAD_LIMITS } = await import('../../server/chats/lead.js');
@@ -481,9 +549,11 @@ test('the Lead pauses after its wake budget and resumes when the person writes',
   assert.equal(store.designate('project-a', 'coordinator').created, true);
   const insert = f.db.prepare(`INSERT INTO chat_commands(command_id,producer_id,request_key,chat_id,input_hash,payload_json,effective_json,created_at,updated_at)
     VALUES (?,?,?,?,?,?,?,?,?)`);
-  const add = (id, provenance) => insert.run(id, 'producer', id, 'coordinator', 'hash', JSON.stringify({ provenance }), '{}', 1, 1);
+  const add = (id, provenance) => insert.run(id, 'producer', id, 'coordinator', 'hash', JSON.stringify({ kind: 'send', provenance }), '{}', 1, 1);
   add('human-1', { actor: 'human', source: 'composer' });
   for (let i = 0; i < LEAD_LIMITS.maxWakesBetweenMessages; i++) add('wake-' + i, { actor: 'system', source: 'lead_watch' });
+  add('scheduled', { actor: 'human', source: 'scheduler' });
+  add('peer', { actor: 'agent', source: 'agent_tool' });
   assert.equal(store.wakesSinceHuman('coordinator'), LEAD_LIMITS.maxWakesBetweenMessages);
   add('human-2', { actor: 'human', source: 'composer' });
   assert.equal(store.wakesSinceHuman('coordinator'), 0);
@@ -529,7 +599,7 @@ test('the lead clamp allows coordination, plans and issues, and refuses edits an
   assert.equal(decide('save_file', { path: 'documentation/plans/next.md', content: '#' }), 'allow');
   for (const [name, args] of [['save_file', { path: 'src/a.ts' }], ['apply_patch', { path: 'src/a.ts' }], ['git_commit', {}], ['issue_delete', {}],
     ['execute_command', { command: 'npm install' }]]) assert.equal(decide(name, args), 'deny', name);
-  // Investigating is a chat's job: the Lead runs no commands, read-only ones included.
+  // Repository inspection never grants a general shell.
   for (const command of ['git status', 'git log --oneline -S codeSection -- src/ui']) assert.equal(decide('execute_command', { command }), 'deny', command);
   for (const name of ['run_javascript', 'run_python', 'start_background_command']) assert.equal(decide(name, { code: '1' }), 'deny', name);
   assert.equal(decidePermission('full', classifyToolCall('execute_command', { command: 'git status' }), { clamp: 'plans' }).decision, 'allow', 'other clamps keep read-only commands');

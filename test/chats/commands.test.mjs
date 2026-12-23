@@ -405,6 +405,48 @@ test('accepted commands and explicit steers retain order, provenance and canonic
   ]);
 });
 
+test('a Lead reply and Push now survive a wake and service restart as separate human commands', async t => {
+  const f = await fixture(t, { captureRoleIntent: () => ({ turnClamp: 'lead' }) });
+  const { createLeadStore } = await import('../../server/chats/lead.js');
+  createLeadStore(f.db).designate('project', 'target');
+  const system = createChatCaller({ actor: 'system', ingress: 'server', chatId: 'lead-delivery', scope: f.scope, policy: f.policy });
+  const started = deferred(), finish = deferred();
+  const unregister = f.host(async input => {
+    f.appendInitial(input);
+    if (input.command.provenance.actor === 'system') { started.resolve(input); await finish.promise; }
+    return { outcome: 'no_report' };
+  });
+  await f.service.send(f.caller, { chatId: 'target', message: 'Start' });
+  await f.service.idle('target');
+  await f.service.send(system, { chatId: 'target', message: 'Update', mode: 'queue', leadUpdate: { deliveryId: 'wake' } });
+  const wake = await started.promise;
+  const reply = { chatId: 'target', message: 'go ahead', mode: 'steer', clientRequestId: 'go' };
+  const first = await f.service.send(f.caller, reply);
+  const row = f.repository.getCommand(first.commandId);
+  const next = await f.service.send(f.caller, { ...reply, message: 'also test', mode: 'queue', clientRequestId: 'also' });
+  await f.service.pushQueued(f.caller, { chatId: 'target', targetCommandId: next.commandId,
+    expectedRevision: f.repository.getCommand(next.commandId).revision, clientRequestId: 'push' });
+  unregister();
+  finish.resolve();
+  await f.service.idle('target');
+  assert.equal(row.effectiveCommand.kind, 'send');
+  assert.equal(row.captured.turnIntent.turnClamp, 'lead');
+  assert.equal(wake.steerSignal().aborted, false);
+  await f.service.dispose();
+  const resumed = createChatCommandService({ repository: f.repository, context: f.context });
+  try {
+    resumed.registerHost({ id: 'new-host', kind: 'server', async execute(input) {
+      f.appendInitial(input);
+      return { outcome: 'no_report' };
+    } });
+    await resumed.idle('target');
+    assert.equal((await resumed.send(f.caller, reply)).commandId, first.commandId);
+    assert.deepEqual(f.repository.readTranscript('target').messages.map(m => [m.content, m.provenance.actor]),
+      [['Start', 'human'], ['Update', 'system'], ['go ahead', 'human'], ['also test', 'human']]);
+    assert.notEqual(f.repository.getCommand(first.commandId).executionId, f.repository.getCommand(next.commandId).executionId);
+  } finally { await resumed.dispose(); }
+});
+
 test('three concurrent admitted sends run serially and preserve captured bindings across local configuration changes', async t => {
   const f = await fixture(t);
   const started = deferred(), finish = deferred(); let calls = 0, simultaneous = 0, maxLive = 0;

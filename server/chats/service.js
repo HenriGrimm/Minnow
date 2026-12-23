@@ -7,7 +7,7 @@ import { admitFluidRefs, messageWithFluid, noteFluidSent } from '../fluid/send.j
 import { captureChatTurnIntent, withChatReadScope } from './preparation.js';
 import { getAgentConversationsFeature, getOrdinaryChatExecutionFeature } from './feature.js';
 import { resolveAgentModelSelection } from './model-selection.js';
-import { assertOrdinaryChatConsent, ordinaryChatConsentHash } from './ordinary-consent.js';
+import { assertOrdinaryChatConsent, ordinaryChatConsentHash, isHumanTurn } from './ordinary-consent.js';
 import { createOrdinaryRootAdmission, newRootBlocker } from './ordinary-create.js';
 import { createChatTaskRepository } from './task-repository.js';
 import { compactMessages, formatCompactionStatus, projectMessages, resolveCompactionConfig, toPersistedCompaction } from '../runner/compaction/index.js';
@@ -369,10 +369,20 @@ export function createChatCommandService({
       enabled(caller, input);
       let { target, source, sibling, lead } = await authorizeWithSource(caller, input.chatId, 'send', true);
       const route = teamRoute(input, target, lead || sibling, candidate);
-      const mode = route?.mode ?? requestedMode;
       verifyOrdinaryAction(caller, 'send', input, target, proof, source, sibling, route);
       const epoch = repository.getCancellationEpoch(input.chatId);
       const adopting = target.chat.chatCommandVersion !== 1;
+      // Never absorb the person's reply into a system wake (or lend a peer the
+      // person's authority). Capture a normal send, including role and policy,
+      // but keep the original request hash for retries after the wake settles.
+      const live = active.get(input.chatId);
+      const human = caller.actor === 'human' && ['renderer', 'device', 'cli'].includes(caller.ingress);
+      const separate = target.chat.lead && human && requestedMode === 'steer'
+        && (candidate !== live || !isHumanTurn(live?.command));
+      const mode = separate ? 'queue' : route?.mode ?? requestedMode;
+      if (mode === 'steer' && target.chat.lead && !human && isHumanTurn(live?.command)) {
+        failure('policy_denied', 'Send a separate message rather than steering a human Lead turn');
+      }
       if (adopting) {
         if (caller.actor !== 'human' || mode === 'steer') failure('capability_unavailable', 'This conversation has not started on the server yet');
         const blocker = adoptionBlocker(input.chatId);
@@ -389,14 +399,14 @@ export function createChatCommandService({
       if (legacyCompletion && (target.chat.chatCommandVersion !== 1 || mode !== 'queue')) failure('policy_denied', 'Legacy completions require an existing managed conversation and ordered delivery');
       if (legacyCompletion && (active.has(input.chatId) || externallyOwned(input.chatId) || repository.getLease(input.chatId)?.state === 'active' || firstRunnable(input.chatId))) failure('ownership_conflict', 'Legacy completion is deferred until the conversation is idle');
       if (!legacyCompletion && input.delivery?.cancellationEpoch !== undefined && input.delivery.cancellationEpoch !== epoch) failure('ownership_conflict', 'The automatic completion subscription was stopped');
-      const live = active.get(input.chatId);
       if (mode === 'steer' && (!live || !live.host.supportsSteer || live.controller.signal.aborted
            || ordinaryPeer(caller, target) && live.execution.executionId !== (route?.executionId ?? input.executionId))) {
         failure('steer_unsupported', 'This conversation has no active turn that supports steering. To request a separate follow-up, send a new message with mode queue if authorized.');
       }
       if (queued(input.chatId).length >= maxPendingCommands) failure('queue_full', 'This conversation has too many pending inputs');
       const modelSelection = mode === 'steer' ? live.command.modelSelection : await selectionFor(target, caller, input);
-      const nativeExecution = mode !== 'steer' && typeof captureNativeSelection === 'function'
+      const nativeExecution = mode !== 'steer' && target.chat.lead ? { version: 1, requestedMode: 'minnow', effectiveMode: 'minnow' }
+        : mode !== 'steer' && typeof captureNativeSelection === 'function'
         ? await captureNativeSelection(modelSelection) : undefined;
       let turnIntent = input.delivery ? delegatingTurnIntent(input.chatId, input.delivery.runId)
         : input.intent !== undefined ? await captureTurnIntent(input.intent, target.chat, input.message) : null;
@@ -880,7 +890,9 @@ export function createChatCommandService({
       const original = repository.getCommand(input.targetCommandId);
       if (!original || original.chatId !== input.chatId) failure('command_not_found', 'Queued input does not belong to this conversation');
       if (original.runId && original.executionId && kind !== 'remove_queued') failure('stale_revision', 'Task input was already consumed by an attempt');
-      const live = active.get(input.chatId);
+      const running = active.get(input.chatId);
+      const live = target.chat.lead && running && (!isHumanTurn(running.command) || !isHumanTurn(original.effectiveCommand))
+        ? null : running;
       if (kind === 'push_queued' && live) {
         if (!live.host.supportsSteer || live.controller.signal.aborted) failure('steer_unsupported', 'The active turn does not support steering. To request a separate follow-up, send a new message with mode queue if authorized.');
         if (!same(original.effectiveCommand.modelSelection, live.command.modelSelection)) {

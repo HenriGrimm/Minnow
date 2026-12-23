@@ -465,7 +465,7 @@
     {
       "path": "documentation/manual/chat/workspace-lead.md",
       "title": "Hand work to the workspace Lead",
-      "summary": "The Lead is one chat per workspace that you talk to instead of juggling chats yourself. Tell it what you want done, or ask it a question about the code. It starts chats for the work and the digging, hears when each one finishes or needs you, and reports back in its own transcript",
+      "summary": "The Lead manages issues, reviews repository changes and assigns implementation to other chats. Each workspace has one Lead. Ask it to check what changed, organize a set of tasks or coordinate a fix and report the results. Start the Lead 1. Open the workspace in Code . The row wit",
       "headings": [
         "Start the Lead",
         "Follow the work",
@@ -475,7 +475,7 @@
         "Stop using the Lead"
       ],
       "section": "Chat",
-      "hash": "605f4f9a01a4dc677d8768032581964157a09ccb7cc5395178dd748de1906671"
+      "hash": "19f7d68cd7fc8fd52e97d3f6661953a0c1210e2e2676517576b44bf85df6df58"
     },
     {
       "path": "documentation/manual/extend/computers.md",
