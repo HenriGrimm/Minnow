@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { getEffectiveWorkspaceRoot } from '../../runtime/path-access.js';
 import { admitAgentCliTurn } from '../agent-cli/capacity-status.js';
 import { agentCliToolWaitMs } from '../agent-cli/tool-wait.js';
@@ -22,6 +22,10 @@ import { normalizeCodexUsage } from '../../models/cli-usage-normalize.js';
 
 const append = (state, row) => appendChunk(state, Buffer.from(`data: ${JSON.stringify(row)}\n\n`));
 const MAX_HANDOFF_CALLS = 8;
+const MAX_REPLAY_RESPONSES = 1024;
+const MAX_REPLAY_BYTES = 8 * 1024 * 1024;
+// Fail closed on pathological turns rather than forgetting an executed ID.
+const MAX_TURN_IDENTITIES = 65536;
 const HANDOFF_QUIET_MS = 200;
 const HANDOFF_MAX_MS = 1000;
 function failure(session, error) {
@@ -114,12 +118,48 @@ function onEvent(session, event) {
     if (event.method.startsWith('item/') || event.method === 'turn/started') round.activity();
     round.translate(event);
     if (event.method === 'turn/completed') {
-      if (p.turn.status === 'completed') round.finish('stop');
+      if (p.turn.status === 'completed' && (session.pending.size || session.buffered.length)) {
+        failure(session, new Error('Codex completed with unanswered tool calls.'));
+      } else if (p.turn.status === 'completed') round.finish('stop');
       else round.finish('error', codexTurnError(p.turn.error, `Codex turn ${p.turn.status}.`));
     }
     if (event.method === 'error' && !p.willRetry) round.finish('error', codexTurnError(p.error, 'Codex model error.'));
   } catch (error) { failure(session, error); }
 }
+const digest = text => createHash('sha256').update(text).digest('hex');
+
+// Keep only a bounded window of replies, never the completed groups, member
+// results or RPC waiter sets. An evicted ID must not execute a second time.
+function rememberReply(session, group, response) {
+  const history = session.toolHistory;
+  const bytes = Buffer.byteLength(JSON.stringify(response));
+  history.calls.set(group.key, { fingerprint: group.fingerprint, response });
+  history.replies.set(group.key, bytes);
+  history.bytes += bytes;
+  while (history.replies.size > MAX_REPLAY_RESPONSES || history.bytes > MAX_REPLAY_BYTES) {
+    const [key, size] = history.replies.entries().next().value;
+    history.replies.delete(key);
+    history.bytes -= size;
+    delete history.calls.get(key).response;
+  }
+}
+
+// Each buffered group owns an unanswered RPC (128 requests and an aggregate
+// byte budget at the transport), with at most six validated reads. Only the
+// current handoff enters pending. Don't let arrivals overtake buffered work
+// while the previous handoff's replies are still being written.
+function drainTools(session) {
+  const round = session.round;
+  if (!round || round.finished || session.handed.length || session.closed) return;
+  while (session.buffered.length && round.calls.length < MAX_HANDOFF_CALLS) {
+    const group = session.buffered[0];
+    const call = group.calls[group.next++];
+    if (group.next === group.calls.length) session.buffered.shift();
+    session.pending.set(call.id, { call, group, receivedAt: group.receivedAt });
+    round.tool(call);
+  }
+}
+
 function onRequest(session, request) {
   const p = request.params ?? {};
   if (session.closed) return;
@@ -131,51 +171,50 @@ function onRequest(session, request) {
     return nativeApproval(session, request).then(decision => session.rpc.respond(request.id, { decision }))
       .catch(error => { failure(session, error); });
   }
-  if (request.method !== 'item/tool/call' || p.threadId !== session.threadId || p.turnId !== session.turnId
+  if (request.method !== 'item/tool/call' || !session.toolHistory || !session.turnId || p.threadId !== session.threadId || p.turnId !== session.turnId
     || !session.tools.has(p.tool) || p.namespace != null || typeof p.callId !== 'string'
     || !p.arguments || typeof p.arguments !== 'object' || Array.isArray(p.arguments)) {
     void session.rpc.respond(request.id, null, { code: -32601, message: 'Only exposed Minnow tools are allowed.' }).catch(() => {});
     failure(session, new Error('Codex requested an unexposed tool or native permission.')); return;
   }
-  const nativeKey = `${p.turnId}\0${p.callId}`;
-  const existing = session.seen.get(nativeKey);
+  const args = JSON.stringify(p.arguments);
+  if (Buffer.byteLength(args) > 1024 * 1024) {
+    failure(session, new Error('Codex tool arguments exceeded 1 MiB. Split the request into smaller calls.')); return;
+  }
+  const key = digest(p.callId);
+  const fingerprint = digest(`${p.tool}\0${args}`);
+  const existing = session.toolHistory.calls.get(key);
   if (existing) {
-    if (existing.tool !== p.tool || existing.arguments !== JSON.stringify(p.arguments)) {
+    if (existing.fingerprint !== fingerprint) {
       failure(session, new Error('Codex reused a tool call ID with different arguments.')); return;
     }
-    existing.requestIds.add(request.id);
-    if (existing.response) void session.rpc.respond(request.id, existing.response).catch(error => failure(session, error));
+    if (existing.requestIds) existing.requestIds.add(request.id);
+    else if (existing.response) void session.rpc.respond(request.id, existing.response).catch(error => failure(session, error));
+    else failure(session, new Error('Codex repeated an expired tool call. Refusing to execute it twice.'));
     return;
   }
-  if (session.seen.size >= 1024 || Buffer.byteLength(JSON.stringify(p.arguments)) > 1024 * 1024) {
-    failure(session, new Error('Codex tool queue exceeded its limit.')); return;
+  if (session.toolHistory.calls.size >= MAX_TURN_IDENTITIES) {
+    failure(session, new Error('Codex exhausted the tool identity budget for one turn. Continue in a new turn.')); return;
   }
-  const group = { tool: p.tool, nativeCallId: p.callId, arguments: JSON.stringify(p.arguments), requestIds: new Set([request.id]),
-    calls: [], results: new Map(), receivedAt: performance.now() };
-  session.seen.set(nativeKey, group);
+  const group = { key, fingerprint, tool: p.tool, nativeCallId: p.callId, requestIds: new Set([request.id]),
+    next: 0, results: new Map(), receivedAt: performance.now() };
   let functions;
   try { functions = p.tool === CODEX_READ_BATCH ? expandCodexReadBatch(p.arguments, session.tools)
-    : [{ name: session.tools.get(p.tool).originalName, arguments: JSON.stringify(p.arguments) }]; }
+    : [{ name: session.tools.get(p.tool).originalName, arguments: args }]; }
   catch (error) {
     // Invalid model arguments are a tool failure, not a broken transport. No
     // member has been dispatched; let Codex correct the batch or call separately.
-    group.response = { success: false, contentItems: [{ type: 'inputText',
+    const response = { success: false, contentItems: [{ type: 'inputText',
       text: `Error: ${error.message} No calls were executed. Use only the read-only tool names in mn_read_batch's schema, or call the supplied Minnow tools separately.` }] };
+    rememberReply(session, group, response);
     session.round?.activity();
-    void session.rpc.respond(request.id, group.response).catch(error => failure(session, error));
+    void session.rpc.respond(request.id, response).catch(error => failure(session, error));
     return;
   }
-  if (session.pending.size + functions.length > 64) {
-    failure(session, new Error('Codex tool queue exceeded its limit.')); return;
-  }
-  for (const fn of functions) {
-    const call = { id: `call_${randomUUID().replaceAll('-', '')}`, type: 'function', function: fn };
-    group.calls.push(call);
-    session.pending.set(call.id, { call, group, receivedAt: group.receivedAt });
-    const round = session.round;
-    if (round && !round.finished && round.calls.length < MAX_HANDOFF_CALLS) round.tool(call);
-    else session.buffered.push(call);
-  }
+  group.calls = functions.map(fn => ({ id: `call_${randomUUID().replaceAll('-', '')}`, type: 'function', function: fn }));
+  session.toolHistory.calls.set(key, group);
+  session.buffered.push(group);
+  drainTools(session);
 }
 
 /** Authority comes only from the server WeakMap, never arguments or request JSON. */
@@ -356,6 +395,7 @@ async function pumpCodexAppServerRound({ state, runtime, candidate, index, idleM
         session.accepted = [...prepared.canonical, { role: 'assistant', content: this.content.trim(),
           ...(this.calls.length ? { tool_calls: this.calls } : {}) }];
         session.waiting = reason === 'tool_calls'; session.handed = this.calls;
+        if (!session.waiting) session.toolHistory = null;
         if ((!session.waiting || nativePolicy) && !session.closed && !session.rebuild) {
           const checkpointAt = performance.now();
           try { await checkpointCodexSession(session); }
@@ -465,13 +505,14 @@ async function pumpCodexAppServerRound({ state, runtime, candidate, index, idleM
               name: member.function.name, content: group.results.get(member.id).filter(item => item.type === 'inputText').map(item => item.text).join('\n') }) },
               ...group.results.get(member.id).filter(item => item.type !== 'inputText')])
             : group.results.get(call.id);
-          group.response = { contentItems, success: true };
+          const response = { contentItems, success: true };
+          rememberReply(session, group, response);
           const returnStartedAt = performance.now();
-          for (const id of group.requestIds) await session.rpc.respond(id, group.response);
+          for (const id of group.requestIds) await session.rpc.respond(id, response);
           metrics.tool_return_ms = Math.max(metrics.tool_return_ms ?? 0, performance.now() - returnStartedAt);
         }
         session.handed = [];
-        for (const call of session.buffered.splice(0, MAX_HANDOFF_CALLS)) round.tool(call);
+        drainTools(session);
       } else {
         session.itemOrigins = new Map();
         session.context = undefined;
@@ -482,6 +523,8 @@ async function pumpCodexAppServerRound({ state, runtime, candidate, index, idleM
           seed.input[0] = { ...seed.input[0], text: withCliTurnContext(seed.input[0].text, body.minnow_cli_turn_context) };
         }
         if (seed.items.length) await session.rpc.request('thread/inject_items', { threadId: session.threadId, items: seed.items }, { signal: controller.signal });
+        session.turnId = null;
+        session.toolHistory = { calls: new Map(), replies: new Map(), bytes: 0 };
         session.starting = true;
         const effort = body.reasoning_effort === 'off' ? 'none' : body.reasoning_effort;
         const outputSchema = body.response_format?.json_schema?.schema ?? (body.response_format?.type === 'json_object' ? { type: 'object', additionalProperties: true } : undefined);

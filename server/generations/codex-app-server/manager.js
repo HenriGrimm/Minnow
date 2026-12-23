@@ -125,7 +125,7 @@ export async function createCodexSession({ key, state, candidate, runtime, ident
   await Promise.all([...closingProcesses].filter(row => row.key === key).map(row => row.closing));
   const session = { key, chatId: state.chatId, providerId: candidate.providerId, workspace: identity.workspace,
     signature: prepared.signature, accepted: prepared.canonical, prepared, closed: false,
-    active: true, waiting: false, pending: new Map(), handed: [], seen: new Map(), buffered: [], usage: {}, allocated: {},
+    active: true, waiting: false, pending: new Map(), handed: [], buffered: [], usage: {}, allocated: {},
     turnId: null, threadId: null, clean: false, method: 'new', nativeExecution, nativePolicy,
     tools: new Map(prepared.tools.map(tool => [tool.name, tool])) };
   // Reserve before spawning; concurrent accounts cannot race eviction and exceed the cap.

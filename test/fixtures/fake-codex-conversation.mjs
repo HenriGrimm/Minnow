@@ -4,6 +4,13 @@ import path from 'node:path';
 const send = row => process.stdout.write(`${JSON.stringify(row)}\n`);
 const event = (method, params) => send({ method, params });
 const scripts = JSON.parse(process.env.MINNOW_CODEX_SCRIPTS ?? '[]');
+// Keep long conversations below Windows' environment variable size limit.
+if (scripts[0]?.readRounds) {
+  const { readRounds } = scripts.shift();
+  scripts.unshift(...Array.from({ length: readRounds }, (_, round) => ({
+    calls: Array.from({ length: 8 }, (_, i) => ({ id: String(round * 8 + i), name: 'mn_tool_0', args: { path: String(round * 8 + i) } })),
+  })));
+}
 let thread = 0, turn = 0, requestId = 0, total = 0, steps = 0;
 const histories = new Map(), active = new Map(), pending = new Map();
 const turns = new Map();
@@ -32,6 +39,7 @@ async function step(tid, turnId) {
       }
       if (call.delayMs) await new Promise(resolve => setTimeout(resolve, call.delayMs));
       const id = ++requestId;
+      if (call.large) call.args = { path: 'x'.repeat(1024 * 1024) };
       const row = { id, method: 'item/tool/call', params: { threadId: tid, turnId, callId: call.id, tool: call.name, arguments: call.args ?? {} } };
       pending.set(id, { tid, turnId, call }); send(row); if (call.duplicate) send(row);
     }
