@@ -291,6 +291,41 @@ test('explicit prepare_chat repairs older worktrees and environment failure bloc
   });
 });
 
+test('pruning dependency trees preserves ignored packages, source negations and Git boundaries', async () => {
+  await fixture(async f => {
+    await write(f.repo, '.gitignore', '.env*\n!public/.env\nprivate/\nnode_modules/\n');
+    await write(f.repo, 'private/pkg/.env', 'fixture');
+    await write(f.repo, 'private/pkg/node_modules/lib/.env', 'excluded');
+    await write(f.repo, 'private/pkg/build/sub/.env', 'excluded');
+    await write(f.repo, 'public/.env', 'not ignored');
+    await write(f.repo, 'tracked/.env', 'tracked');
+    await f.git(['add', '-f', 'tracked/.env']);
+    await write(f.repo, 'nested/.env', 'different repository');
+    await f.git(['init', '-q'], path.join(f.repo, 'nested'));
+    const result = await prepareWorktreeEnvironment(f.repo, f.target);
+    assert.deepEqual(result, { ok: true, copied: ['private/pkg/.env'], skipped: [], failed: [] });
+    assert.equal(await exists(path.join(f.target, 'private/pkg/node_modules')), false);
+    assert.equal(await exists(path.join(f.target, 'private/pkg/build')), false);
+  });
+});
+
+test('a timed out Git environment scan blocks setup with a safe, specific diagnostic', async () => {
+  await fixture(async f => {
+    await write(f.repo, '.env', 'FIXTURE=not-for-diagnostics');
+    // Expire the real Git process deadline without a 30-second fixture.
+    const schedule = globalThis.setTimeout;
+    mock.method(globalThis, 'setTimeout', (callback, delay, ...args) => {
+      if (delay === 30_000) return queueMicrotask(() => callback(...args));
+      return schedule(callback, delay, ...args);
+    });
+    const result = await prepareWorktreeEnvironment(f.repo, f.target, { signal: new AbortController().signal });
+    assert.equal(result.ok, false);
+    assert.match(result.failed[0].reason, /timed out/i);
+    assert.doesNotMatch(JSON.stringify(result), /not-for-diagnostics/);
+    assert.equal(await exists(path.join(f.target, '.env')), false);
+  });
+});
+
 test('empty environments are a no-op and Git failures do not expose diagnostic output', async () => {
   await fixture(async f => {
     assert.deepEqual(await prepareWorktreeEnvironment(f.repo, f.target), { ok: true, copied: [], skipped: [], failed: [] });

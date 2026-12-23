@@ -98,6 +98,7 @@ export function runProcess(command, args, options = {}) {
       settle(() => reject(signal.reason ?? new Error('Request disconnected')));
     };
 
+    const rejectTimeout = () => reject(Object.assign(new Error(`Command timed out after ${timeout / 1000}s`), { timedOut: true }));
     const timer = setTimeout(() => {
       timedOut = true;
       if (killTree) {
@@ -105,9 +106,7 @@ export function runProcess(command, args, options = {}) {
       } else {
         child.kill('SIGTERM');
       }
-      graceTimer = setTimeout(() => {
-        settle(() => reject(new Error(`Command timed out after ${timeout / 1000}s`)));
-      }, 3000);
+      graceTimer = setTimeout(() => settle(rejectTimeout), 3000);
     }, timeout);
     signal?.addEventListener('abort', abort, { once: true });
     if (signal?.aborted) abort();
@@ -137,7 +136,7 @@ export function runProcess(command, args, options = {}) {
 
     child.on('close', (code) => {
       if (timedOut) {
-        settle(() => reject(new Error(`Command timed out after ${timeout / 1000}s`)));
+        settle(rejectTimeout);
         return;
       }
       settle(() => resolve({ code: code ?? 1, stdout, stderr, timedOut: false, accumulationTruncated }));

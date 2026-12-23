@@ -11,8 +11,8 @@ const ENV_NAMES = ['.env', '.env.local', '.env.development', '.env.development.l
 const EXCLUDED_DIRS = ['node_modules', 'vendor', 'target', '.venv', 'venv', '.git', '.worktrees',
   '.minnow', 'dist', 'dist-headless', 'build', 'release', 'out', 'coverage', '.next', '.nuxt', '.output',
   '.svelte-kit', '.turbo', '.cache', '.yarn', '.pnpm-store', '.tox', '__pycache__', '.pytest_cache'];
-const ENV_PATHS = [...ENV_NAMES.map(name => `:(glob)**/${name}`),
-  ...EXCLUDED_DIRS.map(name => `:(glob,exclude)**/${name}/**`)];
+const ENV_PATHS = ENV_NAMES.map(name => `:(glob)**/${name}`);
+const ENV_EXCLUDES = EXCLUDED_DIRS.map(name => `--exclude=${name}/`);
 const MAX_ENV_BYTES = 1024 * 1024;
 const MAX_ENV_FILES = 512;
 const parts = text => text.split('\0').filter(Boolean);
@@ -159,10 +159,13 @@ export async function prepareWorktreeEnvironment(sourceRoot, targetRoot, { signa
     signal?.throwIfAborted();
     const source = await fs.realpath(sourceRoot), target = await fs.realpath(targetRoot);
     if (samePath(source, target)) throw problem('Cannot prepare a worktree environment in the source checkout itself.');
-    // Git reports ignored nested repositories as `folder/` even with filename
-    // pathspecs/exclusions. They are directory markers, not dotenv candidates.
-    const files = parts(await git(source, ['ls-files', '--others', '--ignored', '--exclude-standard', '-z', '--', ...ENV_PATHS], signal))
+    // --ignored descends into ignored dependency and build trees even with
+    // negative pathspecs. Prune them during traversal, then ask Git which
+    // untracked candidates are actually ignored by the source checkout.
+    const candidates = parts(await git(source, ['ls-files', '--others', '-z', ...ENV_EXCLUDES, '--', ...ENV_PATHS], signal))
       .filter(name => !name.endsWith('/'));
+    const files = candidates.length ? parts(await git(source, ['check-ignore', '--stdin', '-z'], signal, true,
+      candidates.join('\0') + '\0')) : [];
     if (!files.length) return { ok: true, copied, skipped, failed };
     if (files.length > MAX_ENV_FILES) throw problem('Too many local environment files (setup limit: 512).');
     const common = async root => fs.realpath((await git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'], signal)).trim());
@@ -189,7 +192,9 @@ export async function prepareWorktreeEnvironment(sourceRoot, targetRoot, { signa
     }
   } catch (error) {
     if (signal?.aborted) throw error;
-    failed.push({ file: file ?? null, reason: error.environmentReason ?? `Local environment setup failed (${error.code ?? 'io_error'}).` });
+    const reason = error.timedOut ? 'Git timed out inspecting local environment files. Retry setup when disk activity settles.'
+      : error.environmentReason ?? `Local environment setup failed (${error.code ?? 'io_error'}).`;
+    failed.push({ file: file ?? null, reason });
   }
   return { ok: failed.length === 0, copied, skipped, failed };
 }
