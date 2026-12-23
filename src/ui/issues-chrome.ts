@@ -318,6 +318,7 @@ function sortHead(key: string, label: string, extraClass: string, ariaSort = 'no
 
 function buildBody(): HTMLElement {
   const selectionActions = el('div', { class: 'issues-selection-bar__actions' }, [
+    el('button', { type: 'button', class: 'issues-btn', id: 'btnIssuesBulkChat', text: 'Send to chat', title: 'Work on the selected issues together in one chat' }),
     el('button', { type: 'button', class: 'issues-btn', id: 'btnIssuesBulkStatus', text: 'Status' }),
     el('button', { type: 'button', class: 'issues-btn', id: 'btnIssuesBulkPriority', text: 'Priority' }),
     el('button', { type: 'button', class: 'issues-btn', id: 'btnIssuesBulkAssignee', text: 'Assignee' }),

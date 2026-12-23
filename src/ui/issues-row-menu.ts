@@ -111,6 +111,15 @@ export function buildIssueRowMenuItems(
       disabled: !workflowOk || workflowBusy,
       submenu: () => buildForegroundChatSubmenuItems(issue, actions.render),
     });
+  } else if (targetIds.length) {
+    items.push({
+      id: 'send-to-chat',
+      label: 'Send to chat',
+      hint: `Work on all ${targetIds.length} issues together`,
+      separatorBefore: true,
+      disabled: targetIds.some(id => workflowBusyIds.has(id)),
+      onSelect: () => sendSelectedIssuesToChat(targetIds, actions.render),
+    });
   }
 
   items.push({
@@ -192,17 +201,24 @@ export function buildIssueRowMenuItems(
 /** Issue ids with a workflow action in flight from the list context menu. */
 const workflowBusyIds = new Set<string>();
 
+/** One build launch, including when the user right-clicks a non-leading selection. */
+export function sendSelectedIssuesToChat(ids: string[], render: () => void): Promise<void> {
+  // Never silently run locally if one of the selected issues requests isolation.
+  const kind = ids.some(issueUsesWorktree) ? 'automatic' : 'local';
+  return runIssueWorkflowFromMenu(ids, 'build', { kind }, render);
+}
+
 async function runIssueWorkflowFromMenu(
-  issueId: string,
+  ids: string[],
   modeId: IssueForegroundChatMode,
   runTarget: ChatRunTargetChoice,
   render: () => void,
 ): Promise<void> {
-  if (workflowBusyIds.has(issueId)) return;
-  workflowBusyIds.add(issueId);
-  const { showToast } = await import('./toast');
+  if (!ids.length || ids.some(id => workflowBusyIds.has(id))) return;
+  for (const id of ids) workflowBusyIds.add(id);
   try {
-    const result = await runIssueWorkspaceChat(issueId, modeId, runTarget);
+    const { showToast } = await import('./toast');
+    const result = await runIssueWorkspaceChat(ids, modeId, runTarget);
     if (!result.ok) {
       showToast(result.error || 'Send to chat failed', 'error');
       return;
@@ -213,10 +229,10 @@ async function runIssueWorkflowFromMenu(
         'success',
       );
     } else {
-      showToast('Chat started', 'success');
+      showToast(ids.length > 1 ? `Chat started for ${ids.length} issues` : 'Chat started', 'success');
     }
   } finally {
-    workflowBusyIds.delete(issueId);
+    for (const id of ids) workflowBusyIds.delete(id);
     render();
     refreshIssueDetailIfOpen();
   }
@@ -238,7 +254,7 @@ function buildForegroundChatSubmenuItems(issue: IssueCard, render: () => void): 
         clientX: origin.clientX,
         clientY: origin.clientY,
         onPick: (choice) =>
-          void runIssueWorkflowFromMenu(issue.id, modeId, choice, render),
+          void runIssueWorkflowFromMenu([issue.id], modeId, choice, render),
       });
     },
   }))];

@@ -3302,6 +3302,12 @@ function bindStaticControls(): void {
       });
       return;
     }
+    if (target.closest('#btnIssuesBulkChat')) {
+      const ids = [...selectedIssueIds];
+      void import('./issues-row-menu').then(({ sendSelectedIssuesToChat }) =>
+        sendSelectedIssuesToChat(ids, renderIssuesPanel));
+      return;
+    }
     if (target.closest('#btnIssuesDeleteSelected')) {
       void confirmAndDeleteIssues([...selectedIssueIds]);
       return;
