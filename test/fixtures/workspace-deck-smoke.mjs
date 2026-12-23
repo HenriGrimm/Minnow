@@ -57,12 +57,20 @@ try {
   await waitFor(()=>a.executeJavaScript('!!document.querySelector(".ws-heading")'));
   await command(a,{kind:'open',path:folders[1],app:'issues'});
   const b=await shell(folders[1]);
+  assert.ok(await b.executeJavaScript('document.documentElement.classList.contains("app-ready")'),
+    'cold switch waits for the incoming workspace to paint');
+  assert.ok(await b.executeJavaScript('!document.querySelector("#app-loader") || getComputedStyle(document.querySelector("#app-loader")).opacity === "0"'),
+    'startup loader is invisible at handoff');
   await waitFor(()=>b.executeJavaScript('location.hash.startsWith("#/app/issues")'));
   assert.equal(BrowserWindow.getAllWindows().length,1);
   assert.equal(await a.executeJavaScript('window.minnow.viewContext.workspacePath'),folders[0]);
   assert.deepEqual((await command(b,{kind:'move',path:folders[1],before:folders[0]})).paths,[folders[1],folders[0]]);
   await command(b,{kind:'activate',path:folders[0],app:'issues'});
   await waitFor(()=>a.executeJavaScript('location.hash.startsWith("#/app/issues")'));
+  assert.ok(await a.executeJavaScript('document.getElementById("mainColumn").classList.contains("ws-entering")'));
+  await Promise.all([command(a,{kind:'activate',path:folders[1],app:'issues'}),
+    command(a,{kind:'activate',path:folders[0],app:'issues'})]);
+  assert.equal((await command(a,{kind:'list'})).active, folders[0], 'rapid switch keeps latest selection');
   if (process.env.DECK_RESTORE === 'save') {
     const file = path.join(app.getPath('userData'), 'minnow-window-state.json');
     await waitFor(() => {

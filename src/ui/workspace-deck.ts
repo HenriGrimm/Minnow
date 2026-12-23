@@ -99,6 +99,10 @@ function refresh() {
 }
 
 async function update(next: WorkspaceSnapshot) {
+  if (state.active !== next.active) {
+    const entering = !!state.active && integrated() && workspacePathsEqual(next.active, getViewWorkspacePath());
+    document.getElementById('mainColumn')?.classList.toggle('ws-entering', entering);
+  }
   const changed = state.paths.length !== next.paths.length || next.paths.some(p => !inWindow(p));
   state = next;
   refresh();
@@ -139,10 +143,31 @@ async function confirmClose(quiet = false, wholeWindow = false) {
   return saved;
 }
 
+// Run behind the outgoing native view. Don't expose the startup loader's
+// opacity transition or the last app this workspace was showing.
+async function prepareWorkspace(app?: string) {
+  const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  const deadline = performance.now() + 1200;
+  while (!document.documentElement.classList.contains('app-ready')) {
+    if (performance.now() >= deadline || document.documentElement.classList.contains('app-boot-failed')) return;
+    await frame();
+  }
+  for (const animation of document.getElementById('app-loader')?.getAnimations() ?? []) {
+    if (animation instanceof CSSTransition && animation.transitionProperty === 'opacity') animation.finish();
+  }
+  if (app) await navigate({ kind: 'activate', app });
+  await frame();
+  await frame();
+}
+
 export function mountWorkspaceDeck(root: HTMLElement) {
   if (!hasDeck()) return () => {};
   const api = window.minnow!.window!;
-  const host = window as Window & { __minnowCloseWorkspace?: typeof confirmClose };
+  const host = window as Window & {
+    __minnowCloseWorkspace?: typeof confirmClose;
+    __minnowPrepareWorkspace?: typeof prepareWorkspace;
+  };
+  host.__minnowPrepareWorkspace = prepareWorkspace;
   host.__minnowCloseWorkspace = confirmClose;
   strip = document.createElement('nav');
   strip.setAttribute('aria-label','Open workspaces');
@@ -176,6 +201,7 @@ export function mountWorkspaceDeck(root: HTMLElement) {
     strip = undefined;
     state = { paths: [], active: '', restore: true };
     delete host.__minnowCloseWorkspace;
+    delete host.__minnowPrepareWorkspace;
   };
 }
 

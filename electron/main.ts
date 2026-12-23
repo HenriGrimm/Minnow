@@ -187,6 +187,7 @@ const shellWindows = new ShellWindowRegistry({
 });
 
 class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
+  private preparing?: WorkspaceOwner;
   persist = () => {};
   constructor(readonly win: BrowserWindow) {
     super(normalizeWorkspaceKey);
@@ -206,7 +207,7 @@ class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
     for (const view of this.views) {
       const selected = view === this.active;
       if (selected) view.fit();
-      view.setVisible(selected);
+      view.setVisible(selected || view === this.preparing);
       view.webContents.send(channels.WORKSPACE_DECK, state);
       view.webContents.send(channels.WINDOW_VISIBILITY_CHANGED, selected && this.win.isVisible() && !this.win.isMinimized());
     }
@@ -215,9 +216,36 @@ class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
     notifyWorkspaceWindowsChanged();
   }
 
+  async prepareSwitch(view: WorkspaceOwner, app?: string) {
+    if (!this.active || view === this.active || !this.views.includes(view)) return;
+    this.preparing = view;
+    // A hidden WebContentsView may not have a compositor frame yet. Keep the
+    // current workspace on top (and focused) while the destination paints.
+    this.win.contentView.addChildView(this.active.contentView);
+    view.fit();
+    view.setVisible(true);
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      // Never strand selection on a stalled renderer or a failed boot.
+      const expired = new Promise<false>(resolve => { timeout = setTimeout(() => resolve(false), 1500); });
+      if (!view.ready && !await Promise.race([view.whenReady(), expired])) return;
+      if (this.preparing !== view || view.isDestroyed() || view.host !== this.win) return;
+      await Promise.race([
+        view.webContents.executeJavaScript(`globalThis.__minnowPrepareWorkspace?.(${JSON.stringify(app)})`),
+        expired,
+      ]);
+    } catch {
+      // Navigation can replace the execution context during startup.
+    } finally {
+      clearTimeout(timeout);
+      if (this.preparing === view) this.preparing = undefined;
+    }
+  }
+
   select(view: WorkspaceOwner, action?: WorkspaceAction) {
     if (!this.views.includes(view)) throw new Error('Workspace was closed');
     this.requestSelection();
+    this.preparing = undefined;
     this.active = view;
     this.publish(true);
     view.pending = undefined;
@@ -368,7 +396,7 @@ async function handleDeck(sender: Electron.WebContents, action: WorkspaceAction)
   } else if (action.kind !== 'list') {
     const folder = typeof action.path === 'string' ? action.path.trim() : '';
     if (!folder) throw new Error('Choose a workspace');
-    const stillCurrent = action.kind === 'open' ? deck.requestSelection() : undefined;
+    const stillCurrent = action.kind === 'open' || action.kind === 'activate' ? deck.requestSelection() : undefined;
     const view = action.kind === 'open' ? await deck.open(folder) : deck.find(folder);
     if (!view) throw new Error('Workspace no longer open');
     if (action.kind === 'move') {
@@ -395,7 +423,9 @@ async function handleDeck(sender: Electron.WebContents, action: WorkspaceAction)
       other.show();
       target.publish(true);
     } else if (action.kind === 'activate' || action.kind === 'open') {
-      if (deck.isClosing(view) || (stillCurrent && !stillCurrent())) deck.publish();
+      if (stillCurrent?.() && action.app && !deck.isClosing(view)) await deck.prepareSwitch(view, action.app);
+      if (!deck.views.includes(view)) return deck.snapshot();
+      if (deck.isClosing(view) || !stillCurrent?.()) deck.publish();
       else deck.select(view, action);
     }
   }
@@ -827,8 +857,15 @@ function registerIpcHandlers(): void {
         !['seed', 'file', 'chat', 'board', 'activity'].includes(command.kind)) {
       return { ok: false, error: 'Invalid Code window command' };
     }
-    const opened = await openOrFocusWorkspaceWindow(command.workspacePath.trim());
-    if (!opened.ok) return opened;
+    const source = workspaceOwner(event.sender);
+    const deck = source && decks.get(source.host.id);
+    const local = deck?.find(command.workspacePath.trim());
+    const switching = deck && local && deck.active !== local && command.kind === 'chat';
+    const current = switching ? deck.requestSelection() : undefined;
+    if (!switching) {
+      const opened = await openOrFocusWorkspaceWindow(command.workspacePath.trim());
+      if (!opened.ok) return opened;
+    }
     const target = findView(command.workspacePath.trim())?.webContents;
     if (!target || target.isDestroyed()) return { ok: false, error: 'Code window unavailable' };
     if (command.kind === 'seed' && command.issueId) {
@@ -839,6 +876,13 @@ function registerIpcHandlers(): void {
     }
     if (codeCommandReady.has(target.id)) target.send(channels.WINDOW_CODE_COMMAND, command);
     else pendingCodeCommands.set(target.id, [...(pendingCodeCommands.get(target.id) ?? []), command]);
+    if (switching && deck && local) {
+      await deck.prepareSwitch(local);
+      if (deck.views.includes(local) && !local.isDestroyed()) {
+        if (current?.() && !deck.isClosing(local)) deck.select(local);
+        else deck.publish();
+      }
+    }
     return { ok: true };
   });
 

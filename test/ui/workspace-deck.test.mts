@@ -17,7 +17,9 @@ test('drag workspace headers and tabs to reorder without changing selection', as
   installHappyDomGlobals(win, { fetch: async () => Response.json({}) });
   const paths = ['/work/Alpha', '/work/Beta', '/work/Gamma'];
   const moves: unknown[] = [];
+  let publish!: (state: { paths: string[]; active: string; restore: boolean }) => void;
   Object.assign(win, { minnow: { viewContext: { workspacePath: paths[0] }, window: {
+    onWorkspaceDeck: (listener: typeof publish) => { publish = listener; },
     workspaceDeck: async (action: { kind: string }) => {
       if (action.kind !== 'list') moves.push(action);
       return { paths, active: paths[0], restore: true };
@@ -27,10 +29,20 @@ test('drag workspace headers and tabs to reorder without changing selection', as
   const root = document.createElement('div');
   const list = document.createElement('div');
   root.append(bar, list);
+  const column = document.createElement('div');
+  column.id = 'mainColumn';
+  root.append(column);
   document.body.append(root);
   const cleanup = mountWorkspaceDeck(bar);
   try {
     await Promise.resolve();
+    assert.equal(column.classList.contains('ws-entering'), false);
+    publish({ paths, active: paths[1], restore: true });
+    publish({ paths, active: paths[0], restore: true });
+    assert.equal(column.classList.contains('ws-entering'), true);
+    publish({ paths, active: paths[1], restore: true });
+    assert.equal(column.classList.contains('ws-entering'), false);
+    publish({ paths, active: paths[0], restore: true });
     const headers = paths.map(path => projectHeader(list, path, false));
     list.append(...headers);
     function drag(source: HTMLElement, target: HTMLElement, edge: string, cancel = false) {
