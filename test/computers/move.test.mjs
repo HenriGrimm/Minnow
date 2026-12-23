@@ -102,7 +102,7 @@ describe('moving a chat', () => {
     assert.deepEqual(there.messages.map(row => row.seq), [0, 1, 2, 7]);
     assert.deepEqual(there.messages.map(row => row.content), history.map(([, row]) => row.content));
     assert.equal(there.chat.todos[0].content, 'Test it');
-    assert.equal(there.chat.movedFrom.path, mine);
+    assert.equal(path.normalize(there.chat.movedFrom.path), mine);
     assert.deepEqual(status(there.chat.worktreeRoot), before);
     assert.deepEqual(status(theirs), [], 'the open project there is not touched');
     assert.equal(await fs.readFile(path.join(other.home, 'screenshots', 'shot1.png'), 'utf8'), 'picture');
