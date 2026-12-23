@@ -165,11 +165,13 @@ export async function unpackCheckout(project, { moveId, chatId, title, file, pac
       folderSet: null, requireNewBranch: true, prepareDependencies: false }), { workspaceRoot: project });
     if (!created.ok) throw new Error(created.error || created.output || 'Could not create the worktree.');
     undo.push(() => run(project, ['branch', '-D', created.branch]), () => run(project, ['worktree', 'remove', '--force', created.path]));
+    const mismatch = () => refuse('The files that arrived do not match the ones that were sent. Nothing was changed.');
+    // Compared while the index still holds these files: adding them afresh would apply this
+    // computer's line endings and file modes, and call a faithful copy different.
     await git(created.path, ['read-tree', '--reset', '-u', history[0]]);
+    if (await line(created.path, ['write-tree']) !== packed.tree || (await run(created.path, ['diff-files', '--quiet'])).code !== 0) throw mismatch();
     await git(created.path, ['read-tree', history[1]]);
     await run(created.path, ['update-index', '-q', '--refresh']);
-    const { staged, working } = await readTrees(created.path);
-    if (working !== packed.tree || staged !== await line(project, ['rev-parse', `${history[1]}^{tree}`])) throw refuse('The files that arrived do not match the ones that were sent. Nothing was changed.');
     await run(project, ['update-ref', '-d', ref]);
     return { path: created.path, branch: created.branch, undo: undoAll };
   } catch (error) {
