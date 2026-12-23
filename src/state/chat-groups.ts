@@ -4,7 +4,7 @@ import { sendRemoteChatCommand, shouldRelayChat } from '../chat/remote-chat-clie
 import { setStatus } from '../ui/status';
 import { normalizeWorkspacePath } from '../lib/normalize-workspace-path';
 import type { Chat, ChatGroup } from '../types';
-import { getChatLastMessageAt } from './session-workspace-scope';
+import { compareSidebarChats, getSidebarActivityAt } from './session-workspace-scope';
 import {
   markGroupDeleted,
   findChatById,
@@ -47,7 +47,7 @@ export function getGroupActivityAt(group: ChatGroup, chats: Chat[]): number {
   let newest = 0;
   for (const chat of chats) {
     if (chat.groupId !== group.id) continue;
-    newest = Math.max(newest, getChatLastMessageAt(chat));
+    newest = Math.max(newest, getSidebarActivityAt(chat));
   }
   if (newest > 0) return newest;
   return typeof group.createdAt === 'number' && Number.isFinite(group.createdAt)
@@ -58,6 +58,10 @@ export function getGroupActivityAt(group: ChatGroup, chats: Chat[]): number {
 export type WorkspaceSidebarEntry =
   | { kind: 'group'; group: ChatGroup; members: Chat[] }
   | { kind: 'chat'; chat: Chat };
+
+export function getSidebarEntryActivityAt(entry: WorkspaceSidebarEntry): number {
+  return entry.kind === 'group' ? getGroupActivityAt(entry.group, entry.members) : getSidebarActivityAt(entry.chat);
+}
 
 // ── Sidebar ──────────────────────────────────────────────────────────────────
 
@@ -110,7 +114,7 @@ export function splitPinnedChats(chats: Chat[]): { pinned: Chat[]; rest: Chat[] 
   const pinned: Chat[] = [];
   const rest: Chat[] = [];
   for (const chat of chats) (isChatPinned(chat) ? pinned : rest).push(chat);
-  pinned.sort((a, b) => chatPinTime(b) - chatPinTime(a));
+  pinned.sort((a, b) => chatPinTime(b) - chatPinTime(a) || a.id.localeCompare(b.id));
   return { pinned, rest };
 }
 
@@ -123,7 +127,7 @@ export function buildSortedWorkspaceSidebarEntries(
   const entries: WorkspaceSidebarEntry[] = [];
 
   for (const group of groups) {
-    const members = workspaceChats.filter((chat) => chat.groupId === group.id);
+    const members = workspaceChats.filter((chat) => chat.groupId === group.id).sort(compareSidebarChats);
     members.forEach((c) => groupedIds.add(c.id));
     entries.push({ kind: 'group', group, members });
   }
@@ -134,13 +138,9 @@ export function buildSortedWorkspaceSidebarEntries(
     }
   }
 
-  entries.sort((a, b) => {
-    const aActivity =
-      a.kind === 'group' ? getGroupActivityAt(a.group, a.members) : getChatLastMessageAt(a.chat);
-    const bActivity =
-      b.kind === 'group' ? getGroupActivityAt(b.group, b.members) : getChatLastMessageAt(b.chat);
-    return bActivity - aActivity;
-  });
+  // The input is sorted by general activity, so ties also need a stable key.
+  const key = (entry: WorkspaceSidebarEntry) => entry.kind === 'group' ? entry.group.id : entry.chat.id;
+  entries.sort((a, b) => getSidebarEntryActivityAt(b) - getSidebarEntryActivityAt(a) || key(a).localeCompare(key(b)));
 
   return entries;
 }

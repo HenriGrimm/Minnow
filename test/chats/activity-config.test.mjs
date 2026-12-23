@@ -15,7 +15,7 @@ test('summary-only restart preserves canonical activity and old session writers 
   t.after(() => { closeSessionsDb(); if (previousHome === undefined) delete process.env.MINNOW_HOME; else process.env.MINNOW_HOME = previousHome;
     resetMinnowHomeCache(); rmSync(home, { recursive: true, force: true }); });
   let db = getSessionsDb(), repository = createChatRepository({ db, now: () => 1000 });
-  repository.createChat({ id: 'child', name: 'Child', workspacePath: '/fixture', providerId: 'provider', modelId: 'model' });
+  repository.createChat({ id: 'child', name: 'Child', workspacePath: '/fixture', providerId: 'provider', modelId: 'model', lastMessageAt: 500 });
   const fence = repository.claimExecution({ chatId: 'child', executionId: 'failed-child', ownerId: 'host', captured: { secret: 'PRIVATE PROFILE' } });
   repository.appendMessage('child', { role: 'assistant', content: 'PRIVATE CANONICAL HISTORY' }, { fence, messageId: 'response' });
   repository.updateExecution('failed-child', { status: 'failed' }, { fence }); repository.releaseLease('child', fence);
@@ -23,10 +23,13 @@ test('summary-only restart preserves canonical activity and old session writers 
   assert.equal(summary.history, undefined); assert.equal(summary.agentExecution.executionId, 'failed-child');
   assert.equal(summary.unread, true); assert.equal(summary.turnError, true);
   assert.doesNotMatch(JSON.stringify(summary.agentExecution), /PRIVATE/);
-  const oldWriter = normalizeChatRow({ ...summary, unread: false, turnError: false, agentExecution: { executionId: 'forged', status: 'completed' } });
+  const oldWriter = normalizeChatRow({ ...summary, sidebarActivityAt: 9999, unread: false, turnError: false, agentExecution: { executionId: 'forged', status: 'completed' } });
   patchSessionState({ baseVersion: 5, chats: [oldWriter] });
   closeSessionsDb(); db = getSessionsDb(); repository = createChatRepository({ db, now: () => 1000 });
   summary = readSessionSummariesState().chats.find(chat => chat.id === 'child');
+  assert.equal(summary.sidebarActivityAt, 500);
+  assert.equal(summary.lastMessageAt, 1000);
+  assert.equal(readSessionSummariesState({ compact: true }).chats.find(chat => chat.id === 'child').sidebarActivityAt, 500);
   assert.equal(summary.agentExecution.executionId, 'failed-child'); assert.equal(summary.unread, true); assert.equal(summary.turnError, true);
   repository.acknowledgeActivity('child', summary.agentActivityCursor);
   assert.equal(readSessionSummariesState().chats.find(chat => chat.id === 'child').unread, false);

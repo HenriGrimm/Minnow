@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { createChatRepository } from './repository.js';
+import { createChatRepository, executionMessagePrefix } from './repository.js';
 import { createTranscriptDecoration } from '../runner/transcript-decoration.js';
 import { isUiOnlyTranscriptRole } from '../runner/injection-notice.js';
 
@@ -9,7 +8,7 @@ export function createChatTranscriptStore({ chatId, fence, repository = createCh
     throw new Error('A chat transcript requires its execution ownership fence');
   }
   const decoration = createTranscriptDecoration({ omitSystem: true, ...(now ? { now } : {}) });
-  const prefix = `m-${createHash('sha256').update(fence.executionId).digest('hex').slice(0, 32)}-`;
+  const prefix = executionMessagePrefix(fence.executionId);
   let ordinal = 0;
   const initial = repository.readTranscript(chatId);
   for (const row of initial?.messages ?? []) {

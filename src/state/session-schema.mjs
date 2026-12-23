@@ -1344,6 +1344,8 @@ export function normalizeChatRow(raw) {
     lastStats: row.lastStats && typeof row.lastStats === 'object' ? row.lastStats : null,
     modelInfo: row.modelInfo && typeof row.modelInfo === 'object' ? row.modelInfo : {},
     updatedAt: typeof row.updatedAt === 'number' ? row.updatedAt : Date.now(),
+    ...(Number.isFinite(row.sidebarActivityAt) && row.sidebarActivityAt >= 0
+      ? { sidebarActivityAt: row.sidebarActivityAt } : {}),
     lastMessageAt:
       typeof row.lastMessageAt === 'number'
         ? row.lastMessageAt

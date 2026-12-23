@@ -4,12 +4,13 @@ import Database from 'better-sqlite3';
 import { initSessionsSchema } from '../../server/config/sessions-schema.js';
 import { createChatRepository } from '../../server/chats/repository.js';
 import { createChatPresentation } from '../../server/chats/presentation.js';
+import { createChatTranscriptStore } from '../../server/chats/transcript-store.js';
 import { createChatTaskRepository } from '../../server/chats/task-repository.js';
 import { createChatPolicy } from '../../server/chats/policy.js';
 
 function fixture(t, options = {}) {
   const db = new Database(':memory:'); db.pragma('foreign_keys=ON'); initSessionsSchema(db);
-  const repository = createChatRepository({ db, now: () => 1000 });
+  const repository = createChatRepository({ db, now: options.now ?? (() => 1000) });
   for (const id of ['chat', 'sibling', 'foreign']) {
     repository.createChat({ id, name: id, workspacePath: 'C:/fixture', providerId: 'provider', modelId: 'model', modeId: 'build' });
     repository.ensureManagedChat(id, { projectId: id === 'foreign' ? 'other-project' : 'project' });
@@ -32,6 +33,53 @@ function notification(presentation, input, predicate = () => true) {
   });
   return { promise, dispose: () => { clearTimeout(timer); unsubscribe?.(); } };
 }
+
+test('sidebar time changes only on a new completed final reply, including background summaries', t => {
+  let now = 1000;
+  const f = fixture(t, { now: () => now });
+  // Simulate an existing managed chat from before sidebar timestamps.
+  f.db.prepare("UPDATE chats SET meta_json=json_remove(meta_json,'$.sidebarActivityAt') WHERE id='chat'").run();
+  const at = () => f.presentation.frame('chat', { history: false }).fields.sidebarActivityAt;
+  const start = id => {
+    const fence = f.claim(id);
+    const store = createChatTranscriptStore({ repository: f.repository, chatId: 'chat', fence });
+    const append = message => store.append('chat', message);
+    append({ role: 'user', content: 'Go' });
+    return { fence, append };
+  };
+  now = 2000;
+  const { fence, append } = start('first');
+  assert.equal(at(), 1000);
+  append({ role: 'assistant', content: 'Looking', tool_calls: [{ id: 'call' }] });
+  append({ role: 'tool', tool_call_id: 'call', content: 'Found' });
+  append({ role: 'assistant', content: 'Intermediate prose' });
+  f.repository.configureChat('chat', { name: 'Renamed' });
+  assert.equal(at(), 1000);
+  assert.equal(f.repository.getChat('chat').lastMessageAt, 2000);
+  append({ role: 'assistant', content: 'Done' });
+  assert.equal(at(), 1000);
+  now = 3000;
+  f.repository.updateExecution(fence.executionId, { status: 'completed' }, { fence });
+  assert.equal(at(), 3000);
+  now = 4000;
+  f.settle(fence);
+  assert.equal(at(), 3000);
+  for (const status of ['stopped', 'failed', 'completed']) {
+    const turn = start(status);
+    turn.append({ role: 'assistant', content: 'Partial' });
+    if (status === 'completed') turn.append({ role: 'assistant', content: 'Calling', tool_calls: [{ id: 'other' }] });
+    f.settle(turn.fence, status);
+    assert.equal(at(), 3000);
+  }
+  const next = start('next');
+  const notices = [];
+  f.presentation.subscribe({ projectId: 'project', chatId: 'sibling', send: value => notices.push(value) });
+  assert.equal(notices.find(value => value.chatId === 'chat').fields.sidebarActivityAt, 3000);
+  assert.equal(createChatRepository({ db: f.db }).getChat('chat').sidebarActivityAt, 3000);
+  next.append({ role: 'assistant', content: 'Done again' });
+  f.settle(next.fence);
+  assert.equal(at(), 4000);
+});
 
 test('diagnostic timings do not schedule presentation frames or read transcript/activity', async t => {
   const f = fixture(t), frames = [];
@@ -396,11 +444,17 @@ test('initial project activity replay is bounded, lightweight and ignores an old
 });
 
 test('unresolved current-epoch tasks project separate attention after the parent turn ends and never fabricate a live spinner', t => {
-  const f = fixture(t), fence = f.claim(); f.settle(fence);
+  let now = 1000;
+  const f = fixture(t, { now: () => now }), fence = f.claim();
   const tasks = createChatTaskRepository({ repository: f.repository });
   for (const runId of ['child-one', 'child-two']) tasks.ensureSubscription({ runId, policy: { version: 1, kind: 'wake_delegator',
     recipientChatId: 'chat', subscriptionId: 'wake-' + runId, cancellationEpoch: 0 } });
+  now = 2000;
+  createChatTranscriptStore({ chatId: 'chat', fence, repository: f.repository })
+    .append('chat', { role: 'assistant', content: 'Waiting for the agents.' });
+  f.settle(fence);
   const frame = f.presentation.frame('chat');
+  assert.equal(frame.fields.sidebarActivityAt, 1000);
   assert.equal(frame.fields.agentExecution.status, 'completed');
   assert.equal(frame.running, false);
   assert.deepEqual(frame.fields.agentTaskAttention, { status: 'waiting_for_agents', pendingCount: 2 });

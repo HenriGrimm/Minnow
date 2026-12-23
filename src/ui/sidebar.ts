@@ -16,7 +16,7 @@ import {
   deleteGroup,
   findGroupById,
   buildSortedWorkspaceSidebarEntries,
-  getGroupActivityAt,
+  getSidebarEntryActivityAt,
   getGroupsForWorkspace,
   isChatPinned,
   renameGroup,
@@ -68,7 +68,7 @@ import { getWorkspacePath, workspaceNameForPath } from '../state/workspace';
 import * as deck from './workspace-deck';
 import { changeWorkspaceIcon } from './workspace-icon';
 import { getCurrentRoute } from '../os/router';
-import { getChatLastMessageAt } from '../state/session-workspace-scope';
+import { compareSidebarChats } from '../state/session-workspace-scope';
 import { normalizeModeId, workflowSkillForMode, type ModeId } from '../chat/modes/types';
 import { normalizePlanPath } from '../chat/plans/plan-path';
 import type { Chat, ChatGroup, Message } from '../types';
@@ -1558,10 +1558,8 @@ export function renderSidebar(): void {
     // Today, then everything older; a group sits where its latest chat does.
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
-    const activityAt = (entry: (typeof sidebarEntries)[number]) =>
-      entry.kind === 'group' ? getGroupActivityAt(entry.group, entry.members) : getChatLastMessageAt(entry.chat);
-    const today = sidebarEntries.filter(entry => activityAt(entry) >= startOfToday.getTime());
-    const older = sidebarEntries.filter(entry => activityAt(entry) < startOfToday.getTime());
+    const today = sidebarEntries.filter(entry => getSidebarEntryActivityAt(entry) >= startOfToday.getTime());
+    const older = sidebarEntries.filter(entry => getSidebarEntryActivityAt(entry) < startOfToday.getTime());
     for (const [title, entries] of [['Today', today], ['Older', older]] as const) {
       if (!entries.length) continue;
       const finished = entries
@@ -1575,7 +1573,7 @@ export function renderSidebar(): void {
     }
   }
 
-  const unassigned = listedRoots.filter(chat => !workspaceIds.has(chat.id));
+  const unassigned = listedRoots.filter(chat => !workspaceIds.has(chat.id)).sort(compareSidebarChats);
   if (unassigned.length) {
     desired.push(takeSectionHead('Unassigned'));
     for (const chat of unassigned) {

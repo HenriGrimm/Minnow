@@ -122,12 +122,22 @@ export function pruneEphemeralEmptyChats(state: SessionState, keepChatId: string
   );
 }
 
-/** Sidebar / prune ordering: last committed message, else legacy `updatedAt`. */
+/** Activity / prune ordering: last committed message, else legacy `updatedAt`. */
 export function getChatLastMessageAt(chat: Chat): number {
   const last = chat.lastMessageAt;
   if (typeof last === 'number' && Number.isFinite(last) && last > 0) return last;
   const updated = chat.updatedAt;
   return typeof updated === 'number' && Number.isFinite(updated) ? updated : 0;
+}
+
+/** Legacy rows keep their last message position until the server adopts them. */
+export function getSidebarActivityAt(chat: Chat): number {
+  const at = chat.sidebarActivityAt ?? chat.lastMessageAt;
+  return typeof at === 'number' && Number.isFinite(at) ? at : 0;
+}
+
+export function compareSidebarChats(a: Chat, b: Chat): number {
+  return getSidebarActivityAt(b) - getSidebarActivityAt(a) || a.id.localeCompare(b.id);
 }
 
 // ── App ids ──────────────────────────────────────────────────────────────────

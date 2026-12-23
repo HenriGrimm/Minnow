@@ -37,6 +37,7 @@ import {
   getAssistantChats as filterAssistantChats,
   getChatsForChatsWorkspace as filterChatsForChatsWorkspace,
   getChatLastMessageAt,
+  getSidebarActivityAt,
   getChatsForWorkspace as filterChatsForWorkspace,
   getSidebarListedChatsForWorkspace as filterSidebarListedChatsForWorkspace,
   getLastActiveChatIdForApp,
@@ -2275,9 +2276,10 @@ export function clearFollowupChain(chat: Chat): boolean {
   return true;
 }
 
-/** Bump sidebar sort time when user or assistant history is committed. */
+/** Record transcript activity without promoting a renderer-side append. */
 export function recordChatMessage(chat: Chat): void {
   const now = Date.now();
+  chat.sidebarActivityAt ??= getSidebarActivityAt(chat);
   chat.lastMessageAt = now;
   touchChat(chat);
   chat.updatedAt = now;

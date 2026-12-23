@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { Window } from 'happy-dom';
 import { installHappyDomGlobals, setupMinimalComposerDom, teardownHappyDomAsync } from '../os/dom-helpers.mts';
 import { defaultSessionState } from '../../src/config/defaults.ts';
-import { createEmptyChatObject, setSessionStateForTests } from '../../src/state/sessions.ts';
+import { applySharedChatFrame, createEmptyChatObject, setSessionStateForTests } from '../../src/state/sessions.ts';
 import { resetWorkspaceStateForTests, setWorkspaceFromServer } from '../../src/state/workspace.ts';
 import { renderSidebar } from '../../src/ui/sidebar.ts';
 import { mountWorkspaceDeck, projectHeader, setLayout, syncTabActivity } from '../../src/ui/workspace-deck.ts';
@@ -102,6 +102,22 @@ test('Integrated lists only open projects, keeps archive separate and changes la
     assert.deepEqual(titles('.sidebar-lead__name'), labels);
     assert.equal(list.querySelectorAll('.chat-item-row').length,10);
     assert.equal(list.textContent?.includes('Closed'),false);
+    const visible = () => Array.from(list.querySelectorAll<HTMLElement>('.chat-item-row'), row => row.dataset.chatId);
+    const before = visible();
+    const running = (i: number, time: number) => applySharedChatFrame(chats[i].id, {
+      chatCommandVersion: 1, startedByLead: chats[1].id, agentExecution: { executionId: 'e' + i, status: 'running' },
+      sidebarActivityAt: i + 1, updatedAt: time, lastMessageAt: time,
+    });
+    running(2, 100); // Behind Show more.
+    running(4, 110);
+    renderSidebar();
+    assert.deepEqual(visible(), before);
+    assert.match(list.querySelector('.sidebar-lead__row')!.textContent, /2 working/);
+    applySharedChatFrame(chats[2].id, { sidebarActivityAt: 120, agentExecution: { executionId: 'e2', status: 'completed' } });
+    running(4, 130);
+    renderSidebar();
+    assert.deepEqual(visible(), [chats[2].id, ...before.slice(0, 4), ...before.slice(5)]);
+    assert.equal(list.querySelectorAll('.sidebar-lead__row').length, 2);
     list.querySelectorAll<HTMLButtonElement>('.ws-title')[1].click();
     assert.equal(actions.at(-1).path,paths[1]);
     assert.equal(actions.at(-1).app,'code');

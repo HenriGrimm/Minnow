@@ -12,7 +12,7 @@ export interface ProfileRecord extends ProfileInput { chatId: string }
 export interface ChatShell {
   id: string; name: string; workspacePath: string; providerId: string; modelId: string;
   modeId: string; groupId: string; worktreeRoot: string; gitBranch: string;
-  updatedAt: number; lastMessageAt: number; messageCount: number; lastMessagePreview: string;
+  updatedAt: number; lastMessageAt: number; sidebarActivityAt?: number; messageCount: number; lastMessagePreview: string;
   historyDigest: string; revision: number; chatCommandVersion?: 1;
   projectId?: string;
   agentConversation?: AgentConversationMeta; profileReference?: AgentProfileReference;
@@ -169,4 +169,5 @@ export interface ChatRepository {
   finishOutbox(outboxId: string, claim: { ownerId: string | null; attempts: number }, error?: ChatContractIssue | null): OutboxRecord;
 }
 export function hashChatPayload(value: unknown): string;
+export function executionMessagePrefix(executionId: string): string;
 export function createChatRepository(options?: { db?: Database; now?: () => number }): ChatRepository;

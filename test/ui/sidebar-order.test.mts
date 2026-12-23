@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { buildSortedWorkspaceSidebarEntries } from '../../src/state/chat-groups.ts';
 import { createEmptyChatObject } from '../../src/state/sessions.ts';
+import { normalizeChatRow } from '../../src/state/session-schema.mjs';
 import type { Chat, ChatGroup } from '../../src/types.ts';
 
 const WS = 'C:\\workspace\\sidebar-order';
@@ -31,6 +32,27 @@ function groupWithCreatedAt(name: string, createdAt: number): ChatGroup {
 }
 
 describe('buildSortedWorkspaceSidebarEntries', () => {
+  test('concurrent activity cannot displace a chat or reorder its group before a final reply', () => {
+    const group = groupWithCreatedAt('Team', 1);
+    const a = chatWithActivity('A', 10, group.id);
+    const b = chatWithActivity('B', 20, group.id);
+    const c = chatWithActivity('C', 30);
+    const chats = [a, b, c];
+    for (const chat of chats) chat.sidebarActivityAt = chat.lastMessageAt;
+    const order = () => buildSortedWorkspaceSidebarEntries([group],
+      chats.map(chat => normalizeChatRow(chat) as Chat).sort((x, y) => y.updatedAt - x.updatedAt),
+    ).flatMap(entry => entry.kind === 'group' ? entry.members.map(chat => chat.name) : entry.chat.name);
+    assert.deepEqual(order(), ['C', 'B', 'A']);
+    a.lastMessageAt = a.updatedAt = 40;
+    assert.deepEqual(order(), ['C', 'B', 'A']);
+    a.sidebarActivityAt = 50;
+    assert.deepEqual(order(), ['A', 'B', 'C']);
+    c.lastMessageAt = c.updatedAt = 60;
+    assert.deepEqual(order(), ['A', 'B', 'C']);
+    c.sidebarActivityAt = 70;
+    assert.deepEqual(order(), ['C', 'A', 'B']);
+  });
+
   test('interleaves groups and chats by newest activity', () => {
     const staleGroup = groupWithCreatedAt('Stale board', 1000);
     const staleMember = chatWithActivity('Planner', 2000, staleGroup.id);

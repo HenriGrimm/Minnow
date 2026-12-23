@@ -1,6 +1,6 @@
 import type { Chat } from '../types';
 import { isGraphiteSideChat } from '../lib/graphite-side-chat.mjs';
-import { getChatLastMessageAt } from './session-workspace-scope';
+import { compareSidebarChats } from './session-workspace-scope';
 
 export const AGENT_CHILD_PAGE_SIZE = 8;
 export const AGENT_VISUAL_DEPTH_LIMIT = 3;
@@ -114,7 +114,7 @@ export function agentChatStatusLabel(chat: Chat, isRunning: (chatId: string) => 
 
 export function sortAgentChats(chats: readonly Chat[], priorityIds: ReadonlySet<string> = new Set()): Chat[] {
   return [...chats].sort((a, b) => Number(priorityIds.has(b.id)) - Number(priorityIds.has(a.id)) ||
-    getChatLastMessageAt(b) - getChatLastMessageAt(a) || a.id.localeCompare(b.id));
+    compareSidebarChats(a, b));
 }
 
 export function chatLink(chatId: string): string { return `#/app/code/chat?chatId=${encodeURIComponent(chatId)}`; }

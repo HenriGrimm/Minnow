@@ -94,6 +94,9 @@ function json(value) {
 }
 function parse(value, fallback = null) { return value == null ? fallback : JSON.parse(value); }
 export function hashChatPayload(value) { return createHash('sha256').update(json(value)).digest('hex'); }
+export function executionMessagePrefix(executionId) {
+  return 'm-' + createHash('sha256').update(executionId).digest('hex').slice(0, 32) + '-';
+}
 function commandHash(command) {
   const { commandId: _id, requestedAt: _at, ...intent } = command;
   const { commandId: _provenanceId, ...provenance } = intent.provenance;
@@ -153,13 +156,22 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
     db.prepare('UPDATE chats SET updated_at = MAX(updated_at, ?) WHERE id = ?').run(time(), chatId);
     return next;
   }
+  function setSidebarActivityAt(chatId, stamp) {
+    db.prepare("UPDATE chats SET meta_json=json_set(meta_json,'$.sidebarActivityAt',?) WHERE id=?").run(stamp, chatId);
+  }
   function markManaged(chatId) {
     const row = chatRow(chatId);
     const existing = parse(row.meta_json, {});
+    // Freeze the creation/legacy position before the first transcript write.
+    if (!Number.isFinite(existing.sidebarActivityAt)) {
+      existing.sidebarActivityAt = row.last_message_at;
+      setSidebarActivityAt(chatId, existing.sidebarActivityAt);
+    }
     const meta = Object.fromEntries(Object.entries(existing).filter(([key]) => META_KEYS.has(key)));
     db.prepare('INSERT OR IGNORE INTO chat_conversation_state (chat_id, project_id, meta_json) VALUES (?, ?, ?)')
       .run(chatId, row.workspace_path, json(meta));
     db.prepare("INSERT OR IGNORE INTO chat_activity_reads(chat_id,message_seq,execution_id) VALUES (?,COALESCE((SELECT MAX(seq) FROM messages WHERE chat_id=?),-1),(SELECT CASE WHEN status IN ('completed','failed','stopped','recovery_required') THEN execution_id END FROM chat_executions WHERE chat_id=? ORDER BY rowid DESC LIMIT 1))").run(chatId, chatId, chatId);
+    return existing;
   }
   function assertFence(chatId, fence) {
     chatRow(chatId);
@@ -186,6 +198,18 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         message ? messageTextContent(message).slice(0, 240) : '', stamp,
         rewound || message?.role === 'assistant' ? 1 : 0, rewound ? 0 : stamp, chatId);
     return touch(chatId);
+  }
+  function hasFinalReply({ chatId, executionId }) {
+    // A prose round followed by a steer/tool is not final. Check just the
+    // tail and require this execution's canonical transcript identity.
+    const tail = db.prepare(`SELECT payload_json FROM messages WHERE chat_id=?
+      AND seq=(SELECT MAX(seq) FROM messages WHERE chat_id=?)
+      AND role='assistant' AND has_tool_calls=0 AND hidden=0 AND text_len>0`).get(chatId, chatId);
+    if (!tail) return false;
+    const message = parse(tail.payload_json);
+    return typeof message?.messageId === 'string' && message.messageId.startsWith(executionMessagePrefix(executionId))
+      && !message.hiddenFromTranscript
+      && Boolean(messageTextContent(message).trim()) && !repository.getTaskAttention(chatId);
   }
   function getCommand(commandId) {
     return commandRecord(db.prepare('SELECT * FROM chat_commands WHERE command_id = ?').get(identity(commandId)));
@@ -790,9 +814,8 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         const mode = patch.modeId ?? existing.mode_id;
         if (!['general', 'build', 'plan', 'debug', 'orchestrate', 'onboarding'].includes(mode)) fail('invalid_request', 'Invalid conversation mode');
         if (profile) saveProfile(chatId, profile);
-        markManaged(chatId);
+        const meta = markManaged(chatId);
         const name = patch.name === undefined ? existing.name : label(patch.name, 'conversation name', 512).trim();
-        const meta = parse(existing.meta_json, {});
         const presentationBefore = { ...meta, name: existing.name, groupId: existing.group_id };
         if (patch.pinned !== undefined) {
           if (typeof patch.pinned !== 'boolean') fail('invalid_request', 'Pinned state must be a boolean');
@@ -1009,7 +1032,11 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         }
         db.prepare('UPDATE chat_executions SET status=?,result_json=?,updated_at=?,settled_at=? WHERE execution_id=?')
           .run(status, json(update.result ?? execution.result), time(), TERMINAL_EXECUTIONS.has(status) ? time() : null, executionId);
-        touch(execution.chatId); return getExecution(executionId);
+        const settled = getExecution(executionId);
+        if (status === 'completed' && execution.status !== 'completed' && hasFinalReply(execution)) {
+          setSidebarActivityAt(execution.chatId, settled.settledAt);
+        }
+        touch(execution.chatId); return settled;
       });
     },
     /**
@@ -1101,7 +1128,7 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
           ...(quiescence ? { quiescence } : {}) };
         // A crash between transcript appends can leave the last tool batch
         // open. Close that batch with recorded results or an honest error.
-        const prefix = 'm-' + createHash('sha256').update(executionId).digest('hex').slice(0, 32) + '-';
+        const prefix = executionMessagePrefix(executionId);
         const tail = db.prepare("SELECT seq,payload_json FROM messages WHERE chat_id=? AND role!='tool' ORDER BY seq DESC LIMIT 1").get(chatId);
         const last = parse(tail?.payload_json);
         let seq = nextMessageSeq(chatId);
@@ -1206,7 +1233,7 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
     readExecutionFinalAssistant(executionId) {
       const execution = getExecution(identity(executionId));
       if (!execution) return '';
-      const prefix = 'm-' + createHash('sha256').update(executionId).digest('hex').slice(0, 32) + '-';
+      const prefix = executionMessagePrefix(executionId);
       const row = db.prepare("SELECT m.payload_json FROM messages m JOIN chat_message_identities i ON i.chat_id=m.chat_id AND i.seq=m.seq WHERE m.chat_id=? AND i.message_id LIKE ? AND m.role='assistant' AND m.has_tool_calls=0 AND m.hidden=0 AND m.text_len>0 ORDER BY m.seq DESC LIMIT 1")
         .get(execution.chatId, prefix + '%');
       return row ? messageTextContent(parse(row.payload_json)) : '';

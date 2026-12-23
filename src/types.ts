@@ -1479,7 +1479,9 @@ export interface Chat {
   /** Native CLI context occupancy, independent of per-generation billing. */
   lastNativeContext?: { providerId: string; modelId: string; used: number; limit?: number; historyLength: number };
   modelInfo: ModelInfo;
-  /** Epoch ms of last committed user/assistant/tool history entry (sidebar sort). */
+  /** Sidebar placement: creation/legacy position until a final reply settles. */
+  sidebarActivityAt?: number;
+  /** Epoch ms of last committed user/assistant/tool history entry. */
   lastMessageAt?: number;
   /** Epoch ms of last session metadata touch (prune, legacy fallback for sort). */
   updatedAt: number;
