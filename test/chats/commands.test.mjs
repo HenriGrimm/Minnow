@@ -497,6 +497,34 @@ test('explicit steering fails without an active capable host and Push now never 
   finish.resolve(); await f.service.idle('target');
 });
 
+test('Lead auto on a host without steering queues once; explicit steer never falls back', async t => {
+  const f = await fixture(t, { leadAuthority: caller => caller.actor === 'agent' ? { caller } : null });
+  const fence = f.repository.claimExecution({ chatId: 'sender', executionId: 'lead-execution', ownerId: 'lead-host' });
+  const caller = createChatCaller({ actor: 'agent', ingress: 'tool', chatId: 'sender', executionId: fence.executionId,
+    executionActive: true, scope: f.scope, policy: f.policy });
+  const started = deferred(), finish = deferred(), seen = [];
+  f.host(async input => {
+    seen.push(input.command.message);
+    started.resolve(input.execution.executionId);
+    input.signal.addEventListener('abort', finish.resolve, { once: true });
+    await finish.promise;
+    return { outcome: 'no_report' };
+  }, { supportsSteer: false });
+  await f.service.send(f.caller, { chatId: 'target', message: 'Working' });
+  const executionId = await started.promise;
+  const feedback = { chatId: 'target', message: 'Feedback', clientRequestId: 'auto' };
+  const queued = await f.service.send(caller, feedback);
+  assert.equal(queued.disposition, 'queued');
+  assert.equal(queued.mode, 'queue');
+  assert.equal(queued.executionId, null);
+  await assert.rejects(f.service.send(caller, { ...feedback, mode: 'steer', executionId, clientRequestId: 'explicit' }),
+    hasCode('steer_unsupported'));
+  finish.resolve();
+  await f.service.idle('target');
+  assert.equal((await f.service.send(caller, feedback)).commandId, queued.commandId);
+  assert.deepEqual(seen, ['Working', 'Feedback']);
+});
+
 test('ordinary peers require a live branded caller, same project and a target within their current ceiling', async t => {
   const f = await fixture(t);
   await assert.rejects(f.service.send({ ...f.caller }, { chatId: 'target', message: 'Forged' }), hasCode('caller_denied'));

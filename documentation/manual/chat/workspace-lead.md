@@ -14,6 +14,14 @@ The Lead is one chat per workspace that you talk to instead of juggling chats yo
 - When a chat finishes, fails, stops or asks a question, the Lead gets a short update and replies with what happened. The update shows in the Lead transcript as a line per chat, such as “↳ Fix login · finished”. Select the title to open that chat.
 - The Lead row in the sidebar counts the Lead's chats that are working, finished or waiting for you. An orange count means a chat needs you.
 
+## How teammates coordinate
+
+Chats started by the same Lead can send each other questions and findings, even in separate worktrees. For example, a chat building a form can ask the API chat which field name to use. A reply is a separate message, not an automatic acknowledgement.
+
+Feedback from the Lead or a teammate normally joins the current turn. It appears in the transcript right away, but the model may need to finish a running command before it sees the message. If the chat cannot accept feedback mid-turn, or the sender chooses **Queue for later**, the message waits for a separate turn.
+
+The sender needs your confirmation for each message in **Manual** and **Auto**. **Full access** skips that prompt. Messaging does not share files or transcripts, let one chat control the other, or let a chat approve work for you.
+
 ## Answer questions and approvals
 
 A chat's questions and approvals stay with that chat. In the Lead, **Answer** or **Review approval** next to a chat opens it at the request, with the usual preview of what will run. The top of the Lead lists every chat that is waiting for you.

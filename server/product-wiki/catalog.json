@@ -469,12 +469,13 @@
       "headings": [
         "Start the Lead",
         "Follow the work",
+        "How teammates coordinate",
         "Answer questions and approvals",
         "What the Lead can do",
         "Stop using the Lead"
       ],
       "section": "Chat",
-      "hash": "be0eba4dd64241ba6be18276d7df2b93c62d81a81ed5d01d9f2137e45d2b9149"
+      "hash": "605f4f9a01a4dc677d8768032581964157a09ccb7cc5395178dd748de1906671"
     },
     {
       "path": "documentation/manual/extend/computers.md",

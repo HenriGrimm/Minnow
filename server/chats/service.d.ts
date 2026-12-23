@@ -7,6 +7,7 @@ import type { TurnResult } from '../runner/run-turn.js';
 
 export interface ChatCommandReceipt {
   commandId: string; chatId: string; state: CommandRecord['state']; disposition: string;
+  mode?: 'auto' | 'queue' | 'steer';
   position: number; revision: number; executionId: string | null; runId: string | null;
   messageId: string | null; held: boolean; result: unknown; error: unknown; replayed: boolean; link: string;
   assistantFinal?: string;
@@ -78,6 +79,9 @@ export interface ChatCommandService {
   } | null>;
   verifyOrdinaryAction(caller: ChatCaller, operation: OrdinaryPeerOperation, input: OrdinaryPeerAction, target: ChatTargetContext, proof?: OrdinaryChatConsentProof): void;
   ordinaryReport(caller: ChatCaller, target: ChatTargetContext): string | null;
+  siblingAuthority?(caller: ChatCaller, source: ChatTargetContext, target: ChatTargetContext): Promise<{
+    leadChatId: string; sourceCheckoutIdentity: string;
+  } | null>;
   ordinaryAssignment(caller: ChatCaller, source: ChatTargetContext, target: ChatTargetContext, operation: 'read' | 'send' | 'stop' | 'retry'): { commandId: string } | null;
   retryAssignedWorktree(caller: ChatCaller, input: { chatId: string; expectedIntentId: string }, signal?: AbortSignal): Promise<{ chatId: string; commandId: string; status: 'ready' | 'failed' | 'cancelled' }>;
   replayAgentAction(caller: ChatCaller, operation: 'send' | 'stop', input: ChatSendInput | ChatStopInput): Promise<ChatCommandReceipt | null>;
@@ -145,6 +149,7 @@ export function createChatCommandService(options: {
   applyWorkspaceChoice?: (caller: ChatCaller, input: Parameters<ChatCommandService['chooseWorkspace']>[1]) => Promise<{ chat: import('./repository.js').ChatShell }>;
   detachMissingWorktree?: (observed: import('./repository.js').ChatShell) => boolean;
   admitCausality?: (input: { caller: ChatCaller; command: ChatCommand }) => { causalRootId: string; causalDepth: number; agentCoordination?: boolean };
+  siblingAuthority?: ChatCommandService['siblingAuthority'];
   resolveModelSelection?: (input: { target: ChatTargetContext; caller: ChatCaller; input: ChatSendInput | Parameters<ChatCommandService['configure']>[1] | Parameters<ChatCommandService['fork']>[1]; selection: ModelSelection; resolveCliDefaults?: boolean }) =>
     Promise<ModelSelection | { selection: ModelSelection }> | ModelSelection | { selection: ModelSelection };
   feature?: () => AgentConversationsFeature;

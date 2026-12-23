@@ -8,8 +8,13 @@ export function ordinaryChatConsentHash(repository, caller, action) {
   const command = execution?.commandId && repository.getCommand(execution.commandId);
   const effective = command?.effectiveCommand;
   const origin = effective?.provenance;
+  // Only a server-verified teammate send can continue an assignment or another
+  // teammate message. This is not a human turn for any other action.
+  const lead = action?.operation === 'send' && action.sibling?.leadChatId;
+  const teammate = lead && origin?.actor === 'agent' && origin.kind === 'peer_message' &&
+    origin.source === 'agent_tool' && (origin.sourceChatId === lead || command.captured.siblingLeadId === lead);
   if (caller.actor !== 'agent' || execution?.chatId !== caller.chatId || command?.chatId !== caller.chatId
-      || origin?.actor !== 'human' || !['composer', 'device', 'cli'].includes(origin.source)
+      || (!teammate && (origin?.actor !== 'human' || !['composer', 'device', 'cli'].includes(origin.source)))
       || effective.intent?.goalDriven || effective.intent?.suppressUserEcho) {
     throw new ChatContractError('policy_denied', 'An active turn started by a human is required for this chat action');
   }

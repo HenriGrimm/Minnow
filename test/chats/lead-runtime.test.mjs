@@ -201,6 +201,257 @@ for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts
   assert.equal(f.repository.listCommands({ chatId: 'peer' }).length, 0);
 });
 
+async function teammates(t, { isolated = true, mirrored = false, level = 'full', respond } = {}) {
+  const gates = [Promise.withResolvers(), Promise.withResolvers()];
+  const f = await environment.fixture(t, { install, loadSkill,
+    toolNames: ['chat_create', 'chat_list', 'chat_send', 'chat_read', 'chat_stop', 'chat_wait', 'read_file'],
+    prepareWorkspace(workspace) {
+      if (!isolated) return;
+      for (const name of mirrored ? ['frontend', 'backend'] : ['.']) {
+        const cwd = path.join(workspace, name);
+        mkdirSync(cwd, { recursive: true });
+        execFileSync('git', ['init', '-q'], { cwd });
+        execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-qm', 'base'], { cwd });
+      }
+    },
+    respond(body) {
+      const text = lastUser(body);
+      if (text === 'Coordinate contracts' && !toolOutputs(body).length) {
+        return ['Client', 'API'].map(title => tool('chat_create',
+          { title, enable_worktree: isolated, message: 'Start ' + title }, 'start-' + title));
+      }
+      if (text.startsWith('[Updates from chats you started]') || text === 'Coordinate contracts') return 'Tracking.';
+      if (!toolOutputs(body).length) {
+        if (text.includes('Start Client')) return gates[0].promise;
+        if (text.includes('Start API')) return gates[1].promise;
+      }
+      return respond?.(text, body) ?? 'Done.';
+    } });
+  t.after(() => gates.forEach(gate => gate.resolve('Done.')));
+  f.settings.meta.toolSecurity.permissionLevel = level;
+  assert.equal((await f.request('/api/chats/coordinator/lead', { clientRequestId: 'make-lead' })).status, 201);
+  const sent = await f.request('/api/chats/coordinator/commands', { action: 'send', text: 'Coordinate contracts', clientRequestId: 'contracts' });
+  assert.equal(sent.status, 202);
+  if (level === 'manual') {
+    for (const id of ['one', 'two']) {
+      const request = await until(() => f.repository.listRequests('coordinator').find(row => row.state === 'pending'), 'creation consent');
+      assert.equal(request.presentation.toolName, 'chat_create');
+      assert.equal((await f.request('/api/chats/coordinator/requests/' + request.requestId + '/respond',
+        { answer: { decision: 'allow_once' }, clientRequestId: 'approve-' + id })).status, 200);
+    }
+  }
+  await f.runtime.service.idle('coordinator');
+  const watches = f.runtime.leads.listWatches('coordinator');
+  assert.equal(watches.length, 2);
+  const [a, b] = ['Client', 'API'].map(title => watches.find(w => w.title === title).targetChatId);
+  await until(() => f.calls.some(body => lastUser(body).includes('Start Client')) &&
+    f.calls.some(body => lastUser(body).includes('Start API')), 'both ordinary assignments', 20000);
+  const { caller } = await f.runtime.context.executionCaller(f.repository.listCommands({ chatId: a })[0].executionId);
+  const run = (name, args) => f.runtime.chatTools.execute(name, args, { caller, toolCallId: 'test-' + name });
+  return { ...f, a, b, gates, run, caller, root: sent.body.receipt.commandId };
+}
+
+test('managed teammates discover, steer and reply across two worktrees without sharing access', { timeout: 60000 }, async t => {
+  const f = await teammates(t, { respond(text, body) {
+    if (text.includes('Which field?') && !toolOutputs(body).length) {
+      assert.ok(text.includes(f.a));
+      return [tool('chat_send', { chat_id: f.a, message: 'Use accountId.' }, 'answer')];
+    }
+  } });
+  const { a, b, gates, run, repository, runtime } = f;
+  const left = await runtime.context.resolveTarget(a), right = await runtime.context.resolveTarget(b);
+  assert.ok(left.chat.worktreeRoot && right.chat.worktreeRoot);
+  assert.notEqual(left.scope.workspaceId, right.scope.workspaceId);
+  assert.ok(!f.caller.policy.workspaceIds.includes(right.scope.workspaceId));
+  const listed = await run('chat_list', { query: 'API' });
+  assert.deepEqual(listed.chats, [{ chat_id: b, title: 'API', status: 'running', sibling: true, can_message: true }]);
+  const other = await runtime.context.executionCaller(repository.listCommands({ chatId: b })[0].executionId);
+  const reverse = await runtime.chatTools.execute('chat_list', { query: 'Client' }, { caller: other.caller });
+  assert.equal(reverse.chats.find(row => row.sibling)?.chat_id, a);
+  const input = { chat_id: b, message: 'Which field?', client_request_id: 'question' };
+  const sent = await run('chat_send', input);
+  assert.equal(sent.mode, 'steer');
+  assert.equal(sent.executionId, other.caller.executionId);
+  assert.equal(sent.disposition, 'accepted', 'not consumed yet');
+  const pending = runtime.presentation.frame(b).fields.pendingMessageQueue;
+  assert.deepEqual(pending.map(row => row.kind), ['steer']);
+  const replay = await run('chat_send', input);
+  assert.equal(replay.commandId, sent.commandId);
+  assert.equal(replay.replayed, true);
+  await assert.rejects(run('chat_send', { ...input, message: 'Different' }), { code: 'idempotency_conflict' });
+  for (const name of ['chat_read', 'chat_wait', 'chat_stop']) {
+    await assert.rejects(run(name, { chat_id: b }), { code: 'workspace_denied' });
+  }
+  for (const chat_id of ['peer', 'foreign', 'coordinator', a]) {
+    await assert.rejects(run('chat_send', { chat_id, message: 'Not a teammate' }));
+  }
+  await assert.rejects(run('chat_create', { title: 'Not human' }), /human/);
+  await assert.rejects(run('chat_send', { chat_id: b, message: 'Interrupt', mode: 'steer', execution_id: other.caller.executionId }),
+    { code: 'invalid_request' });
+  await assert.rejects(run('chat_send', { chat_id: b, message: 'Fake', siblingLeadId: 'coordinator' }), { code: 'invalid_request' });
+  const busy = repository.listCommands({ chatId: b });
+  assert.equal(busy.length, 2);
+  assert.equal(busy[1].command.provenance.sourceChatId, a);
+  assert.equal(busy[1].command.provenance.actor, 'agent');
+  assert.equal(busy[1].captured.causalDepth, 2);
+  assert.equal(busy[1].captured.checkoutIdentity, right.checkoutIdentity);
+  gates[1].resolve('API ready.');
+  await runtime.service.idle(b);
+  assert.equal(repository.getCommand(sent.commandId).result.disposition, 'steered');
+  assert.equal(repository.readTranscript(b).messages.filter(row => row.commandId === sent.commandId).length, 1);
+  assert.equal((await run('chat_send', input)).disposition, 'steered');
+  const reply = repository.listCommands({ chatId: a })[1];
+  assert.ok(reply, repository.readTranscript(b).messages.filter(row => row.role === 'tool').map(row => row.content).join());
+  assert.equal(reply.command.provenance.sourceChatId, b);
+  assert.equal(reply.command.provenance.actor, 'agent');
+  assert.equal(reply.command.kind, 'steer');
+  assert.equal(reply.executionId, f.caller.executionId);
+  assert.equal(reply.captured.causalDepth, 3);
+  assert.equal(reply.captured.causalRootId, f.root);
+  assert.equal(reply.captured.checkoutIdentity, left.checkoutIdentity);
+  assert.equal((await run('chat_send', input)).result, undefined);
+  execFileSync('git', ['switch', '-q', '-c', 'changed-binding'], { cwd: right.chat.worktreeRoot });
+  assert.deepEqual((await run('chat_list', { query: 'API' })).chats, []);
+  await assert.rejects(run('chat_send', input), { code: 'workspace_denied' });
+  await assert.rejects(run('chat_send', { chat_id: b, message: 'Do not switch' }), { code: 'workspace_denied' });
+  gates[0].resolve('Client ready.');
+  await runtime.service.idle(a);
+  assert.equal(repository.getCommand(reply.commandId).result.disposition, 'steered');
+  assert.equal(f.calls.filter(body => lastUser(body).includes('Use accountId.')).length, 1);
+  assert.equal(repository.listCommands({ chatId: b }).length, 2, 'no automatic acknowledgement');
+  assert.ok(!(await runtime.context.resolveTarget(a)).policy.workspaceIds.includes(right.scope.workspaceId));
+});
+
+test('Lead auto feedback reaches the active execution before an explicit queue, with pinned steer checks', { timeout: 60000 }, async t => {
+  const f = await teammates(t, { respond(text, body) {
+    if (text !== 'Send feedback' || toolOutputs(body).length) return;
+    const send = (message, args = {}) => tool('chat_send', { chat_id: f.b, message, ...args }, message);
+    return [send('Later', { mode: 'queue' }), send('Correction'), send('Missing pin', { mode: 'steer' }),
+      send('Stale', { mode: 'steer', execution_id: 'stale' }),
+      send('Pinned', { mode: 'steer', execution_id: executionId })];
+  } });
+  const { repository, runtime, b, gates } = f;
+  const executionId = repository.listCommands({ chatId: b })[0].executionId;
+  const sent = await f.request('/api/chats/coordinator/commands', { action: 'send', text: 'Send feedback', clientRequestId: 'feedback' });
+  assert.equal(sent.status, 202);
+  await runtime.service.idle('coordinator');
+  const results = repository.readTranscript('coordinator').messages.filter(row => row.role === 'tool').slice(-5);
+  assert.equal(JSON.parse(results[0].content).disposition, 'queued');
+  assert.equal(JSON.parse(results[1].content).executionId, executionId);
+  assert.match(results[2].content, /invalid_request/);
+  assert.match(results[3].content, /steer_unsupported/);
+  assert.equal(JSON.parse(results[4].content).executionId, executionId);
+  assert.deepEqual(runtime.presentation.frame(b).fields.pendingMessageQueue.map(row => row.kind), ['send', 'steer', 'steer']);
+  gates[1].resolve('Before correction.');
+  await runtime.service.idle(b);
+  const inputs = repository.readTranscript(b).messages.filter(row => row.role === 'user');
+  assert.deepEqual(inputs.map(row => row.content), ['Start API', 'Correction', 'Pinned', 'Later']);
+  assert.ok(inputs.every(row => row.provenance.sourceChatId === 'coordinator'));
+  const [, later, correction, pinned] = repository.listCommands({ chatId: b });
+  assert.notEqual(later.executionId, executionId);
+  for (const row of [correction, pinned]) {
+    assert.equal(row.result.disposition, 'steered');
+    assert.equal(row.executionId, executionId);
+  }
+  gates[0].resolve('Done.');
+  await runtime.service.idle(f.a);
+});
+
+test('teammate discovery verifies separate folder mirrors without registering the other mirror', { timeout: 60000 }, async t => {
+  const f = await teammates(t, { mirrored: true });
+  const left = await f.runtime.context.resolveTarget(f.a), right = await f.runtime.context.resolveTarget(f.b);
+  assert.equal(right.chat.workspacePreparation.binding.repos.length, 2);
+  assert.ok(!left.registry.entries.some(entry => entry.workspaceId === right.scope.workspaceId));
+  const listed = await f.run('chat_list', { query: 'API' });
+  assert.equal(listed.chats.find(row => row.sibling)?.chat_id, f.b);
+  assert.equal((await f.run('chat_send', { chat_id: f.b, message: 'Schema ready', mode: 'queue' })).disposition, 'queued');
+  await assert.rejects(f.run('chat_read', { chat_id: f.b }), { code: 'workspace_denied' });
+  f.gates.forEach(gate => gate.resolve('Done.'));
+  await f.runtime.service.idle();
+});
+
+for (const level of ['manual', 'auto']) test(`teammates require exact ${level} consent and revalidate watches`, { timeout: 30000 }, async t => {
+  const f = await teammates(t, { level, isolated: false });
+  const { a, b, runtime, repository, gates } = f;
+  await assert.rejects(runtime.service.send(f.caller, { chatId: b, message: 'Unconfirmed', clientRequestId: 'no-proof' }),
+    { code: 'policy_denied' });
+  const messages = ['Verify contract', 'Changed assignment'];
+  gates[0].resolve(messages.map((message, i) => tool('chat_send', { chat_id: b, message }, 'verify-' + i)));
+  for (const [i, message] of messages.entries()) {
+    const pending = await until(() => repository.listRequests(a).find(row => row.state === 'pending'), 'teammate consent');
+    assert.equal(pending.presentation.arguments.message, message);
+    assert.equal(pending.presentation.arguments.mode, 'steer');
+    assert.equal(pending.presentation.arguments.executionId, repository.listCommands({ chatId: b })[0].executionId);
+    assert.equal(repository.listCommands({ chatId: b }).length, i + 1);
+    if (i) runtime.leads.setWatchState(b, 'released');
+    assert.equal((await f.request('/api/chats/' + a + '/requests/' + pending.requestId + '/respond',
+      { answer: { decision: 'allow_once' }, clientRequestId: 'allow-message-' + i })).status, 200);
+  }
+  await runtime.service.idle(a);
+  assert.match(repository.readTranscript(a).messages.filter(row => row.role === 'tool').at(-1).content, /Error/);
+  assert.deepEqual(repository.listCommands({ chatId: b }).slice(1).map(row => row.command.message), ['Verify contract']);
+  gates[1].resolve('Done.');
+  await runtime.service.idle(b);
+});
+
+test('a stale teammate approval never steers the replacement execution or queues an unapproved turn', { timeout: 30000 }, async t => {
+  const replacement = Promise.withResolvers();
+  const f = await teammates(t, { isolated: false, level: 'auto', respond(text) {
+    if (text === 'Different task') return replacement.promise;
+  } });
+  t.after(() => replacement.resolve('Done.'));
+  const { repository, runtime, a, b, gates } = f;
+  gates[0].resolve([tool('chat_send', { chat_id: b, message: 'Original task only' }, 'feedback')]);
+  const pending = await until(() => repository.listRequests(a).find(row => row.state === 'pending'), 'approval');
+  const executionId = pending.presentation.arguments.executionId;
+  assert.equal(executionId, repository.getLatestExecution(b).executionId);
+  gates[1].resolve('Done.');
+  await runtime.service.idle(b);
+  assert.equal((await f.request('/api/chats/' + b + '/commands',
+    { action: 'send', text: 'Different task', clientRequestId: 'new-turn' })).status, 202);
+  await until(() => f.calls.some(body => lastUser(body) === 'Different task'), 'replacement execution');
+  assert.notEqual(repository.getLatestExecution(b).executionId, executionId);
+  assert.equal((await f.request('/api/chats/' + a + '/requests/' + pending.requestId + '/respond',
+    { answer: { decision: 'allow_once' }, clientRequestId: 'allow-old-turn' })).status, 200);
+  await runtime.service.idle(a);
+  assert.match(repository.readTranscript(a).messages.find(row => row.role === 'tool').content, /policy_denied/);
+  assert.equal(repository.listCommands({ chatId: b }).length, 2);
+  replacement.resolve('Done.');
+  await runtime.service.idle(b);
+});
+
+test('no teammate authority after losing the Lead or above the calling policy', { timeout: 30000 }, async t => {
+  const f = await teammates(t, { isolated: false });
+  const { createChatCaller } = await import('../../server/chats/caller.js');
+  const { createChatPolicy } = await import('../../server/chats/policy.js');
+  const caller = createChatCaller({ ...f.caller, policy: createChatPolicy({ ...f.caller.policy, permissionLevel: 'auto' }) });
+  const input = { chat_id: f.b, message: 'Not authorized' };
+  await assert.rejects(f.runtime.chatTools.execute('chat_send', input, { caller, toolCallId: 'narrow' }),
+    { reason: 'broader_target_denied' });
+  const { leads } = f.runtime;
+  leads.release(f.caller.scope.projectId, 'coordinator');
+  assert.equal((await f.run('chat_list', { query: 'API' })).chats.some(row => row.sibling), false);
+  await assert.rejects(f.run('chat_send', input), { code: 'policy_denied' });
+  assert.equal(f.repository.listCommands({ chatId: f.b }).length, 1);
+  f.gates.forEach(gate => gate.resolve('Done.'));
+  await f.runtime.service.idle();
+});
+
+test('teammate replies stop at the existing hop limit, never resetting the human root', { timeout: 30000 }, async t => {
+  const f = await teammates(t, { isolated: false, respond(text, body) {
+    if (!toolOutputs(body).length && text.includes('Check again')) {
+      return [tool('chat_send', { chat_id: text.includes(f.a) ? f.a : f.b, message: 'Check again' }, 'relay')];
+    }
+  } });
+  f.gates[1].resolve('Done.');
+  f.gates[0].resolve([tool('chat_send', { chat_id: f.b, message: 'Check again' }, 'first')]);
+  const logs = () => [f.a, f.b].flatMap(chatId => f.repository.readTranscript(chatId).messages);
+  await until(() => logs().some(row => row.role === 'tool' && row.content.includes('causal_limit')), 'causal denial', 20000);
+  const records = [f.a, f.b].flatMap(chatId => f.repository.listCommands({ chatId }));
+  assert.equal(records.length, f.runtime.causality.limits.maxHops + 1);
+  assert.ok(records.every(row => row.captured.causalRootId === f.root));
+});
+
 test('watched image reads return browser pixels but refuse hidden, invalid and unbound content', async t => {
   const f = await environment.fixture(t, { install, loadSkill, respond: () => 'Done.' });
   const { readWatchedImage } = await import('../../server/chats/lead-image-read.js');

@@ -82,6 +82,14 @@ export function createChatTools({ repository, context, service, validateCaller, 
   }
   async function targetFor(caller, source, chatId, operation = 'read', allowReport = false) {
     const target = await context.resolveTarget(id(chatId), { project: source.project });
+    if (operation === 'list') {
+      const sibling = await service.siblingAuthority?.(caller, source, target);
+      if (sibling) {
+        ordinaryChatConsentHash(repository, caller, { operation: 'send', sibling });
+        return { ...target, sibling: true };
+      }
+      operation = 'read';
+    }
     // A chat this workspace Lead started: the watch is its standing grant.
     const lead = service.leadAuthority?.(caller, source, target);
     if (lead) {
@@ -146,7 +154,7 @@ export function createChatTools({ repository, context, service, validateCaller, 
       const confirmTarget = async (operation, input, title) => {
         const description = await service.describeOrdinaryAction(caller, operation, input);
         if (!description) return undefined;
-        return confirm(description.action, description.preview, title);
+        return confirm(description.action, description.preview, description.preview.mode === 'steer' ? 'Steer another chat?' : title);
       };
       if (name === 'chat_create') {
         if ((args.provider_id === undefined) !== (args.model_id === undefined)) fail('Specify both provider_id and model_id');
@@ -191,16 +199,17 @@ export function createChatTools({ repository, context, service, validateCaller, 
         const workspaceKeys = [...new Set(source.registry.entries
           .filter(row => row.projectId === source.scope.projectId && !row.revoked)
           .flatMap(row => row.aliases))];
-        const candidates = reads.candidates(position, 201, include, workspaceKeys), chats = [];
+        const candidates = reads.candidates(position, 201, include, workspaceKeys, source.chat.startedByLead, source.scope.projectId), chats = [];
         let visited = 0;
         for (const row of candidates.slice(0, 200)) {
           active(caller, signal); position = row.position; visited++;
           let target;
-          try { target = await targetFor(caller, source, row.id); }
+          try { target = await targetFor(caller, source, row.id, 'list'); }
           catch (error) { if (['workspace_denied', 'cross_project_denied', 'chat_not_found', 'policy_denied'].includes(error.code)) continue; throw error; }
           const activity = reads.activity(row.id), status = activity.execution?.status ?? 'idle';
           if ((query && !`${target.chat.name} ${row.id}`.toLowerCase().includes(query)) || (args.status && args.status !== status)) continue;
-          chats.push({ chat_id: row.id, title: String(target.chat.name ?? '').slice(0, 240), status,
+          const summary = { chat_id: row.id, title: String(target.chat.name ?? '').slice(0, 240), status };
+          chats.push(target.sibling ? { ...summary, sibling: true, can_message: true } : { ...summary,
             mode: target.policy.modeId, workspace_id: target.scope.workspaceId, model: { providerId: target.chat.providerId, modelId: target.chat.modelId },
             ...(target.chat.agentConversation ? { relationship: target.chat.agentConversation } : {}),
             ...(broaderThanCaller(caller, source, row.id, target) ? { can_message: false } : {}),

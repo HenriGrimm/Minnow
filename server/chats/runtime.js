@@ -8,7 +8,7 @@ import { createServerChatExecutionHost } from './execution-host.js';
 import { createChatHostCapabilities } from './host-capabilities.js';
 import { prepareChatExecution, resolveChatPolicyInput, captureChatProfile, captureChatTurnIntent } from './preparation.js';
 import { createChatTaskDelivery } from './task-delivery.js';
-import { createLeadStore, createLeadDelivery, leadWatchAuthority, assertLeadCanStartWork, withoutLeadClamp } from './lead.js';
+import { createLeadStore, createLeadDelivery, leadWatchAuthority, leadSiblingAuthority, assertLeadCanStartWork, withoutLeadClamp } from './lead.js';
 import { createChatCausality } from './causality.js';
 import { createChatQuestionRecovery } from './question-recovery.js';
 import { createChatCheckpointCoordinator } from './checkpoints.js';
@@ -217,7 +217,9 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
         turnClamp: stricterClamp(turnIntent.turnClamp, 'lead') };
     },
     leadAuthority: (caller, source, target) => leadWatchAuthority(leads, caller, source, target),
-    beforeLeadWork: ({ caller, source, target }) => {
+    siblingAuthority: (caller, source, target) => leadSiblingAuthority(leads, repository, context, caller, source, target),
+    beforeLeadWork: ({ caller, source, target, sibling }) => {
+      if (sibling) assertLeadCanStartWork(repository.getDatabase(), leads, sibling.leadChatId, target.chat.id);
       if (caller.actor === 'agent' && leadWatchAuthority(leads, caller, source, target)) {
         assertLeadCanStartWork(repository.getDatabase(), leads, caller.chatId, target.chat.id);
       }

@@ -43,14 +43,17 @@ function inputMessageId(commandId) {
     : 'input-' + createHash('sha256').update(commandId).digest('hex');
 }
 function receipt(record, replayed = false) {
+  const peer = record.effectiveCommand?.provenance.kind === 'peer_message';
+  const steering = peer && record.effectiveCommand.kind === 'steer';
   const disposition = record.result?.disposition
     ?? (record.state === 'running' ? 'started' : record.state === 'waiting_for_host' ? 'waiting_for_host'
-      : record.state === 'queued' ? 'queued' : ['settled', 'failed', 'cancelled'].includes(record.state) ? 'settled' : 'accepted');
+      : record.state === 'queued' && !steering ? 'queued' : ['settled', 'failed', 'cancelled'].includes(record.state) ? 'settled' : 'accepted');
   return {
     commandId: record.commandId, chatId: record.chatId, state: record.state, disposition,
+    ...(peer && { mode: steering ? 'steer' : record.effectiveCommand.mode }),
     position: record.position, revision: record.revision, executionId: record.executionId,
     runId: record.runId, messageId: record.messageId, held: record.held,
-    result: record.result, error: record.error, replayed,
+    ...(record.captured?.siblingLeadId ? {} : { result: record.result, error: record.error }), replayed,
     link: '#/app/code/chat?chatId=' + encodeURIComponent(record.chatId),
   };
 }
@@ -67,7 +70,7 @@ export function createChatCommandService({
   feature = getAgentConversationsFeature, ordinaryFeature = getOrdinaryChatExecutionFeature, now = Date.now, id = randomUUID,
   hasExternalOwner = () => false, getExternalOwner, stopExternalOwner, isExternalExecutionActive, cancelTree, admitChildTask, admitCausality,
   onEvent, onCommand, canResumeQuestionExecution = () => false,
-  leadAuthority = () => null, captureRoleIntent, beforeLeadWork, leadCreation, onError = (error) => console.error('[chats] command execution failed:', error),
+  leadAuthority = () => null, siblingAuthority = () => null, captureRoleIntent, beforeLeadWork, leadCreation, onError = (error) => console.error('[chats] command execution failed:', error),
   leaseMs = 30000, maxPendingCommands = 100,
 } = {}) {
   if (!context || typeof context.resolveTarget !== 'function') throw new TypeError('Chat service requires a trusted context resolver');
@@ -118,6 +121,10 @@ export function createChatCommandService({
     const source = readSource ?? (caller.actor === 'agent' ? await context.resolveTarget(caller.chatId) : null);
     // A chat the workspace Lead started: its watch is the standing grant.
     const lead = allowAssignment ? leadAuthority(caller, source, target) : null;
+    if (!lead && allowAssignment && operation === 'send' && source?.chat.startedByLead) {
+      const sibling = await siblingAuthority(caller, source, target);
+      if (sibling) return { target, source, sibling };
+    }
     if (lead) {
       assertCallerCanTarget(lead.caller, lead.coordinationTarget ?? { chatId, scope: target.scope, policy: target.policy }, {
         operation, currentPolicy: source.currentPolicy, registry: target.registry,
@@ -127,7 +134,7 @@ export function createChatCommandService({
         operation, currentPolicy: source?.currentPolicy ?? caller.policy, registry: target.registry,
       });
     }
-    return { target, source };
+    return { target, source, lead };
   }
   async function authorize(caller, chatId, operation) {
     return (await authorizeWithSource(caller, chatId, operation)).target;
@@ -177,7 +184,10 @@ export function createChatCommandService({
     const previous = repository.findCommandReceipt(producer(caller), key);
     if (!previous) return null;
     if (previous.captured.requestIntentHash !== intent) failure('idempotency_conflict', 'Request identity was reused with different input');
-    await authorizeWithSource(caller, previous.chatId, 'read', true);
+    if (previous.captured.siblingLeadId) {
+      const { sibling } = await authorizeWithSource(caller, previous.chatId, 'send', true);
+      if (sibling?.leadChatId !== previous.captured.siblingLeadId) failure('policy_denied', 'The teammate assignment changed');
+    } else await authorizeWithSource(caller, previous.chatId, 'read', true);
     return receipt(previous, true);
   }
   function serialized(chatId, work) {
@@ -226,13 +236,41 @@ export function createChatCommandService({
   }
   const ordinaryPeer = (caller, target) => caller.actor === 'agent' && target.chat.id !== caller.chatId && !target.chat.agentConversation;
   const fullOrdinaryWrite = (caller, source) => caller.policy.permissionLevel === 'full' && source?.policy.permissionLevel === 'full';
-  const ordinaryAction = (operation, input, target) => ({ operation, input, target: [
-    target.scope.workspaceId, target.checkoutIdentity ?? null, target.chat.name ?? '', target.chat.providerId ?? '',
-    target.chat.modelId ?? '', hashChatPayload(target.policy),
-  ] });
+  // Only the Lead and a verified teammate get automatic in-turn delivery.
+  // Read the durable execution: setup may have rebound its checkout since activation.
+  function teamRoute(input, target, team, live) {
+    if (!team || (input.mode ?? 'auto') !== 'auto') return null;
+    const chatId = input.chatId;
+    if (active.get(chatId) !== live || (input.executionId && input.executionId !== live?.execution.executionId))
+      failure('steer_unsupported', 'The active turn changed. No message was sent.');
+    if (!live) return null;
+    const executionId = live.execution.executionId;
+    const execution = repository.getExecution(executionId);
+    if (!live.activated || !live.host.supportsSteer || live.controller.signal.aborted ||
+        !ACTIVE.has(execution?.status) || target.chat.worktreeSetupRequired ||
+        (target.chat.worktreeEnabled && !target.chat.worktreeRoot)) return { mode: 'queue' };
+    repository.assertFence(chatId, live.fence);
+    const { scope, checkoutIdentity, policy, cancellationEpoch } = execution.captured;
+    if (execution.chatId !== chatId || execution.commandId !== live.command.commandId ||
+        cancellationEpoch !== repository.getCancellationEpoch(chatId) ||
+        scope?.projectId !== target.scope.projectId || scope.workspaceId !== target.scope.workspaceId ||
+        scope.canonicalKey !== target.scope.canonicalKey || !checkoutIdentity || checkoutIdentity !== target.checkoutIdentity)
+      failure('workspace_denied', 'The active turn no longer matches the assigned checkout');
+    assertChatPolicyWithinCeiling(createChatPolicy(policy), target.policy);
+    return { mode: 'steer', executionId, epoch: live.fence.epoch };
+  }
+  function ordinaryAction(operation, input, target, sibling, route) {
+    if (sibling && (input.mode === 'steer' || input.images || Buffer.byteLength(input.message) > 24_000))
+      failure('invalid_request', 'Send a teammate a text message up to 24 KB using auto or queue');
+    return { operation, input, ...(sibling && { sibling }), ...(route && { route }), target: [
+      target.scope.workspaceId, target.checkoutIdentity ?? null, target.chat.name ?? '', target.chat.providerId ?? '',
+      target.chat.modelId ?? '', hashChatPayload(target.policy),
+    ] };
+  }
   async function describeOrdinaryAction(caller, operation, input) {
     if (!['send', 'stop', 'read'].includes(operation)) failure('invalid_request', 'Unsupported chat action');
-    const { target, source } = await authorizeWithSource(caller, input.chatId, operation, operation !== 'read');
+    const live = active.get(input.chatId);
+    const { target, source, sibling, lead } = await authorizeWithSource(caller, input.chatId, operation, operation !== 'read');
     if (!ordinaryPeer(caller, target)) return null;
     if (operation === 'send' && Buffer.byteLength(input.message) > 24_000) failure('invalid_request', 'An ordinary chat message must be at most 24 KB');
     if (operation !== 'read' && target.chat.chatCommandVersion !== 1) failure('capability_unavailable', 'Open and use the target in Code before operating it from another chat');
@@ -240,16 +278,19 @@ export function createChatCommandService({
         || operation === 'send' && input.mode === 'steer' && !input.executionId) {
       failure('invalid_request', 'Choose turn scope and the exact execution ID to stop or steer');
     }
-    if (leadAuthority(caller, source, target)) return null;
+    const route = operation === 'send' && teamRoute(input, target, lead || sibling, live);
+    if (lead) return null;
+    const action = ordinaryAction(operation, input, target, sibling, route);
     if (operation !== 'read' && fullOrdinaryWrite(caller, source)) {
-      ordinaryChatConsentHash(repository, caller, null); // Still a human-started turn.
+      ordinaryChatConsentHash(repository, caller, action);
       return null;
     }
-    return { action: ordinaryAction(operation, input, target), preview: {
+    return { action, preview: {
       chat: target.chat.name, checkout: target.scope.canonicalKey, ...input,
+      ...(route && { mode: route.mode, executionId: route.executionId }),
     } };
   }
-  function verifyOrdinaryAction(caller, operation, input, target, proof, source) {
+  function verifyOrdinaryAction(caller, operation, input, target, proof, source, sibling, route) {
     requireCaller(caller);
     proof?.signal?.throwIfAborted();
     if (!ordinaryPeer(caller, target)) return;
@@ -257,12 +298,14 @@ export function createChatCommandService({
     // The person approved this chat's creation; the Lead's own tool gate (its
     // permission level) already decided this call.
     if (!proof?.requestId && leadAuthority(caller, source, target)) return;
+    const action = ordinaryAction(operation, input, target, sibling, route);
     if (operation !== 'read' && !proof?.requestId && fullOrdinaryWrite(caller, source)) {
       assertChatToolAllowed(caller.policy, 'chat_' + operation, input, { currentPolicy: source.policy });
-      ordinaryChatConsentHash(repository, caller, null);
+      ordinaryChatConsentHash(repository, caller, action);
       return;
     }
-    assertOrdinaryChatConsent(repository, caller, ordinaryAction(operation, input, target), proof, now());
+    assertOrdinaryChatConsent(repository, caller, action, proof, now());
+    if (sibling) assertChatToolAllowed(caller.policy, 'chat_send', input, { currentPolicy: source.policy, approvalGranted: true });
   }
   function delegatingTurnIntent(chatId, runId) {
     const assignment = createChatTaskRepository({ repository }).commandForRun(runId);
@@ -310,10 +353,13 @@ export function createChatCommandService({
       if (input.delivery.cancellationEpoch !== undefined && (!Number.isSafeInteger(input.delivery.cancellationEpoch) || input.delivery.cancellationEpoch < 0)) failure('invalid_request', 'Invalid completion cancellation epoch');
       if (input.delivery.causalDepth !== undefined && (!Number.isSafeInteger(input.delivery.causalDepth) || input.delivery.causalDepth < 0 || input.delivery.causalDepth > 256)) failure('invalid_request', 'Invalid completion causal depth');
     }
-    const mode = input.mode ?? 'auto';
-    if (!['auto', 'queue', 'steer'].includes(mode)) failure('invalid_request', 'Unsupported send mode');
+    const requestedMode = input.mode ?? 'auto';
+    if (!['auto', 'queue', 'steer'].includes(requestedMode)) failure('invalid_request', 'Unsupported send mode');
     checked(validateChatId(input.chatId));
-    const key = keyFor(input), intent = hashChatPayload({ ...input, mode, clientRequestId: key,
+    // Pin before asynchronous verification, but hash the caller's original request
+    // so replay after consumption (even during another turn) cannot send again.
+    const candidate = active.get(input.chatId);
+    const key = keyFor(input), intent = hashChatPayload({ ...input, mode: requestedMode, clientRequestId: key,
       ...(legacyCompletion ? { legacyCompletion: true, retainOnly: legacyCompletion.retainOnly } : {}) });
     // The policy snapshots below share one catalog read (withChatReadScope).
     return serialized(input.chatId, () => withChatReadScope(async () => {
@@ -321,8 +367,10 @@ export function createChatCommandService({
       const previous = await replay(caller, input, key, intent);
       if (previous) return previous;
       enabled(caller, input);
-      let { target, source } = await authorizeWithSource(caller, input.chatId, 'send', true);
-      verifyOrdinaryAction(caller, 'send', input, target, proof, source);
+      let { target, source, sibling, lead } = await authorizeWithSource(caller, input.chatId, 'send', true);
+      const route = teamRoute(input, target, lead || sibling, candidate);
+      const mode = route?.mode ?? requestedMode;
+      verifyOrdinaryAction(caller, 'send', input, target, proof, source, sibling, route);
       const epoch = repository.getCancellationEpoch(input.chatId);
       const adopting = target.chat.chatCommandVersion !== 1;
       if (adopting) {
@@ -343,7 +391,7 @@ export function createChatCommandService({
       if (!legacyCompletion && input.delivery?.cancellationEpoch !== undefined && input.delivery.cancellationEpoch !== epoch) failure('ownership_conflict', 'The automatic completion subscription was stopped');
       const live = active.get(input.chatId);
       if (mode === 'steer' && (!live || !live.host.supportsSteer || live.controller.signal.aborted
-          || ordinaryPeer(caller, target) && live.execution.executionId !== input.executionId)) {
+           || ordinaryPeer(caller, target) && live.execution.executionId !== (route?.executionId ?? input.executionId))) {
         failure('steer_unsupported', 'This conversation has no active turn that supports steering. To request a separate follow-up, send a new message with mode queue if authorized.');
       }
       if (queued(input.chatId).length >= maxPendingCommands) failure('queue_full', 'This conversation has too many pending inputs');
@@ -354,20 +402,23 @@ export function createChatCommandService({
         : input.intent !== undefined ? await captureTurnIntent(input.intent, target.chat, input.message) : null;
       // A role (the workspace Lead) applies its instructions and clamp to every turn.
       if (mode !== 'steer' && typeof captureRoleIntent === 'function') turnIntent = await captureRoleIntent({ chat: target.chat, turnIntent, message: input.message }) ?? turnIntent;
-      if (mode !== 'steer' && typeof beforeLeadWork === 'function') await beforeLeadWork({ caller, source, target });
+      if (mode !== 'steer' && typeof beforeLeadWork === 'function') await beforeLeadWork({ caller, source, target, sibling });
       const captureTarget = turnIntent?.uiDesigner?.active
         ? { ...target, chat: { ...target.chat, workAgentAuto: false, workAgentId: turnIntent.uiDesigner.agentId } } : target;
       const capturedSettings = (caller.actor === 'human' && mode !== 'steer' || !target.profile) && typeof captureProfile === 'function'
         ? await captureProfile({ target: captureTarget, selection: modelSelection, caller, input }) : null;
       const capturedProfile = !target.profile ? capturedSettings : null;
       if (capturedProfile) target = { ...target, profile: { ...capturedProfile, chatId: input.chatId } };
-      const { target: currentTarget, source: currentSource } = await authorizeWithSource(caller, input.chatId, 'send', true);
+      const { target: currentTarget, source: currentSource, sibling: currentSibling, lead: currentLead } = await authorizeWithSource(caller, input.chatId, 'send', true);
+      if ((sibling || currentSibling) && !same(sibling, currentSibling)) failure('policy_denied', 'The teammate assignment changed');
       if (currentTarget.scope.projectId !== target.scope.projectId || currentTarget.scope.canonicalKey !== target.scope.canonicalKey ||
           target.checkoutIdentity && currentTarget.checkoutIdentity !== target.checkoutIdentity) {
         failure('workspace_denied', 'The conversation checkout changed before admission');
       }
       target = { ...target, policy: intersectChatPolicies(target.policy, currentTarget.policy) };
-      verifyOrdinaryAction(caller, 'send', input, currentTarget, proof, currentSource);
+      if (route?.mode === 'steer' && !same(route, teamRoute(input, currentTarget, currentLead || currentSibling, candidate)))
+        failure('steer_unsupported', 'The requested execution is no longer available for steering');
+      verifyOrdinaryAction(caller, 'send', input, currentTarget, proof, currentSource, currentSibling, route);
       if (mode === 'steer' && (active.get(input.chatId) !== live || live.controller.signal.aborted)) {
         failure('steer_unsupported', 'The requested execution is no longer available for steering');
       }
@@ -407,6 +458,7 @@ export function createChatCommandService({
         const acceptedCommand = checked(validateChatCommand({ ...command, provenance: { ...command.provenance, causalRootId: causal.causalRootId } }));
         const admitted = repository.admitCommand(acceptedCommand, { producerId: producer(caller), requestKey: key, captured: {
           requestIntentHash: intent, policy: target.policy, scope: target.scope, projectId: target.scope.projectId,
+          ...(sibling && { siblingLeadId: sibling.leadChatId }),
           ...(target.checkoutIdentity ? { checkoutIdentity: target.checkoutIdentity } : {}),
           cancellationEpoch: epoch, ...causal,
           ...(workspacePreparation ? { workspacePreparation } : {}),
@@ -1328,6 +1380,7 @@ export function createChatCommandService({
     ...ordinaryRoot, retryAssignedWorktree,
     describeOrdinaryAction, verifyOrdinaryAction,
     leadAuthority: (caller, source, target) => leadAuthority(caller, source, target),
+    siblingAuthority,
     send, configure, fork, rewriteHistory, compactHistory, chooseWorkspace, recoverMissingWorktree, admitLegacyCompletion, stop, startAdmittedChildTask, settleChildTask,
     stopExecution(executionId) {
       checked(validateChatId(executionId));

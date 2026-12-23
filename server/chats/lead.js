@@ -15,12 +15,13 @@
  */
 import { createHash } from 'node:crypto';
 import { ChatContractError } from './contracts.js';
-import { createChatCaller, projectChatPolicyToWorkspace } from './caller.js';
-import { createChatPolicy, assertChatPolicyWithinCeiling } from './policy.js';
+import { assertCallerCanTarget, createChatCaller, projectChatPolicyToWorkspace } from './caller.js';
+import { createChatPolicy, assertChatPolicyWithinCeiling, assertChatToolAllowed } from './policy.js';
 import { readChatActivity } from './activity.js';
 import { leadImageLinks } from './lead-images.js';
 import { checkoutKey } from './checkout-identity.js';
 import { rebindChatWorkspacePolicy } from './workspace-preparation.js';
+import { readGitBinding } from './worktree-binding.js';
 
 export { initChatLeadSchema, readChatLeadProjection } from './lead-schema.js';
 
@@ -159,10 +160,15 @@ export function leadAuthorityCaller(caller) {
  */
 export function leadWatchAuthority(store, caller, source, target) {
   if (caller?.actor !== 'agent' || !source || !target || source.chat.id !== caller.chatId || target.chat.id === caller.chatId) return null;
-  const role = store.getLeadRole(caller.chatId);
+  const checked = checkedWatch(store, source, target);
+  return checked && { ...checked, caller: leadAuthorityCaller(caller) };
+}
+
+function checkedWatch(store, source, target) {
+  const role = store.getLeadRole(source.chat.id);
   if (!role || role.projectId !== source.scope.projectId) return null;
   const watch = store.getWatch(target.chat.id);
-  if (!watch || watch.state !== 'active' || watch.leadChatId !== caller.chatId || watch.projectId !== target.scope.projectId) return null;
+  if (!watch || watch.state !== 'active' || watch.leadChatId !== source.chat.id || watch.projectId !== target.scope.projectId) return null;
   if (target.chat.agentConversation || target.chat.chatCommandVersion !== 1) return null;
   let coordinationTarget;
   const setup = target.chat.workspacePreparation;
@@ -183,7 +189,62 @@ export function leadWatchAuthority(store, caller, source, target) {
     const ceiling = projectChatPolicyToWorkspace(createChatPolicy(watch.policy), checked.scope, target.registry);
     assertChatPolicyWithinCeiling(checked.policy, ceiling);
   } catch { return null; }
-  return { watch, caller: leadAuthorityCaller(caller), coordinationTarget };
+  return { watch, coordinationTarget };
+}
+
+// A pair of active watches is evidence of membership, not the Lead's authority.
+// Compare policies in the destination's coordinates; never change either caller.
+export async function leadSiblingAuthority(store, repository, context, caller, source, target) {
+  const leadChatId = source?.chat.startedByLead;
+  if (caller.actor !== 'agent' || !leadChatId || target.chat.startedByLead !== leadChatId ||
+      caller.chatId !== source.chat.id || caller.chatId === target.chat.id ||
+      caller.scope.workspaceId !== source.scope.workspaceId || caller.scope.projectId !== source.scope.projectId) return null;
+  const projectId = source.scope.projectId;
+  const lead = await context.resolveTarget(leadChatId, { project: source.project });
+  if (lead.scope.projectId !== projectId || lead.chat.archivedAt || lead.chat.agentConversation || lead.chat.id === target.chat.id ||
+      lead.chat.chatCommandVersion !== 1) fail('policy_denied', 'The workspace Lead is unavailable');
+  for (const child of [source, target]) {
+    const { chat, scope, checkoutIdentity } = child;
+    const setup = chat.workspacePreparation;
+    if (!chat.explicitOrdinaryRoot || chat.archivedAt || chat.lead || chat.agentConversation ||
+        chat.projectId !== projectId || scope.projectId !== projectId || !checkoutIdentity ||
+        chat.worktreeSetupRequired || (chat.worktreeEnabled && !chat.worktreeRoot)) {
+      fail('workspace_denied', 'The teammate is not in a ready project checkout');
+    }
+    if (setup) {
+      if (setup.status !== 'ready' || setup.intent?.chatId !== chat.id || setup.intent.projectId !== projectId ||
+          !chat.worktreeRoot || !setup.binding || setup.intent.id !== store.getWatch(chat.id)?.workspaceIntentId) {
+        fail('workspace_denied', 'The teammate worktree assignment changed');
+      }
+      if (!setup.intent.source.repos) {
+        const current = await readGitBinding(scope.canonicalKey, { exactRoot: true, registered: true });
+        if (current.gitIdentity !== setup.binding.gitIdentity || current.commonIdentity !== setup.binding.commonIdentity ||
+            current.checkoutIdentity !== checkoutIdentity || current.branch !== setup.binding.branch) {
+          fail('workspace_denied', 'The teammate worktree binding changed');
+        }
+      }
+    }
+  }
+  for (const child of [source, target]) {
+    const checked = checkedWatch(store, lead, child);
+    if (!checked || (checked.watch.workspaceIntentId ? !checked.coordinationTarget :
+        checked.watch.checkoutIdentity !== child.checkoutIdentity)) {
+      fail('policy_denied', 'Both chats need current assignments from the same workspace Lead');
+    }
+  }
+  const execution = repository.getExecution(caller.executionId);
+  if (execution?.chatId !== caller.chatId || execution.captured.checkoutIdentity !== source.checkoutIdentity ||
+      execution.captured.scope?.workspaceId !== source.scope.workspaceId) fail('workspace_denied', 'The sending checkout changed');
+  const { policy } = assertCallerCanTarget(caller, source, {
+    operation: 'send', currentPolicy: source.policy, registry: source.registry,
+  });
+  // Discovery may precede an approval. Only admission can validate its proof.
+  try { assertChatToolAllowed(policy, 'chat_send', {}, { currentPolicy: source.policy }); }
+  catch (error) { if (error.reason !== 'approval_required') throw error; }
+  const ceiling = policy.workspaceIds.includes(target.scope.workspaceId) ? policy :
+    rebindChatWorkspacePolicy(policy, { sourceWorkspaceId: source.scope.workspaceId, workspaceId: target.scope.workspaceId });
+  assertChatPolicyWithinCeiling(target.policy, ceiling);
+  return { leadChatId, sourceCheckoutIdentity: source.checkoutIdentity };
 }
 
 /** Chats the Lead has working right now (for the concurrency budget). */
