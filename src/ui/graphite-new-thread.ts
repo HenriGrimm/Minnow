@@ -10,6 +10,7 @@ import { getWorkspaceLabel, getWorkspacePath } from '../state/workspace';
 import { getActiveChat } from '../state/sessions';
 import { isHubMounted, teardownHub } from './hub';
 import { createIcon } from './icon';
+import { createNewChatWorkspaceButton } from './new-chat-workspace-menu';
 
 export function mountGraphiteNewThread(): (visible: boolean) => void {
   const main = document.getElementById('mainColumn');
@@ -22,6 +23,8 @@ export function mountGraphiteNewThread(): (visible: boolean) => void {
   const heading = document.createElement('h2');
   heading.textContent = 'What should we build?';
   const workspace = document.createElement('p');
+  const workspaceName = document.createElement('span');
+  const workspaceButton = createNewChatWorkspaceButton([workspaceName, createIcon('chevronDown', { size: 12 })]);
   intro.append(heading, workspace);
 
   const context = document.createElement('div');
@@ -53,7 +56,13 @@ export function mountGraphiteNewThread(): (visible: boolean) => void {
     // An empty Lead chat explains itself instead of the ordinary new-chat prompt.
     const lead = getActiveChat()?.lead?.version === 1;
     heading.textContent = lead ? 'What should the Lead take on?' : 'What should we build?';
-    workspace.textContent = lead ? `${label} Lead. It starts chats for the work and tells you here when they finish or need you.` : label;
+    if (lead) workspace.textContent = `${label} Lead. It starts chats for the work and tells you here when they finish or need you.`;
+    else {
+      workspaceName.textContent = label;
+      workspaceButton.setAttribute('aria-label', `Workspace: ${label}. Switch workspace`);
+      workspaceButton.title = path;
+      if (workspaceButton.parentElement !== workspace) workspace.replaceChildren(workspaceButton);
+    }
     const readyHeading = document.createElement('div');
     readyHeading.className = 'graphite-new-thread__section-title';
     const readyTitle = document.createElement('h3');

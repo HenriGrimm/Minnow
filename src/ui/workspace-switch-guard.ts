@@ -15,9 +15,12 @@ let retargetInProgress = false;
  *
  * The browser and any older shell still have a single global workspace, so they
  * keep the in-place refresh.
+ *
+ * `newChat` lands on the New chat screen instead of the workspace's last chat.
  */
 export async function executeWorkspaceSwitch(
   absPath: string,
+  options: { newChat?: boolean } = {},
 ): Promise<import('../config/workspace-api').WorkspaceInfo | null> {
   // Same folder, possibly different spelling — do not PUT or replace the view.
   if (isCurrentWindowWorkspace(absPath)) {
@@ -36,7 +39,8 @@ export async function executeWorkspaceSwitch(
         const info = deck.inWindow(absPath)
           ? { path: absPath, label: (await import('../state/workspace')).workspaceNameForPath(absPath), isDefault: false }
           : await setWorkspacePath(absPath);
-        await window.minnow.window.workspaceDeck({ kind: 'open', path: info.path, app: deck.currentApp() });
+        await window.minnow.window.workspaceDeck({ kind: 'open', path: info.path,
+          ...(options.newChat ? { task: 'chat', app: 'code' } : { app: deck.currentApp() }) });
         return info;
       } finally { retargetInProgress = false; }
     }
@@ -66,5 +70,6 @@ export async function executeWorkspaceSwitch(
   const info = await setWorkspacePath(absPath);
   const { applyWorkspaceSwitch } = await import('./workspace-button');
   await applyWorkspaceSwitch(info);
+  if (options.newChat) await (await import('./sidebar')).createChat();
   return info;
 }
