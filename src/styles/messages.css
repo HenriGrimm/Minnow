@@ -1159,6 +1159,31 @@ html[data-theme$='-light'] :is(:is(.msg-bubble, .thoughts-content, .issue-ticket
 
 .tool-call-batch__body > .tool-call-msg { width: 100%; }
 
+.tool-call-msg.chat-read-folded,
+.chat-read-toggle[aria-expanded="false"] ~ .tool-call-details { display: none; }
+
+.chat-read-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--mn-fg-muted);
+  font: inherit;
+  font-size: var(--mn-type-base);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chat-read-toggle:hover { color: var(--mn-fg); }
+.chat-read-toggle:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); }
+.chat-read-title { overflow: hidden; text-overflow: ellipsis; }
+.chat-read-title:empty { display: none; }
+.chat-read-toggle[aria-expanded="true"] .chat-read-chevron { transform: rotate(90deg); }
+
 @media (max-width: 600px) {
   .tool-call-batch__counts { justify-content: flex-start; }
   .tool-call-batch__label {

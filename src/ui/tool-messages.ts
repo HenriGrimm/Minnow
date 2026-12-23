@@ -402,6 +402,9 @@ export function renderToolCall(
   summary.className = 'tool-call-summary tool-call-summary--running';
 
   const argsRecord = argsRecordFromUnknown(argsForPresentation);
+  if (name === 'chat_read' && typeof argsRecord.chat_id === 'string') {
+    wrap.dataset.readChatId = argsRecord.chat_id.trim();
+  }
   const pathArg = typeof argsRecord.path === 'string' ? argsRecord.path : undefined;
   const isFileCard = FILE_MUTATION_TOOLS.has(name) && pathArg !== undefined;
   const isFileLink = pathArg !== undefined && (isFileCard || FILE_READ_TOOLS.has(name));
@@ -534,7 +537,7 @@ export function renderToolResult(
 
   const toolName = wrap.dataset.toolName || 'tool';
   const failed = options.failed ?? isToolResultFailure(result);
-  wrap.hidden = failed && !options.showFailure;
+  wrap.hidden = failed && !options.showFailure && toolName !== 'chat_read';
   if (wrap.hidden) {
     wrap.removeAttribute('aria-busy');
     summary.classList.remove('tool-call-summary--running');

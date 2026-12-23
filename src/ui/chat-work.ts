@@ -24,6 +24,7 @@ import { getTranscriptScroller } from './transcript-scroll';
 import { supportsManagedHistoryMutation } from '../state/chat-relationships';
 import { subscribeManagedChatMetadata } from '../chat/managed-chat-view';
 import { groupWorkedToolRows } from './chat-work-tool-groups';
+import { syncChatReadGroups } from './chat-read-groups';
 import { TOOL_START_INDICATOR_CHANGED } from './stream-status';
 import { isMainColumnOverlaySuppressingChatDom } from './main-column-overlay';
 
@@ -774,7 +775,7 @@ function paintStatus(group: WorkGroup, outcome: WorkOutcome): void {
 const STEP_CLASSES = ['chat-step', 'chat-step--continued'] as const;
 const TOOL_ROW = '.tool-call-msg, .tool-call-batch, .tool-start-indicator, .sub-agent-card';
 /** Not steps: hidden activity, and spawn rows represented by sub-agent cards. */
-const NOT_STEP = '.chat-work-hidden, [hidden], .tool-call-msg--delegated, .tool-call-batch--delegated';
+const NOT_STEP = '.chat-work-hidden, [hidden], .chat-read-folded, .tool-call-msg--delegated, .tool-call-batch--delegated';
 
 function hasProse(row: HTMLElement): boolean {
   const bubble = row.querySelector(':scope > .msg-bubble:not(.msg-bubble--awaiting)');
@@ -801,6 +802,7 @@ function hasSettledThoughts(row: HTMLElement): boolean {
  * sync at 66k elements).
  */
 function paintSteps(activity: HTMLElement[], full: boolean, live: boolean): void {
+  syncChatReadGroups(activity);
   const steps = new Set<HTMLElement>();
   const continued = new Set<HTMLElement>();
   if (!full) {

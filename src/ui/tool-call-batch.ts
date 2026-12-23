@@ -2,6 +2,7 @@ import { createIcon, type IconName } from './icon';
 import { getToolAction, getToolIcon } from './tool-call-presentation';
 import { setActivityShimmerText } from './activity-shimmer';
 import { syncBatchShots } from './chat-screenshots';
+import { syncChatReadGroups } from './chat-read-groups';
 
 export interface ToolCallBatchItem {
   name: string;
@@ -78,6 +79,7 @@ export function syncToolCallBatch(batch: HTMLDetailsElement): void {
     batch.querySelectorAll<HTMLElement>(':scope > .tool-call-batch__body > .tool-call-msg:not([hidden])'),
   );
   const running = rows.filter((row) => row.hasAttribute('aria-busy')).length;
+  syncChatReadGroups(rows);
   const total = rows.length;
   batch.hidden = total === 0;
 

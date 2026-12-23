@@ -8,6 +8,8 @@ import { renderChatFromHistory, renderEmbeddedChatTranscript, cancelChatHistoryB
 import { installChatWorkView, disposeChatWorkView } from '../../src/ui/chat-work.ts';
 import { setStreaming } from '../../src/app-state.ts';
 import { setStorageModeForTests } from '../../src/config/storage-mode.ts';
+import { createToolCallBatch } from '../../src/ui/tool-call-batch.ts';
+import { renderToolCall, renderToolResult } from '../../src/ui/tool-messages.ts';
 
 let win, mount, chat;
 const originalFetch = globalThis.fetch;
@@ -77,6 +79,72 @@ test('reopened work groups successful rounds across failed calls and retains dis
   renderChatFromHistory(chat);
   assert.equal(groups().length, 1);
   assert.deepEqual(toolIds(groups()[0]), ['a', 'b']);
+});
+
+const readChat = (id, chat_id = 'child') => [
+  { role: 'assistant', content: '', tool_calls: [{ id, type: 'function',
+    function: { name: 'chat_read', arguments: JSON.stringify({ chat_id, after_sequence: id }) } }] },
+  { role: 'tool', tool_call_id: id, content: JSON.stringify({ chat_id, title: 'Same title', message: 'Result ' + id }) },
+];
+
+test('six live child reads fold in place, retain disclosure state on settlement and restore with all results', () => {
+  chat.history = [chat.history[0], ...['a', 'b', 'c', 'd', 'e', 'f'].flatMap(id => readChat(id))];
+  const saved = JSON.stringify(chat.history);
+  setStreaming(true, chat.id);
+  renderChatFromHistory(chat);
+  const toggle = mount.querySelector('.chat-read-toggle');
+  assert.match(toggle.textContent, /6 chat reads.*Same title/);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(mount.querySelectorAll(':scope > .chat-read-folded').length, 5);
+  toggle.click();
+  assert.equal(mount.querySelectorAll('.chat-read-folded').length, 0);
+  const last = mount.querySelector('[data-tool-call-id="f"] .tool-call-details');
+  last.open = true;
+  setStreaming(false, chat.id);
+  installChatWorkView(mount, chat, () => false);
+  assert.equal(groups()[0].querySelector('.chat-read-toggle'), toggle);
+  assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(last.open, true);
+  assert.equal(JSON.stringify(chat.history), saved);
+  renderChatFromHistory(chat);
+  const batch = groups()[0];
+  assert.equal(batch.querySelectorAll('.chat-read-toggle').length, 1);
+  assert.equal(batch.querySelectorAll('.chat-read-folded').length, 5);
+  batch.querySelector('.chat-read-toggle').click();
+  assert.deepEqual(toolIds(batch), ['a', 'b', 'c', 'd', 'e', 'f']);
+  for (const row of batch.querySelectorAll('.tool-call-msg')) assert.ok(row.textContent.includes('Result ' + row.dataset.toolCallId));
+});
+
+test('jumping to an individual read reveals its work, batch and read group', async () => {
+  const { visitHistoryRow } = await import('../../src/ui/history-position.ts');
+  chat.history = [chat.history[0], ...readChat('first'), ...readChat('second'), { role: 'assistant', content: 'Done.' }];
+  renderChatFromHistory(chat);
+  let visited;
+  visitHistoryRow(mount, mount, 3, row => { visited = row; }, 'second');
+  assert.equal(visited.dataset.toolCallId, 'second');
+  assert.ok(!visited.closest('.chat-work-hidden, .chat-read-folded'));
+  assert.ok(visited.closest('.tool-call-batch').open);
+  assert.equal(mount.querySelector('.chat-read-toggle').getAttribute('aria-expanded'), 'true');
+});
+
+test('a streaming batch keeps failures, screenshots and unfinished reads separate, even for identical titles', () => {
+  const rows = ['a', 'a', 'b', 'a', 'a', 'a', 'a', 'a'].map(chat_id => renderToolCall('chat_read', { chat_id }));
+  const batch = createToolCallBatch(rows.map(wrap => ({ name: 'chat_read', wrap })));
+  mount.append(batch);
+  const settle = i => renderToolResult(rows[i], JSON.stringify({ chat_id: i === 2 ? 'b' : 'a', title: 'Same title' }));
+  for (const i of [0, 1, 2, 3, 5]) settle(i);
+  renderToolResult(rows[4], 'Error: denied');
+  renderToolResult(rows[6], 'Screenshot', [{ type: 'image', url: '/api/browser/screenshot/test', mime: 'image/png' }]);
+  assert.equal(batch.querySelectorAll('.chat-read-folded').length, 1);
+  assert.ok(rows[1].classList.contains('chat-read-folded'));
+  assert.ok(!rows[4].hidden && rows[4].classList.contains('tool-call-msg--fail'));
+  assert.match(rows[4].textContent, /denied/);
+  assert.ok(rows[6].querySelector('.chat-shot'));
+  assert.ok(batch.querySelector('summary .chat-shot'));
+  assert.equal(batch.getAttribute('aria-busy'), 'true');
+  settle(7);
+  assert.equal(batch.getAttribute('aria-busy'), 'false');
+  assert.equal(batch.querySelectorAll('.chat-read-folded').length, 1);
 });
 
 test('narration, reasoning, and user turns remain boundaries between tool groups', () => {

@@ -2,6 +2,7 @@ import type { Chat } from '../types';
 import { loadHistoryThrough } from './history-pager';
 import { revealWorkIndex } from './history-work-range';
 import { getTranscriptScroller } from './transcript-scroll';
+import { revealChatRead } from './chat-read-groups';
 
 type Position = { index: number; tool?: string; offset: number };
 const positions = new WeakMap<HTMLElement, WeakMap<Chat, Position>>();
@@ -27,14 +28,16 @@ export function visitHistoryRow(mount: HTMLElement, scroll: HTMLElement, index: 
     const row = Array.from(rows).find(node => !tool || node.dataset.toolCallId === tool);
     if (!row) { revealWorkIndex(mount, index); return; }
     cancel();
-    if (row.classList.contains('chat-work-hidden') && row.id) {
+    const hidden = row.closest<HTMLElement>('.chat-work-hidden');
+    if (hidden?.id) {
       const owner = Array.from(mount.querySelectorAll<HTMLButtonElement>('.chat-work[aria-expanded="false"]'))
-        .find(button => button.getAttribute('aria-controls')?.split(' ').includes(row.id));
+        .find(button => button.getAttribute('aria-controls')?.split(' ').includes(hidden.id));
       owner?.click();
     }
     for (let parent = row.parentElement; parent && parent !== mount; parent = parent.parentElement) {
       if (parent instanceof view.HTMLDetailsElement) parent.open = true;
     }
+    revealChatRead(row);
     visit(row);
   }
   pending.set(mount, cancel);
