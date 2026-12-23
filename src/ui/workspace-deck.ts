@@ -3,6 +3,7 @@ import type { AppId } from '../os/types';
 import type { Chat } from '../types';
 import { getForegroundAppId } from '../os/instances';
 import { getViewWorkspacePath } from '../state/view-workspace';
+import { workspaceRequestScope } from '../api/install-fetch-auth';
 import { workspaceNameForPath } from '../state/workspace';
 import { isHiddenFromMainSidebar } from '../state/sessions';
 import { isChatArchived, isSidebarVisibleChat } from '../state/session-workspace-scope';
@@ -32,6 +33,15 @@ export function hasDeck() {
 }
 export function integrated() { return hasDeck() && localStorage.getItem(layoutKey) !== 'tabs'; }
 export function windowPaths() { return state.paths; }
+
+/** Archive and Undo belong to the listed project, never the chat's worktree. */
+export function archiveRequestScope(chat: Chat | undefined) {
+  const workspace = chat?.workspacePath;
+  if (!workspace || !integrated()) return {};
+  const owner = state.paths.find(path => workspacePathsEqual(path, workspace));
+  return owner ? workspaceRequestScope(owner) : {};
+}
+
 /** Other workspaces listed in the sidebar on screen; none while this view is behind another. */
 export function otherListedWorkspaces(): string[] {
   const own = getViewWorkspacePath();

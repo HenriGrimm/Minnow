@@ -5,6 +5,13 @@ const TOKEN_HEADER = 'X-Minnow-Token';
 /** Names the workspace this renderer is bound to; empty → the server's global. */
 const WORKSPACE_HEADER = 'X-Minnow-Workspace';
 
+// Explicit, request-local routing for the integrated sidebar. Ordinary caller
+// headers must not override the workspace bound to this renderer.
+const requestWorkspace = Symbol('requestWorkspace');
+export function workspaceRequestScope(path: string) {
+  return { [requestWorkspace]: path };
+}
+
 let installed = false;
 
 function requestUrl(input: RequestInfo | URL): string {
@@ -45,10 +52,10 @@ export function installFetchAuth(): void {
   installed = true;
 
   const nativeFetch = globalThis.fetch.bind(globalThis);
-  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit & { [requestWorkspace]?: string }) => {
     if (!isSameOriginApiRequest(input)) return nativeFetch(input, init);
     const token = getSessionToken();
-    const workspace = getViewWorkspacePath();
+    const workspace = init?.[requestWorkspace] || getViewWorkspacePath();
     // A workspace-bound view must name its folder even before it has a token,
     // or an early request would silently resolve against the server's global.
     // Paired devices authenticate with their HttpOnly cookie (same-origin).

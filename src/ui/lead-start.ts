@@ -5,6 +5,7 @@
 import { findChatById, persistSessionsBeforeDeliveryAck, sessionState, touchChat } from '../state/sessions';
 import { getWorkspacePath } from '../state/workspace';
 import { setStatus } from './status';
+import { archiveRequestScope } from './workspace-deck';
 import { openChatOnPhone } from '../mobile/chat-route';
 
 const CHAT_WRITE_HEADERS = { 'Content-Type': 'application/json', 'X-Minnow-Chat-Protocol': '1' };
@@ -47,7 +48,9 @@ async function designateLead(chatId: string): Promise<LeadStatus & { created: bo
  * and the chats it started stay as ordinary chats; Start makes a fresh Lead.
  */
 export async function releaseWorkspaceLead(chatId: string): Promise<void> {
-  const response = await fetch(`/api/chats/${encodeURIComponent(chatId)}/lead`, { method: 'DELETE', headers: CHAT_WRITE_HEADERS });
+  const response = await fetch(`/api/chats/${encodeURIComponent(chatId)}/lead`, {
+    ...archiveRequestScope(findChatById(chatId)), method: 'DELETE', headers: CHAT_WRITE_HEADERS,
+  });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body?.error?.message || 'Could not release the Lead');
   const chat = findChatById(chatId);

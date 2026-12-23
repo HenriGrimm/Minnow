@@ -2,6 +2,7 @@ import type { InterruptedExecutionReview } from '../../server/chats/repository';
 import { buildHistoryUserContent, persistableUserImages } from './build-api-messages';
 import { decodeModelSelectKey } from '../lib/model-select-key';
 import { randomUUID } from '../lib/random-id';
+import { getViewWorkspacePath } from '../state/view-workspace';
 import { sha256Hex } from '../lib/sha256-hex';
 import { adoptManagedChatConfiguration, adoptManagedChatPresentation, applySharedChatFrame, canArmSkillGoal, findChatById, setActiveGoal, touchChat, scheduleSaveSessions } from '../state/sessions';
 import { parseSlashCommand, formatHistoryWithSkillTag } from '../skills/parse-slash';
@@ -228,6 +229,7 @@ export async function sendManagedChatAction(chatId: string, action: RemoteChatAc
   if ((action === 'send' || action === 'steer') && chatReadOnlyReason(chat)) throw new Error(chatReadOnlyReason(chat)!);
   let endpoint = `/api/chats/${encodeURIComponent(chatId)}/commands`;
   let method = 'POST';
+  let scope = {};
   const payload: Record<string, unknown> = { action };
   const previousPin = chat.pinnedSkill;
   let skillGoal: { id: string; condition: string } | undefined;
@@ -271,6 +273,9 @@ export async function sendManagedChatAction(chatId: string, action: RemoteChatAc
     endpoint = `/api/chats/${encodeURIComponent(chatId)}/configuration`;
     method = 'PATCH';
     const patch = data.patch ?? {};
+    if (typeof patch.archived === 'boolean' && Object.keys(patch).length === 1 && getViewWorkspacePath()) {
+      scope = (await import('../ui/workspace-deck')).archiveRequestScope(chat);
+    }
     if (patch.modelSelection) {
       payload.selection = patch.modelSelection;
     } else if (patch.modelSelectValue) {
@@ -315,7 +320,7 @@ export async function sendManagedChatAction(chatId: string, action: RemoteChatAc
   let response: Response | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      response = await fetch(endpoint, { method, headers: CHAT_WRITE_HEADERS,
+      response = await fetch(endpoint, { ...scope, method, headers: CHAT_WRITE_HEADERS,
         body: JSON.stringify({ ...payload, clientRequestId: id }), signal: AbortSignal.timeout(10_000) });
       break;
     } catch (error) { if (attempt) throw error; }

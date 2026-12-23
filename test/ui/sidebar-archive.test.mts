@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { Window } from 'happy-dom';
+import { installFetchAuth } from '../../src/api/install-fetch-auth.ts';
+import { sendRemoteChatCommand } from '../../src/chat/remote-chat-client.ts';
+import { mountWorkspaceDeck } from '../../src/ui/workspace-deck.ts';
 import { installHappyDomGlobals, setupMinimalComposerDom, teardownHappyDomAsync } from '../os/dom-helpers.mts';
 import { defaultSessionState } from '../../src/config/defaults.ts';
 import { setChatArchived } from '../../src/state/chat-archive.ts';
@@ -281,6 +284,81 @@ test('a rejected managed archive restores its row and leaves the transcript unlo
   assert.deepEqual(ids(list), [value.id]);
   assert.equal(value.archivedAt, undefined);
   assert.equal(value.historyLoaded, false);
+});
+
+test('Integrated archives and undoes in the owning workspace without switching views', async () => {
+  const active = chat('active');
+  const other = 'C:/workspace/other';
+  const target = chat('background', other);
+  target.chatCommandVersion = 1;
+  target.historyLoaded = false;
+  target.history = [];
+  target.messageCount = 3;
+  target.worktreeRoot = 'C:/worktrees/background';
+  const closed = chat('closed', 'C:/workspace/closed');
+  closed.chatCommandVersion = 1;
+  const lead = chat('lead', other);
+  lead.chatCommandVersion = 1;
+  lead.lead = { version: 1, projectId: 'other' };
+  const list = setup([active, target, closed, lead]);
+  const actions: string[] = [];
+  Object.assign(win, { minnow: { viewContext: { workspacePath: WS }, window: {
+    workspaceDeck: async ({ kind }: { kind: string }) => {
+      actions.push(kind);
+      return { paths: [WS, other], active: WS, restore: true };
+    },
+  } } });
+  const writes: unknown[] = [];
+  globalThis.fetch = async (url, init) => {
+    const workspace = new Headers(init?.headers).get('X-Minnow-Workspace');
+    if (init?.method === 'DELETE') writes.push({ url, workspace });
+    if (init?.method === 'PATCH') {
+      const { archived } = JSON.parse(String(init.body));
+      writes.push({ url, workspace, archived });
+      if (workspace !== other) return Response.json({ error: 'Wrong project' }, { status: 403 });
+      return Response.json({ frame: { fields: { archivedAt: archived ? 42 : null } } });
+    }
+    return Response.json({ workspace });
+  };
+  installFetchAuth();
+  const cleanup = mountWorkspaceDeck(document.createElement('div'));
+  try {
+    await Promise.resolve();
+    renderSidebar();
+    list.querySelector<HTMLButtonElement>('[data-chat-id="background"] .chat-item-archive')!.click();
+    assert.deepEqual(ids(list), [lead.id, active.id]);
+    const url = '/api/chats/background/configuration';
+    for (let i = 0; i < 100 && !writes.length; i++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(writes, [{ url, workspace: other, archived: true }]);
+    assert.ok(target.archivedAt);
+    document.querySelector<HTMLButtonElement>('.chat-list-toast__undo')!.click();
+    for (let i = 0; i < 100 && writes.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(writes[1], { url, workspace: other, archived: false });
+    assert.equal(target.archivedAt, undefined);
+    assert.ok(ids(list).includes(target.id));
+    assert.equal(target.historyLoaded, false);
+    assert.equal(sessionState!.activeId, active.id);
+    assert.deepEqual(actions, ['list']);
+    const ordinary = await fetch('/api/workspace', { headers: { 'X-Minnow-Workspace': other } });
+    assert.deepEqual(await ordinary.json(), { workspace: WS });
+    await assert.rejects(sendRemoteChatCommand(target.id, 'configure', { patch: { name: 'Rename', archived: true } }));
+    await assert.rejects(sendRemoteChatCommand(closed.id, 'configure', { patch: { archived: true } }));
+    assert.deepEqual(writes.slice(2), [
+      { url, workspace: WS, archived: true },
+      { url: '/api/chats/closed/configuration', workspace: WS, archived: true },
+    ]);
+
+    menuAction(lead.id, 'Archive chat');
+    for (let i = 0; i < 100 && !lead.archivedAt; i++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(writes.slice(4), [
+      { url: '/api/chats/lead/lead', workspace: other },
+      { url: '/api/chats/lead/configuration', workspace: other, archived: true },
+    ]);
+    assert.equal(lead.lead, undefined);
+    assert.ok(lead.archivedAt);
+  } finally {
+    cleanup();
+  }
 });
 
 
