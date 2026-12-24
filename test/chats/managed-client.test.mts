@@ -14,6 +14,8 @@ import { sendMessageWithTools } from '../../src/chat/messaging.ts';
 import { attachMessageActions, closeMessageActionsMenu } from '../../src/ui/message-actions.ts';
 import { readAgentConversationsCapability } from '../../src/config/agent-conversations-enabled.ts';
 import { startManagedChatBridge } from '../../src/chat/managed-chat-bridge.ts';
+import { refreshSkillCatalog } from '../../src/skills/client.ts';
+import { setLocalServerAvailable } from '../../src/tools/config.ts';
 import { syncComposerPinnedSkillFromActiveChat } from '../../src/ui/composer-pinned-skill.ts';
 
 const fetchBefore = globalThis.fetch;
@@ -56,6 +58,30 @@ test('an idle managed child admits text/files/images once through server ownersh
   assert.match(bodies[0].text, /\[image: view.png\]/);
   assert.equal(bodies[0].images[0].dataUrl, 'data:image/png;base64,YWJjZA==');
   assert.equal(bodies[0].provenance, undefined, 'server stamps authorship');
+});
+
+test('a /word that names no skill is sent as text, and a skill added since the catalog loaded still runs', async () => {
+  setup();
+  let skills: object[] = [];
+  const bodies: any[] = [];
+  globalThis.fetch = async (url, options) => {
+    if (String(url) === '/api/skills') return Response.json({ skills });
+    bodies.push(JSON.parse(String(options?.body)));
+    return Response.json({ receipt: { commandId: 'sent', chatId, state: 'running', revision: 1 } });
+  };
+  setLocalServerAvailable(true);
+  try {
+    await sendManagedChatAction(chatId, 'send', { text: 'Switch to docs. everyone else uses /docs' });
+    assert.equal(bodies[0].text, 'Switch to docs. everyone else uses /docs');
+    assert.equal(bodies[0].intent.skill, null);
+    skills = [{ id: 'docs', label: 'Docs', description: 'Docs', source: 'user' }];
+    await sendManagedChatAction(chatId, 'send', { text: '/docs tidy up' });
+    assert.equal(bodies[1].intent.skill.id, 'docs');
+    assert.equal(bodies[1].intent.skill.input, 'tidy up');
+  } finally {
+    setLocalServerAvailable(false);
+    await refreshSkillCatalog();
+  }
 });
 
 test('managed steering sends image-only content with stable image bytes across a lost acknowledgement', async () => {

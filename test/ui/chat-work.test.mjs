@@ -1075,6 +1075,9 @@ test('managed checklist updates and clears while the tool receipt is pending', a
   assert.equal(panel.open, false);
   await update(undefined);
   assert.equal(viewport.querySelector(selector), null);
+  chat.lead = { version: 1, projectId: 'project' };
+  await update([{ text: 'Saved before', status: 'in_progress' }]);
+  assert.equal(viewport.querySelector(selector), null, 'a Lead shows no checklist');
 });
 
 test('Edited files and tool links share the recorded checkout, reveal and copy actions', async () => {

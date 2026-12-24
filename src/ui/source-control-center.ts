@@ -20,7 +20,7 @@ import { hasSeveralFolders, subscribeWorkspaceFolders } from '../state/workspace
 import { normalizeWorkspacePath } from '../lib/normalize-workspace-path';
 import { filterUserFacingBranches, getPrincipalWorktree, parseWorktreeListPorcelain, worktreePathsEqual } from '../lib/worktree-list-parse';
 import { resolveTrunkBranchName } from '../lib/git-trunk-branch';
-import { displayRemoteRef, isSkippedRemoteRef } from '../lib/git-ref-start.mjs';
+import { countBranches } from '../lib/git-ref-start.mjs';
 import { appAlert, appPrompt, isAppDialogOpen } from './app-dialog';
 import { createGitHubMark, createIcon, type IconName } from './icon';
 import { launchApp, navigateToCodeChat, returnToChat } from '../os/router';
@@ -847,7 +847,7 @@ const gitStatePoll = createPollingTask(async signal => {
   }, {
     cwd,
     status,
-    branchCount: localBranches.length + new Set(remoteBranches.filter((ref) => !isSkippedRemoteRef(ref)).map(displayRemoteRef)).size,
+    branchCount: countBranches({ local: localBranches, lockedLocal: lockedLocalBranches, remote: remoteBranches }),
   });
 });
 

@@ -203,7 +203,8 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
   function syncFloatingTodos(turns: TranscriptTurn[]): void {
     if (!todoViewport) return;
     let todos: ChatTodo[] | undefined;
-    if (turns.length && mount.querySelector(':scope > .msg, :scope > .tool-call-msg, :scope > .tool-call-batch')) {
+    // A Lead tracks work in Issues and chats; one saved by an earlier version stays hidden.
+    if (!chat.lead && turns.length && mount.querySelector(':scope > .msg, :scope > .tool-call-msg, :scope > .tool-call-batch')) {
       const saved = getChatTodos(chat);
       const localStream = streamingChatIds.has(chat.id);
       if (localStream && saved) hadLiveTodos = true;
@@ -339,7 +340,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     group ??= makeGroup(turn.fork);
     if ((group.todos?.nextElementSibling ?? group.button.nextElementSibling) !== firstRow) mount.insertBefore(group.button, firstRow);
     if (!todoViewport) {
-      const todos = getTurnTodos(chat, turn.fork, turn.end) ?? [];
+      const todos = chat.lead ? [] : getTurnTodos(chat, turn.fork, turn.end) ?? [];
       const todosKey = JSON.stringify(todos);
       if (group.todosKey !== todosKey) {
         const wasOpen = group.todos?.open;

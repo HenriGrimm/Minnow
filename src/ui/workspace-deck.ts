@@ -80,7 +80,8 @@ export function currentApp() {
   return integrated() ? getForegroundAppId() ?? 'code' : undefined;
 }
 export function activate(path: string, task?: WorkspaceAction['task']) {
-  send({ kind: 'activate', path, task, app: task ? 'code' : currentApp() });
+  // Lead and chat open in Code; adding a folder leaves the app on screen alone.
+  send({ kind: 'activate', path, task, app: task && task !== 'folder' ? 'code' : currentApp() });
 }
 
 function send(action: WorkspaceAction) {
@@ -124,8 +125,9 @@ async function navigate(action: WorkspaceAction) {
   const { launchApp } = await import('../os/router');
   const { isDeveloperReleased } = await import('../os/app-registry');
   const app = action.app as AppId;
-  if (app && isDeveloperReleased(app) && (getForegroundAppId() !== app || action.task)) launchApp(app);
+  if (app && isDeveloperReleased(app) && (getForegroundAppId() !== app || (action.task && action.task !== 'folder'))) launchApp(app);
   if (action.task === 'lead') await (await import('./lead-start')).startWorkspaceLead();
+  if (action.task === 'folder') await (await import('./workspace-folder-actions')).addFoldersToWorkspace();
   if (action.task === 'chat') await (await import('./sidebar')).createChat();
 }
 
@@ -254,6 +256,7 @@ function menu(anchor: HTMLElement, path: string, hasLead: boolean) {
   };
   item('edit', 'New chat', () => activate(path, 'chat'));
   if (!hasLead) item('lead', 'Start Lead', () => activate(path, 'lead'));
+  item('addFolder', 'Add folder…', () => activate(path, 'folder'));
   item('grid', 'Change icon…', () => changeWorkspaceIcon(path, workspaceDisplayName(path)));
   pop.append(document.createElement('hr'));
   if (state.paths.length > 1) item('externalLink', 'Move to new window', () => send({ kind:'detach',path }));

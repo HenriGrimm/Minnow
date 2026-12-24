@@ -52,6 +52,26 @@ export function shortLocalNameFromRemote(raw) {
 }
 
 /**
+ * Branches as people count them: a local branch and its remote copies are one.
+ * Matches the Branches page, which also hides a detached HEAD and Minnow's own
+ * board branches while an agent has them checked out.
+ * @param {GitRefBranchLists} lists
+ * @returns {number}
+ */
+export function countBranches(lists) {
+  const locked = lists.lockedLocal ?? [];
+  const local = new Set([
+    ...(lists.local ?? []).filter((name) => !name.startsWith('(')),
+    ...locked.filter((name) => !name.startsWith('minnow/board/')),
+  ]);
+  const known = new Set([...local, ...locked]);
+  const remoteOnly = new Set((lists.remote ?? [])
+    .filter((ref) => !isSkippedRemoteRef(ref) && !known.has(shortLocalNameFromRemote(ref)))
+    .map(displayRemoteRef));
+  return local.size + remoteOnly.size;
+}
+
+/**
  * Whether this value came from the remote list (not a local `feature/foo`).
  * @param {string} raw
  * @param {Iterable<string>} [remoteList]

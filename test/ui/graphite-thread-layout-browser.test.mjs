@@ -44,6 +44,9 @@ test('Code and Automations lay out their chat transcripts', { timeout: 90_000 },
               <article class="sub-agent-card sub-agent-card--persistent"><a class="agent-row__link"><span class="agent-row__text"><span class="agent-row__name">Review styles</span><span class="agent-row__line">${'found '.repeat(60)}</span></span><span class="agent-row__time">31s</span></a></article>
             </div>
           </details>
+          <details class="msg agent-message">
+            <summary><span class="agent-message__title">Message from Lead</span><span class="agent-message__preview">${'Own the change end to end. '.repeat(20)}</span><span class="agent-message__delivery">Received</span></summary>
+          </details>
           <div class="msg user msg--has-actions">
             <div class="msg-bubble msg-bubble--user-parts"><div class="user-msg-text">continue</div></div>
             <button class="message-actions__trigger" aria-label="Message actions">⋮</button>
@@ -123,14 +126,14 @@ test('Code and Automations lay out their chat transcripts', { timeout: 90_000 },
     // boxes at the old container width (they read the same cqi custom property);
     // this test is about each state's layout, so the page loads in that state.
     await session.navigate(`http://127.0.0.1:${server.address().port}/${sideOpen ? '?side' : ''}`);
-    const { composer, transcript, metrics, group, summary, cards, jump } = await session.evaluate(`(() => {
+    const { composer, transcript, metrics, group, summary, cards, jump, agentMessage } = await session.evaluate(`(() => {
       const measure = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
       // Measure the settled button: its entrance animation scales it, and a
       // mid-animation rect reads 31.9999 instead of 32 on a loaded machine.
       for (const animation of document.querySelector('.chat-jump-latest').getAnimations()) animation.finish();
       return {
         composer: measure('.input-bar'), transcript: measure('.msg'), metrics: measure('.graphite-metrics-trigger'),
-        jump: measure('.chat-jump-latest'),
+        jump: measure('.chat-jump-latest'), agentMessage: measure('.agent-message'),
         group: measure('.sub-agent-group'), summary: measure('.sub-agent-group__summary'),
         cards: [...document.querySelectorAll('.agent-row__link')].map(card => card.getBoundingClientRect().toJSON()),
       };
@@ -143,6 +146,9 @@ test('Code and Automations lay out their chat transcripts', { timeout: 90_000 },
     assert.ok(Math.abs((jump.left + jump.right) - (composer.left + composer.right)) <= 1, 'jump is centered on the composer');
     assert.equal(group.left, transcript.left, `sub-agent group aligns with messages at ${viewport}px`);
     assert.equal(group.right, transcript.right);
+    // Wider than the column, it ran under the checklist beside it.
+    assert.equal(agentMessage.left, transcript.left, `agent message aligns with messages at ${viewport}px`);
+    assert.equal(agentMessage.right, transcript.right);
     // Rows reach 8px past the text on both sides, so their hover fill has room around the words.
     assert.equal(summary.left, transcript.left - 8);
     assert.equal(cards[0].left, transcript.left + 16);

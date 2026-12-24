@@ -30,7 +30,7 @@ import {
   formatHistoryWithSkillTag,
   isSkillEnabled,
   normalizeCavemanUserText,
-  parseSlashCommand,
+  parseSkillInvocation,
   resolveTurnSkill,
 } from '../skills';
 import {
@@ -114,10 +114,10 @@ export interface SendProgrammaticChatTextOptions {
 // â”€â”€ Programmatic â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /** The renderer selects identities; only the server resolves their instruction bodies. */
-function managedSendContext(chat: Chat, text: string, options: SendProgrammaticChatTextOptions) {
+async function managedSendContext(chat: Chat, text: string, options: SendProgrammaticChatTextOptions) {
   const slash = options.requiredSkillId || options.parseSlash === false
     ? { skillId: options.requiredSkillId ?? null, userText: (options.slashInput ?? text).trim() }
-    : parseSlashCommand(options.slashInput ?? text);
+    : await parseSkillInvocation(options.slashInput ?? text);
   if (slash.skillId && !isSkillEnabled(slash.skillId)) throw new Error(`Skill "${slash.skillId}" is disabled in Settings`);
   const turn = resolveTurnSkill({ slashSkillId: slash.skillId, userText: slash.userText, pinned: chat.pinnedSkill, isSkillEnabled });
   const userText = normalizeCavemanUserText(turn.skillId, slash.skillId, slash.userText);
@@ -156,7 +156,7 @@ export async function sendProgrammaticChatText(
   }
   options.signal?.throwIfAborted();
   const previousPin = chat.pinnedSkill;
-  const context = managedSendContext(chat, text, options);
+  const context = await managedSendContext(chat, text, options);
   const { sendManagedChatAction, waitForManagedCommand } = await import('./managed-chat-client');
   const attachments = await resolveWorkspaceReferences(options.validAttachments ?? [], chat);
   if (attachments.some(attachment => attachment.pendingRead || attachment.kind === 'error')) throw new Error('Could not read attached files. Fix or remove them before sending.');
@@ -297,7 +297,7 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
   try {
     if (attachments.some(attachment => attachment.pendingRead || attachment.kind === 'error')) throw new Error('Could not read attached files. Fix or remove them before sending.');
     const previousPin = chat.pinnedSkill;
-    const context = managedSendContext(chat, managedText, {
+    const context = await managedSendContext(chat, managedText, {
       ephemeralContext: composer?.ephemeralContext, issue: composer?.issue, goalDriven: managedGoal,
       parseSlash: !managedGoal, attachIssueMentions: !composer?.issue,
     });
