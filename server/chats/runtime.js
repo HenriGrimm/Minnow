@@ -27,6 +27,7 @@ import { createChatRunnerDeps } from './runner-deps.js';
 import { resolveAgentModelSelection } from './model-selection.js';
 import { executeConversationTool } from './conversation-tools.js';
 import { leadNames } from './lead-catalog.js';
+import { injectLeadQuestions } from './lead-questions.js';
 import { isHumanTurn } from './ordinary-consent.js';
 import { createInProcessToolDispatch } from '../runner/tool-dispatch.js';
 import { createChatPolicy, intersectChatPolicies, assertChatToolAllowed, chatFilesystemCeiling, ChatPolicyError, isChatToolDenial } from './policy.js';
@@ -284,6 +285,7 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
       const prepared = await prepare(input, { resolveTarget: async (chatId, options) =>
         assertExecutionScope(input.execution, await context.resolveTarget(chatId, options)), adapters: preparationAdapters,
         modelAdapters, createRunnerDeps });
+      await injectLeadQuestions(runtime, input, prepared);
       prepared.runOptions = { ...prepared.runOptions, injectReportTool: input.execution.captured?.completionPolicy?.kind === 'wake_delegator',
         nudgeToolUse: false, finalizeStructuredOutcome: false };
       prepared.hostToolNames = (prepared.hostToolNames ?? []).filter(name => !['set_chat_mode', 'create_chat_with_mode', 'propose_mode_switch', 'todo_write'].includes(name) && !toolHandlers.has(name));

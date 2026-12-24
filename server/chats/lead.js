@@ -288,7 +288,8 @@ export function leadStatus(repository, store, leadChatId) {
 
 /** Text the Lead's model reads. The UI renders the same turn from provenance and `leadUpdate`. */
 export function leadUpdateText(events) {
-  const header = '[Updates from chats you started] Read each chat (chat_read) before you report. Relay what the person must decide; '
+  const header = '[Updates from chats you started] Read each chat (chat_read) before you report. '
+    + 'For pending_questions use chat_answer with an established basis or action ask_user; do not duplicate the question or approve actions. '
     + 'This is an automated update, not permission to start new chats or integrate changes. Follow up on existing assignments only.\n\n';
   return header + events.map(event => JSON.stringify({ chat_id: event.targetChatId, title: event.title, state: event.state,
     ...(event.summary ? { summary: event.summary } : {}),
@@ -317,7 +318,7 @@ export function createLeadDelivery({ repository, context, service, store, isRead
     if (!['needs_you', 'ready', 'failed', 'stopped'].includes(state)) return null;
     const execution = activity.agentExecution;
     const requests = activity.agentRequestSummary ?? [];
-    const key = [execution?.executionId ?? 'none', state, ...requests.map(row => row.requestId)].join(':');
+    const key = [execution?.executionId ?? 'none', state, ...requests.map(row => row.requestId).sort()].join(':');
     if (key === watch.lastEventKey) return null;
     let title = watch.title;
     let root;
@@ -355,6 +356,19 @@ export function createLeadDelivery({ repository, context, service, store, isRead
     }
     let pending = store.listEvents(leadChatId, { limit: LEAD_LIMITS.maxEventsPerWake * 4 });
     if (!pending.length || isRecipientBusy(leadChatId)) return;
+    const obsolete = pending.filter(event => {
+      const watch = store.getWatch(event.targetChatId);
+      return watch?.state !== 'active' || watch.leadChatId !== leadChatId || event.requests?.length &&
+        !event.requests.some(row => {
+          const current = repository.getRequest(row.request_id);
+          return current?.state === 'pending' && !current.relayToLead;
+        });
+    });
+    if (obsolete.length) {
+      store.settleEvents(obsolete.map(event => event.eventId), { state: 'disposed' });
+      pending = pending.filter(event => !obsolete.includes(event));
+      if (!pending.length) return;
+    }
     // Only the latest note per chat matters; older ones are folded into it.
     const latest = new Map();
     for (const event of pending) latest.set(event.targetChatId, event);

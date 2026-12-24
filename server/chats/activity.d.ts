@@ -13,7 +13,7 @@ export interface ChatActivityProjection {
     createdAt: number; updatedAt: number; settledAt: number | null; workDurationMs?: number; modelSelection?: ModelSelection; resolvedModel?: ModelSelection;
     contextUsage?: import('../runner/run-turn.js').RoundContextUsage; error?: string; failure?: ChatExecutionFailure; needsManualRecovery?: true };
   agentPendingCommand: null | { commandId: string; runId: string | null; state: ChatCommandState; held: boolean; errorCode?: ChatErrorCode };
-  agentRequestSummary: Array<{ requestId: string; kind: 'question' | 'approval' }>;
+  agentRequestSummary: Array<{ requestId: string; kind: 'question' | 'approval'; relayToLead?: string }>;
   agentActivityCursor: ChatActivityCursor;
   unread: boolean; turnError: boolean;
 }

@@ -237,7 +237,7 @@ export function createServerChatExecutionHost({
             // Where a fetched hostname really leads, so a name that resolves to this computer asks like localhost does.
             networkTargets: await networkTargetsForCall(name, args) };
           // These paths enforce their own exact-action approval at canonical admission.
-          const exactConsent = name === 'chat_create' || ['chat_send', 'chat_stop'].includes(name)
+          const exactConsent = name === 'chat_create' || ['chat_send', 'chat_stop', 'chat_answer'].includes(name)
             && typeof args.chat_id === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(args.chat_id)
             && args.chat_id !== chatId && !repository.getRelation(args.chat_id);
           try { return assertChatToolAllowed(policy, name, args, { ...gate, currentPolicy: await livePolicy({ fresh }), approvalGranted: exactConsent || approvals.get(toolCallId) === approvalKey }); }
@@ -361,7 +361,7 @@ export function createServerChatExecutionHost({
             const parsed = validateAskQuestionArgs(question);
             if (!parsed.ok) return `Error: Invalid ask_question arguments. ${parsed.error}`;
             return waitForHuman({ toolCallId: ctx.toolCallId, kind: 'question', title: 'Question from agent',
-              presentation: { question: parsed.args } }, ctx.signal);
+              presentation: { sourceTool: 'ask_question', question: parsed.args } }, ctx.signal);
           },
         } : null;
         const usage = createChatUsage({ repository, now,

@@ -189,6 +189,7 @@ export type ChatJsonValue = null | boolean | number | string
 export type ChatJsonObject = { [key: string]: ChatJsonValue };
 
 interface ChatRequestBase {
+  relayToLead?: string;
   version: 1;
   requestId: string;
   chatId: string;

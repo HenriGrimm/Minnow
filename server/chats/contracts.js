@@ -526,7 +526,7 @@ function jsonPayload(value, path) {
 function request(value, path) {
   const row = object(value, path, [
     'version', 'requestId', 'chatId', 'executionId', 'toolCallId', 'kind', 'state',
-    'createdAt', 'title', 'presentation', 'expiresAt', 'settledAt', 'answerCommandId',
+    'createdAt', 'title', 'presentation', 'expiresAt', 'settledAt', 'answerCommandId', 'relayToLead',
   ]);
   const output = {
     version: version(row, path),
@@ -542,6 +542,8 @@ function request(value, path) {
   };
   for (const key of ['expiresAt', 'settledAt']) optional(row, key, path, integer, output);
   optional(row, 'answerCommandId', path, id, output);
+  optional(row, 'relayToLead', path, id, output);
+  if (output.relayToLead && output.kind !== 'question') invalid(path, 'Only questions can be relayed');
   if (output.expiresAt !== undefined && output.expiresAt < output.createdAt) invalid(path, 'Request expires before creation');
   if (output.state === 'pending' && (output.settledAt !== undefined || output.answerCommandId)) {
     invalid(path, 'A pending request cannot have a settlement receipt');

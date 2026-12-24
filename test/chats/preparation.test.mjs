@@ -134,7 +134,16 @@ test('a workspace Lead turn loads its chat tools up front; other turns leave the
     const wake = await f.prepare();
     assert.ok(!wake.tools.some(t => t.function.name.startsWith('lead_') || t.function.name === 'chat_create'));
     assert.equal(wake.policy.toolPermissions.lead_commit, undefined);
+    assert.ok(wake.runOptions.alwaysLoadedToolNames.includes('chat_answer'));
+    assert.ok(!wake.hostToolNames.includes('chat_answer'));
+    const legacy = await captureChatProfile(f.chat, f.scope, { adapters: f.adapters });
+    const old = structuredClone(legacy);
+    delete old.policy.toolPermissions.chat_answer;
+    delete old.policy.toolEffects.chat_answer;
+    f.setProfile(old);
+    assert.ok((await f.prepare()).tools.some(t => t.function.name === 'chat_answer'));
     f.command.provenance = { actor: 'agent', source: 'agent_tool', kind: 'peer_message' };
+    assert.ok(!(await f.prepare()).tools.some(t => t.function.name === 'chat_answer'));
     assert.equal((await f.prepare()).policy.toolPermissions.lead_pr, undefined);
   }
 });

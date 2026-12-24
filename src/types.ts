@@ -1319,7 +1319,7 @@ export interface Chat {
   /** Captured ceiling only. Live revocations may restrict it further. */
   agentAuthority?: Pick<import('../server/chats/policy').ChatPolicySnapshot, 'modeId' | 'filesystemAccess' | 'fileWriteScope' | 'shellSandboxMode' | 'toolPermissions'>;
   agentTaskAttention?: { status: 'waiting_for_agents'; pendingCount: number };
-  agentRequestSummary?: { requestId: string; kind: 'question' | 'approval' }[];
+  agentRequestSummary?: { requestId: string; kind: 'question' | 'approval'; relayToLead?: string }[];
   agentRequests?: import('../server/chats/contracts').ChatRequest[];
   /** Bounded receipts for phone commands admitted by the PC runner. */
   remoteCommandReceipts?: string[];

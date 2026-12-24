@@ -1900,7 +1900,9 @@ export function applySharedChatAttention(chatId: string, fields?: Record<string,
     const normalized: NonNullable<Chat['agentRequestSummary']> = [];
     for (const item of summary) {
       if (!item || typeof item !== 'object' || !/^[A-Za-z0-9_-]{1,160}$/.test(item.requestId ?? '') || !['question', 'approval'].includes(item.kind)) return chat;
-      normalized.push({ requestId: item.requestId, kind: item.kind });
+      normalized.push({ requestId: item.requestId, kind: item.kind,
+        ...(item.kind === 'question' && typeof item.relayToLead === 'string' && /^[A-Za-z0-9_-]{1,160}$/.test(item.relayToLead)
+          ? { relayToLead: item.relayToLead } : {}) });
     }
     update.agentRequestSummary = normalized;
   }

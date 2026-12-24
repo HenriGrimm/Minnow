@@ -10,7 +10,7 @@ import { createChatRequestService } from '../../server/chats/requests.js';
 import { createChatQuestionRecovery } from '../../server/chats/question-recovery.js';
 import { createChatTranscriptStore } from '../../server/chats/transcript-store.js';
 
-function fixture(t, { effect = false, toolName = 'ask_question', proof = true, disk = false } = {}) {
+function fixture(t, { effect = false, toolName = 'ask_question', proof = true, disk = false, relay = false } = {}) {
   const directory = disk ? fs.mkdtempSync(path.join(os.tmpdir(), 'minnow-question-reopen-')) : null;
   const filename = directory ? path.join(directory, 'sessions.db') : ':memory:';
   let db = new Database(filename); initSessionsSchema(db);
@@ -24,7 +24,8 @@ function fixture(t, { effect = false, toolName = 'ask_question', proof = true, d
   repository.appendMessage('chat', { role: 'assistant', content: '', tool_calls: [{ id: 'question-call', type: 'function',
     function: { name: toolName, arguments: '{}' } }] }, { fence: old, messageId: 'saved-call' });
   repository.saveRequest({ version: 1, requestId: 'question', chatId: 'chat', executionId: 'execution', toolCallId: 'question-call',
-    kind: 'question', state: 'pending', title: 'Choose', presentation: { question: 'Which?' }, createdAt: 1000 }, { fence: old });
+    kind: 'question', state: 'pending', title: 'Choose', presentation: { question: 'Which?', ...(relay && { sourceTool: 'ask_question' }) }, createdAt: 1000 }, { fence: old });
+  if (relay) repository.relayQuestion('question', 'coordinator');
   if (effect) repository.recordToolIntent({ invocationId: 'unknown-effect', chatId: 'chat', executionId: 'execution',
     toolCallId: 'other-call', toolName: 'save_file', input: { path: 'maybe-written.txt' } }, { fence: old });
   repository.updateExecution('execution', { status: 'waiting_for_input' }, { fence: old });
@@ -38,8 +39,9 @@ function fixture(t, { effect = false, toolName = 'ask_question', proof = true, d
   return { repository, requests, recovery, old };
 }
 
-test('question receipt and original execution resume through actual database close/reopen with one canonical tool answer', async t => {
-  const f = fixture(t, { disk: true });
+for (const relay of [true, false]) test('question receipt and original execution resume with one answer after database reopen, relay=' + relay, async t => {
+  const f = fixture(t, { disk: true, relay });
+  assert.equal(f.repository.getRequest('question').relayToLead, relay ? 'coordinator' : undefined);
   const result = await f.recovery.beforeExecutionRecovery({ reason: 'startup' });
   assert.deepEqual([...result.heldExecutionIds], ['execution']);
   assert.equal(f.repository.getExecution('execution').status, 'waiting_for_input');

@@ -1305,6 +1305,20 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
       }
       return { requests, pendingCount, nextCursor, truncated: Boolean(nextCursor) || recentAdded < recent.length };
     },
+    relayQuestion(requestId, leadChatId) {
+      return transaction(() => {
+        const prior = repository.getRequest(requestId);
+        if (prior?.state !== 'pending' || prior.kind !== 'question' || prior.presentation.sourceTool !== 'ask_question' ||
+            prior.relayToLead && prior.relayToLead !== leadChatId || prior.expiresAt <= time()) {
+          fail('request_expired', 'This question cannot be relayed');
+        }
+        if (prior.relayToLead) return prior;
+        const updated = checked(validateChatRequest({ ...prior, relayToLead: leadChatId }));
+        db.prepare('UPDATE chat_requests SET payload_json=?,updated_at=? WHERE request_id=?').run(json(updated), time(), requestId);
+        touch(prior.chatId, { requestOnly: true });
+        return updated;
+      });
+    },
     settleRequest(requestId, settlement) {
       return transaction(() => {
         const prior = repository.getRequest(requestId); if (!prior) fail('request_not_found', 'Request does not exist');

@@ -38,6 +38,7 @@ import {
 } from './user-prompt-lock';
 
 export interface QuestionCardsModalContext {
+  relaySource?: string;
   subAgentType?: string;
 }
 
@@ -523,6 +524,12 @@ export function showQuestionCardsModal(
     const headerActions = document.createElement('div');
     headerActions.className = 'question-cards-panel__header-actions';
 
+    if (context.relaySource && multiQuestion) {
+      const badge = document.createElement('span');
+      badge.className = 'question-cards-badge';
+      badge.textContent = context.relaySource;
+      headerActions.appendChild(badge);
+    }
     if (context.subAgentType) {
       const badge = document.createElement('span');
       badge.className = 'question-cards-badge';
