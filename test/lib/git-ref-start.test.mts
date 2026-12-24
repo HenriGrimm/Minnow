@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
+  countBranches,
   displayRemoteRef,
   isCheckoutUnavailable,
   isSkippedRemoteRef,
@@ -84,5 +85,19 @@ describe('isCheckoutUnavailable', () => {
     assert.equal(isCheckoutUnavailable('elsewhere', lists), true);
     assert.equal(isCheckoutUnavailable('origin/elsewhere', lists), true);
     assert.equal(isCheckoutUnavailable('topic', lists), false);
+  });
+});
+
+describe('countBranches', () => {
+  test('counts a local branch and its remote copies once', () => {
+    assert.equal(countBranches({ local: ['main'], remote: ['remotes/origin/HEAD -> origin/main', 'remotes/origin/main'] }), 1);
+    assert.equal(countBranches({ local: ['main', 'feature/a'], remote: ['origin/main', 'origin/feature/a', 'upstream/feature/a', 'origin/only-remote'] }), 3);
+  });
+  test('counts a branch checked out in another worktree, but not board branches or a detached HEAD', () => {
+    assert.equal(countBranches({
+      local: ['(HEAD detached at 1a2b3c4)', 'main'],
+      lockedLocal: ['feature/b', 'minnow/board/x'],
+      remote: ['origin/feature/b', 'origin/minnow/board/x'],
+    }), 2);
   });
 });

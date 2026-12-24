@@ -346,7 +346,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  max-width: min(var(--chat-msg-max), 100%);
+  max-width: var(--chat-reading-width, min(var(--chat-msg-max), 100%));
   width: 100%;
   animation: fadeUp 0.22s var(--ease-out);
 }

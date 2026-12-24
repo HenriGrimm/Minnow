@@ -6,6 +6,7 @@ import { isLocalServerAvailable } from '../tools/config';
 import builtinManifest from './builtin-manifest.json';
 import { isSkillEnabled } from './config';
 import { mergeSkillLists } from './loader';
+import { parseSlashCommand, type ParsedSlashCommand } from './parse-slash';
 import type { SkillDetail, SkillListItem } from './types';
 
 /** Vite expands these literal globs at build time. Node tests read the files directly. */
@@ -91,6 +92,18 @@ export async function refreshSkillCatalog(): Promise<void> {
   } catch {
     skillCatalog = mergeSkillLists(builtin, []);
   }
+}
+
+/**
+ * The skill a message invokes. A `/word` that names no skill is ordinary text.
+ * The catalog is read again before deciding that, so a skill added since it was
+ * loaded still runs.
+ */
+export async function parseSkillInvocation(text: string): Promise<ParsedSlashCommand> {
+  const isKnown = (id: string) => getAllSkillCatalog().some((skill) => skill.id === id);
+  const typed = parseSlashCommand(text).skillId;
+  if (typed && !isKnown(typed)) await refreshSkillCatalog();
+  return parseSlashCommand(text, isKnown);
 }
 
 /** Fetch full skill body by id (cached). */

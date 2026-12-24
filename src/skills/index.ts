@@ -34,6 +34,8 @@ export {
 
   getSkillCatalog,
 
+  parseSkillInvocation,
+
   refreshSkillCatalog,
 
   resolveActiveSkill,
