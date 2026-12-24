@@ -228,6 +228,13 @@
       "disableModelInvocation": false
     },
     {
+      "id": "ux-polish",
+      "label": "UX Polish",
+      "description": "Take a working app from good to distinctive, production-ready UX through real workflow review, implementation and matched before/after evidence. Use for UX polish of a whole app, a feature, a flow or named pages, alone or with an explicitly requested team of agents. Produces a tracking ledger, a pull request handoff per area and an HTML report.",
+      "source": "builtin",
+      "disableModelInvocation": false
+    },
+    {
       "id": "write-tests",
       "label": "Write Tests",
       "description": "Generate deterministic tests matching project style. Use when adding or fixing test coverage.",

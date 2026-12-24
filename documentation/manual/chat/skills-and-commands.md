@@ -24,6 +24,12 @@ Use **/page-review** to go through a product with the agent, one workflow at a t
 
 Before each page, the agent tells you which open issues and pull requests already plan changes there, and what it noticed in the design. Give your thoughts in the chat. The agent collects them, together with the older issues, in one issue for that page. To continue later, run **/page-review** again and the agent picks up from the master issue.
 
+## Polish an app's UX
+
+Use **/ux-polish** to have the agent improve the design and flow of an app that already works. It opens the running app, captures each screen, fixes what gets in the way of the job and captures the same screens again. Name the pages or areas to keep the run small. For example, `/ux-polish mode=single scope=pages:"Order list, order detail" delivery=local`.
+
+The agent works alone and keeps everything on your computer by default. Add `mode=swarm` to split the areas between several agents, or `delivery=github` to open a tracking issue and one pull request for each changed area. The run ends with an HTML report that shows each change before and after, with the reason for it. Creating the report needs Node.js.
+
 ## Work toward a goal
 
 Use **/goal** with a testable outcome. Include the plan path when a plan defines completion. For example, `/goal Finish the editor in documentation/plans/editor.md and verify saving and reopening a design in the browser`.
