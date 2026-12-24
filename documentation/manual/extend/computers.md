@@ -31,6 +31,30 @@ Files that Git ignores, such as `.env`, are not copied. Neither are installed pa
 
 If the other computer is gone, open the original chat and choose **Use here again**. It continues from the older copy.
 
+## Use one Lead for all your computers
+
+A project's [Lead](../chat/workspace-lead.md) can start chats on a connected computer, follow them, send them messages and stop them. Chats it started on different computers can also message each other.
+
+1. Open **Settings → General → Devices** and find the computer under **Your computers**.
+2. Turn on **Share the Lead**. You turn it on for each computer, from the computer that added the other one.
+3. Ask the Lead for work and name the computer, for example “run the Windows tests on Studio”.
+
+This works for projects that both computers have, matched by their Git remote. A project without a remote keeps its own Lead on each computer.
+
+If both computers already have a Lead for the same project, the one you wrote to last becomes the main Lead. The other becomes an ordinary chat and keeps its history, and the chats it started report to the main Lead.
+
+To choose another one, right-click any chat and choose **Make main lead**. This works for chats on either computer, also while the main Lead's computer is offline. The chat must be on a computer that is on.
+
+The other computer shows where the Lead is, such as **on Studio**. Good to know:
+
+- Each chat works in its own computer's copy of the project. Code moves between computers through Git, so a chat pushes its branch when another computer needs it.
+- Work for an offline computer waits and starts when it is back.
+- Approvals and questions still come to you. A chat never gets more permission than the Lead has.
+- Every computer needs its own model sign-in. Without the Lead's model, a chat uses the model you last chose on that computer.
+- With three or more computers, the Lead reaches those connected directly to its own computer.
+
+Turn off **Share the Lead** on either computer to stop. Each computer then has its own Lead again.
+
 ## Run Minnow on a server
 
 Use this for a Linux machine that stays on and has no screen.

@@ -142,12 +142,19 @@ export function findComputer(id: string): Computer | undefined {
 function schedule(): void {
   clearTimeout(timer);
   if (!listeners.size || document.visibilityState !== 'visible') return;
-  timer = setTimeout(() => void refreshComputers(), computers.length || shared.shares.length ? POLL_MS : IDLE_POLL_MS);
+  timer = setTimeout(() => void refreshComputers(), computers.length || shared.shares.length || shared.leads.length || shared.leadChats.length ? POLL_MS : IDLE_POLL_MS);
 }
 
 export function refreshComputers(): Promise<void> {
   reading ??= (async () => {
     try {
+      if (!hasHostSessionToken()) {
+        const { leads, leadChats } = await call<Pick<SharedLeads, 'leads' | 'leadChats'>>('/leads', 'GET', undefined, 10_000);
+        if (JSON.stringify([leads, leadChats]) === JSON.stringify([shared.leads, shared.leadChats])) return;
+        shared = { shares: [], leads, leadChats };
+        for (const listener of [...listeners]) listener();
+        return;
+      }
       const list = await call<{ revision: number; computers: Computer[] } & Partial<SharedLeads>>('', 'GET', undefined, 10_000);
       // “updated 5 min ago” ages while nothing else changes.
       const aged = computers.some(computer => computer.state === 'offline') && Date.now() - shownAt >= 60_000;
@@ -167,9 +174,8 @@ function onVisibility(): void {
   else clearTimeout(timer);
 }
 
-/** Follow the list while the page is visible. Only this computer's own pages have one. */
+/** Follow the list while the page is visible. Other devices' pages only hear where the Leads are. */
 export function subscribeComputers(listener: () => void): () => void {
-  if (!hasHostSessionToken()) return () => {};
   if (!listeners.size) document.addEventListener('visibilitychange', onVisibility);
   listeners.add(listener);
   void refreshComputers();

@@ -38,6 +38,10 @@ You can also answer directly in the original chat or from **Needs you**. Only th
 - At **Auto**, starting a chat from a message you sent needs no extra approval: starting the Lead was your go-ahead. At **Manual**, each new chat asks first. Updates from its chats never start new work on their own.
 - The Lead starts with ten chat slots. Change the limit in composer settings. After twenty automatic updates without a message from you, updates pause and the top of the Lead says so; your next message picks them up again.
 
+## Choose the Lead
+
+Right-click any chat and choose **Make main lead**. It takes over the role and the chats the previous Lead started; the previous Lead becomes an ordinary chat and keeps its history. One Lead can also cover several computers: see [Use several computers](../extend/computers.md#use-one-lead-for-all-your-computers).
+
 ## Stop using the Lead
 
 Right-click the Lead row for the usual chat actions: copy its link or transcript, export it, archive it or delete it. Archiving or deleting the Lead removes the role; its chats stay in the list as ordinary chats, and an archived Lead stays readable under Archive. Select **Start** on the row to begin a fresh Lead.

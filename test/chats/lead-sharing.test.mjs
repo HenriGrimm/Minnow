@@ -29,12 +29,13 @@ const TOOLS = ['chat_create', 'chat_list', 'chat_send', 'chat_read', 'chat_wait'
 
 /** Two real runtimes. The laptop connected to the studio, so only the laptop can start a request. */
 async function pair(t, { laptop = () => 'Done.', studio = () => 'Done.', chats = { first: {}, second: {} }, level = 'full', worker = 'b' } = {}) {
-  const wire = { up: true }, sides = {};
+  const wire = { up: true }, sides = {}, renamed = {};
   async function side(id, name, respond) {
     const host = {
       self: () => ({ id, name }), onChange() {},
       listProjects: async () => sides[id] ? [{ path: sides[id].workspace, name: 'app', remote: KEY }] : [],
       keyFor: async workspace => workspace === sides[id]?.workspace ? KEY : '',
+      nameFor: async other => renamed[`${id}>${other}`] ?? '',
       canReach: async other => id === LAPTOP && other === STUDIO, isGuest: other => id === STUDIO && other === LAPTOP,
       listReachable: async () => id === LAPTOP ? [STUDIO] : [],
       async post(other, frame, { signal }) {
@@ -62,7 +63,7 @@ async function pair(t, { laptop = () => 'Done.', studio = () => 'Done.', chats =
   const a = await side(LAPTOP, 'Laptop', laptop), b = await side(STUDIO, 'Studio', studio);
   // The Lead's provider does not exist on the other computer, which then uses its own last model.
   await writeFile(path.join(environment.root, 'home', 'default-model.json'), JSON.stringify({ value: `${(worker === 'a' ? a : b).providerId}\u001fmodel` }));
-  return { a, b, wire,
+  return { a, b, wire, renamed,
     async share(on = true) {
       await a.runtime.leadSharing.setShared(STUDIO, on, 'Studio');
       await a.runtime.leadExchange.check();
@@ -288,4 +289,17 @@ test('the other computer refuses what the Lead may not do there', { timeout: 30_
   const other = await push({ type: 'create', id: 'create-1', projectKey: 'github.com/acme/secret', chatId: `chat-${'0'.repeat(40)}`, title: 'x', message: 'x', requiresEdits: false, level: 'full', remote });
   assert.equal(other.ok, false);
   assert.equal(p.b.replies('second').length, 0);
+});
+
+test('the names the person gave their computers are used, not the names the computers report', { timeout: 30_000 }, async t => {
+  const p = await pair(t);
+  p.renamed[`${LAPTOP}>${STUDIO}`] = 'Attic';
+  p.renamed[`${STUDIO}>${LAPTOP}`] = 'Travel laptop';
+  await p.share();
+  await p.a.lead('first');
+  await p.a.runtime.leadExchange.check();
+  await p.b.runtime.leadSharing.refresh();
+  const elsewhere = await until(() => p.b.runtime.leadSharing.overview().leads[0], 'the Lead to be known');
+  assert.equal(elsewhere.computerName, 'Travel laptop');
+  assert.equal(p.a.runtime.leadSharing.overview().shares[0].name, 'Attic');
 });

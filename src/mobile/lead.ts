@@ -9,6 +9,7 @@ import { hasUnsettledAgentWork } from '../state/chat-relationships';
 import { getChatSummaryPreview } from '../state/sessions';
 import { PLACEHOLDER_CHAT_NAME } from '../constants';
 import { findWorkspaceLead, leadChildState, leadSummaryText, summarizeLeadChats, type LeadChildState } from '../ui/sidebar-lead';
+import { leadElsewhereFor, openChatElsewhere } from '../ui/computers/shared-lead';
 import { readLeadStatus } from '../ui/lead-start';
 import type { Chat } from '../types';
 import { chatPreview } from './chat-preview';
@@ -46,6 +47,19 @@ export function leadCard(chats: readonly Chat[], workspacePath: string, hooks: {
 }): HTMLElement | null {
   if (!workspacePath) return null;
   const lead = findWorkspaceLead(chats, workspacePath);
+  const elsewhere = lead ? undefined : leadElsewhereFor(workspacePath);
+  if (elsewhere) {
+    return el('button', {
+      className: 'm-lead-card',
+      attrs: { type: 'button', 'aria-label': `Lead, on ${elsewhere.computerName}` },
+      dataset: { state: 'elsewhere' },
+      on: { click: () => openChatElsewhere({ id: elsewhere.computerId, name: elsewhere.computerName }, elsewhere.chatId) },
+    },
+    el('span', { className: 'm-lead-card__icon' }, icon(LEAD_GLYPH, 16)),
+    el('span', { className: 'm-lead-card__main' },
+      el('span', { className: 'm-lead-card__title', text: 'Lead' }),
+      el('span', { className: 'm-lead-card__body', text: `On ${elsewhere.computerName}${elsewhere.online ? '' : ', which is offline'}. It also works on this computer.` })));
+  }
   if (!lead) {
     return el('button', {
       className: 'm-lead-card m-lead-card--start',

@@ -1,5 +1,6 @@
 /** Chats tab root: the current workspace's conversations. */
 
+import { subscribeComputers } from '../api/computers';
 import { getChatItemDotContext, resolveChatItemDotState, subscribeChatInputPending } from '../ui/chat-item-dot';
 import { subscribeChatStreamActivity, subscribeChatStreamEnd } from '../chat/streaming-state';
 import { isChatPinned } from '../state/chat-groups';
@@ -279,6 +280,7 @@ export function createChatsScreen(deps: ChatsScreenDeps): MobileScreen {
     if (!disposed) unsubs.push(subscribeSidebarRender(schedule));
   });
   unsubs.push(subscribeWorkspace(schedule));
+  unsubs.push(subscribeComputers(schedule));
   unsubs.push(subscribeChatStreamEnd(schedule));
   unsubs.push(subscribeChatInputPending(schedule));
   // Stream deltas only flip a row into Working; one paint per burst is enough.

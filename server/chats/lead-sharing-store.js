@@ -53,7 +53,9 @@ export function initLeadSharingSchema(db) {
 export function readLeadElsewhere(db, chatId) {
   const row = db.prepare('SELECT m.payload_json FROM lead_follows f JOIN lead_mains m USING(project_key) WHERE f.target_chat_id=?').get(chatId);
   const main = row && parse(row.payload_json);
-  return main?.chatId ? { computerId: main.computerId, name: main.computerName, chatId: main.chatId } : null;
+  if (!main?.chatId) return null;
+  const share = db.prepare('SELECT name FROM lead_shares WHERE computer_id=?').get(main.computerId);
+  return { computerId: main.computerId, name: share?.name || main.computerName, chatId: main.chatId };
 }
 
 export function createLeadSharingStore(db, { now = Date.now } = {}) {

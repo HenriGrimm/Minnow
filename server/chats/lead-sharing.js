@@ -58,6 +58,8 @@ export function createLeadSharing({ repository, context, service, requests, lead
   const peer = id => peers.get(id) ?? peers.set(id, { seenAt: 0, wasOnline: false, problem: '', epoch: '', received: 0, stateHash: '', work: Promise.resolve() }).get(id);
   const isOn = id => store.getShare(id)?.on === true;
   const isOnline = id => now() - peer(id).seenAt < SEEN_MS;
+  /** The names this person gave the computers; a name the other side sends is only the start. */
+  const names = new Map();
   const nameOf = id => id === self().id ? self().name : store.getShare(id)?.name || 'The other computer';
   const changed = ids => { for (const id of ids) try { onChats(id); } catch { /* viewers reload */ } onChange(); poke(); };
   function poke() { for (const listener of [...listeners]) listener(); }
@@ -91,6 +93,9 @@ export function createLeadSharing({ repository, context, service, requests, lead
     projects = await listProjects();
     for (const share of store.listShares()) {
       if (!host.isGuest(share.computerId) && !await host.canReach(share.computerId)) { forget(share.computerId); continue; }
+      const name = await host.nameFor(share.computerId);
+      if (name) names.set(share.computerId, name);
+      if (name && name !== share.name) { store.putShare({ ...store.getShare(share.computerId), name }); onChange(); }
       const known = peer(share.computerId), online = isOnline(share.computerId);
       if (known.wasOnline !== online) { known.wasOnline = online; onChange(); }
       for (const row of store.listRemotesOn(share.computerId)) if (row.refused && now() - row.createdAt > REFUSED_MS) store.removeRemote(row.chatId);
@@ -222,7 +227,7 @@ export function createLeadSharing({ repository, context, service, requests, lead
 
   function applyShare(id, { on, revision, name }) {
     const current = store.getShare(id);
-    store.putShare({ ...(current ?? {}), computerId: id, name: name || current?.name || '', on, revision, toldRevision: current?.toldRevision ?? 0 });
+    store.putShare({ ...(current ?? {}), computerId: id, name: names.get(id) || name || current?.name || '', on, revision, toldRevision: current?.toldRevision ?? 0 });
     if (current?.on && !on) stopSharing(id);
     onChange(); poke();
   }
@@ -352,7 +357,7 @@ export function createLeadSharing({ repository, context, service, requests, lead
     if (incoming.epoch !== known.epoch) { known.epoch = String(incoming.epoch ?? ''); known.received = 0; }
     if (incoming.state) {
       const { state } = incoming;
-      store.putShare({ ...store.getShare(id), name: text(state.name, 80) || share.name, state: { projects: state.projects ?? [], teammates: state.teammates ?? [] } });
+      store.putShare({ ...store.getShare(id), name: names.get(id) || text(state.name, 80) || share.name, state: { projects: state.projects ?? [], teammates: state.teammates ?? [] } });
       await merge(id, state.mains ?? []);
       noteChats(id, state.chats ?? []);
       known.stateHash = incoming.stateHash;

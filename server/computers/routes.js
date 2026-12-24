@@ -104,6 +104,12 @@ async function handleMoveStep(step, req, res) {
   else sendJson(res, 404, { error: 'Not found' });
 }
 
+/** The list of computers still shows when chats cannot start. */
+async function readSharedLeads() {
+  try { return (await getProductionChatRuntime()).leadSharing.overview(); }
+  catch { return { shares: [], leads: [], leadChats: [] }; }
+}
+
 /** @returns {import('connect').NextHandleFunction} */
 export function createComputersMiddleware() {
   return async function computersMiddleware(req, res, next) {
@@ -145,6 +151,13 @@ export function createComputersMiddleware() {
         return;
       }
 
+      if (pathname === '/api/computers/leads' && method === 'GET') {
+        // Phones and computers viewing this one show where the Lead is; the list of computers stays with the host.
+        const { leads, leadChats } = await readSharedLeads();
+        sendJson(res, 200, { leads, leadChats });
+        return;
+      }
+
       const moveStep = /^\/api\/computers\/move\/([a-z]+)$/.exec(pathname)?.[1];
       if (moveStep && method === 'POST') { await handleMoveStep(moveStep, req, res); return; }
 
@@ -157,7 +170,7 @@ export function createComputersMiddleware() {
 
       if (pathname === '/api/computers' && method === 'GET') {
         const list = await waitForComputers({ since: Number(url.searchParams.get('since')) || 0, waitMs, signal: abortOnClose(res) });
-        sendJson(res, 200, { ...list, self: describeThisComputer(), ...(await getProductionChatRuntime()).leadSharing.overview() });
+        sendJson(res, 200, { ...list, self: describeThisComputer(), ...await readSharedLeads() });
         return;
       }
       if (pathname === '/api/computers/inspect' && method === 'POST') {
@@ -199,6 +212,7 @@ export function createComputersMiddleware() {
         if (!name) { sendJson(res, 400, { error: 'Enter a name.' }); return; }
         const allowLan = typeof body?.allowLan === 'boolean' ? body.allowLan : link.allowLan;
         const updated = await updateLink(id, current => current && { ...current, name, allowLan });
+        void getProductionChatRuntime().then(runtime => runtime.leadExchange?.check()).catch(() => {});
         computersChanged();
         sendJson(res, 200, { computer: updated && publicLink(updated) });
         return;

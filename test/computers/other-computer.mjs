@@ -13,9 +13,11 @@ import { getSessionToken } from '../../server/runtime/session-token.js';
 import { initNetworkAccess } from '../../server/network/access.js';
 import { touchRecentWorkspacePath } from '../../server/workspace/root.js';
 import { updateConfigJson } from '../../server/config/store.js';
+import { useChatRuntime } from './helpers.mjs';
 import { createTestApp } from '../remote/helpers.mjs';
 
 initNetworkAccess({});
+useChatRuntime();
 const app = await createTestApp(process.env.MINNOW_HOME);
 configureRemoteIngress({ requestHandler: app });
 await setLanEnabled(true);

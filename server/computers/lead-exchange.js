@@ -39,6 +39,7 @@ export const leadHost = {
   listProjects: () => readProjects(),
   keyFor: projectKeyFor,
   canReach: async id => Boolean(await getLink(id)),
+  nameFor: async id => (await getLink(id))?.name ?? findComputerDevice(id)?.name ?? '',
   isGuest: id => Boolean(findComputerDevice(id)),
   listReachable: async () => (await listLinks()).map(link => link.id),
   post: (id, frame, { signal }) => computerJson(id, { method: 'POST', path: `${LEAD_EXCHANGE_PATH}?v=${COMPUTER_PROTOCOL}`, json: frame, signal, timeoutMs: REQUEST_MS }),
