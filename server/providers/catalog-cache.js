@@ -15,6 +15,21 @@
 
 export const PROVIDER_CATALOG_TTL_MS = 60_000;
 
+/**
+ * llama-server answers with whatever model it has loaded, whichever one was
+ * asked for. Restarted with another model, it would answer under the old name
+ * until the list expired, so its list (a local, cheap read) only covers one send.
+ */
+export const LLAMA_CPP_CATALOG_TTL_MS = 2_000;
+
+function rowsOf(value) {
+  return Array.isArray(value) ? value : value?.data ?? [];
+}
+
+function lifetime(entry) {
+  return rowsOf(entry.value).some(row => row?.owned_by === 'llamacpp') ? LLAMA_CPP_CATALOG_TTL_MS : PROVIDER_CATALOG_TTL_MS;
+}
+
 /** @type {Map<string, { at: number, promise: Promise<unknown>, value?: unknown }>} */
 const catalogs = new Map();
 
@@ -31,7 +46,7 @@ function complete(value) {
 export async function cachedProviderModels(providerId, options = {}) {
   const now = options.now ?? Date.now();
   const cached = catalogs.get(providerId);
-  if (!options.refresh && cached && now - cached.at < PROVIDER_CATALOG_TTL_MS) return cached.promise;
+  if (!options.refresh && cached && now - cached.at < lifetime(cached)) return cached.promise;
   const read = options.read ?? (async id => (await import('./proxy.js')).proxyModels(id));
   const promise = Promise.resolve().then(() => read(providerId));
   const entry = { at: now, promise };
@@ -43,8 +58,7 @@ export async function cachedProviderModels(providerId, options = {}) {
 
 /** The last complete catalog, however old, without asking the provider. */
 export function peekProviderModels(providerId) {
-  const value = catalogs.get(providerId)?.value;
-  return Array.isArray(value) ? value : value?.data ?? [];
+  return rowsOf(catalogs.get(providerId)?.value);
 }
 
 /** Drop one provider's catalog (or all) after its configuration or credentials change. */

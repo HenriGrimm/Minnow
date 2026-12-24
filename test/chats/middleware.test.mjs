@@ -1087,6 +1087,13 @@ test('messages of a compacted chat can be edited, and the summary only survives 
   assert.ok(recent.messages.some(row => row.content === 'Fourth, edited'));
   assert.ok(!recent.messages.some(row => row.content === 'Fourth'));
 
+  const retried = await f.request('/api/chats/chat/history', { method: 'POST', body: { action: 'replay', currentModel: true,
+    index: recent.messages.findIndex(row => row.content === 'Fourth, edited'),
+    expectedHistoryDigest: f.repository.getChat('chat').historyDigest, clientRequestId: 'retry-compacted' } });
+  assert.equal(retried.status, 202, JSON.stringify(retried.body));
+  await f.service.idle('chat');
+  assert.deepEqual(f.repository.readTranscript('chat').compaction, checkpoint, 'trying again keeps the summary too');
+
   const early = await edit(0, 'First, edited');
   assert.equal(early.compaction ?? null, null, 'a summary of removed messages is dropped');
   assert.deepEqual(early.messages.map(row => row.role), ['user', 'assistant']);

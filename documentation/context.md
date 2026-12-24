@@ -713,7 +713,8 @@ recheck). Within a send they share one read of the tool catalog, work agents, su
 and prompt sources (`withChatReadScope` / `enterChatReadScope` in
 [preparation.js](../server/chats/preparation.js)); settings are read every time because they
 carry the policy the recheck observes, and the scope closes when the send settles. Model
-inspection uses provider catalogs shared for 60 s
+inspection uses provider catalogs shared for 60 s (2 s for llama-server, which answers with its
+loaded model whatever name was asked for, so a swap is noticed on the next send)
 ([catalog-cache.js](../server/providers/catalog-cache.js)): only complete answers are kept,
 provider profile/secret writes and a manual refresh drop the entry, and a model missing from
 a shared list is looked up fresh before the send is refused. `peekProviderModels` reads the last
