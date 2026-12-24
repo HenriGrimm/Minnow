@@ -242,7 +242,8 @@ function release(fold: Fold): void {
 
 function clearItems(rows: Iterable<HTMLElement>): void {
   for (const row of rows) {
-    if (isPlainBatch(row) && row.classList.contains('chat-fold-item')) row.open = false;
+    // Alone again, the group keeps showing its rows only if the reader had opened the fold.
+    if (isPlainBatch(row) && row.classList.contains('chat-fold-item')) row.open = !row.classList.contains('chat-fold-hidden');
     for (const name of ITEM_CLASSES) setClass(row, name, false);
   }
 }

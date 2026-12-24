@@ -131,6 +131,7 @@ describe('sub-agent Conversation inspector', { concurrency: false }, () => {
     const firstToolRow = activityBody?.querySelector('.tool-call-msg');
     const group = activity?.querySelector<HTMLButtonElement>('.chat-work');
     assert.ok(group);
+    group.click();
     assert.equal(group.getAttribute('aria-expanded'), 'true');
     for (let i = 0; i < 100; i += 1) {
       adoptSubAgentRunForTests({

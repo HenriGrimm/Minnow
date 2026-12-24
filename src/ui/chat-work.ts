@@ -426,11 +426,12 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     for (const row of rows) {
       if (row.classList.contains('history-work-range')) continue;
       const toolDetails = [
-        ...(row.matches('.tool-call-batch:not(.chat-fold-item)') ? [row as HTMLDetailsElement] : []),
+        ...(row.matches('.tool-call-batch') ? [row as HTMLDetailsElement] : []),
         ...row.querySelectorAll<HTMLDetailsElement>('.tool-call-details'),
       ];
       for (const details of toolDetails) {
-        if (!closedToolDetails.has(details)) { details.open = false; closedToolDetails.add(details); }
+        // A group inside a fold is open by design; the fold decides whether it shows.
+        if (!closedToolDetails.has(details)) { if (!details.matches('.chat-fold-item')) details.open = false; closedToolDetails.add(details); }
       }
       for (const toggle of row.querySelectorAll<HTMLButtonElement>('.thoughts-toggle')) {
         if (closedThoughts.has(toggle)) continue;
