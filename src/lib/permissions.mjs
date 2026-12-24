@@ -73,6 +73,8 @@ const LEAD_TOOLS = new Set([
   'bug_add', 'bug_update', 'memory_save', 'memory_forget',
   // Standing work for the workspace is coordination too; each change still needs approval.
   'automation_create', 'automation_update', 'automation_run', 'automation_delete',
+  // So is getting a model ready for the chats it starts.
+  'provider_add', 'provider_update', 'provider_remove', 'model_download', 'model_configure', 'model_start', 'model_stop',
 ]);
 
 /** No shell or alternate delegation route, even for read-only commands. */
@@ -123,6 +125,7 @@ const NO_EFFECT_TOOLS = new Set([
   'spawn_sub_agent', 'cancel_sub_agent', 'list_sub_agents', 'get_sub_agent_status', 'agent',
   'issue_get_state', 'issue_search', 'bug_get_state',
   'automation_list',
+  'provider_list', 'model_list',
   'memory_search', 'memory_read',
   'minnow_docs_search', 'minnow_docs_read', 'minnow_docs_list',
   'fluid_rewatch', 'fluid_events',
@@ -174,6 +177,7 @@ const APP_WRITE_TOOLS = new Set([
 
 const NETWORK_READ_TOOLS = new Set([
   'web_search', 'web_search_ddg', 'web_search_tavily', 'web_search_searxng',
+  'model_search',
   'web_map', 'web_extract', 'wikipedia_search', 'fetch_web_content', 'rag_web_content', 'web_fetch',
 ]);
 
@@ -191,6 +195,12 @@ const NETWORK_TARGET_RISK = {
 const REMOTE_WRITE_TOOLS = new Set([
   'action_run', 'action_cancel', 'action_command', 'release_manage', 'release_asset',
 ]);
+
+/** Changes to providers and models. High risk ones decide where chats and keys are sent, or fill the disk. */
+const MODEL_WRITE_RISK = Object.freeze({
+  provider_add: 'high', provider_update: 'high', provider_remove: 'high', model_download: 'high',
+  model_configure: 'elevated', model_start: 'elevated', model_stop: 'elevated',
+});
 
 const AUTOMATION_WRITE_TOOLS = new Set(['automation_create', 'automation_update', 'automation_run', 'automation_delete']);
 
@@ -1261,6 +1271,36 @@ export function classifyToolCall(name, args = {}, options = {}) {
     return action;
   }
 
+  // Adding a provider or a download asks at Manual and Auto; Full access allows (#1585).
+  if (Object.hasOwn(MODEL_WRITE_RISK, name)) {
+    action.kind = 'app';
+    action.mutates = true;
+    const provider = str(a.name) || str(a.id) || str(a.preset) || 'a provider';
+    const model = str(a.model) || str(a.repo) || 'a model';
+    action.title = {
+      provider_add: `Add the provider “${provider}”`,
+      provider_update: `Change the provider ${str(a.id) || provider}`,
+      provider_remove: `Remove the provider ${str(a.id) || provider}`,
+      model_download: str(a.cancel) ? 'Cancel a model download' : `Download the model ${model}`,
+      model_configure: `Change settings for ${model}`,
+      model_start: `Start the model ${model}`,
+      model_stop: `Stop the model ${model}`,
+    }[name];
+    action.detail = Object.entries(a).filter(([, value]) => value != null && value !== '')
+      .map(([key, value]) => `${key.replace(/_/g, ' ')}: ${typeof value === 'object' ? JSON.stringify(value) : String(value)}`).join('\n');
+    bump(MODEL_WRITE_RISK[name], {
+      provider_add: 'Chats can be sent to this server',
+      provider_update: 'Changes where chats are sent',
+      provider_remove: 'Removes a provider and its saved key',
+      model_download: 'Downloads model files to this computer',
+      model_configure: 'Changes how a model runs',
+      model_start: 'Uses this computer’s memory and graphics card',
+      model_stop: 'Chats using this model stop working until it loads again',
+    }[name]);
+    action.grant = { key: 'app:models', label: 'model changes' };
+    return action;
+  }
+
   if (READ_PATH_TOOLS.has(name) || EDIT_PATH_TOOLS.has(name)) {
     const edit = EDIT_PATH_TOOLS.has(name);
     const raw = toolPathArgs(name, a);
@@ -1446,8 +1486,8 @@ export function classifyToolCall(name, args = {}, options = {}) {
         }
       }
     } else {
-      action.title = 'Search the web';
-      action.detail = str(a.query);
+      action.title = name === 'model_search' ? 'Search Hugging Face' : 'Search the web';
+      action.detail = str(a.query) || str(a.repo);
       action.grant = { key: 'network:search', label: 'web searches' };
     }
     return action;
