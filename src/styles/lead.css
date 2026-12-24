@@ -36,7 +36,8 @@
 .lead-update__answer:hover { background: var(--mn-menu-hover-bg); }
 .lead-update__answer:focus-visible,
 .lead-update a:focus-visible,
-.lead-context a:focus-visible {
+.lead-context a:focus-visible,
+.lead-context__threads:focus-visible {
   outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: var(--mn-focus-ring-offset);
 }
@@ -45,10 +46,23 @@
 .lead-context__icon { flex: none; color: var(--mn-accent); }
 .lead-context__title { font-weight: 600; color: var(--mn-fg); }
 .lead-context__summary { flex: 1; min-width: 0; }
+.lead-context__threads {
+  flex: none;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mn-accent-ink);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.lead-context__threads:hover { text-decoration: underline; }
 .lead-context__relay { margin-top: 6px; }
 .lead-context__notice { margin: 6px 0 0; color: var(--mn-warning); }
 @media (pointer: coarse) {
   .lead-update__answer,
+  .lead-context__threads,
   .lead-context a,
   .lead-update a { min-height: 44px; }
 }

@@ -83,6 +83,7 @@ const visible = new Map<SurfaceId, ActiveSurface>();
 const wrappers = new Map<SurfaceId, HTMLElement>();
 const targets = new Map<SurfaceId, unknown>();
 const panelToggles = new Map<SurfaceDock, HTMLButtonElement>();
+const introducedLeads = new Set<string>();
 
 function getContextChat(): Chat | undefined {
   if (mobilePortal?.chatId) return findChatById(mobilePortal.chatId);
@@ -103,7 +104,23 @@ function isBoardsStageOpen(): boolean {
 
 function syncChat(chat: Chat): void {
   const next = chatSurfacePreferenceKey(chat);
-  if (activeKey === next) return;
+  if (activeKey !== next) loadChatState(chat, next);
+  introduceLeadThreads(chat);
+}
+
+/** A Lead opens with Threads beside it once; after that the panel stays how the person leaves it. */
+function introduceLeadThreads(chat: Chat): void {
+  if (chat.lead?.version !== 1 || introducedLeads.has(chat.id) || usePhonePresentation() || !registrations.has('threads')) return;
+  introducedLeads.add(chat.id);
+  const key = `${PREFIX}.threads.${activeKey}`;
+  if (read(key) === true) return;
+  write(key, true);
+  if (isPanelVisible(state, 'side') || state.maximized) return;
+  openSurfaceTab(state, 'threads', 'side');
+  persist();
+}
+
+function loadChatState(chat: Chat, next: string): void {
   activeKey = next;
   const saved = read(next);
   state = normalizeSurfaceState(saved);
@@ -370,7 +387,7 @@ function renderLauncher(panel: SurfacePanel, view: PanelElements, chat: Chat): v
       item,
       availability: getAvailability(item.id, context(chat, item.id, panel)),
       action: item.action && registrations.has(item.action.id) ? item.action : undefined,
-    })),
+    })).filter(({ availability }) => !availability.hidden),
   }));
   const signature = JSON.stringify([compact, groups.map(group => group.choices.map(({ availability, action }) =>
     [availability, Boolean(action)]))]);
@@ -486,7 +503,7 @@ function renderPanelChrome(panel: SurfacePanel, view: PanelElements, chat: Chat)
   view.add.hidden = phoneChanges;
   const counts = new Map<SurfaceId, number>();
   for (const id of tabs) {
-    if (id !== 'changes' && id !== 'agents') continue;
+    if (id !== 'changes' && id !== 'agents' && id !== 'threads') continue;
     const availability = getAvailability(id, context(chat, id, panel));
     const count = availability.tabCount ?? (id === 'agents' ? Number(availability.hint) : undefined);
     if (count && Number.isFinite(count)) counts.set(id, count);
@@ -640,7 +657,8 @@ function renderSurfaces(chat: Chat): void {
   for (const panel of SURFACE_PANELS) {
     const view = mounted.get(panel)!;
     if (view.root.hidden) continue;
-    if (!view.root.closest('[inert]')) renderPanelChrome(panel, view, chat);
+    // Frozen while it closes or another app covers it, except for a first paint.
+    if (!view.signature || !view.root.closest('[inert]')) renderPanelChrome(panel, view, chat);
     view.contentLimit.hidden = true;
     const id = state[panel].active;
     if (id === 'launch') continue;
@@ -1304,6 +1322,11 @@ export function mountSurfacePanels(host: HTMLElement, options: {
   });
   document.addEventListener('keydown', onShortcut);
   window.addEventListener('hashchange', refreshSurfacePanels);
+  // Tabs stay frozen while another app covers this one; catch up on the way back.
+  const layer = host.closest('.mn-os-app-layer');
+  if (layer && typeof MutationObserver !== 'undefined') {
+    new MutationObserver(refreshSurfacePanels).observe(layer, { attributeFilter: ['inert'] });
+  }
   window.addEventListener('minnow:managed-chat-change', refreshSurfacePanels);
   window.addEventListener('storage', event => {
     if (event.key === SIZE_KEY) {

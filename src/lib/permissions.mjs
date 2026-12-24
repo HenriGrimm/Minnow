@@ -1286,7 +1286,8 @@ export function classifyToolCall(name, args = {}, options = {}) {
       model_start: `Start the model ${model}`,
       model_stop: `Stop the model ${model}`,
     }[name];
-    action.detail = Object.entries(a).filter(([, value]) => value != null && value !== '')
+    // Small cards show the first line only, so the address goes first.
+    action.detail = Object.entries({ ...(a.base_url ? { base_url: a.base_url } : {}), ...a }).filter(([, value]) => value != null && value !== '')
       .map(([key, value]) => `${key.replace(/_/g, ' ')}: ${typeof value === 'object' ? JSON.stringify(value) : String(value)}`).join('\n');
     bump(MODEL_WRITE_RISK[name], {
       provider_add: 'Chats can be sent to this server',

@@ -15,6 +15,8 @@ export interface SurfaceAvailability {
   hint?: string;
   diffStats?: { additions: number; deletions: number };
   tabCount?: number;
+  /** Leave it out of the launcher: it can never apply to this chat. */
+  hidden?: boolean;
 }
 
 export interface SurfaceRegistration {
@@ -80,6 +82,7 @@ export const SURFACE_GROUPS: ReadonlyArray<{
   },
   {
     id: 'thread', label: 'This chat', items: [
+      { id: 'threads', label: 'Threads', description: 'Follow the Lead’s chats', icon: 'lead', key: 'L' },
       { id: 'agents', label: 'Agents', description: 'Track subagents', icon: 'appAgentActivity', key: 'A' },
       { id: 'pr', label: 'Pull request', description: 'Review the linked PR', icon: 'pullRequest', key: 'P' },
       { id: 'issue', label: 'Issue', description: 'View the linked issue', icon: 'appIssues', key: 'I',

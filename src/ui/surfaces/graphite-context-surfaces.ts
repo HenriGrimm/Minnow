@@ -19,12 +19,14 @@ import { appConfirm } from '../app-dialog';
 import { createIcon, type IconName } from '../icon';
 import type { createIssueDetailController } from '../issues-detail';
 import { chatGitState, subscribeSidebarGitState } from '../sidebar-git-state';
+import { summarizeLeadChats } from '../sidebar-lead';
 import { createEmbeddedChatTranscript, readEmbeddedChatLive } from '../embedded-chat-transcript';
 import { createLegacySubAgentTranscript } from '../sub-agent-conversation';
 import { subAgentTranscriptLiveFromRun } from '../sub-agent-live-status';
 import { findThreadIssue } from '../thread-card';
 import { showToast } from '../toast';
 import { createGraphiteSideChat } from './graphite-side-chat';
+import { createLeadThreads } from './lead-threads';
 import type { SurfaceAvailability, SurfaceContext } from './surface-registry';
 import type { SurfaceId } from './surface-state';
 import { dismissSurface, isCurrentSurfaceChat, refreshSurfacePanels, registerSurface } from './surfaces-column';
@@ -538,6 +540,10 @@ export function mountGraphiteContextSurfaces(): void {
   });
   registerContext('side', ({ chat }) => createGraphiteSideChat(chat), () => isPairedDevice()
     ? { available: false, reason: 'Side chat runs on the host computer' } : { available: true });
+  registerContext('threads', ({ chat }) => createLeadThreads(chat), ({ chat }) => {
+    if (chat.lead?.version !== 1) return { available: false, hidden: true, reason: 'Only the Lead has threads' };
+    return { available: true, tabCount: summarizeLeadChats(sessionState?.chats ?? [], chat.id).needsYou || undefined };
+  });
   registerContext('agents', agentsSurface, ({ chat }) => {
     const count = getAgentRuns(chat).length;
     return count ? { available: true, hint: String(count) } : { available: false, reason: 'No subagents yet' };
