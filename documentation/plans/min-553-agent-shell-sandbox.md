@@ -256,7 +256,7 @@ Three surfaces (Phase 3):
 
 1. **Tool result (the model reads this).** Trailer: `[sandboxed: seatbelt/workspace]`, or on prefer fallback `[NOT sandboxed: …]`. Failures that are sandbox-caused name the path.
 2. **UI (the user reads this).** Badge on the agent terminal run card. Unsandboxed-under-`prefer` louder than sandboxed.
-3. **Board log.** `sandbox` event via [`appendBoardLogLine`](../../server/orchestrate/board-log-sink.js).
+3. **Board log.** `sandbox` event via [`appendBoardLogLine`](https://github.com/HenriGrimm/Minnow/blob/5bcf4d620f945485c34be01d7d4a45ca162757a4/server/orchestrate/board-log-sink.js).
 
 ---
 
@@ -328,7 +328,7 @@ Register in [`test/test-config.mjs`](../../test/test-config.mjs); `--test-force-
 | [`server/settings/registry-manifest.json`](../../server/settings/registry-manifest.json) | Setting shape to copy |
 | [`src/tools/permission-gate.ts`](../../src/tools/permission-gate.ts) | Ask escalation (Phase 3) |
 | [`server/worktree/paths.js`](../../server/worktree/paths.js) | Worktree slot layout for allow rule |
-| [`server/orchestrate/board-log-sink.js`](../../server/orchestrate/board-log-sink.js) | Board-log signal |
+| [`server/orchestrate/board-log-sink.js`](https://github.com/HenriGrimm/Minnow/blob/5bcf4d620f945485c34be01d7d4a45ca162757a4/server/orchestrate/board-log-sink.js) | Board-log signal |
 | [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) | Gate matrix — Phase 0 |
 
 ---

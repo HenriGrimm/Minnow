@@ -138,7 +138,7 @@ The requested removal concerns provider/model configuration. Work agents remain 
 ### Implementation surfaces
 
 - Client types and registry: [`src/agents/work-agent-types.ts`](../../src/agents/work-agent-types.ts), [`work-agent-registry.ts`](../../src/agents/work-agent-registry.ts), metadata/pack parsers and schemas.
-- Binding resolution: [`src/agents/resolve-work-agent-binding.ts`](../../src/agents/resolve-work-agent-binding.ts), [`src/chat/run-turn-chat.ts`](../../src/chat/run-turn-chat.ts), [`src/headless/resolve-model-binding.ts`](../../src/headless/resolve-model-binding.ts).
+- Binding resolution: [`src/agents/resolve-work-agent-binding.ts`](../../src/agents/resolve-work-agent-binding.ts), [`src/chat/run-turn-chat.ts`](https://github.com/HenriGrimm/Minnow/blob/e17e5a6abfdf790cd54e85eb04b33ce047c18de0/src/chat/run-turn-chat.ts), [`src/headless/resolve-model-binding.ts`](../../src/headless/resolve-model-binding.ts).
 - Server persistence and API: [`server/work-agents/registry.js`](../../server/work-agents/registry.js), [`routes.js`](../../server/work-agents/routes.js), and their validation/schema consumers.
 - Editing/routing: work-agent editor surfaces and [`src/settings/model-routing-catalog.ts`](../../src/settings/model-routing-catalog.ts).
 
@@ -266,7 +266,7 @@ Issue description expansion is a utility task, distinct from sending an issue to
 
 ### Dashboard
 
-[`src/ui/home-page.ts`](../../src/ui/home-page.ts) already has `sendModel`, a send-options menu, and binding capture through [`src/home/flow-actions.ts`](../../src/home/flow-actions.ts). Replace the DOM-derived menu with the shared picker. Replace **Model router default** and other default-model copy with **Use last selected chat model** and the effective label.
+[`src/ui/home-page.ts`](https://github.com/HenriGrimm/Minnow/blob/e17e5a6abfdf790cd54e85eb04b33ce047c18de0/src/ui/home-page.ts) already has `sendModel`, a send-options menu, and binding capture through [`src/home/flow-actions.ts`](../../src/home/flow-actions.ts). Replace the DOM-derived menu with the shared picker. Replace **Model router default** and other default-model copy with **Use last selected chat model** and the effective label.
 
 Persist each dispatched group's model in its existing run metadata before queueing, keeping provider identity and pool/library identity intact. Apply the same choice to single-card launch paths and all newly created groups in a bulk dispatch. Retries and existing-chat additions keep their stored bindings.
 

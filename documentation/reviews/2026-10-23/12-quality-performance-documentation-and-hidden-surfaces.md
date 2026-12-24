@@ -26,7 +26,7 @@ Earlier section reviews supplied integration examples and independently runnable
 
 ## Verified state from the primary reviewer
 
-Source: `documentation/reviews/2026-10-23/evidence/root-verification-ledger.md` and `bundle-metrics.json`. These were performed by root, not by this section reviewer.
+Source: `documentation/reviews/2026-10-23/evidence/root-verification-ledger.md` and [bundle metrics](https://github.com/HenriGrimm/Minnow/blob/3bc3d21bc90eccbbde3eff2e365693c55723a498/documentation/reviews/2026-10-23/evidence/bundle-metrics.json). These were performed by root, not by this section reviewer.
 
 | Check | Observed result | What it establishes |
 |---|---|---|

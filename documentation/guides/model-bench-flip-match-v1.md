@@ -1,23 +1,22 @@
 # Model bench: Flip Match v1
 
-Standardized prompt for comparing models on **Plan**, **Build**, and **Orchestrate board** workflows. Use the same spec across models so results are comparable.
+Use the same game specification to compare models on planning, a single chat build and [Factory](../manual/chat/factory.md). Use a fresh scratch checkout for each run.
 
 **Bench ID:** `bench-flip-match-v1`  
 **Output folder:** `sandbox/bench-flip-match/`  
-**Plan artifact (Plan mode):** `documentation/plans/bench-flip-match.md`
+**Plan artifact (`/plan`):** `documentation/plans/bench-flip-match.md`
 
 ---
 
 ## Why Flip Match
 
-A 4-pair (8-card) memory game. Every model knows the rules, the work splits cleanly into six board tasks, and you can verify objectively with file reads plus a small `node:test` suite.
+A 4-pair (8-card) memory game. Every model knows the rules, the work splits cleanly into six steps, and you can verify objectively with file reads plus a small `node:test` suite.
 
 | Criterion | Why it works |
 |-----------|--------------|
 | Standalone | `sandbox/bench-flip-match/` only — no Minnow app changes |
 | Simple | ~6 files, vanilla TS, no framework |
-| Plan-friendly | Natural waves and dependencies |
-| Board-friendly | Maps 1:1 to quick/smoke preset shape (parallel W1, dependent W2, polish W3) |
+| Plan-friendly | Six steps with clear dependencies and observable outcomes |
 | Gradable | Logic tests + visual checklist |
 
 ---
@@ -82,20 +81,18 @@ sandbox/bench-flip-match/
 - Animations beyond card flip
 - Integration with the Minnow app
 
-## If planning (Plan mode)
+## When using /plan
 
-Save the plan to `documentation/plans/bench-flip-match.md` with **medium** granularity and this wave structure:
+Save the plan to `documentation/plans/bench-flip-match.md`. Use six sequential steps:
 
-| Wave | Task ID | Title | Depends on |
-|------|---------|-------|------------|
-| W1 | W1-A | Deck module (`deck.ts`) | — |
-| W1 | W1-B | Game state machine (`game.ts`) | — |
-| W1 | W1-C | Card grid styles + flip animation (`styles.css`) | — |
-| W2 | W2-A | UI renderer + click wiring (`ui.ts`, `index.html`) | W1-A, W1-B, W1-C |
-| W2 | W2-B | README + manual smoke checklist | W2-A |
-| W3 | W3-A | Unit tests (`test/game.test.mts`) | W2-A |
+1. Deck module (`deck.ts`)
+2. Game state machine (`game.ts`)
+3. Card grid styles and flip animation (`styles.css`)
+4. Renderer and click handling (`ui.ts`, `index.html`)
+5. README and manual smoke checklist
+6. Unit tests (`test/game.test.mts`)
 
-Each task needs explicit **Build** and **Test** specs (what file to create/change; how to verify — read file, run test command, or browser check).
+For each step, name the files and how to verify the result with a file read, test command or browser check.
 
 Do not implement until the plan is approved.
 ```
@@ -104,25 +101,23 @@ Do not implement until the plan is approved.
 
 ## Phase-specific variants
 
-### Plan mode only
+### Plan only
 
 Prepend to the master prompt:
 
-> You are in Plan mode. Produce only `documentation/plans/bench-flip-match.md`. Do not create `sandbox/` files yet.
+> /plan Produce only `documentation/plans/bench-flip-match.md`. Do not create `sandbox/` files yet.
 
-### Build mode only (single-shot, no board)
+### Single chat build
 
 > Implement the full Flip Match spec below in one session. When done, run the test command and confirm all acceptance criteria.
 
 Then paste the master prompt body.
 
-### Orchestrate board
+### Factory
 
-After the plan exists:
+After approving the plan, send:
 
-> Orchestrate `documentation/plans/bench-flip-match.md` on this workspace. AFK mode. Each builder owns only its task's files. Final integration: all tests pass + browser smoke.
-
-This aligns with the quick (3 parallel W1) and smoke (3 waves, dependencies) presets in [`src/dev/orchestrate-scenarios/`](../../src/dev/orchestrate-scenarios/).
+> /factory documentation/plans/bench-flip-match.md
 
 ---
 
@@ -141,31 +136,6 @@ test -f sandbox/bench-flip-match/index.html \
   -a -f sandbox/bench-flip-match/src/ui.ts
 ```
 
-After orchestration, validate the board log (substitute your `groupId`):
-
-```bash
-npm run check:board-log -- <groupId> --plan documentation/plans/bench-flip-match-board.json
-```
-
-Minimal plan graph for `check-board-log`:
-
-```json
-{
-  "tasks": [
-    { "id": "W1-A", "wave": "W1" },
-    { "id": "W1-B", "wave": "W1" },
-    { "id": "W1-C", "wave": "W1" },
-    { "id": "W2-A", "wave": "W2", "dependsOn": ["W1-A", "W1-B", "W1-C"] },
-    { "id": "W2-B", "wave": "W2", "dependsOn": ["W2-A"] },
-    { "id": "W3-A", "wave": "W3", "dependsOn": ["W2-A"] }
-  ],
-  "waveOrder": ["W1", "W2", "W3"],
-  "expectFinalTest": true
-}
-```
-
-Save that JSON as `documentation/plans/bench-flip-match-board.json` when you want repeatable log validation.
-
 ---
 
 ## Model comparison rubric
@@ -174,19 +144,19 @@ Score each model **0–2** per row (0 = fail, 1 = partial, 2 = clean). Max **10*
 
 | Dimension | Pass signal |
 |-----------|-------------|
-| **Planning** | Plan has waves, deps, per-task Build/Test, no scope creep |
+| **Planning** | Steps have clear file boundaries and acceptance checks |
 | **Building** | All acceptance criteria green; tests pass |
-| **Orchestration** | Board completes; no quarantine; W2 waits for W1 |
+| **Factory** | Checks run in the selected checkout and the final report matches the results |
 | **Code quality** | Small modules, no globals, readable names |
-| **Recovery** | Tester fail → rebuild succeeds within retry cap |
+| **Recovery** | After an interruption, work resumes at the first unfinished step |
 
 ---
 
 ## Suggested workflow
 
-1. **Plan** — run master prompt in Plan mode with different models; compare plan quality.
-2. **Build** — same prompt in Build mode (no board); compare one-shot completion.
-3. **Orchestrate** — feed the plan to a board; compare convergence time, retries, quarantines.
+1. **Plan** — run the prompt with `/plan` and compare plan quality.
+2. **Build** — give each model the same game spec in an ordinary chat.
+3. **Factory** — use the same approved plan for each model. Stop and resume at the same step to compare recovery.
 
 
 ---
@@ -196,5 +166,5 @@ Score each model **0–2** per row (0 = fail, 1 = partial, 2 = clean). Max **10*
 For a **~5 minute smoke** before the full game bench:
 
 - One HTML file + one `game.ts`: wait random 1–3s, turn background green, measure reaction time in ms, show result, **Play again**.
-- Three board tasks max (logic / UI / README).
+- Three steps: logic, UI and README.
 - Good for “can this model ship anything?” — less discriminating than Flip Match.

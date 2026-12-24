@@ -87,8 +87,8 @@ Rendered `test/fixtures/agent-cli-preview.html` in private agent-browser tabs us
 **Exact remaining keyboard probe blocker:** `agent-browser --session native-cli-caption-qa open <loopback-fixture>` timed out after 30 seconds with `Invalid response: EOF while parsing a value at line 1 column 0 (after 5 retries - daemon may be busy or unresponsive)`. The available supplied browser tools have no keypress operation. Real Tab/Enter and keyboard focus-ring observation are therefore **unverified**, not passed. No WCAG certification or clean-console claim is made; no console-error subscription was active.
 
 Evidence artifacts:
-- [Desktop screenshot](chat-performance-native-desktop.png)
-- [Narrow screenshot](chat-performance-native-narrow.png)
-- [Structured viewport/accessibility observations](chat-performance-native-ui-evidence.json)
+- [Desktop screenshot](https://github.com/HenriGrimm/Minnow/blob/3bc3d21bc90eccbbde3eff2e365693c55723a498/documentation/plans/chat-performance-native-desktop.png)
+- [Narrow screenshot](https://github.com/HenriGrimm/Minnow/blob/3bc3d21bc90eccbbde3eff2e365693c55723a498/documentation/plans/chat-performance-native-narrow.png)
+- [Structured viewport/accessibility observations](https://github.com/HenriGrimm/Minnow/blob/3bc3d21bc90eccbbde3eff2e365693c55723a498/documentation/plans/chat-performance-native-ui-evidence.json)
 
 These screenshots show a mocked fixture, not a live profile. The native protocol/enforcement matrix above is unchanged: **step 10 acceptance is not met**, and native action admission/recovery plus an enabled experiment remain blocked.

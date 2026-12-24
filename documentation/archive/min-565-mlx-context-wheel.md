@@ -8,14 +8,14 @@ My Models MLX rows and `mlx-lm-local` upstream listings often omit `max_context_
 
 ## Root cause
 
-1. [`buildLibrary`](../src/models/library.ts) only set `contextLength` from the GGUF catalog (`entry?.context_length`), not from on-disk MLX `config.json`.
-2. [`fetchLibraryModelSelectMerge`](../src/models/model-select-library.ts) copies that into `max_context_length` for the picker cache.
+1. [`buildLibrary`](../../src/models/library.ts) only set `contextLength` from the GGUF catalog (`entry?.context_length`), not from on-disk MLX `config.json`.
+2. [`fetchLibraryModelSelectMerge`](../../src/models/model-select-library.ts) copies that into `max_context_length` for the picker cache.
 3. Proxy responses for `mlx-lm-local` were not enriched, so any code path keyed on absolute snapshot paths also lacked limits.
 
 ## Fix (implemented)
 
 1. **`server/models/mlx-context-length.js`** — parse `max_position_embeddings` (and nested `text_config`, `rope_scaling`) from transformers-style `config.json`.
-2. **`detectMlxRepo`** in [`server/models/cached.js`](../server/models/cached.js) — attach `mlx_context_length` on cached scan rows when config parsing succeeds.
+2. **`detectMlxRepo`** in [`server/models/cached.js`](../../server/models/cached.js) — attach `mlx_context_length` on cached scan rows when config parsing succeeds.
 3. **`buildLibrary`** — prefer `row.mlx_context_length` over catalog context for MLX rows.
 4. **`proxyModels`** — when provider id is `mlx-lm-local`, merge `max_context_length` from cached MLX scans by snapshot path / repo id.
 

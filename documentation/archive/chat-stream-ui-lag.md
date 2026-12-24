@@ -35,7 +35,7 @@ Keep the tok/s wins. Fix the shared fanout. Narrow the ticker’s rescan.
 
 **No — not as currently specified, and not on a timeline that helps now.**
 
-Provider streaming is **already** server-side (`server/generations/upstream.js`). Finding A in [`orchestrator-v2-implementation.md`](../plans/orchestrator-v2-implementation.md): the PRD’s “move streaming server-side” risk is largely done. The lag is the **renderer still applying every token to the DOM**.
+Provider streaming is **already** server-side (`server/generations/upstream.js`). Finding A in [`orchestrator-v2-implementation.md`](https://github.com/HenriGrimm/Minnow/blob/3bc3d21bc90eccbbde3eff2e365693c55723a498/documentation/plans/orchestrator-v2-implementation.md): the PRD’s “move streaming server-side” risk is largely done. The lag is the **renderer still applying every token to the DOM**.
 
 | Phase | What it moves | Effect on this lag |
 |---|---|---|

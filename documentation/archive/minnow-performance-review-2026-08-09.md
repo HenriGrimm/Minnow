@@ -80,7 +80,7 @@ The built `store-*.js` chunk contains a **top-level static import** of `vendor-c
 ### Other bundle notes
 
 - **Entry CSS:** many side-effect CSS imports in [`src/main.ts`](../../src/main.ts); Vite plugin hoists stylesheet links before the entry module script.
-- **Fonts:** [`src/styles/fonts.css`](../../src/styles/fonts.css) loads JetBrains Mono from Google Fonts (extra network on cold start).
+- **Fonts:** [`src/styles/fonts.css`](https://github.com/HenriGrimm/Minnow/blob/da9dcb0ebccb863a8510cc293e635397ae6114a1/src/styles/fonts.css) loads JetBrains Mono from Google Fonts (extra network on cold start).
 
 ---
 
@@ -143,7 +143,7 @@ main.ts → initAgentActivityPanel()
 
 1. **Split or slim eager `store-*.js`** — dynamic `import()` for chat engine, board, research shell hooks, and any path that static-imports `vendor-codemirror`.
 2. **Chunk-graph CI** — fail if eager `store` (or entry transitive static deps) imports `vendor-codemirror` / full `vendor-highlight`.
-3. **Remove Bench from eager graph** — dynamic import or thin `research/shell-controls` module without `benchmark-page` from [`src/chat/stop-all-agent-activity.ts`](../../src/chat/stop-all-agent-activity.ts).
+3. **Remove Bench from eager graph** — dynamic import or thin `research/shell-controls` module without `benchmark-page` from [`src/chat/stop-all-agent-activity.ts`](https://github.com/HenriGrimm/Minnow/blob/da9dcb0ebccb863a8510cc293e635397ae6114a1/src/chat/stop-all-agent-activity.ts).
 
 ### P1 — Time to interactive
 

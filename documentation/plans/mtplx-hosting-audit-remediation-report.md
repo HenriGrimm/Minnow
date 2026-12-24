@@ -50,7 +50,7 @@ Eager JavaScript fell from 4,816.8 KB to 4,329.3 KB. Total assets retain only 5.
 
 ## Repeatable verification and local evidence
 
-[`scripts/audit-mtplx-lifecycle.mjs`](../../scripts/audit-mtplx-lifecycle.mjs) is an opt-in real-runtime audit. It accepts a scratch home, loopback host, installed library model, unused port and output manifest. It rejects the normal profile and existing serves, verifies ownership/model before signaling a PID, cleans up owned serves in `finally`, and excludes credentials from its output. Usage is in [contributor commands](../contributor/commands.md#opt-in-mtplx-lifecycle-audit).
+[`scripts/audit-mtplx-lifecycle.mjs`](https://github.com/HenriGrimm/Minnow/blob/cc8dfcb0e03462f6edc1e59977eae01db47432cd/scripts/audit-mtplx-lifecycle.mjs) is an opt-in real-runtime audit. It accepts a scratch home, loopback host, installed library model, unused port and output manifest. It rejects the normal profile and existing serves, verifies ownership/model before signaling a PID, cleans up owned serves in `finally`, and excludes credentials from its output. Usage is in [contributor commands](../contributor/commands.md#opt-in-mtplx-lifecycle-audit).
 
 Local logs and sanitized result manifests are under `/tmp/minnow-mtplx-repair/`: `full-tests-final.log`, `results.json`, `repair-lifecycle.json`, `packaged-verification.json`, `reusable-lifecycle.json`, `budgets-final.log` and `cleanup.json`. The unsigned app is `/tmp/minnow-mtplx-repair/package/mac-arm64/Minnow.app`. This temporary directory is local evidence, not a durable release artifact. Repository regression fixtures are under `test/fixtures/mtplx/`.
 
