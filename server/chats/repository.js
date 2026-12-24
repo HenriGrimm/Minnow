@@ -525,6 +525,23 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
   function keepsNativeContext(chat) {
     return Boolean(chat.lastNativeContext || db.prepare("SELECT 1 FROM chat_executions WHERE chat_id=? AND json_extract(captured_json,'$.nativeExecution.requestedMode')='native' LIMIT 1").get(chat.id));
   }
+  /**
+   * The compaction that still holds for the rows before `index`. Compaction only
+   * hides rows from the model; all of them are still saved. A summary of rows
+   * that stay is still true, and its divider comes along from the later rows. One
+   * that covers a later row is not, so fall back to the last earlier summary.
+   */
+  function compactionForPrefix({ messages, rowIds, compaction }, index) {
+    if (!compaction) return {};
+    if ((compaction.foldThroughRow ?? -1) < rowIds[index]) {
+      return { checkpoint: compaction, divider: messages.slice(index).findLast(message => message.role === 'context' && message.compaction?.version === 1) };
+    }
+    const prior = latestCompactionCheckpoint(messages.slice(0, index))?.checkpoint;
+    if (!prior) return {};
+    // A divider numbers rows by position, the runner by seq.
+    const row = at => at == null ? null : rowIds[at] ?? null;
+    return { checkpoint: { ...prior, foldThroughRow: row(prior.foldThroughRow), elideThroughRow: row(prior.elideThroughRow) } };
+  }
   function readTranscriptTail(chatId, limit) {
     identity(chatId);
     const rows = db.prepare('SELECT payload_json FROM messages WHERE chat_id=? ORDER BY seq DESC LIMIT ?').all(chatId, limit);
@@ -660,25 +677,13 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         for (const key of ['contextBudget', 'lastContextTrim', 'todos', 'todosUpdatedAt']) delete meta[key];
         if (!prefix.some(message => message.role === 'user')) delete meta.injectedContext;
         const lastRemovedSeq = Math.max(meta.historyRewrite?.lastRemovedSeq ?? -1, transcript.rowIds.at(-1));
-        // Compaction only hides rows from the model; all of them are still saved.
-        // A summary of rows that stay is still true. One that covers a removed
-        // row is not, so fall back to the last summary among the rows that stay.
-        const removed = transcript.messages.slice(index);
-        if (transcript.compaction && (transcript.compaction.foldThroughRow ?? -1) < first) {
-          const divider = removed.findLast(message => message.role === 'context' && message.compaction?.version === 1);
-          if (divider) {
-            const seq = lastRemovedSeq + 1;
-            upsertMessageRow(db, chatId, seq, divider);
-            if (divider.messageId) db.prepare('INSERT INTO chat_message_identities(chat_id,message_id,seq,input_hash) VALUES(?,?,?,?)').run(chatId, divider.messageId, seq, hashChatPayload(divider));
-          }
-        } else if (transcript.compaction) {
-          const prior = latestCompactionCheckpoint(prefix)?.checkpoint;
-          if (prior) {
-            // A divider numbers rows by position, the runner by seq.
-            const row = at => at == null ? null : transcript.rowIds[at] ?? null;
-            meta.compaction = { ...prior, foldThroughRow: row(prior.foldThroughRow), elideThroughRow: row(prior.elideThroughRow) };
-          } else delete meta.compaction;
+        const kept = compactionForPrefix(transcript, index);
+        if (kept.divider) {
+          const { divider } = kept, seq = lastRemovedSeq + 1;
+          upsertMessageRow(db, chatId, seq, divider);
+          if (divider.messageId) db.prepare('INSERT INTO chat_message_identities(chat_id,message_id,seq,input_hash) VALUES(?,?,?,?)').run(chatId, divider.messageId, seq, hashChatPayload(divider));
         }
+        if (kept.checkpoint) meta.compaction = kept.checkpoint; else delete meta.compaction;
         const revision = updateMessageDerived(chatId, { rewound: true });
         meta.historyRewrite = { revision, throughExecutionId: latest?.executionId, lastRemovedSeq };
         db.prepare('UPDATE chat_conversation_state SET meta_json=? WHERE chat_id=?').run(json(meta), chatId);
@@ -757,15 +762,20 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         const anchor = repository.readMessageByIdentity(sourceChatId, messageId);
         if (!anchor || anchor.message.role !== 'user' || anchor.message.provenance?.actor !== 'human') fail('invalid_request', 'Fork from a saved human message');
         const prefix = db.prepare('SELECT seq,payload_json FROM messages WHERE chat_id=? AND seq<? ORDER BY seq').all(sourceChatId, anchor.rowId);
+        const prefixLength = prefix.length;
         assertCompleteToolGroups(prefix.map(row => parse(row.payload_json)));
         const created = createChat(chat);
         saveProfile(created.id, profile);
         const origin = { sourceChatId, sourceMessageId: messageId, sourceRevision: expectedRevision,
           sourceCommandId: anchor.message.commandId, createdAt: time() };
         const sourceMeta = parse(db.prepare('SELECT meta_json FROM chat_conversation_state WHERE chat_id=?').get(sourceChatId)?.meta_json, {});
-        if (sourceMeta.compaction) fail('capability_unavailable', 'Forking compacted history requires a prefix-aware context snapshot');
-        // Never import a later compaction summary or mutable goals into a prefix.
-        const meta = { forkOrigin: origin, ...(sourceMeta.injectedContext ? { injectedContext: sourceMeta.injectedContext } : {}) };
+        // Never import a summary of later rows or mutable goals into a prefix.
+        const { checkpoint, divider } = compactionForPrefix(readTranscript(sourceChatId), prefix.length);
+        if (divider) prefix.push({ payload_json: json(divider) });
+        // The branch numbers its rows from zero, and new rows follow the prefix.
+        const position = seq => seq == null ? null : prefix.filter(row => row.seq <= seq).length - 1;
+        const meta = { forkOrigin: origin, ...(sourceMeta.injectedContext ? { injectedContext: sourceMeta.injectedContext } : {}),
+          ...(checkpoint ? { compaction: { ...checkpoint, foldThroughRow: position(checkpoint.foldThroughRow), elideThroughRow: position(checkpoint.elideThroughRow) } } : {}) };
         db.prepare('UPDATE chat_conversation_state SET project_id=?,meta_json=? WHERE chat_id=?').run(label(projectId, 'project identity', 4096), json(meta), created.id);
         for (const [index, row] of prefix.entries()) {
           const message = parse(row.payload_json);
@@ -776,7 +786,7 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         // Saved snapshots stay observational too; branch reconstruction must not
         // dispatch historical calls just to reproduce the visible prefix.
         db.prepare('INSERT INTO chat_runs (chat_id,run_id,branch_id,fork_history_index,status,payload_json) SELECT ?,run_id,branch_id,fork_history_index,status,payload_json FROM chat_runs WHERE chat_id=? AND fork_history_index<?')
-          .run(created.id, sourceChatId, prefix.length);
+          .run(created.id, sourceChatId, prefixLength);
         updateMessageDerived(created.id);
         return { chat: getChat(created.id), origin };
       });
