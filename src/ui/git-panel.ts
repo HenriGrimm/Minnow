@@ -2254,6 +2254,7 @@ export async function refreshGitPanel(): Promise<void> {
     if (superseded()) return;
 
     const cwd = getEffectiveCwdArg();
+    const startedAt = Date.now();
     const status = await (graphiteGitActive() ? gitStatus(cwd, undefined, { lineStats: true }) : gitStatus(cwd));
     if (superseded()) return;
 
@@ -2309,7 +2310,7 @@ export async function refreshGitPanel(): Promise<void> {
     setStatus('');
     latestGitStatus = status;
     currentBranchName = status.branch ?? currentBranchName;
-    if (panelRepo && pathsEqual(cwd ?? getWorkspacePath(), panelRepo.absPath)) recordRepoStatus(panelRepo, status);
+    if (panelRepo && pathsEqual(cwd ?? getWorkspacePath(), panelRepo.absPath)) recordRepoStatus(panelRepo, status, startedAt);
     recovery?.sync(status, gitErrorChatContext());
     syncCommitConflictState();
 

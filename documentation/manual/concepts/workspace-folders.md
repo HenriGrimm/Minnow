@@ -45,6 +45,8 @@ Code tools such as **find symbol** and **repo map** search every folder's code i
 
 Source Control lists the repositories of every folder. Choose **All repositories** in the repository switcher to see the changes of all of them together and commit several repositories in one step, with one message, each in its own repository. Pull requests of all repositories are listed together. Fetch, pull and push act on one repository, or all of them from **Sync options**.
 
+**Commit** under an agent's reply commits the files that chat changed, with a separate commit in each repository they are in. If one repository can't be committed, Minnow names it and keeps the other commits.
+
 The branch chip shows the main folder's branch and how many other repositories there are, such as `main +2`. Hover over it to see each repository's branch.
 
 ## Issues

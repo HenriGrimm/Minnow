@@ -5,7 +5,7 @@
  * the one stored fact is the pull request `gh pr create` printed.
  */
 
-import { normalizeWorkspacePath } from '../lib/normalize-workspace-path';
+import { normalizeWorkspacePath, relativeWorkspacePath } from '../lib/normalize-workspace-path';
 import type { Chat, ToolResultMessage } from '../types';
 import type { FileChangeSummary } from '../usage/code-change-ledger';
 
@@ -30,6 +30,20 @@ export interface ShipPullRequestFact {
   headRef: string;
 }
 
+/** One repository a chat's files can be in: the chat's checkout, or another repository of its workspace. */
+export interface ShipRepository {
+  absPath: string;
+  /** Other workspace folders inside this same repository. */
+  alsoAt?: readonly string[];
+}
+
+/** Another repository of the workspace, with what its last Git status said. */
+export interface ShipRepositoryFact extends ShipRepository {
+  /** As {@link ShipGitFacts.changedPaths}. */
+  changedPaths: ReadonlySet<string> | null;
+  branch: string | null;
+}
+
 export interface ShipGitFacts {
   /** Changed files in the checkout as normalized absolute paths; null when unknown or stale. */
   changedPaths: ReadonlySet<string> | null;
@@ -39,6 +53,10 @@ export interface ShipGitFacts {
   /** Commits on the checked-out branch that trunk (or its upstream) does not have. */
   branchAhead: number;
   pullRequests: readonly ShipPullRequestFact[];
+  /** Other workspace folders inside the checkout's repository. */
+  alsoAt?: readonly string[];
+  /** The workspace's other repositories. */
+  others?: readonly ShipRepositoryFact[];
 }
 
 /** Normalized absolute path for comparisons; drive letters and Windows paths ignore case. */
@@ -51,30 +69,80 @@ function isAbsolutePath(path: string): boolean {
   return /^(?:[A-Za-z]:[\\/]|[\\/])/.test(path);
 }
 
-/** A ledger row's file as an absolute path: rows are relative to the checkout they were recorded in. */
-export function absoluteChangePath(row: FileChangeSummary, fallbackRoot: string): string {
-  if (isAbsolutePath(row.path)) return comparablePath(row.path);
+/** A ledger row's file as an absolute path, as recorded: rows are relative to the checkout they were recorded in. */
+function recordedPath(row: FileChangeSummary, fallbackRoot: string): string {
+  if (isAbsolutePath(row.path)) return row.path;
   const root = (row.workspacePath || fallbackRoot).replace(/[\\/]+$/, '');
-  return comparablePath(root ? `${root}/${row.path}` : row.path);
+  return root ? `${root}/${row.path}` : row.path;
+}
+
+/** {@link recordedPath} in the form Git status paths are compared in. */
+export function absoluteChangePath(row: FileChangeSummary, fallbackRoot: string): string {
+  return comparablePath(recordedPath(row, fallbackRoot));
+}
+
+/** Recorded in this checkout. A row from another worktree, or an added folder, was not. */
+function recordedIn(row: FileChangeSummary, cwd: string): boolean {
+  return !isAbsolutePath(row.path) && comparablePath(row.workspacePath || cwd) === comparablePath(cwd);
+}
+
+export interface RowLocation<T extends ShipRepository> {
+  repo: T;
+  /** The folder of `repo` that `path` is relative to. */
+  base: string;
+  path: string;
 }
 
 /**
- * Rows a checkout's status can speak for: recorded in that checkout. A row from
- * another worktree, or an added folder (absolute path), is another repository's.
+ * The repository a row's file is in, or null when it is in none of them. The
+ * chat's own checkout comes first in `repositories`; the same relative path can
+ * exist in several, so a row never falls back to one it was not recorded in.
  */
-export function rowsInCheckout(rows: readonly FileChangeSummary[], cwd: string): FileChangeSummary[] {
-  const here = comparablePath(cwd);
-  return rows.filter((row) => !isAbsolutePath(row.path) && comparablePath(row.workspacePath || cwd) === here);
+export function locateRow<T extends ShipRepository>(row: FileChangeSummary, repositories: readonly [T, ...T[]]): RowLocation<T> | null {
+  const [checkout] = repositories;
+  const file = recordedPath(row, checkout.absPath);
+  const here = recordedIn(row, checkout.absPath);
+  let found: RowLocation<T> | null = here ? { repo: checkout, base: checkout.absPath, path: row.path } : null;
+  let depth = here ? normalizeWorkspacePath(checkout.absPath).length : -1;
+  for (const repo of repositories) {
+    for (const base of [...(repo === checkout ? [] : [repo.absPath]), ...(repo.alsoAt ?? [])]) {
+      const path = relativeWorkspacePath(base, file);
+      const length = normalizeWorkspacePath(base).length;
+      if (path === null || path === '.' || length <= depth) continue;
+      found = { repo, base, path };
+      depth = length;
+    }
+  }
+  return found;
+}
+
+type ChangedFacts = Pick<ShipGitFacts, 'changedPaths' | 'alsoAt' | 'others'>;
+
+function locateRows(rows: readonly FileChangeSummary[], cwd: string, facts: ChangedFacts | null | undefined) {
+  const checkout: Pick<ShipRepositoryFact, 'absPath' | 'alsoAt' | 'changedPaths'> & { branch?: string | null } = {
+    absPath: cwd, changedPaths: facts?.changedPaths ?? null, ...(facts?.alsoAt ? { alsoAt: facts.alsoAt } : {}),
+  };
+  return rows.map((row) => ({ row, repo: locateRow(row, [checkout, ...(facts?.others ?? [])])?.repo, checkout }));
 }
 
 /**
- * Rows whose files Git still shows as changed. Without facts for this checkout,
- * every recorded file counts unless the chat committed it with the card.
+ * Rows whose files Git still shows as changed, each judged by its own
+ * repository. A repository without fresh facts counts every recorded file unless
+ * the chat committed it with the card; once any repository is known, files that
+ * are in none of them (another worktree, a folder without Git) are left out.
  */
-export function pendingChangeRows(chat: Chat, rows: readonly FileChangeSummary[], cwd: string, changedPaths: ReadonlySet<string> | null | undefined): FileChangeSummary[] {
-  const judged = changedPaths ? rowsInCheckout(rows, cwd) : [];
-  if (!judged.length) return chat.codeChangeShipHandled ? [] : [...rows];
-  return judged.filter((row) => changedPaths!.has(absoluteChangePath(row, cwd)));
+export function pendingChangeRows(chat: Chat, rows: readonly FileChangeSummary[], cwd: string, facts: ChangedFacts | null | undefined): FileChangeSummary[] {
+  const located = locateRows(rows, cwd, facts);
+  if (!located.some(({ repo }) => repo?.changedPaths)) return chat.codeChangeShipHandled ? [] : [...rows];
+  return located.filter(({ row, repo }) => (repo?.changedPaths
+    ? repo.changedPaths.has(absoluteChangePath(row, cwd))
+    : Boolean(repo) && !chat.codeChangeShipHandled)).map(({ row }) => row);
+}
+
+/** The branch the rows' repositories are on, or '' when they are on different ones. */
+function rowsBranch(rows: readonly FileChangeSummary[], cwd: string, facts: ShipGitFacts | null, own: string): string {
+  const branches = new Set(locateRows(rows, cwd, facts).flatMap(({ repo, checkout }) => (!repo ? [] : [repo === checkout ? own : repo.branch ?? ''])));
+  return branches.size > 1 ? '' : [...branches][0] ?? own;
 }
 
 /** Git status paths are relative to the repository root. */
@@ -162,14 +230,14 @@ export function deriveShipState({ chat, rows, cwd, facts }: ShipStateInput): Shi
     if (fact) pr = { number: fact.number, url: fact.url, state: prState(fact) };
   }
 
-  const pending = pendingChangeRows(chat, rows, cwd, facts?.changedPaths);
+  const pending = pendingChangeRows(chat, rows, cwd, facts);
   if (pending.length) return { kind: 'uncommitted', pending, ...(pr ? { pr } : {}) };
   if (pr) return { kind: 'pr', pr };
 
   const committedHere = Boolean(chat.codeChangeShipHandled) || (chat.historyLoaded !== false
     && chat.history.some((msg) => msg.role === 'tool' && (msg as ToolResultMessage).codeChange?.source === 'git-commit'));
   if (committedHere || (!onTrunk && (facts?.branchAhead ?? 0) > 0)) {
-    return { kind: 'committed', branch: branch ?? facts?.trunk ?? '', onTrunk };
+    return { kind: 'committed', branch: rowsBranch(rows, cwd, facts, branch ?? facts?.trunk ?? ''), onTrunk };
   }
   return { kind: 'none' };
 }

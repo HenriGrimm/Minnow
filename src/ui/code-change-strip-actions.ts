@@ -13,6 +13,8 @@ import { setStatus } from './status';
 import { runSettingsAction } from './settings-controls';
 import { findPrimaryTurnChangesCard } from './chat-turn-changes';
 import { fetchGitCommitMessage } from './git-commit-message-client';
+import { commitTargetsFor, type CommitTarget } from './code-change-commit-targets';
+import { readRepoStatus } from './scc-repo-status';
 import { chatShipFacts, refreshSidebarGitFacts, subscribeSidebarGitState } from './sidebar-git-state';
 import { createIcon } from './icon';
 import { setAttributeIfChanged } from './dom-write';
@@ -227,8 +229,8 @@ async function onCommitClick(control: HTMLButtonElement): Promise<void> {
   }
   // Only files Git still shows as changed; all of them while that is unknown.
   const { rows, state } = shipStateFor(chat);
-  const paths = (state.kind === 'uncommitted' ? state.pending : rows).map((row) => row.path);
-  if (paths.length === 0) {
+  const changed = state.kind === 'uncommitted' ? state.pending : rows;
+  if (changed.length === 0) {
     setStatus('err', 'No file paths recorded for this chat');
     return;
   }
@@ -238,73 +240,96 @@ async function onCommitClick(control: HTMLButtonElement): Promise<void> {
   const historyLength = chat.history.length;
   const chatBinding = resolveEffectiveChatModelBinding(chat);
   const controller = new AbortController();
+  const progress = (text: string) => { if (control.lastChild) control.lastChild.textContent = text; };
   setButtonsBusy(true);
   try {
-    if (!(await isWorkspaceGitRepo(cwd))) {
+    if (!cwd || !(await isWorkspaceGitRepo(cwd))) {
       setStatus('err', 'This workspace is not a git repository');
       return;
     }
-    if (control.lastChild) control.lastChild.textContent = 'Staging…';
-    const stageRes = await gitStage({ paths, cwd });
-    if (!stageRes.ok) {
-      setStatus('err', stageRes.error ?? 'Could not stage files');
+    const targets = await commitTargetsFor(changed, cwd);
+    if (!targets.length) {
+      setStatus('err', 'No files from this chat are in a git repository of this workspace');
       return;
     }
-    if (stageRes.stagedPaths?.length === 0) {
-      setStatus('err', 'No files from this chat still exist to commit');
-      return;
+    const committed: CommitTarget[] = [];
+    const failed: string[] = [];
+    const empty: string[] = [];
+    // A repository that fails never stops the others or hides their result.
+    for (const target of targets) {
+      const result = await commitTarget(target, chat, chatBinding, controller.signal, progress)
+        .catch((err: unknown): CommitOutcome => ({ error: err instanceof Error ? err.message : 'Commit failed' }));
+      if ('committed' in result) committed.push(target);
+      else (result.empty ? empty : failed).push(targets.length > 1 ? `${target.label}: ${result.error}` : result.error);
     }
-
-    const staged = await gitDiff({ cached: true, forCommit: true, cwd });
-    if (!staged.ok || !staged.commitSnapshot) {
-      setStatus('err', staged.error ?? 'Could not read staged changes. Restart Minnow and retry');
-      return;
-    }
-    if (!staged.files?.length || !staged.patch?.trim()) {
-      setStatus('err', 'No staged changes to commit');
-      return;
-    }
-
-    if (control.lastChild) control.lastChild.textContent = 'Generating commit message…';
-    const message = await fetchGitCommitMessage({
-      changedPaths: staged.files.map((file) => file.path),
-      patch: staged.patch,
-      scope: 'staged',
-      chatBinding,
-      signal: controller.signal,
-    });
-    if (message.error || !message.text?.trim()) {
-      setStatus('err', message.error ?? 'No commit message generated');
-      return;
-    }
-    if (!gitWritesAllowed(chat)) {
-      setStatus('err', 'Commit is not available in Plan mode');
-      return;
-    }
-
-    if (control.lastChild) control.lastChild.textContent = 'Committing…';
-    const committed = await gitCommit({
-      cwd,
-      message: message.text.trim(),
-      stagedOnly: true,
-      expectedSnapshot: staged.commitSnapshot,
-    });
-    if (committed.ok) {
-      if (chat.history.length === historyLength && !isChatStreaming(chat.id)) markShipHandled(chat);
-      showToast('Committed chat changes');
+    const problems = committed.length ? failed : [...failed, ...empty];
+    if (committed.length) {
+      if (!failed.length && chat.history.length === historyLength && !isChatStreaming(chat.id)) markShipHandled(chat);
+      const names = committed.map((target) => target.label);
+      if (failed.length) problems.unshift(`Committed to ${names.join(', ')}`);
+      else showToast(names.length > 1 ? `Committed chat changes to ${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : 'Committed chat changes');
+      // The card judges each file by its own repository, so read those again too.
+      await Promise.all(committed.filter((target) => target.cwd !== cwd).map((target) => readRepoStatus({ absPath: target.cwd }).catch(() => undefined)));
       refreshSidebarGitFacts(workspace, true);
-      if (cwd && cwd !== workspace) refreshSidebarGitFacts(cwd, true, false);
+      if (cwd !== workspace) refreshSidebarGitFacts(cwd, true, false);
       void import('./git-panel').then((panel) => panel.refreshGitPanel())
         .catch((error) => reportBackgroundError('chat-commit-refresh', error));
-    } else {
-      setStatus('err', committed.error ?? 'Commit failed');
     }
+    if (problems.length) setStatus('err', problems.join('. '));
   } catch (err) {
     setStatus('err', err instanceof Error ? err.message : 'Commit failed');
   } finally {
     setButtonsBusy(false);
     syncCodeChangeStripActionsVisibility();
   }
+}
+
+/** `empty`: there was nothing here to commit, which only matters when no other repository had anything either. */
+type CommitOutcome = { committed: true } | { error: string; empty?: boolean };
+
+/** Stage, describe and commit the chat's files in one repository. */
+async function commitTarget(
+  target: CommitTarget,
+  chat: Chat,
+  chatBinding: ReturnType<typeof resolveEffectiveChatModelBinding>,
+  signal: AbortSignal,
+  progress: (text: string) => void,
+): Promise<CommitOutcome> {
+  const { cwd } = target;
+  progress('Staging…');
+  let stagedAny = false;
+  for (const step of target.stage) {
+    const stageRes = await gitStage(step);
+    if (!stageRes.ok) return { error: stageRes.error ?? 'Could not stage files' };
+    if (stageRes.stagedPaths?.length !== 0) stagedAny = true;
+  }
+  if (!stagedAny) return { error: 'No files from this chat still exist to commit', empty: true };
+
+  const staged = await gitDiff({ cached: true, forCommit: true, cwd });
+  if (!staged.ok || !staged.commitSnapshot) {
+    return { error: staged.error ?? 'Could not read staged changes. Restart Minnow and retry' };
+  }
+  if (!staged.files?.length || !staged.patch?.trim()) return { error: 'No staged changes to commit', empty: true };
+
+  progress('Generating commit message…');
+  const message = await fetchGitCommitMessage({
+    changedPaths: staged.files.map((file) => file.path),
+    patch: staged.patch,
+    scope: 'staged',
+    chatBinding,
+    signal,
+  });
+  if (message.error || !message.text?.trim()) return { error: message.error ?? 'No commit message generated' };
+  if (!gitWritesAllowed(chat)) return { error: 'Commit is not available in Plan mode' };
+
+  progress('Committing…');
+  const committed = await gitCommit({
+    cwd,
+    message: message.text.trim(),
+    stagedOnly: true,
+    expectedSnapshot: staged.commitSnapshot,
+  });
+  return committed.ok ? { committed: true } : { error: committed.error ?? 'Commit failed' };
 }
 
 async function onCreatePrClick(): Promise<void> {
