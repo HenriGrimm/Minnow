@@ -4,7 +4,9 @@
  */
 import { findChatById, persistSessionsBeforeDeliveryAck, sessionState, touchChat } from '../state/sessions';
 import { getWorkspacePath } from '../state/workspace';
+import type { Chat } from '../types';
 import { setStatus } from './status';
+import { showToast } from './toast';
 import { archiveRequestScope } from './workspace-deck';
 import { openChatOnPhone } from '../mobile/chat-route';
 
@@ -13,7 +15,9 @@ const CHAT_WRITE_HEADERS = { 'Content-Type': 'application/json', 'X-Minnow-Chat-
 export interface LeadStatus {
   chatId: string;
   lead: { version: 1; projectId: string } | null;
-  chats: Array<{ chatId: string; title: string; state: string; requests: Array<{ requestId: string; kind: string }> }>;
+  chats: Array<{ chatId: string; title: string; state: string; requests: Array<{ requestId: string; kind: string }>;
+    /** Set when the chat runs on another of the person's computers. */
+    computer?: { id: string; name: string; online: boolean } }>;
   budget: { wakes: number; maxWakes: number; paused: boolean; working: number; maxWorking: number };
   pendingUpdates: number;
 }
@@ -57,6 +61,23 @@ export async function releaseWorkspaceLead(chatId: string): Promise<void> {
   if (chat) delete chat.lead;
 }
 
+/** Hand the project's Lead role to this chat, from whichever chat or computer has it now. */
+export async function makeMainLead(chat: Chat): Promise<void> {
+  try {
+    if (!await persistSessionsBeforeDeliveryAck(chat.id)) throw new Error('The chat could not be saved. Try again.');
+    const response = await fetch(`/api/chats/${encodeURIComponent(chat.id)}/lead`, {
+      ...archiveRequestScope(chat), method: 'POST', headers: CHAT_WRITE_HEADERS, body: JSON.stringify({ main: true }),
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body?.error?.message || 'Could not change the Lead');
+    const { refreshSessionsFromServer } = await import('../state/sessions');
+    await refreshSessionsFromServer();
+    void import('../api/computers').then(module => module.refreshComputers());
+    (await import('./sidebar')).renderSidebar();
+    showToast(`“${chat.name || 'This chat'}” is now the main Lead${body.movedCheckout ? '. It works from the project folder; its old worktree stays on disk.' : ''}`);
+  } catch (error) { showToast(error instanceof Error ? error.message : 'Could not change the Lead.', 'error'); }
+}
+
 let starting: Promise<void> | null = null;
 
 export function startWorkspaceLead(): Promise<void> {
@@ -77,7 +98,13 @@ export function startWorkspaceLead(): Promise<void> {
     delete chat.thinkingMode;
     touchChat(chat);
     if (!await persistSessionsBeforeDeliveryAck(chat.id)) throw new Error('The Lead chat could not be saved. Try again.');
-    const status = await designateLead(chat.id);
+    const status = await designateLead(chat.id).catch(async error => {
+      // Refused (the project's Lead is on another computer): leave no empty chat behind.
+      const { removeChatByIdAsync } = await import('../state/sessions');
+      await removeChatByIdAsync(chat.id, chat.modelId ?? '').catch(() => undefined);
+      sidebar.renderSidebar();
+      throw error;
+    });
     const lead = findChatById(status.chatId);
     if (lead && status.lead) lead.lead = status.lead;
     if (status.chatId !== chat.id) {

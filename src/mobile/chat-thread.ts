@@ -20,6 +20,7 @@ import { isEmptyElement, setAttributeIfChanged } from '../ui/dom-write';
 import { leadSummaryText, summarizeLeadChats } from '../ui/sidebar-lead';
 import { openChatOnPhone } from './chat-route';
 import { preparePhoneComposer } from './composer';
+import { canBecomeLead } from '../ui/sidebar-lead';
 import { isWorkspaceLead, LEAD_GLYPH, openLeadChatsSheet } from './lead';
 import { modeGlyph, modeLabel, pickMode } from './modes';
 import { popScreen, type MobileScreen } from './nav';
@@ -204,6 +205,7 @@ export function createChatThreadScreen(chatId: string, deps: {
     openActionSheet(titleOf(chat), [
       ...(isWorkspaceLead(chat) ? [{ label: 'Chats the Lead started', glyph: LEAD_GLYPH, run: openLeadChats }] : []),
       ...(leadId && findChat(leadId) ? [{ label: 'Back to Lead', glyph: LEAD_GLYPH, run: () => { openChatOnPhone(leadId); } }] : []),
+      ...(canBecomeLead(chat) ? [{ label: 'Make main lead', glyph: LEAD_GLYPH, run: async () => { await (await import('../ui/lead-start')).makeMainLead(chat); if (!disposed) syncMeta(); } }] : []),
       {
         label: 'Rename',
         glyph: 'fi-rr-pencil',

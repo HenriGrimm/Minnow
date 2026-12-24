@@ -1,6 +1,6 @@
 /** Settings → Devices → Your computers. */
 
-import { getComputers, subscribeComputers, type Computer } from '../../api/computers.ts';
+import { getComputers, getSharedLeads, subscribeComputers, type Computer } from '../../api/computers.ts';
 import { setStayAwake, type RemoteStatus } from '../../api/remote-admin.ts';
 import { actionButton, el } from '../devices-sheet.ts';
 import { iconHtml } from '../icon.ts';
@@ -8,6 +8,7 @@ import { showToast } from '../toast.ts';
 import { openAddComputer } from './add-computer.ts';
 import { confirmRemoveComputer, describeConnection, renameComputer } from './computer-actions.ts';
 import { openComputer } from './open-computer.ts';
+import { isLeadShared, setLeadShared } from './shared-lead.ts';
 
 function row(computer: Computer): HTMLLIElement {
   const item = el('li', 'devices-row');
@@ -23,9 +24,37 @@ function row(computer: Computer): HTMLLIElement {
     button.addEventListener('click', () => void run());
     actions.append(button);
   };
+  const share = el('label', 'devices-checkbox devices-row__share');
+  const box = el('input');
+  box.type = 'checkbox';
+  box.checked = isLeadShared(computer.id);
+  box.setAttribute('aria-label', `Share the Lead with ${computer.name}`);
+  box.addEventListener('change', () => { box.disabled = true; void setLeadShared(computer, box.checked); });
+  share.title = 'One Lead per project covers both computers. It can start, follow and stop chats on either one.';
+  share.append(box, el('span', '', 'Share the Lead'));
+  identity.append(share);
+  const problem = getSharedLeads().shares.find(row => row.computerId === computer.id && row.on)?.problem;
+  if (problem && computer.state === 'online') identity.append(el('span', 'devices-row__meta', `Lead: ${problem}`));
   action('Open', () => openComputer(computer.id));
   action('Rename', () => renameComputer(computer));
   action('Remove', () => confirmRemoveComputer(computer), true);
+  item.append(icon, identity, actions);
+  return item;
+}
+
+/** A computer that connected to this one and shares its Leads: there is no row to open, only a way to stop. */
+function guestRow({ computerId, name }: { computerId: string; name: string }): HTMLLIElement {
+  const item = el('li', 'devices-row');
+  const icon = el('span', 'devices-row__icon');
+  icon.innerHTML = iconHtml('deviceDesktop', { size: 18 });
+  const identity = el('div', 'devices-row__identity');
+  identity.append(el('span', 'devices-row__name', name || 'Connected computer'), el('span', 'devices-row__meta', 'Shares its Lead with this computer'));
+  const actions = el('div', 'settings-actions devices-row__actions');
+  const stop = el('button', 'settings-inline-btn', 'Stop sharing');
+  stop.type = 'button';
+  stop.setAttribute('aria-label', `Stop sharing the Lead with ${name || 'this computer'}`);
+  stop.addEventListener('click', () => { stop.disabled = true; void setLeadShared({ id: computerId, name }, false); });
+  actions.append(stop);
   item.append(icon, identity, actions);
   return item;
 }
@@ -69,10 +98,11 @@ export function mountComputersSettings(mount: HTMLElement, connect: () => void):
   const render = () => {
     const computers = getComputers();
     // Rebuilding would drop the focused button; states change far more often than the list.
+    const guests = getSharedLeads().shares.filter(share => share.on && !computers.some(computer => computer.id === share.computerId));
     const focused = list.contains(document.activeElement) ? document.activeElement?.getAttribute('aria-label') : null;
-    list.replaceChildren(...computers.map(row));
-    if (focused) [...list.querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === focused)?.focus();
-    empty.hidden = computers.length > 0;
+    list.replaceChildren(...computers.map(row), ...guests.map(guestRow));
+    if (focused) [...list.querySelectorAll<HTMLElement>('button,input')].find((button) => button.getAttribute('aria-label') === focused)?.focus();
+    empty.hidden = computers.length + guests.length > 0;
   };
   render();
   return {

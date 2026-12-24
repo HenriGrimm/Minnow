@@ -65,10 +65,23 @@ A computer connects to another one as a paired device of kind `computer`, with i
 | `feed.js` / `watch.js` | The chat and project list a computer offers (`?v=1`), and following it with a cached last answer |
 | `proxy.js` | One loopback origin per computer (`<id>.minnow.localhost`), entered with a single-use link, which adds the credential to each request |
 | `move.js` / `move-git.js` | Moving a chat with its work |
+| `lead-exchange.js` | Carrying the messages of a shared Lead |
 
-A connected device may call only `/api/computers/feed`, `clone`, `way-back` and `move/*`. Everything else there needs the host token, so nobody can reach through one computer to a third, and an agent on one computer gets no access to another.
+A connected device may call only `/api/computers/feed`, `clone`, `way-back`, `lead`, `leads` and `move/*`. Everything else there needs the host token, so nobody can reach through one computer to a third, and an agent on one computer gets no access to another.
 
 Moving runs `describe → plan → pack → receive → finish` between two sides with the same interface, one of them local. `release` ends a failed move. The source stays usable until `finish`, which also refuses when the chat gained messages meanwhile. Source files are never deleted. Ignored files are listed to the person, not copied.
+
+### A shared Lead
+
+`server/chats/lead-sharing.js` holds the rules and `lead-sharing-store.js` the tables: `lead_shares` (per computer, on or off with a revision), `lead_mains` (the main Lead per project key), `lead_follows` (chats here that report to a Lead elsewhere), `lead_remotes` (chats a Lead here started elsewhere) and `lead_outbox` (messages waiting for a computer). A project key is the normalized Git remote.
+
+- **Transport:** only the side with a link can reach the other, so it posts frames to `POST /api/computers/lead?v=1` and the other side holds an empty round for up to 25 s. Each frame carries the share revision, acknowledgements, changed state and messages. Messages are numbered per run, delivered at least once and applied once.
+- **Trust:** sharing can be turned on only from the computer that holds the link, which already has access to the other one. The receiving side accepts it only from a paired computer. Either side can turn it off.
+- **Main Lead:** the highest rank wins, then the latest use, then the computer id, so both sides reach the same answer. `POST /api/chats/:id/lead {main: true}` raises the rank and works while the other computer is offline. A Lead that steps back turns its watches into follows; turning sharing off turns them back.
+- **Permissions:** `capChatPermissionLevel` limits every remote start, message and answer to the sender's level. A message that would steer a turn with broader permissions is queued.
+- **Reading it from a page:** `GET /api/computers` adds `shares`, `leads` and `leadChats` for the host. `GET /api/computers/leads` gives phones and viewing computers the last two.
+
+Coverage: `test/chats/lead-sharing.test.mjs`.
 
 `minnow serve` runs the host without a window. Its home-network listener binds a single private address; the machine's public addresses never answer. `funnel` ingress still reaches it through the Tailscale helper.
 

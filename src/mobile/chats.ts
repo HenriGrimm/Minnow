@@ -1,5 +1,6 @@
 /** Chats tab root: the current workspace's conversations. */
 
+import { subscribeSharedLeads } from '../api/computers';
 import { getChatItemDotContext, resolveChatItemDotState, subscribeChatInputPending } from '../ui/chat-item-dot';
 import { subscribeChatStreamActivity, subscribeChatStreamEnd } from '../chat/streaming-state';
 import { isChatPinned } from '../state/chat-groups';
@@ -82,7 +83,7 @@ function buildRow(chat: Chat, deps: ChatsScreenDeps, dot: string): HTMLElement {
         'span',
         { className: 'm-chat-row__top' },
         el('span', { className: 'm-chat-row__title', text: chatTitle(chat) }),
-        chat.startedByLead ? el('span', {
+        chat.startedByLead || chat.leadElsewhere ? el('span', {
           className: 'm-chat-row__lead',
           attrs: { role: 'img', 'aria-label': 'Started by the Lead', title: 'Started by the Lead' },
         }, icon(LEAD_GLYPH, 11)) : null,
@@ -279,6 +280,7 @@ export function createChatsScreen(deps: ChatsScreenDeps): MobileScreen {
     if (!disposed) unsubs.push(subscribeSidebarRender(schedule));
   });
   unsubs.push(subscribeWorkspace(schedule));
+  unsubs.push(subscribeSharedLeads(schedule));
   unsubs.push(subscribeChatStreamEnd(schedule));
   unsubs.push(subscribeChatInputPending(schedule));
   // Stream deltas only flip a row into Working; one paint per burst is enough.

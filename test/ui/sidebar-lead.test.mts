@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { Window } from 'happy-dom';
-import { acknowledgeLeadReady, findWorkspaceLead, leadChildState, leadSummaryText, summarizeLeadChats, syncChatItemLeadMark, takeLeadRow } from '../../src/ui/sidebar-lead.ts';
+import { acknowledgeLeadReady, canBecomeLead, findWorkspaceLead, leadChildState, leadSummaryText, setLeadChatsElsewhere, summarizeLeadChats, syncChatItemLeadMark, takeLeadRow } from '../../src/ui/sidebar-lead.ts';
 import { isLeadUpdateMessage, parseLeadUpdate } from '../../src/ui/lead-transcript.ts';
 import type { Chat, UserMessage } from '../../src/types.ts';
 
@@ -110,4 +110,38 @@ test('loaded chats keep the server-owned Lead fields', async () => {
   const bad = normalizeChatRow({ id: 'c2', name: 'x', lead: { version: 2 }, startedByLead: 42 });
   assert.equal(bad.lead, undefined);
   assert.equal(bad.startedByLead, undefined);
+});
+
+test('a Lead on another computer takes the same row, and a Lead here counts its chats there', () => {
+  const list = document.createElement('div');
+  let opened = 0;
+  const hooks = { open: () => {}, start: () => assert.fail('there already is a Lead'), elsewhere: { computerName: 'Studio', online: true, open: () => { opened++; } } };
+  let row = takeLeadRow(list, [chat('a')], '/work/app', null, hooks);
+  assert.equal(row.querySelector('.sidebar-lead__status')!.textContent, 'on Studio');
+  row.querySelector<HTMLButtonElement>('button')!.click();
+  assert.equal(opened, 1);
+  list.append(row);
+  row = takeLeadRow(list, [chat('a')], '/work/app', null, { ...hooks, elsewhere: { ...hooks.elsewhere, online: false } });
+  assert.equal(row.querySelector('.sidebar-lead__status')!.textContent, 'on Studio, offline');
+
+  setLeadChatsElsewhere(leadId => leadId === 'lead' ? [{ state: 'needs_you' }, { state: 'waiting' }, { state: 'ready' }] : []);
+  assert.deepEqual(summarizeLeadChats([], 'lead'), { working: 1, needsYou: 1, ready: 0 });
+  setLeadChatsElsewhere(() => []);
+});
+
+test('any chat of the person can become the main Lead, agents and archived chats cannot', () => {
+  assert.equal(canBecomeLead(chat('a')), true);
+  assert.equal(canBecomeLead(chat('a', { startedByLead: 'lead' })), true);
+  for (const extra of [{ lead: { version: 1, projectId: 'p' } }, { archivedAt: 1 }, { agentConversation: { version: 1 } }, { movedTo: { computerId: 'x' } }] as unknown as Partial<Chat>[]) {
+    assert.equal(canBecomeLead(chat('a', extra)), false, JSON.stringify(extra));
+  }
+});
+
+test('a chat started from another computer says so, and its updates name the computer', () => {
+  const row = document.createElement('div');
+  row.innerHTML = '<div class="chat-item-title-row"><span class="chat-item-name"></span></div>';
+  syncChatItemLeadMark(row, chat('c', { leadElsewhere: { computerId: 'pc', name: 'Laptop', chatId: 'lead' } }));
+  assert.equal(row.querySelector('.chat-item-lead-mark')?.getAttribute('aria-label'), 'Started by the Lead on Laptop');
+  const [entry] = parseLeadUpdate('{"chat_id":"c","title":"Export","state":"ready","computer":"Studio"}');
+  assert.equal(entry!.computer, 'Studio');
 });

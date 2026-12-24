@@ -118,7 +118,9 @@ export function createAttributedAgentMessage(chat: Chat, message: UserMessage, h
   row.addEventListener('toggle', () => { messageDisclosures.set(key, row.open); if (messageDisclosures.size > 1024) messageDisclosures.delete(messageDisclosures.keys().next().value!); });
   const summary = document.createElement('summary');
   const heading = document.createElement('span'); heading.className = 'agent-message__title'; heading.textContent = factory ? 'Factory' : result ? sourceId ? 'Agent result from ' : 'Agent results' : assignment ? 'Assignment from ' : 'Message from ';
-  if (sourceId) heading.append(chatAnchor(sourceId, source?.name || 'Unavailable chat'));
+  const lead = chat.leadElsewhere;
+  if (provenance.source === 'remote_lead') heading.append(document.createTextNode(lead?.chatId === sourceId ? `the Lead on ${lead?.name}` : 'a chat on another computer'));
+  else if (sourceId) heading.append(chatAnchor(sourceId, source?.name || 'Unavailable chat'));
   else if (!result && !factory) heading.append(document.createTextNode('another chat'));
   const preview = document.createElement('span'); preview.className = 'agent-message__preview'; preview.textContent = content.trim().split('\n').find(Boolean)?.slice(0, 160) ?? '';
   const received = document.createElement('span'); received.className = 'agent-message__delivery'; received.textContent = result ? 'Published result' : 'Received';

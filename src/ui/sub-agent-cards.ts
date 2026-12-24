@@ -493,7 +493,7 @@ export function initSubAgentUi(): void {
         if (runId && !getSubAgentRun(runId)) void hydrateSubAgentRunsForParentChat(relation.journalOwnerId, { force: true });
       }
       refreshPersistentAgentActivity(chat.id, area); syncAgentConversationHeader(chat, area);
-      if (chat.lead || chat.startedByLead) void import('./lead-transcript').then(module => { if (area.isConnected && getActiveChat().id === chat.id) module.syncLeadContext(chat, area); });
+      if (chat.lead || chat.startedByLead || chat.leadElsewhere) void import('./lead-transcript').then(module => { if (area.isConnected && getActiveChat().id === chat.id) module.syncLeadContext(chat, area); });
     } catch { /* No chat mount is visible during workspace teardown. */ }
   });
   subscribeSubAgentRuns((run) => {

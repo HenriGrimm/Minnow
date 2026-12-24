@@ -1293,6 +1293,8 @@ export interface Chat {
   lead?: { version: 1; projectId: string } | null;
   /** Server-owned: the Lead chat that started this one; it hears when this chat finishes or needs you. */
   startedByLead?: string | null;
+  /** Server-owned: the Lead this chat works for, when that Lead is on another computer. */
+  leadElsewhere?: { computerId: string; name: string; chatId: string } | null;
   /** Server-only transcript version paired with the loaded canonical history. */
   historyDigest?: string;
   historyRewriteRevision?: number;

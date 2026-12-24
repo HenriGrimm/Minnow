@@ -1385,6 +1385,9 @@ export function normalizeChatRow(raw) {
     out.movedFrom = { computerId: movedFrom.computerId, name: movedFrom.name, chatId: movedFrom.chatId, path: String(movedFrom.path ?? '') };
   }
   if (typeof row.startedByLead === 'string' && validateChatId(row.startedByLead).ok) out.startedByLead = row.startedByLead;
+  if (isPlace(row.leadElsewhere)) {
+    out.leadElsewhere = { computerId: row.leadElsewhere.computerId, name: row.leadElsewhere.name, chatId: row.leadElsewhere.chatId };
+  }
   if (row.chatCommandVersion === 1) {
     out.chatCommandVersion = 1;
     if (row.explicitOrdinaryRoot === true) out.explicitOrdinaryRoot = true;

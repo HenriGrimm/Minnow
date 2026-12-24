@@ -7,6 +7,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { after, before, describe, test } from 'node:test';
 import { WebSocket } from 'ws';
+import { peekProductionChatRuntime } from '../../server/chats/runtime.js';
 import { getSessionToken } from '../../server/runtime/session-token.js';
 import { computerJson, forgetRoute, resolveRoute } from '../../server/computers/client.js';
 import { inspectComputer, parseConnectInput } from '../../server/computers/connect.js';
@@ -15,7 +16,7 @@ import { getLink, updateLink } from '../../server/computers/store.js';
 import { closeSessionsDb } from '../../server/config/sessions-db.js';
 import { configureRemoteIngress, setLanEnabled, shutdownRemoteIngress } from '../../server/remote/ingress-manager.js';
 import { createTestApp, freePort, rawRequest, useScratchHome } from '../remote/helpers.mjs';
-import { startOtherComputer, until } from './helpers.mjs';
+import { startOtherComputer, until, useChatRuntime } from './helpers.mjs';
 
 describe('connecting two computers', () => {
   let app, scratch, other, server, port, computerId;
@@ -29,12 +30,14 @@ describe('connecting two computers', () => {
   before(async () => {
     process.env.MINNOW_COMPUTER_VIEW_PORT = String(await freePort());
     [scratch, other] = [await useScratchHome('minnow-this'), await startOtherComputer()];
+    useChatRuntime();
     app = await createTestApp(scratch.home);
     server = http.createServer(app);
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     port = server.address().port;
   });
   after(async () => {
+    await (await peekProductionChatRuntime())?.dispose();
     await shutdownRemoteIngress();
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));
@@ -229,6 +232,23 @@ describe('connecting two computers', () => {
     const token = (await getLink(computerId)).token;
     const denied = await fetch(`${other.origin}/api/computers`, { headers: { 'X-Minnow-Token': token } });
     assert.equal(denied.status, 403, 'a connected computer cannot see the other computer’s own list');
+  });
+
+  test('one Lead is shared between two processes, and only the person at this computer can change it', async () => {
+    const token = (await getLink(computerId)).token;
+    const asDevice = (pathname, method = 'GET', body) => fetch(`${other.origin}${pathname}`, { method,
+      headers: { 'X-Minnow-Token': token, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const seen = await asDevice('/api/computers/leads');
+    assert.equal(seen.status, 200);
+    assert.deepEqual(Object.keys(await seen.json()).sort(), ['leadChats', 'leads'], 'no list of computers');
+    assert.equal((await asDevice(`/api/computers/${getComputerId()}/lead`, 'POST', { on: true })).status, 403);
+    assert.equal((await asDevice(`/api/computers/${computerId}/main-lead`, 'POST', { chatId: 'x', workspace: '/x' })).status, 403);
+
+    assert.equal((await local('POST', `/api/computers/${computerId}/lead`, { on: 'yes' })).status, 400);
+    const on = await local('POST', `/api/computers/${computerId}/lead`, { on: true });
+    assert.equal(on.status, 200, JSON.stringify(on.body));
+    await until(async () => (await local('GET', '/api/computers')).body.shares.some(share => share.on && share.online), 'the other process to answer');
+    assert.equal((await local('POST', `/api/computers/${computerId}/lead`, { on: false })).status, 200);
   });
 
   test('works through the Anywhere helper, which learns about it as soon as it is on', async () => {

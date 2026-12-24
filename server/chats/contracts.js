@@ -10,7 +10,7 @@ export const ORDINARY_CHAT_EXECUTION_CAPABILITY = 'ordinaryChatExecutionV1';
 
 export const CHAT_ACTORS = Object.freeze(['human', 'agent', 'system']);
 export const CHAT_MESSAGE_SOURCES = Object.freeze([
-  'composer', 'agent_tool', 'task_delivery', 'scheduler', 'cli', 'device', 'migration', 'factory', 'lead_watch',
+  'composer', 'agent_tool', 'task_delivery', 'scheduler', 'cli', 'device', 'migration', 'factory', 'lead_watch', 'remote_lead',
 ]);
 export const CHAT_MESSAGE_KINDS = Object.freeze([
   'human_message', 'peer_message', 'delegation_result', 'goal_continuation', 'chat_update',
@@ -235,6 +235,7 @@ function provenance(value, path) {
   if (output.kind === 'human_message' && output.actor !== 'human') {
     invalid(path, 'A human message must have a human actor');
   }
+  if (output.source === 'remote_lead' && output.kind !== 'peer_message') invalid(path, 'A Lead on another computer sends peer messages');
   if (output.kind === 'peer_message') {
     if (output.actor !== 'agent' || !output.sourceChatId || !output.sourceTurnId) {
       invalid(path, 'A peer message requires an agent and originating chat and turn');

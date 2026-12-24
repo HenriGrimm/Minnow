@@ -472,10 +472,11 @@
         "How teammates coordinate",
         "Answer questions and approvals",
         "What the Lead can do",
+        "Choose the Lead",
         "Stop using the Lead"
       ],
       "section": "Chat",
-      "hash": "810eb1d4598f21a983f75451fbead9fa9c1429d17d48cef4854d096d063c5b0f"
+      "hash": "af2cdf40a7f8cc2844b69ca60a90a4e083e3096a41eaab55d9c965664c891b68"
     },
     {
       "path": "documentation/manual/extend/computers.md",
@@ -485,11 +486,12 @@
         "Connect two computers",
         "See and start chats",
         "Continue a chat on another computer",
+        "Use one Lead for all your computers",
         "Run Minnow on a server",
         "Remove a computer"
       ],
       "section": "Extend Minnow",
-      "hash": "077e5713f7519932fbab69cf1c321ecbc19d07dbcabb316e6958c7809c8a54cc"
+      "hash": "e9fb63c51d3be5ae936ccb89806e4dbb90ad989a0f2011bd4656a74130c05df9"
     }
   ]
 }

@@ -457,6 +457,7 @@ function prepareLeadAssignments(tools) {
       fn.description = 'Delegate a complete brief to a new chat. Minnow creates an isolated worktree for edits and uses Local otherwise.';
       delete properties.enable_worktree;
       delete properties.workspace_id;
+      properties.computer = { type: 'string', description: 'Name of another connected computer to run this chat on. Omit to use this computer. Your turn lists the computers you can use.' };
       fn.parameters.required = ['title', 'message', 'requires_edits'];
     } else {
       fn.description += ' Send edits only to a chat already in a worktree; otherwise start a new edit assignment with chat_create.';

@@ -3,7 +3,7 @@ export const AGENT_CONVERSATIONS_CAPABILITY: 'agentConversationsV1';
 export const ORDINARY_CHAT_EXECUTION_CAPABILITY: 'ordinaryChatExecutionV1';
 
 export type ChatActor = 'human' | 'agent' | 'system';
-export type ChatMessageSource = 'composer' | 'agent_tool' | 'task_delivery'
+export type ChatMessageSource = 'composer' | 'agent_tool' | 'remote_lead' | 'task_delivery'
   | 'scheduler' | 'cli' | 'device' | 'migration' | 'factory' | 'lead_watch';
 export type ChatMessageKind = 'human_message' | 'peer_message' | 'delegation_result' | 'goal_continuation' | 'chat_update';
 export type ChatCommandKind = 'send' | 'steer' | 'stop' | 'edit_queued'
