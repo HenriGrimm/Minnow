@@ -6,7 +6,7 @@ import { getAppWindowId } from './app-window';
 import { iconHtml } from '../ui/icon';
 import { openPopover, type PopoverHandle } from '../ui/components/popover';
 import { openShellOverlay, shellOverlayClosed, bindShellOverlayTrigger } from '../ui/shell-overlay-state';
-import { createUpdateRows, el, updateButton, updateSummary } from '../ui/update-rows';
+import { createUpdateAllButton, createUpdateRows, el, updateButton, updateSummary } from '../ui/update-rows';
 import { noticesHeldForSetup, onSetupNoticesReleased } from '../onboarding/notice-hold';
 
 const announced = new Set<string>();
@@ -45,7 +45,10 @@ export function initUpdateMenubarPill(slot: HTMLElement, center: UpdateCenter = 
     heading.append(el('h2', 'updates-popover__title', 'Updates'), summary);
     const check = updateButton('Check', () => { void center.check(); });
     check.setAttribute('aria-label', 'Check for updates');
-    head.append(heading, check);
+    const all = createUpdateAllButton(center);
+    const actions = el('div', 'updates-header__actions');
+    actions.append(check, all.button);
+    head.append(heading, actions);
     const rows = createUpdateRows(center, 'popover');
     content.append(head, rows.root);
     if (canOpenSettings) {
@@ -81,6 +84,7 @@ export function initUpdateMenubarPill(slot: HTMLElement, center: UpdateCenter = 
       check.disabled = center.state.checking || center.state.appChecking || center.state.app?.state === 'checking'
         || (center.state.restricted && !center.state.app?.supported);
       check.textContent = center.state.checking || center.state.appChecking ? 'Checking…' : 'Check';
+      all.render();
       rows.render();
       reposition();
     };

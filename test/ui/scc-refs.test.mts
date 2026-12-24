@@ -567,3 +567,94 @@ test('missing and locked worktrees explain themselves on the row and offer the f
     await win.happyDOM.close();
   }
 });
+
+test('deleting a branch that has a worktree removes both after one confirmation', async () => {
+  const win = new Window();
+  installHappyDomGlobals(win);
+  setLocalServerAvailable(true);
+  resetAppDialogForTests();
+  const { createEmptyChatObject, setSessionStateForTests } = await import('../../src/state/sessions.ts');
+  const { setWorkspaceFromServer } = await import('../../src/state/workspace.ts');
+  setWorkspaceFromServer({ path: '/repo', label: 'repo', isDefault: false });
+  const bound = createEmptyChatObject('model', '/repo');
+  bound.name = 'Login fix';
+  bound.worktreeRoot = '/trees/a';
+  setSessionStateForTests({ chats: [bound], activeId: bound.id });
+  const calls: Record<string, any>[] = [];
+  let trees: Record<string, string> = { a: '/trees/a', b: '/trees/b', main2: '/repo' };
+  let dirty = true;
+  globalThis.fetch = (async (_url, init) => {
+    const args = JSON.parse(String(init?.body));
+    calls.push(args);
+    let result: object = { ok: true };
+    if (args.op === 'branchTree') result = { ok: true, current: 'main', trunk: 'main', branches: [treeEntry('main', null),
+      ...Object.entries(trees).map(([name, path]) => treeEntry(name, 'main', { worktree: true, worktreePath: path }))] };
+    if (args.op === 'list') result = { ok: true, output: ['worktree /repo\nHEAD abc\nbranch refs/heads/main2\n',
+      ...Object.entries(trees).filter(([name]) => name !== 'main2').map(([name, path]) => `worktree ${path}\nHEAD abc\nbranch refs/heads/${name}\n`)].join('\n') };
+    if (args.op === 'worktreeRemove') {
+      if (args.path === '/trees/b') result = { ok: false, code: 'locked', lockReason: 'busy', error: 'fatal: locked' };
+      else if (dirty && !args.force) result = { ok: false, code: 'dirty', error: 'fatal: contains modified files' };
+    }
+    if (args.op === 'deleteBranch') trees = Object.fromEntries(Object.entries(trees).filter(([name]) => name !== args.branch));
+    return new Response(JSON.stringify(result));
+  }) as typeof fetch;
+  let view: SccView | undefined;
+  const ctx: SccContext = {
+    getCwd: () => '/tree-view', getBranch: () => 'main', refreshAll: async () => view?.refresh(),
+    refreshSection: async () => view?.refresh(), goTo() {}, setBadge() {},
+  };
+  const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((resolve) => setTimeout(resolve, 1)); };
+  const dialog = () => document.querySelector('#appDialogPanel');
+  const press = async (label: string) => {
+    const found = [...dialog()!.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label);
+    assert.ok(found, label);
+    found.click();
+    await settle();
+  };
+  const trash = async (name: string) => {
+    const found = view!.root.querySelector<HTMLButtonElement>(`[title="Delete ${name} and its worktree"]`)!;
+    assert.equal(found.disabled, false);
+    found.click();
+    await settle();
+  };
+  const changes = () => calls.filter((c) => c.op === 'worktreeRemove' || c.op === 'deleteBranch').map((c) => [c.op, c.path ?? c.branch, Boolean(c.force)]);
+  try {
+    view = createBranchesView(ctx);
+    document.body.append(view.root);
+    await settle();
+
+    await trash('a');
+    assert.match(dialog()!.textContent ?? '', /deletes both the branch a and its worktree at \/trees\/a/);
+    assert.match(dialog()!.textContent ?? '', /1 chat uses it \(Login fix\)/);
+    await press('Cancel');
+    assert.deepEqual(changes(), [], 'nothing is deleted without the confirmation');
+
+    // Refusing to lose uncommitted files keeps the branch too.
+    await trash('a');
+    await press('Delete both');
+    assert.match(dialog()!.textContent ?? '', /uncommitted or untracked files/);
+    await press('Cancel');
+    assert.deepEqual(changes(), [['worktreeRemove', '/trees/a', false]]);
+    assert.equal(bound.worktreeRoot, '/trees/a');
+
+    dirty = false;
+    await trash('a');
+    await press('Delete both');
+    assert.deepEqual(changes().slice(1), [['worktreeRemove', '/trees/a', false], ['deleteBranch', 'a', false]]);
+    assert.equal(bound.worktreeRoot, undefined, 'its chat returns to Local');
+    assert.equal(view.root.querySelector('[data-branch="a"]'), null);
+
+    // A locked worktree and the project folder's own branch stay.
+    calls.length = 0;
+    await trash('b');
+    await press('Delete both');
+    await trash('main2');
+    assert.deepEqual(changes(), [['worktreeRemove', '/trees/b', false]]);
+    assert.ok(view.root.querySelector('[data-branch="b"]'));
+  } finally {
+    view?.destroy();
+    setSessionStateForTests(null as never);
+    resetAppDialogForTests();
+    await win.happyDOM.close();
+  }
+});

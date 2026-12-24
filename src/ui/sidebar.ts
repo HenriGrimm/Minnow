@@ -1562,7 +1562,6 @@ export function renderSidebar(): void {
       const working = (chat: Chat) => leadChildState(chat) === 'working' ||
         (!chat.chatCommandVersion && (isChatStreaming(chat.id) || isChatRunningRemotely(chat.id)));
       for (const chat of pinned.filter(belongs)) {
-        if (folded && !working(chat)) continue;
         desired.push(...takeBranch(chat, { draggable: false, pinnable: true }));
       }
       if (folded) {
