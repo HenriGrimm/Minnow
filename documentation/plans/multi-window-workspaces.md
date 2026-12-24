@@ -26,7 +26,7 @@ Two facts shaped the design:
   whole SPA. So: **one full SPA renderer per open workspace.** Every renderer module
   global then becomes per-workspace for free.
 - **The seam already exists on the server.**
-  [`server/runtime/path-access.js`](server/runtime/path-access.js) already has an
+  [`server/runtime/path-access.js`](../../server/runtime/path-access.js) already has an
   `AsyncLocalStorage` with `getEffectiveWorkspaceRoot()` and
   `runWithToolContext(fn, { workspaceRoot })`, used today by brain, dev-server,
   preview, research, and the tools middleware. The work is to widen that from
@@ -45,7 +45,7 @@ LSP server, and kicking a brain cascade out from under the user mid-session.
 |---|---|
 | Isolation | One SPA renderer per workspace (`BrowserWindow` now, `WebContentsView` per tab later) |
 | Tab contents | One workspace per tab. The app rail (Code / Issues / Email / …) stays as-is *inside* a tab |
-| Live budget | 4 hot renderers, LRU-sleep the rest — same policy and shape as [`PreviewInstanceRegistry`](electron/preview-instance-registry.ts) |
+| Live budget | 4 hot renderers, LRU-sleep the rest — same policy and shape as [`PreviewInstanceRegistry`](../../electron/preview-instance-registry.ts) |
 | Duplicate opens | A folder opens in exactly one view; opening it again focuses the existing one |
 | Ship order | Server scoping → Electron multi-window → tabs. Single-window Minnow must behave identically at every step |
 
@@ -67,7 +67,7 @@ Three transports, three mechanisms, all with a single client-side choke point:
 
 | Transport | Mechanism | Client choke point |
 |---|---|---|
-| `fetch` | `X-Minnow-Workspace` header | [`install-fetch-auth.ts:20`](src/api/install-fetch-auth.ts) — already monkey-patches `fetch` to add `X-Minnow-Token`; add one line |
+| `fetch` | `X-Minnow-Workspace` header | [`install-fetch-auth.ts:20`](../../src/api/install-fetch-auth.ts) — already monkey-patches `fetch` to add `X-Minnow-Token`; add one line |
 | SSE / WebSocket | `?workspace=` query param (neither can set headers) | [`withSessionToken(url)`](src/api/session-token.ts:98) — already appends `?token=` for all ~13 `EventSource` sites and the PTY/STT/TTS sockets |
 | Explicit body override | Existing `workspaceRoot` body field, unchanged | [`client.ts:780`](src/tools/client.ts:780) |
 
@@ -143,7 +143,7 @@ Two caveats:
   `pruneMissingChats` guard while touching this. That guard is what stopped the 2026-08
   history wipe, and a second concurrent writer is precisely the condition it defends
   against. Extend
-  [`sessions-history-loss.test.js`](test/config/sessions-history-loss.test.js) with a
+  [`sessions-history-loss.test.js`](../../test/config/sessions-history-loss.test.js) with a
   two-writer case rather than adding a separate suite.
 
 ---
@@ -205,19 +205,19 @@ Turn the one `mainWindow` into N windows, each bound to a workspace. No tabs yet
 ### 3a. The registry
 
 New `electron/shell-window-registry.ts`, modelled on the tested
-[`preview-instance-registry.ts`](electron/preview-instance-registry.ts): a
+[`preview-instance-registry.ts`](../../electron/preview-instance-registry.ts): a
 `Map<number /* win.id */, { workspacePath, lastFocusedAt }>` with
 `register` / `unregister` / `findByWorkspace(key)` / `list()` / `mostRecentlyFocused()`.
 Keys must match the server exactly — import `normalizeWorkspacePathKey` from
-[`server/workspace/root.js`](server/workspace/root.js) via the existing
-[`importServerModule`](electron/server-import.ts) rather than writing a third
+[`server/workspace/root.js`](../../server/workspace/root.js) via the existing
+[`importServerModule`](../../electron/server-import.ts) rather than writing a third
 normalizer (there are already two: server `normalizeWorkspacePathKey` and client
-[`normalize-workspace-path.ts`](src/lib/normalize-workspace-path.ts)).
+[`normalize-workspace-path.ts`](../../src/lib/normalize-workspace-path.ts)).
 
 `createMainWindow()` ([`main.ts:455`](electron/main.ts:455)) becomes
 `createShellWindow({ workspacePath })`. The workspace reaches the renderer through
 `webPreferences.additionalArguments` (`--minnow-workspace=…`, `--minnow-view-id=…`),
-read in [`preload.ts`](electron/preload.ts) from `process.argv` and exposed on the
+read in [`preload.ts`](../../electron/preload.ts) from `process.argv` and exposed on the
 existing bridge as `window.minnow.viewContext`. No new IPC round-trip, and it works
 in dev and packaged alike.
 
@@ -259,7 +259,7 @@ new `WINDOW_OPEN_WORKSPACE` path rather than a global PUT.
 ### 3e. New IPC and the duplicate-open rule
 
 - `WINDOW_OPEN_WORKSPACE(path)` — open or focus. This is where "one folder, one view" is enforced.
-- `WINDOW_LIST_WORKSPACES()` — so the recents list in [`welcome-page.ts`](src/ui/welcome-page.ts) can mark already-open folders and route their click to focus rather than switch.
+- `WINDOW_LIST_WORKSPACES()` — so the recents list in [`welcome-page.ts`](../../src/ui/welcome-page.ts) can mark already-open folders and route their click to focus rather than switch.
 
 ### 3f. In-window switch becomes retarget + reload
 
@@ -271,7 +271,7 @@ teardown that already has three bug plans against it
 `fix/resize-observer-loop-workspace-load`). Everything it rebuilds is persisted
 per-workspace on disk (file panel, terminal tabs, chats, issues), so a ~2.5s reload
 is strictly safer than the partial reset. Keep the running-board confirm from
-[`workspace-switch-guard.ts`](src/ui/workspace-switch-guard.ts) — with per-view
+[`workspace-switch-guard.ts`](../../src/ui/workspace-switch-guard.ts) — with per-view
 workspaces it no longer has to stop the boards, only warn.
 
 ---
@@ -285,21 +285,21 @@ chrome page — tab strip, window controls, drag region, nothing else. Each tab 
 The split is forced, not stylistic: `-webkit-app-region: drag` does not work inside
 child views, so the drag region has to live in the window's own web contents. That
 also gives the tab strip a place to sit that does not compete with the SPA's
-46px menubar ([`--os-menubar-h`](src/styles/minnowos-tokens.css)), which already
+46px menubar ([`--os-menubar-h`](../../src/styles/minnowos-tokens.css)), which already
 carries ~10 controls plus 92px of macOS traffic-light padding.
 
 ### What to reuse
 
 | Need | Existing code |
 |---|---|
-| `windowId → id → state` registry with LRU eviction of non-visible entries | [`PreviewInstanceRegistry`](electron/preview-instance-registry.ts) — copy the shape for `WorkspaceTabRegistry`, cap 4 |
-| Tab strip visuals | `.unified-tab*` in [`file-panel.css:203-372`](src/styles/file-panel.css) |
-| Drag-reorder, drop indicator, middle-click close, context menu, Ctrl+W / Ctrl+Tab / arrows | [`unified-right-tabs.ts:115-141, 198-287, 481-532`](src/ui/unified-right-tabs.ts) — extract the kind-agnostic half; it is currently hardwired to `file:` / `preview:` prefixes |
-| Tab store (`Map + tabOrder + activeId + Set<listener>`) | Duplicated verbatim in [`file-viewer-tab-store.ts`](src/ui/file-viewer-tab-store.ts) and [`preview-tab-store.ts`](src/ui/preview-tab-store.ts) — extract one generic `TabStore<T>` and put all three on it |
-| Window controls, drag marking, darwin traffic-light handling | [`menubar-window-controls.ts`](src/os/menubar-window-controls.ts), [`window-control-buttons.ts`](src/os/window-control-buttons.ts) |
+| `windowId → id → state` registry with LRU eviction of non-visible entries | [`PreviewInstanceRegistry`](../../electron/preview-instance-registry.ts) — copy the shape for `WorkspaceTabRegistry`, cap 4 |
+| Tab strip visuals | `.unified-tab*` in [`file-panel.css:203-372`](../../src/styles/file-panel.css) |
+| Drag-reorder, drop indicator, middle-click close, context menu, Ctrl+W / Ctrl+Tab / arrows | [`unified-right-tabs.ts:115-141, 198-287, 481-532`](../../src/ui/unified-right-tabs.ts) — extract the kind-agnostic half; it is currently hardwired to `file:` / `preview:` prefixes |
+| Tab store (`Map + tabOrder + activeId + Set<listener>`) | Duplicated verbatim in [`file-viewer-tab-store.ts`](../../src/ui/file-viewer-tab-store.ts) and [`preview-tab-store.ts`](../../src/ui/preview-tab-store.ts) — extract one generic `TabStore<T>` and put all three on it |
+| Window controls, drag marking, darwin traffic-light handling | [`menubar-window-controls.ts`](../../src/os/menubar-window-controls.ts), [`window-control-buttons.ts`](../../src/os/window-control-buttons.ts) |
 
 The chrome page is same-origin with the SPA, so it reads the persisted theme from
-`localStorage` and links [`tokens.css`](src/styles/tokens.css) directly — no
+`localStorage` and links [`tokens.css`](../../src/styles/tokens.css) directly — no
 theme-sync IPC.
 
 ### Sleeping tabs
@@ -307,7 +307,7 @@ theme-sync IPC.
 Over 4 live views, evict the least-recently-used **hidden** tab: destroy its
 `WebContentsView`, keep the strip entry, dim it, re-create on activate. Safe because
 generations are backend-owned and resumable
-([`generation-resume.ts`](src/chat/generation-resume.ts)) and V2 boards are owned by
+([`generation-resume.ts`](https://github.com/HenriGrimm/Minnow/blob/1429a87027eff5d106985b2a740e6928365dd2c7/src/chat/generation-resume.ts)) and V2 boards are owned by
 the server engine. Never evict a tab whose workspace has a running board or in-flight
 generation; if every candidate is busy, skip eviction — the same "skip when nothing
 is evictable" rule `PreviewInstanceRegistry` already uses.
@@ -315,9 +315,9 @@ is evictable" rule `PreviewInstanceRegistry` already uses.
 ### Three things this breaks
 
 - **The SPA's own window chrome.** When hosted in a tab, `initShellMenubarChrome`
-  ([`menubar-window-controls.ts:29`](src/os/menubar-window-controls.ts)) must not mount
+  ([`menubar-window-controls.ts:29`](../../src/os/menubar-window-controls.ts)) must not mount
   min/max/close or claim a drag region. Gate on `window.minnow.viewContext.hosted`.
-- **Preview guests.** [`preview-host.ts`](electron/preview-host.ts) keys guests by
+- **Preview guests.** [`preview-host.ts`](../../electron/preview-host.ts) keys guests by
   `windowId` and positions them in window coordinates from renderer-reported bounds.
   With the SPA inside a tab view, those bounds are offset by the chrome strip and must
   be clipped to the tab rect. The `instanceId` axis already exists
@@ -354,7 +354,7 @@ None is a reason to widen scope beyond them.
   3c. Independent of this feature, but the fix falls out of splitting bootstrap from
   window creation.
 
-**Docs.** [`documentation/context.md`](documentation/context.md) is the file
+**Docs.** [`documentation/context.md`](../../documentation/context.md) is the file
 contributors are told to update when architecture or storage changes; the "Minnow
 Shell" section's *"There is one stage"* rule and the workspace/persistence tables all
 become wrong at Phase 3. The plan itself should land as
@@ -378,7 +378,7 @@ a sibling test:
   only open folders.
 - `test/config/sessions-multi-view.test.mjs` — two views on different workspaces
   PATCHing concurrently never drop rows. Extend
-  [`sessions-history-loss.test.js`](test/config/sessions-history-loss.test.js) rather
+  [`sessions-history-loss.test.js`](../../test/config/sessions-history-loss.test.js) rather
   than writing a parallel suite.
 - Full gates: `npm test` and `npx tsc --noEmit` (both are CI gates; note that test runs
   dirty `test/fixtures`, and a few suites already fail on clean `main`).

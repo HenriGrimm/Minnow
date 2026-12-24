@@ -4,7 +4,7 @@ planType: build
 
 # Factory skill — PRD
 
-**Status:** Approved for build · **Date:** 2026-11-24 · **Replaces:** Orchestrate boards (`server/orchestrator/` board graph, the board UI, Orchestrate mode) and the `orchestrate-plan` skill
+**Historical design · 2026-11-24.** For the shipped workflow, see the [Factory manual](../manual/chat/factory.md) and [skill](../../src/skills/factory/SKILL.md). The branch, file and runtime proposals below are not setup instructions.
 
 ## 1. Problem
 
@@ -21,7 +21,7 @@ Parallel per-task worktrees are the root of 1 and 4, and the builder/tester spli
 
 ## 2. What the research says
 
-Full report: `reports/Autonomous software factory design.md` (research notes in `research_notes/Autonomous software factory design/`).
+Research: `design/factory/README.md` and `design/factory/notes/`.
 
 - Systems that reach working software unattended **fix "done" before code exists**: Factory Missions writes a validation contract first and converged in 2–4 validation rounds per milestone; Anthropic's harness keeps a feature list whose only writable field is `passes`, and dropped per-sprint evaluation for a single end-of-run pass once models improved.
 - **One writer.** Cognition keeps code-writing single-threaded; Anthropic's long-running harness does one feature at a time; the Ralph loop works one item per iteration. A 2026 controlled study found only 1 of 6 multi-agent workflows beat a single agent.

@@ -21,6 +21,6 @@ In Minnow, search for **Open Minnow wiki** in the command palette to open the ma
 
 ## Maintain the project
 
-- [Maintainer guide](maintainer/), [release process](maintainer/releasing.md), and [release notes](releases/)
+- [Maintainer guide](maintainer/), [release process](maintainer/releasing.md), and [release notes](releases/README.md)
 - [Wiki publishing](maintainer/wiki-publishing.md) and [README screenshots](images/README.md)
-- [Roadmap](ROADMAP.md), [implementation plans](plans/), and [archive](archive/)
+- [Roadmap](ROADMAP.md), [implementation plans](plans/), and [historical records](archive/README.md)

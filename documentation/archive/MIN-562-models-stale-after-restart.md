@@ -6,13 +6,13 @@ When a user loads a model through **Models → My Models** (llama.cpp / MLX / et
 
 ## Root cause
 
-1. **Persisted serve index** — Active serves are stored in `~/.minnow/models/serves.json` ([`server/models/serve.js`](../server/models/serve.js)). Rows are written with `status: 'running'` (or `'starting'` during async load).
+1. **Persisted serve index** — Active serves are stored in `~/.minnow/models/serves.json` ([`server/models/serve.js`](../../server/models/serve.js)). Rows are written with `status: 'running'` (or `'starting'` during async load).
 
 2. **Child processes do not survive restart** — llama.cpp serves are spawned via the terminal runner; MLX uses the managed `mlx-lm` server. After Minnow exits, those processes are gone unless an external runtime (Ollama / LM Studio) is still up.
 
-3. **Shutdown did not always persist `stopped`** — `shutdownAllModelServes()` is async but was fired without `await` on SIGTERM in `server.js`, and **packaged Electron** tears down the in-process HTTP server without calling `shutdownAllModelServes()` at all ([`electron/main.ts`](../electron/main.ts)). A normal quit often left `serves.json` unchanged.
+3. **Shutdown did not always persist `stopped`** — `shutdownAllModelServes()` is async but was fired without `await` on SIGTERM in `server.js`, and **packaged Electron** tears down the in-process HTTP server without calling `shutdownAllModelServes()` at all ([`electron/main.ts`](../../electron/main.ts)). A normal quit often left `serves.json` unchanged.
 
-4. **No startup reconciliation** — Unlike download jobs ([`reconcileInterruptedJobs`](../server/models/download.js)), serves were loaded from disk and returned to the UI as-is.
+4. **No startup reconciliation** — Unlike download jobs ([`reconcileInterruptedJobs`](../../server/models/download.js)), serves were loaded from disk and returned to the UI as-is.
 
 ## Plan (implemented)
 

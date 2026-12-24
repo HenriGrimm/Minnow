@@ -24,6 +24,8 @@ Follow-up: [prioritized remediation plan](../../plans/minnow-review-remediation-
 
 ## Evidence and limitations
 
+[Original screenshots, logs and measurements](https://github.com/HenriGrimm/Minnow/tree/3bc3d21bc90eccbbde3eff2e365693c55723a498/documentation/reviews/2026-10-23/evidence) are preserved with the October review in Git.
+
 The [verification ledger](evidence/root-verification-ledger.md) records primary-reviewer checks and independent reproductions. [Live observations](evidence/live-observations.md) explain screenshot provenance, the deterministic stub and browser-tool limitations. Section reports include exact runnable evidence commands and scoped test results.
 
 This is a read-only application review. Only reports/evidence were added. No source repair, commit, remote Git mutation or publication is part of the deliverable. The full test suite and all supported native/provider/hardware paths were not exercised. An upstream logging defect caused a possible synthetic diagnostic write outside the requested scratch profile; one synthetic fixture cleanup was rejected by automatic policy. Both are disclosed in the comprehensive report and evidence ledger.

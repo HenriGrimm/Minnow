@@ -14,7 +14,8 @@ Before testing the package, confirm the build's CI results. For a source build, 
 
 ## Check integrations and recovery
 
-- Start an issue thread in a new worktree and verify its branch and linked issue. Open a board and check build/test progress, pause/resume, and a failure that enters **Needs attention**. See [board test scenarios](../contributor/orchestrate-board-testing.md).
+- Start an issue thread in a new worktree and verify its branch and linked issue.
+- Run [Factory](../manual/chat/factory.md) on a small saved plan. Stop before the last step, resume with the same plan path, and verify the acceptance checks and final diff in the selected worktree.
 - Run a custom automation manually, inspect the run and its transcript, then check that a scheduled run shows its next time. Verify tray behavior separately from fully quitting.
 - Open the manual, search for a common task, and follow a link to another page. Ask a chat to find a manual page and cite its path.
 - Open **Models → Discover** and confirm a model's files and memory estimate render. With a local provider and a hosted or CLI provider available, switch between them and confirm the activated model appears in the thread card.

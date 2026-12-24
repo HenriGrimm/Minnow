@@ -1,5 +1,7 @@
 # Live review observations (incremental)
 
+[Original screenshots, logs and measurements](https://github.com/HenriGrimm/Minnow/tree/3bc3d21bc90eccbbde3eff2e365693c55723a498/documentation/reviews/2026-10-23/evidence) are preserved with the October review in Git.
+
 Host: isolated scratch MINNOW_HOME under OS temp; headless Vite/tool server on localhost:19473. Named agent-browser session `minnow-review-01a16bf9`. No live Minnow profile used. Local deterministic fake model server on 18766. Browser-only runtime, not Electron.
 
 ## Journeys observed

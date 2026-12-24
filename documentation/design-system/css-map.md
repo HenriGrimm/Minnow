@@ -69,7 +69,7 @@
 | `code-change-strip.css` | Unsaved changes |
 | `code-overview.css`, `code-brain-map.css` | Code overview |
 | `preview-panel.css` | Live preview |
-| `branch-picker.css` | [`branch-picker.ts`](../../src/ui/branch-picker.ts) |
+| `branch-picker.css` | Alternate replies on user messages |
 
 ## Apps
 
@@ -84,18 +84,12 @@
 | `experts-hub.css`, `experts-summon.css` | Experts |
 | `issues.css` | Issues app (list/board/detail) |
 
-## Orchestrate
+## Agent activity
 
 | File | Paired logic |
 |------|--------------|
-| `orchestrate-board.css` | [`orchestrate-board.ts`](../../src/ui/orchestrate-board.ts) |
-| `orchestrate-hub.css` | [`orchestrate-hub.ts`](../../src/ui/orchestrate-hub.ts) |
-| `orchestrate-plan-screen.css` | Plan screen |
-| `orchestrate-plan-selector.css` | Plan picker |
-| `plan-progress.css` | Plan progress |
-| `hub.css` | Mode hub |
-| `sub-agent-drawer.css` | Sub-agent drawer |
-| `agent-activity-panel.css` | Agent activity |
+| `sub-agent-drawer.css` | [Sub-agent drawer](../../src/ui/sub-agent-drawer.ts) |
+| `agent-activity-panel.css` | [Agent activity](../../src/ui/agent-activity-panel.ts) |
 
 ## Minnow
 

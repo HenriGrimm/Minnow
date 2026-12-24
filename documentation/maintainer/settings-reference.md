@@ -1,29 +1,8 @@
 # Settings reference
 
-Complete inventory of Minnow settings: where they appear in the UI, what they control, and where they are persisted.
+Where to find Minnow settings and how they persist. For current tool and skill counts, see the [generated inventory](../contributor/architecture-inventory.md).
 
 For storage layout and `config.json` overview, see [Where your data lives](../manual/reference/configuration.md). For the Settings page IA and search catalog, see [`src/ui/settings-catalog.ts`](../../src/ui/settings-catalog.ts).
-
-**Last updated:** 2026-12-15
-
----
-
-## Summary counts
-
-| Item | Count |
-|------|------:|
-| Settings sidebar categories | 6 |
-| Released Settings pages | 31 |
-| Cataloged searchable fields | 241 |
-| Built-in tools (catalog) | 114 |
-| Built-in tools shown in a default build | 106 |
-| Composer modes | 4 |
-| Built-in experts | 6 |
-| Built-in work agents | 7 |
-| Built-in sub-agent types | 8 |
-| Theme families | 8 |
-
----
 
 ## Settings app structure
 
@@ -65,7 +44,7 @@ Model configuration lives in Models: Providers, Routing, Sampler, Thinking, and 
 | Enable notifications | `localStorage` (`notification prefs`) | Master bell toggle |
 | Silence notifications (dropdown) | `minnow.notifications.muted` | Quick mute from menubar bell popover; blocks new alerts until cleared |
 | Chat notifications | notification prefs | Background chat finish/error |
-| Task & sub-agent notifications | notification prefs | Orchestrate board + sub-agent events |
+| Agent notifications | notification prefs | Sub-agent events |
 | Background job notifications | notification prefs | Scheduler, research, memory/skill proposals |
 | Play notification sound | notification prefs | When Minnow is unfocused (Electron: includes alt-tab / minimized) |
 | Sounds in active chat | `minnow.notifications.soundOnActiveChat` | Play cues while watching the chat in Code (no bell alerts) |
@@ -107,7 +86,7 @@ There is no Apps settings page. Every released app (Code, Source Control, Models
 
 Stored primarily in browser `localStorage` (custom token overrides may sync via appearance modules).
 
-**Agent writes (Desktop mode only):** use `get_appearance`, `update_appearance`, and `upload_appearance_asset` — not `update_settings`. Registry keys `appearance.theme.family`, `appearance.theme.mode`, and `appearance.wallpaper` remain readable via `get_settings` but are not writable through the settings agent tools.
+Change appearance in **Settings → Appearance**. Settings tools are read-only.
 
 | Setting | Options / notes |
 |---------|-----------------|
@@ -220,41 +199,11 @@ Read-only token/inference usage (`#/settings/usage`). Distinct from prompt token
 
 Settings UI: **Agents → Rules** — grouped list with per-rule enable switches; add/edit via anchored popover; **Delete group** on extra empty groups ([`src/ui/settings-rules.ts`](../../src/ui/settings-rules.ts), [`src/ui/settings-rules-popover.ts`](../../src/ui/settings-rules-popover.ts), [`removeUserRuleGroup`](../../src/config/user-rules.ts)). A group that still has rules cannot be deleted (message includes the count) so rules are never dropped or remapped. Enabled rules compose into a second system message on parent chat send ([`src/config/user-rules.ts`](../../src/config/user-rules.ts)). Legacy v1 `{ text }` blobs migrate automatically.
 
-### Modes (7 live + persist remaps)
+### Workflow skills
 
-Composer strip: `general` · `build` · `plan` · `debug`
+Use `/ask` for read-only investigation, `/plan` to write a plan under `documentation/plans/`, and `/debug` to diagnose a problem. **Plan granularity** is configured in [Agents and permissions](../../src/ui/settings-agent-center.ts).
 
-Entered elsewhere: `orchestrate` (hub) · `super-plan` (Plan sub-menu) · `onboarding` (first run). Persisted `desktop` and `email` remap to `general`.
-
-Only the four composer modes are listed on the Agents settings page. Internal first-run and board-entry modes remain runtime concerns.
-
-| Per-mode | Notes |
-|----------|-------|
-| Tool policy | Default allow/deny (prompt editor opens from the mode card) |
-| Plan granularity | `large` / `medium` / `small` — `config.planning.granularity` |
-| Super Plan pipeline | Settings → Agents → Super Plan mode (lightbox) — `config.planning.superPlan` |
-
-#### Super Plan (`config.planning.superPlan`)
-
-| Setting | Default | Description |
-|---------|---------|-------------|
-| Review rounds | `2` | Draft/review cycles before Impeccable |
-| Grill question budget | `20` | Target clarifying questions in grill stage |
-| Impeccable | `auto` | `auto` (when UI detected) / `always` / `never` |
-| Research scope | `both` | `web` / `codebase` / `both` for Deep Research stage |
-| Research rounds | `0` (auto) | Explicit cap; `0` uses depth preset or engine auto |
-| Research depth | `auto` | When rounds auto: `quick` (2) / `standard` (3) / `deep` (5) / engine default (8) |
-| Research model | chat default | Optional provider/model override for research stage |
-| Reviewer model | sub-agent default | Optional override for `plan-reviewer` sub-agent |
-| Planner model | chat default | Optional override for draft/finalize chat turns |
-
-Persistence: `config.json` → `planning.superPlan`; client mirror in `localStorage` key `minnow.superPlanMeta`. Loader: [`src/config/super-plan-meta.ts`](../../src/config/super-plan-meta.ts).
-
-### Experts (6 built-in)
-
-`general` · `software-engineer` · `data-analyst` · `creative-writer` · `security-reviewer` · `technical-writer`
-
-Prompt overrides remain under `~/.minnow/prompts/experts/`. User-created experts are supported by the retained implementation, but the **Experts** desktop app (Expert Lab) is release-gated off and experts are not listed on the Agents settings page in this build.
+To build a saved plan, choose **Build here** or [Run factory](../manual/chat/factory.md). Factory uses the chat’s checkout and permission level.
 
 ### Work agents (7 built-in)
 
@@ -281,18 +230,6 @@ Stall, heartbeat, and loop detection are **not** here — see [Watchdog](#watchd
 **Types (10):** `generalPurpose`, `explore`, `researcher`, `shell`, `explorer`, `debugger`, `bug-planner`, `issue-writer`, `plan-reviewer`, `pr-reviewer`
 
 Per type: enabled, max concurrent, max input tokens, context policy, summary schema, allowed/denied tools, sampler, thinking, provider/model. `generalPurpose` (the default type) has no per-type max concurrent and runs up to the global cap; other types keep their per-type limits.
-
-### Autopilot (`config.autopilot`)
-
-| Group | Settings |
-|-------|----------|
-| Board defaults | Execution mode (`manual`/`sequential`/`auto`/`afk`), isolation (`auto`/`off`/`per-task`/`per-wave`), max concurrent tasks |
-| Test & build retries | Per-task test/build attempts, final test attempts, attempt time limit (`attemptWallClockMs`, default 240 min, 5 min–24 h, `0` = off), continue smart-route (`off`/`conservative`/`aggressive`) |
-| Heartbeat & stall | Removed in P8-G. Leftover `autopilot.heartbeatIntervalMs` / `progressStallMs` / `heartbeatDeadMs` keys are stripped on save and are not read |
-| Planner model fallback | Provider + model |
-| Self-heal & provisioning | Max self-heal rounds, infra provision timeout, auto-provision infra, auto-restart stalled tasks, guard `cd` outside worktree |
-
-`selfHealMaxRounds` doubles as the watchdog recovery-attempt cap: it bounds total dispatches per logical task across the tier-1/tier-2 restart chain.
 
 ### Watchdog (`config.json` → `chat`, `sub-agents.json`)
 
@@ -366,20 +303,7 @@ Each agent's own browser (`browser_*` tools) runs on the server; the `user_brows
 
 #### Built-in tools (catalog)
 
-| Category | Tools |
-|----------|-------|
-| **Web** | Web search, Wikipedia, Fetch page, Web RAG |
-| **Utility** | Date & time, Calculate, Read/write clipboard, System info, Ask question, Set chat mode, Create chat with mode, Launch Minnow app, Propose mode switch, Save memory, Recall chat context, Recall turn full |
-| **Files** | List directory, Read file, Read file lines, Save file, Append file, Insert at line, Replace in file, Search in file, Grep, Make directory, Move/rename, Copy file, Delete path, Find files, File metadata |
-| **Git** | Status, Diff, Log, Add, Commit, Checkout |
-| **Code** | Run command, Read command log, List/stop running commands, Start/stop background command, Run JavaScript, Run Python, Repo map, Find symbol, Who calls, Read symbol, Explain symbol |
-| **Agents** | Spawn/cancel/list/get sub-agent status, Board init/update/set autonomy/get state/report, Delegate tasks, Issue add/update/link/get state |
-| **Browser** | Agent's own browser: Navigate, Snapshot, Click, Fill, Press key, Eval, Screenshot, Batch, Tabs, Close. Your browser: Show page, Read page, Act in page |
-| **Brain** | Search, Read page, List pages, Write page, Append log, Ingest source |
-| **LSP** | Get diagnostics, List LSP servers |
-| **Skills** | Load Impeccable context, Run Impeccable |
-
-No catalog entries carry an `appId`. The catalog is 105 built-in tools, all shipped.
+See the [tool registry](../../src/tools/definitions.ts) and [generated inventory](../contributor/architecture-inventory.md). Availability depends on the runtime and the current workflow. See [Tools and permissions](../manual/concepts/tools-and-permissions.md).
 
 ### Skills (`skills.json`)
 
@@ -425,39 +349,9 @@ Google and Microsoft: client ID, client secret (Microsoft: tenant ID). Tokens en
 
 Subsystem probes, grouped errors, and a local log tail. Nothing is sent off-device.
 
-### Orchestration (`config.supervisor`)
+### Legacy data
 
-No Settings page. Board-facing defaults live under Settings → **Autopilot**. Low-level supervisor keys are edited in `config.json` (defaults in [`server/config/validators.js`](../../server/config/validators.js)).
-
-| Setting | Default |
-|---------|---------|
-| `enabled` | `true` |
-| `autoResume` | `true` |
-| `repetitionDetection` | `true` |
-| `llmEscalation` | `true` |
-| `askUserOnBudgetExhausted` | `true` |
-| `stallMs` | `30000` |
-| `maxRetriesPerTask` | `3` |
-| `orchestratorHeartbeatMs` | `90000` |
-| `inProgressNoRunMs` | `45000` |
-| `spawnStuckMs` | `30000` |
-| `parentSilenceAfterToolMs` | `20000` |
-| `subAgentToolSilenceMs` | `60000` |
-| `runRestartCap` | `2` |
-| `spawnCapPerTask` | `3` |
-| `llmEscalationsPerSession` | `10` |
-| `llmEscalationTimeoutMs` | `8000` |
-| `tickIntervalMs` | `5000` |
-| `escalationProviderId` / `escalationModelId` | |
-| `repetition.duplicateToolCallThreshold` | `5` |
-| `repetition.sameErrorThreshold` | `3` |
-| `repetition.maxRestartsPerRun` | `2` |
-
-Legacy `selfHealing` tier1/tier2 in config (superseded by supervisor + autopilot).
-
-### Evals (`~/.minnow/evals/`)
-
-No Settings page. Headless task packs and runs live under `server/evals/` / `~/.minnow/evals/`. In-app model batteries use the **Bench** app, which is release-gated off in this build.
+Configuration readers can retain older supervisor and board fields for compatibility. They are not Factory controls. Historical evaluation records remain on disk; see the [cleanup audit](../contributor/minnow-cleanup-audit.md) for the compatibility boundaries.
 
 ---
 
@@ -486,7 +380,7 @@ Not all exposed in Settings UI:
 | `titles` | Chat title generation model/settings |
 | `goalEval` | /goal loop evaluator model/settings |
 | `activeSetupProfileId` | Active setup bundle |
-| `planning.granularity`, `planning.superPlan` | Plan / Super Plan mode settings |
+| `planning.granularity` | Plan granularity |
 | `workspaceProfiles`, `workspaceProfileAutoApply` | Per-workspace setup profiles |
 
 ---
@@ -567,20 +461,12 @@ Most features require `npm start` for full persistence.
 
 ## Agent settings tools
 
-Desktop and General modes include the **`settings`** tool group (`search_settings`, `get_settings`, `update_settings`).
-
-| Tool | Permission | Notes |
-|------|------------|-------|
-| `search_settings` | `full` | Returns catalog metadata (key, label, type, sensitivity) — never values |
-| `get_settings` | `full` | Server-backed fields from `~/.minnow`; secrets → `[redacted]`; browser fields enriched client-side |
-| `update_settings` | `ask` | Approval strip shows human diff; secret/dangerous fields require `confirmed: true` after approval |
+`search_settings` finds a field by name; `get_settings` reads its value with secrets redacted. The agent can open Settings for the user to make changes. See the [settings tool guidance](../../src/chat/prompts/tool-usage/manage-settings.md).
 
 **Registry:** [`src/settings/field-registry.ts`](../../src/settings/field-registry.ts) maps catalog keys → `config.json`, `tools.json`, `search.json`, etc. Generated server mirror: `server/settings/registry-manifest.json` (`npm run settings-registry:generate` / `prebuild`).
 
 **HTTP API:** `GET /api/settings/catalog`, `POST /api/settings/read`, `POST /api/settings/update` ([`server/settings/middleware.js`](../../server/settings/middleware.js)).
 
 **Client sync:** [`src/settings/client-sync.ts`](../../src/settings/client-sync.ts) applies `clientPatches` (notifications, theme), refreshes settings sections, dispatches `minnow:settings-changed`.
-
-**Prompt:** [`src/chat/prompts/tool-usage/manage-settings.md`](../../src/chat/prompts/tool-usage/manage-settings.md) (gated when `update_settings` is enabled in General/Desktop).
 
 Implementation: [`src/ui/settings-agent-center.ts`](../../src/ui/settings-agent-center.ts).

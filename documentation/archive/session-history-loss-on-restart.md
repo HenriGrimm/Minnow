@@ -233,4 +233,4 @@ Everything else in Phases 1-4 and 6 is implemented and covered by
 [`test/config/sessions-history-loss.test.js`](../../test/config/sessions-history-loss.test.js),
 [`test/state/session-persistence.test.mts`](../../test/state/session-persistence.test.mts),
 [`test/state/lazy-history.test.mts`](../../test/state/lazy-history.test.mts) and
-[`test/chat/archive/collapse-index-drift.test.mts`](../../test/chat/archive/collapse-index-drift.test.mts).
+[`test/chat/archive/collapse-index-drift.test.mts`](https://github.com/HenriGrimm/Minnow/blob/da9dcb0ebccb863a8510cc293e635397ae6114a1/test/chat/archive/collapse-index-drift.test.mts).

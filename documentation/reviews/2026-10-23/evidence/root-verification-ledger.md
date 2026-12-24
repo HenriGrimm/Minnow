@@ -1,5 +1,7 @@
 # Primary reviewer's verification ledger
 
+[Original screenshots, logs and measurements](https://github.com/HenriGrimm/Minnow/tree/3bc3d21bc90eccbbde3eff2e365693c55723a498/documentation/reviews/2026-10-23/evidence) are preserved with the October review in Git.
+
 Baseline: ba2068d1c5353f86287f9a02b665fb7ea0bbac3f. This ledger distinguishes independent checks from section reviewer assertions.
 
 ## Existing checks

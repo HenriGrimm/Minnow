@@ -50,15 +50,12 @@ Legacy values (`light`, `dark`, `system`, pre-rename families like `sage`→`swa
 
 Simplified mode derives full palettes via [`theme-derive.ts`](../../src/appearance/theme-derive.ts). Success is a fixed-hue semantic green (not a copy of accent); warning/folder shift from accent hue; danger comes from the danger seed.
 
-**Agent tools (Electron only):** `get_appearance`, `update_appearance`, `upload_appearance_asset` in [`appearance-tools.ts`](../../src/tools/appearance-tools.ts).
-
 ## Downstream consumers
 
 | Consumer | File |
 |----------|------|
 | CodeMirror | [`codemirror-theme.ts`](../../src/ui/codemirror-theme.ts) |
 | xterm PTY | [`terminal-xterm-theme.ts`](../../src/ui/terminal-xterm-theme.ts) |
-| Research HTML reports | [`server/research/report-theme.js`](../../server/research/report-theme.js) |
 | Settings preview | [`settings-appearance-theme.ts`](../../src/ui/settings-appearance-theme.ts) |
 
 ## Adding or editing a theme
