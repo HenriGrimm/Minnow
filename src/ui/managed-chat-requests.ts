@@ -355,7 +355,8 @@ function syncHostVisibility(view: ChatRequestsView): void {
     markPreviewOccluder(host, 'panel');
   } else {
     unmarkPreviewOccluder(host);
-    if (host.parentElement !== mount) mount.append(host);
+    // Later turns were added below a host that was mounted while it had nothing to show.
+    if (host.parentElement !== mount || !host.hidden && host.nextElementSibling) mount.append(host);
   }
   if (active?.isConnected && document.activeElement === document.body) active.focus({ preventScroll: true });
 }

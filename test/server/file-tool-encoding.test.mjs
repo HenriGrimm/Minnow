@@ -100,3 +100,10 @@ test('a UTF-8 byte-order mark survives an edit, and save_file creates new files 
   assert.doesNotMatch(await call('append_file', { path: 'nested/appended.txt', content: created }), /^Error:/);
   assert.deepEqual(await fs.readFile(file('nested/appended.txt')), Buffer.from(created, 'utf8'));
 });
+
+test('a replace that matches nothing reports an error, so it never counts as an edited file', async () => {
+  await fs.writeFile(file('no-match.txt'), 'first line\n', 'utf8');
+  const result = await call('replace_text_in_file', { path: 'no-match.txt', search: 'not in this file', replace: 'x' });
+  assert.match(result, /^Error: .*no-match\.txt\. No changes written\.$/);
+  assert.equal(await fs.readFile(file('no-match.txt'), 'utf8'), 'first line\n');
+});

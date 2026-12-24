@@ -238,10 +238,13 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
     },
     captureProfile: async ({ target, selection }) => ({
       profileId: 'profile-' + digest(target.chat.id), profileVersion: 1,
-      snapshot: await captureChatProfile(target.chat, target.scope, { adapters: preparationAdapters,
+      // Once a selection holds the thinking choice, the row only echoes the last
+      // turn. Capturing it too would keep "Off" in force after a later change.
+      snapshot: await captureChatProfile(target.profile || selection?.options?.thinkingMode
+        ? { ...target.chat, thinkingMode: undefined } : target.chat, target.scope, { adapters: preparationAdapters,
         workspaceIds: target.currentPolicy.workspaceIds, modelSelection: selection }),
     }),
-    resolveModelSelection: ({ target, selection, input, resolveCliDefaults }) => resolveAgentModelSelection({ target: selection, resolveCliDefaults }, {
+    resolveModelSelection: ({ target, selection, input, resolveCliDefaults }) => resolveAgentModelSelection({ target: selection, resolveCliDefaults, unverifiedThinking: true }, {
       adapters: modelAdapters, workspacePath: target.scope.canonicalKey,
       ...(input.images?.length ? { request: { messages: [{ role: 'user', content: input.images.map(image => ({ type: 'image_url', image_url: { url: image.dataUrl } })) }] } } : {}),
     }),

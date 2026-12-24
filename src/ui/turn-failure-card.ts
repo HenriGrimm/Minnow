@@ -418,7 +418,10 @@ export function syncTurnFailureCard(chat: Chat, mount: HTMLElement, options: { f
     if (focusInside) card.querySelector<HTMLElement>('.chat-turn-failure__title')?.focus({ preventScroll: true });
   }
   // Last transcript row: ahead of an inline requests host, after everything else.
-  const anchor = transcriptRow(mount, '.managed-chat-requests');
+  // Only a host still at the end marks the place. A hidden one is mounted once and
+  // stays behind as later turns are added below it.
+  const requests = transcriptRow(mount, '.managed-chat-requests');
+  const anchor = requests && (!requests.nextElementSibling || requests.nextElementSibling === card && !card.nextElementSibling) ? requests : null;
   if (anchor) { if (card.nextElementSibling !== anchor) anchor.before(card); }
   else if (mount.lastElementChild !== card) mount.append(card);
 }

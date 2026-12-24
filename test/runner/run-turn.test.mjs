@@ -2026,7 +2026,7 @@ describe('P10-C settled incremental persist (MIN-768)', () => {
   );
 
   test(
-    'killing mid-stream keeps the settled prefix and no synthetic partial assistant',
+    'stopping mid-stream keeps the settled prefix and one copy of the text already written',
     { timeout: 20_000 },
     async () => {
       const store = createMemoryTranscriptStore();
@@ -2080,11 +2080,12 @@ describe('P10-C settled incremental persist (MIN-768)', () => {
         persisted.some((m) => m.role === 'tool'),
         'settled tool result must remain',
       );
-      assert.equal(
-        persisted.some((m) => String(m.content).includes(PARTIAL)),
-        false,
-        'synthetic partial assistant must not be persisted',
+      assert.deepEqual(
+        persisted.filter((m) => String(m.content).includes(PARTIAL)).map((m) => [m.role, m.content]),
+        [['assistant', PARTIAL.trim()]],
+        'the reply the user saw must survive the stop, once',
       );
+      assert.equal(persisted.at(-1).content, PARTIAL.trim(), 'the partial reply is the last row');
     },
   );
 

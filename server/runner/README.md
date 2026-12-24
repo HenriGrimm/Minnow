@@ -273,9 +273,10 @@ the first word until the generation finishes.
 `persistNewMessages(..., { from: persistCursor })` then
 `persistCursor = messages.length`. `finally` keeps the same persist as an
 idempotent backstop for abort/throw — the cursor makes it a no-op when nothing
-new landed. Unsettled clones are never appended (no synthetic partial assistant
-row). Stopped/failed presentation of a partial is a chat-caller overlay
-(P10-E / `src/chat/settle-interrupted-turn.ts`), not a runner persist of that clone.
+new landed. Unsettled clones are never appended. A round that ends early (Stop,
+a dropped connection, a stream error) pushes what it streamed as one real
+assistant row and flushes it as settled before the error leaves the loop, so the
+text the user saw stays in the transcript.
 
 **Sub-agent retries** are continue turns (P8-D passes `messages` +
 `seedKind: 'continue'`). They still use `createMemoryTranscriptStore()`, so

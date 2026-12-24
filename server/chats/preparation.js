@@ -663,7 +663,7 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   const catalog = createAgentCatalogContext({ adapters: options.modelAdapters, signal, workspacePath: scope.canonicalKey,
     request: { tools, stream: true, ...(parsed.value.providerId === AGENT_POOL_PROVIDER_ID
       ? { messages: history.map(row => projectUserContent(row, { vision: true })) } : {}) } });
-  const resolved = await resolveAgentModelSelection({ target: parsed.value }, catalog);
+  const resolved = await resolveAgentModelSelection({ target: parsed.value, unverifiedThinking: true }, catalog);
   const inspection = resolved.selection.providerId === AGENT_POOL_PROVIDER_ID ? null : await inspectAgentModel(resolved.selection, catalog);
   let sendCapabilities = resolved.sendCapabilities ?? inspection?.support?.sendCapabilities;
   const model = { providerId: resolved.selection.providerId, id: resolved.selection.modelId,

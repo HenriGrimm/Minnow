@@ -217,8 +217,10 @@ export function createChatCommandService({
       record.captured.delivery.cancellationEpoch !== undefined && record.captured.delivery.cancellationEpoch !== repository.getCancellationEpoch(record.chatId)));
   }
   async function selectionFor(target, caller, input, resolveCliDefaults = true) {
+    // Models with only an on/off switch keep the choice as a thinking mode.
+    const savedThinking = !target.profile?.snapshot?.modelSelection && ['on', 'off'].includes(target.chat.thinkingMode) ? target.chat.thinkingMode : null;
     const options = {
-      ...(target.chat.reasoningEffort ? { reasoningEffort: target.chat.reasoningEffort } : {}),
+      ...(target.chat.reasoningEffort ? { reasoningEffort: target.chat.reasoningEffort } : savedThinking ? { thinkingMode: savedThinking } : {}),
       ...(target.chat.cliFastMode === true ? { fastMode: true } : {}),
     };
     let stored = target.profile?.snapshot?.modelSelection ?? {
@@ -229,9 +231,15 @@ export function createChatCommandService({
       resolveCliDefaults = false;
       stored = { ...stored, options: stored.options?.fastMode ? { fastMode: true } : {} };
     }
-    const resolved = typeof resolveModelSelection === 'function'
-      ? await resolveModelSelection({ target, caller, input, selection: stored, resolveCliDefaults })
-      : await resolveAgentModelSelection({ parentSelection: stored, resolveCliDefaults }, { workspacePath: target.chat.worktreeRoot || target.chat.workspacePath });
+    const resolve = async selection => typeof resolveModelSelection === 'function'
+      ? await resolveModelSelection({ target, caller, input, selection, resolveCliDefaults })
+      : await resolveAgentModelSelection({ parentSelection: selection, resolveCliDefaults }, { workspacePath: target.chat.worktreeRoot || target.chat.workspacePath });
+    const resolved = await resolve(stored).catch(error => {
+      if (!savedThinking || !stored.options?.thinkingMode || error?.code !== 'options_unsupported') throw error;
+      // A switch the server cannot verify for this model must not block the send.
+      const { thinkingMode: _unverified, ...rest } = stored.options;
+      return resolve({ ...stored, options: rest });
+    });
     return checked(validateModelSelection(resolved?.selection ?? resolved));
   }
   const ordinaryPeer = (caller, target) => caller.actor === 'agent' && target.chat.id !== caller.chatId && !target.chat.agentConversation;
