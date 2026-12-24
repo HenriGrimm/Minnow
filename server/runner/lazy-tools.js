@@ -60,6 +60,7 @@ const TOOL_FAMILIES = [
   ['sub-agents & chats', (n) => n.endsWith('_sub_agent') || n === 'list_sub_agents' || n === 'wait' || n.startsWith('chat_') || n === 'agent_capabilities'],
   ['memory', (n) => n.startsWith('memory_') || n === 'manage_brain'],
   ['automations (scheduled and event-triggered runs)', (n) => n.startsWith('automation_')],
+  ['models & providers (add, configure, download, run)', (n) => n.startsWith('provider_') || n.startsWith('model_')],
   ['Minnow docs', (n) => n.startsWith('minnow_docs_')],
   ['fluid (recordings the user showed you)', (n) => n.startsWith('fluid_')],
   ['Minnow settings', (n) => /(_settings|read_diagnostics)$/.test(n) || n === 'launch_minnow_app'],

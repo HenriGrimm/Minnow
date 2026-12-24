@@ -80,6 +80,49 @@ async function run(
   return true;
 }
 
+/** Chats whose copy of several folders includes this worktree; it is removed from the chat instead. */
+function usedByWorkspaceMirror(chats: Chat[], path: string): boolean {
+  return chats.some((chat) => getChatMirrorBinding(chat)?.repos.some((repo) => worktreePathsEqual(repo.path, path)));
+}
+
+/** What removing a worktree does to the chats working in it, for a confirmation. */
+function boundChatsLine(bound: Chat[]): string {
+  if (!bound.length) return '';
+  const names = bound.map((chat) => chat.name || 'Untitled chat');
+  return ` ${bound.length === 1 ? '1 chat uses' : `${bound.length} chats use`} it (${names.slice(0, 3).join(', ')}${names.length > 3 ? ', …' : ''}); ${bound.length === 1 ? 'it returns' : 'they return'} to Local.`;
+}
+
+/** Remove a worktree; only a refusal over uncommitted files offers --force. */
+async function removeWorktreeAskingForce(
+  ctx: SccContext,
+  input: { path: string; cwd?: string; missing: boolean },
+): Promise<GitOpResult> {
+  const attempt = (force: boolean) => runGitUiOp(
+    () => gitWorktreeRemove({
+      path: input.path,
+      cwd: input.cwd,
+      ...(force ? { force: true } : {}),
+      // A missing folder has nothing left to protect, so its leftover lock goes too.
+      ...(input.missing ? { unlock: true } : {}),
+    }),
+    {
+      label: 'Removing worktree…',
+      successMessage: 'Worktree removed',
+      ctx: gitUiCtx(ctx.getCwd(), ctx.getBranch()),
+      // The caller explains refusals with their fix; no second error card.
+      handlesError: () => true,
+    },
+  );
+  const result = await attempt(false);
+  if (result.ok || result.code !== 'dirty') return result;
+  const force = await appConfirm('That worktree has uncommitted or untracked files. Force remove deletes them permanently.', {
+    title: 'Force remove worktree',
+    confirmLabel: 'Force remove',
+    danger: true,
+  });
+  return force ? attempt(true) : result;
+}
+
 /** Row scaffold shared by all three sections. */
 function refRow(options: {
   name: string;
@@ -692,12 +735,12 @@ export function createBranchesView(ctx: SccContext): SccView {
     const protectedBranch = isProtectedBranchName(entry.name);
     const deleteBtn = button({
       icon: 'trash',
-      title: protectedBranch ? 'Protected branch' : entry.worktree ? 'Remove its worktree first' : `Delete ${entry.name}`,
+      title: protectedBranch ? 'Protected branch' : entry.worktree ? `Delete ${entry.name} and its worktree` : `Delete ${entry.name}`,
       variant: 'ghost',
       className: 'scc-btn--danger-hover',
-      onClick: () => void deleteBranch(entry.name, current, trunk),
+      onClick: () => void deleteBranch(entry, current, trunk),
     });
-    deleteBtn.disabled = protectedBranch || entry.worktree;
+    deleteBtn.disabled = protectedBranch;
     actions.appendChild(deleteBtn);
     const deletableRemotes = remotes.filter(canDeleteRemote);
     if (deletableRemotes.length) {
@@ -836,8 +879,56 @@ export function createBranchesView(ctx: SccContext): SccView {
     await ctx.refreshAll();
   }
 
-  async function deleteBranch(name: string, current: string, trunk: string): Promise<void> {
+  /** Confirm deleting a branch with its worktree, then remove the worktree. True once it is gone. */
+  async function removeBranchWorktree(entry: GitBranchTreeEntry, cwd: string | undefined): Promise<boolean> {
+    const { name } = entry;
+    const list = await listWorktrees(cwd);
+    if (!list.ok) {
+      showToast(list.error ?? 'Could not list worktrees', 'error');
+      return false;
+    }
+    const listed = parseWorktreeListPorcelain(list.output ?? '');
+    const worktree = listed.find((wt) => (entry.worktreePath ? worktreePathsEqual(wt.path, entry.worktreePath) : wt.branch === name));
+    if (!worktree) {
+      showToast(`The worktree for ${name} changed. Try again.`, 'error');
+      await ctx.refreshAll();
+      return false;
+    }
+    const { path } = worktree;
+    const principal = getPrincipalWorktree(listed);
+    if ((principal && worktreePathsEqual(path, principal.path)) || panelPathsEqual(path, getWorkspacePath())) {
+      showToast(`${name} is checked out in the project folder. Switch that folder to another branch first.`, 'error');
+      return false;
+    }
+    const bound = chatsBoundToWorktree(path);
+    if (usedByWorkspaceMirror(bound, path)) {
+      showToast(`${name} is part of a chat's copy of several folders. Remove the worktree from that chat first.`, 'error');
+      return false;
+    }
+    const confirmed = await appConfirm(
+      `This deletes both the branch ${name} and its worktree at ${path}.${boundChatsLine(bound)}`,
+      { title: 'Delete branch and worktree', confirmLabel: 'Delete both', danger: true },
+    );
+    if (!confirmed) return false;
+
+    const missing = worktree.prunable === true || (list.missing ?? []).some((other) => worktreePathsEqual(other, path));
+    const result = await removeWorktreeAskingForce(ctx, { path, cwd, missing });
+    if (!result.ok) {
+      if (result.code !== 'dirty') {
+        const issue = describeWorktreeIssue({ path, locked: worktree.locked, lockReason: worktree.lockReason, failure: result });
+        showToast(`${name} and its worktree were kept. ${issue?.message ?? 'Git could not remove the worktree.'}`, 'error');
+      }
+      return false;
+    }
+    const failed = await detachChatsFromRemovedWorktree(bound);
+    if (failed.length) showToast(`Could not return ${failed.join(', ')} to Local. Choose a checkout in the chat.`, 'error');
+    return true;
+  }
+
+  async function deleteBranch(entry: GitBranchTreeEntry, current: string, trunk: string): Promise<void> {
+    const { name } = entry;
     if (isProtectedBranchName(name)) return;
+    const cwd = ctx.getCwd();
 
     if (name === current) {
       if (!trunk || trunk === name) {
@@ -852,6 +943,8 @@ export function createBranchesView(ctx: SccContext): SccView {
       if (!move) return;
       const switched = await checkout(trunk);
       if (!switched) return;
+    } else if (entry.worktree) {
+      if (!await removeBranchWorktree(entry, cwd)) return;
     } else {
       const confirmed = await appConfirm(`Delete branch ${name}?`, {
         title: 'Delete branch',
@@ -861,7 +954,6 @@ export function createBranchesView(ctx: SccContext): SccView {
       if (!confirmed) return;
     }
 
-    const cwd = ctx.getCwd();
     const deleted = await runGitUiOp(
       () => gitDeleteBranch({ branch: name, cwd }),
       { successMessage: `Deleted ${name}`, ctx: gitUiCtx(cwd, ctx.getBranch()), handlesError: isUnmergedBranchDelete },
@@ -870,6 +962,8 @@ export function createBranchesView(ctx: SccContext): SccView {
       await ctx.refreshAll();
       return;
     }
+    // The worktree may already be gone, so the list has to catch up even when the branch stays.
+    if (entry.worktree) await ctx.refreshAll();
     if (!isUnmergedBranchDelete(deleted)) return;
 
     const force = await appConfirm(`${name} has commits that are not merged. Delete it anyway?`, {
@@ -1249,7 +1343,7 @@ export function createWorktreesView(
           }),
         );
       }
-      if (removable && !bound.some(chat => getChatMirrorBinding(chat)?.repos.some(repo => worktreePathsEqual(repo.path, worktree.path)))) {
+      if (removable && !usedByWorkspaceMirror(bound, worktree.path)) {
         if (!missing && ctx.newThreadInCheckout) actions.push(button({
           label: 'New chat here',
           title: 'New chat in this checkout',
@@ -1517,42 +1611,14 @@ export function createWorktreesView(
 
   async function remove(path: string, workspace: string, missing: boolean): Promise<void> {
     const bound = chatsBoundToWorktree(path);
-    const names = bound.map((chat) => chat.name || 'Untitled chat');
-    const chatsLine = bound.length
-      ? ` ${bound.length === 1 ? '1 chat uses' : `${bound.length} chats use`} it (${names.slice(0, 3).join(', ')}${names.length > 3 ? ', …' : ''}); ${bound.length === 1 ? 'it returns' : 'they return'} to Local.`
-      : '';
-    const confirmed = await appConfirm(`Remove the worktree at ${path}?${chatsLine}`, {
+    const confirmed = await appConfirm(`Remove the worktree at ${path}?${boundChatsLine(bound)}`, {
       title: 'Remove worktree',
       confirmLabel: 'Remove',
       danger: true,
     });
     if (!confirmed) return;
 
-    const attempt = (force: boolean) => runGitUiOp(
-      () => gitWorktreeRemove({
-        path,
-        cwd: workspace || undefined,
-        ...(force ? { force: true } : {}),
-        // A missing folder has nothing left to protect, so its leftover lock goes too.
-        ...(missing ? { unlock: true } : {}),
-      }),
-      {
-        label: 'Removing worktree…',
-        successMessage: 'Worktree removed',
-        ctx: gitUiCtx(ctx.getCwd(), ctx.getBranch()),
-        // Refusals land on the row with their fix; only a dirty tree is offered --force here.
-        handlesError: () => true,
-      },
-    );
-    let result = await attempt(false);
-    if (!result.ok && result.code === 'dirty') {
-      const force = await appConfirm('That worktree has uncommitted or untracked files. Force remove deletes them permanently.', {
-        title: 'Force remove worktree',
-        confirmLabel: 'Force remove',
-        danger: true,
-      });
-      if (force) result = await attempt(true);
-    }
+    const result = await removeWorktreeAskingForce(ctx, { path, cwd: workspace || undefined, missing });
     await settleRemoval(path, workspace, bound, result);
   }
 

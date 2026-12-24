@@ -76,7 +76,8 @@ export function leadStateLabel(state: string): string {
   return STATE_LABELS[state] ?? state.replace(/_/g, ' ');
 }
 
-function openChat(chatId: string, requestId?: string): void {
+/** Open a chat the Lead started, at its question when a request is named. */
+export function openLeadChat(chatId: string, requestId?: string): void {
   void (async () => {
     if (!openChatOnPhone(chatId)) await (await import('../os/chat-launch')).launchCodeWithChat(chatId);
     if (requestId) {
@@ -89,7 +90,7 @@ function openChat(chatId: string, requestId?: string): void {
 type RemoteChat = LeadStatus['chats'][number] & { computer: { id: string; name: string; online: boolean } };
 const isRemote = (chat: LeadStatus['chats'][number]): chat is RemoteChat => Boolean(chat.computer);
 
-function chatAnchor(chatId: string, label: string, open = () => openChat(chatId)): HTMLAnchorElement {
+function chatAnchor(chatId: string, label: string, open = () => openLeadChat(chatId)): HTMLAnchorElement {
   const link = document.createElement('a');
   link.href = chatLink(chatId);
   link.textContent = label;
@@ -105,7 +106,7 @@ function requestButton(entry: Pick<LeadUpdateEntry, 'chatId' | 'title' | 'reques
   node.className = 'lead-update__answer';
   node.textContent = request.kind === 'approval' ? 'Review approval' : 'Answer';
   node.setAttribute('aria-label', `${node.textContent} in ${entry.title}`);
-  node.addEventListener('click', event => { event.stopPropagation(); if (open) open(); else openChat(entry.chatId, request.requestId); });
+  node.addEventListener('click', event => { event.stopPropagation(); if (open) open(); else openLeadChat(entry.chatId, request.requestId); });
   return node;
 }
 
@@ -164,7 +165,8 @@ export function createLeadUpdateMessage(chat: Chat, message: UserMessage, histor
 const statusCache = new Map<string, { at: number; status?: LeadStatus; pending?: Promise<LeadStatus | undefined>; again?: ReturnType<typeof setTimeout> }>();
 const STATUS_TTL_MS = 5000;
 
-function cachedLeadStatus(chatId: string, onFresh: () => void): LeadStatus | undefined {
+/** The Lead's status from the server, at most every few seconds; `onFresh` runs when a newer one lands. */
+export function cachedLeadStatus(chatId: string, onFresh: () => void): LeadStatus | undefined {
   const entry = statusCache.get(chatId);
   if (entry && (Date.now() - entry.at < STATUS_TTL_MS || entry.pending)) {
     // Something changed since: read once more when this answer is old enough.
@@ -198,6 +200,15 @@ function leadStrip(chat: Chat, mount: HTMLElement): HTMLElement {
   const counts = summarizeLeadChats(chats, chat.id);
   summary.textContent = leadSummaryText(counts) || 'Ask the Lead to manage issues, review changes or assign work to chats.';
   heading.append(title, summary);
+  if (!document.documentElement.classList.contains('mn-mobile-app')) {
+    const threads = document.createElement('button');
+    threads.type = 'button';
+    threads.className = 'lead-context__threads';
+    threads.textContent = 'Threads';
+    threads.title = 'Show the chats the Lead started beside this one';
+    threads.addEventListener('click', () => { void import('./surfaces/surfaces-column').then(({ openSurface }) => openSurface('threads')); });
+    heading.append(threads);
+  }
   strip.append(heading);
   const needing = chats.filter(child => child.startedByLead === chat.id && leadChildState(child) === 'needs_you');
   if (needing.length) {
@@ -218,7 +229,7 @@ function leadStrip(chat: Chat, mount: HTMLElement): HTMLElement {
         open.type = 'button';
         open.className = 'lead-update__answer';
         open.textContent = 'Open';
-        open.addEventListener('click', () => openChat(child.id));
+        open.addEventListener('click', () => openLeadChat(child.id));
         item.append(open);
       }
       list.append(item);

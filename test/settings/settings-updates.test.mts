@@ -128,3 +128,57 @@ test('Settings lists engines, prevents restart during updates and refreshes inst
   assert.equal(center.isInstalling(), false);
   assert.deepEqual(center.pendingUpdates(), ['llama-cpp:b10000']);
 });
+
+test('Update all installs every available engine and CLI in turn and carries on past a failure', async () => {
+  win = new Window({ url: 'http://localhost' });
+  Object.assign(globalThis, { document: win.document, window: win, HTMLElement: win.HTMLElement });
+  const done = new Set<string>();
+  const posted: string[] = [];
+  let release!: () => void;
+  const row = (kind: string, label: string, extra = {}) => ({ kind, label, installedVersion: done.has(kind) ? '2.0.0' : '1.0.0',
+    latestVersion: '2.0.0', state: done.has(kind) ? 'current' : 'available', ...extra });
+  globalThis.fetch = async (url, init) => {
+    if (init?.method === 'POST') {
+      const kind = String(url).split('/').at(-2)!;
+      posted.push(kind);
+      await new Promise<void>(resolve => { release = resolve; });
+      if (kind === 'claude') return Response.json({ error: 'Finish active Claude Code work before updating.' }, { status: 400 });
+      done.add(kind);
+      return Response.json({ installedVersion: '2.0.0' });
+    }
+    if (String(url).includes('agent-clis')) return Response.json({ checkedAt: 1, items: [
+      row('claude', 'Claude Code', { enabled: true }), row('codex', 'Codex CLI', { enabled: true }), row('cursor', 'Cursor', { enabled: false }),
+    ] });
+    return Response.json({ checkedAt: 1, engines: [row('mlx-lm', 'MLX')] });
+  };
+  const mount = document.createElement('div');
+  document.body.append(mount);
+  const center = createUpdateCenter();
+  renderAppUpdatesSettings(mount, center);
+  const all = Array.from(mount.querySelectorAll('button')).find(el => el.textContent === 'Update all')!;
+  assert.equal(all.hidden, true, 'nothing to update yet');
+  await center.checkComponents();
+  assert.equal(all.hidden, false);
+  assert.equal(all.getAttribute('aria-label'), 'Update all 3 engines and CLIs');
+
+  const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+  all.click();
+  await settle();
+  assert.deepEqual(posted, ['mlx-lm']);
+  assert.equal(all.hidden, true);
+  const claude = mount.querySelector<HTMLButtonElement>('[aria-label="Update Claude Code"]')!;
+  assert.equal(claude.textContent, 'Waiting…');
+  assert.equal(claude.disabled, true);
+  for (const next of ['claude', 'codex']) {
+    release();
+    await settle();
+    assert.equal(posted.at(-1), next);
+    assert.equal(center.isInstalling(), true);
+  }
+  release();
+  await settle();
+  assert.deepEqual(posted, ['mlx-lm', 'claude', 'codex'], 'a CLI not used in Minnow is left alone');
+  assert.equal(center.isInstalling(), false);
+  assert.equal(claude.textContent, 'Try again');
+  assert.match(mount.textContent!, /Finish active Claude Code work/);
+});

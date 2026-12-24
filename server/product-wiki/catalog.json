@@ -169,7 +169,7 @@
         "Code map"
       ],
       "section": "Apps",
-      "hash": "ce395b78201c305296b28d23ae4dfdd7106258bd9d07f55846f61e5a595ae3e1"
+      "hash": "aad043348ee738313f7e6039dfdfe8564efc676deabc8cba97f97e17fc01ab17"
     },
     {
       "path": "documentation/manual/apps/models.md",
@@ -183,12 +183,13 @@
         "Recommended settings for a model family",
         "Update a model engine",
         "Providers and subscriptions",
+        "Ask an agent to set up models",
         "Routing",
         "Model pools",
         "Usage and cost"
       ],
       "section": "Apps",
-      "hash": "ccfbc56fb6313cf7444eb49d75e5aa642a550965e384add64d0f8277ebae6cbc"
+      "hash": "7d212f1d478a029539ea9e6ad88c523aafe6064cff7b9e9b4ad70dbce33ddd93"
     },
     {
       "path": "documentation/manual/apps/issues.md",
@@ -479,7 +480,7 @@
         "Stop using the Lead"
       ],
       "section": "Chat",
-      "hash": "75c38496a5b4f294836969d59798c003c41ef6a1b281d89f72d4be7b2df44a4f"
+      "hash": "23b1d1e018735cfa796d3df42bcf011896966d42b279f3e8b4584bb49c589b5a"
     },
     {
       "path": "documentation/manual/extend/computers.md",
