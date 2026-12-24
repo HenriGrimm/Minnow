@@ -78,6 +78,8 @@ export class ChatContractError extends Error {
     this.statusCode = CHAT_ERROR_HTTP_STATUS[code];
     if (options.path) this.path = options.path;
     this.retryable = options.retryable === true;
+    // Facts for the failure card. They travel with the execution result, not toJSON().
+    if (options.failure) this.failure = options.failure;
   }
 
   toJSON() {

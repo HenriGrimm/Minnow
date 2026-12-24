@@ -199,6 +199,31 @@ describe('agent model selection preflight', () => {
     await assert.rejects(resolveAgentModelSelection({ target: { providerId: 'minnow-library', modelId: 'gguf:repo/model:mmproj.gguf' } }, context), (error) => error.code === 'model_unavailable');
   });
 
+  it('says why a provider or model cannot be used, without the upstream error text', async () => {
+    const attempt = async (listModels, modelId = 'small') => {
+      const { context, adapters } = fixture();
+      adapters.listModels = listModels;
+      const providers = await adapters.listProviders();
+      (providers.providers ?? providers).find((row) => row.id === 'api').label = 'My server';
+      adapters.listProviders = async () => providers;
+      return resolveAgentModelSelection({ target: { providerId: 'api', modelId } }, context).then(() => assert.fail('resolved'), (error) => error);
+    };
+    const revoked = await attempt(async () => { throw Object.assign(new Error('Upstream models HTTP 401: private-secret'), { status: 401 }); });
+    assert.equal(revoked.code, 'model_unavailable');
+    assert.match(revoked.message, /My server didn’t accept your API key/);
+    assert.deepEqual(revoked.failure, { status: 401, providerId: 'api' });
+    const failed = await attempt(async () => { throw Object.assign(new Error('Upstream models HTTP 500: private-secret'), { status: 500 }); });
+    assert.match(failed.message, /HTTP 500/);
+    assert.doesNotMatch(failed.message + revoked.message, /private-secret/);
+    const down = await attempt(async () => ({ data: [], unreachable: true, error: 'fetch failed' }));
+    assert.match(down.message, /Couldn’t reach My server/);
+    assert.equal(down.failure.kind, 'unavailable');
+    const swapped = await attempt(async () => ({ data: [{ id: '/models/new.gguf', type: 'llm' }, { id: 'embed', type: 'embedding' }] }), '/models/old.gguf');
+    assert.match(swapped.message, /no longer offers old\. It now offers new\./);
+    assert.deepEqual(swapped.failure, { code: 'model_not_offered', providerId: 'api', modelId: '/models/old.gguf', offeredModelId: '/models/new.gguf' });
+    assert.equal((await attempt(async () => ({ data: [{ id: 'a' }, { id: 'b' }] }))).failure.offeredModelId, undefined);
+  });
+
   it('honors negative probes and never advertises a synthetic CLI thinking budget', () => {
     const row = { id: 'model', reasoning: { allowed_options: ['low', 'high'] } };
     assert.deepEqual(modelOptionSupport(row, { models: { model: { reasoning: false } } }).reasoningEffort, []);

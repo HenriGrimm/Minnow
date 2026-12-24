@@ -1183,6 +1183,8 @@ function normalizeExecutionFailure(raw) {
   if (time(raw.retryAt)) out.retryAt = raw.retryAt;
   if (id(raw.providerId)) out.providerId = raw.providerId;
   if (id(raw.modelId)) out.modelId = raw.modelId;
+  if (id(raw.offeredModelId)) out.offeredModelId = raw.offeredModelId;
+  for (const key of ['requiredTokens', 'limitTokens']) if (Number.isSafeInteger(raw[key]) && raw[key] > 0) out[key] = raw[key];
   return Object.keys(out).length ? out : undefined;
 }
 
