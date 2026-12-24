@@ -15,7 +15,7 @@
 
 export const PROVIDER_CATALOG_TTL_MS = 60_000;
 
-/** @type {Map<string, { at: number, promise: Promise<unknown> }>} */
+/** @type {Map<string, { at: number, promise: Promise<unknown>, value?: unknown }>} */
 const catalogs = new Map();
 
 /** A catalog that reports an unreachable or signed-out provider is not kept. */
@@ -37,8 +37,14 @@ export async function cachedProviderModels(providerId, options = {}) {
   const entry = { at: now, promise };
   catalogs.set(providerId, entry);
   const drop = () => { if (catalogs.get(providerId) === entry) catalogs.delete(providerId); };
-  promise.then(value => { if (!complete(value)) drop(); }, drop);
+  promise.then(value => { if (complete(value)) entry.value = value; else drop(); }, drop);
   return promise;
+}
+
+/** The last complete catalog, however old, without asking the provider. */
+export function peekProviderModels(providerId) {
+  const value = catalogs.get(providerId)?.value;
+  return Array.isArray(value) ? value : value?.data ?? [];
 }
 
 /** Drop one provider's catalog (or all) after its configuration or credentials change. */

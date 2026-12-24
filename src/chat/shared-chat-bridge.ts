@@ -25,6 +25,8 @@ import { isRenderIdle } from '../boot/render-idle';
 import { scheduleChatFollow } from '../ui/chat-scroll';
 import { syncComposerFromStreamingState } from '../ui/composer-send';
 import { stopGeneration } from './stop-generation';
+import { promptReadDetail } from './llama-runtime-status';
+import { chatRunsLocalModel } from './local-model-chat';
 import { setChatPinned } from '../state/chat-groups';
 import { setChatArchived } from '../state/chat-archive';
 import type { Chat } from '../types';
@@ -267,6 +269,7 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
       });
     }
     const capacity = phase === 'waiting_for_capacity' && !lastDelta && !currentTool ? capacityWaitStatus(frame.live.capacity) : null;
+    state.row.streamStatus.setLocalModel(chatRunsLocalModel(findChatById(frame.chatId)));
     if (capacity) state.row.streamStatus.setPhase('waiting_for_capacity', capacity.label);
     else if (!lastDelta) state.row.streamStatus.setPhase(phase === 'thinking' ? 'thinking' : phase === 'loading_model' ? 'loading_model'
       // Nothing back yet this round: the model is still reading the prompt (and any tool results).
@@ -280,7 +283,8 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
       : progress?.stage === 'preparing'
         ? `Preparing ${progress.fileName || currentTool}${size}`
         : progress?.stage === 'pending' ? `Pending ${currentTool}` : `Running ${currentTool}`;
-    state.row.streamStatus.setRuntimeDetail(currentTool ? detail : capacity?.detail ?? null);
+    state.row.streamStatus.setRuntimeDetail(currentTool ? detail : capacity?.detail
+      ?? (lastDelta || lastThinking ? null : promptReadDetail(frame.live.promptProgress)));
     // A caret alone after a finished sentence reads as "still writing" while the
     // model is really thinking or streaming a tool call.
     syncLiveProseActivity(state.row, lastDelta ? liveProseActivityLabel(frame.live) : null);

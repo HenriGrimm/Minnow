@@ -173,7 +173,7 @@ export async function proxyModels(id, options = {}) {
     if (!res.ok) {
       const text = await res.text();
       const hint = res.status === 404 && hasDoubledV1Segment(url) ? ` ${DOUBLED_V1_HINT}` : '';
-      throw new Error(`Upstream models HTTP ${res.status}: ${text.slice(0, 200)}${hint}`);
+      throw Object.assign(new Error(`Upstream models HTTP ${res.status}: ${text.slice(0, 200)}${hint}`), { status: res.status });
     }
     const json = await res.json();
     let normalized = normalizeModelsResponse(profile.apiKind, json);

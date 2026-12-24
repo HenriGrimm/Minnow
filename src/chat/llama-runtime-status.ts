@@ -40,6 +40,11 @@ export function llamaRuntimeStatusView(
   return EMPTY;
 }
 
+/** "43%" while the prompt is being read, or null when the server reports nothing. */
+export function promptReadDetail(progress: LlamaPromptProgress | null | undefined): string | null {
+  return llamaRuntimeStatusView(progress ? { prompt_progress: progress } : null, false).detail || null;
+}
+
 /** "N tokens" generating status — llama `predicted_n` or the runner's estimate. */
 export function generatedTokensView(count: number): LlamaRuntimeStatusView {
   return {

@@ -901,6 +901,34 @@ test('same-chat replay, edit and deletion update the transcript atomically and r
   assert.deepEqual(received, ['Keep this', 'Original', 'Remove this', 'Original', 'Revised']);
 });
 
+test('a replay keeps the message’s own model unless it is asked to follow a later switch', async t => {
+  const f = await fixture(t);
+  const used = [];
+  f.host(async input => {
+    used.push(input.command.modelSelection.modelId);
+    f.append(input);
+    return { outcome: 'no_report' };
+  });
+  await f.request('/api/chats/chat/commands', { method: 'POST', body: { action: 'send', text: 'Original' } });
+  await f.service.idle('chat');
+  const before = used[0];
+  const { providerId } = f.repository.getChat('chat');
+  const switched = await f.request('/api/chats/chat/configuration', { method: 'PATCH', body: { action: 'configure',
+    selection: { providerId, modelId: 'switched-model' },
+    expectedProfileVersion: f.repository.getLatestProfile('chat').profileVersion, clientRequestId: 'switch-model' } });
+  assert.equal(switched.status, 200, JSON.stringify(switched.body));
+  const replay = async (clientRequestId, extra) => {
+    const response = await f.request('/api/chats/chat/history', { method: 'POST', body: { action: 'replay', index: 0,
+      expectedHistoryDigest: f.repository.getChat('chat').historyDigest, clientRequestId, ...extra } });
+    await f.service.idle('chat');
+    return response;
+  };
+  assert.equal((await replay('same-model')).status, 202);
+  assert.equal((await replay('new-model', { currentModel: true })).status, 202);
+  assert.deepEqual(used, [before, before, 'switched-model']);
+  assert.equal((await replay('bad-flag', { currentModel: 'yes' })).body.error.code, 'invalid_request');
+});
+
 test('same-chat deletion cannot remove an interrupted execution with unresolved effects', async t => {
   const f = await fixture(t);
   f.host(async input => { f.append(input); return { outcome: 'no_report' }; });

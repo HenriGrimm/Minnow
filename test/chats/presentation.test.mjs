@@ -479,6 +479,21 @@ test('an embedded frame subscription omits duplicate project baselines and notic
   assert.equal(received.at(-1).frame.live.lastDelta, 'visible');
 });
 
+test('prompt progress is live only until the round produces output', t => {
+  const f = fixture(t), fence = f.claim();
+  const send = event => f.presentation.onEvent({ chatId: 'chat', executionId: fence.executionId, event });
+  const live = () => f.presentation.frame('chat', { metadata: false, history: false }).live;
+  const progress = { total: 11700, cache: 0, processed: 6200, time_ms: 1 };
+  send({ type: 'round_start', index: 0 });
+  assert.equal(live().promptProgress, undefined);
+  send({ type: 'stream_meta', runtime: { prompt_progress: progress } });
+  assert.deepEqual(live().promptProgress, progress);
+  send({ type: 'delta', text: 'Hi' });
+  assert.equal(live().promptProgress, undefined);
+  send({ type: 'round_start', index: 1 });
+  assert.equal(live().promptProgress, undefined);
+});
+
 test('context ticks reach mounted viewers without writing activity, replaying history or leaking between rounds', t => {
   const f = fixture(t), fence = f.claim();
   const send = event => f.presentation.onEvent({ chatId: 'chat', executionId: fence.executionId, event });

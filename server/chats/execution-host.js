@@ -427,6 +427,7 @@ export function createServerChatExecutionHost({
           return { ...crash(recoveryError ?? error, { code: 'recovery_required', recoveryRequired: true }), timings: timings.report };
         }
         return { ...crash(error, { code: error?.code ?? 'internal_error',
+          ...(error instanceof ChatContractError ? error.failure : {}),
           ...(error?.waitingForHost === true ? { waitingForHost: true, requiredCapabilities: error.requiredCapabilities ?? [] } : {}),
           ...(signal?.aborted ? { stopped: true } : {}) }), timings: timings.report };
       } finally {

@@ -268,7 +268,7 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
         presentation.changed(receipt.chatId); send(202, { receipt }); return;
       }
       if (operation === 'history' && req.method === 'POST' && !requestId) {
-        const body = await readBody(req); fields(body, ['action', 'index', 'expectedHistoryDigest', 'clientRequestId', 'message', 'text']);
+        const body = await readBody(req); fields(body, ['action', 'index', 'expectedHistoryDigest', 'clientRequestId', 'message', 'text', 'currentModel']);
         const receipt = await service.rewriteHistory(caller, { ...body, chatId });
         presentation.changed(chatId); send(receipt.commandId ? 202 : 200, snapshot(receipt)); return;
       }

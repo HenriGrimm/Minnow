@@ -200,6 +200,12 @@ test('failed executions project structured refusal facts for recovery and keep t
   const shell = normalizeChatRow({ id: 'child', history: [], agentExecution: execution }).agentExecution;
   assert.deepEqual(shell.failure, execution.failure);
   assert.equal(shell.error, execution.error);
+  const sizes = { code: 'context_too_small', offeredModelId: 'other', requiredTokens: 11636, limitTokens: 8192 };
+  const small = f.claim('small');
+  f.repository.updateExecution('small', { status: 'failed', result: { outcome: 'crashed', error: 'context budget exceeded', failure: sizes } }, { fence: small });
+  const smallExecution = f.repository.getActivity('child').agentExecution;
+  assert.deepEqual(smallExecution.failure, sizes);
+  assert.deepEqual(normalizeChatRow({ id: 'child', history: [], agentExecution: smallExecution }).agentExecution.failure, sizes);
   assert.equal(normalizeChatRow({ id: 'child', history: [], agentExecution: { ...execution, failure: { kind: 'bogus', resetAt: -1, code: 'has spaces' } } })
     .agentExecution.failure, undefined);
 });

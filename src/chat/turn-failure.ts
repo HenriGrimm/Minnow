@@ -1,4 +1,5 @@
 import { ANTIGRAVITY_CLI_ID, CLAUDE_CODE_CLI_ID, CODEX_CLI_ID, CURSOR_AGENT_CLI_ID } from '../models/runtime-ids.mjs';
+import { LOCAL_SERVE_PROVIDER_IDS } from '../models/engine-ids.mjs';
 import type { ChatExecutionFailure } from '../../server/chats/activity';
 import type { AgentCliKind } from '../models/agent-clis';
 
@@ -25,6 +26,8 @@ export interface TurnFailureInput {
   providerId?: string | null;
   /** Human name for that provider or model, when the caller knows one. */
   providerLabel?: string | null;
+  /** The user runs this model server themselves, so its settings are theirs to change. */
+  ownServer?: boolean;
   now?: number;
 }
 
@@ -49,6 +52,9 @@ const CLI_KINDS: Record<string, { kind: AgentCliKind; label: string }> = {
   [ANTIGRAVITY_CLI_ID]: { kind: 'antigravity', label: 'Antigravity' },
 };
 
+/** Models Minnow loads itself; their context is a load setting. */
+const MINNOW_SERVE_IDS = new Set<string>([...LOCAL_SERVE_PROVIDER_IDS, 'minnow-library']);
+
 const AUTH_RE = /unauthori[sz]ed|unauthenticated|not (?:logged|signed) in|log ?in required|login required|please (?:log|sign) ?in|(?:session|token|credentials?|login) (?:has )?expired|authentication[ _](?:failed|required|error)|invalid (?:api[ _-]?key|x-api-key|token|credentials?)|incorrect api key|\bHTTP 40[13]\b|\(auth\)|\b401\b/i;
 const USAGE_RE = /out of usage|usage limit|hit your (?:usage |session |weekly )?limit|quota exceeded|exceeded your current quota|insufficient[_ ](?:quota|credits?)|out of credits|credit balance is too low|billing hard limit|spend(?:ing)? limit|plan limit reached|upgrade your plan|HTTP 402|payment required/i;
 /** Pay-as-you-go accounts run dry; that never resets on a timer. */
@@ -56,8 +62,28 @@ const BILLING_RE = /insufficient[_ ](?:balance|credits?|funds)|out of credits|no
 const RATE_RE = /rate.?limit|too many requests|\bHTTP 429\b|\b429\b|overloaded|server is busy|capacity/i;
 const UNREACHABLE_RE = /ECONNREFUSED|ECONNRESET|ENOTFOUND|EHOSTUNREACH|ETIMEDOUT|fetch failed|network ?error|socket hang up|could not (?:reach|connect)|connection (?:refused|reset|closed)|provider (?:is )?unreachable|\bHTTP 50[0234]\b|\bHTTP 529\b|endpoint.*unavailable|temporarily unavailable/i;
 const MODEL_RE = /model[^.]{0,60}(?:not found|not available|unavailable|does not exist|not supported|isn'?t supported)|unknown model|no such model|model_not_found|HTTP 400 \(bad request \/ model not found\)|no models? (?:loaded|available)/i;
-const CONTEXT_RE = /context (?:length|window|budget)|maximum context|too many tokens|prompt is too long|input is too long|reduce the length|context_length_exceeded|exceeds? the (?:model'?s )?(?:context|token) limit/i;
+const CONTEXT_RE = /context (?:length|window|budget|size)|maximum context|too many tokens|prompt is too long|input is too long|reduce the length|context_length_exceeded|exceeds? the (?:model'?s )?(?:context|token) limit/i;
 const TIMEOUT_RE = /\btimed? ?out\b|timeout|deadline exceeded/i;
+
+/** Local file paths make long model ids; the file name is what the user knows it by. */
+function modelName(id: string): string {
+  return (id.split(/[\\/]/).at(-1) ?? id).replace(/\.gguf$/i, '');
+}
+
+const CONTEXT_SIZES = [16_384, 32_768, 65_536, 131_072, 262_144, 524_288, 1_048_576];
+
+/** A window with room for the message and some conversation after it. */
+function roomierContext(requiredTokens: number): number {
+  return CONTEXT_SIZES.find(size => size >= requiredTokens * 1.5) ?? Math.ceil(requiredTokens * 1.5);
+}
+
+function contextAdvice(providerId: string, ownServer: boolean, requiredTokens: number): string {
+  if (!ownServer) return 'Switch to a model with a larger context window below, then retry.';
+  const size = roomierContext(requiredTokens);
+  const amount = size.toLocaleString('en-US');
+  if (MINNOW_SERVE_IDS.has(providerId)) return `If the model supports it, load it in Models with a context of at least ${amount} tokens. Otherwise switch to another model below. Then retry.`;
+  return `If the model supports it, restart its server with a context of at least ${amount} tokens (-c ${size} in llama-server). Otherwise switch to another model below. Then retry.`;
+}
 
 const KEEP = 'Your message and any finished work are kept.';
 
@@ -104,6 +130,18 @@ export function classifyTurnFailure(input: TurnFailureInput): TurnFailureView {
   const detail = cleanDetail(message) || undefined;
   const status = failure.status;
   const availableAt = failure.resetAt ?? failure.retryAt;
+
+  if (failure.code === 'model_not_offered') {
+    const wanted = failure.modelId ? modelName(failure.modelId) : 'the model this chat uses';
+    const offered = failure.offeredModelId ? modelName(failure.offeredModelId) : '';
+    return {
+      kind: 'model_unavailable',
+      title: `${name || 'The provider'} no longer offers ${wanted}`,
+      body: offered
+        ? `It now offers ${offered}. Pick that model below, then retry. ${KEEP}`
+        : `Load that model again or pick another one below, then retry. ${KEEP}`,
+    };
+  }
 
   const quota = failure.kind === 'quota' || failure.quotaExceeded === true || (!failure.kind && USAGE_RE.test(message));
   if (quota && !cli && (status === 402 || BILLING_RE.test(message))) {
@@ -174,6 +212,23 @@ export function classifyTurnFailure(input: TurnFailureInput): TurnFailureView {
         : `Make sure the provider is running and reachable, then retry. ${KEEP}`,
       detail,
       ...(cli ? {} : { settings: 'providers' as const }),
+    };
+  }
+
+  if (failure.requiredTokens && failure.limitTokens && (failure.code === 'context_too_small' || failure.code === 'message_too_large')) {
+    const need = (Math.ceil(failure.requiredTokens / 100) * 100).toLocaleString('en-US');
+    const limit = failure.limitTokens.toLocaleString('en-US');
+    const advice = contextAdvice(providerId, input.ownServer === true, failure.requiredTokens);
+    return failure.code === 'context_too_small' ? {
+      kind: 'context_limit',
+      title: 'This model’s context is too small for Minnow',
+      body: `Minnow’s instructions, its tools and your message need about ${need} tokens, but this model is running with ${limit}. A new chat won’t help. ${advice}`,
+      detail,
+    } : {
+      kind: 'context_limit',
+      title: 'Your message is too long for this model',
+      body: `It needs about ${need} tokens together with Minnow’s instructions and tools, but this model is running with ${limit}. Shorten the message or attach less, or give the model more room. ${advice}`,
+      detail,
     };
   }
 

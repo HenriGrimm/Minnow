@@ -13,6 +13,7 @@ import {
 import {
   resolveOpenCodeZenUpstreamUrl,
 } from '../providers/opencode-zen.js';
+import { peekProviderModels } from '../providers/catalog-cache.js';
 import { sanitizeCompletionBodyForProvider } from '../providers/sanitize-completion-body.js';
 import {
   buildCandidateRequestBody,
@@ -140,6 +141,16 @@ function prepareUpstreamRequestBody(requestBody, profile, modelId, resolvedApi, 
         if (parsed.stream === true) withTelemetry.return_progress = true;
         body = Buffer.from(JSON.stringify(withTelemetry), 'utf8');
       }
+    } catch {
+    }
+  }
+
+  // The user's own llama-server reports how far it has read the prompt too. Only
+  // servers that name themselves are asked; others may refuse an unknown field.
+  if (peekProviderModels(providerId ?? profile.id).some((row) => row?.id === modelId && row.owned_by === 'llamacpp')) {
+    try {
+      const parsed = JSON.parse(body.toString('utf8'));
+      if (parsed?.stream === true) body = Buffer.from(JSON.stringify({ ...parsed, return_progress: true }), 'utf8');
     } catch {
     }
   }

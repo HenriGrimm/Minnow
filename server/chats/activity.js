@@ -9,6 +9,7 @@ function selection(value) {
 }
 const FAILURE_KINDS = new Set(['quota', 'rate_limit', 'unavailable']);
 const safeId = value => typeof value === 'string' && value.length > 0 && value.length <= 512 ? value : undefined;
+const tokenCount = value => Number.isSafeInteger(value) && value > 0 ? value : undefined;
 const futureTime = value => Number.isFinite(value) && value > 0 && value <= 8.64e15 ? value : undefined;
 
 /** Structured refusal facts for recovery UI; vendor prose stays in the sanitized `error` line. */
@@ -25,6 +26,9 @@ function failureFacts(row) {
     ...(futureTime(row.retry_at) ? { retryAt: row.retry_at } : {}),
     ...(safeId(row.provider_id) ? { providerId: row.provider_id } : {}),
     ...(safeId(row.model_id) ? { modelId: row.model_id } : {}),
+    ...(safeId(row.offered_model_id) ? { offeredModelId: row.offered_model_id } : {}),
+    ...(tokenCount(row.required_tokens) ? { requiredTokens: row.required_tokens } : {}),
+    ...(tokenCount(row.limit_tokens) ? { limitTokens: row.limit_tokens } : {}),
   };
   return Object.keys(facts).length ? facts : undefined;
 }
@@ -56,6 +60,8 @@ export function readChatActivity(db, chatId) {
     json_extract(result_json,'$.failure.kind') AS kind, json_extract(result_json,'$.failure.resetAt') AS reset_at, json_extract(result_json,'$.failure.retryAt') AS retry_at,
     json_extract(result_json,'$.failure.status') AS http_status, json_extract(result_json,'$.failure.code') AS code,
     json_extract(result_json,'$.failure.providerId') AS provider_id, json_extract(result_json,'$.failure.modelId') AS model_id,
+    json_extract(result_json,'$.failure.offeredModelId') AS offered_model_id,
+    json_extract(result_json,'$.failure.requiredTokens') AS required_tokens, json_extract(result_json,'$.failure.limitTokens') AS limit_tokens,
     json_extract(result_json,'$.quotaExceeded') AS quota, json_extract(result_json,'$.providerUnreachable') AS unreachable
     FROM chat_executions WHERE execution_id=?`).get(execution.execution_id) : null;
   const error = outcome?.message;

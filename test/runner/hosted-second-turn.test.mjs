@@ -192,4 +192,27 @@ describe('runTurn hosted llama.cpp second turn', () => {
     assert.match(String(result.error), /context budget exceeded/);
     assert.equal(posts, 0);
   });
+
+  test('a prompt that cannot fit reports whether the instructions or the message is too large', async () => {
+    const run = (systemPrompt, messages) => runTurn({
+      chatId: CHAT_UUID, seed: '', seedKind: 'continue', systemPrompt, messages, tools: [],
+      model: { providerId: 'local-fake', id: 'qwen' },
+      limits: { modelContextLimit: 8192, contextBudget: { enforcementPolicy: 'slide' } },
+      ...chatTurn,
+      deps: stubDeps({ postChatCompletions: async () => { throw new Error('should not send'); } }),
+    });
+    const words = (count) => 'word '.repeat(count);
+    const hello = { role: 'user', content: 'Hello' };
+    const instructions = await run(words(12_000), [hello]);
+    assert.equal(instructions.failure.code, 'context_too_small');
+    assert.equal(instructions.failure.limitTokens, 8192);
+    assert.ok(instructions.failure.requiredTokens > 8192);
+    const message = await run(words(100), [{ role: 'user', content: words(12_000) }]);
+    assert.equal(message.failure.code, 'message_too_large');
+    // Only the history is too long here, so a new chat does help.
+    const history = await run(words(100), [{ role: 'user', content: words(6000) },
+      { role: 'assistant', content: words(6000) }, hello]);
+    assert.equal(history.outcome, 'crashed');
+    assert.equal(history.failure, undefined);
+  });
 });
