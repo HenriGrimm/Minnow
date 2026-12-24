@@ -5,6 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ensureMinnowLayout } from '../../server/config/home.js';
@@ -59,12 +60,20 @@ describe('background exit notices', () => {
   });
 
   it('records a crash that happens after the watch window', async () => {
+    // The crash waits for a file, not a timer: a slow machine can take longer to start the command.
+    const dir = await fs.mkdtemp(path.join(homeDir, 'late-crash-'));
+    const script = path.join(dir, 'crash.cjs');
+    await fs.writeFile(script, `setInterval(() => {
+      if (!require('node:fs').existsSync(__dirname + '/crash-now')) return;
+      console.error('late crash'); process.exit(2);
+    }, 20);`);
     const started = await createBackgroundRun({
-      command: 'node -e "setTimeout(() => { console.error(\'late crash\'); process.exit(2) }, 400)"',
+      command: `node "${script}"`,
       cwd: repoRoot, shell: true, source: 'agent', chatId: 'chat-late', logSubdir: 'terminal',
     });
     const watched = await watchBackgroundStart(started.runId);
     assert.equal(watched.failure, null);
+    await fs.writeFile(path.join(dir, 'crash-now'), '');
     await until(() => getRun(started.runId)?.finished);
     const notices = takeBackgroundExitNotices('chat-late');
     assert.equal(notices.length, 1);
