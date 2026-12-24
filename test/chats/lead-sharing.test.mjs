@@ -5,10 +5,11 @@ import path from 'node:path';
 import { test, before, after } from 'node:test';
 import { createProductionRuntimeTestEnvironment } from './production-runtime-fixture.mjs';
 
-let environment, tools, exchange;
+let environment, tools, exchange, pathKey;
 before(async () => {
   environment = await createProductionRuntimeTestEnvironment();
   tools = await import('../../server/chats/tools.js');
+  ({ normalizeWorkspacePathKey: pathKey } = await import('../../server/workspace/safe-path.js'));
   exchange = await import('../../server/computers/lead-exchange.js');
 });
 after(async () => { await environment?.dispose(); });
@@ -27,6 +28,9 @@ const until = async (check, label, ms = 10_000) => {
 };
 const TOOLS = ['chat_create', 'chat_list', 'chat_send', 'chat_read', 'chat_wait', 'chat_stop', 'ask_question'];
 
+/** Windows gives one folder several spellings: slashes, case and short names. */
+const sameFolder = (a, b) => pathKey(a) === pathKey(b);
+
 /** Two real runtimes. The laptop connected to the studio, so only the laptop can start a request. */
 async function pair(t, { laptop = () => 'Done.', studio = () => 'Done.', chats = { first: {}, second: {} }, level = 'full', worker = 'b' } = {}) {
   const wire = { up: true }, sides = {}, renamed = {};
@@ -34,7 +38,7 @@ async function pair(t, { laptop = () => 'Done.', studio = () => 'Done.', chats =
     const host = {
       self: () => ({ id, name }), onChange() {},
       listProjects: async () => sides[id] ? [{ path: sides[id].workspace, name: 'app', remote: KEY }] : [],
-      keyFor: async workspace => workspace === sides[id]?.workspace ? KEY : '',
+      keyFor: async workspace => sides[id] && sameFolder(workspace, sides[id].workspace) ? KEY : '',
       nameFor: async other => renamed[`${id}>${other}`] ?? '',
       canReach: async other => id === LAPTOP && other === STUDIO, isGuest: other => id === STUDIO && other === LAPTOP,
       listReachable: async () => id === LAPTOP ? [STUDIO] : [],

@@ -30,7 +30,7 @@ import { agentMarkStateFromLabel, fillProducerLogo, type AgentMarkState } from '
 import { chatGitState, initSidebarGitState, isChatWorkFinished, subscribeSidebarGitState, syncChatGitState } from './sidebar-git-state';
 import { automationSidebarRows, takeAutomationsGroup } from './sidebar-automations';
 import { syncSidebarNeedsYou } from './sidebar-needs-you';
-import { getComputers, subscribeComputers } from '../api/computers';
+import { getComputers, subscribeSharedLeads } from '../api/computers';
 import { continueOnItems } from './computers/move-chat';
 import { leadElsewhereFor, openChatElsewhere, sharedChatsOf } from './computers/shared-lead';
 import { computersNeedingYou, takeComputersSection } from './computers/sidebar-computers';
@@ -876,7 +876,7 @@ export function initChatSidebarInteractions(): void {
   // Fresh git facts repaint the chat rows.
   subscribeSidebarGitState(scheduleRenderSidebar);
   setLeadChatsElsewhere(sharedChatsOf);
-  subscribeComputers(scheduleRenderSidebar);
+  subscribeSharedLeads(scheduleRenderSidebar);
   initSidebarGitState({ others: deck.otherListedWorkspaces, subscribe: deck.subscribeWorkspacePreferences });
 }
 

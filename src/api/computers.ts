@@ -174,8 +174,13 @@ function onVisibility(): void {
   else clearTimeout(timer);
 }
 
-/** Follow the list while the page is visible. Other devices' pages only hear where the Leads are. */
+/** Follow the list while the page is visible. Only this computer's own pages have one. */
 export function subscribeComputers(listener: () => void): () => void {
+  return hasHostSessionToken() ? subscribeSharedLeads(listener) : () => {};
+}
+
+/** Like {@link subscribeComputers}, and other devices' pages hear where the Leads are. */
+export function subscribeSharedLeads(listener: () => void): () => void {
   if (!listeners.size) document.addEventListener('visibilitychange', onVisibility);
   listeners.add(listener);
   void refreshComputers();
