@@ -423,12 +423,14 @@ test('owned setup process confirms shutdown before Stop returns and cannot write
   const marker = path.join(root, 'late.txt'), controller = new AbortController();
   let child;
   let notify;
-  const spawned = new Promise(resolve => { notify = resolve; });
+  const ignoringStop = new Promise(resolve => { notify = resolve; });
   try {
+    // Stop only once the process ignores SIGTERM, so it has to be forced. The late write is
+    // well past the 3 s grace: during the grace the process is still allowed to work.
     const pending = runWorktreeSetupProcess(process.execPath, ['-e',
-      `process.on('SIGTERM',()=>{});setTimeout(()=>require('node:fs').writeFileSync(${JSON.stringify(marker)},'late'),2000);setInterval(()=>{},1000)`],
-    { cwd: root, signal: controller.signal, onSpawn: value => { child = value; notify(); } });
-    await spawned; controller.abort(new DOMException('Stopped', 'AbortError'));
+      `process.on('SIGTERM',()=>{});setTimeout(()=>require('node:fs').writeFileSync(${JSON.stringify(marker)},'late'),30000);setInterval(()=>{},1000);console.log('ready')`],
+    { cwd: root, signal: controller.signal, onSpawn: value => { child = value; }, onStdout: text => { if (text.includes('ready')) notify(); } });
+    await Promise.race([ignoringStop, pending]); controller.abort(new DOMException('Stopped', 'AbortError'));
     await assert.rejects(pending);
     assert.ok(child.exitCode !== null || child.signalCode !== null, 'owned process must confirm exit');
     await assert.rejects(fs.access(marker));
