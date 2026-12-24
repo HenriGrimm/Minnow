@@ -232,6 +232,26 @@ test('only the person can make a chat the workspace Lead, and only one per proje
   assert.equal(f.runtime.leads.getLeadRole('peer'), null);
 });
 
+test('the Lead keeps no todo list, while the chats beside it still do', { timeout: 20000 }, async t => {
+  const offered = {};
+  const f = await environment.fixture(t, { install, loadSkill, toolNames: ['todo_write', 'read_file'],
+    respond(body) {
+      const who = lastUser(body).includes('Lead turn') ? 'lead' : 'peer';
+      if (toolOutputs(body).length) return 'Done.';
+      offered[who] = (body.tools ?? []).map(row => row.function.name);
+      return [tool('todo_write', { todos: [{ text: 'Step', status: 'in_progress' }] }, who + '-todos')];
+    },
+  });
+  await f.request('/api/chats/coordinator/lead', { clientRequestId: 'make-lead' });
+  await f.request('/api/chats/coordinator/commands', { action: 'send', text: 'Lead turn', clientRequestId: 'lead' });
+  await f.request('/api/chats/peer/commands', { action: 'send', text: 'Peer turn', clientRequestId: 'peer' });
+  await f.runtime.service.idle();
+  assert.ok(offered.lead.includes('read_file') && !offered.lead.includes('todo_write'));
+  assert.ok(offered.peer.includes('todo_write'));
+  assert.ok(!f.repository.getChat('coordinator').todos?.length, 'a guessed call saves nothing');
+  assert.equal(f.repository.getChat('peer').todos.length, 1);
+});
+
 for (const level of ['manual', 'auto', 'full']) test(`the Lead (${level}) starts a chat, is woken when it finishes and follows up without asking again`, { timeout: 30000 }, async t => {
   let childId;
   const vision = level === 'full';

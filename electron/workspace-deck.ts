@@ -3,7 +3,7 @@ export type WorkspaceAction = {
   path?: string;
   before?: string;
   app?: string;
-  task?: 'lead' | 'chat';
+  task?: 'lead' | 'chat' | 'folder';
   restore?: boolean;
 };
 export interface WorkspaceSnapshot { paths: string[]; active: string; restore: boolean }

@@ -18,7 +18,7 @@ Drag projects to reorder them. Right-click a workspace header or tab to change i
 ## Make a workspace from several folders
 
 - **New workspace:** in the workspace picker, choose **New workspace**, give it a name and use **Add folder…** for each folder. The first folder you add is the main folder. To change that, choose another folder's **Make main** button before you create the workspace. Leave the list empty to start with a new folder in your projects folder.
-- **Add to an open workspace:** open the workspace menu at the top of the sidebar and choose **Add folder…**, or use **Add folder to workspace…** in the command palette.
+- **Add to an open workspace:** open the workspace menu at the top of the sidebar, or a project's **…** menu in the project list, and choose **Add folder…**. You can also use **Add folder to workspace…** in the command palette.
 - **Drop a folder:** drop a folder from your file manager onto the file tree and choose **Add to workspace**. **Copy here** copies it into the workspace instead.
 - **When an agent needs a folder:** if a chat asks to edit a file outside the workspace, the approval card can offer **Add api to workspace…**. Adding it lets that edit go ahead. A command outside the workspace still needs its own answer.
 

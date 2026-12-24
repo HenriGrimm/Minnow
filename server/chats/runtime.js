@@ -336,6 +336,7 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
               workspaceRoot: prepared.cwd, approvalGranted: toolContext?.approvalGranted === true });
           } });
         }
+        if (name === 'todo_write' && leads.getLeadRole(command.chatId)) return { content: 'Error: the Lead keeps no todo list. Track work in Issues.' };
         if (name === 'todo_write' || name === 'propose_mode_switch') return executeConversationTool(name, args, {
           repository, requests, execution, fence, prepared, signal, toolCallId: toolContext?.toolCallId,
           currentPolicy: policy, onChange: chatId => presentation.changed(chatId), onStatus: event => service.notifyExecution(event),

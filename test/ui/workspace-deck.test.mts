@@ -155,6 +155,12 @@ test('Integrated lists only open projects, keeps archive separate and changes la
     list.querySelectorAll<HTMLButtonElement>('.ws-title')[1].click();
     assert.equal(actions.at(-1).path,paths[1]);
     assert.equal(actions.at(-1).app,'code');
+    // Any listed project takes a folder from its own menu, not only the one on screen.
+    Object.assign(win.HTMLElement.prototype, { showPopover() {}, hidePopover() {} });
+    list.querySelectorAll<HTMLButtonElement>('[aria-label^="Workspace actions for"]')[1].click();
+    [...document.querySelectorAll<HTMLButtonElement>('.ws-menu button')].find(row => row.textContent === 'Add folder…')!.click();
+    assert.deepEqual(actions.at(-1), { kind: 'activate', path: paths[1], task: 'folder', app: 'code' });
+    document.querySelector('.ws-menu')!.remove();
     const working = chats[4]!; // Still running after the ordering check above.
     const foldFirst = () => list.querySelector<HTMLButtonElement>('.ws-heading [aria-expanded]')!.click();
     foldFirst();

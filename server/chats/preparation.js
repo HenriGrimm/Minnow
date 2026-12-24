@@ -655,7 +655,12 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   }
   tools = tools.filter(({ function: { name } }) => name === 'chat_answer' ? answering : leadNames.has(name) ? managing
     : policy.turnClamp !== 'lead' || !LEAD_HIDDEN.has(name) && (name !== 'chat_create' || isHumanTurn(command)));
-  if (chat.lead) prepareLeadAssignments(tools);
+  if (chat.lead) {
+    // The Lead tracks work in Issues and chats, on every turn it takes. Only its own
+    // list changes: turning the policy off would take todos from the chats it starts.
+    tools = tools.filter(tool => tool.function.name !== 'todo_write');
+    prepareLeadAssignments(tools);
+  }
   if (turn?.uiDesigner?.active) {
     tools = live.composer.applyUiDesignerToolFilter(tools, turn.uiDesigner)
       .filter(tool => !live.composer.assertUiDesignerToolAllowed(tool.function.name, turn.uiDesigner.mode));
