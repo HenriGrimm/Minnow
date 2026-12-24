@@ -726,6 +726,8 @@ carry a character count and optionally a bounded save basename. Settings → Mod
 stores suggested follow-up routing in `utilityModel.followups` (`chat` by default, `utility`
 for a configured utility binding only, or `off`). Automatic titles have a separate switch.
 
+**Setup connections and chat model lists:** Setup's Cloud API step probes the draft (`POST /api/providers/connection/test`) and saves the provider and key only after it passes; a key saved by an earlier setup is checked again before it reads as connected. OpenRouter lists models without a key, so the probe also asks `/api/v1/key`. Catalog rows with no `type` are classified from output modalities or the model name (`src/lib/non-chat-model.mjs`); embedding, image, video, speech and moderation models get `typeInferred: true` and stay out of chat pickers, but a chat already bound to one still runs. The **Default for new chats** label in Models → Providers follows `default-model.json`, not `activeProviderId`.
+
 **Efficient coding loop:** shared tool guidance favors focused reads, independent-call batching, and coherent multi-file patches. Builders check affected behavior after a coherent edit; per-task Testers run the Test spec plus risk-proportionate checks. The final integration ladder still runs the full checks. Explicit required tests are never skipped.
 
 Coding agents use shared advisory investigation checkpoints after six calls and then every 12 evidence-gathering calls. Changed probe arguments do not evade the count. A successful edit or user answer resets it. The checkpoints never abort a turn or prevent an edit; builders can continue working or report a genuine blocker. Read-only reviewers/testers are unaffected. The reminder interval is overridable through `TurnLimits`.

@@ -1,4 +1,5 @@
 import '../styles/model-routing-form.css';
+import { createSettingsSwitch } from './settings-switch';
 import { iconHtml, type IconName } from './icon';
 import { loadModelChoices, type ModelChoice } from '../models/model-choices';
 import { decodeModelSelectKey, encodeModelSelectKey } from '../lib/model-select-key';
@@ -6,10 +7,13 @@ import { isKnownLocalProviderId } from '../providers/provider-host';
 import { mountAuxiliaryModelSelectCombobox, syncAuxiliaryModelSelectCombobox, unmountAuxiliaryModelSelectCombobox } from './model-select-picker';
 import { patchSubAgentUserOverrides, loadSubAgentConfig, setRuntimeSubAgentOverrides } from '../agents/sub-agent-config';
 import { resetUtilityModelConfigCache } from '../config/utility-model-meta';
+import { resetTitlesConfigCache } from '../config/titles-meta';
 import { resetGoalEvalConfigCache } from '../config/goal-eval-meta';
 import { resetEditorAiCompletionConfigCache, EDITOR_AI_CONFIG_CHANGED_EVENT } from '../config/editor-ai-completion';
 
 interface RoutingRow { label: string; icon?: IconName; description?: string; value: string; saved: string; kind: string; typeId?: string; select?: HTMLSelectElement }
+/** A helper-task setting that is not a model choice. */
+interface RoutingOption { value: string; saved: string; control: HTMLInputElement | HTMLSelectElement; show: () => void; patch: () => Record<string, unknown> }
 export interface RoutingForm { ready: Promise<void>; commit: () => Promise<void>; dispose: () => void }
 
 export function fillModelChoices(select: HTMLSelectElement, choices: ModelChoice[], selected: string, emptyLabel: string): void {
@@ -40,7 +44,11 @@ export function mountRoutingForm(host: HTMLElement, options: { autosave?: boolea
     { label: 'Editor assistance', icon: 'appCode', description: 'Completions & edits', kind: 'editorAiCompletion', value: '', saved: '' },
     { label: 'Goal evaluation', icon: 'loop', description: 'Progress checks', kind: 'goalEval', value: '', saved: '' },
   ];
+  const helperOptions: RoutingOption[] = [];
   let pending = Promise.resolve();
+  const saveSoon = (): void => {
+    if (options.autosave) { pending = pending.catch(() => {}).then(commit); void pending.catch(() => {}); }
+  };
   const status = document.createElement('p'); status.className = 'model-routing-form__status'; status.setAttribute('role', 'status'); status.textContent = 'Loading routing…';
   const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'model-routing-form__retry'; retry.textContent = 'Retry saving'; retry.hidden = true;
   host.classList.add('model-routing-form');
@@ -79,8 +87,39 @@ export function mountRoutingForm(host: HTMLElement, options: { autosave?: boolea
     mountAuxiliaryModelSelectCombobox(select, { searchable: true });
     select.onchange = () => {
       row.value = select.value;
-      if (options.autosave) { pending = pending.catch(() => {}).then(commit); void pending.catch(() => {}); }
+      saveSoon();
     };
+    if (options.layout === 'page' && row.kind === 'utilityModel') renderHelperOptions();
+  };
+  const renderHelperOptions = (): void => {
+    const group = document.createElement('div'); group.className = 'model-routing-form__options';
+    const append = (title: string, hint: string, searchKey: string, control: HTMLElement): void => {
+      const line = document.createElement('div'); line.className = 'model-routing-form__option'; line.dataset.settingsSearchKey = searchKey;
+      const copy = document.createElement('span'); copy.className = 'model-routing-form__copy';
+      const name = document.createElement('span'); name.textContent = title;
+      const description = document.createElement('small'); description.textContent = hint;
+      copy.append(name, description); line.append(copy, control); group.append(line);
+    };
+    const titles = createSettingsSwitch({ ariaLabel: 'Automatic chat titles', checked: true, disabled: true });
+    append('Automatic chat titles', 'Name new chats from their first message.', 'models.routing.titles', titles.root);
+    const titlesOption: RoutingOption = { value: 'on', saved: 'on', control: titles.input,
+      show: () => { titles.input.checked = titlesOption.value === 'on'; },
+      patch: () => ({ titles: { enabled: titlesOption.value === 'on' } }) };
+    titles.input.addEventListener('change', () => { titlesOption.value = titles.input.checked ? 'on' : 'off'; saveSoon(); });
+
+    const followups = document.createElement('select'); followups.className = 'settings-select'; followups.disabled = true;
+    followups.setAttribute('aria-label', 'Suggested follow-ups');
+    for (const [value, text] of [['chat', 'Chat model'], ['utility', 'Helper model only'], ['off', 'Off']]) {
+      const choice = document.createElement('option'); choice.value = value; choice.textContent = text; followups.append(choice);
+    }
+    append('Suggested follow-ups', 'Suggest a next message after each reply. Turn both off if background requests slow down your next reply.',
+      'models.routing.followups', followups);
+    const followupsOption: RoutingOption = { value: 'chat', saved: 'chat', control: followups,
+      show: () => { followups.value = followupsOption.value; },
+      patch: () => ({ utilityModel: { followups: followupsOption.value } }) };
+    followups.addEventListener('change', () => { followupsOption.value = followups.value; saveSoon(); });
+    helperOptions.push(titlesOption, followupsOption);
+    host.append(group);
   };
   rows.forEach(renderRow);
   host.append(advanced, status, retry);
@@ -88,7 +127,8 @@ export function mountRoutingForm(host: HTMLElement, options: { autosave?: boolea
   const commit = async (): Promise<void> => {
     await ready;
     const dirty = rows.filter((row) => row.value !== row.saved).map((row) => ({ row, value: row.value }));
-    if (!dirty.length) return;
+    const dirtyOptions = helperOptions.filter((option) => option.value !== option.saved);
+    if (!dirty.length && !dirtyOptions.length) return;
     status.textContent = 'Saving routing…'; status.dataset.state = 'saving'; retry.hidden = true;
     try {
       for (const { row, value } of dirty) {
@@ -107,6 +147,13 @@ export function mountRoutingForm(host: HTMLElement, options: { autosave?: boolea
           window.dispatchEvent(new window.Event(EDITOR_AI_CONFIG_CHANGED_EVENT));
         }
         row.saved = value;
+      }
+      for (const option of dirtyOptions) {
+        const { value } = option;
+        const response = await fetch('/api/config/meta', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(option.patch()) });
+        if (!response.ok) throw new Error('Could not save helper task settings');
+        resetTitlesConfigCache(); resetUtilityModelConfigCache();
+        option.saved = value;
       }
       if (!abort.signal.aborted) { status.textContent = 'Routing saved'; status.dataset.state = 'saved'; }
     } catch (error) {
@@ -136,6 +183,12 @@ export function mountRoutingForm(host: HTMLElement, options: { autosave?: boolea
       select.disabled = false;
       syncAuxiliaryModelSelectCombobox(select);
     });
+    if (helperOptions.length) {
+      const [titles, followups] = helperOptions;
+      titles.value = meta.titles?.enabled === false ? 'off' : 'on';
+      followups.value = ['utility', 'off'].includes(meta.utilityModel?.followups) ? meta.utilityModel.followups : 'chat';
+      for (const option of helperOptions) { option.saved = option.value; option.show(); option.control.disabled = false; }
+    }
     advanced.inert = false; host.setAttribute('aria-busy', 'false');
     status.textContent = options.autosave ? 'Changes save automatically' : 'Settings apply across projects. Chat models are selected in the composer.'; status.dataset.state = 'idle';
     options.onReady?.();

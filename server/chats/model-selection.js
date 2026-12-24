@@ -228,7 +228,8 @@ export async function inspectAgentModel(selection, context = {}) {
     if (catalog?.error || catalog?.unreachable) unavailable('The selected provider is unavailable or not authenticated');
     model = rows(catalog).find((row) => row.id === selected.modelId);
   }
-  if (!model || model.enabled === false || ['embedding', 'embeddings', 'image', 'imagegen'].includes(model.type)) unavailable('The selected model is not advertised for chat by its provider');
+  // A type guessed from the name hides a model from pickers; it never blocks a chat that already uses it.
+  if (!model || model.enabled === false || (!model.typeInferred && ['embedding', 'embeddings', 'image', 'imagegen'].includes(model.type))) unavailable('The selected model is not advertised for chat by its provider');
   const caps = await snapshot.capabilities(provider.id);
   abort(snapshot);
   if (caps.models?.[model.id]?.denyReason) unavailable('The selected model is disabled by its current capabilities');

@@ -1558,6 +1558,48 @@
     ]
   },
   {
+    "key": "models.routing.titles",
+    "label": "Automatic chat titles",
+    "description": "Name new chats from their first message.",
+    "keywords": [
+      "title",
+      "titles",
+      "rename",
+      "background requests"
+    ],
+    "category": "models",
+    "area": "model-routing",
+    "storage": "section",
+    "type": "string",
+    "sensitivity": "normal",
+    "writable": false,
+    "refreshAreas": [
+      "model-routing"
+    ]
+  },
+  {
+    "key": "models.routing.followups",
+    "label": "Suggested follow-ups",
+    "description": "Suggest a next message after each reply.",
+    "keywords": [
+      "follow-up",
+      "followup",
+      "suggest",
+      "suggestions",
+      "next message",
+      "background requests"
+    ],
+    "category": "models",
+    "area": "model-routing",
+    "storage": "section",
+    "type": "string",
+    "sensitivity": "normal",
+    "writable": false,
+    "refreshAreas": [
+      "model-routing"
+    ]
+  },
+  {
     "key": "models.sampler",
     "label": "Sampler defaults",
     "keywords": [
