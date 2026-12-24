@@ -11,13 +11,13 @@ import { gitBranchTree, gitStatus, type GitBranchTreeEntry } from '../state/git-
 import { prList, type CheckState, type PullRequestSummary } from '../state/forge-api';
 import { getWorkspacePath, subscribeWorkspace } from '../state/workspace';
 import { hasSeveralFolders, subscribeWorkspaceFolders } from '../state/workspace-folders';
-import { fetchWorkspaceRepos, type WorkspaceRepo } from '../state/workspace-repos';
+import { fetchWorkspaceRepos, peekWorkspaceRepos, type WorkspaceRepo } from '../state/workspace-repos';
 import { worktreePathsEqual } from '../lib/worktree-list-parse';
 import { GIT_CHECKOUT_CHANGED_EVENT } from '../state/git-checkout-events';
 import { createIcon, type IconName } from './icon';
 import { describeRepoStatus, getRepoStatus, refreshRepoStatuses } from './scc-repo-status';
 import { repoLabels } from './scc-repo-switcher';
-import { absoluteChangePath, absoluteStatusPaths, comparablePath, pendingChangeRows, rowsInCheckout, type ShipGitFacts } from './code-change-ship-state';
+import { absoluteChangePath, absoluteStatusPaths, comparablePath, locateRow, pendingChangeRows, type ShipGitFacts, type ShipRepository, type ShipRepositoryFact } from './code-change-ship-state';
 
 export type ChatGitStage = 'uncommitted' | 'committed' | 'pr-draft' | 'pr-open' | 'merged' | 'closed';
 
@@ -98,14 +98,17 @@ export function refreshSidebarGitFacts(cwd: string, force = false, withPrs = for
   void (async () => {
     try {
       const refreshPrs = withPrs || !known || Date.now() - known.prsFetchedAt >= PR_STALE_MS;
-      // Only the workspace itself spans folders; a thread's worktree is one checkout.
-      const spans = hasSeveralFolders() && worktreePathsEqual(cwd, getWorkspacePath());
-      const [tree, status, pulls, repos] = await Promise.all([
+      // The header sums up the workspace itself. A thread's worktree has its own copies of
+      // the folders, which `chatShipFacts` finds by asking for them here.
+      const several = hasSeveralFolders();
+      const spans = several && worktreePathsEqual(cwd, getWorkspacePath());
+      const [tree, status, pulls, found] = await Promise.all([
         gitBranchTree(cwd).catch(() => null),
         gitStatus(cwd).catch(() => null),
         refreshPrs ? prList({ cwd, state: 'all', limit: 100 }).catch(() => null) : Promise.resolve(null),
-        spans ? fetchWorkspaceRepos({ workspacePath: cwd }).catch(() => []) : Promise.resolve([]),
+        several ? fetchWorkspaceRepos({ checkoutPath: cwd }).catch(() => []) : Promise.resolve([]),
       ]);
+      const repos = spans ? found : [];
       const branches = new Map((tree?.ok ? tree.branches ?? [] : []).map(entry => [entry.name, entry] as const));
       // A branch can carry several PRs over time; the newest one is its state.
       let prs = known?.prs ?? new Map<string, PullRequestSummary>();
@@ -137,7 +140,7 @@ export function refreshSidebarGitFacts(cwd: string, force = false, withPrs = for
       // A slow repository must not hold back the facts above.
       const others = repos.filter((repo) => !worktreePathsEqual(repo.absPath, cwd));
       if (!others.length) return;
-      await refreshRepoStatuses(others, STALE_MS);
+      await refreshRepoStatuses(others, force && withPrs ? 0 : STALE_MS);
       for (const listener of listeners) listener();
     } finally {
       inflight.delete(cwd);
@@ -213,6 +216,7 @@ export function resetSidebarGitStateForTests(next?: { cwd: string; current?: str
   facts.clear();
   inflight.clear();
   changeSeen.clear();
+  rowRepoReads.clear();
   if (next) {
     facts.set(next.cwd, {
       current: next.current ?? null,
@@ -257,13 +261,50 @@ export function chatShipFacts(chat: Chat, cwd: string, rows: readonly FileChange
   if (!fresh && refresh) refreshSidebarGitFacts(cwd, true, false);
   const branch = known.current;
   const entry = branch ? known.branches.get(branch) : undefined;
+  const [checkout, ...otherRepos] = shipRepositories(cwd, known.repos.length ? known.repos : peekWorkspaceRepos(cwd));
+  const others = otherRepos.map((repo): ShipRepositoryFact => {
+    const status = getRepoStatus(repo);
+    return {
+      ...repo, branch: status?.branch || null,
+      changedPaths: status && status.startedAt >= seen.at ? status.changedPaths : null,
+    };
+  });
+  if (refresh) refreshRowRepos(rows, checkout, others, seen.at);
   return {
     changedPaths: fresh ? known.changedPaths : null,
     branch,
     trunk: known.trunk,
     branchAhead: entry?.ahead ?? 0,
     pullRequests: [...known.prs.values()],
+    ...(checkout.alsoAt ? { alsoAt: checkout.alsoAt } : {}),
+    ...(others.length ? { others } : {}),
   };
+}
+
+/** Repositories being re-read for the edited-files card, so repaints meanwhile do not ask again. */
+const rowRepoReads = new Set<string>();
+
+/** Re-read the other repositories these rows are in, unless a read began after the rows' last change. */
+function refreshRowRepos(rows: readonly FileChangeSummary[], checkout: ShipRepository, others: readonly ShipRepository[], since: number): void {
+  const current = (repo: ShipRepository) => (getRepoStatus(repo)?.startedAt ?? -1) >= since;
+  const due = others.filter((repo) => !current(repo) && !rowRepoReads.has(repo.absPath)
+    && rows.some((row) => locateRow(row, [checkout, ...others])?.repo === repo));
+  if (!due.length) return;
+  for (const repo of due) rowRepoReads.add(repo.absPath);
+  void refreshRepoStatuses(due).finally(() => {
+    for (const repo of due) rowRepoReads.delete(repo.absPath);
+    // Without an answer a repaint would only ask again at once.
+    if (due.some(current)) for (const listener of listeners) listener();
+  });
+}
+
+/** The repositories the files of a chat working in `cwd` can be in, `cwd` itself first. `repos` are that checkout's. */
+export function shipRepositories(cwd: string, repos: readonly WorkspaceRepo[]): [ShipRepository, ...ShipRepository[]] {
+  const own = repos.find((repo) => worktreePathsEqual(repo.absPath, cwd));
+  return [
+    { absPath: cwd, ...(own?.alsoAt ? { alsoAt: own.alsoAt } : {}) },
+    ...repos.filter((repo) => repo !== own).map(({ absPath, alsoAt }) => ({ absPath, ...(alsoAt ? { alsoAt } : {}) })),
+  ];
 }
 
 /**
@@ -310,8 +351,11 @@ export function chatGitState(chat: Chat, cwd: string): ChatGitState {
 function hasUncommittedChatFiles(chat: Chat, cwd: string, rows: readonly FileChangeSummary[], recorded: boolean): boolean {
   const known = facts.get(cwd);
   // A worktree chat's files are in its own checkout, which this workspace's status does not cover.
-  const changed = rowsInCheckout(rows, cwd).length ? chatShipFacts(chat, cwd, rows)?.changedPaths : null;
-  if (changed) return pendingChangeRows(chat, rows, cwd, changed).length > 0;
+  const judged = chatShipFacts(chat, cwd, rows);
+  const checkouts = judged ? [{ absPath: cwd, changedPaths: judged.changedPaths, alsoAt: judged.alsoAt }, ...judged.others ?? []] as const : null;
+  if (checkouts && rows.some((row) => locateRow<Pick<ShipRepositoryFact, 'absPath' | 'alsoAt' | 'changedPaths'>>(row, [...checkouts])?.repo.changedPaths)) {
+    return pendingChangeRows(chat, rows, cwd, judged).length > 0;
+  }
   return recorded && !chat.codeChangeShipHandled && (!known || known.changed > 0 || Boolean(chat.worktreeRoot));
 }
 

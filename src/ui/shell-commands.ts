@@ -1,5 +1,7 @@
 import { isAppAvailable, listAvailableApps } from '../os/app-preferences';
-import { getForegroundAppId } from '../os/instances';
+import { getAppWindowId } from '../os/app-window';
+import { getForegroundAppId, getOsView } from '../os/instances';
+import { isMobileShell } from '../mobile/mode';
 import { isPairedDevice } from '../api/session-token';
 import { isOsShellEnabled } from '../os/page-bridge';
 import type { AppId } from '../os/types';
@@ -74,7 +76,12 @@ export function destinationCommands(): Command[] {
       title: 'Switch project',
       group: 'Workspace',
       keywords: 'workspace folder open recent',
-      run: async () => (await import('../os/router')).navigateToWorkspaces(),
+      // An app window stays on its folder, and the folder gate is already the switcher.
+      available: () => getOsView() !== 'workspaces' && !getAppWindowId(),
+      run: async () => {
+        if (isMobileShell()) await (await import('../mobile/workspace-switch')).switchWorkspaceFromSheet();
+        else (await import('../os/workspace-gate')).openWorkspaceGate({ switch: true });
+      },
     },
     {
       id: 'workspace.add-folder',

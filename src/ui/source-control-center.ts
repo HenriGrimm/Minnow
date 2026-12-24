@@ -806,10 +806,11 @@ const gitStatePoll = createPollingTask(async signal => {
   const version = checkoutVersion;
   const cwd = effectiveCwd();
   const current = () => !signal.aborted && isSourceControlCenterOpen() && version === checkoutVersion;
+  const startedAt = Date.now();
   const status = await gitStatus(cwd, signal);
   if (!current()) return;
   const repo = currentRepository();
-  if (repo && worktreePathsEqual(cwd ?? getWorkspacePath(), repo.absPath)) recordRepoStatus(repo, status);
+  if (repo && worktreePathsEqual(cwd ?? getWorkspacePath(), repo.absPath)) recordRepoStatus(repo, status, startedAt);
 
   if (!status.ok) {
     // One repository that can't be read must not hide the others.

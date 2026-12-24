@@ -10,6 +10,7 @@
 import { gitStatus, type GitOpResult } from '../state/git-api';
 import { loadWorkspaceFromServer } from '../state/workspace';
 import { hasSeveralFolders } from '../state/workspace-folders';
+import { absoluteStatusPaths } from './code-change-ship-state';
 
 export interface RepoStatus {
   ok: boolean;
@@ -24,7 +25,11 @@ export interface RepoStatus {
   changed: number;
   /** Distinct paths with staged changes. */
   staged: number;
+  /** The changed paths, absolute and comparable (`comparablePath`); null when status gave no root. */
+  changedPaths: ReadonlySet<string> | null;
   at: number;
+  /** When the read began. The counts describe the files as they were then. */
+  startedAt: number;
 }
 
 type RepoAt = { absPath: string };
@@ -51,7 +56,7 @@ export function getRepoStatus(repo: RepoAt): RepoStatus | undefined {
   return statuses.get(keyOf(repo.absPath));
 }
 
-function toStatus(result: GitOpResult): RepoStatus {
+function toStatus(result: GitOpResult, startedAt: number): RepoStatus {
   const staged = new Set((result.staged ?? []).map((file) => file.path));
   const changed = new Set([...staged, ...[...result.unstaged ?? [], ...result.untracked ?? []].map((file) => file.path)]);
   return {
@@ -59,28 +64,36 @@ function toStatus(result: GitOpResult): RepoStatus {
     branch: result.branch === 'HEAD' ? '' : result.branch ?? '',
     ...(result.unborn ? { unborn: true } : {}),
     ahead: result.ahead ?? 0, behind: result.behind ?? 0, changed: changed.size, staged: staged.size,
+    changedPaths: result.ok && result.root?.trim() ? absoluteStatusPaths(result.root.trim(), [...changed]) : null,
+    startedAt,
   };
 }
 
+/** What listeners show. Which files changed, and when it was read, are not part of it. */
+const countsKey = ({ at, startedAt, changedPaths, ...counts }: RepoStatus): string => JSON.stringify(counts);
+
 /** Keep a status that another view has just read. */
-export function recordRepoStatus(repo: RepoAt, result: GitOpResult): void {
+export function recordRepoStatus(repo: RepoAt, result: GitOpResult, startedAt = Date.now()): void {
   const key = keyOf(repo.absPath);
-  const next = toStatus(result);
+  const next = toStatus(result, startedAt);
   const previous = statuses.get(key);
+  // A slow read that began before the one already kept has nothing newer to say.
+  if (previous && previous.startedAt > startedAt) return;
   // A failed read keeps the branch, so a row still says what it was about.
   if (!next.ok && previous) next.branch = previous.branch;
   statuses.set(key, next);
   // Likely an unplugged drive or a deleted folder: ask which folders are still there.
   if (previous?.ok && !next.ok && hasSeveralFolders()) void loadWorkspaceFromServer();
-  if (previous && JSON.stringify({ ...previous, at: 0 }) === JSON.stringify({ ...next, at: 0 })) return;
+  if (previous && countsKey(previous) === countsKey(next)) return;
   for (const listener of [...listeners]) listener();
 }
 
 /** Read one repository and record its counts. */
 export async function readRepoStatus(repo: RepoAt, options?: { lineStats?: boolean }): Promise<GitOpResult> {
   const started = version;
+  const startedAt = Date.now();
   const result = await (options?.lineStats ? gitStatus(repo.absPath, undefined, options) : gitStatus(repo.absPath));
-  if (started === version) recordRepoStatus(repo, result);
+  if (started === version) recordRepoStatus(repo, result, startedAt);
   return result;
 }
 
