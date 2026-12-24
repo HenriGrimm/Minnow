@@ -68,15 +68,18 @@ async function follow(id, watcher) {
         signal: stop.signal, timeoutMs: FEED_WAIT_MS + 8_000 });
       if (stop.signal.aborted) return;
       failures = 0;
+      let saved = true;
       if (feed.version !== since) {
         since = feed.version;
         watcher.feed = { chats: feed.chats ?? [], projects: feed.projects ?? [], updatedAt: Date.now() };
         computersChanged();
-        await writeCache(id, watcher.feed).catch(error => console.warn('[computers] could not save the last chat list:', error.message));
+        saved = false;
       } else if (watcher.feed) watcher.feed.updatedAt = Date.now();
       const route = currentRoute(id)?.kind ?? null;
       if (route !== watcher.route) { watcher.route = route; computersChanged(); }
+      // Online before the disk write: a slow disk must not leave live chats under "Connecting".
       set(watcher, 'online');
+      if (!saved) await writeCache(id, watcher.feed).catch(error => console.warn('[computers] could not save the last chat list:', error.message));
       const addresses = JSON.stringify(feed.addresses ?? []);
       if (addresses !== watcher.addresses || Date.now() - watcher.detailsAt > DETAILS_MS) {
         watcher.addresses = addresses;
