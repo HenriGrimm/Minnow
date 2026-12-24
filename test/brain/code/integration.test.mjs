@@ -63,14 +63,16 @@ async function seedFakeLspHome(homeDir) {
 
 describe('code index integration', () => {
   let homeDir;
+  let workDir;
 
   before(async () => {
     homeDir = await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-code-index-'));
     await seedFakeLspHome(homeDir);
-    await setWorkspaceRoot(PROJECT_ROOT);
-    const abs = path.join(PROJECT_ROOT, SAMPLE_PATH);
+    workDir = path.join(homeDir, 'workspace');
+    const abs = path.join(workDir, SAMPLE_PATH);
     await fs.mkdir(path.dirname(abs), { recursive: true });
     await fs.writeFile(abs, SAMPLE_TEXT, 'utf8');
+    await setWorkspaceRoot(workDir);
   });
 
   after(async () => {
@@ -84,7 +86,7 @@ describe('code index integration', () => {
   it('reindex stores symbols with stable ids', async () => {
     const result = await reindexCode({ files: [SAMPLE_PATH] });
     assert.ok(result.indexedFiles >= 1);
-    const repo = brainWorkspaceKeyFromPath(PROJECT_ROOT);
+    const repo = brainWorkspaceKeyFromPath(workDir);
     const { matches } = await findSymbol('callee', 5);
     const hit = matches.find((m) => m.name === 'callee');
     assert.ok(hit, 'expected callee in index');
@@ -117,13 +119,13 @@ describe('code index integration', () => {
   });
 
   it('incremental reindex updates file hash after content change', async () => {
-    const repo = brainWorkspaceKeyFromPath(PROJECT_ROOT);
+    const repo = brainWorkspaceKeyFromPath(workDir);
     const db = getCodeDb(repo);
     const before = db
       .prepare('SELECT sha256 FROM file_hashes WHERE repo = ? AND file = ?')
       .get(repo, SAMPLE_PATH);
 
-    const abs = path.join(PROJECT_ROOT, SAMPLE_PATH);
+    const abs = path.join(workDir, SAMPLE_PATH);
     const edited = `${SAMPLE_TEXT}\n// edited marker\n`;
     await fs.writeFile(abs, edited, 'utf8');
 

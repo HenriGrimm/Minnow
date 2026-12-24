@@ -78,7 +78,7 @@ describe('load_aesthetics_reference tool', () => {
   });
 
   it('returns Error when reference file is missing', async () => {
-    const bogusRoot = path.join(PROJECT_ROOT, 'test/fixtures/memory-home-empty');
+    const bogusRoot = path.join(PROJECT_ROOT, 'test/fixtures');
     const { result } = await toolLoadAestheticsReference(bogusRoot);
     assert.ok(result.startsWith('Error:'));
     assert.match(result, /missing frontend-aesthetics reference/);

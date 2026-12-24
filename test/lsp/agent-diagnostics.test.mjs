@@ -21,8 +21,8 @@ import { getCachePolicyForTool } from '../../src/tools/tool-cache-policy.ts';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
 /**
- * Own file, not the shared sample.fake: other LSP suites run concurrently and
- * rewrite that one mid-test. The fake server still errors on any `*sample.fake`.
+ * Keep disk writes off the shared sample.fake used by concurrent suites.
+ * The fake server still errors on any `*sample.fake`.
  */
 const SAMPLE_PATH = 'test/fixtures/agent-diag-disk-sample.fake';
 

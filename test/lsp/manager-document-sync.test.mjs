@@ -19,7 +19,7 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
-const SAMPLE_PATH = 'test/fixtures/sample.fake';
+const SAMPLE_PATH = 'test/fixtures/lsp-doc-sync-home/sample.fake';
 
 async function seedFakeLspHome(homeDir) {
   process.env.MINNOW_HOME = homeDir;
