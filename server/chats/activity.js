@@ -46,7 +46,9 @@ export function readChatActivity(db, chatId) {
     AND (COALESCE(json_extract(e.captured_json,'$.workspaceSetupOnly'),0)=0 OR e.status IN ('running','stopping','recovery_required'))
     ORDER BY e.rowid DESC LIMIT 1`).get(chatId) : null;
   const pending = managed ? db.prepare("SELECT command_id,run_id,state,held,json_extract(error_json,'$.code') AS error_code FROM chat_commands WHERE chat_id=? AND state IN ('accepted','queued','waiting_for_host') AND json_extract(effective_json,'$.kind') IN ('send','steer') ORDER BY position LIMIT 1").get(chatId) : null;
-  const requests = db.prepare("SELECT request_id,json_extract(payload_json,'$.kind') AS kind FROM chat_requests WHERE chat_id=? AND state='pending' ORDER BY updated_at,request_id LIMIT 256").all(chatId);
+  const requests = db.prepare(`SELECT request_id,json_extract(payload_json,'$.kind') AS kind,
+    json_extract(payload_json,'$.relayToLead') AS relayToLead FROM chat_requests
+    WHERE chat_id=? AND state='pending' ORDER BY updated_at,request_id LIMIT 256`).all(chatId);
   const incoming = db.prepare("SELECT seq FROM messages WHERE chat_id=? AND hidden=0 AND ((role='assistant' AND text_len>0) OR (role='user' AND json_extract(payload_json,'$.provenance.actor') IN ('agent','system'))) ORDER BY seq DESC LIMIT 1").get(chatId)?.seq ?? -1;
   const read = managed ? db.prepare('SELECT message_seq,execution_id FROM chat_activity_reads WHERE chat_id=?').get(chatId) : null;
   const terminal = execution && ['completed', 'failed', 'recovery_required'].includes(execution.status);
@@ -83,7 +85,8 @@ export function readChatActivity(db, chatId) {
     } : null,
     agentPendingCommand: pending ? { commandId: pending.command_id, runId: pending.run_id, state: pending.state,
       held: pending.held === 1, ...(typeof pending.error_code === 'string' ? { errorCode: pending.error_code } : {}) } : null,
-    agentRequestSummary: requests.map(row => ({ requestId: row.request_id, kind: row.kind })),
+    agentRequestSummary: requests.map(row => ({ requestId: row.request_id, kind: row.kind,
+      ...(row.relayToLead ? { relayToLead: row.relayToLead } : {}) })),
     agentActivityCursor: { messageSeq: incoming, executionId: terminal || execution?.status === 'stopped' ? execution.execution_id : null },
     unread: managed ? incoming > (read?.message_seq ?? -1) || Boolean(unseenExecution) : chat.unread === 1,
     turnError: managed ? Boolean(unseenExecution && ['failed', 'recovery_required'].includes(execution.status)) : chat.turn_error === 1,

@@ -128,6 +128,9 @@
 }
 
 .question-cards-badge {
+  max-width: min(32vw, 220px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 2px 7px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--mn-border);

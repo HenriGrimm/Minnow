@@ -8,6 +8,7 @@ import { AGENT_CHAT_TOOL_IDS } from './tool-catalog.js';
 import { createChatTaskRepository } from './task-repository.js';
 import { createChatToolReads } from './tool-reads.js';
 import { readWatchedImage } from './lead-image-read.js';
+import { handleWatchedQuestion, watchedQuestions } from './lead-questions.js';
 import { CHAT_WAIT_TIMEOUT_MS } from '../tools/chat-catalog.js';
 import { ordinaryChatConsentHash, ORDINARY_CONSENT_MS } from './ordinary-consent.js';
 import { hashChatPayload } from './repository.js';
@@ -20,6 +21,7 @@ const argumentNames = {
   chat_list: ['query', 'status', 'include_subagents', 'cursor', 'limit'],
   chat_create: ['title', 'message', 'provider_id', 'model_id', 'reasoning_effort', 'workspace_id', 'enable_worktree', 'report_back', 'client_request_id'],
   chat_read: ['chat_id', 'view', 'after_sequence', 'limit', 'image_sequence', 'image_index'],
+  chat_answer: ['chat_id', 'execution_id', 'request_id', 'action', 'answers', 'basis'],
   chat_send: ['chat_id', 'message', 'mode', 'client_request_id', 'execution_id'],
   chat_wait: ['chat_id', 'execution_id', 'command_id', 'timeout_ms'],
   chat_retry_worktree: ['chat_id', 'intent_id'],
@@ -75,7 +77,7 @@ function pause(ms, signal) {
 }
 
 /** Every entry point takes branded runtime authority, never model-supplied authorship. */
-export function createChatTools({ repository, context, service, validateCaller, capabilitiesContext,
+export function createChatTools({ repository, context, service, requests, validateCaller, capabilitiesContext,
   beforeWait, coordinationLimits, feature = getAgentConversationsFeature, now = Date.now } = {}) {
   if (!repository || !context || !service || typeof validateCaller !== 'function') throw new TypeError('Chat tools require a canonical runtime and live caller validator');
   const reads = createChatToolReads(repository);
@@ -125,8 +127,8 @@ export function createChatTools({ repository, context, service, validateCaller, 
     }
   }
   const tools = {
-    async execute(name, args = {}, { caller, toolCallId, signal, approvalGranted = false, requestOrdinaryConfirmation, settleOrdinaryCreation } = {}) {
-      if (!AGENT_CHAT_TOOL_IDS.includes(name)) fail('Unknown conversation tool');
+    async execute(name, args = {}, { caller, toolCallId, signal, approvalGranted = false, watchedOnly = false, requestOrdinaryConfirmation, settleOrdinaryCreation } = {}) {
+      if (!AGENT_CHAT_TOOL_IDS.includes(name) && name !== 'chat_answer') fail('Unknown conversation tool');
       active(caller, signal);
       const state = feature();
       if (!state.creationEnabled && !(state.recoveryEnabled && recoveryTools.has(name))) throw new ChatContractError('capability_disabled', 'Conversation coordination is not enabled');
@@ -236,11 +238,29 @@ export function createChatTools({ repository, context, service, validateCaller, 
         const receipt = await service.retryAssignedWorktree(caller, { chatId, expectedIntentId: id(args.intent_id) }, signal);
         return { ...receipt, ...worktreeStatus(repository.getChat(chatId)) };
       }
+      if (name === 'chat_answer') {
+        const target = await targetFor(caller, source, args.chat_id, 'respond');
+        const live = await context.resolveTarget(caller.chatId);
+        active(caller, signal);
+        const grant = service.leadAuthority?.(caller, live, target);
+        if (!grant || !requests || !live.chat.lead || live.checkoutIdentity !== source.checkoutIdentity) {
+          throw new ChatContractError('policy_denied', 'Only the owning workspace Lead can answer an assignment');
+        }
+        assertCallerCanTarget(grant.caller, grant.coordinationTarget ?? target, {
+          operation: 'send', currentPolicy: live.currentPolicy, registry: target.registry,
+        });
+        for (const tool of ['chat_read', 'chat_send', 'ask_question', 'chat_answer']) {
+          assertChatToolAllowed(caller.policy, tool, args, { currentPolicy: live.policy, approvalGranted });
+        }
+        return handleWatchedQuestion(repository, requests, caller, args,
+          watchedQuestions(repository, caller, live, target, grant), toolCallId);
+      }
       if (name === 'chat_read') {
         if (args.image_index !== undefined && args.image_sequence === undefined) fail('Specify image_sequence');
         const view = args.view ?? 'messages'; if (!['messages', 'activity'].includes(view)) fail('Choose messages or activity');
         const after = integer('after_sequence', args.after_sequence, -1, -1, Number.MAX_SAFE_INTEGER), limit = integer('limit', args.limit, 20, 1, 100);
         let target = await targetFor(caller, source, args.chat_id, 'read', true); active(caller, signal);
+        if (watchedOnly && !service.leadAuthority?.(caller, source, target)) throw new ChatContractError('policy_denied', 'Watch ended');
         if (args.image_sequence !== undefined) {
           if (view !== 'messages' || args.after_sequence !== undefined || args.limit !== undefined) fail('Read a single image without paging');
           const sequence = integer('image_sequence', args.image_sequence, -1, 0, Number.MAX_SAFE_INTEGER);
@@ -279,7 +299,10 @@ export function createChatTools({ repository, context, service, validateCaller, 
           }
         }
         const activity = reads.activity(target.chat.id);
+        const grant = service.leadAuthority?.(caller, source, target);
+        const pending = grant && activity.pendingRequestCount ? watchedQuestions(repository, caller, source, target, grant) : [];
         return { chat_id: target.chat.id, title: String(target.chat.name ?? '').slice(0, 240), link: link(target.chat.id), ...activity,
+          ...(pending.length ? { pending_questions: pending } : {}),
           ...worktreeStatus(target.chat),
           ...(view === 'messages' ? reads.messages(target.chat.id, after, limit, service.leadAuthority?.(caller, source, target)
             ? { leadId: caller.chatId, root: target.chat.worktreeRoot || target.chat.workspacePath } : undefined) : {}) };
@@ -409,7 +432,7 @@ export function createChatTools({ repository, context, service, validateCaller, 
 }
 
 export function installChatTools(runtime, options = {}) {
-  const tools = createChatTools({ repository: runtime.repository, context: runtime.context, service: runtime.service,
+  const tools = createChatTools({ repository: runtime.repository, context: runtime.context, service: runtime.service, requests: runtime.requests,
     validateCaller: runtime.isExecutionCallerActive,
     beforeWait: input => runtime.beginChatWait?.(input),
     coordinationLimits: () => runtime.causality?.limits,
@@ -419,7 +442,8 @@ export function installChatTools(runtime, options = {}) {
         { providerId: source.chat.providerId, modelId: source.chat.modelId },
       types: await createChatPreparationAdapters().loadSubAgentTypes(),
     }), ...options });
-  const dispose = AGENT_CHAT_TOOL_IDS.map(name => runtime.setToolHandler(name, async ({ args, execution, toolContext, signal }) => {
+  const names = runtime.requests ? [...AGENT_CHAT_TOOL_IDS, 'chat_answer'] : AGENT_CHAT_TOOL_IDS;
+  const dispose = names.map(name => runtime.setToolHandler(name, async ({ args, execution, toolContext, signal }) => {
     try {
       const { caller } = await runtime.context.executionCaller(execution.executionId);
       const result = await tools.execute(name, args, { caller, toolCallId: toolContext?.toolCallId, signal,

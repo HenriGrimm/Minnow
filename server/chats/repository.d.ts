@@ -147,6 +147,7 @@ export interface ChatRepository {
   readExecutionFinalAssistant(executionId: string): string;
   setTranscriptMeta(chatId: string, updates: Record<string, unknown>, options: { fence: ExecutionFence }): { revision: number };
   saveRequest(request: ChatRequest, options: { fence: ExecutionFence }): ChatRequest;
+  relayQuestion(requestId: string, leadChatId: string): ChatRequest;
   saveLegacyRequest(request: ChatRequest, options: { assertOwner(): boolean }): ChatRequest;
   getRequest(requestId: string): ChatRequest | null;
   listRequests(chatId: string, state?: ChatRequest['state'] | null): ChatRequest[];

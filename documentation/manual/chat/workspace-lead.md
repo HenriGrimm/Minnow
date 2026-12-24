@@ -26,7 +26,9 @@ The sender needs your confirmation for each message in **Manual** and **Auto**. 
 
 ## Answer questions and approvals
 
-A chat's questions and approvals stay with that chat. In the Lead, **Answer** or **Review approval** next to a chat opens it at the request, with the usual preview of what will run. The top of the Lead lists every chat that is waiting for you.
+The Lead can answer an assignment question from your existing instructions or verified facts. The answer identifies the Lead, not you. When the choice is yours or the answer is uncertain, the original question appears in the Lead composer. Your selection goes straight to the waiting chat, including multiple choices or a typed reply.
+
+You can also answer directly in the original chat or from **Needs you**. Only the first answer counts. In the Lead, **Answer** or **Review approval** opens the chat at the request. Approvals and mode changes stay with you. If the Lead is busy or paused, you don’t have to wait for it.
 
 ## What the Lead can do
 

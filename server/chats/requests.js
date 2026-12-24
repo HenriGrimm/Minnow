@@ -131,6 +131,8 @@ export function createChatRequestService({ repository, authorizeResponse, assert
       notify(result.request);
       return result;
     },
+    // A trusted coordination operation has already committed a change to the original row.
+    refresh(requestId) { notify(repository.getRequest(requestId)); },
     expireExecution(executionId, chatId, state = 'expired') {
       const records = repository.listRequests(chatId).filter(request => request.executionId === executionId);
       return records.map(request => expire(request, state));

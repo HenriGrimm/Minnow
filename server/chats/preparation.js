@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CHAT_PREPARATION_BUNDLE } from '../constants/headless-runner.js';
 import { ChatContractError, validateAgentProfileReference, validateModelSelection } from './contracts.js';
 import { projectAgentConversationTools } from './tool-catalog.js';
-import { leadDefinitions, leadNames, withLeadTools } from './lead-catalog.js';
+import { answerDefinition, leadDefinitions, leadNames, withLeadAnswer, withLeadTools } from './lead-catalog.js';
 import { isHumanTurn } from './ordinary-consent.js';
 import { getAgentConversationsFeature, getOrdinaryChatExecutionFeature } from './feature.js';
 import { createChatPolicy, intersectChatPolicies } from './policy.js';
@@ -347,7 +347,7 @@ async function policySnapshot(chat, scope, options = {}) {
       ...(permissions.spawn_sub_agent && permissions.spawn_sub_agent !== 'off' ? ['agent.spawn'] : [])],
   };
   const lead = chat.lead?.projectId === scope.projectId && !chat.agentConversation && !chat.forkOrigin;
-  return { adapters, composer, settings, definitions: lead ? [...definitions, ...leadDefinitions] : definitions,
+  return { adapters, composer, settings, definitions: lead ? [...definitions, ...leadDefinitions, answerDefinition] : definitions,
     agents, workAgentOverrides: registry.overrides ?? {}, mode, policyInput: lead ? withLeadTools(policyInput) : policyInput,
     subAgents, type, typeId, effectiveChat };
 }
@@ -442,7 +442,7 @@ export async function captureChatProfile(chat, scope, options = {}) {
 
 const LEAD_DIRECT_TOOL_NAMES = Object.freeze(['chat_create', 'chat_send', 'chat_read', 'chat_list', 'chat_stop',
   'issue_search', 'issue_add', 'issue_update', 'issue_assign', 'issue_link', 'issue_comment', 'issue_move',
-  'git_status', 'git_diff', ...leadNames]);
+  'git_status', 'git_diff', 'chat_answer', ...leadNames]);
 const LEAD_HIDDEN = new Set(['execute_command', 'run_javascript', 'run_python', 'start_background_command',
   'manage_dev_servers', 'git_add', 'git_commit', 'git_checkout', 'git_branch', 'spawn_sub_agent', 'issue_delete']);
 const LOCAL_PROVIDER_IDS = new Set(['lm-studio-local', 'vite-fallback', 'splash-local', 'llama-cpp-local', 'mlx-lm-local', AGENT_LIBRARY_PROVIDER_ID]);
@@ -629,7 +629,9 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   let policy = intersectChatPolicies(target.policy, createChatPolicy(live.policyInput));
   const snapshotPolicy = snapshot.policy && (execution.captured?.workspacePolicyBinding
     ? rebindChatWorkspacePolicy(snapshot.policy, execution.captured.workspacePolicyBinding) : createChatPolicy(snapshot.policy));
-  if (snapshotPolicy) policy = intersectChatPolicies(policy, snapshotPolicy);
+  // An automatic wake uses the original profile, which can predate chat_answer.
+  if (snapshotPolicy) policy = intersectChatPolicies(policy, chat.lead
+    ? createChatPolicy(withLeadAnswer(snapshotPolicy, policy)) : snapshotPolicy);
   if (execution.captured?.policy) policy = intersectChatPolicies(policy, createChatPolicy(execution.captured.policy));
   if (!policy.capabilities.includes('execution.host')) throw new ChatContractError('capability_unavailable', 'This agent configuration is disabled or unavailable');
   // A skill with `access:` front matter (/ask, /plan) narrows this turn only.
@@ -640,12 +642,17 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   // Keep the delegation ceiling intact. The Lead's own calls are clamped
   // independently, including guessed names that were not offered.
   const managing = policy.turnClamp === 'lead' && chat.lead?.projectId === scope.projectId && isHumanTurn(command);
+  const answering = managing || policy.turnClamp === 'lead' && chat.lead?.projectId === scope.projectId &&
+    command.provenance?.actor === 'system' && command.provenance.source === 'lead_watch';
+  if (!answering && policy.toolPermissions.chat_answer) {
+    policy = createChatPolicy({ ...policy, toolPermissions: { ...policy.toolPermissions, chat_answer: 'off' } });
+  }
   if (!managing && policy.toolPermissions.lead_inspect) {
     // A guessed call must fail before it can even open a confirmation card.
     policy = createChatPolicy({ ...policy, toolPermissions: Object.fromEntries(
       Object.entries(policy.toolPermissions).filter(([name]) => !leadNames.has(name))) });
   }
-  tools = tools.filter(({ function: { name } }) => leadNames.has(name) ? managing
+  tools = tools.filter(({ function: { name } }) => name === 'chat_answer' ? answering : leadNames.has(name) ? managing
     : policy.turnClamp !== 'lead' || !LEAD_HIDDEN.has(name) && (name !== 'chat_create' || isHumanTurn(command)));
   if (chat.lead) prepareLeadAssignments(tools);
   if (turn?.uiDesigner?.active) {
@@ -772,7 +779,7 @@ export async function prepareChatExecution({ command, execution, fence, signal }
     normalizeContextEnforcementPolicy(live.subAgents.defaultContextEnforcementPolicy) ??
     normalizeContextEnforcementPolicy(selectedAgent.contextEnforcementPolicy) ?? 'compact';
   const contextBudget = withCompactionDefaults(agentContextBudgetFromWorkAgent(selectedAgent, contextPolicy), live.subAgents.defaultContextCompaction);
-  const native = new Set([...leadNames, 'ask_question', 'recall_history', 'spawn_sub_agent', 'cancel_sub_agent',
+  const native = new Set([...leadNames, 'chat_answer', 'ask_question', 'recall_history', 'spawn_sub_agent', 'cancel_sub_agent',
     'list_sub_agents', 'get_sub_agent_status', 'agent_capabilities', 'chat_list', 'chat_create', 'chat_read', 'chat_send', 'chat_wait', 'chat_stop', 'chat_retry_worktree']);
   const hostAvailability = new Array(tools.length);
   let nextTool = 0;

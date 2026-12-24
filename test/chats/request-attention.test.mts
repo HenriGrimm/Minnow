@@ -456,6 +456,32 @@ for (const state of ['answered', 'expired'] as const) test(`a question ${state} 
   assert.equal(questionPopup(), null);
 });
 
+test('Lead relay reopens the original child card, dismisses stale cards and answers only the owner', async () => {
+  const lead = chat('lead'), owner = chat('export');
+  lead.lead = { version: 1, projectId: 'project' };
+  owner.startedByLead = lead.id;
+  const pending = request(owner.id, 'original');
+  pending.presentation.sourceTool = 'ask_question';
+  pending.relayToLead = lead.id;
+  records.set(owner.id, [pending]);
+  const summary = [{ requestId: pending.requestId, kind: 'question' as const, relayToLead: lead.id }];
+  owner.agentRequestSummary = summary;
+  const area = setup([lead, owner]); dispose = startManagedChatRequests(); syncManagedChatRequests(lead, area);
+  await until(() => Boolean(questionPopup()));
+  assert.match(questionPopup().textContent!, /From export/);
+  owner.agentRequestSummary = []; notifyManagedChatMetadata(owner.id); await idle();
+  assert.equal(questionPopup(), null); assert.equal(posts.length, 0);
+  owner.agentRequestSummary = summary; notifyManagedChatMetadata(owner.id);
+  await until(() => Boolean(questionPopup()));
+  questionPopup().querySelector<HTMLInputElement>('input[value="b"]')!.click();
+  questionPopup().querySelector<HTMLButtonElement>('.question-cards-submit')!.click();
+  await until(() => posts.length === 1); await idle();
+  assert.equal(posts[0]!.chatId, owner.id);
+  assert.equal(posts[0]!.requestId, 'original');
+  assert.deepEqual(posts[0]!.body.answer.answers[0].selectedIds, ['b']);
+  assert.equal(questionPopup(), null);
+});
+
 test('request deletion and controller teardown dismiss questions without posting a cancellation', async () => {
   const owner = chat('question-cleanup'), pending = request(owner.id, 'cleanup-question');
   records.set(owner.id, [pending]); owner.agentRequestSummary = [{ requestId: pending.requestId, kind: 'question' }];

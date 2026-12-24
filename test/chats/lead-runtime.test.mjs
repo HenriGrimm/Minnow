@@ -79,6 +79,142 @@ test('Lead worktree assignment survives a source commit during dependency instal
   assert.deepEqual(deliveries, ['first', 'queued']);
 });
 
+const questionBatch = { title: 'Export settings', questions: [
+  { id: 'formats', prompt: 'Which formats?', allow_multiple: true, options: [{ id: 'csv', label: 'CSV' }, { id: 'json', label: 'JSON' }] },
+  { id: 'separator', prompt: 'Which separator?', options: [{ id: 'comma', label: 'Comma' }, { id: 'tab', label: 'Tab' }] },
+] };
+const response = { action: 'answer', basis: 'The assignment specifies both formats and a semicolon.',
+  answers: [{ question_id: 'formats', selected_ids: ['json', 'csv'] }, { question_id: 'separator', other_text: ';' }] };
+
+for (const scenario of ['known', 'uncertain', 'human wins', 'race', 'revoked', 'stop']) {
+  test('Lead question routing: ' + scenario, { timeout: 30000 }, async t => {
+    const isolated = scenario === 'known';
+    const blocked = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    let wake, read, routed, childResult;
+    const f = await environment.fixture(t, { install, loadSkill,
+      toolNames: ['chat_create', 'chat_send', 'chat_read', 'ask_question', 'chat_stop'],
+      prepareWorkspace(cwd) {
+        if (!isolated) return;
+        execFileSync('git', ['init', '-q'], { cwd });
+        execFileSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-qm', 'base'], { cwd });
+      },
+      async respond(body) {
+        const text = lastUser(body), outputs = toolOutputs(body);
+        if (text.includes('[Updates from chats you started]')) {
+          if (!text.includes('needs_you')) return 'Noted.';
+          const chat_id = f.runtime.leads.listWatches('coordinator', { states: ['active', 'released'] })[0].targetChatId;
+          if (!outputs.length) {
+            wake = text;
+            return [tool('chat_read', { chat_id, view: 'activity' }, 'read-question')];
+          }
+          if (outputs.length === 1) {
+            read = JSON.parse(outputs[0].content).pending_questions?.[0];
+            if (!read) return 'Missing question.';
+            const { request_id, execution_id } = read;
+            const target = { chat_id, request_id, execution_id };
+            blocked.resolve(target);
+            await resume.promise;
+            return [tool('chat_answer', { ...target, ...(scenario === 'uncertain' ? { action: 'ask_user' } : response) }, 'answer')];
+          }
+          routed = outputs.at(-1).content;
+          return 'Handled.';
+        }
+        if (text === 'Assign export') {
+          if (!outputs.length) return [tool('chat_create', { title: 'Export', requires_edits: isolated,
+            message: scenario === 'uncertain' ? 'Inspect the export. Ask about preferences.' : 'Inspect the export. Both formats and a semicolon.' }, 'assign')];
+          if (!isolated) await until(() => f.repository.listRequests(f.runtime.leads.listWatches('coordinator')[0].targetChatId).length, 'child while busy');
+          return 'Assigned.';
+        }
+        if (!outputs.length) return [tool('ask_question', questionBatch, 'formats')];
+        childResult = JSON.parse(outputs[0].content);
+        return 'Done.';
+      },
+    });
+    t.after(() => resume.resolve());
+    f.settings.meta.toolSecurity.permissionLevel = 'auto';
+    await f.request('/api/chats/coordinator/lead', { clientRequestId: 'lead' });
+    await f.request('/api/chats/coordinator/commands', { action: 'send', text: 'Assign export', clientRequestId: 'assign' });
+    await until(() => read, 'question details: ' + scenario, 15000);
+    const target = await blocked.promise;
+    const { chat_id, request_id, execution_id } = target;
+    assert.match(wake, /Which formats/);
+    assert.deepEqual(read, { ...questionBatch, request_id, execution_id });
+    const answer = { status: 'answered', answers: [{ questionId: 'formats', selectedIds: ['csv'], otherText: null },
+      { questionId: 'separator', selectedIds: ['__other__'], otherText: '|' }] };
+    const human = () => f.request('/api/chats/' + chat_id + '/requests/' + request_id + '/respond', { answer, clientRequestId: 'human' });
+    const { caller } = await f.runtime.context.executionCaller(f.repository.getLatestExecution('coordinator').executionId);
+    const attempt = (args, actor = caller) => f.runtime.chatTools.execute('chat_answer', { ...target, ...response, ...args },
+      { caller: actor, toolCallId: 'probe', approvalGranted: true });
+    await assert.rejects(attempt({ execution_id: 'wrong' }), /live assignment/);
+    await assert.rejects(attempt({ chat_id: 'peer' }));
+    await assert.rejects(attempt({ answeredBy: 'human' }), /Unsupported/);
+    await assert.rejects(attempt({ answers: [response.answers[0], { question_id: 'separator', selected_ids: ['comma', 'tab'] }] }), /distinct/);
+    await assert.rejects(attempt({ answers: [response.answers[0], { question_id: 'separator', selected_ids: ['bad'] }] }), /distinct/);
+    await assert.rejects(attempt({}, (await f.runtime.context.executionCaller(execution_id)).caller));
+    assert.equal(f.repository.getRequest(request_id).state, 'pending');
+    if (scenario === 'known') {
+      // The same assignment can have other kinds of interactions. Neither
+      // approval callbacks nor question-shaped mode proposals are answerable.
+      for (const kind of ['approval', 'question']) {
+        const restricted = f.runtime.requests.open({ chatId: chat_id, executionId: execution_id,
+          toolCallId: 'protected-' + kind, kind, fence: f.repository.getLease(chat_id), title: 'Switch mode?',
+          presentation: kind === 'approval' ? { toolName: 'save_file' } : { question: questionBatch } });
+        const abort = new AbortController();
+        const waiting = f.runtime.requests.wait(restricted.requestId, { signal: abort.signal });
+        await assert.rejects(attempt({ request_id: restricted.requestId }), /live assignment/);
+        assert.equal(f.repository.getRequest(restricted.requestId).state, 'pending');
+        abort.abort();
+        await assert.rejects(waiting, { name: 'AbortError' });
+      }
+    }
+    if (scenario === 'uncertain') {
+      const relay = () => f.runtime.chatTools.execute('chat_answer', { ...target, action: 'ask_user' },
+        { caller, toolCallId: 'relay', approvalGranted: true });
+      assert.deepEqual(await relay(), await relay());
+      await assert.rejects(attempt({}), /referred to the person/);
+    }
+    if (scenario === 'race') {
+      const results = await Promise.allSettled([attempt({}), attempt({})]);
+      assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
+      assert.equal(f.repository.readRequestAnswer(request_id).answeredBy.actor, 'agent');
+    }
+    if (scenario === 'human wins') assert.equal((await human()).status, 200);
+    if (scenario === 'revoked') f.runtime.leads.setWatchState(chat_id, 'released');
+    if (scenario === 'stop') await f.request('/api/chats/' + chat_id + '/commands',
+      { action: 'stop', executionId: execution_id, clientRequestId: 'stop' });
+    resume.resolve();
+    await until(() => routed, 'routing receipt');
+    if (scenario === 'known') {
+      assert.equal(JSON.parse(routed).status, 'answered');
+      assert.notEqual((await human()).status, 200);
+    } else if (scenario === 'uncertain') {
+      assert.equal(JSON.parse(routed).status, 'awaiting_human');
+      assert.equal(f.repository.listRequests('coordinator').length, 0);
+      assert.equal(f.runtime.presentation.frame(chat_id).fields.agentRequestSummary[0].relayToLead, 'coordinator');
+      assert.equal((await human()).status, 200);
+      assert.equal((await human()).status, 200);
+    } else {
+      assert.match(routed, /^Error:/);
+      if (scenario === 'revoked') assert.equal((await human()).status, 200);
+      if (scenario === 'stop') {
+        assert.notEqual(f.repository.getRequest(request_id).state, 'pending');
+        assert.equal(childResult, undefined);
+        return;
+      }
+    }
+    await f.runtime.service.idle(chat_id);
+    assert.equal(f.repository.getExecution(execution_id).status, 'completed');
+    if (isolated || scenario === 'race') {
+      assert.equal(childResult.answeredBy.role, 'lead');
+      assert.equal(childResult.answeredBy.actor, 'agent');
+      assert.deepEqual(childResult.answers, [{ questionId: 'formats', selectedIds: ['json', 'csv'], otherText: null },
+        { questionId: 'separator', selectedIds: ['__other__'], otherText: ';' }]);
+    } else assert.deepEqual(childResult, answer);
+    assert.equal(f.repository.readTranscript(chat_id).messages.filter(row => row.tool_call_id === 'formats').length, 1);
+  });
+}
+
 test('only the person can make a chat the workspace Lead, and only one per project', { timeout: 20000 }, async t => {
   const f = await environment.fixture(t, { install, loadSkill, respond: () => 'Done.' });
   const made = await f.request('/api/chats/coordinator/lead', { clientRequestId: 'lead-1' });

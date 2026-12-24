@@ -67,7 +67,7 @@ export function normalizeTurnClamp(value) {
  * chats, keeps the ledger (Issues, memory) and never edits the code itself.
  */
 const LEAD_TOOLS = new Set([
-  'lead_commit', 'lead_merge', 'lead_pr',
+  'lead_commit', 'lead_merge', 'lead_pr', 'chat_answer',
   'chat_create', 'chat_send', 'chat_stop', 'chat_retry_worktree',
   'issue_add', 'issue_update', 'issue_link', 'issue_comment', 'issue_assign', 'issue_unlink', 'issue_move',
   'bug_add', 'bug_update', 'memory_save', 'memory_forget',
@@ -1233,11 +1233,11 @@ export function classifyToolCall(name, args = {}, options = {}) {
     return action;
   }
 
-  if (['chat_create', 'chat_send', 'chat_stop', 'chat_retry_worktree'].includes(name)) {
+  if (['chat_create', 'chat_send', 'chat_stop', 'chat_retry_worktree', 'chat_answer'].includes(name)) {
     action.kind = 'app';
     action.mutates = true;
     action.title = name === 'chat_create' ? 'Create a new chat' : name === 'chat_send' ? 'Send work to another chat'
-      : name === 'chat_stop' ? 'Stop another chat' : 'Retry assigned worktree setup';
+      : name === 'chat_stop' ? 'Stop another chat' : name === 'chat_answer' ? 'Handle a watched question' : 'Retry assigned worktree setup';
     action.detail = shortArgs(a);
     return action;
   }

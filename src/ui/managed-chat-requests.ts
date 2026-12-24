@@ -66,17 +66,21 @@ function paintPanel(panel: RequestPanel): void {
   if (!live && hadFocus) panel.status.focus({ preventScroll: true });
 }
 
+function acknowledgeAnswer(saved: ChatRequest): void {
+  const chat = findChatById(saved.chatId);
+  if (chat) applySharedChatAttention(saved.chatId, {
+    agentRequests: [...(chat.agentRequests ?? []).filter(item => item.requestId !== saved.requestId), saved],
+    agentRequestSummary: (chat.agentRequestSummary ?? []).filter(item => item.requestId !== saved.requestId),
+  });
+}
+
 async function submit(view: ChatRequestsView, panel: RequestPanel, answer: unknown): Promise<void> {
   if (panel.busy || panel.stale || panel.request.state !== 'pending') return;
   panel.busy = true; panel.error = undefined; paintPanel(panel);
   try {
     const saved = await respondManagedChatRequest(view.chatId, panel.request.requestId, answer);
     panel.request = saved; panel.stale = false;
-    const chat = findChatById(view.chatId);
-    if (chat) {
-      applySharedChatAttention(view.chatId, { agentRequests: [...(chat.agentRequests ?? []).filter(item => item.requestId !== saved.requestId), saved],
-        agentRequestSummary: (chat.agentRequestSummary ?? []).filter(item => item.requestId !== saved.requestId) });
-    }
+    acknowledgeAnswer(saved);
     panel.busy = false; paintPanel(panel); syncChatItemDotsInDom(); syncQuestionPopup(view); syncHostVisibility(view);
   } catch (error) {
     panel.busy = false; paintPanel(panel);
@@ -165,9 +169,75 @@ function makePanel(view: ChatRequestsView, request: ChatRequest): RequestPanel {
   form.addEventListener('submit', event => event.preventDefault()); paintPanel(panel); return panel;
 }
 
+// A relay is a second view of one child request, not a second request. Never
+// merge it into the Lead's attention summary, pager or notification stream.
+type Relay = { owner: Chat; requestId: string; controller: AbortController };
+const relays = new Map<ChatRequestsView, Relay>();
+
+function currentRelay(view: ChatRequestsView, relay: Relay): boolean {
+  const owner = findChatById(relay.owner.id);
+  return Boolean(findChatById(view.chatId)?.lead && owner?.startedByLead === view.chatId &&
+    owner.agentRequestSummary?.some(row => row.requestId === relay.requestId && row.relayToLead === view.chatId));
+}
+
+async function openRelay(view: ChatRequestsView, relay: Relay): Promise<void> {
+  const { owner, requestId, controller } = relay;
+  const { signal } = controller;
+  let cursor: string | undefined;
+  do {
+    const page = await readManagedChatRequestPage(owner.id, { cursor, signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
+    if (signal.aborted || !currentRelay(view, relay) || !isAskQuestionDomVisible(view.chatId)) return;
+    const request = page.requests.find(row => row.requestId === requestId);
+    if (!request) {
+      if (!page.nextCursor || page.nextCursor === cursor) return;
+      cursor = page.nextCursor;
+      continue;
+    }
+    if (request.kind !== 'question' || request.state !== 'pending' || request.relayToLead !== view.chatId ||
+        request.presentation.sourceTool !== 'ask_question') return;
+    const parsed = validateAskQuestionArgs(request.presentation.question);
+    if (!parsed.ok) return;
+    const source = 'From ' + (owner.name || 'assigned chat');
+    const title = [source, parsed.args.title].filter(Boolean).join(' · ');
+    await showQuestionCardsModal({ ...parsed.args, title }, { relaySource: source }, {
+      chatId: view.chatId, signal, notify: false,
+      async onSubmit(answer) {
+        if (signal.aborted || !currentRelay(view, relay)) throw new Error('This question is no longer pending.');
+        acknowledgeAnswer(await respondManagedChatRequest(owner.id, requestId, answer));
+        syncChatItemDotsInDom();
+      },
+    });
+    return;
+  } while (!signal.aborted);
+}
+
+function syncRelay(view: ChatRequestsView): void {
+  if (!findChatById(view.chatId)?.lead || !view.loaded) return;
+  for (const owner of sessionState?.chats ?? []) {
+    if (owner.startedByLead !== view.chatId) continue;
+    const row = owner.agentRequestSummary?.find(item => item.kind === 'question' && item.relayToLead === view.chatId);
+    if (!row) continue;
+    const relay = { owner, requestId: row.requestId, controller: new AbortController() };
+    relays.set(view, relay);
+    void openRelay(view, relay).catch(() => {
+      // The child and sidebar remain answerable if this view loses its connection.
+    }).finally(() => {
+      if (relays.get(view) !== relay) return;
+      relays.delete(view);
+      if (!currentRelay(view, relay) || relay.controller.signal.aborted) syncQuestionPopup(view);
+    });
+    return;
+  }
+}
+
 /** Durable questions use the same per-chat composer strip as renderer questions. */
 function syncQuestionPopup(view: ChatRequestsView): void {
   if (views.get(view.chatId) !== view) return;
+  const relay = relays.get(view);
+  if (relay) {
+    if (!currentRelay(view, relay) || view.focusedRequestId) relay.controller.abort();
+    return;
+  }
   const native = findChatById(view.chatId)?.agentConversation?.origin === 'native';
   const eligible = (panel: RequestPanel) => !native && panel.request.kind === 'question' && panel.request.state === 'pending' && !panel.stale;
   if (view.question) {
@@ -176,7 +246,7 @@ function syncQuestionPopup(view: ChatRequestsView): void {
   }
   if (!isAskQuestionDomVisible(view.chatId) || isAskQuestionModalOpenForChat(view.chatId)) return;
   const panel = view.focusedRequestId ? view.panels.get(view.focusedRequestId) : [...view.panels.values()].find(eligible);
-  if (!panel || !eligible(panel)) { view.focusedRequestId = undefined; return; }
+  if (!panel || !eligible(panel)) { view.focusedRequestId = undefined; syncRelay(view); return; }
   const parsed = validateAskQuestionArgs(panel.request.presentation.question);
   const controller = new AbortController();
   const question = { panel, controller }; view.question = question;
@@ -239,7 +309,9 @@ async function refreshView(view: ChatRequestsView, force = false): Promise<void>
       const requests = [...view.panels.values()].map(panel => panel.request);
       const settled = new Set(requests.filter(request => request.state !== 'pending').map(request => request.requestId));
       const summary = new Map((chat.agentRequestSummary ?? []).filter(request => !settled.has(request.requestId)).map(request => [request.requestId, request]));
-      for (const request of requests) if (request.state === 'pending') summary.set(request.requestId, { requestId: request.requestId, kind: request.kind });
+      for (const request of requests) if (request.state === 'pending') summary.set(request.requestId, {
+        requestId: request.requestId, kind: request.kind, ...(request.relayToLead ? { relayToLead: request.relayToLead } : {}),
+      });
       applySharedChatAttention(view.chatId, { agentRequests: requests, agentRequestSummary: [...summary.values()] });
       view.summaryKey = JSON.stringify(chat.agentRequestSummary); syncChatItemDotsInDom();
       syncHostVisibility(view);
@@ -439,6 +511,7 @@ export function startManagedChatRequests(): () => void {
   let dismissing = false;
   const sync = () => {
     if (disposed || dismissing) return;
+    for (const [view, relay] of relays) if (!currentRelay(view, relay) || !isAskQuestionDomVisible(view.chatId)) relay.controller.abort();
     syncAskQuestionModalOnDisplayContextChange();
     const id = getManagedChatView() || getActiveChat().id, chat = findChatById(id);
     if (!chat || !isAskQuestionDomVisible(id)) return;
@@ -446,9 +519,18 @@ export function startManagedChatRequests(): () => void {
     syncChatItemDotsInDom();
   };
   const reconnect = () => { sync(); const view = views.get(getManagedChatView() || getActiveChat().id); if (view?.host.isConnected) void refreshView(view, true); };
-  const clear = () => { dismissing = true; try { const previous = [...views.values()]; views.clear(); for (const view of previous) { view.loading?.abort(); view.question?.controller.abort(); view.host.remove(); } } finally { dismissing = false; } };
+  const clear = () => {
+    dismissing = true;
+    try {
+      const previous = [...views.values()]; views.clear();
+      for (const relay of relays.values()) relay.controller.abort();
+      relays.clear();
+      for (const view of previous) { view.loading?.abort(); view.question?.controller.abort(); view.host.remove(); }
+    } finally { dismissing = false; }
+  };
   const deleted = (event: Event) => {
     const id = (event as CustomEvent).detail?.chatId; if (!id) return;
+    for (const [view, relay] of relays) if (view.chatId === id || relay.owner.id === id) relay.controller.abort();
     dismissing = true;
     try { const view = views.get(id); views.delete(id); view?.loading?.abort(); view?.question?.controller.abort(); view?.host.remove(); }
     finally { dismissing = false; }
