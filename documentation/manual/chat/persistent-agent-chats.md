@@ -4,7 +4,7 @@ Ask the parent chat to delegate a well-defined task, such as “Have a reviewer 
 
 ## Find and continue a child
 
-1. Select the agent card in the parent transcript, expand the parent in the chat list, or open **Agents** in the chat's surface launcher to inspect the assignment.
+1. Select the agent's row in the parent transcript, expand the parent in the chat list, or open **Agents** in the chat's surface launcher to inspect the assignment.
 2. Use **Previous agents** for finished assignments. Open the child to read its full conversation. **Open parent** returns to the originating chat.
 3. For another question to that agent, send it from the child's composer. To get a new assignment result back in the parent, ask the parent to delegate again. A child marked **Inspect only** provides its transcript and identifies the host that can continue it.
 

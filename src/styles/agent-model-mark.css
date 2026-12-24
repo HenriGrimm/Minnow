@@ -1,7 +1,7 @@
 /**
  * Provider identity for agents (src/ui/agent-model-mark.ts): the model picker's
- * producer logo on a quiet tile, a status badge on its corner, and the picker's
- * logo + name chip. Used by sub-agent cards, their group header and the sidebar.
+ * producer logo on a quiet tile and a status badge on its corner. Used by agent
+ * rows, their group header and the sidebar.
  */
 
 .agent-mark {
@@ -128,47 +128,6 @@
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--mn-fg-muted);
-}
-
-/* ── Model chip: same logo + name the composer picker shows ── */
-.agent-model-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  max-width: 100%;
-  height: 20px;
-  padding: 0 7px 0 5px;
-  box-sizing: border-box;
-  border: 1px solid var(--mn-border);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--mn-fg) 4%, transparent);
-  color: var(--mn-fg-muted);
-  font-size: 11.5px;
-  font-weight: 500;
-}
-
-.agent-model-chip__logo {
-  display: grid;
-  flex-shrink: 0;
-  width: 11px;
-  height: 11px;
-  color: var(--mn-fg);
-}
-
-.agent-model-chip__logo[hidden] { display: none; }
-
-.agent-model-chip__logo svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.agent-model-chip__label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* ── Shimmer: a light band sweeping across live agent activity text ── */

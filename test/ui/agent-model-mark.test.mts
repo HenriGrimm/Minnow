@@ -10,10 +10,8 @@ const {
   agentMarkStateFromLabel,
   agentModelId,
   createAgentMark,
-  createAgentModelChip,
   syncAgentMark,
   syncAgentMarkStack,
-  syncAgentModelChip,
 } = await import('../../src/ui/agent-model-mark.ts');
 
 beforeEach(() => {
@@ -73,13 +71,4 @@ test('stacks show three providers then an overflow count', () => {
   const first = stack.firstElementChild;
   syncAgentMarkStack(stack, ['claude-opus-5-5', 'gpt-5', 'gemini-2.5-pro', 'claude-haiku-5-5', 'gpt-5']);
   assert.equal(stack.firstElementChild, first, 'unchanged models keep the same nodes');
-});
-
-test('model chips carry the picker logo and the full label', () => {
-  const chip = createAgentModelChip();
-  syncAgentModelChip(chip, 'gemini-2.5-pro', 'gemini-2.5-pro');
-  assert.equal(chip.querySelector('.agent-model-chip__label')?.textContent, 'gemini-2.5-pro');
-  assert.equal(chip.querySelector<HTMLElement>('.agent-model-chip__logo')!.hidden, false);
-  syncAgentModelChip(chip, 'review-pool', 'Pool review-pool');
-  assert.equal(chip.querySelector<HTMLElement>('.agent-model-chip__logo')!.hidden, true);
 });

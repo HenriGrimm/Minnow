@@ -18,7 +18,7 @@ import { appendStreamingAssistantRow, revealAssistantProseBubble } from '../ui/m
 import { scheduleAssistantBubbleRender, cancelAssistantBubbleRenderDebounce } from '../markdown/renderer';
 import { createRunnerTiming } from '../../server/runner/timing.js';
 import { ThoughtBubbleController } from '../ui/thought-bubbles';
-import { capacityWaitStatus, liveProseActivityLabel, syncLiveProseActivity } from '../ui/stream-status';
+import { capacityWaitStatus, liveProseActivityLabel, syncLiveProseActivity, syncLiveTool } from '../ui/stream-status';
 import { registerStreamDomRemount, type StreamDomHandles } from '../tools/stream-chat-dom';
 import { noteRunningToolStart } from '../ui/running-tool-clock';
 import { isRenderIdle } from '../boot/render-idle';
@@ -285,6 +285,7 @@ export function createSharedChatObserver(onChange: (activeChanged: boolean) => v
         : progress?.stage === 'pending' ? `Pending ${currentTool}` : `Running ${currentTool}`;
     state.row.streamStatus.setRuntimeDetail(currentTool ? detail : capacity?.detail
       ?? (lastDelta || lastThinking ? null : promptReadDetail(frame.live.promptProgress)));
+    syncLiveTool(state.row.wrap, currentTool);
     // A caret alone after a finished sentence reads as "still writing" while the
     // model is really thinking or streaming a tool call.
     syncLiveProseActivity(state.row, lastDelta ? liveProseActivityLabel(frame.live) : null);

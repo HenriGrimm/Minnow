@@ -28,9 +28,11 @@ export function visitHistoryRow(mount: HTMLElement, scroll: HTMLElement, index: 
     const row = Array.from(rows).find(node => !tool || node.dataset.toolCallId === tool);
     if (!row) { revealWorkIndex(mount, index); return; }
     cancel();
-    const hidden = row.closest<HTMLElement>('.chat-work-hidden');
-    if (hidden?.id) {
-      const owner = Array.from(mount.querySelectorAll<HTMLButtonElement>('.chat-work[aria-expanded="false"]'))
+    // The turn first, then the stretch inside it: opening the turn is what folds its stretches.
+    for (const disclosure of ['chat-work', 'chat-fold']) {
+      const hidden = row.closest<HTMLElement>(`.${disclosure}-hidden`);
+      if (!hidden?.id) continue;
+      const owner = Array.from(mount.querySelectorAll<HTMLButtonElement>(`.${disclosure}[aria-expanded="false"]`))
         .find(button => button.getAttribute('aria-controls')?.split(' ').includes(hidden.id));
       owner?.click();
     }

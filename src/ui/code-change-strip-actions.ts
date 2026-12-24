@@ -15,7 +15,7 @@ import { findPrimaryTurnChangesCard } from './chat-turn-changes';
 import { fetchGitCommitMessage } from './git-commit-message-client';
 import { commitTargetsFor, type CommitTarget } from './code-change-commit-targets';
 import { readRepoStatus } from './scc-repo-status';
-import { chatShipFacts, refreshSidebarGitFacts, subscribeSidebarGitState } from './sidebar-git-state';
+import { chatShipFacts, getLiveCheckoutBranch, refreshSidebarGitFacts, subscribeSidebarGitState } from './sidebar-git-state';
 import { createIcon } from './icon';
 import { setAttributeIfChanged } from './dom-write';
 import {
@@ -381,6 +381,14 @@ function wireActionButtons(): void {
   pr.addEventListener('click', () => void runSettingsAction(pr, 'Creating PR…', onCreatePrClick));
 }
 
+/** A card names its branch only while the checkout is on another one. */
+function syncBranchLabels(): void {
+  for (const label of document.querySelectorAll<HTMLElement>('.chat-turn-changes__branch[data-branch]')) {
+    const live = getLiveCheckoutBranch(label.dataset.checkout);
+    if (live && label.hidden !== (live === label.dataset.branch)) label.hidden = live === label.dataset.branch;
+  }
+}
+
 /**
  * Paint the primary card's Git controls from where the chat's files stand now:
  * uncommitted → [Create PR] [Commit]; committed to trunk → "Committed to main";
@@ -393,6 +401,7 @@ export function syncCodeChangeStripActionsVisibility(chat?: Chat | null): void {
   if (chat && chat.id !== active?.id) return;
   const gen = ++syncGen;
   wireActionButtons();
+  syncBranchLabels();
   const { host, commit, pr, ship } = ensureActionButtons();
   if (!host || !commit || !pr) return;
 

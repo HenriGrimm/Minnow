@@ -1,3 +1,7 @@
+/* What the transcript sits on: the workspace sheet, or the plain page in the phone layout. */
+:root { --chat-surface: var(--mn-bg); }
+:root.mn-graphite-workspace { --chat-surface: var(--mn-graphite-sheet, var(--mn-bg)); }
+
 /* One reading column: user prompts, work disclosures, then the response. */
 .chat-thread.chat-area,
 .chat-thread {
@@ -8,6 +12,10 @@
   --chat-step-gap: calc(6px + 2 * var(--mn-density-step));
   --chat-block-gap: calc(18px + 2 * var(--mn-density-step));
   --chat-prompt-padding-block: calc(12px + var(--mn-density-step));
+  --chat-bubble-padding: var(--mn-space-2-5) var(--mn-space-3-5);
+  --chat-bubble-radius: 16px;
+  --chat-line-height: 1.65;
+  --chat-step-height: 28px;
   gap: var(--chat-block-gap);
 }
 
@@ -37,6 +45,7 @@
 .chat-thread > .sub-agent-group,
 .chat-thread > .goal-eval-status,
 .chat-thread > .chat-work,
+.chat-thread > .chat-fold,
 .chat-thread > .chat-turn-todos,
 .chat-thread > .chat-turn-changes {
   width: 100%;
@@ -119,11 +128,10 @@
 .chat-thread > .msg.assistant { gap: 10px; }
 .chat-thread .chat-work-hidden { display: none !important; }
 
-/* Compact rules stop at a nested full-view thread: an orchestrator board renders
-   its attempt transcript inside #chatArea, which is itself a compact thread.
+/* Quiet step rows, shared by both views; chat-compact.css holds what only the compact one changes.
    Paged history wraps settled rows in .history-work-page, so rules for the
    thread's own rows also match that page's children. */
-@scope (.chat-thread[data-chat-view='compact']) to (.chat-thread[data-chat-view='full']) {
+@scope (.chat-thread[data-chat-view]) {
   :is(:scope, .history-work-page).chat-thread > .tool-call-msg .tool-call-details,
   :scope.chat-thread .tool-call-batch__body > .tool-call-msg .tool-call-details {
     background: transparent;
@@ -133,7 +141,7 @@
     cursor: pointer;
     pointer-events: auto;
     gap: 9px;
-    min-height: 28px;
+    min-height: var(--chat-step-height);
     margin-inline: -8px;
     padding: 0 8px;
     border-radius: 7px;
@@ -169,7 +177,7 @@
   :is(:scope, .history-work-page).chat-thread > .tool-call-batch { color: var(--mn-fg-muted); }
   :scope.chat-thread .tool-call-batch__summary {
     gap: 9px;
-    min-height: 28px;
+    min-height: var(--chat-step-height);
     padding: 0;
   }
   @media (hover: hover) and (pointer: fine) {
@@ -261,8 +269,8 @@
 .chat-work__activity:empty { display: none; }
 
 .chat-work:focus-visible,
-.chat-turn-changes button:focus-visible,
-.chat-turn-changes summary:focus-visible {
+.chat-fold:focus-visible,
+.chat-turn-changes button:focus-visible {
   outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
   outline-offset: 3px;
 }
@@ -285,9 +293,9 @@
       width: fit-content;
       min-width: 0;
       max-width: 100%;
-      padding: var(--mn-space-2-5) var(--mn-space-3-5);
+      padding: var(--chat-bubble-padding);
       border-color: transparent;
-      border-radius: 16px;
+      border-radius: var(--chat-bubble-radius);
       background: var(--mn-bubble, var(--mn-surface-2));
       font-size: var(--mn-type-base);
       overflow-wrap: anywhere;
@@ -323,7 +331,7 @@
 
   & > .msg.assistant > .msg-bubble {
     font-size: var(--mn-type-base);
-    line-height: 1.65;
+    line-height: var(--chat-line-height);
   }
 }
 
@@ -412,125 +420,112 @@
 
 /* ── Edited files ── */
 .chat-turn-changes {
-  /* Sized by its chat column, not the window: Code runs in narrow panes too. */
-  container: chat-turn-changes / inline-size;
+  --turn-changes-head: 42px;
+  --turn-changes-row: 32px;
   border: 1px solid var(--mn-border-strong);
-  border-radius: 12px;
+  border-radius: 11px;
   background: transparent;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--mn-type-base);
 }
+.chat-thread[data-chat-view='compact'] .chat-turn-changes { --turn-changes-head: 36px; --turn-changes-row: 27px; }
 
-.chat-turn-changes__header { display: flex; align-items: center; gap: 6px 10px; padding: 8px 14px; flex-wrap: wrap; }
-.chat-turn-changes__header strong { font-weight: 500; }
-.chat-turn-changes__heading {
+.chat-turn-changes button:focus-visible { outline-offset: -2px; }
+.chat-turn-changes button { font: inherit; cursor: pointer; color: var(--mn-fg); background: transparent; border: 0; }
+.chat-turn-changes [hidden] { display: none; }
+.chat-turn-changes__header { display: flex; flex-wrap: wrap; align-items: center; min-height: var(--turn-changes-head); padding-right: 5px; }
+.chat-turn-changes__toggle {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  flex: 1 1 15rem;
-  min-width: 0;
-}
-.chat-turn-changes__summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; }
-.chat-turn-changes__branch { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; color: var(--mn-fg-muted); font: 11.5px var(--font-mono); }
-.chat-turn-changes__heading .chat-turn-changes__branch { align-items: flex-start; }
-.chat-turn-changes__heading .chat-turn-changes__branch > .icon-svg { flex-shrink: 0; }
-.chat-turn-changes__file > .chat-turn-changes__branch { max-width: 35%; }
-.chat-turn-changes button { font: inherit; cursor: pointer; color: var(--mn-fg); }
-.chat-turn-changes__controls {
-  display: flex;
-  flex-wrap: wrap;
+  flex: 1 1 14rem;
   align-items: center;
-  gap: 4px;
-  max-width: 100%;
+  align-self: stretch;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--turn-changes-head);
+  overflow: hidden;
+  padding: 0 8px 0 12px;
+  text-align: left;
+  white-space: nowrap;
 }
+.chat-turn-changes__toggle strong { flex: none; font-weight: 500; }
+.chat-turn-changes__chevron { flex: none; color: var(--mn-fg-subtle); transition: transform 160ms ease-out; }
+[aria-expanded='true'] > .chat-turn-changes__chevron { transform: rotate(90deg); }
+.chat-turn-changes__names { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--mn-fg-muted); font: 13px var(--font-mono); }
+.chat-turn-changes__extra { flex: none; color: var(--mn-fg-muted); font-size: 13px; }
+.chat-turn-changes__counts { display: flex; flex: none; gap: 6px; padding: 0 4px; }
+.chat-turn-changes__add,
+.chat-turn-changes__del { font: 12.5px var(--font-mono); font-variant-numeric: tabular-nums; }
+.chat-turn-changes__add { color: var(--mn-success-ink); }
+.chat-turn-changes__del { color: var(--mn-danger-ink); }
+.chat-turn-changes__counts > :empty { display: none; }
+.chat-turn-changes__branch { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--mn-fg-muted); font: 12.5px var(--font-mono); }
+.chat-turn-changes :is(.chat-turn-changes__branch, .chat-turn-changes__controls) .icon-svg { flex: none; }
+.chat-turn-changes__branch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
 /* `data-actions` comes from code-change-strip-actions.ts while a git action or the ship status shows. */
+.chat-turn-changes__controls,
+.chat-turn-changes__plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; max-width: 100%; }
 .chat-turn-changes__controls:not([data-actions]) { display: none; }
 .chat-turn-changes__actions { display: contents; }
-.chat-turn-changes__actions[hidden] { display: none; }
 /* Where committed work went: "Committed to main", or the PR link and its browser arrow. */
-.chat-turn-changes__ship { display: inline-flex; align-items: center; gap: 2px; }
-.chat-turn-changes__ship[hidden] { display: none; }
-.chat-turn-changes__committed {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 4px 8px;
-  font-size: 12px;
-  color: var(--mn-fg-muted);
-}
-.chat-turn-changes .chat-turn-changes__pr-external { padding-inline: 5px; }
+.chat-turn-changes__ship { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.chat-turn-changes__committed { display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; color: var(--mn-fg-muted); font-size: 13px; }
 /* Quiet by default: one filled primary per card, the rest are ghost buttons. */
 .chat-turn-changes .chat-turn-changes__action {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: var(--mn-control-h-sm);
-  padding: 4px 8px;
-  font-size: 12px;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  color: var(--mn-fg-muted);
+  font-size: 13px;
   font-weight: 500;
-  line-height: 1.25;
-  color: var(--mn-fg-muted);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--mn-radius-sm);
+  white-space: nowrap;
 }
-.chat-turn-changes :is(.chat-turn-changes__controls, .chat-turn-changes__plan-bar) .icon-svg { flex-shrink: 0; }
-.chat-turn-changes .chat-turn-changes__pr { color: var(--mn-fg); }
-.chat-turn-changes .chat-turn-changes__action--primary {
-  color: var(--mn-fg);
-  background: var(--mn-accent-soft);
-  border-color: var(--mn-accent-border);
-  padding-inline: 10px;
-}
-/* A saved plan's next step outranks Commit. */
-.chat-turn-changes[data-turn-changes-plan] .chat-turn-changes__controls .chat-turn-changes__action--primary {
-  color: var(--mn-fg-muted);
-  background: transparent;
-  border-color: transparent;
-  padding-inline: 8px;
-}
-.chat-turn-changes :is(.chat-turn-changes__controls, .chat-turn-changes__plan-bar) button[hidden] { display: none; }
-.chat-turn-changes :is(.chat-turn-changes__controls, .chat-turn-changes__plan-bar) button:is(:disabled, [aria-disabled='true']) { opacity: 0.4; cursor: not-allowed; }
-.chat-turn-changes__plan-bar {
+.chat-turn-changes .chat-turn-changes__action[hidden] { display: none; }
+.chat-turn-changes .chat-turn-changes__pr-external { padding-inline: 5px; }
+.chat-turn-changes .chat-turn-changes__action--primary { background: var(--mn-accent-soft); color: var(--mn-fg); }
+/* A saved plan's next step outranks Commit, and a plan alone is no pull request yet. */
+.chat-turn-changes[data-turn-changes-plan] .chat-turn-changes__controls .chat-turn-changes__action--primary { background: transparent; color: var(--mn-fg-muted); }
+.chat-turn-changes[data-turn-changes-plan] #btnCodeChangeCreatePr { display: none; }
+.chat-turn-changes__header button:is(:disabled, [aria-disabled='true']) { opacity: 0.4; cursor: not-allowed; }
+
+.chat-turn-changes__body { padding: 3px 0; border-top: 1px solid var(--mn-border); }
+.chat-turn-changes__body--diff { padding: 0; }
+.chat-turn-changes__path {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
-  padding: 6px 8px 6px 14px;
-  border-top: 1px solid var(--mn-border);
-  background: var(--chat-raise);
-}
-.chat-turn-changes__plan-label { display: flex; align-items: center; gap: 6px; flex: 1 1 10rem; min-width: 0; color: var(--mn-fg-muted); }
-.chat-turn-changes__plan-icon { flex-shrink: 0; }
-.chat-turn-changes__plan-kicker { flex-shrink: 0; color: var(--mn-fg); font-weight: 500; }
-.chat-turn-changes__plan-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px var(--font-mono); }
-.chat-turn-changes__plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-left: auto; }
-.chat-turn-changes__counts { display: flex; gap: 4px; flex-shrink: 0; font-family: var(--font-mono); font-size: 11.5px; font-variant-numeric: tabular-nums; }
-.chat-turn-changes__counts[hidden] { display: none; }
-.chat-turn-changes__add { color: var(--mn-success-ink); }
-.chat-turn-changes__del { color: var(--mn-danger-ink); }
-.chat-turn-changes__file { display: flex; align-items: center; gap: 10px; padding: 0 14px; border-top: 1px solid var(--mn-border); }
-.chat-turn-changes__file[hidden] { display: none; }
-.chat-turn-changes__file-icon { flex-shrink: 0; color: var(--mn-fg-muted); }
-.chat-turn-changes__file-chevron { flex-shrink: 0; color: var(--mn-fg-subtle); }
-.chat-turn-changes .chat-turn-changes__path {
-  flex: 1;
-  min-width: 0;
-  min-height: 40px;
-  padding: 10px 0;
-  overflow-wrap: anywhere;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--turn-changes-row);
+  padding: 0 14px 0 12px;
   text-align: left;
-  color: var(--mn-fg-muted);
-  background: transparent;
-  border: 0;
-  font-family: var(--font-mono);
-  font-size: 12.5px;
+  white-space: nowrap;
 }
-.chat-turn-changes__base { color: var(--mn-fg); }
-.chat-turn-changes__diff { max-height: 420px; overflow: auto; padding: 12px; border-block: 1px solid var(--mn-border); }
-.chat-turn-changes .chat-turn-changes__more { display: block; width: 100%; min-height: 36px; padding: 8px 14px; text-align: left; border: 0; border-top: 1px solid var(--mn-border); background: transparent; color: var(--mn-fg-muted); }
+.chat-turn-changes__base { overflow: hidden; text-overflow: ellipsis; color: var(--mn-fg); font: 13px var(--font-mono); }
+.chat-turn-changes__path > .chat-turn-changes__base { flex: 0 1 auto; min-width: 0; max-width: 60%; }
+.chat-turn-changes__base--deleted { text-decoration: line-through; }
+.chat-turn-changes__dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--mn-fg-muted); font: 12.5px var(--font-mono); }
+.chat-turn-changes__tag { flex: none; color: var(--mn-fg-muted); font-size: 12.5px; }
+.chat-turn-changes__path > .chat-turn-changes__branch { flex: 0 1 auto; max-width: 35%; overflow: hidden; text-overflow: ellipsis; }
+.chat-turn-changes__path > :is(.chat-turn-changes__add, .chat-turn-changes__del) { flex: none; min-width: 34px; text-align: right; }
+.chat-turn-changes .chat-turn-changes__more { display: block; width: 100%; min-height: var(--turn-changes-row); padding: 0 14px 0 34px; text-align: left; color: var(--mn-fg-muted); font-size: 13px; }
+
+/* The recorded edit, drawn like an opened edit step (tool-call-detail.css) without its frame. */
+.chat-turn-changes__file > .chat-turn-changes__diff { border-block: 1px solid var(--mn-border); }
+.chat-turn-changes__file:last-child > .chat-turn-changes__diff { border-bottom: 0; }
+.chat-turn-changes__diff .tool-diff { border-radius: 0; background: transparent; font-size: 12.5px; line-height: 20px; }
+.chat-turn-changes__diff .tool-diff__rows { padding: 4px 0; }
+.chat-turn-changes__diff .tool-diff__number { box-sizing: border-box; width: 44px; }
+.chat-turn-changes__diff .tool-diff__sign { width: 16px; }
+.chat-turn-changes__diff .tool-code__note { padding: 0 14px 4px 60px; }
+.chat-turn-changes__diff .tool-code > .tool-view-more { min-height: 24px; margin: 0; padding: 0 14px 0 60px; font-size: 13px; }
+.chat-turn-changes .chat-turn-changes__open { display: block; min-height: 24px; margin: 0 0 6px 60px; padding: 0; color: var(--mn-fg-muted); font-size: 13px; }
+.chat-turn-changes__no-diff { display: block; padding: 8px 14px 2px 60px; color: var(--mn-fg-muted); font-size: 13px; }
 
 @media (hover: hover) and (pointer: fine) {
   .chat-work:hover:not(:disabled),
@@ -540,20 +535,21 @@
     &:not([data-kind='failed']) { display: none; }
     &::before { content: none; }
   }
-  .chat-turn-changes__file:hover { background: var(--chat-raise); }
-  .chat-turn-changes :is(.chat-turn-changes__controls, .chat-turn-changes__plan-bar) button:hover:not(:disabled, [aria-disabled='true']) {
+  :is(.chat-turn-changes__toggle, .chat-turn-changes__path, .chat-turn-changes__more):hover { background: var(--chat-raise); }
+  .chat-turn-changes .chat-turn-changes__action:hover:not(:disabled, [aria-disabled='true']) {
     color: var(--mn-fg);
     background: color-mix(in srgb, var(--mn-fg) 10%, transparent);
   }
-  .chat-turn-changes:not([data-turn-changes-plan]) .chat-turn-changes__controls .chat-turn-changes__action--primary:hover:not(:disabled, [aria-disabled='true']),
-  .chat-turn-changes .chat-turn-changes__plan-bar .chat-turn-changes__action--primary:hover:not(:disabled, [aria-disabled='true']) {
+  .chat-turn-changes:not([data-turn-changes-plan]) .chat-turn-changes__action--primary:hover:not(:disabled, [aria-disabled='true']),
+  .chat-turn-changes .chat-turn-changes__plan-actions .chat-turn-changes__action--primary:hover:not(:disabled, [aria-disabled='true']) {
     background: color-mix(in srgb, var(--mn-accent) 22%, transparent);
   }
-  .chat-turn-changes .chat-turn-changes__more:hover { background: var(--chat-raise); color: var(--mn-fg); }
+  .chat-turn-changes :is(.chat-turn-changes__more, .chat-turn-changes__open):hover { color: var(--mn-fg); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .chat-work__chevron,
+  .chat-turn-changes__chevron,
   .chat-thread > .msg.assistant[data-stream-phase] { transition: none; }
   .chat-thread .chat-step .tool-call-batch__label,
   .chat-thread .chat-step .tool-call-action { animation: none !important; }
@@ -561,8 +557,8 @@
 @media (max-width: 600px) {
   .chat-work__detail { max-width: 60%; }
 }
-@container chat-turn-changes (max-width: 560px) {
-  .chat-turn-changes .chat-turn-changes__action { min-height: var(--touch-min); }
+@media (pointer: coarse) {
+  .chat-turn-changes :is(.chat-turn-changes__action, .chat-turn-changes__path, .chat-turn-changes__more, .chat-turn-changes__open) { min-height: var(--touch-min); }
 }
 
 .chat-turn-todos { margin-top: -10px; color: var(--mn-fg); font-size: 13px; }

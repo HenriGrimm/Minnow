@@ -39,6 +39,17 @@ When the agent screenshots a page, the screenshot appears in the chat under that
 | Copy or keep one | Use **Copy image**, or **Open in new tab** to save it. |
 | Close | Press **Esc** or click outside the image. |
 
+## Follow the work and review the edits
+
+Choose how much the chat shows under **Settings → General → Appearance → Chat view**. **Compact** fits the most conversation: each stretch of work is one line that says what the agent is doing now, then how much it did. **Full** shows every step while the agent works. In both, select **Worked for** on a finished turn to see its steps.
+
+| You want to… | Do this |
+| --- | --- |
+| See the steps in a stretch of work | Select its line. Select **Working for** at the top of the chat to open every stretch of the running turn. |
+| Check the agents a turn started | Select the **agents** line to list them, then an agent to open its chat. The list opens by itself when an agent needs you or fails. |
+| Review the files a turn changed | Select **Edited files** under the reply, then a file to see its changes. **Open file** opens it in the editor. |
+| Commit the work or open a pull request | Use **Commit** or **Create PR** on the latest turn's edited files. |
+
 ## Recover after a failed turn
 
 When a turn fails, a card at the end of the chat says what happened and how to recover. Your message, any finished work and the text already written stay in the chat.
