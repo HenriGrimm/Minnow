@@ -51,7 +51,11 @@ test('a move says what goes, what stays and what is missing there', async () => 
   assert.match(text, /\.env, a, b, c, d, e and 3 more/);
   assert.match(text, /opus is not set up on Studio\. Choose a model there/);
   assert.match(text, /The chat here becomes read-only/);
-  assert.match(describeMovePreview(preview, 'this computer', 'Studio'), /The chat on Studio becomes read-only/);
+  assert.match(text, /open work there is not touched/);
+  const bring = describeMovePreview(preview, 'this computer', 'Studio');
+  assert.match(bring, /The chat on Studio becomes read-only/);
+  assert.match(bring, /open work here is not touched[^]*Choose a model here/);
+  assert.doesNotMatch(bring, /\bthere\b/);
   assert.match(describeMovePreview({ ...preview, model: { id: 'opus', available: false, replacement: 'mini' } }, 'Studio'), /will use mini there/);
   assert.doesNotMatch(describeMovePreview({ ...preview, leftBehind: [], leftBehindCount: 0, changedFiles: 0, model: { id: 'opus', available: true, replacement: '' } }, 'Studio'), /Not copied|unfinished|not set up/);
 });
