@@ -9,6 +9,7 @@ import { hasUnsettledAgentWork } from '../state/chat-relationships';
 import { getChatSummaryPreview } from '../state/sessions';
 import { PLACEHOLDER_CHAT_NAME } from '../constants';
 import { findWorkspaceLead, leadChildState, leadSummaryText, summarizeLeadChats, type LeadChildState } from '../ui/sidebar-lead';
+import { readLeadStatus } from '../ui/lead-start';
 import type { Chat } from '../types';
 import { chatPreview } from './chat-preview';
 import { el, icon, shortTime } from './dom';
@@ -103,8 +104,10 @@ const STATE_COPY: Record<LeadChildState, { label: string; swatch: string }> = {
 /** Sheet of the chats the Lead started; picking one opens it. */
 export async function openLeadChatsSheet(chats: readonly Chat[], leadId: string, openChat: (chatId: string) => void): Promise<void> {
   const children = leadChildren(chats, leadId);
-  const title = children.length ? `Chats the Lead started · ${children.length}` : 'Chats the Lead started';
-  const picked = await pickFromSheet<string | null>(title, children.length ? children.map(chat => {
+  const elsewhere = await readLeadStatus(leadId, AbortSignal.timeout(4000)).then(status => status.chats.filter(chat => chat.computer), () => []);
+  const count = children.length + elsewhere.length;
+  const title = count ? `Chats the Lead started · ${count}` : 'Chats the Lead started';
+  const picked = await pickFromSheet<string | null>(title, count ? [...children.map(chat => {
     const state = STATE_COPY[leadChildState(chat)];
     const preview = chatPreview(chat, getChatSummaryPreview(chat.id));
     return {
@@ -113,6 +116,10 @@ export async function openLeadChatsSheet(chats: readonly Chat[], leadId: string,
       description: [state.label, preview].filter(Boolean).join(' · '),
       swatch: state.swatch,
     };
-  }) : [{ value: null, label: 'No chats yet', description: 'Ask the Lead for something. The chats it starts show here.', glyph: LEAD_GLYPH, disabled: true }]);
+  }), ...elsewhere.map(chat => {
+    // Listed so the person knows; the phone is connected to one computer and cannot open these.
+    const state = STATE_COPY[chat.state === 'waiting' ? 'working' : chat.state as LeadChildState] ?? STATE_COPY.idle;
+    return { value: null, label: chat.title, description: `${state.label} · on ${chat.computer!.name}`, swatch: state.swatch, disabled: true };
+  })] : [{ value: null, label: 'No chats yet', description: 'Ask the Lead for something. The chats it starts show here.', glyph: LEAD_GLYPH, disabled: true }]);
   if (picked) openChat(picked);
 }

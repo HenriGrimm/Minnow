@@ -18,6 +18,7 @@ import { createIcon } from './icon';
 import { leadChildState, summarizeLeadChats, leadSummaryText } from './sidebar-lead';
 import { readLeadStatus, type LeadStatus } from './lead-start';
 import { openChatOnPhone } from '../mobile/chat-route';
+import { openChatElsewhere } from './computers/shared-lead';
 
 export const LEAD_UPDATE_PREFIX = '[Updates from chats you started]';
 
@@ -26,6 +27,8 @@ export interface LeadUpdateEntry {
   title: string;
   state: string;
   summary?: string;
+  /** Name of the computer it runs on, when that is another one. */
+  computer?: string;
   requests: Array<{ requestId: string; kind: string }>;
 }
 
@@ -52,6 +55,7 @@ export function parseLeadUpdate(text: string): LeadUpdateEntry[] {
       title: typeof row.title === 'string' && row.title.trim() ? row.title.trim() : 'Untitled chat',
       state: typeof row.state === 'string' ? row.state : 'idle',
       ...(typeof row.summary === 'string' && row.summary.trim() ? { summary: row.summary.trim() } : {}),
+      ...(typeof row.computer === 'string' && row.computer ? { computer: row.computer } : {}),
       requests,
     });
   }
@@ -64,6 +68,7 @@ const STATE_LABELS: Record<string, string> = {
   failed: 'failed',
   stopped: 'stopped',
   working: 'working',
+  waiting: 'waiting for its computer',
   idle: 'idle',
 };
 
@@ -81,15 +86,18 @@ function openChat(chatId: string, requestId?: string): void {
   })();
 }
 
-function chatAnchor(chatId: string, label: string): HTMLAnchorElement {
+type RemoteChat = LeadStatus['chats'][number] & { computer: { id: string; name: string; online: boolean } };
+const isRemote = (chat: LeadStatus['chats'][number]): chat is RemoteChat => Boolean(chat.computer);
+
+function chatAnchor(chatId: string, label: string, open = () => openChat(chatId)): HTMLAnchorElement {
   const link = document.createElement('a');
   link.href = chatLink(chatId);
   link.textContent = label;
-  link.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); openChat(chatId); });
+  link.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); open(); });
   return link;
 }
 
-function requestButton(entry: LeadUpdateEntry): HTMLButtonElement | null {
+function requestButton(entry: Pick<LeadUpdateEntry, 'chatId' | 'title' | 'requests'>, open?: () => void): HTMLButtonElement | null {
   const request = entry.requests[0];
   if (!request) return null;
   const node = document.createElement('button');
@@ -97,7 +105,7 @@ function requestButton(entry: LeadUpdateEntry): HTMLButtonElement | null {
   node.className = 'lead-update__answer';
   node.textContent = request.kind === 'approval' ? 'Review approval' : 'Answer';
   node.setAttribute('aria-label', `${node.textContent} in ${entry.title}`);
-  node.addEventListener('click', event => { event.stopPropagation(); openChat(entry.chatId, request.requestId); });
+  node.addEventListener('click', event => { event.stopPropagation(); if (open) open(); else openChat(entry.chatId, request.requestId); });
   return node;
 }
 
@@ -124,11 +132,14 @@ export function createLeadUpdateMessage(chat: Chat, message: UserMessage, histor
     const current = findChatById(entry.chatId);
     const state = document.createElement('span');
     state.className = 'lead-update__state';
-    state.textContent = leadStateLabel(entry.state);
-    item.append(arrow, chatAnchor(entry.chatId, current?.name || entry.title), state);
+    state.textContent = leadStateLabel(entry.state) + (entry.computer ? ` · ${entry.computer}` : '');
+    const remote = entry.computer ? statusCache.get(chat.id)?.status?.chats.filter(isRemote).find(row => row.chatId === entry.chatId) : undefined;
+    const open = entry.computer ? () => openChatElsewhere(remote?.computer ?? { id: '', name: entry.computer! }, entry.chatId) : undefined;
+    item.append(arrow, chatAnchor(entry.chatId, current?.name || entry.title, open), state);
     // A request that has since been answered no longer offers a button.
-    const stillPending = !current || entry.requests.some(request => current.agentRequestSummary?.some(row => row.requestId === request.requestId));
-    const answer = stillPending ? requestButton(entry) : null;
+    const pending = entry.computer ? remote?.requests : current?.agentRequestSummary;
+    const stillPending = !(entry.computer ? remote : current) || entry.requests.some(request => pending?.some(row => row.requestId === request.requestId));
+    const answer = stillPending ? requestButton(entry, open) : null;
     if (answer) item.append(answer);
     if (entry.summary) item.title = entry.summary;
     list.append(item);
@@ -150,12 +161,16 @@ export function createLeadUpdateMessage(chat: Chat, message: UserMessage, histor
   return row;
 }
 
-const statusCache = new Map<string, { at: number; status?: LeadStatus; pending?: Promise<LeadStatus | undefined> }>();
+const statusCache = new Map<string, { at: number; status?: LeadStatus; pending?: Promise<LeadStatus | undefined>; again?: ReturnType<typeof setTimeout> }>();
 const STATUS_TTL_MS = 5000;
 
 function cachedLeadStatus(chatId: string, onFresh: () => void): LeadStatus | undefined {
   const entry = statusCache.get(chatId);
-  if (entry && (Date.now() - entry.at < STATUS_TTL_MS || entry.pending)) return entry.status;
+  if (entry && (Date.now() - entry.at < STATUS_TTL_MS || entry.pending)) {
+    // Something changed since: read once more when this answer is old enough.
+    if (!entry.pending && !entry.again) entry.again = setTimeout(() => { if (statusCache.get(chatId) === entry) cachedLeadStatus(chatId, onFresh); }, STATUS_TTL_MS);
+    return entry.status;
+  }
   const next = { at: Date.now(), status: entry?.status, pending: undefined as Promise<LeadStatus | undefined> | undefined };
   next.pending = readLeadStatus(chatId, AbortSignal.timeout(8000)).then(status => {
     next.status = status;
@@ -196,7 +211,7 @@ function leadStrip(chat: Chat, mount: HTMLElement): HTMLElement {
       arrow.setAttribute('aria-hidden', 'true');
       const request = child.agentRequestSummary?.[0];
       item.append(arrow, chatAnchor(child.id, child.name || 'Untitled chat'));
-      const answer = requestButton({ chatId: child.id, title: child.name || 'Untitled chat', state: 'needs_you', requests: request ? [request] : [] });
+      const answer = requestButton({ chatId: child.id, title: child.name || 'Untitled chat', requests: request ? [request] : [] });
       if (answer) item.append(answer);
       else {
         const open = document.createElement('button');
@@ -211,6 +226,31 @@ function leadStrip(chat: Chat, mount: HTMLElement): HTMLElement {
     strip.append(list);
   }
   const status = cachedLeadStatus(chat.id, () => { if (strip.isConnected) syncLeadContext(chat, mount); });
+  // The sidebar lists the Lead's chats here; the ones on other computers are listed where the person looks for them.
+  const elsewhere = (status?.chats ?? []).filter(isRemote).filter(row => ['needs_you', 'working', 'waiting', 'failed'].includes(row.state))
+    .sort((a, b) => Number(b.state === 'needs_you') - Number(a.state === 'needs_you'));
+  if (elsewhere.length) {
+    const list = document.createElement('ul');
+    list.className = 'lead-context__relay';
+    list.setAttribute('aria-label', 'Chats on your other computers');
+    for (const row of elsewhere.slice(0, 8)) {
+      const item = document.createElement('li');
+      item.dataset.state = row.state;
+      const arrow = document.createElement('span');
+      arrow.className = 'lead-update__arrow';
+      arrow.textContent = '↳';
+      arrow.setAttribute('aria-hidden', 'true');
+      const open = () => openChatElsewhere(row.computer, row.chatId);
+      const state = document.createElement('span');
+      state.className = 'lead-update__state';
+      state.textContent = `${leadStateLabel(row.state)} · ${row.computer.name}${row.computer.online ? '' : ' (offline)'}`;
+      item.append(arrow, chatAnchor(row.chatId, row.title || 'Untitled chat', open), state);
+      const answer = row.state === 'needs_you' ? requestButton(row, open) : null;
+      if (answer) item.append(answer);
+      list.append(item);
+    }
+    strip.append(list);
+  }
   if (status?.budget.paused) {
     const note = document.createElement('p');
     note.className = 'lead-context__notice';
@@ -218,7 +258,7 @@ function leadStrip(chat: Chat, mount: HTMLElement): HTMLElement {
     note.textContent = `Updates are paused after ${status.budget.maxWakes} automatic turns. Send the Lead a message to pick them up again${status.pendingUpdates ? ` (${status.pendingUpdates} waiting)` : ''}.`;
     strip.append(note);
   }
-  strip.dataset.key = JSON.stringify([counts, needing.map(child => [child.id, child.name, child.agentRequestSummary]), status?.budget.paused, status?.pendingUpdates]);
+  strip.dataset.key = JSON.stringify([counts, needing.map(child => [child.id, child.name, child.agentRequestSummary]), elsewhere, status?.budget.paused, status?.pendingUpdates]);
   return strip;
 }
 
@@ -232,10 +272,12 @@ function childStrip(chat: Chat): HTMLElement {
   heading.append(createIcon('lead', { size: 13, className: 'lead-context__icon' }));
   const text = document.createElement('span');
   text.className = 'lead-context__summary';
-  text.textContent = 'Started by the Lead. It hears when this chat finishes or needs you.';
-  heading.append(text, chatAnchor(chat.startedByLead!, 'Back to Lead'));
+  const there = chat.startedByLead ? undefined : chat.leadElsewhere;
+  text.textContent = `Started by the Lead${there ? ` on ${there.name}` : ''}. It hears when this chat finishes or needs you.`;
+  heading.append(text, there ? chatAnchor(there.chatId, 'Open Lead', () => openChatElsewhere({ id: there.computerId, name: there.name }, there.chatId))
+    : chatAnchor(chat.startedByLead!, 'Back to Lead'));
   strip.append(heading);
-  strip.dataset.key = JSON.stringify(['child', chat.startedByLead]);
+  strip.dataset.key = JSON.stringify(['child', chat.startedByLead, chat.leadElsewhere]);
   return strip;
 }
 
@@ -243,7 +285,7 @@ function childStrip(chat: Chat): HTMLElement {
 export function syncLeadContext(chat: Chat, mount: HTMLElement): void {
   const prior = mount.querySelector<HTMLElement>(':scope > .lead-context');
   const isLead = chat.lead?.version === 1;
-  const isChild = !isLead && Boolean(chat.startedByLead);
+  const isChild = !isLead && Boolean(chat.startedByLead || chat.leadElsewhere);
   if (!isLead && !isChild) { prior?.remove(); return; }
   const next = isLead ? leadStrip(chat, mount) : childStrip(chat);
   if (prior && prior.dataset.chatId === next.dataset.chatId && prior.dataset.key === next.dataset.key) {

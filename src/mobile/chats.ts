@@ -82,7 +82,7 @@ function buildRow(chat: Chat, deps: ChatsScreenDeps, dot: string): HTMLElement {
         'span',
         { className: 'm-chat-row__top' },
         el('span', { className: 'm-chat-row__title', text: chatTitle(chat) }),
-        chat.startedByLead ? el('span', {
+        chat.startedByLead || chat.leadElsewhere ? el('span', {
           className: 'm-chat-row__lead',
           attrs: { role: 'img', 'aria-label': 'Started by the Lead', title: 'Started by the Lead' },
         }, icon(LEAD_GLYPH, 11)) : null,

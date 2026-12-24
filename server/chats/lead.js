@@ -316,9 +316,6 @@ export function leadStatus(repository, store, leadChatId, sharing = null) {
   };
 }
 
-export const leadChatLink = (chatId, computerId) => '#/app/code/chat?chatId=' + encodeURIComponent(chatId) +
-  (computerId ? '&computer=' + computerId : '');
-
 /** Text the Lead's model reads. The UI renders the same turn from provenance and `leadUpdate`. */
 export function leadUpdateText(events) {
   const header = '[Updates from chats you started] Read each chat (chat_read) before you report. '
@@ -328,7 +325,7 @@ export function leadUpdateText(events) {
     ...(event.summary ? { summary: event.summary } : {}),
     ...(event.requests?.length ? { requests: event.requests } : {}),
     ...(event.computer ? { computer: event.computer.name } : {}),
-    link: leadChatLink(event.targetChatId, event.computer?.id) })).join('\n');
+    link: '#/app/code/chat?chatId=' + encodeURIComponent(event.targetChatId) })).join('\n');
 }
 
 /**

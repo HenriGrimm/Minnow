@@ -176,7 +176,7 @@ export function createComputersMiddleware() {
         return;
       }
 
-      const match = /^\/api\/computers\/([0-9a-f]{24})(?:\/(open|retry|way-back|clone|send|bring))?$/.exec(pathname);
+      const match = /^\/api\/computers\/([0-9a-f]{24})(?:\/(open|retry|way-back|clone|send|bring|main-lead))?$/.exec(pathname);
       const sharedId = /^\/api\/computers\/([0-9a-f]{24})\/lead$/.exec(pathname)?.[1];
       if (sharedId && method === 'POST') {
         // Also for a computer that connected to this one, which has no link here.
@@ -220,6 +220,12 @@ export function createComputersMiddleware() {
         return;
       }
       const body = await readJsonBody(req, MAX_BODY_BYTES);
+      if (action === 'main-lead') {
+        sendJson(res, 200, await computerJson(id, { method: 'POST', timeoutMs: 30_000,
+          path: `/api/chats/${encodeURIComponent(text(body?.chatId, 160))}/lead?workspace=${encodeURIComponent(text(body?.workspace, 4096))}`,
+          headers: { 'X-Minnow-Chat-Protocol': '1' }, json: { main: true } }));
+        return;
+      }
       if (action === 'send' || action === 'bring') {
         const chatId = text(body?.chatId, 160);
         sendJson(res, 200, body?.preview === true ? await previewMove(link, action, chatId) : await moveChat(link, action, chatId));

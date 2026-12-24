@@ -92,6 +92,9 @@ export async function launchCodeWithChat(chatId: string): Promise<void> {
     return;
   }
 
+  // A chat the Lead started on another computer opens there.
+  if (!sessionState?.chats.some(row => row.id === trimmed) && (await import('../ui/computers/shared-lead')).openIfElsewhere(trimmed)) return;
+
   // An automation run's chat lives in the Automations hub.
   const automation = sessionState?.chats.find((row) => row.id === trimmed)?.automation;
   if (automation) {

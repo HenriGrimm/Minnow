@@ -16,7 +16,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readChatActivity } from './activity.js';
 import { createChatCaller } from './caller.js';
 import { ChatContractError, validateChatId } from './contracts.js';
-import { LEAD_EVENT_STATES, leadChatLink, leadEventKey, leadWatchState, assertLeadCanStartWork } from './lead.js';
+import { LEAD_EVENT_STATES, leadEventKey, leadWatchState, assertLeadCanStartWork } from './lead.js';
 import { answerEntries, openQuestions } from './lead-questions.js';
 import { createLeadSharingStore } from './lead-sharing-store.js';
 import { assertOrdinaryChatConsent, ordinaryChatConsentHash } from './ordinary-consent.js';
@@ -569,7 +569,7 @@ export function createLeadSharing({ repository, context, service, requests, lead
   }
   const place = row => ({ computer: nameOf(row.computerId) === 'The other computer' ? row.computerName ?? 'Another computer' : nameOf(row.computerId),
     ...(row.computerId !== self().id && !isOnline(row.computerId) ? { computer_offline: true } : {}) });
-  const link = row => leadChatLink(row.chatId, row.computerId === self().id ? undefined : row.computerId);
+  const link = ({ chatId }) => '#/app/code/chat?chatId=' + encodeURIComponent(chatId);
 
   function owns(source, chatId) {
     return Boolean(seat(source)?.chats.some(row => row.chatId === chatId));
@@ -694,7 +694,7 @@ export function createLeadSharing({ repository, context, service, requests, lead
     ordinaryChatConsentHash(repository, caller, null);
     const level = LEVELS[Math.min(LEVELS.indexOf(caller.policy.permissionLevel), LEVELS.indexOf(source.policy.permissionLevel))];
     const opId = `create-${digest([caller.executionId, args.client_request_id ?? toolCallId])}`, chatId = `chat-${digest(opId)}`;
-    const place = { computer: computer.name, link: leadChatLink(chatId, computer.id) };
+    const place = { computer: computer.name, link: link({ chatId }) };
     if (store.getRemote(chatId)) return { chat_id: chatId, ...place, replayed: true };
     if (Buffer.byteLength(args.message) > MESSAGE_BYTES) fail('invalid_request', 'The first message can be up to 24 KB');
     assertLeadCanStartWork(db, leads, caller.chatId);
@@ -742,7 +742,8 @@ export function createLeadSharing({ repository, context, service, requests, lead
     return { shares: store.listShares().map(({ computerId, name, on }) => ({ computerId, name, on, online: isOnline(computerId), problem: peer(computerId).problem })),
       leads: store.listMains().filter(main => main.computerId !== self().id && main.chatId && mainFor(main.projectKey)).flatMap(main =>
         projects.filter(project => project.remote === main.projectKey).map(project => ({ path: project.path, computerId: main.computerId,
-          computerName: nameOf(main.computerId), chatId: main.chatId, title: main.title, online: isOnline(main.computerId) }))) };
+          computerName: nameOf(main.computerId), chatId: main.chatId, title: main.title, online: isOnline(main.computerId) }))),
+      leadChats: store.listMains().filter(isHub).flatMap(main => chatsFor(main.chatId).map(({ chatId, title, state, requests, computer }) => ({ leadChatId: main.chatId, chatId, title, state, requests, computer }))) };
   }
 
   leads.workingElsewhere = leadChatId => {
