@@ -10,6 +10,7 @@ import { isGraphiteSideChat } from '../../src/lib/graphite-side-chat.mjs';
 import { getWorkspaceName } from '../workspace/folders.js';
 import { buildRecentWorkspaceList } from '../workspace/root.js';
 import { readRepoRemote } from '../workspace/repos.js';
+import { getConnectTargets } from '../remote/ingress-manager.js';
 import { describeThisComputer } from './identity.js';
 
 const CHAT_LIMIT = 100;
@@ -82,7 +83,9 @@ let readAt = 0;
 async function readFeed() {
   if (snapshot && Date.now() - readAt < CHECK_MS / 2) return snapshot;
   reading ??= (async () => {
-    const body = { computer: describeThisComputer(), chats: readRecentChats(), projects: await readProjects() };
+    const body = { computer: describeThisComputer(), chats: readRecentChats(), projects: await readProjects(),
+      // Lets a connected computer learn a new address while it can still reach this one at the old.
+      addresses: getConnectTargets().map(target => target.url) };
     snapshot = { version: crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex').slice(0, 24), body };
     readAt = Date.now();
     return snapshot;

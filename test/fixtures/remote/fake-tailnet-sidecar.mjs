@@ -33,14 +33,23 @@ emit({ event: 'starting' });
 
 if (mode === 'crash') process.exit(3);
 
-const proxy = http.createServer((req, res) => {
+/** The same list as proxy.go. */
+const APPLICATION_HEADERS = new Set(['x-minnow-request-secret', 'x-minnow-workspace', 'x-minnow-chat-protocol', 'x-minnow-token']);
+
+function forwardedHeaders(req) {
   const headers = { ...req.headers };
   for (const key of Object.keys(headers)) {
+    if (APPLICATION_HEADERS.has(key)) continue;
     if (key.startsWith('x-minnow-') || key.startsWith('x-forwarded-')) delete headers[key];
   }
   headers['x-minnow-ingress-secret'] = secret;
   headers['x-minnow-ingress'] = ingress;
   headers['x-forwarded-for'] = '203.0.113.7';
+  return headers;
+}
+
+const proxy = http.createServer((req, res) => {
+  const headers = forwardedHeaders(req);
   const upstream = http.request(
     { host: target.hostname, port: target.port, method: req.method, path: req.url, headers },
     (response) => {
@@ -53,6 +62,24 @@ const proxy = http.createServer((req, res) => {
     res.end();
   });
   req.pipe(upstream);
+});
+
+proxy.on('upgrade', (req, socket) => {
+  socket.on('error', () => socket.destroy());
+  const upstream = http.request({ host: target.hostname, port: target.port, path: req.url, headers: forwardedHeaders(req), agent: false });
+  upstream.on('error', () => socket.destroy());
+  upstream.on('response', (response) => { socket.end(`HTTP/1.1 ${response.statusCode} Refused\r\nConnection: close\r\n\r\n`); response.resume(); });
+  upstream.on('upgrade', (response, remote, head) => {
+    const raw = response.rawHeaders;
+    socket.write(`HTTP/1.1 101 Switching Protocols\r\n${raw.map((value, i) => (i % 2 ? `${value}\r\n` : `${value}: `)).join('')}\r\n`);
+    if (head.length) socket.write(head);
+    remote.on('error', () => socket.destroy());
+    socket.on('close', () => remote.destroy());
+    remote.on('close', () => socket.destroy());
+    remote.pipe(socket);
+    socket.pipe(remote);
+  });
+  upstream.end();
 });
 
 proxy.listen(0, '127.0.0.1', () => {

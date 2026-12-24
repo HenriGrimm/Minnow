@@ -116,7 +116,9 @@ export async function removeComputer(id) {
   try {
     const { address } = await resolveRoute(id);
     const status = await signOut(address, link.token);
-    signedOut = status === 200 || status === 401;
+    // A refusal alone does not prove the sign-in is gone; asking again answers `revoked` when it is.
+    if (status === 401) await resolveRoute(id, { fresh: true });
+    signedOut = status === 200;
   } catch (error) {
     signedOut = error instanceof ComputerError && error.code === 'revoked';
   }

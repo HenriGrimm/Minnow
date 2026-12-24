@@ -23,9 +23,9 @@ When a computer is offline, its last known chats stay in the list. Minnow reconn
 ## Continue a chat on another computer
 
 1. Right-click the chat and choose **Continue on** and the computer's name. For a chat on another computer, choose **Continue on this computer**.
-2. Read what goes along and what stays, then choose **Continue there**.
+2. Read what goes along and what stays, then choose **Continue there** or **Continue here**.
 
-The conversation, its commits and its unfinished changes are copied directly to the other computer, into a separate worktree. Nothing is pushed to GitHub, and the original files stay where they are. The original chat becomes read-only and links to the new one.
+The conversation, its commits and its unfinished changes are copied directly to the other computer, into a separate worktree. Files keep their line endings and executable flags, also between Windows and Mac. Nothing is pushed to GitHub, and the original files stay where they are. The original chat becomes read-only and links to the new one.
 
 Files that Git ignores, such as `.env`, are not copied. Neither are installed packages and open terminals. Chats in projects with submodules or Git LFS, in workspaces with several folders, or with agents still running cannot be moved yet.
 

@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { after, before, describe, test } from 'node:test';
 import { WebSocket } from 'ws';
 import { getSessionToken } from '../../server/runtime/session-token.js';
-import { resolveRoute } from '../../server/computers/client.js';
+import { computerJson, forgetRoute, resolveRoute } from '../../server/computers/client.js';
 import { inspectComputer, parseConnectInput } from '../../server/computers/connect.js';
 import { getComputerId } from '../../server/computers/identity.js';
 import { getLink, updateLink } from '../../server/computers/store.js';
@@ -112,7 +112,8 @@ describe('connecting two computers', () => {
     assert.equal(target.hostname, `${computerId}.minnow.localhost`);
     const view = (pathname, headers = {}, options = {}) => rawRequest(Number(target.port), { path: pathname, headers: { Host: target.host, ...headers }, ...options });
 
-    assert.equal((await view('/api/echo')).status, 403);
+    const locked = await view('/api/echo');
+    assert.deepEqual([locked.status, locked.headers['x-minnow-auth']], [401, 'required']);
     const opened = await view(target.pathname + target.search);
     assert.equal(opened.status, 303);
     const cookie = opened.headers['set-cookie'][0].split(';')[0];
@@ -144,6 +145,28 @@ describe('connecting two computers', () => {
     assert.equal(await connect({ Cookie: cookie, Origin: target.origin }), 'open');
     assert.equal(await connect({ Cookie: cookie, Origin: 'http://evil.example' }), 403);
     assert.equal(await connect({ Origin: target.origin }), 403);
+  });
+
+  test('a page opened while the computer is offline keeps trying and still opens the chat', async t => {
+    const good = await getLink(computerId);
+    await updateLink(computerId, link => ({ ...link, addresses: [{ kind: 'lan', url: 'http://127.0.0.1:1/' }] }));
+    forgetRoute(computerId);
+    const target = new URL((await local('POST', `/api/computers/${computerId}/open`, { launch: { chatId: 'chat-x' } })).body.url);
+    const view = (pathname, headers) => rawRequest(Number(target.port), { path: pathname, headers: { Host: target.host, ...headers } });
+    const opened = await view(target.pathname + target.search);
+    const headers = { Cookie: opened.headers['set-cookie'][0].split(';')[0], Accept: 'text/html', 'Sec-Fetch-Mode': 'navigate' };
+    const problem = await view('/', headers);
+    assert.equal(problem.status, 502);
+    assert.match(problem.text, /This page keeps trying/);
+    assert.match(problem.text, /location\.reload\(\)/);
+    assert.doesNotMatch(problem.text, /http-equiv="refresh"/, 'browsers do not reload an address with a fragment that way');
+
+    await updateLink(computerId, () => good);
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 10 * 60_000 });
+    const launch = await view(`/__minnow/launch/${opened.headers.location.split('k=')[1]}`, headers);
+    t.mock.timers.reset();
+    assert.equal(launch.json().chatId, 'chat-x');
+    await resolveRoute(computerId, { fresh: true });
   });
 
   test('lists its chats with what needs attention, and keeps them when it goes offline', async () => {
@@ -208,9 +231,72 @@ describe('connecting two computers', () => {
     assert.equal(denied.status, 403, 'a connected computer cannot see the other computer’s own list');
   });
 
-  test('removing it signs out there too', async () => {
+  test('works through the Anywhere helper, which learns about it as soon as it is on', async () => {
+    const lan = await getLink(computerId);
+    await list();
+    await until(async () => (await list())[0].state === 'online', 'online before Anywhere');
+    await other.call('anywhere', { on: true });
+    const portFile = path.join(other.home, 'fake-port');
+    await until(async () => (await getLink(computerId)).addresses.some(address => address.kind === 'anywhere'), 'the new address');
+    const through = `http://127.0.0.1:${await fs.readFile(portFile, 'utf8')}/`;
+    // The stand-in helper has no certificate, so point the link at its plain port.
+    await updateLink(computerId, link => ({ ...link, addresses: [{ kind: 'lan', url: through }] }));
+    await resolveRoute(computerId, { fresh: true });
+
+    assert.equal((await computerJson(computerId, { path: '/api/echo' })).auth.kind, 'device');
+    assert.ok(Array.isArray((await computerJson(computerId, { path: '/api/computers/feed?v=1' })).chats));
+    const socket = token => new Promise(resolve => {
+      const ws = new WebSocket(`${through.replace('http', 'ws')}api/streams/ws`, { headers: { 'X-Minnow-Token': token } });
+      ws.once('open', () => { ws.close(); resolve('open'); });
+      ws.once('unexpected-response', (_req, res) => { res.resume(); resolve(res.statusCode); });
+      ws.once('error', error => resolve(error.message));
+    });
+    assert.equal(await socket(lan.token), 'open');
+
+    const hostToken = await other.call('hostToken');
+    assert.ok(hostToken);
+    for (const pathname of ['/api/echo', '/api/auth/devices', `/api/echo?token=${encodeURIComponent(hostToken)}`]) {
+      const refused = await fetch(new URL(pathname, through), { headers: pathname.includes('token=') ? {} : { 'X-Minnow-Token': hostToken } });
+      assert.equal(refused.status, 401, 'the other computer’s own token never works from outside');
+    }
+    assert.equal(await socket(hostToken), 401);
+
+    await other.call('anywhere', { on: false });
+    await updateLink(computerId, () => lan);
+    await resolveRoute(computerId, { fresh: true });
+  });
+
+  test('a refused sign-out is not reported as signed out', async () => {
+    const good = await getLink(computerId);
+    // Proves itself by passing the question on, but loses the sign-in on the way.
+    const lossy = http.createServer((req, res) => {
+      const { 'x-minnow-token': _lost, ...headers } = req.headers;
+      req.pipe(http.request({ host: '127.0.0.1', port: other.port, method: req.method, path: req.url, headers }, reply => {
+        res.writeHead(reply.statusCode, reply.headers);
+        reply.pipe(res);
+      }));
+    });
+    await new Promise(resolve => lossy.listen(0, '127.0.0.1', resolve));
+    await updateLink(computerId, link => ({ ...link, addresses: [{ kind: 'lan', url: `http://127.0.0.1:${lossy.address().port}/` }] }));
+    await resolveRoute(computerId, { fresh: true });
+    const removed = await local('DELETE', `/api/computers/${computerId}`);
+    lossy.closeAllConnections();
+    await new Promise(resolve => lossy.close(resolve));
+    assert.equal(removed.body.signedOut, false);
+    assert.equal((await other.call('devices')).length, 1);
+    await updateLink(computerId, () => good);
+    await resolveRoute(computerId, { fresh: true });
+  });
+
+  test('removing it signs out there too, and tells a page that is still open', async () => {
+    const target = new URL((await local('POST', `/api/computers/${computerId}/open`, {})).body.url);
+    const view = (pathname, headers = {}) => rawRequest(Number(target.port), { path: pathname, headers: { Host: target.host, ...headers } });
+    const cookie = (await view(target.pathname + target.search)).headers['set-cookie'][0].split(';')[0];
+    assert.equal((await view('/api/echo', { Cookie: cookie })).status, 200);
     const removed = await local('DELETE', `/api/computers/${computerId}`);
     assert.deepEqual([removed.body.removed, removed.body.signedOut], [true, true]);
+    const open = await view('/api/auth/session', { Cookie: cookie });
+    assert.deepEqual([open.status, open.headers['x-minnow-auth']], [401, 'required'], 'the page shows that it was disconnected');
     assert.deepEqual(await other.call('devices'), []);
     assert.deepEqual(await list(), []);
     await assert.rejects(fs.access(path.join(scratch.home, 'computers', 'cache', `${computerId}.json`)));

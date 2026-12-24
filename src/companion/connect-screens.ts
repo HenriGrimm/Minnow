@@ -329,11 +329,11 @@ export function renderDisconnectedScreen(hostInfo: HostInfo): void {
   );
 }
 
-/** Another computer opened from this one no longer accepts it. */
+/** The computer was removed here, stopped accepting this one, or this Minnow restarted. */
 export function renderComputerDisconnectedScreen(): void {
   mountAccessScreen().append(
     title('This computer was disconnected'),
-    el('p', 'companion-access__copy', 'Access was removed on the other computer. To use it again, remove it in Settings → Devices on this computer, then add it again.'),
+    el('p', 'companion-access__copy', 'This page can no longer use the other computer. Open it from Minnow again. If it is not in your list or refuses, add it again in Settings → Devices.'),
   );
 }
 

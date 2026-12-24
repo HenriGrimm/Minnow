@@ -6,6 +6,10 @@
  * The bundle holds one ref whose history is
  *   … ─ HEAD ─ (staged) ─ (working tree)
  * so the other side can rebuild all three exactly.
+ *
+ * Files arrive with the bytes and modes they had, whatever line endings either
+ * computer's Git prefers. The one exception is a tracked file whose Windows line
+ * endings are only how Git checked it out there: that arrives as committed.
  */
 
 import crypto from 'node:crypto';
@@ -44,10 +48,59 @@ async function git(cwd, args, options) {
   return result.stdout;
 }
 
+/** Output as bytes and without a size limit, for lists of paths and file contents. */
+async function gitBytes(cwd, args, { input, ...options } = {}) {
+  const chunks = [];
+  await git(cwd, args, { ...options, onSpawn: child => {
+    child.stdout.on('data', chunk => chunks.push(chunk));
+    child.stdin.on('error', () => {});
+    child.stdin.end(input);
+  } });
+  return Buffer.concat(chunks);
+}
+
 const line = async (cwd, args, options) => (await git(cwd, args, options)).trim();
 const list = output => output.split('\0').filter(Boolean);
 const exists = file => fs.access(file).then(() => true, () => false);
 const refFor = moveId => `refs/minnow/move/${moveId}`;
+
+const paths = async (cwd, args, options) => list((await gitBytes(cwd, args, options)).toString('utf8'));
+/** Written without any conversion, for as long as one Git command. */
+const AS_COMMITTED = ['-c', 'core.autocrlf=false', '-c', 'core.eol=lf'];
+/** Names Git's line-based lists cannot hold, or that are not text. */
+const listable = name => !/[\n\r"\ufffd]/.test(name);
+/** Executable files that this computer's Git cannot mark, kept beside the worktree's own Git state. */
+const modesFile = async cwd => path.resolve(cwd, await line(cwd, ['rev-parse', '--git-path', 'minnow-executables.json']));
+
+async function config(cwd, key, type) {
+  return (await run(cwd, ['config', ...(type ? [`--type=${type}`] : []), '--get', key])).stdout.trim().toLowerCase();
+}
+
+/** @returns {Promise<Map<string, { mode: string, sha: string }>>} the regular files of an index */
+async function readFiles(cwd, options) {
+  const files = new Map();
+  for (const row of await paths(cwd, ['ls-files', '--stage', '-z'], options)) {
+    const [, mode, sha, name] = /^(\d+) ([0-9a-f]+) \d\t([\s\S]+)$/.exec(row) ?? [];
+    if (mode?.startsWith('100')) files.set(name, { mode, sha });
+  }
+  return files;
+}
+
+async function hashDisk(cwd, names, write = false) {
+  if (!names.length) return [];
+  return (await gitBytes(cwd, ['hash-object', ...(write ? ['-w'] : []), '--no-filters', '--stdin-paths'], { input: `${names.join('\n')}\n` })).toString('utf8').trim().split('\n');
+}
+
+/** Tracked files whose line endings on disk are the person's, not how Git checked them out. */
+async function ownLineEndings(cwd, options) {
+  const converts = process.platform === 'win32' || await config(cwd, 'core.autocrlf') === 'true' || await config(cwd, 'core.eol') === 'crlf';
+  return (await paths(cwd, ['ls-files', '--eol', '-z'], options)).flatMap(row => {
+    const tab = row.indexOf('\t'), info = row.slice(0, tab);
+    const crlfWanted = /eol=crlf/.test(info);
+    const own = /w\/mixed/.test(info) || /i\/lf\s+w\/crlf/.test(info) && !converts && !crlfWanted || /w\/lf/.test(info) && crlfWanted;
+    return own ? [row.slice(tab + 1)] : [];
+  });
+}
 
 /** Trees of what is staged and of everything on disk, read through a copy of the index. */
 async function readTrees(cwd) {
@@ -59,9 +112,44 @@ async function readTrees(cwd) {
     if (await exists(real)) await fs.copyFile(real, index);
     else await git(cwd, ['read-tree', 'HEAD'], { env });
     const staged = await line(cwd, ['write-tree'], { env });
+    const untracked = await paths(cwd, ['ls-files', '--others', '--exclude-standard', '-z'], { env });
+    const own = [...untracked, ...await ownLineEndings(cwd, { env })].filter(listable);
     await git(cwd, ['add', '-A', '--', '.'], { env });
-    return { staged, working: await line(cwd, ['write-tree'], { env }) };
+    const files = await readFiles(cwd, { env });
+    const exact = own.filter(name => files.has(name));
+    const changed = new Map();
+    (await hashDisk(cwd, exact, true)).forEach((sha, index) => {
+      const file = files.get(exact[index]);
+      if (sha !== file.sha) changed.set(exact[index], { ...file, sha });
+    });
+    for (const name of await readExecutables(cwd)) {
+      const file = changed.get(name) ?? files.get(name);
+      if (file) changed.set(name, { ...file, mode: '100755' });
+    }
+    if (changed.size) await gitBytes(cwd, ['update-index', '-z', '--index-info'], { env,
+      input: [...changed].map(([name, { mode, sha }]) => `${mode} ${sha}\t${name}\0`).join('') });
+    return { staged, working: await line(cwd, ['write-tree'], { env }), exact };
   } finally { await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); }
+}
+
+async function readExecutables(cwd) {
+  if (await config(cwd, 'core.fileMode', 'bool') !== 'false') return [];
+  try { return JSON.parse(await fs.readFile(await modesFile(cwd), 'utf8')).filter(name => typeof name === 'string'); } catch { return []; }
+}
+
+/** Where Git ignores the executable bit, remember it for the files whose staged copy does not say so. */
+async function keepExecutables(cwd, working, staged) {
+  if (await config(cwd, 'core.fileMode', 'bool') !== 'false') return;
+  const names = [...working].filter(([name, { mode }]) => mode === '100755' && staged.get(name)?.mode !== mode).map(([name]) => name);
+  if (names.length) await fs.writeFile(await modesFile(cwd), JSON.stringify(names));
+}
+
+/** Put the exact bytes on disk where an attribute of the project made Git write something else. */
+async function writeExactly(cwd, names, files) {
+  const wrong = async list => (await hashDisk(cwd, list)).flatMap((sha, index) => sha === files.get(list[index]).sha ? [] : [list[index]]);
+  const converted = await wrong(names);
+  for (const name of converted) await fs.writeFile(path.join(cwd, name), await gitBytes(cwd, ['cat-file', 'blob', files.get(name).sha]));
+  return !(await wrong(converted)).length;
 }
 
 /** Read as it streams: a large repository lists more than a captured output holds. */
@@ -109,12 +197,12 @@ export async function readHaves(cwd) {
   return [...new Set(output.split('\n').filter(sha => SHA.test(sha)))];
 }
 
-/** Write the bundle. @returns {Promise<{ commit: string, head: string, branch: string, tree: string }>} */
+/** Write the bundle. @returns {Promise<{ commit: string, head: string, branch: string, tree: string, exact: string[] }>} */
 export async function packCheckout(cwd, { moveId, haves, file }) {
   await assertMovable(cwd);
   const head = await line(cwd, ['rev-parse', 'HEAD']);
   const branch = (await run(cwd, ['symbolic-ref', '--quiet', '--short', 'HEAD'])).stdout.trim();
-  const { staged, working } = await readTrees(cwd);
+  const { staged, working, exact } = await readTrees(cwd);
   if (await hasNestedRepository(cwd, ['ls-tree', '-r', '-z', working])) throw refuse('This project contains another Git repository that is not committed. Move or ignore that folder first.');
   const commit = async (tree, parent, message) => line(cwd, ['commit-tree', tree, '-p', parent, '-m', message], { env: IDENTITY });
   const stagedCommit = await commit(staged, head, 'Staged changes');
@@ -126,7 +214,7 @@ export async function packCheckout(cwd, { moveId, haves, file }) {
   try {
     await git(cwd, ['bundle', 'create', file, ref, ...(shared.length ? ['--not', ...shared] : [])]);
   } finally { await run(cwd, ['update-ref', '-d', ref]); }
-  return { commit: workingCommit, head, branch, tree: working };
+  return { commit: workingCommit, head, branch, tree: working, exact };
 }
 
 /** Free bytes where new checkouts go, or null when the system does not say. */
@@ -155,7 +243,7 @@ export async function unpackCheckout(project, { moveId, chatId, title, file, pac
   const undo = [];
   const undoAll = async () => { for (const step of undo.reverse()) await step().catch(() => {}); };
   try {
-    await git(project, ['bundle', 'verify', '--quiet', file]).catch(() => { throw refuse('The project there is missing commits this chat builds on. Fetch in that project, then try again.'); });
+    await git(project, ['bundle', 'verify', '--quiet', file]).catch(() => { throw refuse('The project on the receiving computer is missing commits this chat builds on. Fetch there, then try again.'); });
     undo.push(() => run(project, ['update-ref', '-d', ref]));
     await git(project, ['-c', 'transfer.fsckObjects=true', 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', file, `+${ref}:${ref}`]);
     const history = (await line(project, ['rev-list', '--first-parent', '--max-count=3', ref])).split('\n');
@@ -168,9 +256,20 @@ export async function unpackCheckout(project, { moveId, chatId, title, file, pac
     const mismatch = () => refuse('The files that arrived do not match the ones that were sent. Nothing was changed.');
     // Compared while the index still holds these files: adding them afresh would apply this
     // computer's line endings and file modes, and call a faithful copy different.
-    await git(created.path, ['read-tree', '--reset', '-u', history[0]]);
-    if (await line(created.path, ['write-tree']) !== packed.tree || (await run(created.path, ['diff-files', '--quiet'])).code !== 0) throw mismatch();
+    await git(created.path, [...AS_COMMITTED, 'read-tree', '--reset', '-u', history[0]]);
+    if (process.platform === 'win32' || await config(project, 'core.autocrlf') === 'true' || await config(project, 'core.eol') === 'crlf') {
+      // The new worktree already converted the files this chat did not change.
+      await git(created.path, ['read-tree', history[0]]);
+      await git(created.path, [...AS_COMMITTED, 'checkout-index', '--all', '--force', '--index']);
+    }
+    if (await line(created.path, ['write-tree']) !== packed.tree) throw mismatch();
+    const files = await readFiles(created.path);
+    const exact = (Array.isArray(packed.exact) ? packed.exact : []).filter(name => typeof name === 'string' && listable(name) && files.has(name));
+    const known = new Set(exact);
+    if ((await paths(created.path, [...AS_COMMITTED, 'diff-files', '--name-only', '-z'])).some(name => !known.has(name))
+      || !await writeExactly(created.path, exact, files)) throw mismatch();
     await git(created.path, ['read-tree', history[1]]);
+    await keepExecutables(created.path, files, await readFiles(created.path));
     await run(created.path, ['update-index', '-q', '--refresh']);
     await run(project, ['update-ref', '-d', ref]);
     return { path: created.path, branch: created.branch, undo: undoAll };
