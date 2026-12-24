@@ -31,9 +31,9 @@ The master issue is the memory of the review. At the start of every session, loo
 
 Find these out by reading. Ask only about what you can't find.
 
-- **Version.** Which version the person will look at, and how it differs from the newest code. Say so whenever a page differs between the two.
+- **Version.** Which version the person will look at, and how it differs from the newest code. Say so whenever a page differs between the two. If a new version is about to go out, check whether it is live before each sitting.
 - **Users.** Who uses the product, in which roles, on which devices.
-- **Decisions already made.** Design guide, component guide, earlier reviews, project notes. Don't reopen a settled decision unless the person does.
+- **Decisions already made.** Design guide, component guide, earlier reviews, project notes. Don't reopen a settled decision unless the person does. When an earlier list says something is done, check it in the code before you repeat it.
 - **Other people's work.** Who else is working in the repository, and how work is claimed.
 
 ## 2. List everything
@@ -144,23 +144,32 @@ Open with a short brief on the workflow: the steps, and what goes wrong between 
 
 Then let them talk. Their thoughts are the point of the review, so don't bury them under a long list of your own.
 
+Keep up with them. People often give quick, loose thoughts on one page per message. For each one, acknowledge it in a line, read enough code to find the cause, write the page issue, then reply briefly with what you recorded and end with the next page and what is already planned for it.
+
+**The review only writes issues.** Don't fix anything or make mock-ups while reviewing, unless the person asks. Write the ideas down first.
+
 - Record every thought, in their words where the wording matters. Mark each as a fix, a change, an idea for later or a question.
+- Record what they like too, so it is kept, and whether the page needs a polish pass at all.
 - When a thought is unclear, say how you read it and carry on. Ask only when the readings lead to different work.
 - If you disagree, say so once with the reason, then follow their choice.
-- When a thought applies to more pages, add it to **Decisions for the whole product** and apply it to the pages still to come.
+- When a thought applies to more pages, add it to **Decisions for the whole product**, open one issue for it, and link that from the page issues.
 - If they skip around, follow them, and note which pages are left.
-- Finish each page by reading back the list of changes in a few lines. Tick **Reviewed** when they have agreed to it, or said that it needs nothing. Silence is not agreement.
+- Finish each page by reading back the list of changes in a few lines. They can correct it at any time.
+- Tick **Reviewed** only for a page the person has looked at and given their thoughts on, even if the thought is that it needs nothing.
 
 After the last page, ask one question about the workflow as a whole: what would still slow someone down between the first step and the last?
 
 ## 7. Gather the changes in the page issue
 
-Open one issue per page that needs changes. When several pages must change together, use one issue for all of them and link it from each row.
+Open one issue per page that needs changes. When several pages share one idea or must change together, use one issue for all of them and link it from each row.
 
 ```markdown
 What this page should do for <who>, in one or two sentences.
 
 Part of #<master>, workflow <name>. Reviewed on <date>.
+
+## Keep
+- <what the person likes>
 
 ## Changes
 - [ ] **1. <what should be true>** (owner)
@@ -184,7 +193,7 @@ Leave customers' details, logins and business figures out of issues.
 
 ## 8. Fix and check
 
-Reviewing and fixing can run side by side, but a page's fixes start only after its review is agreed.
+Start fixing when the person says so, usually after a workflow or the whole review is done. Fixed pages get a second look from them.
 
 - Claim the page issue the way the project does before starting.
 - Fix shared components first, then the pages that use them.
@@ -196,7 +205,7 @@ Reviewing and fixing can run side by side, but a page's fixes start only after i
 
 - Read the list of open issues and pull requests once per workflow, then only what changed.
 - Prepare the next workflow while the person looks at the current one. Don't prepare further ahead, because their decisions will change it.
-- Don't run full test suites or restyle pages during the review itself.
+- Don't run test suites during the review itself.
 
 ## Done when
 
