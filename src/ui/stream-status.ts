@@ -72,15 +72,19 @@ export function formatWaitClock(ms: number): string {
  * What the waiting row shows after `waitedMs` with no progress. Before the
  * first token of a round the model is reading its prompt, so that phase keeps
  * its own label beside the clock; most providers never report prefill progress.
+ * A model on the user's own hardware can read for minutes, so there silence
+ * before the first token is not called a missing response.
  */
 export function stallStatus(
   waitedMs: number,
   phase: 'generating' | 'prompt_processing' = 'generating',
+  localModel = false,
 ): { label: string; clock: string; actions: boolean } | null {
   if (waitedMs < STREAM_STALL_CLOCK_MS) return null;
   const actions = waitedMs >= STREAM_STALL_ACTIONS_MS;
   const waiting = phase === 'prompt_processing' ? STREAM_LABEL_PROMPT_PROCESSING : STREAM_LABEL_WAITING_FOR_MODEL;
-  return { label: actions ? STREAM_LABEL_NO_RESPONSE : waiting, clock: formatWaitClock(waitedMs), actions };
+  const reading = localModel && phase === 'prompt_processing';
+  return { label: actions && !reading ? STREAM_LABEL_NO_RESPONSE : waiting, clock: formatWaitClock(waitedMs), actions };
 }
 
 const LABEL_BY_PHASE: Record<
@@ -101,6 +105,8 @@ export interface StreamingStatusHandle {
   setThinkingElapsed(ms: number | null): void;
   /** Runtime detail beside the label: prefill percent during `prompt_processing`, a token count while generating. */
   setRuntimeDetail(detail: string | null): void;
+  /** The round runs on the user's own hardware, where reading a prompt can take minutes. */
+  setLocalModel(local: boolean): void;
   dispose(): void;
 }
 
@@ -167,6 +173,7 @@ export function attachStreamStatus(wrap: HTMLElement): StreamingStatusHandle {
   let stallShown: ReturnType<typeof stallStatus> = null;
   let stallTimer: ReturnType<typeof setInterval> | undefined;
   let hasRuntimeDetail = false;
+  let localModel = false;
   let actionsEl: HTMLElement | null = null;
 
   const clearStall = (): void => {
@@ -214,7 +221,7 @@ export function attachStreamStatus(wrap: HTMLElement): StreamingStatusHandle {
     if (disposed) return;
     const waitPhase = currentPhase === 'generating' || currentPhase === 'prompt_processing' ? currentPhase : null;
     if (!waitPhase || hasRuntimeDetail) { clearStall(); return; }
-    const next = stallStatus(Date.now() - waitingSince, waitPhase);
+    const next = stallStatus(Date.now() - waitingSince, waitPhase, localModel);
     if (!next) return;
     if (!stallShown || stallShown.label !== next.label) {
       statusEl.classList.add('stream-status--stalled');
@@ -319,7 +326,7 @@ export function attachStreamStatus(wrap: HTMLElement): StreamingStatusHandle {
   };
 
   setPhase('generating');
-  return { setPhase, setThinkingElapsed, setRuntimeDetail, dispose };
+  return { setPhase, setThinkingElapsed, setRuntimeDetail, setLocalModel: (local) => { localModel = local; }, dispose };
 }
 
 /** Row parts needed to show an in-flight tool-call indicator beside streaming prose. */

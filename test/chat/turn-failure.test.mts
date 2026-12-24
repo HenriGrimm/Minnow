@@ -102,6 +102,35 @@ describe('classifyTurnFailure', () => {
     assert.equal(classifyTurnFailure({ failure: { outcome: 'timeout' } }).kind, 'timeout');
   });
 
+  test('a window too small for one message names both sizes and what to change', () => {
+    const failure = { code: 'context_too_small', requiredTokens: 11_636, limitTokens: 8192 };
+    const own = classifyTurnFailure({ message: 'context budget exceeded', failure, providerId: 'own', ownServer: true });
+    assert.equal(own.kind, 'context_limit');
+    assert.match(own.body, /about 11,700 tokens/);
+    assert.match(own.body, /running with 8,192/);
+    assert.match(own.body, /new chat won’t help/);
+    assert.match(own.body, /-c 32768 in llama-server/);
+    const managed = classifyTurnFailure({ message: 'context budget exceeded', failure, providerId: 'llama-cpp-local', ownServer: true });
+    assert.match(managed.body, /load it in Models/);
+    assert.doesNotMatch(managed.body, /-c \d/);
+    const hosted = classifyTurnFailure({ message: 'context budget exceeded', failure, providerId: 'openai' });
+    assert.match(hosted.body, /Switch to a model with a larger context window/);
+    assert.doesNotMatch(hosted.body, /server/);
+    const long = classifyTurnFailure({ message: 'context budget exceeded', failure: { ...failure, code: 'message_too_large' }, providerId: 'openai' });
+    assert.match(long.body, /Shorten the message/);
+    // A long conversation that a new chat would fix keeps the old advice.
+    assert.match(classifyTurnFailure({ message: 'context budget exceeded' }).body, /Start a new chat/);
+  });
+
+  test('a swapped local model names the one now running', () => {
+    const view = classifyTurnFailure({ message: 'x', providerLabel: 'My llama',
+      failure: { code: 'model_not_offered', modelId: '/models/qwen3-0.6b.gguf', offeredModelId: 'C:\\models\\smollm2.gguf' } });
+    assert.equal(view.kind, 'model_unavailable');
+    assert.equal(view.title, 'My llama no longer offers qwen3-0.6b');
+    assert.match(view.body, /now offers smollm2\./);
+    assert.match(classifyTurnFailure({ failure: { code: 'model_not_offered', modelId: 'a' } }).body, /pick another one/);
+  });
+
   test('unknown failures stay generic and keep the raw reason as detail', () => {
     const view = classifyTurnFailure({ message: 'runTurn: something odd' });
     assert.equal(view.kind, 'generic');

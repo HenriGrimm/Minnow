@@ -56,6 +56,13 @@ export function providerSupportsChatTemplateKwargs(
   return isLocalProviderBaseUrl(provider.baseUrl) || isLanProviderBaseUrl(provider.baseUrl);
 }
 
+/** True for a model server the user runs, on this machine or their own network. */
+export function isOwnModelServer(
+  provider: Pick<ProviderPublic, 'id' | 'baseUrl'> & Partial<Pick<ProviderPublic, 'apiKind'>>,
+): boolean {
+  return isLocalProvider(provider) || (provider.apiKind !== 'agent-cli-v1' && isLanProviderBaseUrl(provider.baseUrl));
+}
+
 /**
  * True when inference for this provider runs on this machine.
  *

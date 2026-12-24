@@ -115,7 +115,7 @@ export interface ManagedChatReceipt {
   held?: boolean; assistantFinal?: string; error?: { message?: string } | null;
 }
 
-export type ManagedHistoryAction = { action: 'delete' | 'replay' } | { action: 'edit'; message: string; text: string };
+export type ManagedHistoryAction = { action: 'delete' } | { action: 'replay'; currentModel?: true } | { action: 'edit'; message: string; text: string };
 
 export async function rewriteManagedChatHistory(chatId: string, index: number, expectedHistoryDigest: string, action: ManagedHistoryAction): Promise<void> {
   const payload = { index, expectedHistoryDigest, ...action };

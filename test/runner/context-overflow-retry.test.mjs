@@ -182,6 +182,20 @@ describe('runTurn context overflow recovery', () => {
     assert.match(String(result.error), /exceeds the available context size/);
   });
 
+  test('an overflow on the first message carries the sizes the host reported', async () => {
+    const refusal = JSON.stringify({ error: { message: 'request (11636 tokens) exceeds the available context size (8192 tokens), try increasing it' } });
+    const result = await runTurn({
+      chatId: CHAT_UUID, seed: '', seedKind: 'continue', tools: [],
+      systemPrompt: 'word '.repeat(9000), messages: [{ role: 'user', content: 'Hello' }],
+      model: { providerId: 'local-fake', id: 'qwen' },
+      ...chatTurn, limits: slideLimits,
+      deps: stubDeps({ postChatCompletions: async () => new Response(refusal, { status: 400 }) }),
+    });
+    assert.equal(result.outcome, 'crashed');
+    assert.deepEqual({ code: result.failure.code, requiredTokens: result.failure.requiredTokens, limitTokens: result.failure.limitTokens },
+      { code: 'context_too_small', requiredTokens: 11636, limitTokens: 8192 });
+  });
+
   // Sibling of the prior-history case above: a tool turn in this round used to
   // flip the same unshrinkable overflow from `crashed` to a silent `no_report`.
   test('overflow after this-round tool work does not swallow as no_report', async () => {

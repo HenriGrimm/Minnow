@@ -1181,7 +1181,7 @@ export async function runTurn(options) {
       typeof ran.summary === 'string' && ran.summary.trim()
         ? ran.summary.trim()
         : SUB_AGENT_CONTEXT_BUDGET_ERROR;
-    return withUsage({ outcome: 'crashed', error });
+    return withUsage({ outcome: 'crashed', error, ...(ran.contextShortfall ? { failure: ran.contextShortfall } : {}) });
   }
   return withUsage({ outcome: 'no_report' });
 }

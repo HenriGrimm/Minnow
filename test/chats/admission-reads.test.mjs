@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createChatPreparationAdapters, enterChatReadScope, withChatReadScope } from '../../server/chats/preparation.js';
-import { cachedProviderModels, invalidateProviderCatalog, PROVIDER_CATALOG_TTL_MS } from '../../server/providers/catalog-cache.js';
+import { cachedProviderModels, invalidateProviderCatalog, LLAMA_CPP_CATALOG_TTL_MS, PROVIDER_CATALOG_TTL_MS } from '../../server/providers/catalog-cache.js';
 import { createAgentModelAdapters, inspectAgentModel } from '../../server/chats/model-selection.js';
 
 function countingAdapters() {
@@ -106,6 +106,20 @@ test('provider catalogs are shared for a minute and dropped on invalidation', as
   assert.equal(reads, 3, 'invalidated');
   await cachedProviderModels(id, { read, refresh: true, now: now + PROVIDER_CATALOG_TTL_MS });
   assert.equal(reads, 4, 'refresh');
+  invalidateProviderCatalog(id);
+});
+
+test('a llama-server restarted with another model is noticed on the next send', async () => {
+  const id = 'catalog-llama-' + Math.random().toString(36).slice(2);
+  let loaded = 'first', reads = 0;
+  const read = async () => { reads++; return { data: [{ id: loaded, owned_by: 'llamacpp' }] }; };
+  const now = Date.now();
+  await cachedProviderModels(id, { read, now });
+  await cachedProviderModels(id, { read, now: now + LLAMA_CPP_CATALOG_TTL_MS - 1 });
+  assert.equal(reads, 1, 'one send shares one read');
+  loaded = 'second';
+  const catalog = await cachedProviderModels(id, { read, now: now + LLAMA_CPP_CATALOG_TTL_MS });
+  assert.equal(catalog.data[0].id, 'second');
   invalidateProviderCatalog(id);
 });
 
