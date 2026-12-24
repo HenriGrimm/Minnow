@@ -95,12 +95,17 @@ export function modelOptionSupport(model, providerCapabilities = {}, provider = 
   });
 }
 
-export function assertSupportedModelOptions(options, support) {
+/**
+ * `unverifiedThinking` accepts on/off for a model nothing is known about: the
+ * composer offers a person that switch, and the runner sends it as a hint.
+ */
+export function assertSupportedModelOptions(options, support, { unverifiedThinking = false } = {}) {
+  const unknownThinking = unverifiedThinking && support.thinkingMode.every(mode => mode === 'inherit');
   const value = parsed(validateModelOptions(options ?? {}));
   if (value.fastMode === true && support.fastMode !== true) unsupported('Fast mode is not advertised by the selected model');
   if (value.thinkingBudgetTokens === 0 && value.thinkingMode === undefined) value.thinkingMode = 'off';
   if (value.reasoningEffort !== undefined && !support.reasoningEffort.includes(value.reasoningEffort)) unsupported(`Reasoning effort ${value.reasoningEffort} is not advertised by the selected model. ${support.reasoningEffort.length ? 'Supported values: ' + support.reasoningEffort.join(', ') : 'Omit reasoningEffort to inherit'}.`);
-  if (value.thinkingMode !== undefined && !support.thinkingMode.includes(value.thinkingMode)) unsupported(`Thinking ${value.thinkingMode} is not supported or verified for the selected model. Supported values: ${support.thinkingMode.join(', ')}.`);
+  if (value.thinkingMode !== undefined && !unknownThinking && !support.thinkingMode.includes(value.thinkingMode)) unsupported(`Thinking ${value.thinkingMode} is not supported or verified for the selected model. Supported values: ${support.thinkingMode.join(', ')}.`);
   if (value.thinkingBudgetTokens > 0 && !support.thinkingBudgetTokens.supported) unsupported('A thinking budget is not supported or verified for the selected model');
   if (value.thinkingMode === 'off' && value.reasoningEffort !== undefined && value.reasoningEffort !== 'off') unsupported('Thinking off conflicts with the selected reasoning effort');
   if (value.thinkingMode === 'on' && value.reasoningEffort === 'off') unsupported('Thinking on conflicts with reasoning off');
@@ -367,6 +372,6 @@ export async function resolveAgentModelSelection(input = {}, context = {}) {
     }
   }
   if (inspected.availability.state === 'unavailable') unavailable(inspected.availability.reason);
-  assertSupportedModelOptions(selection.options, inspected.support);
+  assertSupportedModelOptions(selection.options, inspected.support, { unverifiedThinking: input.unverifiedThinking === true });
   return { selection, source, exactModel: source === 'explicit', availability: inspected.availability, sendCapabilities: inspected.support.sendCapabilities, vision: inspected.vision };
 }

@@ -1853,6 +1853,15 @@ function createTurnRunner(deps) {
           }
         };
         emitRoundStart(body);
+        // A round that ends early keeps what it already streamed. Flushed here
+        // because the caller settles the turn as soon as the error gets out.
+        const keepPartialReply = (text) => {
+          const partial = text.trim();
+          if (partial) messages.push({ role: "assistant", content: partial });
+          emitProgress(void 0, true);
+          flushForcedEmit();
+          return partial;
+        };
         let turnResult;
         try {
           turnResult = await runSubTurnWithThinkingBudget();
@@ -1864,7 +1873,10 @@ function createTurnRunner(deps) {
             turnBudgetContinuationAttempts = 0;
             continue;
           }
-          if (isAbortLikeStreamError(streamErr, input.signal)) throw streamErr;
+          if (isAbortLikeStreamError(streamErr, input.signal)) {
+            keepPartialReply(streamingAssistant);
+            throw streamErr;
+          }
           const reason = errorText(streamErr);
           const maxOverflow = parseMaxTokensOverflow(reason);
           if (maxOverflow && overflowRetries < MAX_CONTEXT_OVERFLOW_RETRIES) {
@@ -1919,11 +1931,7 @@ function createTurnRunner(deps) {
           // "builder-no-report". Keep whatever this round already streamed so
           // the transcript survives, then let the error out: run-turn maps it to
           // `crashed` with the provider's reason attached.
-          const prose = streamingAssistant.trim();
-          if (prose) {
-            messages.push({ role: "assistant", content: prose });
-          }
-          emitProgress(void 0, true);
+          const prose = keepPartialReply(streamingAssistant);
           const shortfall = isContextOverflowText(reason) ? contextShortfall(parseContextOverflowNumbers(reason)?.requestTokens) : null;
           if (shortfall && streamErr && typeof streamErr === "object") {
             streamErr.failure = { ...streamErr.failure, ...shortfall };
@@ -2132,7 +2140,10 @@ function createTurnRunner(deps) {
           prose = await completionTextForTurn(turnResult, body, provider, sendCaps, generation);
           generation.throwIfAborted();
         } catch (error) {
-          if (!steer?.aborted || input.signal.aborted) throw error;
+          if (!steer?.aborted || input.signal.aborted) {
+            keepPartialReply(turnResult.fullText);
+            throw error;
+          }
           discardAttempt();
           continue;
         }

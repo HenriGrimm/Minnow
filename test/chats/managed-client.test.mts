@@ -455,6 +455,58 @@ test('editing from the message menu keeps the composer draft and attached file s
   } finally { wrap.remove(); composer.remove(); }
 });
 
+test('a refused edit reopens the dialog with the typed text, and saves against the refreshed transcript', async () => {
+  const chat = setup();
+  chat.historyDigest = 'c'.repeat(64);
+  chat.history = [{ role: 'user', content: 'Original', messageId: 'saved-user' } as typeof chat.history[number]];
+  const wrap = document.createElement('div');
+  document.body.append(wrap);
+  attachMessageActions(wrap, { chatId, historyIndex: 0, turnKind: 'user' });
+  const bodies: any[] = [];
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(String(options?.body));
+    bodies.push(body);
+    if (bodies.length === 1) return Response.json({ error: { code: 'ownership_conflict', message: 'Finish the current work first', retryable: false } }, { status: 409 });
+    return Response.json({ receipt: { ...body, chatId, commandId: 'new-command' },
+      frame: { chatId, hostId: 'minnow-server', history: { start: 0, length: 0, messages: [] } } });
+  };
+  const panel = () => document.querySelector<HTMLElement>('#appDialogPanel');
+  const field = () => panel()?.querySelector<HTMLTextAreaElement>('textarea');
+  const until = async (ready: () => unknown) => {
+    const deadline = Date.now() + 3000;
+    while (!ready() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.ok(ready());
+  };
+  try {
+    wrap.querySelector<HTMLButtonElement>('.message-actions__trigger')!.click();
+    [...wrap.querySelectorAll<HTMLButtonElement>('.message-actions__menu button')].find(button => button.textContent === 'Edit')!.click();
+    await until(field);
+    const first = field()!;
+    first.value = 'A long, carefully typed correction';
+    panel()!.querySelector<HTMLButtonElement>('[data-dialog-action="confirm"]')!.click();
+    await until(() => field() && field() !== first);
+    assert.equal(field()!.value, 'A long, carefully typed correction');
+    assert.match(panel()!.textContent ?? '', /Not saved: Finish the current work first\./);
+    chat.historyDigest = 'd'.repeat(64);
+    panel()!.querySelector<HTMLButtonElement>('[data-dialog-action="confirm"]')!.click();
+    await until(() => bodies.length === 2);
+    assert.equal(bodies[1].expectedHistoryDigest, 'd'.repeat(64));
+    assert.equal(bodies[1].text, 'A long, carefully typed correction');
+  } finally { wrap.remove(); }
+});
+
+test('a chat whose context a native agent holds does not offer to change its saved messages', () => {
+  const chat = setup();
+  chat.history = [{ role: 'user', content: 'Original', messageId: 'saved-user' } as typeof chat.history[number]];
+  chat.historyLocked = true;
+  const wrap = document.createElement('div');
+  document.body.append(wrap);
+  attachMessageActions(wrap, { chatId, historyIndex: 0, turnKind: 'user' });
+  wrap.querySelector<HTMLButtonElement>('.message-actions__trigger')!.click();
+  assert.deepEqual([...wrap.querySelectorAll('.message-actions__menu button')].map(button => button.textContent), ['Copy']);
+  wrap.remove();
+});
+
 
 test('ordinary rollout metadata cannot disable the independent released agent capability reader', () => {
   const agent = { version: 1, capability: 'agentConversationsV1', creationEnabled: true, recoveryEnabled: true, reason: 'released' };

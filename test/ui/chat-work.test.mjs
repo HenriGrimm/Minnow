@@ -606,7 +606,7 @@ test('a reply around a trailing memory save stays visible and copies both parts 
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { copied = text; } } });
   mount.querySelector('.chat-reply-foot [aria-label="Copy reply"]').click();
   for (let i = 0; i < 40 && copied === undefined; i++) await new Promise((resolve) => setTimeout(resolve, 25));
-  assert.equal(copied, `What changed\nSet PUBLIC_ADSENSE_CLIENT.\nVerification\nBuild passed.\n\n${closing}`);
+  assert.equal(copied, `## What changed\n\nSet \`PUBLIC_ADSENSE_CLIENT\`.\n\n## Verification\n\nBuild passed.\n\n${closing}`);
   const work = mount.querySelector('.chat-work');
   work.click();
   work.click();

@@ -53,6 +53,11 @@ describe('summarizeTurn', () => {
     assert.deepEqual(summarize(history).entries.map((e) => e.kind), ['run', 'failed']);
   });
 
+  test('an edit that matched nothing is not an edited file', () => {
+    const history = turn(call('replace_text_in_file', { path: 'src/a.ts' }, 'Error: No occurrences of search text in src/a.ts. No changes written.'));
+    assert.doesNotMatch(texts(history), /Edited/);
+  });
+
   test('a stopped command is not a failure, a timed out one is', () => {
     assert.equal(texts(turn(call('execute_command', { command: 'npm run dev' }, 'npm run dev (stopped by user — process terminated, not a failure)'))), 'Ran 1 command');
     assert.equal(texts(turn(call('execute_command', { command: 'npm test' }, 'npm test (timed out after 120s)'))), 'Ran 1 command · 1 failed');
