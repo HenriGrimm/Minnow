@@ -18,7 +18,7 @@ export function groupWorkedToolRows(rows: HTMLElement[]): HTMLElement[] {
     if (batch !== first) first.before(batch);
     if (first.dataset.historyIndex != null) batch.dataset.historyIndex = first.dataset.historyIndex;
     batch.dataset.turnKind = 'assistant-tools';
-    for (const tool of tools) tool.classList.remove('chat-work-hidden', 'chat-step', 'chat-step--continued');
+    for (const tool of tools) tool.classList.remove('chat-work-hidden', 'chat-step', 'chat-step--continued', 'chat-fold-item', 'chat-fold-hidden');
     batch.querySelector('.tool-call-batch__body')!.append(...tools);
     for (const row of pending) if (row !== batch && row.matches('.tool-call-batch')) row.remove();
     syncToolCallBatch(batch as HTMLDetailsElement);
@@ -40,7 +40,7 @@ export function groupWorkedToolRows(rows: HTMLElement[]): HTMLElement[] {
 
 function nextActivity(row: HTMLElement): Element | null {
   let next = row.nextElementSibling;
-  while (next?.matches('.chat-work, .chat-turn-todos, .tool-call-msg[hidden], .tool-call-batch[hidden]')) next = next.nextElementSibling;
+  while (next?.matches('.chat-work, .chat-fold, .chat-turn-todos, .tool-call-msg[hidden], .tool-call-batch[hidden]')) next = next.nextElementSibling;
   return next;
 }
 

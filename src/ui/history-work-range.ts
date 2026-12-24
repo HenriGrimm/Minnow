@@ -98,6 +98,11 @@ export function createWorkRange(range: WorkRange, render: Render, externalDisclo
   return root;
 }
 
+/** History indices of the rounds a folded range stands for. */
+export function workRangeIndices(root: HTMLElement): readonly number[] {
+  return views.get(root)?.range.indices ?? [];
+}
+
 function disclosureKey(el: HTMLElement): string {
   const owner = el.closest<HTMLElement>('[data-history-index]');
   const kind = el.matches('.thoughts-toggle') ? 'thought' : el.matches('.tool-call-batch') ? 'batch' : 'tool';
@@ -185,6 +190,9 @@ export function revealWorkIndex(mount: HTMLElement, index: number): void {
     if (!state || index < state.range.start || index >= state.range.end) continue;
     if (root.classList.contains('chat-work-hidden')) {
       mount.querySelector<HTMLButtonElement>('.chat-work[aria-controls~="' + root.id + '"]')?.click();
+    }
+    if (root.classList.contains('chat-fold-hidden')) {
+      mount.querySelector<HTMLButtonElement>('.chat-fold[aria-controls~="' + root.id + '"]')?.click();
     }
     state.reveal?.(index);
     return;

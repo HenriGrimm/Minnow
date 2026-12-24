@@ -23,14 +23,13 @@ export function captureAgentConversationFocus(mount: HTMLElement | null, chatId:
   const owner = card?.dataset.chatId ?? context?.dataset.chatId ?? message?.dataset.chatId ?? requests?.dataset.chatId ?? group?.dataset.agentGroupKey?.split(':')[0];
   if (owner !== chatId) return () => {};
   const href = active.getAttribute('href');
-  const resultSummary = Boolean(active.closest('.sub-agent-card__result'));
   const groupSummary = active.parentElement?.classList.contains('sub-agent-group');
   return () => {
     if (document.activeElement && document.activeElement !== document.body && document.activeElement !== active) return;
     let next: HTMLElement | null | undefined = active.isConnected ? active : null;
     if (!next && card) {
       const row = [...mount.querySelectorAll<HTMLElement>('.sub-agent-card--persistent')].find(node => node.dataset.runId === card.dataset.runId);
-      next = row?.querySelector<HTMLElement>(resultSummary ? '.sub-agent-card__result > summary' : '.sub-agent-card__body');
+      next = row?.querySelector<HTMLElement>('.agent-row__link');
     } else if (!next && groupSummary && group) next = [...mount.querySelectorAll<HTMLElement>('.sub-agent-group')].find(node => node.dataset.agentGroupKey === group.dataset.agentGroupKey)?.querySelector<HTMLElement>(':scope > summary');
     else if (!next && message) next = [...mount.querySelectorAll<HTMLElement>('.agent-message')].find(node => node.dataset.messageId === message.dataset.messageId && node.dataset.historyIndex === message.dataset.historyIndex)?.querySelector<HTMLElement>(href ? 'summary a' : ':scope > summary');
     else if (!next && context && href) next = [...mount.querySelectorAll<HTMLElement>('.agent-chat-context a')].find(node => node.getAttribute('href') === href);
@@ -144,8 +143,7 @@ export function createAttributedAgentMessage(chat: Chat, message: UserMessage, h
         return;
       }
       const group = activity.closest<HTMLDetailsElement>('.sub-agent-group'); if (group) group.open = true;
-      const resultView = activity.querySelector<HTMLDetailsElement>('.sub-agent-card__result'); if (resultView) resultView.open = true;
-      activity.scrollIntoView?.({ block: 'nearest', behavior: 'auto' }); activity.querySelector<HTMLElement>('.sub-agent-card__body')?.focus({ preventScroll: true });
+      activity.scrollIntoView?.({ block: 'nearest', behavior: 'auto' }); activity.querySelector<HTMLElement>('.agent-row__link')?.focus({ preventScroll: true });
     });
     body.append(task);
   }

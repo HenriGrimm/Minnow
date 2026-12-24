@@ -1,0 +1,124 @@
+/*
+ * The compact chat view (src/ui/chat-folds.ts, src/ui/chat-run-line.ts): the same transcript as
+ * chat-thread.css with less space around it, and one line for each stretch of work. Text size is
+ * the same in both views; only the space changes.
+ */
+.chat-thread[data-chat-view='compact'],
+.chat-thread[data-chat-view='compact'] .history-work-page {
+  --chat-block-gap: calc(10px + var(--mn-density-step));
+  --chat-step-gap: 0px;
+  --chat-step-height: 24px;
+  --chat-line-height: 1.5;
+  --chat-prompt-padding-block: calc(8px + var(--mn-density-step));
+  --chat-bubble-padding: 6px 12px;
+  --chat-bubble-radius: 13px;
+}
+
+.chat-thread[data-chat-view='compact'] .msg.assistant > .msg-bubble { line-height: var(--chat-line-height); }
+.chat-thread[data-chat-view='compact'] .msg.assistant > .msg-bubble--md {
+  & > :is(p, ul, ol, pre, blockquote, .md-table) { margin-block: 8px; }
+  & > :first-child { margin-top: 0; }
+  & > :last-child { margin-bottom: 0; }
+  & li { margin-block: 2px; }
+  & .md-table :is(th, td) { padding-block: 5px; line-height: 20px; }
+}
+
+.chat-thread[data-chat-view='compact'] > .chat-step :is(.stream-status, .tool-start-indicator) { min-height: var(--chat-step-height); }
+.chat-thread[data-chat-view='compact'] > .chat-reply-foot { margin-block: -6px; }
+
+/* ── Work line: no rule under it, pinned while the turn runs ── */
+.chat-thread[data-chat-view='compact'] > .chat-work { padding-block: 0; border-bottom: 0; }
+.chat-thread[data-chat-view='compact'] > .chat-work[data-outcome='live'] {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--mn-graphite-sheet, var(--mn-bg));
+}
+/* Messages slide under the pinned line softly rather than being cut by it. */
+.chat-thread[data-chat-view='compact'] > .chat-work[data-outcome='live']::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 8px;
+  background: linear-gradient(to bottom, var(--mn-graphite-sheet, var(--mn-bg)), transparent);
+  pointer-events: none;
+}
+
+/* The running line names the call being written, so the message above it does not. */
+.chat-thread[data-chat-view='compact'] > .msg.assistant > .tool-start-indicator { display: none; }
+
+/* ── One stretch of work ── */
+.chat-fold-hidden { display: none !important; }
+.chat-thread .chat-fold-item { box-sizing: border-box; padding-inline-start: 24px; }
+.chat-thread > .chat-fold-item { margin-top: calc(var(--chat-step-gap) - var(--chat-block-gap)); }
+/* A group of calls lists its rows under the fold's line instead of repeating it. */
+.chat-thread > .chat-fold-item.tool-call-batch:not([data-reasoning-summary-title]) > .tool-call-batch__summary { display: none; }
+.chat-thread.chat-thread > .chat-fold-item.tool-call-batch:not([data-reasoning-summary-title]) > .tool-call-batch__body { padding: 0; }
+
+.chat-thread > .chat-fold {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  box-sizing: border-box;
+  width: calc(100% + 16px);
+  max-width: calc(var(--chat-reading-width) + 16px);
+  min-height: 26px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--mn-fg-muted);
+  font: inherit;
+  font-size: var(--mn-type-base);
+  text-align: left;
+  cursor: pointer;
+}
+.chat-thread > .chat-fold:disabled { cursor: default; }
+.chat-thread > .chat-fold:disabled .chat-fold__chevron { display: none; }
+.chat-fold__icon { flex-shrink: 0; --mn-icon-size: 15px; color: var(--mn-fg-subtle); }
+.chat-fold__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-fold__failed { flex-shrink: 0; font-size: 13px; color: var(--mn-danger-ink); }
+.chat-fold__chevron { flex-shrink: 0; color: var(--mn-fg-subtle); transition: transform 160ms ease-out; }
+.chat-fold[aria-expanded='true'] .chat-fold__chevron { transform: rotate(90deg); }
+
+@media (hover: hover) and (pointer: fine) {
+  .chat-thread > .chat-fold:not(:disabled):hover { background: var(--chat-raise); color: var(--mn-fg); }
+}
+@media (pointer: coarse) {
+  .chat-thread > .chat-fold { min-height: 36px; }
+}
+
+/* ── The running line ── */
+.chat-run-line { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.chat-run-line__mark { position: relative; flex: none; width: 15px; height: 15px; margin-bottom: 1px; color: var(--mn-accent); }
+.chat-run-line__cell { position: absolute; left: 0; top: 0; width: 3px; height: 3px; }
+.chat-run-line__pixel { position: absolute; left: 0; top: 0; width: 2.5px; height: 2.5px; background: currentColor; }
+.chat-run-line__words { position: relative; display: block; min-width: 0; height: 24px; line-height: 24px; white-space: nowrap; color: var(--mn-fg); }
+.chat-run-line__layer { display: flex; gap: 0.3em; min-width: 0; }
+.chat-run-line__layer--out { position: absolute; left: 0; top: 0; max-width: 100%; }
+.chat-run-line__verb { flex: none; }
+.chat-run-line__what { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chat-run-line__detail { flex: none; color: var(--mn-fg-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.chat-run-line__detail:empty,
+.chat-run-line__what:empty,
+.chat-run-line__count:empty { display: none; }
+.chat-run-line__tail { flex: none; display: flex; align-items: center; gap: 9px; color: var(--mn-fg-muted); font-size: 13px; line-height: 24px; font-variant-numeric: tabular-nums; }
+
+/* While a step runs, its figure keeps one small movement of its own. `--run-c` and `--run-r` are the cell's place. */
+@media (prefers-reduced-motion: no-preference) {
+  .chat-run-line__mark[data-kind='think'] .chat-run-line__pixel { animation: chat-run-think 1200ms ease-in-out calc(300ms + var(--run-c) * 70ms) infinite; }
+  .chat-run-line__mark[data-kind='read'] .chat-run-line__pixel { animation: chat-run-read 1500ms ease-in-out calc(420ms + var(--run-r) * 90ms + var(--run-c) * 60ms) infinite; }
+  .chat-run-line__mark[data-kind='find'] .chat-run-line__pixel { animation: chat-run-find 1500ms ease-in-out 520ms infinite; }
+  .chat-run-line__mark[data-kind='edit'] .chat-run-line__pixel { animation: chat-run-edit 620ms ease-in-out 520ms infinite; }
+  .chat-run-line__cell--blink .chat-run-line__pixel { animation: chat-run-blink 1000ms ease-in-out 520ms infinite; }
+}
+@keyframes chat-run-think { 0%, 50%, 100% { transform: none; } 25% { transform: translateY(-3px); } }
+@keyframes chat-run-read { 0%, 45%, 100% { opacity: 1; } 20% { opacity: 0.3; } }
+@keyframes chat-run-find { 0%, 100% { transform: none; } 30% { transform: translate(1px, -1px); } 60% { transform: translate(1px, 1px); } }
+@keyframes chat-run-edit { 0%, 100% { transform: none; } 50% { transform: translate(1px, -1px); } }
+@keyframes chat-run-blink { 0%, 50%, 100% { opacity: 1; } 60%, 90% { opacity: 0.15; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-fold__chevron { transition: none; }
+}

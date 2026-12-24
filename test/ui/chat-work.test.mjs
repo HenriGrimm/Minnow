@@ -48,6 +48,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setLocalServerAvailableForTests(false);
+  setChatView('compact');
   disposeChatWorkView(mount);
   cancelChatHistoryBackfill();
   setSessionStateForTests(null);
@@ -106,9 +107,8 @@ test('background changes repaint only the turns they touch', async () => {
 });
 
 for (const view of ['compact', 'full']) {
-  test(`${view} hides edit summaries and plan actions only in the workspace Lead`, (t) => {
+  test(`${view} hides edit summaries and plan actions only in the workspace Lead`, () => {
     setChatView(view);
-    t.after(() => setChatView('compact'));
     chat.history.splice(1, 2, ...tool('a', 'documentation/plans/chat.md'));
     renderChatFromHistory(chat);
     const final = mount.querySelector('.chat-turn-final');
@@ -121,18 +121,17 @@ for (const view of ['compact', 'full']) {
     assert.equal(mount.querySelectorAll('.chat-turn-changes, .chat-turn-changes__plan-bar').length, 0);
     assert.doesNotMatch(work.textContent, /Edited/);
     assert.doesNotMatch(work.getAttribute('aria-label'), /Edited/);
-    if (view === 'compact') assert.ok(final.nextElementSibling.matches('.chat-reply-foot'));
+    assert.ok(final.nextElementSibling.matches('.chat-reply-foot'));
 
     chat.lead = null;
     chat.startedByLead = 'lead';
     installChatWorkView(mount, chat, () => false);
     assert.ok(mount.querySelector('.chat-turn-changes .chat-turn-changes__plan-bar'));
-    if (view === 'compact') assert.match(work.textContent, /Edited 1 file/);
+    assert.match(work.textContent, /Edited 1 file/);
   });
 
-  test(`${view} keeps the next pending message after the completed turn's edited files`, (t) => {
+  test(`${view} keeps the next pending message after the completed turn's edited files`, () => {
     setChatView(view);
-    t.after(() => setChatView('compact'));
     chat.chatCommandVersion = 1;
     chat.history[0].commandId = 'old-command';
     chat.history[0].workStatus = 'completed';
@@ -251,7 +250,8 @@ test('delegated work stays open through partial completions, delivery, and the f
   const assertWaiting = () => {
     assert.equal(work.dataset.outcome, 'live');
     assert.equal(work.querySelector('.chat-work__label').textContent, 'Waiting for agents');
-    assert.equal(work.getAttribute('aria-expanded'), 'true');
+    // The turn's messages stay in view; only its stretches of steps are folded.
+    assert.equal(work.getAttribute('aria-expanded'), 'false');
     assert.equal(work.querySelector('.chat-work__status').childElementCount, 0);
     assert.equal(mount.querySelector('.chat-turn-changes'), null);
     assert.equal(mount.querySelector('.chat-reply-foot'), null);
@@ -262,6 +262,7 @@ test('delegated work stays open through partial completions, delivery, and the f
   assertWaiting();
   setChatView('full');
   assert.equal(work.dataset.outcome, 'live');
+  assert.equal(work.getAttribute('aria-expanded'), 'true');
   assert.equal(mount.querySelector('.chat-turn-changes'), null);
   setChatView('compact');
   cards[0].dataset.status = 'completed';
@@ -315,7 +316,7 @@ test('queued legacy agents keep work open and their status mutations refresh com
   await new Promise(resolve => win.requestAnimationFrame(resolve));
   const work = mount.querySelector('.chat-work');
   assert.equal(work.dataset.outcome, 'live');
-  assert.equal(work.getAttribute('aria-expanded'), 'true');
+  assert.ok(!mount.querySelector('.tool-call-msg').classList.contains('chat-work-hidden'));
   assert.equal(mount.querySelector('.chat-turn-changes'), null);
   card.dataset.status = 'running';
   await new Promise(resolve => setTimeout(resolve, 20));
@@ -445,13 +446,12 @@ test('managed work saves its elapsed label when a live turn settles and history 
   setStreaming(true, chat.id);
   renderChatFromHistory(chat);
   const work = mount.querySelector('.chat-work');
-  assert.ok(work.classList.contains('chat-work--live-hidden'));
+  assert.equal(work.querySelector('.chat-work__label').textContent, 'Working…');
   chat.history[0].workDurationMs = 279_000;
   setStreaming(false, chat.id);
   installChatWorkView(mount, chat, () => false);
   assert.equal(work.querySelector('.chat-work__label').textContent, 'Worked for 4m 39s');
   assert.match(work.getAttribute('aria-label'), /Worked for 4m 39s/);
-  assert.ok(!work.classList.contains('chat-work--live-hidden'));
   work.click();
   assert.equal(work.getAttribute('aria-expanded'), 'true');
   assert.ok(!mount.querySelector('.tool-call-msg').classList.contains('chat-work-hidden'));
@@ -650,7 +650,7 @@ test('split replies stay within their user turn in compact and full views', () =
   assert.equal(mount.querySelectorAll('.chat-reply-foot').length, 1);
   assert.equal(mount.querySelector('.chat-reply-foot').dataset.index, '10');
   setChatView('full');
-  assert.equal(mount.querySelectorAll('.chat-work-hidden').length, 0);
+  assert.equal(mount.querySelectorAll('.chat-turn-final').length, 3);
   setChatView('compact');
   assert.ok([...mount.querySelectorAll('.chat-turn-final')].every((row) => !row.classList.contains('chat-work-hidden')));
 });
@@ -668,19 +668,23 @@ test('a live split reply settles without hiding the report before its bookkeepin
   assert.ok([...mount.querySelectorAll('.chat-turn-final')].every((row) => !row.classList.contains('chat-work-hidden')));
 });
 
-test('full view keeps tool calls and thoughts collapsed and stays open through completion', () => {
+test('full view folds a finished turn and gives every step its own row once opened', () => {
   renderChatFromHistory(chat);
   setChatView('full');
   assert.equal(mount.dataset.chatView, 'full');
-  assert.equal(mount.querySelector('.chat-work').disabled, true);
+  const work = mount.querySelector('.chat-work');
+  assert.equal(work.disabled, false);
+  assert.ok(mount.querySelector('.tool-call-msg').classList.contains('chat-work-hidden'));
+  work.click();
   assert.equal(mount.querySelectorAll('.chat-work-hidden').length, 0);
+  assert.equal(mount.querySelectorAll('.chat-fold').length, 0);
+  assert.ok(mount.querySelector('.tool-call-msg').classList.contains('chat-step'));
   assert.ok([...mount.querySelectorAll('.tool-call-msg > .tool-call-details')].every((el) => !el.open));
   assert.ok([...mount.querySelectorAll('.thoughts-toggle')].every((el) => el.getAttribute('aria-expanded') === 'false'));
   renderChatFromHistory(chat);
   assert.equal(mount.dataset.chatView, 'full');
   setChatView('compact');
-  assert.equal(mount.querySelector('.chat-work').disabled, false);
-  assert.ok(mount.querySelector('.tool-call-msg').classList.contains('chat-work-hidden'));
+  assert.ok(mount.querySelector('.tool-call-msg').classList.contains('chat-work-hidden'), 'changing the view closes finished turns');
 });
 
 test('one model-round tool batch shows per-type counts and expands to the original rows', () => {
@@ -759,21 +763,24 @@ test('file summaries belong only to the turn that made the changes', () => {
   assert.doesNotMatch(cards[1].textContent, /src\/chat.ts/);
 });
 
-test('live work settles automatically and exposes the final answer', async () => {
-  renderChatFromHistory(chat);
-  let live = true;
-  disposeChatWorkView(mount);
-  installChatWorkView(mount, chat, () => live);
-  // A live turn draws its steps in place; the composer status line stands in for the button.
-  assert.match(mount.querySelector('.chat-work').textContent, /Working/);
-  assert.ok(mount.querySelector('.chat-work').classList.contains('chat-work--live-hidden'));
-  assert.ok(!mount.querySelector('[data-history-index="3"]').classList.contains('chat-work-hidden'));
-  live = false;
-  await new Promise((resolve) => setTimeout(resolve, 1150));
-  assert.match(mount.querySelector('.chat-work').textContent, /Worked for 3m 1s/);
-  assert.ok(!mount.querySelector('.chat-work').classList.contains('chat-work--live-hidden'));
-  assert.ok(!mount.querySelector('[data-history-index="3"]').classList.contains('chat-work-hidden'));
-});
+for (const view of ['compact', 'full']) {
+  test(`${view} live work settles automatically and exposes the final answer`, async () => {
+    setChatView(view);
+    renderChatFromHistory(chat);
+    let live = true;
+    disposeChatWorkView(mount);
+    installChatWorkView(mount, chat, () => live);
+    // Full names the elapsed time above the composer; Compact pins it to the top of the thread.
+    assert.match(mount.querySelector('.chat-work').textContent, /Working/);
+    assert.equal(mount.querySelector('.chat-work').classList.contains('chat-work--live-hidden'), view === 'full');
+    assert.ok(!mount.querySelector('[data-history-index="3"]').classList.contains('chat-work-hidden'));
+    live = false;
+    await new Promise((resolve) => setTimeout(resolve, 1150));
+    assert.match(mount.querySelector('.chat-work').textContent, /Worked for 3m 1s/);
+    assert.ok(!mount.querySelector('.chat-work').classList.contains('chat-work--live-hidden'));
+    assert.ok(!mount.querySelector('[data-history-index="3"]').classList.contains('chat-work-hidden'));
+  });
+}
 
 test('failed and stopped partial replies remain visible with recovery controls', () => {
   chat.history[3].failed = true;
@@ -798,8 +805,7 @@ test('the collapsed button tallies the turn and names a tool-limit ending', () =
   assert.equal(work.querySelector('.chat-work__detail').textContent, 'Edited 1 file');
   assert.match(work.getAttribute('aria-label'), /Edited 1 file/);
   setChatView('full');
-  assert.equal(mount.querySelector('.chat-work__detail').textContent, '');
-  setChatView('compact');
+  assert.equal(mount.querySelector('.chat-work__detail').textContent, 'Edited 1 file');
 });
 
 test('tool failures stay hidden in expanded and full chat even when the turn fails', () => {
@@ -840,6 +846,7 @@ test('an all-failed batch leaves no activity to expand in a completed turn', () 
 });
 
 test('live narration from the current round leads the activity line', async () => {
+  setChatView('full');
   chat.history = [{ role: 'user', content: 'Run the tests.' }];
   chat.runs = [];
   setStreaming(true, chat.id);
@@ -869,6 +876,7 @@ test('a plain live reply becomes visible when work completes without tools or th
 });
 
 test('the actual streaming shell reports thinking, runtime progress, and tools as arguments arrive', async () => {
+  setChatView('full');
   chat.history = [{ role: 'user', content: 'Run the tests.' }];
   chat.runs = [];
   setStreaming(true, chat.id);
@@ -901,7 +909,8 @@ test('the actual streaming shell reports thinking, runtime progress, and tools a
   row.streamStatus.dispose();
 });
 
-test('compact summary activity reports Working and keeps the summary disclosure visible', async () => {
+test('summary activity reports Working and keeps the summary disclosure visible', async () => {
+  setChatView('full');
   chat.history = [{ role: 'user', content: 'Review the files.' }];
   chat.runs = [];
   setStreaming(true, chat.id);
@@ -1229,7 +1238,8 @@ test('the latest compact reply has copy and remake controls while built-in metri
   assert.ok(mount.querySelectorAll('.msg-stat-value').length > 0);
   assert.equal(mount.querySelector('.msg-stat-value:not([hidden])'), null);
   setChatView('full');
-  assert.equal(mount.querySelector('.chat-reply-foot, .msg-stat-value:not([hidden])'), null);
+  assert.equal(mount.querySelectorAll('.chat-reply-foot').length, 1);
+  assert.equal(mount.querySelector('.msg-stat-value:not([hidden])'), null);
   setChatView('compact');
   // A retired-engine transcript is read-only: Copy stays, Remake does not.
   delete chat.chatCommandVersion;
@@ -1288,6 +1298,7 @@ test('per-message plugin contributions follow transcript repaints and dispose on
 });
 
 test('a repeat sync of a long live turn writes no transcript classes', async () => {
+  setChatView('full');
   chat.history = [{ role: 'user', content: 'Do the long task.' }];
   // Silent tool rounds (thoughts only) chain into one run of steps, like a long agent run.
   for (let i = 0; i < 40; i++) chat.history.push(...tool(`t${i}`, `src/f${i}.ts`).map((m) => ({ ...m, ...(m.role === 'assistant' ? { content: '' } : {}) })));
@@ -1321,6 +1332,7 @@ test('a repeat sync of a long live turn writes no transcript classes', async () 
 });
 
 test('streaming token counts wait for the live tick instead of walking the transcript', async () => {
+  setChatView('full');
   chat.history = [{ role: 'user', content: 'Run the tests.' }];
   chat.runs = [];
   setStreaming(true, chat.id);
@@ -1353,6 +1365,7 @@ test('streaming token counts wait for the live tick instead of walking the trans
 });
 
 test('the live tick repaints the activity line without walking a long run', async () => {
+  setChatView('full');
   chat.history = [{ role: 'user', content: 'Do the long task.' }];
   for (let i = 0; i < 40; i++) chat.history.push(...tool(`t${i}`, `src/f${i}.ts`));
   chat.runs = [];

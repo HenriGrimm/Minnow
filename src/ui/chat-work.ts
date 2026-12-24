@@ -25,6 +25,7 @@ import { supportsManagedHistoryMutation } from '../state/chat-relationships';
 import { subscribeManagedChatMetadata } from '../chat/managed-chat-view';
 import { groupWorkedToolRows } from './chat-work-tool-groups';
 import { syncChatReadGroups } from './chat-read-groups';
+import { createChatFolds, isSilentRange, releaseChatFolds, syncChatFolds, tickChatFolds, type ChatFolds } from './chat-folds';
 import { TOOL_START_INDICATOR_CHANGED } from './stream-status';
 import { isMainColumnOverlaySuppressingChatDom } from './main-column-overlay';
 
@@ -53,10 +54,12 @@ interface WorkGroup {
   detailKey?: string;
   /** What the last sync painted this turn from; a finished turn with the same inputs is left alone. */
   inputs?: unknown[];
+  /** Compact view: one line per stretch of work. */
+  folds: ChatFolds;
 }
 
 /** Nodes a work group owns next to its rows. */
-const GROUP_NODES = '.chat-work, .chat-turn-changes, .chat-turn-todos, .chat-presented-files, .chat-visual, .chat-turn-shots, .chat-reply-foot';
+const GROUP_NODES = '.chat-work, .chat-turn-changes, .chat-turn-todos, .chat-presented-files, .chat-visual, .chat-turn-shots, .chat-reply-foot, .chat-fold';
 
 /** Text that ticks on a timer during a stream; never worth a transcript walk. */
 const LIVE_TEXT_LEAVES = '.stream-status__label, .stream-status__detail, .stream-status__elapsed, .tool-start-indicator__detail, .thoughts-toggle__label, .thoughts-toggle__heading-elapsed, .reasoning-summary-activity__elapsed, .tool-call-elapsed';
@@ -96,6 +99,8 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
   let frame: number | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
+  /** Which stretches of work the reader opened, shared with pages that mount and unmount. */
+  const foldChoices = new Map<string, boolean>();
   /** The live turn as of the last full sync; the 1s tick repaints its line from this alone. */
   let liveView: LiveView | null = null;
   /** Rows changed since the last sync, or null when every turn needs a look. */
@@ -135,7 +140,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
       if (!target) return false;
       // Streaming markdown can change every token; only structural/phase changes
       // affect the work disclosure. Never walk the transcript for prose deltas.
-      if (target.closest('.history-work-range, .chat-work, .chat-turn-changes, .chat-turn-todos, .chat-presented-files, .chat-visual, .chat-turn-shots, .chat-reply-foot, .msg-bubble, .thoughts-flow, .managed-chat-requests, .chat-turn-failure')) return false;
+      if (target.closest('.history-work-range, .chat-work, .chat-turn-changes, .chat-turn-todos, .chat-presented-files, .chat-visual, .chat-turn-shots, .chat-reply-foot, .chat-fold, .msg-bubble, .thoughts-flow, .managed-chat-requests, .chat-turn-failure')) return false;
       // Token counts and elapsed clocks rewrite every ~80ms while streaming; the
       // 1s live tick picks them up. Phase changes still land via classes/data-stream-phase.
       if (target.closest(LIVE_TEXT_LEAVES)) return false;
@@ -159,10 +164,15 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     activity.setAttribute('role', 'status');
     // Outcome glyph, duration and tally read as one quiet line; the chevron trails the tally.
     button.append(status, label, detail, createIcon('chevronRight', { className: 'chat-work__chevron', size: 14 }), activity);
-    const group: WorkGroup = { button, status, label, detail, activity, visuals: new Map(), expanded: expanded.has(fork) };
+    const group: WorkGroup = { button, status, label, detail, activity, visuals: new Map(), expanded: expanded.has(fork), folds: createChatFolds(foldChoices) };
     button.addEventListener('click', () => {
       group.expanded = !group.expanded;
       if (group.expanded) expanded.add(fork); else expanded.delete(fork);
+      // A live compact turn is never closed as a whole; its line opens and closes every stretch.
+      if (button.dataset.outcome === 'live' || !group.expanded) {
+        for (const key of group.folds.folds.keys()) foldChoices.delete(key);
+        group.folds.startOpen = group.expanded;
+      }
       sync();
     });
     groups.set(fork, group);
@@ -266,7 +276,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     turn: TranscriptTurn,
     rows: HTMLElement[],
     live: boolean,
-    full: boolean,
+    compact: boolean,
     primaryFork: number | null,
     activeCompactions: ReadonlySet<number> | undefined,
     activeKey: string,
@@ -319,8 +329,8 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     const work = activity.filter((row) => !row.matches('.compaction-divider:not(.compaction-divider--superseded)'));
     const hasActivity = Boolean(work.length || thoughts.length || turn.toolCount);
     const run = turn.run;
-    const elapsedMs = run && (live || run.endedAt != null)
-      ? (live ? Date.now() : run.endedAt!) - run.createdAt : live ? undefined : turn.workDurationMs;
+    const elapsedMs = live ? liveElapsedMs(chat, turn)
+      : run?.endedAt != null ? run.endedAt - run.createdAt : turn.workDurationMs;
     const duration = elapsedMs != null && Number.isFinite(elapsedMs) && elapsedMs >= 0 ? formatWorkDuration(elapsedMs) : '';
     if (!ongoing && !hasActivity && !duration && !executionStatus) {
       group?.button.remove();
@@ -340,13 +350,15 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
       }
       if (group.todos && group.button.nextElementSibling !== group.todos) group.button.after(group.todos);
     }
-    // A live turn draws its steps in place; the composer status line carries elapsed time.
-    const show = full || group.expanded || live || pending && !options.isolated;
-    group.button.classList.toggle('chat-work--live-hidden', live && !options.isolated);
-    if (hasActivity) group.button.setAttribute('aria-expanded', String(show));
+    // A live turn draws its steps in place. In the full view the composer status line carries its
+    // elapsed time; the compact view pins it to the top of the thread instead.
+    const show = group.expanded || live || pending && !options.isolated;
+    const opened = compact && ongoing ? group.expanded : show;
+    group.button.classList.toggle('chat-work--live-hidden', live && !options.isolated && !compact);
+    if (hasActivity) group.button.setAttribute('aria-expanded', String(opened));
     else group.button.removeAttribute('aria-expanded');
-    // Full view stays open; a duration alone has no activity to expand.
-    group.button.disabled = full || !hasActivity;
+    // A duration alone has no activity to expand.
+    group.button.disabled = !hasActivity;
     group.button.classList.toggle('chat-work--live', ongoing);
     const stopped = executionStatus ? executionStatus === 'stopped' : run?.status === 'stopped' || rows.some((row) => row.matches('.msg--stopped'));
     const failed = executionStatus ? executionStatus === 'failed' : run?.status === 'failed' || rows.some((row) => row.matches('.msg--failed') || row.querySelector('.msg-bubble--error'));
@@ -364,14 +376,15 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     }
     const runningAgents = rows.reduce((n, row) =>
       n + (row.matches('.sub-agent-card--active') ? 1 : 0) + row.querySelectorAll('.sub-agent-card--active').length, 0);
-    const tally = full ? undefined : group.summary;
+    // The compact view's own lines say what a live turn is doing.
+    const tally = compact && ongoing ? undefined : group.summary;
     paintTally(group, tally, runningAgents);
 
-    setText(group.activity, live ? liveActivityText(mount, rows, assistants) : '');
+    setText(group.activity, live && !compact ? liveActivityText(mount, rows, assistants) : '');
     const ariaTail = [tally ? formatTurnSummary(tally) : '',
-      hasActivity ? full ? 'Full transcript' : show ? 'Hide working transcript' : 'Show working transcript' : ''];
+      hasActivity ? opened ? 'Hide working transcript' : 'Show working transcript' : ''];
     setAttr(group.button, 'aria-label', workAriaLabel(group, ariaTail));
-    if (live) liveView = { group, turn, rows, assistants, ariaTail, historyLength: chat.history.length };
+    if (live) liveView = { group, turn, rows, assistants, ariaTail, compact, historyLength: chat.history.length };
     const controlled: string[] = [];
     for (const row of activity) {
       // Corrections, recovery controls, the active checkpoint and open questions stay visible while collapsed.
@@ -383,13 +396,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
         || (live && (row.dataset.toolName === 'ask_question'
           || Boolean(row.querySelector('[data-tool-name="ask_question"]'))));
       showActivity(row, show || attention, group);
-      if (row.classList.contains('history-work-range')) {
-        showWorkRange(row, show, (options.isolated ? mount.parentElement : getChatScrollRoot()) ?? mount, items => {
-          paintSteps(ongoing ? items : groupWorkedToolRows(items), full, live);
-        });
-        controlled.push(row.id);
-        continue;
-      }
+      if (row.classList.contains('history-work-range')) { controlled.push(row.id); continue; }
       for (const thought of row.querySelectorAll('.thoughts-panel-wrap, .thought-stage')) thought.classList.remove('chat-work-hidden');
       controlled.push(row.id);
     }
@@ -400,12 +407,26 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     // Thousands of ids on a long run; rewriting them each sync churns the accessibility tree.
     if (controlled.length) setAttr(group.button, 'aria-controls', controlled.join(' '));
     else group.button.removeAttribute('aria-controls');
-    paintSteps(activity, full, live);
-    if (live) syncRunStatus(duration, turn.toolCount);
+    paintSteps(activity, live);
+    if (compact && show) syncChatFolds(activity.filter(row => !row.classList.contains('chat-work-hidden')), group.folds, { chat, live, repaint: sync });
+    else releaseChatFolds(group.folds);
+    for (const row of activity) {
+      if (!row.classList.contains('history-work-range')) continue;
+      showWorkRange(row, show && !row.classList.contains('chat-fold-hidden'), (options.isolated ? mount.parentElement : getChatScrollRoot()) ?? mount, items => {
+        const paged = ongoing ? items : groupWorkedToolRows(items);
+        paintSteps(paged, live);
+        if (!compact || isSilentRange(row, chat)) return;
+        const folds = createChatFolds(foldChoices);
+        folds.startOpen = group.folds.startOpen;
+        const fold = () => syncChatFolds(paged, folds, { chat, live: false, repaint: fold });
+        fold();
+      });
+    }
+    if (live) syncRunStatus(compact ? null : duration, turn.toolCount);
     for (const row of rows) {
       if (row.classList.contains('history-work-range')) continue;
       const toolDetails = [
-        ...(row.matches('.tool-call-batch') ? [row as HTMLDetailsElement] : []),
+        ...(row.matches('.tool-call-batch:not(.chat-fold-item)') ? [row as HTMLDetailsElement] : []),
         ...row.querySelectorAll<HTMLDetailsElement>('.tool-call-details'),
       ];
       for (const details of toolDetails) {
@@ -454,7 +475,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
       group.card = null;
       group.cardKey = undefined;
     }
-    syncReplyFoot(group, replies, !ongoing && latest && !full, group.card ?? last, chat);
+    syncReplyFoot(group, replies, !ongoing && latest, group.card ?? last, chat);
   }
 
   // A repaint can detach rows before disposal. Keep ownership independent of the DOM.
@@ -472,9 +493,9 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     observer.disconnect();
     if (timer) { clearTimeout(timer); timer = undefined; }
     liveView = null;
-    const full = chatView() === 'full';
+    const compact = chatView() === 'compact';
     mount.classList.add('chat-thread');
-    mount.dataset.chatView = full ? 'full' : 'compact';
+    mount.dataset.chatView = compact ? 'compact' : 'full';
     for (const root of ownedRanges) {
       if (root.parentElement === mount) continue;
       releaseWorkRange(root);
@@ -526,14 +547,14 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     const activeKey = [...activeCompactions].join(',');
     for (const [turn, rows] of buckets) {
       const latest = turn === lastTurn;
-      const inputs = [latest, full, primaryFork, activeKey, chat.lead, chat.subAgentAutoResumeBlocked, groups.get(turn.fork)?.expanded,
+      const inputs = [latest, compact, primaryFork, activeKey, chat.lead, chat.subAgentAutoResumeBlocked, groups.get(turn.fork)?.expanded,
         turn.end, turn.finalIndex, turn.settledReplyCount, turn.toolCount, turn.executionStatus, turn.workDurationMs,
         turn.run?.status, turn.run?.endedAt, chat.history[turn.fork], chat.history[turn.end], ...rows];
       const painted = groups.get(turn.fork)?.inputs;
       if (dirtyRows && !latest && painted?.length === inputs.length && inputs.every((input, i) => input === painted[i])
         && !rows.some(row => dirtyRows!.has(row))) continue;
       // No divider mounted yet (backfill still running): let the summary use the latest checkpoint.
-      syncGroup(turn, rows, lastLive && turn === lastTurn, full, primaryFork,
+      syncGroup(turn, rows, lastLive && turn === lastTurn, compact, primaryFork,
         activeCompactions.size ? activeCompactions : undefined, activeKey, latest);
       const group = groups.get(turn.fork);
       if (group) group.inputs = inputs;
@@ -549,10 +570,11 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
       group.shots?.remove();
       group.foot?.remove();
       group.todos?.remove();
+      releaseChatFolds(group.folds);
       groups.delete(fork);
     }
     observer.observe(mount, { childList: true, subtree: true, attributes: true,
-      attributeFilter: ['class', 'hidden', 'data-history-index', 'data-stream-phase', 'data-turn-kind', 'data-status', 'data-live'] });
+      attributeFilter: ['class', 'hidden', 'data-history-index', 'data-stream-phase', 'data-live-tool', 'data-turn-kind', 'data-status', 'data-live'] });
     if (streaming) scheduleTick();
   }
 
@@ -572,12 +594,13 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
       syncInPlace();
       return;
     }
-    const run = view.turn.run;
-    const duration = run ? formatWorkDuration(Date.now() - run.createdAt) : '';
+    const elapsedMs = liveElapsedMs(chat, view.turn);
+    const duration = elapsedMs === undefined ? '' : formatWorkDuration(elapsedMs);
     setText(view.group.label, workingLabel(duration));
-    setText(view.group.activity, liveActivityText(mount, view.rows, view.assistants));
+    if (view.compact) tickChatFolds(view.group.folds);
+    else setText(view.group.activity, liveActivityText(mount, view.rows, view.assistants));
     setAttr(view.group.button, 'aria-label', workAriaLabel(view.group, view.ariaTail));
-    syncRunStatus(duration, view.turn.toolCount);
+    if (!view.compact) syncRunStatus(duration, view.turn.toolCount);
     scheduleTick();
   }
 
@@ -586,10 +609,11 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     if (!mount.isConnected) { dispose(); return; }
     closedToolDetails = new WeakSet<Element>();
     closedThoughts = new WeakSet<Element>();
-    if (chatView() === 'compact') {
-      expanded.clear();
-      for (const group of groups.values()) group.expanded = false;
-    }
+    expanded.clear();
+    foldChoices.clear();
+    for (const group of groups.values()) { group.expanded = false; group.folds.startOpen = false; }
+    // Pages already built keep the other view's lines; build them again.
+    for (const root of ownedRanges) releaseWorkRange(root);
     sync();
   }
   function dispose(): void {
@@ -600,7 +624,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     ownedRanges.clear();
     todoPanel?.remove();
     observer.disconnect();
-    for (const group of groups.values()) { group.button.remove(); group.card?.remove(); group.presentedFiles?.remove(); for (const visual of group.visuals.values()) visual.remove(); group.shots?.remove(); group.foot?.remove(); group.todos?.remove(); }
+    for (const group of groups.values()) { group.button.remove(); group.card?.remove(); group.presentedFiles?.remove(); for (const visual of group.visuals.values()) visual.remove(); group.shots?.remove(); group.foot?.remove(); group.todos?.remove(); releaseChatFolds(group.folds); }
     for (const row of mount.querySelectorAll('.chat-work-hidden')) row.classList.remove('chat-work-hidden');
     clearSteps(mount);
     syncRunStatus(null);
@@ -641,6 +665,7 @@ interface LiveView {
   rows: HTMLElement[];
   assistants: HTMLElement[];
   ariaTail: string[];
+  compact: boolean;
   historyLength: number;
 }
 
@@ -652,8 +677,16 @@ function setAttr(el: HTMLElement, name: string, value: string): void {
   if (el.getAttribute(name) !== value) el.setAttribute(name, value);
 }
 
+/** A managed chat has no local run record, so its clock comes from the execution the server started. */
+function liveElapsedMs(chat: Chat, turn: TranscriptTurn): number | undefined {
+  if (turn.run) return Math.max(0, Date.now() - turn.run.createdAt);
+  const execution = chat.agentExecution;
+  if (execution?.createdAt === undefined || execution.settledAt != null) return undefined;
+  return (turn.workDurationMs ?? 0) + Math.max(0, Date.now() - execution.createdAt);
+}
+
 function workingLabel(duration: string): string {
-  return `Working${duration ? ` · ${duration}` : '…'}`;
+  return duration ? `Working for ${duration}` : 'Working…';
 }
 
 function pendingLabel(status: NonNullable<TranscriptTurn['executionStatus']>, duration: string): string {
@@ -792,7 +825,7 @@ function hasSettledThoughts(row: HTMLElement): boolean {
 }
 
 /**
- * Compact view draws a turn's work as a quiet list of steps. Rows stay where they
+ * Both views draw a turn's work as a quiet list of steps. Rows stay where they
  * were mounted; only classes change. A thinking-only round keeps its own step:
  * its Thoughts panel is the only place the reasoning can be read, so folding
  * the row into the tool round it led to would hide it entirely.
@@ -801,30 +834,28 @@ function hasSettledThoughts(row: HTMLElement): boolean {
  * of the run, and an unchanged remove+add still restyles each row (~140ms per
  * sync at 66k elements).
  */
-function paintSteps(activity: HTMLElement[], full: boolean, live: boolean): void {
+function paintSteps(activity: HTMLElement[], live: boolean): void {
   syncChatReadGroups(activity);
   const steps = new Set<HTMLElement>();
   const continued = new Set<HTMLElement>();
-  if (!full) {
-    const visible = activity.filter((row) => !row.matches(NOT_STEP));
-    visible.forEach((row) => {
-      if (row.matches(TOOL_ROW)) { steps.add(row); return; }
-      if (!row.matches('.msg.assistant') || row.matches('.msg--failed, .msg--stopped, .msg--truncated')) return;
-      // A round without prose (waiting, thinking, or settled that way) is its own step.
-      // Waiting counts too, so its line does not shift when the thinking starts.
-      if (!hasProse(row) && (hasSettledThoughts(row)
-        || (live && row.querySelector('.thoughts-panel-wrap--live, .tool-start-indicator, .stream-status')))) steps.add(row);
-    });
-    const ordered = visible.filter((row) => steps.has(row));
-    ordered.forEach((row, i) => {
-      let sibling = row.nextElementSibling;
-      while (sibling instanceof HTMLElement && sibling.matches(NOT_STEP)) {
-        sibling = sibling.nextElementSibling;
-      }
-      const next = ordered[i + 1];
-      if (next && sibling === next) continued.add(next);
-    });
-  }
+  const visible = activity.filter((row) => !row.matches(NOT_STEP));
+  visible.forEach((row) => {
+    if (row.matches(TOOL_ROW)) { steps.add(row); return; }
+    if (!row.matches('.msg.assistant') || row.matches('.msg--failed, .msg--stopped, .msg--truncated')) return;
+    // A round without prose (waiting, thinking, or settled that way) is its own step.
+    // Waiting counts too, so its line does not shift when the thinking starts.
+    if (!hasProse(row) && (hasSettledThoughts(row)
+      || (live && row.querySelector('.thoughts-panel-wrap--live, .tool-start-indicator, .stream-status')))) steps.add(row);
+  });
+  const ordered = visible.filter((row) => steps.has(row));
+  ordered.forEach((row, i) => {
+    let sibling = row.nextElementSibling;
+    while (sibling instanceof HTMLElement && sibling.matches(NOT_STEP)) {
+      sibling = sibling.nextElementSibling;
+    }
+    const next = ordered[i + 1];
+    if (next && sibling === next) continued.add(next);
+  });
   for (const row of activity) {
     setClass(row, 'chat-step', steps.has(row));
     setClass(row, 'chat-step--continued', continued.has(row));

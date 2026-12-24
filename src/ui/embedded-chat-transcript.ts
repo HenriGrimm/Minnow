@@ -6,7 +6,7 @@ import { readChatStreamText } from '../chat/streaming-state';
 import { chatMutationVersion } from '../state/chat-mutation-version';
 import type { Chat, LlamaPromptProgress } from '../types';
 import { createChatStreamingRow, renderEmbeddedChatTranscript, type ChatTranscriptPresentation } from './messages';
-import { capacityWaitStatus, liveProseActivityLabel, syncLiveProseActivity, type StreamCapacityWait } from './stream-status';
+import { capacityWaitStatus, liveProseActivityLabel, syncLiveProseActivity, syncLiveTool, type StreamCapacityWait } from './stream-status';
 import { ThoughtBubbleController } from './thought-bubbles';
 
 export interface EmbeddedChatLive {
@@ -94,6 +94,7 @@ export function createEmbeddedChatTranscript(mount: HTMLElement, scroller: HTMLE
         }
         if (delta !== previous.lastDelta) painter.onEvent({ type: 'delta', text: delta });
         const tool = live.currentTool ?? null;
+        syncLiveTool(row.wrap, tool);
         // A tool call always names itself; thinking does only after prose, since
         // before it the stream status above the bubble already says "Thinking".
         syncLiveProseActivity(row, delta || tool ? liveProseActivityLabel(live) : null);

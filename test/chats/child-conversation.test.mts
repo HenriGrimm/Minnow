@@ -16,6 +16,7 @@ import { attachMessageActions, closeMessageActionsMenu, remakeAssistantRow } fro
 import { forkFromUserIndex } from '../../src/chat/fork-from-run.ts';
 import type { Chat, UserMessage } from '../../src/types.ts';
 import type { SubAgentRun } from '../../src/agents/types.ts';
+import { setChatView } from '../../src/appearance/chat-view.ts';
 import { persistSubAgentRunSnapshot } from '../../src/state/sub-agent-session-sync.ts';
 
 let win: Window | undefined;
@@ -89,25 +90,25 @@ test('background managed updates tolerate a mode-only surface without creating a
   assert.equal(document.querySelector('.managed-chat-requests'), null); assert.equal(document.querySelector('.agent-chat-context'), null);
 });
 
-test('persistent cards show assignment titles through updates and saved history without exposing prompts', () => {
+test('persistent rows show assignment titles through updates and saved history without exposing prompts', () => {
   const parent = shell('parent'), child = shell('titled-child', parent.id); const area = setup([parent, child]);
   const task = { ...run('titled-task', child.id), title: 'Expense screen fixes', task: 'Work in shared checkout. '.repeat(200) };
   let row = upsertPersistentAgentActivity(task, parent.id, area)!;
-  assert.equal(row.querySelector('.sub-agent-card__task')?.textContent, task.title);
-  assert.equal(row.querySelector('.sub-agent-card__task')?.getAttribute('title'), task.title);
+  assert.equal(row.querySelector('.agent-row__name')?.textContent, task.title);
+  assert.ok(row.querySelector('.agent-row__link')?.getAttribute('title')?.startsWith(task.title));
   assert.ok(!row.outerHTML.includes(task.task));
   task.title = 'Expense regression checks';
   upsertPersistentAgentActivity(task, parent.id, area);
-  assert.equal(row.querySelector('.sub-agent-card__task')?.textContent, task.title);
+  assert.equal(row.querySelector('.agent-row__name')?.textContent, task.title);
   persistSubAgentRunSnapshot({ ...task, status: 'completed' });
   const saved = JSON.parse(JSON.stringify(parent.subAgentRuns![0]));
   assert.equal(saved.task, task.task, 'the complete assignment stays available in stored run details');
   clearPersistentAgentActivity(); area.replaceChildren();
   row = upsertPersistentAgentActivity(saved, parent.id, area)!;
-  assert.equal(row.querySelector('.sub-agent-card__task')?.textContent, task.title);
+  assert.equal(row.querySelector('.agent-row__name')?.textContent, task.title);
   assert.ok(!row.outerHTML.includes(task.task));
   row = upsertPersistentAgentActivity({ ...task, title: undefined }, parent.id, area)!;
-  assert.equal(row.querySelector('.sub-agent-card__task')?.textContent, 'Agent assignment');
+  assert.equal(row.querySelector('.agent-row__name')?.textContent, 'Agent assignment');
   assert.ok(!row.outerHTML.includes('Work in shared checkout'));
 });
 
@@ -122,13 +123,13 @@ test('one persistent delegation is a direct child link; same-turn siblings form 
   assert.ok(group); assert.equal(group.querySelectorAll('.sub-agent-card').length, 2);
   assert.equal(group.querySelector('.sub-agent-card'), row);
   assert.equal(group.dataset.parentTurnId, 'parent-turn');
-  assert.match(group.querySelector('summary')!.textContent!, /2 agents · 2 working/);
+  assert.match(group.querySelector('summary')!.textContent!, /2 agents 2 working/);
   assert.equal(area.querySelectorAll('.tool-call-msg--delegated').length, 2);
   assert.equal(row.dataset.parentToolCallId, first.parentToolCallId);
   assert.equal(group.nextElementSibling?.textContent, 'The parent answer stays here.');
   const link = row.querySelector<HTMLAnchorElement>('a')!; link.focus();
   upsertPersistentAgentActivity({ ...first, modelOptions: { reasoningEffort: 'high' } }, parent.id, area);
-  assert.equal(document.activeElement, link); assert.match(row.textContent!, /effort high/);
+  assert.equal(document.activeElement, link); assert.match(row.querySelector('a')!.title, /effort high/);
 });
 
 test('settled delegations without spawn rows stay in their parent turn after refresh and remount', () => {
@@ -193,7 +194,7 @@ test('unrelated turns never merge; queued and durable request waits have honest 
   batchPersistentAgentActivity(() => { for (const item of [first, second, other]) upsertPersistentAgentActivity(item, parent.id, area); });
   assert.equal(area.querySelectorAll('.sub-agent-group').length, 1);
   assert.equal(area.querySelectorAll('.sub-agent-group .sub-agent-card').length, 2);
-  assert.match(area.querySelector('.sub-agent-group > summary')!.textContent!, /1 queued · 1 need attention/);
+  assert.match(area.querySelector('.sub-agent-group > summary')!.textContent!, /2 agents 1 needs your answer 1 queued/);
   const waiting = [...area.querySelectorAll<HTMLElement>('.sub-agent-card')].find(row => row.dataset.runId === second.runId)!;
   assert.match(waiting.textContent!, /Needs your answer/); assert.equal(waiting.getAttribute('aria-busy'), 'false');
   assert.equal(waiting.classList.contains('sub-agent-card--active'), false, 'request waits must not inflate the Worked running tally');
@@ -210,7 +211,7 @@ test('old task results remain immutable when the same child continues, and local
   anchors(area, [completed]);
   const row = upsertPersistentAgentActivity(completed, parent.id, area)!;
   child.agentExecution = { executionId: 'a-later-execution', status: 'running' }; refreshPersistentAgentActivity(parent.id, area);
-  assert.match(row.textContent!, /Complete/); assert.match(row.textContent!, /Original published result/);
+  assert.match(row.querySelector('a')!.getAttribute('aria-label')!, /Complete/); assert.match(row.textContent!, /Original published result/);
   assert.equal(row.classList.contains('sub-agent-card--active'), false);
   const followup = { ...run('follow-up-task', child.id), completionPolicy: { version: 1 as const, kind: 'local_only' as const } };
   assert.equal(persistentAgentActivityOwner(followup), null); assert.equal(upsertPersistentAgentActivity(followup, parent.id, area), null);
@@ -267,7 +268,8 @@ test('pool-backed activity distinguishes the captured pool, actual member and se
     resolvedModel: { providerId: 'provider', id: 'actual-review-model' }, modelOptions: { reasoningEffort: 'high', thinkingMode: 'on' as const },
     completionPolicy: { version: 1 as const, kind: 'wake_delegator' as const, recipientChatId: parent.id, subscriptionId: 'pool-subscription', cancellationEpoch: 0 } };
   const row = upsertPersistentAgentActivity(task, parent.id, area)!;
-  assert.match(row.textContent!, /Pool review-pool → actual-review-model/); assert.match(row.textContent!, /effort high/); assert.match(row.textContent!, /thinking on/);
+  const about = row.querySelector('a')!.title;
+  assert.match(about, /Pool review-pool → actual-review-model/); assert.match(about, /effort high/); assert.match(about, /thinking on/);
 });
 
 test('group disclosure survives transcript rebuilding and child deletion preserves the original task link and result', () => {
@@ -391,38 +393,49 @@ test('failed prompt-driven delegation is omitted without manufacturing a child a
   assert.equal(area.querySelectorAll('.sub-agent-card').length, 0);
 });
 
-test('live persistent cards show the activity line, a running clock and the files the agent changed', () => {
+test('a live agent row names the step in progress, runs a clock, and settles to what it found', () => {
   const parent = shell('parent'), child = shell('child-files', parent.id); const area = setup([parent, child]);
   const live = { ...run('files-task', child.id), startedAt: new Date(Date.now() - 65_000).toISOString(), liveCurrentToolName: 'save_file',
     messages: [
       { role: 'tool', tool_call_id: 'a', content: 'ok', codeChange: { additions: 54, deletions: 0, path: 'src/world.js' } },
       { role: 'tool', tool_call_id: 'b', content: 'ok', codeChange: { additions: 22, deletions: 3, path: 'src/ui.js' } },
-    ] } as SubAgentRun;
+      { role: 'assistant', content: '', tool_calls: [{ id: 'c', type: 'function', function: { name: 'save_file', arguments: '{"path":"src/app.js"}' } }] },
+    ] } as unknown as SubAgentRun;
   const row = upsertPersistentAgentActivity(live, parent.id, area)!;
-  const activity = row.querySelector<HTMLElement>('.sub-agent-card__activity')!;
-  assert.equal(activity.hidden, false); assert.ok(activity.classList.contains('agent-shimmer'));
-  assert.match(activity.textContent!, /Calling/);
-  assert.match(row.querySelector('.sub-agent-card__clock')!.textContent!, /1m/);
-  const chips = [...row.querySelectorAll<HTMLElement>('.sub-agent-card__file')];
-  assert.deepEqual(chips.map(chip => chip.textContent), ['world.js+54', 'ui.js+22−3']);
-  assert.equal(chips[0]!.title, 'src/world.js');
+  const line = row.querySelector<HTMLElement>('.agent-row__line')!, time = row.querySelector<HTMLElement>('.agent-row__time')!;
+  assert.match(line.textContent!, /^Writing .*app\.js$/);
+  assert.match(time.textContent!, /1m/);
+  assert.match(row.querySelector('a')!.title, /2 files changed \+76 −3/);
 
-  const settled = { ...live, status: 'completed' as const, endedAt: new Date(Date.parse(live.startedAt!) + 41_000).toISOString(), summary: 'Built both modules.' };
+  const settled = { ...live, status: 'completed' as const, endedAt: new Date(Date.parse(live.startedAt!) + 41_000).toISOString(), summary: '## Built both modules.\n\nDetails follow.' };
   upsertPersistentAgentActivity(settled, parent.id, area);
-  assert.equal(activity.hidden, true);
-  assert.equal(row.querySelector('.sub-agent-card__clock')!.textContent, '41s');
-  assert.equal(row.querySelectorAll('.sub-agent-card__file').length, 2, 'settled cards keep their own files');
-});
-
-test('file chips cap at three with an overflow count, and fall back to the child line totals', () => {
-  const parent = shell('parent'), child = shell('child-many', parent.id); const area = setup([parent, child]);
-  const messages = ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts'].map((path, i) => ({ role: 'tool', tool_call_id: path, content: 'ok', codeChange: { additions: 10 - i, deletions: 0, path } }));
-  const row = upsertPersistentAgentActivity({ ...run('many-files', child.id), messages } as SubAgentRun, parent.id, area)!;
-  const chips = [...row.querySelectorAll<HTMLElement>('.sub-agent-card__file')];
-  assert.equal(chips.length, 4); assert.equal(chips[3]!.textContent, '+2 more');
+  assert.equal(line.textContent, 'Built both modules.');
+  assert.equal(time.textContent, '41s');
 
   const other = shell('child-totals', parent.id); other.codeChangeTotals = { additions: 148, deletions: 0 };
   setSessionStateForTests({ ...defaultSessionState(), chats: [parent, child, other], activeId: parent.id });
   const totalsRow = upsertPersistentAgentActivity(run('totals-only', other.id, 'other-turn'), parent.id, area)!;
-  assert.deepEqual([...totalsRow.querySelectorAll('.sub-agent-card__file')].map(chip => chip.textContent), ['+148']);
+  assert.match(totalsRow.querySelector('a')!.title, /\+148 −0/);
+});
+
+test('an agent group is closed in Compact and open in Full, and opens itself when an agent needs the person', () => {
+  const parent = shell('parent'), a = shell('open-a', parent.id), b = shell('open-b', parent.id); const area = setup([parent, a, b]);
+  const runs = [run('open-one', a.id), run('open-two', b.id)]; anchors(area, runs);
+  const paint = () => batchPersistentAgentActivity(() => runs.forEach(item => upsertPersistentAgentActivity(item, parent.id, area)));
+  paint();
+  const group = area.querySelector<HTMLDetailsElement>('.sub-agent-group')!;
+  assert.equal(group.open, false);
+  setChatView('full');
+  assert.equal(group.open, true, 'Full shows agents while they work');
+  setChatView('compact');
+  assert.equal(group.open, false);
+
+  b.agentExecution = { executionId: runs[1]!.executionId!, status: 'waiting_for_approval' }; paint();
+  assert.equal(group.open, true);
+  assert.match(group.querySelector('summary')!.textContent!, /1 needs approval 1 working/);
+  group.open = false; group.dispatchEvent(new win!.Event('toggle')); paint();
+  assert.equal(group.open, false, 'the reader can close it while the agent still waits');
+  runs[0]!.status = 'failed'; runs[0]!.error = 'Rate limit reached'; paint();
+  assert.equal(group.open, true, 'a new problem opens it again');
+  assert.match(area.querySelector('.sub-agent-card[data-tone="danger"]')!.textContent!, /Rate limit reached/);
 });

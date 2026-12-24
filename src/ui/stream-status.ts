@@ -345,6 +345,13 @@ export interface ToolStartIndicatorHandle {
 /** Structural change: token and clock updates do not emit this event. */
 export const TOOL_START_INDICATOR_CHANGED = 'minnow:tool-start-indicator-changed';
 
+/** Name the call a live row is preparing, for the compact view's running line. */
+export function syncLiveTool(wrap: HTMLElement, toolName: string | null | undefined): void {
+  const name = toolName?.trim();
+  if (!name) { if (wrap.dataset.liveTool) delete wrap.dataset.liveTool; }
+  else if (wrap.dataset.liveTool !== name) wrap.dataset.liveTool = name;
+}
+
 /** Keep token detail on the tool-start row while stream-status is hidden. */
 function syncToolStartDetail(wrap: HTMLElement, text: string): void {
   const detail = wrap.querySelector<HTMLElement>('.tool-start-indicator__detail');
@@ -431,6 +438,7 @@ export function attachToolStartIndicator(row: ToolStartIndicatorRow): ToolStartI
 
   const show = (toolName: string): void => {
     if (disposed || !toolName.trim()) return;
+    syncLiveTool(row.wrap, toolName);
 
     row.cursor.style.display = 'none';
     const statusEl = row.wrap.querySelector('.stream-status');
@@ -471,6 +479,7 @@ export function attachToolStartIndicator(row: ToolStartIndicatorRow): ToolStartI
 
   const dispose = (): void => {
     disposed = true;
+    syncLiveTool(row.wrap, null);
     const hadIndicator = Boolean(indicatorEl);
     indicatorEl?.remove();
     indicatorEl = null;

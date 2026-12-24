@@ -176,6 +176,46 @@ export function batchLabel(rows: readonly HTMLElement[]): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** One call of a stretch of work, from its row or from saved history. */
+export interface WorkCall { name: string; file?: string }
+
+export type WorkCallKind = 'read' | 'find' | 'edit' | 'run';
+
+/** What a call does to the reader's eye. Anything unknown counts as running something. */
+export function workCallKind(name: string): WorkCallKind {
+  if (EDIT_TOOLS.has(name)) return 'edit';
+  if (SEARCH_TOOLS.has(name)) return 'find';
+  if (FILE_TOOLS.has(name)) return 'read';
+  return 'run';
+}
+
+/** "Explored 10 files, 1 search, edited 2 files, ran 3 commands, used 1 other tool" for a whole stretch of work. */
+export function workCallsLabel(calls: readonly WorkCall[]): string {
+  const count = (n: number, noun: string, plural = `${noun}s`) => (n ? `${n} ${n === 1 ? noun : plural}` : '');
+  const of = (set: ReadonlySet<string>) => calls.filter((call) => set.has(call.name));
+  const edits = of(EDIT_TOOLS);
+  const explored = [count(of(FILE_TOOLS).length, 'file'), count(of(SEARCH_TOOLS).length, 'search', 'searches')].filter(Boolean).join(', ');
+  const commands = of(COMMAND_TOOLS).length;
+  const other = calls.length - edits.length - commands - of(FILE_TOOLS).length - of(SEARCH_TOOLS).length;
+  // Several edits to one file are one edited file.
+  const files = new Set(edits.map((call, i) => call.file || `#${i}`)).size;
+  const text = [
+    explored && `explored ${explored}`,
+    files && `edited ${count(files, 'file')}`,
+    commands && `ran ${count(commands, 'command')}`,
+    other && (other === calls.length ? `used ${count(other, 'tool')}` : `used ${count(other, 'other tool')}`),
+  ].filter(Boolean).join(', ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** The glyph of a stretch's most telling work, as {@link batchIcon} picks it for a round. */
+export function workCallsIcon(calls: readonly WorkCall[]): IconName {
+  const kinds = new Set(calls.map((call) => workCallKind(call.name)));
+  if (kinds.has('edit')) return getToolIcon('replace_text_in_file');
+  if (calls.some((call) => COMMAND_TOOLS.has(call.name))) return getToolIcon('execute_command');
+  return kinds.has('run') ? 'tools' : 'eye';
+}
+
 /** The glyph of the round's most telling work: edits, then commands, then looking around. */
 function batchIcon(rows: readonly HTMLElement[]): IconName {
   const names = toolNames(rows);

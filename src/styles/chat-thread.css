@@ -8,6 +8,10 @@
   --chat-step-gap: calc(6px + 2 * var(--mn-density-step));
   --chat-block-gap: calc(18px + 2 * var(--mn-density-step));
   --chat-prompt-padding-block: calc(12px + var(--mn-density-step));
+  --chat-bubble-padding: var(--mn-space-2-5) var(--mn-space-3-5);
+  --chat-bubble-radius: 16px;
+  --chat-line-height: 1.65;
+  --chat-step-height: 28px;
   gap: var(--chat-block-gap);
 }
 
@@ -37,6 +41,7 @@
 .chat-thread > .sub-agent-group,
 .chat-thread > .goal-eval-status,
 .chat-thread > .chat-work,
+.chat-thread > .chat-fold,
 .chat-thread > .chat-turn-todos,
 .chat-thread > .chat-turn-changes {
   width: 100%;
@@ -119,11 +124,10 @@
 .chat-thread > .msg.assistant { gap: 10px; }
 .chat-thread .chat-work-hidden { display: none !important; }
 
-/* Compact rules stop at a nested full-view thread: an orchestrator board renders
-   its attempt transcript inside #chatArea, which is itself a compact thread.
+/* Quiet step rows, shared by both views; chat-compact.css holds what only the compact one changes.
    Paged history wraps settled rows in .history-work-page, so rules for the
    thread's own rows also match that page's children. */
-@scope (.chat-thread[data-chat-view='compact']) to (.chat-thread[data-chat-view='full']) {
+@scope (.chat-thread[data-chat-view]) {
   :is(:scope, .history-work-page).chat-thread > .tool-call-msg .tool-call-details,
   :scope.chat-thread .tool-call-batch__body > .tool-call-msg .tool-call-details {
     background: transparent;
@@ -133,7 +137,7 @@
     cursor: pointer;
     pointer-events: auto;
     gap: 9px;
-    min-height: 28px;
+    min-height: var(--chat-step-height);
     margin-inline: -8px;
     padding: 0 8px;
     border-radius: 7px;
@@ -169,7 +173,7 @@
   :is(:scope, .history-work-page).chat-thread > .tool-call-batch { color: var(--mn-fg-muted); }
   :scope.chat-thread .tool-call-batch__summary {
     gap: 9px;
-    min-height: 28px;
+    min-height: var(--chat-step-height);
     padding: 0;
   }
   @media (hover: hover) and (pointer: fine) {
@@ -261,6 +265,7 @@
 .chat-work__activity:empty { display: none; }
 
 .chat-work:focus-visible,
+.chat-fold:focus-visible,
 .chat-turn-changes button:focus-visible,
 .chat-turn-changes summary:focus-visible {
   outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
@@ -285,9 +290,9 @@
       width: fit-content;
       min-width: 0;
       max-width: 100%;
-      padding: var(--mn-space-2-5) var(--mn-space-3-5);
+      padding: var(--chat-bubble-padding);
       border-color: transparent;
-      border-radius: 16px;
+      border-radius: var(--chat-bubble-radius);
       background: var(--mn-bubble, var(--mn-surface-2));
       font-size: var(--mn-type-base);
       overflow-wrap: anywhere;
@@ -323,7 +328,7 @@
 
   & > .msg.assistant > .msg-bubble {
     font-size: var(--mn-type-base);
-    line-height: 1.65;
+    line-height: var(--chat-line-height);
   }
 }
 
