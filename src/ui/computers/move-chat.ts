@@ -23,11 +23,11 @@ function names(list: string[], total: number): string {
   return total > MAX_NAMES ? `${shown} and ${total - MAX_NAMES} more` : shown;
 }
 
-/** What goes, what stays and what differs there, in the order a person would ask. */
-export function describeMovePreview(preview: MovePreview, place: string): string {
+/** What goes, what stays and what differs there, in the order a person would ask. `from` is empty for this computer. */
+export function describeMovePreview(preview: MovePreview, place: string, from = ''): string {
   const lines = [
     `The conversation and its code go to ${place}${preview.changedFiles ? `, with ${plural(preview.changedFiles, 'unfinished file')}` : ''}. They get their own worktree, so open work there is not touched.`,
-    'The chat here becomes read-only. Its files stay where they are.',
+    `The chat ${from ? `on ${from}` : 'here'} becomes read-only. Its files stay where they are.`,
   ];
   if (preview.leftBehindCount) lines.push(`Not copied, because Git ignores them: ${names(preview.leftBehind, preview.leftBehindCount)}.`);
   lines.push('Open terminals and sub-agent details also stay.');
@@ -92,7 +92,9 @@ export async function moveChat(computer: Computer, direction: Direction, chat: {
     const wasBusy = Boolean(preview.busy);
     if (!await stopReply(chat.id, direction, preview)) return;
     if (wasBusy) preview = await previewWhenIdle(computer, direction, chat.id);
-    if (!await appConfirm(describeMovePreview(preview, place), { title: `Continue “${preview.title}” on ${place}?`, confirmLabel: 'Continue there' })) return;
+    if (!await appConfirm(describeMovePreview(preview, place, direction === 'bring' ? computer.name : ''), {
+      title: `Continue “${preview.title}” on ${place}?`, confirmLabel: direction === 'bring' ? 'Continue here' : 'Continue there',
+    })) return;
     if (!await ensureProject(computer, direction, preview, chat.workspacePath)) return;
     showToast(`Copying to ${place}…`);
     await finish(computer, direction, await (direction === 'send' ? sendChat : bringChat)(computer.id, chat.id));

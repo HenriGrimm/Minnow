@@ -787,6 +787,9 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
       return transaction(() => {
         const chat = getChat(chatId), blocked = moveBlocker(chat);
         if (blocked) fail(blocked.code === 'busy' ? 'ownership_conflict' : 'capability_unavailable', blocked.message);
+        // A turn saves the reasoning it ran with. What the person chose is in the profile, and only that moves.
+        const selection = validateModelSelection(repository.getLatestProfile(chatId)?.snapshot?.modelSelection);
+        if (selection.ok) for (const key of ['thinkingMode', 'reasoningEffort']) chat[key] = selection.value.options?.[key];
         const rows = db.prepare('SELECT seq,payload_json FROM messages WHERE chat_id=? ORDER BY seq').all(chatId);
         const messages = rows.map(row => ({ seq: row.seq, message: parse(row.payload_json) }));
         assertCompleteToolGroups(messages.map(row => row.message));
