@@ -25,13 +25,14 @@ function names(list: string[], total: number): string {
 
 /** What goes, what stays and what differs there, in the order a person would ask. `from` is empty for this computer. */
 export function describeMovePreview(preview: MovePreview, place: string, from = ''): string {
+  const where = from ? 'here' : 'there';
   const lines = [
-    `The conversation and its code go to ${place}${preview.changedFiles ? `, with ${plural(preview.changedFiles, 'unfinished file')}` : ''}. They get their own worktree, so open work there is not touched.`,
+    `The conversation and its code go to ${place}${preview.changedFiles ? `, with ${plural(preview.changedFiles, 'unfinished file')}` : ''}. They get their own worktree, so open work ${where} is not touched.`,
     `The chat ${from ? `on ${from}` : 'here'} becomes read-only. Its files stay where they are.`,
   ];
   if (preview.leftBehindCount) lines.push(`Not copied, because Git ignores them: ${names(preview.leftBehind, preview.leftBehindCount)}.`);
   lines.push('Open terminals and sub-agent details also stay.');
-  if (!preview.model.available) lines.push(`${preview.model.id || 'Its model'} is not set up on ${place}. ${preview.model.replacement ? `The chat will use ${preview.model.replacement} there.` : 'Choose a model there before you continue.'}`);
+  if (!preview.model.available) lines.push(`${preview.model.id || 'Its model'} is not set up on ${place}. ${preview.model.replacement ? `The chat will use ${preview.model.replacement} ${where}.` : `Choose a model ${where} before you continue.`}`);
   return lines.join('\n\n');
 }
 
