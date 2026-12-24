@@ -3,6 +3,7 @@ import { wrapUntrusted } from '../../src/lib/untrusted.mjs';
 import { ChatContractError } from './contracts.js';
 import { isHumanTurn } from './ordinary-consent.js';
 import { assertChatToolAllowed, createChatPolicy } from './policy.js';
+import { wasLedBy } from './lead-schema.js';
 import { hashChatPayload } from './repository.js';
 import { CHAT_READ_MAX_BYTES } from './tool-reads.js';
 
@@ -31,11 +32,16 @@ export function watchedQuestions(repository, caller, source, target, grant) {
   const execution = repository.getLatestExecution(target.chat.id);
   if (execution?.status !== 'waiting_for_input') return [];
   const origin = boundExecution(repository, target, execution.executionId)?.provenance;
-  if (origin?.actor !== 'agent' || origin.source !== 'agent_tool' || origin.sourceChatId !== caller.chatId) return [];
+  if (origin?.actor !== 'agent' || origin.source !== 'remote_lead' && !(origin.source === 'agent_tool' &&
+      (origin.sourceChatId === caller.chatId || wasLedBy(repository.getDatabase(), target.chat.id, origin.sourceChatId)))) return [];
   assertChatToolAllowed(createChatPolicy(execution.captured.policy), 'ask_question', {}, { currentPolicy: target.policy, approvalGranted: true });
-  let budget = CHAT_READ_MAX_BYTES;
-  return repository.listRequests(target.chat.id).flatMap(row => {
-    if (row.kind !== 'question' || row.executionId !== execution.executionId || row.expiresAt <= Date.now() ||
+  return openQuestions(repository, target.chat.id, execution.executionId);
+}
+
+/** The questions a waiting turn has open, as the Lead reads them. */
+export function openQuestions(repository, chatId, executionId, budget = CHAT_READ_MAX_BYTES) {
+  return repository.listRequests(chatId).flatMap(row => {
+    if (row.kind !== 'question' || row.executionId !== executionId || row.expiresAt <= Date.now() ||
         row.presentation.sourceTool !== 'ask_question') return [];
     const parsed = validateAskQuestionArgs(row.presentation.question);
     if (!parsed.ok) return [];
@@ -49,7 +55,7 @@ export function watchedQuestions(repository, caller, source, target, grant) {
   });
 }
 
-function answerEntries(questions, answers) {
+export function answerEntries(questions, answers) {
   if (!Array.isArray(answers) || answers.length !== questions.length) fail('Answer every question exactly once');
   return questions.map(question => {
     const entry = answers.find(item => item?.question_id === question.id);
@@ -105,7 +111,8 @@ export async function injectLeadQuestions(runtime, input, prepared) {
     JOIN chat_watches w ON q.chat_id=w.target_chat_id WHERE w.lead_chat_id=? AND w.state='active'
     AND q.state='pending' AND json_extract(q.payload_json,'$.presentation.sourceTool')='ask_question'
     AND json_extract(q.payload_json,'$.relayToLead') IS NULL LIMIT 32`).all(input.command.chatId);
-  if (!rows.length) return;
+  const elsewhere = runtime.leadSharing?.contextFor(input.command.chatId);
+  if (!rows.length && !elsewhere) return;
   const { caller } = await runtime.context.executionCaller(input.execution.executionId);
   const pending = [];
   let remaining = 16000;
@@ -121,8 +128,9 @@ export async function injectLeadQuestions(runtime, input, prepared) {
       }
     } catch { input.signal?.throwIfAborted(); } // A revoked or moved assignment stays human-only.
   }
-  if (!pending.length) return;
+  for (const line of elsewhere?.questions ?? []) if (line.length <= remaining) { pending.push(line); remaining -= line.length; }
   const key = prepared.cliTurnContext !== undefined ? 'cliTurnContext' : 'turnContext';
-  prepared[key] = [prepared[key], 'Pending assignment questions. Use chat_answer only for established answers; otherwise use its ask_user action. Never grant approval.',
+  if (elsewhere) prepared[key] = [prepared[key], `Connected computers for chat_create's computer option. ${elsewhere.computers}`].filter(Boolean).join('\n\n');
+  if (pending.length) prepared[key] = [prepared[key], 'Pending assignment questions. Use chat_answer only for established answers; otherwise use its ask_user action. Never grant approval.',
     wrapUntrusted(pending.join('\n'), { source: 'watched-questions' })].filter(Boolean).join('\n\n');
 }

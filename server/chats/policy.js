@@ -238,6 +238,13 @@ export function compareChatPolicies(ceiling, target) {
   return Object.freeze({ allowed: violations.length === 0, violations: Object.freeze(violations) });
 }
 
+/** The same policy for a sender with a lower permission level. */
+export function capChatPermissionLevel(policy, permissionLevel) {
+  if (permissionLevel === 'full') return policy;
+  return intersectChatPolicies(policy, createChatPolicy({ ...policy, permissionLevel, filesystemAccess: 'workspace',
+    fileWriteScope: policy.fileWriteScope === 'full' ? 'workspace' : policy.fileWriteScope }));
+}
+
 export function assertChatPolicyWithinCeiling(target, ceiling) {
   const result = compareChatPolicies(ceiling, target);
   if (!result.allowed) throw new ChatPolicyError('broader_target_denied', 'The target execution has broader permissions than its caller', { violations: result.violations });

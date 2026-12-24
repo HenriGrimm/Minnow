@@ -12,6 +12,7 @@ import { pipeline } from 'node:stream/promises';
 import { createConnectSession } from '../auth/pairing.js';
 import { getDevice } from '../auth/device-store.js';
 import { createChatRepository } from '../chats/repository.js';
+import { getProductionChatRuntime } from '../chats/runtime.js';
 import { getConnectTargets } from '../remote/ingress-manager.js';
 import { readJsonBody } from '../runtime/json-body.js';
 import { ensureDefaultProjectsParent } from '../workspace/browse.js';
@@ -23,11 +24,14 @@ import { addComputer, inspectComputer, offerWayBack, removeComputer } from './co
 import { MAX_WAIT_MS, readProjects, repositoryKey, waitForFeed } from './feed.js';
 import { COMPUTER_PROTOCOL, describeThisComputer } from './identity.js';
 import { describeMove, describeReceived, finishMove, moveChat, packMove, planMove, previewMove, receiveMove, releaseMove, useMovedChatAgain } from './move.js';
+import { answerLeadExchange, LEAD_EXCHANGE_PATH } from './lead-exchange.js';
 import { createViewLink, holdLaunch } from './proxy.js';
 import { getLink, publicLink, updateLink } from './store.js';
 import { computersChanged, retryComputer, waitForComputers } from './watch.js';
 
 const MAX_BODY_BYTES = 1024 * 1024;
+/** Up to 32 messages of 24 KB each, and what the other computer's chats are doing. */
+const MAX_LEAD_BYTES = 8 * 1024 * 1024;
 const CLONE_TIMEOUT_MS = 6 * 60_000;
 
 function sendJson(res, status, payload) {
@@ -131,6 +135,16 @@ export function createComputersMiddleware() {
         return;
       }
 
+      if (pathname === LEAD_EXCHANGE_PATH && method === 'POST') {
+        if (Number(url.searchParams.get('v')) !== COMPUTER_PROTOCOL) { sendJson(res, 404, { error: 'Unsupported version' }); return; }
+        const computerId = req.minnowAuth?.kind === 'device' ? getDevice(req.minnowAuth.deviceId)?.computerId : null;
+        if (!computerId) { sendJson(res, 403, { error: 'Only a connected computer can do this.', code: 'refused' }); return; }
+        const frame = await readJsonBody(req, MAX_LEAD_BYTES);
+        const { leadSharing } = await getProductionChatRuntime();
+        sendJson(res, 200, await answerLeadExchange(leadSharing, computerId, frame, { signal: abortOnClose(res) }));
+        return;
+      }
+
       const moveStep = /^\/api\/computers\/move\/([a-z]+)$/.exec(pathname)?.[1];
       if (moveStep && method === 'POST') { await handleMoveStep(moveStep, req, res); return; }
 
@@ -143,7 +157,7 @@ export function createComputersMiddleware() {
 
       if (pathname === '/api/computers' && method === 'GET') {
         const list = await waitForComputers({ since: Number(url.searchParams.get('since')) || 0, waitMs, signal: abortOnClose(res) });
-        sendJson(res, 200, { ...list, self: describeThisComputer() });
+        sendJson(res, 200, { ...list, self: describeThisComputer(), ...(await getProductionChatRuntime()).leadSharing.overview() });
         return;
       }
       if (pathname === '/api/computers/inspect' && method === 'POST') {
@@ -163,6 +177,18 @@ export function createComputersMiddleware() {
       }
 
       const match = /^\/api\/computers\/([0-9a-f]{24})(?:\/(open|retry|way-back|clone|send|bring))?$/.exec(pathname);
+      const sharedId = /^\/api\/computers\/([0-9a-f]{24})\/lead$/.exec(pathname)?.[1];
+      if (sharedId && method === 'POST') {
+        // Also for a computer that connected to this one, which has no link here.
+        const body = await readJsonBody(req, MAX_BODY_BYTES);
+        if (typeof body?.on !== 'boolean') { sendJson(res, 400, { error: 'Turn the shared Lead on or off.' }); return; }
+        const { leadSharing, leadExchange } = await getProductionChatRuntime();
+        await leadSharing.setShared(sharedId, body.on, (await getLink(sharedId))?.name);
+        void leadExchange?.check();
+        computersChanged();
+        sendJson(res, 200, leadSharing.overview());
+        return;
+      }
       if (!match) { sendJson(res, 404, { error: 'Not found' }); return; }
       const [, id, action] = match;
       const link = await getLink(id);

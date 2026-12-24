@@ -1,4 +1,5 @@
 /** Lead tables inside sessions.db; no runtime/store imports (see lead.js). */
+import { initLeadSharingSchema, readLeadElsewhere } from './lead-sharing-store.js';
 
 export function initChatLeadSchema(db) {
   db.exec(`
@@ -34,14 +35,23 @@ export function initChatLeadSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_chat_lead_events_pending ON chat_lead_events(lead_chat_id, state, created_at);
   `);
+  initLeadSharingSchema(db);
 }
 
 /** Read-only projection for chat summaries: never trust a client-saved claim. */
 export function readChatLeadProjection(db, chatId) {
   const lead = db.prepare('SELECT project_id FROM chat_leads WHERE chat_id=?').get(chatId);
   const watch = db.prepare("SELECT lead_chat_id FROM chat_watches WHERE target_chat_id=? AND state='active'").get(chatId);
+  const elsewhere = readLeadElsewhere(db, chatId);
   return {
+    ...(elsewhere ? { leadElsewhere: elsewhere } : {}),
     ...(lead ? { lead: { version: 1, projectId: lead.project_id } } : {}),
     ...(watch ? { startedByLead: watch.lead_chat_id } : {}),
   };
+}
+
+/** Whether another chat was this one's Lead before the role moved, so its assignments still count. */
+export function wasLedBy(db, chatId, leadChatId) {
+  return Boolean(db.prepare(`SELECT 1 FROM chat_watches WHERE target_chat_id=? AND state='active' AND EXISTS (
+    SELECT 1 FROM json_each(payload_json,'$.formerLeads') WHERE value=?)`).get(chatId, leadChatId));
 }

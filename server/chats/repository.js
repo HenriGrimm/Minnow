@@ -334,7 +334,7 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
     };
     delete output.agentConversation;
     if (stateMeta.explicitOrdinaryRoot !== true) delete output.explicitOrdinaryRoot;
-    delete output.lead; delete output.startedByLead;
+    delete output.lead; delete output.startedByLead; delete output.leadElsewhere;
     Object.assign(output, readChatLeadProjection(db, chatId));
     const relation = readAgentConversationProjection(db, chatId);
     if (relation) output.agentConversation = relation;

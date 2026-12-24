@@ -394,7 +394,7 @@ export function createChatContext({ repository, resolvePolicyInput, validateRoot
       executionId, ...(execution.attemptId ? { attemptId: execution.attemptId } : {}), executionActive: true, scope: target.scope, policy });
     return { caller, target, execution, fence: lease };
   }
-  return { project, findMissingWorktree, resolveTarget, humanCaller, executionCaller, verifyMirroredSlot,
+  return { project, policyInput: resolvePolicyInput, findMissingWorktree, resolveTarget, humanCaller, executionCaller, verifyMirroredSlot,
     setWorkspaceEdgesLoader(loader) {
       if (typeof loader !== 'function') throw new TypeError('A verified workspace edge loader is required');
       loadWorkspaceEdges = loader;

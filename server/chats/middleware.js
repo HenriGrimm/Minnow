@@ -196,23 +196,31 @@ export function createChatMiddleware({ getRuntime, feature = getAgentConversatio
       assertCallerCanTarget(caller, target, { operation: 'read', currentPolicy: target.currentPolicy, registry: target.registry });
       if (operation === 'lead' && !requestId) {
         if (!runtime.leads) throw new ChatContractError('capability_unavailable', 'The workspace Lead is unavailable');
-        if (req.method === 'GET') { send(200, leadStatus(repository, runtime.leads, chatId)); return; }
+        if (req.method === 'GET') { send(200, leadStatus(repository, runtime.leads, chatId, runtime.leadSharing)); return; }
         if (!['host', 'device'].includes(req.minnowAuth?.kind) || caller.actor !== 'human') throw new ChatContractError('caller_denied', 'Only the person can choose the workspace Lead');
         if (req.method === 'POST') {
-          const body = await readBody(req, 1024); fields(body, ['clientRequestId', 'maxWorking']);
+          const body = await readBody(req, 1024); fields(body, ['clientRequestId', 'maxWorking', 'main']);
           if (body.maxWorking !== undefined) {
             runtime.leads.setLimit(target.scope.projectId, chatId, body.maxWorking);
             presentation.changed(chatId);
-            send(200, leadStatus(repository, runtime.leads, chatId)); return;
+            send(200, leadStatus(repository, runtime.leads, chatId, runtime.leadSharing)); return;
           }
+          if (body.main === true) {
+            const made = await runtime.leadSharing.makeMain(caller, chatId);
+            send(200, { ...made, ...leadStatus(repository, runtime.leads, chatId, runtime.leadSharing) }); return;
+          }
+          const elsewhere = await runtime.leadSharing?.leadElsewhere(target.chat.workspacePath);
+          if (elsewhere) throw new ChatContractError('invalid_request', `This project’s Lead is on ${elsewhere.computerName}. To move it, right-click a chat and choose Make main lead.`);
           if (target.chat.agentConversation || target.chat.kind && target.chat.kind !== 'chat' || target.chat.automation || runtime.leads.getWatch(chatId)) {
             throw new ChatContractError('invalid_request', 'Only an ordinary top-level chat can be the workspace Lead');
           }
           const result = repository.atomic(() => runtime.leads.designate(target.scope.projectId, chatId));
-          presentation.changed(result.chatId); send(result.created ? 201 : 200, { ...result, ...leadStatus(repository, runtime.leads, result.chatId) }); return;
+          void runtime.leadExchange?.check();
+          presentation.changed(result.chatId); send(result.created ? 201 : 200, { ...result, ...leadStatus(repository, runtime.leads, result.chatId, runtime.leadSharing) }); return;
         }
         if (req.method === 'DELETE') {
           const released = runtime.leads.release(target.scope.projectId, chatId);
+          void runtime.leadExchange?.check();
           presentation.changed(chatId); send(200, { chatId, released }); return;
         }
       }
