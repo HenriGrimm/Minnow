@@ -113,12 +113,12 @@ for (const view of ['compact', 'full']) {
     renderChatFromHistory(chat);
     const final = mount.querySelector('.chat-turn-final');
     const work = mount.querySelector('.chat-work');
-    assert.ok(mount.querySelector('.chat-turn-changes__plan-bar'));
+    assert.ok(mount.querySelector('.chat-turn-changes__plan-actions'));
 
     chat.lead = { version: 1, projectId: 'project' };
     installChatWorkView(mount, chat, () => false);
     assert.ok(final.isConnected);
-    assert.equal(mount.querySelectorAll('.chat-turn-changes, .chat-turn-changes__plan-bar').length, 0);
+    assert.equal(mount.querySelectorAll('.chat-turn-changes, .chat-turn-changes__plan-actions').length, 0);
     assert.doesNotMatch(work.textContent, /Edited/);
     assert.doesNotMatch(work.getAttribute('aria-label'), /Edited/);
     assert.ok(final.nextElementSibling.matches('.chat-reply-foot'));
@@ -126,7 +126,7 @@ for (const view of ['compact', 'full']) {
     chat.lead = null;
     chat.startedByLead = 'lead';
     installChatWorkView(mount, chat, () => false);
-    assert.ok(mount.querySelector('.chat-turn-changes .chat-turn-changes__plan-bar'));
+    assert.ok(mount.querySelector('.chat-turn-changes .chat-turn-changes__plan-actions'));
     assert.match(work.textContent, /Edited 1 file/);
   });
 
@@ -181,7 +181,7 @@ test('compact history keeps the final answer visible and groups tools and though
   assert.ok(toolRow.classList.contains('chat-work-hidden'));
   assert.ok(!final.classList.contains('chat-work-hidden'));
   assert.ok(final.querySelector('.thoughts-panel-wrap').classList.contains('chat-work-hidden'));
-  assert.match(mount.querySelector('.chat-turn-changes').textContent, /Edited 1 file/);
+  assert.match(mount.querySelector('.chat-turn-changes').textContent, /Editedchat\.ts/);
   work.click();
   assert.equal(work.getAttribute('aria-expanded'), 'true');
   assert.equal(mount.querySelector('.tool-call-msg'), toolRow);
@@ -757,10 +757,10 @@ test('file summaries belong only to the turn that made the changes', () => {
   renderChatFromHistory(chat);
   const cards = mount.querySelectorAll('.chat-turn-changes');
   assert.equal(cards.length, 2);
-  assert.match(cards[0].textContent, /src\/chat.ts/);
-  assert.doesNotMatch(cards[0].textContent, /src\/settings.ts/);
-  assert.match(cards[1].textContent, /src\/settings.ts/);
-  assert.doesNotMatch(cards[1].textContent, /src\/chat.ts/);
+  assert.match(cards[0].textContent, /chat\.ts/);
+  assert.doesNotMatch(cards[0].textContent, /settings\.ts/);
+  assert.match(cards[1].textContent, /settings\.ts/);
+  assert.doesNotMatch(cards[1].textContent, /chat\.ts/);
 });
 
 for (const view of ['compact', 'full']) {
@@ -934,16 +934,19 @@ test('summary activity reports Working and keeps the summary disclosure visible'
 });
 
 test('changed files are buttons and more files is reversible', async () => {
-  chat.history = [{ role: 'user', content: 'Update four files' }, ...['a', 'b', 'c', 'd'].flatMap((name) => tool(name, `${name}.ts`)),
-    { role: 'assistant', content: 'Updated four files.' }];
+  chat.history = [{ role: 'user', content: 'Update six files' }, ...['a', 'b', 'c', 'd', 'e', 'f'].flatMap((name) => tool(name, `${name}.ts`)),
+    { role: 'assistant', content: 'Updated six files.' }];
   renderChatFromHistory(chat);
+  mount.querySelector('.chat-turn-changes__toggle').click();
   const rows = [...mount.querySelectorAll('.chat-turn-changes__file')];
-  assert.equal(rows.filter((row) => !row.hidden).length, 3);
+  const shown = () => rows.filter((row) => !row.hidden).length;
+  assert.equal(shown(), 4);
+  assert.equal(mount.querySelector('.chat-turn-changes__more').textContent, 'Show 2 more files');
   mount.querySelector('.chat-turn-changes__more').click();
-  assert.equal(rows.filter((row) => !row.hidden).length, 4);
-  assert.equal(mount.querySelectorAll('button.chat-turn-changes__path').length, 4);
+  assert.equal(shown(), 6);
+  assert.equal(mount.querySelectorAll('button.chat-turn-changes__path').length, 6);
   mount.querySelector('.chat-turn-changes__more').click();
-  assert.equal(rows.filter((row) => !row.hidden).length, 3);
+  assert.equal(shown(), 4);
 });
 
 test('long-history backfill merges work into one disclosure per turn', async () => {
@@ -1143,7 +1146,8 @@ test('a file from another branch opens its saved diff with a branch-switch notic
   };
   renderChatFromHistory(chat);
   assert.equal(mount.querySelector('.chat-turn-changes__branch').textContent, 'feature');
-  mount.querySelector('.chat-turn-changes__path').click();
+  mount.querySelector('.chat-turn-changes__toggle').click();
+  mount.querySelector('.chat-turn-changes__open').click();
   for (let i = 0; i < 40 && !host.querySelector('.change-branch-notice button:not([hidden])'); i++) await new Promise(resolve => setTimeout(resolve, 25));
   assert.match(host.textContent, /made on feature.*checkout is on main/);
   assert.match(host.textContent, /old/);

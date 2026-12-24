@@ -46,7 +46,7 @@
 .agent-row__link { gap: 12px; min-height: 28px; }
 .agent-row__link:focus-visible,
 .sub-agent-group__summary:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: -1px; }
-.agent-row__mark.agent-mark { --agent-mark-size: 20px; --agent-mark-ring: var(--mn-graphite-sheet, var(--mn-bg)); border-radius: 6px; }
+.agent-row__mark.agent-mark { --agent-mark-size: 20px; --agent-mark-ring: var(--chat-surface); border-radius: 6px; }
 .agent-row__mark.agent-mark .agent-mark__badge { width: 11px; height: 11px; }
 .agent-row__mark.agent-mark[data-state='done'] .agent-mark__badge { background: var(--agent-mark-ring); color: var(--mn-fg-muted); }
 .agent-row__mark.agent-mark[data-state='failed'] .agent-mark__badge { background: var(--agent-mark-ring); color: var(--mn-danger-ink, var(--mn-danger)); }

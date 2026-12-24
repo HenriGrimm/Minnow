@@ -460,7 +460,7 @@ export function installChatWorkView(mount: HTMLElement, chat: Chat, isStreaming:
     if (group.presentedFiles && filesAnchor.nextElementSibling !== group.presentedFiles) filesAnchor.after(group.presentedFiles);
     const last = group.presentedFiles ?? group.shots ?? lastRow;
     if (!ongoing && primaryFork !== null) {
-      const key = `${turn.end}:${run?.endedAt ?? ''}:${turn.fork === primaryFork ? 'primary' : ''}`;
+      const key = `${turn.end}:${run?.endedAt ?? ''}:${turn.fork === primaryFork ? 'primary' : ''}:${compact}`;
       if (group.cardKey !== key) {
         group.card?.remove();
         group.card = createTurnChanges(chat, turn.fork + 1, turn.end, {

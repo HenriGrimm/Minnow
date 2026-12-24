@@ -219,6 +219,20 @@ export function codeChangeView(change: CodeChangeStats | undefined, openFile: Op
   return root;
 }
 
+/** Every recorded edit of one file, in order. Null when no lines were kept. */
+export function fileChangesView(chunks: readonly { lines: CodeChangeDiffLine[]; truncated: boolean }[]): HTMLElement | null {
+  const rows: DiffRow[] = [];
+  for (const chunk of chunks) {
+    const next = diffRowsFromChange(chunk.lines);
+    if (rows.length && next.length) rows.push({ type: 'gap', text: '' });
+    rows.push(...next);
+  }
+  if (!rows.length) return null;
+  const root = diffBlock(rows);
+  if (chunks.some((chunk) => chunk.truncated)) root.append(el('p', 'tool-code__note', 'Only part of this edit was kept.'));
+  return root;
+}
+
 // ── Lists ───────────────────────────────────────────────────────────────────
 
 function pathLabel(path: string, into: HTMLElement): void {

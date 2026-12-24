@@ -13,6 +13,8 @@
   --chat-bubble-padding: 6px 12px;
   --chat-bubble-radius: 13px;
 }
+/* The Code thread sets its own gap (thread-card.css). */
+#workspaceSplit[data-thread-header] #chatArea.chat-thread[data-chat-view='compact'] { gap: var(--chat-block-gap); }
 
 .chat-thread[data-chat-view='compact'] .msg.assistant > .msg-bubble { line-height: var(--chat-line-height); }
 .chat-thread[data-chat-view='compact'] .msg.assistant > .msg-bubble--md {
@@ -22,6 +24,12 @@
   & li { margin-block: 2px; }
   & .md-table :is(th, td) { padding-block: 5px; line-height: 20px; }
 }
+/* The table's copy button sits on its header row instead of taking a line below it. */
+@media (hover: hover) and (pointer: fine) {
+  .chat-thread[data-chat-view='compact'] .md-table { position: relative; }
+  .chat-thread[data-chat-view='compact'] .md-table__copy { position: absolute; top: 0; right: 0; margin: 0; background: var(--chat-surface); opacity: 0; transition: opacity 140ms ease-out; }
+  .chat-thread[data-chat-view='compact'] :is(.md-table:hover .md-table__copy, .md-table__copy:focus-visible) { opacity: 1; }
+}
 
 .chat-thread[data-chat-view='compact'] > .chat-step :is(.stream-status, .tool-start-indicator) { min-height: var(--chat-step-height); }
 .chat-thread[data-chat-view='compact'] > .chat-reply-foot { margin-block: -6px; }
@@ -30,9 +38,10 @@
 .chat-thread[data-chat-view='compact'] > .chat-work { padding-block: 0; border-bottom: 0; }
 .chat-thread[data-chat-view='compact'] > .chat-work[data-outcome='live'] {
   position: sticky;
-  top: 0;
+  /* The transcript's 20px top padding counts as space above a pinned line; keep 8px of it. */
+  top: -12px;
   z-index: 2;
-  background: var(--mn-graphite-sheet, var(--mn-bg));
+  background: var(--chat-surface);
 }
 /* Messages slide under the pinned line softly rather than being cut by it. */
 .chat-thread[data-chat-view='compact'] > .chat-work[data-outcome='live']::after {
@@ -40,7 +49,15 @@
   position: absolute;
   inset: 100% 0 auto;
   height: 8px;
-  background: linear-gradient(to bottom, var(--mn-graphite-sheet, var(--mn-bg)), transparent);
+  background: linear-gradient(to bottom, var(--chat-surface), transparent);
+  pointer-events: none;
+}
+.chat-thread[data-chat-view='compact'] > .chat-work[data-outcome='live']::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 100%;
+  height: 8px;
+  background: var(--chat-surface);
   pointer-events: none;
 }
 

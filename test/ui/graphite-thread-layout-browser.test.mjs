@@ -38,10 +38,10 @@ test('Code and Automations lay out their chat transcripts', { timeout: 90_000 },
         <div id="chatArea" class="chat-area chat-thread">
           <div class="msg assistant">A saved reply</div>
           <details class="sub-agent-group" open>
-            <summary class="sub-agent-group__summary">2 agents · Complete</summary>
+            <summary class="sub-agent-group__summary"><span class="sub-agent-group__label">2 agents Done</span></summary>
             <div class="sub-agent-group__body">
-              <article class="sub-agent-card sub-agent-card--persistent"><div class="sub-agent-card__panel">Review layout</div></article>
-              <article class="sub-agent-card sub-agent-card--persistent"><div class="sub-agent-card__panel">Review styles</div></article>
+              <article class="sub-agent-card sub-agent-card--persistent"><a class="agent-row__link"><span class="agent-row__text"><span class="agent-row__name">Review layout</span><span class="agent-row__line">${'found '.repeat(60)}</span></span><span class="agent-row__time">31s</span></a></article>
+              <article class="sub-agent-card sub-agent-card--persistent"><a class="agent-row__link"><span class="agent-row__text"><span class="agent-row__name">Review styles</span><span class="agent-row__line">${'found '.repeat(60)}</span></span><span class="agent-row__time">31s</span></a></article>
             </div>
           </details>
           <div class="msg user msg--has-actions">
@@ -132,7 +132,7 @@ test('Code and Automations lay out their chat transcripts', { timeout: 90_000 },
         composer: measure('.input-bar'), transcript: measure('.msg'), metrics: measure('.graphite-metrics-trigger'),
         jump: measure('.chat-jump-latest'),
         group: measure('.sub-agent-group'), summary: measure('.sub-agent-group__summary'),
-        cards: [...document.querySelectorAll('.sub-agent-card__panel')].map(card => card.getBoundingClientRect().toJSON()),
+        cards: [...document.querySelectorAll('.agent-row__link')].map(card => card.getBoundingClientRect().toJSON()),
       };
     })()`);
     assert.ok(Math.abs(composer.width - expected) < 1, `${viewport}px, side ${sideOpen}: ${JSON.stringify(composer)}`);
@@ -143,10 +143,11 @@ test('Code and Automations lay out their chat transcripts', { timeout: 90_000 },
     assert.ok(Math.abs((jump.left + jump.right) - (composer.left + composer.right)) <= 1, 'jump is centered on the composer');
     assert.equal(group.left, transcript.left, `sub-agent group aligns with messages at ${viewport}px`);
     assert.equal(group.right, transcript.right);
-    assert.equal(summary.left, transcript.left);
-    assert.equal(cards[0].left, transcript.left);
-    assert.ok(cards.every(card => card.right <= transcript.right));
-    if (expected === 328) assert.ok(cards[1].top >= cards[0].bottom);
+    // Rows reach 8px past the text on both sides, so their hover fill has room around the words.
+    assert.equal(summary.left, transcript.left - 8);
+    assert.equal(cards[0].left, transcript.left + 16);
+    assert.ok(cards.every(card => card.right === transcript.right + 8 && card.height < 40), 'an agent is one line however much it says');
+    assert.ok(cards[1].top >= cards[0].bottom);
     assert.ok(metrics.left >= composer.left && metrics.right <= composer.right);
   }
   assert.deepEqual(await session.evaluate(`(() => {
@@ -159,32 +160,27 @@ test('Code and Automations lay out their chat transcripts', { timeout: 90_000 },
   await session.evaluate(`document.querySelector('#chatArea').insertAdjacentHTML('beforeend', \`
     <section class="chat-turn-changes">
       <div class="chat-turn-changes__header">
-        <div class="chat-turn-changes__heading">
-          <div class="chat-turn-changes__summary">
-            <strong>Edited 1 file</strong>
-            <div class="chat-turn-changes__counts"><span class="chat-turn-changes__add">+195</span><span class="chat-turn-changes__del">−17</span></div>
-          </div>
-          <span class="chat-turn-changes__branch"><span class="icon-svg" aria-hidden="true">⑂</span>backend/modularity-and-read-budget</span>
-        </div>
+        <button class="chat-turn-changes__toggle" aria-expanded="true">
+          <span class="icon-svg chat-turn-changes__chevron" aria-hidden="true">›</span><strong>Edited 2 files</strong>
+          <span class="chat-turn-changes__names">coltiva-repository-split.md, settings.ts</span>
+          <span class="chat-turn-changes__counts"><span class="chat-turn-changes__add">+195</span><span class="chat-turn-changes__del">−17</span></span>
+          <span class="chat-turn-changes__branch"><span class="icon-svg" aria-hidden="true">⑂</span><span class="chat-turn-changes__branch-name">backend/modularity-and-read-budget</span></span>
+        </button>
         <div class="chat-turn-changes__controls" data-actions>
           <div class="chat-turn-changes__actions">
-            <button class="chat-turn-changes__action"><span class="icon-svg" aria-hidden="true">⑂</span>Create PR</button>
-            <button class="chat-turn-changes__action chat-turn-changes__action--primary"><span class="icon-svg" aria-hidden="true">◈</span>Commit</button>
+            <button class="chat-turn-changes__action">Create PR</button>
+            <button class="chat-turn-changes__action chat-turn-changes__action--primary">Commit</button>
           </div>
         </div>
-      </div>
-      <div class="chat-turn-changes__file">
-        <span class="chat-turn-changes__file-icon" aria-hidden="true">▤</span>
-        <button class="chat-turn-changes__path">documentation/plans/<span class="chat-turn-changes__base">coltiva-repository-split.md</span></button>
-        <span class="chat-turn-changes__counts"><span class="chat-turn-changes__add">+195</span><span class="chat-turn-changes__del">−17</span></span>
-        <span class="chat-turn-changes__file-chevron" aria-hidden="true">›</span>
-      </div>
-      <div class="chat-turn-changes__plan-bar">
-        <div class="chat-turn-changes__plan-label"><span class="icon-svg" aria-hidden="true">▤</span><span class="chat-turn-changes__plan-kicker">Plan ready</span><span class="chat-turn-changes__plan-name">coltiva-repository-split.md</span></div>
         <div class="chat-turn-changes__plan-actions">
           <button class="chat-turn-changes__action">Open plan</button>
-          <button class="chat-turn-changes__action" hidden><span class="icon-svg" aria-hidden="true">▥</span>Orchestrate</button>
-          <button class="chat-turn-changes__action chat-turn-changes__action--primary"><span class="icon-svg" aria-hidden="true">◇</span>Build here</button>
+          <button class="chat-turn-changes__action" hidden>Run factory</button>
+          <button class="chat-turn-changes__action chat-turn-changes__action--primary">Build here</button>
+        </div>
+      </div>
+      <div class="chat-turn-changes__body">
+        <div class="chat-turn-changes__file">
+          <button class="chat-turn-changes__path"><span class="icon-svg chat-turn-changes__chevron" aria-hidden="true">›</span><span class="chat-turn-changes__base">coltiva-repository-split.md</span><span class="chat-turn-changes__dir">documentation/plans</span><span class="chat-turn-changes__add">+195</span><span class="chat-turn-changes__del">−17</span></button>
         </div>
       </div>
     </section>\`)`);
@@ -195,42 +191,31 @@ test('Code and Automations lay out their chat transcripts', { timeout: 90_000 },
     card.style.width = '${width}px';
     if (${allActions}) card.querySelectorAll('[hidden]').forEach(element => { element.hidden = false; });
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const heading = card.querySelector('.chat-turn-changes__heading');
-    const branch = card.querySelector('.chat-turn-changes__branch');
-    const controls = card.querySelector('.chat-turn-changes__controls');
-    const bar = card.querySelector('.chat-turn-changes__plan-bar');
-    const range = document.createRange();
-    range.selectNodeContents(branch.lastChild);
     const measure = element => element.getBoundingClientRect().toJSON();
+    const visible = selector => [...card.querySelectorAll(selector)].filter(button => button.getClientRects().length).map(measure);
     return {
-      card: measure(card), heading: measure(heading), summary: measure(heading.firstElementChild),
-      branch: measure(branch), controls: measure(controls), file: measure(card.querySelector('.chat-turn-changes__file')),
-      bar: measure(bar), branchLines: range.getClientRects().length,
-      buttons: [...controls.querySelectorAll('button')].filter(button => button.getClientRects().length).map(measure),
-      planButtons: [...bar.querySelectorAll('button')].filter(button => button.getClientRects().length).map(measure),
+      card: measure(card), toggle: measure(card.querySelector('.chat-turn-changes__toggle')),
+      controls: measure(card.querySelector('.chat-turn-changes__controls')), file: measure(card.querySelector('.chat-turn-changes__file')),
+      buttons: visible('.chat-turn-changes__controls button'), planButtons: visible('.chat-turn-changes__plan-actions button'),
+      overflow: card.scrollWidth - card.clientWidth,
     };
   })()`, { awaitPromise: true, timeoutMs: 5_000 });
-  for (const width of [660, 540]) {
-    const { heading, summary, branch, controls, branchLines } = await measureChanges(width);
-    assert.ok(branch.top >= summary.bottom);
-    assert.equal(branchLines, 1);
-    assert.ok(heading.right <= controls.left);
-    assert.ok(controls.top < heading.bottom && controls.bottom > heading.top);
-  }
+  const wide = await measureChanges(660);
+  assert.ok(wide.toggle.right <= wide.controls.left && wide.controls.top < wide.toggle.bottom, 'the title and its buttons share one line');
+  assert.ok(wide.file.top >= wide.toggle.bottom && wide.file.height < 40);
   const narrowChanges = await measureChanges(328);
-  assert.ok(narrowChanges.controls.top >= narrowChanges.heading.bottom, `controls wrap below the heading at 328px: ${JSON.stringify(narrowChanges)}`);
-  assert.equal(narrowChanges.controls.left, narrowChanges.heading.left);
+  assert.ok(narrowChanges.controls.top >= narrowChanges.toggle.bottom, `buttons wrap below the title at 328px: ${JSON.stringify(narrowChanges)}`);
   assert.ok(narrowChanges.file.top >= narrowChanges.controls.bottom);
-  assert.ok(narrowChanges.bar.top >= narrowChanges.file.bottom);
-  assert.equal(narrowChanges.branchLines, 1);
   assert.equal(narrowChanges.buttons.length, 2);
-  assert.equal(new Set(narrowChanges.buttons.map(button => button.top)).size, 1);
-  assert.equal(new Set(narrowChanges.buttons.map(button => button.height)).size, 1);
   assert.equal(narrowChanges.planButtons.length, 2);
-  assert.equal(new Set(narrowChanges.planButtons.map(button => button.top)).size, 1);
+  for (const buttons of [narrowChanges.buttons, narrowChanges.planButtons]) {
+    assert.equal(new Set(buttons.map(button => button.top)).size, 1);
+    assert.equal(new Set(buttons.map(button => button.height)).size, 1);
+  }
   const smallestChanges = await measureChanges(220, true);
-  assert.ok(smallestChanges.controls.top >= smallestChanges.heading.bottom);
+  assert.ok(smallestChanges.controls.top >= smallestChanges.toggle.bottom);
   assert.equal(smallestChanges.buttons.length + smallestChanges.planButtons.length, 5);
+  assert.equal(smallestChanges.overflow, 0);
   assert.ok([...smallestChanges.buttons, ...smallestChanges.planButtons].every(button => button.left >= smallestChanges.card.left && button.right <= smallestChanges.card.right));
   // code-change-strip-actions.ts drops `data-actions` once no git action shows.
   await session.evaluate(`(() => {

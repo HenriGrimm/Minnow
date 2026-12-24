@@ -34,8 +34,8 @@ describe('turn-changes plan actions', () => {
     try {
       const card = createTurnChanges(chat, 0, 0);
       const buttons = [...card.querySelectorAll('.chat-turn-changes__plan-actions button')];
-      assert.deepEqual(buttons.map(button => button.textContent), ['Open plan', 'Build here', 'Run factory']);
-      assert.ok(buttons[1].classList.contains('chat-turn-changes__action--primary'));
+      assert.deepEqual(buttons.map(button => button.textContent), ['Open plan', 'Run factory', 'Build here']);
+      assert.ok(buttons[2].classList.contains('chat-turn-changes__action--primary'));
     } finally {
       Object.assign(globalThis, previous);
       window.close();

@@ -54,6 +54,7 @@ mock.module('../../src/ui/git-panel.ts', { namedExports: { refreshGitPanel: asyn
 mock.module('../../src/ui/sidebar-git-state.ts', { namedExports: {
   refreshSidebarGitFacts: (cwd: string, force?: boolean, prs?: boolean) => { calls.push({ op: 'refresh-sidebar', input: { cwd, force, prs: prs ?? force } }); },
   chatShipFacts: () => shipFacts,
+  getLiveCheckoutBranch: () => null,
   subscribeSidebarGitState: () => () => {},
 } });
 mock.module('../../src/ui/code-change-commit-targets.ts', { namedExports: {
