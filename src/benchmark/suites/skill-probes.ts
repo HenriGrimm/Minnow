@@ -193,6 +193,13 @@ export function divide(a: number, b: number) {
     passKind: 'regex',
     pattern: /group|merge|combine|checklist/i,
   },
+  'page-review': {
+    skillId: 'page-review',
+    prompt:
+      'We are reviewing my app page by page and the checkout page is next. What do you check before you ask me for my thoughts on it?',
+    passKind: 'regex',
+    pattern: /open issues|pull requests?|\bPRs?\b|already planned/i,
+  },
   'refactor-safe': {
     skillId: 'refactor-safe',
     prompt:

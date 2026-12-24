@@ -171,6 +171,13 @@
       "disableModelInvocation": true
     },
     {
+      "id": "page-review",
+      "label": "Page Review",
+      "description": "Walk through every page of a product with its owner, one workflow at a time, and track what is reviewed and fixed in a master issue. Use for guided page, system or design reviews.",
+      "source": "builtin",
+      "disableModelInvocation": false
+    },
+    {
       "id": "partymode",
       "label": "Partymode",
       "description": "Party mode — Bird Man, your local party animal. Cool-dude persona with maximum vibes. Invoke with /partymode. Stays pinned until dismissed or the user says stop party.",
