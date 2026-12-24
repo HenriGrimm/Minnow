@@ -12,6 +12,7 @@ import { isDeletedConversation, isManagedConversation, readAgentConversationProj
 import { createChatTaskRepository } from './task-repository.js';
 import { readChatActivity } from './activity.js';
 import { advanceChatPresentationRevision, hasChatPresentationChanges } from './presentation-revision.js';
+import { latestCompactionCheckpoint } from '../runner/compaction/index.js';
 import { movedChatBlocker } from './move-state.js';
 import { isGraphiteSideChat } from '../../src/lib/graphite-side-chat.mjs';
 
@@ -489,6 +490,19 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
     upsertMessageRow(db, execution.chatId, input.rowId, { ...input.message, workStatus: status });
     updateMessageDerived(execution.chatId);
   }
+  /** Keep what an interrupted execution had written of its reply. It never reached the transcript. */
+  function keepPartialReply(execution) {
+    const { partialReply, ...activity } = parse(db.prepare('SELECT activity_json FROM chat_executions WHERE execution_id=?').get(execution.executionId)?.activity_json, {});
+    if (typeof partialReply !== 'string') return;
+    db.prepare('UPDATE chat_executions SET activity_json=? WHERE execution_id=?').run(json(activity), execution.executionId);
+    if (!partialReply.trim()) return;
+    const messageId = executionMessagePrefix(execution.executionId) + 'partial';
+    const message = { role: 'assistant', content: partialReply.trim(), messageId };
+    const rowId = nextMessageSeq(execution.chatId);
+    upsertMessageRow(db, execution.chatId, rowId, message);
+    db.prepare('INSERT INTO chat_message_identities (chat_id,message_id,seq,input_hash) VALUES (?,?,?,?)').run(execution.chatId, messageId, rowId, hashChatPayload(message));
+    updateMessageDerived(execution.chatId);
+  }
   function patchMessage(chatId, rowId, updates, { fence, expectedHash } = {}) {
     const patch = parse(json(updates));
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) fail('invalid_request', 'Expected message updates');
@@ -506,6 +520,10 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
       upsertMessageRow(db, chatId, rowId, message);
       return { rowId, messageId: message.messageId, revision: updateMessageDerived(chatId) };
     });
+  }
+  /** A native agent holds this chat's context itself, so its saved rows cannot be rewritten or compacted here. */
+  function keepsNativeContext(chat) {
+    return Boolean(chat.lastNativeContext || db.prepare("SELECT 1 FROM chat_executions WHERE chat_id=? AND json_extract(captured_json,'$.nativeExecution.requestedMode')='native' LIMIT 1").get(chat.id));
   }
   function readTranscriptTail(chatId, limit) {
     identity(chatId);
@@ -571,6 +589,16 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         touch(execution.chatId); return readChatActivity(db, execution.chatId);
       });
     },
+    /** The reply being written, for recovery only. Not presentation state, so nothing is announced. */
+    savePartialReply(executionId, text, { fence } = {}) {
+      transaction(() => {
+        const execution = getExecution(executionId); if (!execution) fail('request_not_found', 'Execution does not exist');
+        assertFence(execution.chatId, fence);
+        if (fence.executionId !== executionId) fail('ownership_conflict', 'Partial output belongs to another execution');
+        db.prepare("UPDATE chat_executions SET activity_json=CASE WHEN ?='' THEN json_remove(activity_json,'$.partialReply') ELSE json_set(activity_json,'$.partialReply',?) END WHERE execution_id=?")
+          .run(text, text, executionId);
+      });
+    },
     setAutoResumeBlocked(chatId, blocked) {
       if (typeof blocked !== 'boolean') fail('invalid_request', 'Invalid automatic resume setting');
       return transaction(() => {
@@ -594,6 +622,8 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
       return { chat: getChat(chat.id), profile: saved };
     }),
     createChild, getChat,
+    /** True when saved messages can never be edited, replayed or deleted, whatever the chat is doing. */
+    isHistoryLocked: chatId => keepsNativeContext(getChat(chatId)),
     /** Drop transcript rows atomically while keeping command receipts and effect journals. */
     rewriteHistory({ chatId, index, expectedHistoryDigest }) {
       return transaction(() => {
@@ -613,7 +643,7 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
           fail('ownership_conflict', 'Finish or stop the current work before changing this chat’s history');
         }
         const transcript = readTranscript(chatId);
-        if (transcript.compaction || chat.lastNativeContext || db.prepare("SELECT 1 FROM chat_executions WHERE chat_id=? AND json_extract(captured_json,'$.nativeExecution.requestedMode')='native' LIMIT 1").get(chatId)) {
+        if (keepsNativeContext(chat)) {
           fail('capability_unavailable', 'This chat’s saved context does not support rewriting history');
         }
         const anchor = transcript.messages[index];
@@ -629,9 +659,28 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         const meta = { ...transcript.meta };
         for (const key of ['contextBudget', 'lastContextTrim', 'todos', 'todosUpdatedAt']) delete meta[key];
         if (!prefix.some(message => message.role === 'user')) delete meta.injectedContext;
+        const lastRemovedSeq = Math.max(meta.historyRewrite?.lastRemovedSeq ?? -1, transcript.rowIds.at(-1));
+        // Compaction only hides rows from the model; all of them are still saved.
+        // A summary of rows that stay is still true. One that covers a removed
+        // row is not, so fall back to the last summary among the rows that stay.
+        const removed = transcript.messages.slice(index);
+        if (transcript.compaction && (transcript.compaction.foldThroughRow ?? -1) < first) {
+          const divider = removed.findLast(message => message.role === 'context' && message.compaction?.version === 1);
+          if (divider) {
+            const seq = lastRemovedSeq + 1;
+            upsertMessageRow(db, chatId, seq, divider);
+            if (divider.messageId) db.prepare('INSERT INTO chat_message_identities(chat_id,message_id,seq,input_hash) VALUES(?,?,?,?)').run(chatId, divider.messageId, seq, hashChatPayload(divider));
+          }
+        } else if (transcript.compaction) {
+          const prior = latestCompactionCheckpoint(prefix)?.checkpoint;
+          if (prior) {
+            // A divider numbers rows by position, the runner by seq.
+            const row = at => at == null ? null : transcript.rowIds[at] ?? null;
+            meta.compaction = { ...prior, foldThroughRow: row(prior.foldThroughRow), elideThroughRow: row(prior.elideThroughRow) };
+          } else delete meta.compaction;
+        }
         const revision = updateMessageDerived(chatId, { rewound: true });
-        meta.historyRewrite = { revision, throughExecutionId: latest?.executionId,
-          lastRemovedSeq: Math.max(meta.historyRewrite?.lastRemovedSeq ?? -1, transcript.rowIds.at(-1)) };
+        meta.historyRewrite = { revision, throughExecutionId: latest?.executionId, lastRemovedSeq };
         db.prepare('UPDATE chat_conversation_state SET meta_json=? WHERE chat_id=?').run(json(meta), chatId);
         return revision;
       });
@@ -660,7 +709,7 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
             repository.listRequests(chatId).length) {
           fail('ownership_conflict', 'Wait for the current reply to finish before compacting');
         }
-        if (chat.lastNativeContext || db.prepare("SELECT 1 FROM chat_executions WHERE chat_id=? AND json_extract(captured_json,'$.nativeExecution.requestedMode')='native' LIMIT 1").get(chatId)) {
+        if (keepsNativeContext(chat)) {
           fail('capability_unavailable', 'This chat keeps its context in the native agent, which compacts on its own');
         }
         const transcript = readTranscript(chatId);
@@ -1068,6 +1117,7 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         db.prepare('UPDATE chat_executions SET status=?,result_json=?,settled_at=?,updated_at=? WHERE execution_id=?')
           .run(next, json(result), TERMINAL_EXECUTIONS.has(next) ? time() : null, time(), executionId);
         updateRecoveredWorkStatus(execution, next);
+        keepPartialReply(execution);
         db.prepare("UPDATE chat_execution_leases SET state='released',expires_at=? WHERE chat_id=?").run(time(), execution.chatId);
         touch(execution.chatId); return getExecution(executionId);
       });

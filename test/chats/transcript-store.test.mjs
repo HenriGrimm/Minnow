@@ -129,3 +129,23 @@ test('a lost append receipt retries the same identity and decorated payload with
     assert.equal(saved[0].thinkingDurationMs, 300);
   } finally { db.close(); }
 });
+
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+test('the reply being written is saved for recovery and dropped once its message lands', async () => {
+  const { db, repository, store } = fixture();
+  const saved = () => JSON.parse(db.prepare("SELECT activity_json FROM chat_executions WHERE execution_id='execution'").get().activity_json || '{}').partialReply;
+  try {
+    store.append('child', { role: 'user', content: 'Explain it' });
+    store.observePersisted('child', { type: 'round_start', index: 0 });
+    store.observePersisted('child', { type: 'delta', text: 'The first' });
+    store.observePersisted('child', { type: 'delta', text: 'The first half' });
+    assert.equal(saved(), undefined, 'saving is throttled');
+    const deadline = Date.now() + 5000;
+    while (saved() === undefined && Date.now() < deadline) await wait(25);
+    assert.equal(saved(), 'The first half');
+    assert.equal(repository.getChat('child').messageCount, 1, 'nothing reaches the transcript yet');
+    store.append('child', { role: 'assistant', content: 'The first half and the second.' });
+    assert.equal(saved(), undefined);
+  } finally { db.close(); }
+});

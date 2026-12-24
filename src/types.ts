@@ -1296,6 +1296,8 @@ export interface Chat {
   /** Server-only transcript version paired with the loaded canonical history. */
   historyDigest?: string;
   historyRewriteRevision?: number;
+  /** Server-owned: a native agent keeps this chat's context, so saved messages cannot be edited or replayed. */
+  historyLocked?: true;
   id: string;
   /** Server-owned persistent child identity; generic session writes cannot replace it. */
   agentConversation?: import('../server/chats/contracts').AgentConversationMeta;

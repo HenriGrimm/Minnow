@@ -768,7 +768,7 @@ async function toolReplaceTextInFile(args, filePath) {
   }
   if (result.count === 0) {
     const hint = result.hint ?? 'No occurrences of search text';
-    return `${hint} in ${rel}`;
+    return `Error: ${hint} in ${rel}. No changes written.`;
   }
   if (args?.expected_count !== undefined && args?.expected_count !== null) {
     const expected = Number(args.expected_count);

@@ -68,6 +68,7 @@ export interface ChatRepository {
   acknowledgeActivity(chatId: string, cursor: import('./activity.js').ChatActivityCursor): import('./activity.js').ChatActivityProjection;
   updateExecutionActivity(executionId: string, updates: { resolvedModel?: import('./contracts.js').ModelSelection;
     contextUsage?: import('../runner/run-turn.js').RoundContextUsage }, options: { fence: ExecutionFence }): import('./activity.js').ChatActivityProjection;
+  savePartialReply(executionId: string, text: string, options: { fence: ExecutionFence }): void;
   setAutoResumeBlocked(chatId: string, blocked: boolean): void;
   atomic<T>(work: (repository: ChatRepository) => T): T;
   createChat(input: { id: string; [key: string]: unknown }): ChatShell;
@@ -76,6 +77,7 @@ export interface ChatRepository {
   }): { chat: ChatShell; profile: ProfileInput & { chatId: string } };
   compactTranscript(input: { chatId: string; messageId: string; build: (transcript: { messages: any[]; rowIds: number[]; compaction: unknown }) =>
     { checkpoint: unknown; notice: Record<string, any> & { compaction: Record<string, any> } } | null }): { rowId: number; messageId: string; revision: number; replayed: boolean } | null;
+  isHistoryLocked(chatId: string): boolean;
   rewriteHistory(input: { chatId: string; index: number; expectedHistoryDigest: string }): number;
   forkChat(input: { sourceChatId: string; messageId: string; expectedRevision: number;
     chat: { id: string; [key: string]: unknown }; profile: ProfileInput; projectId: string }): {

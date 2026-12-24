@@ -84,6 +84,7 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
     result.fields = output;
     if (history) {
       output.historyDigest = chat.historyDigest;
+      output.historyLocked = repository.isHistoryLocked(chatId) || null;
       output.historyRewriteRevision = chat.historyRewrite?.revision ?? 0;
       const tail = repository.readTranscriptTail(chatId, 20);
       const length = chat.messageCount;
