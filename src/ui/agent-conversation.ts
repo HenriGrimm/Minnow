@@ -23,14 +23,13 @@ export function captureAgentConversationFocus(mount: HTMLElement | null, chatId:
   const owner = card?.dataset.chatId ?? context?.dataset.chatId ?? message?.dataset.chatId ?? requests?.dataset.chatId ?? group?.dataset.agentGroupKey?.split(':')[0];
   if (owner !== chatId) return () => {};
   const href = active.getAttribute('href');
-  const resultSummary = Boolean(active.closest('.sub-agent-card__result'));
   const groupSummary = active.parentElement?.classList.contains('sub-agent-group');
   return () => {
     if (document.activeElement && document.activeElement !== document.body && document.activeElement !== active) return;
     let next: HTMLElement | null | undefined = active.isConnected ? active : null;
     if (!next && card) {
       const row = [...mount.querySelectorAll<HTMLElement>('.sub-agent-card--persistent')].find(node => node.dataset.runId === card.dataset.runId);
-      next = row?.querySelector<HTMLElement>(resultSummary ? '.sub-agent-card__result > summary' : '.sub-agent-card__body');
+      next = row?.querySelector<HTMLElement>('.agent-row__link');
     } else if (!next && groupSummary && group) next = [...mount.querySelectorAll<HTMLElement>('.sub-agent-group')].find(node => node.dataset.agentGroupKey === group.dataset.agentGroupKey)?.querySelector<HTMLElement>(':scope > summary');
     else if (!next && message) next = [...mount.querySelectorAll<HTMLElement>('.agent-message')].find(node => node.dataset.messageId === message.dataset.messageId && node.dataset.historyIndex === message.dataset.historyIndex)?.querySelector<HTMLElement>(href ? 'summary a' : ':scope > summary');
     else if (!next && context && href) next = [...mount.querySelectorAll<HTMLElement>('.agent-chat-context a')].find(node => node.getAttribute('href') === href);
@@ -118,7 +117,9 @@ export function createAttributedAgentMessage(chat: Chat, message: UserMessage, h
   row.addEventListener('toggle', () => { messageDisclosures.set(key, row.open); if (messageDisclosures.size > 1024) messageDisclosures.delete(messageDisclosures.keys().next().value!); });
   const summary = document.createElement('summary');
   const heading = document.createElement('span'); heading.className = 'agent-message__title'; heading.textContent = factory ? 'Factory' : result ? sourceId ? 'Agent result from ' : 'Agent results' : assignment ? 'Assignment from ' : 'Message from ';
-  if (sourceId) heading.append(chatAnchor(sourceId, source?.name || 'Unavailable chat'));
+  const lead = chat.leadElsewhere;
+  if (provenance.source === 'remote_lead') heading.append(document.createTextNode(lead?.chatId === sourceId ? `the Lead on ${lead?.name}` : 'a chat on another computer'));
+  else if (sourceId) heading.append(chatAnchor(sourceId, source?.name || 'Unavailable chat'));
   else if (!result && !factory) heading.append(document.createTextNode('another chat'));
   const preview = document.createElement('span'); preview.className = 'agent-message__preview'; preview.textContent = content.trim().split('\n').find(Boolean)?.slice(0, 160) ?? '';
   const received = document.createElement('span'); received.className = 'agent-message__delivery'; received.textContent = result ? 'Published result' : 'Received';
@@ -142,8 +143,7 @@ export function createAttributedAgentMessage(chat: Chat, message: UserMessage, h
         return;
       }
       const group = activity.closest<HTMLDetailsElement>('.sub-agent-group'); if (group) group.open = true;
-      const resultView = activity.querySelector<HTMLDetailsElement>('.sub-agent-card__result'); if (resultView) resultView.open = true;
-      activity.scrollIntoView?.({ block: 'nearest', behavior: 'auto' }); activity.querySelector<HTMLElement>('.sub-agent-card__body')?.focus({ preventScroll: true });
+      activity.scrollIntoView?.({ block: 'nearest', behavior: 'auto' }); activity.querySelector<HTMLElement>('.agent-row__link')?.focus({ preventScroll: true });
     });
     body.append(task);
   }

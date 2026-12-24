@@ -3,6 +3,8 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { Window } from 'happy-dom';
 import { setStorageModeForTests } from '../../src/config/storage-mode.ts';
 import { invalidateProviderCache } from '../../src/providers/store.ts';
+import { encodeModelSelectKey } from '../../src/lib/model-select-key.ts';
+import { persistDefaultModelValue } from '../../src/models/selection.ts';
 import { providerLogoId } from '../../src/providers/identity.ts';
 import type { ProviderPublic } from '../../src/providers/types.ts';
 import { closeProviderEditor, createProviderSettingsRow, renderProvidersSettingsSection } from '../../src/ui/settings-providers.ts';
@@ -119,7 +121,7 @@ test('unavailable provider API offers a retry and recovers without remounting th
   assert.equal(document.getElementById('settingsProvidersList')!.getAttribute('role'), 'list');
 });
 
-test('connection check reports models, rejects unsaved changes, and treats unreachable HTTP 200 as failure', async () => {
+test('connection check reports models, saves pending changes first, and treats unreachable HTTP 200 as failure', async () => {
   await renderProvidersSettingsSection();
   const card = openEditor();
   const button = card.querySelector<HTMLButtonElement>('[data-provider-test]')!;
@@ -127,20 +129,48 @@ test('connection check reports models, rejects unsaved changes, and treats unrea
   await settle();
   const status = card.querySelector<HTMLElement>('[data-provider-connection-status]')!;
   assert.equal(status.textContent, 'Connected. 2 models available.');
-  const count = requests.length;
+  let count = requests.length;
   const input = card.querySelector<HTMLInputElement>('[name="baseUrl"]')!;
   input.value = 'https://other.example';
+  input.dispatchEvent(new win.Event('change', { bubbles: true }));
   button.click();
   await settle();
-  assert.match(status.textContent ?? '', /Wait for changes to save before testing/);
-  assert.equal(requests.length, count);
-  input.value = input.defaultValue;
+  assert.match(status.textContent ?? '', /could not be saved, so the connection was not tested/);
+  assert.equal(requests.slice(count).some((request) => request.url.endsWith('/models')), false);
+
+  mutation = async (_url, init) => {
+    registry[0] = { ...registry[0], ...JSON.parse(init?.body as string) };
+    return json(registry[0]);
+  };
+  count = requests.length;
+  button.click();
+  await settle();
+  const sent = requests.slice(count).filter((request) => request.method === 'PUT' || request.url === '/api/providers/openrouter/models');
+  assert.equal(sent[0]?.method, 'PUT');
+  assert.equal(JSON.parse(sent[0].body!).baseUrl, 'https://other.example');
+  assert.ok(sent.slice(1).some((request) => request.url.endsWith('/models')));
+  assert.equal(status.textContent, 'Connected. 2 models available.');
   modelResponse = { data: [], unreachable: true, error: 'Server unavailable' };
   button.click();
   await settle();
   assert.equal(status.textContent, 'Server unavailable');
   assert.equal(status.dataset.tone, 'error');
   assert.equal(button.disabled, false);
+});
+
+test('the default label follows the model new chats use, not the seeded provider', async () => {
+  registry.push({ ...connection, id: 'groq', label: 'Groq' });
+  const labelled = () => [...document.querySelectorAll('.models-provider-active')]
+    .map((badge) => badge.closest<HTMLElement>('.settings-providers-row')!.dataset.providerId);
+  mutation = async () => json({ revision: 1 });
+  await persistDefaultModelValue('');
+  await renderProvidersSettingsSection();
+  assert.deepEqual(labelled(), []);
+  await persistDefaultModelValue(encodeModelSelectKey('groq', 'model-a'));
+  assert.deepEqual(labelled(), ['groq']);
+  await persistDefaultModelValue(encodeModelSelectKey('openrouter', 'model-a'));
+  assert.deepEqual(labelled(), ['openrouter']);
+  await persistDefaultModelValue('');
 });
 
 test('row tests use one compact result and share full feedback with the editor', async () => {

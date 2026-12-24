@@ -27,6 +27,11 @@ export function findWorkspaceLead(chats: readonly Chat[], workspacePath: string)
   return chats.find(chat => chat.lead?.version === 1 && Boolean(chat.workspacePath) && workspacePathsEqual(chat.workspacePath!, workspacePath));
 }
 
+/** Every chat the person talks to can lead; agents' own chats cannot. */
+export function canBecomeLead(chat: Chat): boolean {
+  return !chat.agentConversation && !chat.lead && !chat.automation && !chat.movedTo && !chat.archivedAt && Boolean(chat.workspacePath);
+}
+
 export interface LeadSummary { working: number; needsYou: number; ready: number }
 
 // Reading a Lead's rollup doesn't mean the child transcripts were opened.
@@ -47,6 +52,10 @@ export function acknowledgeLeadReady(chats: readonly Chat[], leadId: string): bo
   return true;
 }
 
+/** Chats this Lead started on the person's other computers (see computers/shared-lead.ts). */
+let chatsElsewhere: (leadId: string) => readonly { state: string }[] = () => [];
+export function setLeadChatsElsewhere(read: typeof chatsElsewhere): void { chatsElsewhere = read; }
+
 export function summarizeLeadChats(chats: readonly Chat[], leadId: string): LeadSummary {
   const summary: LeadSummary = { working: 0, needsYou: 0, ready: 0 };
   const seen = readReady(leadId);
@@ -56,6 +65,10 @@ export function summarizeLeadChats(chats: readonly Chat[], leadId: string): Lead
     if (state === 'working') summary.working++;
     else if (state === 'needs_you') summary.needsYou++;
     else if (state === 'ready' && !seen.has(readyStamp(chat))) summary.ready++;
+  }
+  for (const { state } of chatsElsewhere(leadId)) {
+    if (state === 'needs_you') summary.needsYou++;
+    else if (state === 'working' || state === 'waiting') summary.working++;
   }
   return summary;
 }
@@ -78,6 +91,8 @@ export interface LeadRowHooks {
   identity?: { id: string; name: string; iconLabel?: string };
   open: (chatId: string) => void;
   start: () => void;
+  /** The project's main Lead when it is on another computer. */
+  elsewhere?: { computerName: string; online: boolean; open: () => void };
   /** Right-click on an existing Lead: the chat actions (archive, delete, copy, export). */
   menu?: (chatId: string, x: number, y: number) => void;
 }
@@ -118,7 +133,14 @@ export function takeLeadRow(list: HTMLElement, chats: readonly Chat[], workspace
   const status = document.createElement('span');
   status.className = 'sidebar-lead__status';
   button.append(icon, label, status);
-  if (!lead) {
+  if (!lead && hooks.elsewhere) {
+    const { computerName, online, open } = hooks.elsewhere;
+    button.dataset.leadState = 'elsewhere';
+    status.textContent = online ? `on ${computerName}` : `on ${computerName}, offline`;
+    button.title = `The Lead for ${name} is on ${computerName} and works on both computers. Right-click any chat to move it here.`;
+    button.setAttribute('aria-label', `${name} Lead, on ${computerName}${online ? '' : ', offline'}`);
+    button.addEventListener('click', open);
+  } else if (!lead) {
     status.textContent = 'Start';
     button.title = `Start a Lead for ${name} to manage issues, review changes and assign work to chats.`;
     button.setAttribute('aria-label', `Start a Lead for ${name}`);
@@ -178,13 +200,15 @@ export function syncChatItemLeadMark(row: HTMLElement, chat: Chat): void {
   const titleRow = row.querySelector('.chat-item-title-row');
   if (!titleRow) return;
   let mark = titleRow.querySelector<HTMLElement>('.chat-item-lead-mark');
-  if (!chat.startedByLead) { mark?.remove(); return; }
+  const elsewhere = chat.leadElsewhere?.name;
+  if (!chat.startedByLead && !elsewhere) { mark?.remove(); return; }
   if (!mark) {
     mark = createIcon('lead', { size: 11, className: 'chat-item-lead-mark' });
     mark.removeAttribute('aria-hidden');
     mark.setAttribute('role', 'img');
-    mark.setAttribute('aria-label', 'Started by the Lead');
-    mark.title = 'Started by the Lead. It hears when this chat finishes or needs you.';
     titleRow.querySelector('.chat-item-name')?.after(mark);
   }
+  const label = elsewhere ? `Started by the Lead on ${elsewhere}` : 'Started by the Lead';
+  setAttributeIfChanged(mark, 'aria-label', label);
+  setAttributeIfChanged(mark, 'title', `${label}. It hears when this chat finishes or needs you.`);
 }

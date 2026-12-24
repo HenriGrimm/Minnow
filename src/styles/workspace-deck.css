@@ -184,6 +184,8 @@ html.is-electron-shell .ws-strip:not([hidden]) + #minnowOsRoot #osMenubar[data-v
 }
 .ws-heading:hover, .ws-heading:focus-within { background: var(--mn-graphite-hover, var(--mn-menu-hover-bg)); }
 .ws-heading .ws-disclosure { width: 32px; flex: none; }
+/* The row already lights up; a second tile behind the arrow reads as a separate button. */
+.ws-heading .ws-disclosure:hover { background: transparent; }
 .ws-heading .ws-disclosure > .icon-svg { display: none; }
 .ws-heading .ws-title { padding-left: 1px; }
 .ws-heading .ws-title[aria-current], .ws-tab .ws-title[aria-current] {

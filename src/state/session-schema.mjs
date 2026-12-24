@@ -1183,6 +1183,8 @@ function normalizeExecutionFailure(raw) {
   if (time(raw.retryAt)) out.retryAt = raw.retryAt;
   if (id(raw.providerId)) out.providerId = raw.providerId;
   if (id(raw.modelId)) out.modelId = raw.modelId;
+  if (id(raw.offeredModelId)) out.offeredModelId = raw.offeredModelId;
+  for (const key of ['requiredTokens', 'limitTokens']) if (Number.isSafeInteger(raw[key]) && raw[key] > 0) out[key] = raw[key];
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -1383,6 +1385,9 @@ export function normalizeChatRow(raw) {
     out.movedFrom = { computerId: movedFrom.computerId, name: movedFrom.name, chatId: movedFrom.chatId, path: String(movedFrom.path ?? '') };
   }
   if (typeof row.startedByLead === 'string' && validateChatId(row.startedByLead).ok) out.startedByLead = row.startedByLead;
+  if (isPlace(row.leadElsewhere)) {
+    out.leadElsewhere = { computerId: row.leadElsewhere.computerId, name: row.leadElsewhere.name, chatId: row.leadElsewhere.chatId };
+  }
   if (row.chatCommandVersion === 1) {
     out.chatCommandVersion = 1;
     if (row.explicitOrdinaryRoot === true) out.explicitOrdinaryRoot = true;

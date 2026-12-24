@@ -3,6 +3,7 @@ import { appAlert, appConfirm, appPrompt } from '../app-dialog.ts';
 import type { MenuItem } from '../context-menu.ts';
 import { showToast } from '../toast.ts';
 import { openComputer } from './open-computer.ts';
+import { isLeadShared, setLeadShared } from './shared-lead.ts';
 
 const report = (error: unknown): void => { showToast(error instanceof Error ? error.message : 'Something went wrong. Try again.', 'error'); };
 
@@ -54,6 +55,9 @@ export function computerMenu(computer: Computer): MenuItem[] {
   ];
   if (computer.state === 'offline') items.push({ id: 'retry', label: 'Try again now', onSelect: () => void retryComputer(computer.id).then(refreshComputers, report) });
   items.push(
+    isLeadShared(computer.id)
+      ? { id: 'lead', label: 'Stop sharing the Lead', onSelect: () => setLeadShared(computer, false) }
+      : { id: 'lead', label: 'Share the Lead', onSelect: () => setLeadShared(computer, true) },
     { id: 'rename', label: 'Rename…', onSelect: () => renameComputer(computer) },
     { kind: 'separator' },
     { id: 'remove', label: 'Remove…', danger: true, onSelect: () => confirmRemoveComputer(computer) },

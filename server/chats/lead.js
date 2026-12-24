@@ -66,6 +66,8 @@ export function createLeadStore(db, { now = Date.now } = {}) {
     ...parse(row.payload_json, {}), deliveryState: row.state, commandId: row.command_id ?? null, createdAt: row.created_at,
   };
   const store = {
+    /** Chats on other computers that count as working (set by lead-sharing.js). */
+    workingElsewhere: () => [],
     getLeadForProject(projectId) {
       return db.prepare('SELECT chat_id FROM chat_leads WHERE project_id=?').get(projectId)?.chat_id ?? null;
     },
@@ -98,14 +100,36 @@ export function createLeadStore(db, { now = Date.now } = {}) {
     listLeadsWithWatches() {
       return db.prepare("SELECT DISTINCT lead_chat_id FROM chat_watches WHERE state='active'").all().map(row => row.lead_chat_id);
     },
-    putWatch({ targetChatId, leadChatId, projectId, policy, checkoutIdentity, title, workspaceIntentId }) {
+    putWatch({ targetChatId, leadChatId, projectId, policy, checkoutIdentity, title, workspaceIntentId, formerLeads }) {
       const stamp = now();
       db.prepare(`INSERT INTO chat_watches(target_chat_id,lead_chat_id,project_id,payload_json,state,created_at,updated_at)
         VALUES (?,?,?,?, 'active', ?, ?) ON CONFLICT(target_chat_id) DO NOTHING`)
         .run(targetChatId, leadChatId, projectId, JSON.stringify({ version: 1, policy, checkoutIdentity: checkoutIdentity ?? null,
-          title: String(title ?? '').slice(0, 240), ...(workspaceIntentId ? { workspaceIntentId } : {}) }), stamp, stamp);
+          title: String(title ?? '').slice(0, 240), ...(workspaceIntentId ? { workspaceIntentId } : {}),
+          ...(formerLeads?.length ? { formerLeads } : {}) }), stamp, stamp);
       return store.getWatch(targetChatId);
     },
+    /** Give the role to another chat. The chats the old Lead started report to the new one. */
+    moveLead(projectId, chatId) {
+      const from = store.getLeadForProject(projectId);
+      if (from === chatId) return from;
+      db.prepare('DELETE FROM chat_watches WHERE target_chat_id=?').run(chatId);
+      db.prepare("UPDATE chat_lead_events SET state='disposed' WHERE target_chat_id=? AND state='pending'").run(chatId);
+      if (from) {
+        for (const watch of store.listWatches(from)) store.handOver(watch, chatId);
+        db.prepare("UPDATE chat_lead_events SET lead_chat_id=? WHERE lead_chat_id=? AND state='pending'").run(chatId, from);
+        store.release(projectId, from);
+      }
+      store.designate(projectId, chatId);
+      return from;
+    },
+    handOver(watch, leadChatId) {
+      const row = db.prepare('SELECT payload_json FROM chat_watches WHERE target_chat_id=?').get(watch.targetChatId);
+      const payload = parse(row?.payload_json, {});
+      db.prepare('UPDATE chat_watches SET lead_chat_id=?,payload_json=?,updated_at=? WHERE target_chat_id=?').run(leadChatId, JSON.stringify({ ...payload,
+        formerLeads: [...new Set([...(payload.formerLeads ?? []), watch.leadChatId])].slice(-8) }), now(), watch.targetChatId);
+    },
+    removeWatch(targetChatId) { db.prepare('DELETE FROM chat_watches WHERE target_chat_id=?').run(targetChatId); },
     setWatchState(targetChatId, state) {
       if (!['active', 'released'].includes(state)) fail('invalid_request', 'Unknown watch state');
       db.prepare('UPDATE chat_watches SET state=?,updated_at=? WHERE target_chat_id=?').run(state, now(), targetChatId);
@@ -259,14 +283,18 @@ export function leadWorkingChats(db, store, leadChatId) {
 }
 
 export function assertLeadCanStartWork(db, store, leadChatId, targetChatId = null) {
-  const working = leadWorkingChats(db, store, leadChatId).filter(id => id !== targetChatId);
+  const working = [...leadWorkingChats(db, store, leadChatId), ...store.workingElsewhere(leadChatId)].filter(id => id !== targetChatId);
   if (working.length >= (store.getLeadRole(leadChatId)?.maxWorking ?? LEAD_LIMITS.maxWorkingChats)) {
     fail('queue_full', `${working.length} chats you started are still working. Wait for one to finish (they wake you when they do) before starting more work.`);
   }
 }
 
+/** One value per thing worth telling the Lead about a chat. */
+export const leadEventKey = (executionId, state, requestIds) => [executionId ?? 'none', state, ...[...requestIds].sort()].join(':');
+export const LEAD_EVENT_STATES = new Set(['needs_you', 'ready', 'failed', 'stopped']);
+
 /** What the Lead's header and the person see: its chats, their state and the budgets. */
-export function leadStatus(repository, store, leadChatId) {
+export function leadStatus(repository, store, leadChatId, sharing = null) {
   const db = repository.getDatabase();
   const role = store.getLeadRole(leadChatId);
   const chats = role ? store.listWatches(leadChatId).flatMap(watch => {
@@ -277,11 +305,13 @@ export function leadStatus(repository, store, leadChatId) {
       requests: (activity?.agentRequestSummary ?? []).map(row => ({ requestId: row.requestId, kind: row.kind })),
       executionId: activity?.agentExecution?.executionId ?? null, startedAt: watch.createdAt }];
   }) : [];
+  const elsewhere = role ? sharing?.chatsFor(leadChatId) ?? [] : [];
+  chats.push(...elsewhere);
   const wakes = role ? store.wakesSinceHuman(leadChatId) : 0;
   return {
     chatId: leadChatId, lead: role ? { version: 1, projectId: role.projectId } : null, chats,
     budget: { wakes, maxWakes: LEAD_LIMITS.maxWakesBetweenMessages, paused: wakes >= LEAD_LIMITS.maxWakesBetweenMessages,
-      working: chats.filter(chat => chat.state === 'working').length, maxWorking: role?.maxWorking ?? LEAD_LIMITS.maxWorkingChats },
+      working: chats.filter(chat => ['working', 'waiting'].includes(chat.state)).length, maxWorking: role?.maxWorking ?? LEAD_LIMITS.maxWorkingChats },
     pendingUpdates: role ? store.listEvents(leadChatId, { limit: 100 }).length : 0,
   };
 }
@@ -294,6 +324,7 @@ export function leadUpdateText(events) {
   return header + events.map(event => JSON.stringify({ chat_id: event.targetChatId, title: event.title, state: event.state,
     ...(event.summary ? { summary: event.summary } : {}),
     ...(event.requests?.length ? { requests: event.requests } : {}),
+    ...(event.computer ? { computer: event.computer.name } : {}),
     link: '#/app/code/chat?chatId=' + encodeURIComponent(event.targetChatId) })).join('\n');
 }
 
@@ -303,7 +334,7 @@ export function leadUpdateText(events) {
  * execution and state); delivery is idempotent through the command receipt.
  */
 export function createLeadDelivery({ repository, context, service, store, isReady = () => true,
-  isRecipientBusy = () => false, onChange, intervalMs = 2000, onError = error => console.error('[lead] delivery:', error.message) } = {}) {
+  isRecipientBusy = () => false, sharing = null, onChange, intervalMs = 2000, onError = error => console.error('[lead] delivery:', error.message) } = {}) {
   if (!repository || !context || !service || !store) throw new TypeError('Lead delivery requires its runtime');
   const db = repository.getDatabase();
   let timer, draining, requested = false, disposed = false;
@@ -315,10 +346,10 @@ export function createLeadDelivery({ repository, context, service, store, isRead
     try { activity = readChatActivity(db, watch.targetChatId); } catch { return null; }
     if (!activity) return null;
     const state = leadWatchState(activity);
-    if (!['needs_you', 'ready', 'failed', 'stopped'].includes(state)) return null;
+    if (!LEAD_EVENT_STATES.has(state)) return null;
     const execution = activity.agentExecution;
     const requests = activity.agentRequestSummary ?? [];
-    const key = [execution?.executionId ?? 'none', state, ...requests.map(row => row.requestId).sort()].join(':');
+    const key = leadEventKey(execution?.executionId, state, requests.map(row => row.requestId));
     if (key === watch.lastEventKey) return null;
     let title = watch.title;
     let root;
@@ -357,6 +388,7 @@ export function createLeadDelivery({ repository, context, service, store, isRead
     let pending = store.listEvents(leadChatId, { limit: LEAD_LIMITS.maxEventsPerWake * 4 });
     if (!pending.length || isRecipientBusy(leadChatId)) return;
     const obsolete = pending.filter(event => {
+      if (event.computer) return !sharing?.isCurrent(event);
       const watch = store.getWatch(event.targetChatId);
       return watch?.state !== 'active' || watch.leadChatId !== leadChatId || event.requests?.length &&
         !event.requests.some(row => {
@@ -386,7 +418,7 @@ export function createLeadDelivery({ repository, context, service, store, isRead
     try {
       const receipt = await service.send(caller, { chatId: leadChatId, message: leadUpdateText(pending), mode: 'queue',
         clientRequestId: deliveryId, leadUpdate: { deliveryId, events: pending.map(event => ({ chatId: event.targetChatId,
-          title: event.title, state: event.state })) } });
+          title: event.title, state: event.state, ...(event.computer ? { computer: event.computer } : {}) })) } });
       store.settleEvents(pending.map(event => event.eventId), { state: 'delivered', commandId: receipt.commandId });
     } catch (error) {
       if (error?.code === 'queue_full' || error?.code === 'ownership_conflict') return;

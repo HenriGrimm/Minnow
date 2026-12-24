@@ -20,6 +20,8 @@ export const DEFAULT_VIEW_PORT = 9482;
 const HOST_SUFFIX = '.minnow.localhost';
 const COOKIE = 'minnow_view';
 const KEY_TTL_MS = 60_000;
+/** A page opened while the computer is offline collects its launch when the computer is back. */
+const LAUNCH_TTL_MS = 12 * 60 * 60_000;
 /** A page that gives up waiting this long for a first byte suggests a dead route. */
 const STALLED_MS = 3_000;
 const HOP_HEADERS = new Set(['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']);
@@ -90,7 +92,9 @@ function replyHeaders(response) {
 const escapeHtml = text => String(text).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 function problemPage(name, message, retry) {
-  return `<!doctype html><meta charset="utf-8">${retry ? '<meta http-equiv="refresh" content="4">' : ''}<meta name="color-scheme" content="light dark">
+  return `<!doctype html><meta charset="utf-8">${
+    // Not a refresh tag: with a launch in the fragment, browsers treat that as a jump within the page.
+    retry ? '<script>setTimeout(() => location.reload(), 4000)</script>' : ''}<meta name="color-scheme" content="light dark">
 <title>${escapeHtml(name)}</title>
 <style>body{font:15px/1.5 system-ui,sans-serif;display:grid;place-content:center;min-height:90vh;margin:0;padding:0 24px;text-align:center}h1{font-size:20px;margin:0 0 6px}p{margin:0;opacity:.75;max-width:44ch}</style>
 <main role="status"><h1>${escapeHtml(message)}</h1><p>${retry
@@ -106,7 +110,7 @@ async function sendProblem(req, res, id, error) {
   res.setHeader('Cache-Control', 'no-store');
   if (revoked) res.setHeader('X-Minnow-Auth', 'required');
   if (req.headers['sec-fetch-mode'] === 'navigate' || String(req.headers.accept ?? '').includes('text/html')) {
-    // A top-level page must load for its refresh to run.
+    // A top-level page must load for its retry to run.
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.end(problemPage((await getLink(id).catch(() => null))?.name ?? 'Minnow', known.message, !revoked));
     return;
@@ -118,7 +122,7 @@ async function sendProblem(req, res, id, error) {
 /** The address fragment that makes a page of this computer collect a launch, once. */
 export function holdLaunch(id, launch) {
   const key = crypto.randomBytes(18).toString('base64url');
-  launches.set(key, { id, launch, expiresAt: Date.now() + KEY_TTL_MS });
+  launches.set(key, { id, launch, expiresAt: Date.now() + LAUNCH_TTL_MS });
   return `#/computer-launch?k=${key}`;
 }
 
@@ -152,8 +156,10 @@ async function handleRequest(req, res) {
   const url = new URL(req.url ?? '/', 'http://localhost');
   if (!id) { res.writeHead(404); res.end(); return; }
   if (url.pathname === '/__minnow/open' && req.method === 'GET') { openView(url, id, res); return; }
-  if (!holdsView(req, id) || !fromThisView(req)) {
-    res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+  const held = holdsView(req, id);
+  if (!held || !fromThisView(req)) {
+    // The header tells a page that was open when the computer was removed that it is signed out.
+    res.writeHead(held ? 403 : 401, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...(held ? {} : { 'X-Minnow-Auth': 'required' }) });
     res.end('Open this computer from Minnow.');
     return;
   }

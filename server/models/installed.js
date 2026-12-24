@@ -89,7 +89,7 @@ async function walkGgufs(dir, onGguf) {
 }
 
 /**
- * Scan GGUF artifacts under config.models.modelDirs[] subfolders.
+ * Scan GGUF artifacts in config.models.modelDirs[] and their subfolders.
  * @param {Set<string>} seenPaths normalized absolute paths already collected
  * @returns {Promise<InstalledArtifact[]>}
  */
@@ -111,34 +111,35 @@ async function scanCustomDirArtifacts(seenPaths) {
       continue;
     }
 
+    const add = async (repoId, full, filename) => {
+      const normalized = path.resolve(full);
+      if (seenPaths.has(normalized)) return;
+      seenPaths.add(normalized);
+      try {
+        const stat = await fsp.stat(full);
+        if (!stat.isFile()) return;
+        out.push({ repoId, filename, path: full, sizeBytes: stat.size, mtimeMs: stat.mtimeMs });
+      } catch {
+        /* skip unreadable */
+      }
+    };
+
     for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      if (entry.isFile() && entry.name.toLowerCase().endsWith('.gguf')) {
+        await add(path.basename(expanded) || 'local', path.join(expanded, entry.name), entry.name);
+        continue;
+      }
       if (
         !entry.isDirectory() ||
-        entry.name.startsWith('.') ||
         entry.name.startsWith('models--') ||
         CUSTOM_DIR_SKIP_NAMES.has(entry.name)
       ) {
         continue;
       }
       const modelDir = path.join(expanded, entry.name);
-      await walkGgufs(modelDir, async (full, filename) => {
-        const normalized = path.resolve(full);
-        if (seenPaths.has(normalized)) return;
-        seenPaths.add(normalized);
-        try {
-          const stat = await fsp.stat(full);
-          if (!stat.isFile()) return;
-          out.push({
-            repoId: customArtifactRepoId(entry.name, modelDir, full),
-            filename,
-            path: full,
-            sizeBytes: stat.size,
-            mtimeMs: stat.mtimeMs,
-          });
-        } catch {
-          /* skip unreadable */
-        }
-      });
+      await walkGgufs(modelDir, (full, filename) =>
+        add(customArtifactRepoId(entry.name, modelDir, full), full, filename));
     }
   }
 

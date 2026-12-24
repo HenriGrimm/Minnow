@@ -1,5 +1,6 @@
 import { ChatContractError } from './contracts.js';
 import { hashChatPayload } from './repository.js';
+import { wasLedBy } from './lead-schema.js';
 
 export const ORDINARY_CONSENT_MS = 120_000;
 
@@ -18,7 +19,8 @@ export function ordinaryChatConsentHash(repository, caller, action) {
   // teammate message. This is not a human turn for any other action.
   const lead = action?.operation === 'send' && action.sibling?.leadChatId;
   const teammate = lead && origin?.actor === 'agent' && origin.kind === 'peer_message' &&
-    origin.source === 'agent_tool' && (origin.sourceChatId === lead || command.captured.siblingLeadId === lead);
+    (origin.source === 'remote_lead' || origin.source === 'agent_tool' && (origin.sourceChatId === lead || command.captured.siblingLeadId === lead ||
+      wasLedBy(repository.getDatabase(), caller.chatId, origin.sourceChatId)));
   if (caller.actor !== 'agent' || execution?.chatId !== caller.chatId || command?.chatId !== caller.chatId
       || !(isHumanTurn(effective) || teammate && !effective.intent?.goalDriven && !effective.intent?.suppressUserEcho)) {
     throw new ChatContractError('policy_denied', 'An active turn started by a human is required for this chat action');

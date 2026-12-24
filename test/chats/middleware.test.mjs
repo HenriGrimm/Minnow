@@ -901,6 +901,34 @@ test('same-chat replay, edit and deletion update the transcript atomically and r
   assert.deepEqual(received, ['Keep this', 'Original', 'Remove this', 'Original', 'Revised']);
 });
 
+test('a replay keeps the message’s own model unless it is asked to follow a later switch', async t => {
+  const f = await fixture(t);
+  const used = [];
+  f.host(async input => {
+    used.push(input.command.modelSelection.modelId);
+    f.append(input);
+    return { outcome: 'no_report' };
+  });
+  await f.request('/api/chats/chat/commands', { method: 'POST', body: { action: 'send', text: 'Original' } });
+  await f.service.idle('chat');
+  const before = used[0];
+  const { providerId } = f.repository.getChat('chat');
+  const switched = await f.request('/api/chats/chat/configuration', { method: 'PATCH', body: { action: 'configure',
+    selection: { providerId, modelId: 'switched-model' },
+    expectedProfileVersion: f.repository.getLatestProfile('chat').profileVersion, clientRequestId: 'switch-model' } });
+  assert.equal(switched.status, 200, JSON.stringify(switched.body));
+  const replay = async (clientRequestId, extra) => {
+    const response = await f.request('/api/chats/chat/history', { method: 'POST', body: { action: 'replay', index: 0,
+      expectedHistoryDigest: f.repository.getChat('chat').historyDigest, clientRequestId, ...extra } });
+    await f.service.idle('chat');
+    return response;
+  };
+  assert.equal((await replay('same-model')).status, 202);
+  assert.equal((await replay('new-model', { currentModel: true })).status, 202);
+  assert.deepEqual(used, [before, before, 'switched-model']);
+  assert.equal((await replay('bad-flag', { currentModel: 'yes' })).body.error.code, 'invalid_request');
+});
+
 test('same-chat deletion cannot remove an interrupted execution with unresolved effects', async t => {
   const f = await fixture(t);
   f.host(async input => { f.append(input); return { outcome: 'no_report' }; });
@@ -1028,4 +1056,87 @@ test('Compact now folds older turns of an idle chat into a manual checkpoint and
   const retry = await f.request('/api/chats/chat/compact', { method: 'POST', body: { clientRequestId: 'compact-now' } });
   assert.equal(retry.body.receipt.replayed, true);
   assert.equal(f.repository.readTranscript('chat').messages.length, after.messages.length);
+});
+
+test('messages of a compacted chat can be edited, and the summary only survives while it is true', async t => {
+  const f = await fixture(t);
+  f.host(async input => {
+    f.append(input);
+    f.repository.appendMessage(input.command.chatId, { role: 'assistant', content: `Reply to ${input.command.message}. ${'detail '.repeat(400)}` },
+      { fence: input.fence, messageId: 'reply-' + input.command.commandId });
+    return { outcome: 'no_report' };
+  });
+  for (const text of ['First', 'Second', 'Third', 'Fourth']) {
+    await f.request('/api/chats/chat/commands', { method: 'POST', body: { action: 'send', text } });
+    await f.service.idle('chat');
+  }
+  const compacted = await f.request('/api/chats/chat/compact', { method: 'POST', body: { clientRequestId: 'compact' } });
+  assert.equal(compacted.status, 200, JSON.stringify(compacted.body));
+  const checkpoint = f.repository.readTranscript('chat').compaction;
+  const edit = async (index, message) => {
+    const response = await f.request('/api/chats/chat/history', { method: 'POST', body: { action: 'edit', index, message, text: message,
+      expectedHistoryDigest: f.repository.getChat('chat').historyDigest, clientRequestId: 'edit-' + index } });
+    assert.equal(response.status, 202, JSON.stringify(response.body));
+    await f.service.idle('chat');
+    return f.repository.readTranscript('chat');
+  };
+
+  const recent = await edit(6, 'Fourth, edited');
+  assert.deepEqual(recent.compaction, checkpoint, 'the summary covers only rows that stayed');
+  assert.equal(recent.messages.filter(row => row.role === 'context' && row.compaction).length, 1, 'its divider stays too');
+  assert.ok(recent.messages.some(row => row.content === 'Fourth, edited'));
+  assert.ok(!recent.messages.some(row => row.content === 'Fourth'));
+
+  const retried = await f.request('/api/chats/chat/history', { method: 'POST', body: { action: 'replay', currentModel: true,
+    index: recent.messages.findIndex(row => row.content === 'Fourth, edited'),
+    expectedHistoryDigest: f.repository.getChat('chat').historyDigest, clientRequestId: 'retry-compacted' } });
+  assert.equal(retried.status, 202, JSON.stringify(retried.body));
+  await f.service.idle('chat');
+  assert.deepEqual(f.repository.readTranscript('chat').compaction, checkpoint, 'trying again keeps the summary too');
+
+  const early = await edit(0, 'First, edited');
+  assert.equal(early.compaction ?? null, null, 'a summary of removed messages is dropped');
+  assert.deepEqual(early.messages.map(row => row.role), ['user', 'assistant']);
+  assert.equal(early.messages[0].content, 'First, edited');
+});
+
+test('a compacted chat can be tried again in a new chat, with only a summary that is true there', async t => {
+  const f = await fixture(t);
+  f.host(async input => {
+    f.append(input);
+    f.repository.appendMessage(input.command.chatId, { role: 'assistant', content: `Reply to ${input.command.message}. ${'detail '.repeat(400)}` },
+      { fence: input.fence, messageId: 'reply-' + input.command.commandId });
+    return { outcome: 'no_report' };
+  });
+  const send = async text => {
+    await f.request('/api/chats/chat/commands', { method: 'POST', body: { action: 'send', text } });
+    await f.service.idle('chat');
+  };
+  for (const text of ['Dropped', 'First', 'Second', 'Third', 'Fourth']) await send(text);
+  // An earlier edit leaves a gap in the source numbering; the branch counts from zero.
+  await f.request('/api/chats/chat/history', { method: 'POST', body: { action: 'edit', index: 0, message: 'First', text: 'First',
+    expectedHistoryDigest: f.repository.getChat('chat').historyDigest, clientRequestId: 'edit-first' } });
+  await f.service.idle('chat');
+  for (const text of ['Second', 'Third', 'Fourth']) await send(text);
+  assert.equal((await f.request('/api/chats/chat/compact', { method: 'POST', body: { clientRequestId: 'compact' } })).status, 200);
+  const source = f.repository.readTranscript('chat');
+  assert.notEqual(source.rowIds[0], 0);
+  const fork = async (index, clientRequestId) => {
+    const response = await f.request('/api/chats/chat/fork', { method: 'POST', body: { messageId: source.messages[index].messageId,
+      expectedRevision: f.repository.getChat('chat').revision, clientRequestId } });
+    assert.equal(response.status, 202, JSON.stringify(response.body));
+    await f.service.idle(response.body.receipt.chatId);
+    return f.repository.readTranscript(response.body.receipt.chatId);
+  };
+
+  const recent = await fork(6, 'fork-recent');
+  assert.equal(recent.compaction.summary, source.compaction.summary);
+  assert.equal(recent.compaction.foldThroughRow, source.rowIds.indexOf(source.compaction.foldThroughRow), 'the same message ends the summary');
+  assert.deepEqual(recent.messages.map(row => row.role), ['user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'context', 'user', 'assistant']);
+  assert.equal(recent.messages[7].content, 'Fourth');
+
+  const early = await fork(0, 'fork-early');
+  assert.equal(early.compaction ?? null, null, 'a summary of later messages is not carried over');
+  assert.deepEqual(early.messages.map(row => row.role), ['user', 'assistant']);
+  assert.deepEqual(f.repository.readTranscript('chat'), source, 'the source chat is unchanged');
 });

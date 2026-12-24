@@ -9,6 +9,7 @@ import { createIcon } from '../icon.ts';
 import type { RemoteAttention } from '../sidebar-needs-you.ts';
 import { computerMenu, describeConnection } from './computer-actions.ts';
 import { moveChat } from './move-chat.ts';
+import { makeMainLeadThere } from './shared-lead.ts';
 import { openComputer } from './open-computer.ts';
 import '../../styles/sidebar-computers.css';
 
@@ -65,6 +66,7 @@ function chatRow(computer: Computer, chat: ComputerChat): HTMLElement {
     event.stopPropagation();
     openContextMenu({ label: chat.title, clientX: event.clientX, clientY: event.clientY, restoreFocus: open, items: [
       { id: 'open', label: `Open on ${computer.name}`, onSelect: () => void openComputer(computer.id, { workspace: chat.workspacePath, chatId: chat.id }) },
+      { id: 'lead', label: 'Make main lead', disabled: computer.state !== 'online', onSelect: () => makeMainLeadThere(computer, chat) },
       { id: 'bring', label: 'Continue on this computer…', disabled: computer.state !== 'online', onSelect: () => moveChat(computer, 'bring', chat) },
     ] });
   });

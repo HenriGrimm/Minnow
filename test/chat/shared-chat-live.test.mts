@@ -5,6 +5,7 @@ import { createHostChatCommandHandler, createSharedChatObserver, createSharedCha
 import { applySharedChatFrame, createEmptyChatObject, getSessionDirtyTrackingForTests, resetSessionPersistenceForTests, setChatRevisionForTests, setSessionStateForTests } from '../../src/state/sessions.ts';
 import { shouldRelayChat } from '../../src/chat/remote-chat-client.ts';
 import { readChatStreamText, registerChatStreamText, notifyChatStreamEnded, subscribeChatStreamActivity } from '../../src/chat/streaming-state.ts';
+import { setChatView } from '../../src/appearance/chat-view.ts';
 import { setChatAbort, setStreaming, streamingChatIds } from '../../src/app-state.ts';
 import { setPairedDevice } from '../../src/api/session-token.ts';
 import { setRemoteChatTurns, setRemoteChatPresence, isChatRunningRemotely } from '../../src/chat/remote-turn-state.ts';
@@ -421,7 +422,8 @@ test('tool results, subsequent rounds and metadata retain existing rows and expa
     const batch = document.querySelector<HTMLDetailsElement>('.tool-call-batch')!;
     const tool = document.querySelector<HTMLElement>('[data-tool-call-id="read-one"]')!;
     const details = tool.querySelector<HTMLDetailsElement>('details')!;
-    batch.open = true; details.open = true;
+    document.querySelector<HTMLButtonElement>('.chat-fold')!.click();
+    assert.equal(batch.open, true); details.open = true;
     const summary = details.querySelector('summary')!;
     summary.focus();
     await observer.receive({ ...frame, sequence: 2, history: { start: 2, length: 4,
@@ -743,6 +745,9 @@ test('legacy presence refreshes cannot settle a managed turn or clear its live o
 
 test('a mixed ownership refresh cannot keep a completed managed chat working', async () => {
   const chat = setup(); chat.chatCommandVersion = 1;
+  const storage = globalThis.localStorage;
+  globalThis.localStorage = window.localStorage;
+  setChatView('full'); // Compact has no Working line above the composer.
   setStorageModeForTests('server');
   document.body.insertAdjacentHTML('beforeend', '<div id="composerRunStatus" hidden><span class="composer-run-status__time"></span><span class="composer-run-status__count"></span></div>');
   globalThis.fetch = async input => String(input) === '/api/chat-turns'
@@ -777,7 +782,7 @@ test('a mixed ownership refresh cannot keep a completed managed chat working', a
     ]);
     assert.equal(isChatRunningRemotely(CHAT), false, 'a delayed legacy presence from an older server cannot revive managed work');
     assert.equal(isChatRunningRemotely('legacy-chat'), true);
-  } finally { observer.dispose(); }
+  } finally { observer.dispose(); setChatView('compact'); globalThis.localStorage = storage; }
 });
 
 test('PC relay admits a phone first send once, leaves queueing to the server, and Stop aborts that same start', async () => {

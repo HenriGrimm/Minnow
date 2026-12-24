@@ -12,6 +12,7 @@ import {
 } from '../../providers/store';
 import type { ProviderPublic } from '../../providers/types';
 import { getDefaultPaths } from '../../providers/paths';
+import { withAddressScheme } from '../../lib/provider-address';
 import { fetchModelsForProvider } from '../../providers/fetch-models';
 import { createChoiceCard, createStatusPill, el, renderStepHeader } from '../ui-helpers';
 import {
@@ -37,8 +38,11 @@ let cloudBaseUrl = 'https://openrouter.ai/api';
 let cloudApiKey = '';
 let connectionStatus: 'idle' | 'ok' | 'err' = 'idle';
 let connectionError = '';
-/** Preset chip ids the user has already tested and saved during this wizard session. */
-const configuredCloudPresets = new Set<string>();
+/** One id for the server typed in by hand, so going back and changing its address updates it. */
+let typedLocalProviderId = '';
+/** Presets with a saved key, and what is known about that key in this wizard session. */
+const configuredCloudPresets = new Map<string, 'saved' | 'working' | 'failed'>();
+const savedCloudBaseUrls = new Map<string, string>();
 let cloudProviderLoadGen = 0;
 let connectionGen = 0;
 
@@ -177,7 +181,10 @@ export const providerLocalStep: OnboardingStep = {
     }
 
     const urlInput = el('input', 'mn-onboarding-field') as HTMLInputElement;
-    urlInput.type = 'url';
+    // Not type=url: that refuses `localhost:1234`, which is how people type it.
+    urlInput.type = 'text';
+    urlInput.inputMode = 'url';
+    urlInput.spellcheck = false;
     urlInput.placeholder = 'http://localhost:1234';
     urlInput.value = localBaseUrl;
     urlInput.autocomplete = 'off';
@@ -199,7 +206,8 @@ export const providerLocalStep: OnboardingStep = {
     testBtn.type = 'button';
     const checkConnection = async () => {
       if (!urlInput.reportValidity()) return;
-      localBaseUrl = urlInput.value.trim();
+      localBaseUrl = withAddressScheme(urlInput.value, 'http');
+      urlInput.value = localBaseUrl;
       testBtn.disabled = true;
       const connection = testLocalConnection(localBaseUrl, actions, container);
       paintStatus(true);
@@ -266,21 +274,16 @@ export const providerCloudStep: OnboardingStep = {
 
     const presetRow = el('div', 'mn-onboarding-chip-row');
     ONBOARDING_CLOUD_PRESETS.forEach((preset) => {
-      const chip = createCloudPresetChip(preset, configuredCloudPresets.has(preset.id), () => {
+      const chip = createCloudPresetChip(preset, hasUsableSavedKey(preset.id), () => {
         connectionGen += 1;
         cloudPreset = preset.id;
         cloudApiKey = '';
         // Custom starts empty rather than showing the last preset's endpoint.
-        cloudBaseUrl = preset.baseUrl;
+        cloudBaseUrl = preset.baseUrl || savedCloudBaseUrls.get(preset.id) || '';
         connectionError = '';
-        if (configuredCloudPresets.has(preset.id)) {
-          connectionStatus = 'ok';
-          localProviderId = onboardingCloudProviderId(preset.id);
-        } else {
-          connectionStatus = 'idle';
-          localProviderId = '';
-          actions.setPrimaryEnabled(false);
-        }
+        connectionStatus = 'idle';
+        localProviderId = '';
+        actions.setPrimaryEnabled(false);
         rerenderCloud(container, ctx, actions);
       });
       if (preset.id === cloudPreset) chip.classList.add('is-selected');
@@ -296,7 +299,9 @@ export const providerCloudStep: OnboardingStep = {
     }
 
     const urlInput = el('input', 'mn-onboarding-field') as HTMLInputElement;
-    urlInput.type = 'url';
+    urlInput.type = 'text';
+    urlInput.inputMode = 'url';
+    urlInput.spellcheck = false;
     urlInput.placeholder = 'https://api.example.com';
     urlInput.value = cloudBaseUrl;
     urlInput.setAttribute('aria-label', 'Cloud provider base URL');
@@ -304,16 +309,26 @@ export const providerCloudStep: OnboardingStep = {
     const custom = cloudPreset === 'custom';
     if (custom) container.appendChild(urlInput);
 
+    const status = createStatusPill(
+      connectionStatus === 'ok' ? 'ok' : connectionStatus === 'err' ? 'err' : 'pending',
+      connectionStatus === 'ok' ? 'Connected' : connectionStatus === 'err' ? connectionError : 'Not tested',
+    );
     const keyInput = el('input', 'mn-onboarding-field') as HTMLInputElement;
     keyInput.type = 'password';
-    keyInput.placeholder = 'API key';
+    keyInput.placeholder = connectionStatus === 'ok' ? 'Key saved. Paste another to replace it' : 'API key';
+    // A refused key stays, so a typing mistake can be fixed instead of pasted again.
+    keyInput.value = cloudApiKey;
     keyInput.autocomplete = 'off';
     keyInput.setAttribute('aria-label', 'Cloud provider API key');
     const invalidate = () => {
       connectionGen += 1;
       connectionStatus = 'idle';
       localProviderId = '';
+      cloudBaseUrl = custom ? urlInput.value.trim() : cloudBaseUrl;
+      cloudApiKey = keyInput.value.trim();
       actions.setPrimaryEnabled(false);
+      status.className = 'mn-onboarding-status mn-onboarding-status--pending';
+      status.textContent = 'Not tested';
     };
     urlInput.addEventListener('input', invalidate);
     keyInput.addEventListener('input', invalidate);
@@ -322,24 +337,18 @@ export const providerCloudStep: OnboardingStep = {
     const testBtn = el('button', 'mn-onboarding-secondary-btn', 'Test and save');
     testBtn.type = 'button';
     testBtn.addEventListener('click', () => {
-      if (custom) cloudBaseUrl = urlInput.value.trim();
+      if (custom) cloudBaseUrl = urlInput.value = withAddressScheme(urlInput.value, 'https');
       cloudApiKey = keyInput.value.trim();
       testBtn.disabled = true;
+      status.className = 'mn-onboarding-status mn-onboarding-status--pending';
+      status.textContent = 'Testing connection…';
       void testCloudConnection(actions, container, ctx).finally(() => { testBtn.disabled = false; });
     });
     container.appendChild(testBtn);
 
     const statusRow = el('div', 'mn-onboarding-status-row');
-    statusRow.appendChild(
-      createStatusPill(
-        connectionStatus === 'ok' ? 'ok' : connectionStatus === 'err' ? 'err' : 'pending',
-        connectionStatus === 'ok'
-          ? 'Connected'
-          : connectionStatus === 'err'
-            ? connectionError
-            : 'Not tested',
-      ),
-    );
+    statusRow.setAttribute('role', 'status');
+    statusRow.appendChild(status);
     container.appendChild(statusRow);
 
     actions.setPrimaryLabel('Continue');
@@ -393,7 +402,12 @@ function createCloudPresetChip(
   return chip;
 }
 
-/** Merge saved onboarding cloud providers from the registry into chip state. */
+function hasUsableSavedKey(presetId: string): boolean {
+  const known = configuredCloudPresets.get(presetId);
+  return known !== undefined && known !== 'failed';
+}
+
+/** Find keys saved by an earlier setup, and check the selected one before calling it connected. */
 async function refreshConfiguredCloudPresets(
   container: HTMLElement,
   ctx: OnboardingContext,
@@ -405,17 +419,34 @@ async function refreshConfiguredCloudPresets(
   try {
     const { providers } = await listProviders();
     if (gen !== cloudProviderLoadGen || !container.isConnected || container.firstElementChild !== view || connection !== connectionGen) return;
-    const beforeSize = configuredCloudPresets.size;
+    let found = false;
     for (const presetId of listConfiguredOnboardingCloudPresetIds(providers)) {
-      configuredCloudPresets.add(presetId);
+      const saved = providers.find((provider) => provider.id === onboardingCloudProviderId(presetId));
+      if (saved) savedCloudBaseUrls.set(presetId, saved.baseUrl);
+      if (configuredCloudPresets.has(presetId)) continue;
+      configuredCloudPresets.set(presetId, 'saved');
+      found = true;
     }
-    if (configuredCloudPresets.has(cloudPreset) && connectionStatus !== 'err') {
-      connectionStatus = 'ok';
-      localProviderId = onboardingCloudProviderId(cloudPreset);
-      actions.setPrimaryEnabled(true);
+    const known = configuredCloudPresets.get(cloudPreset);
+    if (connectionStatus === 'idle' && known) {
+      const id = onboardingCloudProviderId(cloudPreset);
+      const saved = providers.find((provider) => provider.id === id);
+      if (cloudPreset === 'custom' && saved) cloudBaseUrl = saved.baseUrl;
+      let working = known === 'working';
+      if (known === 'saved' && saved) {
+        const status = container.querySelector('.mn-onboarding-status');
+        if (status) status.textContent = 'Checking the saved key…';
+        working = await fetchModelsForProvider(saved, new AbortController().signal).then(() => true, () => false);
+        // The person typed, pressed Test or left the step meanwhile: that wins.
+        if (gen !== cloudProviderLoadGen || !container.isConnected || container.firstElementChild !== view || connection !== connectionGen) return;
+        configuredCloudPresets.set(cloudPreset, working ? 'working' : 'failed');
+      }
+      connectionStatus = working ? 'ok' : 'err';
+      connectionError = working ? '' : 'The saved key did not work. Paste a key and test again.';
+      localProviderId = working ? id : '';
+      found = true;
     }
-    if (configuredCloudPresets.size === beforeSize) return;
-    rerenderCloud(container, ctx, actions);
+    if (found) rerenderCloud(container, ctx, actions);
   } catch {}
 }
 
@@ -458,7 +489,7 @@ async function testLocalConnection(
   const match =
     probeResults.find((p) => p.baseUrl === baseUrl) ??
     ({
-      id: `onboarding-local-${Date.now()}`,
+      id: (typedLocalProviderId ||= `onboarding-local-${Date.now()}`),
       label: 'Local server',
       baseUrl,
       apiKind: 'openai-v1',
@@ -511,20 +542,24 @@ async function testCloudConnection(
 
   const preset = ONBOARDING_CLOUD_PRESETS.find((p) => p.id === cloudPreset);
   const presetId = cloudPreset;
+  const baseUrl = cloudBaseUrl;
   const apiKey = cloudApiKey;
-  cloudApiKey = '';
   connectionStatus = 'idle';
   actions.setPrimaryEnabled(false);
   const apiKind = preset?.apiKind ?? 'openai-v1';
   const paths = getDefaultPaths(apiKind);
   const id = onboardingCloudProviderId(cloudPreset);
+  const authStyle = preset?.authStyle ?? 'bearer';
   try {
+    // Nothing is saved until the provider has accepted the key.
+    await testDraftProviderConnection({ baseUrl, apiKind, authStyle, modelsPath: paths.modelsPath, apiKey });
+    if (!current()) return;
     const result = await ensureOnboardingProvider({
       id,
       label: preset?.label ?? 'Cloud',
-      baseUrl: cloudBaseUrl,
+      baseUrl,
       apiKind,
-      authStyle: preset?.authStyle ?? 'bearer',
+      authStyle,
       autoApi: preset?.autoApi,
       enabled: true,
       modelsPath: paths.modelsPath,
@@ -551,11 +586,11 @@ async function testCloudConnection(
       return;
     }
 
-    await fetchModelsForProvider(result.provider, new AbortController().signal);
-    if (!current()) return;
+    cloudApiKey = '';
     connectionStatus = 'ok';
     localProviderId = id;
-    configuredCloudPresets.add(presetId);
+    configuredCloudPresets.set(presetId, 'working');
+    savedCloudBaseUrls.set(presetId, result.provider.baseUrl);
     actions.setPrimaryEnabled(true);
   } catch (err) {
     if (!current()) return;
@@ -573,8 +608,10 @@ export function warmProviderProbes(): void {
   connectionError = '';
   localProviderId = '';
   localBaseUrl = '';
+  typedLocalProviderId = '';
   verifiedLocalProvider = null;
   cloudApiKey = '';
+  savedCloudBaseUrls.clear();
   configuredCloudPresets.clear();
   probeResults = [];
   providerProbes = probeLocalProviders().then((results) => {

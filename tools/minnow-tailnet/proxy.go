@@ -44,8 +44,11 @@ func NewProxy(target *url.URL, secret string) http.Handler {
 			for name := range pr.Out.Header {
 				lower := strings.ToLower(name)
 				switch lower {
-				case "x-minnow-request-secret", "x-minnow-workspace", "x-minnow-chat-protocol":
-					continue // Application inputs; the upstream validates each one.
+				case "x-minnow-request-secret", "x-minnow-workspace", "x-minnow-chat-protocol", "x-minnow-token":
+					// Application inputs; the upstream validates each one. A connected
+					// computer signs in with X-Minnow-Token; the host's own token is
+					// refused on every request that arrives through this proxy.
+					continue
 				}
 				if strings.HasPrefix(lower, "x-minnow-") || strings.HasPrefix(lower, "x-forwarded-") || lower == "forwarded" {
 					pr.Out.Header.Del(name)

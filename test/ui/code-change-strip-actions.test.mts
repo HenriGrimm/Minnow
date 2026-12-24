@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, mock, test } from 'node:test';
+import { afterEach, beforeEach, describe, mock, test } from 'node:test';
 import { Window } from 'happy-dom';
 import type { Chat } from '../../src/types.ts';
 import type { GitOpResult } from '../../src/state/git-api.ts';
@@ -10,12 +10,15 @@ let recordedPaths: string[];
 let stageResult: GitOpResult;
 let diffResult: GitOpResult;
 let commitResult: GitOpResult;
+let stageResults: Record<string, GitOpResult>;
+let commitResults: Record<string, GitOpResult>;
 let streaming: boolean;
 let beforeStage: () => Promise<void>;
 let emit: (handlers: any) => void;
 let shipFacts: any;
 let forge: { supported: boolean; reason: string };
 let turn: () => void;
+let targets: ((rows: { path: string }[], cwd: string) => any[]) | null;
 const opened: any[] = [];
 const calls: { op: string; input?: any }[] = [];
 const requests: { providerId: string; body: any; options: any }[] = [];
@@ -35,9 +38,9 @@ mock.module('../../src/state/sessions.ts', { namedExports: {
 mock.module('../../src/state/workspace.ts', { namedExports: { getWorkspacePath: () => '/workspace' } });
 mock.module('../../src/state/git-workspace.ts', { namedExports: { isWorkspaceGitRepo: async () => true } });
 mock.module('../../src/state/git-api.ts', { namedExports: {
-  gitStage: async (input: any) => { calls.push({ op: 'stage', input }); await beforeStage(); return stageResult; },
+  gitStage: async (input: any) => { calls.push({ op: 'stage', input }); await beforeStage(); return stageResults[input.cwd] ?? stageResult; },
   gitDiff: async (input: any) => { calls.push({ op: 'diff', input }); return diffResult; },
-  gitCommit: async (input: any) => { calls.push({ op: 'commit', input }); return commitResult; },
+  gitCommit: async (input: any) => { calls.push({ op: 'commit', input }); return commitResults[input.cwd] ?? commitResult; },
 } });
 mock.module('../../src/models/selection.ts', { namedExports: {
   resolveEffectiveChatModelBinding: (chat: Chat) => ({ providerId: chat.providerId, modelId: chat.modelId }),
@@ -51,8 +54,14 @@ mock.module('../../src/ui/git-panel.ts', { namedExports: { refreshGitPanel: asyn
 mock.module('../../src/ui/sidebar-git-state.ts', { namedExports: {
   refreshSidebarGitFacts: (cwd: string, force?: boolean, prs?: boolean) => { calls.push({ op: 'refresh-sidebar', input: { cwd, force, prs: prs ?? force } }); },
   chatShipFacts: () => shipFacts,
+  getLiveCheckoutBranch: () => null,
   subscribeSidebarGitState: () => () => {},
 } });
+mock.module('../../src/ui/code-change-commit-targets.ts', { namedExports: {
+  commitTargetsFor: async (rows: { path: string }[], cwd: string) => targets?.(rows, cwd)
+    ?? [{ cwd, label: 'main', stage: [{ cwd, paths: rows.map((row) => row.path) }] }],
+} });
+mock.module('../../src/ui/scc-repo-status.ts', { namedExports: { readRepoStatus: async (repo: any) => { calls.push({ op: 'read-repo', input: repo.absPath }); } } });
 mock.module('../../src/state/forge-api.ts', { namedExports: { forgeStatus: async () => forge } });
 mock.module('../../src/ui/source-control-center.ts', { namedExports: { openSourceControlCenter: async (options: any) => { opened.push(options); } } });
 mock.module('../../src/chat/issues/git-actions.ts', { namedExports: { openExternalGitUrl: (url: string) => { opened.push({ url }); } } });
@@ -100,6 +109,9 @@ beforeEach(async () => {
   stageResult = { ok: true, stagedPaths: recordedPaths };
   diffResult = { ok: true, patch: 'diff --git a/chat.txt b/chat.txt\n+staged change', files: [{ path: 'chat.txt', status: 'M' }, { path: 'already-staged.txt', status: 'A' }], commitSnapshot: snapshot };
   commitResult = { ok: true, sha: 'c'.repeat(40) };
+  stageResults = {};
+  commitResults = {};
+  targets = null;
   streaming = false;
   beforeStage = async () => {};
   shipFacts = null;
@@ -224,6 +236,56 @@ test('work started in the originating chat during generation remains available t
   assert.equal(calls.some(call => call.op === 'chat-turn'), false);
   assert.equal(active.codeChangeShipHandled, undefined);
   assert.equal(button().hidden, false);
+});
+
+describe('files in two repositories', () => {
+  const both = () => [
+    { cwd: '/source-worktree', label: 'web', stage: [{ cwd: '/source-worktree', paths: ['src/a.ts'] }] },
+    { cwd: '/code/api', label: 'api', stage: [{ cwd: '/code/api', paths: ['src/b.ts'] }] },
+  ];
+  const git = () => calls.filter((call) => ['stage', 'commit'].includes(call.op)).map((call) => `${call.op} ${call.input.cwd}`);
+  const toasts = () => calls.filter((call) => call.op === 'toast').map((call) => call.input);
+
+  test('each repository gets its own commit', async () => {
+    targets = both;
+    button().click();
+    await settle();
+    assert.deepEqual(errors, []);
+    assert.deepEqual(git(), ['stage /source-worktree', 'commit /source-worktree', 'stage /code/api', 'commit /code/api']);
+    assert.deepEqual(toasts(), ['Committed chat changes to web and api']);
+    assert.deepEqual(calls.filter((call) => call.op === 'read-repo').map((call) => call.input), ['/code/api']);
+    assert.equal(active.codeChangeShipHandled, true);
+  });
+
+  test('a failure in one is named, keeps the other commit, and does not say the chat is committed', async () => {
+    targets = both;
+    commitResults['/source-worktree'] = { ok: false, error: 'Hook failed' };
+    button().click();
+    await settle();
+    assert.deepEqual(git(), ['stage /source-worktree', 'commit /source-worktree', 'stage /code/api', 'commit /code/api']);
+    assert.deepEqual(errors, ['Committed to api. web: Hook failed']);
+    assert.deepEqual(toasts(), []);
+    assert.equal(active.codeChangeShipHandled, undefined);
+    assert.equal(button().hidden, false);
+  });
+
+  test('a repository with nothing left to commit does not make the other one a failure', async () => {
+    targets = both;
+    stageResults['/source-worktree'] = { ok: true, stagedPaths: [] };
+    button().click();
+    await settle();
+    assert.deepEqual(errors, []);
+    assert.deepEqual(toasts(), ['Committed chat changes']);
+    assert.equal(active.codeChangeShipHandled, true);
+  });
+
+  test('files that are in no repository are reported, not committed', async () => {
+    targets = () => [];
+    button().click();
+    await settle();
+    assert.deepEqual(git(), []);
+    assert.deepEqual(errors, ['No files from this chat are in a git repository of this workspace']);
+  });
 });
 
 for (const failure of ['stage', 'empty stage', 'empty diff', 'old server', 'generation', 'empty message', 'analysis', 'truncated', 'commit']) {

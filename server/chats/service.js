@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createChatRepository, hashChatPayload } from './repository.js';
 import { assertCaller, assertCallerCanTarget } from './caller.js';
-import { createChatPolicy, intersectChatPolicies, assertChatPolicyWithinCeiling, assertChatToolAllowed } from './policy.js';
+import { createChatPolicy, intersectChatPolicies, assertChatPolicyWithinCeiling, assertChatToolAllowed, capChatPermissionLevel, compareChatPolicies } from './policy.js';
 import { ChatContractError, validateChatCommand, validateChatId, validateModelSelection, validateChatTaskResult, validateChatError, validateChatSendIntent, validateChatFluidRefs } from './contracts.js';
 import { admitFluidRefs, messageWithFluid, noteFluidSent } from '../fluid/send.js';
 import { captureChatTurnIntent, withChatReadScope } from './preparation.js';
@@ -166,6 +166,11 @@ export function createChatCommandService({
         causalRootId: origin?.captured?.causalRootId ?? caller.executionId ?? commandId,
         ...(input.replyToCommandId ? { replyToCommandId: input.replyToCommandId } : {}) };
     }
+    // Another computer proved who it is before this ran (see lead-sharing.js).
+    if (caller.actor === 'system' && input.remote) {
+      return { version: 1, actor: 'agent', source: 'remote_lead', kind: 'peer_message', commandId,
+        sourceChatId: input.remote.chatId, sourceTurnId: input.remote.turnId, causalRootId: input.remote.causalRootId };
+    }
     if (caller.actor === 'system' && input.leadUpdate) {
       return { version: 1, actor: 'system', source: 'lead_watch', kind: 'chat_update', commandId,
         deliveryId: input.leadUpdate.deliveryId, causalRootId: commandId };
@@ -217,8 +222,10 @@ export function createChatCommandService({
       record.captured.delivery.cancellationEpoch !== undefined && record.captured.delivery.cancellationEpoch !== repository.getCancellationEpoch(record.chatId)));
   }
   async function selectionFor(target, caller, input, resolveCliDefaults = true) {
+    // Models with only an on/off switch keep the choice as a thinking mode.
+    const savedThinking = !target.profile?.snapshot?.modelSelection && ['on', 'off'].includes(target.chat.thinkingMode) ? target.chat.thinkingMode : null;
     const options = {
-      ...(target.chat.reasoningEffort ? { reasoningEffort: target.chat.reasoningEffort } : {}),
+      ...(target.chat.reasoningEffort ? { reasoningEffort: target.chat.reasoningEffort } : savedThinking ? { thinkingMode: savedThinking } : {}),
       ...(target.chat.cliFastMode === true ? { fastMode: true } : {}),
     };
     let stored = target.profile?.snapshot?.modelSelection ?? {
@@ -229,9 +236,15 @@ export function createChatCommandService({
       resolveCliDefaults = false;
       stored = { ...stored, options: stored.options?.fastMode ? { fastMode: true } : {} };
     }
-    const resolved = typeof resolveModelSelection === 'function'
-      ? await resolveModelSelection({ target, caller, input, selection: stored, resolveCliDefaults })
-      : await resolveAgentModelSelection({ parentSelection: stored, resolveCliDefaults }, { workspacePath: target.chat.worktreeRoot || target.chat.workspacePath });
+    const resolve = async selection => typeof resolveModelSelection === 'function'
+      ? await resolveModelSelection({ target, caller, input, selection, resolveCliDefaults })
+      : await resolveAgentModelSelection({ parentSelection: selection, resolveCliDefaults }, { workspacePath: target.chat.worktreeRoot || target.chat.workspacePath });
+    const resolved = await resolve(stored).catch(error => {
+      if (!savedThinking || !stored.options?.thinkingMode || error?.code !== 'options_unsupported') throw error;
+      // A switch the server cannot verify for this model must not block the send.
+      const { thinkingMode: _unverified, ...rest } = stored.options;
+      return resolve({ ...stored, options: rest });
+    });
     return checked(validateModelSelection(resolved?.selection ?? resolved));
   }
   const ordinaryPeer = (caller, target) => caller.actor === 'agent' && target.chat.id !== caller.chatId && !target.chat.agentConversation;
@@ -256,6 +269,8 @@ export function createChatCommandService({
         scope?.projectId !== target.scope.projectId || scope.workspaceId !== target.scope.workspaceId ||
         scope.canonicalKey !== target.scope.canonicalKey || !checkoutIdentity || checkoutIdentity !== target.checkoutIdentity)
       failure('workspace_denied', 'The active turn no longer matches the assigned checkout');
+    // The person's own turn may allow more; a message from another computer then waits for it.
+    if (input.remote && !compareChatPolicies(target.policy, createChatPolicy(policy)).allowed) return { mode: 'queue' };
     assertChatPolicyWithinCeiling(createChatPolicy(policy), target.policy);
     return { mode: 'steer', executionId, epoch: live.fence.epoch };
   }
@@ -321,6 +336,13 @@ export function createChatCommandService({
     return { intent: { version: 1, ...(skill && { skill }), ...(goalDriven && { goalDriven }) },
       skillBody: turn.skillBody, uiDesigner: turn.uiDesigner, ...(turn.turnClamp && { turnClamp: turn.turnClamp }) };
   }
+  function checkRemote(caller, input) {
+    if (input.remote === undefined) return;
+    if (caller.actor !== 'system' || input.delivery || input.leadUpdate) failure('policy_denied', 'Only the shared Lead can act for another computer');
+    fields(input.remote, ['chatId', 'turnId', 'causalRootId', 'causalDepth', 'permissionLevel']);
+    for (const key of ['chatId', 'turnId', 'causalRootId']) checked(validateChatId(input.remote[key]));
+    if (!Number.isSafeInteger(input.remote.causalDepth) || input.remote.causalDepth < 1 || input.remote.causalDepth > 8) failure('causal_limit', 'This conversation chain reached its maximum hop count');
+  }
   async function sendCommand(caller, input, legacyCompletion = null, proof) {
     requireCaller(caller);
     const assertLegacyAdmission = () => {
@@ -328,7 +350,8 @@ export function createChatCommandService({
     };
     assertLegacyAdmission();
     if (legacyCompletion && (caller.actor !== 'system' || !input?.delivery)) failure('policy_denied', 'Legacy completions require the trusted task delivery ingress');
-    fields(input, ['chatId', 'message', 'mode', 'clientRequestId', 'images', 'fluid', 'intent', 'replyToCommandId', 'delivery', 'executionId', 'leadUpdate', 'requiresEdits']);
+    fields(input, ['chatId', 'message', 'mode', 'clientRequestId', 'images', 'fluid', 'intent', 'replyToCommandId', 'delivery', 'executionId', 'leadUpdate', 'requiresEdits', 'remote']);
+    checkRemote(caller, input);
     if (input.leadUpdate !== undefined) {
       if (caller.actor !== 'system' || input.delivery || legacyCompletion || input.mode !== 'queue') failure('policy_denied', 'Only the Lead delivery can queue chat updates');
       fields(input.leadUpdate, ['deliveryId', 'events']);
@@ -346,7 +369,7 @@ export function createChatCommandService({
     // A recording is a message on its own: the text may be empty when one is attached.
     if (typeof input.message !== 'string' || (!input.message.trim() && !input.fluid?.length) || input.message.length > 120000) failure('invalid_request', 'Expected a nonempty message of at most 120000 characters');
     if (input.delivery && caller.actor !== 'system') failure('policy_denied', 'Only task delivery can provide result provenance');
-    if (caller.actor === 'system' && !input.delivery && !input.leadUpdate) failure('policy_denied', 'System input requires an explicit delivery');
+    if (caller.actor === 'system' && !input.delivery && !input.leadUpdate && !input.remote) failure('policy_denied', 'System input requires an explicit delivery');
     if (input.delivery) {
       fields(input.delivery, ['runId', 'deliveryId', 'causalRootId', 'causalDepth', 'cancellationEpoch']);
       for (const key of ['runId', 'deliveryId']) checked(validateChatId(input.delivery[key]));
@@ -368,7 +391,10 @@ export function createChatCommandService({
       if (previous) return previous;
       enabled(caller, input);
       let { target, source, sibling, lead } = await authorizeWithSource(caller, input.chatId, 'send', true);
-      const route = teamRoute(input, target, lead || sibling, candidate);
+      // Another computer's message runs with its sender's permission level at most.
+      const capped = row => input.remote ? { ...row, policy: capChatPermissionLevel(row.policy, input.remote.permissionLevel) } : row;
+      target = capped(target);
+      const route = teamRoute(input, target, lead || sibling || input.remote, candidate);
       verifyOrdinaryAction(caller, 'send', input, target, proof, source, sibling, route);
       if (source?.chat.lead ? typeof input.requiresEdits !== 'boolean' : input.requiresEdits !== undefined) {
         failure('invalid_request', 'Only workspace Lead follow-ups require a boolean requires_edits decision');
@@ -432,7 +458,7 @@ export function createChatCommandService({
         failure('workspace_denied', 'The conversation checkout changed before admission');
       }
       target = { ...target, policy: intersectChatPolicies(target.policy, currentTarget.policy) };
-      if (route?.mode === 'steer' && !same(route, teamRoute(input, currentTarget, currentLead || currentSibling, candidate)))
+      if (route?.mode === 'steer' && !same(route, teamRoute(input, capped(currentTarget), currentLead || currentSibling || input.remote, candidate)))
         failure('steer_unsupported', 'The requested execution is no longer available for steering');
       verifyOrdinaryAction(caller, 'send', input, currentTarget, proof, currentSource, currentSibling, route);
       if (mode === 'steer' && (active.get(input.chatId) !== live || live.controller.signal.aborted)) {
@@ -469,7 +495,8 @@ export function createChatCommandService({
           repository.ensureManagedChat(input.chatId, { projectId: target.scope.projectId, ...(capturedProfile ? { profile: capturedProfile } : {}) });
         } else if (capturedProfile) repository.saveProfile(input.chatId, capturedProfile);
         if (workspacePreparation) admitWorkspacePreparation(input.chatId, workspacePreparation);
-        const causal = caller.actor === 'system' ? { causalRootId: command.provenance.causalRootId, causalDepth: input.delivery?.causalDepth ?? 0 }
+        const causal = input.remote ? { causalRootId: input.remote.causalRootId, causalDepth: input.remote.causalDepth, agentCoordination: true }
+          : caller.actor === 'system' ? { causalRootId: command.provenance.causalRootId, causalDepth: input.delivery?.causalDepth ?? 0 }
           : admitCausality?.({ caller, command }) ?? { causalRootId: command.provenance.causalRootId, causalDepth: 0 };
         const acceptedCommand = checked(validateChatCommand({ ...command, provenance: { ...command.provenance, causalRootId: causal.causalRootId } }));
         const admitted = repository.admitCommand(acceptedCommand, { producerId: producer(caller), requestKey: key, captured: {
@@ -600,13 +627,14 @@ export function createChatCommandService({
   async function rewriteHistory(caller, input) {
     requireCaller(caller);
     if (caller.actor !== 'human' || !['renderer', 'device'].includes(caller.ingress)) failure('caller_denied', 'History changes require an authenticated human');
-    fields(input, ['chatId', 'action', 'index', 'expectedHistoryDigest', 'clientRequestId', 'message', 'text']);
+    fields(input, ['chatId', 'action', 'index', 'expectedHistoryDigest', 'clientRequestId', 'message', 'text', 'currentModel']);
     checked(validateChatId(input.chatId)); checked(validateChatId(input.clientRequestId));
     const { chatId, action, index, expectedHistoryDigest, clientRequestId } = input;
     if (!['delete', 'edit', 'replay'].includes(action) || !Number.isSafeInteger(index) || index < 0 ||
         typeof expectedHistoryDigest !== 'string' || !/^[a-f0-9]{64}$/.test(expectedHistoryDigest)) failure('invalid_request', 'Choose a message from the observed history');
     if (action === 'edit' ? typeof input.message !== 'string' || !input.message.trim() || input.message.length > 120000 ||
         typeof input.text !== 'string' || input.text.length > 120000 : 'message' in input || 'text' in input) failure('invalid_request', 'Invalid edited message');
+    if ('currentModel' in input && (action !== 'replay' || input.currentModel !== true)) failure('invalid_request', 'Only a replay can use the current model');
     const receiptId = hashId('history', [caller.scope.projectId, chatId, caller.ingress, clientRequestId].join(':'));
     const intentHash = hashChatPayload(input);
     return serialized(chatId, async () => {
@@ -640,14 +668,18 @@ export function createChatCommandService({
         if (source && (source.command.kind !== 'send' || !['settled', 'failed', 'cancelled'].includes(source.state))) {
           failure('ownership_conflict', 'The selected message is still running');
         }
-        const selection = source?.command.modelSelection ?? await selectionFor(target, caller, input);
+        // A replay keeps the message's own model, unless a retry was asked to follow a switch made since.
+        const bound = target.profile?.snapshot?.modelSelection ?? target.chat;
+        const original = source?.command.modelSelection;
+        const switched = input.currentModel === true && original && (bound.providerId !== original.providerId || bound.modelId !== original.modelId);
+        const selection = original && !switched ? original : await selectionFor(target, caller, input);
         const native = await captureNativeSelection?.(selection);
         if (native?.requestedMode === 'native' || source?.captured.nativeExecution?.requestedMode === 'native') {
           failure('capability_unavailable', 'Switch away from native tool execution before replaying this message');
         }
-        const original = source?.captured.profile ?? (source?.command.profileReference && repository.getProfile(
+        const sourceProfile = source?.captured.profile ?? (source?.command.profileReference && repository.getProfile(
           source.command.profileReference.profileId, source.command.profileReference.profileVersion)) ?? target.profile;
-        const turnSettings = source?.captured.turnSettings ?? original?.snapshot;
+        const turnSettings = source?.captured.turnSettings ?? sourceProfile?.snapshot;
         const policy = turnSettings?.policy
           ? intersectChatPolicies(createChatPolicy(turnSettings.policy), target.currentPolicy, caller.policy)
           : intersectChatPolicies(target.policy, caller.policy);
@@ -946,7 +978,8 @@ export function createChatCommandService({
   }
   async function stop(caller, input, proof) {
     requireCaller(caller);
-    fields(input, ['chatId', 'executionId', 'runId', 'scope', 'clientRequestId', 'expectedLegacyOwnerId']);
+    fields(input, ['chatId', 'executionId', 'runId', 'scope', 'clientRequestId', 'expectedLegacyOwnerId', 'remote']);
+    checkRemote(caller, input);
     if (input.expectedLegacyOwnerId !== undefined) {
       if (caller.actor !== 'human') failure('policy_denied', 'Only human Stop controls may pin a legacy owner');
       checked(validateChatId(input.expectedLegacyOwnerId));
@@ -971,7 +1004,7 @@ export function createChatCommandService({
     const commandId = hashId('command', producer(caller) + ':' + key);
     const command = checked(validateChatCommand({
       version: 1, commandId, chatId: input.chatId, kind: 'stop', scope, requestedAt: now(),
-      provenance: provenance(caller, commandId, {}), clientRequestId: key,
+      provenance: provenance(caller, commandId, { remote: input.remote }), clientRequestId: key,
       ...(input.executionId ? { executionId: input.executionId } : {}),
       ...(input.runId ? { runId: input.runId } : {}),
     }));

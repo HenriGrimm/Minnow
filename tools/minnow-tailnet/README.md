@@ -35,7 +35,7 @@ The per-boot secret arrives in the `MINNOW_INGRESS_SECRET` environment variable,
 
 **Commands.** One JSON object per line on stdin. `{"cmd":"logout"}` signs the node out and exits. When stdin reaches EOF (Minnow went away), the program shuts down.
 
-**Proxy.** Every request is forwarded to `--target` with the browser's `Host` preserved. Client-supplied `X-Minnow-*` and `X-Forwarded-*` headers are removed, then these are added:
+**Proxy.** Every request is forwarded to `--target` with the browser's `Host` preserved. Client-supplied `X-Minnow-*` and `X-Forwarded-*` headers are removed, except the four Minnow validates itself: `X-Minnow-Token` (how a connected computer signs in; the host's own token is refused on remote requests), `X-Minnow-Request-Secret`, `X-Minnow-Workspace` and `X-Minnow-Chat-Protocol`. `test/fixtures/remote/fake-tailnet-sidecar.mjs` keeps the same list. Then these are added:
 
 - `X-Minnow-Ingress-Secret`: the per-boot secret. Minnow's trusted listener rejects anything without it.
 - `X-Minnow-Ingress`: `funnel` (public internet) or `tailnet` (a device with the Tailscale app).

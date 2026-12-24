@@ -130,6 +130,19 @@ describe('moving a chat', () => {
     assert.equal((await other.call('chat', { chatId: moved.chatId })).chat.movedTo.chatId, back.body.chatId);
   });
 
+  test('only reasoning the person chose goes along, not what a turn happened to run with', () => {
+    addChat('chat-reasoning', { thinkingMode: 'on' });
+    const save = (version, options) => repository.saveProfile('chat-reasoning', { profileId: 'p', profileVersion: version,
+      snapshot: { modelSelection: { providerId: 'gone', modelId: 'big', ...(options && { options }) } } });
+    const exported = () => { const { chat, meta } = repository.exportMovingChat('chat-reasoning'); return [chat.thinkingMode, meta.thinkingMode, chat.reasoningEffort]; };
+    save(1);
+    assert.deepEqual(exported(), [undefined, undefined, undefined]);
+    save(2, { thinkingMode: 'off' });
+    assert.deepEqual(exported(), ['off', 'off', undefined]);
+    save(3, { reasoningEffort: 'high' });
+    assert.deepEqual(exported(), [undefined, undefined, 'high']);
+  });
+
   test('a move that fails leaves the chat usable', async () => {
     addChat('chat-two');
     await fs.rename(path.join(theirs, '.git'), path.join(theirs, '.git-away'));

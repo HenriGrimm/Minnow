@@ -30,8 +30,9 @@ import { agentMarkStateFromLabel, fillProducerLogo, type AgentMarkState } from '
 import { chatGitState, initSidebarGitState, isChatWorkFinished, subscribeSidebarGitState, syncChatGitState } from './sidebar-git-state';
 import { automationSidebarRows, takeAutomationsGroup } from './sidebar-automations';
 import { syncSidebarNeedsYou } from './sidebar-needs-you';
-import { getComputers, subscribeComputers } from '../api/computers';
+import { getComputers, subscribeSharedLeads } from '../api/computers';
 import { continueOnItems } from './computers/move-chat';
+import { leadElsewhereFor, openChatElsewhere, sharedChatsOf } from './computers/shared-lead';
 import { computersNeedingYou, takeComputersSection } from './computers/sidebar-computers';
 import { formatWorkDuration } from '../chat/transcript-turns';
 import { isChatAppForeground } from './chat-mount';
@@ -116,7 +117,7 @@ import {
 } from './default-model';
 import { syncActiveChatModelUi, onActiveChatModelChange } from './chat-model-ui';
 import { setStatus } from './status';
-import { findWorkspaceLead, leadChildState, syncChatItemLeadMark, takeLeadRow } from './sidebar-lead';
+import { canBecomeLead, findWorkspaceLead, leadChildState, setLeadChatsElsewhere, syncChatItemLeadMark, takeLeadRow } from './sidebar-lead';
 import { getActiveComposerSurface } from './composer-surface';
 import type { ComposerDrop } from './composer-drop';
 import {
@@ -874,7 +875,8 @@ export function initChatSidebarInteractions(): void {
 
   // Fresh git facts repaint the chat rows.
   subscribeSidebarGitState(scheduleRenderSidebar);
-  subscribeComputers(scheduleRenderSidebar);
+  setLeadChatsElsewhere(sharedChatsOf);
+  subscribeSharedLeads(scheduleRenderSidebar);
   initSidebarGitState({ others: deck.otherListedWorkspaces, subscribe: deck.subscribeWorkspacePreferences });
 }
 
@@ -1455,7 +1457,7 @@ export function renderSidebar(): void {
   }
   list.classList.remove('chat-list--selecting');
 
-  const leadPaths = combined ? paths.filter(path => findWorkspaceLead(sessionState!.chats,path)) : [ws];
+  const leadPaths = combined ? paths.filter(path => findWorkspaceLead(sessionState!.chats,path) || leadElsewhereFor(path)) : [ws];
   if (combined && leadPaths.length) {
     const title = deck.fold('Leads', '@leads');
     title.className = 'ws-leads';
@@ -1464,6 +1466,7 @@ export function renderSidebar(): void {
   }
   if (!combined || !deck.folded('@leads')) {
     for (const [index, path] of leadPaths.entries()) {
+      const elsewhere = leadElsewhereFor(path);
       desired.push(takeLeadRow(list, sessionState.chats, path, highlightChatId, {
         identity: deck.hasDeck() ? {
           id: combined ? 'sidebarLead' + index : 'sidebarLead',
@@ -1471,6 +1474,9 @@ export function renderSidebar(): void {
           iconLabel: workspaceNameForPath(path),
         } : undefined,
         open: (chatId) => { void openSidebarChat(chatId); },
+        ...(elsewhere ? { elsewhere: { computerName: elsewhere.computerName, online: elsewhere.online,
+          // Read again: the row is reused while its Lead changes.
+          open: () => { const now = leadElsewhereFor(path); if (now) openChatElsewhere({ id: now.computerId, name: now.computerName }, now.chatId); } } } : {}),
         start: () => { void import('./lead-start').then((module) => module.startWorkspaceLead()); },
         menu: (chatId, x, y) => {
           const lead = findChatById(chatId);
@@ -1857,6 +1863,13 @@ export function showChatItemContextMenu(
     void navigator.clipboard.writeText(url.href).then(() => showToast('Chat link copied'), () => showToast('Could not copy this chat link', 'error'));
   });
   menu.append(linkItem);
+  if (canBecomeLead(chat)) {
+    const leadItem = document.createElement('button');
+    leadItem.type = 'button'; leadItem.textContent = 'Make main lead';
+    leadItem.title = 'This chat manages the project: it starts other chats and hears when they finish';
+    leadItem.addEventListener('click', () => { closeMenu(); void import('./lead-start').then(module => module.makeMainLead(chat)); });
+    menu.append(leadItem);
+  }
   for (const entry of continueOnItems(chat, getComputers())) {
     const item = document.createElement('button');
     item.type = 'button'; item.textContent = entry.label;

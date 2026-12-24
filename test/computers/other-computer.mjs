@@ -8,13 +8,16 @@ import { createChatRepository } from '../../server/chats/repository.js';
 import { listDevices } from '../../server/auth/device-store.js';
 import { getSessionsDb } from '../../server/config/sessions-db.js';
 import { listLinks } from '../../server/computers/store.js';
-import { configureRemoteIngress, setLanEnabled, shutdownRemoteIngress } from '../../server/remote/ingress-manager.js';
+import { configureRemoteIngress, setAnywhereEnabled, setLanEnabled, shutdownRemoteIngress } from '../../server/remote/ingress-manager.js';
+import { getSessionToken } from '../../server/runtime/session-token.js';
 import { initNetworkAccess } from '../../server/network/access.js';
 import { touchRecentWorkspacePath } from '../../server/workspace/root.js';
 import { updateConfigJson } from '../../server/config/store.js';
+import { useChatRuntime } from './helpers.mjs';
 import { createTestApp } from '../remote/helpers.mjs';
 
 initNetworkAccess({});
+useChatRuntime();
 const app = await createTestApp(process.env.MINNOW_HOME);
 configureRemoteIngress({ requestHandler: app });
 await setLanEnabled(true);
@@ -29,6 +32,8 @@ const commands = {
   chat: ({ chatId }) => ({ chat: createChatRepository().getChat(chatId),
     messages: getSessionsDb().prepare('SELECT seq,payload_json FROM messages WHERE chat_id=? ORDER BY seq').all(chatId).map(row => ({ seq: row.seq, ...JSON.parse(row.payload_json) })) }),
   lan: async ({ on }) => { await setLanEnabled(on); return true; },
+  anywhere: async ({ on }) => { await setAnywhereEnabled(on); return true; },
+  hostToken: () => getSessionToken(),
   stop: async () => { await shutdownRemoteIngress(); setTimeout(() => process.exit(0), 10); return true; },
 };
 

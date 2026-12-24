@@ -95,7 +95,7 @@ async function fixture(t, respond, extraNames = [], runtimeOptions = {}, beforeS
     resolveModelContextLimit: async () => 32000,
   };
   const modelAdapters = { listProviders: async () => [provider], listModels: async () => [{ id: 'model' }],
-    readCapabilities: async () => ({ models: { model: { tool_use: true, vision: false } } }), modelAvailability: async () => ({ available: true }) };
+    readCapabilities: async () => ({ models: { model: { tool_use: true, vision: false, ...runtimeOptions.modelCapabilities } } }), modelAvailability: async () => ({ available: true }) };
   const turns = modules.createChatTurnRegistry({ generations: () => [],
     isServerOwned: id => repository.getChat(id).chatCommandVersion === 1,
     extraTurns: () => runtime?.listTurns() ?? [], onRelease: (chatId, ownerId) => runtime?.releaseLegacy(chatId, ownerId),
@@ -111,9 +111,9 @@ async function fixture(t, respond, extraNames = [], runtimeOptions = {}, beforeS
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   await beforeStart?.({ repository, db, workspace, runtime });
   await runtime.start();
-  async function request(route, body, timeoutMs = 5000, asHost = false) {
+  async function request(route, body, timeoutMs = 5000, asHost = false, method = body === undefined ? 'GET' : 'POST') {
     const response = await fetch('http://127.0.0.1:' + server.address().port + route,
-      { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', 'X-Minnow-Chat-Protocol': '1',
+      { method, headers: { 'Content-Type': 'application/json', 'X-Minnow-Chat-Protocol': '1',
         ...(asHost ? { 'X-Fixture-Host': '1' } : {}) }, signal: AbortSignal.timeout(timeoutMs),
         ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     return { status: response.status, body: await response.json() };
@@ -645,4 +645,45 @@ test('an approved action outside the project runs, once, in Auto', { timeout: 15
   assert.equal(await fs.readFile(outside, 'utf8'), 'Approved', results[1]?.content);
   const { executionId } = f.repository.getCommand(accepted.body.receipt.commandId);
   assert.equal(f.repository.listUnsettledToolInvocations(executionId).length, 0);
+});
+
+/** What the model menu saves on a new chat whose model only has an on/off switch. */
+const chooseThinking = mode => async ({ db }) => {
+  for (const [table, key] of [['chats', 'id'], ['chat_conversation_state', 'chat_id']]) {
+    db.prepare(`UPDATE ${table} SET meta_json=json_set(meta_json,'$.thinkingMode',?) WHERE ${key}='chat'`).run(mode);
+  }
+};
+
+test('Reasoning off chosen before the first message stays selected, and Default clears it', { timeout: 15000 }, async t => {
+  const f = await fixture(t, () => 'Done.', [], { modelCapabilities: { reasoning: true } }, chooseThinking('off'));
+  const send = async clientRequestId => {
+    const sent = await f.request('/api/chats/chat/commands', { action: 'send', text: 'Go', clientRequestId });
+    assert.equal(sent.status, 202, JSON.stringify(sent.body));
+    await f.runtime.service.idle('chat');
+  };
+  await send('first');
+  const profile = f.repository.getLatestProfile('chat');
+  assert.equal(profile.snapshot.modelSelection.options.thinkingMode, 'off');
+  assert.equal(f.runtime.presentation.frame('chat', { history: false }).fields.thinkingMode, 'off');
+  // The switch lives in the selection alone, so a later "Default" really is the default.
+  assert.equal(profile.snapshot.chatSettings.thinkingMode, undefined);
+  const { options: _off, ...model } = profile.snapshot.modelSelection;
+  const configure = async (options, version, clientRequestId) => {
+    const response = await f.request('/api/chats/chat/configuration', { action: 'configure', selection: { ...model, options },
+      expectedProfileVersion: version, clientRequestId }, 5000, false, 'PATCH');
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+  };
+  await configure({}, profile.profileVersion, 'default');
+  assert.equal(f.runtime.presentation.frame('chat', { history: false }).fields.thinkingMode, null);
+});
+
+test('Reasoning off holds for a model whose reasoning support is unknown, and is dropped when known unsupported', { timeout: 15000 }, async t => {
+  for (const [capabilities, mode, kept] of [[{}, 'off', 'off'], [{ reasoning: false }, 'on', undefined]]) {
+    const f = await fixture(t, () => 'Done.', [], { modelCapabilities: capabilities }, chooseThinking(mode));
+    const sent = await f.request('/api/chats/chat/commands', { action: 'send', text: 'Go', clientRequestId: 'first' });
+    assert.equal(sent.status, 202, JSON.stringify(sent.body));
+    await f.runtime.service.idle('chat');
+    assert.equal(f.calls.length, 1, 'the choice never blocks the send');
+    assert.equal(f.repository.getLatestProfile('chat').snapshot.modelSelection.options?.thinkingMode, kept);
+  }
 });

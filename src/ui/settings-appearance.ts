@@ -119,8 +119,8 @@ export function renderAppearanceSettingsSection(mount: HTMLElement): void {
   choices.setAttribute('role', 'radiogroup');
   choices.setAttribute('aria-label', 'Chat view');
   for (const [value, title, description] of [
-    ['compact', 'Compact', 'A working line you can expand. The final answer stays in view.'],
-    ['full', 'Full', 'Keep every step visible. Tool calls and thoughts stay collapsed until you expand them.'],
+    ['compact', 'Compact', 'Fits the most conversation. Each stretch of work is one line you can open.'],
+    ['full', 'Full', 'Shows every step while the agent works, with more space around the text.'],
   ] as const) {
     const label = el('label', 'settings-chat-view__choice');
     const input = el('input');

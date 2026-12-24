@@ -5,6 +5,10 @@ export interface ChatActivityCursor { messageSeq: number; executionId: string | 
 export interface ChatExecutionFailure {
   kind?: 'quota' | 'rate_limit' | 'unavailable'; outcome?: 'timeout'; quotaExceeded?: true; providerUnreachable?: true;
   status?: number; code?: string; resetAt?: number; retryAt?: number; providerId?: string; modelId?: string;
+  /** `code: 'model_not_offered'`: the one chat model the provider offers instead. */
+  offeredModelId?: string;
+  /** `code: 'context_too_small' | 'message_too_large'`: what one message needs, and the model's window. */
+  requiredTokens?: number; limitTokens?: number;
 }
 export interface ChatActivityProjection {
   agentPresentationRevision?: number;

@@ -78,7 +78,7 @@ function pause(ms, signal) {
 
 /** Every entry point takes branded runtime authority, never model-supplied authorship. */
 export function createChatTools({ repository, context, service, requests, validateCaller, capabilitiesContext,
-  beforeWait, coordinationLimits, feature = getAgentConversationsFeature, now = Date.now } = {}) {
+  beforeWait, coordinationLimits, sharing, feature = getAgentConversationsFeature, now = Date.now } = {}) {
   if (!repository || !context || !service || typeof validateCaller !== 'function') throw new TypeError('Chat tools require a canonical runtime and live caller validator');
   const reads = createChatToolReads(repository);
   function active(caller, signal) {
@@ -135,7 +135,7 @@ export function createChatTools({ repository, context, service, requests, valida
       const source = await context.resolveTarget(caller.chatId);
       active(caller, signal);
       const leadAssignment = source.chat.lead && (name === 'chat_create' || name === 'chat_send');
-      fields(args, leadAssignment ? [...argumentNames[name], 'requires_edits'] : argumentNames[name]);
+      fields(args, leadAssignment ? [...argumentNames[name], 'requires_edits', ...(name === 'chat_create' ? ['computer'] : [])] : argumentNames[name]);
       if (leadAssignment) {
         if (typeof args.requires_edits !== 'boolean') fail('Set requires_edits to true for any edits, false for checks or merges without edits');
         if (args.enable_worktree !== undefined || args.workspace_id !== undefined) fail('The Lead chooses requires_edits, not a checkout');
@@ -167,9 +167,19 @@ export function createChatTools({ repository, context, service, requests, valida
         if (!description) return undefined;
         return confirm(description.action, description.preview, description.preview.mode === 'steer' ? 'Steer another chat?' : title);
       };
+      if (['chat_read', 'chat_send', 'chat_wait', 'chat_stop', 'chat_answer'].includes(name) && sharing?.owns(source, args.chat_id)) {
+        if (name === 'chat_wait') integer('timeout_ms', args.timeout_ms, CHAT_WAIT_TIMEOUT_MS.default, CHAT_WAIT_TIMEOUT_MS.minimum, CHAT_WAIT_TIMEOUT_MS.maximum);
+        return sharing.execute(name, args, { caller, source, toolCallId, signal, confirm, active });
+      }
       if (name === 'chat_create') {
         if ((args.provider_id === undefined) !== (args.model_id === undefined)) fail('Specify both provider_id and model_id');
         if (args.report_back !== undefined && typeof args.report_back !== 'boolean') fail('report_back must be boolean');
+        if (args.computer !== undefined) {
+          text(args.title, 240); text(args.message, 24_000); text(args.computer, 120);
+          if (args.report_back !== undefined) fail('A chat on another computer always reports back');
+          if (!sharing) throw new ChatContractError('capability_unavailable', 'No other computer is connected');
+          return sharing.create(args, { caller, source, toolCallId, signal, confirm, active });
+        }
         const enableWorktree = leadAssignment ? args.requires_edits : args.enable_worktree;
         const input = { name: text(args.title, 240).trim(), clientRequestId: text(args.client_request_id ?? toolCallId, 256),
           reportBack: args.report_back === true,
@@ -231,6 +241,7 @@ export function createChatTools({ repository, context, service, requests, valida
         }
         const hasMore = visited < candidates.length;
         const cursor = { version: 1, projectId: source.scope.projectId, query, status: args.status ?? null, include, position };
+        if (args.cursor === undefined && sharing) chats.push(...sharing.listFor(source, { query, status: args.status }));
         return { chats, next_cursor: hasMore ? Buffer.from(JSON.stringify(cursor)).toString('base64url') : null, partial_scan: visited === 200 && hasMore };
       }
       if (name === 'chat_retry_worktree') {
@@ -435,7 +446,7 @@ export function installChatTools(runtime, options = {}) {
   const tools = createChatTools({ repository: runtime.repository, context: runtime.context, service: runtime.service, requests: runtime.requests,
     validateCaller: runtime.isExecutionCallerActive,
     beforeWait: input => runtime.beginChatWait?.(input),
-    coordinationLimits: () => runtime.causality?.limits,
+    coordinationLimits: () => runtime.causality?.limits, sharing: runtime.leadSharing,
     capabilitiesContext: async (caller, source) => ({
       inherited: await runtime.getSourceModelSelection?.(caller, source) ??
         runtime.repository.getExecution(caller.executionId)?.captured?.modelSelection ?? source.profile?.snapshot?.modelSelection ??

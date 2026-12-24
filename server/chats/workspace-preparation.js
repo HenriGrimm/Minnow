@@ -532,5 +532,18 @@ export function createChatWorkspacePreparation({ repository, context, enableWork
     changed(input.chatId);
     return { chat };
   }
-  return { capture, admit, prepare, read, chooseLocal, detachMissingWorktree, retry, stopRetry, applyChoice };
+  /** The Lead works from the project folder. A checkout the chat had stays on disk. */
+  function useProjectFolder(chatId) {
+    const chat = repository.getChat(chatId), state = chat.workspacePreparation ?? null;
+    if (!chat.worktreeRoot && !chat.worktreeEnabled && !chat.worktreeSetupRequired) return false;
+    assertIdle(chatId);
+    if (state) chooseLocal({ chatId, expectedIntentId: state.intent?.id ?? null });
+    else repository.atomic(() => {
+      db.prepare("UPDATE chats SET worktree_root='',git_branch='' WHERE id=?").run(chatId);
+      write(chatId, null, localFlags);
+    });
+    changed(chatId);
+    return true;
+  }
+  return { capture, admit, prepare, read, chooseLocal, useProjectFolder, detachMissingWorktree, retry, stopRetry, applyChoice };
 }

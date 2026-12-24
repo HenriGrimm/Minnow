@@ -244,6 +244,26 @@ describe('execution ownership and canonical transcript transactions', () => {
     }), code('ownership_conflict'));
   });
 
+  it('keeps the reply an interrupted execution was writing when it recovers', () => {
+    const { repository, advance } = setup(); repository.createChat(chat('child'));
+    const quiescence = { verified: true, source: 'process-replaced', checkedAt: 31001 };
+    const fence = running(repository);
+    repository.appendMessage('child', { role: 'user', content: 'Explain it' }, { fence, messageId: 'question' });
+    repository.savePartialReply(fence.executionId, 'Half an answer', { fence });
+    assert.throws(() => repository.savePartialReply(fence.executionId, 'Stale', { fence: { ...fence, epoch: fence.epoch + 1 } }), code('ownership_conflict'));
+    advance(30001);
+    repository.recoverExecution(fence.executionId, { fence, quiescence });
+    const messages = repository.readTranscript('child').messages;
+    assert.deepEqual(messages.map(row => [row.role, row.content]), [['user', 'Explain it'], ['assistant', 'Half an answer']]);
+
+    const next = repository.claimExecution({ chatId: 'child', executionId: 'next', ownerId: 'replacement' });
+    repository.savePartialReply('next', 'Dropped', { fence: next });
+    repository.savePartialReply('next', '', { fence: next });
+    advance(30001);
+    repository.recoverExecution('next', { fence: next, quiescence });
+    assert.equal(repository.readTranscript('child').messages.length, 2, 'a cleared partial adds nothing');
+  });
+
   it('appends and patches full-fidelity rows atomically with FTS, digest, revisions and stable identities', () => {
     const { repository, db } = setup(); repository.createChat(chat('child'));
     const fence = running(repository);

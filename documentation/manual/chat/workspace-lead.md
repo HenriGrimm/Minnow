@@ -14,6 +14,7 @@ The Lead manages issues, reviews repository changes and assigns implementation t
 - The Lead starts each editing task in its own worktree, even when only one chat is working. Checks, reviews and merges that need no separate edits run in Local. “Check and fix” gets a worktree because it may change files.
 - When a chat finishes, fails, stops or asks a question, the Lead gets a short update and replies with what happened. The update shows in the Lead transcript as a line per chat, such as “↳ Fix login · finished”. Select the title to open that chat.
 - The Lead row in the sidebar counts the Lead's chats that are working, finished or waiting for you. An orange count means a chat needs you.
+- The Lead keeps no todo list. Its tasks are in **Issues** and in the chats it starts, which can still keep their own lists.
 - If you reply while the Lead is processing an automatic update, your message waits for its own turn. You only need to send it once, even if you choose **Push now**.
 
 ## How teammates coordinate
@@ -37,6 +38,10 @@ You can also answer directly in the original chat or from **Needs you**. Only th
 - On your request, the Lead can commit selected tracked or staged files and merge a local branch into its own clean checkout. Open the repository root as the workspace. For a GitHub origin it can list and inspect pull requests, close one or squash-merge it. These changes need approval in **Manual** and **Auto**. The Lead has no general shell and cannot push or delete branches.
 - At **Auto**, starting a chat from a message you sent needs no extra approval: starting the Lead was your go-ahead. At **Manual**, each new chat asks first. Updates from its chats never start new work on their own.
 - The Lead starts with ten chat slots. Change the limit in composer settings. After twenty automatic updates without a message from you, updates pause and the top of the Lead says so; your next message picks them up again.
+
+## Choose the Lead
+
+Right-click any chat and choose **Make main lead**. It takes over the role and the chats the previous Lead started; the previous Lead becomes an ordinary chat and keeps its history. One Lead can also cover several computers: see [Use several computers](../extend/computers.md#use-one-lead-for-all-your-computers).
 
 ## Stop using the Lead
 

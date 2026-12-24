@@ -86,6 +86,22 @@ describe('turn failure card', () => {
     assert.match(node.querySelector('pre')?.textContent ?? '', /Something odd/);
   });
 
+  test('a second failure stays below its message when an unused request host was left higher up', () => {
+    const chat = failedChat();
+    const area = mountArea();
+    const requests = document.createElement('section');
+    requests.className = 'managed-chat-requests';
+    requests.hidden = true;
+    area.append(requests);
+    const later = document.createElement('div');
+    later.className = 'msg user';
+    area.append(later);
+    syncTurnFailureCard(chat, area);
+    assert.equal(area.lastElementChild, card(area), 'card is last');
+    syncTurnFailureCard(chat, area);
+    assert.equal(card(area)!.previousElementSibling, later);
+  });
+
   test('new work removes the card', () => {
     const chat = failedChat();
     const area = mountArea();

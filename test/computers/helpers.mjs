@@ -1,3 +1,5 @@
+import { createProductionChatRuntime, setProductionChatRuntimeFactory } from '../../server/chats/runtime.js';
+import { createChatTurnRegistry } from '../../server/chat-turns/middleware.js';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -5,11 +7,22 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freePort } from '../remote/helpers.mjs';
 
+/** The chat runtime, as the app starts it on first use. */
+export function useChatRuntime() {
+  setProductionChatRuntimeFactory(async () => {
+    const runtime = createProductionChatRuntime({ turns: createChatTurnRegistry({ generations: () => [] }) });
+    await runtime.start();
+    return runtime;
+  });
+}
+
 export async function startOtherComputer() {
   const home = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'minnow-other-')));
   const port = await freePort();
   const child = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./other-computer.mjs', import.meta.url))], {
-    env: { ...process.env, MINNOW_HOME: home, MINNOW_LAN_PORT: String(port), NODE_TEST_CONTEXT: '' },
+    env: { ...process.env, MINNOW_HOME: home, MINNOW_LAN_PORT: String(port),
+      MINNOW_TAILNET_BIN: fileURLToPath(new URL('../fixtures/remote/fake-tailnet-sidecar.mjs', import.meta.url)),
+      FAKE_TAILNET_DNS: '127.0.0.1', FAKE_TAILNET_PORT_FILE: path.join(home, 'fake-port'), NODE_TEST_CONTEXT: '' },
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
   });
   const waiting = new Map();

@@ -14,6 +14,8 @@ import { sendMessageWithTools } from '../../src/chat/messaging.ts';
 import { attachMessageActions, closeMessageActionsMenu } from '../../src/ui/message-actions.ts';
 import { readAgentConversationsCapability } from '../../src/config/agent-conversations-enabled.ts';
 import { startManagedChatBridge } from '../../src/chat/managed-chat-bridge.ts';
+import { refreshSkillCatalog } from '../../src/skills/client.ts';
+import { setLocalServerAvailable } from '../../src/tools/config.ts';
 import { syncComposerPinnedSkillFromActiveChat } from '../../src/ui/composer-pinned-skill.ts';
 
 const fetchBefore = globalThis.fetch;
@@ -56,6 +58,30 @@ test('an idle managed child admits text/files/images once through server ownersh
   assert.match(bodies[0].text, /\[image: view.png\]/);
   assert.equal(bodies[0].images[0].dataUrl, 'data:image/png;base64,YWJjZA==');
   assert.equal(bodies[0].provenance, undefined, 'server stamps authorship');
+});
+
+test('a /word that names no skill is sent as text, and a skill added since the catalog loaded still runs', async () => {
+  setup();
+  let skills: object[] = [];
+  const bodies: any[] = [];
+  globalThis.fetch = async (url, options) => {
+    if (String(url) === '/api/skills') return Response.json({ skills });
+    bodies.push(JSON.parse(String(options?.body)));
+    return Response.json({ receipt: { commandId: 'sent', chatId, state: 'running', revision: 1 } });
+  };
+  setLocalServerAvailable(true);
+  try {
+    await sendManagedChatAction(chatId, 'send', { text: 'Switch to docs. everyone else uses /docs' });
+    assert.equal(bodies[0].text, 'Switch to docs. everyone else uses /docs');
+    assert.equal(bodies[0].intent.skill, null);
+    skills = [{ id: 'docs', label: 'Docs', description: 'Docs', source: 'user' }];
+    await sendManagedChatAction(chatId, 'send', { text: '/docs tidy up' });
+    assert.equal(bodies[1].intent.skill.id, 'docs');
+    assert.equal(bodies[1].intent.skill.input, 'tidy up');
+  } finally {
+    setLocalServerAvailable(false);
+    await refreshSkillCatalog();
+  }
 });
 
 test('managed steering sends image-only content with stable image bytes across a lost acknowledgement', async () => {
@@ -453,6 +479,58 @@ test('editing from the message menu keeps the composer draft and attached file s
       text: input.value, message: `${input.value}\n\n<file name="saved.txt">\nfile contents\n</file>` });
     assert.equal(composer.value, 'Draft for a later turn');
   } finally { wrap.remove(); composer.remove(); }
+});
+
+test('a refused edit reopens the dialog with the typed text, and saves against the refreshed transcript', async () => {
+  const chat = setup();
+  chat.historyDigest = 'c'.repeat(64);
+  chat.history = [{ role: 'user', content: 'Original', messageId: 'saved-user' } as typeof chat.history[number]];
+  const wrap = document.createElement('div');
+  document.body.append(wrap);
+  attachMessageActions(wrap, { chatId, historyIndex: 0, turnKind: 'user' });
+  const bodies: any[] = [];
+  globalThis.fetch = async (_url, options) => {
+    const body = JSON.parse(String(options?.body));
+    bodies.push(body);
+    if (bodies.length === 1) return Response.json({ error: { code: 'ownership_conflict', message: 'Finish the current work first', retryable: false } }, { status: 409 });
+    return Response.json({ receipt: { ...body, chatId, commandId: 'new-command' },
+      frame: { chatId, hostId: 'minnow-server', history: { start: 0, length: 0, messages: [] } } });
+  };
+  const panel = () => document.querySelector<HTMLElement>('#appDialogPanel');
+  const field = () => panel()?.querySelector<HTMLTextAreaElement>('textarea');
+  const until = async (ready: () => unknown) => {
+    const deadline = Date.now() + 3000;
+    while (!ready() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.ok(ready());
+  };
+  try {
+    wrap.querySelector<HTMLButtonElement>('.message-actions__trigger')!.click();
+    [...wrap.querySelectorAll<HTMLButtonElement>('.message-actions__menu button')].find(button => button.textContent === 'Edit')!.click();
+    await until(field);
+    const first = field()!;
+    first.value = 'A long, carefully typed correction';
+    panel()!.querySelector<HTMLButtonElement>('[data-dialog-action="confirm"]')!.click();
+    await until(() => field() && field() !== first);
+    assert.equal(field()!.value, 'A long, carefully typed correction');
+    assert.match(panel()!.textContent ?? '', /Not saved: Finish the current work first\./);
+    chat.historyDigest = 'd'.repeat(64);
+    panel()!.querySelector<HTMLButtonElement>('[data-dialog-action="confirm"]')!.click();
+    await until(() => bodies.length === 2);
+    assert.equal(bodies[1].expectedHistoryDigest, 'd'.repeat(64));
+    assert.equal(bodies[1].text, 'A long, carefully typed correction');
+  } finally { wrap.remove(); }
+});
+
+test('a chat whose context a native agent holds does not offer to change its saved messages', () => {
+  const chat = setup();
+  chat.history = [{ role: 'user', content: 'Original', messageId: 'saved-user' } as typeof chat.history[number]];
+  chat.historyLocked = true;
+  const wrap = document.createElement('div');
+  document.body.append(wrap);
+  attachMessageActions(wrap, { chatId, historyIndex: 0, turnKind: 'user' });
+  wrap.querySelector<HTMLButtonElement>('.message-actions__trigger')!.click();
+  assert.deepEqual([...wrap.querySelectorAll('.message-actions__menu button')].map(button => button.textContent), ['Copy']);
+  wrap.remove();
 });
 
 

@@ -98,7 +98,8 @@ export interface ChatCommandService {
   compactHistory(caller: ChatCaller, input: { chatId: string; clientRequestId: string }): Promise<{ chatId: string; rowId: number;
     messageId: string; revision: number; replayed: boolean; status: string }>;
   rewriteHistory(caller: ChatCaller, input: { chatId: string; index: number; expectedHistoryDigest: string; clientRequestId: string } & (
-    { action: 'delete' | 'replay' } | { action: 'edit'; message: string; text: string }
+    { action: 'delete' } | { action: 'replay'; /** Follow a model switch made since the message was sent. */ currentModel?: true } |
+    { action: 'edit'; message: string; text: string }
   )): Promise<{ chatId: string; action: 'delete' | 'replay' | 'edit'; index: number; clientRequestId: string;
     revision: number; commandId: string | null; replayed: boolean }>;
   configure(caller: ChatCaller, input: {

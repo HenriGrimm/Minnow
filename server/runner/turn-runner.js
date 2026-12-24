@@ -135,6 +135,8 @@ import {
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 const MAX_CONTEXT_OVERFLOW_RETRIES = 2;
+/** Room a short first message and its per-turn context need on top of the instructions. */
+const SHORT_MESSAGE_TOKENS = 1024;
 /**
  * Replays of a round whose stream closed with no finish reason, prose or tool
  * call. Such a stream died mid-generation; its reasoning is not an answer.
@@ -1396,6 +1398,30 @@ function createTurnRunner(deps) {
         }
         return true;
       };
+      /**
+       * Set when the instructions, the tools and the newest message alone are too
+       * large for the window. Compaction and a new chat cannot help then, so the
+       * failure says how much is needed. `requestTokens`: the host's own count.
+       */
+      const contextShortfall = (requestTokens) => {
+        if (modelContextLimit == null) return null;
+        const newest = messages.findLastIndex((row) => row.role === "user" && !row.hiddenFromTranscript);
+        const system = messages.filter((row) => row.role === "system");
+        const smallest = messages.filter((row, index) => row.role === "system" || index === newest);
+        const room = Math.max(1, modelContextLimit - reservedTokens);
+        const calibrated = usesCodexCompaction ? null
+          : contextCalibratedMessageLimit(input.modelId, modelContextLimit, SAFETY_MARGIN, reservedTokens);
+        // Below 1 when this model's real token counts run above the estimate.
+        const density = calibrated ? Math.min(1, calibrated / room) : 1;
+        const needed = (rows) => Math.ceil(estimateApiMessagesTokens(rows) / density) + reservedTokens;
+        const required = requestTokens && smallest.length === messages.length ? requestTokens : needed(smallest);
+        if (required <= modelContextLimit) return null;
+        return {
+          code: needed(system) + SHORT_MESSAGE_TOKENS > modelContextLimit ? "context_too_small" : "message_too_large",
+          requiredTokens: required,
+          limitTokens: modelContextLimit
+        };
+      };
       const requestStructuredOutcome = async (repair) => {
         const finalMessages = cloneTurnMessages2(messages);
         if (repair) {
@@ -1648,6 +1674,7 @@ function createTurnRunner(deps) {
             toolTurns,
             messages,
             contextBudgetExhausted: true,
+            contextShortfall: contextShortfall(),
             budgetEvents,
             usage: usageSegments.length ? sumUsageSegments(usageSegments) : void 0,
             stats: statsSegments.length ? averageStatsSegments(statsSegments) : void 0
@@ -1826,6 +1853,15 @@ function createTurnRunner(deps) {
           }
         };
         emitRoundStart(body);
+        // A round that ends early keeps what it already streamed. Flushed here
+        // because the caller settles the turn as soon as the error gets out.
+        const keepPartialReply = (text) => {
+          const partial = text.trim();
+          if (partial) messages.push({ role: "assistant", content: partial });
+          emitProgress(void 0, true);
+          flushForcedEmit();
+          return partial;
+        };
         let turnResult;
         try {
           turnResult = await runSubTurnWithThinkingBudget();
@@ -1837,7 +1873,10 @@ function createTurnRunner(deps) {
             turnBudgetContinuationAttempts = 0;
             continue;
           }
-          if (isAbortLikeStreamError(streamErr, input.signal)) throw streamErr;
+          if (isAbortLikeStreamError(streamErr, input.signal)) {
+            keepPartialReply(streamingAssistant);
+            throw streamErr;
+          }
           const reason = errorText(streamErr);
           const maxOverflow = parseMaxTokensOverflow(reason);
           if (maxOverflow && overflowRetries < MAX_CONTEXT_OVERFLOW_RETRIES) {
@@ -1892,11 +1931,11 @@ function createTurnRunner(deps) {
           // "builder-no-report". Keep whatever this round already streamed so
           // the transcript survives, then let the error out: run-turn maps it to
           // `crashed` with the provider's reason attached.
-          const prose = streamingAssistant.trim();
-          if (prose) {
-            messages.push({ role: "assistant", content: prose });
+          const prose = keepPartialReply(streamingAssistant);
+          const shortfall = isContextOverflowText(reason) ? contextShortfall(parseContextOverflowNumbers(reason)?.requestTokens) : null;
+          if (shortfall && streamErr && typeof streamErr === "object") {
+            streamErr.failure = { ...streamErr.failure, ...shortfall };
           }
-          emitProgress(void 0, true);
           logSubAgentDebug("stream_error_round_failed", {
             reason,
             proseLen: prose.length,
@@ -2101,7 +2140,10 @@ function createTurnRunner(deps) {
           prose = await completionTextForTurn(turnResult, body, provider, sendCaps, generation);
           generation.throwIfAborted();
         } catch (error) {
-          if (!steer?.aborted || input.signal.aborted) throw error;
+          if (!steer?.aborted || input.signal.aborted) {
+            keepPartialReply(turnResult.fullText);
+            throw error;
+          }
           discardAttempt();
           continue;
         }
@@ -2169,6 +2211,7 @@ function createTurnRunner(deps) {
             toolTurns,
             messages,
             contextBudgetExhausted: true,
+            contextShortfall: contextShortfall(),
             budgetEvents,
             usage: usageSegments.length ? sumUsageSegments(usageSegments) : void 0,
             stats: statsSegments.length ? averageStatsSegments(statsSegments) : void 0

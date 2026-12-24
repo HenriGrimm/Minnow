@@ -122,6 +122,7 @@ test('linked chats use the main transcript appearance and active composer contex
   click('Chat'); await flush();
   const transcript = document.querySelector<HTMLElement>('.shared-chat-host__transcript')!;
   assert.equal(transcript.dataset.chatView, 'full');
+  transcript.querySelector<HTMLButtonElement>('.chat-work')!.click();
   assert.equal(transcript.querySelector('.chat-work')!.getAttribute('aria-expanded'), 'true');
   assert.equal(transcript.querySelector('.tool-call-msg')!.classList.contains('chat-work-hidden'), false);
   assert.equal(transcript.querySelector('.chat-turn-final strong')!.textContent, 'fixed');
@@ -178,7 +179,7 @@ test('streaming prose stays inside the shared work disclosure and settles into a
   registerStreamDomRemount(linked.id, row => { liveRow = row.bubble; setAssistantBubbleContent(row.bubble, delta, { streaming: true }); });
   click('Chat'); await flush();
   const transcript = document.querySelector<HTMLElement>('.shared-chat-host__transcript')!;
-  assert.equal(transcript.querySelector('.chat-work')!.getAttribute('aria-expanded'), 'true');
+  assert.equal(transcript.querySelector('.chat-work')!.getAttribute('aria-expanded'), 'false', 'Compact folds the live work');
   const live = transcript.querySelector<HTMLElement>('.msg.assistant:last-child')!;
   assert.equal(live.classList.contains('chat-work-hidden'), false);
   assert.equal(live.querySelector('strong')!.textContent, 'verification');

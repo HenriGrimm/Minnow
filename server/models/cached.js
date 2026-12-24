@@ -268,9 +268,10 @@ function addGgufFile(files, splitGroups, dir, name, rel, size) {
 
 /**
  * @param {string} base
+ * @param {{ recursive?: boolean }} [options] `recursive: false` reads only the files lying in `base`.
  * @returns {Promise<CachedGgufFile[]>}
  */
-async function collectGgufs(base) {
+async function collectGgufs(base, { recursive = true } = {}) {
   if (!safePath(base)) return [];
   const files = [];
   const splitGroups = new Map();
@@ -286,7 +287,7 @@ async function collectGgufs(base) {
       const full = path.join(dir, entry.name);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
-        if (safePath(full)) await walk(full);
+        if (recursive && safePath(full)) await walk(full);
         continue;
       }
       if (!entry.name.toLowerCase().endsWith('.gguf')) continue;
@@ -429,6 +430,53 @@ async function scanHfCache(cache, seen) {
   return out;
 }
 
+/** Record whether each model file has a projector of its own beside it. */
+function markOwnProjectors(files) {
+  const projectors = files.filter((file) => file.role === 'projector' && file.size_bytes > 0);
+  for (const file of files) {
+    if (file.role !== 'model') continue;
+    const dir = path.posix.dirname(file.rel_path);
+    const siblings = projectors.filter((p) => path.posix.dirname(p.rel_path) === dir);
+    file.has_projector = Boolean(matchingProjector(file.name, siblings.map((p) => p.name)));
+  }
+}
+
+/** The folder's own name, led by parent folders only when that name is already taken. */
+function unusedFolderRepoId(dir, seen) {
+  const parts = dir.split(/[\\/]+/).filter((part) => part && !part.includes(':'));
+  let repoId = parts.pop() ?? 'local';
+  while (seen.has(repoId) && parts.length) repoId = `${parts.pop()}/${repoId}`;
+  return repoId;
+}
+
+/**
+ * One row for the weights lying directly in a folder. They can be unrelated
+ * models, so a projector counts only for the model it is named after.
+ * @param {string} dir
+ * @param {Set<string>} seen
+ * @returns {Promise<CachedModelRow | null>}
+ */
+async function looseGgufRow(dir, seen) {
+  const files = await collectGgufs(dir, { recursive: false });
+  if (!files.some((file) => file.role === 'model')) return null;
+  const repoId = unusedFolderRepoId(dir, seen);
+  if (seen.has(repoId)) return null;
+  seen.add(repoId);
+  markOwnProjectors(files);
+  return {
+    repo_id: repoId,
+    size_bytes: files.reduce((total, file) => total + file.size_bytes, 0),
+    nb_files: files.reduce((total, file) => total + (file.parts ?? 1), 0),
+    has_incomplete: false,
+    path: dir,
+    is_local_dir: true,
+    is_diffusion: false,
+    is_gguf: true,
+    gguf_files: files,
+    status: 'local',
+  };
+}
+
 /**
  * @param {string} dirPath
  * @param {Set<string>} seen
@@ -446,6 +494,9 @@ async function scanCustomDir(dirPath, seen) {
   } catch {
     return out;
   }
+
+  // After the subfolders, so a new loose file never renames a model already listed.
+  const looseDirs = [expanded];
 
   for (const entry of entries) {
     if (
@@ -499,6 +550,7 @@ async function scanCustomDir(dirPath, seen) {
         modelRoots.push({ repoId: entry.name, modelRoot: publisherRoot });
       }
     }
+    if (nestedEmitted) looseDirs.push(publisherRoot);
 
     for (const { repoId, modelRoot } of modelRoots) {
       if (seen.has(repoId)) continue;
@@ -534,6 +586,11 @@ async function scanCustomDir(dirPath, seen) {
         status: 'local',
       });
     }
+  }
+
+  for (const dir of looseDirs) {
+    const row = await looseGgufRow(dir, seen);
+    if (row) out.push(row);
   }
 
   return out;
@@ -638,13 +695,7 @@ async function scanMinnowArtifacts(seen) {
   for (const [row, splitGroups] of splitsByRow) {
     row.gguf_files.push(...splitGroups.values());
     // A different quant directory in this repo may have its own projector.
-    const projectors = row.gguf_files.filter((file) => file.role === 'projector' && file.size_bytes > 0);
-    for (const file of row.gguf_files) {
-      if (file.role !== 'model') continue;
-      const dir = path.posix.dirname(file.rel_path);
-      const siblings = projectors.filter((p) => path.posix.dirname(p.rel_path) === dir);
-      file.has_projector = Boolean(matchingProjector(file.name, siblings.map((p) => p.name)));
-    }
+    markOwnProjectors(row.gguf_files);
   }
 
   return [...byRepo.values()];

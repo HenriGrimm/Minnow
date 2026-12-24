@@ -457,6 +457,7 @@ function prepareLeadAssignments(tools) {
       fn.description = 'Delegate a complete brief to a new chat. Minnow creates an isolated worktree for edits and uses Local otherwise.';
       delete properties.enable_worktree;
       delete properties.workspace_id;
+      properties.computer = { type: 'string', description: 'Name of another connected computer to run this chat on. Omit to use this computer. Your turn lists the computers you can use.' };
       fn.parameters.required = ['title', 'message', 'requires_edits'];
     } else {
       fn.description += ' Send edits only to a chat already in a worktree; otherwise start a new edit assignment with chat_create.';
@@ -654,7 +655,12 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   }
   tools = tools.filter(({ function: { name } }) => name === 'chat_answer' ? answering : leadNames.has(name) ? managing
     : policy.turnClamp !== 'lead' || !LEAD_HIDDEN.has(name) && (name !== 'chat_create' || isHumanTurn(command)));
-  if (chat.lead) prepareLeadAssignments(tools);
+  if (chat.lead) {
+    // The Lead tracks work in Issues and chats, on every turn it takes. Only its own
+    // list changes: turning the policy off would take todos from the chats it starts.
+    tools = tools.filter(tool => tool.function.name !== 'todo_write');
+    prepareLeadAssignments(tools);
+  }
   if (turn?.uiDesigner?.active) {
     tools = live.composer.applyUiDesignerToolFilter(tools, turn.uiDesigner)
       .filter(tool => !live.composer.assertUiDesignerToolAllowed(tool.function.name, turn.uiDesigner.mode));
@@ -670,7 +676,7 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   const catalog = createAgentCatalogContext({ adapters: options.modelAdapters, signal, workspacePath: scope.canonicalKey,
     request: { tools, stream: true, ...(parsed.value.providerId === AGENT_POOL_PROVIDER_ID
       ? { messages: history.map(row => projectUserContent(row, { vision: true })) } : {}) } });
-  const resolved = await resolveAgentModelSelection({ target: parsed.value }, catalog);
+  const resolved = await resolveAgentModelSelection({ target: parsed.value, unverifiedThinking: true }, catalog);
   const inspection = resolved.selection.providerId === AGENT_POOL_PROVIDER_ID ? null : await inspectAgentModel(resolved.selection, catalog);
   let sendCapabilities = resolved.sendCapabilities ?? inspection?.support?.sendCapabilities;
   const model = { providerId: resolved.selection.providerId, id: resolved.selection.modelId,

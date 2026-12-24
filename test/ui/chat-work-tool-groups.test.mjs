@@ -172,7 +172,8 @@ test('existing round batches combine with adjacent calls after completion withou
   const single = mount.querySelector(':scope > .tool-call-msg');
   assert.deepEqual(toolIds(originalBatch), ['a', 'b']);
   assert.equal(single.dataset.toolCallId, 'c');
-  originalBatch.open = true;
+  mount.querySelector('.chat-fold').click();
+  assert.equal(originalBatch.open, true, 'an open fold lists the calls of its groups');
   setStreaming(false, chat.id);
   installChatWorkView(mount, chat, () => false);
   assert.equal(groups()[0], originalBatch);

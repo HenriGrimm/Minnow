@@ -90,6 +90,56 @@ test('new files arrive where Git converts line endings and has no executable bit
   assert.equal(read(moved.path, 'a.txt'), 'one\r\nnow windows\r\n');
 });
 
+test('line endings, bytes and executable files survive a trip to a computer with Windows settings and back', async () => {
+  const { here, there } = clones('trip');
+  for (const clone of [here, there]) fs.rmSync(clone, { recursive: true });
+  const origin = path.join(root, 'trip', 'origin');
+  write(origin, 'tool.sh', '#!/bin/sh\n'); write(origin, 'dos.bat', 'rem\n'); write(origin, 'plain.txt', 'one\ntwo\n');
+  write(origin, '.gitattributes', '*.bat text eol=crlf\n*.txt text\n');
+  sh(origin, 'add', '-A'); sh(origin, 'commit', '-qm', 'more');
+  sh(root, 'clone', '-q', '-c', 'core.autocrlf=false', origin, here);
+  sh(root, 'clone', '-q', '-c', 'core.autocrlf=true', '-c', 'core.fileMode=false', origin, there);
+  assert.equal(read(there, 'plain.txt'), 'one\r\ntwo\r\n', 'Git converts there');
+
+  const files = {
+    'a.txt': 'mixed\r\nline\nends\r\n', 'crlf.txt': 'one\r\ntwo\r\n', 'new.txt': 'one\ntwo\n', 'odd.txt': 'x\r\ny\n', 'odd.bat': 'x\r\ny\n',
+    'run.sh': '#!/bin/sh\necho hi\n', 'staged.txt': 'staged\n', 'dir/né w.sh': '#!/bin/sh\n',
+  };
+  for (const [name, text] of Object.entries(files)) write(here, name, text);
+  for (const name of ['run.sh', 'dir/né w.sh', 'tool.sh']) fs.chmodSync(path.join(here, name), 0o755);
+  sh(here, 'add', 'staged.txt');
+  const before = status(here);
+  const same = dir => {
+    for (const [name, text] of Object.entries(files)) assert.equal(read(dir, name), text, name);
+    assert.equal(read(dir, 'plain.txt'), 'one\ntwo\n', 'files the chat did not touch arrive as committed');
+    assert.equal(read(dir, 'dos.bat'), 'rem\r\n', 'the project asks for these line endings');
+  };
+  const pc = await move(here, there, 'chat6');
+  same(pc.path);
+  assert.deepEqual(status(pc.path), before.filter(row => !row.includes('tool.sh')), 'Git ignores modes there');
+
+  // Windows has no executable bit at all.
+  for (const name of ['run.sh', 'dir/né w.sh', 'tool.sh']) fs.chmodSync(path.join(pc.path, name), 0o644);
+  sh(pc.path, 'add', 'run.sh');
+  const back = await move(pc.path, here, 'chat7');
+  same(back.path);
+  if (process.platform === 'win32') return;
+  for (const name of ['run.sh', 'dir/né w.sh', 'tool.sh']) assert.ok(fs.statSync(path.join(back.path, name)).mode & 0o100, name);
+  assert.equal(fs.statSync(path.join(back.path, 'new.txt')).mode & 0o100, 0);
+});
+
+test('Windows line endings that only come from the checkout do not travel', async () => {
+  const { here, there } = clones('checkout');
+  fs.rmSync(there, { recursive: true });
+  sh(root, 'clone', '-q', '-c', 'core.autocrlf=true', path.join(root, 'checkout', 'origin'), there);
+  write(there, 'a.txt', 'one\r\ntwo\r\n'); write(there, 'new.txt', 'mine\r\n');
+  const moved = await move(there, here, 'chat8');
+  assert.equal(read(moved.path, 'a.txt'), 'one\ntwo\n');
+  assert.equal(read(moved.path, 'b.txt'), 'bee\n');
+  assert.equal(read(moved.path, 'new.txt'), 'mine\r\n', 'a new file is as it was written');
+  assert.equal(sh(moved.path, 'diff', '--stat').includes('1 insertion(+)'), true);
+});
+
 test('a copy that does not match what was sent is undone', async () => {
   const { here, there } = clones('bad');
   write(here, 'a.txt', 'changed\n');

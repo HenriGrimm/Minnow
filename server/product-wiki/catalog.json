@@ -97,11 +97,12 @@
         "Check context during a turn",
         "Ask for a chart or diagram",
         "See what the agent checked",
+        "Follow the work and review the edits",
         "Recover after a failed turn",
         "Return to earlier work"
       ],
       "section": "Chat",
-      "hash": "d421bf516cd7d7f5d3a1b4dcdc3f4735e3467fc53625947ccde1da9dbaca000f"
+      "hash": "e74fb88a9368dff108aa54b84713b34f6863c6750901eae7d668120a400edce4"
     },
     {
       "path": "documentation/manual/chat/persistent-agent-chats.md",
@@ -113,7 +114,7 @@
         "Recover and clean up"
       ],
       "section": "Chat",
-      "hash": "075110d22f77bc3cbc0b378ac38247848fe3ff14346554f9edf7b99a99dd3302"
+      "hash": "b829020248e9d03fefbc064d9199acfc51567d492552f921fd22812d5e76c2db"
     },
     {
       "path": "documentation/manual/chat/skills-and-commands.md",
@@ -185,7 +186,7 @@
         "Usage and cost"
       ],
       "section": "Apps",
-      "hash": "8d8dba9044dd7f41e8d0cb13755bab156b1c77be779ae54a79ef2e90e539dfce"
+      "hash": "ccfbc56fb6313cf7444eb49d75e5aa642a550965e384add64d0f8277ebae6cbc"
     },
     {
       "path": "documentation/manual/apps/issues.md",
@@ -446,7 +447,7 @@
         "Limits"
       ],
       "section": "Core concepts",
-      "hash": "e4a4d08d455c5e598d79fa530a95b785111b230057548ec1c699faebe3a00241"
+      "hash": "ba25e71de83ce35dfb958bd654f11361b8b4610db256b435b50e2c3cbd5476fe"
     },
     {
       "path": "documentation/manual/chat/screen-recordings.md",
@@ -472,10 +473,11 @@
         "How teammates coordinate",
         "Answer questions and approvals",
         "What the Lead can do",
+        "Choose the Lead",
         "Stop using the Lead"
       ],
       "section": "Chat",
-      "hash": "810eb1d4598f21a983f75451fbead9fa9c1429d17d48cef4854d096d063c5b0f"
+      "hash": "75c38496a5b4f294836969d59798c003c41ef6a1b281d89f72d4be7b2df44a4f"
     },
     {
       "path": "documentation/manual/extend/computers.md",
@@ -485,11 +487,12 @@
         "Connect two computers",
         "See and start chats",
         "Continue a chat on another computer",
+        "Use one Lead for all your computers",
         "Run Minnow on a server",
         "Remove a computer"
       ],
       "section": "Extend Minnow",
-      "hash": "ff41cb47307d2706c36da18e432234a0ff4bda96147a410b1f8c6a59cdcecc03"
+      "hash": "e9fb63c51d3be5ae936ccb89806e4dbb90ad989a0f2011bd4656a74130c05df9"
     }
   ]
 }

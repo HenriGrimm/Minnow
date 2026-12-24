@@ -5,9 +5,9 @@ import { randomUUID } from '../lib/random-id';
 import { getViewWorkspacePath } from '../state/view-workspace';
 import { sha256Hex } from '../lib/sha256-hex';
 import { adoptManagedChatConfiguration, adoptManagedChatPresentation, applySharedChatFrame, canArmSkillGoal, findChatById, setActiveGoal, touchChat, scheduleSaveSessions } from '../state/sessions';
-import { parseSlashCommand, formatHistoryWithSkillTag } from '../skills/parse-slash';
+import { formatHistoryWithSkillTag } from '../skills/parse-slash';
 import { resolveTurnSkill, normalizeCavemanUserText } from '../skills/pinned-skill';
-import { getSkillCatalog } from '../skills/client';
+import { getSkillCatalog, parseSkillInvocation } from '../skills/client';
 import { isSkillEnabled } from '../skills/config';
 import { CAVEMAN_SKILL_ID, isCavemanIntensity } from '../skills/caveman-client';
 import { syncComposerPinnedSkillFromActiveChat } from '../ui/composer-pinned-skill';
@@ -115,7 +115,7 @@ export interface ManagedChatReceipt {
   held?: boolean; assistantFinal?: string; error?: { message?: string } | null;
 }
 
-export type ManagedHistoryAction = { action: 'delete' | 'replay' } | { action: 'edit'; message: string; text: string };
+export type ManagedHistoryAction = { action: 'delete' } | { action: 'replay'; currentModel?: true } | { action: 'edit'; message: string; text: string };
 
 export async function rewriteManagedChatHistory(chatId: string, index: number, expectedHistoryDigest: string, action: ManagedHistoryAction): Promise<void> {
   const payload = { index, expectedHistoryDigest, ...action };
@@ -248,7 +248,7 @@ export async function sendManagedChatAction(chatId: string, action: RemoteChatAc
       if (usesCliReasoningFavorite(chat.providerId)) await waitForModelReasoningDefaultsSave();
       let selectedIntent = data.intent;
       if (!selectedIntent) {
-        const slash = parseSlashCommand(data.text ?? '');
+        const slash = await parseSkillInvocation(data.text ?? '');
         if (slash.skillId && !isSkillEnabled(slash.skillId)) throw new Error(`Skill "${slash.skillId}" is disabled in Settings`);
         directSkill = resolveTurnSkill({ slashSkillId: slash.skillId, userText: slash.userText, pinned: chat.pinnedSkill, isSkillEnabled });
         const userText = normalizeCavemanUserText(directSkill.skillId, slash.skillId, slash.userText);

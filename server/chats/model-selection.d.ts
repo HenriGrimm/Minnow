@@ -34,6 +34,8 @@ export interface ModelOptionSupport {
 }
 export interface AgentModelSelectionInput {
   resolveCliDefaults?: boolean;
+  /** A person chose the options: accept on/off for a model whose reasoning support is unknown. */
+  unverifiedThinking?: boolean;
   target?: ModelSelection;
   typeConfig?: { enabled?: boolean; providerId?: string; modelId?: string; options?: ModelOptions; reasoningEffort?: string; thinkingMode?: 'inherit' | 'on' | 'off'; thinkingBudgetTokens?: number | null };
   defaultModel?: ModelSelection | null;
@@ -51,7 +53,7 @@ export interface ResolvedAgentModelSelection {
 export function createAgentModelAdapters(overrides?: Partial<AgentModelAdapters>): AgentModelAdapters;
 export function createAgentCatalogContext(context?: AgentCatalogContext): any;
 export function modelOptionSupport(model: any, providerCapabilities?: any, provider?: any): ModelOptionSupport;
-export function assertSupportedModelOptions(options: ModelOptions | undefined, support: ModelOptionSupport): ModelOptions;
+export function assertSupportedModelOptions(options: ModelOptions | undefined, support: ModelOptionSupport, context?: { unverifiedThinking?: boolean }): ModelOptions;
 export function libraryCatalogModels(rows: any[]): any[];
 export function inspectAgentModel(selection: ModelSelection, context?: AgentCatalogContext): Promise<any>;
 export function inspectAgentPool(selection: ModelSelection, context?: AgentCatalogContext): Promise<any>;

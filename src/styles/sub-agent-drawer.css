@@ -10,7 +10,7 @@
 .sub-agent-card {
   /* Standalone mounts use the same centered reading column as `.chat-thread`. */
   align-self: center;
-  max-width: min(var(--chat-msg-max), 100%);
+  max-width: var(--chat-reading-width, min(var(--chat-msg-max), 100%));
   width: 100%;
   margin: 0;
   box-sizing: border-box;
@@ -24,146 +24,75 @@
 }
 
 /*
- * Persistent agents: a compact card per agent. The row keeps timeline step padding;
- * the panel inside it is the visible box, so the two never fight.
+ * Persistent agents: one row each, provider mark · name · what it is doing · time.
+ * Same-turn agents sit under one line that counts them. Compact keeps a row to one
+ * line; Full puts the activity under the name.
  */
-.sub-agent-card--persistent { cursor: default; }
-.sub-agent-card__panel {
-  position: relative;
+.sub-agent-card--persistent { cursor: default; animation: none; font-size: var(--mn-type-base); line-height: 20px; }
+.agent-row__link,
+.sub-agent-group__summary {
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  max-width: 380px;
-  flex: 1;
+  align-items: center;
   box-sizing: border-box;
-  padding: 10px 12px;
-  overflow: hidden;
-  border: 1px solid var(--mn-border);
-  border-radius: var(--radius-md);
-  background: var(--mn-bg);
-  transition: border-color var(--duration-fast) var(--ease-out);
-}
-.sub-agent-card--persistent[data-status='failed'] .sub-agent-card__panel { border-color: color-mix(in srgb, var(--mn-danger) 45%, var(--mn-border)); }
-.sub-agent-card--persistent .sub-agent-card__body {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
-  margin: 0;
-  padding: 0;
-  color: inherit;
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+  padding: 0 8px;
+  border-radius: 7px;
+  color: var(--mn-fg);
   text-decoration: none;
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease-out);
 }
-.sub-agent-card--persistent .sub-agent-card__body:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 3px; }
-.sub-agent-card.sub-agent-card--persistent .sub-agent-card__mark.agent-mark { --agent-mark-size: 28px; min-height: 0; color: var(--mn-fg); }
-.sub-agent-card__heading { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.sub-agent-card--persistent .sub-agent-card__task { color: var(--mn-fg); font-size: 13px; font-weight: 500; }
-.sub-agent-card--persistent .sub-agent-card__type { color: var(--mn-fg-subtle); font-family: var(--font-mono); font-size: 10.5px; font-weight: 400; }
-.sub-agent-card--persistent .sub-agent-card__meta { font-family: var(--font-mono); font-size: 11px; line-height: 18px; }
-.sub-agent-card__selection { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--mn-fg-subtle); font-size: 11px; }
-.sub-agent-card__options { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); }
-.sub-agent-card__options:empty { display: none; }
-.sub-agent-card__progress { color: var(--mn-fg-muted); font-size: 12px; }
-.sub-agent-card__clock { font-variant-numeric: tabular-nums; }
-.sub-agent-card__clock:not(:empty)::before { content: ' · '; }
-.sub-agent-card--active .sub-agent-card__clock { color: var(--mn-accent-ink, var(--mn-accent)); }
+.agent-row__link { gap: 12px; min-height: 28px; }
+.agent-row__link:focus-visible,
+.sub-agent-group__summary:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: -1px; }
+.agent-row__mark.agent-mark { --agent-mark-size: 20px; --agent-mark-ring: var(--chat-surface); border-radius: 6px; }
+.agent-row__mark.agent-mark .agent-mark__badge { width: 11px; height: 11px; }
+.agent-row__mark.agent-mark[data-state='done'] .agent-mark__badge { background: var(--agent-mark-ring); color: var(--mn-fg-muted); }
+.agent-row__mark.agent-mark[data-state='failed'] .agent-mark__badge { background: var(--agent-mark-ring); color: var(--mn-danger-ink, var(--mn-danger)); }
+.agent-row__text { display: flex; flex: 1; align-items: baseline; gap: 10px; min-width: 0; }
+.agent-row__name { flex: 0 1 auto; max-width: 60%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-row__line { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mn-fg-muted); font-size: 13px; }
+.sub-agent-card[data-tone='danger'] .agent-row__line { color: var(--mn-danger-ink, var(--mn-danger)); }
+.sub-agent-card[data-tone='warning'] .agent-row__line { color: var(--mn-warning-ink, var(--mn-warning)); }
+.agent-row__time,
+.sub-agent-group__clock { flex: none; color: var(--mn-fg-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.agent-row__chevron,
+.sub-agent-group__chevron { flex: none; margin-left: -3px; color: var(--mn-fg-subtle); }
 
-/* Live activity: the current step (shimmer from .agent-shimmer). */
-.sub-agent-card__activity {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  color: var(--mn-fg-muted);
-}
-.sub-agent-card__activity[hidden] { display: none; }
-
-/* Files this agent changed: name and line counts, three then +N more. */
-.sub-agent-card__files { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.sub-agent-card__files[hidden] { display: none; }
-.sub-agent-card__file {
-  display: inline-flex;
-  gap: 4px;
-  max-width: 100%;
-  padding: 1px 6px;
-  box-sizing: border-box;
-  border-radius: var(--radius-sm);
-  background: var(--chat-raise, var(--mn-surface-1));
-  color: var(--mn-fg-muted);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 18px;
-  animation: fadeUp 0.25s var(--ease-out) both;
-}
-.sub-agent-card__file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sub-agent-card__file-add { color: var(--mn-success); font-variant-numeric: tabular-nums; }
-.sub-agent-card__file-del { color: var(--mn-danger-ink, var(--mn-danger)); font-variant-numeric: tabular-nums; }
-.sub-agent-card__file--more { color: var(--mn-fg-subtle); }
-.sub-agent-card__result { padding-top: 8px; border-top: 1px solid var(--mn-border); color: var(--mn-fg-muted); }
-.sub-agent-card__result summary {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  list-style: none;
-  color: var(--mn-fg);
-  font-size: 12.5px;
-  line-height: 1.45;
-  cursor: pointer;
-}
-.sub-agent-card__result summary::-webkit-details-marker { display: none; }
-.sub-agent-card__result[open] summary { display: block; }
-.sub-agent-card__result pre { max-height: 240px; margin: 6px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; line-height: 1.5; }
-
-/* Working: an indeterminate sweep along the card's bottom edge. */
-.sub-agent-card--persistent.sub-agent-card--active .sub-agent-card__panel::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  width: 40%;
-  height: 2px;
-  background: var(--mn-accent);
-  animation: sub-agent-card-working 1.6s ease-in-out infinite;
-}
-/* Settling in view: one outline pulse, then the result fades in. */
-.sub-agent-card--settled .sub-agent-card__panel { animation: sub-agent-card-settled 0.9s var(--ease-out); }
-.sub-agent-card--settled[data-status='failed'] .sub-agent-card__panel { --sub-agent-settle: var(--mn-danger); }
-.sub-agent-card--settled .sub-agent-card__result { animation: fadeUp 0.3s var(--ease-out) both; }
-@keyframes sub-agent-card-working {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(250%); }
-}
-@keyframes sub-agent-card-settled {
-  from {
-    border-color: var(--sub-agent-settle, var(--mn-success));
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--sub-agent-settle, var(--mn-success)) 40%, transparent);
-  }
-  to { box-shadow: 0 0 0 6px transparent; }
-}
-
-/* Same-turn agents: unboxed header (provider stack · tally), then a grid of cards. */
-.sub-agent-group { align-self: center; width: 100%; max-width: min(var(--chat-msg-max), 100%); }
-.sub-agent-group__summary { display: flex; align-items: center; gap: 10px; padding: 6px 0; list-style: none; color: var(--mn-fg-muted); font-size: 12px; cursor: pointer; }
+.sub-agent-group { align-self: center; width: 100%; max-width: var(--chat-reading-width, min(var(--chat-msg-max), 100%)); font-family: var(--font-ui); font-size: var(--mn-type-base); line-height: 20px; }
+.sub-agent-group__summary { gap: 9px; min-height: 26px; list-style: none; }
 .sub-agent-group__summary::-webkit-details-marker { display: none; }
-.sub-agent-group__label { min-width: 0; font-variant-numeric: tabular-nums; }
-.sub-agent-group[data-live='true'] .sub-agent-group__label { color: var(--mn-fg); }
-.sub-agent-group__chevron { color: var(--mn-fg-subtle); transition: transform var(--duration-fast) var(--ease-out); }
+.sub-agent-group__summary .agent-mark-stack { gap: 3px; }
+.sub-agent-group__summary .agent-mark--stacked { margin: 0; border-radius: 6px; box-shadow: none; }
+.sub-agent-group__icon { flex: none; --mn-icon-size: 15px; color: var(--mn-fg-subtle); }
+.sub-agent-group:not([open]) .sub-agent-group__icon,
+.sub-agent-group[open] > .sub-agent-group__summary .agent-mark-stack { display: none; }
+.sub-agent-group__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sub-agent-group__title { font-weight: 500; }
+.sub-agent-group__count { margin-left: 4px; color: var(--mn-fg-muted); }
+.sub-agent-group__count[data-tone='accent'] { color: var(--mn-accent-ink, var(--mn-accent)); }
+.sub-agent-group__count[data-tone='warning'] { color: var(--mn-warning-ink, var(--mn-warning)); }
+.sub-agent-group__count[data-tone='danger'] { color: var(--mn-danger-ink, var(--mn-danger)); }
+.sub-agent-group__chevron { transition: transform var(--duration-fast) var(--ease-out); }
 .sub-agent-group[open] .sub-agent-group__chevron { transform: rotate(90deg); }
-.sub-agent-group__body { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); grid-auto-rows: 1fr; gap: 8px; padding-top: 4px; }
-.sub-agent-group__body .sub-agent-card__panel { max-width: none; }
-.sub-agent-group__body > .sub-agent-card {
-  align-self: stretch;
-  display: flex;
-  min-width: 0;
-}
-.sub-agent-group__body > .sub-agent-card > .sub-agent-card__panel { width: 100%; }
-.sub-agent-group__summary:focus-visible,
-.sub-agent-card__result summary:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
+.sub-agent-group__body { padding: 1px 0 2px 24px; }
+/* Times line up with the group's own; the row's arrow would repeat on every line. */
+.sub-agent-group__body .agent-row__chevron { visibility: hidden; margin-left: -6px; }
 
-.agent-chat-context { align-self: center; width: 100%; max-width: min(var(--chat-msg-max), 100%); margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--mn-border); font-size: 12px; color: var(--mn-fg-muted); }
+.chat-thread[data-chat-view='full'] .sub-agent-group__summary { min-height: 32px; }
+.chat-thread[data-chat-view='full'] .agent-row__link { align-items: flex-start; padding-block: 5px; }
+.chat-thread[data-chat-view='full'] .agent-row__text { flex-direction: column; align-items: stretch; gap: 0; }
+.chat-thread[data-chat-view='full'] .agent-row__name { max-width: 100%; }
+.chat-thread[data-chat-view='full'] .agent-row__line { flex: none; }
+.chat-thread[data-chat-view='full'] .agent-row__chevron { margin-top: 3px; }
+
+@media (hover: hover) and (pointer: fine) {
+  .agent-row__link:hover,
+  .sub-agent-group__summary:hover { background: var(--chat-raise, var(--mn-surface-1)); }
+}
+
+.agent-chat-context { align-self: center; width: 100%; max-width: var(--chat-reading-width, min(var(--chat-msg-max), 100%)); margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--mn-border); font-size: 12px; color: var(--mn-fg-muted); }
 .agent-chat-context__heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-weight: 500; color: var(--mn-fg); }
 .agent-chat-context a,
 .agent-message a { color: var(--mn-accent-ink); }
@@ -172,7 +101,7 @@
 .agent-chat-context__policy,
 .agent-chat-context__model-hint { margin: 5px 0 0; font-size: 11px; line-height: 1.5; }
 .agent-chat-context__controls:empty { display: none; }
-.managed-chat-requests { align-self: center; width: 100%; max-width: min(var(--chat-msg-max), 100%); margin-bottom: 12px; font-family: var(--font-ui); font-size: 12px; color: var(--mn-fg); }
+.managed-chat-requests { align-self: center; width: 100%; max-width: var(--chat-reading-width, min(var(--chat-msg-max), 100%)); margin-bottom: 12px; font-family: var(--font-ui); font-size: 12px; color: var(--mn-fg); }
 .managed-chat-requests--docked {
   flex: none;
   box-sizing: border-box;
@@ -218,7 +147,7 @@
 .managed-chat-request__grant-note code { font-family: var(--font-mono); }
 .managed-chat-request__feedback { box-sizing: border-box; width: 100%; margin-top: 6px; padding: 5px 8px; border: 1px solid var(--mn-border); border-radius: var(--radius-sm); background: var(--mn-bg); color: var(--mn-fg); font: inherit; }
 
-.agent-message { align-self: center; width: 100%; max-width: min(var(--chat-msg-max), 100%); font-size: 12px; }
+.agent-message { align-self: center; width: 100%; max-width: var(--chat-reading-width, min(var(--chat-msg-max), 100%)); font-size: 12px; }
 .agent-message > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; padding: 7px 0; cursor: pointer; color: var(--mn-fg-muted); }
 .agent-message > summary::before { content: '▸'; }
 .agent-message[open] > summary::before { content: '▾'; }
@@ -231,9 +160,8 @@
 .agent-message__task-link { margin-top: 8px; padding: 5px 8px; border: 1px solid var(--mn-border); border-radius: var(--radius-sm); background: transparent; color: var(--mn-fg); font: inherit; cursor: pointer; }
 .agent-message__task-link:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); outline-offset: 2px; }
 @media (pointer: coarse) {
-  .sub-agent-card--persistent .sub-agent-card__body,
+  .agent-row__link,
   .sub-agent-group__summary,
-  .sub-agent-card__result summary,
   .agent-message > summary,
   .agent-chat-context a { min-height: 44px; }
 }
@@ -260,9 +188,6 @@
   .sub-agent-card:hover .sub-agent-card__body {
     background: var(--chat-raise, var(--mn-surface-1));
   }
-
-  .sub-agent-card--persistent:hover .sub-agent-card__body { background: none; }
-  .sub-agent-card--persistent:hover .sub-agent-card__panel { border-color: var(--mn-border-strong); }
 }
 
 /* Inline (non-persistent) cards: a small provider mark in the step's icon slot. */
@@ -369,19 +294,11 @@
   .sub-agent-card,
   .sub-agent-card__body,
   .sub-agent-card__chevron,
-  .sub-agent-card__panel,
-  .sub-agent-card__result,
-  .sub-agent-card__file,
+  .agent-row__link,
+  .sub-agent-group__summary,
   .sub-agent-group__chevron {
     animation: none;
     transition: none;
-  }
-
-
-  .sub-agent-card--persistent.sub-agent-card--active .sub-agent-card__panel::after {
-    animation: none;
-    width: 100%;
-    opacity: 0.5;
   }
 }
 
@@ -404,31 +321,6 @@
     grid-row: 3;
   }
 }
-
-/* Persistent card headers keep the title readable instead of squeezing it
- * between the provider mark and a single-line status. Also overrides the narrow
- * inline-card layout above, whose task is a direct grid child. */
-.sub-agent-card--persistent .sub-agent-card__body { grid-template-columns: auto minmax(0, 1fr); }
-.sub-agent-card--persistent .sub-agent-card__task,
-.sub-agent-card--persistent .sub-agent-card__type {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.sub-agent-card--persistent .sub-agent-card__task {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-.sub-agent-card--persistent .sub-agent-card__meta {
-  grid-column: 2;
-  justify-self: start;
-  white-space: normal;
-}
-.sub-agent-card__selection { flex-wrap: wrap; }
-.sub-agent-card__options { white-space: normal; overflow-wrap: anywhere; }
-.sub-agent-card__selection .agent-model-chip { height: auto; min-height: 20px; }
-.sub-agent-card__selection .agent-model-chip__label { white-space: normal; overflow-wrap: anywhere; }
-.sub-agent-card__result { margin-top: auto; }
 
 /* Conversation inspector, sized to the chat column rather than the viewport. */
 .sub-agent-overlay {

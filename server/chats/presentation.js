@@ -6,11 +6,11 @@ const terminal = new Set(['completed', 'failed', 'stopped', 'settled', 'cancelle
 const fields = ['name', 'groupId', 'pinnedAt', 'archivedAt', 'composerDraft', 'workspacePath', 'worktreeRoot', 'worktreeEnabled', 'providerId', 'modelId', 'modeId',
   'updatedAt', 'lastMessageAt', 'sidebarActivityAt', 'messageCount', 'lastStats', 'modelInfo', 'reasoningEffort',
   'agentConversation', 'agentTypeId', 'chatCommandVersion', 'explicitOrdinaryRoot', 'profileReference', 'todos', 'todosUpdatedAt',
-  'gitBranch', 'chatWorktreeManaged', 'worktreeSetupRequired', 'workspacePreparation', 'lead', 'startedByLead', 'movedTo'];
+  'gitBranch', 'chatWorktreeManaged', 'worktreeSetupRequired', 'workspacePreparation', 'lead', 'startedByLead', 'leadElsewhere', 'movedTo'];
 const summaryFields = ['name', 'workspacePath', 'worktreeRoot', 'modelId', 'providerId', 'modeId', 'messageCount',
   'lastMessageAt', 'sidebarActivityAt', 'updatedAt', 'agentConversation', 'agentTypeId', 'chatCommandVersion', 'explicitOrdinaryRoot', 'agentExecution',
   'agentPendingCommand', 'agentRequestSummary', 'agentActivityCursor', 'agentPresentationRevision', 'agentTitleCandidate', 'unread', 'turnError',
-  'worktreeEnabled', 'workspacePreparation', 'worktreeSetupRequired', 'gitBranch', 'chatWorktreeManaged', 'lead', 'startedByLead', 'movedTo'];
+  'worktreeEnabled', 'workspacePreparation', 'worktreeSetupRequired', 'gitBranch', 'chatWorktreeManaged', 'lead', 'startedByLead', 'leadElsewhere', 'movedTo'];
 
 /** Bounded view state only. SQLite remains the transcript and command authority. */
 export function createChatPresentation({ repository, needsManualRecovery, now = Date.now, flushMs = 40 } = {}) {
@@ -42,6 +42,7 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
         lastDelta: state.text, lastThinking: state.thinking, toolCallCount: state.toolCount,
         phase: state.phase, currentTool: state.tool,
         ...(state.contextUsage && { contextUsage: state.contextUsage }),
+        ...(state.promptProgress && !state.text && !state.thinking && !state.tool && { promptProgress: state.promptProgress }),
         ...(state.toolProgress && { toolProgress: state.toolProgress }),
         ...(state.phase === 'waiting_for_capacity' && state.capacity && { capacity: state.capacity }),
       } : null };
@@ -84,6 +85,7 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
     result.fields = output;
     if (history) {
       output.historyDigest = chat.historyDigest;
+      output.historyLocked = repository.isHistoryLocked(chatId) || null;
       output.historyRewriteRevision = chat.historyRewrite?.revision ?? 0;
       const tail = repository.readTranscriptTail(chatId, 20);
       const length = chat.messageCount;
@@ -145,9 +147,11 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
       if (event.type === 'round_start' || event.type === 'response_restart') {
         state.activeTools.clear();
         state.contextUsage = null;
+        state.promptProgress = null;
         Object.assign(state, { text: '', thinking: '', phase: 'generating', tool: null, toolProgress: null, toolCount: 0, roundOpen: true });
-      } else if (event.type === 'stream_meta' && event.contextUsage) {
-        state.contextUsage = event.contextUsage;
+      } else if (event.type === 'stream_meta' && (event.contextUsage || event.runtime?.prompt_progress)) {
+        if (event.contextUsage) state.contextUsage = event.contextUsage;
+        state.promptProgress = event.runtime?.prompt_progress ?? state.promptProgress;
       } else if (event.type === 'delta') state.text = event.text;
       else if (event.type === 'thinking') state.thinking = event.text;
       else if (event.type === 'phase') { state.phase = event.phase; state.capacity = event.phase === 'waiting_for_capacity' ? event.capacity ?? null : null; }

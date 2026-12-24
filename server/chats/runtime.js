@@ -9,6 +9,7 @@ import { createChatHostCapabilities } from './host-capabilities.js';
 import { prepareChatExecution, resolveChatPolicyInput, captureChatProfile, captureChatTurnIntent } from './preparation.js';
 import { createChatTaskDelivery } from './task-delivery.js';
 import { createLeadStore, createLeadDelivery, leadWatchAuthority, leadSiblingAuthority, assertLeadCanStartWork, withoutLeadClamp } from './lead.js';
+import { createLeadSharing } from './lead-sharing.js';
 import { createChatCausality } from './causality.js';
 import { createChatQuestionRecovery } from './question-recovery.js';
 import { createChatCheckpointCoordinator } from './checkpoints.js';
@@ -34,6 +35,7 @@ import { createChatPolicy, intersectChatPolicies, assertChatToolAllowed, chatFil
 import { getChatPermissionGrants } from './permission-grants.js';
 import { assertCallerCanTarget, assertExecutionCaller, createChatCaller } from './caller.js';
 import { ChatContractError } from './contracts.js';
+import { leadHost as connectedComputers, startLeadExchange } from '../computers/lead-exchange.js';
 import { listGenerationStates } from '../generations/store.js';
 
 const normalStatuses = ['running', 'loading_model'];
@@ -59,8 +61,9 @@ export function getProductionChatRuntime() {
 /** One production command service and host, shared by every transport. */
 export function createProductionChatRuntime({ turns, stopExternalOwner, repository = createChatRepository(),
   preparationAdapters, modelAdapters, prepare = prepareChatExecution, createRunnerDeps = createChatRunnerDeps,
-  generations = listGenerationStates, enableChatWorktree, now = Date.now } = {}) {
-  let ready = false, taskAdapter, taskDelivery, causality, questionRecovery, leadDelivery;
+  generations = listGenerationStates, enableChatWorktree, now = Date.now,
+  leadHost = connectedComputers } = {}) {
+  let ready = false, taskAdapter, taskDelivery, causality, questionRecovery, leadDelivery, leadExchange;
   const leads = createLeadStore(repository.getDatabase(), { now });
   const stricterClamp = (a, b) => [a, b].includes('read-only') ? 'read-only' : [a, b].includes('plans') ? 'plans' : 'lead';
   let removeLegacyDelivery;
@@ -239,10 +242,13 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
     },
     captureProfile: async ({ target, selection }) => ({
       profileId: 'profile-' + digest(target.chat.id), profileVersion: 1,
-      snapshot: await captureChatProfile(target.chat, target.scope, { adapters: preparationAdapters,
+      // Once a selection holds the thinking choice, the row only echoes the last
+      // turn. Capturing it too would keep "Off" in force after a later change.
+      snapshot: await captureChatProfile(target.profile || selection?.options?.thinkingMode
+        ? { ...target.chat, thinkingMode: undefined } : target.chat, target.scope, { adapters: preparationAdapters,
         workspaceIds: target.currentPolicy.workspaceIds, modelSelection: selection }),
     }),
-    resolveModelSelection: ({ target, selection, input, resolveCliDefaults }) => resolveAgentModelSelection({ target: selection, resolveCliDefaults }, {
+    resolveModelSelection: ({ target, selection, input, resolveCliDefaults }) => resolveAgentModelSelection({ target: selection, resolveCliDefaults, unverifiedThinking: true }, {
       adapters: modelAdapters, workspacePath: target.scope.canonicalKey,
       ...(input.images?.length ? { request: { messages: [{ role: 'user', content: input.images.map(image => ({ type: 'image_url', image_url: { url: image.dataUrl } })) }] } } : {}),
     }),
@@ -256,6 +262,7 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
       presentation.onServiceEvent(event);
       taskDelivery?.onServiceEvent(event);
       leadDelivery?.onServiceEvent(event);
+      runtime.leadSharing?.poke();
       if (ready && ['execution', 'execution_error'].includes(event.type) && repository.getLatestExecution(event.chatId)?.status === 'recovery_required') {
         scheduleInterruptedRecovery(event.chatId);
       }
@@ -329,6 +336,7 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
               workspaceRoot: prepared.cwd, approvalGranted: toolContext?.approvalGranted === true });
           } });
         }
+        if (name === 'todo_write' && leads.getLeadRole(command.chatId)) return { content: 'Error: the Lead keeps no todo list. Track work in Issues.' };
         if (name === 'todo_write' || name === 'propose_mode_switch') return executeConversationTool(name, args, {
           repository, requests, execution, fence, prepared, signal, toolCallId: toolContext?.toolCallId,
           currentPolicy: policy, onChange: chatId => presentation.changed(chatId), onStatus: event => service.notifyExecution(event),
@@ -556,10 +564,13 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
       removeLegacyDelivery = setProductionCanonicalDelivery(runtime.legacyResultDelivery.deliver);
       await taskDelivery.start();
       await leadDelivery.start();
+      leadExchange = startLeadExchange(leadSharing, leadHost);
+      runtime.leadExchange = leadExchange;
       for (const chatId of new Set(repository.listCommands({ states: ['accepted', 'queued', 'waiting_for_host'], limit: 1000 }).map(row => row.chatId))) void service.kick(chatId).catch(() => {});
     },
     async dispose() {
       disposing = true;
+      leadExchange?.stop(); leadSharing.dispose();
       for (const timer of recoveryTimers.values()) clearTimeout(timer);
       recoveryTimers.clear();
       ready = false; removeLegacyDelivery?.(); await runtime.legacyResultDelivery.dispose();
@@ -596,7 +607,10 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
     onChange: chatId => presentation.changed(chatId),
   });
   runtime.taskDelivery = taskDelivery;
-  leadDelivery = createLeadDelivery({ repository, context, service, store: leads, isReady: () => ready,
+  const leadSharing = createLeadSharing({ repository, context, service, requests, leads, causality, workspacePreparation, host: leadHost, now,
+    onChats: chatId => { presentation.changed(chatId); leadDelivery?.onServiceEvent(); } });
+  runtime.leadSharing = leadSharing;
+  leadDelivery = createLeadDelivery({ repository, context, service, store: leads, sharing: leadSharing, isReady: () => ready,
     isRecipientBusy: chatId => Boolean(getExternalOwner(chatId)) || repository.getLease(chatId)?.state === 'active'
       || generations().some(row => row.chatId === chatId && ['pending', 'streaming'].includes(row.status)),
     onChange: chatId => presentation.changed(chatId) });

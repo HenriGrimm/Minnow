@@ -1,10 +1,12 @@
 import { createChatTurnEventPainter } from '../chat/run-turn-chat-paint';
+import { promptReadDetail } from '../chat/llama-runtime-status';
+import { chatRunsLocalModel } from '../chat/local-model-chat';
 import { getMainTurnActivity } from '../chat/main-turn-activity';
 import { readChatStreamText } from '../chat/streaming-state';
 import { chatMutationVersion } from '../state/chat-mutation-version';
-import type { Chat } from '../types';
+import type { Chat, LlamaPromptProgress } from '../types';
 import { createChatStreamingRow, renderEmbeddedChatTranscript, type ChatTranscriptPresentation } from './messages';
-import { capacityWaitStatus, liveProseActivityLabel, syncLiveProseActivity, type StreamCapacityWait } from './stream-status';
+import { capacityWaitStatus, liveProseActivityLabel, syncLiveProseActivity, syncLiveTool, type StreamCapacityWait } from './stream-status';
 import { ThoughtBubbleController } from './thought-bubbles';
 
 export interface EmbeddedChatLive {
@@ -14,6 +16,7 @@ export interface EmbeddedChatLive {
   phase?: string | null;
   currentTool?: string | null;
   capacity?: StreamCapacityWait;
+  promptProgress?: LlamaPromptProgress;
 }
 
 export function readEmbeddedChatLive(chatId: string): EmbeddedChatLive {
@@ -79,7 +82,7 @@ export function createEmbeddedChatTranscript(mount: HTMLElement, scroller: HTMLE
       ...row, mount, thoughtController: controller, thoughts: options, isolated: true,
       isDomVisible: () => row.wrap.isConnected, revealProse: () => {}, scrollTranscript: scroll, modeId: chat.modeId,
     });
-    let capacityShown = false;
+    let detailShown = false;
     return {
       sync(live: EmbeddedChatLive) {
         const delta = live.lastDelta ?? '';
@@ -91,6 +94,7 @@ export function createEmbeddedChatTranscript(mount: HTMLElement, scroller: HTMLE
         }
         if (delta !== previous.lastDelta) painter.onEvent({ type: 'delta', text: delta });
         const tool = live.currentTool ?? null;
+        syncLiveTool(row.wrap, tool);
         // A tool call always names itself; thinking does only after prose, since
         // before it the stream status above the bubble already says "Thinking".
         syncLiveProseActivity(row, delta || tool ? liveProseActivityLabel(live) : null);
@@ -98,10 +102,13 @@ export function createEmbeddedChatTranscript(mount: HTMLElement, scroller: HTMLE
           const capacity = capacityWaitStatus(live.capacity);
           row.streamStatus.setPhase('waiting_for_capacity', capacity.label);
           row.streamStatus.setRuntimeDetail(capacity.detail);
-          capacityShown = true;
+          detailShown = true;
           return;
         }
-        if (capacityShown) { row.streamStatus.setRuntimeDetail(null); capacityShown = false; }
+        const reading = !delta && !tool && !thinking ? promptReadDetail(live.promptProgress) : null;
+        if (reading || detailShown) row.streamStatus.setRuntimeDetail(reading);
+        detailShown = Boolean(reading);
+        row.streamStatus.setLocalModel(chatRunsLocalModel(chat));
         if (!delta && !tool) row.streamStatus.setPhase(live.phase === 'loading_model' ? 'loading_model'
           : live.phase === 'thinking' || thinking ? 'thinking' : 'prompt_processing');
       },

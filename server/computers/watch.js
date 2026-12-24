@@ -20,7 +20,7 @@ const BACKOFF_MS = [2_000, 4_000, 8_000, 15_000, 30_000];
 /**
  * @typedef {'connecting' | 'online' | 'offline' | 'revoked' | 'incompatible'} ComputerState
  * @typedef {{ version?: string, chats: import('./feed.js').ComputerChat[], projects: import('./feed.js').ComputerProject[], updatedAt: number }} CachedFeed
- * @typedef {{ state: ComputerState, message: string, feed: CachedFeed | null, stop: AbortController | null, wake: (() => void) | null, route: string | null, detailsAt: number }} Watcher
+ * @typedef {{ state: ComputerState, message: string, feed: CachedFeed | null, stop: AbortController | null, wake: (() => void) | null, route: string | null, detailsAt: number, addresses: string }} Watcher
  */
 
 /** @type {Map<string, Watcher>} */
@@ -77,7 +77,9 @@ async function follow(id, watcher) {
       const route = currentRoute(id)?.kind ?? null;
       if (route !== watcher.route) { watcher.route = route; computersChanged(); }
       set(watcher, 'online');
-      if (Date.now() - watcher.detailsAt > DETAILS_MS) {
+      const addresses = JSON.stringify(feed.addresses ?? []);
+      if (addresses !== watcher.addresses || Date.now() - watcher.detailsAt > DETAILS_MS) {
+        watcher.addresses = addresses;
         watcher.detailsAt = Date.now();
         await refreshLinkDetails(id, feed.computer).catch(() => {});
       }
@@ -133,7 +135,7 @@ async function readAll() {
   return Promise.all(links.map(async link => {
     let watcher = watchers.get(link.id);
     if (!watcher) {
-      watcher = { state: 'connecting', message: '', feed: null, stop: null, wake: null, route: null, detailsAt: 0 };
+      watcher = { state: 'connecting', message: '', feed: null, stop: null, wake: null, route: null, detailsAt: 0, addresses: '' };
       watchers.set(link.id, watcher);
       watcher.feed = await readCache(link.id);
     }

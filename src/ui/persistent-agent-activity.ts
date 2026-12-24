@@ -1,21 +1,24 @@
 import type { SubAgentRun } from '../agents/types';
-import type { PersistedSubAgentRun } from '../types';
+import type { Message, PersistedSubAgentRun } from '../types';
 import { findChatById } from '../state/sessions';
 import { agentChatStatusLabel, chatLink } from '../state/chat-relationships';
 import { createIcon } from './icon';
 import { legacyOutcomeFromSummary } from '../agents/sub-agent-structured-outcome';
 import { formatWorkDuration } from '../chat/transcript-turns';
-import { agentMarkStateFromLabel, agentModelId, createAgentMark, createAgentModelChip, syncAgentMark, syncAgentMarkStack, syncAgentModelChip, type AgentMarkState } from './agent-model-mark';
+import { agentMarkStateFromLabel, agentModelId, createAgentMark, syncAgentMark, syncAgentMarkStack, type AgentMarkState } from './agent-model-mark';
 import { subAgentLiveStatusLine } from './sub-agent-live-status';
+import { buildToolRow, runningToolAction } from './tool-call-presentation';
+import { CHAT_VIEW_CHANGED, getChatView } from '../appearance/chat-view';
 import { subAgentTitle } from './sub-agent-title';
 import { getPerFileChangeSummary, getPerFileChangeSummaryForMessages } from '../usage/code-change-ledger';
 
 type ActivityRun = SubAgentRun | PersistedSubAgentRun;
 interface Entry { run: ActivityRun; row: HTMLElement; key: string; chatId: string; state?: AgentMarkState }
 const entries = new Map<string, Entry>();
-const disclosure = new Map<string, boolean>();
-const groups = new Map<string, HTMLDetailsElement>();
-const resultsOpen = new Map<string, boolean>();
+/** `shown` is the open state last painted, so a toggle the reader made can be told from ours. */
+interface Group { key: string; el: HTMLDetailsElement; members: Entry[]; shown: boolean }
+const disclosure = new Map<string, { open: boolean; attention: string[] }>();
+const groups = new Map<string, Group>();
 let batchDepth = 0;
 const pendingMounts = new Map<HTMLElement, string>();
 export function batchPersistentAgentActivity(update: () => void): void {
@@ -50,7 +53,7 @@ function stateLabel(run: ActivityRun): string {
   return run.status === 'queued' ? 'Queued for agent slot' : 'Working';
 }
 
-/** The model name for the chip, and the semantic options that trail it. */
+/** The model name, and the semantic options that trail it. */
 function modelParts(run: ActivityRun): { model: string; options: string[] } {
   const requested = run.modelId ?? '';
   const actual = run.resolvedModel;
@@ -60,7 +63,7 @@ function modelParts(run: ActivityRun): { model: string; options: string[] } {
     typeof options?.thinkingBudgetTokens === 'number' ? `${options.thinkingBudgetTokens} thinking tokens` : ''].filter(Boolean) };
 }
 
-/** Wall time once settled; live cards show their status instead of a ticking clock. */
+/** Wall time once settled. */
 function settledDuration(run: ActivityRun): string {
   if (!run.startedAt || !run.endedAt) return '';
   const ms = Date.parse(run.endedAt) - Date.parse(run.startedAt);
@@ -69,42 +72,58 @@ function settledDuration(run: ActivityRun): string {
 
 const LIVE_MARK_STATES: ReadonlySet<AgentMarkState> = new Set(['queued', 'running', 'waiting']);
 
-/** One-shot outline pulse when a card settles while you watch; rebuilt history stays still. */
-function flashSettled(row: HTMLElement, panel: HTMLElement): void {
-  row.classList.add('sub-agent-card--settled');
-  const done = (event: AnimationEvent): void => {
-    if (event.target !== panel) return;
-    row.classList.remove('sub-agent-card--settled');
-    panel.removeEventListener('animationend', done);
-  };
-  panel.addEventListener('animationend', done);
+/** An agent that stopped until the person acts, or failed: its group opens so the row is seen. */
+function needsPerson(status: string): boolean {
+  return status.startsWith('Needs') || status === 'Failed';
 }
 
-/** Panel (the visible card) inside the row, so timeline step padding stays outside its border. */
-function buildCard(row: HTMLElement, entry: Entry): void {
-  const panel = document.createElement('div'); panel.className = 'sub-agent-card__panel';
-  const link = document.createElement('a'); link.className = 'sub-agent-card__body';
-  const heading = document.createElement('span'); heading.className = 'sub-agent-card__heading';
-  const title = document.createElement('span'); title.className = 'sub-agent-card__task';
-  const type = document.createElement('span'); type.className = 'sub-agent-card__type';
-  heading.append(title, type);
-  const meta = document.createElement('span'); meta.className = 'sub-agent-card__meta';
-  const statusText = document.createElement('span'); statusText.className = 'sub-agent-card__status';
-  const clock = document.createElement('span'); clock.className = 'sub-agent-card__clock';
-  meta.append(statusText, clock);
-  link.append(createAgentMark('sub-agent-card__mark'), heading, meta);
+/** One row: provider mark, name, what it is doing or found, and its time. The row opens the agent's chat. */
+function buildRow(row: HTMLElement, entry: Entry): void {
+  const link = document.createElement('a'); link.className = 'agent-row__link';
+  const text = document.createElement('span'); text.className = 'agent-row__text';
+  const title = document.createElement('span'); title.className = 'agent-row__name';
+  const line = document.createElement('span'); line.className = 'agent-row__line';
+  text.append(title, line);
+  const clock = document.createElement('span'); clock.className = 'agent-row__time';
+  link.append(createAgentMark('agent-row__mark'), text, clock, createIcon('chevronRight', { className: 'agent-row__chevron', size: 14 }));
   link.addEventListener('click', event => { event.preventDefault(); void import('../os/chat-launch').then(module => module.launchCodeWithChat(entry.run.childChatId!)); });
-  const selection = document.createElement('div'); selection.className = 'sub-agent-card__selection';
-  const options = document.createElement('span'); options.className = 'sub-agent-card__options';
-  selection.append(createAgentModelChip(), options);
-  const activity = document.createElement('div'); activity.className = 'sub-agent-card__activity agent-shimmer'; activity.hidden = true;
-  const files = document.createElement('div'); files.className = 'sub-agent-card__files'; files.hidden = true;
-  files.setAttribute('aria-label', 'Files changed');
-  panel.append(link, selection, activity, files);
-  row.append(panel);
+  row.append(link);
 }
 
-// ── Live clock: one shared ticker for every live card, stopped when none remain ──
+/** The step in progress as the chat itself would name it: "Reading src/queue.ts". */
+function currentAction(run: ActivityRun): string {
+  const name = (run as SubAgentRun).liveCurrentToolName?.trim();
+  if (!name) return subAgentLiveStatusLine(run, true).replace(/…$/, '') || 'Working';
+  const messages: readonly unknown[] = Array.isArray(run.messages) && run.messages.length ? run.messages : findChatById(run.childChatId!)?.history ?? [];
+  let args: Record<string, unknown> = {};
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i] as Message;
+    if (message.role !== 'assistant' || !('tool_calls' in message)) continue;
+    const call = message.tool_calls?.find(item => item.function.name === name);
+    try { if (call) args = JSON.parse(call.function.arguments || '{}'); } catch { /* still being written */ }
+    break;
+  }
+  const { action, target } = buildToolRow(name, args, 'running');
+  return [runningToolAction(action), target].filter(Boolean).join(' ');
+}
+
+/** What the row says beside the name: the step in progress, what it waits for, or what it found. */
+function agentLine(run: ActivityRun, status: string): string {
+  const startError = (run as SubAgentRun).startError;
+  if (startError) return `${status}: ${startError.message}`;
+  if (status === 'Working') return currentAction(run);
+  if (status === 'Needs approval') {
+    const request = findChatById(run.childChatId!)?.agentRequests?.find(item => item.kind === 'approval' && item.state === 'pending');
+    return request?.title ? `${status}: ${request.title}` : status;
+  }
+  const result = run.status === 'failed' ? run.error?.trim() || run.summary?.trim() : run.summary?.trim() || run.error?.trim();
+  if (!result || !['Complete', 'Failed', 'Stopped'].includes(status)) return status === 'Complete' ? 'Done' : status;
+  const outcome = run.structuredOutcome ?? legacyOutcomeFromSummary(result);
+  const first = (outcome?.summary || result).split('\n').find(line => line.trim()) ?? status;
+  return first.trim().replace(/^#+\s+/, '').replace(/[*`]+/g, '').slice(0, 240);
+}
+
+// ── Live clock: one shared ticker for every live row, stopped when none remain ──
 
 let clockTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -117,11 +136,12 @@ function tickClocks(): void {
   let live = false;
   for (const entry of entries.values()) {
     if (entry.state !== 'running' || !entry.row.isConnected) continue;
-    const clock = entry.row.querySelector<HTMLElement>('.sub-agent-card__clock');
+    const clock = entry.row.querySelector<HTMLElement>('.agent-row__time');
     if (!clock) continue;
     live = true;
     clock.textContent = liveElapsed(entry.run);
   }
+  for (const group of groups.values()) if (group.el.isConnected) syncGroupClock(group);
   if (!live) stopClock();
 }
 
@@ -137,53 +157,24 @@ function stopClock(): void {
   clockTimer = null;
 }
 
-// ── File chips ──
-
-interface FileChip { path: string; additions: number; deletions: number }
-const MAX_FILE_CHIPS = 3;
-
 /**
- * Files this task changed: its own tool results first, else the child chat's
+ * Lines this task changed: its own tool results first, else the child chat's
  * ledger while this task is the child's current one (later work stays out of
- * a settled card), else just the child's line totals.
+ * a settled row), else just the child's line totals.
  */
-function runFileChanges(run: ActivityRun, live: boolean): { files: FileChip[]; totals: FileChip | null } {
+function changesText(run: ActivityRun, live: boolean): string {
+  const text = (files: readonly { additions: number; deletions: number }[], count = `${files.length} file${files.length === 1 ? '' : 's'} changed `) => {
+    const sum = (key: 'additions' | 'deletions') => files.reduce((n, file) => n + file[key], 0);
+    return `${count}+${sum('additions')} −${sum('deletions')}`;
+  };
   const own = Array.isArray(run.messages) ? getPerFileChangeSummaryForMessages(run.messages) : [];
-  if (own.length) return { files: own.map(({ path, additions, deletions }) => ({ path, additions, deletions })), totals: null };
+  if (own.length) return text(own);
   const child = run.childChatId ? findChatById(run.childChatId) : undefined;
-  const current = live || (Boolean(run.executionId) && child?.agentExecution?.executionId === run.executionId);
-  if (!child || !current) return { files: [], totals: null };
+  if (!child || !live && !(run.executionId && child.agentExecution?.executionId === run.executionId)) return '';
   const ledger = getPerFileChangeSummary(child);
-  if (ledger.length) return { files: ledger.map(({ path, additions, deletions }) => ({ path, additions, deletions })), totals: null };
+  if (ledger.length) return text(ledger);
   const totals = child.codeChangeTotals;
-  return { files: [], totals: totals && (totals.additions || totals.deletions) ? { path: '', ...totals } : null };
-}
-
-function fileChip(file: FileChip): HTMLElement {
-  const chip = document.createElement('span'); chip.className = 'sub-agent-card__file';
-  if (file.path) {
-    chip.title = file.path;
-    const name = document.createElement('span'); name.className = 'sub-agent-card__file-name';
-    name.textContent = file.path.split(/[\\/]/).pop() || file.path;
-    chip.append(name);
-  }
-  if (file.additions) { const add = document.createElement('span'); add.className = 'sub-agent-card__file-add'; add.textContent = `+${file.additions}`; chip.append(add); }
-  if (file.deletions) { const del = document.createElement('span'); del.className = 'sub-agent-card__file-del'; del.textContent = `−${file.deletions}`; chip.append(del); }
-  return chip;
-}
-
-function syncFileChips(host: HTMLElement, changes: { files: FileChip[]; totals: FileChip | null }): void {
-  const chips = changes.files.slice(0, MAX_FILE_CHIPS).map(fileChip);
-  const extra = changes.files.length - chips.length;
-  if (extra > 0) {
-    const more = document.createElement('span'); more.className = 'sub-agent-card__file sub-agent-card__file--more';
-    more.textContent = `+${extra} more`;
-    more.title = changes.files.slice(MAX_FILE_CHIPS).map(file => file.path).join('\n');
-    chips.push(more);
-  }
-  if (!chips.length && changes.totals) chips.push(fileChip(changes.totals));
-  host.replaceChildren(...chips);
-  host.hidden = chips.length === 0;
+  return totals && (totals.additions || totals.deletions) ? text([totals], '') : '';
 }
 
 function sourceAnchor(calls: Map<string, HTMLElement>, receipts: Map<string, HTMLElement>, run: ActivityRun): HTMLElement | null {
@@ -202,64 +193,31 @@ function sourceAnchor(calls: Map<string, HTMLElement>, receipts: Map<string, HTM
 function fill(entry: Entry): void {
   const { run, row } = entry;
   const status = stateLabel(run), { model, options } = modelParts(run), modelId = agentModelId(run), duration = settledDuration(run);
-  const startError = (run as SubAgentRun).startError;
   const generating = ['Working', 'Loading model'].includes(status);
-  const activityText = generating ? (status === 'Loading model' ? 'Loading model…' : subAgentLiveStatusLine(run, true) || 'Working…') : '';
-  const changes = runFileChanges(run, generating);
-  const key = JSON.stringify([run.title, run.type, run.status, run.parentToolCallId, status, model, options, modelId, duration, run.startedAt, activityText, changes, run.summary, run.error, startError?.message, startError?.consecutive]);
+  const title = subAgentTitle(run), line = agentLine(run, status);
+  const about = [title, `${run.type.replace(/[-_]/g, ' ').replace(/^./, letter => letter.toUpperCase())} agent on ${[model, ...options].join(' · ')}`, changesText(run, generating)].filter(Boolean).join('\n');
+  const key = JSON.stringify([run.status, run.parentToolCallId, status, model, modelId, duration, run.startedAt, line, about]);
   if (entry.key === key) return;
   entry.key = key;
   row.toggleAttribute('data-factory-assignment', run.completionPolicy?.kind === 'local_only');
   row.dataset.parentToolCallId = run.parentToolCallId ?? '';
   row.classList.toggle('sub-agent-card--active', generating);
   row.setAttribute('aria-busy', String(generating));
-  if (!row.querySelector(':scope > .sub-agent-card__panel')) buildCard(row, entry);
-  const panel = row.querySelector<HTMLElement>(':scope > .sub-agent-card__panel')!;
-  const link = panel.querySelector<HTMLAnchorElement>(':scope > a')!;
+  if (!row.querySelector(':scope > .agent-row__link')) buildRow(row, entry);
+  const link = row.querySelector<HTMLAnchorElement>(':scope > .agent-row__link')!;
   const markState = agentMarkStateFromLabel(status);
   row.dataset.status = markState === 'done' ? 'completed' : markState === 'stopped' ? 'cancelled' : markState === 'failed' ? 'failed' : run.status;
-  if (entry.state && LIVE_MARK_STATES.has(entry.state) && (markState === 'done' || markState === 'failed')) flashSettled(row, panel);
+  row.dataset.tone = status === 'Failed' ? 'danger' : status.startsWith('Needs') ? 'warning' : '';
   entry.state = markState;
-  syncAgentMark(link.querySelector<HTMLElement>('.sub-agent-card__mark')!, modelId, markState);
+  syncAgentMark(link.querySelector<HTMLElement>('.agent-row__mark')!, modelId, markState);
   link.href = chatLink(run.childChatId!);
-  link.querySelector('.sub-agent-card__type')!.textContent = run.type.replace(/[-_]/g, ' ').replace(/^./, letter => letter.toUpperCase());
-  link.querySelector('.sub-agent-card__task')!.textContent = subAgentTitle(run);
-  link.querySelector<HTMLElement>('.sub-agent-card__task')!.title = subAgentTitle(run);
-  link.querySelector('.sub-agent-card__status')!.textContent = status;
-  const clock = link.querySelector<HTMLElement>('.sub-agent-card__clock')!;
+  link.title = about;
+  link.querySelector('.agent-row__name')!.textContent = title;
+  link.querySelector('.agent-row__line')!.textContent = line;
+  const clock = link.querySelector<HTMLElement>('.agent-row__time')!;
   clock.textContent = markState === 'running' ? liveElapsed(run) : duration;
   if (markState === 'running' && clock.textContent) startClock();
-  link.setAttribute('aria-label', `${subAgentTitle(run)}, ${run.type} agent on ${model}, ${status}. Open agent chat`);
-  const selection = panel.querySelector<HTMLElement>(':scope > .sub-agent-card__selection')!;
-  syncAgentModelChip(selection.querySelector<HTMLElement>('.agent-model-chip')!, modelId, model);
-  selection.querySelector<HTMLElement>('.sub-agent-card__options')!.textContent = options.join(' · ');
-  const activity = panel.querySelector<HTMLElement>(':scope > .sub-agent-card__activity')!;
-  activity.textContent = activityText;
-  activity.hidden = !activityText;
-  syncFileChips(panel.querySelector<HTMLElement>(':scope > .sub-agent-card__files')!, changes);
-  let progress = panel.querySelector<HTMLElement>(':scope > .sub-agent-card__progress');
-  if (startError) {
-    if (!progress) { progress = document.createElement('div'); progress.className = 'sub-agent-card__progress'; selection.after(progress); }
-    progress.textContent = startError.message;
-  } else progress?.remove();
-  const result = run.summary?.trim() || run.error?.trim() || '';
-  let details = panel.querySelector<HTMLDetailsElement>(':scope > .sub-agent-card__result');
-  if (result) {
-    if (!details) {
-      details = document.createElement('details'); details.className = 'sub-agent-card__result';
-      details.open = resultsOpen.get(run.runId) ?? false;
-      const resultDisclosure = details;
-      details.addEventListener('toggle', () => {
-        if (entries.get(run.runId)?.row !== row) return;
-        resultsOpen.set(run.runId, resultDisclosure.open);
-        if (resultsOpen.size > 512) resultsOpen.delete(resultsOpen.keys().next().value!);
-      });
-      details.append(document.createElement('summary'), document.createElement('pre')); panel.append(details);
-    }
-    const outcome = run.structuredOutcome ?? legacyOutcomeFromSummary(result);
-    details.querySelector('summary')!.textContent = (outcome?.summary || result.split('\n').find(line => line.trim())!).slice(0, 180);
-    details.querySelector('pre')!.textContent = result;
-  } else details?.remove();
+  link.setAttribute('aria-label', `${title}, ${run.type} agent on ${model}, ${status}${line === status ? '' : `, ${line}`}. Open agent chat`);
 }
 
 function placeAfter(anchor: HTMLElement | null, node: HTMLElement, area: HTMLElement, live: boolean): void {
@@ -268,7 +226,7 @@ function placeAfter(anchor: HTMLElement | null, node: HTMLElement, area: HTMLEle
   else if (!area.contains(node)) area.append(node);
 }
 
-/** Keep cards in their parent turn when the original spawn row is unavailable. */
+/** Keep rows in their parent turn when the original spawn row is unavailable. */
 export function subAgentTurnAnchor(area: HTMLElement, chatId: string, run: ActivityRun): HTMLElement | null {
   if (!run.parentTurnId) return null;
   const chat = findChatById(chatId);
@@ -291,6 +249,103 @@ export function subAgentTurnAnchor(area: HTMLElement, chatId: string, run: Activ
   return anchor;
 }
 
+function buildGroup(key: string, parentTurnId: string): Group {
+  const el = document.createElement('details'); el.className = 'sub-agent-group'; el.dataset.parentTurnId = parentTurnId;
+  el.dataset.agentGroupKey = key;
+  const summary = document.createElement('summary'); summary.className = 'sub-agent-group__summary';
+  const stack = document.createElement('span'); stack.className = 'agent-mark-stack'; stack.setAttribute('aria-hidden', 'true');
+  const label = document.createElement('span'); label.className = 'sub-agent-group__label';
+  const clock = document.createElement('span'); clock.className = 'sub-agent-group__clock';
+  summary.append(stack, createIcon('appAgentActivity', { className: 'sub-agent-group__icon', size: 15 }), label, clock,
+    createIcon('chevronRight', { className: 'sub-agent-group__chevron', size: 14 }));
+  const body = document.createElement('div'); body.className = 'sub-agent-group__body'; body.setAttribute('role', 'group'); body.setAttribute('aria-label', 'Delegated agents');
+  el.append(summary, body);
+  const group: Group = { key, el, members: [], shown: false };
+  el.addEventListener('toggle', () => { if (groups.get(key) === group) noteChoice(group); });
+  groups.set(key, group);
+  watchChatView();
+  return group;
+}
+
+/** Runs that need the person now. A choice made before one of them did no longer counts. */
+function attentionOf(members: readonly Entry[]): string[] {
+  return members.filter(entry => needsPerson(stateLabel(entry.run))).map(entry => entry.run.runId);
+}
+
+/** Whatever moved the group away from what was painted was the reader. */
+function noteChoice(group: Group): void {
+  if (group.el.open === group.shown) return;
+  group.shown = group.el.open;
+  disclosure.set(group.key, { open: group.shown, attention: attentionOf(group.members) });
+  if (disclosure.size > 512) disclosure.delete(disclosure.keys().next().value!);
+}
+
+/** Open while an agent needs the person; else the reader's choice; else Full shows unfinished work. */
+function syncGroupOpen(group: Group): void {
+  noteChoice(group);
+  const attention = attentionOf(group.members);
+  const choice = disclosure.get(group.key);
+  const open = choice && attention.every(id => choice.attention.includes(id)) ? choice.open
+    : attention.length > 0 || (getChatView() === 'full' && group.members.some(entry => entry.state !== 'done'));
+  group.shown = open;
+  if (group.el.open !== open) group.el.open = open;
+}
+
+function syncGroup(group: Group, live: boolean): void {
+  const { el, members } = group;
+  const states = members.map(entry => stateLabel(entry.run));
+  const count = (test: (state: string) => boolean): number => states.filter(test).length;
+  const approval = count(state => state === 'Needs approval'), answer = count(state => state === 'Needs your answer'), recovery = count(state => state === 'Needs recovery');
+  const working = members.filter(entry => entry.state === 'running').length;
+  const done = members.filter(entry => entry.state === 'done').length;
+  const tally: Array<[string, string]> = [
+    [approval ? `${approval} need${approval === 1 ? 's' : ''} approval` : '', 'warning'],
+    [answer ? `${answer} need${answer === 1 ? 's' : ''} your answer` : '', 'warning'],
+    [recovery ? `${recovery} need${recovery === 1 ? 's' : ''} recovery` : '', 'warning'],
+    [count(state => state === 'Failed') ? `${count(state => state === 'Failed')} failed` : '', 'danger'],
+    [working ? `${working} working` : '', 'accent'],
+    [count(state => state.startsWith('Waiting')) ? `${count(state => state.startsWith('Waiting'))} waiting` : '', ''],
+    [count(state => state.startsWith('Queued')) ? `${count(state => state.startsWith('Queued'))} queued` : '', ''],
+    [count(state => state === 'Stopped') ? `${count(state => state === 'Stopped')} stopped` : '', ''],
+    [done ? (done === members.length ? 'Done' : `${done} done`) : '', ''],
+  ];
+  const parts = tally.filter(([text]) => text);
+  el.dataset.live = String(live);
+  syncAgentMarkStack(el.querySelector<HTMLElement>('.agent-mark-stack')!, members.map(entry => agentModelId(entry.run)));
+  const label = el.querySelector<HTMLElement>('.sub-agent-group__label')!;
+  const text = JSON.stringify([members.length, parts]);
+  if (label.dataset.tally !== text) {
+    label.dataset.tally = text;
+    const title = document.createElement('span'); title.className = 'sub-agent-group__title'; title.textContent = `${members.length} agents`;
+    label.replaceChildren(title, ...parts.map(([words, tone]) => {
+      const part = document.createElement('span'); part.className = 'sub-agent-group__count'; part.textContent = words;
+      if (tone) part.dataset.tone = tone;
+      return part;
+    }).flatMap(part => [' ', part]));
+  }
+  syncGroupClock(group);
+  syncGroupOpen(group);
+}
+
+/** From the first agent's start to now, or to the last one's end. */
+function syncGroupClock(group: Group): void {
+  const starts = group.members.map(({ run }) => Date.parse(run.startedAt ?? '')).filter(Number.isFinite);
+  const ends = group.members.map(({ run }) => Date.parse(run.endedAt ?? ''));
+  const live = group.members.some(entry => entry.state && LIVE_MARK_STATES.has(entry.state));
+  const end = live ? Date.now() : Math.max(...ends.filter(Number.isFinite));
+  const clock = group.el.querySelector<HTMLElement>('.sub-agent-group__clock')!;
+  const text = starts.length && Number.isFinite(end) ? formatWorkDuration(Math.max(0, end - Math.min(...starts))) : '';
+  if (clock.textContent !== text) clock.textContent = text;
+}
+
+/** One listener for every group; the view decides only how an untouched group starts. */
+let watchedWindow: Window | undefined;
+function watchChatView(): void {
+  if (watchedWindow === window) return;
+  watchedWindow = window;
+  window.addEventListener(CHAT_VIEW_CHANGED, () => { for (const group of groups.values()) syncGroupOpen(group); });
+}
+
 function reconcile(area: HTMLElement, chatId: string): void {
   const anchorsById = new Map<string, HTMLElement>();
   const receipts = new Map<string, HTMLElement>();
@@ -309,33 +364,14 @@ function reconcile(area: HTMLElement, chatId: string): void {
     const anchor = anchors.sort((a, b) => (anchorOrder.get(a) ?? Infinity) - (anchorOrder.get(b) ?? Infinity))[0]
       ?? subAgentTurnAnchor(area, chatId, members[0]!.run);
     const live = members.some(entry => entry.state && LIVE_MARK_STATES.has(entry.state));
-    if (members.length === 1) { groups.get(key)?.remove(); groups.delete(key); placeAfter(anchor, members[0]!.row, area, live); continue; }
-    let group = groups.get(key);
-    if (!group) {
-      group = document.createElement('details'); group.className = 'sub-agent-group'; group.dataset.parentTurnId = members[0]!.run.parentTurnId ?? '';
-      group.dataset.agentGroupKey = key;
-      group.open = disclosure.get(key) ?? live;
-      const summary = document.createElement('summary'); summary.className = 'sub-agent-group__summary';
-      const stack = document.createElement('span'); stack.className = 'agent-mark-stack'; stack.setAttribute('aria-hidden', 'true');
-      const label = document.createElement('span'); label.className = 'sub-agent-group__label';
-      summary.append(stack, label, createIcon('chevronRight', { className: 'sub-agent-group__chevron', size: 12 })); group.append(summary);
-      const body = document.createElement('div'); body.className = 'sub-agent-group__body'; body.setAttribute('role', 'group'); body.setAttribute('aria-label', 'Delegated agents'); group.append(body);
-      group.addEventListener('toggle', () => { if (groups.get(key) !== group) return; disclosure.set(key, group!.open); if (disclosure.size > 512) disclosure.delete(disclosure.keys().next().value!); });
-      groups.set(key, group);
-    }
-    const working = members.filter(entry => entry.state === 'running').length;
-    const states = members.map(entry => stateLabel(entry.run));
-    const queued = states.filter(state => state.startsWith('Queued')).length;
-    const attention = states.filter(state => state.startsWith('Needs') || state === 'Failed').length;
-    const waiting = states.filter(state => state.startsWith('Waiting')).length;
-    group.dataset.live = String(live);
-    syncAgentMarkStack(group.querySelector<HTMLElement>('.agent-mark-stack')!, members.map(entry => agentModelId(entry.run)));
-    group.querySelector('.sub-agent-group__label')!.textContent = [`${members.length} agents`, working ? `${working} working` : '', queued ? `${queued} queued` : '',
-      attention ? `${attention} need attention` : '', waiting ? `${waiting} waiting` : '', states.every(state => state === 'Complete') ? 'Complete' : ''].filter(Boolean).join(' · ');
-    const body = group.querySelector<HTMLElement>('.sub-agent-group__body')!;
+    if (members.length === 1) { groups.get(key)?.el.remove(); groups.delete(key); placeAfter(anchor, members[0]!.row, area, live); continue; }
+    const group = groups.get(key) ?? buildGroup(key, members[0]!.run.parentTurnId ?? '');
+    group.members = members;
+    syncGroup(group, live);
+    const body = group.el.querySelector<HTMLElement>('.sub-agent-group__body')!;
     let next = body.firstChild;
     for (const entry of members) { if (next !== entry.row) body.insertBefore(entry.row, next); next = entry.row.nextSibling; }
-    placeAfter(anchor, group, area, live);
+    placeAfter(anchor, group.el, area, live);
   }
 }
 

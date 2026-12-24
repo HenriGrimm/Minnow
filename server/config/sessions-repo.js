@@ -377,7 +377,7 @@ function stitchChat(row, children) {
   const agentConversation = readAgentConversationProjection(db, row.id);
   if (agentConversation) chat.agentConversation = agentConversation;
   // The Lead role and "started by the Lead" are server-owned rows too.
-  delete chat.lead; delete chat.startedByLead;
+  delete chat.lead; delete chat.startedByLead; delete chat.leadElsewhere;
   delete chat.movedTo; delete chat.movedFrom;
   Object.assign(chat, readChatLeadProjection(db, row.id));
   if (isManagedConversation(db, row.id)) {

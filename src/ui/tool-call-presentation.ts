@@ -304,6 +304,22 @@ export function getToolAction(toolName: string): string {
   );
 }
 
+const RUNNING_VERB: Record<string, string> = {
+  Ask: 'Asking', Append: 'Appending', Calculate: 'Calculating', Cancel: 'Cancelling', Change: 'Changing', Checkout: 'Checking out',
+  Comment: 'Commenting', Commit: 'Committing', Copy: 'Copying', Create: 'Creating', Delete: 'Deleting', Draw: 'Drawing', Edit: 'Editing',
+  Fetch: 'Fetching', File: 'Filing', Find: 'Finding', Forget: 'Forgetting', Insert: 'Inserting', Link: 'Linking', List: 'Listing',
+  Load: 'Loading', Move: 'Moving', Open: 'Opening', Patch: 'Editing', Read: 'Reading', Recall: 'Recalling', Remember: 'Remembering',
+  Run: 'Running', Search: 'Searching', Stage: 'Staging', Stop: 'Stopping', Update: 'Updating', Write: 'Writing',
+};
+
+/** The action word while the call is still going: "Read" → "Reading". Nouns ("Git status") stay as they are. */
+export function runningToolAction(action: string): string {
+  const [first = '', ...rest] = action.split(' ');
+  // "File info" is a noun; "File issue" is something the agent does.
+  if (action === 'File info' || !Object.hasOwn(RUNNING_VERB, first)) return action;
+  return [RUNNING_VERB[first], ...rest].join(' ');
+}
+
 export function stringArg(args: Record<string, unknown>, key: string): string | undefined {
   const v = args[key];
   if (typeof v !== 'string') return undefined;

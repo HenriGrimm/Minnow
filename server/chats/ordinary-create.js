@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { ChatContractError, validateChatCommand, validateModelSelection } from './contracts.js';
-import { createChatPolicy, intersectChatPolicies, assertChatPolicyWithinCeiling, withOrdinaryWorktreeRetry } from './policy.js';
+import { createChatPolicy, intersectChatPolicies, assertChatPolicyWithinCeiling, capChatPermissionLevel, withOrdinaryWorktreeRetry } from './policy.js';
 import { hashChatPayload } from './repository.js';
 import { assertOrdinaryChatConsent, ordinaryChatConsentHash } from './ordinary-consent.js';
-import { assertCallerCanTarget, resolveProjectScope } from './caller.js';
+import { assertCallerCanTarget, createChatCaller, resolveProjectScope } from './caller.js';
 import { checkoutKey, readChatCheckoutIdentity } from './checkout-identity.js';
 import { rebindChatWorkspacePolicy } from './workspace-preparation.js';
 
@@ -195,6 +195,75 @@ export function createOrdinaryRootAdmission({ repository, context, enabled, ordi
     }
     return result;
   }
+  /**
+   * A chat the project's Lead asked for from another computer. It runs under this
+   * computer's own settings, never above the Lead's permission level, and `follow`
+   * records in the same step who it reports to.
+   */
+  async function createForRemoteLead({ chatId, name, message, requiresEdits, selection, fallback, reasoningEffort,
+    permissionLevel, workspacePath, requestId, remote, follow }) {
+    const commandId = id('command', chatId);
+    const existing = () => repository.getCommand(commandId)?.chatId === chatId
+      ? { chatId, commandId, modelSelection: repository.getCommand(commandId).command.modelSelection, replayed: true } : null;
+    if (existing()) return existing();
+    if (typeof name !== 'string' || !name.trim() || name.length > 240 || typeof message !== 'string' || !message.trim() ||
+        Buffer.byteLength(message) > 24_000 || typeof requiresEdits !== 'boolean') fail('invalid_request', 'Choose a valid title and first message (up to 24 KB)');
+    if (!ordinaryFeature()?.admissionEnabled || typeof captureProfile !== 'function') fail('capability_unavailable', 'This computer cannot start chats');
+    const project = await context.project(workspacePath);
+    const { registry, scope } = project;
+    const checkoutIdentity = await readChatCheckoutIdentity(scope.canonicalKey);
+    const chat = { id: chatId, name: name.trim(), workspacePath, modeId: 'build', ...(requiresEdits ? { worktreeEnabled: true } : {}) };
+    const own = createChatPolicy(await context.policyInput(chat, scope, registry));
+    const ceiling = capChatPermissionLevel(own, permissionLevel);
+    const caller = createChatCaller({ actor: 'system', ingress: 'server', chatId: 'lead-sharing', scope, policy: ceiling });
+    enabled(caller, { chatId: null, remote });
+    const target = { chat, scope, registry, project, checkoutIdentity, policy: ceiling, currentPolicy: ceiling };
+    // The Lead's own model may not exist here. Only a model the person asked for has to.
+    const options = reasoningEffort ? { options: { reasoningEffort } } : {};
+    const candidates = selection ? [{ ...selection, ...options }]
+      : [{ ...fallback, ...options }, fallback, await defaultOrdinaryModel?.()].filter(row => row?.providerId && row.modelId);
+    let chosen, refused;
+    for (const candidate of candidates) {
+      try {
+        const binding = checked(validateModelSelection(candidate));
+        chosen = await selectionFor({ ...target, chat: { ...chat, ...binding }, profile: { snapshot: { modelSelection: binding } } }, caller, {});
+        break;
+      } catch (error) { refused ??= error; }
+    }
+    if (!chosen && selection) throw refused;
+    if (!chosen) fail('model_unavailable', 'The Lead’s model is not set up on this computer, and it has no other model to use. Pick a model in any chat there, or name one with provider_id and model_id');
+    Object.assign(chat, { providerId: chosen.providerId, modelId: chosen.modelId,
+      ...(chosen.options?.reasoningEffort ? { reasoningEffort: chosen.options.reasoningEffort } : {}) });
+    const nativeExecution = await captureNativeSelection?.(chosen);
+    if (nativeExecution?.requestedMode === 'native') fail('capability_unavailable', 'This model cannot follow the Lead’s permission level on this computer');
+    const captured = await captureProfile({ target, selection: chosen, caller, input: {} });
+    const policy = intersectChatPolicies(ceiling, createChatPolicy(captured.snapshot.policy));
+    const profile = { ...captured, snapshot: { ...captured.snapshot, policy, modelSelection: chosen } };
+    const workspacePreparation = requiresEdits ? await captureWorkspacePreparation({ ...target, chat }, { newChat: true }) : null;
+    if (requiresEdits && !workspacePreparation) fail('capability_unavailable', 'Could not prepare a separate checkout for the edits');
+    const result = repository.atomic(() => {
+      if (existing()) return existing();
+      const created = repository.createOrdinaryRoot(chat, { projectId: scope.projectId, profile });
+      if (workspacePreparation) admitWorkspacePreparation(chatId, workspacePreparation);
+      follow({ projectId: scope.projectId, policy, checkoutIdentity, title: chat.name,
+        ...(workspacePreparation ? { workspaceIntentId: workspacePreparation.id } : {}) });
+      const command = checked(validateChatCommand({ version: 1, commandId, chatId, requestedAt: now(), kind: 'send', mode: 'auto',
+        provenance: provenance(caller, commandId, { remote }), message, modelSelection: chosen, clientRequestId: requestId,
+        profileReference: { profileId: profile.profileId, profileVersion: profile.profileVersion } }));
+      repository.admitCommand(command, { producerId: id('remote-lead', chatId), requestKey: requestId, captured: {
+        causalRootId: remote.causalRootId, causalDepth: remote.causalDepth, agentCoordination: true,
+        policy, scope, projectId: scope.projectId, checkoutIdentity, cancellationEpoch: 0, profile: created.profile,
+        ...(nativeExecution ? { nativeExecution } : {}), ...(workspacePreparation ? { workspacePreparation } : {}),
+      } });
+      repository.updateCommand(commandId, { state: 'queued' });
+      return { chatId, commandId, modelSelection: chosen, replayed: false };
+    });
+    if (!result.replayed) {
+      emit({ type: 'configuration', chatId });
+      announce(repository.getCommand(commandId)); schedule(chatId);
+    }
+    return result;
+  }
   function ordinaryReport(caller, target) {
     requireCaller(caller);
     const grant = repository.getOutbox(reportId(caller, target.chat.id));
@@ -258,5 +327,5 @@ export function createOrdinaryRootAdmission({ repository, context, enabled, ordi
     }
     return { commandId: grant.commandId, setup };
   }
-  return { createOrdinary, ordinaryReport, ordinaryAssignment };
+  return { createOrdinary, createForRemoteLead, ordinaryReport, ordinaryAssignment };
 }

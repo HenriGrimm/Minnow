@@ -69,7 +69,7 @@ export function chatReadOnlyReason(chat: Chat): string | null {
 }
 
 export function supportsManagedHistoryMutation(chat: Chat): boolean {
-  return chat.chatCommandVersion === 1 && !chat.movedTo && !chat.agentConversation && !isGraphiteSideChat(chat);
+  return chat.chatCommandVersion === 1 && !chat.movedTo && !chat.historyLocked && !chat.agentConversation && !isGraphiteSideChat(chat);
 }
 
 export const CANONICAL_HISTORY_HINT = 'This conversation keeps its saved history. Send a new message to continue.';

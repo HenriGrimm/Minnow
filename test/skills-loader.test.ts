@@ -125,6 +125,12 @@ describe('parseSlashCommand', () => {
     assert.equal(r.userText, 'hello');
   });
 
+  it('keeps an unknown /word as text and finds the skill after it', () => {
+    const known = (id: string) => id === 'plan';
+    assert.deepEqual(parseSlashCommand('everyone else uses /docs', known), { skillId: null, userText: 'everyone else uses /docs' });
+    assert.deepEqual(parseSlashCommand('move /docs then /plan it', known), { skillId: 'plan', userText: 'move /docs then it' });
+  });
+
   it('formatHistoryWithSkillTag adds footer', () => {
     const s = formatHistoryWithSkillTag('fix bug', 'git-commit');
     assert.match(s, /fix bug/);

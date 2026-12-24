@@ -20,7 +20,7 @@ import { hasSeveralFolders, subscribeWorkspaceFolders } from '../state/workspace
 import { normalizeWorkspacePath } from '../lib/normalize-workspace-path';
 import { filterUserFacingBranches, getPrincipalWorktree, parseWorktreeListPorcelain, worktreePathsEqual } from '../lib/worktree-list-parse';
 import { resolveTrunkBranchName } from '../lib/git-trunk-branch';
-import { displayRemoteRef, isSkippedRemoteRef } from '../lib/git-ref-start.mjs';
+import { countBranches } from '../lib/git-ref-start.mjs';
 import { appAlert, appPrompt, isAppDialogOpen } from './app-dialog';
 import { createGitHubMark, createIcon, type IconName } from './icon';
 import { launchApp, navigateToCodeChat, returnToChat } from '../os/router';
@@ -806,10 +806,11 @@ const gitStatePoll = createPollingTask(async signal => {
   const version = checkoutVersion;
   const cwd = effectiveCwd();
   const current = () => !signal.aborted && isSourceControlCenterOpen() && version === checkoutVersion;
+  const startedAt = Date.now();
   const status = await gitStatus(cwd, signal);
   if (!current()) return;
   const repo = currentRepository();
-  if (repo && worktreePathsEqual(cwd ?? getWorkspacePath(), repo.absPath)) recordRepoStatus(repo, status);
+  if (repo && worktreePathsEqual(cwd ?? getWorkspacePath(), repo.absPath)) recordRepoStatus(repo, status, startedAt);
 
   if (!status.ok) {
     // One repository that can't be read must not hide the others.
@@ -846,7 +847,7 @@ const gitStatePoll = createPollingTask(async signal => {
   }, {
     cwd,
     status,
-    branchCount: localBranches.length + new Set(remoteBranches.filter((ref) => !isSkippedRemoteRef(ref)).map(displayRemoteRef)).size,
+    branchCount: countBranches({ local: localBranches, lockedLocal: lockedLocalBranches, remote: remoteBranches }),
   });
 });
 

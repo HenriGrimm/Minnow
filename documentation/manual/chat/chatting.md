@@ -39,9 +39,20 @@ When the agent screenshots a page, the screenshot appears in the chat under that
 | Copy or keep one | Use **Copy image**, or **Open in new tab** to save it. |
 | Close | Press **Esc** or click outside the image. |
 
+## Follow the work and review the edits
+
+Choose how much the chat shows under **Settings → General → Appearance → Chat view**. **Compact** fits the most conversation: each stretch of work is one line that says what the agent is doing now, then how much it did. **Full** shows every step while the agent works. In both, select **Worked for** on a finished turn to see its steps.
+
+| You want to… | Do this |
+| --- | --- |
+| See the steps in a stretch of work | Select its line. Select **Working for** at the top of the chat to open every stretch of the running turn. |
+| Check the agents a turn started | Select the **agents** line to list them, then an agent to open its chat. The list opens by itself when an agent needs you or fails. |
+| Review the files a turn changed | Select **Edited files** under the reply, then a file to see its changes. **Open file** opens it in the editor. |
+| Commit the work or open a pull request | Use **Commit** or **Create PR** on the latest turn's edited files. |
+
 ## Recover after a failed turn
 
-When a turn fails, a card at the end of the chat says what happened and how to recover. Your message and any finished work stay in the chat.
+When a turn fails, a card at the end of the chat says what happened and how to recover. Your message, any finished work and the text already written stay in the chat.
 
 | Card | What to do |
 | --- | --- |
@@ -49,10 +60,11 @@ When a turn fails, a card at the end of the chat says what happened and how to r
 | **Out of usage** | Select **Try again now** to try anyway, or **Try again automatically** to have Minnow try again when the allowance resets. Minnow must stay open for the automatic retry. You can also pick another model in the composer. |
 | **Busy or unreachable provider** | Wait a moment, check the provider under **Models** if needed, then retry. |
 | **Credentials, model or conversation length** | Fix the API key under **Models → Providers**, pick another model, or start a new chat with a short handover, then retry. |
+| **Context too small for Minnow** | The card shows how many tokens Minnow needs and how many the model is running with. Load the model with a larger context or pick another one, then retry. A new chat doesn't help. |
 
-**Try again** sends your message again. When the turn already did some work, **Continue** asks the agent to pick up where it stopped, and **Start over** replaces the turn. Open **Technical details** for the provider's own error. If a command failed, copy the command and its first useful error into your follow-up. If Minnow asks you to **Confirm stopped**, verify the command has stopped on the host first.
+**Try again** sends your message again, with the model now picked in the composer. When the turn already did some work, **Continue** asks the agent to pick up where it stopped, and **Start over** replaces the turn. Open **Technical details** for the provider's own error. If a command failed, copy the command and its first useful error into your follow-up. If Minnow asks you to **Confirm stopped**, verify the command has stopped on the host first.
 
-The message menu offers **Edit**, **Try again from here** (on your message), **Try again** (on a reply), **Try again in a new chat** and **Delete message**. Edit, Try again and Delete replace the messages after the one you pick; none of them changes files in your checkout. Review the checkout separately in **Diff** or **Source Control**, especially after a command with side effects.
+The message menu offers **Edit**, **Try again from here** (on your message), **Try again** (on a reply), **Try again in a new chat** and **Delete message**. Edit, Try again and Delete replace the messages after the one you pick; none of them changes files in your checkout. All of them also work after a chat was compacted. Review the checkout separately in **Diff** or **Source Control**, especially after a command with side effects.
 
 ## Return to earlier work
 

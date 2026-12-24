@@ -21,7 +21,7 @@ function parsed(result) {
 }
 
 function abort(context) { context.signal?.throwIfAborted(); }
-function unavailable(message) { throw new ChatContractError('model_unavailable', message); }
+function unavailable(message, failure) { throw new ChatContractError('model_unavailable', message, { failure }); }
 function unsupported(message) { throw new ChatContractError('options_unsupported', message); }
 function text(value, fallback = '') { return typeof value === 'string' && value.trim() ? value.trim().slice(0, 200) : fallback; }
 function samePair(a, b) { return a?.providerId === b?.providerId && a?.modelId === b?.modelId; }
@@ -95,12 +95,17 @@ export function modelOptionSupport(model, providerCapabilities = {}, provider = 
   });
 }
 
-export function assertSupportedModelOptions(options, support) {
+/**
+ * `unverifiedThinking` accepts on/off for a model nothing is known about: the
+ * composer offers a person that switch, and the runner sends it as a hint.
+ */
+export function assertSupportedModelOptions(options, support, { unverifiedThinking = false } = {}) {
+  const unknownThinking = unverifiedThinking && support.thinkingMode.every(mode => mode === 'inherit');
   const value = parsed(validateModelOptions(options ?? {}));
   if (value.fastMode === true && support.fastMode !== true) unsupported('Fast mode is not advertised by the selected model');
   if (value.thinkingBudgetTokens === 0 && value.thinkingMode === undefined) value.thinkingMode = 'off';
   if (value.reasoningEffort !== undefined && !support.reasoningEffort.includes(value.reasoningEffort)) unsupported(`Reasoning effort ${value.reasoningEffort} is not advertised by the selected model. ${support.reasoningEffort.length ? 'Supported values: ' + support.reasoningEffort.join(', ') : 'Omit reasoningEffort to inherit'}.`);
-  if (value.thinkingMode !== undefined && !support.thinkingMode.includes(value.thinkingMode)) unsupported(`Thinking ${value.thinkingMode} is not supported or verified for the selected model. Supported values: ${support.thinkingMode.join(', ')}.`);
+  if (value.thinkingMode !== undefined && !unknownThinking && !support.thinkingMode.includes(value.thinkingMode)) unsupported(`Thinking ${value.thinkingMode} is not supported or verified for the selected model. Supported values: ${support.thinkingMode.join(', ')}.`);
   if (value.thinkingBudgetTokens > 0 && !support.thinkingBudgetTokens.supported) unsupported('A thinking budget is not supported or verified for the selected model');
   if (value.thinkingMode === 'off' && value.reasoningEffort !== undefined && value.reasoningEffort !== 'off') unsupported('Thinking off conflicts with the selected reasoning effort');
   if (value.thinkingMode === 'on' && value.reasoningEffort === 'off') unsupported('Thinking on conflicts with reasoning off');
@@ -184,6 +189,37 @@ function checkRequestCapabilities(model, caps, request = {}, provider = {}) {
   if (images && !canSendModelImages(model, caps, provider)) unavailable('Image input is unsupported by the selected model');
 }
 
+const NOT_CHAT_TYPES = ['embedding', 'embeddings', 'image', 'imagegen'];
+const catalogRows = value => Array.isArray(value) ? value : value?.data ?? [];
+
+/** A local server can name a model by its file path. */
+function shortModelName(id) { return text(String(id).split(/[\\/]/).at(-1).replace(/\.gguf$/i, ''), 'The selected model'); }
+
+/** Why a provider's model list could not be read. Its own error text may hold secrets, so it is left out. */
+function catalogUnavailable(provider, { status, unreachable } = {}) {
+  const label = text(provider.label, provider.id);
+  if (status === 401 || status === 403) {
+    unavailable(`${label} didn’t accept your API key. Check it in Models → Providers, then try again.`, { status, providerId: provider.id });
+  }
+  if (unreachable && provider.apiKind !== 'agent-cli-v1') {
+    unavailable(`Couldn’t reach ${label}. Make sure it is running, then try again.`, { kind: 'unavailable', providerId: provider.id });
+  }
+  unavailable(Number.isInteger(status) ? `${label} returned HTTP ${status} when Minnow asked which models it has.`
+    : 'The selected provider is unavailable or not authenticated', { providerId: provider.id });
+}
+
+/** The provider answered, but without this model: usually another one was loaded behind the same address. */
+function modelNotOffered(provider, modelId, rows) {
+  const label = text(provider.label, provider.id), wanted = shortModelName(modelId);
+  const offered = rows.filter(row => row?.id && row.enabled !== false && !NOT_CHAT_TYPES.includes(row.type));
+  const only = offered.length === 1 ? offered[0].id : undefined;
+  const now = only ? ` It now offers ${shortModelName(only)}. Choose that in the model menu, then try again.`
+    : offered.length ? ' Choose another model in the model menu, then try again.'
+      : ' It has no chat model loaded. Load one, then try again.';
+  unavailable(`${label} no longer offers ${wanted}.${now}`, { code: 'model_not_offered', providerId: provider.id, modelId,
+    ...(only ? { offeredModelId: only } : {}) });
+}
+
 /** Missing catalog metadata is not a negative vision result. Live rejection is recoverable in the runner. */
 function canSendModelImages(model, caps, provider = {}) {
   const stored = caps.models?.[model.id];
@@ -213,22 +249,24 @@ export async function inspectAgentModel(selection, context = {}) {
   }
   const provider = (await snapshot.providers()).find((row) => row.id === selected.providerId);
   if (!provider || provider.enabled === false) unavailable('The selected provider is missing or disabled');
-  let catalog;
-  try { catalog = await snapshot.catalog(provider.id); }
-  catch (error) { abort(snapshot); if (error?.name === 'AbortError') throw error; unavailable('The selected provider catalog is unavailable'); }
-  abort(snapshot);
-  if (catalog?.error || catalog?.unreachable) unavailable('The selected provider is unavailable or not authenticated');
-  const rows = (value) => Array.isArray(value) ? value : value?.data ?? [];
-  let model = rows(catalog).find((row) => row.id === selected.modelId);
+  const readCatalog = async read => {
+    let value;
+    try { value = await read(provider.id); }
+    catch (error) { abort(snapshot); if (error?.name === 'AbortError') throw error; catalogUnavailable(provider, error); }
+    abort(snapshot);
+    if (value?.error || value?.unreachable) catalogUnavailable(provider, { unreachable: value.unreachable });
+    return value;
+  };
+  let catalog = await readCatalog(snapshot.catalog);
+  let model = catalogRows(catalog).find((row) => row.id === selected.modelId);
   if (!model && typeof snapshot.adapters.refreshModels === 'function') {
     // The shared catalog can predate a model downloaded or enabled moments ago.
-    try { catalog = await snapshot.adapters.refreshModels(provider.id); }
-    catch (error) { abort(snapshot); if (error?.name === 'AbortError') throw error; unavailable('The selected provider catalog is unavailable'); }
-    abort(snapshot);
-    if (catalog?.error || catalog?.unreachable) unavailable('The selected provider is unavailable or not authenticated');
-    model = rows(catalog).find((row) => row.id === selected.modelId);
+    catalog = await readCatalog(snapshot.adapters.refreshModels);
+    model = catalogRows(catalog).find((row) => row.id === selected.modelId);
   }
-  if (!model || model.enabled === false || ['embedding', 'embeddings', 'image', 'imagegen'].includes(model.type)) unavailable('The selected model is not advertised for chat by its provider');
+  if (!model) modelNotOffered(provider, selected.modelId, catalogRows(catalog));
+  // A type guessed from the name hides a model from pickers; it never blocks a chat that already uses it.
+  if (model.enabled === false || (!model.typeInferred && NOT_CHAT_TYPES.includes(model.type))) unavailable('The selected model is not advertised for chat by its provider');
   const caps = await snapshot.capabilities(provider.id);
   abort(snapshot);
   if (caps.models?.[model.id]?.denyReason) unavailable('The selected model is disabled by its current capabilities');
@@ -335,6 +373,6 @@ export async function resolveAgentModelSelection(input = {}, context = {}) {
     }
   }
   if (inspected.availability.state === 'unavailable') unavailable(inspected.availability.reason);
-  assertSupportedModelOptions(selection.options, inspected.support);
+  assertSupportedModelOptions(selection.options, inspected.support, { unverifiedThinking: input.unverifiedThinking === true });
   return { selection, source, exactModel: source === 'explicit', availability: inspected.availability, sendCapabilities: inspected.support.sendCapabilities, vision: inspected.vision };
 }

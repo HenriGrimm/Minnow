@@ -89,3 +89,29 @@ test('disposing during routing load prevents late hydration', async () => {
     assert.equal(host.querySelectorAll('details select').length, 0);
   } finally { finish(); form.dispose(); host.remove(); globalThis.fetch = original; }
 });
+
+test('the Routing page turns chat titles and follow-ups off, and reloads what was saved', async () => {
+  const original = globalThis.fetch; const writes: any[] = [];
+  let meta: any = { utilityModel: { providerId: '', modelId: '' }, titles: { enabled: true } };
+  globalThis.fetch = (async (_url: any, init: any) => {
+    if (init?.method === 'PUT') writes.push(JSON.parse(init.body));
+    return Response.json(meta);
+  }) as typeof fetch;
+  const host = document.createElement('div'); document.body.append(host);
+  const titles = () => host.querySelector<HTMLInputElement>('[aria-label="Automatic chat titles"]')!;
+  const followups = () => host.querySelector<HTMLSelectElement>('[aria-label="Suggested follow-ups"]')!;
+  let form = mountRoutingForm(host, { autosave: true, layout: 'page' });
+  try {
+    await form.ready;
+    assert.equal(titles().checked, true); assert.equal(followups().value, 'chat');
+    titles().checked = false; titles().dispatchEvent(new window.Event('change'));
+    followups().value = 'off'; followups().dispatchEvent(new window.Event('change'));
+    await form.commit();
+    assert.deepEqual(writes, [{ titles: { enabled: false } }, { utilityModel: { followups: 'off' } }]);
+    form.dispose(); host.replaceChildren();
+    meta = { utilityModel: { followups: 'off' }, titles: { enabled: false } };
+    form = mountRoutingForm(host, { autosave: true, layout: 'page' });
+    await form.ready;
+    assert.equal(titles().checked, false); assert.equal(followups().value, 'off');
+  } finally { form.dispose(); host.remove(); globalThis.fetch = original; }
+});

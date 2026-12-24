@@ -104,7 +104,7 @@
 .loop-status {
   align-self: flex-start;
   width: 100%;
-  max-width: min(var(--chat-msg-max), 100%);
+  max-width: var(--chat-reading-width, min(var(--chat-msg-max), 100%));
   margin: 8px 0 12px;
   padding: 10px 12px;
   border: 1px solid var(--mn-border);
@@ -139,7 +139,7 @@
 .followup-status {
   align-self: flex-start;
   width: 100%;
-  max-width: min(var(--chat-msg-max), 100%);
+  max-width: var(--chat-reading-width, min(var(--chat-msg-max), 100%));
   margin: 8px 0 12px;
   padding: 10px 12px;
   border: 1px solid var(--mn-border);

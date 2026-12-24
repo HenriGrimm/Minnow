@@ -95,28 +95,3 @@ export function syncAgentMarkStack(stack: HTMLElement, modelIds: readonly string
   }
   stack.replaceChildren(...shown);
 }
-
-/** The composer picker's chip: producer logo + model name. */
-export function createAgentModelChip(): HTMLElement {
-  const chip = document.createElement('span');
-  chip.className = 'agent-model-chip';
-  const logo = document.createElement('span');
-  logo.className = 'agent-model-chip__logo';
-  logo.setAttribute('aria-hidden', 'true');
-  const label = document.createElement('span');
-  label.className = 'agent-model-chip__label';
-  chip.append(logo, label);
-  return chip;
-}
-
-export function syncAgentModelChip(chip: HTMLElement, modelId: string, label: string): void {
-  const labelEl = chip.querySelector<HTMLElement>('.agent-model-chip__label');
-  if (labelEl) labelEl.textContent = label;
-  chip.title = label;
-  const logo = chip.querySelector<HTMLElement>('.agent-model-chip__logo');
-  if (!logo || chip.dataset.model === modelId) return;
-  chip.dataset.model = modelId;
-  const svg = modelId ? modelProducerLogoSvg(modelId) : null;
-  logo.innerHTML = svg ?? '';
-  logo.hidden = !svg;
-}

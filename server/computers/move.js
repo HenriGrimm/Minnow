@@ -284,11 +284,12 @@ export async function moveChat(link, direction, chatId) {
     const source = await from.describe(chatId);
     if (source.busy) throw refuse(source.busy, 'busy');
     const plan = await to.plan({ key: source.key, providerId: source.providerId, modelId: source.modelId });
-    if (!plan.project) throw refuse('The project is not on that computer yet.', 'no_project');
+    const place = direction === 'send' ? link.name : 'this computer';
+    if (!plan.project) throw refuse(`The project is not on ${place} yet.`, 'no_project');
     locked = true;
     const packed = await from.pack(chatId, { moveId, haves: plan.haves }, file);
     const { size } = await fsp.stat(file);
-    if (plan.freeBytes !== null && plan.freeBytes < size * 3 + SPARE_BYTES) throw refuse('There is not enough free disk space on the other computer.');
+    if (plan.freeBytes !== null && plan.freeBytes < size * 3 + SPARE_BYTES) throw refuse(`There is not enough free disk space on ${place}.`);
     let arrived;
     try { arrived = await to.receive(file); }
     catch (error) {

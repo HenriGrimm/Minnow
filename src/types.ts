@@ -1293,9 +1293,13 @@ export interface Chat {
   lead?: { version: 1; projectId: string } | null;
   /** Server-owned: the Lead chat that started this one; it hears when this chat finishes or needs you. */
   startedByLead?: string | null;
+  /** Server-owned: the Lead this chat works for, when that Lead is on another computer. */
+  leadElsewhere?: { computerId: string; name: string; chatId: string } | null;
   /** Server-only transcript version paired with the loaded canonical history. */
   historyDigest?: string;
   historyRewriteRevision?: number;
+  /** Server-owned: a native agent keeps this chat's context, so saved messages cannot be edited or replayed. */
+  historyLocked?: true;
   id: string;
   /** Server-owned persistent child identity; generic session writes cannot replace it. */
   agentConversation?: import('../server/chats/contracts').AgentConversationMeta;

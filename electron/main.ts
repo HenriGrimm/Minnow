@@ -36,11 +36,13 @@ import {
   destroyAllPreviewHosts,
   registerPreviewHostIpc,
 } from './preview-host.js';
+import { readPersistedDefaultWorkspace } from './default-workspace.js';
 import { getProjectRoot, importServerModule } from './server-import.js';
 import { BACKEND_SERVICE_NAME, superviseBackend, type DesktopBackend } from './backend-process.js';
 import {
   loadWindowSet,
   markWindowBackgrounded,
+  saveWindowSetForQuit,
   selectRestorableWindows,
   setWindowStateQuitting,
   trackWindowState,
@@ -1061,6 +1063,7 @@ async function prepareDesktopQuit(): Promise<boolean> {
     disposeUpdater();
     // Once shutdown starts, finish exiting even if a service fails to stop.
     await shutdownRuntime().catch(err => console.error('[electron] shutdown error:', err));
+    await saveWindowSetForQuit();
     quitReady = true;
     return true;
   } finally {
@@ -1912,28 +1915,22 @@ async function openShellWindow(
 }
 
 /**
- * The folder a cold boot should land in, read straight off `config.json`.
- *
- * The live workspace registry belongs to the backend process.
+ * Restore the previous window set, skipping folders that no longer exist or
+ * cannot be opened. Falls back to a single gate window.
  */
-function readPersistedDefaultWorkspace(): string {
+async function restoreShellWindows(): Promise<void> {
+  restoringWindows = true;
   try {
-    const raw = fs.readFileSync(path.join(minnowHomeDir(), 'config.json'), 'utf8');
-    const meta = JSON.parse(raw) as { workspace?: { path?: unknown; userChosen?: unknown } };
-    const saved = meta?.workspace?.path;
-    if (typeof saved !== 'string' || !saved.trim()) return '';
-    if (meta.workspace?.userChosen === false) return '';
-    return path.resolve(saved.trim());
-  } catch {
-    return '';
+    await openRestoredWindows();
+  } finally {
+    restoringWindows = false;
   }
 }
 
-/**
- * Restore the previous window set, skipping folders that no longer exist. Falls
- * back to a single gate window.
- */
-async function restoreShellWindows(): Promise<void> {
+/** A window that fails to open closes again, and that is not the user closing the last one. */
+let restoringWindows = false;
+
+async function openRestoredWindows(): Promise<void> {
   const { windows } = await loadWindowSet();
   const fsPromises = await import('node:fs/promises');
   /** @type {PersistedWindowState[]} */
@@ -1957,7 +1954,7 @@ async function restoreShellWindows(): Promise<void> {
   }
 
   if (usable.length === 0) {
-    await openShellWindow({ workspacePath: readPersistedDefaultWorkspace() });
+    await openShellWindow({ workspacePath: readPersistedDefaultWorkspace(minnowHomeDir()) });
     return;
   }
 
@@ -1966,7 +1963,7 @@ async function restoreShellWindows(): Promise<void> {
   const soleUnbound = usable.length === 1 && !usable[0]!.workspacePath?.trim();
   if (soleUnbound && !Array.isArray(usable[0].workspacePaths)) {
     await openShellWindow({
-      workspacePath: readPersistedDefaultWorkspace(),
+      workspacePath: readPersistedDefaultWorkspace(minnowHomeDir()),
       bounds: usable[0],
     });
     return;
@@ -1975,8 +1972,15 @@ async function restoreShellWindows(): Promise<void> {
   for (const entry of usable) {
     const folder = entry.workspacePath?.trim() ?? '';
     if (folder && (findView(folder) || shellWindows.findByWorkspace(folder))) continue;
-    await openShellWindow({ workspacePath: folder, bounds: entry });
+    try {
+      await openShellWindow({ workspacePath: folder, bounds: entry });
+    } catch (error) {
+      // One folder that will not open must not take the other windows, or the app, down.
+      if (!folder) throw error;
+      console.warn('[electron] Could not restore workspace window', error);
+    }
   }
+  if (shellWindows.size === 0) await openShellWindow();
 }
 
 function failBootstrap(err: unknown): void {
@@ -2111,6 +2115,7 @@ if (!gotSingleInstanceLock) {
       app.quit();
       return;
     }
+    if (restoringWindows) return;
     if (!shouldQuitOnWindowAllClosed(closeToTrayEnabled)) return;
     app.quit();
   });

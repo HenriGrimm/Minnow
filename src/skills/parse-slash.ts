@@ -2,7 +2,7 @@
  * Detect /skill-id in composer text (first match only).
  */
 
-const SLASH_SKILL_RE = /(?:^|\s)\/([a-z0-9][a-z0-9-]*)\b/;
+const SLASH_SKILL_RE = /(?:^|\s)\/([a-z0-9][a-z0-9-]*)\b/g;
 
 export interface ParsedSlashCommand {
   skillId: string | null;
@@ -12,15 +12,16 @@ export interface ParsedSlashCommand {
 /**
  * Extract the first slash skill token and remaining user text.
  * Example: `/git-commit fix bug` → skillId git-commit, userText `fix bug`.
+ * With `isKnown`, any other `/word` is ordinary text and stays in userText.
  */
-export function parseSlashCommand(text: string): ParsedSlashCommand {
+export function parseSlashCommand(text: string, isKnown: (id: string) => boolean = () => true): ParsedSlashCommand {
   const trimmed = text.trim();
   if (!trimmed) {
     return { skillId: null, userText: '' };
   }
 
-  const match = trimmed.match(SLASH_SKILL_RE);
-  if (!match || match.index == null) {
+  const match = [...trimmed.matchAll(SLASH_SKILL_RE)].find((row) => isKnown(row[1]));
+  if (!match) {
     return { skillId: null, userText: trimmed };
   }
 
