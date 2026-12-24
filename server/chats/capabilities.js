@@ -4,6 +4,7 @@ import {
   AGENT_LIBRARY_PROVIDER_ID, AGENT_POOL_PROVIDER_ID, createAgentCatalogContext,
   inspectAgentModel, inspectAgentPool, libraryCatalogModels,
 } from './model-selection.js';
+import { NON_CHAT_MODEL_TYPES } from '../../src/lib/non-chat-model.mjs';
 
 const DEFAULT_LIMIT = 24;
 const MAX_LIMIT = 100;
@@ -86,7 +87,7 @@ export async function listAgentCapabilities(input = {}, context = {}) {
       unavailableProviders.push({ providerId: provider.id, label: label(provider.label, provider.id), reason: 'Provider unavailable or not authenticated' });
       continue;
     }
-    const models = (Array.isArray(catalog) ? catalog : catalog?.data ?? []).filter((model) => model.enabled !== false && !['embedding', 'embeddings', 'image', 'imagegen'].includes(model.type) && match(provider, model));
+    const models = (Array.isArray(catalog) ? catalog : catalog?.data ?? []).filter((model) => model.enabled !== false && !NON_CHAT_MODEL_TYPES.has(model.type) && match(provider, model));
     const selected = search ? models : models.filter((model, index) => index < DEFAULT_MODELS_PER_PROVIDER || pinned.has(selectionKey({ providerId: provider.id, modelId: model.id })));
     omittedModels += models.length - selected.length;
     for (const model of selected) {

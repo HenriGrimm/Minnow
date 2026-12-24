@@ -265,7 +265,8 @@ export async function inspectAgentModel(selection, context = {}) {
     model = catalogRows(catalog).find((row) => row.id === selected.modelId);
   }
   if (!model) modelNotOffered(provider, selected.modelId, catalogRows(catalog));
-  if (model.enabled === false || NOT_CHAT_TYPES.includes(model.type)) unavailable('The selected model is not advertised for chat by its provider');
+  // A type guessed from the name hides a model from pickers; it never blocks a chat that already uses it.
+  if (model.enabled === false || (!model.typeInferred && NOT_CHAT_TYPES.includes(model.type))) unavailable('The selected model is not advertised for chat by its provider');
   const caps = await snapshot.capabilities(provider.id);
   abort(snapshot);
   if (caps.models?.[model.id]?.denyReason) unavailable('The selected model is disabled by its current capabilities');

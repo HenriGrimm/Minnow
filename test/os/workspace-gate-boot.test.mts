@@ -44,6 +44,27 @@ describe('page-navigation', () => {
 });
 
 describe('workspace-gate boot', { concurrency: false }, () => {
+  test('Switch project opens the switcher in a window that is already on a project', async () => {
+    const win = setupShellDom();
+    resetWorkspaceGateForTests();
+    resetInstancesForTests();
+    document.body.innerHTML = '<div id="osStage"><div id="osWorkspaceGate" hidden></div><div id="welcomeView" hidden></div></div>';
+    const { destinationCommands } = await import('../../src/ui/shell-commands.ts');
+    const command = destinationCommands().find((item) => item.id === 'workspace.switch')!;
+    assert.equal(command.available!(), false, 'the folder gate is already the switcher');
+    (win as unknown as { minnow: unknown }).minnow = { viewContext: { workspacePath: '/repo/a' } };
+    launchInstance('code');
+    assert.equal(command.available!(), true);
+    await command.run();
+    assert.equal(isWorkspaceGateOpen(), true);
+    assert.equal(document.getElementById('osWorkspaceGate')!.getAttribute('aria-modal'), 'true');
+    assert.equal(getForegroundAppId(), 'code');
+    (win as unknown as { minnow: unknown }).minnow = { viewContext: { workspacePath: '/repo/a', appId: 'issues' } };
+    assert.equal(command.available!(), false, 'an app window stays on its folder');
+    resetWorkspaceGateForTests();
+    resetInstancesForTests();
+  });
+
   test('the workspace switcher isolates covered controls and restores its opener on Escape', () => {
     const win = setupShellDom();
     resetWorkspaceGateForTests();

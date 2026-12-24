@@ -185,7 +185,7 @@
         "Usage and cost"
       ],
       "section": "Apps",
-      "hash": "8d8dba9044dd7f41e8d0cb13755bab156b1c77be779ae54a79ef2e90e539dfce"
+      "hash": "ccfbc56fb6313cf7444eb49d75e5aa642a550965e384add64d0f8277ebae6cbc"
     },
     {
       "path": "documentation/manual/apps/issues.md",
@@ -446,7 +446,7 @@
         "Limits"
       ],
       "section": "Core concepts",
-      "hash": "e4a4d08d455c5e598d79fa530a95b785111b230057548ec1c699faebe3a00241"
+      "hash": "b6a7bdb58b015449068ab8180908723f83ff2ccc385410bcd88393e2b2d9aac5"
     },
     {
       "path": "documentation/manual/chat/screen-recordings.md",

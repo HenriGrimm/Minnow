@@ -390,6 +390,14 @@ const SETTINGS_FIELD_CATALOG_ALL: SettingsFieldEntry[] = [
     keywords: ['title', 'expand', 'composer', 'issue', 'git commit', 'sparkles', 'utility', 'summaries'],
     description: 'One model for chat titles, prompt and issue expansion, and commit messages.',
   }),
+  field('models.routing.titles', 'Automatic chat titles', 'models', 'model-routing', {
+    keywords: ['title', 'titles', 'rename', 'background requests'],
+    description: 'Name new chats from their first message.',
+  }),
+  field('models.routing.followups', 'Suggested follow-ups', 'models', 'model-routing', {
+    keywords: ['follow-up', 'followup', 'suggest', 'suggestions', 'next message', 'background requests'],
+    description: 'Suggest a next message after each reply.',
+  }),
   field('models.sampler', 'Sampler defaults', 'models', 'sampler', {
     keywords: ['temperature', 'top p', 'penalties'],
   }),

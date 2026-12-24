@@ -1,4 +1,5 @@
 import '../styles/models-page.css';
+import '../styles/models-inline-btn.css';
 import '../styles/surface-icon.css';
 import '../styles/models-workspace.css';
 import '../styles/models-load-settings.css';

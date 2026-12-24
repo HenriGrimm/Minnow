@@ -71,6 +71,11 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** The debounce plus the first load of the sync modules, which can take longer than any fixed wait on a busy runner. */
+async function waitForOp(op: string): Promise<void> {
+  for (const end = Date.now() + 5_000; !ops.includes(op) && Date.now() < end;) await wait(5);
+}
+
 function githubLink(partial: Partial<IssueGithubLink> = {}): IssueGithubLink {
   return {
     number: 5,
@@ -185,6 +190,7 @@ describe('GitHub auto-sync', () => {
     setIssuesGithubMode('mirror');
     setIssuesGithubAuto(true);
     addIssue({ title: 'Brand new', workspacePath: '/w' });
+    await waitForOp('issueCreate');
     await wait(60);
     assert.equal(ops.filter((op) => op === 'issueCreate').length, 1);
   });
@@ -210,6 +216,7 @@ describe('GitHub auto-sync', () => {
     const created = addIssue({ title: 'Brand new', workspacePath: '/w' });
     updateIssue(created.id, { title: 'Once' });
     updateIssue(created.id, { title: 'Renamed' });
+    await waitForOp('issueCreate');
     await wait(60);
     const creates = ops.filter((op) => op === 'issueCreate');
     assert.equal(creates.length, 1);

@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { app, type BrowserWindow } from 'electron';
+import { importServerModule } from './server-import.js';
 import {
   DEFAULT_WINDOW_STATE,
   SOURCE_CONTROL_ROUTE,
@@ -42,12 +43,15 @@ export async function loadWindowState(): Promise<PersistedWindowState> {
 let writeQueue: Promise<void> = Promise.resolve();
 
 function enqueueWrite(task: () => Promise<void>): Promise<void> {
+  if (savedForQuit) return writeQueue;
   writeQueue = writeQueue.then(task, task);
   return writeQueue;
 }
 
 /** Live window bounds, keyed by `BrowserWindow.id`. */
 const liveWindowState = new Map<number, PersistedWindowState>();
+/** Re-reads one window into `liveWindowState`. Same keys. */
+const snapshots = new Map<number, () => void>();
 
 /**
  * During a quit every window closes, and a closing window normally drops itself
@@ -61,6 +65,17 @@ export function setWindowStateQuitting(value: boolean): void {
   quitting = value;
 }
 
+/** Set once the quit has saved the set. Nothing waits for a write that starts later. */
+let savedForQuit = false;
+
+/** The last save of a quit. Await it before letting the app exit. */
+export async function saveWindowSetForQuit(): Promise<void> {
+  for (const snapshot of snapshots.values()) snapshot();
+  const saved = enqueueWrite(persistLiveWindows);
+  savedForQuit = true;
+  await saved;
+}
+
 async function persistLiveWindows(): Promise<void> {
   const windows = [...liveWindowState.values()];
   const payload: PersistedWindowSet = {
@@ -68,7 +83,12 @@ async function persistLiveWindows(): Promise<void> {
     windows: windows.length ? windows : [{ ...DEFAULT_WINDOW_STATE }],
   };
   try {
-    await fs.writeFile(getStateFilePath(), JSON.stringify(payload, null, 2), 'utf8');
+    // Written beside the file and renamed over it, so exiting mid-write leaves the
+    // previous set instead of an empty file.
+    const { writeFileAtomic } = await importServerModule<{
+      writeFileAtomic: (target: string, data: string) => Promise<void>;
+    }>('runtime/atomic-file.js');
+    await writeFileAtomic(getStateFilePath(), JSON.stringify(payload, null, 2));
   } catch (err) {
     console.warn('[electron] Failed to save window state:', err);
   }
@@ -124,6 +144,7 @@ export function trackWindowState(
   };
 
   snapshot();
+  snapshots.set(win.id, snapshot);
 
   win.on('resize', persist);
   win.on('move', persist);
@@ -143,6 +164,7 @@ export function trackWindowState(
     void enqueueWrite(persistLiveWindows);
   });
   win.on('closed', () => {
+    snapshots.delete(win.id);
     if (quitting) return;
     liveWindowState.delete(win.id);
     void enqueueWrite(persistLiveWindows);
@@ -164,5 +186,7 @@ export function markWindowBackgrounded(windowId: number, hidden: boolean): void 
 /** Test hook — forget every tracked window. */
 export function resetTrackedWindowStateForTests(): void {
   liveWindowState.clear();
+  snapshots.clear();
   quitting = false;
+  savedForQuit = false;
 }
