@@ -1,4 +1,5 @@
 import { deriveMessagesPathFromChat } from '../../src/lib/derive-messages-path.mjs';
+import { inferNonChatModelType } from '../../src/lib/non-chat-model.mjs';
 
 /**
  * @param {'lm-studio-v0' | 'openai-v1' | 'anthropic-v1' | 'agent-cli-v1'} apiKind
@@ -260,7 +261,9 @@ function normalizeOpenAiModelRow(item) {
   const src = /** @type {Record<string, unknown>} */ (item);
   const id = String(src.id);
   // Hosted catalogs (including OpenCode Go) call conversational models "chat".
-  const type = src.type === 'chat' ? 'llm' : typeof src.type === 'string' ? src.type : 'llm';
+  // A row without a type is a chat model unless its modalities or name say otherwise.
+  const inferredType = typeof src.type === 'string' ? null : inferNonChatModelType(src);
+  const type = src.type === 'chat' ? 'llm' : typeof src.type === 'string' ? src.type : inferredType ?? 'llm';
   const state = typeof src.state === 'string' ? src.state : 'loaded';
 
   let maxContext = firstPositiveContextField(src, OPENAI_CONTEXT_FIELD_ALIASES);
@@ -280,6 +283,7 @@ function normalizeOpenAiModelRow(item) {
   return {
     id,
     type,
+    ...(inferredType ? { typeInferred: true } : {}),
     state,
     ...(maxContext !== undefined ? { max_context_length: maxContext } : {}),
     ...(firstPositiveContextField(src, ['loaded_context_length']) !== undefined

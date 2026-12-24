@@ -1,4 +1,5 @@
 import { agentCliLoginRequest, type AgentCliKind, type AgentCliLogin } from '../models/agent-clis';
+import '../styles/models-inline-btn.css';
 import '../styles/agent-cli-sign-in.css';
 
 /** Inline browser authorization shared by Models and first-run setup. */

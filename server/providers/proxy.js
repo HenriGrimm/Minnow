@@ -42,6 +42,8 @@ const MODELS_TIMEOUT_MS = 15_000;
 /** Shown on a 404 whose URL repeats /v1: the base URL ends in /v1 and the path adds it again. */
 export const DOUBLED_V1_HINT = 'The base URL probably ends in /v1. Remove it: Minnow adds /v1 itself.';
 
+const REJECTED_CREDENTIALS = 'The server rejected the credentials. Check the API key and auth header.';
+
 /** Probe an HTTP draft using the same catalog path and auth as a saved provider. */
 export async function testProviderConnection(draft) {
   const apiKind = validateApiKind(draft?.apiKind);
@@ -67,7 +69,7 @@ export async function testProviderConnection(draft) {
   }
   if (!response.ok) {
     await response.body?.cancel();
-    if (response.status === 401 || response.status === 403) throw new Error('The server rejected the credentials. Check the API key and auth header.');
+    if (response.status === 401 || response.status === 403) throw new Error(REJECTED_CREDENTIALS);
     if (response.status === 404) {
       throw new Error(hasDoubledV1Segment(url)
         ? `The model catalog was not found at ${url}. ${DOUBLED_V1_HINT}`
@@ -76,8 +78,25 @@ export async function testProviderConnection(draft) {
     throw new Error(`The server returned HTTP ${response.status}. Check its status and try again.`);
   }
   const catalog = await response.json().catch(() => null);
+  if (draft.apiKey) await assertOpenRouterKey(baseUrl, headers);
   if (!Array.isArray(catalog?.data)) throw new Error('The server returned an invalid model catalog. Check the API style and models path.');
   return { modelCount: normalizeModelsResponse(apiKind, catalog).data.length };
+}
+
+/**
+ * OpenRouter serves its model list to anyone, so the catalog answers even with a
+ * wrong key. Ask about the key itself; only a refusal counts against it.
+ * @param {string} baseUrl
+ * @param {Record<string, string>} headers
+ */
+async function assertOpenRouterKey(baseUrl, headers) {
+  if (new URL(baseUrl).hostname !== 'openrouter.ai') return;
+  const response = await fetch('https://openrouter.ai/api/v1/key', {
+    headers: { Accept: 'application/json', ...headers },
+    signal: AbortSignal.timeout(MODELS_TIMEOUT_MS),
+  }).catch(() => null);
+  await response?.body?.cancel();
+  if (response?.status === 401 || response?.status === 403) throw new Error(REJECTED_CREDENTIALS);
 }
 
 const UNREACHABLE_NET_CODES = new Set([

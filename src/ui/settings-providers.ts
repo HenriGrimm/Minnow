@@ -8,6 +8,7 @@ import '../styles/settings-providers.css';
 
 import { detectConfigServer, isServerStorageMode } from '../config/storage-mode';
 import { fetchModels } from '../api/models';
+import { subscribeModelSelection } from '../models/selection';
 import { setAgentCliEnabled } from '../models/agent-clis';
 import {
   findLoadedModelIdForProvider,
@@ -1175,6 +1176,21 @@ function createProviderSwitch(row: HTMLElement, provider: ProviderPublic): HTMLL
   return root;
 }
 
+function syncDefaultBadge(title: HTMLElement, isDefault: boolean): void {
+  const badge = title.querySelector('.models-provider-active');
+  if (!isDefault) badge?.remove();
+  else if (!badge) title.append(el('span', 'models-provider-active', 'Default for new chats'));
+}
+
+/** Mark the provider behind the model new chats start with; a pool or My Models pick marks none. */
+function syncDefaultBadges(list: HTMLElement): void {
+  const providerId = readDefaultModelBinding().providerId;
+  for (const row of list.querySelectorAll<HTMLElement>('.settings-providers-row')) {
+    const title = row.querySelector<HTMLElement>('.settings-providers-row-title');
+    if (title) syncDefaultBadge(title, row.dataset.providerId === providerId);
+  }
+}
+
 /** Compact connection summary, with configuration disclosed on demand. */
 export function createProviderSettingsRow(
   provider: ProviderPublic,
@@ -1189,7 +1205,7 @@ export function createProviderSettingsRow(
   const identity = el('span', 'settings-providers-row-identity');
   const title = el('span', 'settings-providers-row-title');
   title.append(el('span', 'settings-providers-name', provider.label));
-  if (active) title.append(el('span', 'models-provider-active', 'Default for new chats'));
+  syncDefaultBadge(title, active);
   identity.append(title, el('span', 'settings-providers-endpoint', provider.baseUrl));
   const edit = createButton({ label: 'Edit', variant: 'ghost', size: 'sm', className: 'settings-providers-edit' });
   edit.setAttribute('aria-label', `Edit ${provider.label}`);
@@ -1304,10 +1320,9 @@ export function createAgentCliProviderSettingsRow(provider: ProviderPublic): HTM
   row.dataset.providerId = provider.id;
   const head = el('div', 'settings-providers-row-head');
   const identity = el('div', 'settings-providers-row-identity');
-  identity.append(
-    el('span', 'settings-providers-name', provider.label),
-    el('span', 'settings-providers-endpoint', 'Subscription'),
-  );
+  const title = el('span', 'settings-providers-row-title');
+  title.append(el('span', 'settings-providers-name', provider.label));
+  identity.append(title, el('span', 'settings-providers-endpoint', 'Subscription'));
   const manage = el('button', 'settings-inline-btn settings-providers-manage', 'Manage connection');
   manage.type = 'button';
   manage.addEventListener('click', () => {
@@ -1398,8 +1413,16 @@ async function testProviderConnection(row: HTMLElement, button: HTMLButtonElemen
     }
   };
   if (form && isProviderFormDirty(form)) {
-    report('Changes pending', 'Wait for changes to save before testing this connection.', 'muted');
-    return;
+    quickTest.disabled = true;
+    report('Saving…', 'Saving your changes before testing…', 'muted');
+    const saved = await flushProviderEditSave(row, form);
+    quickTest.disabled = false;
+    if (!saved) {
+      report('Not saved', 'Your changes could not be saved, so the connection was not tested.', 'error');
+      return;
+    }
+    // Saving disables the footer buttons, which drops focus from the one just pressed.
+    if (button.isConnected && document.activeElement === document.body) button.focus();
   }
   quickTest.disabled = true;
   form?.querySelector('[data-provider-test]')?.setAttribute('aria-disabled', 'true');
@@ -1796,7 +1819,8 @@ async function saveProviderEditForm(row: HTMLElement, form: HTMLFormElement): Pr
   }
   savedDefaults.forEach((apply) => apply());
   if (statusEl) statusEl.textContent = isProviderFormDirty(form) ? 'Changes pending…' : 'Saved';
-  await fetchModels();
+  // The edit is stored: a slow provider elsewhere in the catalog must not hold the form.
+  void fetchModels().catch(() => {});
 }
 
 const providerEditSaveTimers = new WeakMap<HTMLFormElement, ReturnType<typeof setTimeout>>();
@@ -1815,15 +1839,33 @@ function scheduleProviderEditSave(row: HTMLElement, form: HTMLFormElement): void
         providerEditQueuedSaves.add(form);
         return;
       }
-      const error = form.querySelector('[data-provider-edit-error]');
-      const status = form.querySelector('[data-provider-edit-status]');
-      if (status) status.textContent = 'Saving…';
-      void runProviderFormAction(form, error, () => saveProviderEditForm(row, form)).then(() => {
-        if (error && !error.classList.contains('hidden') && status) status.textContent = 'Could not save changes.';
-        if (providerEditQueuedSaves.delete(form)) scheduleProviderEditSave(row, form);
-      });
+      void runProviderEditSave(row, form);
     }, 200),
   );
+}
+
+const providerEditSaves = new WeakMap<HTMLFormElement, Promise<void>>();
+
+function runProviderEditSave(row: HTMLElement, form: HTMLFormElement): Promise<void> {
+  const error = form.querySelector('[data-provider-edit-error]');
+  const status = form.querySelector('[data-provider-edit-status]');
+  if (status) status.textContent = 'Saving…';
+  const save = runProviderFormAction(form, error, () => saveProviderEditForm(row, form)).then(() => {
+    providerEditSaves.delete(form);
+    if (error && !error.classList.contains('hidden') && status) status.textContent = 'Could not save changes.';
+    if (providerEditQueuedSaves.delete(form)) scheduleProviderEditSave(row, form);
+  });
+  providerEditSaves.set(form, save);
+  return save;
+}
+
+/** Write pending edits now instead of after the autosave delay. False when they could not be saved. */
+async function flushProviderEditSave(row: HTMLElement, form: HTMLFormElement): Promise<boolean> {
+  await providerEditSaves.get(form);
+  clearTimeout(providerEditSaveTimers.get(form));
+  providerEditSaveTimers.delete(form);
+  if (isProviderFormDirty(form)) await runProviderEditSave(row, form);
+  return !isProviderFormDirty(form);
 }
 
 /** Keep editing actions with the form as it moves into and out of the sheet. */
@@ -1969,6 +2011,8 @@ export function filterGenericProviderSettingsRows(
   return providers.filter((provider) => provider.apiKind !== 'agent-cli-v1');
 }
 
+let defaultBadgeSubscribed = false;
+
 /** Refresh Settings → Providers list and offline/add panel visibility. */
 export async function renderProvidersSettingsSection(): Promise<void> {
   const revision = ++providersRenderRevision;
@@ -1980,7 +2024,7 @@ export async function renderProvidersSettingsSection(): Promise<void> {
   }
 
   bindProvidersAddForm();
-  const { providers, activeProviderId } = await listProviders().catch(() => ({ providers: [], activeProviderId: '' }));
+  const { providers } = await listProviders().catch(() => ({ providers: [] }));
   if (revision !== providersRenderRevision || !listEl.isConnected) return;
   const online = isServerStorageMode() && isProvidersApiAvailable();
   providersOfflineEl?.classList.toggle('hidden', online);
@@ -2022,11 +2066,16 @@ export async function renderProvidersSettingsSection(): Promise<void> {
   configurableProviders.forEach((provider) => {
     const row = provider.id === editingRow?.dataset.providerId
       ? editingRow
-      : createProviderSettingsRow(provider, canRemove, null, provider.id === activeProviderId);
+      : createProviderSettingsRow(provider, canRemove);
     rows.append(row);
   });
   for (const provider of cliProviders) {
     rows.appendChild(createAgentCliProviderSettingsRow(provider));
   }
   listEl.replaceChildren(rows);
+  syncDefaultBadges(listEl);
+  if (!defaultBadgeSubscribed) {
+    defaultBadgeSubscribed = true;
+    subscribeModelSelection(() => { if (providersListEl) syncDefaultBadges(providersListEl); });
+  }
 }

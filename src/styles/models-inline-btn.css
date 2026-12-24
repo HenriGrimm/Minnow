@@ -1,0 +1,37 @@
+/* Shared by the Models app and the setup steps that reuse its panels. */
+.models-inline-btn {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 12px;
+  margin-top: 12px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--mn-fg);
+  cursor: pointer;
+  background: var(--mn-surface-1);
+  border: 1px solid var(--mn-border-strong);
+  border-radius: var(--radius-sm);
+  transition: background var(--duration-fast) var(--ease-out), border-color var(--duration-fast) var(--ease-out);
+}
+
+.models-inline-btn[hidden] {
+  display: none;
+}
+
+.models-inline-btn.is-primary {
+  color: var(--mn-accent-ink);
+  background: var(--mn-accent-soft);
+  border-color: var(--mn-accent-border);
+}
+
+.models-inline-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .models-inline-btn:hover:not(:disabled) {
+    background: var(--mn-surface-2);
+  }
+}

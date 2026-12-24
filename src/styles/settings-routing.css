@@ -560,6 +560,17 @@ details[open] > .settings-routing-fallback__summary::before {
 }
 .settings-routing-page .model-routing-form__row { min-height: 96px; padding: 20px 0; }
 .settings-routing-page .model-routing-form--page > .model-routing-form__row + .model-routing-form__row { border-top: 1px solid var(--mn-border); }
+.settings-routing-page .model-routing-form__options { padding-bottom: 12px; border-bottom: 1px solid var(--mn-border); }
+.settings-routing-page .model-routing-form__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 48px;
+  padding: 6px 0 6px 40px;
+}
+.settings-routing-page .model-routing-form__option .model-routing-form__copy > span { font-size: 13px; }
+.settings-routing-page .model-routing-form__option .settings-select { flex: 0 0 auto; width: 180px; }
 .settings-routing-page .model-routing-form__label { align-items: flex-start; gap: 16px; }
 .settings-routing-page .model-routing-form__icon { flex-basis: 24px; padding-top: 2px; }
 .settings-routing-page .model-routing-form__copy { gap: 6px; }
