@@ -9,7 +9,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { resetMinnowHomeCache } from '../../server/config/home.js';
 import { writeConfigJson } from '../../server/config/store.js';
-import { listCachedModels } from '../../server/models/cached.js';
+import { invalidateCachedModelsCache, listCachedModels } from '../../server/models/cached.js';
 import { customArtifactRepoId, scanInstalledArtifacts } from '../../server/models/installed.js';
 
 describe('custom model dirs (LM Studio layout)', () => {
@@ -68,6 +68,41 @@ describe('custom model dirs (LM Studio layout)', () => {
     const nested = artifacts.filter((a) => a.repoId === 'lmstudio-community/Qwen3.5-9B-GGUF');
     assert.equal(nested.length, 2, 'expected model + projector GGUF files');
     assert.ok(artifacts.some((a) => a.repoId === 'local-llama'));
+  });
+
+  test('weights lying loose in the folder, or beside model folders, are found', async () => {
+    const root = await fsp.mkdtemp(path.join(os.tmpdir(), 'minnow-loose-'));
+    const folder = path.join(root, 'weights');
+    const publisher = path.join(folder, 'publisher');
+    await fsp.mkdir(path.join(publisher, 'Nested-GGUF'), { recursive: true });
+    await fsp.mkdir(path.join(folder, 'weights'));
+    const files = ['a-Q4_K_M.gguf', 'b-Q8_0.gguf', 'mmproj-b-F16.gguf', 'c-00001-of-00002.gguf', 'c-00002-of-00002.gguf',
+      '._a-Q4_K_M.gguf', 'notes.txt', 'weights/own.gguf', 'publisher/beside.gguf', 'publisher/Nested-GGUF/nested.gguf'];
+    for (const file of files) await fsp.writeFile(path.join(folder, file), Buffer.alloc(16));
+    try {
+      await writeConfigJson('config.json', { models: { modelDirs: [folder] } });
+      invalidateCachedModelsCache();
+      const { models } = await listCachedModels();
+      const at = (dir) => models.find((m) => m.path === dir);
+      const loose = at(folder);
+      assert.deepEqual(loose.gguf_files.map((f) => f.name),
+        ['a-Q4_K_M.gguf', 'b-Q8_0.gguf', 'c-00001-of-00002.gguf', 'mmproj-b-F16.gguf']);
+      // The projector belongs to one of these unrelated models, not to all of them.
+      assert.deepEqual(loose.gguf_files.filter((f) => f.has_projector).map((f) => f.name), ['b-Q8_0.gguf']);
+      // The subfolder of the same name was listed before and keeps its id.
+      assert.equal(at(path.join(folder, 'weights')).repo_id, 'weights');
+      assert.equal(loose.repo_id, `${path.basename(root)}/weights`);
+      assert.deepEqual(at(publisher).gguf_files.map((f) => f.name), ['beside.gguf']);
+      assert.ok(at(path.join(publisher, 'Nested-GGUF')));
+
+      const artifacts = await scanInstalledArtifacts();
+      const custom = artifacts.filter((a) => a.path.startsWith(folder));
+      assert.equal(custom.length, files.length - 2, 'every .gguf once; no metadata or text file');
+    } finally {
+      await writeConfigJson('config.json', { models: { modelDirs: [modelsRoot] } });
+      invalidateCachedModelsCache();
+      await fsp.rm(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    }
   });
 
   test('listCachedModels surfaces each nested model with resolvable paths', async () => {

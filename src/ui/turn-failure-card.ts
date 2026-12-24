@@ -2,6 +2,7 @@ import { transcriptRow } from './transcript-rows';
 import type { Chat } from '../types';
 import { classifyTurnFailure, formatAvailableAt, formatWait, type TurnFailureKind, type TurnFailureView } from '../chat/turn-failure';
 import { rewriteManagedChatHistory, sendManagedChatAction } from '../chat/managed-chat-client';
+import { isOwnModelProviderId } from '../chat/local-model-chat';
 import { isChatStreaming } from '../chat/streaming-state';
 import { findChatById } from '../state/sessions';
 import { getCachedProviderList } from '../providers/store';
@@ -106,7 +107,7 @@ function failureView(chat: Chat): TurnFailureView {
   const execution = chat.agentExecution!;
   const providerId = execution.failure?.providerId ?? execution.resolvedModel?.providerId ?? execution.modelSelection?.providerId ?? chat.providerId;
   const providerLabel = getCachedProviderList()?.providers.find(provider => provider.id === providerId)?.label;
-  return classifyTurnFailure({ message: execution.error, failure: execution.failure, providerId, providerLabel });
+  return classifyTurnFailure({ message: execution.error, failure: execution.failure, providerId, providerLabel, ownServer: isOwnModelProviderId(providerId) });
 }
 
 function failureModel(chat: Chat): { providerId: string; modelId: string } | null {
@@ -168,7 +169,7 @@ async function retryTurn(chat: Chat, mode: RetryMode): Promise<void> {
     return;
   }
   if (!chat.historyDigest) throw new Error('The saved messages are still loading. Try again in a moment.');
-  await rewriteManagedChatHistory(chat.id, index, chat.historyDigest, { action: 'replay' });
+  await rewriteManagedChatHistory(chat.id, index, chat.historyDigest, { action: 'replay', currentModel: true });
 }
 
 function actionButton(label: string, options: { primary?: boolean; icon?: IconName; title?: string } = {}): HTMLButtonElement {

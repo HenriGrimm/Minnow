@@ -26,6 +26,11 @@ describe('stall status', () => {
     assert.deepEqual(stallStatus(34_000, 'prompt_processing'), { label: 'Still no response', clock: '0:34', actions: true });
   });
 
+  test('a local model that is still reading is never called unresponsive', () => {
+    assert.deepEqual(stallStatus(94_000, 'prompt_processing', true), { label: 'Processing prompt…', clock: '1:34', actions: true });
+    assert.equal(stallStatus(94_000, 'generating', true)?.label, 'Still no response');
+  });
+
   test('a silent prefill shows Processing prompt with a clock, then a way out', () => {
     const window = new Window();
     globalThis.document = window.document;

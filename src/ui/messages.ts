@@ -1314,6 +1314,7 @@ function streamingAssistantRowStub(): StreamingAssistantRow {
       setPhase: () => {},
       setThinkingElapsed: () => {},
       setRuntimeDetail: () => {},
+      setLocalModel: () => {},
       dispose: () => {},
     },
   };
