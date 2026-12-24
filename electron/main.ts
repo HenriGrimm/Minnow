@@ -1796,7 +1796,7 @@ async function bootstrapInner(): Promise<void> {
   if (!isDev) await applyStagedRestoreBeforeBoot();
   registerIpcHandlers();
   wirePowerWakeNotifications();
-  initUpdater({ prepareQuitForUpdate: prepareDesktopQuit });
+  initUpdater({ prepareQuitForUpdate: prepareDesktopQuit, broadcastToShellWindows });
 
   closeToTrayEnabled = await readCloseToTrayPreference();
   windowCloseAction = await readWindowCloseAction();

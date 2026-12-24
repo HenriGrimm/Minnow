@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { app, BrowserWindow } from 'electron';
+import { app } from 'electron';
 import electronUpdater from 'electron-updater';
 import * as channels from './ipc-channels.js';
 import { trustedIpc } from './trusted-ipc.js';
@@ -30,6 +30,8 @@ const CHANNEL_FILE = 'updater.json';
 const FIRST_CHECK_DELAY_MS = 15_000;
 
 let status: UpdaterStatus | null = null;
+type Broadcast = (channel: string, status: UpdaterStatus) => void;
+let broadcastToShellWindows: Broadcast;
 let prepareQuit: (() => Promise<boolean>) | null = null;
 let manualCheckInFlight = false;
 let checkInFlight = false;
@@ -113,11 +115,8 @@ function dispatch(event: UpdaterEvent): void {
   const next = reduceUpdaterStatus(status, event);
   if (next === status) return;
   status = next;
-  for (const win of BrowserWindow.getAllWindows()) {
-    if (!win.isDestroyed()) {
-      win.webContents.send(channels.UPDATER_STATUS_CHANGED, status);
-    }
-  }
+  // Code lives in workspace views, not the host window's webContents.
+  broadcastToShellWindows(channels.UPDATER_STATUS_CHANGED, status);
 }
 
 function wireAutoUpdaterEvents(): void {
@@ -248,8 +247,12 @@ function registerUpdaterIpc(): void {
 // ── Lifecycle ────────────────────────────────────────────────────────────────
 
 // Safe to call again; IPC must register once (macOS activate re-runs bootstrap).
-export function initUpdater(options: { prepareQuitForUpdate: () => Promise<boolean> }): void {
+export function initUpdater(options: {
+  prepareQuitForUpdate: () => Promise<boolean>;
+  broadcastToShellWindows: Broadcast;
+}): void {
   if (status) return;
+  broadcastToShellWindows = options.broadcastToShellWindows;
   prepareQuit = options.prepareQuitForUpdate;
   const { supported, reason } = detectSupport();
   const channel = loadPersistedChannel();
