@@ -80,7 +80,8 @@ describe('code index integration', () => {
     closeCodeDbForTests();
     delete process.env.MINNOW_HOME;
     resetMinnowHomeCache();
-    await fs.rm(homeDir, { recursive: true, force: true });
+    // The LSP child can still hold its working folder on Windows for a moment after shutdown.
+    await fs.rm(homeDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   });
 
   it('reindex stores symbols with stable ids', async () => {

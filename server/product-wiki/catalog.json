@@ -123,12 +123,13 @@
       "headings": [
         "Workflow skills",
         "Test a product as its customers",
+        "Review a product page by page",
         "Work toward a goal",
         "Run a loop or a follow-up",
         "Install or write a skill"
       ],
       "section": "Chat",
-      "hash": "e4205ab2d2e02da03503602bba41608b1f8bca20327dc3892c46ee58993bbef0"
+      "hash": "c225e79fb39d32231b0cf927accc95a02e56f47b1b49394db34816f3293d8a3d"
     },
     {
       "path": "documentation/manual/chat/factory.md",

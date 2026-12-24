@@ -11,7 +11,7 @@ Run `npm run architecture:generate` after changing a registry; CI checks drift w
 | Hidden apps | 0:  |
 | Available modes | 5: General, Build, Plan, Debug, Onboarding |
 | Composer modes | 0:  |
-| Bundled skills | 32: antislop, ask, ask-user, browser-automation, build-plugin, caveman, clerk-cli, code-review, create-pr, customer-test, debug, debug-error, docs-update, explain-code, factory, fix-ci, fly-cli, frontend-design, git-setup, git-commit, impeccable, kickoff, lead, onboarding, partymode, plan, plan-work, refactor-safe, security-review, supabase-cli, ui-designer, write-tests |
+| Bundled skills | 33: antislop, ask, ask-user, browser-automation, build-plugin, caveman, clerk-cli, code-review, create-pr, customer-test, debug, debug-error, docs-update, explain-code, factory, fix-ci, fly-cli, frontend-design, git-setup, git-commit, impeccable, kickoff, lead, onboarding, page-review, partymode, plan, plan-work, refactor-safe, security-review, supabase-cli, ui-designer, write-tests |
 
 Hidden apps remain in the codebase; they are omitted from shipped navigation and launches.
 Persisted legacy mode IDs are normalized separately from the available mode list.
