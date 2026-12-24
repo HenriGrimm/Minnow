@@ -53,7 +53,7 @@ When a turn fails, a card at the end of the chat says what happened and how to r
 
 **Try again** sends your message again, with the model now picked in the composer. When the turn already did some work, **Continue** asks the agent to pick up where it stopped, and **Start over** replaces the turn. Open **Technical details** for the provider's own error. If a command failed, copy the command and its first useful error into your follow-up. If Minnow asks you to **Confirm stopped**, verify the command has stopped on the host first.
 
-The message menu offers **Edit**, **Try again from here** (on your message), **Try again** (on a reply), **Try again in a new chat** and **Delete message**. Edit, Try again and Delete replace the messages after the one you pick; none of them changes files in your checkout. They also work after a chat was compacted. Review the checkout separately in **Diff** or **Source Control**, especially after a command with side effects.
+The message menu offers **Edit**, **Try again from here** (on your message), **Try again** (on a reply), **Try again in a new chat** and **Delete message**. Edit, Try again and Delete replace the messages after the one you pick; none of them changes files in your checkout. All of them also work after a chat was compacted. Review the checkout separately in **Diff** or **Source Control**, especially after a command with side effects.
 
 ## Return to earlier work
 

@@ -1099,3 +1099,44 @@ test('messages of a compacted chat can be edited, and the summary only survives 
   assert.deepEqual(early.messages.map(row => row.role), ['user', 'assistant']);
   assert.equal(early.messages[0].content, 'First, edited');
 });
+
+test('a compacted chat can be tried again in a new chat, with only a summary that is true there', async t => {
+  const f = await fixture(t);
+  f.host(async input => {
+    f.append(input);
+    f.repository.appendMessage(input.command.chatId, { role: 'assistant', content: `Reply to ${input.command.message}. ${'detail '.repeat(400)}` },
+      { fence: input.fence, messageId: 'reply-' + input.command.commandId });
+    return { outcome: 'no_report' };
+  });
+  const send = async text => {
+    await f.request('/api/chats/chat/commands', { method: 'POST', body: { action: 'send', text } });
+    await f.service.idle('chat');
+  };
+  for (const text of ['Dropped', 'First', 'Second', 'Third', 'Fourth']) await send(text);
+  // An earlier edit leaves a gap in the source numbering; the branch counts from zero.
+  await f.request('/api/chats/chat/history', { method: 'POST', body: { action: 'edit', index: 0, message: 'First', text: 'First',
+    expectedHistoryDigest: f.repository.getChat('chat').historyDigest, clientRequestId: 'edit-first' } });
+  await f.service.idle('chat');
+  for (const text of ['Second', 'Third', 'Fourth']) await send(text);
+  assert.equal((await f.request('/api/chats/chat/compact', { method: 'POST', body: { clientRequestId: 'compact' } })).status, 200);
+  const source = f.repository.readTranscript('chat');
+  assert.notEqual(source.rowIds[0], 0);
+  const fork = async (index, clientRequestId) => {
+    const response = await f.request('/api/chats/chat/fork', { method: 'POST', body: { messageId: source.messages[index].messageId,
+      expectedRevision: f.repository.getChat('chat').revision, clientRequestId } });
+    assert.equal(response.status, 202, JSON.stringify(response.body));
+    await f.service.idle(response.body.receipt.chatId);
+    return f.repository.readTranscript(response.body.receipt.chatId);
+  };
+
+  const recent = await fork(6, 'fork-recent');
+  assert.equal(recent.compaction.summary, source.compaction.summary);
+  assert.equal(recent.compaction.foldThroughRow, source.rowIds.indexOf(source.compaction.foldThroughRow), 'the same message ends the summary');
+  assert.deepEqual(recent.messages.map(row => row.role), ['user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'context', 'user', 'assistant']);
+  assert.equal(recent.messages[7].content, 'Fourth');
+
+  const early = await fork(0, 'fork-early');
+  assert.equal(early.compaction ?? null, null, 'a summary of later messages is not carried over');
+  assert.deepEqual(early.messages.map(row => row.role), ['user', 'assistant']);
+  assert.deepEqual(f.repository.readTranscript('chat'), source, 'the source chat is unchanged');
+});
