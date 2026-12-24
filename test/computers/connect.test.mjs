@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { after, before, describe, test } from 'node:test';
 import { WebSocket } from 'ws';
 import { getSessionToken } from '../../server/runtime/session-token.js';
-import { resolveRoute } from '../../server/computers/client.js';
+import { computerJson, resolveRoute } from '../../server/computers/client.js';
 import { inspectComputer, parseConnectInput } from '../../server/computers/connect.js';
 import { getComputerId } from '../../server/computers/identity.js';
 import { getLink, updateLink } from '../../server/computers/store.js';
@@ -206,6 +206,63 @@ describe('connecting two computers', () => {
     const token = (await getLink(computerId)).token;
     const denied = await fetch(`${other.origin}/api/computers`, { headers: { 'X-Minnow-Token': token } });
     assert.equal(denied.status, 403, 'a connected computer cannot see the other computer’s own list');
+  });
+
+  test('works through the Anywhere helper, which learns about it as soon as it is on', async () => {
+    const lan = await getLink(computerId);
+    await list();
+    await until(async () => (await list())[0].state === 'online', 'online before Anywhere');
+    await other.call('anywhere', { on: true });
+    const portFile = path.join(other.home, 'fake-port');
+    await until(async () => (await getLink(computerId)).addresses.some(address => address.kind === 'anywhere'), 'the new address');
+    const through = `http://127.0.0.1:${await fs.readFile(portFile, 'utf8')}/`;
+    // The stand-in helper has no certificate, so point the link at its plain port.
+    await updateLink(computerId, link => ({ ...link, addresses: [{ kind: 'lan', url: through }] }));
+    await resolveRoute(computerId, { fresh: true });
+
+    assert.equal((await computerJson(computerId, { path: '/api/echo' })).auth.kind, 'device');
+    assert.ok(Array.isArray((await computerJson(computerId, { path: '/api/computers/feed?v=1' })).chats));
+    const socket = token => new Promise(resolve => {
+      const ws = new WebSocket(`${through.replace('http', 'ws')}api/streams/ws`, { headers: { 'X-Minnow-Token': token } });
+      ws.once('open', () => { ws.close(); resolve('open'); });
+      ws.once('unexpected-response', (_req, res) => { res.resume(); resolve(res.statusCode); });
+      ws.once('error', error => resolve(error.message));
+    });
+    assert.equal(await socket(lan.token), 'open');
+
+    const hostToken = await other.call('hostToken');
+    assert.ok(hostToken);
+    for (const pathname of ['/api/echo', '/api/auth/devices', `/api/echo?token=${encodeURIComponent(hostToken)}`]) {
+      const refused = await fetch(new URL(pathname, through), { headers: pathname.includes('token=') ? {} : { 'X-Minnow-Token': hostToken } });
+      assert.equal(refused.status, 401, 'the other computer’s own token never works from outside');
+    }
+    assert.equal(await socket(hostToken), 401);
+
+    await other.call('anywhere', { on: false });
+    await updateLink(computerId, () => lan);
+    await resolveRoute(computerId, { fresh: true });
+  });
+
+  test('a refused sign-out is not reported as signed out', async () => {
+    const good = await getLink(computerId);
+    // Proves itself by passing the question on, but loses the sign-in on the way.
+    const lossy = http.createServer((req, res) => {
+      const { 'x-minnow-token': _lost, ...headers } = req.headers;
+      req.pipe(http.request({ host: '127.0.0.1', port: other.port, method: req.method, path: req.url, headers }, reply => {
+        res.writeHead(reply.statusCode, reply.headers);
+        reply.pipe(res);
+      }));
+    });
+    await new Promise(resolve => lossy.listen(0, '127.0.0.1', resolve));
+    await updateLink(computerId, link => ({ ...link, addresses: [{ kind: 'lan', url: `http://127.0.0.1:${lossy.address().port}/` }] }));
+    await resolveRoute(computerId, { fresh: true });
+    const removed = await local('DELETE', `/api/computers/${computerId}`);
+    lossy.closeAllConnections();
+    await new Promise(resolve => lossy.close(resolve));
+    assert.equal(removed.body.signedOut, false);
+    assert.equal((await other.call('devices')).length, 1);
+    await updateLink(computerId, () => good);
+    await resolveRoute(computerId, { fresh: true });
   });
 
   test('removing it signs out there too', async () => {

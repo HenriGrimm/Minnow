@@ -103,6 +103,7 @@ const IDLE_POLL_MS = 30_000;
 
 let computers: readonly Computer[] = [];
 let revision = 0;
+let shownAt = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let reading: Promise<void> | null = null;
 const listeners = new Set<() => void>();
@@ -125,9 +126,12 @@ export function refreshComputers(): Promise<void> {
   reading ??= (async () => {
     try {
       const list = await call<{ revision: number; computers: Computer[] }>('', 'GET', undefined, 10_000);
-      if (list.revision === revision) return;
+      // “updated 5 min ago” ages while nothing else changes.
+      const aged = computers.some(computer => computer.state === 'offline') && Date.now() - shownAt >= 60_000;
+      if (list.revision === revision && !aged) return;
       revision = list.revision;
       computers = list.computers;
+      shownAt = Date.now();
       for (const listener of [...listeners]) listener();
     } catch { /* This computer's own server is restarting; the next read catches up. */ }
   })().finally(() => { reading = null; schedule(); });
