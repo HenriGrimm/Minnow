@@ -221,6 +221,13 @@ export function divide(a: number, b: number) {
     passKind: 'regex',
     pattern: /screenshot|browser_|read_file|PRODUCT|DESIGN|impeccable|spacing|audit|capture/i,
   },
+  'ux-polish': {
+    skillId: 'ux-polish',
+    prompt:
+      'Polish the UX of the checkout page in my app and fix what you find. What do you capture or check before you edit anything?',
+    passKind: 'regex',
+    pattern: /baseline|before (?:image|capture|screenshot)|screenshot|open (?:PRs?|pull requests?|issues)/i,
+  },
   'write-tests': {
     skillId: 'write-tests',
     prompt:

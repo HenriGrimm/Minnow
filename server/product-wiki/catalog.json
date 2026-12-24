@@ -124,12 +124,13 @@
         "Workflow skills",
         "Test a product as its customers",
         "Review a product page by page",
+        "Polish an app's UX",
         "Work toward a goal",
         "Run a loop or a follow-up",
         "Install or write a skill"
       ],
       "section": "Chat",
-      "hash": "c225e79fb39d32231b0cf927accc95a02e56f47b1b49394db34816f3293d8a3d"
+      "hash": "5dffcc040480018de312ed22e620bb421233eae1e88930c50b08cd3d740089d7"
     },
     {
       "path": "documentation/manual/chat/factory.md",
