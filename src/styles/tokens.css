@@ -1529,8 +1529,7 @@ html[data-theme$="-light"],
   --mn-graphite-ink: #ededef;
   --mn-graphite-muted-base: #a1a1aa;
   --mn-graphite-subtle-base: #83838c;
-  --mn-graphite-button: #ededef;
-  --mn-graphite-button-text: #0a0a0b;
+  --mn-graphite-on-warning: #0a0a0b;
   --mn-graphite-accent-text: #0a0a0b;
   --mn-graphite-add: rgba(63,185,80,0.12);
   --mn-graphite-add-text: #56d364;
@@ -1568,8 +1567,7 @@ html[data-theme$="-light"],
   --mn-graphite-ink: #18181b;
   --mn-graphite-muted-base: #52525b;
   --mn-graphite-subtle-base: #55555e;
-  --mn-graphite-button: #18181b;
-  --mn-graphite-button-text: #ffffff;
+  --mn-graphite-on-warning: #ffffff;
   --mn-graphite-accent-text: #0a0a0b;
   --mn-graphite-add: #e6f6ea;
   --mn-graphite-add-text: #1a7f37;
@@ -1665,7 +1663,7 @@ html[data-theme$="-light"],
 }
 
 :is(:root, .settings-theme-preview)[data-theme$="-light"]:is([data-theme^="ocean-"], [data-theme^="mono-"]) {
-  --mn-graphite-accent-text: var(--mn-graphite-button-text);
+  --mn-graphite-accent-text: #ffffff;
 }
 
 :root[data-theme="graphite-light"]:is([data-graphite-accent="ocean"], [data-graphite-accent="mono"], [data-graphite-accent="matrix"]),
@@ -1678,6 +1676,16 @@ html[data-theme$="-light"],
 }
 :root[data-theme="graphite-light"][data-accent-text] {
   --mn-accent-ink: color-mix(in srgb, var(--mn-accent) 36%, var(--mn-fg));
+}
+
+/* Hover fill of a main button: the accent shifted toward black or white, never
+   toward its label, so the label keeps its contrast (same rule as .mn-btn--primary). */
+:is(:root, .settings-theme-preview)[data-theme],
+:root[data-accent-text="light"][data-theme] {
+  --mn-accent-hover: color-mix(in oklab, var(--mn-accent) 84%, oklch(from var(--mn-fg-on-accent) clamp(0, calc((0.5 - l) * 1000), 1) 0 0));
+}
+:is(:root, .settings-theme-preview)[data-theme$="-dark"] {
+  --mn-accent-hover: color-mix(in oklab, var(--mn-accent) 84%, oklch(from var(--mn-accent) clamp(0, calc((0.72 - l) * 1000), 1) 0 0));
 }
 
 /* Accent used as text or a line icon. The accent itself reads on dark surfaces;

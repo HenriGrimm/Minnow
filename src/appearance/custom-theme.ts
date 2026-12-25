@@ -122,10 +122,6 @@ export function applyCustomTheme(tokens?: CustomThemeTokens): void {
       root.style.removeProperty(cssVar);
     }
   }
-  if (map.accent) root.style.setProperty('--mn-graphite-button', 'var(--mn-accent)');
-  else root.style.removeProperty('--mn-graphite-button');
-  if (map['fg-on-accent']) root.style.setProperty('--mn-graphite-button-text', 'var(--mn-fg-on-accent)');
-  else root.style.removeProperty('--mn-graphite-button-text');
   updateThemeColorMetaFromCustom();
   emitChange();
 }
@@ -136,8 +132,6 @@ export function clearCustomTheme(): void {
   for (const key of CORE_THEME_TOKEN_KEYS) {
     root.style.removeProperty(tokenKeyToCssVar(key));
   }
-  root.style.removeProperty('--mn-graphite-button');
-  root.style.removeProperty('--mn-graphite-button-text');
 }
 
 function updateThemeColorMetaFromCustom(): void {

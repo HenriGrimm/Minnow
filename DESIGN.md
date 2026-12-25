@@ -166,7 +166,7 @@ Palette is **family-dependent**. The YAML colors record the legacy Swamp token r
 
 ### Primary (accent family)
 
-- **`--mn-accent`**: Send button, active chat row border, streaming cursor, focus outlines, markdown links. Varies per family (e.g. swamp green `#9ec5a7`, mono near-white, matrix phosphor).
+- **`--mn-accent`**: Every main button (Send, New issue, Add provider, Commit), always with `--mn-fg-on-accent` text and `--mn-accent-hover` on hover, active chat row border, streaming cursor, focus outlines, markdown links. Varies per family (e.g. swamp green `#9ec5a7`, mono near-white, matrix phosphor).
 - **`--mn-accent-text`**: The accent when it is the color of words or small icons. It equals `--mn-accent` in dark themes and leans toward the text color in light ones, where the plain accent is too pale to read. Use `--mn-accent` for fills, borders and focus rings.
 - **`--mn-accent-ink`**: High-contrast accent text on syntax and badges.
 

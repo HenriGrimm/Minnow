@@ -250,7 +250,7 @@ textarea.app-dialog-panel__input {
 .app-dialog-panel__btn--primary {
   border-color: color-mix(in oklch, var(--mn-accent) 55%, var(--mn-border));
   background: var(--mn-accent);
-  color: var(--mn-accent-fg, var(--mn-bg));
+  color: var(--mn-fg-on-accent);
 }
 
 .app-dialog-panel__btn--danger {

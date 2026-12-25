@@ -82,15 +82,15 @@
 }
 
 .mn-graphite-apps :is(.issues-btn--primary, .scheduler-btn--primary, .scc-btn--primary) {
-  background: var(--mn-graphite-button, var(--mn-accent));
+  background: var(--mn-accent);
   border-color: var(--mn-graphite-line-2, var(--mn-border-strong));
-  color: var(--mn-graphite-button-text, var(--mn-fg-on-accent));
+  color: var(--mn-fg-on-accent);
   border-radius: var(--mn-workbench-control-radius);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .mn-graphite-apps :is(.issues-btn--primary, .scheduler-btn--primary, .scc-btn--primary):hover:not(:disabled) {
-    background: color-mix(in srgb, var(--mn-graphite-button) 90%, var(--mn-surface-0));
+    background: var(--mn-accent-hover);
     border-color: transparent;
     filter: none;
   }

@@ -357,7 +357,7 @@
 
 .issues-view-toggle button.is-active {
   background: var(--mn-accent);
-  color: var(--mn-bg);
+  color: var(--mn-fg-on-accent);
 }
 
 .issues-view-toggle button:focus-visible {
@@ -442,7 +442,7 @@
 .issues-btn--primary {
   background: var(--mn-accent);
   border-color: var(--mn-accent);
-  color: var(--mn-bg);
+  color: var(--mn-fg-on-accent);
 }
 
 .issues-btn--danger {

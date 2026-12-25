@@ -2263,7 +2263,7 @@ html.mn-mobile-app :is(.tool-approval-host--global, .question-host--global) {
   padding-inline: 3px;
   border-radius: var(--mn-radius-pill);
   background: var(--mn-warning);
-  color: var(--mn-graphite-button-text);
+  color: var(--mn-graphite-on-warning);
   font: 600 10px/15px var(--font-mono);
   text-align: center;
 }
@@ -2586,7 +2586,7 @@ html.mn-mobile-app .m-model-picker > .model-select-menu {
   padding-inline: 6px;
   border-radius: var(--mn-radius-pill);
   background: var(--mn-warning);
-  color: var(--mn-graphite-button-text);
+  color: var(--mn-graphite-on-warning);
   font: 600 12px/22px var(--font-mono);
   text-align: center;
 }
@@ -2719,8 +2719,8 @@ html.mn-mobile-app .m-model-picker > .model-select-menu {
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: var(--mn-graphite-button);
-  color: var(--mn-graphite-button-text);
+  background: var(--mn-accent);
+  color: var(--mn-fg-on-accent);
 }
 .m-thread-starter__send:disabled { opacity: 0.4; }
 
@@ -2846,8 +2846,8 @@ html.mn-mobile-app .m-model-picker > .model-select-menu {
   margin: 0 12px 8px;
   border: 0;
   border-radius: 7px;
-  background: var(--mn-graphite-button);
-  color: var(--mn-graphite-button-text);
+  background: var(--mn-accent);
+  color: var(--mn-fg-on-accent);
   font: 500 14px var(--font-ui);
 }
 .m-drawer__apps {

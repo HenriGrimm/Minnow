@@ -1341,8 +1341,8 @@ html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:no
 }
 
 .workspace-picker-overlay--locations .workspace-picker__btn--primary {
-  background: var(--mn-graphite-button, var(--mn-accent));
-  color: var(--mn-graphite-button-text, var(--mn-fg-on-accent));
+  background: var(--mn-accent);
+  color: var(--mn-fg-on-accent);
 }
 
 .mn-graphite-apps .mn-onboarding {

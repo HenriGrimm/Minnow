@@ -205,14 +205,14 @@
 
 .settings-page--graphite :is(.settings-action-btn--primary, .settings-health__primary) {
   border-color: transparent;
-  background: var(--mn-graphite-text);
-  color: var(--mn-graphite-sheet);
+  background: var(--mn-accent);
+  color: var(--mn-fg-on-accent);
 }
 
 .settings-page--graphite :is(.settings-action-btn--primary, .settings-health__primary):is(:hover, :active):not(:disabled) {
   border-color: transparent;
-  background: color-mix(in srgb, var(--mn-graphite-text) 86%, var(--mn-graphite-sheet));
-  color: var(--mn-graphite-sheet);
+  background: var(--mn-accent-hover);
+  color: var(--mn-fg-on-accent);
 }
 
 .settings-page--graphite :is(.about-build__hero, .about-build__metric, .about-build__links, .settings-permissions__safeguards,

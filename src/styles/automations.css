@@ -112,11 +112,11 @@
   outline-offset: 2px;
 }
 .auto-btn--primary {
-  background: var(--mn-graphite-button, var(--mn-accent));
-  color: var(--mn-graphite-button-text, var(--mn-fg-on-accent));
+  background: var(--mn-accent);
+  color: var(--mn-fg-on-accent);
   border-color: transparent;
 }
-.auto-btn--primary:hover:not(:disabled) { background: color-mix(in srgb, var(--mn-graphite-button, var(--mn-accent)) 88%, var(--auto-bg)); }
+.auto-btn--primary:hover:not(:disabled) { background: var(--mn-accent-hover); }
 .auto-btn--ghost { background: transparent; border-color: transparent; color: var(--auto-muted); }
 .auto-btn--ghost:hover:not(:disabled) { color: var(--auto-text); }
 .auto-btn--danger { color: var(--auto-fail); border-color: color-mix(in srgb, var(--auto-fail) 35%, transparent); background: transparent; }

@@ -146,8 +146,8 @@
 .graphite-surface-action--primary:hover {
   flex: none;
   padding-inline: 12px;
-  background: var(--mn-graphite-button, var(--mn-accent));
-  color: var(--mn-graphite-button-text, var(--mn-fg-on-accent));
+  background: var(--mn-accent);
+  color: var(--mn-fg-on-accent);
 }
 
 .graphite-surface-action--secondary {
