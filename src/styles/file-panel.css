@@ -556,7 +556,7 @@
 .file-viewer-unsaved-dialog__btn--primary {
   border-color: var(--mn-accent);
   background: var(--mn-accent);
-  color: var(--mn-accent-fg, #fff);
+  color: var(--mn-fg-on-accent);
 }
 
 .file-viewer-unsaved-dialog__btn--primary:hover {

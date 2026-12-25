@@ -106,7 +106,9 @@
   --mn-btn-shift-to: oklch(from var(--mn-accent) clamp(0, calc((0.72 - l) * 1000), 1) 0 0);
 }
 
-/* A light theme preview inside a dark app keeps the light rule. */
+/* A light theme preview inside a dark app keeps the light rule, and so does a
+   custom accent with a white label, which lightening would wash out. */
+:root[data-accent-text='light'][data-theme] .mn-btn--primary,
 .settings-theme-preview[data-theme$='-light'] .mn-btn--primary {
   --mn-btn-shift-to: var(--mn-btn-shift-away);
 }

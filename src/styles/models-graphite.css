@@ -379,8 +379,8 @@
   min-height: 29px;
   margin-inline-start: auto;
   padding: 4px 12px;
-  background: var(--mn-graphite-button, var(--mn-fg));
-  color: var(--mn-graphite-button-text, var(--mn-bg));
+  background: var(--mn-accent);
+  color: var(--mn-fg-on-accent);
 }
 
 .mn-graphite-apps #modelsView .settings-providers-list,

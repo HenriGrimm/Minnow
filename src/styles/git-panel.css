@@ -375,7 +375,7 @@
 .git-panel-action-btn--primary {
   background: var(--mn-accent);
   border-color: var(--mn-accent);
-  color: var(--mn-accent-fg, #fff);
+  color: var(--mn-fg-on-accent);
 }
 
 .git-panel-action-btn--ai {
@@ -1181,8 +1181,8 @@
 }
 
 .git-panel-root__inner--graphite .git-panel-action-btn--primary {
-  background: var(--mn-graphite-button, var(--mn-fg));
-  color: var(--mn-graphite-button-text, var(--mn-bg));
+  background: var(--mn-accent);
+  color: var(--mn-fg-on-accent);
 }
 
 .git-panel-root__inner--graphite .git-panel-action-btn--icon {

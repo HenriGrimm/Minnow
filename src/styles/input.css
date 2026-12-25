@@ -447,10 +447,10 @@
   place-items: center;
   width: 32px;
   height: 32px;
-  background: var(--mn-graphite-button, var(--mn-accent));
+  background: var(--mn-accent);
   border: none;
   border-radius: 50%;
-  color: var(--mn-graphite-button-text, var(--mn-fg-on-accent));
+  color: var(--mn-fg-on-accent);
   cursor: pointer;
   transition:
     opacity var(--duration-fast) var(--ease-out),

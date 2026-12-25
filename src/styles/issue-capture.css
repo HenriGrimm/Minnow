@@ -275,7 +275,7 @@
   border: 1px solid var(--mn-accent);
   border-radius: 4px;
   background: var(--mn-accent);
-  color: var(--mn-bg);
+  color: var(--mn-fg-on-accent);
   font: inherit;
   font-size: 12px;
   font-weight: 600;
