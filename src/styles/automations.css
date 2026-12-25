@@ -1019,7 +1019,7 @@ input.auto-input--text { width: 100%; color: var(--auto-text); font: 13.5px var(
 /* ---------- narrow ---------- */
 
 /* Drop the run history before the On switch would scroll out of reach. */
-@container automations (max-width: 980px) {
+@container automations (max-width: 760px) {
   .auto-table { min-width: 0; }
   .auto-row { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.1fr) 96px 46px; }
   .auto-row > :nth-child(3) { display: none; }
