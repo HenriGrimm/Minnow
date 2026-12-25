@@ -140,7 +140,7 @@
  * one above the other; a wide pane fits them side by side. Narrower keeps the lane.
  */
 @container (min-width: 560px) {
-  #workspaceSplit[data-thread-header] #chatArea.chat-thread > .msg.assistant.msg--has-actions {
+  html:not(.mn-touch) #workspaceSplit[data-thread-header] #chatArea.chat-thread > .msg.assistant.msg--has-actions {
     --msg-actions-lane: 0px;
 
     & > :is(.message-actions__trigger, .voice-play-btn, .message-actions__menu) { right: -32px; }
@@ -149,7 +149,9 @@
 }
 
 @container (min-width: 900px) {
-  #workspaceSplit[data-thread-header] #chatArea.chat-thread > .msg.assistant.msg--has-actions {
+  html #workspaceSplit[data-thread-header] #chatArea.chat-thread > .msg.assistant.msg--has-actions.msg--has-actions {
+    --msg-actions-lane: 0px;
+
     & > .message-actions__trigger { right: -36px; }
     & > .voice-play-btn { top: 4px; right: -66px; }
     & > .message-actions__menu { right: -36px; }
