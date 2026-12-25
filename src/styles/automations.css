@@ -385,7 +385,8 @@
 .auto-row:hover { background: var(--auto-hover); }
 .auto-row--head { border-top: 0; color: var(--auto-subtle); font-size: 11.5px; cursor: default; }
 .auto-row--head:hover { background: none; }
-.auto-row.is-off .auto-row__name, .auto-row.is-off .auto-row__trigger, .auto-row.is-off .auto-ticks { opacity: 0.5; }
+.auto-row.is-off .auto-row__label { color: var(--auto-muted); }
+.auto-row.is-off .auto-ticks { opacity: 0.5; }
 .auto-row__name { display: flex; align-items: center; gap: 11px; min-width: 0; }
 .auto-row__titles { display: flex; flex-direction: column; min-width: 0; }
 .auto-row__label { font-weight: 500; }
@@ -1016,6 +1017,18 @@ input.auto-input--text { width: 100%; color: var(--auto-text); font: 13.5px var(
 }
 
 /* ---------- narrow ---------- */
+
+/* Drop the run history before the On switch would scroll out of reach. */
+@container automations (max-width: 980px) {
+  .auto-table { min-width: 0; }
+  .auto-row { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.1fr) 96px 46px; }
+  .auto-row > :nth-child(3) { display: none; }
+}
+
+@container automations (max-width: 560px) {
+  .auto-row { grid-template-columns: minmax(0, 1fr) 84px 46px; gap: 10px; }
+  .auto-row > :nth-child(2) { display: none; }
+}
 
 @media (max-width: 760px) {
   .auto-hub, .auto-setup__layout { padding-inline: 16px; }

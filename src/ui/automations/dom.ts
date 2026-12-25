@@ -79,7 +79,7 @@ export function clockTime(iso?: string | null): string {
   const date = new Date(iso);
   if (!Number.isFinite(date.getTime())) return '';
   const now = new Date();
-  const time = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   if (date.toDateString() === now.toDateString()) return time;
   const days = Math.abs(now.getTime() - date.getTime()) / 86_400_000;
   if (days < 6) return `${date.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`;

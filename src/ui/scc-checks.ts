@@ -122,6 +122,7 @@ export function createChecksView(
 
   statusFilter.classList.add('scc-select');
   toolbar.append(branchScope.root, statusFilter, refreshBtn, workflowSearch.root);
+  previous.hidden = next.hidden = true;
   foot.append(previous, next);
 
   async function refresh(): Promise<void> {
@@ -193,6 +194,7 @@ export function createChecksView(
   function renderUnavailable(status: ForgeStatus): void {
     toolbar.hidden = true;
     detailCol.hidden = true;
+    previous.hidden = next.hidden = true;
     root.classList.add('scc-split--single');
 
     const copy = forgeUnavailableCopy(status, 'CI');

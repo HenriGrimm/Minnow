@@ -519,7 +519,7 @@ export function createBranchesView(ctx: SccContext): SccView {
 
     const count = entries.length + remoteOnly.length;
     ctx.setBadge('branches', count ? { kind: 'count', value: count } : null);
-    bar.count.textContent = plural(count, 'branch');
+    bar.count.textContent = plural(count, 'branch', 'branches');
 
     const matches = (name: string) => !filter || name.toLowerCase().includes(filter);
     const matchesLocal = (name: string) => matches(name) || (remotesByLocal.get(name)?.some(matches) ?? false);
@@ -1643,6 +1643,6 @@ function countDescendants(node: { children: { children: unknown[] }[] }): number
   return total;
 }
 
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+function plural(count: number, noun: string, many = `${noun}s`): string {
+  return `${count} ${count === 1 ? noun : many}`;
 }

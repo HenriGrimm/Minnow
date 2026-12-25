@@ -996,6 +996,9 @@
   grid-row: 1;
 }
 
+/* No column heads here, so an empty agent slot would be a stray dash. */
+.mn-graphite-apps .issues-page:not(.issues-page--embedded) .issues-shell:not(.is-filter-open) .issues-row__agent > .issues-chat-activity.is-empty { display: none; }
+
 .mn-graphite-apps .issues-page:not(.issues-page--embedded) .issues-shell:not(.is-filter-open) .issues-row__workspace {
   grid-column: 7;
   grid-row: 1;

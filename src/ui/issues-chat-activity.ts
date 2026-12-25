@@ -36,6 +36,7 @@ function paintAgent(slot: HTMLElement, issue: IssueCard): void {
   const state = issueAgentCaption(issue);
   slot.textContent = state.text;
   slot.title = issue.agent?.error || state.text;
+  slot.classList.toggle('is-empty', state.text === '—');
   slot.classList.toggle('is-running', state.tone === 'running');
   slot.classList.toggle('is-waiting', state.tone === 'waiting');
   slot.classList.toggle('is-failed', state.tone === 'failed');

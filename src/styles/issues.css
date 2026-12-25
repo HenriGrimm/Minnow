@@ -437,6 +437,8 @@
   white-space: nowrap;
 }
 
+.issues-page #btnIssuesNew { display: inline-flex; flex: none; align-items: center; gap: 5px; }
+
 .issues-btn--primary {
   background: var(--mn-accent);
   border-color: var(--mn-accent);
@@ -1355,7 +1357,7 @@
    * id priority type title labels project agent rollup counts status workspace created
    * (assignee column hidden for now — see .issues-list-head__assignee below)
    */
-  --issues-list-cols: 4.25rem minmax(4.5rem, max-content) 1.75rem minmax(0, 1fr) max-content 4rem 6.25rem 2.5rem 2.5rem minmax(5rem, max-content) var(--issues-workspace-column) 4rem;
+  --issues-list-cols: 4.25rem 5.25rem 1.75rem minmax(0, 1fr) max-content 4rem 6.25rem 2.5rem 2.5rem 7rem var(--issues-workspace-column) 4rem;
   display: grid;
   grid-template-columns: var(--issues-list-cols);
   gap: 8px 10px;
@@ -2020,7 +2022,7 @@
 
 .issues-card__labels {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   min-width: 0;
@@ -4438,7 +4440,7 @@ button.issues-detail__row-trigger:focus-visible {
   .issues-list-head,
   .issues-row {
     /* id, priority, type, title, labels, agent, status, workspace, created */
-    --issues-list-cols: 4.25rem minmax(4.5rem, max-content) 1.75rem minmax(0, 1fr) max-content 6.25rem minmax(5rem, max-content) var(--issues-workspace-column) 4rem;
+    --issues-list-cols: 4.25rem 5.25rem 1.75rem minmax(0, 1fr) max-content 6.25rem 7rem var(--issues-workspace-column) 4rem;
   }
 
   .issues-list-head__project,
@@ -4460,7 +4462,7 @@ button.issues-detail__row-trigger:focus-visible {
   .issues-list-head,
   .issues-row {
     /* Compact identity keeps the agent outcome beside the issue. */
-    --issues-list-cols: 3.5rem minmax(4rem, max-content) minmax(0, 1fr) 6.25rem minmax(4.5rem, max-content) var(--issues-workspace-column);
+    --issues-list-cols: 3.5rem 5.25rem minmax(0, 1fr) 6.25rem 7rem var(--issues-workspace-column);
   }
 
   .issues-list-head__type,
@@ -4856,6 +4858,13 @@ button.issues-detail__row-trigger:focus-visible {
   .issues-chat-activity.is-running::before { animation: none; }
 }
 
+/* Beside the detail pane the title wins over the labels, which the pane shows. */
+@container issues-list (max-width: 820px) {
+  .issues-list-head, .issues-row {
+    --issues-list-cols: 4.25rem 5.25rem 1.75rem minmax(0, 1fr) 4.5rem 7rem var(--issues-workspace-column) 4rem;
+  }
+  .issues-list-head__labels, .issues-row__labels { display: none; }
+}
 @container issues-list (max-width: 650px) {
   .issues-list-head, .issues-row {
     --issues-list-cols: 3.5rem 4rem minmax(0, 1fr) 6.25rem 4.5rem;
