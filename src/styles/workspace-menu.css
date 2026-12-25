@@ -68,7 +68,7 @@
   font-family: var(--font-ui);
   font-size: 13px;
   font-weight: 600;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   text-align: center;
   line-height: 1;
 }

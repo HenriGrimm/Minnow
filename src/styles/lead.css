@@ -43,7 +43,7 @@
 }
 .lead-context { margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--mn-border); }
 .lead-context__heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.lead-context__icon { flex: none; color: var(--mn-accent); }
+.lead-context__icon { flex: none; color: var(--mn-accent-text); }
 .lead-context__title { font-weight: 600; color: var(--mn-fg); }
 .lead-context__summary { flex: 1; min-width: 0; }
 .lead-context__threads {

@@ -109,7 +109,7 @@
 /* Helper tasks: a switch row under Enable, with its cost and a way to Routing. */
 .models-cli-helper { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; margin-top: 16px; }
 .models-cli-helper__hint { grid-column: 1 / -1; margin: 0; }
-.models-cli-helper__link { padding: 0; border: 0; background: none; color: var(--mn-accent); font: inherit; cursor: pointer; }
+.models-cli-helper__link { padding: 0; border: 0; background: none; color: var(--mn-accent-text); font: inherit; cursor: pointer; }
 .models-cli-save-feedback { display: flex; align-items: center; gap: 12px; min-height: 24px; }
 .models-cli-save-status { margin: 0; font-size: 12px; line-height: 1.5; color: var(--mn-fg-muted); }
 .models-cli-save-status[data-tone="error"],

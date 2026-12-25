@@ -1316,7 +1316,7 @@
   font-size: 14px;
   line-height: 1;
   display: inline-flex;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .code-map-insp__row-label {

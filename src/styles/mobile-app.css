@@ -225,7 +225,7 @@ html.mn-mobile-app :is(.tool-approval-host--global, .question-host--global) {
 }
 
 .m-icon-btn:is(.is-active, [aria-expanded='true']) {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 /* ── Shared pieces ────────────────────────────────────────────────────────── */
@@ -393,7 +393,7 @@ html.mn-mobile-app :is(.tool-approval-host--global, .question-host--global) {
   padding: 0 8px;
   border: 0;
   background: transparent;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   font: 500 14px var(--font-ui);
 }
 
@@ -689,7 +689,7 @@ html.mn-mobile-app :is(.tool-approval-host--global, .question-host--global) {
 }
 
 .m-ptr.is-armed {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .m-ptr.is-busy .icon-svg {
@@ -2099,7 +2099,7 @@ html.mn-mobile-app :is(.tool-approval-host--global, .question-host--global) {
 }
 
 .m-pick__check {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .m-prompt,
@@ -2503,7 +2503,7 @@ html.mn-mobile-app .m-model-picker > .model-select-menu {
   background: transparent;
   color: var(--mn-graphite-text-subtle);
 }
-.m-graphite-threads .m-chat-row--working .m-chat-row__avatar { color: var(--mn-accent); }
+.m-graphite-threads .m-chat-row--working .m-chat-row__avatar { color: var(--mn-accent-text); }
 .m-graphite-threads .m-chat-row--needs-input :is(.m-chat-row__avatar, .m-chat-row__preview) { color: var(--mn-warning); }
 .m-graphite-threads .m-chat-row--error .m-chat-row__avatar { color: var(--mn-danger); }
 .m-graphite-threads .m-chat-row:is(.m-chat-row--unread, .m-chat-row--changed.m-chat-row--idle) .m-chat-row__avatar { color: var(--mn-success); }
@@ -2514,7 +2514,7 @@ html.mn-mobile-app .m-model-picker > .model-select-menu {
 .m-graphite-threads .m-chat-row:active { background: var(--mn-graphite-hover); }
 
 /* Workspace Lead: the card above the chat groups, the mark on chats it started. */
-.m-chat-row__lead { display: inline-flex; flex: none; align-self: center; color: var(--mn-accent); }
+.m-chat-row__lead { display: inline-flex; flex: none; align-self: center; color: var(--mn-accent-text); }
 .m-lead-card {
   display: flex;
   align-items: center;
@@ -2545,7 +2545,7 @@ html.mn-mobile-app .m-model-picker > .model-select-menu {
   height: 34px;
   border-radius: 9px;
   background: color-mix(in oklch, var(--mn-accent) 14%, transparent);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 .m-lead-card[data-state="working"] .m-lead-card__icon::after,
 .m-lead-card[data-state="unread"] .m-lead-card__icon::after {
@@ -2577,7 +2577,7 @@ html.mn-mobile-app .m-model-picker > .model-select-menu {
 .m-lead-card__stat strong { color: var(--mn-graphite-text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .m-lead-card__stat[data-kind="needs-you"],
 .m-lead-card__stat[data-kind="needs-you"] strong { color: var(--mn-warning); }
-.m-lead-card__stat[data-kind="working"] strong { color: var(--mn-accent); }
+.m-lead-card__stat[data-kind="working"] strong { color: var(--mn-accent-text); }
 .m-lead-card__go { display: grid; flex: none; place-items: center; color: var(--mn-graphite-text-subtle); }
 .m-lead-card__badge {
   flex: none;

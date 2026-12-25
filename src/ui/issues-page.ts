@@ -1569,9 +1569,12 @@ function renderBoard(mount: HTMLElement, issues: IssueCard[]): void {
       const priority = createPriorityChip(issue.priority);
       bindCellMenu(priority, (anchor) => openPriorityMenu(anchor, issue));
       meta.appendChild(priority);
-      const assigneeBit = document.createElement('span');
-      assigneeBit.textContent = assigneeLabel(issue);
-      meta.appendChild(assigneeBit);
+      const assignee = assigneeLabel(issue);
+      if (assignee !== '—') {
+        const assigneeBit = document.createElement('span');
+        assigneeBit.textContent = assignee;
+        meta.appendChild(assigneeBit);
+      }
       const agentText = agentLabel(issue);
       if (agentText) {
         const chip = document.createElement('span');

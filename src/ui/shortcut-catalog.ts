@@ -115,3 +115,11 @@ export function shortcutCatalog(): ShortcutEntry[] {
   const seen = new Set<string>();
   return rows.filter((row) => { const id = inputId(row.target); if (seen.has(id)) return false; seen.add(id); return true; });
 }
+
+/** True for the Cmd copy of a Ctrl chord on Windows and Linux, and the Ctrl copy on macOS. */
+export function isOtherPlatformTwin(entry: ShortcutEntry, catalog: readonly ShortcutEntry[], apple = isApple()): boolean {
+  const { target } = entry;
+  if (target.ctrl === target.meta || target.meta === apple) return false;
+  const twin = inputId({ ...target, ctrl: target.meta, meta: target.ctrl });
+  return catalog.some((other) => other.group === entry.group && other.title === entry.title && inputId(other.target) === twin);
+}

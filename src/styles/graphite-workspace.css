@@ -1117,7 +1117,7 @@ html.is-electron-shell:not([data-platform='darwin']).mn-graphite-sidebar-open:no
 
 .mn-graphite-workspace .welcome-page__recents-item[data-open-in-window] .welcome-page__recents-glyph {
   background: var(--mn-accent-soft);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 /* Workspace glyphs draw their own tile (workspace-deck.css). */

@@ -515,6 +515,14 @@ function renderPanelChrome(panel: SurfacePanel, view: PanelElements, chat: Chat)
     view.signature = signature;
     const focusId = view.strip.contains(document.activeElement) ? document.activeElement?.id : undefined;
     view.strip.replaceChildren();
+    // An empty tab list announces a control with nothing in it.
+    if (tabs.length) {
+      view.strip.setAttribute('role', 'tablist');
+      view.strip.setAttribute('aria-label', name);
+    } else {
+      view.strip.removeAttribute('role');
+      view.strip.removeAttribute('aria-label');
+    }
     let activeWrap: HTMLElement | undefined;
     for (const [index, id] of tabs.entries()) {
       const item = SURFACE_TABS.find(surface => surface.id === id);
@@ -1143,8 +1151,6 @@ function createPanel(panel: SurfacePanel): PanelElements {
   title.textContent = 'Diff';
   title.hidden = true;
   const strip = element('div', 'graphite-surface-tabs');
-  strip.setAttribute('role', 'tablist');
-  strip.setAttribute('aria-label', name);
   const add = control('Open a surface here', 'plus', () => setActiveTab(panel, 'launch'));
   const controls = element('div', 'graphite-surface-controls');
   controls.setAttribute('role', 'group');

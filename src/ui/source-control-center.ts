@@ -311,7 +311,7 @@ function sections(): SectionDef[] {
       group: 'GitHub',
       create: (ctx) => createActionsView(ctx, { getForgeStatus: () => forge }),
     },
-    { id: 'releases', label: 'Releases', icon: 'tags', group: 'GitHub', create: (ctx) => createReleasesView(ctx) },
+    { id: 'releases', label: 'Releases', icon: 'tags', group: 'GitHub', create: (ctx) => createReleasesView(ctx, { getForgeStatus: () => forge }) },
   ];
 }
 

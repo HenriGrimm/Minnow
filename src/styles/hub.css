@@ -103,7 +103,7 @@ html.minnow-os-enabled:has(.main-column--hub) .chat-area--hub {
 }
 
 .hub-status__accent {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .hub-heading {
@@ -118,7 +118,7 @@ html.minnow-os-enabled:has(.main-column--hub) .chat-area--hub {
 }
 
 .hub-heading__accent {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .hub-composer-slot {
@@ -329,7 +329,7 @@ html.minnow-os-enabled:has(.main-column--hub) .chat-area--hub {
   font-family: var(--font-mono);
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   background: transparent;
   border: none;
   padding: 4px 8px;
@@ -356,7 +356,7 @@ html.minnow-os-enabled:has(.main-column--hub) .chat-area--hub {
 }
 
 .hub-strip__value--accent {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .hub-strip__meta {
@@ -368,7 +368,7 @@ html.minnow-os-enabled:has(.main-column--hub) .chat-area--hub {
 .hub-strip__url {
   font-family: var(--font-mono);
   font-size: 12.5px;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   text-decoration: none;
   overflow: hidden;
   text-overflow: ellipsis;

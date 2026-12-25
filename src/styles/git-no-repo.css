@@ -95,7 +95,7 @@
 @media (hover: hover) and (pointer: fine) {
   .git-no-repo__btn:hover:not(:disabled) {
     border-color: var(--mn-accent);
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
     background: var(--mn-surface-2);
   }
 }

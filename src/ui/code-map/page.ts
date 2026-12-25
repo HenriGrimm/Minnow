@@ -1027,7 +1027,8 @@ function renderCrumbs(): void {
   title.className = 'code-map-crumbs__title';
   title.textContent = 'Code map';
   parts.push(title);
-  const repo = state.arch?.repo || state.status?.repo || 'workspace';
+  // The index key ends in a path hash that means nothing to a reader.
+  const repo = (state.arch?.repo || state.status?.repo || 'workspace').replace(/--[0-9a-f]{8,}$/, '');
   if (state.view === 'architecture') {
     parts.push(crumb(repo, undefined, true));
   } else if (state.view === 'files') {

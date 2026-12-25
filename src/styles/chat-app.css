@@ -273,7 +273,7 @@
   display: grid;
   place-items: center;
   background: var(--mn-accent-soft);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   border: 1px solid var(--mn-accent-border);
   flex: none;
 }
@@ -778,7 +778,7 @@
 @media (hover: hover) and (pointer: fine) {
   .chat-app-outputs-download:hover {
     background: var(--mn-surface-2);
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
   }
 }
 

@@ -254,7 +254,7 @@ test('local setup probes draft URLs without registering them and saves the confi
     const root = document.querySelector('.mn-onboarding')!;
     [...root.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent?.includes('Local server'))!.click();
     await waitUntil(() => root.querySelector('h2')?.textContent === 'Local server');
-    const address = root.querySelector<HTMLInputElement>('input[aria-label="Local server base URL"]')!;
+    const address = root.querySelector<HTMLInputElement>('#onboardingLocalUrl')!;
     const probe = [...root.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent === 'Test connection')!;
     const primary = root.querySelector<HTMLButtonElement>('.mn-onboarding-primary-btn')!;
     address.value = 'http://127.0.0.1:8764';

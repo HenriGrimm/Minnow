@@ -518,7 +518,7 @@
   height: calc(100% + 2 * var(--composer-wave-outset));
   display: block;
   pointer-events: none;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   opacity: 1;
 }
 

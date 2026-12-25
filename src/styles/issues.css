@@ -141,7 +141,7 @@
   height: 28px;
   border-radius: 8px;
   background: color-mix(in oklch, var(--mn-accent) 14%, var(--mn-bg));
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   flex-shrink: 0;
 }
 
@@ -437,6 +437,8 @@
   white-space: nowrap;
 }
 
+.issues-page #btnIssuesNew { display: inline-flex; flex: none; align-items: center; gap: 5px; }
+
 .issues-btn--primary {
   background: var(--mn-accent);
   border-color: var(--mn-accent);
@@ -488,7 +490,7 @@
 }
 
 .issues-btn--expand.composer-expand-btn--busy {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   border-color: color-mix(in oklch, var(--mn-accent) 55%, var(--mn-border));
   background: color-mix(in oklch, var(--mn-accent) 8%, var(--mn-bg));
 }
@@ -498,7 +500,7 @@
   margin: 0;
   font-size: 12px;
   line-height: 1.4;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .issues-new-form__expand-status[hidden] {
@@ -727,7 +729,7 @@
 }
 
 .issues-new-form__prop-btn.issues-type-chip--task .issues-type-chip__icon {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .issues-new-form__prop-btn.issues-type-chip--idea .issues-type-chip__icon {
@@ -998,7 +1000,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .issues-card__expand-btn:not(:disabled):not(.composer-expand-btn--busy):hover {
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
     background: color-mix(in oklch, var(--mn-fg) 6%, transparent);
   }
 }
@@ -1183,7 +1185,7 @@
   border: 0;
   border-radius: 999px;
   background: var(--mn-border);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .issues-project-row__progress progress::-webkit-progress-bar {
@@ -1293,7 +1295,7 @@
   height: 40px;
   border-radius: var(--mn-radius-md);
   background: var(--mn-accent-soft);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .issues-empty__title {
@@ -1355,7 +1357,7 @@
    * id priority type title labels project agent rollup counts status workspace created
    * (assignee column hidden for now — see .issues-list-head__assignee below)
    */
-  --issues-list-cols: 4.25rem minmax(4.5rem, max-content) 1.75rem minmax(0, 1fr) max-content 4rem 6.25rem 2.5rem 2.5rem minmax(5rem, max-content) var(--issues-workspace-column) 4rem;
+  --issues-list-cols: 4.25rem 5.25rem 1.75rem minmax(0, 1fr) max-content 4rem 6.25rem 2.5rem 2.5rem 7rem var(--issues-workspace-column) 4rem;
   display: grid;
   grid-template-columns: var(--issues-list-cols);
   gap: 8px 10px;
@@ -1672,7 +1674,7 @@
 }
 
 .issues-row__comments.is-agent {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   border-color: color-mix(in oklch, var(--mn-accent) 40%, var(--mn-border));
   background: color-mix(in oklch, var(--mn-accent) 10%, transparent);
 }
@@ -1763,7 +1765,7 @@
 }
 
 .issues-row__agent.is-running {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 /*
@@ -2009,7 +2011,7 @@
 .issues-labels-field__add:hover,
 .issues-labels-field__more:hover {
   border-color: var(--mn-accent);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .issues-labels-field__add:focus-visible,
@@ -2020,7 +2022,7 @@
 
 .issues-card__labels {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   min-width: 0;
@@ -2150,7 +2152,7 @@
 }
 
 .issues-labels-suggestions__item.is-active {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .issues-labels-suggestions__item:focus-visible {
@@ -2192,7 +2194,7 @@
 }
 
 .issues-type-chip--task {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   border-color: color-mix(in oklch, var(--mn-accent) 35%, var(--mn-border));
   background: color-mix(in oklch, var(--mn-accent) 10%, var(--mn-bg));
 }
@@ -2259,7 +2261,7 @@
 
 .issues-status-chip--in_progress {
   border-color: color-mix(in oklch, var(--mn-accent) 35%, var(--mn-border));
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .issues-status-chip--review {
@@ -2457,7 +2459,7 @@
 }
 
 .issues-card__agent.is-running {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 /* ---------- floating issue detail ---------- */
@@ -2827,7 +2829,7 @@
 }
 
 .issues-detail__prop.issues-type-chip--task .issues-type-chip__icon {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .issues-detail__prop.issues-type-chip--idea .issues-type-chip__icon {
@@ -2981,7 +2983,7 @@
   font-size: var(--mn-type-sm);
   font-weight: var(--mn-weight-medium);
 }
-.issues-detail__workflow .issues-detail__workflow-review.is-review { color: var(--mn-accent); }
+.issues-detail__workflow .issues-detail__workflow-review.is-review { color: var(--mn-accent-text); }
 
 /* The launcher: one field, prompt on top and its controls along the bottom edge. */
 .issues-detail__compact-launch {
@@ -3050,7 +3052,7 @@
 .issues-detail__workflow .issues-detail__use-worktree[aria-pressed="true"] {
   border-color: var(--mn-accent-border);
   background: var(--mn-accent-soft);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 .issues-detail__workflow .issues-detail__use-worktree[aria-pressed="true"] .issues-detail__act-icon { opacity: 1; }
 
@@ -3111,7 +3113,7 @@
 
 .issues-detail__launch-status > .icon-svg {
   flex-shrink: 0;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   animation: mn-issues-launch-pulse 1.2s ease-in-out infinite;
 }
 
@@ -3137,7 +3139,7 @@
   }
   .issues-detail__workflow .issues-detail__use-worktree[aria-pressed="true"]:hover:not(:disabled) {
     background: color-mix(in oklch, var(--mn-accent) 20%, transparent);
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
   }
 }
 
@@ -3376,7 +3378,7 @@ button.issues-detail__row-trigger:focus-visible {
 }
 
 .issues-detail__row-value-part.is-accent {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .issues-detail__row-value-part.is-success {
@@ -3599,7 +3601,7 @@ button.issues-detail__row-trigger:focus-visible {
 }
 
 .issues-comment--agent .issues-comment__avatar {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   border-color: color-mix(in oklch, var(--mn-accent) 40%, var(--mn-border));
   background: color-mix(in oklch, var(--mn-accent) 10%, transparent);
 }
@@ -3642,7 +3644,7 @@ button.issues-detail__row-trigger:focus-visible {
   text-transform: uppercase;
   padding: 1px 5px;
   border-radius: 999px;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   background: color-mix(in oklch, var(--mn-accent) 12%, transparent);
 }
 
@@ -4010,7 +4012,7 @@ button.issues-detail__row-trigger:focus-visible {
 }
 
 .issues-detail__git-list a {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .issues-detail__git-menu {
@@ -4083,7 +4085,7 @@ button.issues-detail__row-trigger:focus-visible {
 }
 
 .issues-detail__git-chip-ref {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   font-weight: 600;
 }
 
@@ -4166,7 +4168,7 @@ button.issues-detail__row-trigger:focus-visible {
   flex: none;
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12px;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .issues-detail__related-title {
@@ -4197,7 +4199,7 @@ button.issues-detail__row-trigger:focus-visible {
   border: 1px solid var(--mn-border);
   border-radius: 999px;
   background: var(--mn-surface-1);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12px;
   line-height: 1.3;
@@ -4266,7 +4268,7 @@ button.issues-detail__row-trigger:focus-visible {
 }
 
 .issues-detail__sub-issue-open:hover {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .issues-detail__sub-issue-open:focus-visible {
@@ -4334,7 +4336,7 @@ button.issues-detail__row-trigger:focus-visible {
 }
 
 .issues-detail__chat-open:hover:not(:disabled) {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .issues-detail__chat-open:focus-visible {
@@ -4371,7 +4373,7 @@ button.issues-detail__row-trigger:focus-visible {
 }
 
 .issues-detail__chat-status.is-running {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   font-weight: 600;
 }
 
@@ -4392,7 +4394,7 @@ button.issues-detail__row-trigger:focus-visible {
 }
 
 .issues-detail__git-commit-btn:hover {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .issues-detail__git-commit-btn:focus-visible {
@@ -4438,7 +4440,7 @@ button.issues-detail__row-trigger:focus-visible {
   .issues-list-head,
   .issues-row {
     /* id, priority, type, title, labels, agent, status, workspace, created */
-    --issues-list-cols: 4.25rem minmax(4.5rem, max-content) 1.75rem minmax(0, 1fr) max-content 6.25rem minmax(5rem, max-content) var(--issues-workspace-column) 4rem;
+    --issues-list-cols: 4.25rem 5.25rem 1.75rem minmax(0, 1fr) max-content 6.25rem 7rem var(--issues-workspace-column) 4rem;
   }
 
   .issues-list-head__project,
@@ -4460,7 +4462,7 @@ button.issues-detail__row-trigger:focus-visible {
   .issues-list-head,
   .issues-row {
     /* Compact identity keeps the agent outcome beside the issue. */
-    --issues-list-cols: 3.5rem minmax(4rem, max-content) minmax(0, 1fr) 6.25rem minmax(4.5rem, max-content) var(--issues-workspace-column);
+    --issues-list-cols: 3.5rem 5.25rem minmax(0, 1fr) 6.25rem 7rem var(--issues-workspace-column);
   }
 
   .issues-list-head__type,
@@ -4856,6 +4858,13 @@ button.issues-detail__row-trigger:focus-visible {
   .issues-chat-activity.is-running::before { animation: none; }
 }
 
+/* Beside the detail pane the title wins over the labels, which the pane shows. */
+@container issues-list (max-width: 820px) {
+  .issues-list-head, .issues-row {
+    --issues-list-cols: 4.25rem 5.25rem 1.75rem minmax(0, 1fr) 4.5rem 7rem var(--issues-workspace-column) 4rem;
+  }
+  .issues-list-head__labels, .issues-row__labels { display: none; }
+}
 @container issues-list (max-width: 650px) {
   .issues-list-head, .issues-row {
     --issues-list-cols: 3.5rem 4rem minmax(0, 1fr) 6.25rem 4.5rem;

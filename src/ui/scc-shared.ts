@@ -327,14 +327,14 @@ export function emptyState(options: {
 }
 
 /** Blocking explanation: why a whole section cannot work right now. */
-export function forgeUnavailableCopy(status: ForgeStatus, feature: 'Pull requests' | 'CI'): {
+export function forgeUnavailableCopy(status: ForgeStatus, feature: 'Pull requests' | 'CI' | 'Releases'): {
   title: string;
   body: string;
   hint?: string;
   link?: { label: string; href: string };
 } {
   if (status.ok && !status.remoteUrl && status.host === 'none') {
-    return { title: 'No remote configured', body: `Add a GitHub remote to use ${feature === 'CI' ? 'Actions' : 'pull requests'} here.` };
+    return { title: 'No remote configured', body: `Add a GitHub remote to use ${feature === 'CI' ? 'Actions' : feature.toLowerCase()} here.` };
   }
   const isGitHub = status.host === 'github' || status.host === 'github-enterprise';
   if (status.ok && isGitHub && !status.cliInstalled) {
@@ -361,6 +361,7 @@ export function unavailableState(options: {
   action?: HTMLElement;
 }): HTMLElement {
   const wrap = el('div', 'scc-empty scc-empty--unavailable');
+  wrap.appendChild(createIcon('gitBranch', { className: 'scc-empty__icon', size: 26 }));
   wrap.appendChild(el('p', 'scc-empty__title', options.title));
   wrap.appendChild(el('p', 'scc-empty__body', options.body));
   if (options.hint) wrap.appendChild(el('code', 'scc-empty__hint', options.hint));

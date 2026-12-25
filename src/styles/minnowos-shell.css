@@ -824,6 +824,12 @@ html.minnow-os-enabled.mn-narrow.mn-os-mobile-file-drawer #fileSidebarBackdrop.o
     height: var(--touch-min);
   }
 
+  /* On the left the button carries the project name, so it grows past the target. */
+  .mn-os-mb-left .mn-os-mb-workspace-slot .workspace-btn.icon-btn {
+    width: auto;
+    min-width: var(--touch-min);
+  }
+
 
 }
 

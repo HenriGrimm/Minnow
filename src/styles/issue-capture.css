@@ -37,7 +37,7 @@
   box-shadow: var(--mn-graphite-popup, var(--mn-shadow));
 }
 
-.mn-capture--thread .mn-capture__head > .icon-svg { color: var(--mn-accent); }
+.mn-capture--thread .mn-capture__head > .icon-svg { color: var(--mn-accent-text); }
 .mn-capture--thread .mn-capture__head > strong { flex: 1; font-size: 13.5px; font-weight: 500; }
 .mn-capture__thread-next { color: var(--mn-fg-muted); font: 11px var(--font-mono); }
 .mn-capture--thread :is(.mn-capture__title, .mn-capture__notes) {

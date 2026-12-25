@@ -14,6 +14,7 @@ All palette values live in [`src/styles/tokens.css`](../../src/styles/tokens.css
 | `--mn-fg`, `--mn-fg-muted`, `--mn-fg-subtle` | Primary, secondary, tertiary text |
 | `--mn-fg-on-accent` | Text/icons on filled accent buttons |
 | `--mn-accent`, `--mn-accent-soft`, `--mn-accent-border`, `--mn-accent-ink` | Primary brand action color (varies per theme family) |
+| `--mn-accent-text` | Accent-colored words and small icons; readable on every surface in light themes |
 | `--mn-success` (+ soft, border, ink) | Metric green, ok status |
 | `--mn-warning` | Metric amber, prompt token bars |
 | `--mn-danger` (+ soft, border, ink) | Errors, destructive hover |

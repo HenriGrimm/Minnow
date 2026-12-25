@@ -19,6 +19,7 @@ import { appendEditorIntentSettings } from './editor-intent-settings';
 import { createSettingsToggleRow } from './settings-switch';
 import { setStatus } from './status';
 import { getActiveModelIdFromDom } from './editor-ai-binding';
+import { getCachedProviderList } from '../providers/store';
 import { decodeModelSelectKey } from '../lib/model-select-key';
 import {
   getEditorAiMetrics,
@@ -82,17 +83,22 @@ function isPinnedModelSource(config: EditorAiCompletionConfig): boolean {
   return !config.useChatModel;
 }
 
+/** The name people gave the provider, or its id before the list has loaded. */
+function providerDisplayName(providerId: string): string {
+  return getCachedProviderList()?.providers.find((provider) => provider.id === providerId)?.label || providerId;
+}
+
 function formatEffectiveModel(config: EditorAiCompletionConfig): string {
   if (!isPinnedModelSource(config)) {
     const raw = getActiveModelIdFromDom();
     const parsed = decodeModelSelectKey(raw);
     const provider = parsed?.providerId?.trim() || getActiveChat().providerId?.trim() || '—';
     const model = parsed?.modelId?.trim() || raw.trim() || getActiveChat().modelId?.trim() || '—';
-    return `${provider} / ${model}`;
+    return `${providerDisplayName(provider)} / ${model}`;
   }
   const provider = config.providerId.trim() || '—';
   const model = config.modelId.trim() || '—';
-  return `${provider} / ${model}`;
+  return `${providerDisplayName(provider)} / ${model}`;
 }
 
 function appendModelWarning(mount: HTMLElement): void {

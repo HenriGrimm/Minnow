@@ -152,6 +152,18 @@
   margin-top: 0;
 }
 
+/* A lone button under a field sizes to its label instead of filling the row. */
+.settings-page--graphite :is(.settings-mcp-detail, .settings-field-stack, .field) > .settings-inline-btn {
+  align-self: flex-start;
+  justify-self: start;
+  margin-top: 0;
+}
+
+.settings-page--graphite .settings-advanced > .settings-group + .settings-group { margin-top: 24px; }
+
+/* Controls line up on the right edge of the card, like the switches beside them. */
+.settings-page--graphite .settings-row__control > .settings-segments { display: flex; width: fit-content; margin-inline-start: auto; }
+
 .settings-page--graphite .settings-form-actions { margin-top: 0; }
 
 #settingsView.settings-page--graphite :is(.settings-select, .settings-input, .settings-textarea, .settings-search-finder__input, .settings-search-managed-url) {
@@ -418,14 +430,15 @@
   .settings-page--graphite .settings-skills-list .settings-skill-card__head {
     display: grid;
     grid-template-columns: minmax(135px, .42fr) minmax(0, 1fr) auto;
-    grid-template-areas: 'id description switch' 'label description switch';
+    grid-template-rows: 1fr 1fr;
+    grid-template-areas: 'label description switch' 'id description switch';
     gap: 2px 14px;
     align-items: center;
   }
 
   .settings-page--graphite .settings-skill-card__meta { display: contents; }
-  .settings-page--graphite .settings-skill-card__title-row { grid-area: label; }
-  .settings-page--graphite .settings-skill-card__id { grid-area: id; overflow-wrap: anywhere; }
+  .settings-page--graphite .settings-skill-card__title-row { grid-area: label; align-self: end; }
+  .settings-page--graphite .settings-skill-card__id { grid-area: id; align-self: start; margin: 0; overflow-wrap: anywhere; }
   .settings-page--graphite .settings-skill-card__desc { grid-area: description; margin: 0; }
   .settings-page--graphite .settings-skill-card__head .settings-switch { grid-area: switch; }
 
@@ -438,6 +451,13 @@
     flex: 0 1 240px;
     width: 240px;
     max-width: 45%;
+  }
+
+  /* A folder path needs more room than a short value. */
+  .settings-page--graphite .settings-group__body > .settings-project-location.settings-row:not(.settings-row--control-only, .settings-row--textarea, .settings-row--actions) > .settings-row__control {
+    flex-basis: 380px;
+    width: 380px;
+    max-width: 60%;
   }
 }
 

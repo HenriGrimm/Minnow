@@ -28,7 +28,7 @@
 
 #btnPreviewDesignToggle[aria-pressed='true'] {
   background: var(--mn-accent-soft);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 /* Floating tool strip — bottom-centered pill over the preview host. All positioning lives
@@ -417,5 +417,5 @@
 
 .mn-design-annotations-panel__row-highlight:hover,
 .mn-design-annotations-panel__link-chip:hover {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }

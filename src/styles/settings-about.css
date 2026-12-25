@@ -50,7 +50,7 @@
 }
 
 .settings-general .settings-group--emphasis .diagnostics-filter-host {
-  margin-bottom: 0;
+  margin-bottom: 14px;
 }
 
 .settings-general .settings-group--emphasis .diagnostics-subsection + .diagnostics-subsection {

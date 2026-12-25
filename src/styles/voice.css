@@ -235,7 +235,7 @@
 }
 
 .voice-play-btn--playing {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 /* Reading pill: shown only while a reply is read aloud. */

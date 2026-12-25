@@ -567,7 +567,7 @@
   font-weight: 500;
   text-transform: none;
   letter-spacing: normal;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   cursor: pointer;
 }
 
@@ -633,7 +633,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .git-panel-file-path:hover {
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
     text-decoration: underline;
   }
 }
@@ -1582,7 +1582,7 @@
 }
 
 .graphite-git-review h3 .icon-svg {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .graphite-git-review p {

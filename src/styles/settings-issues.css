@@ -298,7 +298,7 @@
 
 .settings-issues-icon-picker__option.is-selected {
   border-color: color-mix(in oklch, var(--mn-accent) 45%, var(--mn-border));
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   background: color-mix(in oklch, var(--mn-accent) 10%, var(--mn-bg));
 }
 

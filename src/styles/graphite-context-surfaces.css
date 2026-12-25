@@ -90,7 +90,7 @@
 }
 
 .graphite-context-surface [data-state="running"] > .icon-svg {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -258,7 +258,7 @@
 
 .graphite-context-surface__agent-heading[data-state="running"] .graphite-context-surface__agent-state {
   background: var(--mn-accent-soft);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .graphite-context-surface__agent-heading[data-state="completed"] .graphite-context-surface__agent-state {

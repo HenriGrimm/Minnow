@@ -491,7 +491,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .product-wiki__source-link:hover {
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
   }
 }
 
@@ -577,7 +577,7 @@
 }
 
 .product-wiki-markdown a {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   text-decoration: underline;
   text-underline-offset: 2px;
 }

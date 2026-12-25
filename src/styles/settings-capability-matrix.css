@@ -1133,7 +1133,7 @@
 
 .cap-matrix-history__continue:hover {
   border-color: var(--mn-accent);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .cap-matrix-view-banner {
@@ -1327,7 +1327,7 @@
 
 .benchmark-transcript-drawer__badge--running {
   background: color-mix(in srgb, var(--mn-accent) 14%, var(--mn-bg));
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .benchmark-transcript-drawer__sub {

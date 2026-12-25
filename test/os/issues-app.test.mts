@@ -89,7 +89,8 @@ describe('issues list CSS contract', () => {
     assert.match(css, /--issues-row-base:\s*36px/);
     assert.match(css, /--issues-row-h:\s*calc\(var\(--issues-row-base\) \+ 2 \* var\(--mn-density-step\)\)/);
     assert.match(css, /id priority type title labels/);
-    assert.match(css, /minmax\(0, 1fr\).*max-content.*minmax\(5rem, max-content\)/);
+    // Priority and status keep a fixed track, so every row is its own grid yet the columns line up.
+    assert.match(css, /--issues-list-cols: 4\.25rem 5\.25rem 1\.75rem minmax\(0, 1fr\) max-content 4rem [^;]*7rem var\(--issues-workspace-column\) 4rem;/);
     assert.match(
       chrome,
       /sortHead\('title'[\s\S]*?sortHead\('labels'[\s\S]*?sortHead\('status'[\s\S]*?sortHead\('workspace'[\s\S]*?sortHead\('created'/,

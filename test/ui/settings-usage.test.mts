@@ -19,6 +19,7 @@ mock.module('../../src/config/storage-mode.ts', { namedExports: { isServerStorag
 mock.module('../../src/tools/client.ts', { namedExports: { detectLocalServer: () => new Promise<boolean>(resolve => { resolveServer = resolve; }) } });
 mock.module('../../src/state/sessions.ts', { namedExports: { scheduleSaveSessions: ({ chatId }: { chatId: string }) => saved.push(chatId), getActiveChat: () => chat, getChatsSortedByUpdatedDesc: () => [chat, otherChat, unassignedChat], getChatsForWorkspace: () => workspace ? [chat] : [] } });
 mock.module('../../src/state/workspace.ts', { namedExports: { getWorkspacePath: () => workspace } });
+mock.module('../../src/providers/store.ts', { namedExports: { getCachedProviderList: () => ({ providers: [{ id: 'local', label: 'My server' }] }) } });
 mock.module('../../src/ui/settings-controls.ts', { namedExports: { appendSettingsOfflineHint: () => {} } });
 const { renderUsageSettingsSection } = await import('../../src/ui/settings-usage.ts');
 
@@ -38,7 +39,9 @@ test('Usage renders before discovery, switches scope, and distinguishes missing 
     assert.equal(document.querySelector('[role="table"]')?.getAttribute('aria-label'), 'Usage by model');
     assert.equal(document.querySelectorAll('.usage-chart__bar').length, 1);
     assert.match(document.querySelector('.usage-breakdown')!.textContent!, /retained completions/);
-    assert.match(document.querySelector('.usage-breakdown')!.textContent!, /other \(local\)/);
+    assert.match(document.querySelector('.usage-breakdown')!.textContent!, /other \(My server\)/);
+    const costs = [...document.querySelectorAll('.usage-ledger__cell--end[role="cell"]')].map(cell => cell.textContent);
+    assert.deepEqual(costs, ['$1.0000', 'Not priced', 'Not priced'], 'usage without a price never reads as free');
     breakdown.value = 'source';
     breakdown.dispatchEvent(new win.Event('change') as unknown as Event);
     assert.match(document.querySelector('.usage-chart svg').getAttribute('aria-label'), /333 tokens/);
