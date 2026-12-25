@@ -585,6 +585,8 @@
   padding-inline-end: 10px;
 }
 
+.welcome-page__recents-actions:empty { display: none; }
+
 .welcome-page__recents-actions:has(.welcome-page__recents-move) {
   grid-template-columns: repeat(4, var(--workspace-action-size));
 }

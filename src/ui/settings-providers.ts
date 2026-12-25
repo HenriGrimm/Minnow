@@ -1210,7 +1210,7 @@ export function createProviderSettingsRow(
   const edit = createButton({ label: 'Edit', variant: 'ghost', size: 'sm', className: 'settings-providers-edit' });
   edit.setAttribute('aria-label', `Edit ${provider.label}`);
   edit.setAttribute('aria-haspopup', 'dialog');
-  const testResult = el('span', 'models-provider-result', '—');
+  const testResult = el('span', 'models-provider-result');
   testResult.id = `provider-${provider.id}-test-result`;
   testResult.setAttribute('role', 'status');
   let form: HTMLFormElement;
@@ -1271,7 +1271,7 @@ export function createProviderSettingsRow(
   };
   const controls = el('div', 'settings-providers-row-controls');
   const metrics = el('div', 'models-provider-metrics');
-  const latency = el('span', 'models-provider-latency', '—');
+  const latency = el('span', 'models-provider-latency');
   latency.title = 'Round-trip time for the connection test';
   const quickTest = createButton({ label: 'Test', size: 'sm', className: 'models-provider-test' });
   quickTest.dataset.providerTest = provider.id;
@@ -1441,7 +1441,7 @@ async function testProviderConnection(row: HTMLElement, button: HTMLButtonElemen
     if (latency) latency.textContent = `${Math.round(performance.now() - started)} ms`;
     report(models, count ? `Connected. ${models} available.` : 'Connected. No models available yet.', 'ok');
   } catch (error) {
-    if (latency) latency.textContent = '—';
+    if (latency) latency.textContent = '';
     const timedOut = error instanceof Error && error.name === 'AbortError';
     const message = timedOut ? 'Connection timed out. Check the server address and try again.'
       : error instanceof Error ? error.message : 'Could not connect.';

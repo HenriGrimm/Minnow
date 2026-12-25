@@ -3054,6 +3054,9 @@ dialog.models-dialog::backdrop {
   font-size: 12px;
   text-underline-offset: 3px;
 }
+/* Author display values beat the UA rule, so say it once for the whole app. */
+#modelsView [hidden] { display: none !important; }
+
 .discover-file-status {
   margin-block: var(--mn-space-5) var(--mn-space-2);
 }
@@ -3204,6 +3207,7 @@ dialog.models-dialog::backdrop {
   color: var(--mn-danger-ink);
   overflow-wrap: anywhere;
 }
+.discover-error-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .discover-downloads {
   position: sticky;
   bottom: 0;

@@ -821,7 +821,6 @@
 
 .settings-badge {
   display: inline-block;
-  margin-top: 8px;
   padding: 2px 8px;
   font-size: 11px;
   font-weight: 600;
@@ -1410,7 +1409,7 @@ label.settings-action-btn {
 
 .settings-mcp-row-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;

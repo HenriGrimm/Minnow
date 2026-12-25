@@ -482,24 +482,30 @@ async function renderGeneralSection(area: 'general' | 'terminal' | 'backups' | '
   const setup = appendSettingsGroup(
     shell,
     'Minnow setup',
-    'Connect a provider and choose a default chat model.',
+    undefined,
     'general.onboarding',
     { emphasis: true },
   );
-  setup.appendChild(
-    createSettingsActionsRow(
-      [
-        {
-          label: 'Run setup again',
-          variant: 'primary',
-          onClick: () => {
-            void import('../onboarding').then((m) => m.rerunOnboardingFromSettings());
-          },
-        },
-      ],
-      { searchKey: 'general.onboarding' },
-    ),
+  const setupRow = document.createElement('div');
+  setupRow.className = 'settings-row settings-row--actions';
+  setupRow.dataset.settingsSearchKey = 'general.onboarding';
+  const setupLabel = el('div', 'settings-row__label');
+  setupLabel.append(
+    el('span', 'settings-row__title', 'Guided setup'),
+    el('span', 'settings-row__desc', 'Connect a provider and choose a default chat model.'),
   );
+  setupRow.append(
+    setupLabel,
+    createSettingsActionsRow([
+      {
+        label: 'Run setup again',
+        onClick: () => {
+          void import('../onboarding').then((m) => m.rerunOnboardingFromSettings());
+        },
+      },
+    ]),
+  );
+  setup.appendChild(setupRow);
 
 }
 

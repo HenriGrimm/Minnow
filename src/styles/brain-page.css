@@ -461,7 +461,7 @@ html:not(.minnow-os-enabled) .brain-page.is-open {
 
 .brain-action-btn.is-primary {
   background: var(--mn-accent);
-  color: var(--mn-bg);
+  color: var(--mn-fg-on-accent);
   border-color: var(--mn-accent);
 }
 
@@ -469,7 +469,7 @@ html:not(.minnow-os-enabled) .brain-page.is-open {
   .brain-action-btn.is-primary:hover {
     background: color-mix(in srgb, var(--mn-accent) 88%, var(--mn-fg));
     border-color: color-mix(in srgb, var(--mn-accent) 88%, var(--mn-fg));
-    color: var(--mn-bg);
+    color: var(--mn-fg-on-accent);
   }
 }
 
@@ -587,6 +587,9 @@ html:not(.minnow-os-enabled) .brain-page.is-open {
   font-size: 13px;
   color: var(--mn-fg-muted);
 }
+
+.brain-section--proposals.is-empty :is(#brainProposalsCount, #brainProposalsClearPending) { display: none; }
+.brain-section--proposals.is-empty .brain-workbench-toolbar { gap: 0; padding: 0; border: 0; background: none; }
 
 .brain-loading {
   display: flex;

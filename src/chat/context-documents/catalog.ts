@@ -22,7 +22,7 @@ export const CONTEXT_DOCUMENT_PRESETS: readonly ContextDocumentPreset[] = [
   {
     id: 'context-md',
     label: 'documentation/context.md',
-    description: 'Minnow architecture and subsystem reference.',
+    description: 'Architecture and subsystem reference for this project.',
     paths: ['documentation/context.md'],
     defaultEnabled: true,
     searchKeywords: ['context', 'architecture', 'documentation'],
