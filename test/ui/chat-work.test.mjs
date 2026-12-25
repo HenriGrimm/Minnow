@@ -93,11 +93,18 @@ test('background changes repaint only the turns they touch', async () => {
   chat.history.push({ role: 'user', content: 'And the docs.' }, ...tool('b', 'docs/chat.md'), { role: 'assistant', content: 'Docs updated.' });
   renderChatFromHistory(chat);
   const settle = () => new Promise(resolve => setTimeout(resolve, 80));
-  await settle();
   const first = mount.querySelector('.tool-call-msg');
   let looks = 0;
   const query = first.querySelectorAll.bind(first);
   first.querySelectorAll = selector => { looks++; return query(selector); };
+  // A busy machine can still owe repaints from the first render, so wait until they stop.
+  for (let quiet = 0, seen = looks, tries = 0; quiet < 3; tries++) {
+    assert.ok(tries < 60, 'the first render settles');
+    await settle();
+    quiet = looks === seen ? quiet + 1 : 0;
+    seen = looks;
+  }
+  looks = 0;
   mount.querySelectorAll('.tool-call-msg')[1].dataset.status = 'changed';
   await settle();
   assert.equal(looks, 0, 'a change in the last turn leaves the finished one above alone');
