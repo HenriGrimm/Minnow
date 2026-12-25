@@ -529,7 +529,7 @@ html:not(.minnow-os-enabled) .models-page.is-open {
 }
 
 .models-chip--muted {
-  color: var(--mn-fg-subtle);
+  color: var(--mn-fg-muted);
 }
 
 .models-chip--fit-perfect {
@@ -3015,7 +3015,7 @@ dialog.models-dialog::backdrop {
   font-weight: 600;
 }
 .discover-fit--good {
-  color: var(--mn-success-ink);
+  color: color-mix(in srgb, var(--mn-success-ink) 85%, var(--mn-fg));
 }
 .discover-fit--warning {
   color: var(--mn-warning);
