@@ -206,6 +206,8 @@ export function closeContextUsageBreakdown(): void {
   const surface = openSurface ?? getActiveContextUsageSurface();
   const panel = getContextUsageBreakdownPanel(surface);
   const ring = getContextUsageRingButton(surface);
+  // Every way of closing (Escape, close button, layer stack) hands focus back.
+  const hadFocus = Boolean(panel?.contains(document.activeElement));
   if (panel) {
     panel.classList.add('hidden');
     unmarkPreviewOccluder(panel);
@@ -217,6 +219,7 @@ export function closeContextUsageBreakdown(): void {
   panelHome = null;
   panelLayoutListeners(false);
   panelOpen = false;
+  if (hadFocus) ring?.focus({ preventScroll: true });
   openSurface = null;
   ring?.setAttribute('aria-expanded', 'false');
 }

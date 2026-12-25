@@ -1184,6 +1184,9 @@
 
 .chat-item-git__add { color: var(--mn-success); }
 .chat-item-git__del { color: var(--mn-danger-ink, var(--mn-danger)); }
+/* The selection fill is close in lightness to both counts, so lean them toward the text color. */
+.chat-item-row.active .chat-item-git__add { color: color-mix(in srgb, var(--mn-success) 70%, var(--mn-fg)); }
+.chat-item-row.active .chat-item-git__del { color: color-mix(in srgb, var(--mn-danger-ink, var(--mn-danger)) 70%, var(--mn-fg)); }
 
 /* Archive / Restore: replaces the git state while the row is hovered or focused. */
 .chat-item-archive {

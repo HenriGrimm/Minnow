@@ -3,6 +3,7 @@ import { getAppWindowId } from '../os/app-window';
 import { getForegroundAppId, getOsView } from '../os/instances';
 import { isMobileShell } from '../mobile/mode';
 import { isPairedDevice } from '../api/session-token';
+import { appIconName } from '../os/icons';
 import { isOsShellEnabled } from '../os/page-bridge';
 import type { AppId } from '../os/types';
 import { MODELS_SECTIONS, MODELS_SECTION_LABELS } from './models-section-ids';
@@ -39,6 +40,7 @@ function appCommands(): Command[] {
     id: `app.${app.id}`,
     title: `Go to ${app.name}`,
     group: 'Apps',
+    icon: appIconName(app.icon),
     keywords: `${app.name} ${app.id} open switch`,
     run: () => {
       const override = APP_LAUNCH_OVERRIDES[app.id];

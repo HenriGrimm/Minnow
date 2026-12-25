@@ -65,6 +65,17 @@ test('refresh preserves keyboard focus; Escape closes and restores panel and tri
   assert.equal(panel.querySelector('details')?.open, false);
 });
 
+test('closing through the layer stack also returns focus, but never takes it from elsewhere', () => {
+  toggleContextUsageBreakdown(budget, surface);
+  closeContextUsageBreakdown();
+  assert.equal(document.activeElement, ring);
+  toggleContextUsageBreakdown(budget, surface);
+  const other = document.body.appendChild(document.createElement('button'));
+  other.focus();
+  closeContextUsageBreakdown();
+  assert.equal(document.activeElement, other);
+});
+
 test('unknown windows and pending compaction have clear states', () => {
   toggleContextUsageBreakdown({ ...budget, limit: null, remaining: null, percent: null, compressAtTokens: null }, surface);
   assert.match(panel.textContent!, /Limit unknown/);

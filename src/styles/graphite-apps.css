@@ -853,6 +853,9 @@
 
 .mn-graphite-apps .scc-filerow:is(.is-selected, .is-diff-current) {
   background: var(--mn-sel, var(--mn-surface-2));
+
+  & .scc-diffstat__add { color: color-mix(in srgb, var(--mn-success) 80%, var(--mn-fg)); }
+  & .scc-diffstat__del { color: color-mix(in srgb, var(--mn-danger) 80%, var(--mn-fg)); }
 }
 
 /* Issues and Projects */

@@ -45,6 +45,17 @@ test('renders the priority stack with safe titles and actionable failure details
   view.destroy();
 });
 
+test('the summary counts agree in number and a status is not repeated as its own detail', () => {
+  const view = createActivityDropdown(panel, actions);
+  view.render(feed([notice({ preview: 'Failed' })]), DEFAULT_NOTIFICATION_PREFS, 'Minnow', false);
+  assert.match(panel.textContent!, /1 needs you · 0 agents working/);
+  assert.equal(panel.querySelector('.activity-row__status')!.textContent, 'Failed');
+  view.render(feed([notice(), notice({ id: 'second', activityId: 'second' })]), DEFAULT_NOTIFICATION_PREFS, 'Minnow', false);
+  assert.match(panel.textContent!, /2 need you/);
+  assert.equal(panel.querySelector('.activity-row__status')!.textContent, 'Failed · Provider unavailable');
+  view.destroy();
+});
+
 test('mark seen keeps failures, and dismissal invokes the explicit resolution action', () => {
   let dismissed = '';
   actions.dismiss = (item) => { dismissed = item.id; };

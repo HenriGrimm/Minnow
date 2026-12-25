@@ -143,6 +143,13 @@
   gap: 4px;
 }
 
+.shell-keyboard-help__chord {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
 .shell-keyboard-help__keys-or,
 .shell-keyboard-help__keys-plus {
   font-size: 11px;
