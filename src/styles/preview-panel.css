@@ -168,7 +168,7 @@
 
 .preview-browser-menu-trigger[aria-expanded='true'] {
   background: var(--mn-accent-soft);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 /* Side-dock mode: emphasize the vertical split glyph on the dock toggle. */
@@ -185,7 +185,7 @@
 /* DevTools toggle lights up while the dock is open (same treatment as Design Mode). */
 #btnPreviewDevTools[aria-pressed='true'] {
   background: var(--mn-accent-soft);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .preview-url {
@@ -572,7 +572,7 @@
   align-self: flex-start;
   font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   text-decoration: none;
 }
 

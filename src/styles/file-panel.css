@@ -287,7 +287,7 @@
 }
 
 .unified-tab.is-active .unified-tab__icon-wrap {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 /* Uicons glyphs in preview tabs */
@@ -634,7 +634,7 @@
 }
 
 .file-viewer-save--active {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .file-viewer-save[aria-busy='true'] {
@@ -764,7 +764,7 @@
 
 .file-viewer-editor-mount .cm-foldGutter span:hover,
 .file-viewer-body .cm-foldGutter span:hover {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 /* Find / replace panel — Minnow layout (see editor-search-panel.ts) */
@@ -1471,7 +1471,7 @@
   .file-sidebar-header-actions .file-sidebar-preview-toggle.is-active:hover,
   .file-sidebar-header-actions .git-panel-toggle.is-active:hover {
     background: color-mix(in srgb, var(--mn-accent) 14%, transparent);
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
   }
 }
 
@@ -1564,7 +1564,7 @@
 .file-sidebar-toggle.is-active,
 .file-sidebar-preview-toggle.is-active,
 .git-panel-toggle.is-active {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   background: color-mix(in srgb, var(--mn-accent) 14%, transparent);
 }
 

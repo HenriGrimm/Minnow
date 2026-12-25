@@ -41,7 +41,7 @@
   display: grid;
   place-items: center;
   background: color-mix(in srgb, var(--mn-accent) 14%, var(--mn-surface-1));
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   border: 1px solid color-mix(in srgb, var(--mn-accent) 35%, transparent);
 }
 
@@ -159,7 +159,7 @@
   display: grid;
   place-items: center;
   background: var(--expert-accent-bg, var(--mn-surface-2));
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   border: 1px solid var(--expert-accent-ring, var(--mn-border));
   font-size: 15px;
   line-height: 1;

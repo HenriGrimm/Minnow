@@ -684,7 +684,7 @@
   right: 12px;
   width: 16px;
   height: 16px;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   opacity: 0;
   pointer-events: none;
 }
@@ -738,7 +738,7 @@
   font: inherit;
   font-size: 13px;
   font-weight: 500;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -894,7 +894,7 @@ label.settings-action-btn {
 
 .settings-memory-badge--pinned {
   border-color: var(--mn-accent);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .settings-memory-tags {
@@ -2247,7 +2247,7 @@ html.mn-phone .settings-page-body > .settings-nav {
   margin-top: 10px;
   font-size: 12px;
   font-weight: 500;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   cursor: pointer;
 }
 

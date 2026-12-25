@@ -596,7 +596,7 @@
 
   .workspace-picker__btn--primary:hover {
     background: var(--mn-bg);
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
   }
 }
 

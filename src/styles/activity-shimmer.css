@@ -134,7 +134,7 @@ html[data-theme$='-light'] .activity-shimmer {
     text-shadow: 0 0 0 transparent;
   }
   6% {
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
     transform: translateY(calc(var(--activity-shimmer-lift) * -0.45));
   }
   11% {
@@ -143,7 +143,7 @@ html[data-theme$='-light'] .activity-shimmer {
     text-shadow: 0 0 0.4em var(--activity-shimmer-glow);
   }
   17% {
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
     transform: translateY(calc(var(--activity-shimmer-lift) * -0.3));
   }
 }
@@ -156,7 +156,7 @@ html[data-theme$='-light'] .activity-shimmer {
   }
   8% {
     opacity: 1;
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
     transform: translateY(0) scale(1);
   }
   36% {

@@ -433,7 +433,7 @@
   font-size: 11px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   margin-bottom: 4px;
 }
 
@@ -789,7 +789,7 @@
 .msg-onpage-btn:hover,
 .msg-onpage-btn:focus-visible {
   border-color: var(--mn-accent);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   outline: none;
 }
 
@@ -1315,7 +1315,7 @@ html[data-theme$='-light'] :is(:is(.msg-bubble, .thoughts-content, .issue-ticket
 }
 
 .tool-call-target--file-link:hover {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   text-decoration: underline;
 }
 

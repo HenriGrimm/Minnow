@@ -1680,6 +1680,12 @@ html[data-theme$="-light"],
   --mn-accent-ink: color-mix(in srgb, var(--mn-accent) 36%, var(--mn-fg));
 }
 
+/* Accent used as text or a line icon. The accent itself reads on dark surfaces;
+   on light ones, and for custom accents, it needs the darker or lighter ink. */
+:is(:root, .settings-theme-preview)[data-theme] { --mn-accent-text: var(--mn-accent); }
+:is(:root, .settings-theme-preview)[data-theme$="-light"],
+:root[data-accent-text] { --mn-accent-text: var(--mn-accent-ink); }
+
 :is(:root, .settings-theme-preview)[data-theme] {
   --mn-graphite-ground: var(--mn-bg);
   --mn-graphite-sheet: var(--mn-surface-0);

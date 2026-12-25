@@ -540,7 +540,7 @@
 
 .settings-segment.is-active {
   background: color-mix(in oklch, var(--mn-accent) 18%, transparent);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .settings-segment__input {

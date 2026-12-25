@@ -155,7 +155,7 @@ html:not(.minnow-os-enabled) .brain-page.is-open {
 }
 
 .brain-rail__btn[aria-current='page'] .icon-svg {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .brain-rail__btn[data-brain-nav='settings'] {
@@ -503,7 +503,7 @@ html:not(.minnow-os-enabled) .brain-page.is-open {
   background: none;
   padding: 0;
   font: inherit;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;
@@ -753,7 +753,7 @@ html:not(.minnow-os-enabled) .brain-page.is-open {
 }
 
 .brain-markdown a {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   text-decoration: underline;
   text-underline-offset: 2px;
 }

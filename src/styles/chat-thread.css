@@ -91,7 +91,7 @@
   font-size: 14px;
   font-weight: 600;
   line-height: 1.55;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .chat-thread > .msg.user .msg-bubble.msg-bubble--issue-ticket { padding-left: 16px; }
@@ -570,7 +570,7 @@
 .chat-turn-todos__glyph { flex: 0 0 16px; text-align: center; }
 .chat-turn-todos__item--completed { color: var(--mn-fg-muted); }
 .chat-turn-todos__item--completed > :last-child { text-decoration: line-through; }
-.chat-turn-todos__item--in_progress .chat-turn-todos__glyph { color: var(--mn-accent); }
+.chat-turn-todos__item--in_progress .chat-turn-todos__glyph { color: var(--mn-accent-text); }
 .chat-turn-todos__item--in_progress > :last-child { font-weight: 600; }
 
 .chat-todo-panel {

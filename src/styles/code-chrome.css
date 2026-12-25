@@ -76,7 +76,7 @@
 .code-views__btn[aria-pressed='true'],
 .code-views__btn[aria-current='page'] {
   background: color-mix(in srgb, var(--mn-accent) 14%, transparent);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .code-views__btn[aria-pressed='true'] .icon-svg,
@@ -113,13 +113,13 @@
   .code-views__btn[aria-pressed='true']:hover,
   .code-views__btn[aria-current='page']:hover {
     background: color-mix(in srgb, var(--mn-accent) 14%, transparent);
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
   }
 
   .code-views__btn[aria-pressed='true']:focus-visible,
   .code-views__btn[aria-current='page']:focus-visible {
     background: color-mix(in srgb, var(--mn-accent) 14%, transparent);
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
   }
 }
 
@@ -235,7 +235,7 @@ html:not(.mn-graphite-workspace):has(
 
 .code-status-bar__btn[aria-expanded='true'] {
   background: color-mix(in srgb, var(--mn-accent) 14%, transparent);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .code-status-bar__btn[aria-expanded='true'] .icon-svg {
@@ -254,7 +254,7 @@ html:not(.mn-graphite-workspace):has(
 
   .code-status-bar__btn[aria-expanded='true']:hover {
     background: color-mix(in srgb, var(--mn-accent) 14%, transparent);
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
   }
 }
 
@@ -267,7 +267,7 @@ html:not(.mn-graphite-workspace):has(
 }
 
 .code-status-bar__btn[aria-expanded='true'] .code-status-bar__metric {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 /* Files opener: the file sidebar only becomes an off-canvas drawer on narrow, so

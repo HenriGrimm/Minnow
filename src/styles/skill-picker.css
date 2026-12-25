@@ -106,7 +106,7 @@
 }
 
 .skill-picker__value .fi {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .skill-picker__chevron {

@@ -141,7 +141,7 @@ html:not(.minnow-os-enabled) .models-page.is-open {
 }
 
 .models-nav button[aria-current='page'] .icon-svg {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .models-content {
@@ -299,7 +299,7 @@ html:not(.minnow-os-enabled) .models-page.is-open {
 
 .models-inspector__glyph {
   --mn-icon-size: 16px;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .models-inspector__title {
@@ -658,7 +658,7 @@ html:not(.minnow-os-enabled) .models-page.is-open {
 }
 
 .models-icon-btn.is-active {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   background: var(--mn-accent-soft);
 }
 

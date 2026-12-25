@@ -77,7 +77,7 @@
 }
 .lead-thread__icon { color: var(--mn-graphite-text-subtle, var(--mn-fg-subtle)); }
 .lead-thread[data-state='waiting'] .lead-thread__icon { color: var(--mn-warning); }
-.lead-thread[data-state='working'] .lead-thread__icon { color: var(--mn-accent); }
+.lead-thread[data-state='working'] .lead-thread__icon { color: var(--mn-accent-text); }
 .lead-thread[data-state='failed'] .lead-thread__icon { color: var(--mn-danger); }
 .lead-thread__title,
 .lead-thread__detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -108,7 +108,7 @@
 }
 .lead-thread__pr:hover { background: var(--mn-graphite-active, var(--mn-surface-elevated)); color: var(--mn-graphite-text, var(--mn-fg)); }
 .lead-thread__pr .icon-svg { color: var(--mn-success); }
-.lead-thread__pr[data-stage='merged'] .icon-svg { color: var(--mn-accent); }
+.lead-thread__pr[data-stage='merged'] .icon-svg { color: var(--mn-accent-text); }
 .lead-thread__pr[data-stage='closed'] .icon-svg { color: var(--mn-danger); }
 .lead-threads :is(button):focus-visible {
   outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring);
