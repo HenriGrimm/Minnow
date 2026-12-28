@@ -23,7 +23,8 @@ export function isCompactionNotice(notice: unknown): notice is ContextNoticeMess
 /** "Context compacted · 38 turns folded · 142k → 29k tokens" */
 export function compactionDividerLabel(notice: ContextNoticeMessage): string {
   const compaction = notice.compaction;
-  const parts = [compaction?.trigger === 'manual' ? 'Compacted manually' : 'Context compacted'];
+  const parts = [notice.importedFrom ? `Summary from ${notice.importedFrom}`
+    : compaction?.trigger === 'manual' ? 'Compacted manually' : 'Context compacted'];
   if (notice.droppedTurns > 0) {
     parts.push(`${notice.droppedTurns} turn${notice.droppedTurns === 1 ? '' : 's'} folded`);
   }
@@ -81,6 +82,8 @@ export function createCompactionDivider(
   note.className = 'compaction-divider__note';
   note.textContent = options.superseded
     ? 'An earlier summary. A newer checkpoint includes more of the conversation.'
+    : notice.importedFrom && !notice.droppedTurns
+      ? 'This summary came with the imported chat. The model reads it together with the messages below.'
     : 'The model uses this summary in place of earlier messages. The full conversation stays available for reference.';
   body.appendChild(note);
   const summaryText = notice.compaction?.summary ?? notice.summaryText ?? '';

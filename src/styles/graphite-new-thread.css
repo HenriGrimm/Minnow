@@ -45,10 +45,17 @@
   font-size: 13px;
 }
 
-.graphite-new-thread__workspace {
+.graphite-new-thread__intro p {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+:is(.graphite-new-thread__workspace, .graphite-new-thread__import) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
   max-width: 100%;
   /* The hover fill hangs outside the text so the name stays aligned with the heading. */
   margin: -3px -7px;
@@ -61,17 +68,25 @@
   cursor: pointer;
 }
 
+.graphite-new-thread__import {
+  flex: none;
+}
+
+.graphite-new-thread__import[hidden] {
+  display: none;
+}
+
 .graphite-new-thread__workspace > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.graphite-new-thread__workspace > .icon-svg {
+:is(.graphite-new-thread__workspace, .graphite-new-thread__import) > .icon-svg {
   flex: none;
 }
 
-.graphite-new-thread__workspace:is(:hover, :focus-visible, [aria-expanded='true']) {
+:is(.graphite-new-thread__workspace, .graphite-new-thread__import):is(:hover, :focus-visible, [aria-expanded='true']) {
   background: var(--mn-graphite-raised-2, var(--mn-surface-2));
   color: var(--mn-graphite-text, var(--mn-fg));
 }

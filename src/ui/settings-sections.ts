@@ -1,4 +1,5 @@
 import { refreshMcpToolCache } from '../tools/client';
+import { isPairedDevice } from '../api/session-token';
 import { appAlert, appConfirm } from './app-dialog';
 /**
  * Populate full settings page sections from Step 02–18 APIs (no placeholder stubs).
@@ -486,26 +487,21 @@ async function renderGeneralSection(area: 'general' | 'terminal' | 'backups' | '
     'general.onboarding',
     { emphasis: true },
   );
-  const setupRow = document.createElement('div');
-  setupRow.className = 'settings-row settings-row--actions';
-  setupRow.dataset.settingsSearchKey = 'general.onboarding';
-  const setupLabel = el('div', 'settings-row__label');
-  setupLabel.append(
-    el('span', 'settings-row__title', 'Guided setup'),
-    el('span', 'settings-row__desc', 'Connect a provider and choose a default chat model.'),
-  );
-  setupRow.append(
-    setupLabel,
-    createSettingsActionsRow([
-      {
-        label: 'Run setup again',
-        onClick: () => {
-          void import('../onboarding').then((m) => m.rerunOnboardingFromSettings());
-        },
-      },
-    ]),
-  );
-  setup.appendChild(setupRow);
+  const addSetupRow = (searchKey: string, title: string, description: string, label: string, onClick: () => void): void => {
+    const row = document.createElement('div');
+    row.className = 'settings-row settings-row--actions';
+    row.dataset.settingsSearchKey = searchKey;
+    const text = el('div', 'settings-row__label');
+    text.append(el('span', 'settings-row__title', title), el('span', 'settings-row__desc', description));
+    row.append(text, createSettingsActionsRow([{ label, onClick }]));
+    setup.appendChild(row);
+  };
+  addSetupRow('general.onboarding', 'Guided setup', 'Connect a provider and choose a default chat model.', 'Run setup again',
+    () => void import('../onboarding').then((m) => m.rerunOnboardingFromSettings()));
+  if (!isPairedDevice()) {
+    addSetupRow('general.importChats', 'Import chats', 'Bring chats from Claude Code, Codex or a Claude project into the open project.', 'Import chats',
+      () => void import('./chat-import').then((m) => m.openChatImport()));
+  }
 
 }
 

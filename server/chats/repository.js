@@ -566,6 +566,21 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
     });
   }
 
+  /** Rows that were written elsewhere, at the positions they had there. */
+  function insertTranscript(chatId, rows) {
+    let previous = -1;
+    for (const { seq, message } of rows) {
+      // Compaction checkpoints point at these positions, so they stay as they were.
+      if (integer(seq, 'message position') <= previous || !message || typeof message !== 'object') fail('invalid_request', 'The chat is out of order');
+      previous = seq;
+      upsertMessageRow(db, chatId, seq, parse(json(message)));
+      if (message.messageId) db.prepare('INSERT INTO chat_message_identities (chat_id,message_id,seq,input_hash) VALUES (?,?,?,?)')
+        .run(chatId, identity(message.messageId), seq, hashChatPayload(message));
+    }
+    assertCompleteToolGroups(rows.map(row => row.message));
+    updateMessageDerived(chatId);
+  }
+
   const repository = {
     getDatabase: () => db,
     getActivity: chatId => { chatRow(chatId); return readChatActivity(db, chatId); },
@@ -817,19 +832,30 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         const state = { ...Object.fromEntries(Object.entries(meta ?? {}).filter(([key]) => META_KEYS.has(key))),
           movedFrom, chatWorktreeManaged: true };
         db.prepare('UPDATE chat_conversation_state SET meta_json=? WHERE chat_id=?').run(json(state), created.id);
-        let previous = -1;
-        for (const { seq, message } of messages) {
-          // Compaction checkpoints point at these positions, so they stay as they were.
-          if (integer(seq, 'message position') <= previous || !message || typeof message !== 'object') fail('invalid_request', 'The moved chat is out of order');
-          previous = seq;
-          upsertMessageRow(db, created.id, seq, parse(json(message)));
-          if (message.messageId) db.prepare('INSERT INTO chat_message_identities (chat_id,message_id,seq,input_hash) VALUES (?,?,?,?)')
-            .run(created.id, identity(message.messageId), seq, hashChatPayload(message));
-        }
-        assertCompleteToolGroups(messages.map(row => row.message));
-        updateMessageDerived(created.id);
+        insertTranscript(created.id, messages);
         return getChat(created.id);
       });
+    },
+    /** A chat from another app, ready to continue here. Observations only: nothing in it runs again. */
+    importExternalChat({ chat, messages, compaction, importedFrom, lastMessageAt }) {
+      if (!Array.isArray(messages) || !messages.length) fail('invalid_request', 'The chat has no messages');
+      return transaction(() => {
+        const created = createChat({ id: chat.id, name: chat.name, workspacePath: chat.workspacePath, modeId: 'build',
+          providerId: chat.providerId, modelId: chat.modelId });
+        db.prepare('UPDATE chat_conversation_state SET meta_json=? WHERE chat_id=?').run(json({ ...(compaction ? { compaction } : {}), importedFrom }), created.id);
+        insertTranscript(created.id, messages.map((message, seq) => ({ seq, message })));
+        // Its replies were read where they were written: not unread here.
+        db.prepare('UPDATE chat_activity_reads SET message_seq=? WHERE chat_id=?').run(messages.length - 1, created.id);
+        // It keeps its place in time, so old chats do not bury the ones in use.
+        if (Number.isFinite(lastMessageAt)) db.prepare('UPDATE chats SET last_message_at=? WHERE id=?').run(lastMessageAt, created.id);
+        return getChat(created.id);
+      });
+    },
+    /** Chats already brought over, by where they came from. */
+    listImportedChats() {
+      return db.prepare(`SELECT s.chat_id AS chatId, json_extract(s.meta_json,'$.importedFrom.source') AS source,
+        json_extract(s.meta_json,'$.importedFrom.sessionId') AS sessionId, c.workspace_path AS workspacePath
+        FROM chat_conversation_state s JOIN chats c ON c.id=s.chat_id WHERE json_extract(s.meta_json,'$.importedFrom.sessionId') IS NOT NULL`).all();
     },
     /** The copy elsewhere is confirmed: this one is kept to read, and points there. */
     markChatMoved(chatId, movedTo, lastSeq) {
