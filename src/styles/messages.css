@@ -1046,7 +1046,7 @@ html[data-theme$='-light'] :is(:is(.msg-bubble, .thoughts-content, .issue-ticket
 
 .md-code-copy .fi { font-size: 14px; }
 .md-code-copy:hover { background: var(--mn-surface-1); }
-.md-code-copy:focus-visible { outline: 2px solid var(--mn-accent); }
+.md-code-copy:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); }
 .md-code-copy.is-copied { color: var(--mn-success-ink); }
 .md-code-copy.is-failed { color: var(--mn-danger-ink); }
 
