@@ -7,7 +7,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { getProductionChatRuntime, peekProductionChatRuntime } from '../chats/runtime.js';
 import { patchSessionState } from '../config/sessions-repo.js';
-import { readConfigJson, writeConfigJson } from '../config/store.js';
+import { updateConfigJson } from '../config/store.js';
 import { mergeConfigMeta } from '../config/validators.js';
 import { jsonBodyErrorStatus, readJsonBody } from '../runtime/json-body.js';
 import { getRequestWorkspaceRoot } from '../runtime/path-access.js';
@@ -56,7 +56,7 @@ export function createChatImportMiddleware() {
       if (route === 'PUT linked') {
         const { enabled } = await readJsonBody(req) ?? {};
         if (typeof enabled !== 'boolean') throw new ChatImportError('Choose on or off.');
-        await writeConfigJson('config.json', mergeConfigMeta(await readConfigJson('config.json'), { showOtherAppChats: enabled }));
+        await updateConfigJson('config.json', config => mergeConfigMeta(config ?? {}, { showOtherAppChats: enabled }));
         const removed = enabled ? [] : (await linkedChats()).removeAll();
         if (removed.length) patchSessionState({ deleteChatIds: removed });
         sendJson(res, 200, { enabled }); return;

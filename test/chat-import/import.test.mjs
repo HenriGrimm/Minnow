@@ -9,6 +9,7 @@ import { createChatImportMiddleware } from '../../server/chat-import/routes.js';
 import { importChatFile, importChats, listImportableChats } from '../../server/chat-import/index.js';
 import { createChatRepository } from '../../server/chats/repository.js';
 import { closeSessionsDb } from '../../server/config/sessions-db.js';
+import { readConfigJson } from '../../server/config/store.js';
 import { useScratchHome } from '../remote/helpers.mjs';
 
 const CLAUDE_ID = '11111111-1111-4111-8111-111111111111';
@@ -170,12 +171,16 @@ test('only the person at this computer can read its other apps', async () => {
   const url = `http://127.0.0.1:${server.address().port}/api/chat-import/`;
   const headers = { Connection: 'close' };
   try {
-    for (const [method, route] of [['GET', 'chats'], ['POST', 'chats'], ['POST', 'file']]) {
+    for (const [method, route] of [['GET', 'chats'], ['POST', 'chats'], ['POST', 'file'], ['POST', 'linked'], ['PUT', 'linked']]) {
       assert.equal((await fetch(url + route, { method, headers })).status, 403, `${method} ${route}`);
     }
     kind = 'host';
     assert.equal((await fetch(`${url}chats`, { headers })).status, 200);
     assert.equal((await fetch(`${url}chats`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: '{"ids":[]}' })).status, 400);
+    const setShown = body => fetch(`${url}linked`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body });
+    assert.equal((await setShown('{}')).status, 400);
+    assert.equal((await setShown('{"enabled":true}')).status, 200);
+    assert.equal((await readConfigJson('config.json')).showOtherAppChats, true);
     const upload = await fetch(`${url}file`, { method: 'POST', headers, body: 'not a chat' });
     assert.equal(upload.status, 400);
     assert.match((await upload.json()).error, /does not recognize/);
