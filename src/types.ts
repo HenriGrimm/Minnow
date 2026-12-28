@@ -429,6 +429,8 @@ export interface ContextNoticeMessage {
   compaction?: import('../server/runner/compaction/index').PersistedCompaction;
   /** Whole-prompt counts shown when a manual checkpoint was created, excluding pending input. */
   compactionContextUsage?: { before: number; after: number; beforeEstimated: boolean };
+  /** The app an imported chat came from, on the summary that app wrote. */
+  importedFrom?: string;
 }
 
 export type PromptInjectionKind = 'brain-notes' | 'code-map' | 'context-documents';

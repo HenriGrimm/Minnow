@@ -102,6 +102,14 @@ export function destinationCommands(): Command[] {
       run: async () => (await import('./workspace-folder-actions')).renameCurrentWorkspace(),
     },
     {
+      id: 'chat.import',
+      title: 'Import chats',
+      group: 'Workspace',
+      keywords: 'claude code codex claude.ai project transfer move bring conversation history',
+      available: () => Boolean(getWorkspacePath()) && !isPairedDevice(),
+      run: async () => (await import('./chat-import')).openChatImport(),
+    },
+    {
       id: 'issues.projects',
       title: 'Browse issue projects',
       group: 'Workspace',

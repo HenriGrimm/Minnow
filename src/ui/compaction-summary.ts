@@ -3,7 +3,7 @@ import { marked } from 'marked';
 import { createIcon } from './icon';
 
 const SECTION_TITLES = new Set([
-  'Session goal', 'User notes', 'Files', 'Commits', 'Sub-agents', 'Earlier turns',
+  'Summary from before this chat was imported', 'Session goal', 'User notes', 'Files', 'Commits', 'Sub-agents', 'Earlier turns',
   'Open problems', 'Todos', 'Current status',
   'Working findings (assistant claims; revalidate after changes)',
   'File observations (historical source excerpts; recall rows for details)',

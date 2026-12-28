@@ -51,6 +51,8 @@ export interface CompactionProblem {
 export interface CompactionState {
   version: 1;
   goal: string;
+  /** The summary an imported chat arrived with. Its messages may predate anything that can be read here. */
+  handover?: string;
   scopeChanges: Array<{ row: number | null; text: string }>;
   notes: string[];
   findings?: Array<{ row: number | null; text: string }>;
