@@ -10,7 +10,7 @@
         "Find the steps for what you want to do"
       ],
       "section": "Overview",
-      "hash": "f93c2c041bfe4bc8e852b9b6d10ea5bff72da7d76463fa770ad92222c0aad533"
+      "hash": "2b8619c257786de4226338313ffb2139557a023650c1b36438fb1d45598ff806"
     },
     {
       "path": "documentation/manual/get-started/install.md",
@@ -453,6 +453,19 @@
       "hash": "ba25e71de83ce35dfb958bd654f11361b8b4610db256b435b50e2c3cbd5476fe"
     },
     {
+      "path": "documentation/manual/chat/import-chats.md",
+      "title": "Import chats from Claude Code, Codex and Claude projects",
+      "summary": "Bring a chat you started in another app into a Minnow project and continue it here. The original stays where it is and is not changed. Import from Claude Code or Codex 1. Open the project the chats should belong to and select New chat . 2. Select Import chats below the heading. I",
+      "headings": [
+        "Import from Claude Code or Codex",
+        "Import a Claude project",
+        "Make an imported chat the Lead",
+        "What comes over"
+      ],
+      "section": "Chat",
+      "hash": "56a9dbf7445afa22049238330361a2a2a0b0b8f92de1bd86e9ea710980548175"
+    },
+    {
       "path": "documentation/manual/chat/screen-recordings.md",
       "title": "Show the agent your screen",
       "summary": "Record a window, a screen, a region or a Minnow preview while you talk, and send it to the chat. The agent gets a storyboard of the recording: the sharp frames that matter, short contact sheets for movement, what you said with times, and where you clicked. Recording needs the des",
@@ -480,7 +493,7 @@
         "Stop using the Lead"
       ],
       "section": "Chat",
-      "hash": "23b1d1e018735cfa796d3df42bcf011896966d42b279f3e8b4584bb49c589b5a"
+      "hash": "40dfd3c0d99bcd3dcd2312ef2440ae8f1fa3ed199e7a4eee6044b693c73db422"
     },
     {
       "path": "documentation/manual/extend/computers.md",

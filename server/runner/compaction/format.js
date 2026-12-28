@@ -8,6 +8,8 @@ export const SUMMARY_WINDOW_SHARE = 0.12;
 /** Floor so a tiny window still gets a usable summary. */
 export const MIN_SUMMARY_BUDGET_TOKENS = 400;
 
+const HANDOVER_TITLE = 'Summary from before this chat was imported';
+
 /**
  * `min(6k, 12% of window)`, floored.
  * @param {number | null | undefined} windowTokens
@@ -47,6 +49,7 @@ function buildSections(state) {
   if (state.goal) goal.push(state.goal);
   for (const change of state.scopeChanges) goal.push(`Later (#${change.row ?? '?'}): ${change.text}`);
   sections.push({ title: 'Session goal', lines: goal, shrink: 'newest' });
+  sections.push({ title: HANDOVER_TITLE, lines: state.handover ? state.handover.split('\n') : [], shrink: 'newest' });
   sections.push({ title: 'User notes', lines: state.notes.map((n) => `- ${n}`), shrink: 'oldest' });
   sections.push({ title: 'Working findings (assistant claims; revalidate after changes)',
     lines: (state.findings ?? []).map(f => `#${f.row ?? '?'} ${f.text}`), shrink: 'oldest' });
@@ -108,7 +111,7 @@ function render(sections, header) {
 }
 
 /** Order in which sections give up lines when the summary is over budget. */
-const SHRINK_ORDER = ['Earlier turns', 'Files', 'Sub-agents', 'Open problems', 'Commits', 'User notes', 'File observations (historical source excerpts; recall rows for details)', 'Working findings (assistant claims; revalidate after changes)', 'Todos', 'Session goal', 'Current status'];
+const SHRINK_ORDER = ['Earlier turns', 'Files', 'Sub-agents', 'Open problems', 'Commits', 'User notes', 'File observations (historical source excerpts; recall rows for details)', 'Working findings (assistant claims; revalidate after changes)', 'Todos', 'Session goal', 'Current status', HANDOVER_TITLE];
 
 /**
  * Deterministic summary text for a state: same state → same bytes.

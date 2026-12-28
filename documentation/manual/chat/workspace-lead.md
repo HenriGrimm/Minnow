@@ -42,7 +42,7 @@ You can also answer directly in the original chat or from **Needs you**. Only th
 
 ## Choose the Lead
 
-Right-click any chat and choose **Make main lead**. It takes over the role and the chats the previous Lead started; the previous Lead becomes an ordinary chat and keeps its history. One Lead can also cover several computers: see [Use several computers](../extend/computers.md#use-one-lead-for-all-your-computers).
+Right-click any chat and choose **Make main lead**. It takes over the role and the chats the previous Lead started; the previous Lead becomes an ordinary chat and keeps its history. To use a chat from another app as the Lead, [import it](import-chats.md) first. One Lead can also cover several computers: see [Use several computers](../extend/computers.md#use-one-lead-for-all-your-computers).
 
 ## Stop using the Lead
 

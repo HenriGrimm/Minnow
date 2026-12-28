@@ -23,6 +23,7 @@ export function emptyCompactionState() {
   return {
     version: 1,
     goal: '',
+    handover: '',
     scopeChanges: [],
     notes: [],
     findings: [],
@@ -50,6 +51,7 @@ export function cloneCompactionState(raw) {
   return {
     version: 1,
     goal: typeof s.goal === 'string' ? s.goal : '',
+    handover: typeof s.handover === 'string' ? s.handover : '',
     scopeChanges: arr(s.scopeChanges),
     notes: Array.isArray(s.notes) ? s.notes.filter((n) => typeof n === 'string') : [],
     findings: arr(s.findings).slice(-STATE_CAPS.findings),

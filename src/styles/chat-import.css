@@ -1,0 +1,187 @@
+/* Import chats (src/ui/chat-import.ts). The list is the only part that scrolls. */
+
+.chat-import-dialog > .mn-dialog__body {
+  display: flex;
+  overflow: hidden;
+}
+
+.chat-import {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--mn-space-3);
+  min-width: 0;
+  height: min(26rem, 60dvh);
+}
+
+.chat-import > .mn-segmented {
+  align-self: flex-start;
+}
+
+.chat-import p {
+  margin: 0;
+}
+
+.chat-import [hidden],
+.chat-import__extras [hidden] {
+  display: none;
+}
+
+.chat-import__view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--mn-space-2);
+  min-height: 0;
+}
+
+.chat-import__filters {
+  display: flex;
+  gap: var(--mn-space-2);
+}
+
+.chat-import__filters > input {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-import__filters > select {
+  flex: none;
+  width: auto;
+}
+
+.chat-import__all {
+  align-self: flex-start;
+  padding-inline: var(--mn-space-2);
+}
+
+.chat-import__list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.chat-import__row {
+  display: flex;
+  align-items: center;
+  gap: var(--mn-space-2);
+  min-height: 46px;
+  border-radius: var(--mn-radius-sm);
+  /* Hundreds of rows: only the ones in view are laid out. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 46px;
+}
+
+.chat-import__row:not(.is-imported):hover {
+  background: var(--mn-surface-2);
+}
+
+.chat-import__row.is-imported {
+  padding-inline: calc(var(--mn-space-2) + 24px) var(--mn-space-2);
+}
+
+.chat-import__pick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--mn-space-2);
+  min-width: 0;
+  padding: var(--mn-space-1) var(--mn-space-2);
+  cursor: pointer;
+}
+
+.chat-import__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.chat-import__title,
+.chat-import__detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-import__detail,
+.chat-import__empty {
+  color: var(--mn-fg-muted);
+  font-size: var(--mn-type-sm);
+}
+
+.chat-import__empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--mn-space-1);
+  text-align: center;
+}
+
+.chat-import__empty-title {
+  color: var(--mn-fg);
+  font-size: var(--mn-type-base);
+}
+
+.chat-import__steps {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--mn-space-5);
+  margin: 0;
+  padding: var(--mn-space-2) 0 0;
+  overflow-y: auto;
+  list-style: none;
+  counter-reset: step;
+}
+
+.chat-import__steps > li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--mn-space-2) var(--mn-space-3);
+  counter-increment: step;
+}
+
+.chat-import__steps > li::before {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--mn-surface-2);
+  color: var(--mn-fg-muted);
+  font-size: var(--mn-type-sm);
+  content: counter(step);
+}
+
+.chat-import__steps > li > button {
+  grid-column: 2;
+  justify-self: start;
+  max-width: 100%;
+}
+
+.chat-import__error {
+  color: var(--mn-danger);
+  font-size: var(--mn-type-sm);
+}
+
+.chat-import__extras {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--mn-space-3);
+  min-width: 0;
+}
+
+.chat-import__extras > button {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
