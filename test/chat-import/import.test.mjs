@@ -96,7 +96,7 @@ test('a Claude Code chat keeps the branch in use, its tools and its title', asyn
   ]);
 
   const chatRow = createChatRepository().getChat(result.chatId);
-  assert.equal(chatRow.workspacePath, project);
+  assert.equal(path.normalize(chatRow.workspacePath), project);
   assert.equal(createChatRepository().getActivity(result.chatId).unread, false);
   assert.equal(chatRow.lastMessageAt, Date.parse(at(chat.rows.length)), 'it keeps its place in time');
   assert.equal((await listImportableChats(project))[0].chatId, result.chatId, 'the list offers the imported chat');
