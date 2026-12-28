@@ -649,6 +649,32 @@ test('UI Designer plan intent narrows dispatch policy as well as advertised tool
   assert.equal(prepared.policy.toolPermissions.save_file, 'off');
 });
 
+test('CLI frames only completed work as history for ordinary human turns', async () => {
+  const f = fixture({ cli: true });
+  const todos = [{ text: 'Build', status: 'completed' }];
+  f.setTranscript({ messages: [], meta: { todos } });
+  const closed = await f.prepare();
+  assert.match(closed.cliTurnContext, /checklist is complete/i);
+  assert.doesNotMatch(closed.systemPrompt, /checklist is complete/i);
+  todos.push({ text: 'Test', status: 'in_progress' });
+  assert.doesNotMatch((await f.prepare()).cliTurnContext, /do not resume/i);
+  f.chat.activeGoal = { conditionText: 'Verify build', achieved: true };
+  const followup = await f.prepare();
+  assert.match(followup.cliTurnContext, /goal is complete/i);
+  assert.doesNotMatch(followup.cliTurnContext, /checklist is complete/i);
+  f.execution.captured.turnIntent = await captureChatTurnIntent({ version: 1, goalDriven: true }, f.chat, 'New goal');
+  const next = await f.prepare();
+  assert.match(next.cliTurnContext, /active goal/);
+  assert.doesNotMatch(next.cliTurnContext, /do not resume/i);
+  delete f.execution.captured.turnIntent;
+  todos.pop();
+  delete f.chat.activeGoal.achieved;
+  assert.doesNotMatch((await f.prepare()).cliTurnContext, /do not resume/i);
+  delete f.chat.activeGoal;
+  f.command.provenance = { version: 1, actor: 'system', source: 'factory', kind: 'delegation_result' };
+  assert.doesNotMatch((await f.prepare()).cliTurnContext, /do not resume/i);
+});
+
 test('CLI surface/goal context stays out of the stable system prefix and accepted thinking cannot change in queue', async () => {
   const f = fixture({ cli: true });
   f.chat.thinkingMode = 'off';
