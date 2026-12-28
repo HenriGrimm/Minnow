@@ -2,6 +2,8 @@
 
 Bring a chat you started in another app into a Minnow project and continue it here. The original stays where it is and is not changed.
 
+Recent Claude Code and Codex chats of the open project already [appear in the chat list by themselves](claude-code-and-codex-chats.md). Import the ones that don't: older chats, chats of another folder or computer, and Claude projects.
+
 ## Import from Claude Code or Codex
 
 1. Open the project the chats should belong to and select **New chat**.
@@ -9,7 +11,7 @@ Bring a chat you started in another app into a Minnow project and continue it he
 3. Choose **Claude Code** or **Codex**. The list shows the chats held in this project's folder. Choose **All projects** to see the rest, or search by title or folder.
 4. Tick the chats you want and select **Import**. A single chat opens right away. Several appear in the chat list at the date they were last used.
 
-Chats use the model you last chose for new chats. A chat that is already in this project shows **Imported** and an **Open** button.
+Chats use the model you last chose for new chats. A chat that is already in this project shows **In Minnow** and an **Open** button.
 
 If the chats are on another computer, copy the chat's `.jsonl` file over and select **Choose a file…**. Claude Code keeps these files in `~/.claude/projects`, Codex in `~/.codex/sessions`.
 

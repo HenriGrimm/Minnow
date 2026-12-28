@@ -9,6 +9,7 @@ import { createChatHostCapabilities } from './host-capabilities.js';
 import { prepareChatExecution, resolveChatPolicyInput, captureChatProfile, captureChatTurnIntent } from './preparation.js';
 import { createChatTaskDelivery } from './task-delivery.js';
 import { createLeadStore, createLeadDelivery, leadWatchAuthority, leadSiblingAuthority, assertLeadCanStartWork, withoutLeadClamp } from './lead.js';
+import { createLinkedChats } from '../chat-import/linked.js';
 import { createLeadSharing } from './lead-sharing.js';
 import { createChatCausality } from './causality.js';
 import { createChatQuestionRecovery } from './question-recovery.js';
@@ -168,6 +169,7 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
   }
   const workspacePreparation = createChatWorkspacePreparation({ repository, context, enableWorktree: enableChatWorktree,
     onChange: chatId => presentation.changed(chatId) });
+  const linkedChats = createLinkedChats({ repository, onChange: chatId => presentation.changed(chatId), kick: chatId => service.kick(chatId).catch(() => {}) });
   const service = createChatCommandService({ repository, context,
     defaultOrdinaryModel: async () => {
       const saved = await readConfigJson('default-model.json');
@@ -258,8 +260,10 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
       return taskAdapter.cancelTree(input);
     },
     onCommand: record => taskAdapter?.onCommand?.(record),
+    beforeTurn: chatId => linkedChats.beforeTurn(chatId),
     onEvent: event => {
       presentation.onServiceEvent(event);
+      linkedChats.onServiceEvent(event);
       taskDelivery?.onServiceEvent(event);
       leadDelivery?.onServiceEvent(event);
       runtime.leadSharing?.poke();
@@ -446,7 +450,7 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
     recoveryTimers.set(chatId, timer);
   }
 
-  const runtime = { repository, context, service, requests, capabilities, presentation, host, resolvePolicyInput, workspacePreparation,
+  const runtime = { repository, context, service, requests, capabilities, presentation, host, resolvePolicyInput, workspacePreparation, linkedChats,
     hasPendingRecoveryEffects: host.hasPendingEffects,
     clearManualRecovery: chatId => manualRecovery.delete(chatId),
     async beginChatWait(input) {
@@ -574,7 +578,7 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
       for (const timer of recoveryTimers.values()) clearTimeout(timer);
       recoveryTimers.clear();
       ready = false; removeLegacyDelivery?.(); await runtime.legacyResultDelivery.dispose();
-      causality.dispose(); unregisterHost(); await taskDelivery.dispose(); await leadDelivery.dispose();
+      linkedChats.dispose(); causality.dispose(); unregisterHost(); await taskDelivery.dispose(); await leadDelivery.dispose();
       for (const entry of legacyContexts.values()) requests.expireExecution(entry.executionId, entry.chatId, 'expired');
       await service.dispose(); await Promise.allSettled([...requestNotifications]);
       legacyContexts.clear(); executionWaits.clear(); capabilities.dispose?.(); presentation.dispose();

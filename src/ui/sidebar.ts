@@ -32,6 +32,7 @@ import { automationSidebarRows, takeAutomationsGroup } from './sidebar-automatio
 import { syncSidebarNeedsYou } from './sidebar-needs-you';
 import { getComputers, subscribeSharedLeads } from '../api/computers';
 import { continueOnItems } from './computers/move-chat';
+import { syncLinkedChatMark } from './linked-chats';
 import { leadElsewhereFor, openChatElsewhere, sharedChatsOf } from './computers/shared-lead';
 import { computersNeedingYou, takeComputersSection } from './computers/sidebar-computers';
 import { formatWorkDuration } from '../chat/transcript-turns';
@@ -676,6 +677,7 @@ function buildChatRow(
   syncChatItemPin(row, chat);
   syncChatItemLeadMark(row, chat);
   syncChatItemMoved(row, chat);
+  syncLinkedChatMark(row, chat);
   syncChatItemTrailing(row, chat);
   row.dataset.rowLayout = inGroup ? 'group' : 'flat';
   syncChatItemWorktreeIcon(row, chat);
@@ -944,6 +946,7 @@ function syncChatRow(
   syncChatItemPin(row, chat);
   syncChatItemLeadMark(row, chat);
   syncChatItemMoved(row, chat);
+  syncLinkedChatMark(row, chat);
 
   syncChatItemTrailing(row, chat);
 }

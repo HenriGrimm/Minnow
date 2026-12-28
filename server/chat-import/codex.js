@@ -1,8 +1,10 @@
 /** Codex: one JSONL file per chat in `~/.codex/sessions/<year>/<month>/<day>/rollout-<time>-<session>.jsonl`. */
+import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { readEdges, readRecords } from './lines.js';
+import { appendRecords, readEdges, readRecords } from './lines.js';
 import { commandResult, createTranscriptBuilder, relativePath } from './transcript.js';
 
 const ROLLOUT = /^rollout-.*-([0-9a-f]{8}-[0-9a-f-]{27})\.jsonl(?:\.zst)?$/i;
@@ -60,7 +62,8 @@ export async function describe(file, size) {
   // Agents that another chat started belong to that chat.
   if (!meta || meta.source && typeof meta.source === 'object' && meta.source.subagent) return null;
   const first = head.find(record => isUser(record) && userText(record.payload));
-  return first ? { title: userText(first.payload), cwd: String(meta.cwd ?? '') } : null;
+  // `codex exec` runs come from scripts.
+  return first ? { title: userText(first.payload), cwd: String(meta.cwd ?? ''), automated: meta.source === 'exec' } : null;
 }
 
 function parseArguments(raw) {
@@ -104,7 +107,7 @@ const summaryText = message => message.replace(/^Another language model started 
 
 export async function read(file) {
   const transcript = createTranscriptBuilder(), skipped = new Set(), commands = new Map();
-  let cwd = '', model = '', sessionId = '';
+  let cwd = '', model = '', sessionId = '', pending = false;
   for await (const { timestamp, type, payload, metadata } of readRecords(file)) {
     if (!payload) continue;
     const at = Date.parse(timestamp);
@@ -112,6 +115,8 @@ export async function read(file) {
     if (type === 'turn_context') model = payload.model || model;
     // Newer models keep their summary encrypted. Then the messages themselves are all there is.
     if (type === 'compacted' && typeof payload.message === 'string') transcript.summarize(summaryText(payload.message));
+    if (type === 'event_msg' && payload.type === 'task_started') pending = true;
+    if (type === 'event_msg' && ['task_complete', 'turn_aborted'].includes(payload.type)) pending = false;
     if (type === 'event_msg' && payload.type === 'thread_rolled_back') transcript.dropTurns(Number(payload.num_turns) || 0);
     if (type !== 'response_item' || metadata?.compaction_output) continue;
     const callId = payload.call_id ?? payload.id;
@@ -123,7 +128,7 @@ export async function read(file) {
       if (SKIPPED_TOOLS.has(source)) { skipped.add(callId); continue; }
       const args = payload.type === 'function_call' ? parseArguments(payload.arguments) : payload.type === 'local_shell_call' ? payload.action ?? {} : { input: payload.input };
       const [name, mapped] = toolCall(source, args, cwd);
-      if (name === 'execute_command') commands.set(callId, mapped.command);
+      if (name === 'execute_command' && source !== name) commands.set(callId, mapped.command);
       transcript.call(callId, name, mapped, at);
     } else if (/_call_output$/.test(payload.type) && !skipped.has(callId)) {
       const { text, exitCode } = readOutput(payload.output);
@@ -131,5 +136,81 @@ export async function read(file) {
       transcript.result(callId, command === undefined ? text : commandResult(command, text, exitCode));
     }
   }
-  return { title: (await readTitles()).get(sessionId) ?? '', cwd, model, ...transcript.finish() };
+  return { title: (await readTitles()).get(sessionId) ?? '', cwd, model, pending, ...transcript.finish() };
+}
+
+const run = (command, args) => new Promise(resolve => {
+  execFile(command, args, { timeout: 5000, windowsHide: true }, (error, stdout) => resolve({ code: error ? error.code : 0, stdout: String(stdout ?? '') }));
+});
+
+/** Codex holds a lock per open chat. A crash leaves the file behind, so ask who still has it. */
+async function isHeld(lock) {
+  if (process.platform === 'win32') {
+    const { code, stdout } = await run('tasklist', ['/FO', 'CSV', '/NH']);
+    return code !== 0 || /"codex[^"]*\.exe"/i.test(stdout);
+  }
+  const { code, stdout } = await run('lsof', ['-t', lock]);
+  // Without lsof there is no telling. Waiting is the side that loses nothing.
+  return code === 'ENOENT' || Boolean(stdout.trim());
+}
+
+/** Chats that a Codex window has open now. It does not say whether it is working. */
+export async function openSessions() {
+  const dir = path.join(home(), 'thread-writer-locks'), open = new Map();
+  const names = (await fsp.readdir(dir).catch(() => [])).filter(name => /^[0-9a-f]{8}-[0-9a-f-]{27}\.lock$/i.test(name));
+  await Promise.all(names.map(async name => { if (await isHeld(path.join(dir, name))) open.set(name.slice(0, -'.lock'.length), {}); }));
+  return open;
+}
+
+/**
+ * Adds turns that happened in Minnow to the end of the chat: once as the model
+ * reads them, once as Codex draws them. Existing lines are never touched.
+ */
+export async function appendTurns(file, sessionId, turns, { size }) {
+  let ordinal = null, older = false;
+  for await (const record of readRecords(file)) {
+    if (Number.isSafeInteger(record.ordinal)) ordinal = record.ordinal;
+    if (record.type === 'event_msg' && ['user_message', 'agent_message'].includes(record.payload?.type)) older = true;
+  }
+  const records = [];
+  let turnId = '', startedAt = 0, lastText = '';
+  const add = (at, type, payload) => {
+    records.push({ timestamp: new Date(at).toISOString(), ...(ordinal === null ? {} : { ordinal: ordinal += 1 }), type, payload });
+  };
+  const draw = (at, item, message) => older ? add(at, 'event_msg', message)
+    : add(at, 'event_msg', { type: 'item_completed', thread_id: sessionId, turn_id: turnId, item, started_at_ms: at, completed_at_ms: at });
+  const seconds = at => Math.floor(at / 1000);
+  const finish = at => {
+    if (turnId) add(at, 'event_msg', { type: 'task_complete', turn_id: turnId, last_agent_message: lastText || null,
+      started_at: seconds(startedAt), completed_at: seconds(at), duration_ms: Math.max(0, at - startedAt) });
+    turnId = '';
+  };
+  const start = at => {
+    turnId = randomUUID(); startedAt = at; lastText = '';
+    add(at, 'event_msg', { type: 'task_started', turn_id: turnId, started_at: seconds(at), model_context_window: null });
+  };
+  let at = Date.now();
+  for (const turn of turns) {
+    if (turn.role === 'user') {
+      finish(at);
+      at = turn.at;
+      start(at);
+      add(at, 'response_item', { type: 'message', role: 'user', content: [...(turn.text ? [{ type: 'input_text', text: turn.text }] : []),
+        ...turn.images.map(url => ({ type: 'input_image', image_url: url }))] });
+      draw(at, { type: 'UserMessage', id: randomUUID(), content: [{ type: 'text', text: turn.text, text_elements: [] }] },
+        { type: 'user_message', message: turn.text, images: [], local_images: [], text_elements: [] });
+      continue;
+    }
+    at = turn.at;
+    if (!turnId) start(at);
+    if (turn.text) {
+      lastText = turn.text;
+      add(at, 'response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: turn.text }] });
+      draw(at, { type: 'AgentMessage', id: randomUUID(), content: [{ type: 'Text', text: turn.text }] }, { type: 'agent_message', message: turn.text });
+    }
+    for (const call of turn.calls) add(at, 'response_item', { type: 'function_call', name: call.name, arguments: JSON.stringify(call.args), call_id: call.id });
+    for (const call of turn.calls) add(at, 'response_item', { type: 'function_call_output', call_id: call.id, output: call.result });
+  }
+  finish(at);
+  await appendRecords(file, records, size);
 }

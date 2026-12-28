@@ -1376,6 +1376,10 @@ export function mergeConfigMeta(existing, patch) {
     base.titles = existingTitles;
   }
 
+  if (typeof p.showOtherAppChats === 'boolean') {
+    base.showOtherAppChats = p.showOtherAppChats;
+  }
+
   if (p.utilityModel && typeof p.utilityModel === 'object') {
     const existingUtilityModel =
       base.utilityModel && typeof base.utilityModel === 'object'

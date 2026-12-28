@@ -10,7 +10,7 @@
         "Find the steps for what you want to do"
       ],
       "section": "Overview",
-      "hash": "2b8619c257786de4226338313ffb2139557a023650c1b36438fb1d45598ff806"
+      "hash": "c1a7083f047bb6a5086aaf7f6a775801de616b06a05598663ec81442d35e17b4"
     },
     {
       "path": "documentation/manual/get-started/install.md",
@@ -453,9 +453,23 @@
       "hash": "ba25e71de83ce35dfb958bd654f11361b8b4610db256b435b50e2c3cbd5476fe"
     },
     {
+      "path": "documentation/manual/chat/claude-code-and-codex-chats.md",
+      "title": "Go back and forth with Claude Code and Codex",
+      "summary": "Chats you hold in Claude Code or Codex in the open project's folder appear in Minnow's chat list by themselves. Continue one in either app: what you say in one place shows up in the other. The chats have a small Claude or OpenAI mark in the list. Minnow shows the chats of the las",
+      "headings": [
+        "Continue a chat in Minnow",
+        "When a chat is open in both",
+        "Change, delete or keep a chat",
+        "Turn it off",
+        "Limits"
+      ],
+      "section": "Chat",
+      "hash": "cebd1ceedea34530ce6f4d26e9cfeb77b869479dfd5293c503dedf77e0e7b460"
+    },
+    {
       "path": "documentation/manual/chat/import-chats.md",
       "title": "Import chats from Claude Code, Codex and Claude projects",
-      "summary": "Bring a chat you started in another app into a Minnow project and continue it here. The original stays where it is and is not changed. Import from Claude Code or Codex 1. Open the project the chats should belong to and select New chat . 2. Select Import chats below the heading. I",
+      "summary": "Bring a chat you started in another app into a Minnow project and continue it here. The original stays where it is and is not changed. Recent Claude Code and Codex chats of the open project already appear in the chat list by themselves. Import the ones that don't: older chats, ch",
       "headings": [
         "Import from Claude Code or Codex",
         "Import a Claude project",
@@ -463,7 +477,7 @@
         "What comes over"
       ],
       "section": "Chat",
-      "hash": "56a9dbf7445afa22049238330361a2a2a0b0b8f92de1bd86e9ea710980548175"
+      "hash": "75aabb1e7abeacd0b4b05dfc880f2f53d6fa27c3ed2a16365b976757af6f301e"
     },
     {
       "path": "documentation/manual/chat/screen-recordings.md",
