@@ -23,7 +23,7 @@
 }
 
 .permission-pill[data-level='auto'] {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .permission-pill[data-level='full'] {
@@ -151,7 +151,7 @@
 
 .permission-menu__check {
   --mn-icon-size: 13px;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   visibility: hidden;
 }
 

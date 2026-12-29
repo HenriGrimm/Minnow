@@ -260,6 +260,7 @@
       "src/lsp/**",
       "src/lib/**",
       "src/models/**",
+      "src/providers/preset-catalog.mjs",
       "src/attachments/document-extensions.mjs",
       "src/state/session-schema.mjs",
       "src/product-wiki/path-filter.mjs",

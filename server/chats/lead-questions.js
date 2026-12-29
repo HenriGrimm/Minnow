@@ -17,7 +17,26 @@ function boundExecution(repository, target, executionId) {
       execution.captured.scope?.workspaceId !== target.scope.workspaceId ||
       execution.captured.cancellationEpoch !== repository.getCancellationEpoch(target.chat.id)) return null;
   repository.assertFence(target.chat.id, lease);
-  return repository.getCommand(execution.commandId)?.effectiveCommand;
+  return repository.getCommand(execution.commandId);
+}
+
+function assignmentTurn(repository, record, target, watch) {
+  if (!record || record.chatId !== target.chat.id) return false;
+  let assignment = record;
+  if (isHumanTurn(record.effectiveCommand)) {
+    const id = record.captured.questionAssignmentId;
+    if (!id || record.command.message !== record.effectiveCommand.message) return false;
+    assignment = repository.getCommand(id);
+    if (assignment?.chatId !== record.chatId || assignment.position >= record.position ||
+        assignment.createdAt < watch.createdAt || assignment.state !== 'settled' ||
+        assignment.captured.cancellationEpoch !== repository.getCancellationEpoch(record.chatId) ||
+        assignment.captured.checkoutIdentity !== target.checkoutIdentity ||
+        assignment.captured.scope?.workspaceId !== target.scope.workspaceId) return false;
+  }
+  const origin = assignment.effectiveCommand.provenance;
+  return origin.actor === 'agent' && origin.kind === 'peer_message' &&
+    (origin.source === 'remote_lead' || origin.source === 'agent_tool' &&
+      (origin.sourceChatId === watch.leadChatId || wasLedBy(repository.getDatabase(), record.chatId, origin.sourceChatId)));
 }
 
 // Only called after target authorization. A watch alone isn't proof that a
@@ -27,13 +46,12 @@ export function watchedQuestions(repository, caller, source, target, grant) {
       target.chat.startedByLead !== caller.chatId || target.chat.lead || target.chat.worktreeSetupRequired ||
       !target.checkoutIdentity || (grant.watch.workspaceIntentId ? !grant.coordinationTarget :
         grant.watch.checkoutIdentity !== target.checkoutIdentity)) return [];
-  const command = boundExecution(repository, source, caller.executionId);
+  const command = boundExecution(repository, source, caller.executionId)?.effectiveCommand;
   if (!isHumanTurn(command) && !(command?.provenance.actor === 'system' && command.provenance.source === 'lead_watch')) return [];
   const execution = repository.getLatestExecution(target.chat.id);
   if (execution?.status !== 'waiting_for_input') return [];
-  const origin = boundExecution(repository, target, execution.executionId)?.provenance;
-  if (origin?.actor !== 'agent' || origin.source !== 'remote_lead' && !(origin.source === 'agent_tool' &&
-      (origin.sourceChatId === caller.chatId || wasLedBy(repository.getDatabase(), target.chat.id, origin.sourceChatId)))) return [];
+  const record = boundExecution(repository, target, execution.executionId);
+  if (!assignmentTurn(repository, record, target, grant.watch)) return [];
   assertChatToolAllowed(createChatPolicy(execution.captured.policy), 'ask_question', {}, { currentPolicy: target.policy, approvalGranted: true });
   return openQuestions(repository, target.chat.id, execution.executionId);
 }
@@ -81,6 +99,13 @@ export function answerEntries(questions, answers) {
 // for the same immutable request receipt; neither starts a new child turn.
 export function handleWatchedQuestion(repository, requests, caller, args, pending, toolCallId) {
   const row = pending.find(item => item.request_id === args.request_id && item.execution_id === args.execution_id);
+  if (!row && requests.hasLiveWaiter(args.request_id)) {
+    const live = repository.getRequest(args.request_id);
+    if (live?.chatId === args.chat_id && live.executionId === args.execution_id &&
+        live.state === 'pending' && (live.expiresAt === undefined || live.expiresAt > Date.now())) {
+      throw new ChatContractError('policy_denied', 'This live request is human-only. Do not answer, relay or repeat it.');
+    }
+  }
   if (!row || !requests.hasLiveWaiter(row.request_id)) {
     throw new ChatContractError('request_expired', 'No matching live assignment question. Refresh with chat_read.');
   }
@@ -131,6 +156,6 @@ export async function injectLeadQuestions(runtime, input, prepared) {
   for (const line of elsewhere?.questions ?? []) if (line.length <= remaining) { pending.push(line); remaining -= line.length; }
   const key = prepared.cliTurnContext !== undefined ? 'cliTurnContext' : 'turnContext';
   if (elsewhere) prepared[key] = [prepared[key], `Connected computers for chat_create's computer option. ${elsewhere.computers}`].filter(Boolean).join('\n\n');
-  if (pending.length) prepared[key] = [prepared[key], 'Pending assignment questions. Use chat_answer only for established answers; otherwise use its ask_user action. Never grant approval.',
+  if (pending.length) prepared[key] = [prepared[key], 'Pending assignment questions. Handle each here with chat_answer: answer only from explicit instructions or verified facts and cite the basis. Otherwise use action ask_user once to relay the original card. Never send the person to find the question, duplicate it or grant approval.',
     wrapUntrusted(pending.join('\n'), { source: 'watched-questions' })].filter(Boolean).join('\n\n');
 }

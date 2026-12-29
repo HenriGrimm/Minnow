@@ -36,7 +36,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .composer-expand-btn--bar:not(:disabled):not(.composer-expand-btn--busy):hover {
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
     background: transparent;
   }
 }
@@ -51,7 +51,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .composer-expand-btn:not(:disabled):not(.composer-expand-btn--busy):hover {
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
   }
 
   .composer-expand-btn:not(:disabled):not(.composer-expand-btn--busy):hover
@@ -75,7 +75,7 @@
 }
 
 .composer-expand-btn--busy {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .composer-expand-btn--busy .composer-expand-btn__icon {
@@ -95,7 +95,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .composer-expand-undo-btn:hover {
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
   }
 }
 

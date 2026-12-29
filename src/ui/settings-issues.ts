@@ -776,7 +776,7 @@ function renderIssuesGithubPanel(mount: HTMLElement, onChange: () => void): void
   const body = appendSettingsGroup(
     mount,
     'GitHub',
-    'Sync issues with the GitHub repo for this workspace, through your own `gh` login. No tokens are stored.',
+    'Sync issues with the GitHub repo for this workspace, through your own gh login. No tokens are stored.',
     'apps.issues.github',
   );
 

@@ -66,6 +66,11 @@ export function isOsIconName(value: unknown): value is OsIconName {
   return typeof value === 'string' && Object.hasOwn(OS_TO_ICON, value);
 }
 
+/** The shared icon behind an app's launcher icon name. */
+export function appIconName(value: string): IconName | undefined {
+  return isOsIconName(value) ? OS_TO_ICON[value] : undefined;
+}
+
 export interface OsIconOptions {
   size?: number;
   className?: string;

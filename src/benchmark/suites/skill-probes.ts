@@ -193,6 +193,13 @@ export function divide(a: number, b: number) {
     passKind: 'regex',
     pattern: /group|merge|combine|checklist/i,
   },
+  'page-review': {
+    skillId: 'page-review',
+    prompt:
+      'We are reviewing my app page by page and the checkout page is next. What do you check before you ask me for my thoughts on it?',
+    passKind: 'regex',
+    pattern: /open issues|pull requests?|\bPRs?\b|already planned/i,
+  },
   'refactor-safe': {
     skillId: 'refactor-safe',
     prompt:
@@ -213,6 +220,13 @@ export function divide(a: number, b: number) {
       'Audit the Minnow chat header spacing. What is your first concrete step per the UI designer skill (tools or capture)?',
     passKind: 'regex',
     pattern: /screenshot|browser_|read_file|PRODUCT|DESIGN|impeccable|spacing|audit|capture/i,
+  },
+  'ux-polish': {
+    skillId: 'ux-polish',
+    prompt:
+      'Polish the UX of the checkout page in my app and fix what you find. What do you capture or check before you edit anything?',
+    passKind: 'regex',
+    pattern: /baseline|before (?:image|capture|screenshot)|screenshot|open (?:PRs?|pull requests?|issues)/i,
   },
   'write-tests': {
     skillId: 'write-tests',

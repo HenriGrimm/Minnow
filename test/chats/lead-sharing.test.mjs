@@ -249,6 +249,41 @@ test('a question from another computer reaches the Lead, which answers it there'
   assert.equal(result.answers[0].selectedIds?.[0] ?? result.answers[0].selected_ids?.[0], 'json');
 });
 
+test('human steering interrupts the remote wait without stopping its assignment', { timeout: 30000 }, async t => {
+  let child, correction;
+  const held = Promise.withResolvers();
+  const p = await pair(t, { studio: async () => { await held.promise; return 'Late.'; }, laptop: body => {
+    const done = outputs(body);
+    if (lastUser(body).includes('Assign')) {
+      if (!done.length) return startTurn({ computer: 'Studio' })(body);
+      child = JSON.parse(done[0]).chat_id;
+    }
+    if (lastUser(body).includes('Wait here') && !done.length) return [tool('chat_wait', { chat_id: child, timeout_ms: 10000 }, 'wait')];
+    if (lastUser(body).includes('New direction')) correction = body;
+    return 'Noted.';
+  } });
+  try {
+    await p.share();
+    await p.a.lead('first'); await p.a.runtime.leadExchange.check();
+    await until(() => p.b.runtime.leadSharing.overview().leads.length, 'the main Lead to be known');
+    await p.a.say('first', 'Assign');
+    await until(async () => child && (await p.a.status('first')).chats[0]?.state === 'working', 'remote child');
+    await p.a.say('first', 'Wait here');
+    await until(() => p.a.runtime.presentation.frame('first').live?.currentTool === 'chat_wait', 'remote wait');
+    const execution = p.a.repository.getLatestExecution('first').executionId;
+    const steer = { action: 'steer', text: 'New direction', clientRequestId: 'now' };
+    assert.equal((await p.a.request('/api/chats/first/commands', steer)).status, 202);
+    await until(() => correction, 'remote correction before timeout', 3000);
+    const result = JSON.parse(correction.messages.filter(row => row.role === 'tool').at(-1).content);
+    assert.equal(result.state, 'interrupted');
+    assert.equal(result.reason, 'steer');
+    assert.equal(result.status, 'working');
+    assert.equal(result.chat_id, child);
+    assert.equal(p.b.repository.getLatestExecution(child).status, 'running');
+    assert.equal(p.a.repository.getLatestExecution('first').executionId, execution);
+  } finally { held.resolve(); }
+});
+
 test('the Lead stops a chat on another computer, which never gets more permission than the Lead has', { timeout: 30_000 }, async t => {
   let child, stopped;
   const held = Promise.withResolvers();

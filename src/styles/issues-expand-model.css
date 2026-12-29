@@ -16,7 +16,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   font: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;

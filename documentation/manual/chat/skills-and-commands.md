@@ -18,6 +18,18 @@ Use **/customer-test** to have the agent sign up, import records and work throug
 
 The agent writes a report and repeatable steps for each customer, then groups related findings into a short list of issues in priority order. Use a local copy or staging where you can. On a live product, the agent keeps the load light because real customers share it.
 
+## Review a product page by page
+
+Use **/page-review** to go through a product with the agent, one workflow at a time. The agent lists every page, groups the pages into workflows and opens a master issue that shows what is reviewed and what is fixed. For example, `/page-review Go through this app with me. Start with everything from the first order to the refund.`
+
+Before each page, the agent tells you which open issues and pull requests already plan changes there, and what it noticed in the design. Give your thoughts in the chat. The agent collects them, together with the older issues, in one issue for that page. To continue later, run **/page-review** again and the agent picks up from the master issue.
+
+## Polish an app's UX
+
+Use **/ux-polish** to have the agent improve the design and flow of an app that already works. It opens the running app, captures each screen, fixes what gets in the way of the job and captures the same screens again. Name the pages or areas to keep the run small. For example, `/ux-polish mode=single scope=pages:"Order list, order detail" delivery=local`.
+
+The agent works alone and keeps everything on your computer by default. Add `mode=swarm` to split the areas between several agents, or `delivery=github` to open a tracking issue and one pull request for each changed area. The run ends with an HTML report that shows each change before and after, with the reason for it. Creating the report needs Node.js.
+
 ## Work toward a goal
 
 Use **/goal** with a testable outcome. Include the plan path when a plan defines completion. For example, `/goal Finish the editor in documentation/plans/editor.md and verify saving and reopening a design in the browser`.

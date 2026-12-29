@@ -119,6 +119,17 @@ test('Lead actions respect clamps, saved denials, revocation, permissions and pr
     assert.throws(() => permit(name, { path: 'a.js', command: 'git status' }, {}, true), /Lead/);
   }
   permit('issue_update', { issue_id: 'MIN-1', status: 'review' });
+  const full = createChatPolicy(base);
+  const wake = (name, args, approvalGranted = false) => assertChatToolAllowed(full, name, args,
+    { currentPolicy: full, leadUpdate: true, approvalGranted });
+  assert.equal(wake('lead_inspect', {}).permission, 'full');
+  for (const action of ['list', 'view']) assert.equal(wake('lead_pr', { action }).permission, 'full');
+  for (const name of ['lead_commit', 'lead_merge', 'lead_pr']) {
+    assert.throws(() => wake(name, { action: 'merge' }), /approval/);
+    assert.equal(wake(name, { action: 'merge' }, true).permission, 'ask');
+  }
+  assert.throws(() => wake('lead_pr', { action: 'close' }), /approval/);
+  assert.throws(() => wake('lead_commit', { paths: ['.env'] }, true), /secrets/);
   for (const name of ['lead_commit', 'lead_merge', 'lead_pr']) {
     const args = { action: 'close' };
     permit(name, args);

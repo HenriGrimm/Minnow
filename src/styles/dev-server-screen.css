@@ -178,7 +178,7 @@
 .dev-server-screen__btn--compact[aria-pressed='true'] {
   background: color-mix(in oklch, var(--mn-accent) 14%, transparent);
   border-color: color-mix(in oklch, var(--mn-accent) 40%, var(--mn-border));
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .dev-server-screen__btn--compact.is-busy {
@@ -441,7 +441,7 @@
 .dev-server-screen__icon-btn[aria-pressed='true'] {
   background: color-mix(in oklch, var(--mn-accent) 14%, transparent);
   border-color: color-mix(in oklch, var(--mn-accent) 40%, var(--mn-border));
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .dev-server-screen__icon-btn.is-busy .dev-server-screen__icon-svg {
@@ -906,7 +906,7 @@
 .dev-server-ports__sort-indicator {
   min-width: 1ch;
   font-size: 10px;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .dev-server-ports__actions-head {

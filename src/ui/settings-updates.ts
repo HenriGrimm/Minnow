@@ -2,7 +2,7 @@ import { formatLastChecked, getUpdaterApi } from '../electron/updater-client';
 import { updateCenter, type UpdateCenter } from '../os/update-center';
 import { launchApp } from '../os/router';
 import { createSettingsRadioRow } from './settings-controls';
-import { createUpdateRows, el, updateButton, updateSummary } from './update-rows';
+import { createUpdateAllButton, createUpdateRows, el, updateButton, updateSummary } from './update-rows';
 import '../styles/settings-updates.css';
 
 let cleanup: (() => void) | undefined;
@@ -24,7 +24,10 @@ export function renderAppUpdatesSettings(mount: HTMLElement, center: UpdateCente
   summary.setAttribute('role', 'status');
   heading.append(title, summary);
   const check = updateButton('Check for updates', () => { void center.check(); });
-  header.append(heading, check);
+  const all = createUpdateAllButton(center);
+  const actions = el('div', 'updates-header__actions');
+  actions.append(check, all.button);
+  header.append(heading, actions);
   const rows = createUpdateRows(center, 'settings');
 
   const footer = el('div', 'updates-settings__footer');
@@ -72,6 +75,7 @@ export function renderAppUpdatesSettings(mount: HTMLElement, center: UpdateCente
     preferences.hidden = !app?.supported;
     channel.setValue(app?.channel ?? 'stable');
     for (const input of channel.inputs) input.disabled = changingChannel;
+    all.render();
     rows.render();
   }
   cleanup = center.subscribe(render);

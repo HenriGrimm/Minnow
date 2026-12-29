@@ -170,6 +170,12 @@ test('Integrated lists only open projects, keeps archive separate and changes la
     applySharedChatFrame(working.id, { agentExecution: { executionId: 'e4', status: 'completed' } });
     renderSidebar();
     assert.equal(list.querySelectorAll('.chat-item-row').length, 5);
+    // A pinned chat stays listed while its project is folded.
+    chats[5]!.pinnedAt = 1;
+    renderSidebar();
+    assert.deepEqual(visible()[0], chats[5]!.id);
+    assert.equal(list.querySelectorAll('.chat-item-row').length, 6);
+    delete chats[5]!.pinnedAt;
     foldFirst();
     renderSidebar();
     list.querySelector<HTMLButtonElement>('.ws-more')!.click();

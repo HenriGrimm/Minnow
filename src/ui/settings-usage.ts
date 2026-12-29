@@ -18,6 +18,7 @@ import type { ChatTokenLedger, TokenLedgerBySource, TokenLedgerEntry, TokenLedge
 import { appendSettingsGroup, linkToSettingsSection } from './settings-layout';
 import { appConfirm } from './app-dialog';
 import { appendSettingsOfflineHint } from './settings-controls';
+import { getCachedProviderList } from '../providers/store';
 import { createUsageTimeline } from './usage-timeline';
 
 // ── Format ───────────────────────────────────────────────────────────────────
@@ -33,8 +34,22 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+/** A plain zero reads as free, so usage without a known price says so instead. */
+function formatCost(costUsd: number, priced: boolean): string {
+  if (costUsd > 0) return formatUsd(costUsd);
+  return priced ? '$0.00' : 'Not priced';
+}
+
+function isPriced(entries: readonly TokenLedgerEntry[]): boolean {
+  return !entries.length || entries.some((entry) => entry.costUsd != null);
+}
+
 function formatTokens(n: number): string {
   return n.toLocaleString();
+}
+
+function providerLabel(providerId: string): string {
+  return getCachedProviderList()?.providers.find((provider) => provider.id === providerId)?.label || providerId;
 }
 
 function formatTime(at: number): string {
@@ -77,7 +92,7 @@ function formatSourceKey(key: string): string {
 // ── Metrics ──────────────────────────────────────────────────────────────────
 
 /** Flat instrument row for ledger totals (stats-strip vocabulary, no nested cards). */
-function appendUsageMetrics(mount: HTMLElement, totals: TokenLedgerTotals, graphite = false): void {
+function appendUsageMetrics(mount: HTMLElement, totals: TokenLedgerTotals, graphite = false, priced = true): void {
   const panel = el('div', 'usage-instrument');
   panel.setAttribute('role', 'group');
   panel.setAttribute('aria-label', 'Usage totals');
@@ -87,7 +102,7 @@ function appendUsageMetrics(mount: HTMLElement, totals: TokenLedgerTotals, graph
     { label: 'Total tokens', value: formatTokens(totals.totalTokens) },
     {
       label: 'Estimated cost',
-      value: formatUsd(totals.costUsd),
+      value: formatCost(totals.costUsd, priced),
       tone: totals.costUsd > 0 ? 'cost' : 'muted',
     },
   ];
@@ -176,7 +191,7 @@ function appendUsageRollup(
   chartRange = '30',
   onChartRange?: (range: string) => void,
 ): void {
-  appendUsageMetrics(mount, totals, graphite);
+  appendUsageMetrics(mount, totals, graphite, isPriced(entries));
   if (!graphite) appendTokenSplit(mount, totals);
   const timeline = createUsageTimeline(entries);
   if (graphite) {
@@ -211,18 +226,19 @@ function appendUsageRollup(
   const renderBreakdown = () => {
     detail.replaceChildren();
     const modelView = breakdown.value === 'model';
-    const rows = new Map<string, { label: string; totals: TokenLedgerTotals }>();
+    const rows = new Map<string, { label: string; totals: TokenLedgerTotals; priced: boolean }>();
     if (modelView) {
       for (const entry of entries) {
         const key = JSON.stringify([entry.providerId, entry.modelId]);
         const previous = rows.get(key);
         rows.set(key, {
-          label: `${entry.modelId || 'Unknown model'} (${entry.providerId || 'Unknown provider'})`,
+          label: `${entry.modelId || 'Unknown model'} (${providerLabel(entry.providerId) || 'Unknown provider'})`,
+          priced: Boolean(previous?.priced) || entry.costUsd != null,
           totals: mergeTotals(previous?.totals ?? EMPTY_LEDGER_TOTALS, entry.usage, entry.costUsd),
         });
       }
     } else {
-      for (const [key, totals] of Object.entries(bySource)) rows.set(key, { label: formatSourceKey(key), totals });
+      for (const [key, totals] of Object.entries(bySource)) rows.set(key, { label: formatSourceKey(key), totals, priced: isPriced(entries) });
     }
     const sorted = [...rows.values()].sort((a, b) => b.totals.totalTokens - a.totals.totalTokens || a.label.localeCompare(b.label));
     if (modelView) {
@@ -244,14 +260,14 @@ function appendUsageRollup(
       head.appendChild(cell);
     }
     ledger.appendChild(head);
-    for (const { label, totals: row } of sorted) {
+    for (const { label, totals: row, priced } of sorted) {
       const item = el('div', 'usage-ledger__row');
       item.setAttribute('role', 'row');
       item.append(
         el('span', 'usage-ledger__cell usage-ledger__cell--source', label),
         el('span', 'usage-ledger__cell', `${row.completionCount}`),
         el('span', 'usage-ledger__cell usage-ledger__cell--mono', formatTokens(row.totalTokens)),
-        el('span', 'usage-ledger__cell usage-ledger__cell--mono usage-ledger__cell--end', formatUsd(row.costUsd)),
+        el('span', 'usage-ledger__cell usage-ledger__cell--mono usage-ledger__cell--end', formatCost(row.costUsd, priced)),
       );
       for (const cell of Array.from(item.children)) cell.setAttribute('role', 'cell');
       ledger.appendChild(item);

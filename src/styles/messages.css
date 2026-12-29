@@ -367,6 +367,12 @@
 }
 .msg.assistant { align-self: flex-start; align-items: flex-start; }
 
+.msg-steer-status {
+  color: var(--mn-fg-muted);
+  font-size: var(--mn-type-sm);
+  line-height: 1.4;
+}
+
 .msg.assistant.msg--stopped .msg-stopped-chip {
   font-size: 11px;
   letter-spacing: 0.04em;
@@ -433,7 +439,7 @@
   font-size: 11px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   margin-bottom: 4px;
 }
 
@@ -789,7 +795,7 @@
 .msg-onpage-btn:hover,
 .msg-onpage-btn:focus-visible {
   border-color: var(--mn-accent);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   outline: none;
 }
 
@@ -1000,6 +1006,55 @@ html[data-theme$='-light'] :is(:is(.msg-bubble, .thoughts-content, .issue-ticket
   color: var(--mn-fg-muted);
   margin-bottom: 8px;
 }
+
+.msg-bubble.msg-bubble--md pre.md-code-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  overflow: hidden;
+  padding: 8px 14px 10px;
+  row-gap: 8px;
+}
+
+.msg-bubble.msg-bubble--md pre.md-code-block[data-lang]::before {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.msg-bubble.msg-bubble--md pre.md-code-block > code {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: pre;
+  scrollbar-width: thin;
+  outline-offset: -2px;
+}
+
+.md-code-copy {
+  grid-column: 2;
+  grid-row: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 78px;
+  min-height: 28px;
+  padding-inline: 6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--mn-fg);
+  font: 500 12px var(--font-ui);
+  cursor: pointer;
+  user-select: none;
+}
+
+.md-code-copy .fi { font-size: 14px; }
+.md-code-copy:hover { background: var(--mn-surface-1); }
+.md-code-copy:focus-visible { outline: var(--mn-focus-ring-width) solid var(--mn-focus-ring); }
+.md-code-copy.is-copied { color: var(--mn-success-ink); }
+.md-code-copy.is-failed { color: var(--mn-danger-ink); }
 
 /* Streaming caret. Match `.cursor--prose` only — a bare `.cursor` class in
    model HTML would otherwise keep blinking after the reply settles. */
@@ -1315,7 +1370,7 @@ html[data-theme$='-light'] :is(:is(.msg-bubble, .thoughts-content, .issue-ticket
 }
 
 .tool-call-target--file-link:hover {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   text-decoration: underline;
 }
 

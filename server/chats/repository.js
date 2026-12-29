@@ -47,6 +47,9 @@ function assertCompleteToolGroups(messages) {
   }
   if (pending.size) fail('recovery_required', 'The retained history splits a tool call/result group');
 }
+/** Rows that came from the app a linked chat lives in. */
+export const LINKED_ROW_PREFIX = 'linked-message-';
+const isFromOtherApp = message => String(message.messageId ?? '').startsWith(LINKED_ROW_PREFIX);
 function integer(value, name, minimum = 0) {
   if (!Number.isSafeInteger(value) || value < minimum) fail('invalid_request', 'Invalid ' + name);
   return value;
@@ -566,6 +569,37 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
     });
   }
 
+  /** Rows that were written elsewhere, at the positions they had there. */
+  function insertTranscript(chatId, rows) {
+    let previous = -1;
+    for (const { seq, message } of rows) {
+      // Compaction checkpoints point at these positions, so they stay as they were.
+      if (integer(seq, 'message position') <= previous || !message || typeof message !== 'object') fail('invalid_request', 'The chat is out of order');
+      previous = seq;
+      upsertMessageRow(db, chatId, seq, parse(json(message)));
+      if (message.messageId) db.prepare('INSERT INTO chat_message_identities (chat_id,message_id,seq,input_hash) VALUES (?,?,?,?)')
+        .run(chatId, identity(message.messageId), seq, hashChatPayload(message));
+    }
+    assertCompleteToolGroups(rows.map(row => row.message));
+    updateMessageDerived(chatId);
+  }
+
+  /** Written and read in another app: not unread here, and in the list at the time it happened. */
+  function settleExternalRows(chatId, lastMessageAt) {
+    db.prepare('UPDATE chat_activity_reads SET message_seq=? WHERE chat_id=?').run(nextMessageSeq(chatId) - 1, chatId);
+    if (Number.isFinite(lastMessageAt)) db.prepare('UPDATE chats SET last_message_at=? WHERE id=?').run(lastMessageAt, chatId);
+  }
+  const isWorking = chatId => {
+    const latest = repository.getLatestExecution(chatId);
+    return repository.getLease(chatId)?.state === 'active' || Boolean(latest && !TERMINAL_EXECUTIONS.has(latest.status));
+  };
+  function unlink(chatId) {
+    // Without the id it is no longer that chat, so the original can be shown again.
+    db.prepare("UPDATE chat_conversation_state SET meta_json=json_remove(meta_json,'$.linked','$.importedFrom.sessionId') WHERE chat_id=?").run(chatId);
+    db.prepare('DELETE FROM chat_links WHERE chat_id=?').run(chatId);
+    touch(chatId);
+  }
+
   const repository = {
     getDatabase: () => db,
     getActivity: chatId => { chatRow(chatId); return readChatActivity(db, chatId); },
@@ -674,6 +708,8 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         db.prepare('DELETE FROM chat_runs WHERE chat_id=? AND fork_history_index>=?').run(chatId, index);
         db.prepare("UPDATE chats SET meta_json=json_remove(json_set(meta_json,'$.lastStats',json('null')),'$.injectedContext','$.contextBudget','$.lastContextTrim','$.todos','$.todosUpdatedAt') WHERE id=?").run(chatId);
         const meta = { ...transcript.meta };
+        // The other app keeps what was said there. Going back on it makes this chat a copy.
+        if (meta.linked && first <= meta.linked.throughSeq) { unlink(chatId); delete meta.linked; delete meta.importedFrom?.sessionId; }
         for (const key of ['contextBudget', 'lastContextTrim', 'todos', 'todosUpdatedAt']) delete meta[key];
         if (!prefix.some(message => message.role === 'user')) delete meta.injectedContext;
         const lastRemovedSeq = Math.max(meta.historyRewrite?.lastRemovedSeq ?? -1, transcript.rowIds.at(-1));
@@ -817,19 +853,81 @@ export function createChatRepository({ db: injectedDb, now = Date.now } = {}) {
         const state = { ...Object.fromEntries(Object.entries(meta ?? {}).filter(([key]) => META_KEYS.has(key))),
           movedFrom, chatWorktreeManaged: true };
         db.prepare('UPDATE chat_conversation_state SET meta_json=? WHERE chat_id=?').run(json(state), created.id);
-        let previous = -1;
-        for (const { seq, message } of messages) {
-          // Compaction checkpoints point at these positions, so they stay as they were.
-          if (integer(seq, 'message position') <= previous || !message || typeof message !== 'object') fail('invalid_request', 'The moved chat is out of order');
-          previous = seq;
-          upsertMessageRow(db, created.id, seq, parse(json(message)));
-          if (message.messageId) db.prepare('INSERT INTO chat_message_identities (chat_id,message_id,seq,input_hash) VALUES (?,?,?,?)')
-            .run(created.id, identity(message.messageId), seq, hashChatPayload(message));
-        }
-        assertCompleteToolGroups(messages.map(row => row.message));
-        updateMessageDerived(created.id);
+        insertTranscript(created.id, messages);
         return getChat(created.id);
       });
+    },
+    /** A chat from another app, ready to continue here. Observations only: nothing in it runs again. */
+    importExternalChat({ chat, messages, compaction, importedFrom, linked, lastMessageAt }) {
+      if (!Array.isArray(messages) || !messages.length) fail('invalid_request', 'The chat has no messages');
+      return transaction(() => {
+        const created = createChat({ id: chat.id, name: chat.name, workspacePath: chat.workspacePath, modeId: 'build',
+          providerId: chat.providerId, modelId: chat.modelId });
+        db.prepare('UPDATE chat_conversation_state SET meta_json=? WHERE chat_id=?').run(json({ ...(compaction ? { compaction } : {}), importedFrom,
+          ...(linked ? { linked: { ...linked, throughSeq: messages.length - 1 } } : {}) }), created.id);
+        insertTranscript(created.id, messages.map((message, seq) => ({ seq, message })));
+        if (linked) db.prepare('INSERT INTO chat_links(source,session_id,chat_id) VALUES (?,?,?) ON CONFLICT(source,session_id) DO UPDATE SET chat_id=excluded.chat_id')
+          .run(linked.source, linked.sessionId, created.id);
+        settleExternalRows(created.id, lastMessageAt);
+        return getChat(created.id);
+      });
+    },
+    /** Chats of other apps that are shown here, with the state of each link. */
+    listLinkedChats() {
+      return db.prepare(`SELECT s.chat_id AS chatId, c.name, c.workspace_path AS workspacePath, json_extract(s.meta_json,'$.linked') AS linked
+        FROM chat_conversation_state s JOIN chats c ON c.id=s.chat_id WHERE json_extract(s.meta_json,'$.linked') IS NOT NULL`).all()
+        .map(row => ({ ...row, linked: parse(row.linked) }));
+    },
+    /** Every chat that was ever linked, also when it was deleted here or continues as a copy. */
+    listLinkRecords: () => db.prepare('SELECT source, session_id AS sessionId, chat_id AS chatId FROM chat_links').all(),
+    /** Forget a link, so the chat can come back as a new one. */
+    forgetLink: chatId => { db.prepare('DELETE FROM chat_links WHERE chat_id=?').run(identity(chatId)); },
+    /** From now on this chat is its own: what happens in the other app no longer reaches it. */
+    unlinkChat: chatId => transaction(() => unlink(identity(chatId))),
+    /** What this chat said since the last time the other app and Minnow agreed. */
+    readUnsharedRows(chatId) {
+      const { messages, rowIds, meta } = readTranscript(identity(chatId)) ?? {};
+      return meta?.linked ? messages.map((message, index) => ({ seq: rowIds[index], message }))
+        .filter(row => row.seq > meta.linked.throughSeq && !isFromOtherApp(row.message)) : [];
+    },
+    /**
+     * Bring in what happened in the other app. `replace` is for a chat that was
+     * rewound or summarized there. Returns null while a reply is being written here.
+     */
+    updateLinkedChat({ chatId, append = [], replace, compaction, link, name, lastMessageAt }) {
+      return transaction(() => {
+        const chat = getChat(chatId);
+        if (!chat.linked || isWorking(chatId)) return null;
+        const transcript = readTranscript(chatId), meta = { ...transcript.meta };
+        let throughSeq = link.throughSeq ?? meta.linked.throughSeq;
+        if (replace) {
+          const own = repository.readUnsharedRows(chatId).map(row => row.message);
+          for (const table of ['chat_message_identities', 'messages_fts', 'messages']) db.prepare(`DELETE FROM ${table} WHERE chat_id=?`).run(chatId);
+          const first = Math.max(meta.historyRewrite?.lastRemovedSeq ?? -1, transcript.rowIds.at(-1) ?? -1) + 1;
+          insertTranscript(chatId, [...replace, ...own].map((message, index) => ({ seq: first + index, message })));
+          const row = at => at == null ? null : first + at;
+          if (compaction) meta.compaction = { ...compaction, foldThroughRow: row(compaction.foldThroughRow), elideThroughRow: row(compaction.elideThroughRow) };
+          else delete meta.compaction;
+          meta.historyRewrite = { revision: updateMessageDerived(chatId, { rewound: true }),
+            throughExecutionId: repository.getLatestExecution(chatId)?.executionId, lastRemovedSeq: first - 1 };
+          throughSeq = first + replace.length - 1;
+        } else if (append.length) {
+          const first = nextMessageSeq(chatId);
+          insertTranscript(chatId, append.map((message, index) => ({ seq: first + index, message })));
+        }
+        meta.linked = { ...meta.linked, ...link, throughSeq };
+        db.prepare('UPDATE chat_conversation_state SET meta_json=? WHERE chat_id=?').run(json(meta), chatId);
+        if (name && name !== chat.name) db.prepare('UPDATE chats SET name=? WHERE id=?').run(name, chatId);
+        if (replace || append.length) settleExternalRows(chatId, lastMessageAt);
+        touch(chatId);
+        return getChat(chatId);
+      });
+    },
+    /** Chats already brought over, by where they came from. */
+    listImportedChats() {
+      return db.prepare(`SELECT s.chat_id AS chatId, json_extract(s.meta_json,'$.importedFrom.source') AS source,
+        json_extract(s.meta_json,'$.importedFrom.sessionId') AS sessionId, c.workspace_path AS workspacePath
+        FROM chat_conversation_state s JOIN chats c ON c.id=s.chat_id WHERE json_extract(s.meta_json,'$.importedFrom.sessionId') IS NOT NULL`).all();
     },
     /** The copy elsewhere is confirmed: this one is kept to read, and points there. */
     markChatMoved(chatId, movedTo, lastSeq) {

@@ -559,6 +559,7 @@ function renderCli(status: AgentCliStatus): CliView {
     cardState.dataset.tone = next.installed ? authTone(next) : 'muted';
     cardPath.textContent = next.installed ? [account, next.version].filter(Boolean).join(' · ') : 'Not installed on this computer';
     cardPath.title = cardPath.textContent;
+    cardUsage.hidden = !next.installed;
     actionLabel.textContent = next.installed ? 'Account usage and settings' : 'How to install';
     enable.checked = next.enabled;
     enable.disabled = busy || !next.installed;

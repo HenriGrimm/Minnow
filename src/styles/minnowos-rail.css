@@ -77,7 +77,7 @@ html[data-app-window] #osAppRail {
  *                  foreground app's session panel is collapsed.
  */
 .mn-os-app-rail__btn.is-active {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   background: color-mix(in srgb, var(--mn-accent) 14%, transparent);
 }
 
@@ -98,7 +98,7 @@ html[data-app-window] #osAppRail {
 
   .mn-os-app-rail__btn.is-active:hover {
     background: color-mix(in srgb, var(--mn-accent) 14%, transparent);
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
   }
 
   /* Hovering a collapsed panel's tile previews the accent fill it returns to. */

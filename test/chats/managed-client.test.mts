@@ -1,7 +1,8 @@
 import '../tools/install-dom-before-imports.mts';
 import assert from 'node:assert/strict';
 import { test, afterEach } from 'node:test';
-import { createEmptyChatObject, setSessionStateForTests, resetSessionPersistenceForTests } from '../../src/state/sessions.ts';
+import { createEmptyChatObject, setSessionStateForTests, resetSessionPersistenceForTests, touchChat, scheduleSaveSessions } from '../../src/state/sessions.ts';
+import { setStorageModeForTests } from '../../src/config/storage-mode.ts';
 import { sendRemoteChatCommand, shouldRelayChat } from '../../src/chat/remote-chat-client.ts';
 import { setPairedDevice } from '../../src/api/session-token.ts';
 import { encodeModelSelectKey } from '../../src/lib/model-select-key.ts';
@@ -121,6 +122,34 @@ test('the running managed composer steers image-only input instead of queueing i
     assert.equal(body.mode, undefined);
     assert.equal(getPendingAttachments().length, 0);
   } finally { setStreaming(false, chatId); clearAttachments(); input.remove(); }
+});
+
+test('a lost Lead steer receipt leaves a retryable draft even after completion', async () => {
+  const chat = setup();
+  chat.lead = { version: 1, projectId: 'project' };
+  chat.history = [{ role: 'user', content: 'Start' }];
+  chat.agentExecution = { executionId: 'active', status: 'waiting_for_agents', createdAt: 1, updatedAt: 1 };
+  const input = document.createElement('textarea'); input.id = 'msgInput'; document.body.append(input);
+  input.value = 'Change scope';
+  const bodies: any[] = [];
+  globalThis.fetch = async (url, options) => {
+    if (!String(url).endsWith('/commands')) return Response.json({});
+    bodies.push(JSON.parse(String(options?.body)));
+    if (bodies.length <= 2) throw new TypeError('lost receipt');
+    return Response.json({ receipt: { chatId, commandId: 'correction', revision: 2, state: 'settled' } });
+  };
+  try {
+    await sendMessageWithTools({ inputEl: input });
+    assert.equal(input.value, 'Change scope');
+    const retry = [...document.querySelectorAll<HTMLButtonElement>('.mn-toast__action')].find(button => button.textContent === 'Retry');
+    assert.ok(retry);
+    chat.agentExecution.status = 'completed';
+    retry.click();
+    for (let i = 0; i < 50 && bodies.length < 3; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(bodies[0].action, 'steer');
+    assert.deepEqual(bodies[2], bodies[0]);
+    assert.equal(input.value, '');
+  } finally { input.remove(); }
 });
 
 test('managed queue edits include the observed revision and stale UI cannot manufacture one', async () => {
@@ -260,6 +289,30 @@ test('managed programmatic options reach canonical admission as bounded intent r
   assert.equal(calls[0].intent.codeMap.title, 'Definition'); assert.equal(calls[0].systemPrompt, undefined);
   await assert.rejects(sendProgrammaticChatText(chat, 'Work', { signal: AbortSignal.abort(new Error('Already stopped')) }), /Already stopped/);
   assert.equal(calls.length, 1);
+});
+
+test('an immediate ordinary follow-up cannot overtake a debounced goal achievement', async t => {
+  setStorageModeForTests('server');
+  t.after(() => setStorageModeForTests(null));
+  const chat = setup();
+  chat.activeGoal = { conditionText: 'Verify', startedAt: 1, tokenBaseline: 0, turnCount: 1, achieved: true };
+  touchChat(chat);
+  scheduleSaveSessions();
+  const order: string[] = [];
+  globalThis.fetch = async (url, options) => {
+    const body = JSON.parse(String(options?.body));
+    if (String(url).includes('/api/config/sessions')) {
+      assert.equal(body.chats[0].activeGoal.achieved, true);
+      order.push('achieved');
+      return Response.json({ ok: true, revision: 1 });
+    }
+    assert.equal(String(url), `/api/chats/${chatId}/commands`);
+    assert.ok(!body.intent.goalDriven);
+    order.push(body.text);
+    return Response.json({ receipt: { commandId: 'question', chatId, revision: 2, state: 'accepted' } });
+  };
+  await sendManagedChatAction(chat.id, 'send', { text: 'What is next?' });
+  assert.deepEqual(order, ['achieved', 'What is next?']);
 });
 
 test('Factory sends one ordinary skill turn and preserves the current goal', async () => {

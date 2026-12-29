@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CHAT_PREPARATION_BUNDLE } from '../constants/headless-runner.js';
 import { ChatContractError, validateAgentProfileReference, validateModelSelection } from './contracts.js';
 import { projectAgentConversationTools } from './tool-catalog.js';
-import { answerDefinition, leadDefinitions, leadNames, withLeadAnswer, withLeadTools } from './lead-catalog.js';
+import { answerDefinition, isLeadRepoUpdate, leadDefinitions, leadNames, withLeadTools } from './lead-catalog.js';
 import { isHumanTurn } from './ordinary-consent.js';
 import { getAgentConversationsFeature, getOrdinaryChatExecutionFeature } from './feature.js';
 import { createChatPolicy, intersectChatPolicies } from './policy.js';
@@ -611,6 +611,20 @@ async function folderDocuments(composer, meta, cwd, filesystemAccess, signal, la
   });
 }
 
+// Managed transcripts replay evaluator directives and todo_write results, but
+// achievement lives in metadata. Frame that history only on the current turn.
+function goalTurnContext(command, intent, goal, todos) {
+  if (intent?.goalDriven) return "\n\nThis is a continuation toward the user's active goal. Verify completion before reporting success.";
+  if (!isHumanTurn(command) || intent?.suppressUserEcho || (goal && !goal.achieved)) return '';
+  const checklistDone = Array.isArray(todos) && todos.length && todos.every(item => item?.status === 'completed');
+  if (!goal?.achieved && !checklistDone) return '';
+  return '\n\n' + [
+    goal?.achieved && 'The previous goal is complete. Its continuation instructions and evaluator feedback are historical.',
+    checklistDone && 'The previous checklist is complete.',
+    'Do not resume completed work or restart its checklist. Respond to the current request only; answer questions directly.',
+  ].filter(Boolean).join(' ');
+}
+
 /** Preparation only: the execution host owns transcript append, dispatch and runTurn. */
 export async function prepareChatExecution({ command, execution, fence, signal }, options = {}) {
   if (typeof options.resolveTarget !== 'function') throw new TypeError('Chat preparation requires a trusted target resolver');
@@ -630,9 +644,9 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   let policy = intersectChatPolicies(target.policy, createChatPolicy(live.policyInput));
   const snapshotPolicy = snapshot.policy && (execution.captured?.workspacePolicyBinding
     ? rebindChatWorkspacePolicy(snapshot.policy, execution.captured.workspacePolicyBinding) : createChatPolicy(snapshot.policy));
-  // An automatic wake uses the original profile, which can predate chat_answer.
+  // An automatic wake uses the original profile, which can predate role-local tools.
   if (snapshotPolicy) policy = intersectChatPolicies(policy, chat.lead
-    ? createChatPolicy(withLeadAnswer(snapshotPolicy, policy)) : snapshotPolicy);
+    ? createChatPolicy(withLeadTools(snapshotPolicy, policy)) : snapshotPolicy);
   if (execution.captured?.policy) policy = intersectChatPolicies(policy, createChatPolicy(execution.captured.policy));
   if (!policy.capabilities.includes('execution.host')) throw new ChatContractError('capability_unavailable', 'This agent configuration is disabled or unavailable');
   // A skill with `access:` front matter (/ask, /plan) narrows this turn only.
@@ -648,12 +662,14 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   if (!answering && policy.toolPermissions.chat_answer) {
     policy = createChatPolicy({ ...policy, toolPermissions: { ...policy.toolPermissions, chat_answer: 'off' } });
   }
-  if (!managing && policy.toolPermissions.lead_inspect) {
+  const repositoryTurn = policy.turnClamp === 'lead' && chat.lead?.projectId === scope.projectId &&
+    (isHumanTurn(command) || isLeadRepoUpdate(command));
+  if (!repositoryTurn && [...leadNames].some(name => policy.toolPermissions[name])) {
     // A guessed call must fail before it can even open a confirmation card.
     policy = createChatPolicy({ ...policy, toolPermissions: Object.fromEntries(
       Object.entries(policy.toolPermissions).filter(([name]) => !leadNames.has(name))) });
   }
-  tools = tools.filter(({ function: { name } }) => name === 'chat_answer' ? answering : leadNames.has(name) ? managing
+  tools = tools.filter(({ function: { name } }) => name === 'chat_answer' ? answering : leadNames.has(name) ? repositoryTurn
     : policy.turnClamp !== 'lead' || !LEAD_HIDDEN.has(name) && (name !== 'chat_create' || isHumanTurn(command)));
   if (chat.lead) {
     // The Lead tracks work in Issues and chats, on every turn it takes. Only its own
@@ -808,7 +824,7 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   const surfaceData = intent && Object.fromEntries(['context', 'issue', 'codeMap'].filter(key => intent[key] !== undefined).map(key => [key, intent[key]]));
   const surfaceContext = surfaceData && Object.keys(surfaceData).length
     ? '\n\n' + wrapUntrusted(JSON.stringify(surfaceData), { source: 'send-context' }) : '';
-  const goalContext = intent?.goalDriven ? '\n\nThis is a continuation toward the user\'s active goal. Verify completion before reporting success.' : '';
+  const goalContext = goalTurnContext(command, intent, chat.activeGoal, transcript?.meta?.todos);
   const dateContext = promptDate !== today ? `
 
 Today's date is ${today}.` : '';

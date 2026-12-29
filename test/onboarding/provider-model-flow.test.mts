@@ -122,7 +122,7 @@ test('Cloud API asks for an API key, and for a base URL only with Custom', async
   providers = [];
   const chip = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('.mn-onboarding-wallpaper-chip')]
     .find((node) => node.querySelector('.mn-onboarding-wallpaper-chip__label')?.textContent === label)!;
-  const hasUrl = () => container.querySelector('input[aria-label="Cloud provider base URL"]') !== null;
+  const hasUrl = () => container.querySelector('#onboardingCloudUrl') !== null;
   try {
     providerCloudStep.render(container, ctx, actions);
     container.querySelector<HTMLButtonElement>('.mn-onboarding-wallpaper-chip')!.click();
@@ -130,10 +130,10 @@ test('Cloud API asks for an API key, and for a base URL only with Custom', async
     assert.equal(container.querySelector('.mn-onboarding-step-desc')?.textContent,
       'Paste an API key from your provider. Minnow keeps it encrypted on this computer.');
     assert.equal(hasUrl(), false);
-    assert.equal(container.querySelector('input[aria-label="Cloud provider API key"]') !== null, true);
+    assert.equal(container.querySelector('#onboardingCloudKey') !== null, true);
     chip('Custom').click();
     assert.equal(hasUrl(), true);
-    const url = container.querySelector<HTMLInputElement>('input[aria-label="Cloud provider base URL"]')!;
+    const url = container.querySelector<HTMLInputElement>('#onboardingCloudUrl')!;
     assert.equal(url.disabled, false);
     assert.equal(url.value, '');
     container.querySelector<HTMLButtonElement>('.mn-onboarding-wallpaper-chip')!.click();
@@ -155,8 +155,8 @@ test('provider paths use the requested labels and order', () => {
 function cloud(container: HTMLElement, win: Window) {
   const chip = (label: string) => [...container.querySelectorAll<HTMLButtonElement>('.mn-onboarding-wallpaper-chip')]
     .find((node) => node.querySelector('.mn-onboarding-wallpaper-chip__label')?.textContent === label)!;
-  const key = () => container.querySelector<HTMLInputElement>('input[aria-label="Cloud provider API key"]')!;
-  const url = () => container.querySelector<HTMLInputElement>('input[aria-label="Cloud provider base URL"]')!;
+  const key = () => container.querySelector<HTMLInputElement>('#onboardingCloudKey')!;
+  const url = () => container.querySelector<HTMLInputElement>('#onboardingCloudUrl')!;
   const type = (input: HTMLInputElement, value: string) => { input.value = value; input.dispatchEvent(new win.Event('input')); };
   const test = async () => { container.querySelector<HTMLButtonElement>('.mn-onboarding-secondary-btn')!.click(); await flush(); };
   const status = () => container.querySelector('.mn-onboarding-status')!.textContent;

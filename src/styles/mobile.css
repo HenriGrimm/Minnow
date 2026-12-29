@@ -715,6 +715,16 @@ html.mn-phone .brain-page .brain-rail__btn[data-brain-nav='settings'] {
   border: none;
 }
 
+/* Brain's desktop grid keeps the rail beside the page; stack the strip on top. */
+html.mn-phone .brain-page .brain-page-chrome {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+
+html.mn-phone .brain-page .brain-page-chrome > .brain-page-header { grid-column: 1; grid-row: 2; }
+html.mn-phone .brain-page .brain-page-body > .brain-rail { grid-column: 1; grid-row: 1; }
+html.mn-phone .brain-page .brain-page-body > .brain-stage { grid-column: 1; grid-row: 3; }
+
 /* The graph variant's floating-card rules (brain-graph.css) out-rank the shared
    selector above, so restate the strip geometry at their specificity. */
 html.mn-phone .brain-page:is(.is-graph-canvas-bg, :not(.is-graph-canvas-bg)) .brain-rail.brain-overlay-surface {

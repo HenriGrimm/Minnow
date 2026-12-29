@@ -1,3 +1,5 @@
+import type { IconName } from './icon';
+
 export interface Command {
   id: string;
   /** Row label. */
@@ -14,6 +16,8 @@ export interface Command {
   file?: { path: string; root: string };
   /** Filter destination; commands without one are classified by their group. */
   category?: CommandCategory;
+  /** Row icon; without one the category's icon is used. */
+  icon?: IconName;
   /** Hidden when this returns false (e.g. forge commands off GitHub). */
   available?: () => boolean;
   run: () => void | Promise<void>;

@@ -375,7 +375,7 @@
 .git-panel-action-btn--primary {
   background: var(--mn-accent);
   border-color: var(--mn-accent);
-  color: var(--mn-accent-fg, #fff);
+  color: var(--mn-fg-on-accent);
 }
 
 .git-panel-action-btn--ai {
@@ -567,7 +567,7 @@
   font-weight: 500;
   text-transform: none;
   letter-spacing: normal;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   cursor: pointer;
 }
 
@@ -633,7 +633,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .git-panel-file-path:hover {
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
     text-decoration: underline;
   }
 }
@@ -1181,8 +1181,8 @@
 }
 
 .git-panel-root__inner--graphite .git-panel-action-btn--primary {
-  background: var(--mn-graphite-button, var(--mn-fg));
-  color: var(--mn-graphite-button-text, var(--mn-bg));
+  background: var(--mn-accent);
+  color: var(--mn-fg-on-accent);
 }
 
 .git-panel-root__inner--graphite .git-panel-action-btn--icon {
@@ -1582,7 +1582,7 @@
 }
 
 .graphite-git-review h3 .icon-svg {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .graphite-git-review p {

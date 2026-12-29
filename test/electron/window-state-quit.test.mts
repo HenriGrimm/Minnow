@@ -79,5 +79,6 @@ test('the file is only ever replaced whole', async () => {
   done = true;
   assert.ok(await reading > 0);
   assert.deepEqual(read().map((win) => win.workspacePath), ['/repo/a', '/repo/b']);
-  assert.deepEqual(fs.readdirSync(userData), [path.basename(file)]);
+  assert.deepEqual(fs.readdirSync(userData).sort(), [path.basename(file), path.basename(file) + '.bak']);
+  assert.equal(fs.readFileSync(file + '.bak', 'utf8'), fs.readFileSync(file, 'utf8'));
 });

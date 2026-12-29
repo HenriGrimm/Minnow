@@ -56,3 +56,16 @@ test('Settings records, cancels, disables, resets and preserves conflicting bind
     for (const name of names) { const descriptor = before.get(name); if (descriptor) Object.defineProperty(globalThis, name, descriptor); else delete (globalThis as any)[name]; }
   }
 });
+
+test('Shortcut settings hide the other platform\'s copy of a chord', async () => {
+  const { isOtherPlatformTwin, shortcutCatalog } = await import('../../src/ui/shortcut-catalog.ts');
+  const catalog = shortcutCatalog();
+  const palette = catalog.filter((entry) => entry.title === 'Command palette' && entry.target.key === 'k');
+  assert.equal(palette.length, 2);
+  const shown = (apple: boolean) => palette.filter((entry) => !isOtherPlatformTwin(entry, catalog, apple));
+  assert.deepEqual(shown(false).map((entry) => entry.target.ctrl), [true]);
+  assert.deepEqual(shown(true).map((entry) => entry.target.meta), [true]);
+  // A chord that is Ctrl on every platform has no twin, so macOS still lists it.
+  const terminal = catalog.find((entry) => entry.title === 'Toggle terminal')!;
+  assert.equal(isOtherPlatformTwin(terminal, catalog, true), false);
+});

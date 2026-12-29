@@ -309,11 +309,11 @@
   grid-template-columns: minmax(128px, 34%) minmax(0, 1fr);
   gap: 10px 20px;
   margin: 0 0 16px;
-  align-items: start;
+  align-items: baseline;
 }
 
 .settings-kv__term {
-  margin: 0 0 4px;
+  margin: 0;
   font-size: 12px;
   font-weight: 500;
   letter-spacing: normal;
@@ -325,8 +325,8 @@
   margin: 0;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 15px;
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 400;
   line-height: 1.35;
   color: var(--mn-fg);
 }
@@ -369,6 +369,9 @@
   flex-wrap: nowrap;
   white-space: nowrap;
 }
+
+.settings-kv-input + .settings-kv-suffix { margin-inline-start: 8px; }
+.settings-kv-input-wrap > .settings-kv-input + .settings-kv-suffix { margin-inline-start: 0; }
 
 .settings-kv-suffix {
   font-size: 13px;
@@ -540,7 +543,7 @@
 
 .settings-segment.is-active {
   background: color-mix(in oklch, var(--mn-accent) 18%, transparent);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .settings-segment__input {

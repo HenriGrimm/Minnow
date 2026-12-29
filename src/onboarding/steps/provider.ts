@@ -14,7 +14,7 @@ import type { ProviderPublic } from '../../providers/types';
 import { getDefaultPaths } from '../../providers/paths';
 import { withAddressScheme } from '../../lib/provider-address';
 import { fetchModelsForProvider } from '../../providers/fetch-models';
-import { createChoiceCard, createStatusPill, el, renderStepHeader } from '../ui-helpers';
+import { createChoiceCard, createStatusPill, el, labelField, renderStepHeader } from '../ui-helpers';
 import {
   firstReachableProbe,
   probeLocalProviders,
@@ -189,7 +189,6 @@ export const providerLocalStep: OnboardingStep = {
     urlInput.value = localBaseUrl;
     urlInput.autocomplete = 'off';
     urlInput.required = true;
-    urlInput.setAttribute('aria-label', 'Local server base URL');
     urlInput.setAttribute('aria-describedby', recovery.id);
     urlInput.addEventListener('input', () => {
       localBaseUrl = urlInput.value.trim();
@@ -200,7 +199,7 @@ export const providerLocalStep: OnboardingStep = {
       paintStatus();
       actions.setPrimaryEnabled(false);
     });
-    container.appendChild(urlInput);
+    container.append(...labelField(urlInput, 'onboardingLocalUrl', 'Server address'));
 
     const testBtn = el('button', 'mn-onboarding-secondary-btn', 'Test connection');
     testBtn.type = 'button';
@@ -286,7 +285,9 @@ export const providerCloudStep: OnboardingStep = {
         actions.setPrimaryEnabled(false);
         rerenderCloud(container, ctx, actions);
       });
-      if (preset.id === cloudPreset) chip.classList.add('is-selected');
+      const selected = preset.id === cloudPreset;
+      chip.classList.toggle('is-selected', selected);
+      chip.setAttribute('aria-pressed', String(selected));
       presetRow.appendChild(chip);
     });
     container.appendChild(presetRow);
@@ -304,10 +305,9 @@ export const providerCloudStep: OnboardingStep = {
     urlInput.spellcheck = false;
     urlInput.placeholder = 'https://api.example.com';
     urlInput.value = cloudBaseUrl;
-    urlInput.setAttribute('aria-label', 'Cloud provider base URL');
     // Presets know their endpoint; only Custom asks for one.
     const custom = cloudPreset === 'custom';
-    if (custom) container.appendChild(urlInput);
+    if (custom) container.append(...labelField(urlInput, 'onboardingCloudUrl', 'Base URL'));
 
     const status = createStatusPill(
       connectionStatus === 'ok' ? 'ok' : connectionStatus === 'err' ? 'err' : 'pending',
@@ -315,11 +315,10 @@ export const providerCloudStep: OnboardingStep = {
     );
     const keyInput = el('input', 'mn-onboarding-field') as HTMLInputElement;
     keyInput.type = 'password';
-    keyInput.placeholder = connectionStatus === 'ok' ? 'Key saved. Paste another to replace it' : 'API key';
+    keyInput.placeholder = connectionStatus === 'ok' ? 'Key saved. Paste another to replace it' : 'Paste your key';
     // A refused key stays, so a typing mistake can be fixed instead of pasted again.
     keyInput.value = cloudApiKey;
     keyInput.autocomplete = 'off';
-    keyInput.setAttribute('aria-label', 'Cloud provider API key');
     const invalidate = () => {
       connectionGen += 1;
       connectionStatus = 'idle';
@@ -332,7 +331,7 @@ export const providerCloudStep: OnboardingStep = {
     };
     urlInput.addEventListener('input', invalidate);
     keyInput.addEventListener('input', invalidate);
-    container.appendChild(keyInput);
+    container.append(...labelField(keyInput, 'onboardingCloudKey', 'API key'));
 
     const testBtn = el('button', 'mn-onboarding-secondary-btn', 'Test and save');
     testBtn.type = 'button';

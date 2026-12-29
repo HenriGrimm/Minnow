@@ -361,7 +361,7 @@ export function createCommandPalette(
         bindProjectFileDrag(row, () => file);
         row.addEventListener('dragstart', () => requestAnimationFrame(close));
       }
-      if (options.categories) row.append(createIcon(CATEGORY_ICONS[commandCategory(command)], { size: 18, className: `${prefix}__icon` }));
+      if (options.categories) row.append(createIcon(command.icon ?? CATEGORY_ICONS[commandCategory(command)], { size: 18, className: `${prefix}__icon` }));
       row.appendChild(el('span', `${prefix}__title`, command.title));
       if (command.detail) row.appendChild(el('span', `${prefix}__detail`, command.detail));
       else if (query) row.appendChild(el('span', `${prefix}__group-tag`, command.group));

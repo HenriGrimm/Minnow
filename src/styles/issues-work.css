@@ -40,7 +40,7 @@
 .issues-row__agent .issues-chat-activity { margin-inline: 0; }
 .issues-chat-activity.is-waiting { color: var(--mn-warning); }
 .issues-chat-activity.is-failed { color: var(--mn-danger); }
-.issues-chat-activity.is-review { color: var(--mn-accent); }
+.issues-chat-activity.is-review { color: var(--mn-accent-text); }
 @container issues (max-width: 600px) {
   .issues-work-content { padding: 16px; }
   .issues-work-footer { padding: 12px 16px; }

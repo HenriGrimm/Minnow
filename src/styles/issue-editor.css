@@ -321,13 +321,13 @@
 }
 
 .mn-editor__body a {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 /* A workspace file link has no href (only Minnow's handler opens it), so it
    needs its own link look in the editor and in comment bodies alike. */
 .mn-file-link {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   text-decoration: underline dotted;
   text-underline-offset: 2px;
   cursor: pointer;

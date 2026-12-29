@@ -2,7 +2,7 @@ import '../styles/settings-shortcuts.css';
 import { appConfirm } from './app-dialog';
 import { createButton } from './components/button';
 import { getInputBindingStore, inputId, inputLabel, recordShortcut, withInputBindingsPaused, type KeyInput, type ShortcutInput } from './input-bindings';
-import { shortcutCatalog, type ShortcutEntry } from './shortcut-catalog';
+import { isOtherPlatformTwin, shortcutCatalog, type ShortcutEntry } from './shortcut-catalog';
 import { disposeShortcutSettings, setShortcutSettingsCleanup } from './settings-shortcuts-lifecycle';
 export { disposeShortcutSettings } from './settings-shortcuts-lifecycle';
 
@@ -14,10 +14,10 @@ export function renderShortcutSettings(mount: HTMLElement): void {
   mount.dataset.settingsSearchKey = 'keyboard.shortcuts';
   const intro = document.createElement('p');
   intro.className = 'settings-help';
-  intro.textContent = 'Remap a shortcut wherever it is used in Minnow. Focus still determines the action: for example, Ctrl+K opens Quick Edit on an editor selection and the palette elsewhere. Changes save automatically on this device.';
+  intro.textContent = 'Choose a shortcut to record a new one: a key or chord, mouse button, wheel direction or gamepad input. A shared key changes everywhere it is used. Changes save automatically on this device.';
   const limits = document.createElement('p');
   limits.className = 'settings-help';
-  limits.textContent = 'Record a keyboard key or chord, mouse button, wheel direction, gamepad button or stick direction. Gamepads must be connected and activated. Operating-system shortcuts, native text editing, terminal input and embedded web pages are not remapped. A shared key changes in all app contexts.';
+  limits.textContent = 'Operating-system shortcuts, native text editing, terminal input and embedded web pages are not remapped.';
   const search = document.createElement('input');
   search.type = 'search'; search.placeholder = 'Search shortcuts'; search.setAttribute('aria-label', 'Search shortcuts');
   const status = document.createElement('p');
@@ -31,10 +31,12 @@ export function renderShortcutSettings(mount: HTMLElement): void {
   const button = (label: string, action: () => void) => {
     return createButton({ label, onClick: action });
   };
-  const stop = () => { recordShortcut(); clearTimeout(timer); captureTarget?.removeAttribute('aria-pressed'); captureTarget = undefined; acceptCapture = undefined; };
+  const recordingControls: HTMLButtonElement[] = [];
+  const showRecordingControls = (recording: boolean) => { for (const control of recordingControls) control.hidden = !recording; };
+  const stop = () => { recordShortcut(); clearTimeout(timer); captureTarget?.removeAttribute('aria-pressed'); captureTarget = undefined; acceptCapture = undefined; showRecordingControls(false); };
   const capture = (control: HTMLButtonElement, accept: (input: ShortcutInput) => void) => {
     stop(); captureTarget = control; control.setAttribute('aria-pressed', 'true');
-    acceptCapture = accept;
+    acceptCapture = accept; showRecordingControls(true);
     status.textContent = 'Listening for input. Escape cancels. Recording stops after 15 seconds.';
     recordShortcut((input) => {
       stop(); control.focus();
@@ -67,7 +69,9 @@ export function renderShortcutSettings(mount: HTMLElement): void {
   };
   const extra: ShortcutEntry[] = [];
   const entries = () => {
-    const rows = [...shortcutCatalog(), ...extra];
+    const catalog = shortcutCatalog();
+    // The other platform's modifier only shows when it was remapped, so it can still be reset.
+    const rows = [...catalog.filter((entry) => !isOtherPlatformTwin(entry, catalog) || store.bindings.some((r) => inputId(r.target) === inputId(entry.target))), ...extra];
     for (const r of store.bindings) if (!rows.some((e) => inputId(e.target) === inputId(r.target))) rows.push({ target: r.target, group: 'Other shortcuts', title: 'Custom target shortcut' });
     return rows;
   };
@@ -118,6 +122,7 @@ export function renderShortcutSettings(mount: HTMLElement): void {
     stop(); accept({ kind: 'key', key: 'Escape', ctrl: false, meta: false, alt: false, shift: false });
   });
   escape.dataset.shortcutRecordingControl = 'true';
+  recordingControls.push(cancel, escape); showRecordingControls(false);
   toolbar.append(search, add, resetAll, cancel, escape);
   search.oninput = renderRows;
   const cancelOnNavigation = () => { stop(); };

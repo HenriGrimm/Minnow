@@ -711,7 +711,7 @@
 .model-browser-models:not(.model-browser-favorite-list) .model-select-option-detail,
 .model-browser-favorite-list .model-cap-badges,
 .model-select-option .model-load-dot[data-load-state='unknown'] { display: none; }
-.model-select-option-check { flex: none; color: var(--mn-accent); --mn-icon-size: 13px; }
+.model-select-option-check { flex: none; color: var(--mn-accent-text); --mn-icon-size: 13px; }
 .model-browser-favorites-empty { padding: 6px 7px; color: var(--mn-fg-muted); font-size: 12px; }
 /* A provider that could not be reached: dimmed in the rail, its pane says what to do. */
 .model-browser-provider--problem { opacity: 0.55; }

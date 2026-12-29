@@ -101,6 +101,13 @@ export function initChatConversationSchema(db) {
       PRIMARY KEY (chat_id, message_id),
       UNIQUE (chat_id, seq)
     );
+    -- Chats of other apps shown here. The row outlives its chat, so one the person deleted stays away.
+    CREATE TABLE IF NOT EXISTS chat_links (
+      source TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      chat_id TEXT NOT NULL,
+      PRIMARY KEY (source, session_id)
+    );
     CREATE TABLE IF NOT EXISTS chat_requests (
       request_id TEXT PRIMARY KEY,
       chat_id TEXT NOT NULL,

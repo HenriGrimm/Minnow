@@ -209,6 +209,7 @@
   display: grid;
   gap: 2px;
 }
+.graphite-appearance-row:not(.graphite-appearance-row--accents) > .graphite-appearance-row__copy { margin-inline-end: auto; }
 .graphite-appearance-row__title { font-size: 13.5px; }
 .graphite-appearance-row__hint {
   color: var(--mn-graphite-text-subtle);

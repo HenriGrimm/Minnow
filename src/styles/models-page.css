@@ -141,7 +141,7 @@ html:not(.minnow-os-enabled) .models-page.is-open {
 }
 
 .models-nav button[aria-current='page'] .icon-svg {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .models-content {
@@ -299,7 +299,7 @@ html:not(.minnow-os-enabled) .models-page.is-open {
 
 .models-inspector__glyph {
   --mn-icon-size: 16px;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .models-inspector__title {
@@ -529,7 +529,7 @@ html:not(.minnow-os-enabled) .models-page.is-open {
 }
 
 .models-chip--muted {
-  color: var(--mn-fg-subtle);
+  color: var(--mn-fg-muted);
 }
 
 .models-chip--fit-perfect {
@@ -658,7 +658,7 @@ html:not(.minnow-os-enabled) .models-page.is-open {
 }
 
 .models-icon-btn.is-active {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   background: var(--mn-accent-soft);
 }
 
@@ -3015,7 +3015,7 @@ dialog.models-dialog::backdrop {
   font-weight: 600;
 }
 .discover-fit--good {
-  color: var(--mn-success-ink);
+  color: color-mix(in srgb, var(--mn-success-ink) 85%, var(--mn-fg));
 }
 .discover-fit--warning {
   color: var(--mn-warning);
@@ -3054,6 +3054,9 @@ dialog.models-dialog::backdrop {
   font-size: 12px;
   text-underline-offset: 3px;
 }
+/* Author display values beat the UA rule, so say it once for the whole app. */
+#modelsView [hidden] { display: none !important; }
+
 .discover-file-status {
   margin-block: var(--mn-space-5) var(--mn-space-2);
 }
@@ -3204,6 +3207,7 @@ dialog.models-dialog::backdrop {
   color: var(--mn-danger-ink);
   overflow-wrap: anywhere;
 }
+.discover-error-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .discover-downloads {
   position: sticky;
   bottom: 0;

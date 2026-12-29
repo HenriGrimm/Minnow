@@ -8,6 +8,7 @@ import { buildChatPreparation } from '../../scripts/build-headless-runner.mjs';
 import { createChatPolicy, assertChatToolAllowed } from '../../server/chats/policy.js';
 import { captureChatProfile, captureChatTurnIntent, isPatchTrainedModel, prepareChatExecution, resolveChatPolicyInput } from '../../server/chats/preparation.js';
 import { SUB_AGENT_COMPLETION_GUIDANCE } from '../../server/sub-agents/reporting.js';
+import { createToolExposure } from '../../server/runner/tool-exposure.js';
 
 let directory;
 let composer;
@@ -130,18 +131,30 @@ test('a workspace Lead turn loads its chat tools up front; other turns leave the
       assert.ok(manager.runOptions.alwaysLoadedToolNames.includes(name));
       assert.ok(!manager.hostToolNames.includes(name));
     }
-    f.command.provenance = { actor: 'system', source: 'lead_watch', kind: 'chat_update' };
+    f.command.provenance = { actor: 'system', source: 'lead_watch', kind: 'chat_update', deliveryId: 'update' };
     const wake = await f.prepare();
-    assert.ok(!wake.tools.some(t => t.function.name.startsWith('lead_') || t.function.name === 'chat_create'));
-    assert.equal(wake.policy.toolPermissions.lead_commit, undefined);
+    const exposed = createToolExposure(wake.tools, { apiKind: f.provider.apiKind, lazyTools: true,
+      alwaysLoaded: wake.runOptions.alwaysLoadedToolNames });
+    for (const name of ['lead_inspect', 'lead_merge', 'lead_commit', 'lead_pr']) {
+      assert.ok(exposed.tools.some(t => t.function.name === name), name);
+      assert.ok(!wake.hostToolNames.includes(name));
+    }
+    assert.ok(!wake.tools.some(t => ['chat_create', 'git_commit', 'execute_command'].includes(t.function.name)));
     assert.ok(wake.runOptions.alwaysLoadedToolNames.includes('chat_answer'));
     assert.ok(!wake.hostToolNames.includes('chat_answer'));
     const legacy = await captureChatProfile(f.chat, f.scope, { adapters: f.adapters });
     const old = structuredClone(legacy);
     delete old.policy.toolPermissions.chat_answer;
     delete old.policy.toolEffects.chat_answer;
+    delete old.policy.toolPermissions.lead_inspect;
+    old.policy.toolPermissions.lead_commit = 'off';
     f.setProfile(old);
-    assert.ok((await f.prepare()).tools.some(t => t.function.name === 'chat_answer'));
+    const restored = await f.prepare();
+    assert.ok(restored.tools.some(t => t.function.name === 'chat_answer'));
+    assert.ok(restored.tools.some(t => t.function.name === 'lead_inspect'));
+    assert.ok(!restored.tools.some(t => t.function.name === 'lead_commit'));
+    delete f.command.provenance.deliveryId;
+    assert.ok(!(await f.prepare()).tools.some(t => t.function.name.startsWith('lead_')));
     f.command.provenance = { actor: 'agent', source: 'agent_tool', kind: 'peer_message' };
     assert.ok(!(await f.prepare()).tools.some(t => t.function.name === 'chat_answer'));
     assert.equal((await f.prepare()).policy.toolPermissions.lead_pr, undefined);
@@ -647,6 +660,32 @@ test('UI Designer plan intent narrows dispatch policy as well as advertised tool
   assert.match(prepared.systemPrompt, /DESIGNER BODY/);
   assert.ok(!prepared.tools.some(tool => tool.function.name === 'save_file'));
   assert.equal(prepared.policy.toolPermissions.save_file, 'off');
+});
+
+test('CLI frames only completed work as history for ordinary human turns', async () => {
+  const f = fixture({ cli: true });
+  const todos = [{ text: 'Build', status: 'completed' }];
+  f.setTranscript({ messages: [], meta: { todos } });
+  const closed = await f.prepare();
+  assert.match(closed.cliTurnContext, /checklist is complete/i);
+  assert.doesNotMatch(closed.systemPrompt, /checklist is complete/i);
+  todos.push({ text: 'Test', status: 'in_progress' });
+  assert.doesNotMatch((await f.prepare()).cliTurnContext, /do not resume/i);
+  f.chat.activeGoal = { conditionText: 'Verify build', achieved: true };
+  const followup = await f.prepare();
+  assert.match(followup.cliTurnContext, /goal is complete/i);
+  assert.doesNotMatch(followup.cliTurnContext, /checklist is complete/i);
+  f.execution.captured.turnIntent = await captureChatTurnIntent({ version: 1, goalDriven: true }, f.chat, 'New goal');
+  const next = await f.prepare();
+  assert.match(next.cliTurnContext, /active goal/);
+  assert.doesNotMatch(next.cliTurnContext, /do not resume/i);
+  delete f.execution.captured.turnIntent;
+  todos.pop();
+  delete f.chat.activeGoal.achieved;
+  assert.doesNotMatch((await f.prepare()).cliTurnContext, /do not resume/i);
+  delete f.chat.activeGoal;
+  f.command.provenance = { version: 1, actor: 'system', source: 'factory', kind: 'delegation_result' };
+  assert.doesNotMatch((await f.prepare()).cliTurnContext, /do not resume/i);
 });
 
 test('CLI surface/goal context stays out of the stable system prefix and accepted thinking cannot change in queue', async () => {

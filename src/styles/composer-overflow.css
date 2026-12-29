@@ -235,7 +235,7 @@
   content: 'On';
   border-color: color-mix(in srgb, var(--mn-accent) 35%, var(--mn-border));
   background: color-mix(in srgb, var(--mn-accent) 12%, var(--mn-bg));
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .composer-overflow-page--settings .thinking-toggle-btn[aria-pressed='false'][data-inherit='true']::before {
@@ -266,7 +266,7 @@
 
 .composer-overflow-page--settings .thinking-toggle-btn[aria-pressed='true'] .thinking-toggle-icon {
   background: color-mix(in srgb, var(--mn-accent) 18%, transparent);
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .composer-overflow-page--settings .thinking-toggle-btn[aria-pressed='false'] .thinking-toggle-icon {

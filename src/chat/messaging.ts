@@ -1,4 +1,4 @@
-import { showToast } from '../ui/toast';
+import { notify, showToast } from '../ui/toast';
 import { chatReadOnlyReason } from '../state/chat-relationships';
 import { isChatWorktreeSetupPending } from '../state/chat-worktree';
 import type { Attachment } from '../attachments/types';
@@ -15,7 +15,7 @@ import { handleFollowupCommand } from './followup/command';
 import { handleGoalCommand } from './goal/command';
 import { handleLoopCommand } from './loop/command';
 import { parseCompactSlashInput } from './context/parse-compact-command';
-import { isChatTurnInProgress } from './chat-turn-guard';
+import { isChatTurnInProgress, isComposerTurnInProgress } from './chat-turn-guard';
 import { buildHistoryUserContent, persistableUserImages } from './build-api-messages';
 import { attachMentionedIssues } from './issue-mention-context';
 import {
@@ -214,7 +214,7 @@ export async function sendMessageWithTools(
   const fluidCount = fluidStagedCount(chat.id);
   const firstSend = Boolean((text || attachments.length || fluidCount) && !chat.history.length && chat.historyLoaded !== false &&
     !getFirstMessageSubmission(chat) && !chat.agentPendingCommand &&
-    !chatReadOnlyReason(chat) && !isChatTurnInProgress(chat.id) && !isChatWorktreeSetupPending(chat.id) &&
+    !chatReadOnlyReason(chat) && !isComposerTurnInProgress(chat) && !isChatWorktreeSetupPending(chat.id) &&
     !attachments.some(attachment => attachment.pendingRead || attachment.kind === 'error') && !isPluginSlashCommand(text) &&
     !/^\/(?:goal|loop|followup|compact|clear)(?:\s|$)/i.test(text));
   const submissionId = firstSend ? randomUUID() : undefined;
@@ -294,6 +294,7 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
   const attachments = await resolveWorkspaceReferences(attachmentsAtSend, chat);
   if (!rawTextEarly && !attachments.length && !fluidAtSend) return;
   let pendingDraft = draftSubmission;
+  let steeringLead = false;
   try {
     if (attachments.some(attachment => attachment.pendingRead || attachment.kind === 'error')) throw new Error('Could not read attached files. Fix or remove them before sending.');
     const previousPin = chat.pinnedSkill;
@@ -302,7 +303,8 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
       parseSlash: !managedGoal, attachIssueMentions: !composer?.issue,
     });
     const hasTurnContext = context.intent.skill || context.intent.context || context.intent.issue || context.intent.goalDriven;
-    const action = isChatTurnInProgress(chat.id) && composer?.followupDelivery !== 'queue' && !hasTurnContext ? 'steer' : 'send';
+    const action = isComposerTurnInProgress(chat) && composer?.followupDelivery !== 'queue' && !hasTurnContext ? 'steer' : 'send';
+    steeringLead = action === 'steer' && Boolean(chat.lead);
     if (!pendingDraft && getActiveChat().id === chat.id && input.value.trim() === rawTextEarly) pendingDraft = beginComposerSubmissionDraft(chat, input);
     // Render and upload each clip's frames; a failure keeps the clip and the draft.
     const fluid = fluidAtSend ? (await freezeFluidForSend(chat.id)).slice(0, fluidAtSend) : [];
@@ -310,6 +312,7 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
     // Whoever sends from further up wants to see their message and the reply.
     if (getActiveChat().id === chat.id && !isChatTurnInProgress(chat.id)) scrollChatToBottom(true);
     await sendManagedChatAction(chat.id, action, { text: withComposerChatReferences(context.text, attachments),
+      recoverLeadSteer: !hasTurnContext && composer?.followupDelivery !== 'queue',
       ...(action === 'send' ? { composerSubmissionId: getFirstMessageSubmission(chat)?.id, intent: context.intent } : {}),
       ...(action === 'send' && composer?.followupDelivery === 'queue' ? { mode: 'queue' } : {}),
       ...(fluid.length ? { fluid } : {}),
@@ -335,7 +338,21 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
       clearComposerDraftOnChat(chat);
       scheduleSaveSessions({ chatId: chat.id });
     }
-  } catch (error) { setStatus('err', error instanceof Error ? error.message : String(error)); }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!steeringLead) { setStatus('err', message); return; }
+    pendingDraft?.restore();
+    const epoch = getAttachmentEpoch();
+    notify({ tone: 'error', title: 'Could not confirm steering', message, durationMs: null, dedupeKey: randomUUID(),
+      actions: [{ label: 'Retry', run: handle => {
+        if (sessionState?.activeId !== chat.id || input.value.trim() !== rawTextEarly ||
+            epoch !== getAttachmentEpoch() || fluidAtSend !== fluidStagedCount(chat.id)) {
+          throw new Error('The draft changed. Check the composer before sending.');
+        }
+        handle.dismiss();
+        return sendMessageWithTools(composer);
+      } }] });
+  }
   finally { pendingDraft?.restore(); }
 }
 

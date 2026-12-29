@@ -496,6 +496,6 @@ html.is-electron-shell .graphite-thread-header__actions {
 }
 
 .graphite-goal-card__actions > button:last-child {
-  background: var(--mn-graphite-button, var(--mn-accent));
-  color: var(--mn-graphite-button-text, var(--mn-fg-on-accent));
+  background: var(--mn-accent);
+  color: var(--mn-fg-on-accent);
 }

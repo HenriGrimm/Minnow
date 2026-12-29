@@ -10,6 +10,7 @@ import { createChatToolReads } from './tool-reads.js';
 import { readWatchedImage } from './lead-image-read.js';
 import { handleWatchedQuestion, watchedQuestions } from './lead-questions.js';
 import { CHAT_WAIT_TIMEOUT_MS } from '../tools/chat-catalog.js';
+import { pauseChatWait } from './chat-wait.js';
 import { ordinaryChatConsentHash, ORDINARY_CONSENT_MS } from './ordinary-consent.js';
 import { hashChatPayload } from './repository.js';
 
@@ -66,15 +67,6 @@ function text(value, maximum, optional = false) {
   if (typeof value !== 'string' || !value.trim() || value.length > maximum || /[\u0000\u0008\u000b\u000c\u007f]/.test(value)) fail('A bounded conversation string is required');
   return value;
 }
-function pause(ms, signal) {
-  signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(done, ms);
-    function done() { signal?.removeEventListener('abort', abort); resolve(); }
-    function abort() { clearTimeout(timer); signal?.removeEventListener('abort', abort); reject(signal.reason); }
-    signal?.addEventListener('abort', abort, { once: true });
-  });
-}
 
 /** Every entry point takes branded runtime authority, never model-supplied authorship. */
 export function createChatTools({ repository, context, service, requests, validateCaller, capabilitiesContext,
@@ -127,7 +119,7 @@ export function createChatTools({ repository, context, service, requests, valida
     }
   }
   const tools = {
-    async execute(name, args = {}, { caller, toolCallId, signal, approvalGranted = false, watchedOnly = false, requestOrdinaryConfirmation, settleOrdinaryCreation } = {}) {
+    async execute(name, args = {}, { caller, toolCallId, signal, waitSteer, approvalGranted = false, watchedOnly = false, requestOrdinaryConfirmation, settleOrdinaryCreation } = {}) {
       if (!AGENT_CHAT_TOOL_IDS.includes(name) && name !== 'chat_answer') fail('Unknown conversation tool');
       active(caller, signal);
       const state = feature();
@@ -167,9 +159,10 @@ export function createChatTools({ repository, context, service, requests, valida
         if (!description) return undefined;
         return confirm(description.action, description.preview, description.preview.mode === 'steer' ? 'Steer another chat?' : title);
       };
+      const steer = source.chat.lead && name === 'chat_wait' ? waitSteer : undefined;
       if (['chat_read', 'chat_send', 'chat_wait', 'chat_stop', 'chat_answer'].includes(name) && sharing?.owns(source, args.chat_id)) {
         if (name === 'chat_wait') integer('timeout_ms', args.timeout_ms, CHAT_WAIT_TIMEOUT_MS.default, CHAT_WAIT_TIMEOUT_MS.minimum, CHAT_WAIT_TIMEOUT_MS.maximum);
-        return sharing.execute(name, args, { caller, source, toolCallId, signal, confirm, active });
+        return sharing.execute(name, args, { caller, source, toolCallId, signal, steer, confirm, active });
       }
       if (name === 'chat_create') {
         if ((args.provider_id === undefined) !== (args.model_id === undefined)) fail('Specify both provider_id and model_id');
@@ -313,7 +306,8 @@ export function createChatTools({ repository, context, service, requests, valida
         const grant = service.leadAuthority?.(caller, source, target);
         const pending = grant && activity.pendingRequestCount ? watchedQuestions(repository, caller, source, target, grant) : [];
         return { chat_id: target.chat.id, title: String(target.chat.name ?? '').slice(0, 240), link: link(target.chat.id), ...activity,
-          ...(pending.length ? { pending_questions: pending } : {}),
+          ...(pending.length ? { pending_questions: pending } : grant && activity.pendingRequestCount
+            ? { human_only: 'No routable assignment question. Do not answer, relay or repeat these requests.' } : {}),
           ...worktreeStatus(target.chat),
           ...(view === 'messages' ? reads.messages(target.chat.id, after, limit, service.leadAuthority?.(caller, source, target)
             ? { leadId: caller.chatId, root: target.chat.worktreeRoot || target.chat.workspacePath } : undefined) : {}) };
@@ -384,8 +378,12 @@ export function createChatTools({ repository, context, service, requests, valida
             if (['failed', 'cancelled', 'settled'].includes(record.state)) {
               return { chat_id: chatId, command_id: reportCommandId, state: record.state, link: link(chatId), ...worktreeStatus(target.chat) };
             }
+            if (steer?.aborted) {
+              active(caller, signal);
+              return { chat_id: chatId, command_id: reportCommandId, state: 'interrupted', reason: 'steer', status: record.state, link: link(chatId) };
+            }
             if (now() >= deadline) return { chat_id: chatId, command_id: reportCommandId, state: 'timed_out', status: record.state, link: link(chatId), ...worktreeStatus(target.chat) };
-            await pause(Math.min(250, Math.max(1, deadline - now())), signal);
+            await pauseChatWait(Math.min(250, Math.max(1, deadline - now())), signal, steer);
             const currentSource = await context.resolveTarget(caller.chatId);
             assertChatToolAllowed(caller.policy, name, args, { currentPolicy: currentSource.policy, approvalGranted });
             target = await targetFor(caller, currentSource, chatId, 'read', true);
@@ -433,8 +431,9 @@ export function createChatTools({ repository, context, service, requests, valida
           if (activity.requests.length || ['waiting_for_input', 'waiting_for_approval', 'waiting_for_host', 'recovery_required'].includes(current.status)) return {
             chat_id: chatId, execution_id: selected.executionId, state: current.status === 'waiting_for_host' ? 'waiting_for_capability' : 'blocked',
             status: current.status, requests: activity.requests, link: link(chatId) };
+          if (steer?.aborted) return { chat_id: chatId, execution_id: selected.executionId, state: 'interrupted', reason: 'steer', status: current.status, link: link(chatId) };
           if (now() >= deadline) return { chat_id: chatId, execution_id: selected.executionId, state: 'timed_out', status: current.status, link: link(chatId) };
-          await pause(Math.min(250, Math.max(1, deadline - now())), signal);
+          await pauseChatWait(Math.min(250, Math.max(1, deadline - now())), signal, steer);
         }
       } finally { await release?.(); }
     },
@@ -458,7 +457,7 @@ export function installChatTools(runtime, options = {}) {
     try {
       const { caller } = await runtime.context.executionCaller(execution.executionId);
       const result = await tools.execute(name, args, { caller, toolCallId: toolContext?.toolCallId, signal,
-        approvalGranted: toolContext?.approvalGranted === true, requestOrdinaryConfirmation: toolContext?.requestOrdinaryConfirmation,
+        waitSteer: toolContext?.waitSteer, approvalGranted: toolContext?.approvalGranted === true, requestOrdinaryConfirmation: toolContext?.requestOrdinaryConfirmation,
         settleOrdinaryCreation: toolContext?.settleOrdinaryCreation });
       if (name === 'chat_read' && result.attachments) {
         const { attachments, ...metadata } = result;

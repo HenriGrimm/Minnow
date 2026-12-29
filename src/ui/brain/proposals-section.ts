@@ -43,6 +43,9 @@ export async function renderProposalsSection(): Promise<void> {
   }
 
   await mountMemoryProposalsPanel(root, setProposalsStatus, {
+    onCount: (total) => {
+      root.classList.toggle('is-empty', total === 0);
+    },
     renderEmpty: (mount) => {
       renderBrainEmptyState(mount, {
         icon: 'inbox',

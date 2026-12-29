@@ -36,6 +36,7 @@ const PLAN_SCOPED_WRITE_TOOLS = new Set([
 const PLAN_BLOCKED_WRITE_TOOLS = new Set([
   'action_run', 'action_cancel', 'action_command', 'release_manage', 'release_asset',
   'automation_create', 'automation_update', 'automation_run', 'automation_delete',
+  'provider_add', 'provider_update', 'provider_remove', 'model_download', 'model_configure', 'model_start', 'model_stop',
   'plugin_manage',
   'apply_patch',
   'delete_path',

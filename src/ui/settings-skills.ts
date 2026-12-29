@@ -41,7 +41,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 function sourceBadgeLabel(source: SkillSource): string {
-  return source === 'user' ? 'Custom' : 'Built-In';
+  return source === 'user' ? 'Custom' : 'Built-in';
 }
 
 // ── Editor ───────────────────────────────────────────────────────────────────

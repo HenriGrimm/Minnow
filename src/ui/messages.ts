@@ -374,11 +374,13 @@ export function compactLocalChatWork(chat: Chat, area: HTMLElement): void {
 
 /** Show accepted input immediately without changing the runner's saved history. */
 function syncPendingUserMessages(chat: Chat, host: HTMLElement, messages: QueuedComposerMessage[]): void {
-  const ids = new Set(messages.map(item => item.id));
+  // A steer that missed the last boundary keeps its command ID when
+  // requeued as a normal send. Replace its status as well as its bubble.
+  const kinds = new Map(messages.map(item => [item.id, item.kind ?? 'send']));
   const mountedIds = new Set<string>();
   for (const row of host.querySelectorAll<HTMLElement>('.msg--sending')) {
     const id = row.dataset.pendingCommandId ?? '';
-    if (ids.has(id)) mountedIds.add(id);
+    if (kinds.get(id) === (row.dataset.pendingKind ?? 'send')) mountedIds.add(id);
     else row.remove();
   }
   const statusRow = transcriptRow(host, '.msg--sending-status');
@@ -390,12 +392,14 @@ function syncPendingUserMessages(chat: Chat, host: HTMLElement, messages: Queued
       const row = isLeadUpdateMessage(message) ? createLeadUpdateMessage(chat, message, -1) : createAttributedAgentMessage(chat, message, -1);
       row.removeAttribute('data-history-index');
       row.classList.add('msg--sending'); row.dataset.pendingCommandId = pending.id;
+      row.dataset.pendingKind = pending.kind ?? 'send';
       host.insertBefore(row, statusRow);
       continue;
     }
     const wrap = document.createElement('div');
     wrap.className = 'msg user msg--sending';
     wrap.dataset.pendingCommandId = pending.id;
+    wrap.dataset.pendingKind = pending.kind ?? 'send';
     if (pending.kind !== 'steer') wrap.setAttribute('aria-busy', 'true');
     const label = document.createElement('div');
     label.className = 'msg-label';
@@ -404,6 +408,13 @@ function syncPendingUserMessages(chat: Chat, host: HTMLElement, messages: Queued
     bubble.className = 'msg-bubble';
     renderUserMessageBubble(bubble, pending.text, { persistedImages: pending.images, fluid: pending.fluid, issue: pending.issue, codeMap: pending.codeMap });
     wrap.append(label, bubble);
+    if (chat.lead && pending.kind === 'steer' && pending.provenance?.actor === 'human') {
+      const status = document.createElement('span');
+      status.className = 'msg-steer-status';
+      status.setAttribute('role', 'status');
+      status.textContent = 'Waiting to steer…';
+      wrap.append(status);
+    }
     host.insertBefore(wrap, statusRow);
   }
 }

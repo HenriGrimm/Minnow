@@ -233,6 +233,34 @@ describe('maybeContinueGoalAfterTurn', () => {
     assert.deepEqual(sent, []);
   });
 
+  test('ordinary managed turns before and after reload leave achievement and its reviews intact', async () => {
+    const chat = managed();
+    chat.history.push({ role: 'user', content: CONDITION });
+    let evaluations = 0;
+    let continuations = 0;
+    setGoalEvalAgentImplForTests(async () => { evaluations++; return verdict(complete); });
+    await maybeContinueGoalAfterTurn(chat);
+    const saved = JSON.parse(JSON.stringify(managedChatPresentationForWire(chat))).activeGoal;
+    assert.equal(saved.achieved, true);
+    for (const id of ['follow-up', 'reloaded']) {
+      if (id === 'reloaded') {
+        resetManagedGoalExecutionsForTests();
+        chat.activeGoal = ensureActiveGoal(saved);
+      }
+      for (const status of ['running', 'completed'] as const) {
+        chat.agentExecution = { executionId: id, status };
+        noteManagedGoalExecution(chat, chat.agentExecution, async () => { continuations++; });
+      }
+      await maybeContinueGoalAfterTurn(chat);
+      assert.deepEqual(chat.activeGoal, saved);
+    }
+    assert.equal(evaluations, 2);
+    assert.equal(continuations, 0);
+    assert.deepEqual(sent, []);
+    setActiveGoal(chat, 'New goal');
+    assert.equal(shouldEvaluateGoalAfterTurn(chat, true), true);
+  });
+
   test('the legacy Loquat verdict continues with the open work and never writes an achievement marker', async () => {
     const chat = seedChat(4);
     chat.activeGoal!.conditionText = 'Finish the fully working UI and UX design system';

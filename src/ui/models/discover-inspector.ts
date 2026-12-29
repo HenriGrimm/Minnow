@@ -35,6 +35,14 @@ const compactFitLabels: Record<string, string> = {
   'Exceeds memory budget': 'Over budget',
 };
 
+/** Node reports every network failure as "fetch failed"; say what that means here. */
+function downloadsError(err: unknown): string {
+  if (!(err instanceof Error)) return 'Could not find repository downloads.';
+  return /^fetch failed$/i.test(err.message)
+    ? 'Could not reach Hugging Face. Check your connection, then try again.'
+    : err.message;
+}
+
 export function createDiscoverInspector(
   host: HTMLElement,
   environment: () => { hardware: HardwareSnapshot | null; context: number },
@@ -104,14 +112,15 @@ export function createDiscoverInspector(
     if (error) {
       const message = el('p', 'discover-error discover-file-status', error);
       message.setAttribute('role', 'alert');
-      host.append(
-        message,
+      const actions = el('div', 'discover-error-actions');
+      actions.append(
         textButton('Try again', () => void select(model, true)),
         textButton(
           'Hugging Face settings',
           () => void import('../models-page').then((m) => m.openModels('settings')),
         ),
       );
+      host.append(message, actions);
       return;
     }
     if (model.format === 'gguf' && !files.length) {
@@ -309,7 +318,7 @@ export function createDiscoverInspector(
         if (!ggufFacts) void loadHeaderFacts(model, request);
       }
     } catch (err) {
-      if (!request.signal.aborted) error = err instanceof Error ? err.message : 'Could not find repository downloads.';
+      if (!request.signal.aborted) error = downloadsError(err);
     } finally {
       if (!request.signal.aborted) {
         loading = false;

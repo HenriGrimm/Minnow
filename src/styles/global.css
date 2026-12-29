@@ -9,6 +9,12 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
+/* Controls take the interface font; browsers give them the system one. Zero
+   specificity, so any component rule still wins. */
+:where(button, input, select, textarea, optgroup) {
+  font-family: inherit;
+}
+
 html, body {
   /* dvh tracks mobile browser chrome; % alone leaves gaps under the URL bar */
   height: 100%;

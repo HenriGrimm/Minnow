@@ -31,6 +31,8 @@ export function createUpdateCenter() {
     cliInstalling: [] as AgentCliKind[],
     operations: new Map<ComponentKind, { state: 'running' | 'done' | 'error'; message: string }>(),
   };
+  /** Components Update all has not reached yet. They install one at a time. */
+  const waiting = new Set<ComponentKind>();
   let lastAttempt = 0;
   let checkWork: Promise<void> | undefined;
   let stop: (() => void) | undefined;
@@ -115,7 +117,7 @@ export function createUpdateCenter() {
   }
 
   async function updateComponent(kind: ComponentKind) {
-    if (state.restarting || installing(kind)) return;
+    if (state.restarting || installing(kind) || waiting.has(kind)) return;
     const engine = ENGINE_UPDATE_KINDS.has(kind);
     const item = component(kind);
     if (!item || item.state === 'current' || (engine && item.state !== 'available') || state.restricted) return;
@@ -145,6 +147,26 @@ export function createUpdateCenter() {
       state.operations.set(kind, { state: 'error', message: error instanceof Error ? error.message : 'Update failed. Try again.' });
     }
     publish();
+  }
+
+  /** Engines and CLIs with an update to install now. Minnow itself updates on restart. */
+  function updatableComponents(): ComponentKind[] {
+    if (state.restricted) return [];
+    return [...(state.engineCheck?.engines ?? []), ...cliItemsInUse()]
+      .filter(row => row.state === 'available' && !installing(row.kind) && !waiting.has(row.kind))
+      .map(row => row.kind);
+  }
+
+  /** Two package managers writing at once can fail, so these run in turn; one failure does not stop the rest. */
+  async function updateAll() {
+    if (state.restarting || waiting.size) return;
+    const kinds = updatableComponents();
+    for (const kind of kinds) waiting.add(kind);
+    publish();
+    for (const kind of kinds) {
+      waiting.delete(kind);
+      await updateComponent(kind);
+    }
   }
 
   function subscribe(listener: () => void) {
@@ -188,11 +210,11 @@ export function createUpdateCenter() {
   }
 
   function isInstalling() {
-    return state.cliInstalling.length > 0 || Boolean(state.engineCheck?.installing?.length)
+    return waiting.size > 0 || state.cliInstalling.length > 0 || Boolean(state.engineCheck?.installing?.length)
       || Array.from(state.operations.values()).some(operation => operation.state === 'running');
   }
 
-  return { state, subscribe, check, checkComponents, restart, updateComponent, installing, pendingUpdates, cliItemsInUse, isInstalling };
+  return { state, subscribe, check, checkComponents, restart, updateComponent, updateAll, updatableComponents, waiting: (kind: ComponentKind) => waiting.has(kind), installing, pendingUpdates, cliItemsInUse, isInstalling };
 }
 
 export const updateCenter = createUpdateCenter();

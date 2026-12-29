@@ -114,6 +114,19 @@ describe('command palette', () => {
     );
   }
 
+  test('a command can bring its own icon instead of the category one', () => {
+    const doc = installDom();
+    registerCommandSource('s', () => [
+      cmd('brain', 'Go to Brain', 'Apps', { icon: 'appBrain' }),
+      cmd('switch', 'Switch project', 'Workspace'),
+    ]);
+    openCommandPalette();
+    const icons = [...doc.querySelectorAll('.mn-palette__row .mn-palette__icon')].map((node) => node.className);
+    assert.equal(icons.length, 2);
+    assert.match(icons[0], /fi-rr-brain-circuit/);
+    assert.match(icons[1], /fi-rr-folder/);
+  });
+
   test('categories filter recent chats and preserve the query when switching', () => {
     const doc = installDom();
     registerCommandSource('s', () => [

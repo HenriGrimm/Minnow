@@ -509,6 +509,7 @@ export async function initApp(): Promise<void> {
   markChromeReady();
   if (hasChatSurface && !isPairedDevice()) {
     void import('./notifications/subscription-sign-out').then(({ startSubscriptionSignOutPoll }) => startSubscriptionSignOutPoll());
+    void import('./ui/linked-chats').then(({ startLinkedChats }) => startLinkedChats());
   }
   if (hasComposerSurface) void refreshSkillCatalog();
   window.addEventListener('minnow-host-reconnected', () => { void fetchModels(); });

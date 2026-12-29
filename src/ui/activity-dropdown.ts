@@ -36,7 +36,7 @@ function rowHtml(item: ActivityItem, open: boolean): string {
   const unread = item.unread && !activityNeedsAttention(item) ? '<span class="activity-unread" aria-label="Unseen update"></span>' : '';
   const started = item.notifications.at(-1)?.kind.endsWith('_started');
   const label = item.status === 'question' ? item.requestKind === 'approval' || live?.status === 'pending_approval' ? 'Needs approval' : 'Waiting for your input' : item.status === 'failed' ? 'Failed' : item.status === 'blocked' ? 'Needs review' : item.status === 'stopped' ? 'Stopped' : item.status === 'completed' ? started ? 'Started' : 'Completed' : item.detail;
-  const statusLine = item.detail && item.status !== 'running' && item.status !== 'question' ? `${label} · ${item.detail}` : label;
+  const statusLine = item.detail && item.detail !== label && item.status !== 'running' && item.status !== 'question' ? `${label} · ${item.detail}` : label;
   const primary = item.status === 'question' ? action('Reply / review', 'open', item.id, true) : '';
   const meta = live ? `${escapeHtml(live.modelDisplay)}${live.contextPercent == null ? '' : ` · ${live.contextIsEstimate ? '~' : ''}${Math.round(live.contextPercent)}% context`}` : escapeHtml(item.source);
   const children = item.children.map((child) => `<li><button type="button" data-action="child" data-item-id="${id}" data-run-id="${escapeHtml(child.runId ?? '')}">${iconHtml('appAgentActivity', { size: 14 })}<span>${escapeHtml(child.label)}<small>${escapeHtml(formatAgentActivityStatusLine(child))}${child.toolTurns == null ? '' : ` · ${escapeHtml(formatAgentActivityToolRounds(child))}`}</small></span></button></li>`).join('');
@@ -100,7 +100,8 @@ export function createActivityDropdown(panel: HTMLElement, actions: ActivityDrop
     });
     mute.innerHTML = `${iconHtml(prefs.muted ? 'bellOff' : 'bell', { size: 14 })}<span>${prefs.muted ? 'Alerts muted' : 'Mute alerts'}</span>`;
     mute.setAttribute('aria-pressed', String(prefs.muted));
-    const summaryText = `${feed.attention.length ? `${feed.attention.length} need you · ` : ''}${getRunningAgentCount(feed)} agents working · ${label || 'This workspace'}`;
+    const running = getRunningAgentCount(feed);
+    const summaryText = `${feed.attention.length ? `${feed.attention.length} need${feed.attention.length === 1 ? 's' : ''} you · ` : ''}${running} agent${running === 1 ? '' : 's'} working · ${label || 'This workspace'}`;
     if (summary.textContent !== summaryText) summary.textContent = summaryText;
     const elsewhere = feed.elsewhere ?? { attention: 0, running: 0 };
     const elsewhereCount = elsewhere.attention + elsewhere.running;

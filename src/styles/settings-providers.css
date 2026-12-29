@@ -16,16 +16,6 @@
 .settings-providers-toolbar .settings-section-lead { margin: 0; }
 .settings-providers-toolbar > button { flex-shrink: 0; }
 .settings-providers :is(.settings-action-btn, .settings-inline-btn) { min-height: 44px; }
-.settings-providers .settings-action-btn--primary {
-  background: var(--mn-fg);
-  border-color: var(--mn-fg);
-  color: var(--mn-bg);
-}
-.settings-providers .settings-action-btn--primary:hover:not(:disabled) {
-  background: var(--mn-fg);
-  border-color: var(--mn-fg);
-  color: var(--mn-bg);
-}
 .settings-providers-list { display: flex; flex-direction: column; gap: 2px; }
 .settings-providers-row {
   --provider-row-height: 78px;

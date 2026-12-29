@@ -211,8 +211,8 @@ html:not(.mn-mobile-app) .mn-toast-stack[data-side='start'] {
 }
 .mn-toast__action--primary {
   border-color: transparent;
-  background: var(--mn-graphite-button);
-  color: var(--mn-graphite-button-text);
+  background: var(--mn-accent);
+  color: var(--mn-fg-on-accent);
 }
 .mn-toast__action--danger {
   border-color: transparent;
@@ -303,9 +303,8 @@ html:not(.mn-mobile-app) .mn-toast-stack[data-side='start'] {
     color: var(--mn-fg);
   }
   .mn-toast__action--primary:not(:disabled):hover {
-    background: var(--mn-graphite-button);
-    color: var(--mn-graphite-button-text);
-    opacity: 0.9;
+    background: var(--mn-accent-hover);
+    color: var(--mn-fg-on-accent);
   }
   .mn-toast__action--danger:not(:disabled):hover {
     background: color-mix(in srgb, var(--mn-danger) 24%, transparent);

@@ -145,7 +145,7 @@
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   background: var(--mn-accent-soft);
   border: 1px solid var(--mn-accent-border);
 }
@@ -283,7 +283,7 @@
   padding: 0;
   border: none;
   background: none;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   font-size: 12px;
   cursor: pointer;
   text-decoration: underline;
@@ -584,6 +584,8 @@
   gap: 4px;
   padding-inline-end: 10px;
 }
+
+.welcome-page__recents-actions:empty { display: none; }
 
 .welcome-page__recents-actions:has(.welcome-page__recents-move) {
   grid-template-columns: repeat(4, var(--workspace-action-size));

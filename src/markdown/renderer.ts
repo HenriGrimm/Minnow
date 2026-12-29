@@ -30,6 +30,11 @@ const marked = new Marked({
   gfm: true,
   breaks: false,
   renderer: {
+    code(token) {
+      // Marked appends a newline even to a single command. Preserve only source newlines.
+      const html = Renderer.prototype.code.call(this, token);
+      return token.text.endsWith('\n') ? html : html.replace('\n</code>', '</code>');
+    },
     link(token) {
       const href = normalizeMarkedFileHref(token.href);
       return href === token.href ? false : Renderer.prototype.link.call(this, { ...token, href });
@@ -174,14 +179,59 @@ export interface AssistantBubbleOptions {
   modeId?: string;
 }
 
-/** Apply data-lang attributes on `<pre>` from fenced code class names. */
-function applyDataLangAttributes(root: ParentNode): void {
+function codeCopyButton(code: HTMLElement): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'md-code-copy';
+  const icon = document.createElement('i');
+  icon.setAttribute('aria-hidden', 'true');
+  const label = document.createElement('span');
+  label.setAttribute('aria-live', 'polite');
+  button.append(icon, label);
+
+  function show(message: 'Copy' | 'Copied' | 'Copy failed'): void {
+    label.textContent = message;
+    const glyph = message === 'Copied' ? 'check' : message === 'Copy failed' ? 'cross-small' : 'copy';
+    icon.className = 'fi fi-rr-' + glyph;
+    button.classList.toggle('is-copied', message === 'Copied');
+    button.classList.toggle('is-failed', message === 'Copy failed');
+  }
+
+  show('Copy');
+  let reset: number | undefined;
+  button.addEventListener('click', async (event) => {
+    event.stopPropagation();
+    if (button.getAttribute('aria-busy') === 'true') return;
+    window.clearTimeout(reset);
+    button.setAttribute('aria-busy', 'true');
+    show('Copy');
+    try {
+      await window.navigator.clipboard.writeText(code.textContent ?? '');
+      show('Copied');
+    } catch {
+      show('Copy failed');
+    } finally {
+      button.removeAttribute('aria-busy');
+      reset = window.setTimeout(() => show('Copy'), 2000);
+    }
+  });
+  return button;
+}
+
+/** Keep the pre itself stable for the incremental renderer's token bookkeeping. */
+function decorateCodeBlocks(root: ParentNode, bubble: HTMLElement): void {
+  const chat = bubble.classList.contains('msg-bubble');
   root.querySelectorAll('pre').forEach((pre) => {
     const code = pre.querySelector('code');
     if (!code) return;
     const m = /\blanguage-([\w-]+)\b/.exec(code.className || '');
     if (m) pre.setAttribute('data-lang', m[1]);
     else pre.removeAttribute('data-lang');
+    if (chat && code.parentElement === pre) {
+      pre.classList.add('md-code-block');
+      code.tabIndex = 0;
+      pre.prepend(codeCopyButton(code));
+    }
   });
 }
 
@@ -268,7 +318,7 @@ function renderFull(
   authenticateScreenshotImages(template.content, bubble);
   wrapMarkdownTables(template.content);
   bubble.replaceChildren(template.content);
-  applyDataLangAttributes(bubble);
+  decorateCodeBlocks(bubble, bubble);
   highlightCodeBlocks(bubble);
   decorateRenderedMarkdown(bubble);
 
@@ -362,7 +412,7 @@ function renderIncremental(
     state.signatures.push(fnv1a32(token.raw ?? ''));
   }
 
-  applyDataLangAttributes(fragment);
+  decorateCodeBlocks(fragment, bubble);
   highlightCodeBlocks(fragment, {
     skipUnterminatedFinalFence: true,
     finalToken: tokens[tokens.length - 1] ?? null,
@@ -469,7 +519,7 @@ export function renderMarkdownSourceBlocks(
   }
 
   bubble.replaceChildren(fragment);
-  applyDataLangAttributes(bubble);
+  decorateCodeBlocks(bubble, bubble);
   highlightCodeBlocks(bubble);
   decorateRenderedMarkdown(bubble);
   resetIncrementalState(bubble);

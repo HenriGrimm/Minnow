@@ -108,7 +108,7 @@
 
 /* ── The running line ── */
 .chat-run-line { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.chat-run-line__mark { position: relative; flex: none; width: 15px; height: 15px; margin-bottom: 1px; color: var(--mn-accent); }
+.chat-run-line__mark { position: relative; flex: none; width: 15px; height: 15px; margin-bottom: 1px; color: var(--mn-accent-text); }
 .chat-run-line__cell { position: absolute; left: 0; top: 0; width: 3px; height: 3px; }
 .chat-run-line__pixel { position: absolute; left: 0; top: 0; width: 2.5px; height: 2.5px; background: currentColor; }
 .chat-run-line__words { position: relative; display: block; min-width: 0; height: 24px; line-height: 24px; white-space: nowrap; color: var(--mn-fg); }

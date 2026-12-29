@@ -10,6 +10,7 @@ The Lead manages issues, reviews repository changes and assigns implementation t
 
 ## Follow the work
 
+- **Threads** in the side panel lists every chat the Lead started, grouped into **Waiting on you**, **Working** and **Idle**. Each row shows the latest message, when it was sent and any linked pull request. The number on the tab is how many wait for you. Select a row to open that chat, at its question if it has one. **Search threads** also finds pull request numbers. The panel opens beside a Lead the first time; after that, use **Threads** at the top of the Lead chat to bring it back.
 - Chats the Lead starts are ordinary chats in the chat list, marked with the Lead icon. Open one to read or continue it; **Back to Lead** at the top returns to the Lead.
 - The Lead starts each editing task in its own worktree, even when only one chat is working. Checks, reviews and merges that need no separate edits run in Local. “Check and fix” gets a worktree because it may change files.
 - When a chat finishes, fails, stops or asks a question, the Lead gets a short update and replies with what happened. The update shows in the Lead transcript as a line per chat, such as “↳ Fix login · finished”. Select the title to open that chat.
@@ -41,7 +42,7 @@ You can also answer directly in the original chat or from **Needs you**. Only th
 
 ## Choose the Lead
 
-Right-click any chat and choose **Make main lead**. It takes over the role and the chats the previous Lead started; the previous Lead becomes an ordinary chat and keeps its history. One Lead can also cover several computers: see [Use several computers](../extend/computers.md#use-one-lead-for-all-your-computers).
+Right-click any chat and choose **Make main lead**. It takes over the role and the chats the previous Lead started; the previous Lead becomes an ordinary chat and keeps its history. To use a chat from another app as the Lead, [import it](import-chats.md) first. One Lead can also cover several computers: see [Use several computers](../extend/computers.md#use-one-lead-for-all-your-computers).
 
 ## Stop using the Lead
 

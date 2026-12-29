@@ -317,6 +317,7 @@ footer.mn-onboarding__footer:not([data-shown]) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  margin-bottom: 20px;
 }
 
 .mn-onboarding-wallpaper-chip {
@@ -367,11 +368,16 @@ footer.mn-onboarding__footer:not([data-shown]) {
     );
 }
 
-.mn-onboarding-wallpaper-chip.is-selected {
-  font-weight: 600;
-}
 
 /* ── Form fields ── */
+
+.mn-onboarding-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--mn-fg, var(--text));
+  font-size: 13px;
+  font-weight: 500;
+}
 
 .mn-onboarding-field {
   width: 100%;
@@ -397,11 +403,10 @@ footer.mn-onboarding__footer:not([data-shown]) {
 
 .mn-onboarding-status {
   display: inline-block;
-  font: 600 11px/1 var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 4px 8px;
-  border-radius: 4px;
+  font: 500 12.5px/1.4 var(--font-ui);
+  overflow-wrap: anywhere;
+  padding: 5px 10px;
+  border-radius: var(--mn-radius-sm);
   border: 1px solid var(--mn-border, var(--border));
 }
 
@@ -418,6 +423,8 @@ footer.mn-onboarding__footer:not([data-shown]) {
 }
 
 .mn-onboarding-status--pending {
+  padding-inline: 0;
+  border-color: transparent;
   color: var(--mn-fg-muted, var(--text-muted));
 }
 
@@ -623,3 +630,5 @@ html.app-ready .mn-onboarding { animation: mn-onboarding-reveal 240ms cubic-bezi
   color: var(--mn-success-ink, var(--mn-success, var(--success)));
   border-color: color-mix(in oklch, var(--mn-success, var(--success)) 30%, var(--mn-border, var(--border)));
 }
+
+.mn-onboarding .model-select-trigger { padding-inline-start: 12px; }

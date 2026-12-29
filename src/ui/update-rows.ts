@@ -21,6 +21,20 @@ export function updateButton(label: string, onClick: () => void, primary = false
   return button;
 }
 
+/** Offered once two or more engines or CLIs can update; each row keeps its own button. */
+export function createUpdateAllButton(center: UpdateCenter) {
+  const button = updateButton('Update all', () => { void center.updateAll(); }, true);
+  return {
+    button,
+    render() {
+      const count = center.updatableComponents().length;
+      button.hidden = count < 2;
+      button.disabled = center.state.restarting;
+      button.setAttribute('aria-label', `Update all ${count} engines and CLIs`);
+    },
+  };
+}
+
 function createRow(title: string, logo: string | HTMLElement) {
   const root = el('article', 'updates-row');
   const header = el('div', 'updates-row__header');
@@ -181,17 +195,18 @@ export function createUpdateRows(center: UpdateCenter, surface: 'settings' | 'po
       }
       const op = state.operations.get(item.kind);
       const running = center.installing(item.kind);
+      const waiting = center.waiting(item.kind);
       const available = item.state === 'available';
       const prefix = item.kind === 'llama-cpp' ? '' : 'v';
       row.versions.textContent = [item.installedVersion ? `${prefix}${item.installedVersion}` : 'Version unknown',
         available && item.latestVersion ? `→ ${prefix}${item.latestVersion}` : ''].filter(Boolean).join(' ');
-      row.status.textContent = running ? 'Updating in the background…' : available ? 'Update available'
+      row.status.textContent = running ? 'Updating in the background…' : waiting ? 'Waiting for the other updates' : available ? 'Update available'
         : item.state === 'current' ? 'Up to date'
         : inUse ? 'Could not verify the latest version' : 'Checked when you press Check for updates';
       row.root.dataset.tone = op?.state === 'error' ? 'warn' : available && inUse ? 'ready' : 'muted';
       row.button.hidden = (item.state === 'current' || ((engine || !inUse) && !available)) && !running && op?.state !== 'error';
-      row.button.disabled = running || state.restarting;
-      row.button.textContent = running ? 'Updating…' : op?.state === 'error' ? 'Try again' : 'Update';
+      row.button.disabled = running || waiting || state.restarting;
+      row.button.textContent = running ? 'Updating…' : waiting ? 'Waiting…' : op?.state === 'error' ? 'Try again' : 'Update';
       row.detail.textContent = op && !running ? op.message : '';
       row.detail.hidden = !row.detail.textContent;
     }

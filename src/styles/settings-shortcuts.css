@@ -1,3 +1,5 @@
+.shortcut-settings > .settings-help { margin: 0; color: var(--mn-fg-muted); }
+.shortcut-settings > .settings-help:empty { margin: 0; }
 .shortcut-settings__toolbar,
 .shortcut-settings__actions {
   display: flex;

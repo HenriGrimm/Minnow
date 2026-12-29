@@ -10,7 +10,7 @@
         "Find the steps for what you want to do"
       ],
       "section": "Overview",
-      "hash": "f93c2c041bfe4bc8e852b9b6d10ea5bff72da7d76463fa770ad92222c0aad533"
+      "hash": "c1a7083f047bb6a5086aaf7f6a775801de616b06a05598663ec81442d35e17b4"
     },
     {
       "path": "documentation/manual/get-started/install.md",
@@ -102,7 +102,7 @@
         "Return to earlier work"
       ],
       "section": "Chat",
-      "hash": "e74fb88a9368dff108aa54b84713b34f6863c6750901eae7d668120a400edce4"
+      "hash": "4474be69cbf39a493d9f1f19fbdcfebe8c87cd601a6d4639ad298ea661dca160"
     },
     {
       "path": "documentation/manual/chat/persistent-agent-chats.md",
@@ -123,12 +123,14 @@
       "headings": [
         "Workflow skills",
         "Test a product as its customers",
+        "Review a product page by page",
+        "Polish an app's UX",
         "Work toward a goal",
         "Run a loop or a follow-up",
         "Install or write a skill"
       ],
       "section": "Chat",
-      "hash": "e4205ab2d2e02da03503602bba41608b1f8bca20327dc3892c46ee58993bbef0"
+      "hash": "5dffcc040480018de312ed22e620bb421233eae1e88930c50b08cd3d740089d7"
     },
     {
       "path": "documentation/manual/chat/factory.md",
@@ -167,7 +169,7 @@
         "Code map"
       ],
       "section": "Apps",
-      "hash": "ce395b78201c305296b28d23ae4dfdd7106258bd9d07f55846f61e5a595ae3e1"
+      "hash": "aad043348ee738313f7e6039dfdfe8564efc676deabc8cba97f97e17fc01ab17"
     },
     {
       "path": "documentation/manual/apps/models.md",
@@ -181,12 +183,13 @@
         "Recommended settings for a model family",
         "Update a model engine",
         "Providers and subscriptions",
+        "Ask an agent to set up models",
         "Routing",
         "Model pools",
         "Usage and cost"
       ],
       "section": "Apps",
-      "hash": "ccfbc56fb6313cf7444eb49d75e5aa642a550965e384add64d0f8277ebae6cbc"
+      "hash": "7d212f1d478a029539ea9e6ad88c523aafe6064cff7b9e9b4ad70dbce33ddd93"
     },
     {
       "path": "documentation/manual/apps/issues.md",
@@ -450,6 +453,33 @@
       "hash": "ba25e71de83ce35dfb958bd654f11361b8b4610db256b435b50e2c3cbd5476fe"
     },
     {
+      "path": "documentation/manual/chat/claude-code-and-codex-chats.md",
+      "title": "Go back and forth with Claude Code and Codex",
+      "summary": "Chats you hold in Claude Code or Codex in the open project's folder appear in Minnow's chat list by themselves. Continue one in either app: what you say in one place shows up in the other. The chats have a small Claude or OpenAI mark in the list. Minnow shows the chats of the las",
+      "headings": [
+        "Continue a chat in Minnow",
+        "When a chat is open in both",
+        "Change, delete or keep a chat",
+        "Turn it off",
+        "Limits"
+      ],
+      "section": "Chat",
+      "hash": "cebd1ceedea34530ce6f4d26e9cfeb77b869479dfd5293c503dedf77e0e7b460"
+    },
+    {
+      "path": "documentation/manual/chat/import-chats.md",
+      "title": "Import chats from Claude Code, Codex and Claude projects",
+      "summary": "Bring a chat you started in another app into a Minnow project and continue it here. The original stays where it is and is not changed. Recent Claude Code and Codex chats of the open project already appear in the chat list by themselves. Import the ones that don't: older chats, ch",
+      "headings": [
+        "Import from Claude Code or Codex",
+        "Import a Claude project",
+        "Make an imported chat the Lead",
+        "What comes over"
+      ],
+      "section": "Chat",
+      "hash": "75aabb1e7abeacd0b4b05dfc880f2f53d6fa27c3ed2a16365b976757af6f301e"
+    },
+    {
       "path": "documentation/manual/chat/screen-recordings.md",
       "title": "Show the agent your screen",
       "summary": "Record a window, a screen, a region or a Minnow preview while you talk, and send it to the chat. The agent gets a storyboard of the recording: the sharp frames that matter, short contact sheets for movement, what you said with times, and where you clicked. Recording needs the des",
@@ -477,7 +507,7 @@
         "Stop using the Lead"
       ],
       "section": "Chat",
-      "hash": "75c38496a5b4f294836969d59798c003c41ef6a1b281d89f72d4be7b2df44a4f"
+      "hash": "40dfd3c0d99bcd3dcd2312ef2440ae8f1fa3ed199e7a4eee6044b693c73db422"
     },
     {
       "path": "documentation/manual/extend/computers.md",

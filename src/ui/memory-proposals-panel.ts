@@ -116,6 +116,7 @@ export async function mountMemoryProposalsPanel(
   hooks?: {
     onMemoryAccepted?: () => void | Promise<void>;
     renderEmpty?: (mount: HTMLElement) => void;
+    onCount?: (total: number) => void;
   },
   selectors: ProposalsPanelSelectors = DEFAULT_PROPOSAL_SELECTORS,
 ): Promise<void> {
@@ -149,8 +150,10 @@ export async function mountMemoryProposalsPanel(
   }
 
   const total = skillRows?.length ?? 0;
+  // Nothing to count or clear: the empty state already says so.
+  hooks?.onCount?.(total);
   if (countEl) {
-    countEl.textContent = `Pending: ${total}`;
+    countEl.textContent = total === 1 ? '1 proposal to review' : `${total} proposals to review`;
   }
 
   if (total > 0) {

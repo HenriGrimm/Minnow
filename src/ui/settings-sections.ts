@@ -1,4 +1,5 @@
 import { refreshMcpToolCache } from '../tools/client';
+import { isPairedDevice } from '../api/session-token';
 import { appAlert, appConfirm } from './app-dialog';
 /**
  * Populate full settings page sections from Step 02–18 APIs (no placeholder stubs).
@@ -55,6 +56,7 @@ import { renderBrowserSettingsSection } from './settings-browser';
 import { renderLspSection } from './lsp-settings';
 import { renderEditorSection } from './settings-editor';
 import { renderMcpHubSettingsSection } from './settings-mcp-hub';
+import { createSwitch } from './components/switch';
 import { setStatus } from './status';
 import type { SettingsSectionId } from './settings-page-types';
 import {
@@ -482,25 +484,54 @@ async function renderGeneralSection(area: 'general' | 'terminal' | 'backups' | '
   const setup = appendSettingsGroup(
     shell,
     'Minnow setup',
-    'Connect a provider and choose a default chat model.',
+    undefined,
     'general.onboarding',
     { emphasis: true },
   );
-  setup.appendChild(
-    createSettingsActionsRow(
-      [
-        {
-          label: 'Run setup again',
-          variant: 'primary',
-          onClick: () => {
-            void import('../onboarding').then((m) => m.rerunOnboardingFromSettings());
-          },
-        },
-      ],
-      { searchKey: 'general.onboarding' },
-    ),
-  );
+  const addSetupRow = (searchKey: string, title: string, description: string, label: string, onClick: () => void): void => {
+    const row = document.createElement('div');
+    row.className = 'settings-row settings-row--actions';
+    row.dataset.settingsSearchKey = searchKey;
+    const text = el('div', 'settings-row__label');
+    text.append(el('span', 'settings-row__title', title), el('span', 'settings-row__desc', description));
+    row.append(text, createSettingsActionsRow([{ label, onClick }]));
+    setup.appendChild(row);
+  };
+  addSetupRow('general.onboarding', 'Guided setup', 'Connect a provider and choose a default chat model.', 'Run setup again',
+    () => void import('../onboarding').then((m) => m.rerunOnboardingFromSettings()));
+  if (!isPairedDevice()) {
+    await addLinkedChatsRow(setup);
+    if (isAsyncSectionRenderStale(area, generation)) return;
+    addSetupRow('general.importChats', 'Import chats', 'Bring chats from Claude Code, Codex or a Claude project into the open project.', 'Import chats',
+      () => void import('./chat-import').then((m) => m.openChatImport()));
+  }
 
+}
+
+/** Chats of Claude Code and Codex in the chat list, on or off. */
+async function addLinkedChatsRow(group: HTMLElement): Promise<void> {
+  const meta = await fetch('/api/config/meta', { cache: 'no-store' }).then(res => res.json()).catch(() => null) as { showOtherAppChats?: boolean } | null;
+  const row = document.createElement('div');
+  row.className = 'settings-row settings-row--actions';
+  row.dataset.settingsSearchKey = 'general.linkedChats';
+  const text = el('div', 'settings-row__label');
+  const title = el('span', 'settings-row__title', 'Show Claude Code and Codex chats');
+  title.id = 'settingsLinkedChatsTitle';
+  text.append(title, el('span', 'settings-row__desc', 'Recent chats of the open project appear in the chat list. Replies you send here are added to the chat in that app.'));
+  const toggle = createSwitch({ checked: meta?.showOtherAppChats !== false, labelledBy: title.id, onChange: async checked => {
+    toggle.input.disabled = true;
+    try {
+      await (await import('../api/chat-import')).setLinkedChatsEnabled(checked);
+      await (await import('../state/sessions')).refreshSessionsFromServer();
+      (await import('./sidebar')).renderSidebar();
+      (await import('./linked-chats')).startLinkedChats();
+    } catch (error) {
+      toggle.input.checked = !checked;
+      setStatus('err', error instanceof Error ? error.message : 'The change could not be saved.');
+    } finally { toggle.input.disabled = false; }
+  } });
+  row.append(text, toggle.root);
+  group.append(row);
 }
 
 // ── Prompting ────────────────────────────────────────────────────────────────

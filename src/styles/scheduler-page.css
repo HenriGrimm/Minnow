@@ -193,7 +193,7 @@
 .scheduler-btn--primary {
   background: var(--mn-accent);
   border-color: var(--mn-accent);
-  color: var(--mn-bg);
+  color: var(--mn-fg-on-accent);
 }
 
 @media (hover: hover) and (pointer: fine) {

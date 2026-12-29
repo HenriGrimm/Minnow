@@ -71,3 +71,10 @@ export function createStatusPill(kind: 'ok' | 'err' | 'pending', label: string):
   const pill = el('span', `mn-onboarding-status mn-onboarding-status--${kind}`, label);
   return pill;
 }
+
+/** Visible label above a text field, so its purpose survives once it holds a value. */
+export function labelField(input: HTMLInputElement, id: string, text: string): HTMLElement[] {
+  const label = el('label', 'mn-onboarding-label', text);
+  label.htmlFor = input.id = id;
+  return [label, input];
+}

@@ -1,5 +1,6 @@
 import '../styles/graphite-new-thread.css';
 import { isReviewStatus, isTriageStatus } from '../issues/taxonomy';
+import { isPairedDevice } from '../api/session-token';
 import { openNotificationTarget } from '../notifications/navigate';
 import { getNotifications, subscribeNotifications } from '../notifications/store';
 import { launchApp } from '../os/router';
@@ -25,6 +26,12 @@ export function mountGraphiteNewThread(): (visible: boolean) => void {
   const workspace = document.createElement('p');
   const workspaceName = document.createElement('span');
   const workspaceButton = createNewChatWorkspaceButton([workspaceName, createIcon('chevronDown', { size: 12 })]);
+  const importButton = button('Import chats', () => {
+    void import('./chat-import').then(module => module.openChatImport())
+      .catch(() => import('./toast').then(({ showToast }) => showToast('The import window could not open. Try again.', 'error')));
+  });
+  importButton.className = 'graphite-new-thread__import';
+  importButton.prepend(createIcon('download', { size: 12 }));
   intro.append(heading, workspace);
 
   const context = document.createElement('div');
@@ -61,7 +68,9 @@ export function mountGraphiteNewThread(): (visible: boolean) => void {
       workspaceName.textContent = label;
       workspaceButton.setAttribute('aria-label', `Workspace: ${label}. Switch workspace`);
       workspaceButton.title = path;
-      if (workspaceButton.parentElement !== workspace) workspace.replaceChildren(workspaceButton);
+      // Chats of other apps can only be read by the person at this computer.
+      importButton.hidden = isPairedDevice();
+      if (workspaceButton.parentElement !== workspace) workspace.replaceChildren(workspaceButton, importButton);
     }
     const readyHeading = document.createElement('div');
     readyHeading.className = 'graphite-new-thread__section-title';

@@ -75,7 +75,7 @@ When the workspace is not a Git repository, select **Set up git**. Minnow runs `
 
 Use **History** to find the commit that introduced a change. Use **Branches** or **Worktrees** to inspect or switch checkouts. A worktree has its own files and branch, so look for uncommitted changes there before removing it.
 
-**Branches** shows local branches and fetched remote branches in one tree. A local branch with a matching remote has a **remote** badge; hover over the badge to see the matching refs. Branches marked **No local copy** offer **Check out locally**. Deleting a local branch keeps its remote copies; use the row’s remote actions to delete a specific copy from the server.
+**Branches** shows local branches and fetched remote branches in one tree. A local branch with a matching remote has a **remote** badge; hover over the badge to see the matching refs. Branches marked **No local copy** offer **Check out locally**. To delete a branch that is checked out in a worktree, use the same delete button: Minnow names both and, after you choose **Delete both**, removes the worktree and then the branch. It asks again if the worktree has uncommitted changes. Deleting a local branch keeps its remote copies; use the row’s remote actions to delete a specific copy from the server.
 
 **Sync** fetches remote changes, pulls incoming commits, then pushes local commits. A failed or cancelled pull stops the push. If the branch has no live upstream, Minnow asks before publishing it.
 

@@ -1,9 +1,10 @@
 import '../styles/scc-actions.css';
 import '../styles/scc-releases.css';
 import { actionApi, type Release } from '../state/actions-api';
+import { forgeRefresh, type ForgeStatus } from '../state/forge-api';
 import { createIcon } from './icon';
 import {
-  button, drillIn, el, emptyState, errorStrip, listNavigator, pageBar, searchBox, skeletonRows, statePill,
+  button, drillIn, el, emptyState, errorStrip, forgeUnavailableCopy, listNavigator, pageBar, searchBox, skeletonRows, statePill, unavailableState,
   type PillTone, type SccContext, type SccView,
 } from './scc-shared';
 import { renderReleaseNotesMarkdown } from './release-notes-markdown';
@@ -89,7 +90,10 @@ function prereleaseField(input: HTMLInputElement): HTMLElement {
   return label;
 }
 
-export function createReleasesView(ctx: SccContext): SccView {
+export function createReleasesView(
+  ctx: SccContext,
+  options: { getForgeStatus?: () => ForgeStatus | null } = {},
+): SccView {
   const root = el('div', 'scc-page scc-actions scc-releases');
   const bar = pageBar('Releases');
   const split = el('div', 'scc-split');
@@ -202,6 +206,15 @@ export function createReleasesView(ctx: SccContext): SccView {
 
   async function refresh(append = false, reloadDetail = false) {
     const request = ++listRequest;
+    const status = options.getForgeStatus?.();
+    // Without a usable GitHub remote there is nothing to list, retry or create.
+    const unavailable = Boolean(status && !status.supported);
+    bar.controls.hidden = bar.actions.hidden = detail.hidden = unavailable;
+    root.classList.toggle('scc-split--single', unavailable);
+    if (status && unavailable) {
+      renderUnavailable(status);
+      return;
+    }
     const nextPage = append ? page + 1 : 1;
     if (!rows.length) list.replaceChildren(skeletonRows(6));
     const result = await actionApi('releaseList', { cwd, page: nextPage });
@@ -221,6 +234,23 @@ export function createReleasesView(ctx: SccContext): SccView {
     renderList();
     if (!selected && !creating && rows.length) void show(rows[0]!.id);
     else if (reloadDetail && selected && !creating && canReloadDetail()) void show(selected);
+  }
+
+  function renderUnavailable(status: ForgeStatus) {
+    rows = [];
+    listCount.textContent = '';
+    const copy = forgeUnavailableCopy(status, 'Releases');
+    list.replaceChildren(unavailableState({
+      ...copy,
+      action: copy.hint ? button({
+        label: 'Check again',
+        variant: 'primary',
+        onClick: async () => {
+          await forgeRefresh(ctx.getCwd());
+          await ctx.refreshAll();
+        },
+      }) : undefined,
+    }));
   }
 
   function renderHeader(title: string, badge?: HTMLElement) {

@@ -6,6 +6,7 @@ import type { Chat } from '../types';
 import type { AppId } from '../os/types';
 import { getSharedChatHost, setSharedChatHost } from './shared-chat-host-state';
 import { registerComposerSurface } from './composer-surface';
+import { initComposerDrop } from './composer-drop';
 import { bindSharedChatScroll, invalidateChatScrollRootCache } from './chat-scroll';
 import { disposeChatWorkView } from './chat-work';
 import { notifyAskQuestionDisplayContextChanged } from '../chat/ask-question-display';
@@ -50,6 +51,8 @@ export function mountSharedChatHost(host: HTMLElement, chat: Chat, app: Extract<
   setSharedChatHost({ chatId: chat.id, transcript, shell, openPlan: options.openPlan });
   const input = document.getElementById('msgInput') as HTMLTextAreaElement | null;
   const unregister = registerComposerSurface(app, { inputEl: input, sendBtnEl: document.getElementById('sendBtn') as HTMLButtonElement | null });
+  // The composer moves with its listeners; this viewport is new on every mount.
+  initComposerDrop(shell);
   bindSharedChatScroll();
   let disposed = false;
   const dispose = () => {

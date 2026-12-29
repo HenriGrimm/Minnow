@@ -102,6 +102,9 @@ function renderKeyChips(keys: string): HTMLElement {
       wrap.appendChild(or);
     }
 
+    // One combination stays on one line; only the alternatives may wrap.
+    const chord = document.createElement('span');
+    chord.className = 'shell-keyboard-help__chord';
     const parts = alternatives[altIndex].split(/\s*\+\s*/);
     for (let partIndex = 0; partIndex < parts.length; partIndex += 1) {
       if (partIndex > 0) {
@@ -109,13 +112,14 @@ function renderKeyChips(keys: string): HTMLElement {
         plus.className = 'shell-keyboard-help__keys-plus';
         plus.textContent = '+';
         plus.setAttribute('aria-hidden', 'true');
-        wrap.appendChild(plus);
+        chord.appendChild(plus);
       }
       const chip = document.createElement('kbd');
       chip.className = 'shell-keyboard-help__kbd';
       chip.textContent = parts[partIndex].trim();
-      wrap.appendChild(chip);
+      chord.appendChild(chip);
     }
+    wrap.appendChild(chord);
   }
 
   return wrap;

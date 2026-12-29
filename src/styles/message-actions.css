@@ -135,15 +135,25 @@
 }
 
 /*
- * Replies read across the whole chat column. Where the pane has room, ⋮ and read
- * aloud hang in the margin beside it; a narrow pane keeps the lane.
+ * Replies read across the whole chat column, the same width as the composer.
+ * From 560px the thread gutter is 36px, so ⋮ and read aloud hang in the margin,
+ * one above the other; a wide pane fits them side by side. Narrower keeps the lane.
  */
+@container (min-width: 560px) {
+  html:not(.mn-touch) #workspaceSplit[data-thread-header] #chatArea.chat-thread > .msg.assistant.msg--has-actions {
+    --msg-actions-lane: 0px;
+
+    & > :is(.message-actions__trigger, .voice-play-btn, .message-actions__menu) { right: -32px; }
+    & > .voice-play-btn { top: 34px; }
+  }
+}
+
 @container (min-width: 900px) {
-  #workspaceSplit[data-thread-header] #chatArea.chat-thread > .msg.assistant.msg--has-actions {
+  html #workspaceSplit[data-thread-header] #chatArea.chat-thread > .msg.assistant.msg--has-actions.msg--has-actions {
     --msg-actions-lane: 0px;
 
     & > .message-actions__trigger { right: -36px; }
-    & > .voice-play-btn { right: -66px; }
+    & > .voice-play-btn { top: 4px; right: -66px; }
     & > .message-actions__menu { right: -36px; }
   }
 }

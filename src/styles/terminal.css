@@ -506,7 +506,7 @@
 }
 
 .terminal-console-link {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   text-decoration: underline;
   text-underline-offset: 2px;
   cursor: pointer;

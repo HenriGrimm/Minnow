@@ -234,7 +234,7 @@
 }
 
 .pr-review__btn--primary {
-  color: var(--mn-text-hover, var(--mn-bg));
+  color: var(--mn-fg-on-accent);
   background: var(--mn-accent);
   border-color: var(--mn-accent);
 }

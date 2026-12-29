@@ -30,11 +30,11 @@ test('Brain proposals show skills only and never fetch or change stored memory p
   await mountMemoryProposalsPanel(document.body, () => {});
   assert.equal(document.querySelectorAll('[data-proposal-kind="skill"]').length, 1);
   assert.equal(document.querySelector('[data-proposal-kind="memory"]'), null);
-  assert.equal(document.getElementById('settingsMemoryProposalsCount')?.textContent, 'Pending: 1');
+  assert.equal(document.getElementById('settingsMemoryProposalsCount')?.textContent, '1 proposal to review');
   assert.equal(document.getElementById('settingsMemoryProposalsBadge')?.textContent, '1');
   proposals = [];
   await mountMemoryProposalsPanel(document.body, () => {});
-  assert.equal(document.getElementById('settingsMemoryProposalsCount')?.textContent, 'Pending: 0');
+  assert.equal(document.getElementById('settingsMemoryProposalsCount')?.textContent, '0 proposals to review');
   assert.equal(document.getElementById('settingsMemoryProposalsBadge')?.classList.contains('hidden'), true);
   assert.ok(requests.every(request => !request.includes('/api/memory/proposals')));
 });

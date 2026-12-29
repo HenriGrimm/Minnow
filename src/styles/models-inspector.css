@@ -263,7 +263,7 @@
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   text-underline-offset: 3px;
 }
 

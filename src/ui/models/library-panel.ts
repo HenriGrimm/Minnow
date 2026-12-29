@@ -84,7 +84,7 @@ function totals(groups: LibraryVariantGroup[]): string {
   const modelCount = groups.length;
   const bytes = totalBytesForGroups(groups);
   const noun = modelCount === 1 ? 'model' : 'models';
-  return `${modelCount} ${noun} · ${formatBytes(bytes)}`;
+  return modelCount ? `${modelCount} ${noun} · ${formatBytes(bytes)}` : '';
 }
 
 function uniqueValues(models: LibraryModel[], key: 'format' | 'publisher'): string[] {

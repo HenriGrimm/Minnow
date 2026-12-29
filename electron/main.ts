@@ -44,10 +44,14 @@ import {
   loadWindowSet,
   markWindowBackgrounded,
   saveWindowSetForQuit,
-  selectRestorableWindows,
+  reserveWindowSet,
+  retainFailedWindow,
+  replaceLastView,
+  workspaceOpened,
   setWindowStateQuitting,
   trackWindowState,
   type PersistedWindowState,
+  type WindowSlot,
 } from './window-state.js';
 import { ShellWindowRegistry } from './shell-window-registry.js';
 import { appWindowDenialReason, isAppWindowAllowed } from './app-window-allowlist.js';
@@ -194,7 +198,14 @@ const shellWindows = new ShellWindowRegistry({
 });
 
 class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
-  persist = () => {};
+  persist: (select?: boolean) => void = () => {};
+  readonly opening = new Set<WorkspaceOwner>();
+  private beforePrompt?: WorkspaceOwner;
+
+  get savedView() {
+    return this.beforePrompt && this.views.includes(this.beforePrompt) ? this.beforePrompt : this.active;
+  }
+
   constructor(readonly win: BrowserWindow) {
     super(normalizeWorkspaceKey);
     decks.set(win.id, this);
@@ -206,7 +217,7 @@ class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
     });
   }
 
-  publish(focus = false) {
+  publish(focus = false, select = false) {
     if (this.win.isDestroyed()) return;
     const state = this.snapshot();
     shellWindows.retarget(this.win.id, state.active);
@@ -221,15 +232,17 @@ class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
       view.webContents.send(channels.WINDOW_VISIBILITY_CHANGED, selected && this.win.isVisible() && !this.win.isMinimized());
     }
     if (focus) this.active?.webContents.focus();
-    this.persist();
+    this.persist(select);
     notifyWorkspaceWindowsChanged();
   }
 
-  select(view: WorkspaceOwner, action?: WorkspaceAction) {
+  select(view: WorkspaceOwner, action?: WorkspaceAction, temporary = false) {
     if (!this.views.includes(view)) throw new Error('Workspace was closed');
     this.requestSelection();
+    // Revealing a draft prompt isn't a selection, even if quit stalls there.
+    this.beforePrompt = temporary && view !== this.savedView ? this.savedView : undefined;
     this.active = view;
-    this.publish(true);
+    this.publish(true, !temporary);
     view.pending = undefined;
     if (action?.app || action?.task) {
       if (view.ready) view.webContents.send(channels.WORKSPACE_NAVIGATE, action);
@@ -253,6 +266,7 @@ class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
     });
     const view = new WorkspaceOwner(this.win, folder, child);
     this.add(view);
+    this.opening.add(view);
     view.setVisible(view === this.active);
     this.win.contentView.addChildView(view.contentView);
     view.fit();
@@ -286,8 +300,11 @@ class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
         await wc.loadURL(shellBaseUrl + route);
       }
       if (!this.views.includes(view)) throw new Error('Workspace closed');
+      this.opening.delete(view);
+      workspaceOpened(this.win.id, folder);
       return view;
     } catch (error) {
+      this.opening.delete(view);
       this.remove(view);
       disposeWorkspace(view);
       if (this.active) this.publish();
@@ -318,8 +335,8 @@ function activeContents(win: BrowserWindow) {
 function renderers(win: BrowserWindow): PreviewOwner[] {
   return decks.get(win.id)?.views ?? [win];
 }
-function focusView(view: WorkspaceOwner) {
-  decks.get(view.host.id)?.select(view);
+function focusView(view: WorkspaceOwner, temporary = false) {
+  decks.get(view.host.id)?.select(view, undefined, temporary);
   focusWindow(view.host);
 }
 
@@ -338,14 +355,14 @@ async function prepareWindowClose(deck: DesktopDeck): Promise<boolean> {
     }
     const saved = await view.webContents.executeJavaScript('globalThis.__minnowCloseWorkspace?.(true)');
     if (saved) continue;
-    focusView(view);
+    focusView(view, true);
     if (!await view.webContents.executeJavaScript('globalThis.__minnowCloseWorkspace?.(false, true)', true)) {
-      if (deck.active === view && original && deck.views.includes(original)) deck.select(original);
+      if (deck.active === view && original && deck.views.includes(original)) deck.select(original, undefined, true);
       return false;
     }
   }
   if (deck.views.length !== views.length || views.some(v => !deck.views.includes(v))) return false;
-  if (original && original !== deck.active) deck.select(original);
+  if (original && original !== deck.active) deck.select(original, undefined, true);
   return true;
 }
 
@@ -355,7 +372,7 @@ async function closeView(view: WorkspaceOwner) {
   return deck.closeOnce(view, async () => {
     if (!await view.whenReady() || view.isDestroyed() || !deck.views.includes(view)) return false;
     const previous = deck.active;
-    focusView(view);
+    focusView(view, true);
     try {
       const saved = await view.webContents.executeJavaScript('globalThis.__minnowCloseWorkspace?.()', true);
       if (!saved || deck.active !== view || view.isDestroyed() || view.host !== deck.win) return false;
@@ -371,7 +388,7 @@ async function closeView(view: WorkspaceOwner) {
     } finally {
       // Cancel or a failed save should not strand the user in a background tab.
       if (deck.active === view && previous && previous !== view && deck.views.includes(previous) && !deck.win.isDestroyed()) {
-        deck.select(previous);
+        deck.select(previous, undefined, true);
       }
     }
   });
@@ -1080,14 +1097,13 @@ async function prepareDesktopQuit(): Promise<boolean> {
     }
     quitInProgress = true;
     setWindowStateQuitting(true);
+    await saveWindowSetForQuit();
     chatPowerGuard.dispose();
     disposeFluidCapture();
     trayManager?.destroyTray();
     disposeUpdater();
     // Once shutdown starts, finish exiting even if a service fails to stop.
     await shutdownRuntime().catch(err => console.error('[electron] shutdown error:', err));
-    // A cancelled startup must not replace the saved workspace set with an empty window.
-    if (firstShellShown && !restoringWindows) await saveWindowSetForQuit();
     quitReady = true;
     return true;
   } finally {
@@ -1341,6 +1357,14 @@ function wireWorkspaceRenderer(win: PreviewOwner) {
   });
 }
 
+interface ShellWindowOptions {
+  workspacePath?: string;
+  bounds?: PersistedWindowState;
+  appId?: string;
+  slot?: WindowSlot;
+  temporaryGate?: boolean;
+}
+
 /**
  * One SPA renderer per workspace.
  *
@@ -1350,9 +1374,7 @@ function wireWorkspaceRenderer(win: PreviewOwner) {
  *
  * Preload is electron/preload.mjs; Electron treats .js preloads as CommonJS.
  */
-async function createShellWindow(
-  options: { workspacePath?: string; bounds?: PersistedWindowState; appId?: string } = {},
-): Promise<BrowserWindow> {
+async function createShellWindow(options: ShellWindowOptions = {}): Promise<BrowserWindow> {
   const workspacePath = options.workspacePath?.trim() ?? '';
   const saved = options.bounds ?? (await loadWindowSet()).windows[0]!;
   const preloadPath = path.join(__dirname, 'preload.mjs');
@@ -1420,9 +1442,11 @@ async function createShellWindow(
   }
 
   if (!appId) {
-    const persist = trackWindowState(win, () => shellWindows.get(win.id)?.workspacePath ?? '', deck ? () => ({
-      ...deck.snapshot(), url: activeContents(win).getURL(),
-    }) : undefined);
+    const persist = trackWindowState(win, () => deck?.savedView?.path ?? shellWindows.get(win.id)?.workspacePath ?? '', deck ? () => ({
+      // A view is attached before the claim and navigation have succeeded.
+      paths: deck.views.filter(view => !deck.opening.has(view)).map(view => view.path),
+      restore: deck.restore, url: deck.savedView?.webContents.getURL() ?? '',
+    }) : undefined, options.slot, options.temporaryGate);
     if (deck) deck.persist = persist;
   }
   wireShellWindowState(win);
@@ -1891,15 +1915,39 @@ async function shellLoadUrl(): Promise<string> {
   return shellLoadUrlPromise;
 }
 
+async function restoreDeck(deck: DesktopDeck, slot: WindowSlot, active: string): Promise<void> {
+  const { win } = deck;
+  const paths = deck.restore ? slot.state.workspacePaths ?? [] : [];
+  for (const folder of new Set([active, ...paths])) {
+    if (win.isDestroyed() || quitInProgress || (!deck.restore && folder !== active)) break;
+    if (findView(folder)) continue;
+    const stat = await fs.promises.stat(folder).catch(() => null);
+    if (win.isDestroyed() || quitInProgress) break;
+    if (!stat?.isDirectory() || !slot.pending.has(normalizeWorkspaceKey(folder))) continue;
+    const first = !deck.active;
+    let view: WorkspaceOwner;
+    try {
+      view = await deck.open(folder, folder === active ? slot.state.route : '');
+    } catch (error) {
+      console.warn('[electron] Could not restore workspace', error);
+      continue;
+    }
+    // Insert in saved order, not claim order. Don't reset a user selection
+    // or move made while another folder was opening.
+    const order = slot.state.workspacePaths ?? [];
+    const next = order.slice(order.indexOf(folder) + 1).map(p => deck.find(p)).find(Boolean);
+    deck.move(view, next);
+    if (first && !win.isVisible() && !win.isMinimized()) win.show();
+    deck.publish(first);
+  }
+  if (!deck.active && !win.isDestroyed()) {
+    retainFailedWindow(win.id);
+    win.destroy();
+  }
+}
+
 /** Create one shell window bound to a workspace (or to the folder gate). */
-async function openShellWindow(
-  options: {
-    workspacePath?: string;
-    bounds?: PersistedWindowState;
-    replacing?: BrowserWindow;
-    appId?: string;
-  } = {},
-): Promise<BrowserWindow> {
+async function openShellWindow(options: ShellWindowOptions & { replacing?: BrowserWindow } = {}): Promise<BrowserWindow> {
   const replacing = options.replacing;
   const bounds =
     options.bounds ??
@@ -1911,31 +1959,21 @@ async function openShellWindow(
       : undefined);
 
   const baseUrl = await shellLoadUrl();
-  const win = await createShellWindow({
-    workspacePath: options.workspacePath,
-    bounds,
-    appId: options.appId,
-  });
+  const win = await createShellWindow({ ...options, bounds });
   const hash = options.appId ? `#/app/${options.appId}` : (bounds?.route ?? '');
   const deck = decks.get(win.id);
   if (deck && options.workspacePath) {
     deck.restore = bounds?.restoreWorkspaces !== false;
     try {
-      const first = await deck.open(options.workspacePath, hash);
-      if (!win.isVisible() && !win.isMinimized()) win.show();
-      deck.select(first);
-      const paths = deck.restore ? bounds?.workspacePaths ?? [] : [];
-      for (const folder of paths) {
-        if (findView(folder) || !path.isAbsolute(folder)) continue;
-        try { await deck.open(folder); }
-        catch (error) { console.warn('[electron] Could not restore workspace', error); }
+      if (options.slot) {
+        await restoreDeck(deck, options.slot, options.workspacePath);
+      } else {
+        const first = await deck.open(options.workspacePath, hash);
+        if (!win.isVisible() && !win.isMinimized()) win.show();
+        deck.select(first);
       }
-      for (const folder of paths) {
-        const item = deck.find(folder);
-        if (item) deck.move(item);
-      }
-      if (paths.length) deck.publish();
     } catch (error) {
+      if (options.slot) retainFailedWindow(win.id);
       if (!win.isDestroyed()) win.destroy();
       throw error;
     }
@@ -1960,6 +1998,7 @@ async function openShellWindow(
   if (replacing && !replacing.isDestroyed()) {
     // Drop the old view only once its replacement is live, so the user never
     // sees the app with no window.
+    if (!options.workspacePath) replaceLastView(replacing.id, win.id);
     shellWindows.unregister(replacing.id);
     replacing.destroy();
   }
@@ -1984,57 +2023,29 @@ async function restoreShellWindows(): Promise<void> {
 let restoringWindows = false;
 
 async function openRestoredWindows(): Promise<void> {
-  const { windows } = await loadWindowSet();
-  const fsPromises = await import('node:fs/promises');
-  /** @type {PersistedWindowState[]} */
-  const usable: PersistedWindowState[] = [];
-  // A window the user parked in the tray is not reopened: restoring those is
-  // what made every folder ever opened come back on the next launch.
-  for (const entry of selectRestorableWindows(windows)) {
-    const folder = entry.workspacePath?.trim() ?? '';
-    if (!folder) {
-      usable.push(entry);
-      continue;
+  const slots = await reserveWindowSet(normalizeWorkspaceKey);
+  for (const slot of slots) {
+    if (quitInProgress) return;
+    const entry = slot.state;
+    let folder = entry.workspacePath ?? '';
+    // A v1 bounds-only file (or a fresh install) can adopt the default.
+    // An explicit empty list is a deliberate return to the gate.
+    if (!folder && slots.length === 1 && !entry.workspacePaths) {
+      folder = readPersistedDefaultWorkspace(minnowHomeDir());
+      if (folder) slot.pending.add(normalizeWorkspaceKey(folder));
     }
-    const candidates = entry.restoreWorkspaces === false ? [folder] : [folder, ...entry.workspacePaths ?? []];
-    for (const candidate of new Set(candidates)) {
-      if (!path.isAbsolute(candidate)) continue;
-      const stat = await fsPromises.stat(candidate).catch(() => null);
-      if (!stat?.isDirectory()) continue;
-      usable.push(candidate === folder ? entry : { ...entry, workspacePath: candidate, route: undefined });
-      break;
-    }
-  }
-
-  if (quitInProgress) return;
-  if (usable.length === 0) {
-    await openShellWindow({ workspacePath: readPersistedDefaultWorkspace(minnowHomeDir()) });
-    return;
-  }
-
-  // A v1 window-state file names no folder. Upgrading users should still boot
-  // into their persisted workspace rather than being sent back to the gate.
-  const soleUnbound = usable.length === 1 && !usable[0]!.workspacePath?.trim();
-  if (soleUnbound && !Array.isArray(usable[0].workspacePaths)) {
-    await openShellWindow({
-      workspacePath: readPersistedDefaultWorkspace(minnowHomeDir()),
-      bounds: usable[0],
-    });
-    return;
-  }
-
-  for (const entry of usable) {
-    const folder = entry.workspacePath?.trim() ?? '';
-    if (folder && (findView(folder) || shellWindows.findByWorkspace(folder))) continue;
     try {
-      await openShellWindow({ workspacePath: folder, bounds: entry });
+      await openShellWindow({ workspacePath: folder, bounds: entry, slot });
     } catch (error) {
       // One folder that will not open must not take the other windows, or the app, down.
       if (!folder) throw error;
       console.warn('[electron] Could not restore workspace window', error);
     }
   }
-  if (shellWindows.size === 0) await openShellWindow();
+  if (!quitInProgress && shellWindows.size === 0) {
+    // A recovery gate isn't an extra window to restore after a drive returns.
+    await openShellWindow({ temporaryGate: slots.length > 0 });
+  }
 }
 
 function failBootstrap(err: unknown): void {

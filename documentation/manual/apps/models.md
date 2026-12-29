@@ -64,7 +64,7 @@ A model served by another app, such as LM Studio or Ollama, uses that server's f
 
 ## Update a model engine
 
-Open **Settings → Updates** on the computer running Minnow and choose **Check for updates**. Under **Model engines**, select **Update** beside the installed engine. Eject models using that engine first. If MLX is still running, stop it in **Models → Engine**. Reload the model after the update.
+Open **Settings → Updates** on the computer running Minnow and choose **Check for updates**. Under **Model engines**, select **Update** beside the installed engine, or **Update all** when several engines or CLIs have an update. Eject models using that engine first. If MLX is still running, stop it in **Models → Engine**. Reload the model after the update.
 
 In **Models → Engine**, use **Repair** to reinstall a damaged Splash runtime, **Go back** to switch to a retained version, or **Uninstall** to remove the runtime without deleting models. **Licenses and notices** contains the installed release's license and third-party notices.
 
@@ -85,6 +85,14 @@ If a subscription turns down a message because its sign-in expired or was revoke
 If Minnow detects that you’re signed out of a previously verified, enabled subscription, it shows a toast once per session. Select **Open Subscriptions** in the toast to sign back in.
 
 For models with reasoning levels, the model menu lists them under **Reasoning**. Choosing a level changes only the current chat. To make a level your favorite for that model, select the star next to it. New chats, model switches, issue launches and **Default** then start on your favorite. Select the star again to clear it; the model's own default applies when no favorite is set.
+
+## Ask an agent to set up models
+
+Ask in a chat, for example “Add my server at http://localhost:8000 and use its model for new chats” or “Find a coding model that fits this computer, download it and start it.” The agent can add, edit, turn off and remove providers, find and download models, change load and sampling settings, start and stop local models, and choose the model new chats start with.
+
+- Adding, changing or removing a provider and downloading a model wait for your approval at **Manual** and **Auto**. **Full access** lets them through.
+- Agents never handle API keys. Enter the key yourself under **Models → Providers → Edit**, and don’t paste it into a chat. If an agent moves a provider to a different server, Minnow removes the saved key so it can’t be sent there.
+- Chats started before this feature was added keep their old set of tools. Start a new chat to use it.
 
 ## Routing
 

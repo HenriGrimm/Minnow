@@ -207,6 +207,12 @@
   gap: 2px;
 }
 
+/* These sit straight in a settings card, between rows that carry their own inset. */
+.settings-page--graphite .settings-group__body > :is(.voice-note, .voice-read-aloud, .voice-details:not(.voice-details--group)) {
+  margin-block: 0;
+  padding: 10px var(--settings-card-padding);
+}
+
 .voice-credits {
   margin-top: 12px;
 }

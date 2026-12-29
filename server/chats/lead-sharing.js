@@ -14,6 +14,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { readChatActivity } from './activity.js';
+import { pauseChatWait } from './chat-wait.js';
 import { createChatCaller } from './caller.js';
 import { ChatContractError, validateChatId } from './contracts.js';
 import { LEAD_EVENT_STATES, leadEventKey, leadWatchState, assertLeadCanStartWork } from './lead.js';
@@ -599,7 +600,7 @@ export function createLeadSharing({ repository, context, service, requests, lead
     return { chatId: caller.chatId, turnId: caller.executionId, causalRootId, causalDepth };
   }
 
-  async function execute(name, args, { caller, source, toolCallId, signal, confirm, active }) {
+  async function execute(name, args, { caller, source, toolCallId, signal, steer, confirm, active }) {
     const here = seat(source);
     const row = here?.chats.find(item => item.chatId === args.chat_id);
     if (!row) fail('policy_denied', 'The Lead does not follow this chat');
@@ -657,10 +658,10 @@ export function createLeadSharing({ repository, context, service, requests, lead
         active(caller, signal);
         const current = store.getRemote(row.chatId);
         if (!current) fail('policy_denied', 'The Lead no longer follows this chat');
-        if (!['working', 'waiting'].includes(current.state) || now() >= until) {
-          return receipt({ ...last(), ...(['working', 'waiting'].includes(current.state) ? { state: 'timed_out', status: current.state } : {}) });
-        }
-        await new Promise(resolve => setTimeout(resolve, 250));
+        if (!['working', 'waiting'].includes(current.state)) return receipt(last());
+        if (steer?.aborted) return receipt({ state: 'interrupted', reason: 'steer', status: current.state, execution_id: current.executionId ?? null });
+        if (now() >= until) return receipt({ ...last(), state: 'timed_out', status: current.state });
+        await pauseChatWait(Math.min(250, until - now()), signal, steer);
       }
     }
     if (name === 'chat_stop') {

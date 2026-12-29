@@ -84,7 +84,7 @@
 
 .composer-goal-active-hint {
   font-size: 0.72rem;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   margin: 0 0 6px;
   padding: 0 2px;
 }
@@ -220,7 +220,7 @@
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 11px;
   font-weight: 600;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .loop-status__prompt {
@@ -315,7 +315,7 @@
 
   .loop-status__pause-play:hover,
   .loop-status__skip:hover {
-    color: var(--mn-accent);
+    color: var(--mn-accent-text);
   }
 
   .loop-status__stop:hover {
@@ -325,7 +325,7 @@
 
 .loop-status__pause-play:focus-visible,
 .loop-status__skip:focus-visible {
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
 }
 
 .loop-status__stop:focus-visible {
@@ -382,7 +382,7 @@
   background: none;
   padding: 0;
   font: inherit;
-  color: var(--mn-accent);
+  color: var(--mn-accent-text);
   cursor: pointer;
   text-decoration: underline;
 }

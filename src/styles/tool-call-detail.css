@@ -144,7 +144,7 @@
   padding: 0 40px 0 14px;
 }
 
-.tool-term__prompt { flex: none; color: var(--mn-accent); user-select: none; }
+.tool-term__prompt { flex: none; color: var(--mn-accent-text); user-select: none; }
 
 .tool-term__input {
   min-width: 0;
@@ -343,7 +343,7 @@ button.tool-path { cursor: pointer; }
   border-radius: 50%;
 }
 
-.tool-todo--completed .tool-todo__mark { border-color: transparent; background: var(--mn-accent-soft); color: var(--mn-accent); }
+.tool-todo--completed .tool-todo__mark { border-color: transparent; background: var(--mn-accent-soft); color: var(--mn-accent-text); }
 .tool-todo--completed .tool-todo__text { color: var(--mn-fg-muted); }
 .tool-todo--in_progress .tool-todo__mark { border-color: var(--mn-accent); }
 .tool-todo--in_progress .tool-todo__mark::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--mn-accent); }
@@ -401,7 +401,7 @@ button.tool-path { cursor: pointer; }
 .tool-data__cell { min-width: 0; margin: 0; }
 .tool-data__value { overflow-wrap: anywhere; }
 .tool-data__value--number { font-variant-numeric: tabular-nums; }
-.tool-data__link { color: var(--mn-accent); }
+.tool-data__link { color: var(--mn-accent-text); }
 .tool-data__list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
 .tool-data__item + .tool-data__item { padding-top: 10px; border-top: 1px solid var(--mn-border); }
 

@@ -9,6 +9,7 @@ import {
 import { hasTabDrag, parseTabDragData, endTabDrag, type TabDragPayload } from '../attachments/tab-drag';
 import { addChatLinkToActiveChat } from '../chat/links';
 import { getActiveComposerSurface } from './composer-surface';
+import { createIcon } from './icon';
 import { attachWorkspacePathToComposer } from './workspace-composer-link';
 import { syncChatLinkChipsFromActiveChat } from './chat-link-chips';
 import { hasChatDrag, insertChatReferenceDraft, readChatReferenceDrag } from './chat-reference-drop';
@@ -30,9 +31,11 @@ function resolveComposerInputFromDropTarget(target: HTMLElement): HTMLTextAreaEl
   ) {
     return byId('desktopInput');
   }
-  if (target.id === 'chatAppInput' || target.closest('.chat-app-composer')) {
+  if (target.id === 'chatAppInput' || target.closest('.chat-app-composer, .chat-app-viewport')) {
     return byId('chatAppInput');
   }
+  // A transcript may itself contain an edit field or a question textarea.
+  if (target.matches('.chat-viewport, #chatArea')) return getActiveComposerSurface().inputEl;
   if (
     target.id === 'emailAssistantInput' ||
     target.closest('.email-assistant-composer')
@@ -49,18 +52,57 @@ function resolveComposerInputFromDropTarget(target: HTMLElement): HTMLTextAreaEl
   return getActiveComposerSurface().inputEl;
 }
 
-function setDropActive(targets: HTMLElement[], active: boolean): void {
-  for (const el of targets) {
-    if (active) el.classList.add(DROP_ACTIVE_CLASS);
-    else el.classList.remove(DROP_ACTIVE_CLASS);
-  }
-}
-
 /** True when this drag can land on the composer or chat transcript. */
 function composerDragKind(dataTransfer: DataTransfer | null) {
   if (hasChatDrag(dataTransfer)) return 'chatLink';
   if (hasTabDrag(dataTransfer)) return 'tabLink';
   return classifyFileDrag(dataTransfer);
+}
+
+type ComposerDragKind = NonNullable<ReturnType<typeof composerDragKind>>;
+
+const dropLabels = {
+  external: 'Drop to attach',
+  workspace: 'Drop to reference file',
+  codeSelection: 'Drop to reference code',
+  chatLink: 'Drop to link chat',
+  tabLink: 'Drop to pin link',
+};
+
+// Chromium enters the next element before leaving the previous one. Track
+// the latest hit across sibling roots so that late leaves cannot clear it.
+let activeDrop: {
+  hit: EventTarget | null;
+  surface: HTMLElement;
+  kind: ComposerDragKind;
+  hint?: HTMLElement;
+} | undefined;
+
+function clearDropFeedback(): void {
+  activeDrop?.surface.classList.remove(DROP_ACTIVE_CLASS);
+  activeDrop?.hint?.remove();
+  activeDrop = undefined;
+}
+
+function showDropFeedback(surface: HTMLElement, kind: ComposerDragKind, hit: EventTarget | null): void {
+  if (activeDrop?.surface === surface && activeDrop.kind === kind) {
+    activeDrop.hit = hit;
+    return;
+  }
+  clearDropFeedback();
+  activeDrop = { surface, kind, hit };
+  surface.classList.add(DROP_ACTIVE_CLASS);
+  const field = surface.querySelector('.input-wrap');
+  if (!field) return;
+  const hint = document.createElement('span');
+  hint.className = 'composer-drop-hint';
+  hint.append(createIcon(kind === 'external' ? 'attach' : 'link'), dropLabels[kind]);
+  field.append(hint);
+  activeDrop.hint = hint;
+}
+
+function cancelOnEscape(event: KeyboardEvent): void {
+  if (event.key === 'Escape') clearDropFeedback();
 }
 
 /** Pin a dropped editor/browser tab as a standing chat link chip. */
@@ -73,7 +115,7 @@ export type ComposerDrop = (input: HTMLTextAreaElement | null) => void;
 /** Capture transfer data synchronously; the browser protects it after drop dispatch. */
 function captureComposerDrop(
   transfer: DataTransfer,
-  kind: NonNullable<ReturnType<typeof composerDragKind>>,
+  kind: ComposerDragKind,
 ): ComposerDrop | undefined {
   switch (kind) {
     case 'chatLink': {
@@ -116,44 +158,41 @@ function outermostDropTargets(targets: HTMLElement[]): HTMLElement[] {
 
 function bindDropTarget(
   element: HTMLElement,
-  dropTargets: HTMLElement[],
   openNewThread?: (drop: ComposerDrop) => void,
 ): void {
   if (element.dataset.composerDropBound === '1') return;
   element.dataset.composerDropBound = '1';
-  let dragDepth = 0;
 
-  element.addEventListener('dragenter', (event) => {
-    if (!composerDragKind(event.dataTransfer)) return;
-    event.preventDefault();
-    const input = openNewThread ? null : resolveComposerInputFromDropTarget(element);
-    if (input?.disabled || input?.readOnly) return;
-    dragDepth += 1;
-    setDropActive(dropTargets, true);
-  });
+  // Shared callbacks are registered once per window, even for rebuilt sidebar buttons.
+  window.addEventListener('drop', clearDropFeedback, true);
+  window.addEventListener('dragend', clearDropFeedback, true);
+  window.addEventListener('blur', clearDropFeedback);
+  window.addEventListener('keydown', cancelOnEscape, true);
 
-  element.addEventListener('dragover', (event) => {
+  function hover(event: DragEvent): void {
     const kind = composerDragKind(event.dataTransfer);
-    if (!kind) return;
+    if (!kind) return clearDropFeedback();
     event.preventDefault();
     const input = openNewThread ? null : resolveComposerInputFromDropTarget(element);
-    if (input?.disabled || input?.readOnly) { if (event.dataTransfer) event.dataTransfer.dropEffect = 'none'; return; }
-    if (event.dataTransfer) {
+    if (input?.disabled || input?.readOnly) {
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+      return clearDropFeedback();
+    }
+    if (event.type === 'dragover' && event.dataTransfer) {
       event.dataTransfer.dropEffect = kind === 'chatLink' ? 'link' : 'copy';
     }
-    setDropActive(dropTargets, true);
-  });
+    const surface = input?.closest<HTMLElement>('.input-bar, .chat-app-input, .mn-os-desktop-input-row');
+    showDropFeedback(surface ?? element, kind, event.target);
+  }
 
-  element.addEventListener('dragleave', () => {
-    dragDepth = Math.max(0, dragDepth - 1);
-    if (dragDepth === 0) {
-      setDropActive(dropTargets, false);
-    }
+  element.addEventListener('dragenter', hover);
+  element.addEventListener('dragover', hover);
+  element.addEventListener('dragleave', (event) => {
+    if (activeDrop?.hit === event.target) clearDropFeedback();
   });
 
   element.addEventListener('drop', (event) => {
-    dragDepth = 0;
-    setDropActive(dropTargets, false);
+    clearDropFeedback();
     const kind = composerDragKind(event.dataTransfer);
     if (!kind || !event.dataTransfer) return;
     event.preventDefault();
@@ -170,13 +209,13 @@ function bindDropTarget(
 
 /** Route a composer drop to a fresh thread, without consulting the old composer. */
 export function bindNewThreadDrop(button: HTMLButtonElement, openNewThread: (drop: ComposerDrop) => void): void {
-  bindDropTarget(button, [button], openNewThread);
+  bindDropTarget(button, openNewThread);
 }
 
 // ── Init ─────────────────────────────────────────────────────────────────────
 
 /** Wires dragover/drop on Code, Chat app, and desktop composer surfaces. */
-export function initComposerDrop(): void {
+export function initComposerDrop(root: ParentNode = document): void {
   const selectors = [
     '#msgInput',
     '.input-bar',
@@ -196,22 +235,8 @@ export function initComposerDrop(): void {
     '.chat-viewport',
   ];
 
-  const targets: HTMLElement[] = [];
-  const seen = new Set<HTMLElement>();
-
-  for (const selector of selectors) {
-    for (const el of document.querySelectorAll(selector)) {
-      if (el instanceof HTMLElement && !seen.has(el)) {
-        seen.add(el);
-        targets.push(el);
-      }
-    }
-  }
-
-  if (targets.length === 0) return;
-
-  const dropRoots = outermostDropTargets(targets);
-  for (const target of dropRoots) {
-    bindDropTarget(target, targets);
+  const targets = [...root.querySelectorAll<HTMLElement>(selectors.join(','))];
+  for (const target of outermostDropTargets(targets)) {
+    bindDropTarget(target);
   }
 }

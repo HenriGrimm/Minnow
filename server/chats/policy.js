@@ -327,8 +327,11 @@ export function assertChatToolAllowed(capturedPolicy, name, args = {}, options =
   if (verdict.decision === 'deny') {
     throw new ChatPolicyError('tool_denied', verdict.reason, { toolName: name });
   }
-  if (verdict.decision === 'ask' && options.approvalGranted !== true) {
+  // A watch authorizes coordination, not integration. Even in Full, only
+  // the host's exact approval for this invocation can release a wake write.
+  const ask = verdict.decision === 'ask' || (options.leadUpdate === true && leadNames.has(name) && action.mutates);
+  if (ask && options.approvalGranted !== true) {
     throw new ChatPolicyError('approval_required', `${action.title} needs approval`, { toolName: name, title: action.title });
   }
-  return Object.freeze({ toolName: name, permission: verdict.decision === 'ask' ? 'ask' : 'full', action, policy });
+  return Object.freeze({ toolName: name, permission: ask ? 'ask' : 'full', action, policy });
 }

@@ -157,7 +157,9 @@ export async function mountEngineSection(): Promise<void> {
 
   const updates = textButton('Open software updates', () => launchApp('settings', { settingsSection: 'updates' }));
   const optionalMlx = mlx && (mlx.installed || mlx.installable !== false) ? [mlxBlock()] : [];
-  mount.replaceChildren(updates, ...engineOverviewBlocks(), servesBlock, llamaBlock, customForkBlock(), ...optionalMlx);
+  const footer = el('p', 'models-hint models-engine-updates', 'Runtime updates install from Settings. ');
+  footer.append(updates);
+  mount.replaceChildren(...engineOverviewBlocks(), servesBlock, llamaBlock, customForkBlock(), ...optionalMlx, footer);
   renderEngineList();
   renderServes();
   stopWatchingServes ??= subscribeModelsStore(({ serves }) => {
@@ -212,7 +214,7 @@ function engineCard(engine: LlamaEngineStatus): HTMLElement {
   const name = el('label', 'models-engine__name', engine.label);
   name.htmlFor = pick.id;
   head.appendChild(name);
-  if (isActive) head.appendChild(chip('In use', 'fit-perfect'));
+  if (isActive) head.appendChild(chip(engine.installed ? 'In use' : 'Selected', engine.installed ? 'fit-perfect' : 'muted'));
   head.appendChild(
     chip(engine.kind === 'upstream' ? 'Official' : engine.origin === 'custom' ? 'Custom' : 'Fork', 'muted'),
   );
