@@ -6,6 +6,7 @@ import { assertChatPolicy, assertChatToolAllowed, chatFilesystemCeiling, ChatPol
 import { addChatPermissionGrant, getChatPermissionGrants } from './permission-grants.js';
 import { createChatTranscriptStore } from './transcript-store.js';
 import { createChatRequestService } from './requests.js';
+import { isLeadRepoUpdate } from './lead-catalog.js';
 import { isHostToolNotStartedError } from './host-capabilities.js';
 import { createChatUsage } from './usage.js';
 import { isHumanTurn } from './ordinary-consent.js';
@@ -239,6 +240,7 @@ export function createServerChatExecutionHost({
           repository.assertFence(chatId, fence);
           const approvalKey = digest([name, args]);
           const gate = { workspaceRoot: prepared.cwd, workspaceFolders: liveFolders(), grants: getChatPermissionGrants(chatId),
+            leadUpdate: isLeadRepoUpdate(command),
             // Where a fetched hostname really leads, so a name that resolves to this computer asks like localhost does.
             networkTargets: await networkTargetsForCall(name, args) };
           // These paths enforce their own exact-action approval at canonical admission.

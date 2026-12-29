@@ -320,7 +320,8 @@ export function leadStatus(repository, store, leadChatId, sharing = null) {
 export function leadUpdateText(events) {
   const header = '[Updates from chats you started] Read each chat (chat_read) before you report. '
     + 'For pending_questions use chat_answer with an established basis or action ask_user; do not duplicate the question or approve actions. '
-    + 'This is an automated update, not permission to start new chats or integrate changes. Follow up on existing assignments only.\n\n';
+    + 'Follow up on existing assignments only; do not start chats. Inspect the checkout with lead_inspect. '
+    + 'This update grants no write authority. Continue only integration the person explicitly requested, with exact approval for each write.\n\n';
   return header + events.map(event => JSON.stringify({ chat_id: event.targetChatId, title: event.title, state: event.state,
     ...(event.summary ? { summary: event.summary } : {}),
     ...(event.requests?.length ? { requests: event.requests } : {}),
