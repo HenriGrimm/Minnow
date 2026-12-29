@@ -55,3 +55,16 @@ export async function statFile(file) {
   const stat = await fsp.stat(file).catch(() => null);
   return stat?.isFile() ? { size: stat.size, mtimeMs: stat.mtimeMs } : null;
 }
+
+/** Adds whole lines at the end in one write, unless the file changed since it was `size` bytes long. */
+export async function appendRecords(file, records, size) {
+  const handle = await fsp.open(file, 'r+');
+  try {
+    const stat = await handle.stat();
+    if (stat.size !== size) throw new Error('The chat changed while it was being updated.');
+    const last = Buffer.alloc(1);
+    if (size) await handle.read(last, 0, 1, size - 1);
+    const text = records.map(record => JSON.stringify(record)).join('\n');
+    await handle.write(Buffer.from(`${size && last[0] !== 10 ? '\n' : ''}${text}\n`), 0, undefined, size);
+  } finally { await handle.close(); }
+}

@@ -140,7 +140,7 @@ export function openChatImport(): void {
     if (chat.chatId) {
       const chatId = chat.chatId;
       item.classList.add('is-imported');
-      item.append(text, createBadge({ label: 'Imported' }), createButton({ label: 'Open', size: 'sm', variant: 'ghost', onClick: () => { dialog.close(); void openChat(chatId); } }));
+      item.append(text, createBadge({ label: 'In Minnow' }), createButton({ label: 'Open', size: 'sm', variant: 'ghost', onClick: () => { dialog.close(); void openChat(chatId); } }));
       return item;
     }
     const label = el('label', 'chat-import__pick');

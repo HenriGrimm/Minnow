@@ -1,0 +1,24 @@
+.chat-item-linked {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--mn-fg-subtle);
+}
+
+.chat-item-linked__logo {
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: contain;
+}
+
+.linked-chat-notice {
+  width: min(var(--chat-composer-max), calc(100% - 2 * var(--mn-space-4)));
+  margin-inline: auto;
+  padding: var(--mn-space-2) 0;
+  color: var(--mn-fg-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}

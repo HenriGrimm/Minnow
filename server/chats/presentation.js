@@ -6,11 +6,14 @@ const terminal = new Set(['completed', 'failed', 'stopped', 'settled', 'cancelle
 const fields = ['name', 'groupId', 'pinnedAt', 'archivedAt', 'composerDraft', 'workspacePath', 'worktreeRoot', 'worktreeEnabled', 'providerId', 'modelId', 'modeId',
   'updatedAt', 'lastMessageAt', 'sidebarActivityAt', 'messageCount', 'lastStats', 'modelInfo', 'reasoningEffort',
   'agentConversation', 'agentTypeId', 'chatCommandVersion', 'explicitOrdinaryRoot', 'profileReference', 'todos', 'todosUpdatedAt',
-  'gitBranch', 'chatWorktreeManaged', 'worktreeSetupRequired', 'workspacePreparation', 'lead', 'startedByLead', 'leadElsewhere', 'movedTo'];
+  'gitBranch', 'chatWorktreeManaged', 'worktreeSetupRequired', 'workspacePreparation', 'lead', 'startedByLead', 'leadElsewhere', 'movedTo', 'linked'];
 const summaryFields = ['name', 'workspacePath', 'worktreeRoot', 'modelId', 'providerId', 'modeId', 'messageCount',
   'lastMessageAt', 'sidebarActivityAt', 'updatedAt', 'agentConversation', 'agentTypeId', 'chatCommandVersion', 'explicitOrdinaryRoot', 'agentExecution',
   'agentPendingCommand', 'agentRequestSummary', 'agentActivityCursor', 'agentPresentationRevision', 'agentTitleCandidate', 'unread', 'turnError',
-  'worktreeEnabled', 'workspacePreparation', 'worktreeSetupRequired', 'gitBranch', 'chatWorktreeManaged', 'lead', 'startedByLead', 'leadElsewhere', 'movedTo'];
+  'worktreeEnabled', 'workspacePreparation', 'worktreeSetupRequired', 'gitBranch', 'chatWorktreeManaged', 'lead', 'startedByLead', 'leadElsewhere', 'movedTo', 'linked'];
+
+/** Which app a chat also lives in. How the two are kept in step stays on the server. */
+const readField = (chat, name) => name === 'linked' ? chat.linked && !chat.lead ? { source: chat.linked.source, name: chat.linked.name } : null : chat[name] ?? null;
 
 /** Bounded view state only. SQLite remains the transcript and command authority. */
 export function createChatPresentation({ repository, needsManualRecovery, now = Date.now, flushMs = 40 } = {}) {
@@ -29,7 +32,7 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
     if (execution?.status === 'recovery_required' && needsManualRecovery?.(chatId, execution.executionId)) execution.needsManualRecovery = true;
     return { kind: 'chat-changed', chatId, sequence: ++sequence, at: now(),
       execution: execution ? { executionId: execution.executionId, status: execution.status } : null, requests,
-      fields: { ...Object.fromEntries(summaryFields.map(name => [name, chat[name] ?? null])), agentTaskAttention: repository.getTaskAttention(chatId),
+      fields: { ...Object.fromEntries(summaryFields.map(name => [name, readField(chat, name)])), agentTaskAttention: repository.getTaskAttention(chatId),
         ...(chat.historyRewrite ? { historyRewriteRevision: chat.historyRewrite.revision } : {}) },
     };
   }
@@ -51,7 +54,7 @@ export function createChatPresentation({ repository, needsManualRecovery, now = 
     }
     if (!metadata) return result;
     const chat = repository.getChat(chatId);
-    const output = Object.fromEntries(fields.map(name => [name, chat[name] ?? null]));
+    const output = Object.fromEntries(fields.map(name => [name, readField(chat, name)]));
     const profile = repository.getLatestProfile(chatId)?.snapshot;
     const selection = validateModelSelection(profile?.modelSelection);
     output.agentModelSelection = selection.ok ? selection.value : null;

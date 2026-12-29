@@ -256,6 +256,10 @@ const SETTINGS_FIELD_CATALOG_ALL: SettingsFieldEntry[] = [
     keywords: ['restore', 'undo restore', 'recover data', 'move to a new computer'],
     description: 'Bring a backup back. Current data is set aside, so a restore can be undone.',
   }),
+  field('general.linkedChats', 'Show Claude Code and Codex chats', 'general', 'general', {
+    keywords: ['claude code', 'codex', 'sync', 'other apps', 'chat list', 'back and forth'],
+    description: 'Recent chats of the open project appear in the chat list.',
+  }),
   field('general.importChats', 'Import chats', 'general', 'general', {
     keywords: ['import', 'claude code', 'codex', 'claude.ai', 'transfer', 'move chats', 'switch'],
     description: 'Bring chats from Claude Code, Codex or a Claude project into the open project.',

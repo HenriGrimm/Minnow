@@ -5,7 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { peekProductionChatRuntime } from '../chats/runtime.js';
+import { getProductionChatRuntime, peekProductionChatRuntime } from '../chats/runtime.js';
+import { patchSessionState } from '../config/sessions-repo.js';
+import { updateConfigJson } from '../config/store.js';
+import { mergeConfigMeta } from '../config/validators.js';
 import { jsonBodyErrorStatus, readJsonBody } from '../runtime/json-body.js';
 import { getRequestWorkspaceRoot } from '../runtime/path-access.js';
 import { ChatImportError, importChatFile, importChats, listImportableChats } from './index.js';
@@ -22,6 +25,8 @@ function sendJson(res, status, payload) {
 
 const text = value => typeof value === 'string' ? value.slice(0, 1024) : '';
 const announce = chatId => { try { peekProductionChatRuntime()?.presentation.changed(chatId); } catch { /* viewers poll too */ } };
+
+const linkedChats = async () => (await getProductionChatRuntime()).linkedChats;
 
 async function receiveFile(req, use) {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'minnow-chat-import-'));
@@ -47,6 +52,15 @@ export function createChatImportMiddleware() {
       const workspacePath = getRequestWorkspaceRoot();
       const route = `${req.method} ${url.pathname.slice('/api/chat-import/'.length)}`;
       if (route === 'GET chats') { sendJson(res, 200, { chats: await listImportableChats(workspacePath) }); return; }
+      if (route === 'POST linked') { sendJson(res, 200, await (await linkedChats()).refresh(workspacePath)); return; }
+      if (route === 'PUT linked') {
+        const { enabled } = await readJsonBody(req) ?? {};
+        if (typeof enabled !== 'boolean') throw new ChatImportError('Choose on or off.');
+        await updateConfigJson('config.json', config => mergeConfigMeta(config ?? {}, { showOtherAppChats: enabled }));
+        const removed = enabled ? [] : (await linkedChats()).removeAll();
+        if (removed.length) patchSessionState({ deleteChatIds: removed });
+        sendJson(res, 200, { enabled }); return;
+      }
       if (route === 'POST chats') {
         const body = await readJsonBody(req);
         const ids = Array.isArray(body?.ids) ? body.ids.filter(id => typeof id === 'string') : [];

@@ -69,7 +69,7 @@ export function createChatCommandService({
   captureNativeSelection, defaultOrdinaryModel,
   feature = getAgentConversationsFeature, ordinaryFeature = getOrdinaryChatExecutionFeature, now = Date.now, id = randomUUID,
   hasExternalOwner = () => false, getExternalOwner, stopExternalOwner, isExternalExecutionActive, cancelTree, admitChildTask, admitCausality,
-  onEvent, onCommand, canResumeQuestionExecution = () => false,
+  beforeTurn = () => true, onEvent, onCommand, canResumeQuestionExecution = () => false,
   leadAuthority = () => null, siblingAuthority = () => null, captureRoleIntent, beforeLeadWork, leadCreation, onError = (error) => console.error('[chats] command execution failed:', error),
   leaseMs = 30000, maxPendingCommands = 100,
 } = {}) {
@@ -1354,6 +1354,8 @@ export function createChatCommandService({
         }
         return;
       }
+      // A chat that also lives in another app starts from what was said there, and waits its turn.
+      if (!await beforeTurn(chatId)) return;
       const reservation = await reserveExecution(pending, target);
       if (reservation.deferred) {
         if (reservation.reason === 'command_changed') continue;

@@ -1471,6 +1471,8 @@ export interface Chat {
   movedTo?: { computerId: string; name: string; chatId: string; at: number };
   /** The computer this chat was continued from. Set by the server. */
   movedFrom?: { computerId: string; name: string; chatId: string; path: string };
+  /** The app on this computer this chat also lives in. Set by the server. */
+  linked?: { source: 'claude' | 'codex'; name: string };
   /** Sidebar: red dot on inactive rows after a failed turn until the user opens this chat again. */
   turnError?: boolean;
   /** Epoch ms of the last committed assistant reply (unread baseline). */

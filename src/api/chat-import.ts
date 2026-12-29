@@ -46,6 +46,22 @@ export async function importChats(ids: readonly string[], model: ImportModel): P
   return outcome;
 }
 
+/** Where a chat stands in the app it also lives in. */
+export interface LinkedChatState {
+  state: 'closed' | 'open' | 'working' | 'gone';
+  /** A message sent here waits until the other app is done. */
+  held: boolean;
+  /** Replies from here still have to be added there. */
+  waiting: boolean;
+}
+
+/** Brings in what is new in Claude Code and Codex, and adds replies from here. */
+export const refreshLinkedChats = (): Promise<{ enabled: boolean; chats: Record<string, LinkedChatState> }> => call('linked', { method: 'POST' });
+
+export async function setLinkedChatsEnabled(enabled: boolean): Promise<void> {
+  await call('linked', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }) });
+}
+
 export async function importChatFile(file: File, model: ImportModel): Promise<ImportOutcome> {
   const query = new URLSearchParams({ providerId: model.providerId ?? '', modelId: model.modelId });
   const { results } = await call(`file?${query}`, {

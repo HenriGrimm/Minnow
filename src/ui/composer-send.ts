@@ -1,3 +1,4 @@
+import { syncLinkedChatNotice } from './linked-chats';
 import { showToast } from './toast';
 import { shouldRelayChat } from '../chat/remote-chat-client';
 import { streaming } from '../app-state';
@@ -72,6 +73,7 @@ export function isComposerRecoveryBlocked(): boolean {
 
 /** The same composer travels with Code, Issues and Home chat mounts. */
 export function syncComposerReadOnlyState(): boolean {
+  syncLinkedChatNotice();
   const { inputEl: input, sendBtnEl: sendBtn } = getActiveComposerSurface();
   const chat = sessionState ? getActiveChat() : undefined;
   const reason = chat && chatReadOnlyReason(chat);
