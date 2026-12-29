@@ -306,7 +306,8 @@ export function createChatTools({ repository, context, service, requests, valida
         const grant = service.leadAuthority?.(caller, source, target);
         const pending = grant && activity.pendingRequestCount ? watchedQuestions(repository, caller, source, target, grant) : [];
         return { chat_id: target.chat.id, title: String(target.chat.name ?? '').slice(0, 240), link: link(target.chat.id), ...activity,
-          ...(pending.length ? { pending_questions: pending } : {}),
+          ...(pending.length ? { pending_questions: pending } : grant && activity.pendingRequestCount
+            ? { human_only: 'No routable assignment question. Do not answer, relay or repeat these requests.' } : {}),
           ...worktreeStatus(target.chat),
           ...(view === 'messages' ? reads.messages(target.chat.id, after, limit, service.leadAuthority?.(caller, source, target)
             ? { leadId: caller.chatId, root: target.chat.worktreeRoot || target.chat.workspacePath } : undefined) : {}) };

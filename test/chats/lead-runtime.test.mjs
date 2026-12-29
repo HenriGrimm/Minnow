@@ -73,6 +73,7 @@ test('Lead worktree assignment survives a source commit during dependency instal
   assert.equal(f.repository.getCommand(commandId).state, 'settled');
   const followUp = f.repository.getCommand(queued.body.receipt.commandId);
   assert.equal(followUp.state, 'settled');
+  assert.equal(followUp.captured.questionAssignmentId, commandId);
   assert.equal(followUp.captured.checkoutIdentity, child.workspacePreparation.binding.checkoutIdentity);
   assert.notEqual(git(f.workspace, 'rev-parse', 'HEAD'), base);
   assert.equal(git(child.worktreeRoot, 'rev-parse', 'HEAD'), base);
@@ -86,12 +87,16 @@ const questionBatch = { title: 'Export settings', questions: [
 const response = { action: 'answer', basis: 'The assignment specifies both formats and a semicolon.',
   answers: [{ question_id: 'formats', selected_ids: ['json', 'csv'] }, { question_id: 'separator', other_text: ';' }] };
 
-for (const scenario of ['known', 'uncertain', 'human wins', 'race', 'revoked', 'stop']) {
+for (const scenario of ['known', 'uncertain', 'queued known', 'queued uncertain', 'private', 'concurrent private',
+  'human Lead known', 'human wins', 'race', 'revoked', 'stop']) {
   test('Lead question routing: ' + scenario, { timeout: 30000 }, async t => {
-    const isolated = scenario === 'known';
-    const blocked = Promise.withResolvers();
+    const queued = scenario.startsWith('queued');
+    const humanOnly = scenario.endsWith('private');
+    const uncertain = scenario.endsWith('uncertain');
+    const isolated = scenario === 'known' || queued || humanOnly;
+    const humanLead = scenario === 'human Lead known';
     const resume = Promise.withResolvers();
-    let wake, read, routed, childResult;
+    let wake, read, routed, childResult, activity;
     const f = await environment.fixture(t, { install, loadSkill,
       toolNames: ['chat_create', 'chat_send', 'chat_read', 'ask_question', 'chat_stop'],
       prepareWorkspace(cwd) {
@@ -101,30 +106,42 @@ for (const scenario of ['known', 'uncertain', 'human wins', 'race', 'revoked', '
       },
       async respond(body) {
         const text = lastUser(body), outputs = toolOutputs(body);
-        if (text.includes('[Updates from chats you started]')) {
-          if (!text.includes('needs_you')) return 'Noted.';
+        if (text.includes('[Updates from chats you started]') || text.includes('Check the question')) {
+          if (!text.includes('needs_you') && !text.includes('Check the question')) return 'Noted.';
           const chat_id = f.runtime.leads.listWatches('coordinator', { states: ['active', 'released'] })[0].targetChatId;
           if (!outputs.length) {
             wake = text;
             return [tool('chat_read', { chat_id, view: 'activity' }, 'read-question')];
           }
           if (outputs.length === 1) {
-            read = JSON.parse(outputs[0].content).pending_questions?.[0];
-            if (!read) return 'Missing question.';
+            activity = JSON.parse(outputs[0].content);
+            read = activity.pending_questions?.[0];
+            await resume.promise;
+            if (!read) return 'Human only.';
             const { request_id, execution_id } = read;
             const target = { chat_id, request_id, execution_id };
-            blocked.resolve(target);
-            await resume.promise;
-            return [tool('chat_answer', { ...target, ...(scenario === 'uncertain' ? { action: 'ask_user' } : response) }, 'answer')];
+            return [tool('chat_answer', { ...target, ...(uncertain ? { action: 'ask_user' } : response) }, 'answer')];
           }
           routed = outputs.at(-1).content;
           return 'Handled.';
         }
         if (text === 'Assign export') {
           if (!outputs.length) return [tool('chat_create', { title: 'Export', requires_edits: isolated,
-            message: scenario === 'uncertain' ? 'Inspect the export. Ask about preferences.' : 'Inspect the export. Both formats and a semicolon.' }, 'assign')];
+            message: uncertain ? 'Inspect the export. Ask about preferences.' : 'Inspect the export. Both formats and a semicolon.' }, 'assign')];
           if (!isolated) await until(() => f.repository.listRequests(f.runtime.leads.listWatches('coordinator')[0].targetChatId).length, 'child while busy');
+          if (humanLead) await f.request('/api/chats/coordinator/commands', {
+            action: 'send', mode: 'queue', text: 'Check the question', clientRequestId: 'check-question' });
           return 'Assigned.';
+        }
+        if ((queued || humanOnly) && text.includes('Inspect the export')) {
+          if (queued || scenario === 'concurrent private') {
+            const child = f.runtime.leads.listWatches('coordinator')[0].targetChatId;
+            const sent = await f.request('/api/chats/' + child + '/commands', {
+              action: 'send', clientRequestId: 'continue',
+              ...(queued ? { mode: 'queue', text: 'Finish the export' } : { text: 'A different issue' }) });
+            assert.equal(sent.status, 202);
+          }
+          return 'Inspected.';
         }
         if (!outputs.length) return [tool('ask_question', questionBatch, 'formats')];
         childResult = JSON.parse(outputs[0].content);
@@ -135,17 +152,52 @@ for (const scenario of ['known', 'uncertain', 'human wins', 'race', 'revoked', '
     f.settings.meta.toolSecurity.permissionLevel = 'auto';
     await f.request('/api/chats/coordinator/lead', { clientRequestId: 'lead' });
     await f.request('/api/chats/coordinator/commands', { action: 'send', text: 'Assign export', clientRequestId: 'assign' });
-    await until(() => read, 'question details: ' + scenario, 15000);
-    const target = await blocked.promise;
-    const { chat_id, request_id, execution_id } = target;
-    assert.match(wake, /Which formats/);
-    assert.deepEqual(read, { ...questionBatch, request_id, execution_id });
+    if (scenario === 'private') {
+      await f.runtime.service.idle();
+      const child = f.runtime.leads.listWatches('coordinator')[0].targetChatId;
+      await f.request('/api/chats/' + child + '/commands', {
+        action: 'send', text: 'An unrelated personal task', clientRequestId: 'private' });
+    }
+    await until(() => activity, 'question activity: ' + scenario, 15000);
+    const { chat_id, requests: [{ requestId: request_id, executionId: execution_id }] } = activity;
+    const target = { chat_id, request_id, execution_id };
     const answer = { status: 'answered', answers: [{ questionId: 'formats', selectedIds: ['csv'], otherText: null },
       { questionId: 'separator', selectedIds: ['__other__'], otherText: '|' }] };
     const human = () => f.request('/api/chats/' + chat_id + '/requests/' + request_id + '/respond', { answer, clientRequestId: 'human' });
-    const { caller } = await f.runtime.context.executionCaller(f.repository.getLatestExecution('coordinator').executionId);
+    const leadExecution = f.repository.getLatestExecution('coordinator');
+    assert.equal(f.repository.getCommand(leadExecution.commandId).effectiveCommand.provenance.source, humanLead ? 'composer' : 'lead_watch');
+    const { caller } = await f.runtime.context.executionCaller(leadExecution.executionId);
+    const cliContext = async () => {
+      const { injectLeadQuestions } = await import('../../server/chats/lead-questions.js');
+      const prepared = { cliTurnContext: '', tools: [tool('chat_answer', {}, 'answer')] };
+      await injectLeadQuestions(f.runtime, { command: { chatId: 'coordinator' }, execution: leadExecution }, prepared);
+      return prepared.cliTurnContext;
+    };
     const attempt = (args, actor = caller) => f.runtime.chatTools.execute('chat_answer', { ...target, ...response, ...args },
       { caller: actor, toolCallId: 'probe', approvalGranted: true });
+    if (humanOnly) {
+      assert.equal(read, undefined);
+      assert.match(activity.human_only, /No routable/);
+      assert.doesNotMatch(wake + JSON.stringify(activity) + await cliContext(), /Which formats/);
+      const relay = f.runtime.chatTools.execute('chat_answer', { ...target, action: 'ask_user' },
+        { caller, toolCallId: 'private', approvalGranted: true });
+      await assert.rejects(relay, { code: 'policy_denied' });
+      await assert.rejects(attempt({}), { code: 'policy_denied' });
+      assert.equal(f.repository.getRequest(request_id).relayToLead, undefined);
+      assert.equal((await human()).status, 200);
+      resume.resolve();
+      await f.runtime.service.idle();
+      assert.deepEqual(childResult, answer);
+      return;
+    }
+    if (queued) {
+      const command = f.repository.getCommand(f.repository.getExecution(execution_id).commandId);
+      assert.equal(command.effectiveCommand.provenance.actor, 'human');
+      assert.equal(f.repository.getCommand(command.captured.questionAssignmentId).effectiveCommand.provenance.sourceChatId, 'coordinator');
+    }
+    assert.match(wake, /Which formats/);
+    assert.deepEqual(read, { ...questionBatch, request_id, execution_id });
+    assert.match(await cliContext(), /chat_answer.*ask_user[\s\S]*Which formats/);
     await assert.rejects(attempt({ execution_id: 'wrong' }), /live assignment/);
     await assert.rejects(attempt({ chat_id: 'peer' }));
     await assert.rejects(attempt({ answeredBy: 'human' }), /Unsupported/);
@@ -162,17 +214,20 @@ for (const scenario of ['known', 'uncertain', 'human wins', 'race', 'revoked', '
           presentation: kind === 'approval' ? { toolName: 'save_file' } : { question: questionBatch } });
         const abort = new AbortController();
         const waiting = f.runtime.requests.wait(restricted.requestId, { signal: abort.signal });
-        await assert.rejects(attempt({ request_id: restricted.requestId }), /live assignment/);
+        await assert.rejects(attempt({ request_id: restricted.requestId }), { code: 'policy_denied' });
         assert.equal(f.repository.getRequest(restricted.requestId).state, 'pending');
         abort.abort();
         await assert.rejects(waiting, { name: 'AbortError' });
       }
     }
-    if (scenario === 'uncertain') {
+    if (uncertain) {
       const relay = () => f.runtime.chatTools.execute('chat_answer', { ...target, action: 'ask_user' },
         { caller, toolCallId: 'relay', approvalGranted: true });
       assert.deepEqual(await relay(), await relay());
       await assert.rejects(attempt({}), /referred to the person/);
+      assert.doesNotMatch(await cliContext(), /Which formats/);
+      const refreshed = await f.runtime.chatTools.execute('chat_read', { chat_id, view: 'activity' }, { caller });
+      assert.equal(refreshed.pending_questions[0].awaiting_human, true);
     }
     if (scenario === 'race') {
       const results = await Promise.allSettled([attempt({}), attempt({})]);
@@ -180,15 +235,18 @@ for (const scenario of ['known', 'uncertain', 'human wins', 'race', 'revoked', '
       assert.equal(f.repository.readRequestAnswer(request_id).answeredBy.actor, 'agent');
     }
     if (scenario === 'human wins') assert.equal((await human()).status, 200);
-    if (scenario === 'revoked') f.runtime.leads.setWatchState(chat_id, 'released');
+    if (scenario === 'revoked') {
+      f.runtime.leads.setWatchState(chat_id, 'released');
+      assert.doesNotMatch(await cliContext(), /Which formats/);
+    }
     if (scenario === 'stop') await f.request('/api/chats/' + chat_id + '/commands',
       { action: 'stop', executionId: execution_id, clientRequestId: 'stop' });
     resume.resolve();
     await until(() => routed, 'routing receipt');
-    if (scenario === 'known') {
+    if (scenario.endsWith('known')) {
       assert.equal(JSON.parse(routed).status, 'answered');
       assert.notEqual((await human()).status, 200);
-    } else if (scenario === 'uncertain') {
+    } else if (uncertain) {
       assert.equal(JSON.parse(routed).status, 'awaiting_human');
       assert.equal(f.repository.listRequests('coordinator').length, 0);
       assert.equal(f.runtime.presentation.frame(chat_id).fields.agentRequestSummary[0].relayToLead, 'coordinator');
@@ -205,7 +263,8 @@ for (const scenario of ['known', 'uncertain', 'human wins', 'race', 'revoked', '
     }
     await f.runtime.service.idle(chat_id);
     assert.equal(f.repository.getExecution(execution_id).status, 'completed');
-    if (isolated || scenario === 'race') {
+    if (scenario.endsWith('known') || scenario === 'race') {
+      assert.equal(childResult.basis, response.basis);
       assert.equal(childResult.answeredBy.role, 'lead');
       assert.equal(childResult.answeredBy.actor, 'agent');
       assert.deepEqual(childResult.answers, [{ questionId: 'formats', selectedIds: ['json', 'csv'], otherText: null },
