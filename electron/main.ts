@@ -1,5 +1,6 @@
 import './json-runtime.js';
 import { WebContentsView, webContents } from 'electron';
+import { StartupTimeline } from './startup.js';
 import { WorkspaceDeck, type WorkspaceAction } from './workspace-deck.js';
 import { hostForSender, workspaceOwner, WorkspaceOwner, type PreviewOwner, viewById } from './workspace-owner.js';
 import fs from 'node:fs';
@@ -182,6 +183,9 @@ const forceClosingWindowIds = new Set<number>();
 let shellZoomPercent = DEFAULT_SHELL_ZOOM_PERCENT;
 let trayManager: TrayManager | null = null;
 let bootstrapPromise: Promise<void> | null = null;
+const startupTimeline = new StartupTimeline();
+const openingWorkspaces = new WeakMap<Electron.WebContents, Promise<void>>();
+let firstShellShown = false;
 /** A viewer is auxiliary chrome, never a workspace/session shell window. */
 
 /**
@@ -251,6 +255,7 @@ class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
     if (existing) return existing;
     if (findView(folder) || !path.isAbsolute(folder)) throw new Error('Choose an available workspace folder');
     const id = shellWindows.nextViewId();
+    const early = Boolean(desktopBackend && !desktopBackend.endpoint() && !route);
     const child = new WebContentsView({
       webPreferences: {
         preload: path.join(__dirname, 'preload.mjs'), sandbox: false, contextIsolation: true,
@@ -274,13 +279,26 @@ class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
       codeCommandReady.delete(wc.id);
     });
     try {
-      await claimWorkspaceOnServer(folder);
-      if (view.isDestroyed()) {
-        void releaseWorkspaceOnServer(folder);
-        throw new Error('Window closed');
+      const claim = claimWorkspaceOnServer(folder).then(() => {
+        if (view.isDestroyed()) {
+          void releaseWorkspaceOnServer(folder);
+          throw new Error('Window closed');
+        }
+        claimedViews.add(view);
+      });
+      if (early) {
+        // Load the actual Code document now. startApp cannot read sessions
+        // or send until this exact view owns its workspace on the server.
+        openingWorkspaces.set(wc, claim);
+        try {
+          await Promise.all([wc.loadURL(shellBaseUrl), claim]);
+        } finally {
+          openingWorkspaces.delete(wc);
+        }
+      } else {
+        await claim;
+        await wc.loadURL(shellBaseUrl + route);
       }
-      claimedViews.add(view);
-      await wc.loadURL(shellBaseUrl + route);
       if (!this.views.includes(view)) throw new Error('Workspace closed');
       this.opening.delete(view);
       workspaceOpened(this.win.id, folder);
@@ -727,6 +745,11 @@ function registerIpcHandlers(): void {
     crashLog.logCrash({ source: 'renderer', kind, message, stack });
   });
 
+  trustedIpc.handle(channels.WINDOW_WAIT_FOR_HOST, async ({ sender }) => {
+    await desktopBackend?.ready;
+    await openingWorkspaces.get(sender);
+  });
+  trustedIpc.handle(channels.DIAGNOSTICS_STARTUP, () => startupTimeline.snapshot());
   trustedIpc.handle(channels.DIAGNOSTICS_LAST_CRASH, () => {
     const marker = crashLog.readLastCrashMarker();
     crashLog.clearLastCrashMarker();
@@ -1237,6 +1260,15 @@ function ensureTrayManager(): TrayManager {
 // ── Main window ──────────────────────────────────────────────────────────────
 
 function wireWorkspaceRenderer(win: PreviewOwner) {
+  win.webContents.once('dom-ready', () => {
+    startupTimeline.mark('First document ready');
+    if (win instanceof WorkspaceOwner && openingWorkspaces.has(win.webContents)
+      && !win.isDestroyed() && !quitInProgress && !win.host.isVisible()) {
+      win.host.show();
+      win.webContents.focus();
+    }
+  });
+  win.webContents.once('did-finish-load', () => startupTimeline.mark('First page loaded'));
   const host = () => win instanceof WorkspaceOwner ? win.host : win;
   // Window-local, not a `globalShortcut` — that would take Ctrl/Cmd+Shift+N
   // away from every other app on the machine.
@@ -1383,6 +1415,13 @@ async function createShellWindow(options: ShellWindowOptions = {}): Promise<Brow
   });
 
   shellWindows.register(win.id, workspacePath, viewId, appId);
+  startupTimeline.mark('Main window created');
+  win.once('show', () => {
+    if (firstShellShown || quitInProgress) return;
+    firstShellShown = true;
+    startupTimeline.mark('Main window visible');
+    if (desktopBackend?.endpoint()) desktopBackend.shellVisible();
+  });
   const deck = hosted ? new DesktopDeck(win) : undefined;
   if (!deck) wireWorkspaceRenderer(win);
   if (devUserData) {
@@ -1463,7 +1502,7 @@ function minnowHomeDir(): string {
 
 /** The per-boot credential the server writes at startup. */
 function readServerSessionToken(): string {
-  if (!isDev) return desktopBackend?.endpoint()?.token ?? '';
+  if (!isDev) return desktopBackend?.shellEndpoint()?.token ?? '';
   try {
     return fs.readFileSync(path.join(minnowHomeDir(), 'session-token'), 'utf8').trim();
   } catch {
@@ -1473,6 +1512,7 @@ function readServerSessionToken(): string {
 
 async function requestBackend(route: string, init: RequestInit, timeoutMs: number): Promise<Response> {
   await shellLoadUrl();
+  await desktopBackend?.ready;
   const base = workspaceClaimHttpBase({
     isDev,
     backendUrl: desktopBackend?.endpoint()?.url,
@@ -1734,13 +1774,24 @@ async function resolveLoadUrl(): Promise<string> {
     { serviceName: BACKEND_SERVICE_NAME },
   );
   let pid: number | undefined;
-  child.once('spawn', () => { pid = child.pid; });
+  child.once('spawn', () => {
+    pid = child.pid;
+    startupTimeline.mark('Backend started');
+  });
   child.on('message', message => {
+    startupTimeline.backendStage(message);
     const demand = readBackendPowerDemand(message);
     if (demand && !quitInProgress) backendPower.update(demand);
   });
   desktopBackend = superviseBackend(child, code => handleBackendExit(code, pid));
-  return (await desktopBackend.ready).url;
+  const backend = desktopBackend;
+  const shell = await backend.shell;
+  startupTimeline.mark('Desktop page available');
+  void backend.ready.then(() => {
+    startupTimeline.mark('Backend ready');
+    if (firstShellShown && !quitInProgress) backend.shellVisible();
+  }).catch(failBootstrap);
+  return shell.url;
 }
 
 function handleBackendExit(code: number, pid?: number): void {
@@ -1822,6 +1873,7 @@ async function bootstrapInner(): Promise<void> {
   // The packaged app is its own server: swap in a staged restore before any
   // preference below reads the home. In dev, server.js has already done it.
   if (!isDev) await applyStagedRestoreBeforeBoot();
+  if (quitInProgress) return;
   registerIpcHandlers();
   wirePowerWakeNotifications();
   initUpdater({ prepareQuitForUpdate: prepareDesktopQuit, broadcastToShellWindows });
@@ -1829,6 +1881,7 @@ async function bootstrapInner(): Promise<void> {
   closeToTrayEnabled = await readCloseToTrayPreference();
   windowCloseAction = await readWindowCloseAction();
   shellZoomPercent = await readShellZoomPercent();
+  if (quitInProgress) return;
   if (process.platform === 'darwin') {
     // Traffic lights are native (screen points); keep them centered on the zoomed menubar.
     onShellZoomApplied((contents, factor) => {
@@ -1840,12 +1893,10 @@ async function bootstrapInner(): Promise<void> {
   tray.ensureTray();
   tray.updateStatus({ ...EMPTY_TRAY_STATUS });
 
-  // Packaged windows cannot load until the backend is listening.
-  // Awaiting here means a missing asar module surfaces as itself instead of a
-  // later `fetch failed` against the leftover Vite port.
+  // The desktop listener serves the page before allowing any API traffic.
   shellLoadUrlPromise = resolveLoadUrl();
   shellBaseUrl = await shellLoadUrlPromise;
-  if (backendExited) return;
+  if (backendExited || quitInProgress) return;
   configurePreviewSession(session.fromPartition(PREVIEW_SESSION_PARTITION), shellBaseUrl);
   setTrustedShellUrl(shellBaseUrl);
   // The server injects the session token only into page loads that already carry it.
@@ -1886,7 +1937,7 @@ async function restoreDeck(deck: DesktopDeck, slot: WindowSlot, active: string):
     const order = slot.state.workspacePaths ?? [];
     const next = order.slice(order.indexOf(folder) + 1).map(p => deck.find(p)).find(Boolean);
     deck.move(view, next);
-    if (first) win.show();
+    if (first && !win.isVisible() && !win.isMinimized()) win.show();
     deck.publish(first);
   }
   if (!deck.active && !win.isDestroyed()) {
@@ -1918,7 +1969,7 @@ async function openShellWindow(options: ShellWindowOptions & { replacing?: Brows
         await restoreDeck(deck, options.slot, options.workspacePath);
       } else {
         const first = await deck.open(options.workspacePath, hash);
-        win.show();
+        if (!win.isVisible() && !win.isMinimized()) win.show();
         deck.select(first);
       }
     } catch (error) {
@@ -1959,7 +2010,7 @@ async function openShellWindow(options: ShellWindowOptions & { replacing?: Brows
  * cannot be opened. Falls back to a single gate window.
  */
 async function restoreShellWindows(): Promise<void> {
-  if (restoringWindows || quitInProgress) return;
+  if (restoringWindows || quitInProgress || backendExited) return;
   restoringWindows = true;
   try {
     await openRestoredWindows();
@@ -2116,6 +2167,7 @@ if (!gotSingleInstanceLock) {
   });
 
   app.whenReady().then(() => {
+    startupTimeline.mark('Electron ready');
     // BrowserWindow's icon does not set the macOS Dock icon, especially in dev.
     if (process.platform === 'darwin') app.dock?.setIcon(appIconPath());
     bootstrap()

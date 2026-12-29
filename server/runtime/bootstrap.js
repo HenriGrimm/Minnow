@@ -55,9 +55,10 @@ export function reportPendingRestore(result) {
  * A restore staged by Settings or `minnow restore` is swapped in first, before
  * any store opens the home. Both hosts also do this earlier, ahead of their own
  * config reads; this call is the backstop and a no-op when nothing is pending.
+ * @param {{ onStage?: (stage: string) => void, deferMaintenance?: (run: () => void) => void }} [hooks]
  * @returns {Promise<{ workspacePath: string, homePath: string }>}
  */
-export async function bootstrapMinnowRuntime() {
+export async function bootstrapMinnowRuntime({ onStage, deferMaintenance } = {}) {
   // Throws when another live host owns this home; nothing below may touch it.
   await claimHostLock();
   reportPendingRestore(applyPendingRestore());
@@ -68,38 +69,48 @@ export async function bootstrapMinnowRuntime() {
   await ensureBenchmarkWorkspace();
   await ensureSchedulerWorkspace();
   await ensureAgentPacksLayout();
-  await initializeSessionsDb();
+  onStage?.('layout');
+  await initializeSessionsDb({ onStage });
+  onStage?.('sessions');
   await recoverProjectMove().catch(error => {
     console.warn('[workspace] Project move recovery could not finish:', error.message);
   });
-  const workspacePath = await initializeRuntimeServices();
+  const workspacePath = await initializeRuntimeServices(onStage);
   sweepCheckpoints();
-  setImmediate(() => {
-    void import('../terminal-runner.js').then((m) => m.warmupTerminalPlatformCaches());
-  });
-  setImmediate(() => {
-    void snapshotSessionsDbIfDue();
-  });
   startSessionsSnapshotLoop();
-  // This process owns the home and any staged restore is in place by now.
-  setImmediate(() => {
-    void sweepStaleTempFilesAtBoot();
-  });
+  // Avoid competing with the first desktop navigation for disk bandwidth.
+  // Standalone servers have no window, so keep their usual post-boot schedule.
+  if (deferMaintenance) deferMaintenance(scheduleMaintenance);
+  else scheduleMaintenance();
   startBackupScheduleLoop();
   startVoiceBackground({ isOnboardingComplete: async () => Boolean((await readConfigJson('onboarding.json'))?.completedAt) });
   const homePath = getMinnowHome();
+  onStage?.('runtime');
   return { workspacePath, homePath };
 }
 
-async function initializeRuntimeServices() {
+function scheduleMaintenance() {
+  setImmediate(() => {
+    void import('../terminal-runner.js').then((m) => m.warmupTerminalPlatformCaches());
+    void snapshotSessionsDbIfDue();
+    void sweepStaleTempFilesAtBoot();
+  });
+}
+
+async function initializeRuntimeServices(onStage) {
   const workspacePath = await initWorkspaceRoot();
+  onStage?.('workspace');
   await ensureProviderRegistry();
+  onStage?.('providers');
   await initMemoryApi();
   await initBrainApi();
+  onStage?.('indexes');
   await initLspConfig();
   await initMcpApi();
+  onStage?.('integrations');
   await initServersApi();
   await initPluginsApi();
+  onStage?.('services');
   await recomputeAllNextRuns();
   return workspacePath;
 }

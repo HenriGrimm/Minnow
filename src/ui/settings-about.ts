@@ -58,8 +58,8 @@ function performanceCards(): HTMLElement {
   const cards = el('dl', 'about-build__metrics');
   cards.dataset.settingsSearchKey = 'about.boot';
   for (const [label, value, hint] of [
-    ['Shell ready', timing(boot?.appReadyMs), 'From app startup'],
-    ['Interactive', timing(boot?.interactiveMs), 'From app startup'],
+    ['Shell ready', timing(boot?.appReadyMs), 'From page startup'],
+    ['Interactive', timing(boot?.interactiveMs), 'From page startup'],
     ['First content', timing(firstPaint), 'From page navigation'],
     ['Document ready', timing(navigation?.domContentLoadedEventEnd || undefined), 'From page navigation'],
   ]) {
@@ -106,7 +106,20 @@ export async function renderAboutSettingsSection(): Promise<void> {
   hero.append(mark, name, releases);
   content.appendChild(hero);
 
-  appendSettingsGroup(content, 'Performance diagnostics').appendChild(performanceCards());
+  const performanceGroup = appendSettingsGroup(content, 'Performance diagnostics');
+  performanceGroup.appendChild(performanceCards());
+  const milestones = await window.minnow?.diagnostics?.getStartupTimings?.().catch(() => undefined);
+  if (milestones?.length) {
+    const details = el('details', 'about-build__perf-diag');
+    details.dataset.settingsSearchKey = 'about.boot';
+    details.append(
+      el('summary', 'about-build__perf-summary', 'Desktop startup · time since launch'),
+      createSettingsKvList(milestones.map(({ label, elapsedMs }) => ({
+        term: label, value: monoValue(timing(elapsedMs)),
+      })), { className: 'settings-kv about-build__perf-body' }),
+    );
+    performanceGroup.appendChild(details);
+  }
 
   const links = el('div', 'about-build__links');
   const docs = linkToProductWiki('Documentation', 'documentation/manual/README.md');

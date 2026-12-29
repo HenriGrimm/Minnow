@@ -6,7 +6,7 @@ import { verifySessionsSnapshot } from './sessions-snapshot.js';
 try {
   let value;
   if (workerData.operation === 'initialize') {
-    await prepareSessionsDb();
+    value = await prepareSessionsDb(workerData.previous);
   } else if (workerData.operation === 'verify-snapshot') {
     value = verifySessionsSnapshot(workerData.filePath);
   } else if (workerData.operation === 'snapshot') {

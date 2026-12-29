@@ -158,6 +158,44 @@ describe('sessions.db snapshots', () => {
     fs.mkdirSync(sessionsDir, { recursive: true });
   });
 
+  test('a clean close permits one fast restart without renewing the last full check', async () => {
+    const stages = [];
+    const boot = () => initializeSessionsDb({ onStage: stage => stages.push(stage) });
+    await boot();
+    closeSessionsDb({ cleanShutdown: true });
+    const receipt = sessionsDbPath() + '.clean';
+    const original = JSON.parse(fs.readFileSync(receipt, 'utf8'));
+    const db = await boot();
+    assert.equal(fs.existsSync(receipt), false);
+    db.exec('CREATE TABLE restart_test(id INTEGER)');
+    closeSessionsDb({ cleanShutdown: true });
+    assert.equal(JSON.parse(fs.readFileSync(receipt, 'utf8')).checkedAt, original.checkedAt);
+    await boot();
+    closeSessionsDb(); // no graceful shutdown receipt
+    await boot();
+    assert.deepEqual(stages, ['verify', 'reopen', 'reopen', 'verify']);
+  });
+
+  test('old checks, new builds, WALs, damaged receipts and changed files force verification', async () => {
+    const receipt = sessionsDbPath() + '.clean';
+    await initializeSessionsDb();
+    for (const invalidate of [
+      data => { data.checkedAt -= 86400000; },
+      data => { data.stamp += '-old'; },
+      () => fs.writeFileSync(sessionsDbPath() + '-wal', ''),
+      data => { data.signature = null; },
+      () => fs.utimesSync(sessionsDbPath(), new Date(0), new Date(0)),
+    ]) {
+      closeSessionsDb({ cleanShutdown: true });
+      const data = JSON.parse(fs.readFileSync(receipt, 'utf8'));
+      invalidate(data);
+      fs.writeFileSync(receipt, JSON.stringify(data));
+      const stages = [];
+      await initializeSessionsDb({ onStage: stage => stages.push(stage) });
+      assert.deepEqual(stages, ['verify']);
+    }
+  });
+
   test('rotation keeps N snapshots spread over time: the newest and the oldest in each window', () => {
     const oldest = writeFakeSnapshot('2000-01-01T00-00-00-000Z');
     const middle = writeFakeSnapshot('2000-01-02T00-00-00-000Z');

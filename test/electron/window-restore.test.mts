@@ -7,6 +7,7 @@ import { after, beforeEach, mock, test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import { ShellWindowRegistry } from '../../electron/shell-window-registry.ts';
+import { StartupTimeline } from '../../electron/startup.ts';
 import { WorkspaceDeck } from '../../electron/workspace-deck.ts';
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'minnow-restore-'));
@@ -70,9 +71,9 @@ const state = await import('../../electron/window-state.ts');
 // or importing any service that could access the real profile.
 const source = fs.readFileSync(new URL('../../electron/main.ts', import.meta.url), 'utf8');
 const script = stripTypeScriptTypes(source.slice(source.indexOf('let desktopBackend:'), source.indexOf('// ── App lifecycle')), { mode: 'transform' });
-function boot(claim = async (_folder: string) => {}, shutdown = async () => {}) {
+function boot(claim = async (_folder: string) => {}, shutdown = async () => {}, early = false) {
   const env = {
-    ...electron, ...owner, ...state, ShellWindowRegistry, WorkspaceDeck, path, fs,
+    ...electron, ...owner, ...state, ShellWindowRegistry, WorkspaceDeck, StartupTimeline, path, fs, early,
     __dirname: home, DEFAULT_SHELL_ZOOM_PERCENT: 100, devUserData: '', channels: {}, console: { warn() {} },
     codeCommandReady: new Set(), pendingCodeCommands: new Map(), chatPowerGuard: { dispose() {} },
     shellZoomFactorFromPercent: () => 1, macTrafficLightPosition: () => ({}),
@@ -81,6 +82,7 @@ function boot(claim = async (_folder: string) => {}, shutdown = async () => {}) 
   };
   return new Function(...Object.keys(env), script + `
     shellLoadUrlPromise = Promise.resolve('http://localhost/');
+    if (early) desktopBackend = { endpoint: () => undefined };
     claimWorkspaceOnServer = claim;
     releaseWorkspaceOnServer = async () => {};
     shutdownRuntime = shutdown;
@@ -114,13 +116,13 @@ test('a crash during a delayed extra claim still finds both complete decks', asy
   assert.deepEqual(read(), original);
 });
 
-test('quit during the first navigation freezes the complete set before teardown', async () => {
+test('quit with the early splash open freezes the complete set before teardown', async () => {
   const started = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
   let saved;
   const main = boot(async folder => {
     if (folder === B) { started.resolve(); await resume.promise; }
-  }, async () => { saved = read(file + '.bak'); });
+  }, async () => { saved = read(file + '.bak'); }, true);
   const restoring = main.restoreShellWindows();
   await Promise.race([started.promise, restoring]);
   const [deck] = main.decks.values();

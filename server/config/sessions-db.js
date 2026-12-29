@@ -27,10 +27,13 @@ import {
 } from './sessions-recovery.js';
 import { runSessionsMaintenance } from './sessions-maintenance.js';
 import { checkMappedSessionsIntegrity } from './sessions-integrity.js';
+import { writeFileAtomicSync } from '../runtime/atomic-file.js';
 
 /** @type {Map<string, import('better-sqlite3').Database>} */
 const dbByCacheKey = new Map();
 const initializationByCacheKey = new Map();
+const verifiedConnections = new WeakMap();
+const FULL_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const MAPPED_CHECK_MIN_BYTES = 256 * 1024 * 1024;
 
 export {
@@ -139,16 +142,43 @@ function snapshotBeforeMigration(db, stamp) {
   return true;
 }
 
+// The receipt is valid for one launch. It describes the file after SQLite
+// checkpointed and closed, not a snapshot that could hide a pending WAL.
+function closedStoreSignature(file) {
+  for (const suffix of ['-wal', '-shm', '-journal']) {
+    if (fs.statSync(file + suffix, { throwIfNoEntry: false })) return null;
+  }
+  const stat = fs.statSync(file, { bigint: true });
+  if (!stat.isFile() || !stat.ino || !stat.size) return null;
+  return [stat.dev, stat.ino, stat.size, stat.birthtimeNs, stat.mtimeNs, stat.ctimeNs].join(':');
+}
+
+function consumeCleanClose(file) {
+  const receipt = file + '.clean';
+  try {
+    const raw = fs.readFileSync(receipt, 'utf8');
+    fs.unlinkSync(receipt);
+    const { checkedAt, signature, stamp } = JSON.parse(raw);
+    const age = Date.now() - checkedAt;
+    if (Number.isSafeInteger(checkedAt) && age >= 0 && age < FULL_CHECK_INTERVAL_MS
+      && stamp === schemaStamp() && signature && signature === closedStoreSignature(file)) return checkedAt;
+  } catch { /* Missing, malformed or unreadable: use normal verification. */ }
+  return null;
+}
+
 /** Prepare and recover the store before synchronous repository consumers start. */
-export function initializeSessionsDb() {
+export function initializeSessionsDb({ onStage } = {}) {
   const cacheKey = sessionsDbCacheKey();
   const existing = dbByCacheKey.get(cacheKey);
   if (existing) return Promise.resolve(existing);
   const pending = initializationByCacheKey.get(cacheKey);
   if (pending) return pending;
 
-  const initialization = runSessionsMaintenance('initialize').then(() => {
+  const previous = consumeCleanClose(sessionsDbPath());
+  onStage?.(previous ? 'reopen' : 'verify');
+  const initialization = runSessionsMaintenance('initialize', { previous }).then(checkedAt => {
     const db = openSessionsDatabase({ prepared: true });
+    if (checkedAt) verifiedConnections.set(db, checkedAt);
     dbByCacheKey.set(cacheKey, db);
     return db;
   }).finally(() => initializationByCacheKey.delete(cacheKey));
@@ -165,14 +195,30 @@ export function openSessionsDbForRead() {
 }
 
 /** Materialize the store in the maintenance worker before the host can use it. */
-export async function prepareSessionsDb() {
+export async function prepareSessionsDb(previous = null) {
   const filePath = sessionsDbPath();
+  if (previous) {
+    let db;
+    try {
+      // Still open SQLite normally and run schema/legacy maintenance. Only
+      // the page-by-page integrity scan can be reused, not its timestamp.
+      db = openSessionsDatabase();
+      importJsonSessionsIfNeeded(db);
+      return previous;
+    } catch (error) {
+      if (!isSessionsCorruption(error)) throw error;
+      // Confirm via the regular buffered recovery path below.
+    } finally {
+      db?.close();
+    }
+  }
   if ((process.arch === 'x64' || process.arch === 'arm64')
     && (fs.statSync(filePath, { throwIfNoEntry: false })?.size ?? 0) >= MAPPED_CHECK_MIN_BYTES
-    && await prepareWithMappedCheck(filePath)) return;
+    && await prepareWithMappedCheck(filePath)) return Date.now();
 
-  getSessionsDb();
+  const db = getSessionsDb();
   closeSessionsDb();
+  return verifiedConnections.get(db) ?? null;
 }
 
 async function prepareWithMappedCheck(filePath) {
@@ -313,18 +359,28 @@ export function getSessionsDb() {
     db = recoverCorruptSessionsDb(String(quickCheck));
   } else {
     importJsonSessionsIfNeeded(db);
+    verifiedConnections.set(db, Date.now());
   }
 
   dbByCacheKey.set(cacheKey, db);
   return db;
 }
 
-export function closeSessionsDb() {
+export function closeSessionsDb({ cleanShutdown = false } = {}) {
   const cacheKey = sessionsDbCacheKey();
   const db = dbByCacheKey.get(cacheKey);
   if (!db) return false;
   db.close();
   dbByCacheKey.delete(cacheKey);
+  const checkedAt = verifiedConnections.get(db);
+  if (cleanShutdown && checkedAt && Date.now() - checkedAt < FULL_CHECK_INTERVAL_MS) {
+    try {
+      const file = sessionsDbPath();
+      const signature = closedStoreSignature(file);
+      if (signature) writeFileAtomicSync(file + '.clean',
+        JSON.stringify({ signature, checkedAt, stamp: schemaStamp() }), { mode: 0o600 });
+    } catch { /* An optional optimization must never block shutdown. */ }
+  }
   return true;
 }
 
@@ -335,7 +391,7 @@ export function deleteSessionsDb() {
   closeSessionsDb();
   const base = sessionsDbPath();
   let removed = false;
-  for (const suffix of ['', '-wal', '-shm']) {
+  for (const suffix of ['', '-wal', '-shm', '.clean']) {
     const filePath = `${base}${suffix}`;
     if (fs.existsSync(filePath)) {
       fs.rmSync(filePath, { force: true });
