@@ -31,9 +31,50 @@ export function createInProcessHttpServerCloser(server: http.Server): () => Prom
 export interface HostOptions {
   /** `minnow serve`: answer the home network on one private address, never on a public one. */
   privateAddressOnly?: boolean;
+  onStage?: (stage: string) => void;
 }
 
-export async function startInProcessServer(options: HostOptions = {}): Promise<InProcessServerHandle> {
+/** The same socket serves the bundled desktop page and, only once ready,
+ * the authenticated API. Never forward requests queued during startup. */
+export async function startDesktopListener(appRoot: string) {
+  const [{ tagServerIngress }, { createSpaAuthHtmlMiddleware, requestHoldsSessionToken }, { isHostAllowed }] = await Promise.all([
+    importServerModule<{ tagServerIngress: (server: http.Server, kind: 'loopback') => void }>('network/ingress.js'),
+    importServerModule<{
+      createSpaAuthHtmlMiddleware: (options: { indexPath: string }) => connect.NextHandleFunction;
+      requestHoldsSessionToken: (request: http.IncomingMessage) => boolean;
+    }>('runtime/spa-auth-html.js'),
+    importServerModule<{ isHostAllowed: (host: string, access: 'local') => boolean }>('network/access.js'),
+  ]);
+  const dist = path.join(appRoot, 'dist');
+  const assets = sirv(dist, { dev: false, single: true });
+  const page = createSpaAuthHtmlMiddleware({ indexPath: path.join(dist, 'index.html') });
+  const early = connect();
+  early.use((req, res, next) => {
+    if (req.method === 'GET' && isHostAllowed(req.headers.host ?? '', 'local')) {
+      const pathname = req.url?.split('?')[0];
+      if (req.url === '/' && requestHoldsSessionToken(req)) return page(req, res, next);
+      if (pathname?.startsWith('/assets/') || pathname?.startsWith('/logos/') || pathname === '/manifest.json') {
+        return assets(req, res, next);
+      }
+    }
+    res.writeHead(503, { 'Cache-Control': 'no-store' });
+    res.end();
+  });
+  const server = http.createServer(early);
+  tagServerIngress(server, 'loopback');
+  const close = createInProcessHttpServerCloser(server);
+  const bound = await listenOnPreferredLoopback(server, resolveMinnowPort());
+  return {
+    server, close, assets, url: `http://127.0.0.1:${bound.port}/`,
+    activate(app: connect.Server) {
+      server.off('request', early);
+      server.on('request', app);
+    },
+  };
+}
+
+export async function startInProcessServer(options: HostOptions = {},
+  listener?: Awaited<ReturnType<typeof startDesktopListener>>): Promise<InProcessServerHandle> {
   const [
     { applyMinnowMiddlewares },
     { resolveSafePath, runWithPathAccess },
@@ -93,6 +134,7 @@ export async function startInProcessServer(options: HostOptions = {}): Promise<I
       stopSchedulerForHost: () => Promise<void>;
     }>('scheduler/host.js'),
   ]);
+  options.onStage?.('routes');
 
   const configMeta = (await readConfigJson('config.json')) ?? {};
   initNetworkAccess(configMeta);
@@ -116,24 +158,26 @@ export async function startInProcessServer(options: HostOptions = {}): Promise<I
     return remoteAssets(req, res, next);
   });
   connectApp.use(
-    sirv(distDir, {
+    listener?.assets ?? sirv(distDir, {
       single: true,
       dev: false,
     }),
   );
 
-  const server = http.createServer(connectApp);
+  const server = listener?.server ?? http.createServer(connectApp);
   // The desktop window's listener is loopback-only; phones arrive on the
   // separate home-network and tailnet listeners (server/remote/).
-  tagServerIngress(server, 'loopback');
-  const closeHttpServer = createInProcessHttpServerCloser(server);
+  if (!listener) tagServerIngress(server, 'loopback');
+  const closeHttpServer = listener?.close ?? createInProcessHttpServerCloser(server);
   attachMinnowWebSockets(server);
+  listener?.activate(connectApp);
 
   const preferredPort = resolveMinnowPort();
   // Prefer 9473 so Chromium localStorage (FOUC cache) keeps the same origin across launches.
-  const bound = await listenOnPreferredLoopback(server, preferredPort);
-  const url = `http://127.0.0.1:${bound.port}/`;
-  if (bound.ephemeral) {
+  const bound = listener ? null : await listenOnPreferredLoopback(server, preferredPort);
+  options.onStage?.('listening');
+  const url = listener?.url ?? `http://127.0.0.1:${bound!.port}/`;
+  if (bound?.ephemeral) {
     console.warn(
       `Minnow preferred port ${preferredPort} was busy; backend using ephemeral ${bound.port}`,
     );
@@ -148,6 +192,7 @@ export async function startInProcessServer(options: HostOptions = {}): Promise<I
   } catch (err) {
     console.warn('[remote] could not start remote access:', err);
   }
+  options.onStage?.('remote');
 
   // A scheduled run is a child process that calls back into this server, so the
   // loop starts only once it is listening. A scheduler that cannot start must

@@ -327,6 +327,7 @@ export interface MinnowShellApi {
 }
 
 export interface MinnowWindowApi {
+  waitForHost?(): Promise<void>;
   reportCodeIssueLink?: (requestId: string, chatId: string) => Promise<void>;
   onCodeIssueLink?: (callback: (issueId: string, chatId: string) => void) => () => void;
   sendCodeCommand?: (command: import('../electron/code-window-command').CodeWindowCommand) => Promise<{ ok: boolean; error?: string }>;
@@ -397,6 +398,7 @@ export interface MinnowLastCrashMarker {
 }
 
 export interface MinnowDiagnosticsApi {
+  getStartupTimings?(): Promise<{ label: string; elapsedMs: number }[]>;
   reportError(payload: { kind: string; message: string; stack?: string }): void;
   getLastCrash(): Promise<MinnowLastCrashMarker | null>;
   getOomPause(): Promise<MinnowLastCrashMarker | null>;

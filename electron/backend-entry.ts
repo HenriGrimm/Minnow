@@ -7,12 +7,20 @@ const parent = process.parentPort;
 if (!parent) throw new Error('The desktop backend requires an Electron parent process.');
 
 let stopping = false;
+let maintenance: (() => void) | undefined;
 let stopPowerWatch: (() => void) | undefined;
 const startup = start();
 
 parent.on('message', ({ data }) => {
+  if (data?.type === 'shell-visible' && !stopping) {
+    const run = maintenance;
+    maintenance = undefined;
+    run?.();
+    return;
+  }
   if (data?.type !== 'shutdown' || stopping) return;
   stopping = true;
+  maintenance = undefined;
   stopPowerWatch?.();
   void startup.then(stopBackendHost).then(
     () => process.exit(0),
@@ -33,7 +41,15 @@ async function start(): Promise<void> {
   if (!appRoot || (mode !== 'packaged' && mode !== 'unpackaged')) {
     throw new Error('Missing desktop backend app root.');
   }
-  const host = await startBackendHost(appRoot, { packaged: mode === 'packaged', cancelled: () => stopping });
+  const host = await startBackendHost(appRoot, {
+    packaged: mode === 'packaged',
+    cancelled: () => stopping,
+    startup: {
+      onShell: endpoint => parent!.postMessage({ type: 'shell', ...endpoint }),
+      onStage: stage => parent!.postMessage({ type: 'startup', stage }),
+      deferMaintenance: run => { if (!stopping) maintenance = run; },
+    },
+  });
   if (!host || stopping) return;
   parent!.postMessage({ type: 'ready', url: host.url, token: host.token });
   const { watchPowerDemand } = await importServerModule<{

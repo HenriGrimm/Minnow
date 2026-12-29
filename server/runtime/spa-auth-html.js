@@ -46,7 +46,7 @@ export function isHtmlNavigationRequest(req) {
 }
 
 /** Whether the request already holds the host's per-boot token. */
-function requestHoldsSessionToken(req) {
+export function requestHoldsSessionToken(req) {
   const header = req.headers['x-minnow-token'];
   return timingSafeEqualToken(Array.isArray(header) ? header[0] : header, getSessionToken());
 }

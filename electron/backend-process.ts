@@ -6,8 +6,11 @@ export interface BackendEndpoint {
 }
 
 export interface DesktopBackend {
+  shell: Promise<BackendEndpoint>;
+  shellEndpoint(): BackendEndpoint | undefined;
   ready: Promise<BackendEndpoint>;
   endpoint(): BackendEndpoint | undefined;
+  shellVisible(): void;
   close(): Promise<void>;
 }
 
@@ -28,7 +31,7 @@ export function backendStartupError(code: number): Error {
 function readEndpoint(message: unknown): BackendEndpoint | undefined {
   if (!message || typeof message !== 'object') return;
   const { type, url, token } = message as Record<string, unknown>;
-  if (type !== 'ready' || typeof url !== 'string' || typeof token !== 'string'
+  if ((type !== 'ready' && type !== 'shell') || typeof url !== 'string' || typeof token !== 'string'
     || !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}\/$/.test(url)
     || !/^[a-f0-9]{64}$/.test(token)) return;
   try { new URL(url); } catch { return; }
@@ -42,6 +45,9 @@ export function superviseBackend(
   { startupMs = 60_000, shutdownMs = 35_000, reapMs = 5_000 } = {},
 ): DesktopBackend {
   let endpoint: BackendEndpoint | undefined;
+  let shellEndpoint: BackendEndpoint | undefined;
+  let resolveShell!: (value: BackendEndpoint) => void;
+  const early = new Promise<BackendEndpoint>(resolve => { resolveShell = resolve; });
   let closing: Promise<void> | undefined;
   let stopped = false;
   let terminating = false;
@@ -53,6 +59,9 @@ export function superviseBackend(
     rejectReady = reject;
   });
   const exited = new Promise<void>(resolve => { resolveExit = resolve; });
+  // A startup failure rejects both waits, even if the caller only awaits one.
+  const shell = Promise.race([early, ready]);
+  void shell.catch(() => {});
   const terminate = (): void => {
     if (stopped || terminating) return;
     terminating = true;
@@ -68,6 +77,10 @@ export function superviseBackend(
     if (stopped || closing || terminating || endpoint) return;
     const next = readEndpoint(message);
     if (next) {
+      if (shellEndpoint && (next.url !== shellEndpoint.url || next.token !== shellEndpoint.token)) return;
+      shellEndpoint = next;
+      resolveShell(next);
+      if ((message as { type: string }).type === 'shell') return;
       clearTimeout(startupTimer);
       endpoint = next;
       resolveReady(next);
@@ -79,6 +92,7 @@ export function superviseBackend(
   child.once('exit', (code) => {
     const wasReady = Boolean(endpoint);
     stopped = true;
+    shellEndpoint = undefined;
     endpoint = undefined;
     clearTimeout(startupTimer);
     resolveExit();
@@ -87,8 +101,15 @@ export function superviseBackend(
   });
 
   return {
+    shell,
+    shellEndpoint: () => stopped || terminating || closing ? undefined : shellEndpoint,
     ready,
     endpoint: () => endpoint,
+    shellVisible() {
+      if (!endpoint || closing) return;
+      try { child.postMessage({ type: 'shell-visible' }); }
+      catch { /* The exit handler owns recovery if the backend just went away. */ }
+    },
     close() {
       if (closing) return closing;
       if (stopped) return exited;

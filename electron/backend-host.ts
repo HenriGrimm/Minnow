@@ -2,7 +2,7 @@
 
 import { flushCrashLogSync, logCrash } from './crash-log.js';
 import { importServerModule } from './server-import.js';
-import { startInProcessServer, type HostOptions, type InProcessServerHandle } from './server-host.js';
+import { startDesktopListener, startInProcessServer, type HostOptions, type InProcessServerHandle } from './server-host.js';
 
 export interface BackendHost {
   url: string;
@@ -18,25 +18,49 @@ export function recordFailure(kind: string, error: unknown): void {
   console.error('[backend]', kind, error);
 }
 
+interface StartupHooks {
+  onShell?: (endpoint: BackendHost) => void;
+  onStage?: (stage: string) => void;
+  deferMaintenance?: (run: () => void) => void;
+}
+
 /** Resolves to null when `cancelled` turned true before the server listened. */
 export async function startBackendHost(appRoot: string, options: HostOptions & {
   packaged: boolean; cancelled?: () => boolean;
+  startup?: StartupHooks;
 }): Promise<BackendHost | null> {
   const { setAppRoot } = await importServerModule<{
     setAppRoot: (dir: string, options: { packaged: boolean }) => void;
   }>('workspace/root.js');
   setAppRoot(appRoot, { packaged: options.packaged });
-  const { bootstrapMinnowRuntime } = await importServerModule<{
-    bootstrapMinnowRuntime: () => Promise<unknown>;
-  }>('runtime/bootstrap.js');
-  await bootstrapMinnowRuntime();
   const { getSessionToken } = await importServerModule<{ getSessionToken: () => string }>(
     'runtime/session-token.js',
   );
-  const token = getSessionToken();
-  if (options.cancelled?.()) return null;
-  host = await startInProcessServer({ privateAddressOnly: options.privateAddressOnly });
-  return { url: host.url, token };
+  let listener: Awaited<ReturnType<typeof startDesktopListener>> | undefined;
+  try {
+    if (options.startup?.onShell && !options.cancelled?.()) {
+      // Main completed staged restore before forking us. Take the same
+      // idempotent home lock as bootstrap before creating a session token.
+      const { claimHostLock } = await importServerModule<{ claimHostLock(): Promise<void> }>('runtime/host-lock.js');
+      await claimHostLock();
+      listener = await startDesktopListener(appRoot);
+      options.startup.onShell({ url: listener.url, token: getSessionToken() });
+    }
+    const { bootstrapMinnowRuntime } = await importServerModule<{
+      bootstrapMinnowRuntime: (hooks?: StartupHooks) => Promise<unknown>;
+    }>('runtime/bootstrap.js');
+    options.startup?.onStage?.('bootstrap');
+    await bootstrapMinnowRuntime(options.startup);
+    if (options.cancelled?.()) return null;
+    const token = getSessionToken();
+    host = await startInProcessServer({
+      privateAddressOnly: options.privateAddressOnly,
+      onStage: options.startup?.onStage,
+    }, listener);
+    return { url: host.url, token };
+  } finally {
+    if (listener && !host) await listener.close();
+  }
 }
 
 export async function stopBackendHost(): Promise<void> {
@@ -69,10 +93,10 @@ export async function stopBackendHost(): Promise<void> {
         .then(mod => mod.reloadMcp()),
     ]);
   } finally {
-    const { closeSessionsDb } = await importServerModule<{ closeSessionsDb: () => void }>(
+    const { closeSessionsDb } = await importServerModule<{ closeSessionsDb: (options: { cleanShutdown: boolean }) => void }>(
       'config/sessions-db.js',
     );
-    closeSessionsDb();
+    closeSessionsDb({ cleanShutdown: Boolean(host) });
   }
 }
 

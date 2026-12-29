@@ -104,7 +104,7 @@ export const BACKUP_CATEGORIES = [
     defaultOn: true,
     roots: [
       // quarantine/: damaged stores kept for the user; a restore must not delete them.
-      { path: 'sessions', omit: ['snapshots', 'state.json.backup', 'state.json.migrated'], exclude: ['quarantine'] },
+      { path: 'sessions', omit: ['snapshots', 'sessions.db.clean', 'state.json.backup', 'state.json.migrated'], exclude: ['quarantine'] },
       { path: 'agents' },
       { path: 'superplan' },
       { path: 'activity' },

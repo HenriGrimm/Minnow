@@ -192,6 +192,7 @@ import { getWorkspacePath } from './state/workspace.ts';
 import { bindWorkspacePathForToolCache } from './tools/result-cache.ts';
 import { isPageReload } from './boot/page-navigation';
 import { holdAppReveal, markChromeReady, scheduleMarkAppReady } from './boot/app-ready';
+import { showStartupProgress } from './boot/startup-progress';
 import { holdNoticesForSetup } from './onboarding/notice-hold';
 import { installRendererDiagnostics } from './boot/diagnostics';
 import { installLongTaskObserver } from './boot/long-task-observer';
@@ -570,6 +571,11 @@ export async function initApp(): Promise<void> {
 
 /** Start init once the document is ready (module scripts often run after `load`). */
 async function startApp(): Promise<void> {
+  // In desktop startup only the page and assets are available at first.
+  // Do not probe storage early: that would select the offline fallback.
+  const startup = showStartupProgress();
+  await window.minnow?.window?.waitForHost?.();
+  startup?.hostReady();
   installFocusInputTracking();
   installRegionCycling();
   if (!isAppWindowRenderer()) {
@@ -645,6 +651,7 @@ async function startApp(): Promise<void> {
   // for minutes, so only the local health probe belongs on the reveal path.
   await Promise.all([loadSessionsFromStorage(), detectLocalServer({ refreshTools: false })]);
   bootPrerequisitesLoaded = true;
+  startup?.sessionsReady();
   markBootPhase('sessions');
   const { initPluginUi } = await import('./plugins/ui-runtime');
   await initPluginUi();
