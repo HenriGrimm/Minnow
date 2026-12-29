@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import { Window } from 'happy-dom';
 import { CHAT_DRAG_MIME } from '../../src/attachments/chat-drag.ts';
+import { CODE_SELECTION_MIME } from '../../src/attachments/code-selection-drag.ts';
+import { WORKSPACE_FILE_MIME } from '../../src/attachments/workspace-ref.ts';
 import { resetSessionPersistenceForTests, sessionState } from '../../src/state/sessions.ts';
 import { clearAttachments, getPendingAttachments } from '../../src/attachments/store.ts';
 import { PREVIEW_TAB_MIME, VIEWER_TAB_MIME, resetTabDragForTests } from '../../src/attachments/tab-drag.ts';
@@ -46,7 +48,10 @@ function setupNestedCodeComposerDom(): { input: HTMLTextAreaElement; window: Win
   input.id = 'msgInput';
 
   composer.appendChild(chips);
-  composer.appendChild(input);
+  const wrap = document.createElement('div');
+  wrap.className = 'input-wrap';
+  wrap.append(input);
+  composer.appendChild(wrap);
   inputBar.append(composer);
   document.body.appendChild(inputBar);
 
@@ -66,9 +71,9 @@ function seedChat() {
 }
 
 /** Minimal DataTransfer for drop simulation (happy-dom lacks full DnD APIs). */
-function makeFileDropTransfer(file: File): DataTransfer {
-  const files = Object.assign([file], {
-    item: (index: number) => [file][index] ?? null,
+function makeFileDropTransfer(...items: File[]): DataTransfer {
+  const files = Object.assign([...items], {
+    item: (index: number) => items[index] ?? null,
   });
   return {
     types: ['Files'],
@@ -89,6 +94,12 @@ function makeTypedTransfer(data: Record<string, string>): DataTransfer {
   } as DataTransfer;
 }
 
+function drag(target: Element, type: string, transfer: DataTransfer): void {
+  const event = new DragEvent(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'dataTransfer', { value: transfer });
+  target.dispatchEvent(event);
+}
+
 describe('initComposerDrop', () => {
   let testWindow: Window | undefined;
 
@@ -100,6 +111,103 @@ describe('initComposerDrop', () => {
     document.body.replaceChildren();
     testWindow?.close();
     testWindow = undefined;
+  });
+
+  it('keeps one cue across nested targets and sibling roots, then attaches once without editing the draft', async () => {
+    const { input, window } = setupNestedCodeComposerDom(); testWindow = window;
+    seedChat();
+    input.value = 'Keep this draft';
+    input.setSelectionRange(2, 5);
+    initComposerDrop();
+    const area = document.getElementById('chatArea')!;
+    const names = ['a.md', 'b.md', 'c.md'];
+    const transfer = makeFileDropTransfer(...names.map(name => new File([name], name, { type: 'text/markdown' })));
+    drag(area, 'dragenter', transfer);
+    const hint = document.querySelector('.composer-drop-hint')!;
+    assert.equal(hint.textContent, 'Drop to attach');
+    assert.ok(hint.querySelector('.fi-rr-clip'));
+    assert.deepEqual([...document.querySelectorAll('.composer-drop-active')], [input.closest('.input-bar')]);
+    drag(input, 'dragenter', transfer);
+    drag(area, 'dragleave', transfer);
+    drag(input, 'dragover', transfer);
+    assert.equal(document.querySelector('.composer-drop-hint'), hint);
+    drag(area, 'dragenter', transfer);
+    drag(input, 'dragleave', transfer);
+    assert.equal(document.querySelector('.composer-drop-hint'), hint);
+    drag(area, 'drop', transfer);
+    assert.equal(document.querySelector('.composer-drop-active, .composer-drop-hint'), null);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.deepEqual(getPendingAttachments().map(file => file.name), names);
+    assert.equal(input.value, 'Keep this draft');
+    assert.deepEqual([input.selectionStart, input.selectionEnd], [2, 5]);
+  });
+
+  it('targets the moved composer from a newly mounted transcript, not a nested edit field', () => {
+    const { input, window } = setupNestedCodeComposerDom(); testWindow = window;
+    initComposerDrop();
+    const shell = document.createElement('section');
+    const viewport = document.createElement('div');
+    viewport.className = 'chat-viewport';
+    const editor = document.createElement('textarea');
+    editor.readOnly = true;
+    viewport.append(editor);
+    shell.append(viewport, input.closest('.input-bar')!);
+    document.body.append(shell);
+    initComposerDrop(shell);
+    const transfer = makeFileDropTransfer(new File(['text'], 'a.md'));
+    drag(viewport, 'dragenter', transfer);
+    assert.equal(document.querySelector('.composer-drop-active'), input.closest('.input-bar'));
+    drag(viewport, 'dragleave', transfer);
+    assert.equal(document.querySelector('.composer-drop-hint'), null);
+  });
+
+  it('clears on exit, cancellation, outside drop and read-only changes; sidebar feedback stays separate', () => {
+    const { input, window } = setupNestedCodeComposerDom(); testWindow = window;
+    initComposerDrop();
+    const button = document.createElement('button');
+    document.body.append(button);
+    bindNewThreadDrop(button, () => assert.fail('unexpected drop'));
+    const transfer = makeFileDropTransfer(new File(['text'], 'a.md'));
+    for (const cancel of [
+      () => drag(input, 'dragleave', transfer),
+      () => drag(document.body, 'dragend', transfer),
+      () => drag(document.body, 'drop', transfer),
+      () => window.dispatchEvent(new window.Event('blur')),
+      () => window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })),
+      () => { input.readOnly = true; drag(input, 'dragover', transfer); },
+    ]) {
+      drag(input, 'dragover', transfer);
+      assert.ok(document.querySelector('.composer-drop-hint'));
+      cancel();
+      assert.equal(document.querySelector('.composer-drop-active, .composer-drop-hint'), null);
+    }
+    input.readOnly = false;
+    drag(input, 'dragenter', transfer);
+    drag(button, 'dragenter', transfer);
+    drag(input, 'dragleave', transfer);
+    assert.equal(document.querySelector('.composer-drop-active'), button);
+    assert.equal(document.querySelector('.composer-drop-hint'), null);
+    drag(button, 'dragleave', transfer);
+    assert.equal(document.querySelector('.composer-drop-active'), null);
+  });
+
+  it('labels internal references and links without promising an OS file attachment', () => {
+    const { input, window } = setupNestedCodeComposerDom(); testWindow = window;
+    initComposerDrop();
+    for (const [type, label] of [
+      [WORKSPACE_FILE_MIME, 'Drop to reference file'],
+      [CODE_SELECTION_MIME, 'Drop to reference code'],
+      [CHAT_DRAG_MIME, 'Drop to link chat'],
+      [VIEWER_TAB_MIME, 'Drop to pin link'],
+    ] as const) {
+      const transfer = makeTypedTransfer({ [type]: '' });
+      drag(input, 'dragover', transfer);
+      assert.equal(document.querySelector('.composer-drop-hint')?.textContent, label);
+      assert.equal(transfer.dropEffect, type === CHAT_DRAG_MIME ? 'link' : 'copy');
+      drag(input, 'dragleave', transfer);
+    }
+    drag(input, 'dragover', makeTypedTransfer({ 'text/plain': 'plain text' }));
+    assert.equal(document.querySelector('.composer-drop-active'), null);
   });
 
   it('captures dropped file bytes before opening a thread, even from a read-only chat', async () => {

@@ -4,7 +4,7 @@ import { decodeModelSelectKey } from '../lib/model-select-key';
 import { randomUUID } from '../lib/random-id';
 import { getViewWorkspacePath } from '../state/view-workspace';
 import { sha256Hex } from '../lib/sha256-hex';
-import { adoptManagedChatConfiguration, adoptManagedChatPresentation, applySharedChatFrame, canArmSkillGoal, findChatById, setActiveGoal, touchChat, scheduleSaveSessions } from '../state/sessions';
+import { adoptManagedChatConfiguration, adoptManagedChatPresentation, applySharedChatFrame, canArmSkillGoal, findChatById, persistSessionsBeforeDeliveryAck, setActiveGoal, touchChat, scheduleSaveSessions } from '../state/sessions';
 import { formatHistoryWithSkillTag } from '../skills/parse-slash';
 import { resolveTurnSkill, normalizeCavemanUserText } from '../skills/pinned-skill';
 import { getSkillCatalog, parseSkillInvocation } from '../skills/client';
@@ -266,6 +266,11 @@ export async function sendManagedChatAction(chatId: string, action: RemoteChatAc
         ...(attachments.length ? { attachments: attachments.map(({ id, name, kind, size, mimeType, workspacePath, chatId, lineStart, lineEnd }) =>
           ({ id, name, kind, size, mimeType, workspacePath, chatId, lineStart, lineEnd })) } : {}) });
       if (!intent.ok) throw new Error(intent.error.message);
+      // Preparation reads the saved achievement, not the renderer's debounced copy.
+      if (chat.activeGoal?.achieved && !intent.value.goalDriven && !intent.value.suppressUserEcho) {
+        if (!await persistSessionsBeforeDeliveryAck(chatId)) throw new Error('Could not save the completed goal before sending. Your draft is kept.');
+        if (findChatById(chatId) !== chat) throw new Error('The conversation changed while preparing to send. Retry from its current view.');
+      }
       payload.intent = intent.value;
       if (data.mode) payload.mode = data.mode;
     }

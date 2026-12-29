@@ -84,6 +84,48 @@ describe('incremental assistant markdown render', () => {
     win?.close();
   });
 
+  it('copies only complete plain code across streaming and final renders', async () => {
+    installWindow();
+    const { setAssistantBubbleContent } = await import('../../src/markdown/renderer.ts');
+    const bubble = document.createElement('div');
+    bubble.className = 'msg-bubble';
+    const writes: string[] = [];
+    Object.defineProperty(window.navigator, 'clipboard', {
+      value: { writeText: async (text: string) => { writes.push(text); } },
+    });
+    const command = '  echo "<&>" ' + 'x'.repeat(500) + '  ';
+    const first = 'Example:\n\n~~~powershell\n' + command;
+    const full = first + '\n~~~\n\n~~~\n  alpha\n\tbeta\n\n~~~\n\n`inline`';
+    for (const [markdown, streaming] of [[first, true], [full, true], [full, false]] as const) {
+      setAssistantBubbleContent(bubble, markdown, { streaming });
+      const buttons = bubble.querySelectorAll<HTMLButtonElement>('pre button');
+      assert.equal(buttons.length, markdown === first ? 1 : 2);
+      for (const button of buttons) {
+        button.click();
+        await sleep(0);
+        assert.equal(button.textContent, 'Copied');
+      }
+    }
+    assert.deepEqual(writes, [command, command, '  alpha\n\tbeta\n', command, '  alpha\n\tbeta\n']);
+  });
+
+  it('reports clipboard rejection without claiming success', async () => {
+    installWindow();
+    const { setAssistantBubbleContent } = await import('../../src/markdown/renderer.ts');
+    const bubble = document.createElement('div');
+    bubble.className = 'msg-bubble';
+    Object.defineProperty(window.navigator, 'clipboard', {
+      value: { writeText: async () => { throw new Error('Denied'); } },
+    });
+    setAssistantBubbleContent(bubble, 'Example:\n\n~~~\nhello\n~~~');
+    const button = bubble.querySelector('button')!;
+    assert.ok(button, bubble.innerHTML);
+    button.click();
+    await sleep(0);
+    assert.equal(button.textContent, 'Copy failed');
+    assert.equal(button.querySelector('[aria-live]')?.getAttribute('aria-live'), 'polite');
+  });
+
   it('normalizes local file links in both render paths without changing web links', async () => {
     installWindow();
     const { setAssistantBubbleContent } = await import('../../src/markdown/renderer.ts');

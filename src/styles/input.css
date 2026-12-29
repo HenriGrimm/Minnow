@@ -410,32 +410,40 @@
   cursor: not-allowed;
 }
 
-/* File-tree drag target highlight */
+/* The transcript accepts drops, but only the destination composer lights up. */
 .input-bar.composer-drop-active,
-.input-bar-composer.composer-drop-active,
-.input-wrap--inset-actions.composer-drop-active,
-#msgInput.composer-drop-active {
-  outline: 2px dashed var(--mn-accent);
-  outline-offset: 2px;
+.m-thread .shared-chat-host > .input-bar.composer-drop-active,
+.chat-app-input.composer-drop-active,
+.mn-os-desktop-input-row.composer-drop-active {
+  background: color-mix(in srgb, var(--mn-accent) 6%, var(--mn-surface-0));
+  border-color: color-mix(in srgb, var(--mn-accent) 38%, var(--mn-border));
+  box-shadow: var(--mn-composer-shadow);
 }
 
-.input-bar.composer-drop-active .input-wrap--inset-actions,
-.input-bar.composer-drop-active #msgInput {
-  border-color: var(--mn-accent);
-  box-shadow: 0 0 0 3px var(--mn-accent-soft);
+.input-bar.composer-drop-active .input-wrap {
+  position: relative;
 }
 
-.mn-os-desktop-composer.composer-drop-active,
-.mn-os-desktop-input-row.composer-drop-active,
-#desktopInput.composer-drop-active {
-  outline: 2px dashed var(--mn-accent);
-  outline-offset: 2px;
+/* Keep the draft, its mirror and hit targets in place beneath the prompt. */
+.input-bar.composer-drop-active .input-wrap > :is(#msgInput, .composer-skill-highlight-host) {
+  opacity: 0;
 }
 
-.chat-app-composer.composer-drop-active,
-#chatAppInput.composer-drop-active {
-  outline: 2px dashed var(--mn-accent);
-  outline-offset: 2px;
+.composer-drop-hint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+  color: var(--mn-accent-ink);
+  font: 500 14px/20px var(--font-ui);
+}
+
+.composer-drop-hint .icon-svg {
+  --mn-icon-size: 16px;
+  color: var(--mn-accent);
 }
 
 .attach-chip--workspace {

@@ -121,6 +121,42 @@ async function fixture(t, respond, extraNames = [], runtimeOptions = {}, beforeS
   return { workspace, repository, db, runtime, turns, request, calls, settings };
 }
 
+for (const kind of ['goal', 'checklist']) {
+  test(`ordinary managed follow-up treats the completed ${kind} as history on the provider wire`, async t => {
+    const goal = kind === 'goal';
+    const todos = [{ text: 'Verify build', status: 'completed' }];
+    const f = await fixture(t, (_input, round) => {
+      if (!goal && round === 1) return [toolCall('todo_write', { todos })];
+      return round === (goal ? 1 : 2) ? 'Build verified.' : 'Four.';
+    }, ['todo_write']);
+    async function send(text, clientRequestId, goalDriven = false) {
+      const result = await f.request('/api/chats/chat/commands', {
+        action: 'send', text, clientRequestId, intent: { version: 1, goalDriven },
+      });
+      assert.equal(result.status, 202, JSON.stringify(result.body));
+      await f.runtime.service.idle('chat');
+    }
+    const directive = 'Continue working toward the active goal.\n\nGoal: Verify build';
+    await send(goal ? directive : 'Verify build', 'initial', goal);
+    if (goal) {
+      // The managed verifier saves achievement in chat metadata, not a user row.
+      const achieved = { conditionText: 'Verify build', startedAt: 1, turnCount: 2, tokenBaseline: 0, achieved: true };
+      f.db.prepare("UPDATE chats SET meta_json=json_set(meta_json,'$.activeGoal',json(?)) WHERE id=?")
+        .run(JSON.stringify(achieved), 'chat');
+      assert.match(f.calls[0].messages.at(-1).content, /continuation toward/);
+    } else assert.deepEqual(f.repository.readTranscript('chat').meta.todos, todos);
+    await send('What is two plus two?', 'question');
+    assert.equal(f.calls.length, goal ? 2 : 3);
+    const { messages } = f.calls.at(-1);
+    assert.ok(messages.some(row => goal ? row.content === directive : row.role === 'tool' && row.content.includes('completed')));
+    assert.equal(messages[0].content, f.calls[0].messages[0].content);
+    assert.match(messages.at(-1).content, /What is two plus two\?$/);
+    assert.match(messages.at(-1).content, goal ? /goal is complete/i : /checklist is complete/i);
+    assert.match(messages.at(-1).content, /do not resume/i);
+    assert.equal(f.repository.readTranscript('chat').messages.at(-2).content, 'What is two plus two?');
+  });
+}
+
 test('startup recovers an interrupted command and permits fresh work without a review form', { timeout: 15000 }, async t => {
   const executionId = 'interrupted-shell';
   const f = await fixture(t, () => 'Continued.', [], {}, async ({ repository, db, workspace }) => {

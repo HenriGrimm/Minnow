@@ -611,6 +611,20 @@ async function folderDocuments(composer, meta, cwd, filesystemAccess, signal, la
   });
 }
 
+// Managed transcripts replay evaluator directives and todo_write results, but
+// achievement lives in metadata. Frame that history only on the current turn.
+function goalTurnContext(command, intent, goal, todos) {
+  if (intent?.goalDriven) return "\n\nThis is a continuation toward the user's active goal. Verify completion before reporting success.";
+  if (!isHumanTurn(command) || intent?.suppressUserEcho || (goal && !goal.achieved)) return '';
+  const checklistDone = Array.isArray(todos) && todos.length && todos.every(item => item?.status === 'completed');
+  if (!goal?.achieved && !checklistDone) return '';
+  return '\n\n' + [
+    goal?.achieved && 'The previous goal is complete. Its continuation instructions and evaluator feedback are historical.',
+    checklistDone && 'The previous checklist is complete.',
+    'Do not resume completed work or restart its checklist. Respond to the current request only; answer questions directly.',
+  ].filter(Boolean).join(' ');
+}
+
 /** Preparation only: the execution host owns transcript append, dispatch and runTurn. */
 export async function prepareChatExecution({ command, execution, fence, signal }, options = {}) {
   if (typeof options.resolveTarget !== 'function') throw new TypeError('Chat preparation requires a trusted target resolver');
@@ -808,7 +822,7 @@ export async function prepareChatExecution({ command, execution, fence, signal }
   const surfaceData = intent && Object.fromEntries(['context', 'issue', 'codeMap'].filter(key => intent[key] !== undefined).map(key => [key, intent[key]]));
   const surfaceContext = surfaceData && Object.keys(surfaceData).length
     ? '\n\n' + wrapUntrusted(JSON.stringify(surfaceData), { source: 'send-context' }) : '';
-  const goalContext = intent?.goalDriven ? '\n\nThis is a continuation toward the user\'s active goal. Verify completion before reporting success.' : '';
+  const goalContext = goalTurnContext(command, intent, chat.activeGoal, transcript?.meta?.todos);
   const dateContext = promptDate !== today ? `
 
 Today's date is ${today}.` : '';

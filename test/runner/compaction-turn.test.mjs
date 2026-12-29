@@ -97,7 +97,7 @@ function deps(store, post) {
  * One send the way main chat does it: the user row is already in history,
  * the latest checkpoint is passed in, and a new checkpoint is appended as a row.
  */
-async function send(history, userText, script, modelWindow = WINDOW) {
+async function send(history, userText, script, modelWindow = WINDOW, turnContext) {
   history.push({ role: 'user', content: userText });
   const bodies = [];
   const compactions = [], events = [];
@@ -108,6 +108,7 @@ async function send(history, userText, script, modelWindow = WINDOW) {
     seed: '',
     seedKind: 'continue',
     systemPrompt: SYSTEM,
+    turnContext,
     tools: [READ_TOOL],
     model: { providerId: 'local-fake', id: 'fake-model' },
     injectReportTool: false,
@@ -235,6 +236,22 @@ describe('compaction through runTurn', () => {
     assert.ok(prefixA.some((m) => typeof m.content === 'string' && m.content.startsWith(COMPACTION_HEADER_PREFIX)), 'the prefix carries the checkpoint');
     const prefixB = b.bodies[0].messages.slice(0, prefixA.length);
     assert.equal(JSON.stringify(prefixB), JSON.stringify(prefixA));
+  });
+
+  test('completion guidance stays on the question after a compacted goal reload', async () => {
+    const history = [];
+    await send(history, 'Continue working toward the active goal.', [
+      ...Array.from({ length: 9 }, (_, i) => ({ tool: `src/file${i}.ts` })),
+      { prose: 'Done.' },
+    ]);
+    const reloaded = structuredClone(history);
+    const context = 'The previous goal is complete.';
+    const { bodies } = await send(reloaded, 'What changed?', [{ prose: 'Logging.' }], WINDOW, context);
+    const messages = bodies[0].messages;
+    assert.ok(messages.some(row => row.content?.startsWith(COMPACTION_HEADER_PREFIX)));
+    assert.ok(messages.at(-1).content.includes(context));
+    assert.ok(!JSON.stringify(messages.slice(0, -1)).includes(context));
+    assert.ok(!JSON.stringify(reloaded).includes(context));
   });
 
   test('truncating history below the checkpoint (edit / retry) drops it', async () => {
