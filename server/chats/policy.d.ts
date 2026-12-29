@@ -68,6 +68,7 @@ export function assertChatToolAllowed(
   options: {
     currentPolicy: ChatPolicySnapshot;
     approvalGranted?: boolean;
+    leadUpdate?: boolean;
     /** The chat's "Allow for this chat" grant keys. */
     grants?: readonly string[];
     workspaceRoot?: string;

@@ -23,6 +23,35 @@ class FakeBackend extends EventEmitter {
   }
 }
 
+test('the desktop document can load early but the API cannot switch origins or skip initialization', async () => {
+  const child = new FakeBackend();
+  const backend = superviseBackend(child, () => {});
+  child.emit('message', { type: 'shell', ...endpoint });
+  assert.deepEqual(await backend.shell, endpoint);
+  assert.deepEqual(backend.shellEndpoint(), endpoint);
+  child.announce({ ...endpoint, url: 'http://127.0.0.1:9473/' });
+  assert.equal(backend.endpoint(), undefined);
+  child.announce();
+  assert.deepEqual(await backend.ready, endpoint);
+  child.emit('exit', 0);
+  assert.equal(backend.shellEndpoint(), undefined);
+});
+
+test('desktop maintenance can only be released on a live, ready backend', async () => {
+  const child = new FakeBackend();
+  const backend = superviseBackend(child, () => {});
+  backend.shellVisible();
+  assert.deepEqual(child.sent, []);
+  child.announce();
+  await backend.ready;
+  backend.shellVisible();
+  const closing = backend.close();
+  backend.shellVisible();
+  child.emit('exit', 0);
+  await closing;
+  assert.deepEqual(child.sent, [{ type: 'shell-visible' }, { type: 'shutdown' }]);
+});
+
 test('only accepts the authenticated loopback endpoint and clears it on process loss', async () => {
   const child = new FakeBackend();
   const exits: number[] = [];

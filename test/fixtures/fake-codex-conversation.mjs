@@ -4,6 +4,7 @@ import path from 'node:path';
 const send = row => process.stdout.write(`${JSON.stringify(row)}\n`);
 const event = (method, params) => send({ method, params });
 const scripts = JSON.parse(process.env.MINNOW_CODEX_SCRIPTS ?? '[]');
+let advertised = [];
 // Keep long conversations below Windows' environment variable size limit.
 if (scripts[0]?.readRounds) {
   const { readRounds } = scripts.shift();
@@ -40,7 +41,8 @@ async function step(tid, turnId) {
       if (call.delayMs) await new Promise(resolve => setTimeout(resolve, call.delayMs));
       const id = ++requestId;
       if (call.large) call.args = { path: 'x'.repeat(1024 * 1024) };
-      const row = { id, method: 'item/tool/call', params: { threadId: tid, turnId, callId: call.id, tool: call.name, arguments: call.args ?? {} } };
+      const tool = call.name ?? advertised.find(item => item.description.startsWith('Minnow tool: ' + call.originalName + '\n'))?.name;
+      const row = { id, method: 'item/tool/call', params: { threadId: tid, turnId, callId: call.id, tool, arguments: call.args ?? {} } };
       pending.set(id, { tid, turnId, call }); send(row); if (call.duplicate) send(row);
     }
     return;
@@ -64,6 +66,7 @@ async function step(tid, turnId) {
 }
 createInterface({ input: process.stdin }).on('line', async line => {
   const row = JSON.parse(line), p = row.params ?? {};
+  if (row.method === 'thread/start') advertised = p.dynamicTools ?? [];
   if (process.env.MINNOW_CODEX_REQUEST_LOG) fs.appendFileSync(process.env.MINNOW_CODEX_REQUEST_LOG, `${line}\n`);
   if (!row.method) {
     const entry = pending.get(row.id); pending.delete(row.id);

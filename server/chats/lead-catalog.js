@@ -16,7 +16,7 @@ export const answerDefinition = tool('chat_answer',
       required: ['question_id'] } } }, ['chat_id', 'execution_id', 'request_id', 'action']);
 
 export const leadDefinitions = [
-  tool('lead_inspect', 'Inspect the bound checkout: branch, HEAD, recent history, local branch tips and pending paths.', {}),
+  tool('lead_inspect', 'Inspect the bound checkout on human turns or chat updates: branch, HEAD, recent history, local branch tips and pending paths.', {}),
   tool('lead_commit', 'Commit only these exact tracked or staged paths at the inspected branch and HEAD. No directories or globs.',
     { ...base, paths: { type: 'array', items: string, minItems: 1, maxItems: 64 }, message: string }),
   tool('lead_merge', 'Merge a reviewed local branch into the clean current checkout. Pin both full SHAs from lead_inspect.',
@@ -26,6 +26,14 @@ export const leadDefinitions = [
       repository: string, base: string, head: oid }, ['action']),
 ];
 export const leadNames = new Set(leadDefinitions.map(tool => tool.function.name));
+
+// Only the server can enqueue this provenance. Neither a peer message nor
+// the text of a completion report can grant access to the checkout.
+export function isLeadRepoUpdate(command) {
+  const origin = command?.provenance;
+  return origin?.actor === 'system' && origin.source === 'lead_watch' &&
+    origin.kind === 'chat_update' && Boolean(origin.deliveryId);
+}
 
 export function withLeadAnswer(saved, live = saved) {
   if (Object.hasOwn(saved.toolPermissions, 'chat_answer') ||

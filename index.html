@@ -156,7 +156,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 14px;
+    gap: 0;
     padding: max(16px, env(safe-area-inset-top)) 24px max(16px, env(safe-area-inset-bottom));
     background: var(--mn-bg, Canvas);
     color: var(--mn-fg, CanvasText);
@@ -176,37 +176,54 @@
     animation: none;
     opacity: 1;
   }
-  /* The pixel minnow fills in column by column, tail first, then drains in the
-     same order. Cells come from src/lib/minnow-mark.mjs (cell 9, gap 3). */
+  /* Pixel grid from src/lib/minnow-mark.mjs. */
   .app-loader__mark {
-    width: 81px;
-    height: 57px;
+    width: 68px;
+    height: auto;
     display: block;
     flex-shrink: 0;
-    margin-bottom: 6px;
+    margin-bottom: 14px;
     color: var(--mn-accent, Highlight);
   }
   .app-loader__mark rect {
     fill: currentColor;
-    opacity: 0.14;
-    animation: app-loader-fill 1.8s cubic-bezier(0.16, 1, 0.3, 1) infinite;
-    animation-delay: calc(var(--c) * 80ms);
+    animation: app-loader-fill 2.4s ease-in-out infinite;
+    animation-delay: calc(var(--c) * 105ms);
   }
   @keyframes app-loader-fill {
-    0% { opacity: 0.14; }
-    16% { opacity: 1; }
-    60% { opacity: 1; }
-    82%, 100% { opacity: 0.14; }
+    0%, 60%, 100% { opacity: 1; transform: translateY(0); }
+    30% { opacity: .68; transform: translateY(-2px); }
   }
   .app-loader__title {
     margin: 0;
-    font-size: 15px;
-    font-weight: 600;
-    letter-spacing: -0.02em;
+    font-size: 32px;
+    line-height: 1.1;
+    font-weight: 650;
+    letter-spacing: -0.045em;
   }
+  .app-loader__steps {
+    width: 176px;
+    height: 3px;
+    margin-top: 30px;
+    background: var(--mn-border-strong, GrayText);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .app-loader__steps::after {
+    content: '';
+    display: block;
+    height: 100%;
+    background: var(--mn-accent, Highlight);
+    transform-origin: left;
+    transform: scaleX(calc(var(--step, 1) / 5));
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .app-loader__steps::after { transition: transform 220ms ease-out; }
+  }
+  .app-loader__retry { margin-top: 16px; }
   .app-loader__status {
-    margin: 0;
-    font-size: 12px;
+    margin: 14px 0 0;
+    font-size: 13px;
     color: var(--mn-fg-muted, CanvasText);
     letter-spacing: 0.02em;
     max-width: 42ch;
@@ -276,6 +293,7 @@
 <div id="app-loader" class="app-loader" role="status" aria-live="polite" aria-busy="true" aria-label="Loading Minnow">
   <svg class="app-loader__mark" viewBox="0 0 81 57" width="81" height="57" aria-hidden="true"><rect x="36" y="0" width="9" height="9" rx="2" style="--c:3"/><rect x="48" y="0" width="9" height="9" rx="2" style="--c:4"/><rect x="60" y="0" width="9" height="9" rx="2" style="--c:5"/><rect x="0" y="12" width="9" height="9" rx="2" style="--c:0"/><rect x="24" y="12" width="9" height="9" rx="2" style="--c:2"/><rect x="36" y="12" width="9" height="9" rx="2" style="--c:3"/><rect x="48" y="12" width="9" height="9" rx="2" style="--c:4"/><rect x="72" y="12" width="9" height="9" rx="2" style="--c:6"/><rect x="12" y="24" width="9" height="9" rx="2" style="--c:1"/><rect x="24" y="24" width="9" height="9" rx="2" style="--c:2"/><rect x="36" y="24" width="9" height="9" rx="2" style="--c:3"/><rect x="48" y="24" width="9" height="9" rx="2" style="--c:4"/><rect x="60" y="24" width="9" height="9" rx="2" style="--c:5"/><rect x="72" y="24" width="9" height="9" rx="2" style="--c:6"/><rect x="0" y="36" width="9" height="9" rx="2" style="--c:0"/><rect x="24" y="36" width="9" height="9" rx="2" style="--c:2"/><rect x="36" y="36" width="9" height="9" rx="2" style="--c:3"/><rect x="48" y="36" width="9" height="9" rx="2" style="--c:4"/><rect x="60" y="36" width="9" height="9" rx="2" style="--c:5"/><rect x="72" y="36" width="9" height="9" rx="2" style="--c:6"/><rect x="36" y="48" width="9" height="9" rx="2" style="--c:3"/><rect x="48" y="48" width="9" height="9" rx="2" style="--c:4"/><rect x="60" y="48" width="9" height="9" rx="2" style="--c:5"/></svg>
   <p class="app-loader__title">Minnow</p>
+  <div hidden class="app-loader__steps" id="appLoaderSteps" aria-hidden="true"></div>
   <p class="app-loader__status" id="appLoaderStatus">Loading…</p>
 </div>
 <div id="minnowOsRoot" class="mn-os">
@@ -1966,6 +1984,7 @@
       }
       status.textContent = failed
         ? 'Minnow could not start in this browser. Reload to try again. If this continues, check that your browser is up to date.'
+        : window.minnow ? 'Startup is taking longer than usual. You can wait or reload.'
         : 'Minnow is taking longer to load. Keep the host running on the same network, or reload to try again.';
       var connecting = !failed && document.getElementById('companionConnecting');
       var retry = document.getElementById('appLoaderRetry');

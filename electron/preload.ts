@@ -495,6 +495,7 @@ const minnowBridge = {
     close: (id: string): Promise<void> => ipcRenderer.invoke(channels.COMPUTER_CLOSE, id),
   },
   window: {
+    waitForHost: (): Promise<void> => ipcRenderer.invoke(channels.WINDOW_WAIT_FOR_HOST),
     reportCodeIssueLink: (requestId: string, chatId: string): Promise<void> =>
       ipcRenderer.invoke(channels.WINDOW_CODE_LINK, requestId, chatId),
     onCodeIssueLink: (callback: (issueId: string, chatId: string) => void): (() => void) => {
@@ -614,6 +615,7 @@ const minnowBridge = {
     },
   },
   diagnostics: {
+    getStartupTimings: () => ipcRenderer.invoke(channels.DIAGNOSTICS_STARTUP),
     reportError: (payload: { kind: string; message: string; stack?: string }): void => {
       ipcRenderer.send(channels.DIAGNOSTICS_REPORT_ERROR, payload);
     },

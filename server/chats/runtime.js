@@ -28,7 +28,7 @@ import { observePersistentAgentTurn } from './task-bridge.js';
 import { createChatRunnerDeps } from './runner-deps.js';
 import { resolveAgentModelSelection } from './model-selection.js';
 import { executeConversationTool } from './conversation-tools.js';
-import { leadNames } from './lead-catalog.js';
+import { isLeadRepoUpdate, leadNames } from './lead-catalog.js';
 import { injectLeadQuestions } from './lead-questions.js';
 import { isHumanTurn } from './ordinary-consent.js';
 import { createInProcessToolDispatch } from '../runner/tool-dispatch.js';
@@ -316,8 +316,9 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
         if (toolHandlers.has(name)) return toolHandlers.get(name)({ name, args, toolContext, ...executionContext, prepared, context, service, repository });
         const target = assertExecutionScope(execution, await context.resolveTarget(command.chatId), prepared);
         const policy = intersectChatPolicies(prepared.policy, target.policy);
+        const leadUpdate = isLeadRepoUpdate(command);
         try {
-          assertChatToolAllowed(prepared.policy, name, args ?? {}, { currentPolicy: target.policy, approvalGranted: toolContext?.approvalGranted === true,
+          assertChatToolAllowed(prepared.policy, name, args ?? {}, { currentPolicy: target.policy, leadUpdate, approvalGranted: toolContext?.approvalGranted === true,
             workspaceRoot: prepared.cwd, workspaceFolders: target.workspaceFolders, grants: getChatPermissionGrants(command.chatId) });
         } catch (error) {
           if (isChatToolDenial(error) || (error instanceof ChatPolicyError && error.reason === 'approval_required')) {
@@ -331,12 +332,12 @@ export function createProductionChatRuntime({ turns, stopExternalOwner, reposito
             const current = assertExecutionScope(execution, await context.resolveTarget(command.chatId), prepared);
             repository.assertFence(command.chatId, fence);
             signal.throwIfAborted();
-            if (!isHumanTurn(command) || execution.commandId !== command.commandId ||
+            if ((!isHumanTurn(command) && !leadUpdate) || execution.commandId !== command.commandId ||
                 leads.getLeadRole(command.chatId)?.projectId !== current.scope.projectId ||
                 !policy.workspaceIds.includes(current.scope.workspaceId) || !current.policy.workspaceIds.includes(current.scope.workspaceId)) {
-              throw new ChatContractError('policy_denied', 'Only a human-started workspace Lead turn can manage this checkout');
+              throw new ChatContractError('policy_denied', 'This checkout requires the current workspace Lead on a human turn or verified chat update');
             }
-            assertChatToolAllowed(prepared.policy, name, args, { currentPolicy: current.policy,
+            assertChatToolAllowed(prepared.policy, name, args, { currentPolicy: current.policy, leadUpdate,
               workspaceRoot: prepared.cwd, approvalGranted: toolContext?.approvalGranted === true });
           } });
         }

@@ -59,6 +59,7 @@ export const SHELL_NOTIFICATION_EVENT = 'minnow:shell:notification-event';
 export const PROJECT_FILE_DROP = 'minnow:project-file-drop';
 export const SHELL_START_FILE_DRAG = 'minnow:shell:start-file-drag';
 export const SHELL_FILE_DRAG_ENDED = 'minnow:shell:file-drag-ended';
+export const DIAGNOSTICS_STARTUP = 'minnow:diagnostics:startup';
 export const DIAGNOSTICS_REPORT_ERROR = 'minnow:diagnostics:report-error';
 export const DIAGNOSTICS_LAST_CRASH = 'minnow:diagnostics:last-crash';
 export const DIAGNOSTICS_OOM_PAUSE = 'minnow:diagnostics:oom-pause';
@@ -74,6 +75,7 @@ export const UPDATER_RESTART = 'minnow:updater:restart';
 export const UPDATER_SET_CHANNEL = 'minnow:updater:set-channel';
 export const UPDATER_STATUS_CHANGED = 'minnow:updater:status-changed';
 
+export const WINDOW_WAIT_FOR_HOST = 'minnow:window:wait-for-host';
 export const WINDOW_MINIMIZE = 'minnow:window:minimize';
 export const WINDOW_MAXIMIZE = 'minnow:window:maximize';
 export const WINDOW_CLOSE = 'minnow:window:close';

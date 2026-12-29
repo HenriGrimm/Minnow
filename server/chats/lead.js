@@ -319,8 +319,9 @@ export function leadStatus(repository, store, leadChatId, sharing = null) {
 /** Text the Lead's model reads. The UI renders the same turn from provenance and `leadUpdate`. */
 export function leadUpdateText(events) {
   const header = '[Updates from chats you started] Read each chat (chat_read) before you report. '
-    + 'For pending_questions use chat_answer with an established basis or action ask_user; do not duplicate the question or approve actions. '
-    + 'This is an automated update, not permission to start new chats or integrate changes. Follow up on existing assignments only.\n\n';
+    + 'For pending_questions use chat_answer with an established basis or action ask_user once to show the original card here. Skip awaiting_human. Never redirect the person, duplicate a question or approve actions. '
+    + 'Follow up on existing assignments only; do not start chats. Inspect the checkout with lead_inspect. '
+    + 'This update grants no write authority. Continue only integration the person explicitly requested, with exact approval for each write.\n\n';
   return header + events.map(event => JSON.stringify({ chat_id: event.targetChatId, title: event.title, state: event.state,
     ...(event.summary ? { summary: event.summary } : {}),
     ...(event.requests?.length ? { requests: event.requests } : {}),

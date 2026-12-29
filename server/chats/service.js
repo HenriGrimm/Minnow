@@ -499,8 +499,19 @@ export function createChatCommandService({
           : caller.actor === 'system' ? { causalRootId: command.provenance.causalRootId, causalDepth: input.delivery?.causalDepth ?? 0 }
           : admitCausality?.({ caller, command }) ?? { causalRootId: command.provenance.causalRootId, causalDepth: 0 };
         const acceptedCommand = checked(validateChatCommand({ ...command, provenance: { ...command.provenance, causalRootId: causal.causalRootId } }));
+        // A queued reply (including an unconsumed steer) can outlive the
+        // assignment it joined. Pin that command at admission, never infer
+        // ownership from the last message of an idle chat. This is only for
+        // routing questions; the reply keeps its own provenance and policy.
+        // A separate auto send can coincide with ongoing work (e.g. a new
+        // issue context). Only explicit queue/steer delivery joins that work.
+        const work = currentTarget.chat.startedByLead && requestedMode !== 'auto' && isHumanTurn(acceptedCommand)
+          ? firstRunnable(input.chatId) : null;
+        const questionAssignmentId = work?.effectiveCommand.provenance.actor === 'agent'
+          ? work.commandId : work && work.command.message === work.effectiveCommand.message && work.captured.questionAssignmentId;
         const admitted = repository.admitCommand(acceptedCommand, { producerId: producer(caller), requestKey: key, captured: {
           requestIntentHash: intent, policy: target.policy, scope: target.scope, projectId: target.scope.projectId,
+          ...(questionAssignmentId && { questionAssignmentId }),
           ...(sibling && { siblingLeadId: sibling.leadChatId }),
           ...(target.checkoutIdentity ? { checkoutIdentity: target.checkoutIdentity } : {}),
           cancellationEpoch: epoch, ...causal,

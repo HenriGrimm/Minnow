@@ -1,7 +1,15 @@
 import { getChatAbort } from '../app-state';
 import { isChatStreaming } from './streaming-state';
+import type { Chat } from '../types';
 
 const chatTurnSetupPending = new Set<string>();
+
+/** A Lead waiting on a chat still accepts follow-ups, but isn't streaming.
+ * The server keeps replies to system-initiated updates in the send queue. */
+export function isComposerTurnInProgress(chat: Chat): boolean {
+  return isChatTurnInProgress(chat.id) ||
+    Boolean(chat.chatCommandVersion === 1 && chat.lead && chat.agentExecution?.status === 'waiting_for_agents');
+}
 
 /** True while this chat is preparing or running a turn (before or during global streaming). */
 export function isChatTurnSetupPending(chatId: string): boolean {
