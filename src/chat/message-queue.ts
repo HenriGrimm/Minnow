@@ -11,7 +11,7 @@ import { forceCloseAskQuestionModalForChat } from '../ui/question-cards-modal';
 import { isChatTurnInProgress } from './chat-turn-guard';
 import { sendRemoteChatCommand, shouldRelayChat } from './remote-chat-client';
 import { setStatus } from '../ui/status';
-import { showToast } from '../ui/toast';
+import { notify, showToast } from '../ui/toast';
 import { getFirstMessageSubmission } from './first-message-submission';
 
 type QueueChangedListener = () => void;
@@ -189,7 +189,19 @@ export type PushQueuedMessageNowResult = 'sent' | 'deferred' | false;
 export function pushQueuedMessageNow(chat: Chat, id: string): PushQueuedMessageNowResult {
   // Only a server chat has a live queue; a retired-engine chat is read-only.
   if (!shouldRelayChat(chat.id)) return false;
-  void sendRemoteChatCommand(chat.id, 'push', { itemId: id }).catch(error => setStatus('err', String(error?.message || error)));
+  const revision = getPendingMessageQueue(chat).find(item => item.id === id)?.commandRevision;
+  const push = () => sendRemoteChatCommand(chat.id, 'push', { itemId: id });
+  void push().catch(error => {
+    const message = String(error?.message || error);
+    if (!chat.lead) { setStatus('err', message); return; }
+    notify({ tone: 'error', title: 'Could not confirm delivery', message, durationMs: null, dedupeKey: `push:${id}:${revision}`,
+      actions: [{ label: 'Retry', run: () => {
+        if (!getPendingMessageQueue(chat).some(item => item.id === id && item.kind !== 'steer' && item.commandRevision === revision)) {
+          throw new Error('This queued message changed or was already sent.');
+        }
+        return push();
+      } }] });
+  });
   return 'sent';
 }
 

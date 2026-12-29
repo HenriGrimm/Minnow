@@ -619,6 +619,107 @@ test('teammate replies stop at the existing hop limit, never resetting the human
   assert.ok(records.every(row => row.captured.causalRootId === f.root));
 });
 
+test('Codex receives the interrupted wait and one correction before timeout while the child works', { timeout: 30000 }, async t => {
+  const { setAgentCliProviderEnabled } = await import('../../server/providers/store.js');
+  const { __setCodexInvocationForTests, shutdownCodexSessions } = await import('../../server/generations/codex-app-server/manager.js');
+  const held = Promise.withResolvers();
+  const oldHome = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = environment.root;
+  try {
+    const provider = await setAgentCliProviderEnabled('codex', true);
+    const log = path.join(environment.root, 'wait.jsonl');
+    let starts = 0;
+    __setCodexInvocationForTests(session => ({
+      command: process.execPath, argsPrefix: [path.resolve('test/fixtures/fake-codex-conversation.mjs')],
+      cwd: session.home, env: { ...process.env, MINNOW_CODEX_REQUEST_LOG: log,
+        MINNOW_CODEX_SCRIPTS: JSON.stringify([++starts === 1 ? { calls: [{ id: 'wait', originalName: 'call_deferred_tool',
+          args: { name: 'chat_wait', arguments: { chat_id: 'peer', timeout_ms: 15000 } } }] } : { text: 'Corrected.' }]) },
+    }));
+    const f = await environment.fixture(t, { install, loadSkill, toolNames: ['chat_wait'],
+      respond: async () => { await held.promise; return 'Finished.'; } });
+    const providers = await f.modelAdapters.listProviders();
+    f.modelAdapters.listProviders = async () => [...providers, provider];
+    const id = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+    f.repository.createChat({ id, name: 'Lead', workspacePath: f.workspace, providerId: provider.id, modelId: 'model', modeId: 'build' });
+    const endpoint = '/api/chats/' + id;
+    await f.request(endpoint + '/lead', { clientRequestId: 'lead' });
+    await f.request('/api/chats/peer/commands', { action: 'send', text: 'Check', clientRequestId: 'start' });
+    await until(() => f.calls.length, 'peer inference');
+    const target = await f.runtime.context.resolveTarget('peer');
+    f.runtime.leads.putWatch({ targetChatId: 'peer', leadChatId: id, projectId: target.scope.projectId,
+      policy: target.policy, checkoutIdentity: target.checkoutIdentity, title: 'Peer' });
+    const send = data => f.request(endpoint + '/commands', data);
+    const sent = await send({ action: 'send', text: 'Wait here', clientRequestId: 'go' });
+    assert.equal(sent.status, 202, sent.body.error?.message);
+    const lead = () => f.repository.getLatestExecution(id);
+    await until(() => {
+      if (['completed', 'failed'].includes(lead()?.status)) assert.fail(JSON.stringify(f.repository.readTranscript(id).messages.map(row => row.content)).slice(-600));
+      return lead()?.status === 'waiting_for_agents';
+    }, 'Codex chat_wait');
+    const execution = lead().executionId;
+    const start = Date.now();
+    assert.equal((await send({ action: 'steer', text: 'Change course', clientRequestId: 'now' })).status, 202);
+    await until(() => lead()?.status === 'completed', 'Codex correction before timeout', 5000);
+    t.diagnostic('Steer to completion: ' + (Date.now() - start) + ' ms (15000 ms wait)');
+    const rows = readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse);
+    const inputs = rows.filter(row => row.method === 'turn/start').flatMap(row => row.params.input);
+    assert.equal(inputs.filter(part => part.text === 'Change course').length, 1);
+    const result = rows.flatMap(row => row.params?.items ?? []).find(item => item.type === 'function_call_output');
+    assert.equal(JSON.parse(result.output).state, 'interrupted');
+    assert.equal(lead().executionId, execution);
+    assert.equal(f.repository.getLatestExecution('peer').status, 'running');
+  } finally {
+    held.resolve();
+    await shutdownCodexSessions();
+    __setCodexInvocationForTests();
+    if (oldHome === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = oldHome;
+  }
+});
+
+test('Push wakes only the Lead chat_wait and delivers the queued correction once', { timeout: 20000 }, async t => {
+  const held = Promise.withResolvers();
+  let child, correction;
+  const f = await environment.fixture(t, { install, loadSkill, toolNames: ['chat_create', 'chat_wait'],
+    async respond(body) {
+      if (lastUser(body).includes('Inspect export')) { await held.promise; return 'Checked.'; }
+      if (lastUser(body).includes('Change focus')) { correction = body; return 'Noted.'; }
+      if (!lastUser(body).includes('Delegate export')) return 'Done.';
+      const rows = toolOutputs(body);
+      if (!rows.length) return [tool('chat_create', { title: 'Check', message: 'Inspect export', requires_edits: false }, 'check')];
+      if (rows.length > 1) return 'Finished.';
+      child = JSON.parse(rows[0].content).chatId;
+      await until(() => f.calls.some(call => lastUser(call).includes('Inspect export')), 'working child');
+      return [tool('chat_wait', { chat_id: child, timeout_ms: 10000 }, 'wait')];
+    } });
+  const endpoint = '/api/chats/coordinator/commands';
+  const lead = () => f.repository.getLatestExecution('coordinator');
+  try {
+    await f.request('/api/chats/coordinator/lead', { clientRequestId: 'lead' });
+    await f.request(endpoint, { action: 'send', text: 'Delegate export', clientRequestId: 'go' });
+    await until(() => lead()?.status === 'waiting_for_agents', 'Lead wait');
+    const execution = lead().executionId;
+    const queued = await f.request(endpoint, { action: 'send', mode: 'queue', text: 'Change focus', clientRequestId: 'later' });
+    assert.equal(queued.status, 202);
+    const [item] = f.runtime.presentation.frame('coordinator').fields.pendingMessageQueue;
+    assert.equal(item.kind, 'send');
+    assert.equal(lead().status, 'waiting_for_agents');
+    const push = { action: 'push', itemId: item.id, expectedRevision: item.commandRevision, clientRequestId: 'now' };
+    assert.equal((await f.request(endpoint, push)).status, 202);
+    await until(() => correction, 'correction before wait timeout', 3000);
+    assert.equal((await f.request(endpoint, push)).status, 202);
+    const result = JSON.parse(correction.messages.filter(row => row.role === 'tool').at(-1).content);
+    assert.equal(result.state, 'interrupted');
+    assert.equal(result.reason, 'steer');
+    assert.equal(result.status, 'running');
+    assert.equal(result.execution_id, f.repository.getLatestExecution(child).executionId);
+    assert.equal(f.repository.getLatestExecution(child).status, 'running');
+    assert.equal(lead().executionId, execution);
+    assert.equal(correction.messages.filter(row => row.role === 'user' && userText(row).includes('Change focus')).length, 1);
+    assert.equal(f.repository.readTranscript('coordinator').messages.filter(row => row.commandId === item.id).length, 1);
+  } finally { held.resolve(); }
+});
+
 test('Lead checks and merge-only work stay Local; edits cannot follow them into Local', { timeout: 30000 }, async t => {
   const f = await environment.fixture(t, { install, loadSkill, toolNames: ['chat_create', 'chat_send'],
     respond: body => {

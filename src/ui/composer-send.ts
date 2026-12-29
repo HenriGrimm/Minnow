@@ -4,7 +4,7 @@ import { shouldRelayChat } from '../chat/remote-chat-client';
 import { streaming } from '../app-state';
 import { getPendingAttachments } from '../attachments/store';
 import { withComposerChatReferences } from '../attachments/chat-ref';
-import { isChatTurnInProgress } from '../chat/chat-turn-guard';
+import { isComposerTurnInProgress } from '../chat/chat-turn-guard';
 import { isChatWorktreeSetupPending } from '../state/chat-worktree';
 import { isPluginSlashCommand } from '../chat/slash-commands/registry';
 import { isActiveChatStreaming } from '../chat/streaming-state';
@@ -166,7 +166,7 @@ export function refreshComposerStreamingAffordance(): void {
   if (!sendBtn || (sendBtn.dataset.mode !== 'stop' && !(sessionState && hasChatWorkToStop(getActiveChat().id)))) return;
 
   const hasText = composerInputHasText();
-  const steering = hasText && Boolean(sessionState && isChatTurnInProgress(getActiveChat().id));
+  const steering = hasText && Boolean(sessionState && isComposerTurnInProgress(getActiveChat()));
   sendBtn.dataset.steerReady = steering ? 'true' : 'false';
   paintComposerPrimaryButton(sendBtn, true, !hasText);
 }
@@ -239,7 +239,7 @@ export function syncDesktopComposerFishSwim(): void {
 
 /** Align send/stop button and background-stream hint with active vs streaming chat. */
 export function syncComposerFromStreamingState(): void {
-  const busy = Boolean(sessionState && isChatTurnInProgress(getActiveChat().id));
+  const busy = Boolean(sessionState && isComposerTurnInProgress(getActiveChat()));
   const stoppable = Boolean(sessionState && hasChatWorkToStop(getActiveChat().id));
   setComposerStreamingMode(busy || stoppable ? 'streaming' : 'idle');
   refreshModeSelectorDisabled();
@@ -313,7 +313,7 @@ export function handleComposerPrimaryAction(): void {
     void loadChatMessaging().then(m => m.sendMessage());
     return;
   }
-  if (sessionState && isChatTurnInProgress(getActiveChat().id)) {
+  if (sessionState && isComposerTurnInProgress(getActiveChat())) {
     if (composerInputHasText()) {
       void submitComposerFollowup();
       return;

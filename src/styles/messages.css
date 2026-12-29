@@ -367,6 +367,12 @@
 }
 .msg.assistant { align-self: flex-start; align-items: flex-start; }
 
+.msg-steer-status {
+  color: var(--mn-fg-muted);
+  font-size: var(--mn-type-sm);
+  line-height: 1.4;
+}
+
 .msg.assistant.msg--stopped .msg-stopped-chip {
   font-size: 11px;
   letter-spacing: 0.04em;

@@ -222,8 +222,16 @@ function errorMessage(body: any): string {
   return typeof body?.error === 'string' ? body.error : body?.error?.message || 'The conversation could not accept this command.';
 }
 
+function pendingCommand(inputKey: string): { fingerprint: string; id: string } | undefined {
+  const current = pending.get(inputKey);
+  if (current) return current;
+  try { return JSON.parse(sessionStorage.getItem(`minnow.managedCommand.${inputKey}`) || 'null') ?? undefined; } catch {}
+}
+
 /** Admission is the receipt; execution and observation continue independently. */
-export async function sendManagedChatAction(chatId: string, action: RemoteChatAction, data: Omit<Partial<RemoteChatCommand>, 'scope'> & { scope?: 'turn' | 'agents' | 'tree' } = {}): Promise<ManagedChatReceipt | undefined> {
+export async function sendManagedChatAction(chatId: string, action: RemoteChatAction, data: Omit<Partial<RemoteChatCommand>, 'scope'> & {
+  scope?: 'turn' | 'agents' | 'tree'; recoverLeadSteer?: boolean;
+} = {}): Promise<ManagedChatReceipt | undefined> {
   const chat = findChatById(chatId);
   if (!chat) throw new Error('This conversation is no longer available.');
   if ((action === 'send' || action === 'steer') && chatReadOnlyReason(chat)) throw new Error(chatReadOnlyReason(chat)!);
@@ -244,6 +252,16 @@ export async function sendManagedChatAction(chatId: string, action: RemoteChatAc
     if (images.length) payload.images = images;
     // Fluid clips: the server appends each `[recording: …]` placeholder itself.
     if (data.fluid?.length) payload.fluid = data.fluid.map(({ clipId, storyboard }) => ({ clipId, storyboard }));
+    // A lost acknowledgement can outlive the execution. Retry the identical
+    // steer under its original key rather than admitting a second, idle send.
+    if (action === 'send' && chat.lead && data.recoverLeadSteer && !data.mode) {
+      const previous = pendingCommand(`${chatId}:steer:`);
+      if (previous && previous.fingerprint === await fingerprint({ ...payload, action: 'steer' })) {
+        action = 'steer';
+        payload.action = action;
+        data = { ...data, id: previous.id };
+      }
+    }
     if (action === 'send') {
       if (usesCliReasoningFavorite(chat.providerId)) await waitForModelReasoningDefaultsSave();
       let selectedIntent = data.intent;
@@ -308,10 +326,7 @@ export async function sendManagedChatAction(chatId: string, action: RemoteChatAc
   const inputKey = `${chatId}:${action}:${data.itemId ?? ''}`;
   const storageKey = `minnow.managedCommand.${inputKey}`;
   const digest = await fingerprint(payload);
-  let prior = pending.get(inputKey);
-  if (!prior) {
-    try { prior = JSON.parse(sessionStorage.getItem(storageKey) || 'null') ?? undefined; } catch {}
-  }
+  const prior = pendingCommand(inputKey);
   const id = data.id ?? (prior?.fingerprint === digest ? prior.id : undefined) ?? randomUUID();
   pending.set(inputKey, { fingerprint: digest, id });
   if (pending.size > 256) pending.delete(pending.keys().next().value!);

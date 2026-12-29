@@ -10,7 +10,7 @@ import {
 } from '../chat/message-queue';
 import { syncPendingTranscriptMessages } from './messages';
 import { sendRemoteChatCommand, shouldRelayChat } from '../chat/remote-chat-client';
-import { isChatTurnInProgress } from '../chat/chat-turn-guard';
+import { isComposerTurnInProgress } from '../chat/chat-turn-guard';
 import { getActiveChat } from '../state/sessions';
 import { getActiveComposerSurface } from './composer-surface';
 import { createIcon, type IconName } from './icon';
@@ -200,13 +200,13 @@ function renderQueueItem(item: Pick<QueuedComposerMessage, 'id' | 'text' | 'mode
   );
 
   actions.appendChild(
-    iconButton('composer-message-queue__action', isChatTurnInProgress(chat.id) ? 'Steer current run' : 'Send queued message', 'arrowUp', () => {
+    iconButton('composer-message-queue__action', isComposerTurnInProgress(chat) ? 'Steer current run' : 'Send queued message', 'arrowUp', () => {
       const chat = getActiveChat();
       const result = pushQueuedMessageNow(chat, item.id);
       if (!result) return;
-      showToast(result === 'deferred'
+      if (!chat.lead) showToast(result === 'deferred'
           ? 'Compaction will run after this reply'
-          : isChatTurnInProgress(chat.id)
+          : isComposerTurnInProgress(chat)
             ? 'Steering at next step…'
             : 'Sending queued message…',
       );
@@ -252,7 +252,7 @@ export function syncComposerMessageQueue(): void {
 
   const root = ensureQueueRoot();
   syncPendingTranscriptMessages(chat);
-  const busy = isChatTurnInProgress(chat.id);
+  const busy = isComposerTurnInProgress(chat);
   const sending = getSendingManagedMessage(chat);
   const items = getPendingMessageQueue(chat).filter(item => item.kind !== 'steer' && item.id !== sending?.id);
   const count = items.length;

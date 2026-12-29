@@ -84,6 +84,22 @@ describe('composer queue vs stop', () => {
     delete globalThis.window;
   });
 
+  test('Enter steers a waiting Lead without a streaming flag, Ctrl+Enter still queues', async () => {
+    const chat = seedStreamingChat();
+    appState.setStreaming(false, chat.id);
+    chat.agentExecution = { executionId: 'lead', status: 'waiting_for_agents' };
+    chat.lead = { version: 1, projectId: 'project' };
+    const { input } = setupDom();
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { platform: 'Win32' } });
+    input.addEventListener('keydown', handleKey);
+    for (const ctrlKey of [false, true]) {
+      input.value = ctrlKey ? 'Later' : STEER_TEXT;
+      input.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey, bubbles: true }));
+      await settle(ctrlKey ? 2 : 1);
+    }
+    assert.deepEqual(commands.map(row => [row.action, row.mode]), [['steer', undefined], ['send', 'queue']]);
+  });
+
   test('streaming with text steers without abort', async () => {
     const chat = seedStreamingChat();
     const { input } = setupDom();

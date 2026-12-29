@@ -124,6 +124,34 @@ test('the running managed composer steers image-only input instead of queueing i
   } finally { setStreaming(false, chatId); clearAttachments(); input.remove(); }
 });
 
+test('a lost Lead steer receipt leaves a retryable draft even after completion', async () => {
+  const chat = setup();
+  chat.lead = { version: 1, projectId: 'project' };
+  chat.history = [{ role: 'user', content: 'Start' }];
+  chat.agentExecution = { executionId: 'active', status: 'waiting_for_agents', createdAt: 1, updatedAt: 1 };
+  const input = document.createElement('textarea'); input.id = 'msgInput'; document.body.append(input);
+  input.value = 'Change scope';
+  const bodies: any[] = [];
+  globalThis.fetch = async (url, options) => {
+    if (!String(url).endsWith('/commands')) return Response.json({});
+    bodies.push(JSON.parse(String(options?.body)));
+    if (bodies.length <= 2) throw new TypeError('lost receipt');
+    return Response.json({ receipt: { chatId, commandId: 'correction', revision: 2, state: 'settled' } });
+  };
+  try {
+    await sendMessageWithTools({ inputEl: input });
+    assert.equal(input.value, 'Change scope');
+    const retry = [...document.querySelectorAll<HTMLButtonElement>('.mn-toast__action')].find(button => button.textContent === 'Retry');
+    assert.ok(retry);
+    chat.agentExecution.status = 'completed';
+    retry.click();
+    for (let i = 0; i < 50 && bodies.length < 3; i++) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(bodies[0].action, 'steer');
+    assert.deepEqual(bodies[2], bodies[0]);
+    assert.equal(input.value, '');
+  } finally { input.remove(); }
+});
+
 test('managed queue edits include the observed revision and stale UI cannot manufacture one', async () => {
   const chat = setup();
   chat.pendingMessageQueue = [{ id: 'queued', text: 'Before', createdAt: 1, commandRevision: 4 }];

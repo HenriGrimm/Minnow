@@ -8,6 +8,7 @@ import { createChatTranscriptStore } from './transcript-store.js';
 import { createChatRequestService } from './requests.js';
 import { isHostToolNotStartedError } from './host-capabilities.js';
 import { createChatUsage } from './usage.js';
+import { isHumanTurn } from './ordinary-consent.js';
 import { createRunnerTiming, createRunnerTimingJournal } from '../runner/timing.js';
 import { CHECKPOINT_COORDINATION_TOOLS } from './checkpoints.js';
 import { resolveChatFolders } from './workspace-folders.js';
@@ -188,6 +189,10 @@ export function createServerChatExecutionHost({
           if (!hostTools.has(name)) {
             if (name === 'execute_command' && !args.background && !args.stop) runningCommands.add(ctx.toolCallId);
             try { return await dispatch.execute(name, args, { ...ctx, signal: combinedSignal,
+              // Wake only the wait. The batch still owns its result and the
+              // runner consumes the correction after the tool rows commit.
+              ...(name === 'chat_wait' && !nativeExecution && takeSteers && isHumanTurn(command)
+                ? { waitSteer: steerSignal?.() } : {}),
               ...(['chat_create', 'chat_read', 'chat_wait', 'chat_send', 'chat_stop'].includes(name)
                 ? { requestOrdinaryConfirmation: input => waitForHuman(input, combinedSignal, true) } : {}) }); }
             finally {

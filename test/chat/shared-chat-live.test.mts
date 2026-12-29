@@ -359,6 +359,50 @@ test('a first message listed by the server before its send receipt returns is sh
   } finally { finishFirstMessageSubmission(chat, 'local-echo'); }
 });
 
+function setupLead() {
+  const chat = setup(); chat.chatCommandVersion = 1;
+  globalThis.fetch = async () => Response.json({ runs: [], chats: [], budget: { paused: false }, pendingUpdates: 0 });
+  chat.lead = { version: 1, projectId: 'project' };
+  return chat;
+}
+
+test('a Lead steer survives remount and reconciles by command, not matching text', () => {
+  const chat = setupLead();
+  chat.agentExecution = { executionId: 'lead', commandId: 'original', status: 'waiting_for_agents', createdAt: 1, updatedAt: 1 };
+  const provenance = { version: 1 as const, actor: 'human' as const, source: 'composer' as const, kind: 'human_message' as const };
+  chat.pendingMessageQueue = [{ id: 'later', kind: 'send', text: 'Build it', createdAt: 1, provenance },
+    { id: 'now', kind: 'steer', text: 'Build it', createdAt: 2, provenance }];
+  for (let i = 0; i < 2; i++) {
+    renderChatFromHistory(chat);
+    const row = document.querySelector('.msg.user.msg--sending')!;
+    assert.equal(row.querySelector('.msg-bubble')?.textContent, 'Build it');
+    assert.equal(row.querySelector('[role="status"]')?.textContent, 'Waiting to steer…');
+    assert.equal(document.querySelectorAll('.msg.user').length, 2);
+    assert.ok(document.querySelector('[aria-label="Steer current run"]'));
+    if (!i) document.getElementById('chatArea')!.replaceChildren();
+  }
+  chat.history.push({ role: 'user', content: 'Build it', provenance, commandId: 'now', steer: true });
+  renderChatFromHistory(chat);
+  assert.equal(document.querySelectorAll('.msg.user').length, 2);
+  assert.equal(document.querySelector('.msg--sending'), null);
+});
+
+test('when completion wins the boundary, a requeued Lead input stops saying it is steering', () => {
+  const chat = setupLead();
+  chat.agentExecution = { executionId: 'lead', commandId: 'original', status: 'running', createdAt: 1, updatedAt: 1 };
+  const provenance = { version: 1 as const, actor: 'human' as const, source: 'composer' as const, kind: 'human_message' as const };
+  const item = { id: 'late', text: 'Late correction', createdAt: 1, provenance };
+  chat.pendingMessageQueue = [{ ...item, kind: 'steer' }];
+  renderChatFromHistory(chat);
+  assert.ok(document.querySelector('.msg-steer-status'));
+  chat.agentExecution.status = 'completed';
+  chat.agentPendingCommand = { commandId: item.id, runId: null, state: 'queued', held: false };
+  chat.pendingMessageQueue = [{ ...item, kind: 'send' }];
+  renderChatFromHistory(chat);
+  assert.equal(document.querySelectorAll('.msg.user').length, 2);
+  assert.equal(document.querySelectorAll('.msg-steer-status').length, 0);
+});
+
 test('running managed steering shows separate image bubbles immediately and replaces them once', () => {
   const chat = setup(); chat.chatCommandVersion = 1;
   globalThis.fetch = async () => Response.json({ runs: [] });
