@@ -495,7 +495,12 @@ const minnowBridge = {
     close: (id: string): Promise<void> => ipcRenderer.invoke(channels.COMPUTER_CLOSE, id),
   },
   window: {
-    waitForHost: (): Promise<void> => ipcRenderer.invoke(channels.WINDOW_WAIT_FOR_HOST),
+    waitForHost: (): Promise<string | undefined> => ipcRenderer.invoke(channels.WINDOW_WAIT_FOR_HOST),
+    onHostRestarted: (callback: () => void): (() => void) => {
+      const handler = () => callback();
+      ipcRenderer.on(channels.WINDOW_HOST_RESTARTED, handler);
+      return () => ipcRenderer.removeListener(channels.WINDOW_HOST_RESTARTED, handler);
+    },
     reportCodeIssueLink: (requestId: string, chatId: string): Promise<void> =>
       ipcRenderer.invoke(channels.WINDOW_CODE_LINK, requestId, chatId),
     onCodeIssueLink: (callback: (issueId: string, chatId: string) => void): (() => void) => {

@@ -37,7 +37,7 @@ void startup.catch(error => {
 });
 
 async function start(): Promise<void> {
-  const [appRoot, mode] = process.argv.slice(2);
+  const [appRoot, mode, recoveryPort] = process.argv.slice(2);
   if (!appRoot || (mode !== 'packaged' && mode !== 'unpackaged')) {
     throw new Error('Missing desktop backend app root.');
   }
@@ -45,6 +45,8 @@ async function start(): Promise<void> {
     packaged: mode === 'packaged',
     cancelled: () => stopping,
     startup: {
+      resumeDesktopSession: recoveryPort !== undefined,
+      recoveryPort: recoveryPort === undefined ? undefined : Number(recoveryPort),
       onShell: endpoint => parent!.postMessage({ type: 'shell', ...endpoint }),
       onStage: stage => parent!.postMessage({ type: 'startup', stage }),
       deferMaintenance: run => { if (!stopping) maintenance = run; },

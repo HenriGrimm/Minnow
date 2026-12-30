@@ -76,6 +76,7 @@ export const UPDATER_SET_CHANNEL = 'minnow:updater:set-channel';
 export const UPDATER_STATUS_CHANGED = 'minnow:updater:status-changed';
 
 export const WINDOW_WAIT_FOR_HOST = 'minnow:window:wait-for-host';
+export const WINDOW_HOST_RESTARTED = 'minnow:window:host-restarted';
 export const WINDOW_MINIMIZE = 'minnow:window:minimize';
 export const WINDOW_MAXIMIZE = 'minnow:window:maximize';
 export const WINDOW_CLOSE = 'minnow:window:close';

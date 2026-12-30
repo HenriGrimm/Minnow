@@ -84,6 +84,10 @@ export function activate(path: string, task?: WorkspaceAction['task']) {
   send({ kind: 'activate', path, task, app: task && task !== 'folder' ? 'code' : currentApp() });
 }
 
+export function cancelPendingChat() {
+  send({ kind: 'cancel-chat' });
+}
+
 function send(action: WorkspaceAction) {
   void window.minnow?.window?.workspaceDeck?.(action).catch(async error => {
     (await import('./toast')).showToast(String(error), 'error');
@@ -154,8 +158,21 @@ async function confirmClose(quiet = false, wholeWindow = false) {
 export function mountWorkspaceDeck(root: HTMLElement) {
   if (!hasDeck()) return () => {};
   const api = window.minnow!.window!;
-  const host = window as Window & { __minnowCloseWorkspace?: typeof confirmClose };
+  const host = window as Window & {
+    __minnowCloseWorkspace?: typeof confirmClose;
+    __minnowOpenWorkspaceChat?: (id: string | null, scrollTop?: number) => Promise<boolean>;
+  };
   host.__minnowCloseWorkspace = confirmClose;
+  let selection = 0;
+  host.__minnowOpenWorkspaceChat = async (id, scrollTop) => {
+    const ticket = ++selection;
+    if (!id) return false;
+    const { prepareWorkspaceChat } = await import('../os/chat-launch');
+    if (!await prepareWorkspaceChat(id, () => selection === ticket)) return false;
+    const list = document.getElementById('chatList');
+    if (list && integrated() && typeof scrollTop === 'number') list.scrollTop = scrollTop;
+    return true;
+  };
   strip = document.createElement('nav');
   strip.setAttribute('aria-label','Open workspaces');
   strip.className = 'ws-strip';
@@ -190,6 +207,8 @@ export function mountWorkspaceDeck(root: HTMLElement) {
     strip = undefined;
     state = { paths: [], active: '', restore: true };
     delete host.__minnowCloseWorkspace;
+    selection++;
+    delete host.__minnowOpenWorkspaceChat;
   };
 }
 

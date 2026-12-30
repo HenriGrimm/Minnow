@@ -108,16 +108,47 @@ export async function launchCodeWithChat(chatId: string): Promise<void> {
   const allowed = await ensureWorkspaceForCodeChat(trimmed);
   if (!allowed || window.location.hash !== originHash || getForegroundAppId() !== originApp) return;
 
+  await launchVerifiedChat(trimmed);
+}
+
+async function launchVerifiedChat(trimmed: string, isCurrent: () => boolean = () => true, waitForPage?: () => Promise<void>): Promise<void> {
   const existing = pendingChatLaunches.get(trimmed);
   if (existing) return existing;
   // Publish before launchApp synchronously notifies the route host.
   const opening = Promise.resolve().then(async () => {
     launchApp('code', { chatId: trimmed, codeSection: 'chat' });
-    await activateLinkedChat(trimmed, () => getForegroundAppId() === 'code' && getCurrentRoute().chatId === trimmed);
+    await activateLinkedChat(trimmed, () => isCurrent() && getForegroundAppId() === 'code' && getCurrentRoute().chatId === trimmed);
   });
   pendingChatLaunches.set(trimmed, opening);
-  try { await opening; }
-  finally { if (pendingChatLaunches.get(trimmed) === opening) pendingChatLaunches.delete(trimmed); }
+  try {
+    await opening;
+    // Keep the checked selection available to the route host until it has
+    // revealed the page, even if the chat itself finished synchronously.
+    if (waitForPage) await waitForPage();
+  } finally {
+    if (pendingChatLaunches.get(trimmed) === opening) pendingChatLaunches.delete(trimmed);
+  }
+}
+
+/** An exact chat selection in another view of this window. Keep the prior
+ * draft and transcript paired until the requested history is available. */
+export async function prepareWorkspaceChat(id: string, isCurrent: () => boolean): Promise<boolean> {
+  if (!isCurrent() || !await findLinkedChat(id) || !isCurrent()) return false;
+  if (!await verifyLinkedChat(id) || !isCurrent()) return false;
+  const { ensureChatHistoryLoaded } = await import('../state/sessions');
+  await ensureChatHistoryLoaded(id);
+  if (!isCurrent()) return false;
+
+  const route = getCurrentRoute();
+  if (getForegroundAppId() === 'code' && route.codeSection === 'chat') {
+    // The usual integrated switch needs no app launch or session restore.
+    await activateLinkedChat(id, isCurrent);
+  } else {
+    const { waitForAppPage } = await import('./app-host');
+    if (!isCurrent()) return false;
+    await launchVerifiedChat(id, isCurrent, waitForAppPage);
+  }
+  return isCurrent() && getForegroundAppId() === 'code' && sessionState?.activeId === id;
 }
 
 /** Foreground Code chat and activate the given assistant thread (legacy desktop/chat deep-links). */

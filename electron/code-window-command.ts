@@ -25,6 +25,8 @@ export interface CodeWindowCommand {
   /** File checkout inside the owning project's scope. Window routing uses workspacePath. */
   checkoutPath?: string;
   chatId?: string;
+  /** Integrated sidebar position shared between views in one window. */
+  sidebarScrollTop?: number;
   boardGroupId?: string;
   runId?: string;
   codeRefs?: Array<{ path: string; startLine?: number; endLine?: number; text?: string }>;

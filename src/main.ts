@@ -575,7 +575,21 @@ async function startApp(): Promise<void> {
   // In desktop startup only the page and assets are available at first.
   // Do not probe storage early: that would select the offline fallback.
   const startup = showStartupProgress();
-  await window.minnow?.window?.waitForHost?.();
+  const desktop = window.minnow?.window;
+  // The notification carries no credential. Ask main from this document so
+  // it can check the frame and origin again before handing over a new token.
+  desktop?.onHostRestarted?.(async () => {
+    try {
+      const token = await desktop.waitForHost?.();
+      if (!token) return;
+      window.__MINNOW_SESSION_TOKEN__ = token;
+      window.dispatchEvent(new Event('minnow-host-reconnected'));
+    } catch (error) {
+      console.warn('[desktop] Could not reconnect to the host', error);
+    }
+  });
+  const token = await desktop?.waitForHost?.();
+  if (token) window.__MINNOW_SESSION_TOKEN__ = token;
   startup?.hostReady();
   installFocusInputTracking();
   installRegionCycling();

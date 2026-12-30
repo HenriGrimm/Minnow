@@ -11,6 +11,30 @@ import { isChatRunningRemotely, setRemoteChatTurns } from '../../src/chat/remote
 
 afterEach(() => { notifyManagedChatView(''); resetEmbeddedManagedChatViewsForTests(); setRemoteChatTurns([], 'managed'); resetSessionPersistenceForTests(); setSessionStateForTests(null); });
 
+test('a replacement host refreshes the mounted and embedded chats without changing selection', () => {
+  const parent = createEmptyChatObject('model'), side = createEmptyChatObject('model');
+  parent.chatCommandVersion = side.chatCommandVersion = 1;
+  setSessionStateForTests({ version: 6, activeId: parent.id, sidebarCollapsed: false, chats: [parent, side] });
+  const release = claimEmbeddedManagedChatView(side.id);
+  const opened: string[] = [], closed: string[] = [];
+  const stop = startManagedChatBridge({ receive: async () => {}, reconnect() {} }, () => {}, {
+    createSource(url) {
+      opened.push(url);
+      return { onopen: null, onmessage: null, close() { closed.push(url); } };
+    },
+  });
+  const original = [...opened];
+  assert.equal(original.length, 2);
+  window.dispatchEvent(new window.Event('minnow-host-reconnected'));
+  assert.deepEqual(closed, original);
+  assert.deepEqual(opened, [...original, ...original]);
+  assert.equal(sessionState?.activeId, parent.id);
+  stop();
+  release();
+  window.dispatchEvent(new window.Event('minnow-host-reconnected'));
+  assert.equal(opened.length, 4);
+});
+
 test('the Agents panel watches only its selected child without replacing the main transcript subscription', async t => {
   const parent = createEmptyChatObject('model'), child = createEmptyChatObject('model');
   parent.chatCommandVersion = child.chatCommandVersion = 1;

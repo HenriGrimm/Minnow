@@ -99,10 +99,11 @@
         "See what the agent checked",
         "Follow the work and review the edits",
         "Recover after a failed turn",
+        "If Minnow disconnects",
         "Return to earlier work"
       ],
       "section": "Chat",
-      "hash": "4474be69cbf39a493d9f1f19fbdcfebe8c87cd601a6d4639ad298ea661dca160"
+      "hash": "4fdfd93a3a08c73e349953351ee54e2ad7dc8edcab3ddfdc9f081ad7868d5578"
     },
     {
       "path": "documentation/manual/chat/persistent-agent-chats.md",

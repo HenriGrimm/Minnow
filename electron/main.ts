@@ -40,6 +40,7 @@ import {
 import { readPersistedDefaultWorkspace } from './default-workspace.js';
 import { getProjectRoot, importServerModule } from './server-import.js';
 import { BACKEND_SERVICE_NAME, superviseBackend, type DesktopBackend } from './backend-process.js';
+import { allowBackendRestart, blockBackendRequests, restoreBackendClaims } from './backend-recovery.js';
 import {
   loadWindowSet,
   markWindowBackgrounded,
@@ -169,6 +170,7 @@ const devUrl = (
 
 let desktopBackend: DesktopBackend | undefined;
 let backendExited = false;
+let backendRetryAvailable = false;
 let quitInProgress = false;
 let quitReady = false;
 let checkingQuit = false;
@@ -201,6 +203,56 @@ class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
   persist: (select?: boolean) => void = () => {};
   readonly opening = new Set<WorkspaceOwner>();
   private beforePrompt?: WorkspaceOwner;
+  private cancelChat?: () => void;
+
+  override requestSelection() {
+    this.cancelPendingChat();
+    return super.requestSelection();
+  }
+
+  cancelPendingChat() {
+    this.cancelChat?.();
+    this.cancelChat = undefined;
+  }
+
+  // A project header can reveal its saved view immediately. A chat row names
+  // a specific transcript, so keep the source on screen until that one mounts.
+  async selectChat(source: WorkspaceOwner, target: WorkspaceOwner, chatId: string, sidebarScrollTop?: number) {
+    if (this.active !== source) return { ok: true };
+    const current = this.requestSelection();
+    const valid = () => current() && this.active === source && this.views.includes(target) &&
+      !target.isDestroyed() && !this.isClosing(target) && !this.isClosing(source);
+    if (!valid()) return { ok: false, error: 'Workspace unavailable' };
+    const timeoutMs = 8000;
+    let started = false;
+    let cancel!: () => void;
+    const stopped = new Promise<false>(resolve => {
+      cancel = () => {
+        resolve(false);
+        if (started && !target.isDestroyed()) {
+          void target.webContents.executeJavaScript('globalThis.__minnowOpenWorkspaceChat?.(null)').catch(() => {});
+        }
+      };
+    });
+    this.cancelChat = cancel;
+    const timer = setTimeout(cancel, timeoutMs);
+    const prepare = async () => {
+      if (!target.ready && !await target.whenReady(timeoutMs)) return false;
+      if (this.cancelChat !== cancel || !valid()) return false;
+      target.fit();
+      started = true;
+      return target.webContents.executeJavaScript(
+        `globalThis.__minnowOpenWorkspaceChat?.(${JSON.stringify(chatId)}, ${JSON.stringify(sidebarScrollTop)})`,
+      );
+    };
+    const ready = await Promise.race([prepare(), stopped]).catch(() => false);
+    clearTimeout(timer);
+    if (this.cancelChat !== cancel) return { ok: true };
+    this.cancelChat = undefined;
+    if (!ready || !valid()) return { ok: false, error: 'Could not open this conversation in its workspace.' };
+    this.select(target);
+    return { ok: true };
+  }
 
   get savedView() {
     return this.beforePrompt && this.views.includes(this.beforePrompt) ? this.beforePrompt : this.active;
@@ -284,7 +336,7 @@ class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
           void releaseWorkspaceOnServer(folder);
           throw new Error('Window closed');
         }
-        claimedViews.add(view);
+        claimedViews.set(view, folder);
       });
       if (early) {
         // Load the actual Code document now. startApp cannot read sessions
@@ -314,7 +366,7 @@ class DesktopDeck extends WorkspaceDeck<WorkspaceOwner> {
 }
 
 const decks = new Map<number, DesktopDeck>();
-const claimedViews = new Set<WorkspaceOwner>();
+const claimedViews = new Map<PreviewOwner, string>();
 function disposeWorkspace(view: WorkspaceOwner) {
   if (claimedViews.delete(view)) void releaseWorkspaceOnServer(view.path);
   const id = -view.id;
@@ -432,7 +484,9 @@ async function handleDeck(sender: Electron.WebContents, action: WorkspaceAction)
   const source = workspaceOwner(sender);
   const deck = source && decks.get(source.host.id);
   if (!source || !deck || !action) throw new Error('No workspace in this window');
-  if (action.kind === 'ready') {
+  if (action.kind === 'cancel-chat') {
+    if (deck.active === source) deck.cancelPendingChat();
+  } else if (action.kind === 'ready') {
     source.ready = true;
     source.emit('ready');
     if (source.pending && !deck.isClosing(source)) sender.send(channels.WORKSPACE_NAVIGATE, source.pending);
@@ -748,6 +802,7 @@ function registerIpcHandlers(): void {
   trustedIpc.handle(channels.WINDOW_WAIT_FOR_HOST, async ({ sender }) => {
     await desktopBackend?.ready;
     await openingWorkspaces.get(sender);
+    if (!backendExited) return desktopBackend?.endpoint()?.token;
   });
   trustedIpc.handle(channels.DIAGNOSTICS_STARTUP, () => startupTimeline.snapshot());
   trustedIpc.handle(channels.DIAGNOSTICS_LAST_CRASH, () => {
@@ -920,6 +975,9 @@ function registerIpcHandlers(): void {
     const deck = source && decks.get(source.host.id);
     const local = deck?.find(command.workspacePath.trim());
     const switching = deck && local && deck.active !== local && command.kind === 'chat';
+    if (switching && typeof command.chatId === 'string' && command.chatId.trim()) {
+      return deck.selectChat(source, local, command.chatId.trim(), command.sidebarScrollTop);
+    }
     if (!switching) {
       const opened = await openOrFocusWorkspaceWindow(command.workspacePath.trim());
       if (!opened.ok) return opened;
@@ -1303,7 +1361,12 @@ function wireWorkspaceRenderer(win: PreviewOwner) {
       });
     },
   });
-  wireShellReload(win, offerHungRendererRestart);
+  wireShellReload(win, () => {
+    if (!backendExited) return offerHungRendererRestart();
+    // A normal reload needs a working host to save drafts and serve the page.
+    if (backendRetryAvailable && !quitInProgress) retryDesktopBackend();
+    return true;
+  });
   win.webContents.on('context-menu', (_event, params) => {
     const items = buildShellEditMenu(params);
     if (items.length) Menu.buildFromTemplate(items).popup({ window: host() });
@@ -1352,7 +1415,7 @@ function wireWorkspaceRenderer(win: PreviewOwner) {
       crashLog.writeOomPauseMarker();
     }
     crashLog.flushCrashLogSync();
-    if (details.reason === 'clean-exit' || win.isDestroyed()) return;
+    if (details.reason === 'clean-exit' || win.isDestroyed() || quitInProgress || backendExited) return;
     recoverRenderer(win);
   });
 }
@@ -1502,6 +1565,7 @@ function minnowHomeDir(): string {
 
 /** The per-boot credential the server writes at startup. */
 function readServerSessionToken(): string {
+  if (backendExited) return '';
   if (!isDev) return desktopBackend?.shellEndpoint()?.token ?? '';
   try {
     return fs.readFileSync(path.join(minnowHomeDir(), 'session-token'), 'utf8').trim();
@@ -1513,13 +1577,19 @@ function readServerSessionToken(): string {
 async function requestBackend(route: string, init: RequestInit, timeoutMs: number): Promise<Response> {
   await shellLoadUrl();
   await desktopBackend?.ready;
+  if (backendExited) throw new Error('Minnow backend is unavailable.');
+  return fetchFromHost(route, init, timeoutMs);
+}
+
+async function fetchFromHost(route: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const endpoint = desktopBackend?.endpoint();
   const base = workspaceClaimHttpBase({
     isDev,
-    backendUrl: desktopBackend?.endpoint()?.url,
+    backendUrl: endpoint?.url,
     devUrl,
   });
   if (!base) throw new Error('Minnow backend is unavailable.');
-  const token = readServerSessionToken();
+  const token = endpoint?.token ?? readServerSessionToken();
   const headers = new Headers(init.headers);
   if (token) headers.set('X-Minnow-Token', token);
   const response = await fetch(`${base}${route}`, {
@@ -1551,12 +1621,13 @@ async function persistDesktopShell(patch: Record<string, unknown>): Promise<void
   });
 }
 
-async function callOpenWorkspaceApi(method: 'POST' | 'DELETE', workspacePath: string): Promise<void> {
-  await callBackend('/api/workspace/open', {
+async function callOpenWorkspaceApi(method: 'POST' | 'DELETE', workspacePath: string, request = requestBackend): Promise<void> {
+  const response = await request('/api/workspace/open', {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ path: workspacePath }),
-  });
+  }, 5_000);
+  await response.body?.cancel();
 }
 
 async function claimWorkspaceOnServer(workspacePath: string): Promise<void> {
@@ -1763,14 +1834,12 @@ function resolveElectronAppRoot(): string {
   return getProjectRoot();
 }
 
-async function resolveLoadUrl(): Promise<string> {
-  if (isDev) {
-    return devUrl;
-  }
-
+function startDesktopBackend(recoveryPort?: string): DesktopBackend {
+  const args = [resolveElectronAppRoot(), app.isPackaged ? 'packaged' : 'unpackaged'];
+  if (recoveryPort) args.push(recoveryPort);
   const child = utilityProcess.fork(
     path.join(__dirname, 'backend-entry.js'),
-    [resolveElectronAppRoot(), app.isPackaged ? 'packaged' : 'unpackaged'],
+    args,
     { serviceName: BACKEND_SERVICE_NAME },
   );
   let pid: number | undefined;
@@ -1783,8 +1852,12 @@ async function resolveLoadUrl(): Promise<string> {
     const demand = readBackendPowerDemand(message);
     if (demand && !quitInProgress) backendPower.update(demand);
   });
-  desktopBackend = superviseBackend(child, code => handleBackendExit(code, pid));
-  const backend = desktopBackend;
+  return superviseBackend(child, code => handleBackendExit(code, pid));
+}
+
+async function resolveLoadUrl(): Promise<string> {
+  if (isDev) return devUrl;
+  const backend = desktopBackend = startDesktopBackend();
   const shell = await backend.shell;
   startupTimeline.mark('Desktop page available');
   void backend.ready.then(() => {
@@ -1795,18 +1868,10 @@ async function resolveLoadUrl(): Promise<string> {
 }
 
 function handleBackendExit(code: number, pid?: number): void {
-  backendExited = true;
   backendPower.release();
+  const recovering = backendExited;
+  backendExited = true;
   setTrustedShellUrl(null);
-  destroyAllPreviewHosts();
-  if (shellBaseUrl) {
-    // Do not let the old page reconnect, send credentials or reload against
-    // whatever might bind the released loopback port after the crash.
-    const socketBase = shellBaseUrl.replace(/^http:/, 'ws:');
-    session.defaultSession.webRequest.onBeforeRequest((request, done) => {
-      done({ cancel: request.url.startsWith(shellBaseUrl) || request.url.startsWith(socketBase) });
-    });
-  }
   crashLog.logCrash({
     source: 'child',
     kind: 'backend-exited',
@@ -1815,23 +1880,65 @@ function handleBackendExit(code: number, pid?: number): void {
     extra: { backendPid: pid },
   });
   crashLog.flushCrashLogSync();
+  // An exit while restoring claims belongs to the recovery already in progress.
+  if (recovering) return;
+  void recoverDesktopBackend().catch(error => console.error('[electron] Backend recovery failed:', error));
+}
+
+const backendRestarts: number[] = [];
+
+function retryDesktopBackend(): void {
+  backendRetryAvailable = false;
+  void recoverDesktopBackend(true).catch(error => console.error('[electron] Backend retry failed:', error));
+}
+
+async function recoverDesktopBackend(manual = false): Promise<void> {
+  const finishRequests = blockBackendRequests(session.defaultSession, shellBaseUrl);
+  try {
+    destroyAllPreviewHosts();
+    if (quitInProgress) return;
+    if (manual || allowBackendRestart(backendRestarts)) {
+      const backend = desktopBackend = startDesktopBackend(new URL(shellBaseUrl).port || '80');
+      await restoreBackendClaims(backend, shellBaseUrl, claimedViews,
+        (method, folder) => callOpenWorkspaceApi(method, folder, fetchFromHost));
+      if (quitInProgress) return;
+      backendExited = false;
+      setTrustedShellUrl(shellBaseUrl);
+      if (firstShellShown) backend.shellVisible();
+      crashLog.logCrash({ source: 'child', kind: 'backend-recovered' });
+    }
+  } catch (error) {
+    if (quitInProgress) return;
+    crashLog.logCrash({ source: 'child', kind: 'backend-recovery-failed', message: formatUnknownError(error).message });
+    await desktopBackend?.close();
+    backendPower.release();
+  } finally {
+    finishRequests(!backendExited);
+  }
   if (quitInProgress) return;
+  if (!backendExited) {
+    for (const view of listShellWindows().flatMap(renderers)) {
+      if (view.isDestroyed()) continue;
+      if (view.webContents.isCrashed()) recoverRenderer(view);
+      else view.webContents.send(channels.WINDOW_HOST_RESTARTED);
+    }
+    return;
+  }
   const options: Electron.MessageBoxOptions = {
     type: 'error',
-    title: 'Minnow backend stopped',
-    message: 'The Minnow backend stopped unexpectedly.',
-    detail: 'Your window is still open. Restart Minnow to reconnect. Work running in the backend may have been interrupted.',
-    buttons: ['Restart Minnow', 'Keep window open'],
+    title: 'Minnow is offline',
+    message: 'Minnow couldn’t reconnect automatically.',
+    detail: 'Your windows are still open. You can copy unsaved work and press F5 to reconnect later.',
+    buttons: ['Try again', 'Keep window open'],
     defaultId: 0,
     cancelId: 1,
   };
   const window = focusedShellWindow();
   const prompt = window?.isVisible() ? dialog.showMessageBox(window, options) : dialog.showMessageBox(options);
-  void prompt.then(({ response }) => {
-    if (response !== 0 || quitInProgress) return;
-    app.relaunch();
-    app.quit();
-  }).catch(err => console.error('[electron] Backend recovery prompt failed:', err));
+  const { response } = await prompt;
+  if (quitInProgress) return;
+  if (response === 0) retryDesktopBackend();
+  else backendRetryAvailable = true;
 }
 
 /** Recover a staged restore before any store opens a potentially mixed home. */
@@ -1986,7 +2093,10 @@ async function openShellWindow(options: ShellWindowOptions & { replacing?: Brows
         await releaseWorkspaceOnServer(folder);
         throw new Error('App window closed');
       }
-      win.once('closed', () => { void releaseWorkspaceOnServer(folder); });
+      claimedViews.set(win, folder);
+      win.once('closed', () => {
+        if (claimedViews.delete(win)) void releaseWorkspaceOnServer(folder);
+      });
       await win.loadURL(`${baseUrl}${hash}`);
     } catch (error) {
       if (!win.isDestroyed()) win.destroy();

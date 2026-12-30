@@ -19,6 +19,8 @@ export function recordFailure(kind: string, error: unknown): void {
 }
 
 interface StartupHooks {
+  resumeDesktopSession?: boolean;
+  recoveryPort?: number;
   onShell?: (endpoint: BackendHost) => void;
   onStage?: (stage: string) => void;
   deferMaintenance?: (run: () => void) => void;
@@ -43,7 +45,7 @@ export async function startBackendHost(appRoot: string, options: HostOptions & {
       // idempotent home lock as bootstrap before creating a session token.
       const { claimHostLock } = await importServerModule<{ claimHostLock(): Promise<void> }>('runtime/host-lock.js');
       await claimHostLock();
-      listener = await startDesktopListener(appRoot);
+      listener = await startDesktopListener(appRoot, options.startup.recoveryPort);
       options.startup.onShell({ url: listener.url, token: getSessionToken() });
     }
     const { bootstrapMinnowRuntime } = await importServerModule<{

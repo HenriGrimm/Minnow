@@ -55,13 +55,15 @@ export function reportPendingRestore(result) {
  * A restore staged by Settings or `minnow restore` is swapped in first, before
  * any store opens the home. Both hosts also do this earlier, ahead of their own
  * config reads; this call is the backstop and a no-op when nothing is pending.
- * @param {{ onStage?: (stage: string) => void, deferMaintenance?: (run: () => void) => void }} [hooks]
+ * @param {{ onStage?: (stage: string) => void, deferMaintenance?: (run: () => void) => void, resumeDesktopSession?: boolean }} [hooks]
  * @returns {Promise<{ workspacePath: string, homePath: string }>}
  */
-export async function bootstrapMinnowRuntime({ onStage, deferMaintenance } = {}) {
+export async function bootstrapMinnowRuntime({ onStage, deferMaintenance, resumeDesktopSession } = {}) {
   // Throws when another live host owns this home; nothing below may touch it.
   await claimHostLock();
-  reportPendingRestore(applyPendingRestore());
+  // Never swap in a different database under live windows and unsaved drafts.
+  // A staged restore still runs on the next full application launch.
+  if (!resumeDesktopSession) reportPendingRestore(applyPendingRestore());
   activateDevToolsPath();
   await ensureChatPreparationArtifact({ appRoot: getAppRoot() });
   await ensureMinnowLayoutInitialized();

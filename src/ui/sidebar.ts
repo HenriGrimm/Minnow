@@ -151,6 +151,7 @@ import {
   switchComposerDraft,
 } from './composer-draft';
 import { isMainColumnOverlaySuppressingChatDom } from './main-column-overlay';
+import { hasCurrentChatSurface } from './chat-surface-state';
 import { isShellOverlayOpen } from './shell-overlay-state';
 import { isTypingTarget } from './a11y/typing-target';
 import { setAttributeIfChanged } from './dom-write';
@@ -513,9 +514,38 @@ export function appendChatRow(
   list.appendChild(buildChatRow(chat, highlightChatId, options));
 }
 
+let openingWorkspaceChat: Promise<unknown> | undefined;
+
+function cancelWorkspaceChatSelection(): void {
+  if (!openingWorkspaceChat) return;
+  openingWorkspaceChat = undefined;
+  deck.cancelPendingChat();
+}
+
 export async function openSidebarChat(id: string): Promise<void> {
-  const path = findChatById(id)?.workspacePath;
-  if (path && deck.inWindow(path) && !workspacePathsEqual(path, getWorkspacePath())) {
+  const chat = findChatById(id);
+  const path = chat?.workspacePath;
+  const send = window.minnow?.window?.sendCodeCommand;
+  const otherProject = path && deck.inWindow(path) && !workspacePathsEqual(path, getWorkspacePath());
+  if (otherProject && send && !chat?.automation && deck.integrated()) {
+    const list = document.getElementById('chatList');
+    const row = list?.querySelector<HTMLElement>(`[data-chat-id="${CSS.escape(id)}"]`);
+    row?.setAttribute('aria-busy', 'true');
+    const opening = send({ kind: 'chat', workspacePath: path, chatId: id, sidebarScrollTop: list?.scrollTop });
+    openingWorkspaceChat = opening;
+    try {
+      const result = await opening;
+      if (!result.ok) throw new Error(result.error || 'Could not open this conversation.');
+    } catch (error) {
+      if (openingWorkspaceChat === opening) showToast(error instanceof Error ? error.message : String(error), 'error');
+    } finally {
+      row?.removeAttribute('aria-busy');
+      if (openingWorkspaceChat === opening) openingWorkspaceChat = undefined;
+    }
+    return;
+  }
+  cancelWorkspaceChatSelection();
+  if (otherProject) {
     const { launchCodeWithChat } = await import('../os/chat-launch');
     return launchCodeWithChat(id);
   }
@@ -556,7 +586,11 @@ function buildChatRow(
   row.tabIndex = 0;
   const currentChat = () => sessionState?.chats.find(entry => entry.id === chat.id) ?? chat;
   const prefetchHistoryOnIntent = () => {
-    if (currentChat().historyLoaded === false) {
+    const target = currentChat();
+    // Only the owning renderer can use this transcript on selection.
+    if (target.workspacePath && deck.inWindow(target.workspacePath) &&
+        !workspacePathsEqual(target.workspacePath, getWorkspacePath())) return;
+    if (target.historyLoaded === false) {
       void ensureChatHistoryLoaded(chat.id);
     }
   };
@@ -2087,13 +2121,15 @@ export async function switchChat(id: string, isCurrent: () => boolean = () => tr
     const sameChat = sessionState.chats.find((c) => c.id === id);
     const codeOverviewOpen = isCodeOverviewOpen();
     const devServerScreenOpen = isDevServerScreenOpen();
-    const chatSurfaceEmpty = document.getElementById('chatArea')?.childElementCount === 0;
+    const area = document.getElementById('chatArea');
+    const needsTranscript = area && (area.childElementCount === 0 ||
+      (sameChat && sameChat.historyLoaded !== false && sameChat.history.length > 0 && !hasCurrentChatSurface(area, sameChat)));
     if (
       sharedHost ||
       codeOverviewOpen ||
       devServerScreenOpen ||
       issuesEmbedded ||
-      chatSurfaceEmpty
+      needsTranscript
     ) {
       if (sameChat) {
         if (!sharedHost && codeOverviewOpen) dismissCodeOverviewForNavigation();
@@ -2148,6 +2184,7 @@ export async function switchChat(id: string, isCurrent: () => boolean = () => tr
   else paintActiveChatInForegroundShell(chat);
   void import('../usage/code-change-backfill').then((m) =>
     m.ensureChatCodeChangeBackfillOnSwitch(chat).then(() => {
+      if (sessionState?.activeId !== id) return;
       updateCodeChangeStrip(chat);
       updateWorkspaceCodeChangeDisplay();
     }),
@@ -2242,6 +2279,7 @@ export interface CreateChatWithModeResult {
 export async function createChatWithMode(
   options: CreateChatWithModeOptions,
 ): Promise<CreateChatWithModeResult> {
+  cancelWorkspaceChatSelection();
   const originWorkspace = getWorkspacePath();
   const originChatId = sessionState?.activeId;
   try { await loadDefaultModelValue(); }

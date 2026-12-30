@@ -99,6 +99,34 @@ beforeEach(() => {
   fs.writeFileSync(file, JSON.stringify({ version: 2, windows: original }));
 });
 
+test('a chat selection reveals only the prepared view and yields to newer navigation', async () => {
+  const main = boot();
+  await main.restoreShellWindows();
+  const [deck] = main.decks.values();
+  const source = deck.find(B), target = deck.find(A), other = deck.find(C);
+  target.ready = other.ready = true;
+  const held = Promise.withResolvers<boolean>();
+  target.webContents.executeJavaScript = async () => held.promise;
+  const first = deck.selectChat(source, target, 'slow');
+  assert.equal(deck.active, source);
+  await deck.selectChat(source, other, 'fast');
+  held.resolve(true);
+  await first;
+  assert.equal(deck.active, other);
+
+  target.webContents.executeJavaScript = async () => false;
+  assert.equal((await deck.selectChat(other, target, 'missing')).ok, false);
+  assert.equal(deck.active, other);
+
+  const late = Promise.withResolvers<boolean>();
+  target.webContents.executeJavaScript = async () => late.promise;
+  const opening = deck.selectChat(other, target, 'old');
+  await main.handleDeck(other.webContents, { kind: 'cancel-chat' });
+  late.resolve(true);
+  await opening;
+  assert.equal(deck.active, other);
+});
+
 test('a crash during a delayed extra claim still finds both complete decks', async () => {
   const started = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();

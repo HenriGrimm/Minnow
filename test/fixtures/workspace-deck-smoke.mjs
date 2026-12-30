@@ -64,6 +64,13 @@ try {
   await waitFor(()=>a.executeJavaScript('!!document.querySelector(".ws-heading")'));
   await command(a,{kind:'open',path:folders[1],app:'issues'});
   const b=await shell(folders[1]);
+  if (process.env.DECK_CHATS === '1') {
+    await waitFor(()=>b.executeJavaScript('location.hash.startsWith("#/app/issues")'));
+    await checkChatSelection(a,b);
+    console.log('Integrated chat switches passed');
+    app.exit(0);
+    return;
+  }
   assert.ok(await b.executeJavaScript('document.documentElement.classList.contains("app-ready")'),
     'cold switch waits for the incoming workspace to paint');
   assert.ok(await b.executeJavaScript('!document.querySelector("#app-loader") || getComputedStyle(document.querySelector("#app-loader")).opacity === "0"'),
@@ -107,7 +114,9 @@ try {
     }
     const switches = async () => {
       try {
-        for (let i=0; i<10; i++) {
+        // Windows capture can take longer than a switch. Collect at least
+        // ten samples and finish on Alpha for the paused-frame check below.
+        for (let i=0; i<30 && (i<10 || frames<10 || i%2); i++) {
           const start = performance.now();
           await command(i%2 ? b : a, {kind:'activate',path:folders[1-i%2],app:'code'});
           samples.push(Math.round(performance.now()-start));
@@ -169,4 +178,70 @@ try {
   console.error(error.stack);
   app.exit(1);
 }
+}
+
+async function checkChatSelection(a,b) {
+  const activeLead = 'document.querySelector(".sidebar-lead__row.active")?.dataset.chatId';
+  await command(b,{kind:'activate',path:folders[1],app:'code',task:'lead'});
+  const leadId = await waitFor(()=>b.executeJavaScript(activeLead));
+  // Leave Beta on another chat. Hold the Lead's access check so the first
+  // visible selection is observable even on a fast development machine.
+  const other = await b.executeJavaScript(`import('/src/ui/sidebar.ts').then(m => m.createChatWithMode({
+    modeId:'build', forceNewChat:true, fork: { sourceChatId: '${leadId}', name:'Other chat',
+      history:[{role:'user',content:'Previous Beta transcript'}] }
+  }))`);
+  assert.ok(other.ok);
+  await waitFor(async ()=>!await b.executeJavaScript(activeLead));
+  await waitFor(async ()=>await b.executeJavaScript('document.querySelector(".chat-item-row.active")?.dataset.chatId') === other.chatId);
+  assert.ok(await b.executeJavaScript('document.getElementById("chatArea").textContent.includes("Previous Beta transcript")'));
+  await b.executeJavaScript('window.__minnowCloseWorkspace(true)');
+  const constrainList = 'document.getElementById("chatList").style.maxHeight = "100px"';
+  await b.executeJavaScript(constrainList);
+  await b.executeJavaScript(`
+    window.originalFetch = window.fetch;
+    window.fetch = async (input, init) => {
+      if (String(input).includes('/api/chats/${leadId}?view=navigation')) {
+        await new Promise(resolve => { window.allowChat = resolve; });
+      }
+      return window.originalFetch(input, init);
+    };
+    true
+  `);
+  await command(b,{kind:'activate',path:folders[0],app:'code'});
+  await waitFor(async ()=>await a.executeJavaScript('document.querySelector(".sidebar-lead__row")?.dataset.chatId') === leadId);
+  await b.executeJavaScript(`
+    const stopWatching = window.minnow.window.onWorkspaceDeck(state => {
+      if (state.active !== window.minnow.viewContext.workspacePath) return;
+      window.firstVisibleChat = {
+        id: ${activeLead},
+        previous: document.getElementById('chatArea').textContent.includes('Previous Beta transcript')
+      };
+      stopWatching();
+    });
+    true
+  `);
+  await a.executeJavaScript(constrainList);
+  await a.executeJavaScript('document.getElementById("chatList").scrollTop = 14');
+  await a.executeJavaScript('document.querySelector(".sidebar-lead__row").click()');
+  await waitFor(()=>b.executeJavaScript('!!window.allowChat'));
+  assert.equal((await command(a,{kind:'list'})).active, folders[0], 'Beta must not show its previous chat');
+  await b.executeJavaScript('window.fetch = window.originalFetch; window.allowChat()');
+  await waitFor(async ()=>(await command(b,{kind:'list'})).active===folders[1]);
+  assert.deepEqual(await waitFor(()=>b.executeJavaScript('window.firstVisibleChat')), {id:leadId, previous:false});
+  assert.equal(await b.executeJavaScript(activeLead), leadId);
+  assert.ok(await b.executeJavaScript('!document.getElementById("chatArea").textContent.includes("Previous Beta transcript")'));
+  assert.equal(await b.executeJavaScript('document.getElementById("chatList").scrollTop'), 14);
+
+  // Returning from another app must open the requested chat, too.
+  await command(b,{kind:'activate',path:folders[1],app:'issues'});
+  await waitFor(()=>b.executeJavaScript('location.hash.startsWith("#/app/issues")'));
+  await command(b,{kind:'activate',path:folders[0],app:'code'});
+  const start = performance.now();
+  const result = await a.executeJavaScript('window.minnow.window.sendCodeCommand('+JSON.stringify({kind:'chat',workspacePath:folders[1],chatId:other.chatId})+')');
+  assert.ok(result.ok, result.error);
+  console.log('Chat from Issues:', Math.round(performance.now()-start), 'ms');
+  assert.equal((await command(a,{kind:'list'})).active, folders[1]);
+  assert.ok(await b.executeJavaScript('document.querySelector("#osAppLayer-code").classList.contains("is-active")'));
+  assert.equal(await b.executeJavaScript('document.querySelector(".chat-item-row.active")?.dataset.chatId'),other.chatId);
+  assert.ok(await b.executeJavaScript('document.getElementById("chatArea").textContent.includes("Previous Beta transcript")'));
 }

@@ -4,7 +4,7 @@ import path from 'node:path';
 import connect from 'connect';
 import sirv from 'sirv';
 import { importServerModule } from './server-import.js';
-import { listenOnPreferredLoopback } from './loopback-listen.js';
+import { listenLoopback, listenOnPreferredLoopback } from './loopback-listen.js';
 import { resolveMinnowPort } from './minnow-port.js';
 
 export interface InProcessServerHandle {
@@ -36,7 +36,7 @@ export interface HostOptions {
 
 /** The same socket serves the bundled desktop page and, only once ready,
  * the authenticated API. Never forward requests queued during startup. */
-export async function startDesktopListener(appRoot: string) {
+export async function startDesktopListener(appRoot: string, recoveryPort?: number) {
   const [{ tagServerIngress }, { createSpaAuthHtmlMiddleware, requestHoldsSessionToken }, { isHostAllowed }] = await Promise.all([
     importServerModule<{ tagServerIngress: (server: http.Server, kind: 'loopback') => void }>('network/ingress.js'),
     importServerModule<{
@@ -63,9 +63,13 @@ export async function startDesktopListener(appRoot: string) {
   const server = http.createServer(early);
   tagServerIngress(server, 'loopback');
   const close = createInProcessHttpServerCloser(server);
-  const bound = await listenOnPreferredLoopback(server, resolveMinnowPort());
+  // Live documents can only reconnect to their original origin, even if the
+  // first boot had to use an ephemeral port. Never fall back during recovery.
+  const port = recoveryPort === undefined
+    ? (await listenOnPreferredLoopback(server, resolveMinnowPort())).port
+    : await listenLoopback(server, recoveryPort);
   return {
-    server, close, assets, url: `http://127.0.0.1:${bound.port}/`,
+    server, close, assets, url: `http://127.0.0.1:${port}/`,
     activate(app: connect.Server) {
       server.off('request', early);
       server.on('request', app);

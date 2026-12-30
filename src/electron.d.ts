@@ -327,7 +327,8 @@ export interface MinnowShellApi {
 }
 
 export interface MinnowWindowApi {
-  waitForHost?(): Promise<void>;
+  waitForHost?(): Promise<string | undefined>;
+  onHostRestarted?(callback: () => void): () => void;
   reportCodeIssueLink?: (requestId: string, chatId: string) => Promise<void>;
   onCodeIssueLink?: (callback: (issueId: string, chatId: string) => void) => () => void;
   sendCodeCommand?: (command: import('../electron/code-window-command').CodeWindowCommand) => Promise<{ ok: boolean; error?: string }>;

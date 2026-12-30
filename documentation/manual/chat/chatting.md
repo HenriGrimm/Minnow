@@ -68,6 +68,12 @@ When a turn fails, a card at the end of the chat says what happened and how to r
 
 The message menu offers **Edit**, **Try again from here** (on your message), **Try again** (on a reply), **Try again in a new chat** and **Delete message**. Edit, Try again and Delete replace the messages after the one you pick; none of them changes files in your checkout. All of them also work after a chat was compacted. Review the checkout separately in **Diff** or **Source Control**, especially after a command with side effects.
 
+## If Minnow disconnects
+
+If the desktop app’s local service stops unexpectedly, Minnow keeps your windows and drafts open while it reconnects. Check the chat and **Diff** before continuing an interrupted turn. A command may have changed files before the connection dropped.
+
+If automatic recovery fails or the service keeps stopping, choose **Try again**. Choose **Keep window open** to copy unsaved work, then press **F5** to reconnect when you’re ready.
+
 ## Return to earlier work
 
 Use the chat list to reopen a conversation. Use **Ctrl+F** / **Cmd+F** outside the editor to search chats, messages, and issues, or open **Archive** for an archived chat. Open the chat card to confirm the branch, model, and permission level before continuing. A conversation saved by an older version of Minnow that never ran on the current chat engine opens read-only; start a new chat, or fork it from the chat card, to keep working on it.

@@ -1,7 +1,7 @@
 import type { BrowserWindow } from 'electron';
 
 /** Keep the renderer alive until its ordinary, acknowledged session save finishes. */
-export function wireShellReload(win: Pick<BrowserWindow, 'webContents' | 'isDestroyed'>, offerHungRendererRestart = () => false): void {
+export function wireShellReload(win: Pick<BrowserWindow, 'webContents' | 'isDestroyed'>, handleRecovery = () => false): void {
   const contents = win.webContents;
   let preparing: symbol | undefined;
   contents.on('render-process-gone', () => { preparing = undefined; });
@@ -14,7 +14,7 @@ export function wireShellReload(win: Pick<BrowserWindow, 'webContents' | 'isDest
     const modifier = process.platform === 'darwin' ? input.meta : input.control;
     if (key !== 'f5' && !(modifier && key === 'r')) return;
     event.preventDefault();
-    if (offerHungRendererRestart()) return;
+    if (handleRecovery()) return;
     if (preparing) return;
     const attempt = preparing = Symbol();
     void contents.executeJavaScript(

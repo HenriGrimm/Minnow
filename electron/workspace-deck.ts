@@ -1,5 +1,5 @@
 export type WorkspaceAction = {
-  kind: 'list' | 'open' | 'activate' | 'close' | 'move' | 'detach' | 'restore' | 'ready';
+  kind: 'list' | 'open' | 'activate' | 'close' | 'move' | 'detach' | 'restore' | 'ready' | 'cancel-chat';
   path?: string;
   before?: string;
   app?: string;

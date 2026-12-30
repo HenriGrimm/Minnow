@@ -217,6 +217,10 @@ button.ws-leads, button.ws-more, button.ws-add {
 button.ws-leads { gap: 6px; align-self: flex-start; }
 .ws-leads ~ .sidebar-lead { flex: none; margin: 0; }
 .ws-leads ~ .sidebar-lead .sidebar-lead__row { gap: 9px; min-height: var(--mn-density-nav-row); }
+#chatList :is(.sidebar-lead__row, .chat-item-row)[aria-busy='true'] {
+  cursor: progress;
+  background: var(--mn-accent-soft);
+}
 .ws-leads ~ .sidebar-lead .sidebar-lead__name { font-weight: 500; }
 .ws-leads ~ .sidebar-lead .sidebar-lead__role { display: none; }
 #chatList .ws-heading ~ .chat-item-row:not(.chat-item-row--agent) {

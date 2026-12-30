@@ -246,8 +246,17 @@ export function startManagedChatBridge(observer: { receive(frame: SharedChatFram
     project = getWorkspacePath();
     connect(true);
   });
+  const reconnect = () => connect(true);
+  window.addEventListener('minnow-host-reconnected', reconnect);
   window.addEventListener('minnow:managed-chat-change', accepted);
   window.addEventListener('minnow:managed-chat-deleted', stopRemote);
   connect();
-  return () => { disposed = true; reconciliation?.abort(); connection.abort(); source?.close(); for (const entry of embedded.values()) entry.source.close(); embedded.clear(); unwatch(); unwatchEmbedded(); unworkspace(); window.removeEventListener('minnow:managed-chat-change', accepted); window.removeEventListener('minnow:managed-chat-deleted', stopRemote); };
+  return () => {
+    disposed = true; reconciliation?.abort(); connection.abort(); source?.close();
+    for (const entry of embedded.values()) entry.source.close();
+    embedded.clear(); unwatch(); unwatchEmbedded(); unworkspace();
+    window.removeEventListener('minnow-host-reconnected', reconnect);
+    window.removeEventListener('minnow:managed-chat-change', accepted);
+    window.removeEventListener('minnow:managed-chat-deleted', stopRemote);
+  };
 }

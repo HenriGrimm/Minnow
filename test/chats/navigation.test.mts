@@ -15,7 +15,7 @@ import { setStorageModeForTests } from '../../src/config/storage-mode.ts';
 import { syncComposerFromStreamingState, syncComposerReadOnlyState } from '../../src/ui/composer-send.ts';
 import { parseOsHash } from '../../src/os/router.ts';
 import { classifyMarkdownHref } from '../../src/markdown/links.ts';
-import { launchCodeWithChat, switchToCodeChat } from '../../src/os/chat-launch.ts';
+import { launchCodeWithChat, prepareWorkspaceChat, switchToCodeChat } from '../../src/os/chat-launch.ts';
 import { resetToastsForTests } from '../../src/ui/toast.ts';
 import { setRemoteChatRunning } from '../../src/chat/remote-turn-state.ts';
 import type { Chat, SessionState } from '../../src/types.ts';
@@ -430,6 +430,25 @@ test('Open review chat leaves Issues even when that chat is already selected', {
   } finally {
     detail.dispose(); reviews.resetPrReviewsForTests(); issues.setIssuesStateForTests(null);
   }
+});
+
+test('a cancelled workspace selection cannot change the hidden chat or its draft', async () => {
+  const previous = chat('previous'), lead = chat('requested-lead');
+  previous.composerDraft = 'Still editing';
+  setup([previous, lead]);
+  setStorageModeForTests('server');
+  setAgentConversationsCapabilityForTests({ version: 1, capability: 'agentConversationsV1', creationEnabled: false, recoveryEnabled: true, reason: 'not_released', conversationStorage: 'sqlite' });
+  const navigation = holdChatNavigation(lead.id);
+  let current = true;
+  const opening = prepareWorkspaceChat(lead.id, () => current);
+  await navigation.waitForRequest(opening.then(() => {}));
+  assert.equal(sessionState!.activeId, previous.id);
+  current = false;
+  navigation.allow();
+  assert.equal(await opening, false);
+  assert.equal(sessionState!.activeId, previous.id);
+  assert.equal(previous.composerDraft, 'Still editing');
+  assert.equal(lead.historyLoaded, false);
 });
 
 test('leaving Code while a chat link is loading cancels the late selection', { timeout: 10_000 }, async () => {

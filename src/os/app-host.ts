@@ -315,6 +315,13 @@ async function openAppPage(
   }
 }
 
+let openingPage: Promise<void> | undefined;
+
+/** A routed chat may also need to bring the Code layer back from another app. */
+export async function waitForAppPage(): Promise<void> {
+  while (openingPage) await openingPage;
+}
+
 /** Start a layer transition without leaking a rejected lazy initializer. */
 function openAppPageInBackground(
   appId: AppId,
@@ -322,9 +329,12 @@ function openAppPageInBackground(
   generation?: number,
   layerReveal?: OpenAppPageLayerReveal,
 ): void {
-  void openAppPage(appId, options, generation, layerReveal).catch((err: unknown) => {
+  const opening = openAppPage(appId, options, generation, layerReveal).catch((err: unknown) => {
     console.error(`[app-host] ${appId} failed to open`, err);
+  }).finally(() => {
+    if (openingPage === opening) openingPage = undefined;
   });
+  openingPage = opening;
 }
 
 // ── Show layer ───────────────────────────────────────────────────────────────
@@ -443,6 +453,7 @@ export function initAppHost(): void {
 
 /** Reset app-host bindings (tests). */
 export function resetAppHostForTests(): void {
+  openingPage = undefined;
   initialized = false;
   lastForegroundApp = null;
   lastAppliedSettingsOptions = undefined;

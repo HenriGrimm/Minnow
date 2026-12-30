@@ -38,7 +38,7 @@ function readEndpoint(message: unknown): BackendEndpoint | undefined {
   return { url, token };
 }
 
-/** Own one backend lifetime. A new host is never started against the same profile on a crash. */
+/** Own one backend lifetime. Only a confirmed exit can hand the profile back to main. */
 export function superviseBackend(
   child: Pick<UtilityProcess, 'on' | 'once' | 'postMessage' | 'kill'>,
   onUnexpectedExit: (code: number) => void,

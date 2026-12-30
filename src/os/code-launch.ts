@@ -39,6 +39,8 @@ async function refreshCodeChatSurface(): Promise<void> {
   const { syncComposerReasoningEffortFromActiveChat } = await import('../ui/composer-reasoning-effort');
   const { refreshChatJumpChipVisibility } = await import('../ui/chat-scroll');
 
+  // A sidebar selection can finish while the old history or UI modules load.
+  if (getActiveChat() !== chat) return;
   const area = document.getElementById('chatArea');
   const preserved = area != null && hasCurrentChatSurface(area, chat);
   if (!preserved) renderChatFromHistory(chat);
