@@ -91,12 +91,13 @@ test('new work glides and fades in, and nothing already on screen jumps', { time
   assert.equal(new Set(turn.waiting).size, 1, 'nothing moves before the sent message is painted');
   assert.ok(between(turn.sent).length >= 4 && neverBack(turn.sent), `a new turn glides up: ${turn.sent.tops}`);
   assert.ok(turn.start >= 0 && turn.start <= 40, `to the top of the view: ${turn.start}`);
-  assert.deepEqual([turn.replied, turn.steered, turn.afterFold, turn.returned], Array(4).fill(turn.start),
+  const reading = await session.evaluate('testMotion.turnReading()', { awaitPromise: true });
+  assert.deepEqual([turn.replied, turn.steered, turn.afterFold, reading.returned], Array(4).fill(turn.start),
     'and stays there through its saved copy, a short reply, steering, folding steps and a look at the history');
   assert.equal(new Set(turn.folded).size, 1, 'steps folding below it do not move the view');
-  assert.ok(turn.held, 'new work does not pull back someone reading the history');
-  assert.ok(turn.back <= 1);
-  assert.ok(turn.long <= 1 && turn.past < 0, 'a reply longer than the view is followed as before');
+  assert.ok(reading.held, 'new work does not pull back someone reading the history');
+  assert.ok(reading.back <= 1);
+  assert.ok(reading.long <= 1 && reading.past < 0, 'a reply longer than the view is followed as before');
 
   assert.deepEqual(await run('arrivals()'), { opening: 0, arriving: 1, replaced: 0 },
     'rows fade in when they arrive, not when a chat opens or a row is swapped for its saved copy');
