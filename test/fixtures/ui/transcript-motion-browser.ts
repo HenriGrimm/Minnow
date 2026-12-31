@@ -37,6 +37,7 @@ Object.assign(window, {
     async reset() {
       scroller.setSmoothFollow(false);
       scroller.setSmoothFollow(true);
+      scroller.setTurn(null);
       root.replaceChildren(block('msg user', 1500), block('tool-call-msg', 60, 'tail'));
       scroller.toBottom();
       await frame();
@@ -56,6 +57,34 @@ Object.assign(window, {
       const dropped = shrunk - root.scrollTop;
       const { distance: rest } = await watch(() => {});
       return { distance, dropped, rest };
+    },
+    /** A message sent into an idle chat, then its short reply, steering, folding steps and a long reply. */
+    async turn() {
+      const place = () => document.querySelector<HTMLElement>('#prompt')!.getBoundingClientRect().top - root.getBoundingClientRect().top;
+      const add = async (row: HTMLElement) => { const moved = await watch(() => { root.append(row); scroller.follow(); }); return moved; };
+      scroller.setTurn(() => document.querySelector<HTMLElement>('#prompt'), true);
+      const waiting = await watch(() => scroller.follow());
+      const sent = await add(block('msg user', 40, 'prompt'));
+      const start = place();
+      // The saved copy replaces the sent bubble.
+      document.querySelector('#prompt')!.replaceWith(block('msg user', 40, 'prompt'));
+      await add(block('tool-call-msg', 200, 'steps'));
+      const replied = place();
+      await add(block('msg user', 40, 'steer'));
+      const steered = place();
+      const folded = await watch(() => { document.querySelector('#steps')!.remove(); scroller.follow(); });
+      const afterFold = place();
+      root.dispatchEvent(new WheelEvent('wheel', { deltaY: -300 }));
+      root.scrollTop -= 300;
+      await frame();
+      const reading = root.scrollTop;
+      await add(block('tool-call-msg', 60));
+      const held = root.scrollTop === reading && !scroller.isPinned();
+      scroller.toBottom(true);
+      const back = await watch(() => {});
+      const returned = place();
+      const long = await add(block('msg assistant', 900));
+      return { waiting: waiting.tops, sent, start, replied, steered, folded: folded.tops, afterFold, held, back: back.distance, returned, long: long.distance, past: place() };
     },
     jump: () => watch(() => scroller.toBottom(true)),
     scrollUp(px: number) {

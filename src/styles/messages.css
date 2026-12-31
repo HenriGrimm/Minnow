@@ -229,6 +229,31 @@
   overflow-anchor: none;
 }
 
+/*
+ * A new turn starts at the top of the view with room below for its reply (transcript-scroll.ts).
+ * An out-of-flow point sets how far the transcript can scroll at least, so a growing reply fills
+ * the room without anything having to shrink. Not inherited: rows must not restyle when it moves.
+ */
+@property --mn-turn-floor {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+[data-turn-floor] { position: relative; }
+
+[data-turn-floor]::after {
+  --mn-turn-floor: inherit;
+  content: '';
+  position: absolute;
+  /* 100% is the height of the view, so a resize needs no correction. */
+  top: calc(var(--mn-turn-floor) + 100% - 1px);
+  left: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
 /* Init split: center the transcript column in the wide lower pane */
 .board-init-split__chat {
   align-items: center;

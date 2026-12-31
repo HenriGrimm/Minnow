@@ -14,6 +14,12 @@ const HOLD_LIVE_MS = 900;
 /** Rows folding away by more than this keep the newest text still; less is a line changing height. */
 const FOLD_MIN_PX = 40;
 const MARKS_MAX = 24;
+/** A new turn travels most of the viewport, so it takes a little longer than following text. */
+const TURN_SMOOTH_S = 0.17;
+/** Space above the message that starts a turn, as long as nothing older shows in it. */
+const TURN_GAP_PX = 28;
+/** A long message keeps this share of the viewport free for its reply. */
+const TURN_REPLY_SHARE = 0.5;
 
 export interface TranscriptScrollAnchor {
   pinned: boolean;
@@ -34,13 +40,17 @@ function replyBlocks(row: HTMLElement): Element[] {
 /** Layout position inside the scrolled content. Unlike a client rect it ignores running transforms. */
 function contentTop(el: HTMLElement, root: HTMLElement): number {
   let top = 0;
-  for (let node: HTMLElement | null = el; node && node !== root; node = node.offsetParent as HTMLElement | null) top += node.offsetTop;
+  for (let node: HTMLElement | null = el; node && node !== root; node = node.offsetParent as HTMLElement | null) {
+    // A root that is not positioned is skipped by offsetParent and shares its own with the rows.
+    if (node === root.offsetParent) return top - root.offsetTop;
+    top += node.offsetTop;
+  }
   return top;
 }
 
 /** A row on screen when the tail was last drawn. A reply is marked by a block, so its saved copy can stand in for the live row. */
 interface TailMark { row: HTMLElement; block: number; top: number }
-interface DrawnTail { top: number; viewport: number; width: number; marks: TailMark[] }
+interface DrawnTail { top: number; viewport: number; width: number; marks: TailMark[]; floor: number | null }
 
 const controllers = new WeakMap<HTMLElement, TranscriptScroller>();
 
@@ -98,6 +108,14 @@ class TranscriptScroller {
   private holdBase = 0;
   private holdUntil = 0;
   private holdTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Finds the message that started the latest turn; null while it has not been painted. */
+  private findTurn: (() => HTMLElement | null) | null = null;
+  private turnRow: HTMLElement | null = null;
+  /** Scroll offset that puts that message at the top. The end is never above it, so a short reply leaves empty space below. */
+  private floor: number | null = null;
+  private floorPx = 0;
+  /** The next turn's message is on its way, or gliding to the top. */
+  private arriving: 'awaited' | 'moving' | null = null;
 
   constructor(private root: HTMLElement) {
     this.position = this.readPosition();
@@ -238,6 +256,51 @@ class TranscriptScroller {
     if (this.displaced && this.root.scrollHeight > this.root.clientHeight) this.writeTo(this.position.top);
   }
 
+  // ── New turns ──────────────────────────────────────────────────────────────
+
+  /**
+   * Keep the message `find` returns at the top of the view until its reply outgrows it.
+   * With `arrive` the message is still to come: the view stays put until then and glides to it.
+   */
+  setTurn(find: (() => HTMLElement | null) | null, arrive = false): void {
+    this.findTurn = find;
+    this.turnRow = null;
+    this.arriving = find && arrive ? 'awaited' : null;
+    if (!arrive) this.floor = null;
+    this.syncTurn();
+    this.paintFloor();
+  }
+
+  /** Measure where the turn starts. Rows above it can load, fold or reflow at any time. */
+  private syncTurn(): void {
+    if (!this.findTurn || !this.root.clientHeight) return;
+    if (!this.turnRow?.isConnected) {
+      this.turnRow = this.findTurn();
+      this.turnRow?.classList.add('msg--turn-start');
+    }
+    const row = this.turnRow;
+    // Between the sent bubble and its saved copy the last measured place still holds.
+    if (!row?.offsetHeight) return;
+    if (this.arriving === 'awaited') this.arriving = 'moving';
+    const top = contentTop(row, this.root);
+    let above = row.previousElementSibling as HTMLElement | null;
+    while (above && !above.offsetHeight) above = above.previousElementSibling as HTMLElement | null;
+    const clear = above ? contentTop(above, this.root) + above.offsetHeight : 0;
+    this.floor = Math.max(0, Math.round(Math.max(top - TURN_GAP_PX, clear,
+      top + row.offsetHeight - this.root.clientHeight * (1 - TURN_REPLY_SHARE))));
+    this.paintFloor();
+  }
+
+  /** The transcript can scroll at least this far (`[data-turn-floor]` in messages.css). Held space comes on top. */
+  private paintFloor(): void {
+    const next = this.floor ? this.floor + this.hold : 0;
+    if (next === this.floorPx) return;
+    this.floorPx = next;
+    this.root.toggleAttribute('data-turn-floor', next > 0);
+    if (next) this.root.style.setProperty('--mn-turn-floor', `${next}px`);
+    else this.root.style.removeProperty('--mn-turn-floor');
+  }
+
   // ── Smooth following ───────────────────────────────────────────────────────
 
   /** Ease the view along with new content. Opening a chat, jumps and resizes stay instant. */
@@ -267,7 +330,7 @@ class TranscriptScroller {
       marks.push({ row, block, top: block < 0 ? rowTop : contentTop(blocks[block], this.root) });
       if (rowTop + row.offsetHeight <= top) break;
     }
-    this.drawn = { top, viewport: this.root.clientHeight, width: this.root.clientWidth, marks: marks.reverse() };
+    this.drawn = { top, viewport: this.root.clientHeight, width: this.root.clientWidth, marks: marks.reverse(), floor: this.floor };
   }
 
   /**
@@ -303,6 +366,7 @@ class TranscriptScroller {
     if (!this.hold) this.holdBase = parseFloat(this.root.ownerDocument.defaultView!.getComputedStyle(this.root).paddingBottom) || 0;
     this.hold = next;
     this.root.style.paddingBottom = next ? `${this.holdBase + next}px` : '';
+    this.paintFloor();
   }
 
   private releaseHold(): void {
@@ -319,6 +383,7 @@ class TranscriptScroller {
 
   /** Put the view back where it was last drawn, corrected for anything that moved above the tail. */
   private settleTail(): number | null {
+    this.syncTurn();
     const drawn = this.drawn;
     if (!drawn || drawn.width !== this.root.clientWidth || !drawn.viewport) return null;
     const shift = this.tailShift(drawn.marks);
@@ -330,8 +395,17 @@ class TranscriptScroller {
     // A taller composer pushes the text up in the same paint, so it never covers the last line.
     // The space a shorter one frees glides in instead of dropping the text.
     let top = Math.max(0, drawn.top + shift + Math.max(0, drawn.viewport - viewport));
-    if (end - top > viewport) return null;
-    top = Math.max(top, end - viewport * GLIDE_MAX_VIEWPORTS);
+    // While the turn's message rests at the top, it stays there: rows folding below it bring no history
+    // into view, and a taller composer only takes empty space.
+    if (this.arriving !== 'moving' && this.floor !== null && drawn.floor !== null
+      && Math.abs(drawn.top - drawn.floor) <= END_TOLERANCE_PX) {
+      top = Math.min(Math.max(top, this.floor), end);
+    }
+    if (this.arriving === 'moving') top = Math.max(top, end - viewport);
+    else {
+      if (end - top > viewport) return null;
+      top = Math.max(top, end - viewport * GLIDE_MAX_VIEWPORTS);
+    }
     const lost = top - end;
     if (lost <= END_TOLERANCE_PX) this.releaseHold();
     else if (lost > HOLD_MAX_PX) { this.releaseHold(); top = end; }
@@ -359,7 +433,7 @@ class TranscriptScroller {
       const from = this.settleTail();
       if (from === null) { this.stopGlide(); this.follow(); return; }
       // Critically damped spring: no kick at the start, no overshoot at the end.
-      const omega = 2 / GLIDE_SMOOTH_S;
+      const omega = 2 / (this.arriving === 'moving' ? TURN_SMOOTH_S : GLIDE_SMOOTH_S);
       const x = omega * dt;
       const decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
       const end = this.end();
@@ -373,7 +447,7 @@ class TranscriptScroller {
       if (done) top = end;
       if (this.hold) this.setHold(Math.max(0, top - end));
       this.draw(top);
-      if (done) { this.releaseHold(); this.stopGlide(); return; }
+      if (done) { this.settleTurn(); this.releaseHold(); this.stopGlide(); return; }
       if (holding) {
         // Nothing moves until new text arrives or the space is given back.
         this.stopGlide();
@@ -386,6 +460,10 @@ class TranscriptScroller {
     glide.frame = view.requestAnimationFrame(step);
   }
 
+  private settleTurn(): void {
+    if (this.arriving === 'moving') this.arriving = null;
+  }
+
   private draw(top: number): void {
     if (Math.abs(this.root.scrollTop - top) >= 0.5) this.writeTo(top);
     else this.record();
@@ -394,6 +472,7 @@ class TranscriptScroller {
 
   /** Land on the end at once and take that as the drawn position. */
   private jumpToEnd(): void {
+    this.settleTurn();
     this.stopGlide();
     this.releaseHold();
     this.writeTo(this.root.scrollHeight);
@@ -409,6 +488,7 @@ class TranscriptScroller {
 
   /** The reader is away from the tail, so nothing about it is on screen to keep still. */
   private forgetTail(): void {
+    this.settleTurn();
     this.stopGlide();
     this.drawn = null;
     if (this.hold && this.root.scrollTop <= this.end()) this.releaseHold();
@@ -449,6 +529,7 @@ class TranscriptScroller {
 
   /** Land on the end. With `ease` the last stretch glides, for a jump the reader asked for. */
   toBottom(ease = false): void {
+    this.syncTurn();
     this.pinned = true;
     this.displaced = false;
     this.intent = this.lastDirection === 'up' && !this.atEnd() ? 'jump' : null;
@@ -464,7 +545,9 @@ class TranscriptScroller {
   follow(): void {
     this.restoreDisplaced();
     this.pinned ??= true;
+    this.syncTurn();
     if (this.pinned && !this.glideToEnd()) {
+      this.settleTurn();
       this.stopGlide();
       this.releaseHold();
       // Record the position even without a write. A shrinking transcript clamps us
@@ -501,6 +584,7 @@ class TranscriptScroller {
     this.drawn = null;
     this.displaced = false;
     this.intent = this.lastDirection = this.downTarget = null;
+    this.syncTurn();
     const max = Math.max(0, this.root.scrollHeight - this.root.clientHeight);
     this.writeTo(Math.max(0, max - anchor.distanceFromBottom));
     this.notify();
@@ -546,6 +630,7 @@ class TranscriptScroller {
       return { row, top: row.getBoundingClientRect().top, block, blockTop: blocks[block]?.getBoundingClientRect().top };
     });
     mutate();
+    this.syncTurn();
     let delta = this.root.scrollHeight - height;
     for (const { row, top, block, blockTop } of anchors) {
       let node: Element | undefined = row;

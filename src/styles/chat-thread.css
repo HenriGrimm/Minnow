@@ -286,6 +286,9 @@
     align-items: flex-end;
     margin-top: var(--mn-space-1);
 
+    /* Room above a message resting at the top of the view, so it does not touch the header. */
+    &.msg--turn-start { margin-top: var(--mn-space-6); }
+
     & .msg-bubble::before { content: none; }
 
     & > .msg-bubble:not(.msg-bubble--issue-ticket, .msg-bubble--code-map) {

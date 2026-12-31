@@ -55,7 +55,7 @@ import type { ChatSendIntent } from '../../server/chats/contracts';
 import { isCavemanIntensity } from '../skills/caveman-client';
 import { prepareServerChat } from './server-chat';
 import { beginFirstMessageSubmission, finishFirstMessageSubmission, getFirstMessageSubmission, isFirstMessageSubmissionPending } from './first-message-submission';
-import { scrollChatToBottom } from '../ui/chat-scroll';
+import { scrollChatToBottom, startChatTurn } from '../ui/chat-scroll';
 import { renderChatFromHistory, syncPendingTranscriptMessages } from '../ui/messages';
 import { randomUUID } from '../lib/random-id';
 import { fluidPendingRefs, fluidStagedCount, freezeFluidForSend, markFluidSent } from '../fluid/ui/hooks';
@@ -295,6 +295,7 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
   if (!rawTextEarly && !attachments.length && !fluidAtSend) return;
   let pendingDraft = draftSubmission;
   let steeringLead = false;
+  let undoTurnStart: ((shown: boolean) => void) | undefined;
   try {
     if (attachments.some(attachment => attachment.pendingRead || attachment.kind === 'error')) throw new Error('Could not read attached files. Fix or remove them before sending.');
     const previousPin = chat.pinnedSkill;
@@ -310,7 +311,10 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
     const fluid = fluidAtSend ? (await freezeFluidForSend(chat.id)).slice(0, fluidAtSend) : [];
     const { sendManagedChatAction } = await import('./managed-chat-client');
     // Whoever sends from further up wants to see their message and the reply.
-    if (getActiveChat().id === chat.id && !isChatTurnInProgress(chat.id)) scrollChatToBottom(true);
+    if (getActiveChat().id === chat.id && !isChatTurnInProgress(chat.id)) {
+      scrollChatToBottom(true);
+      if (action === 'send' && !isComposerTurnInProgress(chat)) undoTurnStart = startChatTurn(chat.id, chat.history.length);
+    }
     await sendManagedChatAction(chat.id, action, { text: withComposerChatReferences(context.text, attachments),
       recoverLeadSteer: !hasTurnContext && composer?.followupDelivery !== 'queue',
       ...(action === 'send' ? { composerSubmissionId: getFirstMessageSubmission(chat)?.id, intent: context.intent } : {}),
@@ -339,6 +343,7 @@ async function sendComposerMessage(composer?: ComposerSendOptions, draftSubmissi
       scheduleSaveSessions({ chatId: chat.id });
     }
   } catch (error) {
+    undoTurnStart?.(sessionState?.activeId === chat.id);
     const message = error instanceof Error ? error.message : String(error);
     if (!steeringLead) { setStatus('err', message); return; }
     pendingDraft?.restore();
