@@ -76,6 +76,7 @@ import {
   captureChatScrollAnchor,
   getChatScrollRoot,
   restoreChatScrollAnchor,
+  restoreChatTurn,
   scrollChatIfPinned,
   scrollChatToBottom,
 } from './chat-scroll';
@@ -874,6 +875,7 @@ export function renderChatFromHistory(chat: Chat, mount?: string | HTMLElement):
       area.innerHTML = '';
       renderPersistedSubAgentCardsForChat(chat);
     }
+    restoreChatTurn(chat.id);
     scrollChatToBottom();
     refreshContextUsageRing();
     return;
@@ -961,6 +963,7 @@ export function renderChatFromHistory(chat: Chat, mount?: string | HTMLElement):
   });
   renderPersistedSubAgentCardsForChat(chat);
   syncThoughtsCaretPulse(area);
+  restoreChatTurn(chat.id);
   if (scrollAnchor) restoreChatScrollAnchor(scrollAnchor);
   else scrollChatToBottom();
   restorePosition?.();

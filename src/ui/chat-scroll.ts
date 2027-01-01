@@ -109,6 +109,9 @@ export function observeChatScrollLayout(mount: HTMLElement): () => void {
         if (node instanceof view.Element && node.parentElement === mount) resize.observe(node);
       }
     }
+    // With room below the turn, a row leaving above it is not corrected by the browser, and no size changes.
+    if (root?.hasAttribute('data-turn-floor') && getChatScrollRoot() === root
+      && records.some(record => record.removedNodes.length)) scrollChatIfPinned();
   });
   children.observe(mount, { childList: true });
   // Returning from another app can leave every size unchanged, so nothing above fires.
@@ -123,6 +126,44 @@ export function scrollChatToBottom(ease = false): void {
   const root = getChatScrollRoot();
   if (root) getTranscriptScroller(root).toBottom(ease);
   updateJumpChipVisibility();
+}
+
+// Where each chat's latest typed turn starts, kept so switching away and back shows the same view.
+const turnStarts = new Map<string, number>();
+
+/** The message that starts the turn: its sent bubble first, then its saved copy. Steering joins a turn and never starts one. */
+function findTurnRow(root: HTMLElement, from: number): HTMLElement | null {
+  for (const row of root.querySelectorAll<HTMLElement>('.msg.user[data-history-index]')) {
+    if (Number(row.dataset.historyIndex) >= from && row.offsetHeight) return row;
+  }
+  return root.querySelector<HTMLElement>('.msg.user.msg--sending[data-pending-kind="send"]');
+}
+
+/**
+ * A message typed into an idle chat moves to the top, with the history above it, once it is painted.
+ * Returns an undo for a message that was not accepted.
+ */
+export function startChatTurn(chatId: string, historyLength: number): (shown: boolean) => void {
+  const root = getChatScrollRoot();
+  // The first message is at the top already.
+  if (!root || !historyLength) return () => {};
+  const previous = turnStarts.get(chatId);
+  turnStarts.set(chatId, historyLength);
+  getTranscriptScroller(root).setTurn(() => findTurnRow(root, historyLength), true);
+  return shown => {
+    if (turnStarts.get(chatId) !== historyLength) return;
+    if (previous === undefined) turnStarts.delete(chatId);
+    else turnStarts.set(chatId, previous);
+    if (shown) restoreChatTurn(chatId);
+  };
+}
+
+/** A repainted transcript has new rows; find this chat's turn among them. */
+export function restoreChatTurn(chatId: string): void {
+  const root = getChatScrollRoot();
+  if (!root) return;
+  const from = turnStarts.get(chatId);
+  getTranscriptScroller(root).setTurn(from === undefined ? null : () => findTurnRow(root, from));
 }
 
 export function pinChatScroll(): void {

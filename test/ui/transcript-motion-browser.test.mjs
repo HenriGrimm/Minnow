@@ -34,6 +34,9 @@ test('new work glides and fades in, and nothing already on screen jumps', { time
       await fs.rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
+  const styles = await fs.readFile(path.join(repo, 'src/styles/messages.css'), 'utf8');
+  const turnFloor = styles.match(/@property --mn-turn-floor[\s\S]*?\[data-turn-floor\]::after \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(turnFloor);
   const bundle = await build({
     entryPoints: [path.join(repo, 'test/fixtures/ui/transcript-motion-browser.ts')],
     bundle: true, write: false, format: 'iife', platform: 'browser', target: 'chrome120',
@@ -44,7 +47,7 @@ test('new work glides and fades in, and nothing already on screen jumps', { time
     } else {
       res.setHeader('Content-Type', 'text/html');
       res.end(`<!doctype html><style>*{box-sizing:border-box}html,body{margin:0}
-        #chatArea{height:600px;overflow-y:auto;overflow-anchor:none;display:flex;flex-direction:column}</style>
+        #chatArea{height:600px;overflow-y:auto;overflow-anchor:none;display:flex;flex-direction:column}${turnFloor}</style>
         <main id="chatArea"></main><script src="/fixture.js"></script>`);
     }
   });
@@ -84,6 +87,18 @@ test('new work glides and fades in, and nothing already on screen jumps', { time
   const jumped = await session.evaluate('testMotion.jump()', { awaitPromise: true });
   assert.ok(jumped.distance <= 1 && between(jumped).length >= 2, 'Jump to latest glides the last stretch');
 
+  const turn = await run('turn()');
+  assert.equal(new Set(turn.waiting).size, 1, 'nothing moves before the sent message is painted');
+  assert.ok(between(turn.sent).length >= 4 && neverBack(turn.sent), `a new turn glides up: ${turn.sent.tops}`);
+  assert.ok(turn.start >= 0 && turn.start <= 40, `to the top of the view: ${turn.start}`);
+  const reading = await session.evaluate('testMotion.turnReading()', { awaitPromise: true });
+  assert.deepEqual([turn.replied, turn.steered, turn.afterFold, reading.returned], Array(4).fill(turn.start),
+    'and stays there through its saved copy, a short reply, steering, folding steps and a look at the history');
+  assert.equal(new Set(turn.folded).size, 1, 'steps folding below it do not move the view');
+  assert.ok(reading.held, 'new work does not pull back someone reading the history');
+  assert.ok(reading.back <= 1);
+  assert.ok(reading.long <= 1 && reading.past < 0, 'a reply longer than the view is followed as before');
+
   assert.deepEqual(await run('arrivals()'), { opening: 0, arriving: 1, replaced: 0 },
     'rows fade in when they arrive, not when a chat opens or a row is swapped for its saved copy');
 
@@ -96,6 +111,7 @@ test('new work glides and fades in, and nothing already on screen jumps', { time
   assert.equal(text.markup, 'First words and more', 'fading adds nothing to the reply');
 
   await session.client.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  assert.equal(between((await run('turn()')).sent).length, 0, 'reduced motion puts a new turn at the top at once');
   const still = await run('grow(200)');
   assert.equal(between(still).length, 0, 'reduced motion lands at once');
   assert.deepEqual(await run('arrivals()'), { opening: 0, arriving: 0, replaced: 0 });
