@@ -12,7 +12,7 @@ const views: AccountUsageView[] = [];
 const triggers: ReturnType<typeof createAccountUsageTrigger>[] = [];
 const originalFetch = globalThis.fetch;
 const snapshot: AgentCliAccountUsage = { kind: 'codex', status: 'ready', plan: 'pro',
-  windows: [{ id: 'week', label: 'Weekly', usedPercent: 29, windowMinutes: 10080, resetsAt: '2027-01-01T00:00:00Z' }],
+  windows: [{ id: 'week', label: 'Weekly', usedPercent: 29, windowMinutes: 10080, resetsAt: new Date(Date.now() + 3 * 86_400_000).toISOString() }],
   checkedAt: new Date().toISOString(), fetchedAt: new Date().toISOString(), retryAt: null, message: null };
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
